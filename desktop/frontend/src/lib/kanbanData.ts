@@ -377,9 +377,14 @@ export function columnReadsTags(column: KanbanColumn): boolean {
  * names a role across accounts rather than one mailbox, so a thread dragged out
  * of one takes its origin from the card itself; every other column is its own
  * origin. Pure, so the drop handler and the drag-time column styling agree.
+ *
+ * With `copy` (a Ctrl/Option drag) the thread stays where it is: a folder
+ * target gets a copy, and a tag column adds its tag without taking the source
+ * column's. Feeds have no copies, so a feed drag still moves.
  */
 export type KanbanMoveResolution =
   | { kind: 'move'; origin: KanbanColumn; removeTag?: string }
+  | { kind: 'copy'; origin: KanbanColumn }
   | { kind: 'tag'; add?: string; remove?: string }
   | { kind: 'noop' }
   | { kind: 'blocked'; reasonKey: string }
@@ -389,6 +394,7 @@ export function resolveKanbanMove(
   target: KanbanColumn,
   thread: (Pick<Message, 'account_id' | 'folder_id'> & Partial<Pick<Message, 'folder_role'>>) | undefined,
   accounts: { id: string; provider: string; auth_type: string; included_in_unified?: boolean }[],
+  copy = false,
 ): KanbanMoveResolution {
   const sameColumn = (a: KanbanColumn, b: KanbanColumn) =>
     a.accountId === b.accountId && folderMatches(a.folderId, b.folderId)
@@ -411,7 +417,7 @@ export function resolveKanbanMove(
         ? accounts.find((account) => account.id === thread.account_id)?.included_in_unified !== false
         : target.accountId === thread.account_id
     if (!listed || discarded) return { kind: 'blocked', reasonKey: KANBAN_DROP_REASONS.savedSearchTarget }
-    return { kind: 'tag', add: targetTag, remove: sourceTag }
+    return copy ? { kind: 'tag', add: targetTag } : { kind: 'tag', add: targetTag, remove: sourceTag }
   }
   if (target.accountId === 'unified') return { kind: 'blocked', reasonKey: KANBAN_DROP_REASONS.unifiedTarget }
   // A saved search only lists matches; a card dropped on it might not be one.
@@ -421,11 +427,11 @@ export function resolveKanbanMove(
   if (sourceTag) {
     if (!thread) return { kind: 'blocked', reasonKey: KANBAN_DROP_REASONS.unknownOrigin }
     const origin = { accountId: thread.account_id, folderId: thread.folder_id }
-    if (sameColumn(origin, target)) return { kind: 'tag', remove: sourceTag }
+    if (sameColumn(origin, target)) return copy ? { kind: 'noop' } : { kind: 'tag', remove: sourceTag }
     if (isRSSAccount(target.accountId, accounts)) {
       return { kind: 'blocked', reasonKey: KANBAN_DROP_REASONS.mailToFeed }
     }
-    return { kind: 'move', origin, removeTag: sourceTag }
+    return copy ? { kind: 'copy', origin } : { kind: 'move', origin, removeTag: sourceTag }
   }
   if (sameColumn(source, target)) return { kind: 'noop' }
   if (source.accountId === 'unified' && !thread) {
@@ -440,7 +446,7 @@ export function resolveKanbanMove(
   const targetRSS = isRSSAccount(target.accountId, accounts)
   if (originRSS && !targetRSS) return { kind: 'blocked', reasonKey: KANBAN_DROP_REASONS.feedToMail }
   if (!originRSS && targetRSS) return { kind: 'blocked', reasonKey: KANBAN_DROP_REASONS.mailToFeed }
-  return { kind: 'move', origin }
+  return copy && !originRSS ? { kind: 'copy', origin } : { kind: 'move', origin }
 }
 
 // Placeholder text for an empty column, branching on the active filter and

@@ -21,6 +21,14 @@ import {
   useFoldersByAccount,
 } from '../../lib/kanbanData'
 import { accountFolderForRole, unifiedFolderRole } from '../../lib/unifiedFolders'
+import { isMac } from '../../lib/shortcuts'
+
+/** The modifier that turns a card drag into a copy: Option on macOS, where
+ *  Ctrl+click is a right-click, and Ctrl elsewhere — each platform's own
+ *  file-manager convention. */
+export function isKanbanCopyModifier(event: { ctrlKey: boolean; altKey: boolean }, mac = isMac) {
+  return mac ? event.altKey : event.ctrlKey
+}
 
 // All of the board's data-sync effects: folder watches, the pane reset, the
 // debounced search loads, and the mail.synced/newMessages refresh listener.
@@ -133,8 +141,37 @@ export function useKanbanBoardSync(boardId: string, visibleColumns: KanbanColumn
 // drag start/end handlers and the drag-overlay preview state.
 export function useKanbanDnd(boardId: string, accounts: Account[]) {
   const [dragPreview, setDragPreview] = useState<{ thread: Message; column: KanbanColumn } | null>(null)
+  // Whether the copy modifier is held, followed for the length of a card drag
+  // so pressing or releasing it mid-drag switches between move and copy.
+  const [copyDrag, setCopyDrag] = useState(false)
+  const copyDragRef = useRef(false)
+  const setCopy = (value: boolean) => {
+    if (copyDragRef.current === value) return
+    copyDragRef.current = value
+    setCopyDrag(value)
+  }
+  const dragging = !!dragPreview
+  useEffect(() => {
+    if (!dragging) return
+    // Pointer moves carry the modifiers too, catching a key pressed or let go
+    // between the press and the drag starting (the 6px activation distance),
+    // before these listeners were attached.
+    const sync = (event: KeyboardEvent | PointerEvent) => setCopy(isKanbanCopyModifier(event))
+    // A window losing focus mid-drag never sees the key go up.
+    const reset = () => setCopy(false)
+    window.addEventListener('keydown', sync, true)
+    window.addEventListener('keyup', sync, true)
+    window.addEventListener('pointermove', sync, true)
+    window.addEventListener('blur', reset)
+    return () => {
+      window.removeEventListener('keydown', sync, true)
+      window.removeEventListener('keyup', sync, true)
+      window.removeEventListener('pointermove', sync, true)
+      window.removeEventListener('blur', reset)
+    }
+  }, [dragging])
 
-  async function moveThread(threadId: string, source: KanbanColumn, target: KanbanColumn) {
+  async function moveThread(threadId: string, source: KanbanColumn, target: KanbanColumn, copy = false) {
     const queryForColumn = (column: KanbanColumn) => {
       const query = kanban$.searchQuery.peek().trim()
       const scope = kanban$.searchScope.peek()
@@ -146,7 +183,7 @@ export function useKanbanDnd(boardId: string, accounts: Account[]) {
     const sourceBefore = kanban$.threads[sourceKey].peek() ?? []
     const targetBefore = kanban$.threads[targetKey].peek() ?? []
     const movedThread = sourceBefore.find((thread) => thread.thread_id === threadId)
-    const resolution = resolveKanbanMove(source, target, movedThread, accounts)
+    const resolution = resolveKanbanMove(source, target, movedThread, accounts, copy)
     if (resolution.kind === 'noop') return
     if (resolution.kind === 'blocked') {
       showToast(t(resolution.reasonKey), 'error')
@@ -173,6 +210,34 @@ export function useKanbanDnd(boardId: string, accounts: Account[]) {
       originKey === sourceKey || originKey === targetKey ? [source, target] : [source, target, origin]
     const reloadAll = () =>
       Promise.all(reloadColumns.map((column) => loadKanbanColumn(column, false, queryForColumn(column))))
+    if (resolution.kind === 'copy') {
+      // Nothing optimistic: the copy is a new thread the target column only
+      // learns the id of from its reload, and the source keeps its card.
+      kanban$.movingThread.set(threadId)
+      try {
+        const result = await invoke<{ copied?: number }>('mail.copy', {
+          thread_id: threadId,
+          target_account_id: target.accountId,
+          target_folder_id: target.folderId,
+        })
+        if (typeof result?.copied === 'number' && result.copied <= 0) {
+          throw new Error(t(KANBAN_MOVE_MESSAGES.noMatchingMessages))
+        }
+        rememberThreadTransfer({
+          action: 'copy',
+          sourceAccountId: origin.accountId,
+          targetAccountId: target.accountId,
+          targetFolderId: target.folderId,
+        })
+        showToast(t('mail.toast.threadCopied'))
+      } catch (error) {
+        showToast(mailTransferError(error, t('mail.toast.copyFailed')), 'error')
+      } finally {
+        kanban$.movingThread.set('')
+      }
+      await loadKanbanColumn(target, false, queryForColumn(target))
+      return
+    }
     // Feed↔mail mismatches were already refused above, so both flags agreeing is
     // the only way either is true here.
     if (isRSSAccount(origin.accountId, accounts) && isRSSAccount(target.accountId, accounts)) {
@@ -249,10 +314,18 @@ export function useKanbanDnd(boardId: string, accounts: Account[]) {
     }
     const thread = kanban$.threads[kanbanColumnKey(source)].peek()?.find((item) => item.thread_id === threadId)
     setDragPreview(thread ? { thread, column: source } : null)
+    const activator = event.activatorEvent as Partial<MouseEvent> | null
+    setCopy(isKanbanCopyModifier({ ctrlKey: !!activator?.ctrlKey, altKey: !!activator?.altKey }))
+  }
+
+  function cancelDrag() {
+    setDragPreview(null)
+    setCopy(false)
   }
 
   function handleDragEnd(event: DragEndEvent) {
-    setDragPreview(null)
+    const copy = copyDragRef.current
+    cancelDrag()
     const activeData = event.active.data.current
     const overData = event.over?.data.current
 
@@ -272,8 +345,8 @@ export function useKanbanDnd(boardId: string, accounts: Account[]) {
     if (!source || !target) return
     // Starred feed cards drag under their message id, so take the thread id from
     // the payload the card set rather than from the draggable's id.
-    void moveThread(String(activeData?.threadId ?? event.active.id), source, target)
+    void moveThread(String(activeData?.threadId ?? event.active.id), source, target, copy)
   }
 
-  return { dragPreview, setDragPreview, moveThread, handleDragStart, handleDragEnd }
+  return { dragPreview, copyDrag, cancelDrag, moveThread, handleDragStart, handleDragEnd }
 }

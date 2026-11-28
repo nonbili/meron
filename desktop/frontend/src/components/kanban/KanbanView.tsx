@@ -106,7 +106,10 @@ export function KanbanView({ boardId, aside }: { boardId: string; aside?: ReactN
   )
 
   useKanbanBoardSync(boardId, visibleColumns, accounts)
-  const { dragPreview, setDragPreview, moveThread, handleDragStart, handleDragEnd } = useKanbanDnd(boardId, accounts)
+  const { dragPreview, copyDrag, cancelDrag, moveThread, handleDragStart, handleDragEnd } = useKanbanDnd(
+    boardId,
+    accounts,
+  )
   // One controller for the whole board so a right-click in one column closes any
   // menu open in another (only one thread menu can be open at a time).
   const threadMenu = useThreadContextMenu(accounts)
@@ -116,11 +119,11 @@ export function KanbanView({ boardId, aside }: { boardId: string; aside?: ReactN
     if (!dragPreview) return {}
     const rejections: Record<string, string> = {}
     for (const column of visibleColumns) {
-      const resolution = resolveKanbanMove(dragPreview.column, column, dragPreview.thread, accounts)
+      const resolution = resolveKanbanMove(dragPreview.column, column, dragPreview.thread, accounts, copyDrag)
       if (resolution.kind === 'blocked') rejections[kanbanColumnKey(column)] = t(resolution.reasonKey)
     }
     return rejections
-  }, [accounts, dragPreview, t, visibleColumns])
+  }, [accounts, copyDrag, dragPreview, t, visibleColumns])
 
   useEffect(() => {
     clearBulkSelection()
@@ -301,7 +304,7 @@ export function KanbanView({ boardId, aside }: { boardId: string; aside?: ReactN
             autoScroll={!lockScroll}
             onDragStart={handleDragStart}
             onDragEnd={handleDragEnd}
-            onDragCancel={() => setDragPreview(null)}
+            onDragCancel={cancelDrag}
           >
             <div className="relative flex flex-1 min-h-0">
               {boardWallpaperCss && (
@@ -346,7 +349,14 @@ export function KanbanView({ boardId, aside }: { boardId: string; aside?: ReactN
               </div>
             </div>
             <DragOverlay dropAnimation={null}>
-              {dragPreview ? <KanbanDragPreview thread={dragPreview.thread} column={dragPreview.column} /> : null}
+              {dragPreview ? (
+                <KanbanDragPreview
+                  thread={dragPreview.thread}
+                  column={dragPreview.column}
+                  // Feeds have no copies: a Ctrl/Option drag of one still moves it.
+                  copy={copyDrag && !isRSSAccount(dragPreview.thread.account_id, accounts)}
+                />
+              ) : null}
             </DragOverlay>
           </DndContext>
         </div>

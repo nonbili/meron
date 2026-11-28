@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, type MouseEvent as ReactMouseEvent } from 'react'
 import { useDraggable } from '@dnd-kit/core'
 import { CSS } from '@dnd-kit/utilities'
+import { Plus } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
 import { accounts$ } from '../../states/accounts'
 import { ui$ } from '../../states/ui'
@@ -223,11 +224,30 @@ export const KanbanThreadCard = memo(function KanbanThreadCard({
   )
 })
 
-export function KanbanDragPreview({ thread, column }: { thread: Message; column: KanbanColumn }) {
+export function KanbanDragPreview({
+  thread,
+  column,
+  copy = false,
+}: {
+  thread: Message
+  column: KanbanColumn
+  /** The drag copies rather than moves (the copy modifier is held). */
+  copy?: boolean
+}) {
   const accounts = useValue(accounts$)
 
   return (
-    <div className="w-[310px] max-w-[calc(100vw-32px)] cursor-grabbing opacity-95 shadow-2xl">
+    <div
+      className={`relative w-[310px] max-w-[calc(100vw-32px)] opacity-95 shadow-2xl ${copy ? 'cursor-copy' : 'cursor-grabbing'}`}
+    >
+      {copy && (
+        <span
+          data-testid="kanban-drag-copy"
+          className="absolute -right-2 -top-2 z-10 flex h-5 w-5 items-center justify-center rounded-full bg-accent text-white shadow-md"
+        >
+          <Plus size={13} strokeWidth={2.5} />
+        </span>
+      )}
       <ThreadListItem
         thread={thread}
         badgeAccount={

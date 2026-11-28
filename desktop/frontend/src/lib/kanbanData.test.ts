@@ -1268,6 +1268,25 @@ describe('resolveKanbanMove with tag columns', () => {
     })
   })
 
+  it('a copy drag keeps the source column and its tag', () => {
+    expect(resolveKanbanMove(todo, doing, thread, mailAccounts, true)).toEqual({ kind: 'tag', add: 'doing' })
+    expect(resolveKanbanMove(todo, inbox, thread, mailAccounts, true)).toEqual({ kind: 'noop' })
+    expect(resolveKanbanMove(todo, archive, thread, mailAccounts, true)).toEqual({ kind: 'copy', origin: inbox })
+    expect(resolveKanbanMove(inbox, archive, thread, mailAccounts, true)).toEqual({ kind: 'copy', origin: inbox })
+    expect(resolveKanbanMove(inbox, inbox, thread, mailAccounts, true)).toEqual({ kind: 'noop' })
+  })
+
+  it('a copy drag of a feed still moves it, and mail still cannot enter a feed', () => {
+    const feed = { accountId: 'feed1', folderId: 'INBOX' }
+    const otherFeed = { accountId: 'feed2', folderId: 'INBOX' }
+    const item = message({ account_id: 'feed1', folder_id: 'INBOX' })
+    expect(resolveKanbanMove(feed, otherFeed, item, mailAccounts, true)).toEqual({ kind: 'move', origin: feed })
+    expect(resolveKanbanMove(inbox, feed, thread, mailAccounts, true)).toEqual({
+      kind: 'blocked',
+      reasonKey: KANBAN_DROP_REASONS.mailToFeed,
+    })
+  })
+
   it('a unified tag column refuses an account it leaves out', () => {
     const excluded = [{ id: 'acc1', provider: 'imap', auth_type: 'password', included_in_unified: false }]
     expect(resolveKanbanMove(inbox, todo, thread, excluded)).toEqual({
