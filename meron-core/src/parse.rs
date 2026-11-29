@@ -178,7 +178,7 @@ pub(crate) fn parse_message_with(
         Err(_) => return Message::default(),
     };
     let headers = &mail.headers;
-    let subject = headers.get_first_value("Subject").unwrap_or_default();
+    let subject = first_header_text(headers, "Subject").unwrap_or_default();
     let (from_name, from_addr) = from_of(headers);
     // OpenPGP first: it decides which MIME tree may be shown at all.
     let opened = crate::openpgp::mime::open(&mail, &from_addr, ring);

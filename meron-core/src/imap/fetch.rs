@@ -527,7 +527,7 @@ pub(super) fn header_fields(header: &[u8]) -> HeaderFields {
         (first.name, first.addr)
     };
     HeaderFields {
-        subject: headers.get_first_value("Subject").unwrap_or_default(),
+        subject: parse::first_header_text(headers, "Subject").unwrap_or_default(),
         from_name,
         from_addr,
         date: headers

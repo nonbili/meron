@@ -251,6 +251,141 @@ fn decodes_rfc2047_subject() {
     assert_eq!(decode_words(" Plain subject"), "Plain subject");
 }
 
+#[test]
+fn decodes_a_character_split_across_encoded_words() {
+    // "届" (E5 B1 8A) is split between the two words: E5 ends the first.
+    let raw = "Subject: =?UTF-8?B?44GM5Q==?=\r\n  =?UTF-8?B?sYrjgYTjgabjgYTjgb7jgZk=?=\r\n\r\n";
+    let (headers, _) = mailparse::parse_headers(raw.as_bytes()).unwrap();
+    assert_eq!(
+        first_header_text(&headers, "Subject").unwrap(),
+        "\u{304c}\u{5c4a}\u{3044}\u{3066}\u{3044}\u{307e}\u{3059}"
+    );
+    // Q-encoding, mixed with B, and plain text around the run.
+    assert_eq!(
+        decode_words(" Re: =?utf-8?q?caf=C3?= =?UTF-8?B?qQ==?= ok"),
+        "Re: caf\u{e9} ok"
+    );
+    // Different charsets are not joined.
+    assert_eq!(
+        decode_words(" =?ISO-8859-1?Q?caf=E9?= =?UTF-8?B?SGVsbMO2?="),
+        "caf\u{e9}Hell\u{f6}"
+    );
+    // Inside parentheses, one of mailparse's boundaries.
+    assert_eq!(
+        decode_words(" (=?UTF-8?B?5Q==?= =?UTF-8?B?sYo=?=)"),
+        "(\u{5c4a})"
+    );
+    // Words that are not adjacent keep the text between them.
+    assert_eq!(
+        decode_words(" =?UTF-8?B?SGVsbMO2?= and =?UTF-8?B?SGVsbMO2?="),
+        "Hell\u{f6} and Hell\u{f6}"
+    );
+    // A split display name.
+    assert_eq!(
+        lenient_from("=?UTF-8?B?5Q==?= =?UTF-8?B?sYo=?= <a@example.com>"),
+        ("\u{5c4a}".to_string(), "a@example.com".to_string())
+    );
+}
+
+fn subject_text(raw: &[u8]) -> String {
+    let (headers, _) = mailparse::parse_headers(raw).unwrap();
+    first_header_text(&headers, "Subject").unwrap()
+}
+
+#[test]
+fn reads_a_header_as_mailparse_does_unless_it_leaves_replacement_characters() {
+    // mailparse reads these without U+FFFD: its reading stands, quirks and all.
+    for raw in [
+        &b"Subject: foo=?UTF-8?B?SGVsbG8=?= =?UTF-8?B?V29ybGQ=?=\r\n\r\n"[..],
+        b"Subject: =?UTF-8?B?SGVsbG8=?= =?UTF-8?B?V29ybGQ=?=bar\r\n\r\n",
+        b"Subject: =?unknown?Q?hello?= =?unknown?Q?world?=\r\n\r\n",
+        b"Subject: =?UTF-8*en?Q?hello?= =?UTF-8*en?Q?world?=\r\n\r\n",
+        b"Subject: =?iso-2022-kr?Q?hello?= =?iso-2022-kr?Q?world?=\r\n\r\n",
+        b"Subject: =?UTF-7?Q?+ZeVnLIqe?= =?UTF-7?Q?Hello?=\r\n\r\n",
+        b"Subject: =?UTF-8?B?===?= =?UTF-8?B?SGVsbG8=?=\r\n\r\n",
+        b"Subject: =?UTF-8?B?SGVsbG8=?==?UTF-8?B?V29ybGQ=?=\r\n\r\n",
+        b"Subject: =?UTF-8?Q?a?= =?UTF-8?Q?caf\xc3\xa9?=\r\n\r\n",
+        b"Subject: =?unknown?Q?(=?UTF-8?B?SGVsbG8=?= =?UTF-8?B?V29ybGQ=?=\r\n\r\n",
+        b"Subject: =?UTF-8?Q?a?=x =?UTF-8?B?SGVsbG8=?= =?UTF-8?B?V29ybGQ=?=\r\n\r\n",
+        b"Subject: \xe3\x81\xa0=?UTF-8?B?SGVsbG8=?= =?UTF-8?B?V29ybGQ=?=\r\n\r\n",
+    ] {
+        let (headers, _) = mailparse::parse_headers(raw).unwrap();
+        let plain = headers.get_first_value("Subject").unwrap();
+        assert!(!plain.contains('\u{fffd}'), "{plain}");
+        assert_eq!(subject_text(raw), plain);
+    }
+    // A literal U+FFFD that joining can't remove keeps mailparse's reading.
+    let raw = b"Subject: =?unknown?Q?(=?UTF-8?B?SGVsbG8=?= =?UTF-8?B?77+9?=\r\n\r\n";
+    let (headers, _) = mailparse::parse_headers(raw).unwrap();
+    assert_eq!(
+        subject_text(raw),
+        headers.get_first_value("Subject").unwrap()
+    );
+    // Words only mailparse can read keep its reading; so does a literal
+    // U+FFFD next to one.
+    for raw in [
+        &b"Subject: =?UTF-8?Q?Hello world =FF?=\r\n\r\n"[..],
+        b"Subject: =?UTF-8?Q?Hello world =E5?= =?UTF-8?Q?=B1=8A?=\r\n\r\n",
+    ] {
+        let (headers, _) = mailparse::parse_headers(raw).unwrap();
+        assert_eq!(
+            subject_text(raw),
+            headers.get_first_value("Subject").unwrap()
+        );
+    }
+    // A split character is read whole wherever the halves sit, and no
+    // encoded-word is ever written back out.
+    for (raw, want) in [
+        (
+            &b"Subject: =?UTF-8?Q?a?=x =?UTF-8?B?5Q==?= =?UTF-8?B?sYo=?=\r\n\r\n"[..],
+            "ax \u{5c4a}",
+        ),
+        (
+            b"Subject: \xc3\xa0=?UTF-8?B?SGk=?=\r\n =?UTF-8?B?5Q==?= =?UTF-8?B?sYo=?=\r\n\r\n",
+            "\u{e0}Hi\u{5c4a}",
+        ),
+        (
+            "Subject: \u{3000}=?UTF-8?B?5Q==?= =?UTF-8?B?sYo=?=\r\n\r\n".as_bytes(),
+            "\u{5c4a}",
+        ),
+        (
+            b"Subject: =?UTF-8?Q?a=b_=E5?= =?UTF-8?Q?=B1=8A?=\r\n\r\n",
+            "a=b \u{5c4a}",
+        ),
+        (
+            b"Subject: =?UTF-8?B?5R==?= =?UTF-8?B?sYo=?=\r\n\r\n",
+            "\u{5c4a}",
+        ),
+        (
+            "Subject: =?UTF-8?B?5Q==?= =?UTF-8?B?sYo=?=\u{3000}=?UTF-8?B?SGk=?=\r\n\r\n".as_bytes(),
+            "\u{5c4a}\u{3000}Hi",
+        ),
+        (
+            b"Subject: =?UTF-8?B?5Q==?= =?UTF-8?B?sYo=?= caf\xe9\r\n\r\n",
+            "\u{5c4a} caf\u{e9}",
+        ),
+        (
+            b"Subject: =?UTF-8?B?5Q==?= =?UTF-8?B?sYo=?= \xe9\xe9\xe9\r\n\r\n",
+            "\u{5c4a} \u{e9}\u{e9}\u{e9}",
+        ),
+    ] {
+        assert_eq!(subject_text(raw), want);
+    }
+    // Display names glued to text or back to back.
+    assert_eq!(
+        lenient_from("Acme=?UTF-8?B?5Q==?= =?UTF-8?B?sYo=?= <a@example.com>").0,
+        "Acme\u{5c4a}"
+    );
+    assert_eq!(
+        lenient_from("=?UTF-8?B?5Q==?= =?UTF-8?B?sYo=?=Corp <a@example.com>").0,
+        "\u{5c4a}Corp"
+    );
+    assert_eq!(
+        lenient_from("=?UTF-8?B?5Q==?==?UTF-8?B?sYo=?= <a@example.com>").0,
+        "\u{5c4a}"
+    );
+}
+
 fn lenient_from(raw: &str) -> (String, String) {
     let line = format!("From: {raw}\r\n\r\n");
     let (headers, _) = mailparse::parse_headers(line.as_bytes()).unwrap();

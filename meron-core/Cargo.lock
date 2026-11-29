@@ -2436,6 +2436,7 @@ dependencies = [
  "async-smtp",
  "base64",
  "calcard",
+ "charset",
  "chrono",
  "ego-tree",
  "feed-rs",

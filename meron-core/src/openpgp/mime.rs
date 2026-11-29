@@ -522,9 +522,7 @@ fn open_encrypted(
     if let Ok(inner) = mailparse::parse_mail(&bytes) {
         // Protected headers (RFC 9788): Subject and Autocrypt inside.
         if !inline {
-            inner_subject = inner
-                .headers
-                .get_first_value("Subject")
+            inner_subject = crate::parse::first_header_text(&inner.headers, "Subject")
                 .filter(|s| !s.trim().is_empty());
             inner_from = inner
                 .headers
@@ -576,8 +574,7 @@ fn open_encrypted(
             && let Some(part) = inner.subparts.first()
         {
             let signed = |name: &str| {
-                part.headers
-                    .get_first_value(name)
+                crate::parse::first_header_text(&part.headers, name)
                     .filter(|s| !s.trim().is_empty())
             };
             inner_subject = signed("Subject");
