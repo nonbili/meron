@@ -340,6 +340,17 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="0.6.2" date="2026-11-29">
+      <description>
+        <ul>
+          <li>Calendar week view, drag-to-reschedule, per-account invitation calendar, and linked invitation mail.</li>
+          <li>Quote selected text into a reply, drag attachments out, and keep quick reply drafts across tabs.</li>
+          <li>Broadened inbox search, stronger read/unread contrast, and Ctrl/Option+drag to copy Kanban cards.</li>
+          <li>Mail rule import/export, local folder destinations, cleaner action editor, and MCP rule management.</li>
+          <li>Wrapped preformatted email bodies, more reliable slow SMTP sends, and composer/macOS Backspace fixes.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.6.1" date="2026-11-25">
       <description>
         <ul>

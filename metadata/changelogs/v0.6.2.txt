@@ -1,0 +1,5 @@
+- Calendar week view, drag-to-reschedule, per-account invitation calendar, and linked invitation mail.
+- Quote selected text into a reply, drag attachments out, and keep quick reply drafts across tabs.
+- Broadened inbox search, stronger read/unread contrast, and Ctrl/Option+drag to copy Kanban cards.
+- Mail rule import/export, local folder destinations, cleaner action editor, and MCP rule management.
+- Wrapped preformatted email bodies, more reliable slow SMTP sends, and composer/macOS Backspace fixes.
