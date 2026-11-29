@@ -792,7 +792,7 @@ func (a *App) saveAttachment(payload map[string]any) (any, error) {
 		filename = filepath.Base(src)
 	}
 
-	dest, err := saveFileDialog(a.ctx, wailsRuntime.SaveDialogOptions{
+	dest, err := a.saveDownloadDialog(wailsRuntime.SaveDialogOptions{
 		Title:                "Save attachment",
 		DefaultFilename:      filename,
 		CanCreateDirectories: true,
@@ -807,6 +807,7 @@ func (a *App) saveAttachment(payload map[string]any) (any, error) {
 	if err := copyFileTo(src, dest, 0o666); err != nil {
 		return nil, err
 	}
+	a.rememberSavedFile(dest)
 	return map[string]any{"saved": true, "path": dest}, nil
 }
 
@@ -1014,7 +1015,7 @@ func (a *App) saveMessageEml(payload map[string]any) (any, error) {
 	}
 
 	subject, _ := payload["subject"].(string)
-	dest, err := saveFileDialog(a.ctx, wailsRuntime.SaveDialogOptions{
+	dest, err := a.saveDownloadDialog(wailsRuntime.SaveDialogOptions{
 		Title:                "Save message",
 		DefaultFilename:      emlFilename(subject),
 		CanCreateDirectories: true,
@@ -1029,6 +1030,7 @@ func (a *App) saveMessageEml(payload map[string]any) (any, error) {
 	if _, err := a.sidecar.Call("messages.saveRaw", params); err != nil {
 		return nil, err
 	}
+	a.rememberSavedFile(dest)
 	return map[string]any{"saved": true, "path": dest}, nil
 }
 

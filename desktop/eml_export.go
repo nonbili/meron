@@ -109,7 +109,7 @@ func (a *App) exportEml(payload map[string]any) (any, error) {
 		options.DefaultFilename = safeFilenameBase(name, "messages") + ".zip"
 		options.Filters = []wailsRuntime.FileFilter{{DisplayName: "Zip archive (*.zip)", Pattern: "*.zip"}}
 	}
-	dest, err := saveFileDialog(a.ctx, options)
+	dest, err := a.saveDownloadDialog(options)
 	if err != nil {
 		return nil, err
 	}
@@ -126,6 +126,9 @@ func (a *App) exportEml(payload map[string]any) (any, error) {
 	result, err := runEmlExport(ctx, sources, dest, a.fetchEmlBatch, emit)
 	if err != nil {
 		return nil, err
+	}
+	if !result.Cancelled {
+		a.rememberSavedFile(dest)
 	}
 	return map[string]any{
 		"saved":     !result.Cancelled,

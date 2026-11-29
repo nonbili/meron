@@ -217,7 +217,7 @@ func (a *App) emlCommand(command string, payload map[string]any) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		dest, err := saveFileDialog(a.ctx, desktopruntime.SaveDialogOptions{
+		dest, err := a.saveDownloadDialog(desktopruntime.SaveDialogOptions{
 			Title: "Save attachment", DefaultFilename: safeFilename(filename), CanCreateDirectories: true, Window: nativeEmlWindow(window),
 		})
 		if err != nil {
@@ -229,6 +229,7 @@ func (a *App) emlCommand(command string, payload map[string]any) (any, error) {
 		if err := copyFileTo(src, dest, 0o666); err != nil {
 			return nil, err
 		}
+		a.rememberSavedFile(dest)
 		return map[string]any{"saved": true}, nil
 	}
 	return nil, fmt.Errorf("unknown EML command: %s", command)

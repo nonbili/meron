@@ -72,6 +72,7 @@ type App struct {
 	filePickerMu sync.Mutex
 	lastFileDir  string
 	lastImageDir string
+	lastSaveDir  string
 
 	// The paths of the latest native file drop (Linux), see filedrop.go.
 	fileDropMu   sync.Mutex

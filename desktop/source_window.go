@@ -187,7 +187,7 @@ func (a *App) saveMessageSource(viewer *sourceViewer) (any, error) {
 	if window, ok := viewer.window.(*application.WebviewWindow); ok {
 		parent = window
 	}
-	dest, err := saveFileDialog(a.ctx, wailsRuntime.SaveDialogOptions{
+	dest, err := a.saveDownloadDialog(wailsRuntime.SaveDialogOptions{
 		Window: parent, Title: "Save message", DefaultFilename: emlFilename(viewer.subject), CanCreateDirectories: true,
 	})
 	if err != nil {
@@ -199,6 +199,7 @@ func (a *App) saveMessageSource(viewer *sourceViewer) (any, error) {
 	if err := writeMessageSource(raw, dest); err != nil {
 		return nil, err
 	}
+	a.rememberSavedFile(dest)
 	return map[string]any{"saved": true, "path": dest}, nil
 }
 
