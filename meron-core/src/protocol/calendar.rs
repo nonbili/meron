@@ -55,8 +55,21 @@ pub(crate) fn dispatch_mobile_calendar(
                 Ok(value) => value,
                 Err(err) => return Some(Err(err)),
             };
+            // A date named is only ever that date: never the series instead.
+            let recurrence_id = match params.get("recurrence_id") {
+                None | Some(Value::Null) => None,
+                Some(id) => match id.as_i64() {
+                    Some(id) => Some(id),
+                    None => return Some(Err("invalid recurrence_id".to_string())),
+                },
+            };
             with_mobile_db(data_dir, |conn| {
-                err_str(events::delete_event(&conn, &event_id))
+                err_str(match recurrence_id {
+                    Some(recurrence_id) => {
+                        events::delete_occurrence(&conn, &event_id, recurrence_id)
+                    }
+                    None => events::delete_event(&conn, &event_id),
+                })
             })
         }
         "invite.addToCalendar" => {

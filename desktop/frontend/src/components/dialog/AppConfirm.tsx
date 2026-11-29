@@ -65,6 +65,11 @@ export function AppConfirm() {
         <Button variant="ghost" size="sm" onClick={() => settleConfirm(false)}>
           {confirm.cancelLabel}
         </Button>
+        {confirm.alternateLabel && (
+          <Button variant="secondary" size="sm" onClick={() => settleConfirm(true, true)}>
+            {confirm.alternateLabel}
+          </Button>
+        )}
         <Button
           autoFocus={!input}
           disabled={!!input && !input.value.trim()}

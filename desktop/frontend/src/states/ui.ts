@@ -33,6 +33,8 @@ export type ConfirmState = {
   tone: ConfirmTone
   /** A text field the dialog asks for, for `promptText`. */
   input?: { value: string; placeholder?: string }
+  /** A second way to go on, beside confirming, for `chooseAction`. */
+  alternateLabel?: string
 }
 
 export type BulkSelectionSurface = 'thread-list' | 'kanban'
@@ -237,6 +239,7 @@ export function confirmAction(
         cancelLabel?: string
         tone?: ConfirmTone
         input?: ConfirmState['input']
+        alternateLabel?: string
       },
 ): Promise<boolean> {
   const next = typeof options === 'string' ? { message: options } : options
@@ -251,6 +254,7 @@ export function confirmAction(
     cancelLabel: next.cancelLabel ?? 'Cancel',
     tone: next.tone ?? 'default',
     input: next.input,
+    alternateLabel: next.alternateLabel,
   })
 
   return new Promise((resolve) => {
@@ -260,11 +264,14 @@ export function confirmAction(
 
 // The text a prompt's field held when it was settled, for `promptText`.
 let settledInput = ''
+// Whether it was settled by its alternate button, for `chooseAction`.
+let settledAlternate = false
 
-export function settleConfirm(confirmed: boolean) {
+export function settleConfirm(confirmed: boolean, alternate = false) {
   const resolve = pendingConfirmResolve
   pendingConfirmResolve = null
   settledInput = ui$.confirm.peek()?.input?.value ?? ''
+  settledAlternate = alternate
   ui$.confirm.set(null)
   resolve?.(confirmed)
 }
@@ -282,6 +289,19 @@ export async function promptText(options: {
   const { value = '', placeholder, message = '', ...rest } = options
   const confirmed = await confirmAction({ ...rest, message, input: { value, placeholder } })
   return confirmed ? settledInput : null
+}
+
+/** Ask which of two ways to go on, or neither: resolves with `confirm` or
+ *  `alternate` for the button pressed, or null when cancelled. */
+export async function chooseAction(options: {
+  title: string
+  message: string
+  confirmLabel: string
+  alternateLabel: string
+  cancelLabel?: string
+}): Promise<'confirm' | 'alternate' | null> {
+  const confirmed = await confirmAction(options)
+  return confirmed ? (settledAlternate ? 'alternate' : 'confirm') : null
 }
 
 export function isWailsDesktopRuntime() {

@@ -17,7 +17,9 @@ const BODY_CACHE: (&str, &str) = ("body_cache_version", "1");
 
 /// Which repeat rules the editor can say, as `events.rrule` was last worked
 /// out for synced events (see `calendar::rrule`).
-const SYNCED_RULES: (&str, &str) = ("synced_rules_version", "3");
+/// 5: a series with dates skipped or changed on their own keeps its rule,
+/// imported ones on this device included.
+const SYNCED_RULES: (&str, &str) = ("synced_rules_version", "5");
 
 /// Rows rewritten per batch, bounding how much is held in memory at once.
 const BATCH: i64 = 200;
@@ -98,7 +100,9 @@ pub(crate) fn invalidate_body_cache_if_needed(conn: &Connection) -> Result<()> {
 /// can say, every synced series' rule is read again from its own object,
 /// rather than waiting for its server to send a change: one it can now say
 /// is filled in, and one it no longer takes on (a zone only the object
-/// defines) goes back to its server.
+/// defines) goes back to its server. A series imported from a file onto this
+/// device is read again too, but only to fill in a rule it was given none
+/// for: one it has stays, as no server holds another.
 pub(crate) fn reread_synced_repeat_rules(conn: &Connection) -> Result<()> {
     run_once(conn, SYNCED_RULES, |tx| {
         // A batch at a time: a calendar's objects can be large.
@@ -106,8 +110,9 @@ pub(crate) fn reread_synced_repeat_rules(conn: &Connection) -> Result<()> {
         loop {
             let rows = tx
                 .prepare_cached(
-                    "SELECT id, ics, rrule FROM events
-                     WHERE calendar <> '' AND recurring = 1 AND ics <> '' AND id > ?1
+                    "SELECT id, ics, rrule, calendar FROM events
+                     WHERE recurring = 1 AND ics <> '' AND id > ?1
+                       AND (calendar <> '' OR (invite_uid = '' AND rrule = ''))
                      ORDER BY id LIMIT ?2",
                 )?
                 .query_map(params![after, BATCH], |row| {
@@ -115,20 +120,21 @@ pub(crate) fn reread_synced_repeat_rules(conn: &Connection) -> Result<()> {
                         row.get::<_, String>(0)?,
                         row.get::<_, String>(1)?,
                         row.get::<_, String>(2)?,
+                        row.get::<_, String>(3)?,
                     ))
                 })?
                 .collect::<Result<Vec<_>, _>>()?;
-            let Some((last, _, _)) = rows.last() else {
+            let Some((last, _, _, _)) = rows.last() else {
                 break;
             };
             after = last.clone();
-            for (id, ics, stored) in rows {
+            for (id, ics, stored, calendar) in rows {
                 // An object that cannot be read is left as it was.
                 let Some(rule) = crate::caldav::ics::event_from_ics(&ics).map(|event| event.rrule)
                 else {
                     continue;
                 };
-                if rule != stored {
+                if rule != stored && (!calendar.is_empty() || !rule.is_empty()) {
                     tx.execute(
                         "UPDATE events SET rrule = ?2 WHERE id = ?1",
                         params![id, rule],

@@ -85,6 +85,55 @@ export function occursOn(item: DayItem, day: Date): boolean {
   return item.start < dayEnd && item.end > dayStart
 }
 
+/** The shortest an event is drawn in a week column, in minutes, so a brief
+ * or zero-length one still has room for its title. */
+export const MIN_SLOT_MINUTES = 30
+
+/** A timed item placed in a day's column: its span in minutes from the day's
+ * midnight (wall clock, so a DST day still fills 24 rows), and which of the
+ * side-by-side columns it takes among the items it overlaps. */
+export type DaySlot<T> = { item: T; top: number; bottom: number; column: number; columns: number }
+
+/** Lay out the timed items of `day` the way calendar apps do: each from its
+ * start to its end (cut at the day's edges), and items that overlap shared
+ * out across columns so none hides another. */
+export function layoutDay<T extends DayItem>(items: T[], day: Date): DaySlot<T>[] {
+  const minuteOf = (at: Date) => at.getHours() * 60 + at.getMinutes()
+  const slots: DaySlot<T>[] = items
+    .filter((item) => !item.all_day && occursOn(item, day))
+    .map((item) => {
+      const start = new Date(item.start * 1000)
+      const end = new Date(Math.max(item.end, item.start) * 1000)
+      // A late one is drawn up from midnight to its minimum height instead.
+      const top = Math.min(sameDay(start, day) ? minuteOf(start) : 0, 24 * 60 - MIN_SLOT_MINUTES)
+      const bottom = sameDay(end, day) ? minuteOf(end) : 24 * 60
+      return { item, top, bottom: Math.min(24 * 60, Math.max(bottom, top + MIN_SLOT_MINUTES)), column: 0, columns: 1 }
+    })
+    .sort((a, b) => a.top - b.top || b.bottom - a.bottom)
+
+  // Items that overlap one another, directly or through a chain, share the
+  // width; each takes the leftmost column free by its start.
+  let cluster: DaySlot<T>[] = []
+  let columnEnds: number[] = []
+  let clusterEnd = -1
+  const close = () => {
+    for (const slot of cluster) slot.columns = columnEnds.length
+    cluster = []
+    columnEnds = []
+  }
+  for (const slot of slots) {
+    if (slot.top >= clusterEnd) close()
+    let column = columnEnds.findIndex((end) => end <= slot.top)
+    if (column < 0) column = columnEnds.push(slot.bottom) - 1
+    else columnEnds[column] = slot.bottom
+    slot.column = column
+    cluster.push(slot)
+    clusterEnd = Math.max(clusterEnd, slot.bottom)
+  }
+  close()
+  return slots
+}
+
 export function sameMonth(a: Date, b: Date): boolean {
   return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth()
 }

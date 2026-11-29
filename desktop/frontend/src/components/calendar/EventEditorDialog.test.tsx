@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { dateValue, timeValue } from '../../lib/calendarGrid'
-import { calendar$ } from '../../states/calendar'
+import { calendar$, type CalendarItem } from '../../states/calendar'
+import { settleConfirm, ui$ } from '../../states/ui'
 import { EventEditorDialog } from './EventEditorDialog'
 
 describe('custom repeat', () => {
@@ -402,5 +403,130 @@ describe('accepted invitation', () => {
   it('offers no calendar for one date of a series filed on its own', () => {
     render(<EventEditorDialog editor={{ mode: 'edit', item: { ...invite, invite_occurrence: true } }} />)
     expect(screen.queryByRole('combobox', { name: 'Calendar' })).toBeNull()
+  })
+})
+
+describe('a new event', () => {
+  afterEach(() => {
+    cleanup()
+    calendar$.calendars.set([])
+    calendar$.hiddenCalendars.set([])
+    calendar$.lastCalendar.set('')
+  })
+
+  const synced = (id: string, name: string) => ({
+    id,
+    name,
+    color: '',
+    writable: true,
+    account_id: 'account',
+    account_name: 'Personal',
+  })
+
+  it('starts at the week slot it was made from, for an hour', () => {
+    render(<EventEditorDialog editor={{ mode: 'new', day: new Date(2026, 10, 20).getTime(), hour: 23 }} />)
+    const editor = within(screen.getByRole('dialog'))
+    const dates = editor.getAllByDisplayValue(/^2026-11-2[01]$/) as HTMLInputElement[]
+    expect(dates.map((input) => input.value)).toEqual(['2026-11-20', '2026-11-21'])
+    expect(editor.getByDisplayValue('23:00')).toBeTruthy()
+    expect(editor.getByDisplayValue('00:00')).toBeTruthy()
+  })
+
+  it('goes in a shown calendar when this device’s is hidden', () => {
+    calendar$.calendars.set([synced('work', 'Work'), synced('home', 'Home')])
+    calendar$.hiddenCalendars.set(['local', 'work'])
+    render(<EventEditorDialog editor={{ mode: 'new', day: new Date(2026, 10, 20).getTime() }} />)
+    const picker = within(screen.getByRole('dialog')).getByRole<HTMLSelectElement>('combobox', { name: 'Calendar' })
+    expect(picker.value).toBe('home')
+  })
+})
+
+describe('one occurrence of a series', () => {
+  let calls: { method: string; payload: any }[]
+  let previousGo: PropertyDescriptor | undefined
+  const start = new Date(2026, 10, 18, 9).getTime() / 1000
+  const item: CalendarItem = {
+    id: 'standup',
+    key: `standup@${start}`,
+    source: 'event',
+    title: 'Standup',
+    notes: '',
+    location: '',
+    start,
+    end: start + 900,
+    all_day: false,
+    recurring: true,
+    repeat: 'daily',
+    account: '',
+    thread_id: '',
+    message_id: '',
+    response: '',
+    occurrence: start,
+  }
+
+  beforeEach(() => {
+    calls = []
+    previousGo = Object.getOwnPropertyDescriptor(window, 'go')
+    ;(window as any).go = {
+      main: {
+        App: {
+          Invoke: async (method: string, payload: unknown) => {
+            calls.push({ method, payload })
+            return {}
+          },
+        },
+      },
+    }
+  })
+
+  afterEach(() => {
+    cleanup()
+    settleConfirm(false)
+    calendar$.editor.set(null)
+    if (previousGo) Object.defineProperty(window, 'go', previousGo)
+    else delete (window as any).go
+  })
+
+  it('saves a change to this date alone when asked to', async () => {
+    render(<EventEditorDialog editor={{ mode: 'edit', item }} />)
+    fireEvent.change(screen.getByRole('textbox', { name: 'Title' }), { target: { value: 'Demo' } })
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save' })))
+    expect(ui$.confirm.peek()?.confirmLabel).toBe('This event')
+    expect(ui$.confirm.peek()?.alternateLabel).toBe('All events')
+    await act(async () => settleConfirm(true))
+    const update = calls.find((call) => call.method === 'calendar.update')!.payload
+    expect(update).toMatchObject({ event_id: 'standup', title: 'Demo', recurrence_id: start })
+    expect(update.original).toBeUndefined()
+  })
+
+  it('saves to the whole series with All events', async () => {
+    render(<EventEditorDialog editor={{ mode: 'edit', item }} />)
+    fireEvent.change(screen.getByRole('textbox', { name: 'Title' }), { target: { value: 'Demo' } })
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save' })))
+    await act(async () => settleConfirm(true, true))
+    const update = calls.find((call) => call.method === 'calendar.update')!.payload
+    expect(update.recurrence_id).toBeUndefined()
+    expect(update.occurrence_start).toBe(start)
+  })
+
+  it('saves an alert change to the whole series without asking', async () => {
+    render(<EventEditorDialog editor={{ mode: 'edit', item }} />)
+    fireEvent.change(screen.getByRole('combobox', { name: 'Alert' }), { target: { value: '-1' } })
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save' })))
+    expect(ui$.confirm.peek()).toBeNull()
+    const update = calls.find((call) => call.method === 'calendar.update')!.payload
+    expect(update.recurrence_id).toBeUndefined()
+  })
+
+  it('deletes only this date, or nothing when cancelled', async () => {
+    render(<EventEditorDialog editor={{ mode: 'edit', item }} />)
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Delete' })))
+    await act(async () => settleConfirm(false))
+    expect(calls.some((call) => call.method === 'calendar.delete')).toBe(false)
+
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Delete' })))
+    await act(async () => settleConfirm(true))
+    const remove = calls.find((call) => call.method === 'calendar.delete')!.payload
+    expect(remove).toEqual({ event_id: 'standup', recurrence_id: start })
   })
 })

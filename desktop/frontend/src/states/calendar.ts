@@ -12,7 +12,7 @@ import { COLOR_PRESETS, normalizeHexColor } from '../lib/colorPresets'
 import { isNarrowWindow } from '../lib/useNarrowWindow'
 import { settings$ } from './settings'
 import { closeTasksPanel, openTasksPanel } from './tasks'
-import { showToast, showUndoToast, ui$ } from './ui'
+import { chooseAction, showToast, showUndoToast, ui$ } from './ui'
 
 /** `custom` keeps a synced event's own rule, one the other choices cannot
  * say ("every Monday and Wednesday"); the core never sends it back. */
@@ -76,6 +76,9 @@ export type CalendarItem = {
   /** One date of an invitation's series, filed on its own: it stays on this
    * device. */
   invite_occurrence?: boolean
+  /** A repeating event's occurrence: when its rule puts it, before any
+   * change made to it alone. What changing or deleting only it names it by. */
+  occurrence?: number
 }
 
 /** What the event editor sends, and what it was opened on. */
@@ -100,14 +103,25 @@ export type EventInput = {
    * they were keep what a sync brought in meanwhile. */
   original?: EventInput
   repeat_as_shown?: boolean
+  /** Change only the occurrence its rule puts here ([CalendarItem.occurrence]),
+   * leaving the rest of the series, its repeat and its calendar as they are. */
+  recurrence_id?: number
 }
 
-export type EventEditor = { mode: 'new'; day: number } | { mode: 'edit'; item: CalendarItem }
+/** A new event on `day` (local midnight, epoch ms): at `hour` for an hour
+ * when a week slot was clicked, all day from the week's all-day row, else
+ * at 09:00. */
+export type EventEditor =
+  { mode: 'new'; day: number; hour?: number; allDay?: boolean } | { mode: 'edit'; item: CalendarItem }
 
 /** How many days the panel's agenda lists, from the day picked onwards. */
 export const AGENDA_DAYS = 7
 
+export type CalendarViewMode = 'month' | 'week'
+
 export const calendar$ = observable({
+  /** Which grid the full calendar shows. */
+  view: 'month' as CalendarViewMode,
   /** Any instant in the month on show, epoch milliseconds. */
   month: Date.now(),
   /** The day the panel's agenda starts on, local midnight in epoch milliseconds. */
@@ -142,6 +156,18 @@ export function visibleItems(items: CalendarItem[], hidden: string[]): CalendarI
     const key = calendarKey(item)
     return key === null || !hidden.includes(key)
   })
+}
+
+/** The calendar a new event starts in: the one the last went in while it
+ * can still take one and is shown, else this device's while shown, else the
+ * first shown calendar that takes events. A calendar left out of the views
+ * is not where a new event is expected to land. */
+export function defaultEventCalendar(last: string, calendars: SyncedCalendar[], hidden: string[]): string {
+  const shown = (id: string) => !hidden.includes(id || LOCAL_CALENDAR)
+  const writable = calendars.filter((calendar) => calendar.writable)
+  if (last && shown(last) && writable.some((calendar) => calendar.id === last)) return last
+  if (shown('')) return ''
+  return writable.find((calendar) => shown(calendar.id))?.id ?? ''
 }
 
 export function toggleCalendarShown(key: string) {
@@ -182,12 +208,18 @@ const hiddenCalendarsSession = persistedField(calendar$.hiddenCalendars, 'sessio
   Array.isArray(raw) ? raw.filter((key): key is string => typeof key === 'string') : undefined,
 )
 
+// The month or week grid, as the user last left the full calendar.
+const viewSession = persistedField(calendar$.view, 'session_calendar_view', (raw) =>
+  raw === 'month' || raw === 'week' ? raw : undefined,
+)
+
 /** Prefs keys this module owns; boot requests them in its single prefsGet. */
-export const CALENDAR_SESSION_KEYS = [panelOpenSession.key, hiddenCalendarsSession.key]
+export const CALENDAR_SESSION_KEYS = [panelOpenSession.key, hiddenCalendarsSession.key, viewSession.key]
 
 export function restoreCalendarSession(prefs: Record<string, unknown>) {
   if (prefs.calendar_enabled === false) return
   hiddenCalendarsSession.restore(prefs)
+  viewSession.restore(prefs)
   panelOpenSession.restore(prefs)
   if (ui$.calendarPanelOpen.peek()) openCalendarPanel()
 }
@@ -398,6 +430,53 @@ export function canRescheduleEvent(item: CalendarItem, calendars: SyncedCalendar
   return item.source === 'event' && (!item.calendar || calendarOf(item, calendars)?.writable === true)
 }
 
+/** Whether one occurrence of `item` can be changed or deleted on its own: a
+ * repeating event made by the user (an invitation's dates are its
+ * organizer's). */
+export function hasOwnOccurrences(item: CalendarItem): boolean {
+  return item.source === 'event' && item.recurring && item.occurrence !== undefined
+}
+
+/** For a repeating event, ask whether a change is to this occurrence alone
+ * or the whole series; null when the user backs out. Anything else is the
+ * whole event. */
+export async function askOccurrenceScope(
+  item: CalendarItem,
+  action: 'change' | 'move' | 'delete',
+): Promise<'occurrence' | 'series' | null> {
+  if (!hasOwnOccurrences(item)) return 'series'
+  const choice = await chooseAction({
+    title: t('calendar.scope.title'),
+    message:
+      action === 'delete'
+        ? t('calendar.scope.delete')
+        : action === 'move'
+          ? t('calendar.scope.move')
+          : t('calendar.scope.change'),
+    confirmLabel: t('calendar.scope.this'),
+    alternateLabel: t('calendar.scope.all'),
+    cancelLabel: t('buttons.cancel'),
+  })
+  return choice === 'confirm' ? 'occurrence' : choice === 'alternate' ? 'series' : null
+}
+
+/** Give one occurrence of a repeating event its own times (see
+ * [askOccurrenceScope]). */
+export async function rescheduleOccurrence(item: CalendarItem, start: number) {
+  if (start === item.start || item.occurrence === undefined) return
+  await updateEvent(item.id, {
+    title: item.title,
+    notes: item.notes,
+    location: item.location,
+    start,
+    end: start + (item.end - item.start),
+    all_day: item.all_day,
+    repeat: item.repeat,
+    alerts: item.alerts ?? null,
+    recurrence_id: item.occurrence,
+  })
+}
+
 export async function rescheduleEvent(item: CalendarItem, start: number) {
   if (start === item.start || !canRescheduleEvent(item, calendar$.calendars.peek())) return
   const original: EventInput = {
@@ -409,7 +488,7 @@ export async function rescheduleEvent(item: CalendarItem, start: number) {
     all_day: item.all_day,
     repeat: item.repeat,
     alerts: item.alerts ?? null,
-    occurrence_start: item.recurring ? item.start : undefined,
+    occurrence_start: item.recurring ? (item.occurrence ?? item.start) : undefined,
   }
   await updateEvent(item.id, {
     ...original,
@@ -423,20 +502,25 @@ export async function rescheduleEvent(item: CalendarItem, start: number) {
 /** Delete an event, with an Undo that hands the core back what it removed:
  * an event on this device is otherwise gone for good, and a synced one is
  * deleted on its server at the next sync. */
-export async function deleteEvent(eventId: string) {
+export async function deleteEvent(eventId: string, recurrenceId?: number) {
   let restore: unknown = null
   try {
-    const res = await invoke<{ restore?: unknown }>('calendar.delete', { event_id: eventId })
+    const res = await invoke<{ restore?: unknown }>('calendar.delete', {
+      event_id: eventId,
+      ...(recurrenceId === undefined ? {} : { recurrence_id: recurrenceId }),
+    })
     restore = res?.restore ?? null
   } catch (error) {
     showToast(errorMessage(error, t('calendar.saveFailed')), 'error')
     return
   }
-  clearInviteEvent(eventId)
+  if (recurrenceId === undefined) clearInviteEvent(eventId)
   await loadCalendar()
   if (!restore) return
   showUndoToast(t('calendar.eventDeleted'), () => {
-    void invoke('calendar.restore', { restore }).then(() => loadCalendar())
+    void invoke('calendar.restore', { restore })
+      .then(() => loadCalendar())
+      .catch((error) => showToast(errorMessage(error, t('calendar.saveFailed')), 'error'))
   })
 }
 

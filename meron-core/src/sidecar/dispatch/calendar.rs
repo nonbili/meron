@@ -73,7 +73,20 @@ pub(crate) async fn dispatch(
 
         "calendar.delete" => {
             let event_id = req_str(p, "event_id")?;
-            events::delete_event(&engine.db.lock().unwrap(), &event_id)?
+            // A date named is only ever that date: never the series instead.
+            let recurrence_id = match p.get("recurrence_id") {
+                None | Some(Value::Null) => None,
+                Some(id) => Some(
+                    id.as_i64()
+                        .ok_or_else(|| anyhow::anyhow!("invalid recurrence_id"))?,
+                ),
+            };
+            match recurrence_id {
+                Some(recurrence_id) => {
+                    events::delete_occurrence(&engine.db.lock().unwrap(), &event_id, recurrence_id)?
+                }
+                None => events::delete_event(&engine.db.lock().unwrap(), &event_id)?,
+            }
         }
 
         "invite.addToCalendar" => {

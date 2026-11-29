@@ -2,8 +2,10 @@ import { useValue } from '@legendapp/state/react'
 import { CalendarDays, Check, ChevronLeft, ChevronRight, Minimize2, Plus, Repeat, Settings2, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import {
+  dateValue,
   droppedEventStart,
   firstDayOfWeek,
+  layoutDay,
   monthGrid,
   occursOn,
   sameDay,
@@ -20,8 +22,11 @@ import {
   calendar$,
   calendarColor,
   calendarOf,
+  askOccurrenceScope,
   canRescheduleEvent,
+  hasOwnOccurrences,
   rescheduleEvent,
+  rescheduleOccurrence,
   visibleItems,
   closeCalendar,
   goToToday,
@@ -34,6 +39,7 @@ import {
   shiftMonth,
   shiftWeek,
   type CalendarItem,
+  type CalendarViewMode,
 } from '../../states/calendar'
 import { Button } from '../button/Button'
 import { IconButton } from '../button/IconButton'
@@ -55,9 +61,10 @@ export function CalendarView() {
   const selected = new Date(useValue(calendar$.day))
   const items = useVisibleItems()
   const editor = useValue(calendar$.editor)
-  const [view, setView] = useState<'month' | 'week'>('month')
+  const view = useValue(calendar$.view)
   const drag = useRef<{ item: CalendarItem; day: Date } | null>(null)
   const [dropTarget, setDropTarget] = useState<string | null>(null)
+  const [dragging, setDragging] = useState(false)
   const pending = useRef(new Set<string>())
   const week = view === 'week'
   const [expandedDay, setExpandedDay] = useState<number | null>(null)
@@ -88,6 +95,7 @@ export function CalendarView() {
   const endDrag = () => {
     drag.current = null
     setDropTarget(null)
+    setDragging(false)
   }
 
   const startDrag = (event: DragEvent<HTMLButtonElement>, item: CalendarItem, day: Date) => {
@@ -98,6 +106,8 @@ export function CalendarView() {
     drag.current = { item, day }
     event.dataTransfer.effectAllowed = 'move'
     event.dataTransfer.setData('application/x-meron-calendar-event', item.key)
+    // After the drag has begun: changing the source as it starts can cancel it.
+    setTimeout(() => setDragging(!!drag.current))
   }
 
   const dropProps = (day: Date, hour?: number) => {
@@ -123,6 +133,18 @@ export function CalendarView() {
         if (start === item.start || pending.current.has(item.id)) return
         pending.current.add(item.id)
         try {
+          // A date already moved on its own is dragged as itself: moving the
+          // series from it would leave it behind.
+          if (hasOwnOccurrences(item) && item.start !== item.occurrence) {
+            await rescheduleOccurrence(item, start)
+            return
+          }
+          if (hasOwnOccurrences(item)) {
+            const scope = await askOccurrenceScope(item, 'move')
+            if (scope === 'occurrence') await rescheduleOccurrence(item, start)
+            else if (scope === 'series') await rescheduleEvent(item, start)
+            return
+          }
           if (
             item.recurring &&
             !(await confirmAction({
@@ -142,13 +164,19 @@ export function CalendarView() {
     }
   }
 
-  const renderChip = (item: CalendarItem, day: Date) => (
-    <CalendarChip key={item.key} item={item} onDragStart={(event) => startDrag(event, item, day)} onDragEnd={endDrag} />
+  const renderChip = (item: CalendarItem, day: Date, block = false) => (
+    <CalendarChip
+      key={item.key}
+      item={item}
+      block={block}
+      onDragStart={(event) => startDrag(event, item, day)}
+      onDragEnd={endDrag}
+    />
   )
-  const changeView = (next: 'month' | 'week') => {
+  const changeView = (next: CalendarViewMode) => {
     setExpandedDay(null)
     endDrag()
-    setView(next)
+    calendar$.view.set(next)
   }
 
   return (
@@ -240,6 +268,7 @@ export function CalendarView() {
             renderChip={renderChip}
             dropProps={dropProps}
             dropTarget={dropTarget}
+            dragging={dragging}
           />
         ) : (
           <div className="flex min-w-0 flex-1 flex-col">
@@ -325,6 +354,8 @@ export function CalendarView() {
 
 const WEEK_COLUMNS = 'grid grid-cols-[3.5rem_repeat(7,minmax(0,1fr))]'
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour)
+/** An hour row's height in rem (h-9), which timed events are drawn against. */
+const HOUR_REM = 2.25
 
 function CalendarWeekGrid({
   days,
@@ -333,34 +364,45 @@ function CalendarWeekGrid({
   renderChip,
   dropProps,
   dropTarget,
+  dragging,
 }: {
   days: Date[]
   today: Date
   items: CalendarItem[]
-  renderChip: (item: CalendarItem, day: Date) => React.ReactNode
+  renderChip: (item: CalendarItem, day: Date, block?: boolean) => React.ReactNode
   dropProps: (day: Date, hour?: number) => React.HTMLAttributes<HTMLDivElement>
   dropTarget: string | null
+  /** An event is being dragged: the events let the hour slots under them
+   * take the drop. */
+  dragging: boolean
 }) {
   const { t } = useTranslation()
   const heading = useRef<HTMLDivElement>(null)
   const morning = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const row = morning.current
-    if (row?.parentElement) row.parentElement.scrollTop = row.offsetTop - (heading.current?.offsetHeight ?? 0)
+    const scroller = row?.closest<HTMLElement>('[data-week-scroller]')
+    if (row && scroller) scroller.scrollTop = row.offsetTop - (heading.current?.offsetHeight ?? 0)
   }, [])
 
   const columns = days.map((day) => ({ day, items: items.filter((item) => occursOn(item, day)) }))
   const dateLabel = new Intl.DateTimeFormat([], { weekday: 'short', day: 'numeric' })
   const timeLabel = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit', hour12: false })
-  const cellClass = (day: Date, hour?: number) =>
-    clsx(
-      'flex min-w-0 flex-col gap-0.5 border-b border-r border-border/40 p-1',
-      dropTarget === `${day.getTime()}:${hour ?? ''}` && 'ring-2 ring-inset ring-accent',
+  const dropRing = (day: Date, hour?: number) =>
+    dropTarget === `${day.getTime()}:${hour ?? ''}` && 'ring-2 ring-inset ring-accent'
+  // Clicking an empty slot starts a new event there, as a month day does.
+  const create = (day: Date, hour?: number) => {
+    selectDay(day)
+    calendar$.editor.set(
+      hour === undefined
+        ? { mode: 'new', day: day.getTime(), allDay: true }
+        : { mode: 'new', day: day.getTime(), hour },
     )
+  }
 
   return (
-    <div className="relative min-h-0 min-w-0 flex-1 overflow-auto">
-      <div ref={heading} className="sticky top-0 z-10 bg-chats">
+    <div data-week-scroller className="relative min-h-0 min-w-0 flex-1 overflow-auto">
+      <div ref={heading} className="sticky top-0 z-20 bg-chats">
         <div className={WEEK_COLUMNS}>
           <div className="border-b border-border/40" />
           {days.map((day) => (
@@ -381,35 +423,65 @@ function CalendarWeekGrid({
             {t('invite.allDay')}
           </div>
           {columns.map(({ day, items }) => (
-            <div key={day.getTime()} className={clsx(cellClass(day), 'max-h-24 overflow-y-auto')} {...dropProps(day)}>
+            <div
+              key={day.getTime()}
+              className={clsx(
+                'flex max-h-24 min-h-7 min-w-0 cursor-pointer flex-col gap-0.5 overflow-y-auto border-b border-r border-border/40 p-1 hover:bg-hover/40',
+                dropRing(day),
+              )}
+              title={`${dateLabel.format(day)} ${t('invite.allDay')}`}
+              onClick={() => create(day)}
+              {...dropProps(day)}
+            >
               {items.filter((item) => item.all_day).map((item) => renderChip(item, day))}
             </div>
           ))}
         </div>
       </div>
-      {HOURS.map((hour) => (
-        <div key={hour} ref={hour === 8 ? morning : undefined} className={clsx(WEEK_COLUMNS, 'min-h-9')}>
-          <div className="border-b border-border/40 px-1 py-1 text-center text-[0.6875rem] tabular-nums text-secondary">
-            {timeLabel.format(new Date(2000, 0, 1, hour))}
-          </div>
-          {columns.map(({ day, items }) => (
+      <div className={WEEK_COLUMNS}>
+        <div>
+          {HOURS.map((hour) => (
             <div
-              key={day.getTime()}
-              className={cellClass(day, hour)}
-              title={`${dateLabel.format(day)} ${timeLabel.format(new Date(2000, 0, 1, hour))}`}
-              {...dropProps(day, hour)}
+              key={hour}
+              ref={hour === 8 ? morning : undefined}
+              className="h-9 border-b border-border/40 px-1 py-1 text-center text-[0.6875rem] tabular-nums text-secondary"
             >
-              {items
-                .filter((item) => {
-                  if (item.all_day) return false
-                  const start = new Date(item.start * 1000)
-                  return hour === (sameDay(start, day) ? start.getHours() : 0)
-                })
-                .map((item) => renderChip(item, day))}
+              {timeLabel.format(new Date(2000, 0, 1, hour))}
             </div>
           ))}
         </div>
-      ))}
+        {columns.map(({ day, items }) => (
+          <div
+            key={day.getTime()}
+            data-week-day={dateValue(day)}
+            className="relative min-w-0 border-r border-border/40"
+          >
+            {HOURS.map((hour) => (
+              <div
+                key={hour}
+                className={clsx('h-9 cursor-pointer border-b border-border/40 hover:bg-hover/40', dropRing(day, hour))}
+                title={`${dateLabel.format(day)} ${timeLabel.format(new Date(2000, 0, 1, hour))}`}
+                onClick={() => create(day, hour)}
+                {...dropProps(day, hour)}
+              />
+            ))}
+            {layoutDay(items, day).map(({ item, top, bottom, column, columns }) => (
+              <div
+                key={item.key}
+                className={clsx('absolute z-10 flex p-px', dragging && 'pointer-events-none')}
+                style={{
+                  top: `${(top / 60) * HOUR_REM}rem`,
+                  height: `${((bottom - top) / 60) * HOUR_REM}rem`,
+                  left: `${(column / columns) * 100}%`,
+                  width: `${100 / columns}%`,
+                }}
+              >
+                {renderChip(item, day, true)}
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
     </div>
   )
 }
@@ -466,33 +538,73 @@ export function useVisibleItems(): CalendarItem[] {
 
 function CalendarChip({
   item,
+  block = false,
   onDragStart,
   onDragEnd,
 }: {
   item: CalendarItem
+  /** Drawn as a box filling its span of a week column, rather than a line. */
+  block?: boolean
   onDragStart: (event: DragEvent<HTMLButtonElement>) => void
   onDragEnd: () => void
 }) {
   const { t } = useTranslation()
   const color = useCalendarColor(item)
-  const time = item.all_day
-    ? ''
-    : new Date(item.start * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+  const clock = (at: number) =>
+    new Date(at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+  const time = item.all_day ? '' : clock(item.start)
   const task = item.source === 'task'
   const calendars = useValue(calendar$.calendars)
   const draggable = canRescheduleEvent(item, calendars)
   const title = item.title || t('invite.untitled')
+  const common = {
+    type: 'button' as const,
+    draggable,
+    onDragStart: draggable ? onDragStart : undefined,
+    onDragEnd,
+    title: task ? title : `${title} · ${formatEventRange(item.start, item.end, item.all_day)}`,
+    onClick: (event: React.MouseEvent) => {
+      event.stopPropagation()
+      openCalendarItem(item)
+    },
+  }
+  if (block)
+    return (
+      <button
+        {...common}
+        className={clsx(
+          'flex min-h-0 min-w-0 flex-1 flex-col items-start overflow-hidden rounded border-l-[3px] px-1 py-px text-left text-[0.6875rem] leading-4 cursor-pointer',
+          task
+            ? 'border-emerald-500 bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/25 dark:text-emerald-400'
+            : 'border-accent bg-accent/15 text-primary hover:bg-accent/25',
+          draggable && 'active:cursor-grabbing',
+          item.response === 'tentative' && 'border-y border-r border-dashed bg-transparent',
+        )}
+        style={
+          color && !task
+            ? {
+                borderColor: color,
+                ...(item.response === 'tentative' ? {} : { backgroundColor: withAlpha(color, 0.18) }),
+              }
+            : undefined
+        }
+      >
+        <span className="flex w-full min-w-0 items-center gap-1 font-medium">
+          {task && <Check size={11} className="shrink-0" />}
+          <span className="truncate">{title}</span>
+          {item.recurring && <Repeat size={10} className="shrink-0 text-secondary" />}
+        </span>
+        {!task && (
+          <span className="truncate text-secondary tabular-nums">
+            {time}
+            {item.end > item.start && ` – ${clock(item.end)}`}
+          </span>
+        )}
+      </button>
+    )
   return (
     <button
-      type="button"
-      draggable={draggable}
-      onDragStart={draggable ? onDragStart : undefined}
-      onDragEnd={onDragEnd}
-      title={task ? title : `${title} · ${formatEventRange(item.start, item.end, item.all_day)}`}
-      onClick={(event) => {
-        event.stopPropagation()
-        openCalendarItem(item)
-      }}
+      {...common}
       className={clsx(
         'flex min-w-0 items-center gap-1 rounded px-1 py-px text-left text-[0.6875rem] leading-4 cursor-pointer',
         task

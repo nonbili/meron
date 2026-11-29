@@ -56,6 +56,11 @@ pub struct EventInput {
     /// was opened on: `start`/`end` are then that occurrence's new times, and
     /// the series moves by the same amount. 0 for the series itself.
     pub occurrence_start: i64,
+    /// Changing one occurrence of a repeating event alone: when its rule
+    /// puts it (the `occurrence` `calendar.events` gives it). `start`/`end`
+    /// and the texts are then that occurrence's own, and the series, its
+    /// repeat and its calendar stay as they are. `None` for the whole series.
+    pub recurrence_id: Option<i64>,
     /// `None` keeps the event's alerts; `Some(None)` follows the app-wide
     /// default; otherwise see [`CalendarEvent::alerts`].
     pub alerts: Option<Option<Vec<i64>>>,
@@ -132,6 +137,12 @@ impl EventInput {
                 .get("occurrence_start")
                 .and_then(Value::as_i64)
                 .unwrap_or(0),
+            // Named but not a number: kept as one no series has, so the
+            // update is refused rather than widened to the whole series.
+            recurrence_id: match params.get("recurrence_id") {
+                None | Some(Value::Null) => None,
+                Some(id) => Some(id.as_i64().unwrap_or(i64::MIN)),
+            },
             alerts: params.get("alerts").map(|alerts| {
                 alerts
                     .as_array()
@@ -255,6 +266,11 @@ fn update_event_in(conn: &Connection, id: &str, input: &EventInput) -> Result<Va
         .as_deref()
         .and_then(|day| NaiveDate::parse_from_str(day, "%Y-%m-%d").ok());
     let mut event = store::event(conn, id)?.ok_or_else(|| anyhow!("no such event: {id}"))?;
+    // One date asked for is never widened to the series, even one that has
+    // stopped repeating meanwhile: that is refused instead.
+    if let Some(recurrence_id) = input.recurrence_id {
+        return set_own_occurrence(conn, event, recurrence_id, Some(input));
+    }
     // An editor that says what it opened with (desktop's) shows a repeat as
     // of the start being saved, and moves it with that start itself; so is
     // one chosen in this edit. Otherwise a series' own rule is moved here.
@@ -320,6 +336,17 @@ fn update_event_in(conn: &Connection, id: &str, input: &EventInput) -> Result<Va
         place_rule(&mut event, repeat_from);
         settle_rule(&before, &mut event, rule_as_shown)?;
         event.ics = caldav::ics::patch(&before.ics, &before, &event);
+        // Dates excluded or changed on their own move with the series, and
+        // go with its repeat.
+        if before.recurring && event.recurring {
+            event.ics = recurrence::rebase_exceptions(&event.ics, &before, &event);
+            // Repeating differently: exceptions for dates it no longer has go.
+            if before.rrule != event.rrule {
+                event.ics = recurrence::prune_exceptions(&event);
+            }
+        } else if before.recurring {
+            event.ics = recurrence::without_overrides(&event.ics);
+        }
         if !moving {
             let saved = store::save_event(conn, &event)?;
             if synced {
@@ -372,7 +399,11 @@ fn update_event_in(conn: &Connection, id: &str, input: &EventInput) -> Result<Va
                 }
                 keep_floating_times(&mut event);
                 event.calendar.clear();
-                event.ics.clear();
+                // Its data goes, but for dates excluded or changed on their
+                // own, which this device keeps the way a server does.
+                if !(event.recurring && recurrence::has_exceptions(&event.ics)) {
+                    event.ics.clear();
+                }
             }
         }
         let saved = store::save_event(conn, &event)?;
@@ -642,7 +673,115 @@ pub fn delete_event(conn: &Connection, id: &str) -> Result<Value> {
     }))
 }
 
+/// Remove the one occurrence of a repeating event its rule puts at
+/// `recurrence_id`, leaving the rest of the series. Returns what an undo
+/// hands [`restore_event`] to bring back that date alone.
+pub fn delete_occurrence(conn: &Connection, id: &str, recurrence_id: i64) -> Result<Value> {
+    let tx = conn.unchecked_transaction()?;
+    let event = store::event(&tx, id)?.ok_or_else(|| anyhow!("no such event: {id}"))?;
+    let restore = json!({
+        "occurrence_of": event.id,
+        "recurrence_id": recurrence_id,
+        "ics": event.ics,
+        "calendar": event.calendar,
+    });
+    let mut result = set_own_occurrence(&tx, event, recurrence_id, None)?;
+    tx.commit()?;
+    result["ok"] = json!(true);
+    result["restore"] = restore;
+    Ok(result)
+}
+
+/// Undo [`delete_occurrence`]: the date back as it was, against the series
+/// as it is now, so what changed in it since stays.
+fn restore_occurrence(conn: &Connection, restore: &Value) -> Result<Value> {
+    let id = restore["occurrence_of"].as_str().unwrap_or_default();
+    let recurrence_id = restore["recurrence_id"]
+        .as_i64()
+        .ok_or_else(|| anyhow!("not an occurrence to restore"))?;
+    let tx = conn.unchecked_transaction()?;
+    let mut event = store::event(&tx, id)?.ok_or_else(|| anyhow!("no such event: {id}"))?;
+    let synced = !event.calendar.is_empty();
+    if synced {
+        writable_calendar(&tx, &event.calendar)?;
+    }
+    if event.ics.is_empty() {
+        // Nothing excluded any more (moved to this device without it).
+        return Ok(json!({ "event": event_json(&event) }));
+    }
+    let before = restore["ics"].as_str().unwrap_or_default();
+    event.ics = recurrence::restore_occurrence(&event.ics, before, recurrence_id)?;
+    let saved = store::save_event(&tx, &event)?;
+    if synced {
+        caldav::store::mark_changed(&tx, &saved.id)?;
+    }
+    tx.commit()?;
+    Ok(json!({ "event": event_json(&saved) }))
+}
+
+/// One occurrence of a repeating event the user made, changed (`input`) or
+/// removed (`None`) on its own: an override VEVENT, or an EXDATE, in the
+/// series' calendar data, which a synced calendar's server gets as it is.
+/// A series kept only on this device is given that data now; from then on it
+/// is read from it, as one brought from a server is.
+fn set_own_occurrence(
+    conn: &Connection,
+    mut event: CalendarEvent,
+    recurrence_id: i64,
+    input: Option<&EventInput>,
+) -> Result<Value> {
+    if !event.recurring {
+        return Err(anyhow!("this event does not repeat"));
+    }
+    // An invitation's dates are the organizer's to change.
+    if !event.invite_uid.is_empty() {
+        return Err(anyhow!(
+            "an invitation's dates are its organizer's to change"
+        ));
+    }
+    if !recurrence::names_occurrence(&event, recurrence_id) {
+        return Err(anyhow!(
+            "this date is no longer in the series; it may have changed elsewhere"
+        ));
+    }
+    let synced = !event.calendar.is_empty();
+    if synced {
+        writable_calendar(conn, &event.calendar)?;
+    }
+    if event.ics.is_empty() {
+        event.ics = caldav::ics::new_ics(&event, &event.id);
+    }
+    let change = input.map(|input| recurrence::OwnOccurrence {
+        title: &input.title,
+        notes: &input.notes,
+        location: &input.location,
+        start: if input.all_day {
+            input.start.div_euclid(DAY) * DAY
+        } else {
+            input.start
+        },
+        end: if input.all_day {
+            (input.end.max(input.start) + DAY - 1).div_euclid(DAY) * DAY
+        } else {
+            input.end
+        },
+        all_day: input.all_day,
+    });
+    if change.as_ref().is_some_and(|change| change.start <= 0) {
+        return Err(anyhow!("an event needs a start"));
+    }
+    event.ics = recurrence::set_occurrence(&event.ics, recurrence_id, event.all_day, change)?;
+    let saved = store::save_event(conn, &event)?;
+    if synced {
+        caldav::store::mark_changed(conn, &saved.id)?;
+    }
+    Ok(json!({ "event": event_json(&saved) }))
+}
+
 pub fn restore_event(conn: &Connection, restore: &Value) -> Result<Value> {
+    if restore.get("occurrence_of").is_some() {
+        return restore_occurrence(conn, restore);
+    }
     let event: CalendarEvent = serde_json::from_value(restore.clone())
         .map_err(|err| anyhow!("not an event to restore: {err}"))?;
     if event.id.is_empty() {
@@ -782,6 +921,13 @@ pub fn events_payload(conn: &Connection, from: i64, to: i64, include_tasks: bool
             }
             if let Some(location) = occurrence.location {
                 item["location"] = json!(location);
+            }
+            if let Some(notes) = occurrence.notes {
+                item["notes"] = json!(notes);
+            }
+            if event.recurring {
+                // What changing or removing this occurrence alone names it by.
+                item["occurrence"] = json!(occurrence.recurrence_id);
             }
             if let Some(response) = occurrence.response {
                 item["response"] = json!(response);

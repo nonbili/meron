@@ -562,6 +562,32 @@ fn synced_repeat_rules_are_read_again_once_the_editor_can_say_them() {
         "skipped",
         &ics("FREQ=WEEKLY", "EXDATE:20261012T090000Z\r\n"),
     );
+    insert("added", &ics("FREQ=WEEKLY", "RDATE:20261013T090000Z\r\n"));
+    // Imported onto this device from a file: filled in, never taken away.
+    for (id, rrule, ics) in [
+        (
+            "imported",
+            "",
+            ics("FREQ=WEEKLY", "EXDATE:20261012T090000Z\r\n"),
+        ),
+        (
+            "imported-added",
+            "",
+            ics("FREQ=WEEKLY", "RDATE:20261013T090000Z\r\n"),
+        ),
+        (
+            "imported-own",
+            "daily",
+            ics("FREQ=WEEKLY", "RDATE:20261013T090000Z\r\n"),
+        ),
+    ] {
+        conn.execute(
+            "INSERT INTO events (id, start_at, end_at, recurring, rrule, calendar, ics)
+             VALUES (?1, 0, 0, 1, ?2, '', ?3)",
+            params![id, rrule, ics],
+        )
+        .unwrap();
+    }
     // Taken on as `weekly` before the editor left a zone only its object
     // defines to the server.
     conn.execute(
@@ -585,8 +611,13 @@ fn synced_repeat_rules_are_read_again_once_the_editor_can_say_them() {
     db::meta_set(&conn, "synced_rules_version", "0").unwrap();
     db::reread_synced_repeat_rules(&conn).unwrap();
     assert_eq!(rule("sayable"), "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE");
-    // Skipped dates are still the server's to keep.
-    assert_eq!(rule("skipped"), "");
+    // Skipped dates stay beside a rule the editor can say; added ones are
+    // still the server's to keep.
+    assert_eq!(rule("skipped"), "weekly");
+    assert_eq!(rule("added"), "");
+    assert_eq!(rule("imported"), "weekly");
+    assert_eq!(rule("imported-added"), "");
+    assert_eq!(rule("imported-own"), "daily");
     // And one it no longer takes on goes back to the server.
     assert_eq!(rule("own-zone"), "");
 

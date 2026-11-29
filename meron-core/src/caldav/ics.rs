@@ -19,11 +19,12 @@ pub fn event_from_ics(ics: &str) -> Option<CalendarEvent> {
     let invite = crate::calendar::parse_invite(ics)?;
     let lines = unfold(ics);
     let master = master_event(&lines);
-    // The editor's repeats say a rule and nothing else: a series with dates
-    // added, skipped or moved is one only its server can keep.
-    let has_exceptions = master.is_some_and(|(start, end)| {
-        top_level(&lines, start, end).any(|l| matches!(name_of(l).as_str(), "EXDATE" | "RDATE"))
-    }) || lines.iter().any(|l| name_of(l) == "RECURRENCE-ID");
+    // The editor's repeats say a rule: a series with dates added to it is
+    // one only its server can keep. Dates skipped or changed on their own
+    // stay beside the rule in this data, kept through edits and moves (see
+    // `calendar::events`), as the editor's own single-date changes are.
+    let has_exceptions = master
+        .is_some_and(|(start, end)| top_level(&lines, start, end).any(|l| name_of(l) == "RDATE"));
     let dtstart = master
         .and_then(|(start, end)| top_level(&lines, start, end).find(|l| name_of(l) == "DTSTART"));
     // A repeat keeps its wall-clock time in the zone DTSTART names, when that
@@ -746,8 +747,8 @@ mod tests {
         let ics = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:r\r\nRECURRENCE-ID:20261127T090000Z\r\nDTSTART:20261127T110000Z\r\nDTEND:20261127T120000Z\r\nSUMMARY:Moved\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:r\r\nDTSTART:20261120T090000Z\r\nDTEND:20261120T100000Z\r\nRRULE:FREQ=WEEKLY;COUNT=4\r\nSUMMARY:Weekly\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
         let before = event_from_ics(ics).unwrap();
         assert!(before.recurring);
-        // COUNT is more than the editor can say, so it shows no simple repeat.
-        assert_eq!(before.rrule, "");
+        // A moved date stays beside the rule, which the editor can say.
+        assert_eq!(before.rrule, "FREQ=WEEKLY;COUNT=4");
         let after = CalendarEvent {
             title: "Standup".into(),
             ..before.clone()
@@ -824,11 +825,13 @@ mod tests {
     }
 
     #[test]
-    fn a_weekly_series_with_exceptions_is_not_simple() {
+    fn a_weekly_series_with_added_dates_is_not_simple() {
         let skipped = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:x\r\nDTSTART:20261005T090000Z\r\nDTEND:20261005T100000Z\r\nRRULE:FREQ=WEEKLY\r\nEXDATE:20261012T090000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
-        assert_eq!(event_from_ics(skipped).unwrap().rrule, "");
-        let plain = skipped.replace("EXDATE:20261012T090000Z\r\n", "");
-        assert_eq!(event_from_ics(&plain).unwrap().rrule, "weekly");
+        // A skipped date stays beside the rule.
+        assert_eq!(event_from_ics(skipped).unwrap().rrule, "weekly");
+        // One added is the server's to keep.
+        let added = skipped.replace("EXDATE:", "RDATE:");
+        assert_eq!(event_from_ics(&added).unwrap().rrule, "");
     }
 
     #[test]

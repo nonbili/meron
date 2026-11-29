@@ -28,6 +28,10 @@ pub(super) struct Occurrence {
     pub(super) all_day: Option<bool>,
     pub(super) title: Option<String>,
     pub(super) location: Option<String>,
+    pub(super) notes: Option<String>,
+    /// When the series' own rule puts it, before any override moved it: the
+    /// RECURRENCE-ID one occurrence is changed or removed by on its own.
+    pub(super) recurrence_id: i64,
     /// The user's answer about this occurrence alone, when it differs from
     /// the event's (see [`OCCURRENCE_RESPONSE`]).
     pub(super) response: Option<String>,
@@ -106,6 +110,8 @@ pub(super) fn occurrences(
                 all_day: None,
                 title: None,
                 location: None,
+                notes: None,
+                recurrence_id: event.start_at,
                 response: None,
             })
             .into_iter()
@@ -249,11 +255,11 @@ pub(super) fn occurrences(
             {
                 return None;
             }
+            // Present on an override, even empty, it is the occurrence's own:
+            // notes cleared for one date stay cleared.
             let own = |prop: ICalendarProperty| {
-                component
-                    .is_recurrence_override()
+                (component.is_recurrence_override() && component.has_property(&prop))
                     .then(|| calendar::text_of(component, prop))
-                    .filter(|text| !text.is_empty())
             };
             Some(Occurrence {
                 start,
@@ -264,6 +270,8 @@ pub(super) fn occurrences(
                     .filter(|all_day| *all_day != event.all_day),
                 title: own(ICalendarProperty::Summary),
                 location: own(ICalendarProperty::Location),
+                notes: own(ICalendarProperty::Description),
+                recurrence_id: original,
                 response: own(ICalendarProperty::Other(OCCURRENCE_RESPONSE.to_string())),
             })
         })
@@ -575,6 +583,530 @@ pub(super) fn without_occurrence(
     Ok(series.to_string())
 }
 
+/// Whether the series still has an occurrence its rule puts at
+/// `recurrence_id`: one shown, or one changed on its own. A date from before
+/// a sync moved the series, or one already removed, is not.
+pub(super) fn names_occurrence(event: &CalendarEvent, recurrence_id: i64) -> bool {
+    let changed = calendar::parse_ical(&event.ics).is_some_and(|ical| {
+        overrides(&ical)
+            .any(|component| recurrence_instant(&ical, component) == Some(recurrence_id))
+    });
+    changed
+        || occurrences(
+            event,
+            recurrence_id.saturating_sub(DAY),
+            recurrence_id.saturating_add(DAY),
+            &std::collections::HashSet::new(),
+        )
+        .iter()
+        .any(|occurrence| occurrence.recurrence_id == recurrence_id)
+}
+
+/// What one occurrence of a series made by the user becomes on its own.
+pub(super) struct OwnOccurrence<'a> {
+    pub(super) title: &'a str,
+    pub(super) notes: &'a str,
+    pub(super) location: &'a str,
+    pub(super) start: i64,
+    pub(super) end: i64,
+    pub(super) all_day: bool,
+}
+
+/// `series_ics` with the occurrence the rule puts at `recurrence_id` changed
+/// on its own (an override VEVENT), or, without a `change`, left out (an
+/// EXDATE). An earlier change to the same occurrence gives way. The override
+/// names its times as UTC instants (or dates), which every reader places
+/// the same, whatever zone the series repeats in.
+pub(super) fn set_occurrence(
+    series_ics: &str,
+    recurrence_id: i64,
+    series_all_day: bool,
+    change: Option<OwnOccurrence>,
+) -> Result<String> {
+    use calcard::icalendar::{ICalendarComponent, ICalendarEntry};
+    let mut series =
+        calendar::parse_ical(series_ics).ok_or_else(|| anyhow!("stored event is not iCalendar"))?;
+    let master = master_index(&series).ok_or_else(|| anyhow!("stored event has no series"))?;
+    let earlier_index = series.components.iter().position(|component| {
+        component.component_type == ICalendarComponentType::VEvent
+            && component.is_recurrence_override()
+            && recurrence_instant(&series, component) == Some(recurrence_id)
+    });
+    let earlier = earlier_index.map(|index| series.components[index].clone());
+    // A server's change to a date "and all that follow" governs the dates
+    // from it on: none of them is one this date alone can replace.
+    let ranged = |component: &calcard::icalendar::ICalendarComponent| {
+        component
+            .property(&ICalendarProperty::RecurrenceId)
+            .and_then(|rid| rid.parameter(&calcard::icalendar::ICalendarParameterName::Range))
+            .is_some_and(|range| {
+                matches!(
+                    range,
+                    calcard::icalendar::ICalendarParameterValue::Bool(true)
+                )
+            })
+    };
+    if overrides(&series).any(|component| {
+        ranged(component)
+            && recurrence_instant(&series, component).is_some_and(|from| from <= recurrence_id)
+    }) {
+        return Err(anyhow!(
+            "this date changes the ones that follow it too; change the whole series instead"
+        ));
+    }
+    let series_text =
+        |name: &ICalendarProperty| calendar::text_of(&series.components[master], name.clone());
+    let inherited: Vec<(ICalendarProperty, String)> = [
+        ICalendarProperty::Summary,
+        ICalendarProperty::Description,
+        ICalendarProperty::Location,
+    ]
+    .into_iter()
+    .map(|name| {
+        let text = series_text(&name);
+        (name, text)
+    })
+    .collect();
+    remove_exdate(&mut series, recurrence_id);
+    if change.is_none() {
+        remove_overrides(&mut series, recurrence_id);
+    }
+    let entry = |name: ICalendarProperty, value: ICalendarValue| ICalendarEntry {
+        name,
+        params: vec![],
+        values: vec![value],
+    };
+    // A date is written VALUE=DATE, or it reads as midnight in no zone.
+    let at = |name: ICalendarProperty, at: i64, all_day: bool| ICalendarEntry {
+        name,
+        params: if all_day {
+            vec![calcard::icalendar::ICalendarParameter::value(
+                calcard::icalendar::ICalendarValueType::Date,
+            )]
+        } else {
+            vec![]
+        },
+        values: vec![ICalendarValue::PartialDateTime(Box::new(if all_day {
+            PartialDateTime::from_date_timestamp(at)
+        } else {
+            PartialDateTime::from_utc_timestamp(at)
+        }))],
+    };
+    let Some(change) = change else {
+        add_exdate(
+            &mut series,
+            at(ICalendarProperty::Exdate, recurrence_id, series_all_day),
+        )?;
+        return Ok(series.to_string());
+    };
+    let end = if change.all_day {
+        change.end.max(change.start + DAY)
+    } else {
+        change.end.max(change.start)
+    };
+    // What this edit says of the date: its times, and each field that is
+    // its own once it differs from the series' (cleared included, written
+    // empty) or already was. One left as the series has it follows the
+    // series, renamed later or not.
+    let mut edited = vec![
+        at(ICalendarProperty::Dtstart, change.start, change.all_day),
+        at(ICalendarProperty::Dtend, end, change.all_day),
+        at(
+            ICalendarProperty::Dtstamp,
+            chrono::Utc::now().timestamp(),
+            false,
+        ),
+    ];
+    for ((name, series), text) in
+        inherited
+            .into_iter()
+            .zip([change.title, change.notes, change.location])
+    {
+        let text = text.trim();
+        let own = earlier
+            .as_ref()
+            .is_some_and(|component| component.has_property(&name));
+        if own || text != series.trim() {
+            edited.push(entry(name, ICalendarValue::Text(text.to_string())));
+        }
+    }
+    // Changed before (by a server, say): that change is kept, attendees,
+    // alarms and all, with only what this edit says replaced.
+    if let Some(index) = earlier_index {
+        let component = &mut series.components[index];
+        component.entries.retain(|entry| {
+            !matches!(
+                entry.name,
+                ICalendarProperty::Dtstart
+                    | ICalendarProperty::Dtend
+                    | ICalendarProperty::Duration
+                    | ICalendarProperty::Dtstamp
+                    | ICalendarProperty::Summary
+                    | ICalendarProperty::Description
+                    | ICalendarProperty::Location
+            )
+        });
+        component.entries.extend(edited);
+        return Ok(series.to_string());
+    }
+    // Its series' UID, and SEQUENCE, which calcard pairs the two by.
+    let mut entries: Vec<ICalendarEntry> = series.components[master]
+        .entries
+        .iter()
+        .filter(|entry| {
+            matches!(
+                entry.name,
+                ICalendarProperty::Uid | ICalendarProperty::Sequence
+            )
+        })
+        .cloned()
+        .collect();
+    entries.push(at(
+        ICalendarProperty::RecurrenceId,
+        recurrence_id,
+        series_all_day,
+    ));
+    entries.extend(edited);
+    push_component(
+        &mut series,
+        ICalendarComponent {
+            component_type: ICalendarComponentType::VEvent,
+            entries,
+            component_ids: vec![],
+        },
+    );
+    Ok(series.to_string())
+}
+
+/// `current_ics` with the occurrence at `recurrence_id` back as `before_ics`
+/// had it: no longer excluded, and its own change, if it had one, restored.
+/// The rest of the series stays as it is now, whatever changed since.
+pub(super) fn restore_occurrence(
+    current_ics: &str,
+    before_ics: &str,
+    recurrence_id: i64,
+) -> Result<String> {
+    let mut series = calendar::parse_ical(current_ics)
+        .ok_or_else(|| anyhow!("stored event is not iCalendar"))?;
+    // The series moved since, taking the date with it: not this one any more.
+    if !exdates(&series).contains(&recurrence_id) {
+        return Err(anyhow!("this date can no longer be brought back"));
+    }
+    remove_exdate(&mut series, recurrence_id);
+    remove_overrides(&mut series, recurrence_id);
+    if let Some(before) = calendar::parse_ical(before_ics) {
+        if let Some(own) = before.components.iter().position(|component| {
+            component.component_type == ICalendarComponentType::VEvent
+                && component.is_recurrence_override()
+                && recurrence_instant(&before, component) == Some(recurrence_id)
+        }) {
+            // Its alarms with it.
+            let id = copy_subtree(&before, own, &mut series);
+            if let Some(calendar) = series
+                .components
+                .iter_mut()
+                .find(|component| component.component_type == ICalendarComponentType::VCalendar)
+            {
+                calendar.component_ids.push(id);
+            }
+        }
+    }
+    Ok(series.to_string())
+}
+
+/// Copy `from`'s component at `index`, its children with it, into `into`;
+/// returns the copy's id there.
+fn copy_subtree(
+    from: &calcard::icalendar::ICalendar,
+    index: usize,
+    into: &mut calcard::icalendar::ICalendar,
+) -> u32 {
+    let component = &from.components[index];
+    let children: Vec<u32> = component
+        .component_ids
+        .iter()
+        .filter(|child| (**child as usize) < from.components.len())
+        .map(|child| copy_subtree(from, *child as usize, into))
+        .collect();
+    let id = into.components.len() as u32;
+    into.components
+        .push(calcard::icalendar::ICalendarComponent {
+            component_ids: children,
+            ..component.clone()
+        });
+    id
+}
+
+/// `ics` without the occurrences changed on their own: an event that stops
+/// repeating has none, and must not find them again if it repeats later.
+pub(super) fn without_overrides(ics: &str) -> String {
+    let Some(mut series) = calendar::parse_ical(ics) else {
+        return ics.to_string();
+    };
+    let stale: Vec<u32> = series
+        .components
+        .iter()
+        .enumerate()
+        .filter(|(_, component)| {
+            component.component_type == ICalendarComponentType::VEvent
+                && component.is_recurrence_override()
+        })
+        .map(|(index, _)| index as u32)
+        .collect();
+    if stale.is_empty() {
+        return ics.to_string();
+    }
+    series.remove_component_ids(&stale);
+    series.to_string()
+}
+
+/// Whether `ics` changes or leaves out any single occurrence of its series.
+pub(super) fn has_exceptions(ics: &str) -> bool {
+    calendar::parse_ical(ics)
+        .is_some_and(|ical| overrides(&ical).next().is_some() || !exdates(&ical).is_empty())
+}
+
+/// `ics`, whose series moved from `before`'s start to `after`'s, with each
+/// excluded date and each changed occurrence's RECURRENCE-ID moved along by
+/// the same wall-clock (or, all-day, date) step in the series' zone, so they
+/// still name the occurrences they were made for; a series made all-day, or
+/// timed, has them named that way. A change that kept its date's time (its
+/// text changed, say) moves with it; one moved on its own stays where the
+/// user put it.
+pub(super) fn rebase_exceptions(
+    ics: &str,
+    before: &CalendarEvent,
+    after: &CalendarEvent,
+) -> String {
+    if before.all_day == after.all_day && before.start_at == after.start_at {
+        return ics.to_string();
+    }
+    let Some(mut series) = calendar::parse_ical(ics) else {
+        return ics.to_string();
+    };
+    let zone = |event: &CalendarEvent| {
+        if event.all_day {
+            Tz::UTC
+        } else {
+            rule_tz(event)
+        }
+    };
+    let (from_tz, to_tz) = (zone(before), zone(after));
+    let local = |tz: &Tz, at: i64| tz.timestamp_opt(at, 0).single().map(|t| t.naive_local());
+    let (Some(from), Some(to)) = (
+        local(&from_tz, before.start_at),
+        local(&to_tz, after.start_at),
+    ) else {
+        return ics.to_string();
+    };
+    let same_kind = before.all_day == after.all_day;
+    // Where the slot an exception names lands in the moved series.
+    let shift = |at: i64| -> Option<i64> {
+        let old = local(&from_tz, at)?;
+        let moved = if same_kind {
+            old + (to - from)
+        } else {
+            let date = old.date() + (to.date() - from.date());
+            date.and_time(if after.all_day {
+                chrono::NaiveTime::MIN
+            } else {
+                to.time()
+            })
+        };
+        Some(to_tz.from_local_datetime(&moved).earliest()?.timestamp())
+    };
+    let all_day = after.all_day;
+    let entry_at =
+        |name: ICalendarProperty, at: i64, params: &[calcard::icalendar::ICalendarParameter]| {
+            let mut params: Vec<_> = params
+                .iter()
+                .filter(|param| {
+                    param.name != calcard::icalendar::ICalendarParameterName::Tzid
+                        && param.name != calcard::icalendar::ICalendarParameterName::Value
+                })
+                .cloned()
+                .collect();
+            if all_day {
+                params.push(calcard::icalendar::ICalendarParameter::value(
+                    calcard::icalendar::ICalendarValueType::Date,
+                ));
+            }
+            calcard::icalendar::ICalendarEntry {
+                name,
+                params,
+                values: vec![ICalendarValue::PartialDateTime(Box::new(if all_day {
+                    PartialDateTime::from_date_timestamp(at)
+                } else {
+                    PartialDateTime::from_utc_timestamp(at)
+                }))],
+            }
+        };
+    let mut changed = false;
+    for index in 0..series.components.len() {
+        let component = &series.components[index];
+        if component.component_type != ICalendarComponentType::VEvent {
+            continue;
+        }
+        let mut entries = component.entries.clone();
+        if component.is_recurrence_override() {
+            let Some(rid) = recurrence_instant(&series, component) else {
+                continue;
+            };
+            let Some(moved) = shift(rid) else { continue };
+            // Kept its date's time: it goes along, its own length kept
+            // (the series' when it changes kind).
+            let kept_time = override_bounds(&series, component)
+                .filter(|(start, _, own_all_day)| *start == rid && *own_all_day == before.all_day);
+            for entry in entries.iter_mut() {
+                if entry.name == ICalendarProperty::RecurrenceId {
+                    *entry = entry_at(ICalendarProperty::RecurrenceId, moved, &entry.params);
+                }
+            }
+            if let Some((start, end, _)) = kept_time {
+                let length = if same_kind {
+                    end - start
+                } else {
+                    after.end_at - after.start_at
+                };
+                entries.retain(|entry| {
+                    !matches!(
+                        entry.name,
+                        ICalendarProperty::Dtstart
+                            | ICalendarProperty::Dtend
+                            | ICalendarProperty::Duration
+                    )
+                });
+                entries.push(entry_at(ICalendarProperty::Dtstart, moved, &[]));
+                entries.push(entry_at(
+                    ICalendarProperty::Dtend,
+                    moved + length.max(0),
+                    &[],
+                ));
+            }
+            changed = true;
+        } else {
+            for entry in entries.iter_mut() {
+                if entry.name != ICalendarProperty::Exdate {
+                    continue;
+                }
+                let moved: Option<Vec<i64>> = entry
+                    .values
+                    .iter()
+                    .map(|v| value_instant(&series, entry, v).and_then(shift))
+                    .collect();
+                if let Some(moved) = moved {
+                    let mut rewritten = entry_at(ICalendarProperty::Exdate, 0, &entry.params);
+                    rewritten.values = moved
+                        .into_iter()
+                        .map(|at| {
+                            ICalendarValue::PartialDateTime(Box::new(if all_day {
+                                PartialDateTime::from_date_timestamp(at)
+                            } else {
+                                PartialDateTime::from_utc_timestamp(at)
+                            }))
+                        })
+                        .collect();
+                    *entry = rewritten;
+                    changed = true;
+                }
+            }
+        }
+        series.components[index].entries = entries;
+    }
+    if changed {
+        series.to_string()
+    } else {
+        ics.to_string()
+    }
+}
+
+/// `ics` without the exceptions that name a date the series' rule no longer
+/// gives (it repeats differently now): an override left so would show as an
+/// event of its own, an exclusion would do nothing.
+pub(super) fn prune_exceptions(event: &CalendarEvent) -> String {
+    let Some(mut series) = calendar::parse_ical(&event.ics) else {
+        return event.ics.clone();
+    };
+    let Some(master) = master_index(&series) else {
+        return event.ics.clone();
+    };
+    // The rule's own dates: the series without any exception.
+    let mut bare = series.clone();
+    bare.components[master]
+        .entries
+        .retain(|entry| entry.name != ICalendarProperty::Exdate);
+    let overridden: Vec<u32> = bare
+        .components
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| {
+            c.component_type == ICalendarComponentType::VEvent && c.is_recurrence_override()
+        })
+        .map(|(index, _)| index as u32)
+        .collect();
+    bare.remove_component_ids(&overridden);
+    let bare_event = CalendarEvent {
+        ics: bare.to_string(),
+        ..event.clone()
+    };
+    // Expanded once, over the span the exceptions name.
+    let named: Vec<i64> = overrides(&series)
+        .filter_map(|component| recurrence_instant(&series, component))
+        .chain(exdates(&series))
+        .collect();
+    let (Some(&first), Some(&last)) = (named.iter().min(), named.iter().max()) else {
+        return event.ics.clone();
+    };
+    let given: std::collections::HashSet<i64> = occurrences(
+        &bare_event,
+        first.saturating_sub(DAY),
+        last.saturating_add(DAY),
+        &std::collections::HashSet::new(),
+    )
+    .into_iter()
+    .map(|occurrence| occurrence.recurrence_id)
+    .collect();
+    let gives = |at: i64| given.contains(&at);
+    let stale: Vec<u32> = series
+        .components
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| {
+            c.component_type == ICalendarComponentType::VEvent && c.is_recurrence_override()
+        })
+        .filter(|(_, c)| recurrence_instant(&series, c).is_some_and(|rid| !gives(rid)))
+        .map(|(index, _)| index as u32)
+        .collect();
+    let gone: Vec<i64> = exdates(&series)
+        .into_iter()
+        .filter(|at| !gives(*at))
+        .collect();
+    if stale.is_empty() && gone.is_empty() {
+        return event.ics.clone();
+    }
+    for at in gone {
+        remove_exdate(&mut series, at);
+    }
+    series.remove_component_ids(&stale);
+    series.to_string()
+}
+
+/// Add a top-level component to `series`, inside its VCALENDAR.
+fn push_component(
+    series: &mut calcard::icalendar::ICalendar,
+    component: calcard::icalendar::ICalendarComponent,
+) {
+    let id = series.components.len() as u32;
+    series.components.push(component);
+    if let Some(calendar) = series
+        .components
+        .iter_mut()
+        .find(|component| component.component_type == ICalendarComponentType::VCalendar)
+    {
+        calendar.component_ids.push(id);
+    }
+}
+
 /// An organizer's series calendar with each override at the series' own
 /// SEQUENCE, which calcard needs to pair them (see [`put_override`]).
 pub(super) fn with_series_sequence(ics: &str) -> Result<String> {
@@ -829,15 +1361,7 @@ fn put_override(
     if let Some(response) = response {
         component.add_property(private, ICalendarValue::Text(response.as_str().to_string()));
     }
-    let id = series.components.len() as u32;
-    series.components.push(component);
-    if let Some(calendar) = series
-        .components
-        .iter_mut()
-        .find(|component| component.component_type == ICalendarComponentType::VCalendar)
-    {
-        calendar.component_ids.push(id);
-    }
+    push_component(series, component);
 }
 
 /// Exclude a date from the series: `entry` names it (a RECURRENCE-ID or an

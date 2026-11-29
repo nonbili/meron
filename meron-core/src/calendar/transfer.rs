@@ -348,7 +348,8 @@ END:VCALENDAR\r
 
         let stored = store::all_events(&conn).unwrap();
         let series = &stored[0];
-        assert!(series.recurring && series.rrule.is_empty());
+        // Its skipped and moved dates stay beside a rule the editor can say.
+        assert!(series.recurring && !series.rrule.is_empty());
         assert!(series.invite_uid.is_empty() && series.response.is_empty());
         assert!(series.calendar.is_empty());
         update_event(
@@ -358,7 +359,7 @@ END:VCALENDAR\r
                 title: "Weekly review".into(),
                 start: series.start_at,
                 end: series.end_at,
-                repeat: CUSTOM_REPEAT.into(),
+                repeat: series.rrule.clone(),
                 ..Default::default()
             },
         )

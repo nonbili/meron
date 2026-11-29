@@ -1037,3 +1037,655 @@ fn a_date_accepted_again_past_a_cut_survives_the_series_being_answered_again() {
     record_invite_event(&conn, "acct", "t", "m", &series, Response::Tentative).unwrap();
     assert_eq!(starts(&conn), vec![week(0), week(2)]);
 }
+
+/// Every event in the first sixty days from [`OCT_1`], with its own fields.
+fn items(conn: &Connection) -> Vec<Value> {
+    events_payload(conn, OCT_1, OCT_1 + 60 * DAY, false).unwrap()["events"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+fn daily_series(conn: &Connection) -> (String, i64) {
+    let first = OCT_1 + 9 * 3600;
+    let created = create_event(
+        conn,
+        &EventInput {
+            repeat: "daily".into(),
+            ..input("Standup", first, first + 900)
+        },
+    )
+    .unwrap();
+    (created["event"]["id"].as_str().unwrap().to_string(), first)
+}
+
+#[test]
+fn one_occurrence_of_a_series_made_here_changes_on_its_own() {
+    let conn = conn();
+    let (id, first) = daily_series(&conn);
+    let second = items(&conn)[1].clone();
+    let rid = second["occurrence"].as_i64().unwrap();
+    // Wall-clock days: a DST change could move the instant by an hour.
+    assert!((rid - (first + DAY)).abs() <= 3600);
+
+    // Moved to the afternoon, an hour long, with its own title and notes.
+    let moved = rid + 5 * 3600;
+    update_event(
+        &conn,
+        &id,
+        &EventInput {
+            notes: "Demo day".into(),
+            repeat: "daily".into(),
+            recurrence_id: Some(rid),
+            ..input("Standup demo", moved, moved + 3600)
+        },
+    )
+    .unwrap();
+    let saved = store::event(&conn, &id).unwrap().unwrap();
+    assert_eq!(saved.start_at, first, "the series stays where it was");
+    assert_eq!(saved.title, "Standup");
+    assert!(saved.recurring);
+
+    let all = items(&conn);
+    assert_eq!(all[0]["start"], first);
+    assert_eq!(all[0]["title"], "Standup");
+    assert_eq!(all[1]["start"], moved);
+    assert_eq!(all[1]["end"], moved + 3600);
+    assert_eq!(all[1]["title"], "Standup demo");
+    assert_eq!(all[1]["notes"], "Demo day");
+    // Still named by when the rule puts it, so it can be changed again.
+    assert_eq!(all[1]["occurrence"], rid);
+    assert_eq!(all[2]["title"], "Standup");
+    assert!(
+        !all.iter().any(|item| item["start"] == rid),
+        "not shown twice"
+    );
+
+    // Changed again: the newer change replaces the first.
+    update_event(
+        &conn,
+        &id,
+        &EventInput {
+            repeat: "daily".into(),
+            recurrence_id: Some(rid),
+            ..input("Standup", rid + 1800, rid + 2700)
+        },
+    )
+    .unwrap();
+    let all = items(&conn);
+    assert_eq!(all[1]["start"], rid + 1800);
+    assert_eq!(all[1]["title"], "Standup");
+    assert_eq!(
+        all.iter().filter(|item| item["occurrence"] == rid).count(),
+        1
+    );
+}
+
+#[test]
+fn one_occurrence_can_be_deleted_and_brought_back() {
+    let conn = conn();
+    let (id, _) = daily_series(&conn);
+    let before = items(&conn);
+    let rid = before[2]["occurrence"].as_i64().unwrap();
+
+    let deleted = delete_occurrence(&conn, &id, rid).unwrap();
+    let after = items(&conn);
+    assert_eq!(after.len(), before.len() - 1);
+    assert!(!after.iter().any(|item| item["occurrence"] == rid));
+    assert!(
+        store::event(&conn, &id).unwrap().is_some(),
+        "the series stays"
+    );
+
+    // Another date changed before the undo keeps its change.
+    let other = before[4]["occurrence"].as_i64().unwrap();
+    update_event(
+        &conn,
+        &id,
+        &EventInput {
+            recurrence_id: Some(other),
+            ..input("Retro", other, other + 900)
+        },
+    )
+    .unwrap();
+
+    restore_event(&conn, &deleted["restore"]).unwrap();
+    let restored = items(&conn);
+    assert_eq!(restored.len(), before.len());
+    assert!(restored.iter().any(|item| item["occurrence"] == rid));
+    let retro = restored
+        .iter()
+        .find(|item| item["occurrence"] == other)
+        .unwrap();
+    assert_eq!(retro["title"], "Retro");
+}
+
+#[test]
+fn a_date_of_a_series_that_stopped_repeating_is_refused() {
+    let conn = conn();
+    let (id, first) = daily_series(&conn);
+    let rid = items(&conn)[1]["occurrence"].as_i64().unwrap();
+    // Made a one-off elsewhere while the editor was open.
+    update_event(&conn, &id, &input("Standup", first, first + 900)).unwrap();
+    let err = update_event(
+        &conn,
+        &id,
+        &EventInput {
+            recurrence_id: Some(rid),
+            ..input("Changed", rid, rid + 900)
+        },
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("does not repeat"), "{err}");
+    assert_eq!(store::event(&conn, &id).unwrap().unwrap().title, "Standup");
+}
+
+#[test]
+fn notes_cleared_for_one_date_stay_cleared() {
+    let conn = conn();
+    let first = OCT_1 + 9 * 3600;
+    let created = create_event(
+        &conn,
+        &EventInput {
+            repeat: "daily".into(),
+            notes: "Agenda".into(),
+            location: "Room 1".into(),
+            ..input("Standup", first, first + 900)
+        },
+    )
+    .unwrap();
+    let id = created["event"]["id"].as_str().unwrap().to_string();
+    let rid = items(&conn)[1]["occurrence"].as_i64().unwrap();
+    update_event(
+        &conn,
+        &id,
+        &EventInput {
+            recurrence_id: Some(rid),
+            ..input("Standup", rid, rid + 900)
+        },
+    )
+    .unwrap();
+    let all = items(&conn);
+    assert_eq!(all[1]["notes"], "");
+    assert_eq!(all[1]["location"], "");
+    assert_eq!(all[2]["notes"], "Agenda");
+}
+
+#[test]
+fn dates_changed_on_their_own_move_with_the_series() {
+    let conn = conn();
+    let (id, first) = daily_series(&conn);
+    let before = items(&conn);
+    let gone = before[1]["occurrence"].as_i64().unwrap();
+    let changed = before[2]["occurrence"].as_i64().unwrap();
+    delete_occurrence(&conn, &id, gone).unwrap();
+    update_event(
+        &conn,
+        &id,
+        &EventInput {
+            recurrence_id: Some(changed),
+            ..input("Demo", changed + 5 * 3600, changed + 6 * 3600)
+        },
+    )
+    .unwrap();
+    // The whole series an hour later.
+    update_event(
+        &conn,
+        &id,
+        &EventInput {
+            repeat: "daily".into(),
+            ..input("Standup", first + 3600, first + 3600 + 900)
+        },
+    )
+    .unwrap();
+    let after = items(&conn);
+    assert!(
+        !after.iter().any(|item| item["occurrence"] == gone + 3600),
+        "the excluded date stays out"
+    );
+    let demo: Vec<_> = after
+        .iter()
+        .filter(|item| item["occurrence"] == changed + 3600)
+        .collect();
+    assert_eq!(demo.len(), 1);
+    assert_eq!(demo[0]["title"], "Demo");
+    assert_eq!(demo[0]["start"], changed + 5 * 3600);
+    assert_eq!(after.len(), before.len() - 1);
+}
+
+#[test]
+fn a_synced_series_moved_here_keeps_its_excluded_dates() {
+    let conn = conn();
+    let id = synced_event(
+        &conn,
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:standup\r\nDTSTART:20261005T090000Z\r\nDTEND:20261005T091500Z\r\nRRULE:FREQ=DAILY;COUNT=5\r\nSUMMARY:Standup\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+    );
+    delete_occurrence(&conn, &id, OCT_1 + 5 * DAY + 9 * 3600).unwrap();
+    assert_eq!(starts(&conn).len(), 4);
+    let event = store::event(&conn, &id).unwrap().unwrap();
+    update_event(
+        &conn,
+        &id,
+        &EventInput {
+            repeat: event.rrule.clone(),
+            calendar: Some(String::new()),
+            ..input("Standup", event.start_at, event.end_at)
+        },
+    )
+    .unwrap();
+    assert!(
+        store::event(&conn, &id)
+            .unwrap()
+            .unwrap()
+            .calendar
+            .is_empty()
+    );
+    assert_eq!(starts(&conn).len(), 4);
+}
+
+#[test]
+fn a_synced_series_sends_its_changed_occurrence() {
+    let conn = conn();
+    let id = synced_event(
+        &conn,
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:standup\r\nDTSTART:20261005T090000Z\r\nDTEND:20261005T091500Z\r\nRRULE:FREQ=DAILY;COUNT=5\r\nSUMMARY:Standup\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+    );
+    let rid = OCT_1 + 5 * DAY + 9 * 3600; // 6 October, 09:00Z
+    update_event(
+        &conn,
+        &id,
+        &EventInput {
+            recurrence_id: Some(rid),
+            ..input("Standup", rid + 3600, rid + 4500)
+        },
+    )
+    .unwrap();
+    let saved = store::event(&conn, &id).unwrap().unwrap();
+    assert!(
+        saved.ics.contains("RECURRENCE-ID:20261006T090000Z"),
+        "{}",
+        saved.ics
+    );
+    assert!(
+        saved.ics.contains("DTSTART:20261006T100000Z"),
+        "{}",
+        saved.ics
+    );
+    let object = crate::caldav::store::object_for_event(&conn, &id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(object.state, crate::caldav::store::CHANGED);
+    assert_eq!(starts(&conn).len(), 5);
+    assert!(starts(&conn).contains(&(rid + 3600)));
+
+    delete_occurrence(&conn, &id, OCT_1 + 6 * DAY + 9 * 3600).unwrap();
+    let saved = store::event(&conn, &id).unwrap().unwrap();
+    assert!(
+        saved.ics.contains("EXDATE:20261007T090000Z"),
+        "{}",
+        saved.ics
+    );
+    assert_eq!(starts(&conn).len(), 4);
+}
+
+#[test]
+fn one_date_of_an_all_day_series_moves_by_dates() {
+    let conn = conn();
+    let created = create_event(
+        &conn,
+        &EventInput {
+            title: "Gym".into(),
+            start: OCT_1,
+            end: OCT_1 + DAY,
+            all_day: true,
+            repeat: "weekly".into(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let id = created["event"]["id"].as_str().unwrap().to_string();
+    let rid = OCT_1 + 7 * DAY;
+    update_event(
+        &conn,
+        &id,
+        &EventInput {
+            title: "Gym".into(),
+            start: rid + DAY,
+            end: rid + 2 * DAY,
+            all_day: true,
+            recurrence_id: Some(rid),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let ics = store::event(&conn, &id).unwrap().unwrap().ics;
+    assert!(ics.contains("RECURRENCE-ID;VALUE=DATE:20261008"), "{ics}");
+    let all = items(&conn);
+    let starts: Vec<i64> = all
+        .iter()
+        .map(|item| item["start"].as_i64().unwrap())
+        .collect();
+    assert_eq!(&starts[..3], &[OCT_1, rid + DAY, OCT_1 + 14 * DAY]);
+    assert_eq!(all[1]["all_day"], true);
+}
+
+#[test]
+fn a_date_the_series_no_longer_has_is_refused() {
+    let conn = conn();
+    let (id, first) = daily_series(&conn);
+    let rid = items(&conn)[1]["occurrence"].as_i64().unwrap();
+    // Moved half an hour later elsewhere while the editor was open.
+    update_event(
+        &conn,
+        &id,
+        &EventInput {
+            repeat: "daily".into(),
+            ..input("Standup", first + 1800, first + 2700)
+        },
+    )
+    .unwrap();
+    assert!(delete_occurrence(&conn, &id, rid).is_err());
+    let malformed = EventInput::from_params(&json!({
+        "title": "Changed", "start": rid, "end": rid + 900, "repeat": "daily", "recurrence_id": "soon",
+    }));
+    assert!(update_event(&conn, &id, &malformed).is_err());
+    assert_eq!(store::event(&conn, &id).unwrap().unwrap().title, "Standup");
+    // Already deleted: not again.
+    let current = items(&conn)[1]["occurrence"].as_i64().unwrap();
+    delete_occurrence(&conn, &id, current).unwrap();
+    assert!(delete_occurrence(&conn, &id, current).is_err());
+}
+
+#[test]
+fn a_date_moved_alone_still_follows_the_series_name() {
+    let conn = conn();
+    let (id, first) = daily_series(&conn);
+    let rid = items(&conn)[1]["occurrence"].as_i64().unwrap();
+    update_event(
+        &conn,
+        &id,
+        &EventInput {
+            recurrence_id: Some(rid),
+            ..input("Standup", rid + 3600, rid + 4500)
+        },
+    )
+    .unwrap();
+    update_event(
+        &conn,
+        &id,
+        &EventInput {
+            repeat: "daily".into(),
+            ..input("Daily sync", first, first + 900)
+        },
+    )
+    .unwrap();
+    let moved = items(&conn)
+        .into_iter()
+        .find(|item| item["occurrence"] == rid)
+        .unwrap();
+    assert_eq!(moved["title"], "Daily sync");
+    assert_eq!(moved["start"], rid + 3600);
+}
+
+#[test]
+fn the_start_of_a_change_to_all_later_dates_is_not_changed_alone() {
+    let conn = conn();
+    let id = synced_event(
+        &conn,
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:standup\r\nDTSTART:20261005T090000Z\r\nDTEND:20261005T091500Z\r\nRRULE:FREQ=DAILY;COUNT=5\r\nSUMMARY:Standup\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:standup\r\nRECURRENCE-ID;RANGE=THISANDFUTURE:20261007T090000Z\r\nDTSTART:20261007T100000Z\r\nDTEND:20261007T101500Z\r\nSUMMARY:Standup\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+    );
+    let rid = OCT_1 + 6 * DAY + 9 * 3600;
+    assert!(delete_occurrence(&conn, &id, rid).is_err());
+}
+
+#[test]
+fn a_date_a_server_changed_keeps_its_own_details_when_moved_again() {
+    let conn = conn();
+    let id = synced_event(
+        &conn,
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:standup\r\nDTSTART:20261005T090000Z\r\nDTEND:20261005T091500Z\r\nRRULE:FREQ=DAILY;COUNT=5\r\nSUMMARY:Standup\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:standup\r\nRECURRENCE-ID:20261007T090000Z\r\nDTSTART:20261007T100000Z\r\nDTEND:20261007T101500Z\r\nSUMMARY:Standup\r\nATTENDEE;CN=Guest:mailto:guest@example.com\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT5M\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+    );
+    let rid = OCT_1 + 6 * DAY + 9 * 3600;
+    update_event(
+        &conn,
+        &id,
+        &EventInput {
+            recurrence_id: Some(rid),
+            ..input("Standup", rid + 2 * 3600, rid + 2 * 3600 + 900)
+        },
+    )
+    .unwrap();
+    let ics = store::event(&conn, &id).unwrap().unwrap().ics;
+    assert!(ics.contains("mailto:guest@example.com"), "{ics}");
+    assert!(ics.contains("TRIGGER:-PT5M"), "{ics}");
+    assert_eq!(ics.matches("RECURRENCE-ID").count(), 1, "{ics}");
+    assert!(starts(&conn).contains(&(rid + 2 * 3600)));
+}
+
+#[test]
+fn undoing_a_deleted_date_the_series_moved_away_from_is_refused() {
+    let conn = conn();
+    let (id, first) = daily_series(&conn);
+    let rid = items(&conn)[1]["occurrence"].as_i64().unwrap();
+    let deleted = delete_occurrence(&conn, &id, rid).unwrap();
+    update_event(
+        &conn,
+        &id,
+        &EventInput {
+            repeat: "daily".into(),
+            ..input("Standup", first + 3600, first + 4500)
+        },
+    )
+    .unwrap();
+    assert!(restore_event(&conn, &deleted["restore"]).is_err());
+}
+
+#[test]
+fn a_series_made_a_one_off_drops_its_changed_dates() {
+    let conn = conn();
+    let (id, first) = daily_series(&conn);
+    let rid = items(&conn)[1]["occurrence"].as_i64().unwrap();
+    update_event(
+        &conn,
+        &id,
+        &EventInput {
+            recurrence_id: Some(rid),
+            ..input("Demo", rid + 3600, rid + 4500)
+        },
+    )
+    .unwrap();
+    update_event(&conn, &id, &input("Standup", first, first + 900)).unwrap();
+    let ics = store::event(&conn, &id).unwrap().unwrap().ics;
+    assert!(!ics.contains("RECURRENCE-ID"), "{ics}");
+    assert_eq!(items(&conn).len(), 1);
+}
+
+#[test]
+fn a_date_renamed_alone_moves_with_the_series() {
+    let conn = conn();
+    let (id, first) = daily_series(&conn);
+    let rid = items(&conn)[1]["occurrence"].as_i64().unwrap();
+    update_event(
+        &conn,
+        &id,
+        &EventInput {
+            recurrence_id: Some(rid),
+            ..input("Demo", rid, rid + 900)
+        },
+    )
+    .unwrap();
+    update_event(
+        &conn,
+        &id,
+        &EventInput {
+            repeat: "daily".into(),
+            ..input("Standup", first + 3600, first + 4500)
+        },
+    )
+    .unwrap();
+    let demo = items(&conn)
+        .into_iter()
+        .find(|item| item["title"] == "Demo")
+        .unwrap();
+    assert_eq!(demo["start"], rid + 3600);
+    assert_eq!(demo["occurrence"], rid + 3600);
+    assert_eq!(items(&conn).iter().filter(|i| i["start"] == rid).count(), 0);
+}
+
+#[test]
+fn a_series_made_all_day_keeps_its_deleted_date_out() {
+    let conn = conn();
+    let (id, first) = daily_series(&conn);
+    let before = items(&conn);
+    let rid = before[2]["occurrence"].as_i64().unwrap();
+    delete_occurrence(&conn, &id, rid).unwrap();
+    let day = first.div_euclid(DAY) * DAY;
+    update_event(
+        &conn,
+        &id,
+        &EventInput {
+            title: "Standup".into(),
+            start: day,
+            end: day + DAY,
+            all_day: true,
+            repeat: "daily".into(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let after = items(&conn);
+    let local_day = |at: i64| {
+        chrono::TimeZone::timestamp_opt(&crate::calendar::local_tz(), at, 0)
+            .unwrap()
+            .date_naive()
+    };
+    let gone = local_day(rid);
+    assert!(
+        !after.iter().any(|item| {
+            chrono::DateTime::from_timestamp(item["start"].as_i64().unwrap(), 0)
+                .unwrap()
+                .date_naive()
+                == gone
+        }),
+        "{after:?}"
+    );
+}
+
+#[test]
+fn changing_the_repeat_drops_dates_it_no_longer_has() {
+    let conn = conn();
+    let (id, first) = daily_series(&conn);
+    let rid = items(&conn)[1]["occurrence"].as_i64().unwrap();
+    update_event(
+        &conn,
+        &id,
+        &EventInput {
+            recurrence_id: Some(rid),
+            ..input("Demo", rid + 3600, rid + 4500)
+        },
+    )
+    .unwrap();
+    update_event(
+        &conn,
+        &id,
+        &EventInput {
+            repeat: "weekly".into(),
+            ..input("Standup", first, first + 900)
+        },
+    )
+    .unwrap();
+    assert!(!items(&conn).iter().any(|item| item["title"] == "Demo"));
+    assert!(
+        !store::event(&conn, &id)
+            .unwrap()
+            .unwrap()
+            .ics
+            .contains("RECURRENCE-ID")
+    );
+}
+
+#[test]
+fn dates_after_a_this_and_future_change_are_not_changed_alone() {
+    let conn = conn();
+    let id = synced_event(
+        &conn,
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:standup\r\nDTSTART:20261005T090000Z\r\nDTEND:20261005T091500Z\r\nRRULE:FREQ=DAILY;COUNT=5\r\nSUMMARY:Standup\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:standup\r\nRECURRENCE-ID;RANGE=THISANDFUTURE:20261007T090000Z\r\nDTSTART:20261007T100000Z\r\nDTEND:20261007T101500Z\r\nSUMMARY:Standup\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+    );
+    assert!(delete_occurrence(&conn, &id, OCT_1 + 7 * DAY + 9 * 3600).is_err());
+    // Before it, still fine.
+    delete_occurrence(&conn, &id, OCT_1 + 4 * DAY + 9 * 3600).unwrap();
+}
+
+#[test]
+fn undoing_a_deleted_date_brings_back_its_alarm() {
+    let conn = conn();
+    let id = synced_event(
+        &conn,
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:standup\r\nDTSTART:20261005T090000Z\r\nDTEND:20261005T091500Z\r\nRRULE:FREQ=DAILY;COUNT=5\r\nSUMMARY:Standup\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:standup\r\nRECURRENCE-ID:20261007T090000Z\r\nDTSTART:20261007T100000Z\r\nDTEND:20261007T101500Z\r\nSUMMARY:Standup\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT5M\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+    );
+    let rid = OCT_1 + 6 * DAY + 9 * 3600;
+    let deleted = delete_occurrence(&conn, &id, rid).unwrap();
+    assert!(
+        !store::event(&conn, &id)
+            .unwrap()
+            .unwrap()
+            .ics
+            .contains("TRIGGER")
+    );
+    restore_event(&conn, &deleted["restore"]).unwrap();
+    let ics = store::event(&conn, &id).unwrap().unwrap().ics;
+    assert!(ics.contains("TRIGGER:-PT5M"), "{ics}");
+    assert!(starts(&conn).contains(&(rid + 3600)));
+}
+
+#[test]
+fn a_synced_series_read_back_with_a_changed_date_keeps_its_repeat() {
+    let conn = conn();
+    let id = synced_event(
+        &conn,
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:standup\r\nDTSTART:20261005T090000Z\r\nDTEND:20261005T091500Z\r\nRRULE:FREQ=DAILY\r\nSUMMARY:Standup\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+    );
+    let rid = OCT_1 + 6 * DAY + 9 * 3600;
+    delete_occurrence(&conn, &id, rid).unwrap();
+    update_event(
+        &conn,
+        &id,
+        &EventInput {
+            recurrence_id: Some(rid + DAY),
+            ..input("Demo", rid + DAY + 3600, rid + DAY + 4500)
+        },
+    )
+    .unwrap();
+    // As the next sync reads it back from its server.
+    let sent = store::event(&conn, &id).unwrap().unwrap().ics;
+    let read_back = crate::caldav::ics::event_from_ics(&sent).unwrap();
+    assert_eq!(read_back.rrule, "daily");
+    store::save_event(
+        &conn,
+        &CalendarEvent {
+            id: id.clone(),
+            calendar: store::event(&conn, &id).unwrap().unwrap().calendar,
+            ..read_back
+        },
+    )
+    .unwrap();
+
+    // Moved to this device, its skipped and changed dates with it.
+    let event = store::event(&conn, &id).unwrap().unwrap();
+    update_event(
+        &conn,
+        &id,
+        &EventInput {
+            repeat: event.rrule.clone(),
+            calendar: Some(String::new()),
+            ..input("Standup", event.start_at, event.end_at)
+        },
+    )
+    .unwrap();
+    let all = items(&conn);
+    assert!(!all.iter().any(|item| item["occurrence"] == rid));
+    assert!(
+        all.iter()
+            .any(|item| item["title"] == "Demo" && item["start"] == rid + DAY + 3600)
+    );
+}

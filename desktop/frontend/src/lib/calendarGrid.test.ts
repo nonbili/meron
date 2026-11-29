@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'bun:test'
-import { droppedEventStart, gridRange, localInstant, monthGrid, occursOn, utcDate, utcDateValue } from './calendarGrid'
+import {
+  droppedEventStart,
+  gridRange,
+  layoutDay,
+  localInstant,
+  monthGrid,
+  occursOn,
+  utcDate,
+  utcDateValue,
+} from './calendarGrid'
 
 describe('monthGrid', () => {
   it('shows six weeks from the week the month starts in', () => {
@@ -59,5 +68,53 @@ describe('droppedEventStart', () => {
     expect(droppedEventStart(event, new Date(2026, 9, 6), new Date(2026, 9, 8), 9)).toBe(
       localInstant('2026-10-08', '07:00'),
     )
+  })
+})
+
+describe('layoutDay', () => {
+  const at = (date: string, time: string) => localInstant(date, time)
+  const event = (id: string, from: string, to: string, date = '2026-10-05', endDate = date) => ({
+    id,
+    start: at(date, from),
+    end: at(endDate, to),
+    all_day: false,
+  })
+  const day = new Date(2026, 9, 5)
+  const placed = (items: ReturnType<typeof event>[]) =>
+    Object.fromEntries(
+      layoutDay(items, day).map((slot) => [slot.item.id, [slot.top, slot.bottom, slot.column, slot.columns]]),
+    )
+
+  it('spans each item from its start to its end', () => {
+    expect(placed([event('a', '09:15', '11:45')])).toEqual({ a: [555, 705, 0, 1] })
+  })
+
+  it('cuts an overnight item at the edges of the day and leaves all-day ones out', () => {
+    const items = [
+      event('late', '22:00', '02:00', '2026-10-05', '2026-10-06'),
+      event('early', '23:00', '07:30', '2026-10-04', '2026-10-05'),
+      { id: 'all', start: utcDate('2026-10-05'), end: utcDate('2026-10-06'), all_day: true },
+    ]
+    expect(placed(items)).toEqual({ early: [0, 450, 0, 1], late: [1320, 1440, 0, 1] })
+  })
+
+  it('gives a brief item room for its title', () => {
+    expect(placed([event('a', '10:00', '10:00')])).toEqual({ a: [600, 630, 0, 1] })
+    expect(placed([event('b', '23:59', '23:59')])).toEqual({ b: [1410, 1440, 0, 1] })
+  })
+
+  it('shares the width among overlapping items only', () => {
+    const items = [
+      event('a', '09:00', '11:00'),
+      event('b', '10:00', '12:00'),
+      event('c', '11:00', '12:00'),
+      event('d', '13:00', '14:00'),
+    ]
+    expect(placed(items)).toEqual({
+      a: [540, 660, 0, 2],
+      b: [600, 720, 1, 2],
+      c: [660, 720, 0, 2],
+      d: [780, 840, 0, 1],
+    })
   })
 })

@@ -15,7 +15,10 @@ import {
   calendarColor,
   calendarLabel,
   calendarOf,
+  askOccurrenceScope,
   createEvent,
+  defaultEventCalendar,
+  hasOwnOccurrences,
   deleteEvent,
   openEventMail,
   updateEvent,
@@ -85,18 +88,26 @@ function formAlerts(form: Form): number[] | null {
 function initialForm(editor: EventEditor): Form {
   if (editor.mode === 'new') {
     const day = dateValue(new Date(editor.day))
-    // The calendar the last event went in, while it can still take one.
-    const last = calendar$.lastCalendar.peek()
-    const calendar = calendar$.calendars.peek().some((c) => c.id === last && c.writable) ? last : ''
+    const calendar = defaultEventCalendar(
+      calendar$.lastCalendar.peek(),
+      calendar$.calendars.peek(),
+      calendar$.hiddenCalendars.peek(),
+    )
+    const hour = editor.hour ?? 9
+    const start = new Date(editor.day)
+    start.setHours(hour, 0, 0, 0)
+    // An hour from the start as it lands: a slot a DST change skips or
+    // repeats is still an hour long.
+    const end = new Date(start.getTime() + 3_600_000)
     return {
       title: '',
       notes: '',
       location: '',
-      allDay: false,
+      allDay: !!editor.allDay,
       startDate: day,
-      startTime: '09:00',
-      endDate: day,
-      endTime: '10:00',
+      startTime: timeValue(start),
+      endDate: editor.allDay ? day : dateValue(end),
+      endTime: timeValue(end),
       repeat: '',
       ...alertFields(null),
       calendar,
@@ -462,23 +473,42 @@ export function EventEditorDialog({ editor }: { editor: EventEditor }) {
 
   const save = async () => {
     if (!canSave) return
-    setSaving(true)
     const input = toInput(form)
-    const saved = item
-      ? await updateEvent(item.id, {
-          ...input,
-          occurrence_start: item.recurring ? item.start : undefined,
-          original: { ...original, occurrence_start: item.recurring ? item.start : undefined },
-        })
-      : await createEvent(input)
+    // One date of a series can be changed on its own, so long as its repeat,
+    // calendar and alerts, which are the series', are left as they were. The
+    // repeat as chosen, that is: a rule realigned to a moved date by itself
+    // was not changed.
+    const ownOccurrence =
+      item &&
+      hasOwnOccurrences(item) &&
+      anchor.current.repeat === opened.repeat &&
+      form.calendar === opened.calendar &&
+      form.alert === opened.alert &&
+      form.secondAlert === opened.secondAlert
+    const scope = ownOccurrence ? await askOccurrenceScope(item, 'change') : 'series'
+    if (!scope) return
+    setSaving(true)
+    const saved = !item
+      ? await createEvent(input)
+      : scope === 'occurrence'
+        ? await updateEvent(item.id, { ...input, recurrence_id: item.occurrence })
+        : await updateEvent(item.id, {
+            ...input,
+            // Counted from where the rule puts this date: one moved on its
+            // own moves the series to where it is put now.
+            occurrence_start: item.recurring ? (item.occurrence ?? item.start) : undefined,
+            original: { ...original, occurrence_start: item.recurring ? (item.occurrence ?? item.start) : undefined },
+          })
     setSaving(false)
     if (saved) close()
   }
 
   const remove = async () => {
     if (!item) return
+    const scope = await askOccurrenceScope(item, 'delete')
+    if (!scope) return
     close()
-    await deleteEvent(item.id)
+    await deleteEvent(item.id, scope === 'occurrence' ? item.occurrence : undefined)
   }
 
   const exportFile = async (id: string) => {

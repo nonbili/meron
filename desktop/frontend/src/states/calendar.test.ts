@@ -13,6 +13,7 @@ import {
   shiftMonth,
   toggleCalendarPanel,
   calendarColor,
+  defaultEventCalendar,
   visibleItems,
   LOCAL_CALENDAR,
   type CalendarItem,
@@ -146,6 +147,14 @@ describe('restoreCalendarSession', () => {
     closeCalendarPanel()
   })
 
+  it('brings back the week view the calendar was left on', () => {
+    restoreCalendarSession({ session_calendar_view: 'week' })
+    expect(calendar$.view.get()).toBe('week')
+    restoreCalendarSession({ session_calendar_view: 'day' })
+    expect(calendar$.view.get()).toBe('week')
+    calendar$.view.set('month')
+  })
+
   it('keeps it shut with the calendar switched off', () => {
     restoreCalendarSession({ calendar_enabled: false, session_calendar_panel: true })
     expect(ui$.calendarPanelOpen.get()).toBe(false)
@@ -195,5 +204,29 @@ describe('calendar visibility', () => {
     const picked = calendarColor({ id: 'cal-1', color: '' })
     expect(picked).toMatch(/^#[0-9a-f]{6}$/)
     expect(calendarColor({ id: 'cal-1', color: '' })).toBe(picked)
+  })
+})
+
+describe('defaultEventCalendar', () => {
+  const calendar = (id: string, writable = true) => ({
+    id,
+    name: id,
+    color: '',
+    writable,
+    account_id: 'account',
+    account_name: 'Personal',
+  })
+  const calendars = [calendar('feed', false), calendar('work'), calendar('home')]
+
+  it('keeps the last calendar while it is shown and takes events', () => {
+    expect(defaultEventCalendar('home', calendars, [])).toBe('home')
+    expect(defaultEventCalendar('feed', calendars, [])).toBe('')
+    expect(defaultEventCalendar('home', calendars, ['home'])).toBe('')
+  })
+
+  it('skips this device when it is hidden', () => {
+    expect(defaultEventCalendar('', calendars, [LOCAL_CALENDAR])).toBe('work')
+    expect(defaultEventCalendar('', calendars, [LOCAL_CALENDAR, 'work'])).toBe('home')
+    expect(defaultEventCalendar('', calendars, [LOCAL_CALENDAR, 'work', 'home'])).toBe('')
   })
 })

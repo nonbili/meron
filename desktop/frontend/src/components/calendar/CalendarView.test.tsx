@@ -1,7 +1,7 @@
 import { expect, it } from 'bun:test'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { firstDayOfWeek, monthGrid, weekGrid } from '../../lib/calendarGrid'
-import { calendar$, type CalendarItem } from '../../states/calendar'
+import { calendar$, selectDay, type CalendarItem } from '../../states/calendar'
 import { CalendarView } from './CalendarView'
 
 it('jumps to a date from the mini calendar even without a synced calendar', async () => {
@@ -188,7 +188,13 @@ it('reschedules events using week time slots and month dates', async () => {
       expect(fireEvent.dragOver(target, { dataTransfer })).toBe(false)
       return act(async () => fireEvent.drop(target, { dataTransfer }))
     }
-    const sourceSlot = screen.getByRole('button', { name: /Planning/ }).parentElement!
+    const sourceSlot = screen.getByTitle(
+      `${new Intl.DateTimeFormat([], { weekday: 'short', day: 'numeric' }).format(days[0])} ${new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(2000, 0, 1, 9))}`,
+    )
+    // Drawn from its start to its end: 09:15 to 10:00 is three quarters of an hour row.
+    const block = screen.getByRole('button', { name: /Planning/ }).parentElement!
+    expect(block.style.top).toBe(`${9.25 * 2.25}rem`)
+    expect(block.style.height).toBe(`${0.75 * 2.25}rem`)
     await drag(sourceSlot)
     expect(updates).toHaveLength(0)
 
@@ -200,7 +206,15 @@ it('reschedules events using week time slots and month dates', async () => {
       notes: item.notes,
       original: { start: item.start, end: item.end },
     })
-    expect(within(slot).getByRole('button', { name: /Planning/ })).toBeTruthy()
+    expect(within(slot.parentElement!).getByRole('button', { name: /Planning/ })).toBeTruthy()
+
+    // A click on an empty slot starts a new event at that hour.
+    await act(async () => fireEvent.click(screen.getByTitle(`${dayLabel} ${timeLabel}`)))
+    expect(calendar$.editor.peek()).toEqual({ mode: 'new', day: days[1].getTime(), hour: 14 })
+    await act(async () => {
+      calendar$.editor.set(null)
+      selectDay(selected)
+    })
 
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Next week' })))
     expect(calendar$.day.peek()).toBe(new Date(2026, 10, 22).getTime())
