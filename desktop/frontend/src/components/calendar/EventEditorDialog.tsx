@@ -13,6 +13,7 @@ import { copyText, openExternal } from '../../lib/native'
 import {
   calendar$,
   calendarColor,
+  calendarLabel,
   calendarOf,
   createEvent,
   deleteEvent,
@@ -22,7 +23,6 @@ import {
   type CalendarRepeat,
   type EventEditor,
   type EventInput,
-  type SyncedCalendar,
 } from '../../states/calendar'
 import { showToast } from '../../states/ui'
 import { settings$ } from '../../states/settings'
@@ -40,16 +40,6 @@ const SERVER_REPEAT = 'custom'
 /** The Repeat choice that opens the custom repeat editor. */
 const CUSTOMIZE = '\u0000customize'
 
-/** A calendar as the picker names it: with its account, since two accounts
- * can each have a "Personal". */
-function calendarLabel(calendar: SyncedCalendar, note: string): string {
-  // A primary calendar already goes by its account's name.
-  const name =
-    calendar.account_name && calendar.name !== calendar.account_name
-      ? `${calendar.name} (${calendar.account_name})`
-      : calendar.name
-  return note ? `${name} · ${note}` : name
-}
 
 const REPEATS: { value: CalendarRepeat; label: string }[] = [
   { value: '', label: 'calendar.repeat.none' },
@@ -374,6 +364,44 @@ export function EventEditorDialog({ editor }: { editor: EventEditor }) {
   const readOnly = !!synced && !synced.writable
   const writableCalendars = calendars.filter((calendar) => calendar.writable)
   const pickedCalendar = calendars.find((calendar) => calendar.id === form.calendar)
+  // One date of an invitation's series stays on this device.
+  const showPicker = (writableCalendars.length > 0 || !!synced) && !item?.invite_occurrence
+  const picker = (
+    <div className="col-span-2 flex min-w-0 items-center gap-2">
+      {/* The chosen calendar's colour, as its events show: the
+        picker's own options cannot carry one. */}
+      <span
+        className={clsx('h-2.5 w-2.5 shrink-0 rounded-full', !pickedCalendar && 'bg-accent')}
+        style={pickedCalendar ? { backgroundColor: calendarColor(pickedCalendar) } : undefined}
+        aria-hidden
+      />
+      <SelectInput
+        wrapperClassName="min-w-0 flex-1"
+        aria-label={t('calendar.fields.calendar')}
+        value={form.calendar}
+        // Choosing another calendar moves the event there on save.
+        disabled={readOnly}
+        onChange={(event) => set('calendar', event.target.value)}
+      >
+        {readOnly && synced ? (
+          <option value={synced.id}>{calendarLabel(synced, t('calendar.readOnly'))}</option>
+        ) : (
+          <>
+            {/* A server's own rule cannot be kept on this device; an
+              invitation's goes with it, in the organizer's calendar data. */}
+            {(invite || !item?.calendar || form.repeat !== SERVER_REPEAT) && (
+              <option value="">{t('calendar.onThisDevice')}</option>
+            )}
+            {writableCalendars.map((calendar) => (
+              <option key={calendar.id} value={calendar.id}>
+                {calendarLabel(calendar)}
+              </option>
+            ))}
+          </>
+        )}
+      </SelectInput>
+    </div>
+  )
   const [customizing, setCustomizing] = useState(false)
   // What a custom repeat's days and end are counted from: the series' first
   // date as it will be saved, in the series' own zone (not the occurrence
@@ -498,6 +526,12 @@ export function EventEditorDialog({ editor }: { editor: EventEditor }) {
             </span>
             {item.location && <InviteLocation location={item.location} />}
             {item.response === 'tentative' && <span>{t('invite.youTentative')}</span>}
+            {showPicker && (
+              <div className="mt-2 grid grid-cols-[auto_1fr_auto] items-center gap-x-2">
+                <span className={label}>{t('calendar.fields.calendar')}</span>
+                {picker}
+              </div>
+            )}
           </div>
         ) : (
           <>
@@ -570,41 +604,10 @@ export function EventEditorDialog({ editor }: { editor: EventEditor }) {
                   </option>
                 ))}
               </SelectInput>
-              {(writableCalendars.length > 0 || !!synced) && (
+              {showPicker && (
                 <>
                   <span className={label}>{t('calendar.fields.calendar')}</span>
-                  <div className="col-span-2 flex min-w-0 items-center gap-2">
-                    {/* The chosen calendar's colour, as its events show: the
-                      picker's own options cannot carry one. */}
-                    <span
-                      className={clsx('h-2.5 w-2.5 shrink-0 rounded-full', !pickedCalendar && 'bg-accent')}
-                      style={pickedCalendar ? { backgroundColor: calendarColor(pickedCalendar) } : undefined}
-                      aria-hidden
-                    />
-                    <SelectInput
-                      wrapperClassName="min-w-0 flex-1"
-                      aria-label={t('calendar.fields.calendar')}
-                      value={form.calendar}
-                      // Choosing another calendar moves the event there on save.
-                      disabled={readOnly}
-                      onChange={(event) => set('calendar', event.target.value)}
-                    >
-                      {readOnly && synced ? (
-                        <option value={synced.id}>{calendarLabel(synced, t('calendar.readOnly'))}</option>
-                      ) : (
-                        <>
-                          {(!item?.calendar || form.repeat !== SERVER_REPEAT) && (
-                            <option value="">{t('calendar.onThisDevice')}</option>
-                          )}
-                          {writableCalendars.map((calendar) => (
-                            <option key={calendar.id} value={calendar.id}>
-                              {calendarLabel(calendar, '')}
-                            </option>
-                          ))}
-                        </>
-                      )}
-                    </SelectInput>
-                  </div>
+                  {picker}
                 </>
               )}
             </div>

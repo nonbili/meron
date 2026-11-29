@@ -1355,6 +1355,8 @@ pub fn save_cached_message(
             &message.message_id,
             invite,
         );
+        // Answered on another device, and synced here before this mail.
+        let _ = crate::calendar::events::link_synced_invite(conn, &invite.uid);
     }
 
     Ok(())

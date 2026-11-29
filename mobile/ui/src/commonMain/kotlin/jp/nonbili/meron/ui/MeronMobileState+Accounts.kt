@@ -9,6 +9,7 @@ import jp.nonbili.meron.shared.AccountChatWallpaperParams
 import jp.nonbili.meron.shared.AccountColorParams
 import jp.nonbili.meron.shared.AccountFlagParams
 import jp.nonbili.meron.shared.AccountIdParams
+import jp.nonbili.meron.shared.AccountInviteCalendarParams
 import jp.nonbili.meron.shared.AccountNameParams
 import jp.nonbili.meron.shared.AccountProxyParams
 import jp.nonbili.meron.shared.AccountReorderParams
@@ -262,7 +263,8 @@ internal fun MeronMobileState.loadRemoteImageSenders(): Job? {
     }
 }
 
-/** Read the default event alerts (timed and all-day) from the core store. */
+/** Read the default event alerts (timed and all-day), and the calendar
+ *  accepted invitations go in, from the core store. */
 internal fun MeronMobileState.loadAlertDefaults(): Job? {
     if (!coreLoaded) return null
     val generation = ++reminderLeadLoadGeneration
@@ -272,7 +274,7 @@ internal fun MeronMobileState.loadAlertDefaults(): Job? {
                 val response =
                     requireCoreOk(
                         MobileMailCommandClient(core).getPrefs(
-                            AppPrefsGetParams(listOf(REMINDER_LEAD_SETTING_KEY, REMINDER_ALL_DAY_SETTING_KEY)),
+                            AppPrefsGetParams(listOf(REMINDER_LEAD_SETTING_KEY, REMINDER_ALL_DAY_SETTING_KEY, INVITE_CALENDAR_SETTING_KEY)),
                         ),
                     )
                 parseAppPrefsResponse(response)
@@ -286,6 +288,7 @@ internal fun MeronMobileState.loadAlertDefaults(): Job? {
             ): Int? = (stored[key] as? Number)?.toInt()?.takeIf { it == NO_ALERT || it in alertOptions(allDay) }
             reminderLeadMinutes = lead(REMINDER_LEAD_SETTING_KEY, false) ?: DEFAULT_ALERT_MINUTES
             reminderAllDayDays = lead(REMINDER_ALL_DAY_SETTING_KEY, true) ?: DEFAULT_ALL_DAY_ALERT_DAYS
+            inviteCalendar = stored[INVITE_CALENDAR_SETTING_KEY] as? String ?: ""
         }
     }
 }
@@ -368,6 +371,35 @@ internal fun MeronMobileState.saveAlertDefault(
             }.onFailure {
                 if (current() == lead) show(previous)
                 status = trsError("mobile.status.reminderLeadUpdateFailed", it)
+            }
+        }
+    }
+}
+
+/** Choose the synced calendar accepted invitations go in; empty for this
+ *  device. The core reads the row when it files the next one. */
+internal fun MeronMobileState.saveInviteCalendar(calendar: String) {
+    if (!coreLoaded) {
+        status = coreUnavailableMessage
+        return
+    }
+    val previous = inviteCalendar
+    // Retire any read still in flight so it cannot take the edit back.
+    ++reminderLeadLoadGeneration
+    inviteCalendar = calendar
+    scope.launch {
+        inviteCalendarWrites.withLock {
+            runCatching {
+                withContext(ioDispatcher) {
+                    requireCoreOk(
+                        MobileMailCommandClient(core).setPref(
+                            AppPrefsSetParams(INVITE_CALENDAR_SETTING_KEY, encodeAppPrefValue(calendar)),
+                        ),
+                    )
+                }
+            }.onFailure {
+                if (inviteCalendar == calendar) inviteCalendar = previous
+                status = trsError("mobile.status.inviteCalendarUpdateFailed", it)
             }
         }
     }
@@ -527,6 +559,34 @@ internal fun MeronMobileState.saveAccountColor(
         }.onFailure {
             coreAccounts = previous
             status = trsError("mobile.status.accountSettingsFailed", it)
+        }
+    }
+}
+
+/** Choose the calendar one account's accepted invitations go in: a synced
+ *  calendar's id, "" for this device, or null to follow the app-wide choice. */
+internal fun MeronMobileState.saveAccountInviteCalendar(
+    account: AccountSummary,
+    calendar: String?,
+) {
+    if (!coreLoaded) {
+        status = coreUnavailableMessage
+        return
+    }
+    val previous = coreAccounts
+    coreAccounts = coreAccounts.map { if (it.id == account.id) it.copy(inviteCalendar = calendar) else it }
+    scope.launch {
+        runCatching {
+            withContext(ioDispatcher) {
+                val client = MobileMailCommandClient(core)
+                requireCoreOk(client.setAccountInviteCalendar(AccountInviteCalendarParams(account.id, calendar)))
+                client.listAccounts()
+            }
+        }.onSuccess {
+            applyAccounts(it)
+        }.onFailure {
+            coreAccounts = previous
+            status = trsError("mobile.status.inviteCalendarUpdateFailed", it)
         }
     }
 }

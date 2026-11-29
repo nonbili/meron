@@ -8,6 +8,7 @@ use super::recurrence::{
     with_series_sequence, without_occurrence,
 };
 use super::set_all_day;
+use crate::caldav;
 use crate::calendar::{self, Invite, Response};
 use crate::store::{self, CalendarEvent};
 
@@ -30,9 +31,9 @@ pub fn record_invite_event(
         if let Some(mut series) = series.filter(|event| event.recurring && !event.ics.is_empty()) {
             series.ics = with_occurrence(&series.ics, invite, Some(response))?;
             settle_start(&mut series);
-            store::save_event(conn, &series)?;
+            save_filed(conn, &series)?;
             if let Some(alone) = alone {
-                store::delete_event(conn, &alone.id)?;
+                drop_filed(conn, &alone)?;
             }
             return Ok(());
         }
@@ -40,13 +41,13 @@ pub fn record_invite_event(
         // of the same event answered the same way.
         if response == Response::Declined {
             if let Some(alone) = alone {
-                store::delete_event(conn, &alone.id)?;
+                drop_filed(conn, &alone)?;
             }
             // Declined or cancelled from that date on: the later ones too.
             if invite.this_and_future {
                 for later in store::invite_occurrence_events(conn, account, &invite.uid)? {
                     if later.recurrence_id >= invite.recurrence_id {
-                        store::delete_event(conn, &later.id)?;
+                        drop_filed(conn, &later)?;
                     }
                 }
             }
@@ -61,7 +62,7 @@ pub fn record_invite_event(
     let alone = store::invite_occurrence_events(conn, account, &invite.uid)?;
     if response == Response::Declined {
         for event in series.into_iter().chain(alone) {
-            store::delete_event(conn, &event.id)?;
+            drop_filed(conn, &event)?;
         }
         return Ok(());
     }
@@ -98,10 +99,10 @@ pub fn record_invite_event(
                     format!("{}\n\n{notes}", series.notes)
                 };
             }
-            store::delete_event(conn, &occurrence.id)?;
+            drop_filed(conn, &occurrence)?;
         }
         settle_start(&mut series);
-        store::save_event(conn, &series)?;
+        save_filed(conn, &series)?;
     }
     Ok(())
 }
@@ -181,7 +182,7 @@ pub fn apply_invite_update(
         let answer = occurrence_answer(&series.ics, invite.recurrence_id);
         series.ics = with_occurrence(&series.ics, invite, answer)?;
         settle_start(&mut series);
-        store::save_event(conn, &series)?;
+        save_filed(conn, &series)?;
         return Ok(());
     }
     let invite = if invite.recurrence_id == 0 && filed.recurring {
@@ -333,6 +334,47 @@ fn file_invite(
     invite: &Invite,
     response: Response,
 ) -> Result<CalendarEvent> {
+    // The first answer to a whole event goes in the calendar chosen for
+    // invitations. One date of a series stays here: beside the others
+    // answered on their own, it would be a second object with the series'
+    // UID there.
+    // An invitation that came end-to-end encrypted stays on this device: its
+    // details are not for a calendar provider to read, unless the user moves
+    // it there.
+    let destination = if existing.is_none()
+        && invite.recurrence_id == 0
+        && !store::invite_encrypted(conn, account, &invite.uid, message_id)?
+    {
+        invite_calendar(conn, account)?
+    } else {
+        None
+    };
+    // The copy a calendar server already put in that calendar (its own
+    // scheduling, or another client of the user's) becomes the filed one,
+    // rather than a second. A copy elsewhere is left be, and shown once.
+    let existing = match (existing, &destination) {
+        (None, Some(calendar)) => match synced_copy(conn, &invite.uid, Some(&calendar.id))? {
+            // One with the organizer's newer revision than the mail answered
+            // keeps it: only the answer goes onto it.
+            Some(copy) if super::invite_revision(&copy.ics) > invite.sequence => {
+                let filed = CalendarEvent {
+                    account: account.to_string(),
+                    thread_id: thread_id.to_string(),
+                    message_id: message_id.to_string(),
+                    invite_uid: invite.uid.clone(),
+                    response: response.as_str().to_string(),
+                    notes: copy.notes.clone(),
+                    alerts: copy.alerts.clone(),
+                    id: copy.id.clone(),
+                    ..Default::default()
+                };
+                return save_filed(conn, &super::onto_copy(&filed, copy));
+            }
+            copy => copy,
+        },
+        (existing, _) => existing,
+    };
+    let new = existing.is_none();
     let mut event = existing.unwrap_or_else(|| CalendarEvent {
         id: crate::tasks::new_id("event"),
         ..Default::default()
@@ -367,5 +409,212 @@ fn file_invite(
         incoming
     };
     settle_start(&mut event);
-    store::save_event(conn, &event)
+    if new && let Some(calendar) = destination {
+        let mut synced = event.clone();
+        synced.calendar = calendar.id.clone();
+        // The answer is sent by now; a calendar that will not take the
+        // event leaves it on this device rather than unfiled.
+        if caldav::requeue_restored_event(conn, &calendar, &mut synced).is_ok() {
+            event = synced;
+        }
+    }
+    // The organizer's revision came with their description; the user's notes,
+    // kept above, are what the server's copy carries.
+    if !event.calendar.is_empty() {
+        super::keep_own_notes(&mut event);
+    }
+    save_filed(conn, &event)
+}
+
+/// The synced calendar `account`'s accepted invitations are filed in, while
+/// it can take them; `None` for this device. The account's own choice, when
+/// it made one and that calendar can still take them; else the app-wide one.
+fn invite_calendar(conn: &Connection, account: &str) -> Result<Option<caldav::store::DavCalendar>> {
+    let usable = |id: &str| super::writable_calendar(conn, id).ok();
+    match store::invite_calendar_pref(conn, account)?.as_deref() {
+        Some("") => return Ok(None),
+        Some(id) => {
+            if let Some(calendar) = usable(id) {
+                return Ok(Some(calendar));
+            }
+        }
+        None => {}
+    }
+    let key = super::INVITE_CALENDAR_SETTING_KEY.to_string();
+    let stored = store::settings_get(conn, std::slice::from_ref(&key))?;
+    Ok(stored[&key]
+        .as_str()
+        .filter(|id| !id.is_empty())
+        .and_then(usable))
+}
+
+/// On a device that did not answer the invitation: the event another of the
+/// user's devices filed in a synced calendar (or their calendar server put
+/// there), linked to the invitation mail here, so it opens that mail and the
+/// card knows it is in the calendar. Whichever of the two arrives second
+/// calls this. Only the organizer's own request, and only an event the
+/// account's attendee line says was accepted or answered maybe: one the user
+/// has not answered anywhere stays a plain event, and the card asks.
+/// Returns whether an event was linked.
+pub fn link_synced_invite(conn: &Connection, uid: &str) -> Result<bool> {
+    let mut mails = store::invite_mails(conn, uid)?;
+    mails.retain(|mail| {
+        mail.invite.method == "request" && !mail.invite.cancelled && mail.invite.recurrence_id == 0
+    });
+    if mails.is_empty() {
+        return Ok(false);
+    }
+    // The newest revision first: its message is the one to open.
+    mails.sort_by_key(|mail| std::cmp::Reverse(mail.invite.sequence));
+    // Any calendar's copy will do: one answered elsewhere, beside an older
+    // one still awaiting an answer, is the one.
+    for copy in synced_copies(conn, uid, None)? {
+        if link_copy(conn, uid, copy, &mails)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// [`link_synced_invite`] with one calendar's copy.
+fn link_copy(
+    conn: &Connection,
+    uid: &str,
+    mut copy: CalendarEvent,
+    mails: &[store::InviteMail],
+) -> Result<bool> {
+    let organizer = calendar::parse_invite(&copy.ics)
+        .map(|filed| filed.organizer.addr.trim().to_ascii_lowercase())
+        .unwrap_or_default();
+    for mail in mails {
+        if organizer.is_empty()
+            || mail.invite.organizer.addr.trim().to_ascii_lowercase() != organizer
+        {
+            continue;
+        }
+        // Already filed for this account: the copy is someone else's event.
+        if store::invite_event(conn, &mail.account, uid)?.is_some() {
+            continue;
+        }
+        let recorded = store::invite_response(conn, &mail.account, uid, 0)?;
+        // Declined here, unless accepted since to a newer revision elsewhere.
+        let revision = calendar::parse_invite(&copy.ics).map_or(0, |filed| filed.sequence);
+        if recorded.as_ref().is_some_and(|recorded| {
+            recorded.response == Response::Declined.as_str() && recorded.sequence >= revision
+        }) {
+            continue;
+        }
+        let Some(answer) = server_answer(conn, &mail.account, &copy.ics)
+            .filter(|response| *response != Response::Declined)
+        else {
+            continue;
+        };
+        // The server's copy has the latest answer, given on another device,
+        // to the revision it holds; one given here to a newer revision stands.
+        let sequence = calendar::parse_invite(&copy.ics).map_or(0, |filed| filed.sequence);
+        let newer_here = recorded
+            .as_ref()
+            .is_some_and(|recorded| recorded.sequence > sequence);
+        let response = match &recorded {
+            Some(recorded) if newer_here => Response::parse(&recorded.response).unwrap_or(answer),
+            _ => answer,
+        };
+        copy.account = mail.account.clone();
+        copy.thread_id =
+            crate::mail_model::format_thread_id(&mail.account, &mail.folder, &mail.thread_key);
+        copy.message_id = mail.message_id.clone();
+        copy.invite_uid = uid.to_string();
+        copy.recurrence_id = 0;
+        copy.response = response.as_str().to_string();
+        // The server has it so already: nothing to send.
+        store::save_event(conn, &copy)?;
+        // Kept against that revision: a newer request still asks.
+        if !newer_here
+            && recorded.is_none_or(|recorded| {
+                recorded.response != response.as_str() || recorded.sequence != sequence
+            })
+        {
+            store::record_invite_response(
+                conn,
+                &mail.account,
+                uid,
+                0,
+                response.as_str(),
+                sequence,
+            )?;
+        }
+        // A newer revision downloaded already had nothing filed to change.
+        apply_cached_updates(conn, &mail.account, uid)?;
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+/// The answer `account`'s attendee line gives in a synced copy of an
+/// invitation; `None` while it awaits one, or when the user is not on it.
+pub fn server_answer(conn: &Connection, account: &str, ics: &str) -> Option<Response> {
+    let ical = calendar::parse_ical(ics)?;
+    let master = &ical.components[calendar::primary_event(&ical)?];
+    calendar::own_partstat(master, &store::self_addrs(conn, account))
+        .as_deref()
+        .and_then(Response::parse)
+}
+
+/// An event with `uid` in a synced calendar the user can write to (`in_calendar`
+/// when given), not yet any invitation's.
+pub(super) fn synced_copy(
+    conn: &Connection,
+    uid: &str,
+    in_calendar: Option<&str>,
+) -> Result<Option<CalendarEvent>> {
+    Ok(synced_copies(conn, uid, in_calendar)?.into_iter().next())
+}
+
+/// Every [`synced_copy`], oldest first.
+fn synced_copies(
+    conn: &Connection,
+    uid: &str,
+    in_calendar: Option<&str>,
+) -> Result<Vec<CalendarEvent>> {
+    let mut copies = Vec::new();
+    if uid.is_empty() {
+        return Ok(copies);
+    }
+    let mut stmt = conn.prepare(
+        "SELECT id FROM events
+         WHERE calendar <> '' AND invite_uid = '' AND recurrence_id = 0 AND instr(ics, ?1) > 0
+         ORDER BY created_at, id",
+    )?;
+    let ids = stmt
+        .query_map([uid], |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for id in ids {
+        if let Some(event) = store::event(conn, &id)?
+            && caldav::ics::uid_of(&event.ics).as_deref() == Some(uid)
+            && in_calendar.is_none_or(|calendar| calendar == event.calendar)
+            && super::writable_calendar(conn, &event.calendar).is_ok()
+        {
+            copies.push(event);
+        }
+    }
+    Ok(copies)
+}
+
+/// Write a filed invitation; one in a synced calendar goes up to it on the
+/// next sync.
+fn save_filed(conn: &Connection, event: &CalendarEvent) -> Result<CalendarEvent> {
+    let saved = store::save_event(conn, event)?;
+    if !saved.calendar.is_empty() {
+        caldav::store::mark_changed(conn, &saved.id)?;
+    }
+    Ok(saved)
+}
+
+/// Take a filed invitation out of the calendar, and off its server.
+fn drop_filed(conn: &Connection, event: &CalendarEvent) -> Result<()> {
+    if !event.calendar.is_empty() {
+        caldav::store::mark_deleted(conn, &event.id)?;
+    }
+    store::delete_event(conn, &event.id)?;
+    Ok(())
 }

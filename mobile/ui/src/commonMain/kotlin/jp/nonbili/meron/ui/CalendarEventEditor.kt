@@ -95,7 +95,7 @@ private fun hasServerRepeat(item: CalendarItem): Boolean = item.source == "event
 /** A calendar as the picker names it: with its account, since two accounts
  *  can each have a "Personal". A primary calendar already goes by its
  *  account's name. */
-private fun calendarLabel(calendar: SyncedCalendar): String = if (calendar.accountName.isNotBlank() && calendar.name != calendar.accountName) "${calendar.name} (${calendar.accountName})" else calendar.name
+internal fun calendarLabel(calendar: SyncedCalendar): String = if (calendar.accountName.isNotBlank() && calendar.name != calendar.accountName) "${calendar.name} (${calendar.accountName})" else calendar.name
 
 private val repeats =
     listOf(
@@ -122,7 +122,8 @@ private fun firstAlert(alerts: List<Int>?): Int? = if (alerts == null) null else
 
 /**
  * Create or change an event made here. An accepted invitation opens read-only
- * but for its notes and alerts: its time and title are the organizer's to change.
+ * but for its notes, alerts and calendar: its time and title are the
+ * organizer's to change.
  * Mirrors desktop's EventEditorDialog.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -241,6 +242,32 @@ internal fun CalendarEventEditor(
         )
     }
 
+    // One date of an invitation's series stays on this device.
+    val showCalendarPicker = (writableCalendars.isNotEmpty() || synced != null) && item?.inviteOccurrence != true
+
+    @Composable
+    fun CalendarPicker() {
+        val picked = calendars.firstOrNull { it.id == calendar }
+        val calendarOptions =
+            if (readOnly && synced != null) {
+                listOf(synced.id to "${calendarLabel(synced)} · ${tr("calendar.readOnly")}")
+            } else {
+                // A server's own rule cannot be kept on this device; an
+                // invitation's goes with it, in the organizer's calendar data.
+                (if (invite || item?.calendar.isNullOrBlank() || repeat != SERVER_REPEAT) listOf("" to tr("calendar.onThisDevice")) else emptyList()) +
+                    writableCalendars.map { it.id to calendarLabel(it) }
+            }
+        PickerRow(
+            icon = Icons.Filled.Event,
+            iconTint = picked?.let { calendarColor(it.id, it.color) },
+            value = calendarOptions.firstOrNull { it.first == calendar }?.second ?: tr("calendar.onThisDevice"),
+            options = if (readOnly) emptyList() else calendarOptions,
+            optionLabel = { it.second },
+            // Choosing another calendar moves the event there on save.
+            onPick = { calendar = it.first },
+        )
+    }
+
     val colors = MaterialTheme.colorScheme
     val busy by rememberUpdatedState(saving)
     // Swiping the sheet away with changes in it asks first: there is no
@@ -281,6 +308,9 @@ internal fun CalendarEventEditor(
                         Text("${calendarLabel(synced)} · ${tr("calendar.readOnly")}", color = colors.onSurfaceVariant)
                     }
                 }
+                // An invitation can go in another calendar, under the
+                // organizer's UID still.
+                if (invite && !readOnly && showCalendarPicker) CalendarPicker()
             } else {
                 TextField(
                     value = title,
@@ -355,26 +385,7 @@ internal fun CalendarEventEditor(
                     optionLabel = { it.second },
                     onPick = { if (it.first == CUSTOMIZE) customizing = true else chooseRepeat(it.first) },
                 )
-                if (writableCalendars.isNotEmpty() || synced != null) {
-                    val picked = calendars.firstOrNull { it.id == calendar }
-                    val calendarOptions =
-                        if (readOnly && synced != null) {
-                            listOf(synced.id to "${calendarLabel(synced)} · ${tr("calendar.readOnly")}")
-                        } else {
-                            // A server's own rule cannot be kept on this device.
-                            (if (item?.calendar.isNullOrBlank() || repeat != SERVER_REPEAT) listOf("" to tr("calendar.onThisDevice")) else emptyList()) +
-                                writableCalendars.map { it.id to calendarLabel(it) }
-                        }
-                    PickerRow(
-                        icon = Icons.Filled.Event,
-                        iconTint = picked?.let { calendarColor(it.id, it.color) },
-                        value = calendarOptions.firstOrNull { it.first == calendar }?.second ?: tr("calendar.onThisDevice"),
-                        options = if (readOnly) emptyList() else calendarOptions,
-                        optionLabel = { it.second },
-                        // Choosing another calendar moves the event there on save.
-                        onPick = { calendar = it.first },
-                    )
-                }
+                if (showCalendarPicker) CalendarPicker()
                 FieldRow(
                     icon = Icons.Outlined.Place,
                     value = location,

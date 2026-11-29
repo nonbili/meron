@@ -211,6 +211,11 @@ internal fun SettingsScreen(
     onRemoveRemoteImageSender: (String) -> Unit,
     onSaveAccountSignature: (AccountSummary, SignatureSpec) -> Unit,
     onSaveAccountColor: (AccountSummary, String) -> Unit,
+    /** Writable synced calendars an account's invitations can go in; empty
+     *  while the calendar is off. */
+    inviteCalendars: List<SyncedCalendar>,
+    appInviteCalendar: String,
+    onSaveAccountInviteCalendar: (AccountSummary, String?) -> Unit,
     onSaveAccountProxy: (AccountSummary, ProxySpec) -> Unit,
     onSaveAccountServerSettings: (AccountSummary, ServerSettingsDraft) -> Unit,
     foldersByAccount: Map<String, List<FolderSummary>>,
@@ -555,6 +560,9 @@ internal fun SettingsScreen(
                         onSaveServerSettings = { draft -> onSaveAccountServerSettings(account, draft) },
                         onSaveSignature = { spec -> onSaveAccountSignature(account, spec) },
                         onSaveColor = { color -> onSaveAccountColor(account, color) },
+                        inviteCalendars = inviteCalendars,
+                        appInviteCalendar = appInviteCalendar,
+                        onSaveInviteCalendar = { calendar -> onSaveAccountInviteCalendar(account, calendar) },
                         onPickAvatar = { onPickAccountAvatar(account) },
                         onOpenWallpaper = { settingsNavController.navigate(SettingsRoutes.AccountWallpaper) },
                         onMoveUp = { onMoveAccountUp(account) },
@@ -1436,6 +1444,64 @@ internal fun AlertDefaultRow(
                             onClick = {
                                 menu = false
                                 if (option != lead) onChange(option)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Which synced calendar accepted invitations go in, or this device. With
+ *  [defaultCalendar] (an account's row), a first choice, null, follows the
+ *  app-wide calendar, named after it. */
+@Composable
+internal fun InviteCalendarRow(
+    calendars: List<SyncedCalendar>,
+    selected: String?,
+    onChange: (String?) -> Unit,
+    hint: String = tr("settings.calendar.inviteCalendarHint"),
+    defaultCalendar: String? = null,
+) {
+    var menu by remember { mutableStateOf(false) }
+    val device = tr("calendar.onThisDevice")
+    val named = calendars.map { it.id to calendarLabel(it) }
+    val options =
+        buildList<Pair<String?, String>> {
+            if (defaultCalendar != null) {
+                val name = named.firstOrNull { it.first == defaultCalendar }?.second ?: device
+                add(null to tr("calendar.alert.default", mapOf("value" to name)))
+            }
+            add("" to device)
+            addAll(named)
+        }
+    Box {
+        SettingsRow(
+            icon = Icons.Filled.Event,
+            title = tr("settings.calendar.inviteCalendar"),
+            hint = hint,
+            onClick = { menu = true },
+            trailing = {
+                Text(
+                    options.firstOrNull { it.first == selected }?.second ?: options.first().second,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 160.dp),
+                )
+            },
+        )
+        // Anchored as AlertDefaultRow's menu is: below the row, at its end.
+        Box(Modifier.matchParentSize(), contentAlignment = Alignment.TopEnd) {
+            Box(Modifier.fillMaxHeight().width(0.dp)) {
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    options.forEach { (id, label) ->
+                        DropdownMenuItem(
+                            text = { Text(label) },
+                            onClick = {
+                                menu = false
+                                if (id != selected) onChange(id)
                             },
                         )
                     }

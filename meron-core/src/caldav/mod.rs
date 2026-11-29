@@ -300,6 +300,9 @@ struct HttpResponse {
 pub struct Written {
     pub url: String,
     pub etag: String,
+    /// The server had the object already (Google, which checks by UID before
+    /// a create) and nothing was written: what was sent is not on it.
+    pub found: bool,
 }
 
 #[derive(Clone)]
@@ -1004,6 +1007,7 @@ impl Client {
                 return Ok(Written {
                     url: url.to_string(),
                     etag: String::new(),
+                    found: true,
                 });
             }
             if let Some(url) = self.google_event_by_uid(&uid)? {
@@ -1011,6 +1015,7 @@ impl Client {
                 return Ok(Written {
                     url: url.to_string(),
                     etag: String::new(),
+                    found: true,
                 });
             }
             create_uid = Some(uid);
@@ -1032,6 +1037,7 @@ impl Client {
                 Ok(Written {
                     url: url.to_string(),
                     etag: response.etag,
+                    found: false,
                 })
             }
             412 => Err(PreconditionFailed.into()),

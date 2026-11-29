@@ -440,3 +440,744 @@ fn discarding_a_move_keeps_the_original() {
         .unwrap();
     assert_eq!((work.ctag.as_str(), work.listed_at), ("", 0));
 }
+
+const INVITE: &str = "BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:inv-cal\r\n\
+DTSTART:20261008T170000Z\r\nDTEND:20261008T180000Z\r\nSUMMARY:Review\r\n\
+ORGANIZER:mailto:maya@example.com\r\nATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:sam@example.org\r\n\
+END:VEVENT\r\nEND:VCALENDAR\r\n";
+
+/// A synced calendar, chosen (or not) for accepted invitations.
+fn invite_calendar(conn: &Connection, chosen: bool) -> crate::caldav::store::DavCalendar {
+    let calendar = crate::caldav::store::reconcile_calendars(
+        conn,
+        "dav-1",
+        &[crate::caldav::Calendar {
+            url: "https://dav.example.com/cal/".into(),
+            name: "Work".into(),
+            ..Default::default()
+        }],
+    )
+    .unwrap()
+    .remove(0);
+    if chosen {
+        store::setting_set(conn, INVITE_CALENDAR_SETTING_KEY, &json!(calendar.id)).unwrap();
+    }
+    calendar
+}
+
+fn accept(conn: &Connection, response: Response) -> Option<CalendarEvent> {
+    let invite = crate::calendar::parse_invite(INVITE).unwrap();
+    record_invite_event(conn, "acct", "acct#INBOX#t.1", "inv@x", &invite, response).unwrap();
+    store::invite_event(conn, "acct", "inv-cal").unwrap()
+}
+
+#[test]
+fn an_accepted_invitation_is_filed_in_the_calendar_chosen_for_them() {
+    let conn = conn();
+    let calendar = invite_calendar(&conn, true);
+    let filed = accept(&conn, Response::Accepted).unwrap();
+    assert_eq!(filed.calendar, calendar.id);
+    // Under the organizer's UID, so their updates and other clients find it.
+    let object = crate::caldav::store::object_for_event(&conn, &filed.id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(object.url, "https://dav.example.com/cal/inv-cal.ics");
+    assert_eq!(object.state, crate::caldav::store::CREATED);
+
+    // Sent, then declined: the server copy goes too.
+    crate::caldav::store::save_object(
+        &conn,
+        &crate::caldav::store::DavObject {
+            etag: "\"1\"".into(),
+            state: String::new(),
+            ..object.clone()
+        },
+    )
+    .unwrap();
+    assert_eq!(accept(&conn, Response::Declined), None);
+    let left = crate::caldav::store::object(&conn, &calendar.id, &object.url)
+        .unwrap()
+        .unwrap();
+    assert_eq!(left.state, crate::caldav::store::DELETED);
+}
+
+#[test]
+fn an_invitation_stays_here_without_a_usable_chosen_calendar() {
+    let conn = conn();
+    invite_calendar(&conn, false);
+    assert_eq!(accept(&conn, Response::Accepted).unwrap().calendar, "");
+
+    let conn = self::conn();
+    invite_calendar(&conn, true);
+    conn.execute("UPDATE dav_calendars SET read_only = 1", [])
+        .unwrap();
+    assert_eq!(accept(&conn, Response::Accepted).unwrap().calendar, "");
+}
+
+#[test]
+fn the_servers_own_copy_of_an_invitation_becomes_the_filed_one() {
+    let conn = conn();
+    let id = synced_event(
+        &conn,
+        &INVITE
+            .replace("METHOD:REQUEST\r\n", "")
+            .replace("SUMMARY:Review", "SUMMARY:Review (server)"),
+    );
+    // Its calendar is the one chosen for invitations.
+    let calendar = store::event(&conn, &id).unwrap().unwrap().calendar;
+    store::setting_set(&conn, INVITE_CALENDAR_SETTING_KEY, &json!(calendar)).unwrap();
+    let filed = accept(&conn, Response::Tentative).unwrap();
+    assert_eq!(filed.id, id);
+    assert_eq!(filed.response, "tentative");
+    assert_eq!(filed.title, "Review");
+    let object = crate::caldav::store::object_for_event(&conn, &id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(object.state, crate::caldav::store::CHANGED);
+    assert_eq!(store::all_events(&conn).unwrap().len(), 1);
+}
+
+#[test]
+fn a_servers_copy_outside_the_chosen_calendar_is_left_be() {
+    let conn = conn();
+    let id = synced_event(&conn, &INVITE.replace("METHOD:REQUEST\r\n", ""));
+    // Chosen: this device.
+    let filed = accept(&conn, Response::Accepted).unwrap();
+    assert_ne!(filed.id, id);
+    assert_eq!(filed.calendar, "");
+    let copy = store::event(&conn, &id).unwrap().unwrap();
+    assert_eq!(copy.invite_uid, "");
+    assert_eq!(
+        crate::caldav::store::object_for_event(&conn, &id)
+            .unwrap()
+            .unwrap()
+            .state,
+        ""
+    );
+}
+
+#[test]
+fn an_invitations_own_notes_go_to_its_calendar() {
+    let conn = conn();
+    let calendar = invite_calendar(&conn, false);
+    let invite = crate::calendar::parse_invite(&INVITE.replace(
+        "SUMMARY:Review",
+        "SUMMARY:Review\r\nDESCRIPTION:Agenda attached",
+    ))
+    .unwrap();
+    record_invite_event(&conn, "acct", "", "inv@x", &invite, Response::Accepted).unwrap();
+    let filed = store::invite_event(&conn, "acct", "inv-cal")
+        .unwrap()
+        .unwrap();
+    // Notes written while it was here...
+    update_event(
+        &conn,
+        &filed.id,
+        &EventInput {
+            notes: "Bring slides".into(),
+            ..input("Ignored", 1, 2)
+        },
+    )
+    .unwrap();
+    // ...go with it, unchanged by the move itself.
+    update_event(
+        &conn,
+        &filed.id,
+        &EventInput {
+            notes: "Bring slides".into(),
+            calendar: Some(calendar.id.clone()),
+            ..input("Ignored", 1, 2)
+        },
+    )
+    .unwrap();
+    let moved = store::event(&conn, &filed.id).unwrap().unwrap();
+    assert!(
+        moved.ics.contains("DESCRIPTION:Bring slides"),
+        "{}",
+        moved.ics
+    );
+    assert!(!moved.ics.contains("Agenda attached"));
+
+    // The organizer's next revision keeps them on the server's copy too.
+    let mut revised = invite.clone();
+    revised.summary = "Review (moved)".into();
+    revised.ics = invite
+        .ics
+        .replace("SUMMARY:Review", "SUMMARY:Review (moved)");
+    record_invite_event(&conn, "acct", "", "inv@x", &revised, Response::Accepted).unwrap();
+    let updated = store::event(&conn, &filed.id).unwrap().unwrap();
+    assert_eq!(updated.notes, "Bring slides");
+    assert!(
+        updated.ics.contains("DESCRIPTION:Bring slides"),
+        "{}",
+        updated.ics
+    );
+    assert!(updated.ics.contains("SUMMARY:Review (moved)"));
+}
+
+#[test]
+fn an_accepted_invitation_moves_between_calendars() {
+    let conn = conn();
+    let calendar = invite_calendar(&conn, false);
+    let filed = accept(&conn, Response::Accepted).unwrap();
+    let edit = |calendar: &str| EventInput {
+        notes: "Bring slides".into(),
+        calendar: Some(calendar.into()),
+        ..input("Ignored", 1, 2)
+    };
+
+    update_event(&conn, &filed.id, &edit(&calendar.id)).unwrap();
+    let moved = store::event(&conn, &filed.id).unwrap().unwrap();
+    assert_eq!(moved.calendar, calendar.id);
+    assert_eq!(moved.title, "Review");
+    assert_eq!(moved.invite_uid, "inv-cal");
+    assert!(moved.ics.contains("UID:inv-cal"));
+    assert!(moved.ics.contains("DESCRIPTION:Bring slides"));
+    let object = crate::caldav::store::object_for_event(&conn, &filed.id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(object.url, "https://dav.example.com/cal/inv-cal.ics");
+
+    // Back before it was sent: nothing is left to send or delete.
+    update_event(&conn, &filed.id, &edit("")).unwrap();
+    let back = store::event(&conn, &filed.id).unwrap().unwrap();
+    assert_eq!(back.calendar, "");
+    assert!(back.ics.contains("UID:inv-cal"));
+    assert!(
+        crate::caldav::store::pending(&conn, &calendar.id)
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn one_date_of_an_invitation_stays_on_this_device() {
+    let conn = conn();
+    let calendar = invite_calendar(&conn, true);
+    let invite = occurrence_at(
+        "20261015T170000Z",
+        "DTSTART:20261015T170000Z\r\nDTEND:20261015T180000Z\r\n",
+    );
+    record_invite_event(&conn, "acct", "", "inv@x", &invite, Response::Accepted).unwrap();
+    let filed = store::invite_occurrence_event(&conn, "acct", "inv-s", invite.recurrence_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(filed.calendar, "");
+    assert_eq!(event_json(&filed)["invite_occurrence"], true);
+    let edit = EventInput {
+        calendar: Some(calendar.id.clone()),
+        ..input("Ignored", 1, 2)
+    };
+    assert!(update_event(&conn, &filed.id, &edit).is_err());
+}
+
+#[test]
+fn an_accounts_own_choice_of_calendar_comes_before_the_app_wide_one() {
+    let conn = conn();
+    let calendars = crate::caldav::store::reconcile_calendars(
+        &conn,
+        "dav-1",
+        &[
+            crate::caldav::Calendar {
+                url: "https://dav.example.com/work/".into(),
+                name: "Work".into(),
+                ..Default::default()
+            },
+            crate::caldav::Calendar {
+                url: "https://dav.example.com/home/".into(),
+                name: "Home".into(),
+                ..Default::default()
+            },
+        ],
+    )
+    .unwrap();
+    let (work, home) = (&calendars[0], &calendars[1]);
+    conn.execute(
+        "INSERT INTO accounts (id, email) VALUES ('acct', 'sam@example.org')",
+        [],
+    )
+    .unwrap();
+    store::setting_set(&conn, INVITE_CALENDAR_SETTING_KEY, &json!(work.id)).unwrap();
+    let filed_in = |pref: Option<Value>| {
+        conn.execute("DELETE FROM events", []).unwrap();
+        conn.execute("DELETE FROM dav_objects", []).unwrap();
+        store::set_account_pref_json(&conn, "acct", "invite_calendar", pref).unwrap();
+        accept(&conn, Response::Accepted).unwrap().calendar
+    };
+    assert_eq!(filed_in(None), work.id);
+    assert_eq!(filed_in(Some(json!(home.id))), home.id);
+    assert_eq!(filed_in(Some(json!(""))), "");
+    // A calendar that can no longer take them: the app-wide one instead.
+    assert_eq!(filed_in(Some(json!("gone"))), work.id);
+}
+
+/// The invitation mail, downloaded into `account`'s inbox.
+fn invite_mail(conn: &Connection, account: &str, ics: &str) {
+    let invite = crate::calendar::parse_invite(ics).unwrap();
+    let json = json!({ "message_id": "inv@x", "invite": invite });
+    conn.execute(
+        "INSERT INTO messages (account, folder, msg_id, uid, from_addr, thread_key, json)
+         VALUES (?1, 'INBOX', '7', 7, 'maya@example.com', 'msg:inv@x', ?2)",
+        rusqlite::params![account, json.to_string()],
+    )
+    .unwrap();
+}
+
+#[test]
+fn an_invitation_answered_on_another_device_links_to_its_mail_here() {
+    let conn = conn();
+    conn.execute(
+        "INSERT INTO accounts (id, email) VALUES ('acct', 'sam@example.org')",
+        [],
+    )
+    .unwrap();
+    invite_mail(&conn, "acct", INVITE);
+    // Not answered anywhere: a plain event, and the card still asks.
+    let id = synced_event(&conn, &INVITE.replace("METHOD:REQUEST\r\n", ""));
+    assert!(!link_synced_invite(&conn, "inv-cal").unwrap());
+    assert_eq!(store::event(&conn, &id).unwrap().unwrap().invite_uid, "");
+
+    // Answered maybe elsewhere: linked, to the mail, with that answer.
+    let answered = INVITE
+        .replace("METHOD:REQUEST\r\n", "")
+        .replace("PARTSTAT=NEEDS-ACTION", "PARTSTAT=TENTATIVE");
+    conn.execute("UPDATE events SET ics = ?1", [&answered])
+        .unwrap();
+    assert!(link_synced_invite(&conn, "inv-cal").unwrap());
+    let linked = store::event(&conn, &id).unwrap().unwrap();
+    assert_eq!(linked.invite_uid, "inv-cal");
+    assert_eq!(linked.account, "acct");
+    assert_eq!(linked.response, "tentative");
+    assert_eq!(linked.message_id, "inv@x");
+    assert_eq!(
+        linked.thread_id,
+        crate::mail_model::format_thread_id("acct", "INBOX", "msg:inv@x")
+    );
+    assert_eq!(
+        store::invite_response(&conn, "acct", "inv-cal", 0)
+            .unwrap()
+            .unwrap()
+            .response,
+        "tentative"
+    );
+
+    // Unlinked again (taken out here), and answered otherwise elsewhere: the
+    // answer kept for the mail follows the server's.
+    conn.execute(
+        "UPDATE events SET invite_uid = '', account = '', ics = ?1",
+        [&answered.replace("PARTSTAT=TENTATIVE", "PARTSTAT=ACCEPTED")],
+    )
+    .unwrap();
+    assert!(link_synced_invite(&conn, "inv-cal").unwrap());
+    assert_eq!(
+        store::invite_response(&conn, "acct", "inv-cal", 0)
+            .unwrap()
+            .unwrap()
+            .response,
+        "accepted"
+    );
+    // Nothing to send: the server has it so.
+    assert_eq!(
+        crate::caldav::store::object_for_event(&conn, &id)
+            .unwrap()
+            .unwrap()
+            .state,
+        ""
+    );
+}
+
+#[test]
+fn only_the_organizers_request_links_a_synced_event() {
+    let conn = conn();
+    conn.execute(
+        "INSERT INTO accounts (id, email) VALUES ('acct', 'sam@example.org')",
+        [],
+    )
+    .unwrap();
+    invite_mail(
+        &conn,
+        "acct",
+        &INVITE.replace(
+            "ORGANIZER:mailto:maya@example.com",
+            "ORGANIZER:mailto:eve@example.net",
+        ),
+    );
+    synced_event(
+        &conn,
+        &INVITE
+            .replace("METHOD:REQUEST\r\n", "")
+            .replace("PARTSTAT=NEEDS-ACTION", "PARTSTAT=ACCEPTED"),
+    );
+    assert!(!link_synced_invite(&conn, "inv-cal").unwrap());
+}
+
+#[test]
+fn an_invitation_another_calendar_also_has_shows_once() {
+    let conn = conn();
+    // Google's own copy, in the primary calendar...
+    synced_event(&conn, &INVITE.replace("METHOD:REQUEST\r\n", ""));
+    // ...and the invitation, accepted into another one.
+    let other = crate::caldav::store::reconcile_calendars(
+        &conn,
+        "dav-1",
+        &[
+            crate::caldav::Calendar {
+                url: "https://dav.example.com/cal/".into(),
+                name: "Work".into(),
+                ..Default::default()
+            },
+            crate::caldav::Calendar {
+                url: "https://dav.example.com/team/".into(),
+                name: "Team".into(),
+                ..Default::default()
+            },
+        ],
+    )
+    .unwrap()
+    .remove(1);
+    let mut invite = crate::calendar::parse_invite(INVITE).unwrap();
+    invite.uid = "inv-cal".into();
+    // Filed straight into Team, as a chosen calendar would have it.
+    let filed = CalendarEvent {
+        id: "event-filed".into(),
+        account: "acct".into(),
+        invite_uid: invite.uid.clone(),
+        response: "accepted".into(),
+        calendar: other.id.clone(),
+        ics: invite.ics.clone(),
+        start_at: invite.start,
+        end_at: invite.end,
+        title: invite.summary.clone(),
+        ..Default::default()
+    };
+    store::save_event(&conn, &filed).unwrap();
+
+    let payload = events_payload(&conn, OCT_1, OCT_1 + 30 * DAY, false).unwrap();
+    let items = payload["events"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "{payload}");
+    assert_eq!(items[0]["id"], "event-filed");
+    assert_eq!(items[0]["source"], "invite");
+    // Google's copy is still there, untouched.
+    assert_eq!(store::all_events(&conn).unwrap().len(), 2);
+}
+
+#[test]
+fn linking_applies_a_newer_revision_already_downloaded() {
+    let conn = conn();
+    conn.execute(
+        "INSERT INTO accounts (id, email) VALUES ('acct', 'sam@example.org')",
+        [],
+    )
+    .unwrap();
+    // The organizer's second revision, moved an hour later, is the mail here.
+    let revised = INVITE
+        .replace("SUMMARY:Review", "SUMMARY:Review\r\nSEQUENCE:2")
+        .replace("DTSTART:20261008T170000Z", "DTSTART:20261008T180000Z")
+        .replace("DTEND:20261008T180000Z", "DTEND:20261008T190000Z");
+    invite_mail(&conn, "acct", &revised);
+    // The synced copy is the first revision, accepted elsewhere.
+    let id = synced_event(
+        &conn,
+        &INVITE
+            .replace("METHOD:REQUEST\r\n", "")
+            .replace("PARTSTAT=NEEDS-ACTION", "PARTSTAT=ACCEPTED"),
+    );
+    assert!(link_synced_invite(&conn, "inv-cal").unwrap());
+    let linked = store::event(&conn, &id).unwrap().unwrap();
+    assert_eq!(linked.start_at, OCT_1 + 7 * DAY + 18 * 3600);
+    // The answer was to the first revision: the second still asks.
+    assert_eq!(
+        store::invite_response(&conn, "acct", "inv-cal", 0)
+            .unwrap()
+            .unwrap()
+            .sequence,
+        0
+    );
+}
+
+#[test]
+fn linking_tries_every_calendars_copy() {
+    let conn = conn();
+    conn.execute(
+        "INSERT INTO accounts (id, email) VALUES ('acct', 'sam@example.org')",
+        [],
+    )
+    .unwrap();
+    invite_mail(&conn, "acct", INVITE);
+    // An older copy still awaiting an answer...
+    synced_event(&conn, &INVITE.replace("METHOD:REQUEST\r\n", ""));
+    // ...and one answered elsewhere, in another calendar.
+    let team = crate::caldav::store::reconcile_calendars(
+        &conn,
+        "dav-1",
+        &[
+            crate::caldav::Calendar {
+                url: "https://dav.example.com/cal/".into(),
+                name: "Work".into(),
+                ..Default::default()
+            },
+            crate::caldav::Calendar {
+                url: "https://dav.example.com/team/".into(),
+                name: "Team".into(),
+                ..Default::default()
+            },
+        ],
+    )
+    .unwrap()
+    .remove(1);
+    let mut answered = crate::caldav::ics::event_from_ics(
+        &INVITE
+            .replace("METHOD:REQUEST\r\n", "")
+            .replace("PARTSTAT=NEEDS-ACTION", "PARTSTAT=ACCEPTED"),
+    )
+    .unwrap();
+    answered.id = "event-team".into();
+    answered.calendar = team.id.clone();
+    store::save_event(&conn, &answered).unwrap();
+    assert!(link_synced_invite(&conn, "inv-cal").unwrap());
+    assert_eq!(
+        store::invite_event(&conn, "acct", "inv-cal")
+            .unwrap()
+            .unwrap()
+            .id,
+        "event-team"
+    );
+}
+
+#[test]
+fn moving_an_invitation_where_its_server_has_a_copy_takes_that_copy() {
+    let conn = conn();
+    let copy = synced_event(&conn, &INVITE.replace("METHOD:REQUEST\r\n", ""));
+    let calendar = store::event(&conn, &copy).unwrap().unwrap().calendar;
+    let filed = accept(&conn, Response::Accepted).unwrap();
+    assert_eq!(filed.calendar, "");
+    update_event(
+        &conn,
+        &filed.id,
+        &EventInput {
+            calendar: Some(calendar.clone()),
+            ..input("Ignored", 1, 2)
+        },
+    )
+    .unwrap();
+    assert_eq!(store::event(&conn, &copy).unwrap(), None);
+    let moved = store::event(&conn, &filed.id).unwrap().unwrap();
+    assert_eq!(moved.calendar, calendar);
+    let object = crate::caldav::store::object_for_event(&conn, &filed.id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(object.url, "https://dav.example.com/cal/standup.ics");
+    assert_eq!(object.state, crate::caldav::store::CHANGED);
+    assert_eq!(object.etag, "\"1\"");
+}
+
+#[test]
+fn an_encrypted_invitation_stays_on_this_device() {
+    let conn = conn();
+    invite_calendar(&conn, true);
+    let invite = crate::calendar::parse_invite(INVITE).unwrap();
+    let json = json!({ "message_id": "inv@x", "invite": invite, "crypto": { "encrypted": true } });
+    conn.execute(
+        "INSERT INTO messages (account, folder, msg_id, uid, json) VALUES ('acct', 'INBOX', '7', 7, ?1)",
+        [json.to_string()],
+    )
+    .unwrap();
+    assert_eq!(accept(&conn, Response::Accepted).unwrap().calendar, "");
+}
+
+#[test]
+fn linking_keeps_an_answer_given_here_to_a_newer_revision() {
+    let conn = conn();
+    conn.execute(
+        "INSERT INTO accounts (id, email) VALUES ('acct', 'sam@example.org')",
+        [],
+    )
+    .unwrap();
+    invite_mail(&conn, "acct", INVITE);
+    store::record_invite_response(&conn, "acct", "inv-cal", 0, "tentative", 2).unwrap();
+    let id = synced_event(
+        &conn,
+        &INVITE
+            .replace("METHOD:REQUEST\r\n", "")
+            .replace("PARTSTAT=NEEDS-ACTION", "PARTSTAT=ACCEPTED"),
+    );
+    assert!(link_synced_invite(&conn, "inv-cal").unwrap());
+    assert_eq!(
+        store::event(&conn, &id).unwrap().unwrap().response,
+        "tentative"
+    );
+    let recorded = store::invite_response(&conn, "acct", "inv-cal", 0)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (recorded.response.as_str(), recorded.sequence),
+        ("tentative", 2)
+    );
+}
+
+#[test]
+fn a_filed_invitation_is_the_mail_accounts_whatever_calendar_it_is_in() {
+    let conn = conn();
+    conn.execute(
+        "INSERT INTO accounts (id, email) VALUES ('acct', 'sam@example.org')",
+        [],
+    )
+    .unwrap();
+    // Filed in a calendar whose own account is another attendee, who declined.
+    crate::caldav::store::save_account(
+        &conn,
+        &crate::caldav::store::DavAccount {
+            id: "dav-1".into(),
+            username: "lee@example.net".into(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    invite_calendar(&conn, true);
+    let declined_by_lee = INVITE.replace(
+        "END:VEVENT",
+        "ATTENDEE;PARTSTAT=DECLINED:mailto:lee@example.net\r\nEND:VEVENT",
+    );
+    let invite = crate::calendar::parse_invite(&declined_by_lee).unwrap();
+    record_invite_event(&conn, "acct", "", "inv@x", &invite, Response::Accepted).unwrap();
+    let payload = events_payload(&conn, OCT_1, OCT_1 + 30 * DAY, false).unwrap();
+    assert_eq!(payload["events"].as_array().unwrap().len(), 1, "{payload}");
+}
+
+#[test]
+fn filing_onto_a_copy_with_a_newer_revision_keeps_it() {
+    let conn = conn();
+    let id = synced_event(
+        &conn,
+        &INVITE
+            .replace("METHOD:REQUEST\r\n", "")
+            .replace("SUMMARY:Review", "SUMMARY:Review (moved)\r\nSEQUENCE:3"),
+    );
+    let calendar = store::event(&conn, &id).unwrap().unwrap().calendar;
+    store::setting_set(&conn, INVITE_CALENDAR_SETTING_KEY, &json!(calendar)).unwrap();
+    let filed = accept(&conn, Response::Accepted).unwrap();
+    assert_eq!(filed.id, id);
+    assert_eq!(filed.title, "Review (moved)");
+    assert_eq!(filed.response, "accepted");
+}
+
+#[test]
+fn moving_onto_a_copy_with_a_newer_revision_keeps_it() {
+    let conn = conn();
+    let copy = synced_event(
+        &conn,
+        &INVITE
+            .replace("METHOD:REQUEST\r\n", "")
+            .replace("SUMMARY:Review", "SUMMARY:Review (moved)\r\nSEQUENCE:3"),
+    );
+    let calendar = store::event(&conn, &copy).unwrap().unwrap().calendar;
+    let filed = accept(&conn, Response::Accepted).unwrap();
+    update_event(
+        &conn,
+        &filed.id,
+        &EventInput {
+            notes: "Bring slides".into(),
+            calendar: Some(calendar),
+            ..input("Ignored", 1, 2)
+        },
+    )
+    .unwrap();
+    let moved = store::event(&conn, &filed.id).unwrap().unwrap();
+    assert_eq!(moved.title, "Review (moved)");
+    assert_eq!(moved.notes, "Bring slides");
+    assert!(moved.ics.contains("DESCRIPTION:Bring slides"));
+    assert_eq!(moved.invite_uid, "inv-cal");
+}
+
+#[test]
+fn an_accepted_reinvitation_shows_whatever_its_attendee_line_says() {
+    let conn = conn();
+    conn.execute(
+        "INSERT INTO accounts (id, email) VALUES ('acct', 'sam@example.org')",
+        [],
+    )
+    .unwrap();
+    // The organizer's copy still has the earlier decline.
+    let invite = crate::calendar::parse_invite(
+        &INVITE.replace("PARTSTAT=NEEDS-ACTION;RSVP=TRUE", "PARTSTAT=DECLINED"),
+    )
+    .unwrap();
+    record_invite_event(&conn, "acct", "", "inv@x", &invite, Response::Accepted).unwrap();
+    let payload = events_payload(&conn, OCT_1, OCT_1 + 30 * DAY, false).unwrap();
+    assert_eq!(payload["events"].as_array().unwrap().len(), 1, "{payload}");
+}
+
+#[test]
+fn a_newer_copy_elsewhere_shows_and_a_declined_invitation_does_not() {
+    let conn = conn();
+    // The server had the organizer's reschedule before its mail came here.
+    synced_event(
+        &conn,
+        &INVITE
+            .replace("METHOD:REQUEST\r\n", "")
+            .replace("SUMMARY:Review", "SUMMARY:Review (moved)\r\nSEQUENCE:2"),
+    );
+    let filed = accept(&conn, Response::Accepted).unwrap();
+    let titles = |conn: &Connection| {
+        events_payload(conn, OCT_1, OCT_1 + 30 * DAY, false).unwrap()["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["title"].as_str().unwrap().to_string())
+            .collect::<Vec<_>>()
+    };
+    let mut shown = titles(&conn);
+    shown.sort();
+    assert_eq!(shown, vec!["Review", "Review (moved)"]);
+
+    conn.execute(
+        "UPDATE events SET response = 'declined' WHERE id = ?1",
+        [&filed.id],
+    )
+    .unwrap();
+    assert_eq!(titles(&conn), vec!["Review (moved)"]);
+}
+
+#[test]
+fn an_encrypted_message_with_the_invitation_only_attached_stays_here() {
+    let conn = conn();
+    invite_calendar(&conn, true);
+    // No parsed invitation kept with it: only the message's own encryption.
+    let json = json!({ "message_id": "inv@x", "crypto": { "encrypted": true } });
+    conn.execute(
+        "INSERT INTO messages (account, folder, msg_id, uid, json) VALUES ('acct', 'INBOX', '7', 7, ?1)",
+        [json.to_string()],
+    )
+    .unwrap();
+    assert_eq!(accept(&conn, Response::Accepted).unwrap().calendar, "");
+}
+
+#[test]
+fn a_decline_here_gives_way_to_a_newer_revision_accepted_elsewhere() {
+    let conn = conn();
+    conn.execute(
+        "INSERT INTO accounts (id, email) VALUES ('acct', 'sam@example.org')",
+        [],
+    )
+    .unwrap();
+    invite_mail(&conn, "acct", INVITE);
+    store::record_invite_response(&conn, "acct", "inv-cal", 0, "declined", 0).unwrap();
+    let id = synced_event(
+        &conn,
+        &INVITE
+            .replace("METHOD:REQUEST\r\n", "")
+            .replace("PARTSTAT=NEEDS-ACTION", "PARTSTAT=ACCEPTED"),
+    );
+    // The same revision: the decline here stands.
+    assert!(!link_synced_invite(&conn, "inv-cal").unwrap());
+    conn.execute(
+        "UPDATE events SET ics = replace(ics, 'SUMMARY:Review', 'SUMMARY:Review' || char(13) || char(10) || 'SEQUENCE:1')",
+        [],
+    )
+    .unwrap();
+    assert!(link_synced_invite(&conn, "inv-cal").unwrap());
+    assert_eq!(
+        store::event(&conn, &id).unwrap().unwrap().response,
+        "accepted"
+    );
+}

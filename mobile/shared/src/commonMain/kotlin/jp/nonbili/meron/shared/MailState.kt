@@ -28,6 +28,9 @@ data class AccountSummary(
     val paused: Boolean = false,
     val conversationHtml: Boolean = true,
     val saveSentCopy: Boolean? = null,
+    /** The synced calendar this account's accepted invitations go in; "" for
+     *  this device, null to follow the app-wide choice. */
+    val inviteCalendar: String? = null,
     val rssSyncIntervalMinutes: Int = 60,
     val aliases: List<AccountAlias> = emptyList(),
     val chatWallpaperKind: String = "",

@@ -386,6 +386,19 @@ data class AccountSaveSentCopyParams(
         )
 }
 
+/** [value]: a synced calendar's id, "" for this device, or null to follow the
+ *  app-wide choice. */
+data class AccountInviteCalendarParams(
+    val accountId: String,
+    val value: String?,
+) {
+    fun toJson(): String =
+        jsonObject(
+            "id" to accountId.jsonString(),
+            "value" to (value?.jsonString() ?: "null"),
+        )
+}
+
 data class AccountRssSyncIntervalParams(
     val accountId: String,
     val minutes: Int,

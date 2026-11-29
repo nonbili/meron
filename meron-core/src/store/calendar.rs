@@ -226,6 +226,109 @@ pub fn cached_invites(
     Ok(invites)
 }
 
+/// One downloaded invitation mail about an event, in any account.
+pub struct InviteMail {
+    pub account: String,
+    pub folder: String,
+    pub thread_key: String,
+    pub message_id: String,
+    pub invite: crate::calendar::Invite,
+}
+
+/// Whether any of `account`'s downloaded mail about the event `uid`, or the
+/// message `message_id` (whose invitation may be an attachment only), came
+/// end-to-end encrypted.
+pub fn invite_encrypted(
+    conn: &Connection,
+    account: &str,
+    uid: &str,
+    message_id: &str,
+) -> Result<bool> {
+    let encrypted = |sql: &str, key: &str| -> Result<bool> {
+        if key.is_empty() {
+            return Ok(false);
+        }
+        Ok(conn
+            .query_row(sql, params![account, key], |_| Ok(()))
+            .optional()?
+            .is_some())
+    };
+    Ok(encrypted(
+        "SELECT 1 FROM messages
+         WHERE json_extract(json, '$.invite.uid') = ?2 AND account = ?1
+           AND json_extract(json, '$.crypto.encrypted') = 1
+         LIMIT 1",
+        uid,
+    )? || encrypted(
+        "SELECT 1 FROM messages
+         WHERE account = ?1 AND json_extract(json, '$.message_id') = ?2
+           AND json_extract(json, '$.crypto.encrypted') = 1
+         LIMIT 1",
+        message_id,
+    )?)
+}
+
+/// Every downloaded invitation mail about `uid`, in any account.
+pub fn invite_mails(conn: &Connection, uid: &str) -> Result<Vec<InviteMail>> {
+    if uid.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut stmt = conn.prepare(
+        "SELECT account, folder, COALESCE(thread_key, ''), uid,
+                json_extract(json, '$.message_id'), json_extract(json, '$.invite')
+         FROM messages
+         WHERE json_extract(json, '$.invite.uid') = ?1",
+    )?;
+    let rows = stmt.query_map(params![uid], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, i64>(3)?,
+            row.get::<_, Option<String>>(4)?.unwrap_or_default(),
+            row.get::<_, String>(5)?,
+        ))
+    })?;
+    let mut mails = Vec::new();
+    for row in rows {
+        let (account, folder, thread_key, uid, message_id, invite) = row?;
+        if let Ok(invite) = serde_json::from_str(&invite) {
+            mails.push(InviteMail {
+                account,
+                folder,
+                // A message threaded alone goes by its UID.
+                thread_key: if thread_key.is_empty() {
+                    format!("uid:{uid}")
+                } else {
+                    thread_key
+                },
+                message_id,
+                invite,
+            });
+        }
+    }
+    Ok(mails)
+}
+
+/// The whole invitations filed in the calendar, in any account, by UID: the
+/// newest organizer revision (SEQUENCE) of each.
+pub fn filed_invite_uids(conn: &Connection) -> Result<std::collections::HashMap<String, i64>> {
+    let mut stmt = conn.prepare(
+        "SELECT invite_uid, ics FROM events WHERE invite_uid <> '' AND recurrence_id = 0",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    })?;
+    let mut filed = std::collections::HashMap::new();
+    for row in rows {
+        let (uid, ics) = row?;
+        let revision = crate::calendar::parse_invite(&ics).map_or(0, |invite| invite.sequence);
+        let newest = filed.entry(uid).or_insert(revision);
+        *newest = (*newest).max(revision);
+    }
+    Ok(filed)
+}
+
 /// Every occurrence of an invitation filed on its own.
 pub fn invite_occurrence_events(
     conn: &Connection,

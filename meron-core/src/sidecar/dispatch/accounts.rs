@@ -518,6 +518,21 @@ pub(crate) async fn dispatch(
             Ok(json!({ "ok": true }))
         }
 
+        // Choose the calendar this account's accepted invitations go in: a
+        // synced calendar's id, "" for this device, or null to follow the
+        // app-wide choice.
+        "account.setInviteCalendar" => {
+            let id = req_str(p, "account").or_else(|_| req_str(p, "id"))?;
+            let value = store::invite_calendar_value(p).map_err(|err| anyhow::anyhow!(err))?;
+            store::set_account_pref_json(
+                &engine.db.lock().unwrap(),
+                &id,
+                "invite_calendar",
+                value,
+            )?;
+            Ok(json!({ "ok": true }))
+        }
+
         // Set the RSS automatic sync interval. Stored in minutes so the UI and
         // scheduler can read it from account.list without sidecar state.
         "account.setRSSSyncInterval" => {

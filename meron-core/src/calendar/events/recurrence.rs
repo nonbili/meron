@@ -34,8 +34,10 @@ pub(super) struct Occurrence {
 }
 
 /// Where an occurrence's own answer is kept in a stored invitation: a private
-/// property on its override VEVENT, which never leaves the device.
-pub(super) const OCCURRENCE_RESPONSE: &str = "X-MERON-RESPONSE";
+/// property on its override VEVENT. Never sent to the organizer; an invitation
+/// filed in a synced calendar keeps it on the server's copy, as servers keep
+/// X- properties, so the answers survive the copy coming back.
+pub(crate) const OCCURRENCE_RESPONSE: &str = "X-MERON-RESPONSE";
 
 /// An override's SEQUENCE as the organizer sent it, kept beside the series'
 /// one it is given (see [`put_override`]) so a late, older revision of the

@@ -337,3 +337,70 @@ describe('custom repeat', () => {
     expect(rules()).toEqual(['FREQ=WEEKLY;BYDAY=TU;COUNT=4'])
   })
 })
+
+describe('accepted invitation', () => {
+  let calls: { method: string; payload: any }[]
+  let previousGo: PropertyDescriptor | undefined
+  const invite = {
+    id: 'inv',
+    key: 'inv@1',
+    source: 'invite' as const,
+    title: 'Review',
+    notes: '',
+    location: '',
+    start: Math.floor(new Date(2026, 10, 20, 9).getTime() / 1000),
+    end: Math.floor(new Date(2026, 10, 20, 10).getTime() / 1000),
+    all_day: false,
+    recurring: false,
+    repeat: '' as const,
+    account: 'acct',
+    thread_id: 'acct#INBOX#1',
+    message_id: 'inv@x',
+    response: 'accepted',
+  }
+
+  beforeEach(() => {
+    calls = []
+    calendar$.calendars.set([
+      { id: 'cal', name: 'Work', color: '', writable: true, account_id: 'dav', account_name: 'Work account' },
+    ])
+    previousGo = Object.getOwnPropertyDescriptor(window, 'go')
+    ;(window as any).go = {
+      main: {
+        App: {
+          Invoke: async (method: string, payload: unknown) => {
+            calls.push({ method, payload })
+            return {}
+          },
+        },
+      },
+    }
+  })
+
+  afterEach(() => {
+    cleanup()
+    calendar$.editor.set(null)
+    calendar$.calendars.set([])
+    if (previousGo) Object.defineProperty(window, 'go', previousGo)
+    else delete (window as any).go
+  })
+
+  it('moves to a synced calendar, keeping the organizer’s title and time', async () => {
+    render(<EventEditorDialog editor={{ mode: 'edit', item: invite }} />)
+    const editor = within(screen.getByRole('dialog'))
+    expect(editor.queryByRole('textbox', { name: 'Title' })).toBeNull()
+    const picker = editor.getByRole<HTMLSelectElement>('combobox', { name: 'Calendar' })
+    expect(picker.selectedOptions[0].textContent).toBe('On this device')
+    fireEvent.change(picker, { target: { value: 'cal' } })
+    await act(async () => {
+      fireEvent.click(editor.getByRole('button', { name: 'Save' }))
+    })
+    const update = calls.find((call) => call.method === 'calendar.update')
+    expect(update?.payload).toMatchObject({ event_id: 'inv', calendar: 'cal', title: 'Review' })
+  })
+
+  it('offers no calendar for one date of a series filed on its own', () => {
+    render(<EventEditorDialog editor={{ mode: 'edit', item: { ...invite, invite_occurrence: true } }} />)
+    expect(screen.queryByRole('combobox', { name: 'Calendar' })).toBeNull()
+  })
+})

@@ -635,13 +635,42 @@ fn push_write(
     }
     match client.put(&row.url, &content, if create { None } else { etag }) {
         Ok(written) => {
+            // The server had the event already, so nothing went up: for an
+            // accepted invitation, the copy Google's own scheduling put in the
+            // calendar. That copy is fetched before the create is settled (a
+            // failure leaves the create to try again), comes in, and the
+            // answer given here goes onto it at the next sync.
+            let invite = if written.found {
+                db.with(|conn| invite_for(conn, &row))?
+            } else {
+                None
+            };
+            let server_copy = match &invite {
+                Some(_) => match client.get(&written.url)? {
+                    Some(copy) => Some(copy),
+                    // Listed, then not there: the create tries again.
+                    None => return Ok(Sent::Waiting),
+                },
+                None => None,
+            };
+            let url = written.url.clone();
             db.with(|conn| {
                 if client.google {
                     // If we get throttled before the pull, still fetch Google's
                     // rewritten copy on the next sync, even at the PUT's etag.
                     store::invalidate_ctag(conn, &calendar.id)?;
                 }
-                complete_write(conn, &row, &content, written)
+                complete_write(conn, &row, &content, written)?;
+                if let (Some(id), Some(server)) = (&invite, &server_copy) {
+                    // Not edited, moved or deleted since.
+                    let settled = store::object(conn, &calendar.id, &url)?
+                        .is_some_and(|o| o.state.is_empty() && &o.local_id == id);
+                    if settled {
+                        take_in(conn, calendar, server, true)?;
+                        store::mark_changed(conn, id)?;
+                    }
+                }
+                Ok(())
             })?;
             Ok(Sent::Done)
         }
@@ -656,6 +685,16 @@ fn push_write(
         }
         Err(err) => Err(err),
     }
+}
+
+/// The invitation event whose create the queue row `row` is, if it is one.
+fn invite_for(conn: &Connection, row: &DavObject) -> Result<Option<String>> {
+    if row.local_id.is_empty() || todo::is_task(&row.local_id) {
+        return Ok(None);
+    }
+    Ok(db::event(conn, &row.local_id)?
+        .filter(|event| !event.invite_uid.is_empty())
+        .map(|event| event.id))
 }
 
 /// Record a PUT that went through, against the queue row as it is now.
@@ -751,6 +790,30 @@ fn take_server_copy(
         {
             return Ok(());
         }
+        // A create refused because the server put its own copy of an
+        // invitation at the same name: that copy becomes the filed one, and
+        // the answer given here still goes onto it.
+        // Only a copy of that invitation: an unrelated event at the name is
+        // the server's own, not one to write over.
+        let adopting = current.state == CREATED
+            && invite_for(conn, &current)?.is_some()
+            && server
+                .as_ref()
+                .is_some_and(|object| ics::uid_of(&object.ics) == ics::uid_of(sent_ics));
+        let local_id = current.local_id.clone();
+        if current.state == CREATED && !adopting && invite_for(conn, &current)?.is_some() {
+            // An unrelated event has the invitation's name there: the
+            // invitation stays on this device, that event the server's.
+            store::delete_object(conn, &current.calendar, &current.url)?;
+            if let Some(mut event) = db::event(conn, &local_id)? {
+                event.calendar.clear();
+                db::save_event(conn, &event)?;
+            }
+            return match &server {
+                Some(object) => take_in(conn, calendar, object, false).map(drop),
+                None => Ok(()),
+            };
+        }
         store::save_object(
             conn,
             &DavObject {
@@ -761,7 +824,13 @@ fn take_server_copy(
             },
         )?;
         match &server {
-            Some(object) => apply_remote(conn, calendar, object).map(drop),
+            Some(object) => {
+                take_in(conn, calendar, object, adopting)?;
+                if adopting {
+                    store::mark_changed(conn, &local_id)?;
+                }
+                Ok(())
+            }
             None => apply_removal(conn, calendar, &sent.url).map(drop),
         }
     })
@@ -769,6 +838,18 @@ fn take_server_copy(
 
 /// Take in one object from the server. Returns whether the calendar changed.
 fn apply_remote(conn: &Connection, calendar: &DavCalendar, object: &super::Object) -> Result<bool> {
+    take_in(conn, calendar, object, false)
+}
+
+/// [`apply_remote`]. `adopting`: the object is the server's own copy of an
+/// invitation filed here and not yet sent, which it becomes; the answer and
+/// notes given here are still to go onto it, so they are kept.
+fn take_in(
+    conn: &Connection,
+    calendar: &DavCalendar,
+    object: &super::Object,
+    adopting: bool,
+) -> Result<bool> {
     let known = store::object(conn, &calendar.id, &object.url)?;
     // Edited here and not yet sent (its PUT failed): keep the edit.
     if known.as_ref().is_some_and(|k| !k.state.is_empty()) {
@@ -805,7 +886,17 @@ fn apply_remote(conn: &Connection, calendar: &DavCalendar, object: &super::Objec
         )?;
         return Ok(removed);
     };
-    let existing = if local_id.is_empty() || todo::is_task(&local_id) {
+    let adopted = if local_id.is_empty() {
+        unsent_invite(conn, calendar, &event)?
+    } else {
+        None
+    };
+    // The answer given here still goes up, onto the server's copy.
+    let state = if adopted.is_some() { CHANGED } else { "" };
+    let adopting = adopting || adopted.is_some();
+    let existing = if adopted.is_some() {
+        adopted
+    } else if local_id.is_empty() || todo::is_task(&local_id) {
         None
     } else {
         db::event(conn, &local_id)?
@@ -817,6 +908,39 @@ fn apply_remote(conn: &Connection, calendar: &DavCalendar, object: &super::Objec
     event.calendar = calendar.id.clone();
     // Alerts are this device's; the server's copy does not carry them.
     event.alerts = existing.as_ref().and_then(|e| e.alerts.clone());
+    // So is which invitation it is, and the answer given to it.
+    if let Some(filed) = existing.as_ref().filter(|e| !e.invite_uid.is_empty()) {
+        let revision = |ics: &str| crate::calendar::parse_invite(ics).map_or(0, |i| i.sequence);
+        if adopting && revision(&event.ics) <= revision(&filed.ics) {
+            // Not sent yet: what was filed here goes onto the server's copy
+            // whole (the answer, the notes, the dates answered one by one),
+            // at that copy's name and version.
+            event = crate::store::CalendarEvent {
+                calendar: calendar.id.clone(),
+                ..filed.clone()
+            };
+            crate::calendar::events::keep_own_notes(&mut event);
+        } else if adopting {
+            // The server has the organizer's newer revision already: that,
+            // with the answer and notes given here.
+            event.account = filed.account.clone();
+            event.thread_id = filed.thread_id.clone();
+            event.message_id = filed.message_id.clone();
+            event.invite_uid = filed.invite_uid.clone();
+            event.recurrence_id = filed.recurrence_id;
+            event.response = filed.response.clone();
+            event.notes = filed.notes.clone();
+            crate::calendar::events::keep_own_notes(&mut event);
+        } else {
+            event.account = filed.account.clone();
+            event.thread_id = filed.thread_id.clone();
+            event.message_id = filed.message_id.clone();
+            event.invite_uid = filed.invite_uid.clone();
+            event.recurrence_id = filed.recurrence_id;
+            event.response = filed.response.clone();
+            take_server_answer(conn, &mut event)?;
+        }
+    }
     if todo::is_task(&local_id) {
         todo::remove(conn, &local_id)?;
     }
@@ -832,11 +956,82 @@ fn apply_remote(conn: &Connection, calendar: &DavCalendar, object: &super::Objec
             calendar: calendar.id.clone(),
             url: object.url.clone(),
             etag: object.etag.clone(),
-            local_id: event.id,
+            local_id: event.id.clone(),
+            state: state.into(),
             ..Default::default()
         },
     )?;
+    // An invitation answered on another device: linked to its mail here,
+    // once its object is known, so a newer revision linking applies goes up.
+    if !unchanged
+        && event.invite_uid.is_empty()
+        && let Some(uid) = ics::uid_of(&event.ics)
+    {
+        let _ = crate::calendar::events::link_synced_invite(conn, &uid);
+    }
     Ok(!unchanged)
+}
+
+/// Answered again on another device: the answer a filed invitation's server
+/// copy gives now, to the revision it holds. One still awaited there keeps
+/// the answer given here, as does one given here to a newer revision.
+fn take_server_answer(conn: &Connection, event: &mut crate::store::CalendarEvent) -> Result<()> {
+    let Some(answer) = crate::calendar::events::server_answer(conn, &event.account, &event.ics)
+    else {
+        return Ok(());
+    };
+    let sequence = crate::calendar::parse_invite(&event.ics).map_or(0, |i| i.sequence);
+    let recorded =
+        db::invite_response(conn, &event.account, &event.invite_uid, event.recurrence_id)?;
+    if recorded.as_ref().is_some_and(|r| r.sequence > sequence) {
+        return Ok(());
+    }
+    let same = answer.as_str() == event.response
+        && recorded
+            .as_ref()
+            .is_some_and(|r| r.response == answer.as_str() && r.sequence == sequence);
+    if !same {
+        event.response = answer.as_str().to_string();
+        db::record_invite_response(
+            conn,
+            &event.account,
+            &event.invite_uid,
+            event.recurrence_id,
+            answer.as_str(),
+            sequence,
+        )?;
+    }
+    Ok(())
+}
+
+/// An invitation filed in `calendar` whose create is not sent yet, when the
+/// server already has the event `server` (the same UID) under another name:
+/// its own scheduling put it there. That copy becomes the filed one, and the
+/// create that the server would refuse for its UID goes.
+fn unsent_invite(
+    conn: &Connection,
+    calendar: &DavCalendar,
+    server: &crate::store::CalendarEvent,
+) -> Result<Option<crate::store::CalendarEvent>> {
+    let Some(uid) = ics::uid_of(&server.ics) else {
+        return Ok(None);
+    };
+    for object in store::pending(conn, &calendar.id)? {
+        if object.state != CREATED || object.local_id.is_empty() || todo::is_task(&object.local_id)
+        {
+            continue;
+        }
+        let Some(filed) = db::event(conn, &object.local_id)? else {
+            continue;
+        };
+        if filed.invite_uid.is_empty() || ics::uid_of(&filed.ics).as_deref() != Some(&uid) {
+            continue;
+        }
+        store::delete_object(conn, &calendar.id, &object.url)?;
+        store::retarget_moves(conn, &object.url, "")?;
+        return Ok(Some(filed));
+    }
+    Ok(None)
 }
 
 /// The server no longer has `url`. Returns whether an event went.
@@ -854,10 +1049,29 @@ fn apply_removal(conn: &Connection, calendar: &DavCalendar, url: &str) -> Result
 
 fn outgoing(conn: &Connection, id: &str) -> Result<Option<String>> {
     if todo::is_task(id) {
-        todo::outgoing(conn, id)
-    } else {
-        Ok(db::event(conn, id)?.map(|event| event.ics))
+        return todo::outgoing(conn, id);
     }
+    Ok(db::event(conn, id)?.map(|event| {
+        if event.invite_uid.is_empty() {
+            return event.ics;
+        }
+        // An accepted invitation: the organizer's event, answered, unless
+        // it is a newer revision than the answer (an update applied unasked),
+        // which still asks there as here.
+        let response = crate::calendar::Response::parse(&event.response)
+            .unwrap_or(crate::calendar::Response::Accepted);
+        let sequence = crate::calendar::parse_invite(&event.ics).map_or(0, |i| i.sequence);
+        let answered =
+            db::invite_response(conn, &event.account, &event.invite_uid, event.recurrence_id)
+                .ok()
+                .flatten()
+                .is_none_or(|recorded| recorded.sequence >= sequence);
+        crate::calendar::calendar_object(
+            &event.ics,
+            &crate::store::self_addrs(conn, &event.account),
+            answered.then_some(response),
+        )
+    }))
 }
 
 fn remove_local(conn: &Connection, id: &str) -> Result<bool> {
@@ -867,5 +1081,749 @@ fn remove_local(conn: &Connection, id: &str) -> Result<bool> {
         todo::remove(conn, id)
     } else {
         db::delete_event(conn, id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn memory() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        crate::store::run_migrations(&conn).unwrap();
+        conn
+    }
+
+    fn calendar(conn: &Connection) -> DavCalendar {
+        store::reconcile_calendars(
+            conn,
+            "dav-1",
+            &[Calendar {
+                url: "https://dav.example.com/cal/".into(),
+                name: "Work".into(),
+                ..Default::default()
+            }],
+        )
+        .unwrap()
+        .remove(0)
+    }
+
+    const SERVER: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:inv-cal\r\n\
+DTSTART:20261008T180000Z\r\nDTEND:20261008T190000Z\r\nSUMMARY:Review (moved)\r\n\
+ORGANIZER:mailto:maya@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+
+    fn filed(conn: &Connection, calendar: &DavCalendar) -> crate::store::CalendarEvent {
+        let mut event = crate::store::CalendarEvent {
+            id: "event-inv".into(),
+            title: "Review".into(),
+            account: "acct".into(),
+            thread_id: "acct#INBOX#t.1".into(),
+            message_id: "inv@x".into(),
+            invite_uid: "inv-cal".into(),
+            response: "tentative".into(),
+            ics: SERVER.replace("Review (moved)", "Review"),
+            ..Default::default()
+        };
+        event.calendar = calendar.id.clone();
+        db::save_event(conn, &event).unwrap()
+    }
+
+    #[test]
+    fn the_servers_copy_of_a_filed_invitation_stays_that_invitation() {
+        let conn = memory();
+        let calendar = calendar(&conn);
+        let event = filed(&conn, &calendar);
+        let url = "https://dav.example.com/cal/inv-cal.ics";
+        store::save_object(
+            &conn,
+            &DavObject {
+                calendar: calendar.id.clone(),
+                url: url.into(),
+                etag: "\"1\"".into(),
+                local_id: event.id.clone(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let object = super::super::Object {
+            url: url.into(),
+            etag: "\"2\"".into(),
+            ics: SERVER.into(),
+        };
+        assert!(apply_remote(&conn, &calendar, &object).unwrap());
+        let pulled = db::event(&conn, &event.id).unwrap().unwrap();
+        assert_eq!(pulled.title, "Review (moved)");
+        assert_eq!(pulled.invite_uid, "inv-cal");
+        assert_eq!(pulled.response, "tentative");
+        assert_eq!(pulled.thread_id, "acct#INBOX#t.1");
+        assert_eq!(pulled.account, "acct");
+    }
+
+    #[test]
+    fn a_server_copy_under_another_name_takes_the_unsent_invitation_in() {
+        let conn = memory();
+        let calendar = calendar(&conn);
+        let event = filed(&conn, &calendar);
+        let ours = "https://dav.example.com/cal/inv-cal.ics";
+        store::save_object(
+            &conn,
+            &DavObject {
+                calendar: calendar.id.clone(),
+                url: ours.into(),
+                local_id: event.id.clone(),
+                state: CREATED.into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let theirs = "https://dav.example.com/cal/0f3c.ics";
+        let object = super::super::Object {
+            url: theirs.into(),
+            etag: "\"1\"".into(),
+            ics: SERVER.into(),
+        };
+        apply_remote(&conn, &calendar, &object).unwrap();
+        assert_eq!(db::all_events(&conn).unwrap().len(), 1);
+        assert_eq!(store::object(&conn, &calendar.id, ours).unwrap(), None);
+        let linked = store::object(&conn, &calendar.id, theirs).unwrap().unwrap();
+        assert_eq!(linked.local_id, event.id);
+        // The answer still goes up, onto their copy.
+        assert_eq!(linked.state, CHANGED);
+        assert_eq!(
+            db::event(&conn, &event.id).unwrap().unwrap().invite_uid,
+            "inv-cal"
+        );
+    }
+
+    #[test]
+    fn an_invitation_goes_up_answered() {
+        let conn = memory();
+        let calendar = calendar(&conn);
+        let mut event = filed(&conn, &calendar);
+        event.ics = SERVER.replace("VERSION:2.0\r\n", "VERSION:2.0\r\nMETHOD:REQUEST\r\n");
+        db::save_event(&conn, &event).unwrap();
+        let sent = outgoing(&conn, &event.id).unwrap().unwrap();
+        assert!(!sent.contains("METHOD"), "{sent}");
+        assert!(sent.contains("UID:inv-cal"), "{sent}");
+    }
+
+    #[test]
+    fn a_pulled_event_already_answered_elsewhere_links_to_its_mail() {
+        let conn = memory();
+        let calendar = calendar(&conn);
+        conn.execute(
+            "INSERT INTO accounts (id, email) VALUES ('acct', 'sam@example.org')",
+            [],
+        )
+        .unwrap();
+        let answered = SERVER.replace(
+            "END:VEVENT",
+            "ATTENDEE;PARTSTAT=ACCEPTED:mailto:sam@example.org\r\nEND:VEVENT",
+        );
+        let invite = crate::calendar::parse_invite(
+            &answered.replace("VERSION:2.0\r\n", "VERSION:2.0\r\nMETHOD:REQUEST\r\n"),
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO messages (account, folder, msg_id, uid, thread_key, json)
+             VALUES ('acct', 'INBOX', '7', 7, 'msg:inv@x', ?1)",
+            [serde_json::json!({ "message_id": "inv@x", "invite": invite }).to_string()],
+        )
+        .unwrap();
+        let object = super::super::Object {
+            url: "https://dav.example.com/cal/inv-cal.ics".into(),
+            etag: "\"1\"".into(),
+            ics: answered,
+        };
+        apply_remote(&conn, &calendar, &object).unwrap();
+        let events = db::all_events(&conn).unwrap();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].invite_uid, "inv-cal");
+        assert_eq!(events[0].response, "accepted");
+        assert_eq!(events[0].message_id, "inv@x");
+    }
+
+    #[test]
+    fn an_invitation_google_already_has_gets_the_answer_on_googles_copy() {
+        use super::super::tests::{GOOGLE_COLLECTION, google_fixture, google_store, serve_google};
+        let (client, listener) = google_fixture();
+        let (conn, calendar) = google_store(&client, false);
+        let event = filed(&conn, &calendar);
+        let queued = format!("{}/inv-cal.ics", client.server);
+        store::save_object(
+            &conn,
+            &DavObject {
+                calendar: calendar.id.clone(),
+                url: queued.clone(),
+                local_id: event.id.clone(),
+                state: CREATED.into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let theirs = SERVER.replace(
+            "END:VEVENT",
+            "X-GOOGLE-CONFERENCE:https://meet.example.test/x\r\nEND:VEVENT",
+        );
+        let canonical = format!("{GOOGLE_COLLECTION}/google-own-id.ics");
+        let received = serve_google(
+            listener,
+            vec![
+                // Not at the queued name...
+                ("404 Not Found", "".into(), "".into()),
+                // ...but Google has the UID, under its own name...
+                (
+                    "207 Multi-Status",
+                    "".into(),
+                    format!(
+                        r#"<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:response><d:href>{canonical}</d:href>
+                <d:propstat><d:prop><c:calendar-data><![CDATA[{theirs}]]></c:calendar-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+                </d:response></d:multistatus>"#
+                    ),
+                ),
+                // ...and hands over its copy.
+                ("200 OK", "ETag: \"g1\"\r\n".into(), theirs.clone()),
+            ],
+        );
+        let pending = store::pending(&conn, &calendar.id).unwrap().remove(0);
+        let sent = push_write(&conn, &client, &calendar, &pending, &mut HashSet::new()).unwrap();
+        assert!(matches!(sent, Sent::Done));
+        assert_eq!(received.into_iter().count(), 3);
+
+        let objects = store::pending(&conn, &calendar.id).unwrap();
+        assert_eq!(objects.len(), 1);
+        assert!(objects[0].url.ends_with(&canonical));
+        assert_eq!(objects[0].state, CHANGED);
+        assert_eq!(objects[0].etag, "\"g1\"");
+        let answered = db::event(&conn, &event.id).unwrap().unwrap();
+        assert_eq!(answered.invite_uid, "inv-cal");
+        // What was filed here goes onto Google's copy, at its version.
+        assert_eq!(answered.ics, event.ics);
+        assert_eq!(db::all_events(&conn).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_failed_fetch_of_googles_copy_leaves_the_create_to_try_again() {
+        use super::super::tests::{GOOGLE_COLLECTION, google_fixture, google_store, serve_google};
+        let (client, listener) = google_fixture();
+        let (conn, calendar) = google_store(&client, false);
+        let event = filed(&conn, &calendar);
+        let queued = format!("{}/inv-cal.ics", client.server);
+        store::save_object(
+            &conn,
+            &DavObject {
+                calendar: calendar.id.clone(),
+                url: queued.clone(),
+                local_id: event.id.clone(),
+                state: CREATED.into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let canonical = format!("{GOOGLE_COLLECTION}/google-own-id.ics");
+        let _received = serve_google(
+            listener,
+            vec![
+                ("404 Not Found", "".into(), "".into()),
+                (
+                    "207 Multi-Status",
+                    "".into(),
+                    format!(
+                        r#"<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:response><d:href>{canonical}</d:href>
+                <d:propstat><d:prop><c:calendar-data><![CDATA[{SERVER}]]></c:calendar-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+                </d:response></d:multistatus>"#
+                    ),
+                ),
+                ("500 Internal Server Error", "".into(), "".into()),
+            ],
+        );
+        let pending = store::pending(&conn, &calendar.id).unwrap().remove(0);
+        assert!(push_write(&conn, &client, &calendar, &pending, &mut HashSet::new()).is_err());
+        let still = store::object(&conn, &calendar.id, &queued)
+            .unwrap()
+            .unwrap();
+        assert_eq!(still.state, CREATED);
+        assert_eq!(still.local_id, event.id);
+    }
+
+    #[test]
+    fn an_answer_changed_on_another_device_comes_in() {
+        let conn = memory();
+        let calendar = calendar(&conn);
+        conn.execute(
+            "INSERT INTO accounts (id, email) VALUES ('acct', 'sam@example.org')",
+            [],
+        )
+        .unwrap();
+        let event = filed(&conn, &calendar);
+        let url = "https://dav.example.com/cal/inv-cal.ics";
+        store::save_object(
+            &conn,
+            &DavObject {
+                calendar: calendar.id.clone(),
+                url: url.into(),
+                etag: "\"1\"".into(),
+                local_id: event.id.clone(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let answered = |partstat: &str| super::super::Object {
+            url: url.into(),
+            etag: format!("\"{partstat}\""),
+            ics: SERVER.replace(
+                "END:VEVENT",
+                &format!("ATTENDEE;PARTSTAT={partstat}:mailto:sam@example.org\r\nEND:VEVENT"),
+            ),
+        };
+        // Still awaited there: the answer given here stays.
+        apply_remote(&conn, &calendar, &answered("NEEDS-ACTION")).unwrap();
+        assert_eq!(
+            db::event(&conn, &event.id).unwrap().unwrap().response,
+            "tentative"
+        );
+
+        apply_remote(&conn, &calendar, &answered("ACCEPTED")).unwrap();
+        assert_eq!(
+            db::event(&conn, &event.id).unwrap().unwrap().response,
+            "accepted"
+        );
+        assert_eq!(
+            db::invite_response(&conn, "acct", "inv-cal", 0)
+                .unwrap()
+                .unwrap()
+                .response,
+            "accepted"
+        );
+    }
+
+    #[test]
+    fn taking_in_the_servers_copy_keeps_the_answer_and_notes_given_here() {
+        let conn = memory();
+        let calendar = calendar(&conn);
+        conn.execute(
+            "INSERT INTO accounts (id, email) VALUES ('acct', 'sam@example.org')",
+            [],
+        )
+        .unwrap();
+        let mut event = filed(&conn, &calendar);
+        event.notes = "Bring slides".into();
+        db::save_event(&conn, &event).unwrap();
+        store::save_object(
+            &conn,
+            &DavObject {
+                calendar: calendar.id.clone(),
+                url: "https://dav.example.com/cal/inv-cal.ics".into(),
+                local_id: event.id.clone(),
+                state: CREATED.into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        // The server's copy, answered long ago and described by the organizer.
+        let object = super::super::Object {
+            url: "https://dav.example.com/cal/0f3c.ics".into(),
+            etag: "\"1\"".into(),
+            ics: SERVER.replace(
+                "END:VEVENT",
+                "DESCRIPTION:Agenda\r\nATTENDEE;PARTSTAT=ACCEPTED:mailto:sam@example.org\r\nEND:VEVENT",
+            ),
+        };
+        apply_remote(&conn, &calendar, &object).unwrap();
+        let taken = db::event(&conn, &event.id).unwrap().unwrap();
+        assert_eq!(taken.response, "tentative");
+        assert_eq!(taken.notes, "Bring slides");
+        assert!(
+            taken.ics.contains("DESCRIPTION:Bring slides"),
+            "{}",
+            taken.ics
+        );
+        assert_eq!(
+            store::object(&conn, &calendar.id, &object.url)
+                .unwrap()
+                .unwrap()
+                .state,
+            CHANGED
+        );
+        assert_eq!(
+            db::invite_response(&conn, "acct", "inv-cal", 0).unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn googles_copy_gone_after_listing_leaves_the_create_queued() {
+        use super::super::tests::{GOOGLE_COLLECTION, google_fixture, google_store, serve_google};
+        let (client, listener) = google_fixture();
+        let (conn, calendar) = google_store(&client, false);
+        let event = filed(&conn, &calendar);
+        let queued = format!("{}/inv-cal.ics", client.server);
+        store::save_object(
+            &conn,
+            &DavObject {
+                calendar: calendar.id.clone(),
+                url: queued.clone(),
+                local_id: event.id.clone(),
+                state: CREATED.into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let canonical = format!("{GOOGLE_COLLECTION}/google-own-id.ics");
+        let _received = serve_google(
+            listener,
+            vec![
+                ("404 Not Found", "".into(), "".into()),
+                (
+                    "207 Multi-Status",
+                    "".into(),
+                    format!(
+                        r#"<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:response><d:href>{canonical}</d:href>
+                <d:propstat><d:prop><c:calendar-data><![CDATA[{SERVER}]]></c:calendar-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+                </d:response></d:multistatus>"#
+                    ),
+                ),
+                ("404 Not Found", "".into(), "".into()),
+            ],
+        );
+        let pending = store::pending(&conn, &calendar.id).unwrap().remove(0);
+        let sent = push_write(&conn, &client, &calendar, &pending, &mut HashSet::new()).unwrap();
+        assert!(matches!(sent, Sent::Waiting));
+        assert_eq!(
+            store::object(&conn, &calendar.id, &queued)
+                .unwrap()
+                .unwrap()
+                .state,
+            CREATED
+        );
+    }
+
+    #[test]
+    fn a_create_refused_for_the_servers_own_copy_takes_it_in_and_still_answers() {
+        use std::io::Write;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}/cal/", listener.local_addr().unwrap());
+        let client = Client::new(&base, "sam", "secret", None).unwrap();
+        let conn = memory();
+        conn.execute(
+            "INSERT INTO accounts (id, email) VALUES ('acct', 'sam@example.org')",
+            [],
+        )
+        .unwrap();
+        let calendar = store::reconcile_calendars(
+            &conn,
+            "dav-1",
+            &[Calendar {
+                url: base.clone(),
+                name: "Work".into(),
+                ..Default::default()
+            }],
+        )
+        .unwrap()
+        .remove(0);
+        let event = filed(&conn, &calendar);
+        let url = format!("{base}inv-cal.ics");
+        store::save_object(
+            &conn,
+            &DavObject {
+                calendar: calendar.id.clone(),
+                url: url.clone(),
+                local_id: event.id.clone(),
+                state: CREATED.into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let theirs = SERVER.replace(
+            "END:VEVENT",
+            "ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:sam@example.org\r\nEND:VEVENT",
+        );
+        let body = theirs.clone();
+        std::thread::spawn(move || {
+            for (status, headers, body) in [
+                ("412 Precondition Failed", "", String::new()),
+                ("200 OK", "ETag: \"s1\"\r\n", body),
+            ] {
+                let (mut stream, _) = listener.accept().unwrap();
+                crate::test_support::read_http_request(&mut stream);
+                write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+            }
+        });
+        let pending = store::pending(&conn, &calendar.id).unwrap().remove(0);
+        let sent = push_write(&conn, &client, &calendar, &pending, &mut HashSet::new()).unwrap();
+        assert!(matches!(sent, Sent::Conflict));
+        let row = store::object(&conn, &calendar.id, &url).unwrap().unwrap();
+        assert_eq!(row.state, CHANGED);
+        assert_eq!(row.etag, "\"s1\"");
+        let taken = db::event(&conn, &event.id).unwrap().unwrap();
+        assert_eq!(taken.invite_uid, "inv-cal");
+        assert_eq!(taken.response, "tentative");
+    }
+
+    #[test]
+    fn taking_in_the_servers_copy_keeps_dates_declined_here() {
+        let conn = memory();
+        let calendar = calendar(&conn);
+        let mut event = filed(&conn, &calendar);
+        event.ics = SERVER.replace(
+            "END:VEVENT",
+            "RRULE:FREQ=WEEKLY;COUNT=3\r\nEXDATE:20261015T180000Z\r\nEND:VEVENT",
+        );
+        event.recurring = true;
+        db::save_event(&conn, &event).unwrap();
+        store::save_object(
+            &conn,
+            &DavObject {
+                calendar: calendar.id.clone(),
+                url: "https://dav.example.com/cal/inv-cal.ics".into(),
+                local_id: event.id.clone(),
+                state: CREATED.into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let object = super::super::Object {
+            url: "https://dav.example.com/cal/0f3c.ics".into(),
+            etag: "\"1\"".into(),
+            ics: SERVER.replace("END:VEVENT", "RRULE:FREQ=WEEKLY;COUNT=3\r\nEND:VEVENT"),
+        };
+        apply_remote(&conn, &calendar, &object).unwrap();
+        let taken = db::event(&conn, &event.id).unwrap().unwrap();
+        assert!(
+            taken.ics.contains("EXDATE:20261015T180000Z"),
+            "{}",
+            taken.ics
+        );
+    }
+
+    #[test]
+    fn the_same_answer_to_a_newer_revision_is_kept_for_it() {
+        let conn = memory();
+        let calendar = calendar(&conn);
+        conn.execute(
+            "INSERT INTO accounts (id, email) VALUES ('acct', 'sam@example.org')",
+            [],
+        )
+        .unwrap();
+        let mut event = filed(&conn, &calendar);
+        event.response = "accepted".into();
+        db::save_event(&conn, &event).unwrap();
+        db::record_invite_response(&conn, "acct", "inv-cal", 0, "accepted", 1).unwrap();
+        let url = "https://dav.example.com/cal/inv-cal.ics";
+        store::save_object(
+            &conn,
+            &DavObject {
+                calendar: calendar.id.clone(),
+                url: url.into(),
+                etag: "\"1\"".into(),
+                local_id: event.id.clone(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let at = |sequence: i64| {
+            super::super::Object {
+            url: url.into(),
+            etag: format!("\"{sequence}\""),
+            ics: SERVER.replace(
+                "END:VEVENT",
+                &format!(
+                    "SEQUENCE:{sequence}\r\nATTENDEE;PARTSTAT=ACCEPTED:mailto:sam@example.org\r\nEND:VEVENT"
+                ),
+            ),
+        }
+        };
+        apply_remote(&conn, &calendar, &at(2)).unwrap();
+        let recorded = |conn: &Connection| {
+            db::invite_response(conn, "acct", "inv-cal", 0)
+                .unwrap()
+                .unwrap()
+        };
+        assert_eq!(recorded(&conn).sequence, 2);
+        // An older copy does not take it back.
+        db::record_invite_response(&conn, "acct", "inv-cal", 0, "tentative", 3).unwrap();
+        apply_remote(
+            &conn,
+            &calendar,
+            &super::super::Object {
+                etag: "\"2b\"".into(),
+                ics: at(2)
+                    .ics
+                    .replace("SUMMARY:Review (moved)", "SUMMARY:Review (again)"),
+                ..at(2)
+            },
+        )
+        .unwrap();
+        assert_eq!(recorded(&conn).response, "tentative");
+    }
+
+    #[test]
+    fn a_revision_linking_applies_goes_up_to_the_server() {
+        let conn = memory();
+        let calendar = calendar(&conn);
+        conn.execute(
+            "INSERT INTO accounts (id, email) VALUES ('acct', 'sam@example.org')",
+            [],
+        )
+        .unwrap();
+        let answered = SERVER.replace(
+            "END:VEVENT",
+            "ATTENDEE;PARTSTAT=ACCEPTED:mailto:sam@example.org\r\nEND:VEVENT",
+        );
+        // The organizer's next revision is already in the mailbox.
+        let revised = crate::calendar::parse_invite(
+            &answered
+                .replace("VERSION:2.0\r\n", "VERSION:2.0\r\nMETHOD:REQUEST\r\n")
+                .replace(
+                    "SUMMARY:Review (moved)",
+                    "SUMMARY:Review (moved again)\r\nSEQUENCE:2",
+                ),
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO messages (account, folder, msg_id, uid, from_addr, thread_key, json)
+             VALUES ('acct', 'INBOX', '7', 7, 'maya@example.com', 'msg:inv@x', ?1)",
+            [serde_json::json!({ "message_id": "inv@x", "invite": revised }).to_string()],
+        )
+        .unwrap();
+        let object = super::super::Object {
+            url: "https://dav.example.com/cal/inv-cal.ics".into(),
+            etag: "\"1\"".into(),
+            ics: answered,
+        };
+        apply_remote(&conn, &calendar, &object).unwrap();
+        let linked = db::all_events(&conn).unwrap().remove(0);
+        assert_eq!(linked.title, "Review (moved again)");
+        assert_eq!(
+            store::object(&conn, &calendar.id, &object.url)
+                .unwrap()
+                .unwrap()
+                .state,
+            CHANGED
+        );
+    }
+
+    #[test]
+    fn a_revision_not_answered_yet_goes_up_still_asking() {
+        let conn = memory();
+        let calendar = calendar(&conn);
+        conn.execute(
+            "INSERT INTO accounts (id, email) VALUES ('acct', 'sam@example.org')",
+            [],
+        )
+        .unwrap();
+        let mut event = filed(&conn, &calendar);
+        event.ics = SERVER.replace(
+            "END:VEVENT",
+            "SEQUENCE:2\r\nATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:sam@example.org\r\nEND:VEVENT",
+        );
+        db::save_event(&conn, &event).unwrap();
+        let answer = |conn: &Connection| {
+            let sent = outgoing(conn, &event.id).unwrap().unwrap();
+            crate::calendar::events::server_answer(conn, "acct", &sent)
+        };
+        // Answered at the first revision; the second was applied unasked.
+        db::record_invite_response(&conn, "acct", "inv-cal", 0, "tentative", 1).unwrap();
+        assert_eq!(answer(&conn), None);
+        // Answered at the second: the answer goes up.
+        db::record_invite_response(&conn, "acct", "inv-cal", 0, "tentative", 2).unwrap();
+        assert_eq!(answer(&conn), Some(crate::calendar::Response::Tentative));
+    }
+
+    #[test]
+    fn taking_in_a_newer_revision_from_the_server_keeps_it() {
+        let conn = memory();
+        let calendar = calendar(&conn);
+        let mut event = filed(&conn, &calendar);
+        event.notes = "Bring slides".into();
+        db::save_event(&conn, &event).unwrap();
+        store::save_object(
+            &conn,
+            &DavObject {
+                calendar: calendar.id.clone(),
+                url: "https://dav.example.com/cal/inv-cal.ics".into(),
+                local_id: event.id.clone(),
+                state: CREATED.into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let object = super::super::Object {
+            url: "https://dav.example.com/cal/0f3c.ics".into(),
+            etag: "\"1\"".into(),
+            ics: SERVER.replace(
+                "SUMMARY:Review (moved)",
+                "SUMMARY:Review (moved again)\r\nSEQUENCE:3",
+            ),
+        };
+        apply_remote(&conn, &calendar, &object).unwrap();
+        let taken = db::event(&conn, &event.id).unwrap().unwrap();
+        assert_eq!(taken.title, "Review (moved again)");
+        assert_eq!(taken.response, "tentative");
+        assert_eq!(taken.notes, "Bring slides");
+        assert!(taken.ics.contains("DESCRIPTION:Bring slides"));
+    }
+
+    #[test]
+    fn an_unrelated_event_at_the_invitations_name_is_left_be() {
+        use std::io::Write;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}/cal/", listener.local_addr().unwrap());
+        let client = Client::new(&base, "sam", "secret", None).unwrap();
+        let conn = memory();
+        let calendar = store::reconcile_calendars(
+            &conn,
+            "dav-1",
+            &[Calendar {
+                url: base.clone(),
+                name: "Work".into(),
+                ..Default::default()
+            }],
+        )
+        .unwrap()
+        .remove(0);
+        let event = filed(&conn, &calendar);
+        let url = format!("{base}inv-cal.ics");
+        store::save_object(
+            &conn,
+            &DavObject {
+                calendar: calendar.id.clone(),
+                url: url.clone(),
+                local_id: event.id.clone(),
+                state: CREATED.into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let unrelated = SERVER.replace("UID:inv-cal", "UID:lunch");
+        std::thread::spawn(move || {
+            for (status, headers, body) in [
+                ("412 Precondition Failed", "", String::new()),
+                ("200 OK", "ETag: \"u1\"\r\n", unrelated),
+            ] {
+                let (mut stream, _) = listener.accept().unwrap();
+                crate::test_support::read_http_request(&mut stream);
+                write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+            }
+        });
+        let pending = store::pending(&conn, &calendar.id).unwrap().remove(0);
+        push_write(&conn, &client, &calendar, &pending, &mut HashSet::new()).unwrap();
+        let kept = db::event(&conn, &event.id).unwrap().unwrap();
+        assert_eq!(kept.calendar, "");
+        assert!(kept.ics.contains("UID:inv-cal"));
+        assert_eq!(db::all_events(&conn).unwrap().len(), 2);
+        let row = store::object(&conn, &calendar.id, &url).unwrap().unwrap();
+        assert_ne!(row.local_id, event.id);
+        assert_eq!(row.state, "");
     }
 }

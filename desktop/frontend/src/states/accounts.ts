@@ -145,6 +145,19 @@ export async function setAccountSaveSentCopy(accountId: string, value: boolean |
   }
 }
 
+/** Choose the calendar an account's accepted invitations go in: a synced
+ * calendar's id, '' for this device, or null to follow the app-wide choice. */
+export async function setAccountInviteCalendar(accountId: string, value: string | null) {
+  const previous = accounts$.get()
+  accounts$.set(previous.map((acc) => (acc.id === accountId ? { ...acc, invite_calendar: value } : acc)))
+  try {
+    await invoke('account.setInviteCalendar', { id: accountId, value })
+  } catch (error) {
+    accounts$.set(previous)
+    showToast(error instanceof Error ? error.message : t('accounts.toast.failedToUpdateInviteCalendar'), 'error')
+  }
+}
+
 export async function setRSSSyncInterval(accountId: string, minutes: number) {
   const nextMinutes = Math.min(1440, Math.max(5, Math.round(minutes)))
   const previous = accounts$.get()

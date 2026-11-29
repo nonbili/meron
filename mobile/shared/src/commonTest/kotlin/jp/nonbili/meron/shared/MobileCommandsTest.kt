@@ -391,6 +391,12 @@ class MobileCommandsTest {
         assertEquals(MobileCommand.AccountSetColor, core.lastCommand)
         assertEquals("""{"id":"acc1","color":"#3b82f6"}""", core.lastPayloadJson)
 
+        runSuspend { client.setAccountInviteCalendar(AccountInviteCalendarParams(accountId = "acc1", value = "cal-1")) }
+        assertEquals(MobileCommand.AccountSetInviteCalendar, core.lastCommand)
+        assertEquals("""{"id":"acc1","value":"cal-1"}""", core.lastPayloadJson)
+        runSuspend { client.setAccountInviteCalendar(AccountInviteCalendarParams(accountId = "acc1", value = null)) }
+        assertEquals("""{"id":"acc1","value":null}""", core.lastPayloadJson)
+
         runSuspend { client.setAccountAvatar(AccountAvatarParams(accountId = "acc1", avatarUrl = "https://example.com/avatar.png")) }
         assertEquals(MobileCommand.AccountSetAvatar, core.lastCommand)
         assertEquals("""{"id":"acc1","avatar_url":"https://example.com/avatar.png"}""", core.lastPayloadJson)

@@ -153,6 +153,10 @@ struct AccountPrefs {
     /// mix accounts; unset shows no colour.
     #[serde(deserialize_with = "lenient_pref")]
     color: Option<String>,
+    /// The synced calendar this account's accepted invitations are filed in,
+    /// empty for this device; unset follows the app-wide choice.
+    #[serde(deserialize_with = "lenient_pref")]
+    invite_calendar: Option<String>,
 }
 
 impl AccountPrefs {
@@ -1035,6 +1039,8 @@ pub fn list_accounts(conn: &Connection) -> Result<Vec<serde_json::Value>> {
                 "chat_wallpaper": chat_wallpaper,
                 "color": color,
                 "sort_order": sort_order,
+                // Null follows the app-wide calendar for invitations.
+                "invite_calendar": p.invite_calendar,
                 "aliases": p.aliases_json(),
                 "signature": p.signature_json(),
                 "proxy": c.proxy.to_json(),
@@ -1151,6 +1157,22 @@ pub fn account_paused(conn: &Connection, id: &str) -> Result<bool> {
     Ok(account_prefs(conn, id)?
         .map(|p| p.is_paused())
         .unwrap_or(false))
+}
+
+/// The calendar an account files accepted invitations in: `Some("")` for
+/// this device, `None` to follow the app-wide choice.
+pub fn invite_calendar_pref(conn: &Connection, id: &str) -> Result<Option<String>> {
+    Ok(account_prefs(conn, id)?.and_then(|p| p.invite_calendar))
+}
+
+/// The `value` of an `account.setInviteCalendar`: a calendar id, `""` for this
+/// device, or null (`None`) to follow the app-wide choice.
+pub fn invite_calendar_value(params: &Value) -> Result<Option<Value>, String> {
+    match params.get("value") {
+        Some(Value::String(id)) => Ok(Some(json!(id.trim()))),
+        Some(Value::Null) | None => Ok(None),
+        _ => Err("value must be a calendar id, \"\", or null".to_string()),
+    }
 }
 
 /// Explicit Sent-copy override for an account. None means use provider default.

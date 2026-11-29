@@ -73,6 +73,9 @@ export type CalendarItem = {
   /** The synced calendar (`SyncedCalendar.id`) it comes from; empty for one
    * on this device. */
   calendar?: string
+  /** One date of an invitation's series, filed on its own: it stays on this
+   * device. */
+  invite_occurrence?: boolean
 }
 
 /** What the event editor sends, and what it was opened on. */
@@ -315,6 +318,17 @@ export function syncCalendarsInBackground() {
     return
   }
   void invoke('caldav.sync', { automatic: true }).catch(() => {})
+}
+
+/** A calendar as a picker names it: with its account, since two accounts
+ * can each have a "Personal". */
+export function calendarLabel(calendar: SyncedCalendar, note = ''): string {
+  // A primary calendar already goes by its account's name.
+  const name =
+    calendar.account_name && calendar.name !== calendar.account_name
+      ? `${calendar.name} (${calendar.account_name})`
+      : calendar.name
+  return note ? `${name} · ${note}` : name
 }
 
 /** The synced calendar an item comes from, if any. */

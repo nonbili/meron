@@ -129,6 +129,7 @@ fun parseAccountListResponse(responseJson: String): List<AccountSummary> {
             paused = item.findJsonBooleanProperty("paused") ?: false,
             conversationHtml = item.findJsonBooleanProperty("conversation_html") ?: true,
             saveSentCopy = item.findJsonBooleanProperty("save_sent_copy"),
+            inviteCalendar = item.findJsonStringProperty("invite_calendar"),
             rssSyncIntervalMinutes = item.findJsonLongProperty("rss_sync_interval_minutes")?.toInt() ?: 60,
             aliases =
                 item
@@ -1074,6 +1075,9 @@ data class CalendarItem(
     val alertsAllDay: Boolean? = null,
     /** The synced calendar it comes from; empty for one on this device. */
     val calendar: String = "",
+    /** One date of an invitation's series, filed on its own: it stays on
+     *  this device. */
+    val inviteOccurrence: Boolean = false,
     /** A repeating event's first date (`YYYY-MM-DD`), in the zone its
      *  repeat's dates are counted in; empty for one that does not repeat. */
     val seriesDate: String = "",
@@ -1121,6 +1125,7 @@ fun parseCalendarEventsResponse(responseJson: String): List<CalendarItem> =
                         ?.mapNotNull { it.trim().toIntOrNull() },
                 alertsAllDay = entries["alerts_all_day"]?.let { it == "true" },
                 calendar = string("calendar"),
+                inviteOccurrence = entries["invite_occurrence"] == "true",
                 seriesDate = string("series_date"),
                 seriesZone = string("series_zone"),
             )

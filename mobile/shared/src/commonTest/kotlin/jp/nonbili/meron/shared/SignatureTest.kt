@@ -184,4 +184,16 @@ class SignatureTest {
         val plain = parseAccountListResponse("""{"accounts":[{"id":"acc","email":"me@example.com"}]}""")
         assertEquals(SignatureSpec.followApp, plain.single().signature)
     }
+
+    @Test
+    fun accountListCarriesTheInvitationCalendar() {
+        val parse = { value: String ->
+            parseAccountListResponse("""{"accounts":[{"id":"acc","email":"me@example.com","invite_calendar":$value}]}""")
+                .single()
+                .inviteCalendar
+        }
+        assertEquals("cal-1", parse("\"cal-1\""))
+        assertEquals("", parse("\"\""))
+        assertEquals(null, parse("null"))
+    }
 }

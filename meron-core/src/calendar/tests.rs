@@ -307,3 +307,33 @@ fn reminder_schedule_keeps_timezone_rules_with_their_timezone_ids() {
     let changed = calendar(format!("{}{}", zone("A", "+0200"), zone("B", "+0100")));
     assert!(!same_reminder_schedule(&original, &changed));
 }
+
+#[test]
+fn a_filed_invitation_goes_to_a_calendar_without_its_method_and_answered() {
+    let ics = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:inv-9\r\n\
+DTSTART:20261008T170000Z\r\nDTEND:20261008T180000Z\r\nRRULE:FREQ=WEEKLY;COUNT=3\r\nSUMMARY:Review\r\n\
+ORGANIZER:mailto:maya@example.com\r\nATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:Sam@Example.org\r\n\
+ATTENDEE;PARTSTAT=ACCEPTED:mailto:lee@example.net\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:inv-9\r\n\
+RECURRENCE-ID:20261015T170000Z\r\nDTSTART:20261015T180000Z\r\nDTEND:20261015T190000Z\r\nSUMMARY:Review\r\n\
+ORGANIZER:mailto:maya@example.com\r\nATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:sam@example.org\r\n\
+X-MERON-RESPONSE:tentative\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+    let object = calendar_object(ics, &mine(&["sam@example.org"]), Some(Response::Accepted));
+    assert!(!object.contains("METHOD"), "{object}");
+    let ical = parse_ical(&object).unwrap();
+    let answers: Vec<_> = ical
+        .components
+        .iter()
+        .filter(|c| c.component_type == ICalendarComponentType::VEvent)
+        .map(|c| own_partstat(c, &mine(&["sam@example.org"])))
+        .collect();
+    assert_eq!(
+        answers,
+        vec![Some("accepted".to_string()), Some("tentative".to_string())]
+    );
+    // Others' answers are theirs.
+    assert!(object.contains("lee@example.net"));
+    assert_eq!(
+        own_partstat(&ical.components[1], &mine(&["lee@example.net"])).as_deref(),
+        Some("accepted")
+    );
+}

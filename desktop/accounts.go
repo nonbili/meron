@@ -441,6 +441,33 @@ func (a *App) accountSetSaveSentCopy(payload map[string]any) (any, error) {
 	return map[string]any{"ok": true}, nil
 }
 
+// accountSetInviteCalendar chooses the calendar an account's accepted
+// invitations go in: a synced calendar's id, "" for this device, or null to
+// follow the app-wide choice.
+func (a *App) accountSetInviteCalendar(payload map[string]any) (any, error) {
+	id, _ := payload["id"].(string)
+	if id == "" {
+		id, _ = payload["account_id"].(string)
+	}
+	if id == "" {
+		return nil, errors.New("account id required")
+	}
+	if a.sidecar == nil || !a.sidecar.Started() {
+		return nil, a.engineUnavailable()
+	}
+	value := payload["value"]
+	switch value.(type) {
+	case nil, string:
+	default:
+		return nil, errors.New("value must be a calendar id, \"\", or null")
+	}
+	if _, err := a.sidecar.Call("account.setInviteCalendar", map[string]any{"account": id, "value": value}); err != nil {
+		return nil, err
+	}
+	a.logf("account.setInviteCalendar: account=%s", id)
+	return map[string]any{"ok": true}, nil
+}
+
 func (a *App) accountSetChatWallpaper(payload map[string]any) (any, error) {
 	id, _ := payload["id"].(string)
 	if id == "" {

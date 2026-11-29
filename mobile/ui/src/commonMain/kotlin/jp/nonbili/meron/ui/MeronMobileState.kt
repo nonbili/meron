@@ -597,6 +597,10 @@ internal class MeronMobileState(
     var reminderAllDayDays by mutableStateOf(DEFAULT_ALL_DAY_ALERT_DAYS)
     var reminderLeadLoadGeneration = 0
 
+    // The synced calendar accepted invitations go in, or empty for this
+    // device; the core `settings` row desktop shares. Read with the alerts.
+    var inviteCalendar by mutableStateOf("")
+
     // Whether the core looks for one-time codes in mail, from the core
     // `settings` row desktop shares. Off until the user switches it on.
     var detectOneTimeCodes by mutableStateOf(false)
@@ -609,6 +613,9 @@ internal class MeronMobileState(
     // `app.prefsSet` applies writes in arrival order, so two quick picks must
     // reach the core in the order they were made: each save takes this first.
     val alertDefaultWrites = Mutex()
+
+    // Likewise for the calendar invitations are filed in.
+    val inviteCalendarWrites = Mutex()
 
     // What the compose body knows about the signature in it, so changing the From
     // identity can swap it for the new account's. Null means unmanaged — a body

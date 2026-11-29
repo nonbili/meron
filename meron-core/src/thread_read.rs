@@ -533,6 +533,8 @@ pub async fn read_thread_page(
                     &cached.message_id,
                     invite,
                 );
+                // Mail downloaded before its synced event could be linked.
+                let _ = crate::calendar::events::link_synced_invite(&db, &invite.uid);
                 message["invite"] = crate::calendar::invite_json_for(&db, account, invite, &mine);
             }
         }

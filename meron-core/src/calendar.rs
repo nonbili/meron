@@ -438,6 +438,45 @@ pub(crate) fn own_partstat(
         })
 }
 
+/// A filed invitation as it is written to a synced calendar: without the
+/// iTIP METHOD, which a calendar object never carries, and with the user's
+/// attendee line answering as they did — on the series, and on each date
+/// they answered on its own — so their other devices show it so. `response`
+/// is `None` for a revision the user has not answered yet: the organizer's
+/// line stays as they sent it, still asking.
+pub fn calendar_object(ics: &str, mine: &HashSet<String>, response: Option<Response>) -> String {
+    let Some(mut ical) = parse_ical(ics) else {
+        return ics.to_string();
+    };
+    let private = ICalendarProperty::Other(events::OCCURRENCE_RESPONSE.to_string());
+    for component in &mut ical.components {
+        match component.component_type {
+            ICalendarComponentType::VCalendar => component
+                .entries
+                .retain(|entry| entry.name != ICalendarProperty::Method),
+            ICalendarComponentType::VEvent => {
+                let Some(answer) =
+                    Response::parse(&text_of(component, private.clone())).or(response)
+                else {
+                    continue;
+                };
+                for entry in component.entries.iter_mut().filter(|entry| {
+                    entry.name == ICalendarProperty::Attendee && is_mine(&addr_of(entry), mine)
+                }) {
+                    entry
+                        .params
+                        .retain(|param| param.name != ICalendarParameterName::Partstat);
+                    entry
+                        .params
+                        .push(ICalendarParameter::partstat(answer.partstat()));
+                }
+            }
+            _ => {}
+        }
+    }
+    ical.to_string()
+}
+
 /// The attendee line that is the user, by any of the account's addresses.
 pub fn my_attendee<'a>(invite: &'a Invite, mine: &HashSet<String>) -> Option<&'a Attendee> {
     invite

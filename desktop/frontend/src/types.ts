@@ -39,6 +39,9 @@ export type Account = {
   conversation_html?: boolean
   /** Whether Meron uploads a Sent copy after SMTP send. null/absent uses provider default. */
   save_sent_copy?: boolean | null
+  /** The synced calendar this account's accepted invitations go in; '' for
+   * this device, null/absent to follow the app-wide choice. */
+  invite_calendar?: string | null
   /** Per-account conversation background; absent uses Meron's default pattern. */
   chat_wallpaper?: ChatWallpaper | null
   /** Account colour (`#rrggbb`), marking its rows in lists that mix accounts. */

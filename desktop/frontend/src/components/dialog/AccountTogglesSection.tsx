@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { BellOff, Clock, Code, Eye, Image as ImageIcon, Inbox, Pause, Send } from 'lucide-react'
+import { BellOff, CalendarCheck, Clock, Code, Eye, Image as ImageIcon, Inbox, Pause, Send } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
 import { useTranslation } from '../../lib/i18n'
 import {
@@ -9,14 +9,19 @@ import {
   setAccountMuted,
   setAccountPaused,
   setAccountSaveSentCopy,
+  setAccountInviteCalendar,
   setRSSSyncInterval,
 } from '../../states/accounts'
+import { calendar$, calendarLabel, loadSyncedCalendars } from '../../states/calendar'
 import { mail$ } from '../../states/mail'
 import { ensureAccountFolders, isNotifiableFolder, setFolderNotify } from '../../states/mailFolders'
 import { settings$, setAccountSideNavHidden } from '../../states/settings'
 import type { Account } from '../../types'
 import { FolderSwitcher } from '../menu/FolderSwitcher'
-import { NumberRow, SegmentedRow, SettingRow, SettingsGroup, ToggleRow } from './AccountSettingsRows'
+import { NumberRow, SegmentedRow, SelectRow, SettingRow, SettingsGroup, ToggleRow } from './AccountSettingsRows'
+
+/** The invitation calendar picker's value for "follow the app-wide choice". */
+const FOLLOW_DEFAULT = '\u0000default'
 
 function sentCopyDefault(account: Account): boolean {
   const host = account.smtp_host.trim().replace(/\.$/, '').toLowerCase()
@@ -123,6 +128,24 @@ export function AccountTogglesSection({
   const loadImages = account.load_remote_images ?? isRSS
   const conversationHtml = account.conversation_html ?? true
   const saveSentCopy = account.save_sent_copy ?? sentCopyDefault(account)
+  const calendarEnabled = useValue(settings$.calendarEnabled)
+  const appInviteCalendar = useValue(settings$.inviteCalendar)
+  const writableCalendars = useValue(calendar$.calendars).filter((calendar) => calendar.writable)
+  const takesInvites = !isRSS && !isLocal && calendarEnabled
+  useEffect(() => {
+    if (takesInvites) void loadSyncedCalendars()
+  }, [takesInvites])
+  const calendarName = (id: string) => {
+    const calendar = writableCalendars.find((c) => c.id === id)
+    return calendar ? calendarLabel(calendar) : t('calendar.onThisDevice')
+  }
+  // One since removed or made read-only follows the app-wide choice, as the
+  // core then does.
+  const ownInviteCalendar = account.invite_calendar
+  const inviteCalendarValue =
+    ownInviteCalendar === '' || writableCalendars.some((c) => c.id === ownInviteCalendar)
+      ? (ownInviteCalendar as string)
+      : FOLLOW_DEFAULT
 
   const updateRSSInterval = (value: string) => {
     setRssIntervalVal(value)
@@ -211,6 +234,23 @@ export function AccountTogglesSection({
             hint={t('settings.account.saveSentCopiesHint')}
             checked={saveSentCopy}
             onChange={() => setAccountSaveSentCopy(account.id, !saveSentCopy)}
+          />
+        )}
+        {takesInvites && writableCalendars.length > 0 && (
+          <SelectRow
+            icon={<CalendarCheck size={15} />}
+            title={t('settings.calendar.inviteCalendar')}
+            hint={t('settings.account.inviteCalendarHint')}
+            value={inviteCalendarValue}
+            options={[
+              {
+                value: FOLLOW_DEFAULT,
+                label: t('calendar.alert.default', { value: calendarName(appInviteCalendar) }),
+              },
+              { value: '', label: t('calendar.onThisDevice') },
+              ...writableCalendars.map((calendar) => ({ value: calendar.id, label: calendarLabel(calendar) })),
+            ]}
+            onChange={(value) => void setAccountInviteCalendar(account.id, value === FOLLOW_DEFAULT ? null : value)}
           />
         )}
       </SettingsGroup>

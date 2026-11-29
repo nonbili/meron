@@ -1,8 +1,8 @@
 //! The local calendar: the shape both frontends render for a range of days,
 //! and the writes behind its editor.
 //!
-//! Like Tasks, everything is on this device: events the user typed in, and
-//! the invitations they accepted (filed by [`super::respond`]). A month view
+//! Events the user typed in, and the invitations they accepted (filed by
+//! [`super::respond`]), on this device or in a synced CalDAV calendar. A month view
 //! asks for a range and gets back occurrences — a repeating event expanded,
 //! by calcard, from its own rule — with the open tasks due in it alongside.
 
@@ -11,10 +11,13 @@ mod tests;
 
 mod invitations;
 mod recurrence;
-pub use invitations::{apply_cached_updates, apply_invite_update, record_invite_event};
+pub use invitations::{
+    apply_cached_updates, apply_invite_update, link_synced_invite, record_invite_event,
+    server_answer,
+};
 pub(crate) use recurrence::{
-    date_lines, early_occurrence_start, excludes_occurrence, first_day, keep_floating_times,
-    rrule_ics, rule_tz,
+    OCCURRENCE_RESPONSE, date_lines, early_occurrence_start, excludes_occurrence, first_day,
+    keep_floating_times, rrule_ics, rule_tz,
 };
 use recurrence::{occurrences, place_rule, series_zone, settle_rule};
 
@@ -28,6 +31,10 @@ use crate::caldav;
 use crate::store::{self, CalendarEvent, Task};
 
 const DAY: i64 = 86_400;
+
+/// The setting naming the synced calendar (`dav_calendars.id`) accepted
+/// invitations are filed in; unset or empty for this device.
+pub const INVITE_CALENDAR_SETTING_KEY: &str = "invite_calendar";
 
 /// What the editor sends to keep an event's own repeat rule, one the
 /// editor cannot say (see [`super::rrule`]).
@@ -231,7 +238,8 @@ fn writable_calendar(conn: &Connection, id: &str) -> Result<caldav::store::DavCa
 }
 
 /// Change an event made here. An accepted invitation's time and title are the
-/// organizer's, so only its notes and alerts are the user's to edit. Read and
+/// organizer's, so only its notes, alerts and calendar are the user's to edit
+/// (see [`update_filed_invite`]). Read and
 /// written in one transaction: a sync on another connection (mobile's) must
 /// not change or remove the event between the two.
 pub fn update_event(conn: &Connection, id: &str, input: &EventInput) -> Result<Value> {
@@ -268,17 +276,15 @@ fn update_event_in(conn: &Connection, id: &str, input: &EventInput) -> Result<Va
         _ => event.calendar.clone(),
     };
     let moving = target != event.calendar;
-    if moving && !event.invite_uid.is_empty() {
-        return Err(anyhow!(
-            "an accepted invitation stays in this device's calendar"
-        ));
-    }
     let destination = match target.as_str() {
         "" => None,
         id => Some(writable_calendar(conn, id)?),
     };
+    if !event.invite_uid.is_empty() {
+        return update_filed_invite(conn, event, input, destination);
+    }
     let synced = !event.calendar.is_empty();
-    if synced || (event.invite_uid.is_empty() && !event.ics.is_empty()) {
+    if synced || !event.ics.is_empty() {
         if synced {
             writable_calendar(conn, &event.calendar)?;
         }
@@ -373,26 +379,150 @@ fn update_event_in(conn: &Connection, id: &str, input: &EventInput) -> Result<Va
         // The calendar it left has a deletion to send.
         return Ok(json!({ "event": event_json(&saved), "moved_from": before.calendar }));
     }
-    if event.invite_uid.is_empty() {
-        let before = event.clone();
-        let input = series_input(&event, input);
-        apply_input(&mut event, &input)?;
-        // A timed series keeps the zone it repeats in, UTC (no zone) for one
-        // brought here from a calendar that kept it so.
-        if before.recurring && !before.all_day && event.recurring && !event.all_day {
-            event.tzid = before.tzid.clone();
-        }
-        place_rule(&mut event, repeat_from);
-        settle_rule(&before, &mut event, rule_as_shown)?;
-    } else {
-        event.notes = input.notes.trim().to_string();
-        apply_alerts(&mut event, input);
+    let before = event.clone();
+    let input = series_input(&event, input);
+    apply_input(&mut event, &input)?;
+    // A timed series keeps the zone it repeats in, UTC (no zone) for one
+    // brought here from a calendar that kept it so.
+    if before.recurring && !before.all_day && event.recurring && !event.all_day {
+        event.tzid = before.tzid.clone();
     }
+    place_rule(&mut event, repeat_from);
+    settle_rule(&before, &mut event, rule_as_shown)?;
     if let Some(calendar) = &destination {
         caldav::queue_new_event(conn, calendar, &mut event)?;
     }
     let saved = store::save_event(conn, &event)?;
     Ok(json!({ "event": event_json(&saved) }))
+}
+
+/// Change an accepted invitation: its time and title are the organizer's, so
+/// only its notes and alerts, and the calendar it is filed in. It keeps the
+/// organizer's UID wherever it goes, so their updates still find it.
+fn update_filed_invite(
+    conn: &Connection,
+    mut event: CalendarEvent,
+    input: &EventInput,
+    destination: Option<caldav::store::DavCalendar>,
+) -> Result<Value> {
+    let before = event.clone();
+    let synced = !before.calendar.is_empty();
+    if synced {
+        writable_calendar(conn, &before.calendar)?;
+    }
+    event.notes = input.notes.trim().to_string();
+    apply_alerts(&mut event, input);
+    let moving = destination.as_ref().map_or("", |c| c.id.as_str()) != before.calendar;
+    // Notes are the event's description wherever a server keeps it.
+    if synced || moving {
+        keep_own_notes(&mut event);
+    }
+    if !moving {
+        let saved = store::save_event(conn, &event)?;
+        if synced {
+            caldav::store::mark_changed(conn, &saved.id)?;
+        }
+        return Ok(json!({ "event": event_json(&saved) }));
+    }
+    if event.recurrence_id != 0 {
+        return Err(anyhow!(
+            "one date of an invitation stays in this device's calendar"
+        ));
+    }
+    // Moving: as an event made here moves (see `update_event_in`).
+    let unsent_copy = caldav::store::object_for_event(conn, &event.id)?
+        .filter(|object| object.state == caldav::store::CREATED);
+    let source = if synced {
+        caldav::store::detach_for_move(conn, &event.id)?
+    } else {
+        None
+    };
+    match &destination {
+        Some(calendar) => {
+            event.calendar = calendar.id.clone();
+            // The calendar has its own copy already (its server's
+            // scheduling put it there): that copy's object becomes this
+            // invitation's, and what was filed here goes onto it.
+            match invitations::synced_copy(conn, &event.invite_uid, Some(&calendar.id))? {
+                Some(copy) => {
+                    let object = caldav::store::object_for_event(conn, &copy.id)?;
+                    store::delete_event(conn, &copy.id)?;
+                    // One with the organizer's newer revision keeps it, with
+                    // the answer and notes given here.
+                    if invite_revision(&copy.ics) > invite_revision(&event.ics) {
+                        event = onto_copy(&event, copy);
+                    }
+                    if let Some(object) = object {
+                        caldav::store::save_object(
+                            conn,
+                            &caldav::store::DavObject {
+                                local_id: event.id.clone(),
+                                state: caldav::store::CHANGED.into(),
+                                ..object
+                            },
+                        )?;
+                    }
+                }
+                None => caldav::requeue_restored_event(conn, calendar, &mut event)?,
+            }
+            if let Some(arrival) = caldav::store::object_for_event(conn, &event.id)? {
+                if let Some(source) = &source {
+                    caldav::store::link_move(conn, source, &arrival.url)?;
+                }
+                if let Some(copy) = &unsent_copy {
+                    caldav::store::retarget_moves(conn, &copy.url, &arrival.url)?;
+                }
+            }
+        }
+        None => {
+            if let Some(copy) = &unsent_copy {
+                caldav::store::retarget_moves(conn, &copy.url, "")?;
+            }
+            event.calendar.clear();
+        }
+    }
+    let saved = store::save_event(conn, &event)?;
+    Ok(json!({ "event": event_json(&saved), "moved_from": before.calendar }))
+}
+
+/// The organizer's revision (SEQUENCE) of an invitation's calendar data.
+fn invite_revision(ics: &str) -> i64 {
+    crate::calendar::parse_invite(ics).map_or(0, |invite| invite.sequence)
+}
+
+/// `copy`, a synced calendar's own copy of the invitation `filed`, as that
+/// invitation: which one it is, the answer, the notes and alerts given here.
+fn onto_copy(filed: &CalendarEvent, copy: CalendarEvent) -> CalendarEvent {
+    let mut event = CalendarEvent {
+        id: filed.id.clone(),
+        account: filed.account.clone(),
+        thread_id: filed.thread_id.clone(),
+        message_id: filed.message_id.clone(),
+        invite_uid: filed.invite_uid.clone(),
+        recurrence_id: filed.recurrence_id,
+        response: filed.response.clone(),
+        notes: filed.notes.clone(),
+        alerts: filed.alerts.clone(),
+        ..copy
+    };
+    keep_own_notes(&mut event);
+    event
+}
+
+/// Write `event`'s notes into its `ics`, as the description a synced copy
+/// carries: an invitation's `ics` can still hold the organizer's description
+/// under notes the user wrote.
+pub(crate) fn keep_own_notes(event: &mut CalendarEvent) {
+    let Some(described) = caldav::ics::event_from_ics(&event.ics) else {
+        return;
+    };
+    if described.notes.trim() != event.notes.trim() {
+        let before = CalendarEvent {
+            notes: described.notes,
+            ..event.clone()
+        };
+        event.ics = caldav::ics::patch(&event.ics, &before, event);
+    }
 }
 
 /// `input` with every field the editor did not change (it still equals
@@ -559,6 +689,9 @@ pub fn event_json(event: &CalendarEvent) -> Value {
         // `events_payload`).
         "alerts_all_day": event.all_day,
         "source": if event.invite_uid.is_empty() { "event" } else { "invite" },
+        // One date of an invitation's series, filed on its own: it stays in
+        // this device's calendar.
+        "invite_occurrence": !event.invite_uid.is_empty() && event.recurrence_id != 0,
         // The synced calendar it belongs to; empty for one on this device.
         "calendar": event.calendar,
         // A series' first date, in the zone its repeat's dates are counted in:
@@ -589,8 +722,35 @@ pub fn events_payload(conn: &Connection, from: i64, to: i64, include_tasks: bool
     // declined invitation is taken out of the calendar.
     let own = caldav::store::own_addresses(conn)?;
     let nobody = std::collections::HashSet::new();
+    // An invitation filed in one calendar that another synced calendar has a
+    // copy of too (Google puts invitations in the primary calendar itself) is
+    // shown once, as the invitation, and alerts once. The other copy is left
+    // alone on its server.
+    let filed = store::filed_invite_uids(conn)?;
     for event in store::events_between(conn, from, to)? {
-        let mine = own.get(&event.calendar).unwrap_or(&nobody);
+        // A copy as new as the invitation filed, that is; a newer revision
+        // the server had before its mail came shows.
+        if event.invite_uid.is_empty()
+            && !event.calendar.is_empty()
+            && !filed.is_empty()
+            && caldav::ics::uid_of(&event.ics)
+                .and_then(|uid| filed.get(&uid))
+                .is_some_and(|&revision| invite_revision(&event.ics) <= revision)
+        {
+            continue;
+        }
+        // Declined since, on another of the user's calendar apps.
+        if !event.invite_uid.is_empty() && event.response == super::Response::Declined.as_str() {
+            continue;
+        }
+        // A filed invitation shows as answered here, whatever its attendee
+        // lines say (a re-invitation can still carry an earlier decline);
+        // dates declined on their own are already out of it.
+        let mine = if event.invite_uid.is_empty() {
+            own.get(&event.calendar).unwrap_or(&nobody)
+        } else {
+            &nobody
+        };
         // The same for every occurrence: worked out once, the series' first
         // date included, which may mean reading its whole object.
         let series = event_json(&event);

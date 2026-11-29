@@ -1,6 +1,8 @@
 import { useTranslation } from '../../lib/i18n'
-import { CalendarDays, SquareCheckBig, Bell } from 'lucide-react'
+import { CalendarDays, CalendarCheck, SquareCheckBig, Bell } from 'lucide-react'
+import { useEffect } from 'react'
 import { useValue } from '@legendapp/state/react'
+import { calendar$, calendarLabel, loadSyncedCalendars } from '../../states/calendar'
 import { settings$, setCalendarEnabled, setTasksEnabled } from '../../states/settings'
 import { SettingsGroup, ToggleRow, SelectRow } from './AccountSettingsRows'
 import { CalendarAccountsPanel } from './CalendarAccountsPanel'
@@ -14,6 +16,12 @@ export function SettingsCalendarsTasksSection() {
   const calendarEnabled = useValue(settings$.calendarEnabled)
   const reminderLeadMinutes = useValue(settings$.reminderLeadMinutes)
   const reminderAllDayDays = useValue(settings$.reminderAllDayDays)
+  const inviteCalendar = useValue(settings$.inviteCalendar)
+  const writableCalendars = useValue(calendar$.calendars).filter((calendar) => calendar.writable)
+
+  useEffect(() => {
+    if (calendarEnabled) void loadSyncedCalendars()
+  }, [calendarEnabled])
 
   return (
     <div className="flex flex-col gap-4">
@@ -56,6 +64,21 @@ export function SettingsCalendarsTasksSection() {
               label: alertLabel(days, true),
             }))}
             onChange={(value) => settings$.reminderAllDayDays.set(Number(value))}
+          />
+        )}
+        {calendarEnabled && writableCalendars.length > 0 && (
+          <SelectRow
+            icon={<CalendarCheck size={15} />}
+            title={t('settings.calendar.inviteCalendar')}
+            hint={t('settings.calendar.inviteCalendarHint')}
+            // A calendar since removed or made read-only reads as this device,
+            // as the core then files there.
+            value={writableCalendars.some((calendar) => calendar.id === inviteCalendar) ? inviteCalendar : ''}
+            options={[
+              { value: '', label: t('calendar.onThisDevice') },
+              ...writableCalendars.map((calendar) => ({ value: calendar.id, label: calendarLabel(calendar) })),
+            ]}
+            onChange={(value) => settings$.inviteCalendar.set(value)}
           />
         )}
       </SettingsGroup>

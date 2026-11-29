@@ -134,6 +134,12 @@ internal const val REMINDER_LEAD_SETTING_KEY = "reminder_lead_minutes"
  */
 internal const val DETECT_ONE_TIME_CODES_SETTING_KEY = "detect_one_time_codes"
 
+/** Core `settings` row naming the synced calendar (`caldav.calendars` id)
+ *  accepted invitations are filed in; empty for this device. Shared with
+ *  desktop and read by the core, which files on this device while that
+ *  calendar is gone or read-only. */
+internal const val INVITE_CALENDAR_SETTING_KEY = "invite_calendar"
+
 /** Core `settings` row holding the default all-day event alert, in days before
  *  the event or [NO_ALERT]; shared with desktop like [REMINDER_LEAD_SETTING_KEY]. */
 internal const val REMINDER_ALL_DAY_SETTING_KEY = "reminder_all_day_days"

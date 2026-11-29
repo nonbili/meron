@@ -1,4 +1,4 @@
-PRAGMA user_version = 36;
+PRAGMA user_version = 37;
 
 -- table account_secrets
 CREATE TABLE account_secrets (
@@ -504,6 +504,11 @@ CREATE INDEX message_tags_tag_idx ON message_tags(account, tag);
 
 -- index messages_date_idx
 CREATE INDEX messages_date_idx    ON messages(account, folder, date, uid);
+
+-- index messages_invite_uid_idx
+CREATE INDEX messages_invite_uid_idx
+  ON messages(json_extract(json, '$.invite.uid'))
+  WHERE json_extract(json, '$.invite.uid') IS NOT NULL;
 
 -- index messages_list_idx
 CREATE INDEX messages_list_idx    ON messages(account, folder, uid);

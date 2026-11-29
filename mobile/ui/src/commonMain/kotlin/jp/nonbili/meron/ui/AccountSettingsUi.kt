@@ -88,6 +88,10 @@ internal fun SettingsAccountDetailPage(
     onSaveSignature: (SignatureSpec) -> Unit,
     onSaveColor: (String) -> Unit,
     onPickAvatar: () -> Unit,
+    /** Writable synced calendars this account's invitations can go in. */
+    inviteCalendars: List<SyncedCalendar> = emptyList(),
+    appInviteCalendar: String = "",
+    onSaveInviteCalendar: (String?) -> Unit = {},
     onOpenWallpaper: () -> Unit,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
@@ -427,6 +431,20 @@ internal fun SettingsAccountDetailPage(
             ) {
                 conversationHtml = !conversationHtml
                 persist()
+            }
+        }
+
+        if (!isRss && inviteCalendars.isNotEmpty()) {
+            item {
+                InviteCalendarRow(
+                    calendars = inviteCalendars,
+                    // One since removed or made read-only follows the
+                    // app-wide choice, as the core then does.
+                    selected = account.inviteCalendar?.takeIf { id -> id.isEmpty() || inviteCalendars.any { it.id == id } },
+                    onChange = onSaveInviteCalendar,
+                    hint = tr("settings.account.inviteCalendarHint"),
+                    defaultCalendar = appInviteCalendar,
+                )
             }
         }
 

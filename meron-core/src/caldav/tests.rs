@@ -252,7 +252,7 @@ fn helpers() {
     );
 }
 
-const GOOGLE_COLLECTION: &str = "/caldav/v2/calendar%40example.test/events";
+pub(super) const GOOGLE_COLLECTION: &str = "/caldav/v2/calendar%40example.test/events";
 
 fn google_properties(ctag: &str) -> String {
     format!(
@@ -264,7 +264,7 @@ fn google_properties(ctag: &str) -> String {
     )
 }
 
-fn google_fixture() -> (Client, std::net::TcpListener) {
+pub(super) fn google_fixture() -> (Client, std::net::TcpListener) {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let origin = format!("http://{}", listener.local_addr().unwrap());
     let mut client = Client::google("calendar@example.test", "fixture-token").unwrap();
@@ -281,7 +281,7 @@ fn google_fixture() -> (Client, std::net::TcpListener) {
     (client, listener)
 }
 
-fn serve_google(
+pub(super) fn serve_google(
     listener: std::net::TcpListener,
     responses: Vec<(&'static str, String, String)>,
 ) -> std::sync::mpsc::Receiver<String> {
@@ -307,7 +307,10 @@ fn serve_google(
     received
 }
 
-fn google_store(client: &Client, read_only: bool) -> (rusqlite::Connection, store::DavCalendar) {
+pub(super) fn google_store(
+    client: &Client,
+    read_only: bool,
+) -> (rusqlite::Connection, store::DavCalendar) {
     let conn = rusqlite::Connection::open_in_memory().unwrap();
     crate::store::run_migrations(&conn).unwrap();
     store::save_account(

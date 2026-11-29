@@ -302,6 +302,18 @@ internal fun CalendarsTasksPage(
                         onChange = { saveAlertDefault(true, it) },
                     )
                 }
+                val writable = syncedCalendars.filter { it.writable }
+                if (writable.isNotEmpty()) {
+                    item {
+                        InviteCalendarRow(
+                            calendars = writable,
+                            // One since removed or made read-only reads as this
+                            // device, as the core then files there.
+                            selected = inviteCalendar.takeIf { id -> writable.any { it.id == id } }.orEmpty(),
+                            onChange = { saveInviteCalendar(it.orEmpty()) },
+                        )
+                    }
+                }
             }
             if (!calendarEnabled && !tasksEnabled) return@SettingsList
 

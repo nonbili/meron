@@ -666,6 +666,19 @@ pub(crate) fn set_mobile_account_save_sent_copy(
     })
 }
 
+pub(crate) fn set_mobile_account_invite_calendar(
+    data_dir: &str,
+    params: &Value,
+) -> Result<Value, String> {
+    let id = req_account_pref_id(params)?;
+    let value = store::invite_calendar_value(params)?;
+    with_mobile_db(data_dir, |conn| {
+        store::set_account_pref_json(&conn, &id, "invite_calendar", value)
+            .map_err(|err| err.to_string())?;
+        Ok(json!({ "ok": true }))
+    })
+}
+
 pub(crate) fn set_mobile_account_rss_sync_interval(
     data_dir: &str,
     params: &Value,

@@ -107,6 +107,7 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
     sql!(34, "0034_openpgp_sign_plain"),
     sql!(35, "0035_google_tasks"),
     rust!(36, m0036_rule_forwards),
+    sql!(37, "0037_invite_uid_index"),
 ];
 
 /// The `user_version` [`run_migrations`] leaves behind.

@@ -133,6 +133,7 @@ pub(crate) async fn dispatch(
         | "account.setMuted"
         | "account.setPaused"
         | "account.setSaveSentCopy"
+        | "account.setInviteCalendar"
         | "account.setRSSSyncInterval"
         | "account.reorder" => accounts::dispatch(engine, req, out).await,
 

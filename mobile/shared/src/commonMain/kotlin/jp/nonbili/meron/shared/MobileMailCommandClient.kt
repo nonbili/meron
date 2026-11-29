@@ -58,6 +58,8 @@ class MobileMailCommandClient(
 
     suspend fun setAccountSaveSentCopy(params: AccountSaveSentCopyParams): String = core.invoke(MobileCommand.AccountSetSaveSentCopy, params.toJson())
 
+    suspend fun setAccountInviteCalendar(params: AccountInviteCalendarParams): String = core.invoke(MobileCommand.AccountSetInviteCalendar, params.toJson())
+
     suspend fun setAccountRssSyncInterval(params: AccountRssSyncIntervalParams): String = core.invoke(MobileCommand.AccountSetRssSyncInterval, params.toJson())
 
     suspend fun setAccountAliases(params: AccountAliasesParams): String = core.invoke(MobileCommand.AccountSetAliases, params.toJson())
