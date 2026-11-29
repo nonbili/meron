@@ -6,7 +6,13 @@ import { AttachmentImagePreview } from '../composer/AttachmentImagePreview'
 import { PendingAttachmentList } from '../composer/PendingAttachmentList'
 
 // Preview deck of the quick-reply's pending attachments. Renders nothing empty.
-export function QuickReplyAttachments({ attachments }: { attachments: ComposerAttachment[] }) {
+export function QuickReplyAttachments({
+  attachments,
+  onRemoved,
+}: {
+  attachments: ComposerAttachment[]
+  onRemoved?: () => void
+}) {
   const [previewAttachment, setPreviewAttachment] = useState<ComposerAttachment | null>(null)
   const { active, scope } = useConversationView()
   useEffect(() => setPreviewAttachment(null), [active, scope])
@@ -17,7 +23,10 @@ export function QuickReplyAttachments({ attachments }: { attachments: ComposerAt
       <div className="flex flex-wrap gap-2 mb-1 p-1 bg-black/[0.02] dark:bg-white/[0.02] rounded-xl border border-border/10 max-h-40 overflow-y-auto select-none">
         <PendingAttachmentList
           attachments={attachments}
-          onRemove={(id) => compose$.composerAttachments.set(attachments.filter((att) => att.id !== id))}
+          onRemove={(id) => {
+            compose$.composerAttachments.set(attachments.filter((att) => att.id !== id))
+            onRemoved?.()
+          }}
           onPreviewImage={setPreviewAttachment}
         />
       </div>

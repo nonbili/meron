@@ -23,7 +23,9 @@ export function ComposerHeaderFields({
   onFocusBody: () => boolean
 }) {
   const { t } = useTranslation()
+  const toRef = useRef<HTMLInputElement>(null)
   const ccRef = useRef<HTMLInputElement>(null)
+  const ccBccRef = useRef<HTMLDivElement>(null)
   const subjectRef = useRef<HTMLInputElement>(null)
   const accounts = useValue(accounts$)
   const spellCheck = useValue(settings$.spellCheck)
@@ -62,6 +64,7 @@ export function ComposerHeaderFields({
       <div className="flex items-center gap-2 border-b border-border/60 py-1.5">
         <span className={labelClass}>{t('composer.fields.to')}</span>
         <RecipientInput
+          inputRef={toRef}
           autoFocus={focusTo}
           onTab={() => (draft.showCcBcc ? ccRef.current : subjectRef.current)?.focus()}
           value={draft.to}
@@ -70,7 +73,13 @@ export function ComposerHeaderFields({
           placeholder={t('composer.placeholders.recipient')}
         />
         <button
-          onClick={() => update({ showCcBcc: !draft.showCcBcc })}
+          onClick={() => {
+            // Hidden while typing in one of them, the focus goes up to To rather
+            // than out with the field, where keys would run the app's shortcuts.
+            const active = ccBccRef.current?.ownerDocument.activeElement
+            if (draft.showCcBcc && active && ccBccRef.current?.contains(active)) toRef.current?.focus()
+            update({ showCcBcc: !draft.showCcBcc })
+          }}
           className="shrink-0 text-[0.6875rem] font-semibold text-accent hover:underline cursor-pointer"
         >
           {draft.showCcBcc ? t('composer.actions.hideCcBcc') : t('composer.actions.ccBcc')}
@@ -78,7 +87,7 @@ export function ComposerHeaderFields({
       </div>
 
       {draft.showCcBcc && (
-        <>
+        <div ref={ccBccRef}>
           <div className="flex items-center gap-2 border-b border-border/60 py-1.5">
             <span className={labelClass}>{t('composer.fields.cc')}</span>
             <RecipientInput
@@ -98,7 +107,7 @@ export function ComposerHeaderFields({
               placeholder={t('composer.placeholders.commaSeparated')}
             />
           </div>
-        </>
+        </div>
       )}
 
       <div className="flex items-center gap-2 py-1.5">

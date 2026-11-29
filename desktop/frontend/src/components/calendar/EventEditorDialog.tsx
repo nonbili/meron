@@ -40,7 +40,6 @@ const SERVER_REPEAT = 'custom'
 /** The Repeat choice that opens the custom repeat editor. */
 const CUSTOMIZE = '\u0000customize'
 
-
 const REPEATS: { value: CalendarRepeat; label: string }[] = [
   { value: '', label: 'calendar.repeat.none' },
   { value: 'daily', label: 'calendar.repeat.daily' },

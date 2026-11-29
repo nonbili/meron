@@ -13,6 +13,7 @@ import { closeMessageTab } from '../../states/compose'
 import { DropOverlay } from '../chat/DropOverlay'
 import { KeyChangeNote } from '../crypto/KeyChangeNote'
 import { routeComposerDrop, useFileDrop } from '../../lib/useFileDrop'
+import { isTyping } from '../../lib/shortcuts'
 
 export function Composer({ tabId }: { tabId: string }) {
   const { t } = useTranslation()
@@ -21,6 +22,7 @@ export function Composer({ tabId }: { tabId: string }) {
     draft,
     editor,
     focusBody,
+    autoFocusText,
     textRef,
     sending,
     closingWindow,
@@ -36,6 +38,7 @@ export function Composer({ tabId }: { tabId: string }) {
     switchSignature,
     expandQuote,
     removeQuote,
+    removeAttachment,
     pickAttachmentFiles,
     pickInlineImages,
     addFiles,
@@ -104,12 +107,29 @@ export function Composer({ tabId }: { tabId: string }) {
     }
   }
 
+  // A press on one of the composer's own controls (the footer's switches, the
+  // attachment chips, the quote's dots) leaves the focus in the field being
+  // typed in, as the toolbar's buttons do. Taken by the button, it would be
+  // lost when the button goes (the quote's, an attachment's ×) and in any case
+  // hand the next keys to the app's single-key shortcuts — archive, delete.
+  // Menus and dialogs, which take the focus themselves, keep their presses.
+  const keepTypingFocus = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || !(event.target instanceof Element)) return
+    const control = event.target.closest('button, [role="button"], [role="switch"]')
+    if (!control || !event.currentTarget.contains(control)) return
+    if (control.closest('[role="dialog"], [role="menu"]')) return
+    const active = control.ownerDocument.activeElement
+    if (!active || !event.currentTarget.contains(active) || !isTyping(active)) return
+    event.preventDefault()
+  }
+
   return (
     <div
       data-composer=""
       inert={closingWindow || undefined}
       className="relative flex flex-1 flex-col overflow-hidden bg-chat"
       onKeyDown={handleSendShortcut}
+      onMouseDown={keepTypingFocus}
       {...dropHandlers}
     >
       <ComposerHeaderFields
@@ -157,7 +177,7 @@ export function Composer({ tabId }: { tabId: string }) {
           ) : (
             <textarea
               ref={textRef}
-              autoFocus={focusBody}
+              autoFocus={autoFocusText}
               value={draft.text}
               onChange={(e) => update({ text: e.target.value })}
               onPaste={handlePaste}
@@ -185,10 +205,7 @@ export function Composer({ tabId }: { tabId: string }) {
         </div>
       )}
 
-      <ComposerAttachments
-        attachments={draft.attachments}
-        onRemove={(id) => update({ attachments: draft.attachments.filter((a) => a.id !== id) })}
-      />
+      <ComposerAttachments attachments={draft.attachments} onRemove={removeAttachment} />
 
       {error && <p className="shrink-0 px-4 pb-1 text-[0.6875rem] font-medium text-rose-500">{error}</p>}
 

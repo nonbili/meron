@@ -1768,4 +1768,148 @@ describe('Composer', () => {
     expect(draftOf(other)?.text).toBe('Sounds good')
     expect(draftOf(other)?.quote).toBeUndefined()
   })
+
+  describe('focus', () => {
+    const editorOf = () => (document.querySelector('.tiptap-body') as any).editor
+    const textBeforeCaret = () => {
+      const editor = editorOf()
+      return editor.state.doc.textBetween(0, editor.state.selection.from, '\n')
+    }
+
+    it('keeps typing in the body, at the same place, after switching plain text to rich', () => {
+      const tabId = openComposeTab({ to: 'x@example.com', subject: 'Hi', text: 'Hello\n\nWorld', rich: false })!
+      const view = render(<Composer tabId={tabId} />)
+      const textarea = view.container.querySelector('textarea')!
+      textarea.focus()
+      textarea.setSelectionRange(9, 9)
+
+      const toggle = view.getByTitle('Switch to rich text')
+      expect(fireEvent.mouseDown(toggle)).toBe(false)
+      fireEvent.click(toggle)
+
+      expect(editorOf().view.hasFocus()).toBe(true)
+      expect(textBeforeCaret()).toBe('Hello\nWo')
+    })
+
+    it('keeps the caret in its paragraph when the rich editor drops the space before it', () => {
+      const tabId = openComposeTab({ to: 'x@example.com', subject: 'Hi', text: 'Hello \n\nWorld', rich: false })!
+      const view = render(<Composer tabId={tabId} />)
+      const textarea = view.container.querySelector('textarea')!
+      textarea.focus()
+      textarea.setSelectionRange(6, 6)
+
+      const toggle = view.getByTitle('Switch to rich text')
+      fireEvent.mouseDown(toggle)
+      fireEvent.click(toggle)
+
+      expect(textBeforeCaret().replace(/\s+$/, '')).toBe('Hello')
+    })
+
+    it('ignores the marker character when the draft already holds it', () => {
+      const tabId = openComposeTab({ to: 'x@example.com', subject: 'Hi', text: '\uE000 one\n\ntwo', rich: false })!
+      const view = render(<Composer tabId={tabId} />)
+      const textarea = view.container.querySelector('textarea')!
+      textarea.focus()
+      textarea.setSelectionRange(9, 9)
+
+      const toggle = view.getByTitle('Switch to rich text')
+      fireEvent.mouseDown(toggle)
+      fireEvent.click(toggle)
+
+      expect(textBeforeCaret()).toBe('\uE000 one\ntw')
+    })
+
+    it('keeps the caret in place in a draft that still holds CRLF line breaks', () => {
+      const tabId = openComposeTab({ to: 'x@example.com', subject: 'Hi', text: 'Hello\r\n\r\nWorld', rich: false })!
+      const view = render(<Composer tabId={tabId} />)
+      const textarea = view.container.querySelector('textarea')!
+      textarea.focus()
+      // The textarea's offset: it counts each line break as one.
+      textarea.setSelectionRange(9, 9)
+
+      const toggle = view.getByTitle('Switch to rich text')
+      fireEvent.mouseDown(toggle)
+      fireEvent.click(toggle)
+
+      expect(textBeforeCaret().endsWith('Wo')).toBe(true)
+    })
+
+    it('keeps typing in the body, at the same place, after switching rich text to plain', () => {
+      const tabId = openComposeTab({ to: 'x@example.com', subject: 'Hi', rich: true })!
+      const view = render(<Composer tabId={tabId} />)
+      const editor = editorOf()
+      act(() => {
+        editor.commands.setContent('<p>Hello</p><p>World</p>')
+        editor.commands.setTextSelection(10)
+        editor.view.focus()
+      })
+
+      const toggle = view.getByTitle('Switch to plain text')
+      fireEvent.mouseDown(toggle)
+      fireEvent.click(toggle)
+
+      const textarea = view.container.querySelector('textarea')!
+      expect(document.activeElement).toBe(textarea)
+      expect(textarea.value).toBe('Hello\n\nWorld')
+      expect(textarea.selectionStart).toBe(9)
+    })
+
+    it('leaves the focus on the switch when it was not in the body', () => {
+      const tabId = openComposeTab({ to: 'x@example.com', subject: 'Hi', text: 'Hello', rich: false })!
+      const view = render(<Composer tabId={tabId} />)
+      const toggle = view.getByTitle('Switch to rich text')
+      toggle.focus()
+      fireEvent.click(toggle)
+
+      expect(document.activeElement).toBe(toggle)
+    })
+
+    it('leaves the focus in Subject after switching rich text to plain', () => {
+      const tabId = openComposeTab({ to: 'x@example.com', subject: 'Hi', rich: true })!
+      const view = render(<Composer tabId={tabId} />)
+      const subject = view.getByDisplayValue('Hi')
+      subject.focus()
+
+      const toggle = view.getByTitle('Switch to plain text')
+      expect(fireEvent.mouseDown(toggle)).toBe(false)
+      fireEvent.click(toggle)
+
+      expect(document.activeElement).toBe(subject)
+    })
+
+    it('moves the focus up to To when Cc/Bcc is hidden from inside it', () => {
+      const tabId = openComposeTab({ to: 'x@example.com', subject: 'Hi', text: 'Hello', rich: false, showCcBcc: true })!
+      const view = render(<Composer tabId={tabId} />)
+      const [to, cc] = view.container.querySelectorAll('input')
+      ;(cc as HTMLInputElement).focus()
+
+      const hide = view.getByText('Hide Cc/Bcc')
+      fireEvent.mouseDown(hide)
+      fireEvent.click(hide)
+
+      expect(view.container.querySelectorAll('input').length).toBe(2)
+      expect(document.activeElement).toBe(to)
+    })
+
+    it('keeps the focus in the body when a footer switch is pressed', () => {
+      const tabId = openComposeTab({ to: 'x@example.com', subject: 'Hi', text: 'Hello', rich: false })!
+      const view = render(<Composer tabId={tabId} />)
+      view.container.querySelector('textarea')!.focus()
+
+      expect(fireEvent.mouseDown(view.getByText('Discard'))).toBe(false)
+    })
+
+    it('puts the focus back in the body when the quote dots that held it are gone', () => {
+      const quote = { rich: false, html: '<p>On Mon, Them wrote:</p>', text: 'On Mon, Them wrote:\n> Lunch?' }
+      const tabId = openComposeTab({ to: 'them@example.com', rich: false, text: 'Sounds good', quote })!
+      const view = render(<Composer tabId={tabId} />)
+      const dots = view.getByTitle('Show quoted text')
+      dots.focus()
+      fireEvent.click(dots)
+
+      const textarea = view.container.querySelector('textarea')!
+      expect(textarea.value).toContain('Lunch?')
+      expect(document.activeElement).toBe(textarea)
+    })
+  })
 })

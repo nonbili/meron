@@ -395,7 +395,12 @@ function AttachmentImageGrid({ images, onOpen }: { images: Attachment[]; onOpen:
           title={image.filename}
           className="overflow-hidden rounded-lg border border-border bg-black/[0.03] cursor-zoom-in"
         >
-          <img src={mediaSrc(image)} alt={image.filename} draggable={false} className={`w-full object-contain ${imageClass}`} />
+          <img
+            src={mediaSrc(image)}
+            alt={image.filename}
+            draggable={false}
+            className={`w-full object-contain ${imageClass}`}
+          />
         </button>
       ))}
     </div>

@@ -1,6 +1,7 @@
 import { Loader2, Maximize2, Paperclip, Send } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
 import { useTranslation } from '../../lib/i18n'
+import { isTyping } from '../../lib/shortcuts'
 import { openReplyInFullEditor, replyQuoteWithheld } from '../../states/compose'
 import { compose$ } from '../../states/composeState'
 import { isQuickReplyBlank, scheduleQuickReplyDraftSave, setQuickReplySign } from '../../states/quickReply'
@@ -19,6 +20,8 @@ import {
 } from '../../states/composeReply'
 import { EncryptToggle, encryptionBlocksSend, recipientAddresses, useRecipientKeys } from '../crypto/EncryptToggle'
 import { SignToggle } from '../crypto/SignToggle'
+
+const isFocused = (el: HTMLElement | null) => !!el && el.ownerDocument.activeElement === el
 
 export function QuickReplyComposer() {
   const { t } = useTranslation()
@@ -61,18 +64,34 @@ export function QuickReplyComposer() {
     <footer className="px-3 pb-3 pt-1 flex flex-col items-center justify-center">
       <div
         onMouseDown={(event) => {
+          if (event.button !== 0 || !(event.target instanceof Element)) return
+          const target = event.target
+          // A press on a control while typing leaves the focus in the text, its
+          // menus' items (portalled out of the box) included. Taken by the
+          // control, it would be lost when the control goes (a closing menu, an
+          // attachment's ×) and in any case hand the next keys to the app's
+          // single-key shortcuts — archive, delete.
+          if (target.closest('button, [role="button"], [role="switch"], [role="menuitem"]')) {
+            if (isFocused(textareaRef.current)) event.preventDefault()
+            return
+          }
           // A press on the box's bare padding or the gaps of the control row
-          // goes to the text, keeping its caret; controls, and the menus and
-          // previews portalled out of the box, keep their own presses.
-          const target = event.target as HTMLElement
+          // goes to the text, keeping its caret; the rest of the menus and
+          // previews portalled out of the box keep their own presses.
           if (!event.currentTarget.contains(target)) return
-          if (target.closest('button, a, input, textarea, select, [role], [tabindex]')) return
+          if (target.closest('a, input, textarea, select, [role], [tabindex]')) return
           event.preventDefault()
           textareaRef.current?.focus()
         }}
         className="pointer-events-auto flex flex-col gap-1 w-full bg-chats p-2 rounded-2xl border border-border/40 shadow-float focus-within:ring-1 focus-within:ring-accent transition-all duration-150"
       >
-        <QuickReplyAttachments attachments={composerAttachments} />
+        <QuickReplyAttachments
+          attachments={composerAttachments}
+          // Removed from the keyboard, the × takes the focus with it: back to the text.
+          onRemoved={() => {
+            if (!isTyping(document.activeElement)) textareaRef.current?.focus()
+          }}
+        />
 
         {/* Extend the textarea through the box's right padding for the scrollbar.
             Keep that padding inside the textarea to preserve the text inset. */}

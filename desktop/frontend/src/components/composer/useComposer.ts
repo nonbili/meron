@@ -5,6 +5,8 @@ import { encryptionBlocksSend, recipientAddresses, useRecipientKeys } from '../c
 import { confirmKeyChanges } from '../../states/crypto'
 import { Extension, useEditor } from '@tiptap/react'
 import { Plugin, TextSelection } from '@tiptap/pm/state'
+import { DOMParser as PMDOMParser, DOMSerializer } from '@tiptap/pm/model'
+import type { Editor } from '@tiptap/react'
 import { liftTarget } from '@tiptap/pm/transform'
 import { StarterKit } from '@tiptap/starter-kit'
 import { useValue } from '@legendapp/state/react'
@@ -35,6 +37,7 @@ import {
 import { warnUndelivered } from '../../states/undelivered'
 import { compose$, newDraftMessageId } from '../../states/composeState'
 import { htmlToText } from '../../lib/html'
+import { isTyping } from '../../lib/shortcuts'
 import { invoke } from '../../lib/bridge'
 import { isExternalFileDrop } from '../../lib/useFileDrop'
 import {
@@ -64,6 +67,83 @@ import {
   textToHtml,
   type NativeClipboardImage,
 } from './composerHelpers'
+
+// Stands in for the caret while the body is converted between rich and plain
+// text: a private-use character, which neither conversion touches, and one
+// the body doesn't hold already (pasted text can).
+function caretMarkFor(text: string): string {
+  let code = 0xe000
+  while (text.includes(String.fromCharCode(code)) && code < 0xf8ff) code++
+  return String.fromCharCode(code)
+}
+
+const isFocused = (el: HTMLElement | null) => !!el && el.ownerDocument.activeElement === el
+
+/** The offset in `text` of an offset in a textarea showing it: the textarea
+ * has every line break as LF, and a draft seeded from elsewhere (a mailto:
+ * body) can still hold CRLF or CR until it is edited. */
+function draftOffsetOf(text: string, offset: number): number {
+  let at = 0
+  for (let seen = 0; at < text.length && seen < offset; seen++) {
+    at += text[at] === '\r' && text[at + 1] === '\n' ? 2 : 1
+  }
+  return at
+}
+
+/** Where the rich body's caret falls in its plaintext conversion. */
+function plainCaretOf(editor: Editor): number | undefined {
+  // The plain body, not the document's text: an inline image's filename is in it.
+  const mark = caretMarkFor(htmlToText(editor.getHTML()))
+  const tr = editor.state.tr.insertText(mark, editor.state.selection.to)
+  const container = document.createElement('div')
+  container.append(DOMSerializer.fromSchema(editor.schema).serializeFragment(tr.doc.content))
+  const at = htmlToText(container.innerHTML).indexOf(mark)
+  return at < 0 ? undefined : at
+}
+
+/** Where the plaintext caret falls in the rich body converted from `text`
+ * (the editor's document by now). The marked text is converted on the side
+ * and only gives which paragraph the caret is in and how far into it: the
+ * editor drops whitespace at a paragraph's edges, which the marker can keep in
+ * the copy, so the offset is clamped to the paragraph the editor holds. */
+function richCaretOf(editor: Editor, text: string, caret: number): number | undefined {
+  const mark = caretMarkFor(text)
+  const container = document.createElement('div')
+  container.innerHTML = textToHtml(text.slice(0, caret) + mark + text.slice(caret))
+  let block = -1
+  let offset = 0
+  let found = false
+  PMDOMParser.fromSchema(editor.schema)
+    .parse(container)
+    .descendants((node) => {
+      if (found) return false
+      if (!node.isTextblock) return true
+      block++
+      let inBlock = -1
+      node.forEach((child, childOffset) => {
+        if (inBlock < 0 && child.isText) {
+          const at = (child.text ?? '').indexOf(mark)
+          if (at >= 0) inBlock = childOffset + at
+        }
+      })
+      if (inBlock >= 0) {
+        found = true
+        offset = inBlock
+      }
+      return false
+    })
+  if (!found) return undefined
+  let at: number | undefined
+  let index = -1
+  editor.state.doc.descendants((node, pos) => {
+    if (at !== undefined) return false
+    if (!node.isTextblock) return true
+    index++
+    if (index === block) at = pos + 1 + Math.min(offset, node.content.size)
+    return false
+  })
+  return at
+}
 
 // Cmd/Ctrl+Enter sends (Composer's handleSendShortcut), but TipTap binds it to
 // a line break (HardBreak) and to leaving a code block, and the editor sees the
@@ -361,6 +441,13 @@ export function useComposer(tabId: string) {
   // always lands at the end: put the caret just before the signature instead,
   // which is where the message being written belongs.
   const textRef = useRef<HTMLTextAreaElement | null>(null)
+  // Only the body the composer opens with focuses itself. One mounted later by
+  // the rich/plain switch would take the focus from Subject or a recipient
+  // field; it gets it back only when the body had it (refocusRef).
+  const autoFocusTextRef = useRef(focusBody)
+  useEffect(() => {
+    autoFocusTextRef.current = false
+  }, [])
   useEffect(() => {
     const el = textRef.current
     if (!el || !focusBody) return
@@ -584,6 +671,11 @@ export function useComposer(tabId: string) {
   const toggleRich = () => {
     if (!draft) return
     const mark = draft.signature
+    // The body is another element in the other mode: the one being typed in
+    // unmounts, and the focus would go with it, leaving the next keys to the
+    // app's single-key shortcuts. The caret is carried over through the same
+    // conversion as the text, by converting the text with a marker at it.
+    const hadFocus = bodyHasFocus()
     if (draft.rich) {
       // Rich -> plaintext: capture text fallback.
       const html = editor?.getHTML() ?? draft.html
@@ -593,6 +685,7 @@ export function useComposer(tabId: string) {
             htmlToText(tail).replace(/^\n+/, ''),
           )
         : mark
+      if (hadFocus) refocusRef.current = { caret: editor ? plainCaretOf(editor) : undefined }
       update({ rich: false, html, text, signature })
     } else {
       // Plaintext -> rich: seed editor from the plaintext content.
@@ -600,10 +693,53 @@ export function useComposer(tabId: string) {
       const signature = mark
         ? withConvertedRestoreAnchor({ ...mark, html: textToHtml(mark.text) }, html, textToHtml)
         : mark
+      const el = textRef.current
+      const caret = el?.selectionEnd
       editor?.commands.setContent(html || '<p></p>')
+      if (hadFocus && el && editor) {
+        refocusRef.current = { caret: richCaretOf(editor, draft.text, draftOffsetOf(draft.text, caret ?? 0)) }
+      }
       update({ rich: true, html, signature })
     }
   }
+
+  // The body to type in, after the controls that would leave the focus
+  // nowhere: the rich/plain switch (a new body element), and the quote's
+  // controls (gone with the quote). A caret, when given, is a position in the
+  // body of the mode it is focused in.
+  const refocusRef = useRef<{ caret?: number } | null>(null)
+  const bodyHasFocus = () =>
+    draft?.rich ? !!editor && !editor.isDestroyed && editor.view.hasFocus() : isFocused(textRef.current)
+  // Only when the control had the focus last (pressed from the keyboard, or in
+  // a menu): pressed with the mouse, the controls leave it in the field it was in.
+  const refocusIfLost = () => {
+    const active = document.activeElement as HTMLElement | null
+    if (!isTyping(active)) refocusRef.current = {}
+  }
+  useEffect(() => {
+    const pending = refocusRef.current
+    if (!pending || !draft) return
+    refocusRef.current = null
+    if (draft.rich) {
+      if (!editor || editor.isDestroyed) return
+      if (pending.caret === undefined) {
+        editor.view.focus()
+        return
+      }
+      const { doc } = editor.state
+      const at = Math.min(pending.caret, doc.content.size)
+      editor.view.dispatch(editor.state.tr.setSelection(TextSelection.near(doc.resolve(at))).scrollIntoView())
+      editor.view.focus()
+      return
+    }
+    const el = textRef.current
+    if (!el) return
+    el.focus()
+    if (pending.caret !== undefined) {
+      const at = Math.min(pending.caret, el.value.length)
+      el.setSelectionRange(at, at)
+    }
+  })
 
   // The signature switch takes the tracked signature out of the body or puts
   // the account's back, through the same swap as a change of From account. A
@@ -638,6 +774,7 @@ export function useComposer(tabId: string) {
     // A decrypted original's quote now sits in the body: from here on the
     // draft can only go out (and be saved) encrypted.
     const decrypted = draft.sensitiveSource ? { decryptedInBody: true } : {}
+    refocusIfLost()
     if (draft.rich && editor) {
       const before = editor.getHTML()
       editor.chain().insertContentAt(editor.state.doc.content.size, `<p></p>${quote.html}`).run()
@@ -652,7 +789,16 @@ export function useComposer(tabId: string) {
     }
   }
 
-  const removeQuote = () => update({ quote: undefined })
+  const removeAttachment = (id: string) => {
+    if (!draft) return
+    refocusIfLost()
+    update({ attachments: draft.attachments.filter((a) => a.id !== id) })
+  }
+
+  const removeQuote = () => {
+    refocusIfLost()
+    update({ quote: undefined })
+  }
 
   // Inline images replace the selection; with `afterSelection` (a drop) they go
   // in after it, so a dropped image never replaces one that is still selected
@@ -955,6 +1101,7 @@ export function useComposer(tabId: string) {
     draft,
     editor,
     focusBody,
+    autoFocusText: autoFocusTextRef.current,
     textRef,
     sending,
     closingWindow,
@@ -970,6 +1117,7 @@ export function useComposer(tabId: string) {
     switchSignature,
     expandQuote,
     removeQuote,
+    removeAttachment,
     addFiles,
     pickAttachmentFiles,
     pickInlineImages,
