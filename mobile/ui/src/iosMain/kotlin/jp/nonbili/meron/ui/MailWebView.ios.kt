@@ -16,12 +16,20 @@ import platform.CoreGraphics.CGPointMake
 import platform.CoreGraphics.CGRectMake
 import platform.Foundation.NSNumber
 import platform.Foundation.NSSelectorFromString
+import platform.UIKit.UIAction
+import platform.UIKit.UIDeferredMenuElement
 import platform.UIKit.UIGestureRecognizer
 import platform.UIKit.UIGestureRecognizerDelegateProtocol
 import platform.UIKit.UIGestureRecognizerStateBegan
 import platform.UIKit.UIGestureRecognizerStateChanged
+import platform.UIKit.UIMenu
+import platform.UIKit.UIMenuBuilderProtocol
+import platform.UIKit.UIMenuOptionsDisplayInline
+import platform.UIKit.UIMenuRoot
+import platform.UIKit.UIMenuSystem
 import platform.UIKit.UIPanGestureRecognizer
 import platform.UIKit.UIScrollView
+import platform.WebKit.WKContentWorld
 import platform.WebKit.WKNavigation
 import platform.WebKit.WKNavigationDelegateProtocol
 import platform.WebKit.WKScriptMessage
@@ -54,7 +62,7 @@ actual fun MailWebView(
     mediaMissing: Int,
     // Unused: iOS keeps the view sized to the document (MailWebViewScrollsItself).
     @Suppress("UNUSED_PARAMETER") scrollsItself: Boolean,
-    @Suppress("UNUSED_PARAMETER") onQuoteSelection: ((String) -> Unit)?,
+    onQuoteSelection: ((String) -> Unit)?,
 ) {
     val latestOnOverflowExtent = rememberUpdatedState(onOverflowExtent)
     val latestOnNaturalWidth = rememberUpdatedState(onNaturalWidth)
@@ -62,6 +70,8 @@ actual fun MailWebView(
     val latestOnOpenUrl = rememberUpdatedState(onOpenUrl)
     val latestOnOpenImage = rememberUpdatedState(onOpenImage)
     val latestOnQuoteToggle = rememberUpdatedState(onQuoteToggle)
+    val latestOnQuoteSelection = rememberUpdatedState(onQuoteSelection)
+    val latestQuoteLabel = rememberUpdatedState(tr("chat.actions.quoteInReply"))
     // The document last handed to this web view. `update` runs again on
     // recomposition (every height report recomposes), and reloading the same
     // page would reset what the reader did in it — an opened quote, for one.
@@ -102,7 +112,7 @@ actual fun MailWebView(
                 scriptMessageHandler = QuoteMessageHandler { open -> latestOnQuoteToggle.value(open) },
                 name = "meronQuote",
             )
-            WKWebView(frame = CGRectMake(0.0, 0.0, 0.0, 0.0), configuration = config).apply {
+            QuotableMailWebView(config, { latestOnQuoteSelection.value }, { latestQuoteLabel.value }).apply {
                 navigationDelegate = mediaNavigationDelegate
                 // Compose owns capped bubble scrolling; the web view is measured
                 // to its full content height so its native scroll view would fight
@@ -124,11 +134,57 @@ actual fun MailWebView(
             mediaRecovery.update(mediaMissing, documentChanged)
             if (documentChanged) {
                 loadedHtml.value = html
+                webView.documentGeneration++
                 webView.loadHTMLString(mailHtmlWithMediaGeneration(html, mediaRecovery.generation), baseURL = null)
             }
             webView.retryRecoveredMedia(mediaRecovery)
         },
+        onRelease = { it.documentGeneration++ },
     )
+}
+
+@OptIn(ExperimentalForeignApi::class)
+private class QuotableMailWebView(
+    configuration: WKWebViewConfiguration,
+    private val onQuote: () -> ((String) -> Unit)?,
+    private val quoteLabel: () -> String,
+) : WKWebView(frame = CGRectMake(0.0, 0.0, 0.0, 0.0), configuration = configuration) {
+    var documentGeneration = 0
+
+    override fun buildMenuWithBuilder(builder: UIMenuBuilderProtocol) {
+        super.buildMenuWithBuilder(builder)
+        if (builder.system != UIMenuSystem.contextSystem || onQuote() == null) return
+
+        // WebKit owns the selection and the edit menu. Query the DOM only when
+        // UIKit presents the menu, and don't add an item for link/image menus
+        // without a text selection. The isolated world has no mail-page scripts.
+        val quote =
+            UIDeferredMenuElement.elementWithUncachedProvider { complete ->
+                if (complete == null) return@elementWithUncachedProvider
+                val generation = documentGeneration
+                evaluateJavaScript("window.getSelection()?.toString()", null, WKContentWorld.defaultClientWorld) { result, error ->
+                    val text = (result as? String)?.takeIf { it.isNotBlank() }
+                    if (error != null || text == null || documentGeneration != generation || onQuote() == null) {
+                        complete(emptyList<UIAction>())
+                    } else {
+                        val action =
+                            UIAction.actionWithTitle(quoteLabel(), null, null) {
+                                if (documentGeneration == generation) {
+                                    onQuote()?.let { reply ->
+                                        evaluateJavaScript("window.getSelection()?.removeAllRanges()", null, WKContentWorld.defaultClientWorld, null)
+                                        reply(text)
+                                    }
+                                }
+                            }
+                        complete(listOf(action))
+                    }
+                }
+            }
+        builder.insertChildMenu(
+            UIMenu.menuWithTitle("", null, null, UIMenuOptionsDisplayInline, listOf(quote)),
+            atEndOfMenuForIdentifier = UIMenuRoot,
+        )
+    }
 }
 
 @OptIn(ExperimentalForeignApi::class)

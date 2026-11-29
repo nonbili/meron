@@ -55,8 +55,7 @@ expect fun MailWebView(
      *  (see [MailWebViewScrollsItself]). */
     scrollsItself: Boolean = false,
     /** Offers "Quote in reply" in the text selection menu, handed the selected
-     *  text; null for no such item. iOS ignores it: its menu takes no items of
-     *  the app's own. */
+     *  text; null for no such item. */
     onQuoteSelection: ((String) -> Unit)? = null,
 )
 

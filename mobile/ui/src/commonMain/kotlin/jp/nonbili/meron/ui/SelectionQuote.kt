@@ -83,7 +83,7 @@ private fun MessageBody.isDraft(): Boolean = folderRole == "drafts" || folderIsD
 
 /** A [androidx.compose.foundation.text.selection.SelectionContainer] whose text
  *  selection menu also offers "Quote in reply" when [onQuote] is set, handing it
- *  the selected text. Only Android adds the item. */
+ *  the selected text. */
 @Composable
 internal expect fun QuotableSelectionContainer(
     onQuote: ((String) -> Unit)?,
