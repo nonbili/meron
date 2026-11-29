@@ -1,0 +1,6 @@
+- On-device email translation
+- Customizable conversation toolbar and top-bar thread search
+- Calendar week view, drag-to-reschedule, and per-account invitation calendar
+- Quote selected text into a reply and keep quick reply drafts across tabs
+- Mail rule import/export, local folder destinations, and cleaner action editor
+- Broadened inbox search, wrapped preformatted emails, and sync/SMTP reliability fixes
