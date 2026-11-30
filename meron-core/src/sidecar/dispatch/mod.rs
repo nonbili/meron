@@ -84,6 +84,27 @@ pub(crate) async fn dispatch(
 
         "app.prefsGet" | "app.prefsSet" => prefs::dispatch(engine, req, out).await,
 
+        "translate.tokenGet" => {
+            let token = tokio::task::spawn_blocking(meron_core::secrets::load_meronpan_token)
+                .await??
+                .unwrap_or_default();
+            Ok(serde_json::json!({ "token": token }))
+        }
+        "translate.tokenSet" => {
+            let token = p
+                .get("token")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            tokio::task::spawn_blocking(move || meron_core::secrets::store_meronpan_token(&token))
+                .await??;
+            Ok(serde_json::json!({ "ok": true }))
+        }
+        "translate.tokenDelete" => {
+            tokio::task::spawn_blocking(meron_core::secrets::delete_meronpan_token).await??;
+            Ok(serde_json::json!({ "ok": true }))
+        }
+
         "oauth.authorizeUrl" | "oauth.exchangeCode" | "oauth.fetchPhoto" => {
             oauth::dispatch(req).await
         }

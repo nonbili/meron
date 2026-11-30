@@ -19,6 +19,9 @@ const SERVICE: &str = "meron";
 // The leading underscores keep it out of the real per-account id namespace.
 const DB_KEY_ACCOUNT: &str = "__meron_db_key__";
 
+// Reserved keychain "account" holding the meronpan localhost MCP bearer token.
+const MERONPAN_TOKEN_ACCOUNT: &str = "__meron_meronpan_token__";
+
 #[derive(Default, Clone, Serialize, Deserialize)]
 pub struct Secrets {
     #[serde(default)]
@@ -195,6 +198,30 @@ pub fn load(account: &str) -> Result<Secrets> {
         Some(blob) => Ok(serde_json::from_str(&blob).unwrap_or_default()),
         None => Ok(Secrets::default()),
     }
+}
+
+/// Store the meronpan localhost MCP bearer token in the OS keychain.
+pub fn store_meronpan_token(token: &str) -> Result<()> {
+    if keyring_disabled() {
+        return Ok(());
+    }
+    backend_store(MERONPAN_TOKEN_ACCOUNT, token)
+}
+
+/// Load the meronpan localhost MCP bearer token, or `None` if absent or disabled.
+pub fn load_meronpan_token() -> Result<Option<String>> {
+    if keyring_disabled() {
+        return Ok(None);
+    }
+    backend_load(MERONPAN_TOKEN_ACCOUNT)
+}
+
+/// Delete the meronpan localhost MCP bearer token from the OS keychain.
+pub fn delete_meronpan_token() -> Result<()> {
+    if keyring_disabled() {
+        return Ok(());
+    }
+    backend_delete(MERONPAN_TOKEN_ACCOUNT)
 }
 
 // ---- Backends ---------------------------------------------------------------
