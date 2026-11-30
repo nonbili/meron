@@ -12,6 +12,7 @@ pub(crate) mod google_tasks;
 pub(crate) mod messages;
 mod oauth;
 mod openpgp;
+pub(crate) mod sync;
 mod tasks;
 mod watch;
 
@@ -35,6 +36,7 @@ pub(crate) async fn dispatch(
         return crate::sidecar::local::dispatch(engine, req, out).await;
     }
     match req.method.as_str() {
+        m if m.starts_with("sync.") => sync::dispatch(engine, req).await,
         "mcp.prepareDelete" => meron_core::mcp_mail::prepare_delete(engine, p.clone()).await,
         "mcp.delete" => meron_core::mcp_mail::delete(engine, p.clone()).await,
         "mcp.organize" => meron_core::mcp_mail::organize(engine, p.clone()).await,

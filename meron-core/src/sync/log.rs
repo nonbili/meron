@@ -1,21 +1,40 @@
-//! The plaintext log protocol. Each device owns a single writer.
+//! Per-device batches over an authenticated store. Each device owns a single writer.
 use std::collections::{BTreeMap, BTreeSet};
 
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
+use zeroize::Zeroizing;
 
-use super::records::{Record, Records, merge};
+use super::{
+    crypto::{self, File as Envelope, Header, PrivateKeys, PublicKeys},
+    folder,
+    group::Group,
+    membership::Removal,
+    records::{Record, Records, merge},
+};
 
 pub trait Store {
     fn list(&self, prefix: &str) -> Result<Vec<String>>;
     fn get(&self, path: &str) -> Result<Option<Vec<u8>>>;
+    /// Return the decoded file together with the SHA-256 of its stored bytes.
+    fn get_with_hash(&self, path: &str) -> Result<Option<(Vec<u8>, String)>> {
+        Ok(self.get(path)?.map(|bytes| {
+            let hash = crypto::hash(&bytes);
+            (bytes, hash)
+        }))
+    }
     fn put(&mut self, path: &str, bytes: Vec<u8>) -> Result<()>;
     fn delete(&mut self, path: &str) -> Result<()>;
+    fn modified(&self, _path: &str) -> Result<Option<std::time::SystemTime>> {
+        Ok(None)
+    }
 }
 
-#[derive(Default)]
+#[cfg(test)]
+#[derive(Clone, Default)]
 pub struct MemoryStore(BTreeMap<String, Vec<u8>>);
 
+#[cfg(test)]
 impl Store for MemoryStore {
     fn list(&self, prefix: &str) -> Result<Vec<String>> {
         Ok(self
@@ -44,14 +63,40 @@ struct Batch {
     records: Vec<Record>,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, Deserialize, Serialize)]
 pub(super) struct Position {
     pub through: u64,
     // A listing can deliver segment 7 before segment 6.
     segments: BTreeSet<u64>,
+    #[serde(default)]
+    hashes: BTreeMap<String, String>,
+    #[serde(default)]
+    replay_through: u64,
 }
 
 impl Position {
+    pub fn accepted(&self) -> Removal {
+        Removal {
+            cutoff: self.latest(),
+            files: self.hashes.clone(),
+        }
+    }
+
+    fn latest(&self) -> u64 {
+        self.segments
+            .last()
+            .copied()
+            .unwrap_or(self.through)
+            .max(self.replay_through)
+    }
+
+    pub fn remember_replay(&mut self, replay: Self) {
+        // The replay verified these files, but it may only apply one category.
+        // Keep the ordinary pull cursor so it still processes all categories.
+        self.replay_through = self.replay_through.max(replay.latest());
+        self.hashes.extend(replay.hashes);
+    }
+
     fn mark(&mut self, number: u64, snapshot: bool) {
         if snapshot {
             self.through = number;
@@ -118,46 +163,67 @@ pub(super) fn read(
 ) -> Result<Vec<Record>> {
     let mut records = Vec::new();
     for file in files(store)? {
-        let position = positions.entry(file.origin.clone()).or_default();
-        if file.number <= position.through
-            || (!file.snapshot && position.segments.contains(&file.number))
-        {
+        if positions.get(&file.origin).is_some_and(|position| {
+            file.number <= position.through
+                || (!file.snapshot && position.segments.contains(&file.number))
+        }) {
             continue;
         }
-        let Some(bytes) = store.get(&file.path)? else {
+        let Some((batch, hash)) = batch(store, &file)? else {
             continue;
         };
-        // A partly delivered file is eligible again on the next listing.
-        let Ok(batch) = serde_json::from_slice::<Batch>(&bytes) else {
-            continue;
-        };
-        if batch.version != 1
-            || batch.records.iter().any(|record| {
-                record.hlc.device_id != file.origin || record.deleted != record.payload.is_none()
-            })
-        {
-            continue;
-        }
         records.extend(batch.records);
+        let position = positions.entry(file.origin).or_default();
         position.mark(file.number, file.snapshot);
+        position.hashes.insert(file.path, hash);
     }
     Ok(records)
 }
 
-pub(super) fn write(store: &mut impl Store, origin: &str, records: Vec<Record>) -> Result<()> {
+fn batch(store: &impl Store, file: &File) -> Result<Option<(Batch, String)>> {
+    let Some((bytes, hash)) = store.get_with_hash(&file.path)? else {
+        return Ok(None);
+    };
+    // An unauthenticated or partly delivered batch is eligible again on the
+    // next listing. It cannot advance a cursor or authorize compaction.
+    Ok(serde_json::from_slice::<Batch>(&bytes)
+        .ok()
+        .filter(|batch| {
+            batch.version == 1
+                && batch.records.iter().all(|record| {
+                    record.hlc.device_id == file.origin
+                        && record.deleted == record.payload.is_none()
+                })
+        })
+        .map(|batch| (batch, hash)))
+}
+
+pub(super) fn write(
+    store: &mut impl Store,
+    origin: &str,
+    floor: u64,
+    records: Vec<Record>,
+) -> Result<Option<u64>> {
     if records.is_empty() {
-        return Ok(());
+        return Ok(None);
     }
-    let last = files(store)?
-        .iter()
-        .filter(|f| f.origin == origin)
-        .map(|f| f.number)
-        .max()
-        .unwrap_or(0);
+    let mut own: Vec<_> = files(store)?
+        .into_iter()
+        .filter(|file| file.origin == origin && file.number > floor)
+        .collect();
+    own.sort_unstable_by_key(|file| std::cmp::Reverse(file.number));
+    let mut last = floor;
+    for file in own {
+        if batch(store, &file)?.is_some() {
+            last = file.number;
+            break;
+        }
+    }
     let number = last
         .checked_add(1)
         .ok_or_else(|| anyhow::anyhow!("sync log exhausted"))?;
-    put(store, format!("devices/{origin}/seg-{number}.bin"), records)
+    put(store, format!("devices/{origin}/seg-{number}.bin"), records)?;
+    Ok(Some(number))
 }
 
 fn put(store: &mut impl Store, path: String, records: Vec<Record>) -> Result<()> {
@@ -170,54 +236,60 @@ fn put(store: &mut impl Store, path: String, records: Vec<Record>) -> Result<()>
     )
 }
 
+pub(super) fn needs_compaction(store: &impl Store, origin: &str) -> Result<bool> {
+    let prefix = format!("devices/{origin}/seg-");
+    Ok(store.list(&prefix)?.len() >= 32)
+}
+
 pub(super) fn compact(store: &mut impl Store, origin: &str) -> Result<()> {
     let own: Vec<_> = files(store)?
         .into_iter()
         .filter(|file| file.origin == origin)
         .collect();
-    let Some(last) = own.iter().map(|file| file.number).max() else {
-        return Ok(());
-    };
-    if !own.iter().any(|file| file.number == last && file.snapshot) {
-        let coverage = own
-            .iter()
-            .find(|file| file.snapshot)
-            .map_or(0, |file| file.number);
-        let mut numbers: Vec<_> = own
-            .iter()
-            .filter(|file| !file.snapshot && file.number > coverage)
-            .map(|file| file.number)
-            .collect();
-        numbers.sort_unstable();
-        ensure!(
-            numbers.iter().copied().eq(coverage + 1..=last),
-            "cannot compact an incomplete sync log"
-        );
-        let mut latest = Records::new();
-        for file in own
-            .iter()
-            .filter(|file| file.number > coverage || (file.snapshot && file.number == coverage))
-        {
-            let bytes = store
-                .get(&file.path)?
-                .ok_or_else(|| anyhow::anyhow!("sync file disappeared during compaction"))?;
-            let batch: Batch = serde_json::from_slice(&bytes)?;
-            ensure!(batch.version == 1, "unsupported sync log version");
-            for record in batch.records {
-                latest.insert(record.key(), merge(latest.get(&record.key()), &record)?);
-            }
+    let mut through = 0;
+    let mut latest = Records::new();
+    for file in own.iter().filter(|file| file.snapshot) {
+        if let Some((snapshot, _)) = batch(store, file)? {
+            through = file.number;
+            merge_batch(&mut latest, snapshot)?;
+            break;
         }
+    }
+    let coverage = through;
+    let mut segments: Vec<_> = own
+        .iter()
+        .filter(|file| !file.snapshot && file.number > coverage)
+        .collect();
+    segments.sort_unstable_by_key(|file| file.number);
+    for file in segments {
+        if through.checked_add(1) != Some(file.number) {
+            break;
+        }
+        let Some((batch, _)) = batch(store, file)? else {
+            break;
+        };
+        merge_batch(&mut latest, batch)?;
+        through = file.number;
+    }
+    if through > coverage {
         put(
             store,
-            format!("devices/{origin}/snap-{last}.bin"),
+            format!("devices/{origin}/snap-{through}.bin"),
             latest.into_values().collect(),
         )?;
     }
     for file in own
         .into_iter()
-        .filter(|file| !file.snapshot || file.number < last)
+        .filter(|file| file.number <= through && (!file.snapshot || file.number < through))
     {
         store.delete(&file.path)?;
+    }
+    Ok(())
+}
+
+fn merge_batch(latest: &mut Records, batch: Batch) -> Result<()> {
+    for record in batch.records {
+        latest.insert(record.key(), merge(latest.get(&record.key()), &record)?);
     }
     Ok(())
 }
@@ -233,6 +305,8 @@ pub struct AccountDirectoryEntry {
 
 #[derive(Clone, Deserialize, Serialize)]
 pub struct DeviceDirectory {
+    #[serde(default)]
+    pub name: String,
     pub device_id: String,
     pub platform: super::Platform,
     pub choices: super::Choices,
@@ -262,6 +336,7 @@ pub(super) fn read_directory(store: &impl Store, device: &str) -> Result<Option<
         .filter(|directory| directory.device_id == device))
 }
 
+#[cfg(test)]
 pub fn read_directories(store: &impl Store) -> Result<Vec<DeviceDirectory>> {
     let mut directories = BTreeMap::new();
     for path in store.list("devices/")? {
@@ -276,4 +351,206 @@ pub fn read_directories(store: &impl Store) -> Result<Vec<DeviceDirectory>> {
         }
     }
     Ok(directories.into_values().collect())
+}
+
+impl Group {
+    pub fn protected<'a, S: Store>(
+        &'a self,
+        identity: &'a PrivateKeys,
+        store: &'a mut S,
+    ) -> Protected<'a, S> {
+        Protected {
+            group: self,
+            identity,
+            store,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct PublishedDirectory {
+    keys: PublicKeys,
+    directory: DeviceDirectory,
+}
+
+pub(super) struct Protected<'a, S> {
+    group: &'a Group,
+    identity: &'a PrivateKeys,
+    store: &'a mut S,
+}
+
+impl<S: Store> Protected<'_, S> {
+    fn decode(&self, path: &str, bytes: &[u8], losing_own: bool) -> Result<(Header, Vec<u8>)> {
+        let (writer, name) = folder::device_path(path).context("unknown sync log file path")?;
+        let file = Envelope::parse(bytes)?;
+        ensure!(
+            file.header.writer == writer && file.header.ephemeral.is_none(),
+            "wrong sync log writer or type"
+        );
+        let epoch = self
+            .group
+            .chain
+            .epoch(&file.header.epoch)
+            .context("unknown sync log epoch")?;
+        let public = epoch
+            .members
+            .get(writer)
+            .context("writer was not a member at this epoch")?;
+        let tip = self
+            .group
+            .chain
+            .tip()
+            .context("sync membership unavailable")?
+            .1;
+        let winning =
+            self.group.chain.winning.get(usize::try_from(epoch.n)?) == Some(&file.header.epoch);
+        ensure!(
+            winning || (losing_own && writer == self.group.device),
+            "losing sync log epoch"
+        );
+        if let Some(removal) = tip.removed.get(writer) {
+            ensure!(
+                name != "device.bin"
+                    && removal
+                        .files
+                        .get(path)
+                        .is_some_and(|hash| *hash == crypto::hash(bytes)),
+                "sync log does not match accepted files at removal"
+            );
+        }
+        let key = self.group.key(epoch).context("missing sync log key")?;
+        file.verify(&self.group.id, path, public)?;
+        let data = if name == "device.bin" {
+            let published: PublishedDirectory = file.open(&self.group.id, path, key)?;
+            ensure!(
+                &published.keys == public && published.directory.device_id == writer,
+                "wrong sync directory keys"
+            );
+            serde_json::to_vec(&published.directory)?
+        } else {
+            file.open_bytes(&self.group.id, path, key)?.to_vec()
+        };
+        Ok((file.header, data))
+    }
+
+    pub fn repair_own(&mut self) -> Result<()> {
+        if !self.group.can_push() {
+            return Ok(());
+        }
+        let Some((_, tip)) = self.group.chain.tip() else {
+            return Ok(());
+        };
+        let paths = self
+            .store
+            .list(&format!("devices/{}/", self.group.device))?;
+        let mut snapshots: Vec<_> = paths
+            .iter()
+            .filter_map(|path| {
+                let (_, name) = folder::device_path(path)?;
+                folder::number(name.strip_prefix("snap-")?.strip_suffix(".bin")?).map(|n| (n, path))
+            })
+            .collect();
+        snapshots.sort_unstable_by_key(|(n, _)| std::cmp::Reverse(*n));
+        let mut latest_snapshot = None;
+        for (_, path) in snapshots {
+            if let Some(bytes) = self.store.get(path)?
+                && self.decode(path, &bytes, true).is_ok()
+            {
+                latest_snapshot = Some(path);
+                break;
+            }
+        }
+        for path in &paths {
+            let Some(bytes) = self.store.get(path)? else {
+                continue;
+            };
+            let Ok(file) = Envelope::parse(&bytes) else {
+                continue;
+            };
+            let Some(epoch) = self.group.chain.epoch(&file.header.epoch) else {
+                continue;
+            };
+            let winning =
+                self.group.chain.winning.get(usize::try_from(epoch.n)?) == Some(&file.header.epoch);
+            if (!winning || (Some(path) == latest_snapshot && tip.key != epoch.key))
+                && let Ok((_, data)) = self.decode(path, &bytes, true)
+            {
+                self.put(path, data)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl<S: Store> Store for Protected<'_, S> {
+    fn list(&self, prefix: &str) -> Result<Vec<String>> {
+        self.store.list(prefix)
+    }
+
+    fn get(&self, path: &str) -> Result<Option<Vec<u8>>> {
+        let Some(bytes) = self.store.get(path)? else {
+            return Ok(None);
+        };
+        if let Ok((_, data)) = self.decode(path, &bytes, false) {
+            return Ok(Some(data));
+        }
+        Ok(None)
+    }
+
+    fn get_with_hash(&self, path: &str) -> Result<Option<(Vec<u8>, String)>> {
+        let Some(bytes) = self.store.get(path)? else {
+            return Ok(None);
+        };
+        Ok(self
+            .decode(path, &bytes, false)
+            .ok()
+            .map(|(_, data)| (data, crypto::hash(&bytes))))
+    }
+
+    fn put(&mut self, path: &str, bytes: Vec<u8>) -> Result<()> {
+        let (writer, name) = folder::device_path(path).context("unknown sync log path")?;
+        ensure!(
+            writer == self.group.device && self.group.can_push(),
+            "sync log writer is not an active member"
+        );
+        let (hash, epoch) = self
+            .group
+            .chain
+            .tip()
+            .context("sync membership unavailable")?;
+        let header = Header {
+            ephemeral: None,
+            writer: writer.into(),
+            epoch: hash.into(),
+        };
+        let key = self
+            .group
+            .key(epoch)
+            .context("missing sync log epoch key")?;
+        let bytes = Zeroizing::new(bytes);
+        let data = if name == "device.bin" {
+            let directory = serde_json::from_slice(&bytes)?;
+            let published = PublishedDirectory {
+                keys: epoch.members[writer].clone(),
+                directory,
+            };
+            crypto::seal(&self.group.id, path, self.identity, header, key, &published)?
+        } else {
+            crypto::seal_bytes(&self.group.id, path, self.identity, header, key, &bytes)?
+        };
+        self.store.put(path, data)
+    }
+
+    fn delete(&mut self, path: &str) -> Result<()> {
+        let (writer, _) = folder::device_path(path).context("unknown sync log path")?;
+        ensure!(
+            writer == self.group.device && self.group.can_push(),
+            "cannot delete another sync device's files"
+        );
+        self.store.delete(path)
+    }
+
+    fn modified(&self, path: &str) -> Result<Option<std::time::SystemTime>> {
+        self.store.modified(path)
+    }
 }

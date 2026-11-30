@@ -1,22 +1,35 @@
-//! Device sync capture, reconciliation, and the plaintext log protocol.
+//! Device sync capture, reconciliation, and authenticated folder transport.
 
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 mod apply;
+mod crypto;
+mod folder;
+mod group;
 mod invalidate;
 mod log;
+mod membership;
 mod project;
 mod records;
 mod replica;
+mod service;
 mod settings;
 
 pub use apply::Applied;
+pub use folder::FolderStore;
+pub use group::{InvitePayload, StoreLocation};
 pub use invalidate::AppliedCallback;
-pub use log::{AccountDirectoryEntry, DeviceDirectory, MemoryStore, Store, read_directories};
+pub use log::{AccountDirectoryEntry, DeviceDirectory, Store};
+#[cfg(test)]
+pub use log::{MemoryStore, read_directories};
 pub use records::{Kind, Record};
 pub(crate) use replica::rule_destination_known;
 pub use replica::{Choices, Replica, Scope, can_forward, deactivate};
+pub use service::{
+    SyncAccount, SyncChoices, SyncCommand, SyncDevice, SyncInvite, SyncReply, SyncService,
+    SyncStatus,
+};
 pub use settings::{Platform, SettingLabel, setting_label};
 
 fn silently<T>(
@@ -48,6 +61,8 @@ pub fn mark_secret_change(conn: &Connection, account: &str, deleted: bool) -> ru
 mod capture_tests;
 #[cfg(test)]
 mod engine_tests;
+#[cfg(test)]
+mod folder_tests;
 #[cfg(test)]
 mod settings_audit;
 

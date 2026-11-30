@@ -233,6 +233,7 @@ async fn main() {
     ));
 
     emit(&out, "ready", ready_event()).await;
+    sidecar::dispatch::sync::start(&engine, &out);
 
     loop {
         let line = match lines.next_line().await {

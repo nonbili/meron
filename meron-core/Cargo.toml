@@ -50,6 +50,8 @@ memchr = "2"
 uuid = { version = "1.23.1", features = ["v4"] }
 hickory-resolver = { version = "0.26.1", features = ["system-config"] }
 ring = "0.17"
+# ring only exposes ephemeral X25519 keys. Reuse the version already used by rPGP.
+x25519-dalek = { version = "2.0.1", features = ["static_secrets"] }
 x509-parser = "0.18.1"
 calcard = { version = "0.3.14", default-features = false }
 iana-time-zone = "0.1.65"
