@@ -820,14 +820,29 @@ pub fn delete_secret(conn: &Connection, account_id: &str) -> Result<()> {
 /// Remove an account and all of its cached state (mail folders/messages and rss
 /// subscriptions/items) from the DB.
 pub fn delete_account(conn: &Connection, id: &str) -> Result<()> {
+    if !conn.is_autocommit() {
+        return delete_account_rows(conn, id, false);
+    }
     let tx = conn.unchecked_transaction()?;
-    delete_secret(&tx, id)?;
+    delete_account_rows(&tx, id, false)?;
+    tx.commit()?;
+    Ok(())
+}
+
+pub(crate) fn delete_account_for_sync(conn: &Connection, id: &str) -> Result<()> {
+    delete_account_rows(conn, id, true)
+}
+
+fn delete_account_rows(tx: &Connection, id: &str, applying_sync: bool) -> Result<()> {
+    if !applying_sync {
+        delete_secret(tx, id)?;
+        super::forget_rule_account(tx, id)?;
+    }
     tx.execute("DELETE FROM accounts WHERE id = ?1", params![id])?;
     tx.execute("DELETE FROM folders WHERE account = ?1", params![id])?;
     tx.execute("DELETE FROM messages WHERE account = ?1", params![id])?;
     tx.execute("DELETE FROM message_tags WHERE account = ?1", params![id])?;
     tx.execute("DELETE FROM rule_actions WHERE account = ?1", params![id])?;
-    super::forget_rule_account(&tx, id)?;
     tx.execute(
         "DELETE FROM mail_search_hits WHERE account = ?1",
         params![id],
@@ -864,11 +879,12 @@ pub fn delete_account(conn: &Connection, id: &str) -> Result<()> {
         "DELETE FROM events WHERE account = ?1 AND invite_uid <> ''",
         params![id],
     )?;
-    tx.execute(
-        "UPDATE events SET account = '', thread_id = '', message_id = '' WHERE account = ?1",
-        params![id],
-    )?;
-    tx.commit()?;
+    if !applying_sync {
+        tx.execute(
+            "UPDATE events SET account = '', thread_id = '', message_id = '' WHERE account = ?1",
+            params![id],
+        )?;
+    }
     Ok(())
 }
 

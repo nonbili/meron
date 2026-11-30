@@ -90,6 +90,19 @@ impl EngineHost for DesktopHost {
         })
     }
 
+    fn load_keychain_secret(&self, account: &str) -> anyhow::Result<secrets::Secrets> {
+        secrets::load(account)
+    }
+
+    fn replace_keychain_secret(
+        &self,
+        account: &str,
+        expected: &secrets::Secrets,
+        replacement: &secrets::Secrets,
+    ) -> anyhow::Result<bool> {
+        secrets::replace_if_current(account, expected, replacement)
+    }
+
     fn delete_secret(&self, _conn: &rusqlite::Connection, account: &str) -> anyhow::Result<()> {
         secrets::delete(account)
     }
@@ -154,7 +167,31 @@ async fn main() {
                 let detail = json!({ "account": account, "folder": folder });
                 tokio::spawn(async move { emit(&writer, "mail.synced", detail).await });
             }));
-            Arc::new(engine)
+            let engine = Arc::new(engine);
+            let weak = Arc::downgrade(&engine);
+            let writer = out.clone();
+            let _ = engine.sync_applied.set(Arc::new(move |changes| {
+                let writer = writer.clone();
+                let Some(engine) = weak.upgrade() else { return };
+                let changes = changes.clone();
+                tokio::spawn(async move {
+                    for id in &changes.accounts {
+                        if engine.accounts.lock().await.contains_key(id) && !engine.is_paused(id) {
+                            if start_idle_watch(
+                                engine.clone(),
+                                writer.clone(),
+                                id.clone(),
+                                "INBOX".into(),
+                            ) {
+                                spawn_body_prefetch(engine.clone(), id.clone(), "INBOX".into());
+                            }
+                            start_notify_folder_watches(&engine, &writer, id);
+                        }
+                    }
+                    emit(&writer, "sync.applied", json!(changes)).await;
+                });
+            }));
+            engine
         }
         Err(e) => {
             // Storage is unusable (an unreachable keychain, a store encrypted

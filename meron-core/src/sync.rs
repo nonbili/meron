@@ -1,10 +1,35 @@
-//! Types shared by device sync persistence and later record handling.
+//! Device sync capture, reconciliation, and the plaintext log protocol.
 
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
+mod apply;
+mod invalidate;
+mod log;
+mod project;
+mod records;
+mod replica;
 mod settings;
-pub use settings::{SettingLabel, setting_label};
+
+pub use apply::Applied;
+pub use invalidate::AppliedCallback;
+pub use log::{AccountDirectoryEntry, DeviceDirectory, MemoryStore, Store, read_directories};
+pub use records::{Kind, Record};
+pub(crate) use replica::rule_destination_known;
+pub use replica::{Choices, Replica, Scope, can_forward, deactivate};
+pub use settings::{Platform, SettingLabel, setting_label};
+
+fn silently<T>(
+    conn: &Connection,
+    write: impl FnOnce(&Connection) -> anyhow::Result<T>,
+) -> anyhow::Result<T> {
+    let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
+    tx.execute("UPDATE sync_state SET applying=1", [])?;
+    let value = write(&tx)?;
+    tx.execute("UPDATE sync_state SET applying=0", [])?;
+    tx.commit()?;
+    Ok(value)
+}
 
 /// Queue a desktop password write or removal. The caller handles keychain
 /// storage separately. Mobile password writes are captured by SQLite triggers.
@@ -21,6 +46,8 @@ pub fn mark_secret_change(conn: &Connection, account: &str, deleted: bool) -> ru
 
 #[cfg(test)]
 mod capture_tests;
+#[cfg(test)]
+mod engine_tests;
 #[cfg(test)]
 mod settings_audit;
 

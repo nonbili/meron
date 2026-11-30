@@ -19,7 +19,7 @@ const SERVICE: &str = "meron";
 // The leading underscores keep it out of the real per-account id namespace.
 const DB_KEY_ACCOUNT: &str = "__meron_db_key__";
 
-#[derive(Default, Clone, Serialize, Deserialize)]
+#[derive(Default, Clone, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Secrets {
     #[serde(default)]
     pub password: String,
@@ -177,11 +177,35 @@ fn use_portal_keyring() -> bool {
     false
 }
 
+// Serialize mutations so a sync write cannot clobber a local keychain edit
+// between the comparison and the replacement.
+static SECRET_WRITES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+pub fn replace_if_current(
+    account: &str,
+    expected: &Secrets,
+    replacement: &Secrets,
+) -> Result<bool> {
+    let _writer = SECRET_WRITES.lock().unwrap();
+    if load(account)? != *expected {
+        return Ok(false);
+    }
+    if !keyring_disabled() {
+        if replacement.is_empty() {
+            backend_delete(account)?;
+        } else {
+            backend_store(account, &serde_json::to_string(replacement)?)?;
+        }
+    }
+    Ok(true)
+}
+
 /// Store (or replace) an account's secrets in the OS keychain.
 pub fn store(account: &str, secrets: &Secrets) -> Result<()> {
     if keyring_disabled() {
         return Ok(());
     }
+    let _writer = SECRET_WRITES.lock().unwrap();
     let blob = serde_json::to_string(secrets)?;
     backend_store(account, &blob)
 }
@@ -684,6 +708,7 @@ pub fn delete(account: &str) -> Result<()> {
     if keyring_disabled() {
         return Ok(());
     }
+    let _writer = SECRET_WRITES.lock().unwrap();
     backend_delete(account)
 }
 
