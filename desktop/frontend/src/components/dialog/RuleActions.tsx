@@ -76,6 +76,7 @@ export function RuleActions({
   shown,
   sent,
   trashHint,
+  forwardingDevice,
   copyLabel,
   moveLabel,
   onChange,
@@ -85,6 +86,8 @@ export function RuleActions({
   sent: boolean
   /** What the warning under a move to Trash says, which depends on the conditions. */
   trashHint: string
+  /** Device name that executes forward actions while device sync is active. */
+  forwardingDevice?: string
   copyLabel: (values: ActionValues) => string
   moveLabel: (values: ActionValues) => string
   onChange: (patch: Partial<ActionValues>, shown: RuleAction[]) => void
@@ -183,6 +186,11 @@ export function RuleActions({
             </div>
             {action === 'forward' && values.forward_to.trim() && (
               <p className="px-3.5 pb-2.5 text-[0.6875rem] text-secondary">{t('rules.forwardHint')}</p>
+            )}
+            {action === 'forward' && forwardingDevice && (
+              <p className="px-3.5 pb-2.5 text-[0.6875rem] text-secondary">
+                {t('sync.rules.forwardsFrom', { device: forwardingDevice })}
+              </p>
             )}
             {action === 'move' && values.move_to === 'trash' && (
               <p className="px-3.5 pb-2.5 text-[0.6875rem] font-medium text-rose-500">{trashHint}</p>

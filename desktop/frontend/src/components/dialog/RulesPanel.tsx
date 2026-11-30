@@ -25,6 +25,7 @@ import {
   ruleRunFolders,
 } from '../../states/mailRules'
 import { confirmAction, showToast } from '../../states/ui'
+import { forwardingDeviceName, sync$ } from '../../states/sync'
 import { Button } from '../button/Button'
 import { IconButton } from '../button/IconButton'
 import { AccountAvatar } from '../avatar/AccountAvatar'
@@ -198,12 +199,17 @@ export function RulesPanel() {
   const [editConflict, setEditConflict] = useState(false)
   const [starting, setStarting] = useState<string | null>(null)
   const [status, setStatus] = useState<RuleStatus>({ log: [], running: {} })
+  const rulesRevision = useValue(sync$.rulesRevision)
+  const syncEnabled = useValue(sync$.status.enabled)
+  const syncDevices = useValue(sync$.devices)
+  const syncForwardingDevice = useValue(sync$.forwardingDevice)
+  const forwardingDevice = syncEnabled ? forwardingDeviceName(syncDevices, syncForwardingDevice) : ''
   const conditionSummary = useConditionSummary()
   const sensors = useTaskDragSensors()
 
   useEffect(() => {
     void loadRules().then(setRules, () => setRules(null))
-  }, [])
+  }, [rulesRevision])
 
   const refreshStatus = () => void loadRuleStatus().then(setStatus, () => {})
 
@@ -633,6 +639,7 @@ export function RulesPanel() {
             shown={draft.actions}
             sent={draft.sent}
             trashHint={t(draft.conditions.some(conditionSet) ? 'rules.trashHint' : 'rules.trashAllHint')}
+            forwardingDevice={forwardingDevice}
             copyLabel={copyLabel}
             moveLabel={moveLabel}
             onChange={(patch, actions) => change({ ...patch, actions })}

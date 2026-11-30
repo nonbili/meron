@@ -151,7 +151,19 @@ export function SortableAccount({
       : account.display_name
         ? `${account.display_name} (${account.email})`
         : account.email
-  const stateSuffix = needsReconnect ? ' — Needs reconnect' : isPaused ? ' — Paused' : isMuted ? ' — Muted' : ''
+  const syncedOAuthSetup =
+    needsReconnect &&
+    account.from_sync &&
+    (account.auth_type === 'gmail_oauth' || account.auth_type === 'outlook_oauth')
+  const stateSuffix = syncedOAuthSetup
+    ? ` — ${t('sync.account.signInToFinish')}`
+    : needsReconnect
+      ? ' — Needs reconnect'
+      : isPaused
+        ? ' — Paused'
+        : isMuted
+          ? ' — Muted'
+          : ''
 
   return (
     <div
@@ -192,7 +204,15 @@ export function SortableAccount({
             className={`absolute -bottom-1 -right-1 flex h-[18px] w-[18px] items-center justify-center rounded-full text-white/90 ring-2 ring-sidenav ${
               needsReconnect ? 'bg-amber-600' : 'bg-black/60 text-white/80'
             }`}
-            title={needsReconnect ? 'Needs reconnect' : isPaused ? 'Paused' : 'Muted'}
+            title={
+              syncedOAuthSetup
+                ? t('sync.account.signInToFinish')
+                : needsReconnect
+                  ? 'Needs reconnect'
+                  : isPaused
+                    ? 'Paused'
+                    : 'Muted'
+            }
           >
             {needsReconnect ? (
               <KeyRound size={10} />

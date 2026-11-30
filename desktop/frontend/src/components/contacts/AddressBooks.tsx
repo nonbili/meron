@@ -6,6 +6,7 @@ import { errorMessage } from '../../lib/errors'
 import { isGoogleMailbox } from '../../lib/googleMailbox'
 import { useTranslation } from '../../lib/i18n'
 import { accounts$ } from '../../states/accounts'
+import { sync$ } from '../../states/sync'
 import { confirmAction, ui$ } from '../../states/ui'
 import { Button } from '../button/Button'
 import { IconButton } from '../button/IconButton'
@@ -52,10 +53,11 @@ export function AddressBooks({ onChange }: { onChange: () => void }) {
   )
   const mailbox = mailboxes.find((account) => account.id === (mailboxId || activeMailboxId)) ?? mailboxes[0]
 
+  const contactsRevision = useValue(sync$.contactsRevision)
   const reload = async () => setAccounts((await invoke<{ accounts: Account[] }>('carddav.accounts')).accounts)
   useEffect(() => {
     void reload().catch((err) => setError(String(err)))
-  }, [])
+  }, [contactsRevision])
 
   async function run(work: () => Promise<unknown>) {
     if (busy) return false

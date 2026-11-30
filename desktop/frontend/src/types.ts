@@ -54,6 +54,8 @@ export type Account = {
   paused?: boolean
   /** True when account metadata was restored but the OS keychain secret is missing. */
   needs_reconnect?: boolean
+  /** True when this account was received from another device via device sync. */
+  from_sync?: boolean
   /** RSS automatic sync interval in minutes (default 60). */
   rss_sync_interval_minutes?: number
   feed_url?: string

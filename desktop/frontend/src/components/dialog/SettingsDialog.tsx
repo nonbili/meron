@@ -13,6 +13,7 @@ import {
   BellOff,
   MessagesSquare,
   ListFilter,
+  RefreshCw,
   Server,
   SquarePen,
 } from 'lucide-react'
@@ -33,6 +34,7 @@ import { SettingsGeneralSection } from './SettingsGeneralSection'
 import { SettingsCalendarsTasksSection } from './SettingsCalendarsTasksSection'
 import { SettingsMessagesSection } from './SettingsMessagesSection'
 import { SettingsComposerSection } from './SettingsComposerSection'
+import { SyncSettingsPanel } from './SyncSettingsPanel'
 
 export { AccountPanel } from './AccountPanel'
 
@@ -46,7 +48,7 @@ const SECTIONS: { id: SectionId; labelKey: string; icon: LucideIcon }[] = [
   { id: 'composer', labelKey: 'settings.sections.composer', icon: SquarePen },
   { id: 'rules', labelKey: 'rules.title', icon: ListFilter },
 ]
-const PAGE_IDS = new Set<string>(['messages', 'composer', 'rules', 'mcp', 'encryption', 'calendars'])
+const PAGE_IDS = new Set<string>(['messages', 'composer', 'rules', 'sync', 'mcp', 'encryption', 'calendars'])
 
 export function SettingsDialog() {
   const { t } = useTranslation()
@@ -125,6 +127,10 @@ export function SettingsDialog() {
             <Lock size={15} className="shrink-0" />
             <span>{t('crypto.peers.nav')}</span>
           </NavItem>
+          <NavItem active={activeKey === 'sync'} onClick={() => selectAccount('sync')}>
+            <RefreshCw size={15} className="shrink-0" />
+            <span>{t('sync.title')}</span>
+          </NavItem>
           <NavItem active={activeKey === 'mcp'} onClick={() => selectAccount('mcp')}>
             <Server size={15} className="shrink-0" />
             <span>{t('mcp.title')}</span>
@@ -165,6 +171,8 @@ export function SettingsDialog() {
             <BoardPanel board={selectedBoard} />
           ) : selected === 'mcp' ? (
             <McpSettingsPanel />
+          ) : selected === 'sync' ? (
+            <SyncSettingsPanel />
           ) : selected === 'encryption' ? (
             <EncryptionSettingsPage />
           ) : selected === 'calendars' ? (

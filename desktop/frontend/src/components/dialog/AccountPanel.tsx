@@ -150,7 +150,14 @@ export function AccountPanel({ account }: { account: Account }) {
           />
         )}
         <div className="min-w-0 flex-1">
-          <h2 className="text-[0.9375rem] font-bold tracking-tight leading-tight truncate">{displayName}</h2>
+          <div className="flex items-center gap-2 min-w-0">
+            <h2 className="text-[0.9375rem] font-bold tracking-tight leading-tight truncate">{displayName}</h2>
+            {account.from_sync && (
+              <span className="shrink-0 rounded-md bg-accent/15 px-1.5 py-0.5 text-[0.625rem] font-semibold text-accent">
+                {t('sync.account.fromSync')}
+              </span>
+            )}
+          </div>
           <p className="text-[0.65625rem] text-secondary mt-0.5 font-medium truncate">{subtitle}</p>
         </div>
       </div>
@@ -176,26 +183,48 @@ export function AccountPanel({ account }: { account: Account }) {
 
       {isLocal && <LocalStorageGroup />}
 
-      {account.needs_reconnect && !isRSS && (
-        <SettingsGroup title={t('settings.account.reconnectTitle', { defaultValue: 'Reconnect' })}>
-          <SettingRow
-            title={t('settings.account.reconnectAccount', { defaultValue: 'Reconnect account' })}
-            hint={t('settings.account.reconnectHint', {
-              defaultValue: 'Restore the missing keychain credential for this account.',
-            })}
-            control={
-              <button
-                type="button"
-                onClick={reconnectAccount}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-accent hover:bg-accent-hover text-accent-label hover:text-accent-hover-label font-bold text-[0.625rem] cursor-pointer transition-colors"
-              >
-                <KeyRound size={12} />
-                {t('settings.account.reconnectButton', { defaultValue: 'Reconnect' })}
-              </button>
-            }
-          />
-        </SettingsGroup>
-      )}
+      {account.needs_reconnect &&
+        !isRSS &&
+        (() => {
+          const syncedOAuth =
+            account.from_sync && (account.auth_type === 'gmail_oauth' || account.auth_type === 'outlook_oauth')
+          return (
+            <SettingsGroup
+              title={
+                syncedOAuth
+                  ? t('sync.account.finishSetupTitle')
+                  : t('settings.account.reconnectTitle', { defaultValue: 'Reconnect' })
+              }
+            >
+              <SettingRow
+                title={
+                  syncedOAuth
+                    ? t('sync.account.signInToFinish')
+                    : t('settings.account.reconnectAccount', { defaultValue: 'Reconnect account' })
+                }
+                hint={
+                  syncedOAuth
+                    ? t('sync.account.signInToFinishHint')
+                    : t('settings.account.reconnectHint', {
+                        defaultValue: 'Restore the missing keychain credential for this account.',
+                      })
+                }
+                control={
+                  <button
+                    type="button"
+                    onClick={reconnectAccount}
+                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-accent hover:bg-accent-hover text-accent-label hover:text-accent-hover-label font-bold text-[0.625rem] cursor-pointer transition-colors"
+                  >
+                    <KeyRound size={12} />
+                    {syncedOAuth
+                      ? t('sync.account.signIn')
+                      : t('settings.account.reconnectButton', { defaultValue: 'Reconnect' })}
+                  </button>
+                }
+              />
+            </SettingsGroup>
+          )
+        })()}
 
       <AccountProfileGroup account={account} isRSS={isRSS || isLocal} />
       <SettingsGroup title={t('settings.pages.appearance')}>

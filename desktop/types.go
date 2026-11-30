@@ -26,6 +26,7 @@ type Account struct {
 	Muted             bool    `json:"muted"`
 	Paused            bool    `json:"paused"`
 	NeedsReconnect    bool    `json:"needs_reconnect,omitempty"`
+	FromSync          bool    `json:"from_sync,omitempty"`
 	FeedURL           string  `json:"feed_url,omitempty"`
 	AccessToken       string  `json:"access_token,omitempty"`
 	RefreshToken      string  `json:"refresh_token,omitempty"`

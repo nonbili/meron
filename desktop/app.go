@@ -27,6 +27,7 @@ type App struct {
 	mcp           *mcpService
 	translateMu   sync.Mutex
 	translate     *translateService
+	sync          *syncManager
 	ctx           context.Context
 	sidecar       *Sidecar
 	logger        *log.Logger
@@ -161,6 +162,10 @@ func (a *App) Startup(ctx context.Context) {
 		a.logf("startup: secure media dir: %v", err)
 	}
 	a.startTray()
+	// Resolve any persisted macOS App Store security-scoped sync folder
+	// bookmark before starting meron-core, so the sandboxed helper inherits
+	// folder access at exec time.
+	a.restoreSyncFolderBookmark()
 	a.logf("startup: core path=%s", coreBinaryPath())
 	a.sidecar = NewSidecar(coreBinaryPath(), a.coreLogWriter())
 	a.sidecar.onEvent = a.handleSidecarEvent
@@ -218,6 +223,7 @@ func (a *App) Shutdown(ctx context.Context) {
 	if a.sidecar != nil {
 		a.sidecar.Close()
 	}
+	a.releaseSyncFolderBookmark()
 	// Decrypted attachments exist only while Meron runs.
 	wipeSecureMedia()
 	_ = os.RemoveAll(filepath.Join(mediaDir(), "_eml"))
@@ -243,6 +249,8 @@ var quietCommands = map[string]bool{
 	"tray.setUnread":              true,
 	"pgp.keys.forRecipients":      true,
 	"app.prefsGet":                true,
+	"sync.status":                 true,
+	"sync.get_choices":            true,
 }
 
 // slowInvoke is how long a quiet command may take before it is logged anyway.
@@ -629,6 +637,9 @@ func (a *App) invoke(command string, payload map[string]any) (any, error) {
 		}
 		if strings.HasPrefix(command, "carddav.") && command != "carddav.addGoogle" {
 			return a.calendarInvoke(command, payload)
+		}
+		if strings.HasPrefix(command, "sync.") {
+			return a.syncInvoke(command, payload)
 		}
 		return nil, fmt.Errorf("unknown command: %s", command)
 	}

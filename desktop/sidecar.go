@@ -518,13 +518,17 @@ func sidecarCallTimeout(method string) time.Duration {
 	// Archive folder, then moves.
 	case "eml.read", "messages.saveRaw", "messages.saveRawBatch", "messages.copy", "messages.move", "messages.archive":
 		return 2 * time.Minute
+	// Folder sync operations may read/write/compact snapshots and segments on a
+	// cloud-synced folder (iCloud Drive, Dropbox, Syncthing) and apply records.
+	case "sync.enable", "sync.disable", "sync.join", "sync.now", "sync.remove_device":
+		return 2 * time.Minute
 	// A snapshot or a restore copies every archived message; so does the
 	// copy taken before opening a store a newer Meron last used.
 	case "account.localBackup", "account.localRestore", "store.openNewer":
 		return 10 * time.Minute
 	// Reads the app cannot start without, served from the local store and
 	// retried on timeout (invokeRetryingTimeout), so a busy core is noticed fast.
-	case "account.list", "app.prefsGet", "rss.thread", "tasks.lists", "tasks.items":
+	case "account.list", "app.prefsGet", "rss.thread", "tasks.lists", "tasks.items", "sync.status", "sync.get_choices":
 		return 5 * time.Second
 	// Anything else may go to a mail, calendar or feed server. The core bounds
 	// its own network I/O (20s connect, 20s+ per protocol step), so the bridge

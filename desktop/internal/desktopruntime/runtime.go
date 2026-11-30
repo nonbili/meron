@@ -96,6 +96,21 @@ func OpenMultipleFilesDialog(_ context.Context, options OpenDialogOptions) ([]st
 	}).PromptForMultipleSelection()
 }
 
+func OpenDirectoryDialog(_ context.Context, options OpenDialogOptions) (string, error) {
+	window := options.Window
+	if window == nil {
+		window = Window
+	}
+	return App.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
+		Title:                options.Title,
+		Directory:            options.DefaultDirectory,
+		Window:               window,
+		CanChooseDirectories: true,
+		CanChooseFiles:       false,
+		CanCreateDirectories: true,
+	}).PromptForSingleSelection()
+}
+
 func SaveFileDialog(_ context.Context, options SaveDialogOptions) (string, error) {
 	window := options.Window
 	if window == nil {

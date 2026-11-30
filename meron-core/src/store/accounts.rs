@@ -363,6 +363,12 @@ pub fn upsert_account(
             meta.sender_name,
         ],
     )?;
+    // A successful local connect, reconnect, or OAuth sign-in completes setup
+    // on this device, clearing the "From sync" badge.
+    conn.execute(
+        "DELETE FROM sync_received_accounts WHERE account = ?1",
+        params![id],
+    )?;
     Ok(())
 }
 
@@ -839,6 +845,10 @@ fn delete_account_rows(tx: &Connection, id: &str, applying_sync: bool) -> Result
         super::forget_rule_account(tx, id)?;
     }
     tx.execute("DELETE FROM accounts WHERE id = ?1", params![id])?;
+    tx.execute(
+        "DELETE FROM sync_received_accounts WHERE account = ?1",
+        params![id],
+    )?;
     tx.execute("DELETE FROM folders WHERE account = ?1", params![id])?;
     tx.execute("DELETE FROM messages WHERE account = ?1", params![id])?;
     tx.execute("DELETE FROM message_tags WHERE account = ?1", params![id])?;
@@ -919,8 +929,11 @@ pub fn load_account(conn: &Connection, id: &str) -> Result<Option<Creds>> {
 /// directly.
 pub fn list_accounts(conn: &Connection) -> Result<Vec<serde_json::Value>> {
     let mut stmt = conn.prepare(
-        "SELECT id, engine, provider, email, display_name, avatar_url, config, prefs, sort_order, sender_name
-         FROM accounts ORDER BY sort_order, display_name COLLATE NOCASE, id",
+        "SELECT a.id, a.engine, a.provider, a.email, a.display_name, a.avatar_url, a.config, a.prefs, a.sort_order, a.sender_name,
+                sra.account IS NOT NULL AS from_sync
+         FROM accounts a
+         LEFT JOIN sync_received_accounts sra ON sra.account = a.id
+         ORDER BY a.sort_order, a.display_name COLLATE NOCASE, a.id",
     )?;
     let rows = stmt.query_map([], |row| {
         let id: String = row.get(0)?;
@@ -933,6 +946,7 @@ pub fn list_accounts(conn: &Connection) -> Result<Vec<serde_json::Value>> {
         let prefs: String = row.get(7)?;
         let sort_order: i64 = row.get(8)?;
         let sender_name: String = row.get(9)?;
+        let from_sync: bool = row.get(10)?;
         Ok((
             id,
             engine,
@@ -944,6 +958,7 @@ pub fn list_accounts(conn: &Connection) -> Result<Vec<serde_json::Value>> {
             prefs,
             sort_order,
             sender_name,
+            from_sync,
         ))
     })?;
     let mut out = Vec::new();
@@ -959,6 +974,7 @@ pub fn list_accounts(conn: &Connection) -> Result<Vec<serde_json::Value>> {
             prefs,
             sort_order,
             sender_name,
+            from_sync,
         ) = row?;
         // Defaults resolved here (by engine) until the user sets an explicit value:
         // RSS images are content (on), email images are a tracking vector (off).
@@ -995,6 +1011,7 @@ pub fn list_accounts(conn: &Connection) -> Result<Vec<serde_json::Value>> {
                 "save_sent_copy": false,
                 "chat_wallpaper": chat_wallpaper,
                 "color": color,
+                "from_sync": false,
                 "sort_order": sort_order,
             }));
         } else if engine == "rss" {
@@ -1019,6 +1036,7 @@ pub fn list_accounts(conn: &Connection) -> Result<Vec<serde_json::Value>> {
                 "save_sent_copy": save_sent_copy,
                 "chat_wallpaper": chat_wallpaper,
                 "color": color,
+                "from_sync": from_sync,
                 "rss_sync_interval_minutes": rss_sync_interval_minutes,
                 "sort_order": sort_order,
             }));
@@ -1052,6 +1070,7 @@ pub fn list_accounts(conn: &Connection) -> Result<Vec<serde_json::Value>> {
                 "save_sent_copy": save_sent_copy,
                 "chat_wallpaper": chat_wallpaper,
                 "color": color,
+                "from_sync": from_sync,
                 "sort_order": sort_order,
                 // Null follows the app-wide calendar for invitations.
                 "invite_calendar": p.invite_calendar,

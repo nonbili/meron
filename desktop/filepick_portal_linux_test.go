@@ -106,3 +106,33 @@ func TestAddPortalFilters(t *testing.T) {
 		t.Fatalf("addPortalFilters(nil) set %v", options)
 	}
 }
+
+func TestPortalOpenDirectoryOptions(t *testing.T) {
+	options := portalOpenDirectoryOptions("/home/alex/Sync")
+	if directory, ok := options["directory"].Value().(bool); !ok || !directory {
+		t.Fatalf("directory = %#v, want true", options["directory"].Value())
+	}
+	folder, ok := options["current_folder"].Value().([]byte)
+	if !ok || string(folder) != "/home/alex/Sync\x00" {
+		t.Fatalf("current_folder = %q, want NUL-terminated path", folder)
+	}
+
+	empty := portalOpenDirectoryOptions("")
+	if _, exists := empty["current_folder"]; exists {
+		t.Fatalf("current_folder should be omitted when empty, got %#v", empty["current_folder"])
+	}
+}
+
+func TestUseDirectoryChooserPortalEnv(t *testing.T) {
+	env := func(values map[string]string) func(string) string {
+		return func(key string) string { return values[key] }
+	}
+	if useDirectoryChooserPortalEnv(env(nil)) {
+		t.Fatal("expected native desktop not to use directory portal")
+	}
+	for _, key := range []string{"FLATPAK_ID", "SNAP", "SNAP_NAME"} {
+		if !useDirectoryChooserPortalEnv(env(map[string]string{key: "meron"})) {
+			t.Fatalf("expected %s to use directory portal", key)
+		}
+	}
+}
