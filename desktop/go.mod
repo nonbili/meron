@@ -9,6 +9,7 @@ require (
 	fyne.io/systray v1.12.3-0.20260913152509-528cad23fade
 	git.sr.ht/~jackmordaunt/go-toast/v2 v2.0.3
 	github.com/gen2brain/beeep v0.11.2
+	github.com/go-ole/go-ole v1.3.0
 	github.com/godbus/dbus/v5 v5.2.2
 	github.com/google/uuid v1.6.0
 	github.com/microcosm-cc/bluemonday v1.0.27
@@ -23,7 +24,6 @@ require (
 	github.com/coder/websocket v1.8.14 // indirect
 	github.com/ebitengine/purego v0.11.1 // indirect
 	github.com/esiqveland/notify v0.13.3 // indirect
-	github.com/go-ole/go-ole v1.3.0 // indirect
 	github.com/google/jsonschema-go v0.4.3 // indirect
 	github.com/gorilla/css v1.0.1 // indirect
 	github.com/jackmordaunt/icns/v3 v3.0.1 // indirect

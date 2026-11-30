@@ -25,6 +25,8 @@ type App struct {
 	expiredComposerSessions map[string]bool
 
 	mcp           *mcpService
+	translateMu   sync.Mutex
+	translate     *translateService
 	ctx           context.Context
 	sidecar       *Sidecar
 	logger        *log.Logger
@@ -211,6 +213,7 @@ func (a *App) Shutdown(ctx context.Context) {
 	if a.mcp != nil {
 		a.mcp.close()
 	}
+	a.closeTranslate()
 	a.stopTray()
 	if a.sidecar != nil {
 		a.sidecar.Close()
@@ -279,6 +282,10 @@ func (a *App) invoke(command string, payload map[string]any) (any, error) {
 	switch command {
 	case "mcp.status", "mcp.enable", "mcp.setPort", "mcp.clientSave", "mcp.clientRegenerate", "mcp.clientRevoke", "mcp.pending", "mcp.resolve":
 		return a.mcpSettings(command, payload)
+	case "translate.status", "translate.languages", "translate.text", "translate.cancel", "translate.pair", "translate.pairCancel", "translate.forgetPairing", "translate.setPort", "translate.launch":
+		return a.translateCommand(command, payload)
+	case "translate.tokenGet", "translate.tokenSet", "translate.tokenDelete":
+		return nil, fmt.Errorf("unknown command %q", command)
 	case "system.check":
 		return a.systemCheck()
 	case "system.appearance":
