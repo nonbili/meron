@@ -273,16 +273,49 @@ func (a *App) syncInvoke(command string, payload map[string]any) (any, error) {
 	}
 
 	switch command {
-	case "sync.status", "sync.invite", "sync.devices", "sync.get_choices", "sync.accounts_directory", "sync.now":
+	case "sync.status", "sync.devices", "sync.get_choices", "sync.accounts_directory", "sync.now":
 		return a.sidecar.Call(command, map[string]any{})
-	case "sync.enable":
+	case "sync.invite":
+		params := map[string]any{}
+		if include, ok := payload["include_password"]; ok {
+			params["include_password"] = include
+		}
+		return a.sidecar.Call(command, params)
+	case "sync.update_webdav_password":
+		return a.sidecar.Call(command, map[string]any{"password": payload["password"]})
+	case "sync.enable", "sync.join":
 		folderPath := strings.TrimSpace(jsonString(payload["folder_path"]))
 		deviceName := strings.TrimSpace(jsonString(payload["device_name"]))
-		if folderPath == "" {
-			return nil, errors.New("sync folder path is required")
-		}
+		webdav, hasWebDAV := payload["webdav"]
 		if deviceName == "" {
 			return nil, errors.New("device name is required")
+		}
+		params := map[string]any{"device_name": deviceName}
+		if command == "sync.join" {
+			joinCode := strings.TrimSpace(jsonString(payload["join_code"]))
+			if qrPayload := payload["payload"]; qrPayload != nil {
+				if joinCode != "" {
+					return nil, errors.New("provide one sync join code or QR payload")
+				}
+				params["payload"] = qrPayload
+			} else if joinCode != "" {
+				params["join_code"] = joinCode
+			} else {
+				return nil, errors.New("sync join code is required")
+			}
+		}
+		if hasWebDAV {
+			if folderPath != "" {
+				return nil, errors.New("provide one sync folder or WebDAV setup")
+			}
+			params["webdav"] = webdav
+			return a.sidecar.Call(command, params)
+		}
+		if folderPath == "" {
+			if command == "sync.join" {
+				return a.sidecar.Call(command, params)
+			}
+			return nil, errors.New("sync folder path is required")
 		}
 		changed, rollback, err := a.syncMgr().activateBookmark(folderPath)
 		if err != nil {
@@ -294,49 +327,8 @@ func (a *App) syncInvoke(command string, payload map[string]any) (any, error) {
 				return nil, err
 			}
 		}
-		res, err := a.sidecar.Call("sync.enable", map[string]any{
-			"folder_path": folderPath,
-			"device_name": deviceName,
-		})
-		if err != nil {
-			rollback()
-			return nil, err
-		}
-		return res, nil
-	case "sync.join":
-		folderPath := strings.TrimSpace(jsonString(payload["folder_path"]))
-		deviceName := strings.TrimSpace(jsonString(payload["device_name"]))
-		joinCode := strings.TrimSpace(jsonString(payload["join_code"]))
-		qrPayload, hasPayload := payload["payload"]
-		if folderPath == "" {
-			return nil, errors.New("sync folder path is required")
-		}
-		if deviceName == "" {
-			return nil, errors.New("device name is required")
-		}
-		if joinCode == "" && !hasPayload {
-			return nil, errors.New("sync join code is required")
-		}
-		changed, rollback, err := a.syncMgr().activateBookmark(folderPath)
-		if err != nil {
-			return nil, err
-		}
-		if changed && isMacAppSandbox() {
-			if err := a.restartSidecarForSyncBookmark(); err != nil {
-				rollback()
-				return nil, err
-			}
-		}
-		params := map[string]any{
-			"folder_path": folderPath,
-			"device_name": deviceName,
-		}
-		if hasPayload && qrPayload != nil {
-			params["payload"] = qrPayload
-		} else {
-			params["join_code"] = joinCode
-		}
-		res, err := a.sidecar.Call("sync.join", params)
+		params["folder_path"] = folderPath
+		res, err := a.sidecar.Call(command, params)
 		if err != nil {
 			rollback()
 			return nil, err

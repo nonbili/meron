@@ -79,7 +79,10 @@ beforeEach(() => {
               mockStatus = {
                 ...defaultSyncStatus(),
                 enabled: true,
-                folder_path: payload.folder_path,
+                folder_path: payload.folder_path ?? null,
+                transport_kind: payload.webdav ? 'webdav' : 'folder',
+                webdav_url: payload.webdav?.url ?? null,
+                webdav_username: payload.webdav?.username ?? null,
                 device_id: 'dev-local',
                 last_sync_ms: Date.now(),
               }
@@ -100,11 +103,16 @@ beforeEach(() => {
               mockStatus = {
                 ...defaultSyncStatus(),
                 enabled: true,
-                folder_path: payload.folder_path,
+                folder_path: payload.folder_path ?? null,
+                transport_kind: payload.webdav ? 'webdav' : 'folder',
+                webdav_url: payload.webdav?.url ?? null,
+                webdav_username: payload.webdav?.username ?? null,
                 device_id: 'dev-joined',
                 waiting_for_confirmation: true,
                 waiting_for: 'MacBook',
               }
+              return mockStatus
+            case 'sync.update_webdav_password':
               return mockStatus
             case 'sync.disable':
               mockStatus = defaultSyncStatus()
@@ -114,7 +122,7 @@ beforeEach(() => {
             case 'sync.invite':
               return {
                 payload: { location: { type: 'folder' }, group_id: 'g1', invite_id: 'i1', secret: 's1' },
-                join_code: 'meron1-eyJ0ZXN0Ijp0cnVlfQ',
+                join_code: payload.include_password ? 'meron1-with-password' : 'meron1-eyJ0ZXN0Ijp0cnVlfQ',
                 expires_ms: Date.now() + 600_000,
               }
             case 'sync.set_choices':
@@ -177,6 +185,66 @@ test('join flow pastes a join code, picks folder, and shows waiting status', asy
     }),
   )
   expect(await view.findByText('Waiting for MacBook')).toBeTruthy()
+})
+
+test('WebDAV setup can save credentials, rotate the password, and opt in to sharing it', async () => {
+  const view = render(<SyncSettingsPanel />)
+  fireEvent.click(await view.findByRole('button', { name: 'WebDAV' }))
+  const webdav = { url: 'https://dav.example.test/shared/', username: 'fixture', password: 'fictional-password' }
+  fireEvent.change(view.getByLabelText('WebDAV URL'), { target: { value: webdav.url } })
+  fireEvent.change(view.getByLabelText('Username'), { target: { value: webdav.username } })
+  fireEvent.change(view.getByLabelText('Password'), { target: { value: webdav.password } })
+  fireEvent.click(view.getByRole('switch', { name: 'Sync this device' }))
+  await view.findByText(webdav.url)
+  expect(calls.find((call) => call.command === 'sync.enable')?.payload).toEqual({ webdav, device_name: 'Studio-Mac' })
+
+  fireEvent.change(view.getByLabelText('Update WebDAV password'), { target: { value: 'fictional-replacement' } })
+  fireEvent.click(view.getByRole('button', { name: 'Save' }))
+  await waitFor(() =>
+    expect(calls.find((call) => call.command === 'sync.update_webdav_password')?.payload).toEqual({
+      password: 'fictional-replacement',
+    }),
+  )
+
+  fireEvent.click(view.getByRole('button', { name: 'Add a device' }))
+  await view.findByDisplayValue('meron1-eyJ0ZXN0Ijp0cnVlfQ')
+  const include = view.getByRole('checkbox', { name: 'Include WebDAV password' }) as HTMLInputElement
+  expect(include.checked).toBe(false)
+  fireEvent.click(include)
+  expect(await view.findByText('Anyone who sees this code will have your WebDAV password.')).toBeTruthy()
+  await view.findByDisplayValue('meron1-with-password')
+  fireEvent.click(include)
+  await view.findByDisplayValue('meron1-eyJ0ZXN0Ijp0cnVlfQ')
+  expect(calls.filter((call) => call.command === 'sync.invite').map((call) => call.payload.include_password)).toEqual([
+    false,
+    true,
+    false,
+  ])
+})
+
+test('WebDAV join prefills the endpoint and accepts a password included in the code', async () => {
+  const view = render(<SyncSettingsPanel />)
+  fireEvent.click(await view.findByText('Join a sync group'))
+  const location = { type: 'webdav', url: 'https://dav.example.test/shared/', username: 'fixture' }
+  const encoded = (payload: object) => 'meron1-' + btoa(JSON.stringify(payload)).replace(/=+$/, '')
+  const joinButton = view.getByRole('button', { name: 'Join sync group' }) as HTMLButtonElement
+
+  fireEvent.change(view.getByLabelText('Join code'), { target: { value: encoded({ location }) } })
+  expect(view.getByDisplayValue(location.url)).toBeTruthy()
+  expect(view.getByLabelText('Password')).toBeTruthy()
+  expect(joinButton.disabled).toBe(true)
+
+  const code = encoded({ location, password: 'fictional-password' })
+  fireEvent.change(view.getByLabelText('Join code'), { target: { value: code } })
+  expect(view.queryByLabelText('Password')).toBeNull()
+  fireEvent.click(joinButton)
+  await waitFor(() =>
+    expect(calls.find((call) => call.command === 'sync.join')?.payload).toEqual({
+      webdav: { url: location.url, username: location.username, password: '' },
+      device_name: 'Studio-Mac',
+      join_code: code,
+    }),
+  )
 })
 
 test('enabled panel shows devices, warnings, Add a device QR dialog, confirmations, remote accounts, and forwarding picker', async () => {

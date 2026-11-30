@@ -518,9 +518,8 @@ func sidecarCallTimeout(method string) time.Duration {
 	// Archive folder, then moves.
 	case "eml.read", "messages.saveRaw", "messages.saveRawBatch", "messages.copy", "messages.move", "messages.archive":
 		return 2 * time.Minute
-	// Folder sync operations may read/write/compact snapshots and segments on a
-	// cloud-synced folder (iCloud Drive, Dropbox, Syncthing) and apply records.
-	case "sync.enable", "sync.disable", "sync.join", "sync.now", "sync.remove_device":
+	// Device sync can exchange and compact snapshots and segments, then apply records.
+	case "sync.enable", "sync.disable", "sync.join", "sync.now", "sync.remove_device", "sync.update_webdav_password":
 		return 2 * time.Minute
 	// A snapshot or a restore copies every archived message; so does the
 	// copy taken before opening a store a newer Meron last used.

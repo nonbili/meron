@@ -14,6 +14,10 @@ import { loadTaskLists, loadTasks } from './tasks'
 import { ui$ } from './ui'
 
 export type SyncPlatform = 'desktop' | 'mobile'
+export type SyncTransport = 'folder' | 'webdav'
+export type SyncErrorKind = 'auth' | 'unreachable' | 'other'
+export type WebDavCredentials = { url: string; username: string; password: string }
+export type SyncTarget = { folder_path: string } | { webdav: WebDavCredentials }
 
 export type SyncScope = {
   all: boolean
@@ -44,6 +48,10 @@ export type SyncChoicesResponse = {
 export type SyncStatus = {
   enabled: boolean
   folder_path: string | null
+  transport_kind: SyncTransport | null
+  webdav_url: string | null
+  webdav_username: string | null
+  error_kind: SyncErrorKind | null
   group_id: string | null
   device_id: string | null
   last_sync_ms: number | null
@@ -112,6 +120,10 @@ type Translator = (key: string, params?: Record<string, unknown>) => string
 export const defaultSyncStatus = (): SyncStatus => ({
   enabled: false,
   folder_path: null,
+  transport_kind: null,
+  webdav_url: null,
+  webdav_username: null,
+  error_kind: null,
   group_id: null,
   device_id: null,
   last_sync_ms: null,
@@ -200,9 +212,27 @@ export function formatSyncRelativeTime(
   return translate('sync.time.daysAgo', { count: days })
 }
 
-export function formatSyncError(rawError: string | null | undefined, translate: Translator = defaultT): string {
+export function formatSyncError(
+  rawError: string | null | undefined,
+  translate: Translator = defaultT,
+  kind?: SyncErrorKind | null,
+): string {
   if (!rawError) return ''
-  const lower = rawError.toLowerCase()
+  const message = rawError.replace(/^sidecar sync\.\w+ error:\s*/i, '')
+  const lower = message.toLowerCase()
+  if (kind === 'auth' || lower.includes('webdav sign-in failed')) return translate('sync.webdav.authFailed')
+  if (kind === 'unreachable' || lower.includes("can't reach the webdav server")) {
+    return translate('sync.webdav.unreachable')
+  }
+  if (lower.includes('webdav password is required')) return translate('sync.webdav.passwordRequired')
+  if (lower.includes('invalid webdav url')) return translate('sync.webdav.invalidUrl')
+  if (lower.includes('invalid webdav username')) return translate('sync.webdav.invalidUsername')
+  if (lower.includes('this join code uses webdav')) return translate('sync.join.requiresWebdav')
+  if (lower.includes('this join code requires a sync folder')) return translate('sync.join.requiresFolder')
+  if (lower.includes('webdav sync group folder not found')) return translate('sync.webdav.folderNotFound')
+  if (lower.startsWith('webdav ') || lower.startsWith('could not create webdav collection')) {
+    return translate('sync.webdav.failed')
+  }
   if (
     lower.includes('no such file or directory') ||
     lower.includes('cannot find the path') ||
@@ -212,7 +242,7 @@ export function formatSyncError(rawError: string | null | undefined, translate: 
   ) {
     return translate('sync.status.folderNotFound')
   }
-  return rawError.replace(/^sidecar sync\.\w+ error:\s*/i, '')
+  return message
 }
 
 const CATEGORY_LABELS: Record<SyncCategoryKey, string> = {
@@ -308,18 +338,18 @@ export async function loadSyncState(): Promise<SyncStatus> {
   const status = await invoke<SyncStatus>('sync.status')
   sync$.status.set(status)
   if (status.enabled) {
-    const [devicesRes, choicesRes, dirRes] = await Promise.all([
-      invoke<{ devices: SyncDevice[] }>('sync.devices').catch(() => ({ devices: [] })),
-      invoke<SyncChoicesResponse>('sync.get_choices').catch(() => ({
-        choices: defaultSyncChoices(),
-        forwarding_device: null,
-      })),
-      invoke<{ accounts: SyncAccount[] }>('sync.accounts_directory').catch(() => ({ accounts: [] })),
+    // Choices are local. Load them before queueing WebDAV directory requests.
+    const choices = await invoke<SyncChoicesResponse>('sync.get_choices').catch(() => null)
+    if (choices) {
+      sync$.choices.set(choices.choices)
+      sync$.forwardingDevice.set(choices.forwarding_device)
+    }
+    const [devices, directory] = await Promise.all([
+      invoke<{ devices: SyncDevice[] }>('sync.devices').catch(() => null),
+      invoke<{ accounts: SyncAccount[] }>('sync.accounts_directory').catch(() => null),
     ])
-    sync$.devices.set(devicesRes.devices ?? [])
-    sync$.choices.set(choicesRes.choices ?? defaultSyncChoices())
-    sync$.forwardingDevice.set(choicesRes.forwarding_device ?? null)
-    sync$.accountsDirectory.set(dirRes.accounts ?? [])
+    if (devices) sync$.devices.set(devices.devices)
+    if (directory) sync$.accountsDirectory.set(directory.accounts)
   } else {
     sync$.devices.set([])
     sync$.accountsDirectory.set([])
@@ -329,9 +359,9 @@ export async function loadSyncState(): Promise<SyncStatus> {
   return status
 }
 
-export async function enableSync(folderPath: string, deviceName: string): Promise<SyncStatus> {
+export async function enableSync(target: SyncTarget, deviceName: string): Promise<SyncStatus> {
   const status = await invoke<SyncStatus>('sync.enable', {
-    folder_path: folderPath,
+    ...target,
     device_name: deviceName,
   })
   sync$.status.set(status)
@@ -349,11 +379,11 @@ export async function disableSync(): Promise<SyncStatus> {
   return status
 }
 
-export async function joinSync(folderPath: string, deviceName: string, joinCode: string): Promise<SyncStatus> {
+export async function joinSync(target: SyncTarget, deviceName: string, joinCode: string): Promise<SyncStatus> {
   awaitingJoinSummary = true
   try {
     const status = await invoke<SyncStatus>('sync.join', {
-      folder_path: folderPath,
+      ...target,
       device_name: deviceName,
       join_code: joinCode,
     })
@@ -366,8 +396,37 @@ export async function joinSync(folderPath: string, deviceName: string, joinCode:
   }
 }
 
-export async function createSyncInvite(): Promise<SyncInvite> {
-  return invoke<SyncInvite>('sync.invite')
+export async function createSyncInvite(includePassword: boolean): Promise<SyncInvite> {
+  return invoke<SyncInvite>('sync.invite', { include_password: includePassword })
+}
+
+export async function updateSyncWebDavPassword(password: string): Promise<void> {
+  const status = await invoke<SyncStatus>('sync.update_webdav_password', { password })
+  sync$.status.set(status)
+  await loadSyncState()
+}
+
+// The core validates the code at join time. This reads the connection details
+// for the form without sending the code or password to the bridge yet.
+export function syncJoinLocation(code: string) {
+  if (!code.startsWith('meron1-') || code.length > 16_391) return null
+  try {
+    const decoded = atob(code.slice(7).replace(/-/g, '+').replace(/_/g, '/'))
+    const payload = JSON.parse(new TextDecoder().decode(Uint8Array.from(decoded, (char) => char.charCodeAt(0))))
+    const location = payload?.location
+    if (location?.type === 'folder') return { type: 'folder' } as const
+    if (location?.type === 'webdav' && typeof location.url === 'string' && typeof location.username === 'string') {
+      return {
+        type: 'webdav',
+        url: location.url,
+        username: location.username,
+        includesPassword: typeof payload.password === 'string' && payload.password.length > 0,
+      } as const
+    }
+  } catch {
+    // A partial or invalid code has no connection details to prefill.
+  }
+  return null
 }
 
 export async function removeSyncDevice(deviceId: string): Promise<SyncStatus> {

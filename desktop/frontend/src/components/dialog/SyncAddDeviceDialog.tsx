@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Check, Copy, RefreshCw, X } from 'lucide-react'
 import { useTranslation } from '../../lib/i18n'
 import { copyText } from '../../lib/native'
@@ -6,6 +6,7 @@ import { createSyncInvite, formatSyncError, type SyncInvite } from '../../states
 import { showToast } from '../../states/ui'
 import { Button } from '../button/Button'
 import { IconButton } from '../button/IconButton'
+import { Checkbox } from '../field/Checkbox'
 import { Dialog } from './Dialog'
 import { QrCode } from './QrCode'
 
@@ -16,30 +17,46 @@ function formatCountdown(remainingMs: number): string {
   return `${minutes}:${String(seconds).padStart(2, '0')}`
 }
 
-export function SyncAddDeviceDialog({ onClose, deviceCount }: { onClose: () => void; deviceCount: number }) {
+export function SyncAddDeviceDialog({
+  onClose,
+  deviceCount,
+  webdav,
+}: {
+  onClose: () => void
+  deviceCount: number
+  webdav: boolean
+}) {
   const { t } = useTranslation()
   const [invite, setInvite] = useState<SyncInvite | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [includePassword, setIncludePassword] = useState(false)
   const [nowMs, setNowMs] = useState(() => Date.now())
   const [initialCount] = useState(deviceCount)
+  const requestId = useRef(0)
 
-  const loadInvite = async () => {
+  const loadInvite = async (include = includePassword) => {
+    const id = ++requestId.current
+    setInvite(null)
     setLoading(true)
     setError('')
     try {
-      const next = await createSyncInvite()
+      const next = await createSyncInvite(include)
+      if (id !== requestId.current) return
       setInvite(next)
       setNowMs(Date.now())
     } catch (err) {
-      setError(formatSyncError(err instanceof Error ? err.message : String(err), t))
+      if (id === requestId.current) setError(formatSyncError(err instanceof Error ? err.message : String(err), t))
     } finally {
-      setLoading(false)
+      if (id === requestId.current) setLoading(false)
     }
   }
 
   useEffect(() => {
     void loadInvite()
+    return () => {
+      requestId.current += 1
+    }
   }, [])
 
   useEffect(() => {
@@ -87,6 +104,25 @@ export function SyncAddDeviceDialog({ onClose, deviceCount }: { onClose: () => v
         <p role="alert" className="mb-4 rounded-xl bg-rose-500/10 px-3.5 py-2 text-xs text-rose-500">
           {error}
         </p>
+      )}
+
+      {webdav && (
+        <div className="mb-4 space-y-2">
+          <label className="flex items-center gap-2 text-xs text-primary">
+            <Checkbox
+              checked={includePassword}
+              disabled={loading}
+              onChange={(event) => {
+                setIncludePassword(event.target.checked)
+                void loadInvite(event.target.checked)
+              }}
+            />
+            {t('sync.webdav.includePassword')}
+          </label>
+          {includePassword && (
+            <p className="text-xs text-amber-700 dark:text-amber-300">{t('sync.webdav.passwordWarning')}</p>
+          )}
+        </div>
       )}
 
       {loading && !invite ? (

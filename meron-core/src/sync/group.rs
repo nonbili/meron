@@ -20,17 +20,18 @@ pub struct InvitePayload {
     pub group_id: String,
     pub invite_id: String,
     pub secret: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password: Option<String>,
 }
 
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum StoreLocation {
     Folder,
-    Webdav {
+    #[serde(rename = "webdav")]
+    WebDav {
         url: String,
         username: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        password: Option<String>,
     },
 }
 
@@ -55,7 +56,7 @@ impl InvitePayload {
         Ok(value)
     }
 
-    fn validate(&self) -> Result<()> {
+    pub(super) fn validate(&self) -> Result<()> {
         ensure!(
             folder::id(&self.group_id, 32) && folder::id(&self.invite_id, 32),
             "invalid sync group or invite id"
@@ -184,10 +185,6 @@ impl Group {
         now: u64,
     ) -> Result<Self> {
         payload.validate()?;
-        ensure!(
-            matches!(payload.location, StoreLocation::Folder),
-            "only folder sync is supported"
-        );
         let path = invite_path(&payload.invite_id);
         let bytes = store.get(&path)?.context("sync invite is unavailable")?;
         let file: InviteFile =
@@ -341,6 +338,7 @@ impl Group {
         let invite = uuid::Uuid::new_v4().simple().to_string();
         let payload = InvitePayload {
             location: StoreLocation::Folder,
+            password: None,
             group_id: self.id.clone(),
             invite_id: invite.clone(),
             secret: crypto::encode(&crypto::random::<16>()?),

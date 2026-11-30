@@ -46,7 +46,7 @@ pub(super) fn invite_path(path: &str) -> Option<&str> {
     id(invite, 32).then_some(invite)
 }
 
-fn recognized(path: &str) -> bool {
+pub(super) fn recognized(path: &str) -> bool {
     epoch_path(path).is_some()
         || device_path(path).is_some()
         || invite_path(path).is_some()

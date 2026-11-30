@@ -32,8 +32,11 @@ import {
   syncChoiceWarnings,
   syncNaturalAccountId,
   syncNow,
+  syncJoinLocation,
+  updateSyncWebDavPassword,
   type SyncChoices,
   type SyncDevice,
+  type SyncTransport,
 } from '../../states/sync'
 import { confirmAction, showToast } from '../../states/ui'
 import { AccountAvatar } from '../avatar/AccountAvatar'
@@ -65,12 +68,21 @@ export function SyncSettingsPanel() {
 
   const [deviceName, setDeviceName] = useState('')
   const [folderPath, setFolderPath] = useState('')
+  const [transport, setTransport] = useState<SyncTransport>('folder')
+  const [url, setUrl] = useState('')
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
   const [joinOpen, setJoinOpen] = useState(false)
   const [joinCode, setJoinCode] = useState('')
   const [addDeviceOpen, setAddDeviceOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [nowMs, setNowMs] = useState(() => Date.now())
+  const inviteLocation = useMemo(() => syncJoinLocation(joinCode.trim()), [joinCode])
+  const joinIncludesPassword = joinOpen && inviteLocation?.type === 'webdav' && inviteLocation.includesPassword
+  const webdavReady = !!(url.trim() && username.trim() && (password || joinIncludesPassword))
+  const webdavTarget = { webdav: { url: url.trim(), username: username.trim(), password } }
 
   useEffect(() => {
     void loadSyncState().catch((err) => setError(formatSyncError(String(err), t)))
@@ -174,12 +186,14 @@ export function SyncSettingsPanel() {
       if (!confirmed) return
       await run(async () => {
         await disableSync()
+        setNewPassword('')
       })
       return
     }
 
+    if (transport === 'webdav' && !webdavReady) return
     let targetFolder = folderPath.trim()
-    if (!targetFolder) {
+    if (transport === 'folder' && !targetFolder) {
       const picked = await chooseFolder()
       if (!picked) return
       targetFolder = picked
@@ -187,7 +201,8 @@ export function SyncSettingsPanel() {
     const name = deviceName.trim() || (await defaultSyncDeviceName())
     setDeviceName(name)
     await run(async () => {
-      await enableSync(targetFolder, name)
+      await enableSync(transport === 'webdav' ? webdavTarget : { folder_path: targetFolder }, name)
+      setPassword('')
     })
   }
 
@@ -195,9 +210,10 @@ export function SyncSettingsPanel() {
     const code = joinCode.trim()
     const targetFolder = folderPath.trim()
     const name = deviceName.trim() || (await defaultSyncDeviceName())
-    if (!code || !targetFolder) return
+    if (!code || (transport === 'webdav' ? !webdavReady : !targetFolder)) return
     await run(async () => {
-      await joinSync(targetFolder, name, code)
+      await joinSync(transport === 'webdav' ? webdavTarget : { folder_path: targetFolder }, name, code)
+      setPassword('')
       setJoinOpen(false)
       setJoinCode('')
     })
@@ -257,17 +273,105 @@ export function SyncSettingsPanel() {
 
   const statusLine = () => {
     if (status.removed) return t('sync.status.removed')
+    if (status.last_error) return formatSyncError(status.last_error, t, status.error_kind)
     if (status.waiting_for_confirmation) {
       return status.waiting_for
         ? t('sync.status.waitingFor', { device: status.waiting_for })
         : t('sync.status.waitingForConfirmation')
     }
-    if (status.last_error) return formatSyncError(status.last_error, t)
     if (status.last_sync_ms) {
       return t('sync.status.syncedAt', { time: formatSyncRelativeTime(status.last_sync_ms, nowMs, t) })
     }
     return t('sync.status.notSyncedYet')
   }
+
+  const changeJoinCode = (code: string) => {
+    setJoinCode(code)
+    const location = syncJoinLocation(code.trim())
+    if (location) setTransport(location.type)
+    if (location?.type === 'webdav') {
+      setUrl(location.url)
+      setUsername(location.username)
+      setPassword('')
+    }
+  }
+
+  const transportFields = (joining: boolean) => (
+    <>
+      <SegmentedRow
+        title={t('sync.storage')}
+        value={transport}
+        options={[
+          { value: 'folder', label: t('mcp.folder') },
+          { value: 'webdav', label: 'WebDAV' },
+        ]}
+        onChange={(value) => {
+          setTransport(value)
+          setError('')
+        }}
+      />
+      {transport === 'folder' ? (
+        <SettingRow
+          title={t('sync.folder.label')}
+          hint={t(joining ? 'sync.folder.joinHint' : 'sync.folder.hint')}
+          control={
+            <div className="flex items-center gap-2">
+              {folderPath && (
+                <span className="max-w-44 truncate font-mono text-[0.6875rem] text-secondary" title={folderPath}>
+                  {folderPath}
+                </span>
+              )}
+              <Button type="button" variant="secondary" leftIcon={FolderOpen} onClick={() => void chooseFolder()}>
+                {t('sync.folder.choose')}
+              </Button>
+            </div>
+          }
+        />
+      ) : (
+        <>
+          <SettingRow
+            title={t('sync.webdav.url')}
+            control={
+              <TextInput
+                type="url"
+                aria-label={t('sync.webdav.url')}
+                value={url}
+                readOnly={joinIncludesPassword}
+                onChange={(event) => setUrl(event.target.value)}
+                className="w-52"
+              />
+            }
+          />
+          <SettingRow
+            title={t('accounts.fields.username')}
+            control={
+              <TextInput
+                aria-label={t('accounts.fields.username')}
+                value={username}
+                readOnly={joinIncludesPassword}
+                onChange={(event) => setUsername(event.target.value)}
+                className="w-52"
+              />
+            }
+          />
+          {!joinIncludesPassword && (
+            <SettingRow
+              title={t('accounts.fields.password')}
+              control={
+                <TextInput
+                  type="password"
+                  aria-label={t('accounts.fields.password')}
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  className="w-52"
+                />
+              }
+            />
+          )}
+        </>
+      )}
+    </>
+  )
 
   if (!loaded) {
     return <p className="text-xs text-secondary">{t('common.loading')}</p>
@@ -314,7 +418,7 @@ export function SyncSettingsPanel() {
               aria-label={t('sync.join.codeLabel')}
               placeholder={t('sync.join.codePlaceholder')}
               value={joinCode}
-              onChange={(event) => setJoinCode(event.target.value)}
+              onChange={(event) => changeJoinCode(event.target.value)}
               className="w-full resize-none rounded-xl border border-border bg-chats p-2.5 font-mono text-[0.6875rem] leading-relaxed text-primary"
             />
           </div>
@@ -334,22 +438,7 @@ export function SyncSettingsPanel() {
               />
             }
           />
-          <SettingRow
-            title={t('sync.folder.label')}
-            hint={t('sync.folder.joinHint')}
-            control={
-              <div className="flex items-center gap-2">
-                {folderPath && (
-                  <span className="max-w-44 truncate font-mono text-[0.6875rem] text-secondary" title={folderPath}>
-                    {folderPath}
-                  </span>
-                )}
-                <Button type="button" variant="secondary" leftIcon={FolderOpen} onClick={() => void chooseFolder()}>
-                  {t('sync.folder.choose')}
-                </Button>
-              </div>
-            }
-          />
+          {transportFields(true)}
         </SettingsGroup>
 
         <div className="flex items-center justify-end gap-2">
@@ -366,7 +455,12 @@ export function SyncSettingsPanel() {
           <Button
             type="submit"
             variant="primary"
-            disabled={busy || !joinCode.trim() || !folderPath.trim() || !deviceName.trim()}
+            disabled={
+              busy ||
+              !joinCode.trim() ||
+              !deviceName.trim() ||
+              (transport === 'webdav' ? !webdavReady : !folderPath.trim())
+            }
           >
             {t('sync.join.action')}
           </Button>
@@ -414,6 +508,7 @@ export function SyncSettingsPanel() {
           title={t('sync.enable')}
           hint={t('sync.description')}
           checked={status.enabled}
+          disabled={busy || (!status.enabled && transport === 'webdav' && !webdavReady)}
           onChange={() => void toggleSync()}
         />
 
@@ -427,17 +522,61 @@ export function SyncSettingsPanel() {
                 </span>
               }
             />
-            <SettingRow
-              title={t('sync.folder.label')}
-              control={
-                <span
-                  className="max-w-72 truncate font-mono text-[0.6875rem] text-secondary select-text"
-                  title={status.folder_path || ''}
-                >
-                  {status.folder_path || '—'}
-                </span>
-              }
-            />
+            {status.transport_kind === 'webdav' ? (
+              <>
+                <SettingRow
+                  title={t('sync.webdav.url')}
+                  control={
+                    <span className="max-w-72 truncate text-xs" title={status.webdav_url ?? ''}>
+                      {status.webdav_url}
+                    </span>
+                  }
+                />
+                <SettingRow
+                  title={t('accounts.fields.username')}
+                  control={<span className="max-w-72 truncate text-xs">{status.webdav_username}</span>}
+                />
+                <SettingRow
+                  title={t('sync.webdav.updatePassword')}
+                  control={
+                    <form
+                      className="flex items-center gap-2"
+                      onSubmit={(event) => {
+                        event.preventDefault()
+                        if (newPassword)
+                          void run(async () => {
+                            await updateSyncWebDavPassword(newPassword)
+                            setNewPassword('')
+                          })
+                      }}
+                    >
+                      <TextInput
+                        type="password"
+                        aria-label={t('sync.webdav.updatePassword')}
+                        value={newPassword}
+                        onChange={(event) => setNewPassword(event.target.value)}
+                        className="w-44"
+                      />
+                      <Button type="submit" size="sm" variant="secondary" disabled={busy || !newPassword}>
+                        {t('buttons.save')}
+                      </Button>
+                    </form>
+                  }
+                />
+              </>
+            ) : (
+              <SettingRow
+                title={t('sync.folder.label')}
+                control={
+                  <span
+                    className="max-w-72 truncate font-mono text-[0.6875rem] text-secondary select-text"
+                    title={status.folder_path || ''}
+                  >
+                    {status.folder_path || '—'}
+                  </span>
+                }
+              />
+            )}
             <SettingRow
               title={t('sync.status.label')}
               control={
@@ -484,22 +623,7 @@ export function SyncSettingsPanel() {
                 />
               }
             />
-            <SettingRow
-              title={t('sync.folder.label')}
-              hint={t('sync.folder.hint')}
-              control={
-                <div className="flex items-center gap-2">
-                  {folderPath && (
-                    <span className="max-w-44 truncate font-mono text-[0.6875rem] text-secondary" title={folderPath}>
-                      {folderPath}
-                    </span>
-                  )}
-                  <Button variant="secondary" leftIcon={FolderOpen} onClick={() => void chooseFolder()}>
-                    {t('sync.folder.choose')}
-                  </Button>
-                </div>
-              }
-            />
+            {transportFields(false)}
             <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
               <p className="text-[0.6875rem] text-secondary">{t('sync.setup.hint')}</p>
               <div className="flex items-center gap-2">
@@ -798,6 +922,7 @@ export function SyncSettingsPanel() {
       {addDeviceOpen && (
         <SyncAddDeviceDialog
           deviceCount={devices.length}
+          webdav={status.transport_kind === 'webdav'}
           onClose={() => {
             setAddDeviceOpen(false)
             void loadSyncState().catch(() => {})
