@@ -77,7 +77,7 @@ func TestSyncInvokeBindingsAndValidation(t *testing.T) {
 			return map[string]any{"accounts": []any{}}, nil
 		case "sync.status":
 			return map[string]any{"enabled": false}, nil
-		case "sync.enable", "sync.join", "sync.disable", "sync.remove_device", "sync.now":
+		case "sync.enable", "sync.join", "sync.disable", "sync.remove_device", "sync.now", "sync.update_webdav_password":
 			return map[string]any{"enabled": method != "sync.disable"}, nil
 		case "sync.invite":
 			return map[string]any{"join_code": "meron1-abc", "expires_ms": 123456}, nil
@@ -118,6 +118,9 @@ func TestSyncInvokeBindingsAndValidation(t *testing.T) {
 		}
 	}
 
+	webdav := map[string]any{
+		"url": "https://dav.example.test/shared/", "username": "fixture", "password": "fictional-password",
+	}
 	// Every sync.* sidecar method routes cleanly through Invoke.
 	invocations := []struct {
 		cmd     string
@@ -126,6 +129,9 @@ func TestSyncInvokeBindingsAndValidation(t *testing.T) {
 		{"sync.status", nil},
 		{"sync.enable", map[string]any{"folder_path": "/tmp/sync", "device_name": "Desk"}},
 		{"sync.invite", nil},
+		{"sync.invite", map[string]any{"include_password": true}},
+		{"sync.enable", map[string]any{"webdav": webdav, "device_name": "Desk"}},
+		{"sync.update_webdav_password", map[string]any{"password": "fictional-replacement"}},
 		{"sync.devices", nil},
 		{"sync.accounts_directory", nil},
 		{"sync.get_choices", nil},
@@ -144,11 +150,24 @@ func TestSyncInvokeBindingsAndValidation(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	seen := map[string]bool{}
+	includedPassword := false
+	routedWebDAV := false
 	for _, c := range *calls {
 		seen[c.Method] = true
+		if c.Method == "sync.invite" && c.Params["include_password"] == true {
+			includedPassword = true
+		}
+		if c.Method == "sync.enable" {
+			if credentials, ok := c.Params["webdav"].(map[string]any); ok {
+				routedWebDAV = credentials["password"] == webdav["password"] && c.Params["folder_path"] == nil
+			}
+		}
 		if c.Method == "sync.set_choices" && c.Params["forwarding_device"] != "dev-1" {
 			t.Fatalf("sync.set_choices forwarding_device = %v, want dev-1", c.Params["forwarding_device"])
 		}
+	}
+	if !includedPassword || !routedWebDAV {
+		t.Fatal("WebDAV setup or include-password flag was not forwarded")
 	}
 	for _, inv := range invocations {
 		if !seen[inv.cmd] {

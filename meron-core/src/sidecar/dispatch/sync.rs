@@ -4,7 +4,9 @@ use anyhow::{Context, Result, bail, ensure};
 use meron_core::{
     engine::Engine,
     protocol::Request,
-    sync::{Choices, InvitePayload, Platform, SyncCommand, SyncService},
+    sync::{
+        Choices, InvitePayload, Platform, SyncCommand, SyncService, SyncTarget, WebDavCredentials,
+    },
 };
 use serde_json::Value;
 
@@ -34,7 +36,7 @@ pub(crate) async fn dispatch(engine: &Arc<Engine>, req: &Request) -> Result<Valu
     let command = match req.method.as_str() {
         "sync.status" => return Ok(serde_json::to_value(service.status())?),
         "sync.enable" => SyncCommand::Enable {
-            folder_path: PathBuf::from(req_str(p, "folder_path")?),
+            target: target(p)?.context("provide a sync folder or WebDAV credentials")?,
             device_name: req_str(p, "device_name")?,
         },
         "sync.disable" => SyncCommand::Disable,
@@ -50,12 +52,21 @@ pub(crate) async fn dispatch(engine: &Arc<Engine>, req: &Request) -> Result<Valu
                 InvitePayload::parse(&req_str(p, "join_code")?)?
             };
             SyncCommand::Join {
-                folder_path: PathBuf::from(req_str(p, "folder_path")?),
+                target: target(p)?,
                 device_name: req_str(p, "device_name")?,
                 payload,
             }
         }
-        "sync.invite" => SyncCommand::Invite,
+        "sync.invite" => SyncCommand::Invite {
+            include_password: p
+                .get("include_password")
+                .map(|value| value.as_bool().context("invalid include_password"))
+                .transpose()?
+                .unwrap_or(false),
+        },
+        "sync.update_webdav_password" => SyncCommand::UpdateWebDavPassword {
+            password: req_str(p, "password")?,
+        },
         "sync.devices" => SyncCommand::Devices,
         "sync.remove_device" => SyncCommand::RemoveDevice {
             device_id: req_str(p, "device_id")?,
@@ -76,6 +87,22 @@ pub(crate) async fn dispatch(engine: &Arc<Engine>, req: &Request) -> Result<Valu
         method => bail!("unknown method {method}"),
     };
     Ok(serde_json::to_value(service.request(command).await?)?)
+}
+
+fn target(params: &Value) -> Result<Option<SyncTarget>> {
+    match (params.get("folder_path"), params.get("webdav")) {
+        (Some(_), Some(_)) => bail!("provide one sync folder or WebDAV setup"),
+        (Some(_), None) => Ok(Some(SyncTarget::Folder(PathBuf::from(req_str(
+            params,
+            "folder_path",
+        )?)))),
+        (None, Some(webdav)) => {
+            let credentials = serde_json::from_value::<WebDavCredentials>(webdav.clone())
+                .map_err(|_| anyhow::anyhow!("invalid WebDAV credentials"))?;
+            Ok(Some(SyncTarget::Webdav(credentials)))
+        }
+        (None, None) => Ok(None),
+    }
 }
 
 #[cfg(test)]

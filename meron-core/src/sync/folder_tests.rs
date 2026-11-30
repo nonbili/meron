@@ -857,7 +857,12 @@ fn engine(path: &Path) -> Result<Arc<Engine>> {
 }
 
 async fn invite(service: &SyncService) -> Result<SyncInvite> {
-    let SyncReply::Invite(invitation) = service.request(SyncCommand::Invite).await? else {
+    let SyncReply::Invite(invitation) = service
+        .request(SyncCommand::Invite {
+            include_password: false,
+        })
+        .await?
+    else {
         panic!("expected sync invite")
     };
     Ok(invitation)
@@ -946,7 +951,7 @@ async fn runner_joins_syncs_every_category_persists_and_rotates() -> Result<()> 
         )?;
     }
     a.request(SyncCommand::Enable {
-        folder_path: tmp.path().into(),
+        target: super::SyncTarget::Folder(tmp.path().into()),
         device_name: "Fixture laptop".into(),
     })
     .await?;
@@ -954,7 +959,7 @@ async fn runner_joins_syncs_every_category_persists_and_rotates() -> Result<()> 
     assert!(original.enabled && original.last_sync_ms.is_some());
     let join = invite(&a).await?;
     b.request(SyncCommand::Join {
-        folder_path: tmp.path().into(),
+        target: Some(super::SyncTarget::Folder(tmp.path().into())),
         device_name: "Fixture desktop".into(),
         payload: InvitePayload::parse(&join.join_code)?,
     })
@@ -975,7 +980,7 @@ async fn runner_joins_syncs_every_category_persists_and_rotates() -> Result<()> 
     .await?;
     let third_invite = invite(&a).await?;
     c.request(SyncCommand::Join {
-        folder_path: tmp.path().into(),
+        target: Some(super::SyncTarget::Folder(tmp.path().into())),
         device_name: "Fixture spare".into(),
         payload: third_invite.payload,
     })

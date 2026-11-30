@@ -1,4 +1,4 @@
-//! Serializes folder operations and database exchanges on the blocking pool.
+//! Serializes store operations and database exchanges on the blocking pool.
 use std::{
     collections::BTreeMap,
     path::PathBuf,
@@ -20,13 +20,14 @@ use crate::{engine::Engine, secrets::Secrets, store};
 
 use super::{
     AccountDirectoryEntry, Choices, DeviceDirectory, FolderStore, InvitePayload, Platform, Replica,
-    Store,
+    Store, StoreLocation,
     crypto::{self, PrivateKeys},
     deactivate, folder,
     group::Group,
     log,
     replica::{ACTIVE_DEVICE, ExchangeOptions, FORWARDING_DEVICE, current_choices, last_mark},
     silently,
+    webdav::{ErrorKind, WebDavStore},
 };
 
 const CONFIG: &str = "sync.folder_config";
@@ -38,6 +39,10 @@ const DEBOUNCE: Duration = Duration::from_secs(2);
 pub struct SyncStatus {
     pub enabled: bool,
     pub folder_path: Option<PathBuf>,
+    pub transport_kind: Option<TransportKind>,
+    pub webdav_url: Option<String>,
+    pub webdav_username: Option<String>,
+    pub error_kind: Option<ErrorKind>,
     pub group_id: Option<String>,
     pub device_id: Option<String>,
     pub last_sync_ms: Option<u64>,
@@ -79,18 +84,43 @@ pub struct SyncChoices {
     pub forwarding_device: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TransportKind {
+    Folder,
+    Webdav,
+}
+
+#[derive(Deserialize)]
+pub struct WebDavCredentials {
+    pub url: String,
+    pub username: String,
+    #[serde(default)]
+    pub password: String,
+}
+
+pub enum SyncTarget {
+    Folder(PathBuf),
+    Webdav(WebDavCredentials),
+}
+
 pub enum SyncCommand {
     Enable {
-        folder_path: PathBuf,
+        target: SyncTarget,
         device_name: String,
     },
     Disable,
     Join {
-        folder_path: PathBuf,
+        target: Option<SyncTarget>,
         device_name: String,
         payload: InvitePayload,
     },
-    Invite,
+    Invite {
+        include_password: bool,
+    },
+    UpdateWebDavPassword {
+        password: String,
+    },
     Devices,
     RemoveDevice {
         device_id: String,
@@ -150,7 +180,8 @@ impl SyncService {
                     Ok(next) => worker = next,
                     Err(err) => {
                         status_tx.send_modify(|status| {
-                            status.last_error = Some(format!("sync worker failed: {err}"))
+                            status.last_error = Some(format!("sync worker failed: {err}"));
+                            status.error_kind = Some(ErrorKind::Other);
                         });
                         break;
                     }
@@ -180,9 +211,166 @@ impl SyncService {
 
 #[derive(Deserialize, Serialize)]
 struct Config {
-    folder_path: PathBuf,
+    #[serde(flatten)]
+    location: Location,
     group_id: String,
     device_id: String,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(untagged)]
+enum Location {
+    Folder { folder_path: PathBuf },
+    Webdav { webdav: WebDavLocation },
+}
+
+#[derive(Deserialize, Serialize)]
+struct WebDavLocation {
+    url: String,
+    username: String,
+}
+
+impl Location {
+    fn open(&self, group: &str, password: &str) -> Result<Transport> {
+        match self {
+            Self::Folder { folder_path } => {
+                Ok(Transport::Folder(FolderStore::open(folder_path, group)?))
+            }
+            Self::Webdav { webdav } => {
+                Ok(Transport::Webdav(Box::new(webdav.open(group, password)?)))
+            }
+        }
+    }
+}
+
+impl WebDavLocation {
+    fn open(&self, group: &str, password: &str) -> Result<WebDavStore> {
+        WebDavStore::open(&self.url, &self.username, password, group)
+    }
+}
+
+impl SyncTarget {
+    fn for_join(target: Option<Self>, payload: &mut InvitePayload) -> Result<Self> {
+        match (&payload.location, target) {
+            (StoreLocation::Folder, Some(target @ Self::Folder(_))) => Ok(target),
+            (StoreLocation::WebDav { url, username }, target) => {
+                let entered = match target {
+                    Some(Self::Webdav(credentials)) => Some(credentials),
+                    None => None,
+                    _ => anyhow::bail!("This join code uses WebDAV"),
+                };
+                if let Some(password) = payload.password.take() {
+                    // Only send an included password to the endpoint named by the inviter.
+                    return Ok(Self::Webdav(WebDavCredentials {
+                        url: url.clone(),
+                        username: username.clone(),
+                        password,
+                    }));
+                }
+                let mut credentials = entered.context("WebDAV password is required")?;
+                if credentials.url.trim().is_empty() {
+                    credentials.url = url.clone();
+                }
+                if credentials.username.trim().is_empty() {
+                    credentials.username = username.clone();
+                }
+                Ok(Self::Webdav(credentials))
+            }
+            _ => anyhow::bail!("This join code requires a sync folder"),
+        }
+    }
+
+    fn connect(self, group: &str, create: bool) -> Result<(Location, Transport, Option<Secrets>)> {
+        match self {
+            Self::Folder(folder_path) => {
+                let store = if create {
+                    FolderStore::create(&folder_path, group)?
+                } else {
+                    FolderStore::open(&folder_path, group)?
+                };
+                Ok((
+                    Location::Folder { folder_path },
+                    Transport::Folder(store),
+                    None,
+                ))
+            }
+            Self::Webdav(WebDavCredentials {
+                url,
+                username,
+                password,
+            }) => {
+                let webdav = WebDavLocation {
+                    url: url.trim().into(),
+                    username: username.trim().into(),
+                };
+                let secret = webdav_secret(password)?;
+                let store = webdav.open(group, &secret.password)?;
+                store.validate(create)?;
+                Ok((
+                    Location::Webdav { webdav },
+                    Transport::Webdav(Box::new(store)),
+                    Some(secret),
+                ))
+            }
+        }
+    }
+}
+
+enum Transport {
+    Folder(FolderStore),
+    Webdav(Box<WebDavStore>),
+}
+
+impl Transport {
+    fn begin(&mut self) -> Result<()> {
+        if let Self::Webdav(store) = self {
+            store.begin()?;
+        }
+        Ok(())
+    }
+
+    fn inventory(&self) -> Option<Vec<(String, Option<SystemTime>, u64)>> {
+        match self {
+            Self::Folder(store) => store.inventory().ok(),
+            Self::Webdav(_) => None,
+        }
+    }
+
+    fn read(&self) -> &dyn Store {
+        match self {
+            Self::Folder(store) => store,
+            Self::Webdav(store) => store.as_ref(),
+        }
+    }
+
+    fn write(&mut self) -> &mut dyn Store {
+        match self {
+            Self::Folder(store) => store,
+            Self::Webdav(store) => store.as_mut(),
+        }
+    }
+}
+
+impl Store for Transport {
+    fn list(&self, prefix: &str) -> Result<Vec<String>> {
+        self.read().list(prefix)
+    }
+
+    fn get(&self, path: &str) -> Result<Option<Vec<u8>>> {
+        self.read().get(path)
+    }
+
+    fn put(&mut self, path: &str, bytes: Vec<u8>) -> Result<()> {
+        self.write().put(path, bytes)
+    }
+
+    fn delete(&mut self, path: &str) -> Result<()> {
+        self.write().delete(path)
+    }
+
+    fn modified(&self, path: &str) -> Result<Option<SystemTime>> {
+        self.read().modified(path)
+    }
 }
 
 #[derive(Deserialize, Serialize)]
@@ -195,7 +383,7 @@ struct Session {
 struct Local {
     config: Config,
     state: Session,
-    store: FolderStore,
+    store: Transport,
     identity: PrivateKeys,
     replica: Replica,
 }
@@ -234,14 +422,30 @@ impl Local {
             state.group.id == config.group_id && state.group.device == config.device_id,
             "wrong sync local state"
         );
-        let store = FolderStore::open(&config.folder_path, &config.group_id)?;
+        let password = match &config.location {
+            Location::Folder { .. } => Zeroizing::new(String::new()),
+            Location::Webdav { .. } => {
+                let id = webdav_secret_id(&config.device_id);
+                Zeroizing::new(
+                    if engine.host.uses_keychain() {
+                        engine.host.load_keychain_secret(&id)?
+                    } else {
+                        engine
+                            .host
+                            .load_sync_secret(&engine.db.lock().unwrap(), &id)?
+                    }
+                    .password,
+                )
+            }
+        };
+        let store = config.location.open(&config.group_id, &password)?;
         Self::new(config, state, store, identity)
     }
 
     fn new(
         config: Config,
         state: Session,
-        store: FolderStore,
+        store: Transport,
         identity: PrivateKeys,
     ) -> Result<Self> {
         let replica = Replica::new(&state.group.device, state.group.platform)?
@@ -269,7 +473,7 @@ impl Local {
         set_meta(&engine.db.lock().unwrap(), STATE, &value)
     }
 
-    fn persist_new(&self, engine: &Engine) -> Result<()> {
+    fn persist_new(&self, engine: &Engine, webdav: Option<Secrets>) -> Result<()> {
         let key = secret_id(&self.config.device_id);
         let secret = Secrets {
             password: serde_json::to_string(&self.identity)?,
@@ -286,7 +490,20 @@ impl Local {
                 "sync device identity already exists"
             );
         }
-        let saved = {
+        let webdav_key = webdav_secret_id(&self.config.device_id);
+        let mut webdav_saved = false;
+        let saved = (|| {
+            if keychain && let Some(secret) = &webdav {
+                ensure!(
+                    engine.host.replace_keychain_secret(
+                        &webdav_key,
+                        &Secrets::default(),
+                        secret,
+                    )?,
+                    "could not store the WebDAV password in the keychain"
+                );
+                webdav_saved = true;
+            }
             let conn = engine.db.lock().unwrap();
             silently(&conn, |tx| {
                 tx.execute("DELETE FROM sync_devices", [])?;
@@ -296,6 +513,9 @@ impl Local {
                 tx.execute("DELETE FROM settings WHERE key=?1", [FORWARDING_DEVICE])?;
                 if !keychain {
                     engine.host.store_secret(tx, &key, &secret)?;
+                    if let Some(webdav) = &webdav {
+                        engine.host.store_secret(tx, &webdav_key, webdav)?;
+                    }
                 }
                 set_meta(tx, CONFIG, &config)?;
                 set_meta(tx, STATE, &value)?;
@@ -309,8 +529,14 @@ impl Local {
                     },
                 )
             })
-        };
+        })();
         if saved.is_err() && keychain {
+            if webdav_saved && let Some(webdav) = &webdav {
+                let _ =
+                    engine
+                        .host
+                        .replace_keychain_secret(&webdav_key, webdav, &Secrets::default());
+            }
             let _ = engine
                 .host
                 .replace_keychain_secret(&key, &secret, &Secrets::default());
@@ -393,6 +619,7 @@ impl Local {
     }
 
     fn directories(&mut self, now: u64, choices: &Choices) -> Result<Vec<SyncDeviceDirectory>> {
+        self.store.begin()?;
         let group = &self.state.group;
         let (_, tip) = group.chain.tip().context("sync membership unavailable")?;
         let mut devices: BTreeMap<_, _> = tip
@@ -534,10 +761,24 @@ impl Worker {
                     .map(|_| SyncReply::Status(self.status.clone()))
             } else {
                 let loaded = self.load(engine);
+                let report = matches!(
+                    command,
+                    SyncCommand::Invite { .. }
+                        | SyncCommand::Devices
+                        | SyncCommand::AccountsDirectory
+                        | SyncCommand::RemoveDevice { .. }
+                );
                 if let Err(err) = &loaded {
-                    self.status.last_error = Some(format!("{err:#}"));
+                    self.record_error(Some(err));
                 }
-                loaded.and_then(|()| self.command(engine, command))
+                let result = loaded.and_then(|()| self.command(engine, command));
+                if report
+                    && let Err(err) = &result
+                    && ErrorKind::of(err) != ErrorKind::Other
+                {
+                    self.record_error(Some(err));
+                }
+                result
             };
             self.publish(events);
             let _ = tx.send(reply);
@@ -553,7 +794,7 @@ impl Worker {
                 if !self.loaded {
                     self.last_attempt = Some(Instant::now());
                 }
-                self.status.last_error = Some(format!("{err:#}"));
+                self.record_error(Some(&err));
             }
             self.publish(events);
         }
@@ -567,7 +808,7 @@ impl Worker {
         if let Some(raw) = raw {
             let config: Config = serde_json::from_str(&raw)?;
             self.status.enabled = true;
-            self.status.folder_path = Some(config.folder_path.clone());
+            self.set_location_status(&config.location);
             self.status.group_id = Some(config.group_id.clone());
             self.status.device_id = Some(config.device_id.clone());
             let local = Local::open(engine, config)?;
@@ -575,8 +816,27 @@ impl Worker {
         }
         self.loaded = true;
         self.last_attempt = None;
-        self.status.last_error = None;
+        self.record_error(None);
         Ok(())
+    }
+
+    fn record_error(&mut self, error: Option<&anyhow::Error>) {
+        self.status.last_error = error.map(|err| format!("{err:#}"));
+        self.status.error_kind = error.map(ErrorKind::of);
+    }
+
+    fn set_location_status(&mut self, location: &Location) {
+        match location {
+            Location::Folder { folder_path } => {
+                self.status.transport_kind = Some(TransportKind::Folder);
+                self.status.folder_path = Some(folder_path.clone());
+            }
+            Location::Webdav { webdav } => {
+                self.status.transport_kind = Some(TransportKind::Webdav);
+                self.status.webdav_url = Some(webdav.url.clone());
+                self.status.webdav_username = Some(webdav.username.clone());
+            }
+        }
     }
 
     fn update_status(&mut self) {
@@ -587,7 +847,6 @@ impl Worker {
                 .filter(|_| group.check_redemption(clock_ms()).is_ok())
                 .map(str::to_owned);
             self.status.enabled = true;
-            self.status.folder_path = Some(local.config.folder_path.clone());
             self.status.group_id = Some(group.id.clone());
             self.status.device_id = Some(group.device.clone());
             self.status.last_sync_ms = local.state.last_sync_ms;
@@ -615,9 +874,12 @@ impl Worker {
         // Save the sequence before exchanging so edits during the exchange
         // can still schedule another pass.
         self.mark = last_mark(&engine.db.lock().unwrap())?;
-        self.inventory = local.store.inventory().ok();
-        let result = local.sync(engine, &self.runtime, clock_ms());
-        self.status.last_error = result.as_ref().err().map(|error| format!("{error:#}"));
+        self.inventory = local.store.inventory();
+        let result = local
+            .store
+            .begin()
+            .and_then(|()| local.sync(engine, &self.runtime, clock_ms()));
+        self.record_error(result.as_ref().err());
         self.update_status();
         result
     }
@@ -628,7 +890,7 @@ impl Worker {
         };
         let now = Instant::now();
         let mark = last_mark(&engine.db.lock().unwrap())?;
-        let inventory = local.store.inventory().ok();
+        let inventory = local.store.inventory();
         if mark != self.mark || inventory != self.inventory {
             self.inventory = inventory;
             self.mark = mark;
@@ -653,12 +915,18 @@ impl Worker {
 
     fn disable(&mut self, engine: &Engine) -> Result<()> {
         let keychain = engine.host.uses_keychain();
-        let identity = {
+        let secret_ids = {
             let conn = engine.db.lock().unwrap();
             let config = meta(&conn, CONFIG)?
                 .map(|raw| serde_json::from_str::<Config>(&raw))
                 .transpose()?;
-            let identity = config.as_ref().map(|config| secret_id(&config.device_id));
+            let mut secret_ids = Vec::new();
+            if let Some(config) = &config {
+                secret_ids.push(secret_id(&config.device_id));
+                if matches!(config.location, Location::Webdav { .. }) {
+                    secret_ids.push(webdav_secret_id(&config.device_id));
+                }
+            }
             silently(&conn, |tx| {
                 deactivate(tx)?;
                 if let Some(config) = &config {
@@ -673,16 +941,18 @@ impl Worker {
                 tx.execute("DELETE FROM sync_records", [])?;
                 tx.execute("DELETE FROM sync_received_accounts", [])?;
                 tx.execute("DELETE FROM pending_secret_writes", [])?;
-                if !keychain && let Some(id) = &identity {
-                    engine.host.delete_secret(tx, id)?;
+                if !keychain {
+                    for id in &secret_ids {
+                        engine.host.delete_secret(tx, id)?;
+                    }
                 }
                 Ok(())
             })?;
-            identity
+            secret_ids
         };
         *self = Self::new(self.platform, self.runtime.clone());
         self.loaded = true;
-        if keychain && let Some(id) = identity {
+        for id in secret_ids.into_iter().filter(|_| keychain) {
             let expected = engine.host.load_keychain_secret(&id)?;
             ensure!(
                 expected.is_empty()
@@ -698,13 +968,13 @@ impl Worker {
     fn install(
         &mut self,
         engine: &Engine,
-        folder_path: PathBuf,
+        connection: (Location, Transport, Option<Secrets>),
         group: Group,
-        store: FolderStore,
         identity: PrivateKeys,
     ) -> Result<SyncReply> {
+        let (location, store, webdav_secret) = connection;
         let config = Config {
-            folder_path,
+            location,
             group_id: group.id.clone(),
             device_id: group.device.clone(),
         };
@@ -714,7 +984,8 @@ impl Worker {
             last_sync_ms: None,
         };
         let local = Local::new(config, state, store, identity)?;
-        local.persist_new(engine)?;
+        local.persist_new(engine, webdav_secret)?;
+        self.set_location_status(&local.config.location);
         self.local = Some(local);
         // Configuration succeeded. A transient exchange failure is exposed
         // through status and retried by the runner.
@@ -726,37 +997,57 @@ impl Worker {
         let now = clock_ms();
         match command {
             SyncCommand::Enable {
-                folder_path,
+                target,
                 device_name,
             } => {
                 ensure!(self.local.is_none(), "device sync is already enabled");
                 let device_name = valid_name(device_name)?;
                 let identity = PrivateKeys::generate()?;
                 let id = uuid::Uuid::new_v4().simple().to_string();
-                let mut store = FolderStore::create(&folder_path, &id)?;
-                let group = Group::create(&mut store, id, &identity, device_name, self.platform)?;
-                self.install(engine, folder_path, group, store, identity)
+                let mut connection = target.connect(&id, true)?;
+                let group =
+                    Group::create(&mut connection.1, id, &identity, device_name, self.platform)?;
+                self.install(engine, connection, group, identity)
             }
             SyncCommand::Join {
-                folder_path,
+                target,
                 device_name,
-                payload,
+                mut payload,
             } => {
                 ensure!(self.local.is_none(), "device sync is already enabled");
                 let device_name = valid_name(device_name)?;
                 let identity = PrivateKeys::generate()?;
-                let store = FolderStore::open(&folder_path, &payload.group_id)?;
-                let group =
-                    Group::join(&store, payload, &identity, device_name, self.platform, now)?;
-                self.install(engine, folder_path, group, store, identity)
+                payload.validate()?;
+                let connection = SyncTarget::for_join(target, &mut payload)?
+                    .connect(&payload.group_id, false)?;
+                let group = Group::join(
+                    &connection.1,
+                    payload,
+                    &identity,
+                    device_name,
+                    self.platform,
+                    now,
+                )?;
+                self.install(engine, connection, group, identity)
             }
             SyncCommand::Disable => {
                 unreachable!("disable is also available before startup finishes")
             }
-            SyncCommand::Invite => {
+            SyncCommand::Invite { include_password } => {
                 let local = self.local.as_mut().context("device sync is disabled")?;
+                local.store.begin()?;
                 local.refresh(engine)?;
-                let (payload, grant) = local.state.group.prepare_invite(now)?;
+                let (mut payload, grant) = local.state.group.prepare_invite(now)?;
+                if let Location::Webdav { webdav } = &local.config.location {
+                    payload.location = StoreLocation::WebDav {
+                        url: webdav.url.clone(),
+                        username: webdav.username.clone(),
+                    };
+                    if include_password && let Transport::Webdav(store) = &local.store {
+                        // Use the active credential, including with MERON_KEYRING=off.
+                        payload.password = Some(store.password().to_owned());
+                    }
+                }
                 local.save(engine)?;
                 let expires_ms = grant.expires_ms;
                 local.state.group.publish_invite(
@@ -772,6 +1063,31 @@ impl Worker {
                     expires_ms,
                 }))
             }
+            SyncCommand::UpdateWebDavPassword { password } => {
+                let local = self.local.as_mut().context("device sync is disabled")?;
+                let Location::Webdav { webdav } = &local.config.location else {
+                    anyhow::bail!("device sync is not using WebDAV");
+                };
+                let secret = webdav_secret(password)?;
+                let store = webdav.open(&local.config.group_id, &secret.password)?;
+                store.validate(false)?;
+                let id = webdav_secret_id(&local.config.device_id);
+                if engine.host.uses_keychain() {
+                    let previous = engine.host.load_keychain_secret(&id)?;
+                    ensure!(
+                        engine
+                            .host
+                            .replace_keychain_secret(&id, &previous, &secret)?,
+                        "WebDAV password changed while updating"
+                    );
+                } else {
+                    let conn = engine.db.lock().unwrap();
+                    silently(&conn, |tx| engine.host.store_secret(tx, &id, &secret))?;
+                }
+                local.store = Transport::Webdav(Box::new(store));
+                let _ = self.sync(engine);
+                Ok(SyncReply::Status(self.status.clone()))
+            }
             SyncCommand::Devices => {
                 let choices = get_choices(&engine.db.lock().unwrap())?.choices;
                 let devices = self
@@ -785,6 +1101,7 @@ impl Worker {
             }
             SyncCommand::RemoveDevice { device_id } => {
                 let local = self.local.as_mut().context("device sync is disabled")?;
+                local.store.begin()?;
                 local.refresh(engine)?;
                 let accepted = local
                     .replica
@@ -876,6 +1193,18 @@ fn get_choices(conn: &Connection) -> Result<SyncChoices> {
 
 fn secret_id(device: &str) -> String {
     format!("__meron_sync_{device}__")
+}
+
+fn webdav_secret_id(device: &str) -> String {
+    format!("__meron_sync_webdav_{device}__")
+}
+
+fn webdav_secret(password: String) -> Result<Secrets> {
+    ensure!(!password.is_empty(), "WebDAV password is required");
+    Ok(Secrets {
+        password,
+        ..Default::default()
+    })
 }
 
 fn meta(conn: &Connection, key: &str) -> Result<Option<String>> {

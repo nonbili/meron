@@ -1,4 +1,4 @@
-//! Device sync capture, reconciliation, and authenticated folder transport.
+//! Device sync capture, reconciliation, and authenticated store transports.
 
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -15,6 +15,7 @@ mod records;
 mod replica;
 mod service;
 mod settings;
+mod webdav;
 
 pub use apply::Applied;
 pub use folder::FolderStore;
@@ -28,9 +29,10 @@ pub(crate) use replica::rule_destination_known;
 pub use replica::{Choices, Replica, Scope, can_forward, deactivate};
 pub use service::{
     SyncAccount, SyncChoices, SyncCommand, SyncDevice, SyncInvite, SyncReply, SyncService,
-    SyncStatus,
+    SyncStatus, SyncTarget, TransportKind, WebDavCredentials,
 };
 pub use settings::{Platform, SettingLabel, setting_label};
+pub use webdav::ErrorKind as SyncErrorKind;
 
 fn silently<T>(
     conn: &Connection,
