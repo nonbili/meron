@@ -11,8 +11,7 @@ use crate::{
 pub type AppliedCallback = Arc<dyn Fn(&Applied) + Send + Sync>;
 
 impl Engine {
-    /// Exchange an in-memory log and refresh the runtime even if a later push
-    /// or a keychain retry failed after the database commit.
+    #[cfg(test)]
     pub async fn sync_device(
         &self,
         replica: &mut Replica,
@@ -20,7 +19,37 @@ impl Engine {
         choices: &Choices,
         now_ms: u64,
     ) -> Result<Applied> {
-        let result = replica.sync(&self.db, self.host.as_ref(), store, choices, now_ms);
+        self.sync_device_pass(
+            replica,
+            store,
+            choices,
+            now_ms,
+            super::replica::ExchangeOptions {
+                can_push: true,
+                replay: false,
+            },
+        )
+        .await
+    }
+
+    /// Refresh runtime caches even if a push or a keychain retry failed after
+    /// the database commit.
+    pub(super) async fn sync_device_pass(
+        &self,
+        replica: &mut Replica,
+        store: &mut impl Store,
+        choices: &Choices,
+        now_ms: u64,
+        options: super::replica::ExchangeOptions,
+    ) -> Result<Applied> {
+        let result = replica.sync_pass(
+            &self.db,
+            self.host.as_ref(),
+            store,
+            choices,
+            now_ms,
+            options,
+        );
         let applied = match &result {
             Ok(applied) => applied.clone(),
             Err(_) => replica.take_applied(),

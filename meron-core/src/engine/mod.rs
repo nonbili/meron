@@ -158,6 +158,7 @@ pub struct Engine {
     pub rule_progress: std::sync::OnceLock<Arc<dyn Fn(&str, &str) + Send + Sync>>,
     /// Receives sync.applied once the local caches have been refreshed.
     pub sync_applied: std::sync::OnceLock<crate::sync::AppliedCallback>,
+    pub sync_service: std::sync::OnceLock<crate::sync::SyncService>,
     /// Keep an archive destination in place through the server half of a move.
     pub archive_transfers: ArchiveTransfers,
     /// Pulsed when an account is paused so live IDLE watchers wake and re-check
@@ -517,6 +518,7 @@ impl Engine {
             rule_forwards: std::sync::Mutex::new(HashMap::new()),
             rule_progress: std::sync::OnceLock::new(),
             sync_applied: std::sync::OnceLock::new(),
+            sync_service: std::sync::OnceLock::new(),
             archive_transfers: ArchiveTransfers::default(),
             pause_signal: Notify::new(),
             resume_signal: Notify::new(),

@@ -2474,6 +2474,7 @@ dependencies = [
  "url",
  "uuid",
  "webpki-roots",
+ "x25519-dalek",
  "x509-parser",
  "zeroize",
  "zstd",

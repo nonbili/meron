@@ -159,8 +159,8 @@ impl Choices {
     }
 }
 
-const ACTIVE_DEVICE: &str = "sync.active_device";
-const FORWARDING_DEVICE: &str = "forwarding_device";
+pub(super) const ACTIVE_DEVICE: &str = "sync.active_device";
+pub(super) const FORWARDING_DEVICE: &str = "forwarding_device";
 
 /// Outside device sync, rules forward as usual. Unassigned groups wait until
 /// a desktop has claimed forwarding.
@@ -189,10 +189,9 @@ pub fn can_forward(conn: &Connection) -> Result<bool> {
     let Some(active) = active_device(conn)? else {
         return Ok(true);
     };
-    Ok(
-        store::settings_get(conn, &[FORWARDING_DEVICE.into()])?[FORWARDING_DEVICE].as_str()
-            == Some(&active),
-    )
+    Ok(!active.is_empty()
+        && store::settings_get(conn, &[FORWARDING_DEVICE.into()])?[FORWARDING_DEVICE].as_str()
+            == Some(&active))
 }
 
 pub fn deactivate(conn: &Connection) -> Result<()> {
@@ -249,6 +248,7 @@ struct State {
     records: Records,
     outbox: Records,
     positions: BTreeMap<String, log::Position>,
+    written_through: u64,
     choices: Option<Choices>,
     initialized: bool,
     rehydrate: bool,
@@ -257,6 +257,10 @@ struct State {
 #[derive(Serialize, Deserialize)]
 struct Checkpoint {
     clock: Hlc,
+    #[serde(default)]
+    positions: Option<BTreeMap<String, log::Position>>,
+    #[serde(default)]
+    written_through: u64,
     choices: Option<Choices>,
     projection: BTreeMap<String, Vec<Projected>>,
     sensitive_projection: BTreeMap<String, Vec<Projected>>,
@@ -282,6 +286,7 @@ impl State {
             records: Records::new(),
             outbox: Records::new(),
             positions: BTreeMap::new(),
+            written_through: 0,
             choices: None,
             initialized: checkpoint.is_some(),
             rehydrate: checkpoint.is_some(),
@@ -289,14 +294,19 @@ impl State {
         if let Some(checkpoint) = checkpoint {
             state.clock = checkpoint.clock;
             state.choices = checkpoint.choices;
-            let mut positions = conn.prepare("SELECT id,last_segment FROM sync_devices")?;
-            state.positions = positions
-                .query_map([], |row| {
-                    let mut position = log::Position::default();
-                    position.through = row.get::<_, i64>(1)? as u64;
-                    Ok((row.get(0)?, position))
-                })?
-                .collect::<rusqlite::Result<_>>()?;
+            state.written_through = checkpoint.written_through;
+            state.positions = if let Some(positions) = checkpoint.positions {
+                positions
+            } else {
+                let mut positions = conn.prepare("SELECT id,last_segment FROM sync_devices")?;
+                positions
+                    .query_map([], |row| {
+                        let mut position = log::Position::default();
+                        position.through = row.get::<_, i64>(1)? as u64;
+                        Ok((row.get(0)?, position))
+                    })?
+                    .collect::<rusqlite::Result<_>>()?
+            };
             state.projection = restore_projection(checkpoint.projection);
             state.sensitive = restore_projection(checkpoint.sensitive_projection);
             state.outbox = checkpoint
@@ -313,6 +323,8 @@ impl State {
     fn save(&self, conn: &Connection) -> Result<()> {
         let checkpoint = Checkpoint {
             clock: self.clock.clone(),
+            positions: Some(self.positions.clone()),
+            written_through: self.written_through,
             choices: self.choices.clone(),
             projection: self
                 .projection
@@ -437,7 +449,7 @@ fn marks(conn: &Connection) -> Result<Vec<Mark>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-fn last_mark(conn: &Connection) -> Result<i64> {
+pub(super) fn last_mark(conn: &Connection) -> Result<i64> {
     Ok(conn.query_row(
         "SELECT COALESCE((SELECT seq FROM sqlite_sequence WHERE name='sync_changes'),0)",
         [],
@@ -711,7 +723,7 @@ struct CaptureSnapshot {
     keychain: project::KeychainSecrets,
 }
 
-fn current_choices(conn: &Connection, choices: &Choices) -> Result<Choices> {
+pub(super) fn current_choices(conn: &Connection, choices: &Choices) -> Result<Choices> {
     let mut configured = choices.clone();
     if let Some(scope) = Scope::stored(conn)? {
         configured.scope = scope;
@@ -819,8 +831,14 @@ fn reconcile_own_key_removals(
 
 /// A single device's sync session. Keep one instance per device/store pair.
 /// The caller serializes exchanges and owns store membership and scheduling.
+pub(super) struct ExchangeOptions {
+    pub can_push: bool,
+    pub replay: bool,
+}
+
 pub struct Replica {
     device: String,
+    name: String,
     platform: Platform,
     state: Option<State>,
     applied: Applied,
@@ -838,6 +856,7 @@ impl Replica {
         );
         Ok(Self {
             device,
+            name: String::new(),
             platform,
             state: None,
             applied: Applied::default(),
@@ -848,6 +867,31 @@ impl Replica {
         &self.device
     }
 
+    pub(super) fn named(mut self, name: String) -> Self {
+        self.name = name;
+        self
+    }
+
+    pub(super) fn accepted(
+        &self,
+        conn: &Connection,
+        device: &str,
+    ) -> Result<super::membership::Removal> {
+        let loaded;
+        let state = match &self.state {
+            Some(state) => state,
+            None => {
+                loaded = State::load(conn, &self.device)?;
+                &loaded
+            }
+        };
+        Ok(state
+            .positions
+            .get(device)
+            .map_or_else(Default::default, log::Position::accepted))
+    }
+
+    #[cfg(test)]
     pub fn sync(
         &mut self,
         db: &Mutex<Connection>,
@@ -856,7 +900,29 @@ impl Replica {
         choices: &Choices,
         now_ms: u64,
     ) -> Result<Applied> {
-        self.exchange(db, host, store, choices, now_ms)?;
+        self.sync_pass(
+            db,
+            host,
+            store,
+            choices,
+            now_ms,
+            ExchangeOptions {
+                can_push: true,
+                replay: false,
+            },
+        )
+    }
+
+    pub(super) fn sync_pass(
+        &mut self,
+        db: &Mutex<Connection>,
+        host: &dyn EngineHost,
+        store: &mut impl Store,
+        choices: &Choices,
+        now_ms: u64,
+        options: ExchangeOptions,
+    ) -> Result<Applied> {
+        self.exchange(db, host, store, choices, now_ms, options)?;
         Ok(self.take_applied())
     }
 
@@ -875,6 +941,7 @@ impl Replica {
         store: &mut impl Store,
         choices: &Choices,
         now: u64,
+        options: ExchangeOptions,
     ) -> Result<()> {
         let mut next = match &self.state {
             Some(state) => state.clone(),
@@ -905,7 +972,7 @@ impl Replica {
                     now,
                 )?;
                 tx.execute("INSERT INTO meta(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                (ACTIVE_DEVICE, &self.device))?;
+                (ACTIVE_DEVICE, if options.can_push { self.device.as_str() } else { "" }))?;
                 Ok(())
             },
         )?;
@@ -913,12 +980,22 @@ impl Replica {
         let configured = &captured.choices;
 
         let previous = next.choices.clone();
+        if options.replay {
+            next.positions.clear();
+        }
         let mut incoming = log::read(store, &mut next.positions)?;
         let widening = previous
             .as_ref()
             .is_some_and(|before| configured.widens(before));
         if widening || next.rehydrate {
-            let replay = log::read(store, &mut BTreeMap::new())?;
+            let mut replay_positions = BTreeMap::new();
+            let replay = log::read(store, &mut replay_positions)?;
+            for (device, replay_position) in replay_positions {
+                next.positions
+                    .entry(device)
+                    .or_default()
+                    .remember_replay(replay_position);
+            }
             incoming.extend(replay.into_iter().filter(|record| {
                 configured.allows(platform, record)
                     && ((next.rehydrate && record.sensitive())
@@ -1034,7 +1111,7 @@ impl Replica {
                                 .as_str()
                                 .is_some_and(|device| mobile_forwarders.contains(device))
                     });
-                let elect = current.is_none() || take_over;
+                let elect = options.can_push && (current.is_none() || take_over);
                 if elect {
                     next.stage(
                         tx,
@@ -1055,6 +1132,9 @@ impl Replica {
                 }
                 next.choices = Some(choices.clone());
                 next.rehydrate = false;
+                if options.replay {
+                    tx.execute("DELETE FROM sync_devices", [])?;
+                }
                 for (origin, position) in &next.positions {
                     tx.execute(
                         "INSERT INTO sync_devices(id,last_segment) VALUES(?1,?2)
@@ -1088,6 +1168,9 @@ impl Replica {
         self.update_secret_projection(&db.lock().unwrap(), &mut next, configured)?;
         self.state = Some(next.clone());
         secret_result?;
+        if !options.can_push {
+            return Ok(());
+        }
 
         let accounts = {
             let conn = db.lock().unwrap();
@@ -1102,7 +1185,11 @@ impl Replica {
             .filter(|r| configured.allows(platform, r) && (r.deleted || r.payload.is_some()))
             .cloned()
             .collect();
-        log::write(store, &self.device, outgoing.clone())?;
+        if let Some(number) =
+            log::write(store, &self.device, next.written_through, outgoing.clone())?
+        {
+            next.written_through = number;
+        }
         for record in outgoing {
             next.outbox.remove(&record.key());
         }
@@ -1112,6 +1199,7 @@ impl Replica {
             store,
             &super::DeviceDirectory {
                 device_id: self.device.clone(),
+                name: self.name.clone(),
                 platform,
                 choices: configured.clone(),
                 accounts,
@@ -1174,7 +1262,7 @@ impl Replica {
         Ok(())
     }
 
-    pub fn compact(&self, store: &mut impl Store) -> Result<()> {
+    pub(super) fn compact(&self, store: &mut impl Store) -> Result<()> {
         log::compact(store, &self.device)
     }
 }
