@@ -103,11 +103,14 @@ pub(crate) async fn dispatch(
                     Err(err) => return Err(err),
                 };
                 let conn = engine.db.lock().unwrap();
-                let summary = backup::apply(&conn, &data, &|conn, account, secrets| {
+                let summary = backup::apply(&conn, &data, &|conn, account, secret| {
                     // Mirror DesktopHost::store_secret: the keychain owns the
                     // secret, and the legacy SQLite column stays empty.
-                    let _ = conn;
-                    secrets::store(account, secrets)
+                    secrets::store(account, secret)?;
+                    if !secret.password.is_empty() {
+                        meron_core::sync::mark_secret_change(conn, account, false)?;
+                    }
+                    Ok(())
                 })?;
                 // Restored settings include the app-wide proxy, which socket
                 // code reads from a process-global slot.

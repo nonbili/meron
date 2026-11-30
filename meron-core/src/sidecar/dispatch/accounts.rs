@@ -200,6 +200,9 @@ pub(crate) async fn dispatch(
                 store::upsert_account(&db, &id, &meta, &creds)?;
             }
             secrets::store(&id, &secrets::Secrets::from_creds(&creds))?;
+            if !creds.is_oauth() && !creds.password.is_empty() {
+                meron_core::sync::mark_secret_change(&engine.db.lock().unwrap(), &id, false)?;
+            }
             engine.accounts.lock().await.insert(id.clone(), creds);
             // This call also edits an existing account (server settings, a new
             // password, a reconnect). Replacing the cached creds is not enough:
@@ -250,12 +253,16 @@ pub(crate) async fn dispatch(
             engine.accounts.lock().await.remove(&id);
             // Drop any warm sessions: their creds are gone and must not be reused.
             engine.clear_pool(&id);
-            {
+            let was_local = {
                 let db = engine.db.lock().unwrap();
+                let was_local = store::account_engine(&db, &id)?.as_deref() == Some("local");
                 store::delete_account(&db, &id)?;
-            }
+                was_local
+            };
             parse::remove_account_media(&parse::media_root(), &id);
-            let _ = secrets::delete(&id);
+            if secrets::delete(&id).is_ok() && !was_local {
+                meron_core::sync::mark_secret_change(&engine.db.lock().unwrap(), &id, true)?;
+            }
             Ok(json!({ "ok": true }))
         }
 

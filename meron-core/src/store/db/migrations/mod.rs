@@ -30,6 +30,8 @@ mod m0030_caldav;
 mod m0032_carddav_notes;
 #[rustfmt::skip]
 mod m0036_rule_forwards;
+#[rustfmt::skip]
+mod m0038_device_sync;
 
 #[cfg(test)]
 mod tests;
@@ -108,6 +110,7 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
     sql!(35, "0035_google_tasks"),
     rust!(36, m0036_rule_forwards),
     sql!(37, "0037_invite_uid_index"),
+    rust!(38, m0038_device_sync),
 ];
 
 /// The `user_version` [`run_migrations`] leaves behind.

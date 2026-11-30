@@ -272,9 +272,12 @@ fn upgrade(fixture: &str, seeds: &[&str], expected: &str) {
     }
     run_migrations(&conn).unwrap();
     assert_consistent(&conn);
+    // The snapshot may be regenerated concurrently by the fresh-schema test.
+    let fresh = Connection::open_in_memory().unwrap();
+    run_migrations(&fresh).unwrap();
     assert_eq!(
         schema_text(&conn),
-        read_testdata("schema.sql"),
+        schema_text(&fresh),
         "{fixture} upgraded differs from a fresh store"
     );
     check_or_bless(expected, &data_text(&conn));
