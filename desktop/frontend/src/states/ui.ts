@@ -299,6 +299,7 @@ export async function chooseAction(options: {
   confirmLabel: string
   alternateLabel: string
   cancelLabel?: string
+  tone?: ConfirmTone
 }): Promise<'confirm' | 'alternate' | null> {
   const confirmed = await confirmAction(options)
   return confirmed ? (settledAlternate ? 'alternate' : 'confirm') : null

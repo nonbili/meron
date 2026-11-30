@@ -137,6 +137,8 @@
 
 [sync_devices] id, name, platform, last_segment
 
+[sync_received_accounts] account
+
 [sync_records] kind, id, account, wall_ms, counter, device_id, deleted, payload
 
 [sync_state] id, applying

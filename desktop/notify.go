@@ -223,6 +223,14 @@ func (a *App) handleSidecarEvent(name string, detail any) {
 		// A background or IDLE sync may have brought in mail read, moved or
 		// deleted on another device.
 		a.requestNotificationReconcile()
+	case "sync.status":
+		if m, ok := detail.(map[string]any); ok {
+			if msg := jsonString(m["last_error"]); msg != "" {
+				a.logf("sync.status error: %s", msg)
+			}
+		}
+	case "sync.applied":
+		a.requestNotificationReconcile()
 	}
 }
 

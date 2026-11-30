@@ -1,4 +1,4 @@
-PRAGMA user_version = 38;
+PRAGMA user_version = 39;
 
 -- table account_secrets
 CREATE TABLE account_secrets (
@@ -455,6 +455,11 @@ CREATE TABLE sync_devices (
             platform TEXT NOT NULL DEFAULT '',
             last_segment INTEGER NOT NULL DEFAULT 0
         );
+
+-- table sync_received_accounts
+CREATE TABLE sync_received_accounts (
+    account TEXT PRIMARY KEY NOT NULL
+) WITHOUT ROWID;
 
 -- table sync_records
 CREATE TABLE sync_records (

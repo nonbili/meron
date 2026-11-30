@@ -9,6 +9,7 @@ import { boot } from './boot'
 import { invoke } from './lib/bridge'
 import { watchCoreMigration } from './states/connectivity'
 import { watchNewerSchema } from './states/newerSchema'
+import { watchSyncEvents } from './states/sync'
 import { installWindowChrome, syncWindowFrame } from './lib/windowChrome'
 import { ui$, showToast } from './states/ui'
 import { mail$, loadThreads, loadThread, findLocalThread, reloadThreadCards } from './states/mail'
@@ -242,6 +243,7 @@ export function useAppEffects() {
   // Before boot: its first requests are the ones a store upgrade holds up.
   useEffect(() => watchCoreMigration(), [])
   useEffect(() => watchNewerSchema(), [])
+  useEffect(() => watchSyncEvents(), [])
 
   useEffect(() => {
     void boot().catch((error) => {

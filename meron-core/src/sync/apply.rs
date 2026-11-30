@@ -138,6 +138,7 @@ fn account(
             || (p["engine"] == "rss" && record.id.starts_with("rss-")),
         "invalid sync account identity"
     );
+    let created = local.is_none();
     let local = match local {
         Some(local) => local.to_owned(),
         None => {
@@ -162,6 +163,15 @@ fn account(
     }
     p["config"] = config;
     upsert(conn, "accounts", "id", &local, project::ACCOUNT, &p)?;
+    if created {
+        // Only accounts that did not exist locally before sync receive the
+        // "From sync" badge; pre-existing local accounts merged during join stay
+        // unbadged.
+        conn.execute(
+            "INSERT OR IGNORE INTO sync_received_accounts(account) VALUES(?1)",
+            [&local],
+        )?;
+    }
     changes.accounts.insert(local);
     Ok(())
 }

@@ -61,6 +61,45 @@ func useFileChooserPortal() bool {
 	return os.Getenv("FLATPAK_ID") != ""
 }
 
+// useDirectoryChooserPortal reports whether picking a persistent directory
+// (such as the device sync folder) should go through xdg-desktop-portal so the
+// document portal grants read/write access that survives restarts in both
+// Flatpak and Snap sandboxes.
+func useDirectoryChooserPortal() bool {
+	return useDirectoryChooserPortalEnv(os.Getenv)
+}
+
+func useDirectoryChooserPortalEnv(getenv func(string) string) bool {
+	return getenv("FLATPAK_ID") != "" || getenv("SNAP") != "" || getenv("SNAP_NAME") != ""
+}
+
+// openDirectoryDialog opens a native or portal directory chooser. In Flatpak
+// and Snap it requests `directory: true` through org.freedesktop.portal.FileChooser
+// so the document portal exports the folder at a stable `/run/user/<uid>/doc/...`
+// path whose permissions persist across app restarts.
+func openDirectoryDialog(ctx context.Context, options wailsRuntime.OpenDialogOptions) (string, error) {
+	if !useDirectoryChooserPortal() {
+		return wailsRuntime.OpenDirectoryDialog(ctx, options)
+	}
+	return firstPortalPath(portalFileChooser(
+		ctx,
+		portalFileChooserOpen,
+		options.Title,
+		portalOpenDirectoryOptions(options.DefaultDirectory),
+	))
+}
+
+func portalOpenDirectoryOptions(defaultDir string) map[string]dbus.Variant {
+	options := portalBaseOptions()
+	options["directory"] = dbus.MakeVariant(true)
+	if defaultDir != "" {
+		folder := make([]byte, len(defaultDir)+1)
+		copy(folder, defaultDir)
+		options["current_folder"] = dbus.MakeVariant(folder)
+	}
+	return options
+}
+
 // saveFileDialog is wailsRuntime.SaveFileDialog, routed through the portal
 // when sandboxed. It returns "" when the user cancels.
 func saveFileDialog(ctx context.Context, options wailsRuntime.SaveDialogOptions) (string, error) {

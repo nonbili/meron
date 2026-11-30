@@ -8,7 +8,7 @@ import { isLocalAccountId } from '../../states/accounts'
 import type { Account } from '../../types'
 
 /** A Settings dialog page that isn't an account or a board. */
-export type SettingsPage = 'general' | 'messages' | 'composer' | 'rules' | 'mcp' | 'encryption' | 'calendars'
+export type SettingsPage = 'general' | 'messages' | 'composer' | 'rules' | 'sync' | 'mcp' | 'encryption' | 'calendars'
 
 export type SettingEntry = {
   page: SettingsPage
@@ -113,6 +113,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 
   // Pages of their own
   { page: 'rules', titleKey: 'rules.title', keywords: 'filters automation' },
+  { page: 'sync', titleKey: 'sync.title', keywords: 'devices folder syncthing dropbox icloud sync' },
   { page: 'mcp', titleKey: 'mcp.title', keywords: 'ai assistant server' },
   { page: 'encryption', titleKey: 'crypto.peers.nav', keywords: 'pgp openpgp s/mime smime keys' },
 

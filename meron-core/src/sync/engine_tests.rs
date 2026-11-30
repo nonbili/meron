@@ -942,3 +942,103 @@ fn store_and_keychain_io_leave_the_db_available_and_concurrent_edits_are_capture
     replica.compact(&mut log)?;
     Ok(())
 }
+
+#[test]
+fn received_accounts_expose_from_sync_until_reconnected_or_deleted() -> Result<()> {
+    let mut a = Device::new("alpha", Platform::Desktop)?;
+    let mut b = Device::new("beta", Platform::Desktop)?;
+    let mut log = MemoryStore::default();
+
+    // Both devices already have shared@example.test locally; only alpha has
+    // remote@example.test and an RSS account.
+    a.db().execute_batch(
+        "
+        INSERT INTO accounts(id,engine,provider,email,display_name)
+            VALUES('shared@example.test','mail','custom','shared@example.test','Shared');
+        INSERT INTO accounts(id,engine,provider,email,display_name)
+            VALUES('remote@example.test','mail','gmail','remote@example.test','Remote');
+        INSERT INTO accounts(id,engine,provider,email,display_name)
+            VALUES('rss-news','rss','rss','','News');
+        ",
+    )?;
+    b.db().execute(
+        "INSERT INTO accounts(id,engine,provider,email,display_name)
+         VALUES('shared@example.test','mail','custom','shared@example.test','Shared Local')",
+        [],
+    )?;
+
+    a.sync(&mut log, 1)?;
+    b.sync(&mut log, 2)?;
+
+    let from_sync_of = |device: &Device, id: &str| -> Option<bool> {
+        store::list_accounts(&device.db())
+            .unwrap()
+            .into_iter()
+            .find(|row| row["id"] == id)
+            .and_then(|row| row["from_sync"].as_bool())
+    };
+
+    // Origin device never badges its own accounts.
+    assert_eq!(from_sync_of(&a, "shared@example.test"), Some(false));
+    assert_eq!(from_sync_of(&a, "remote@example.test"), Some(false));
+    assert_eq!(from_sync_of(&a, "rss-news"), Some(false));
+
+    // Receiver badges only accounts created by sync, not pre-existing ones.
+    assert_eq!(from_sync_of(&b, "shared@example.test"), Some(false));
+    assert_eq!(from_sync_of(&b, "remote@example.test"), Some(true));
+    assert_eq!(from_sync_of(&b, "rss-news"), Some(true));
+
+    // A background OAuth token refresh (save_account_config) keeps the badge,
+    // while a user-initiated local sign-in / reconnect (upsert_account) clears it.
+    let creds = imap::Creds {
+        host: "imap.gmail.com".into(),
+        port: 993,
+        user: "remote@example.test".into(),
+        password: String::new(),
+        tls: true,
+        starttls: false,
+        smtp_host: "smtp.gmail.com".into(),
+        smtp_port: 465,
+        smtp_tls: true,
+        smtp_starttls: false,
+        auth_type: "gmail_oauth".into(),
+        access_token: None,
+        refresh_token: None,
+        token_expires_at: 0,
+        oauth_client_id: String::new(),
+        oauth_client_secret: String::new(),
+        oauth_token_url: String::new(),
+        oauth_scope: String::new(),
+        proxy: Default::default(),
+        cert_pin: None,
+        smtp_cert_pin: None,
+        rejected_grant: None,
+    };
+    store::save_account_config(&b.db(), "remote@example.test", &creds)?;
+    assert_eq!(from_sync_of(&b, "remote@example.test"), Some(true));
+
+    store::upsert_account(
+        &b.db(),
+        "remote@example.test",
+        &store::AccountMeta {
+            engine: "mail".into(),
+            provider: "gmail".into(),
+            email: "remote@example.test".into(),
+            display_name: "Remote".into(),
+            sender_name: String::new(),
+            avatar_url: String::new(),
+        },
+        &creds,
+    )?;
+    assert_eq!(from_sync_of(&b, "remote@example.test"), Some(false));
+
+    // Deleting a sync-received account removes its tracking row as well.
+    store::delete_account(&b.db(), "rss-news")?;
+    assert_eq!(
+        b.value(
+            "SELECT CAST(count(*) AS TEXT) FROM sync_received_accounts WHERE account='rss-news'"
+        ),
+        "0"
+    );
+    Ok(())
+}

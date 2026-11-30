@@ -291,6 +291,7 @@ impl Local {
             silently(&conn, |tx| {
                 tx.execute("DELETE FROM sync_devices", [])?;
                 tx.execute("DELETE FROM sync_records", [])?;
+                tx.execute("DELETE FROM sync_received_accounts", [])?;
                 tx.execute("DELETE FROM pending_secret_writes", [])?;
                 tx.execute("DELETE FROM settings WHERE key=?1", [FORWARDING_DEVICE])?;
                 if !keychain {
@@ -670,6 +671,7 @@ impl Worker {
                 tx.execute("DELETE FROM meta WHERE key IN (?1,?2)", (CONFIG, STATE))?;
                 tx.execute("DELETE FROM sync_devices", [])?;
                 tx.execute("DELETE FROM sync_records", [])?;
+                tx.execute("DELETE FROM sync_received_accounts", [])?;
                 tx.execute("DELETE FROM pending_secret_writes", [])?;
                 if !keychain && let Some(id) = &identity {
                     engine.host.delete_secret(tx, id)?;

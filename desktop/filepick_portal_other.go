@@ -27,5 +27,9 @@ func openFileDialog(ctx context.Context, options wailsRuntime.OpenDialogOptions)
 	return wailsRuntime.OpenFileDialog(ctx, options)
 }
 
+func openDirectoryDialog(ctx context.Context, options wailsRuntime.OpenDialogOptions) (string, error) {
+	return wailsRuntime.OpenDirectoryDialog(ctx, options)
+}
+
 // useFileChooserPortal: only Linux (Flatpak) routes dialogs through a portal.
 func useFileChooserPortal() bool { return false }

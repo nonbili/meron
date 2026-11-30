@@ -27,6 +27,11 @@
     <key>com.apple.security.files.user-selected.read-write</key>
     <true/>
 
+    <!-- Persist access to the user-chosen device sync folder across launches via
+         a security-scoped bookmark (resolved before meron-core is spawned). -->
+    <key>com.apple.security.files.bookmarks.app-scope</key>
+    <true/>
+
     <!-- "Save attachment" defaults to Downloads. -->
     <key>com.apple.security.files.downloads.read-write</key>
     <true/>

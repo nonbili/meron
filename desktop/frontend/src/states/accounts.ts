@@ -4,7 +4,8 @@ import { invoke } from '../lib/bridge'
 import { boot } from '../boot'
 import type { Account, AccountProxy, AccountSignature, Alias, ChatWallpaper } from '../types'
 import { forgetThreadViews } from './threadView'
-import { confirmAction, ui$, showToast } from './ui'
+import { chooseAction, confirmAction, ui$, showToast } from './ui'
+import { isAccountSynced, isSyncableAccount, saveSyncChoices, sync$, syncNaturalAccountId } from './sync'
 
 // Accounts state — maps 1:1 to the `accounts` DB table. The list is loaded by
 // boot()/account flows; the mutations here update it optimistically and persist
@@ -198,7 +199,55 @@ export async function writeAccountChatWallpaperFile(
 
 export async function deleteAccount(accountId: string) {
   const local = isLocalAccountId(accountId)
-  if (
+  const account = accounts$.peek().find((acc) => acc.id === accountId)
+  const syncStatus = sync$.status.peek()
+  const syncChoices = sync$.choices.peek()
+
+  if (!local && account && isAccountSynced(account, syncStatus, syncChoices)) {
+    const otherDevices = sync$.devices.peek().filter((device) => !device.this_device && !device.pending).length
+    const lines = [
+      otherDevices > 0
+        ? t('sync.removeAccount.alsoRemovesDevices', { count: otherDevices })
+        : t('sync.removeAccount.alsoRemovesStore'),
+    ]
+    if (syncChoices.scope.all) {
+      lines.push(t('sync.removeAccount.switchesToSelected'))
+    }
+    const choice = await chooseAction({
+      title: t('sync.removeAccount.title'),
+      message: lines.join('\n'),
+      confirmLabel: t('sync.removeAccount.everywhere'),
+      alternateLabel: t('sync.removeAccount.onlyThisDevice'),
+      cancelLabel: t('buttons.cancel'),
+      tone: 'danger',
+    })
+    if (!choice) return
+    if (choice === 'alternate') {
+      const naturalId = syncNaturalAccountId(account)
+      const nextAccounts = syncChoices.scope.all
+        ? [
+            ...new Set([
+              ...accounts$
+                .peek()
+                .filter((acc) => acc.id !== accountId && isSyncableAccount(acc))
+                .map(syncNaturalAccountId),
+              ...sync$.accountsDirectory
+                .peek()
+                .map((entry) => (entry.engine === 'rss' ? entry.id : entry.email.trim().toLowerCase() || entry.id)),
+            ]),
+          ].filter((id) => id !== naturalId)
+        : syncChoices.scope.accounts.filter((id) => id !== naturalId)
+      try {
+        await saveSyncChoices({
+          ...syncChoices,
+          scope: { all: false, accounts: nextAccounts },
+        })
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : t('accounts.toast.failedToRemove'), 'error')
+        return
+      }
+    }
+  } else if (
     !(await confirmAction(
       local
         ? {

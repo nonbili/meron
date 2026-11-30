@@ -111,6 +111,7 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
     rust!(36, m0036_rule_forwards),
     sql!(37, "0037_invite_uid_index"),
     rust!(38, m0038_device_sync),
+    sql!(39, "0039_sync_received_accounts"),
 ];
 
 /// The `user_version` [`run_migrations`] leaves behind.
