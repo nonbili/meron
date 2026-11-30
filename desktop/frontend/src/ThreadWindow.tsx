@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useValue } from '@legendapp/state/react'
 import { Composer } from './components/composer/Composer'
 import { MessagePane } from './components/chat/MessagePane'
+import { TranslationOptInDialog } from './components/chat/MessageTranslationControls'
+import { loadTranslationStatus } from './states/translation'
 import { AppConfirm } from './components/dialog/AppConfirm'
 import { AppToast } from './components/toast/AppToast'
 import { EmlExportProgress } from './components/toast/EmlExportProgress'
@@ -88,6 +90,10 @@ export function ThreadWindow({ session }: { session: string }) {
   useEffect(() => {
     void invoke('threadWindow.setReady', { session, ready, error: ready ? '' : error }).catch(console.error)
   }, [session, ready, error])
+
+  useEffect(() => {
+    void loadTranslationStatus()
+  }, [])
 
   useEffect(() => {
     document.title = `${subject || 'Meron'}${subject ? ' — Meron' : ''}`
@@ -463,6 +469,7 @@ export function ThreadWindow({ session }: { session: string }) {
       {ready && (
         <div inert={isClosing} className="relative flex min-h-0 flex-1 flex-col">
           {composerOnly ? editorTabId && <Composer tabId={editorTabId} /> : <MessagePane standalone />}
+          <TranslationOptInDialog />
         </div>
       )}
       <AppConfirm />

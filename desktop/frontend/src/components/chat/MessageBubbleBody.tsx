@@ -33,6 +33,7 @@ const setHoveredLink = (url: string | null) => thread$.hoveredLink.set(url)
 export function MessageBubbleBody({
   message,
   useHtmlBody,
+  translatedBody = null,
   outgoing = false,
   surface = 'bubble',
   allowRemote = false,
@@ -44,6 +45,8 @@ export function MessageBubbleBody({
 }: {
   message: Message
   useHtmlBody: boolean
+  /** Plain translated reply text; when set, overrides the HTML/original body. */
+  translatedBody?: string | null
   /** Whether this message sits in an outgoing bubble; its HTML frame is painted
    *  with that bubble's colors. */
   outgoing?: boolean
@@ -88,7 +91,7 @@ export function MessageBubbleBody({
 
   const boxStyle = fullHeight ? undefined : { maxHeight: MESSAGE_BODY_MAX_HEIGHT }
   const boxClass = fullHeight ? 'relative' : 'relative overflow-y-auto'
-  if (useHtmlBody) {
+  if (useHtmlBody && !translatedBody) {
     return (
       <div className={`${boxClass} -mr-3.5 pr-3.5`} style={boxStyle}>
         <BubbleHtmlFrame
@@ -118,7 +121,9 @@ export function MessageBubbleBody({
     ownSignature,
     ownComposerSignature,
   )
-  const { reply, quote } = plainBodySections(message.body, foldStart, plainBodyLinks(message.body, message.body_links))
+  const { reply, quote } = translatedBody
+    ? { reply: { text: translatedBody, links: plainBodyLinks(translatedBody, undefined) }, quote: null }
+    : plainBodySections(message.body, foldStart, plainBodyLinks(message.body, message.body_links))
   // Named for what it hides: just my signature, or the quote (with it).
   const signatureOnly = !!quote && !splitQuotedBody(message.body, message.body_quote_start).quote
   // A search parked on a match inside the folded quote opens it: the reply's

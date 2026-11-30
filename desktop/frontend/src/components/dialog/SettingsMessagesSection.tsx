@@ -1,9 +1,30 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from '../../lib/i18n'
-import { UnfoldVertical, KeyRound, MessagesSquare, Moon, Shrink, PanelBottom } from 'lucide-react'
+import { openExternal } from '../../lib/native'
+import {
+  UnfoldVertical,
+  KeyRound,
+  Languages,
+  MessagesSquare,
+  Moon,
+  Shrink,
+  PanelBottom,
+  ExternalLink,
+} from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
 import { settings$, type ConversationFooter, type ConversationLayout } from '../../states/settings'
-import { SegmentedRow, SettingRow, SettingsGroup, ToggleRow } from './AccountSettingsRows'
+import {
+  canShowTranslateAction,
+  forgetTranslationPairing,
+  launchMeronpan,
+  loadTranslationStatus,
+  MERONPAN_RELEASES_URL,
+  saveMeronpanPort,
+  startTranslationPairing,
+  translation$,
+  type TranslationStatus,
+} from '../../states/translation'
+import { SegmentedRow, SelectRow, SettingRow, SettingsGroup, ToggleRow } from './AccountSettingsRows'
 import { FontSettingsSection } from './FontSettingsSection'
 import { ConversationToolbarSettings } from './ConversationToolbarSettings'
 import { TagsSection } from './TagsSection'
@@ -24,6 +45,23 @@ const CONVERSATION_FOOTER_OPTIONS = (
   { value: 'none', label: t('settings.appearance.conversationFooterNone') },
 ]
 
+function meronpanStatusHint(status: TranslationStatus, t: ReturnType<typeof useTranslation>['t']): string {
+  switch (status.state) {
+    case 'ready':
+      return t('settings.messages.meronpanStatusConnected')
+    case 'needs_pairing':
+      return t('settings.messages.meronpanStatusNeedsPairing')
+    case 'pairing':
+      return t('settings.messages.meronpanStatusPairing')
+    case 'not_running':
+      return t('settings.messages.meronpanStatusNotRunning')
+    case 'incompatible':
+      return t('settings.messages.meronpanStatusIncompatible')
+    default:
+      return t('settings.messages.meronpanStatusNotInstalled')
+  }
+}
+
 // How received mail is shown and handled: layout, rendering, the reader's
 // actions, message typography, and whose remote content loads.
 export function SettingsMessagesSection() {
@@ -36,6 +74,42 @@ export function SettingsMessagesSection() {
   const autoFitMessages = useValue(settings$.autoFitMessages)
   const conversationFooter = useValue(settings$.conversationFooter)
   const detectOneTimeCodes = useValue(settings$.detectOneTimeCodes)
+  const translationStatus = useValue(translation$.status)
+  const translationBackend = useValue(settings$.translationBackend)
+  const availableBackends = translationStatus.backends.filter((b) => b.available)
+
+  const [portInput, setPortInput] = useState(String(translationStatus.port))
+  const [portError, setPortError] = useState<string | null>(null)
+  const [savingPort, setSavingPort] = useState(false)
+  const [launching, setLaunching] = useState(false)
+
+  useEffect(() => {
+    void loadTranslationStatus()
+  }, [])
+
+  useEffect(() => {
+    setPortInput(String(translationStatus.port))
+  }, [translationStatus.port])
+
+  const handleSavePort = async (event: React.FormEvent) => {
+    event.preventDefault()
+    const parsed = Number.parseInt(portInput.trim(), 10)
+    if (!Number.isFinite(parsed) || parsed < 1024 || parsed > 65535) {
+      setPortError(t('settings.messages.meronpanPortInvalid'))
+      return
+    }
+    setSavingPort(true)
+    setPortError(null)
+    const { error } = await saveMeronpanPort(parsed)
+    setSavingPort(false)
+    if (error) setPortError(error)
+  }
+
+  const handleLaunch = async () => {
+    setLaunching(true)
+    await launchMeronpan()
+    setLaunching(false)
+  }
 
   return (
     <div className="flex flex-col gap-4">
@@ -88,6 +162,121 @@ export function SettingsMessagesSection() {
       </SettingsGroup>
 
       <TagsSection />
+
+      {canShowTranslateAction(translationStatus) && (
+        <SettingsGroup title={t('settings.messages.translation')}>
+          <SettingRow
+            icon={<Languages size={15} />}
+            title={t('settings.messages.meronpan')}
+            control={
+              <div className="flex items-center gap-2">
+                <span
+                  className={`text-[0.6875rem] font-medium ${
+                    translationStatus.state === 'ready' ? 'text-accent' : 'text-secondary'
+                  }`}
+                >
+                  {meronpanStatusHint(translationStatus, t)}
+                </span>
+                {translationStatus.state === 'ready' ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void startTranslationPairing()}
+                      className="px-2.5 py-1.5 rounded-xl bg-hover hover:bg-active text-primary font-bold text-[0.625rem] cursor-pointer transition-colors"
+                    >
+                      {t('settings.messages.meronpanPairAgain')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void forgetTranslationPairing()}
+                      className="px-2.5 py-1.5 rounded-xl bg-hover hover:bg-active text-secondary hover:text-primary font-bold text-[0.625rem] cursor-pointer transition-colors"
+                    >
+                      {t('settings.messages.meronpanForgetPairing')}
+                    </button>
+                  </>
+                ) : translationStatus.state === 'needs_pairing' || translationStatus.state === 'pairing' ? (
+                  <button
+                    type="button"
+                    onClick={() => void startTranslationPairing()}
+                    className="px-2.5 py-1.5 rounded-xl bg-accent text-white font-bold text-[0.625rem] hover:opacity-90 cursor-pointer transition-opacity"
+                  >
+                    {t('settings.messages.meronpanPair')}
+                  </button>
+                ) : translationStatus.state === 'not_running' ? (
+                  translationStatus.isMAS ? (
+                    <button
+                      type="button"
+                      onClick={() => void loadTranslationStatus()}
+                      className="px-2.5 py-1.5 rounded-xl bg-hover hover:bg-active text-primary font-bold text-[0.625rem] cursor-pointer transition-colors"
+                    >
+                      {t('chat.retry')}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={launching}
+                      onClick={() => void handleLaunch()}
+                      className="px-2.5 py-1.5 rounded-xl bg-accent text-white font-bold text-[0.625rem] hover:opacity-90 disabled:opacity-50 cursor-pointer transition-opacity"
+                    >
+                      {t('chat.translation.openMeronpan')}
+                    </button>
+                  )
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => openExternal(MERONPAN_RELEASES_URL)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-accent text-white font-bold text-[0.625rem] hover:opacity-90 cursor-pointer transition-opacity"
+                  >
+                    <span>{t('chat.translation.getMeronpan')}</span>
+                    <ExternalLink size={11} />
+                  </button>
+                )}
+              </div>
+            }
+          />
+
+          <SettingRow
+            title={t('settings.messages.meronpanPort')}
+            hint={portError ?? `127.0.0.1:${translationStatus.port}`}
+            control={
+              <form onSubmit={handleSavePort} className="flex items-center gap-1.5">
+                <input
+                  type="number"
+                  aria-label={t('settings.messages.meronpanPort')}
+                  min={1024}
+                  max={65535}
+                  value={portInput}
+                  onChange={(event) => {
+                    setPortInput(event.target.value)
+                    setPortError(null)
+                  }}
+                  className="w-20 rounded-xl border border-border/70 bg-raised px-2.5 py-1 text-right font-mono text-[0.6875rem] text-primary focus:border-accent focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={savingPort}
+                  className="px-2.5 py-1.5 rounded-xl bg-hover hover:bg-active text-primary font-bold text-[0.625rem] disabled:opacity-50 cursor-pointer transition-colors"
+                >
+                  {t('buttons.save')}
+                </button>
+              </form>
+            }
+          />
+
+          {translationStatus.state === 'ready' && availableBackends.length > 0 && (
+            <SelectRow
+              title={t('settings.messages.translationBackend')}
+              hint={t('settings.messages.translationBackendHint')}
+              value={translationBackend}
+              options={[
+                { value: '', label: t('settings.messages.translationBackendAuto') },
+                ...availableBackends.map((backend) => ({ value: backend.id, label: backend.name })),
+              ]}
+              onChange={(value) => settings$.translationBackend.set(value)}
+            />
+          )}
+        </SettingsGroup>
+      )}
 
       <SettingsGroup title={t('settings.sections.privacy')}>
         <SettingRow

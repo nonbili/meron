@@ -18,6 +18,8 @@ import { ReaderCorrespondents } from './ReaderCorrespondents'
 import { RemoteContentButton } from './RemoteContentButton'
 import { CryptoBadge } from '../crypto/CryptoBadge'
 import { CryptoStrip } from '../crypto/CryptoStrip'
+import { getMessageTranslationState, translatedBodyOf, translation$ } from '../../states/translation'
+import { MessageTranslationBar } from './MessageTranslationControls'
 import { ActionBar } from './ActionBar'
 import { FrostedBand } from './FrostedBand'
 import { MessageContextMenu } from './MessageContextMenu'
@@ -39,10 +41,13 @@ export function ReaderTabView({ tab }: { tab: MessageTab }) {
   const accounts = useValue(accounts$)
   const allowedSenders = useValue(settings$.remoteImageSenders)
   const revealedRemote = useValue(thread$.revealedRemote)
+  const translationStates = useValue(translation$.states)
   const [menu, setMenu] = useState<ReaderMenuAt | null>(null)
   if (tab.kind === 'compose') {
     return <Composer key={tab.id} tabId={tab.id} />
   }
+  const translationState = tab.message ? getMessageTranslationState(tab.message, translationStates) : null
+  const translatedBody = translatedBodyOf(translationState)
 
   // The body was baked when the thread was read, so the tab has to re-apply the
   // decision as it stands now: the account toggle, the sender allowlist, or a
@@ -119,10 +124,10 @@ export function ReaderTabView({ tab }: { tab: MessageTab }) {
         key={tab.id}
         scrollKey={tab.id}
         title={tab.subject}
-        html={tab.bodyHtml}
-        text={tab.body}
+        html={translatedBody ? undefined : tab.bodyHtml}
+        text={translatedBody ?? tab.body}
         attachments={tab.attachments}
-        viewMode={tab.viewMode}
+        viewMode={translatedBody ? 'plain' : tab.viewMode}
         allowRemote={allowRemote}
         article={isRSS}
         // The subject and addresses scroll away with the body, so a long Cc
@@ -167,6 +172,9 @@ export function ReaderTabView({ tab }: { tab: MessageTab }) {
                 senderName={tab.message?.from_name ?? ''}
                 senderAddress={sender}
               />
+              {tab.message && translationState && (
+                <MessageTranslationBar message={tab.message} state={translationState} />
+              )}
             </div>
           </div>
         }

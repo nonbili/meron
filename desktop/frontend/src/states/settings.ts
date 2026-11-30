@@ -248,6 +248,12 @@ export type Settings = {
    * follow this unless they carry their own override (see AccountProxyCard).
    */
   proxy: ProxySettings
+  /** Last chosen mail translation target BCP-47 tag (empty = derive from app locale). */
+  translationTarget: string
+  /** Preferred meronpan backend id (empty = auto-pick first available). */
+  translationBackend: string
+  /** Backend ids for which the user accepted the one-time external-send notice. */
+  translationOptedInBackends: string[]
 }
 
 export const KANBAN_COLUMN_DEFAULT_WIDTH = 360
@@ -304,6 +310,9 @@ const DB_KEY = {
   language: 'language',
   shortcutOverrides: 'shortcut_overrides',
   proxy: 'proxy',
+  translationTarget: 'translation_target',
+  translationBackend: 'translation_backend',
+  translationOptedInBackends: 'translation_opted_in_backends',
 } satisfies Record<Exclude<keyof Settings, 'monochromeTrayIcon' | 'appIconCustom' | 'appIconColour'>, string>
 
 /** Keys to request from `app.prefsGet` on boot. */
@@ -531,6 +540,9 @@ export const settings$ = observable<Settings>({
   language: null,
   shortcutOverrides: {},
   proxy: EMPTY_PROXY,
+  translationTarget: '',
+  translationBackend: '',
+  translationOptedInBackends: [],
 })
 
 // The backend decides what the close button does, so hand it the setting. Its
@@ -1194,6 +1206,15 @@ export function hydrateSettings(prefs: Record<string, unknown>) {
 
     const shortcutOverrides = sanitizeShortcutOverrides(prefs[DB_KEY.shortcutOverrides])
     if (shortcutOverrides) settings$.shortcutOverrides.set(shortcutOverrides)
+
+    if (typeof prefs[DB_KEY.translationTarget] === 'string') {
+      settings$.translationTarget.set((prefs[DB_KEY.translationTarget] as string).trim())
+    }
+    if (typeof prefs[DB_KEY.translationBackend] === 'string') {
+      settings$.translationBackend.set((prefs[DB_KEY.translationBackend] as string).trim())
+    }
+    const optedInBackends = sanitizeStringArray(prefs[DB_KEY.translationOptedInBackends])
+    if (optedInBackends) settings$.translationOptedInBackends.set(optedInBackends)
   } finally {
     hydrating = false
   }

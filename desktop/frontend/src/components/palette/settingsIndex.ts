@@ -1,4 +1,5 @@
 import { settings$, appIconSupported$ } from '../../states/settings'
+import { isTranslationAvailable, translation$ } from '../../states/translation'
 import { update$ } from '../../states/update'
 import { windowChrome$ } from '../../lib/windowChrome'
 import { isMac } from '../../lib/shortcuts'
@@ -102,6 +103,12 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   { page: 'messages', titleKey: 'settings.appearance.messageFont', keywords: 'typography typeface font family' },
   { page: 'messages', titleKey: 'settings.appearance.messageTextSize', keywords: 'font size scale zoom' },
   { page: 'messages', titleKey: 'tags.title', keywords: 'labels' },
+  {
+    page: 'messages',
+    titleKey: 'settings.messages.translationBackend',
+    keywords: 'translate language agent meronpan',
+    available: () => isTranslationAvailable(translation$.status.peek()),
+  },
   { page: 'messages', titleKey: 'settings.privacy.remoteSenders', keywords: 'remote images privacy tracking' },
   { page: 'messages', titleKey: 'settings.privacy.detectCodes', keywords: 'otp one-time verification 2fa' },
 

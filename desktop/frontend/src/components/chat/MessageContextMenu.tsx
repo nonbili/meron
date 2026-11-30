@@ -7,6 +7,7 @@ import {
   FilePen,
   Forward,
   Globe,
+  Languages,
   Link2,
   Mail,
   MailOpen,
@@ -18,7 +19,16 @@ import {
   Star,
   Trash2,
 } from 'lucide-react'
+import { useValue } from '@legendapp/state/react'
 import { mailHtmlToText } from '../../lib/html'
+import {
+  canShowTranslateAction,
+  getMessageTranslationState,
+  toggleMessageTranslation,
+  translatableText,
+  translatedBodyOf,
+  translation$,
+} from '../../states/translation'
 import { useTranslation } from '../../lib/i18n'
 import {
   openMessageTab,
@@ -77,6 +87,15 @@ export function MessageContextMenu({
   const { t } = useTranslation()
   const isDraft = isDraftFolder(state.message.folder_id, state.message.account_id)
   const unsent = isLocalSendId(state.message.id)
+  const translationStatus = useValue(translation$.status)
+  const translationStates = useValue(translation$.states)
+  const translationState = getMessageTranslationState(state.message, translationStates)
+  const showTranslateMenuItem =
+    !headerOnly &&
+    !state.message.body_missing &&
+    canShowTranslateAction(translationStatus) &&
+    translatableText(state.message).length > 0 &&
+    translatedBodyOf(translationState) === null
   return (
     <FloatingContextMenu
       x={state.x}
@@ -296,6 +315,21 @@ export function MessageContextMenu({
             )}
           </MenuSection>
           <MenuSection>
+            {showTranslateMenuItem && (
+              <MenuItem
+                icon={<Languages size={13} className="text-accent" />}
+                label={
+                  translationState?.showOriginal && translationState.result
+                    ? t('chat.translation.showTranslation')
+                    : t('chat.actions.translate')
+                }
+                onClick={() => {
+                  const message = state.message
+                  onClose()
+                  toggleMessageTranslation(message)
+                }}
+              />
+            )}
             {!headerOnly && !state.message.body_missing && (
               <MenuItem
                 icon={<Copy size={13} className="text-accent" />}

@@ -16,6 +16,8 @@ import { useValue } from '@legendapp/state/react'
 import { detectAliasFrom } from '../../states/composeReply'
 import { accounts$ } from '../../states/accounts'
 import { CryptoStrip } from '../crypto/CryptoStrip'
+import { getMessageTranslationState, translatedBodyOf, translation$ } from '../../states/translation'
+import { MessageTranslationBar } from './MessageTranslationControls'
 
 // Everything below a message's header: image attachments, videos, a calendar
 // invitation's card, the body and the file attachment list. Blocked remote
@@ -44,6 +46,9 @@ export function MessageContent({
   const { attachmentImages, bubbleAttachmentImages, videos, files } = view
   const onOpenImage = (idx: number) => thread$.galleryIndex.set(idx)
   const account = useValue(() => accounts$.get().find((a) => a.id === message.account_id))
+  const translationStates = useValue(translation$.states)
+  const translationState = getMessageTranslationState(message, translationStates)
+  const translatedBody = translatedBodyOf(translationState)
 
   return (
     <>
@@ -145,6 +150,7 @@ export function MessageContent({
       <MessageBubbleBody
         message={message}
         useHtmlBody={view.useHtmlBody}
+        translatedBody={translatedBody}
         outgoing={view.outgoing}
         surface={surface}
         allowRemote={view.remoteVisible}
@@ -154,6 +160,8 @@ export function MessageContent({
         fullHeight={fullHeight}
         onNaturalWidth={onNaturalWidth}
       />
+
+      {translationState && <MessageTranslationBar message={message} state={translationState} />}
 
       {/* File attachments — click opens in the default app, the icon saves via
           the native dialog (both only when the bytes are on disk) */}

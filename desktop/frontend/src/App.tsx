@@ -28,6 +28,7 @@ import { ShortcutsDialog } from './components/dialog/ShortcutsDialog'
 import { AppToast } from './components/toast/AppToast'
 import { EmlExportProgress } from './components/toast/EmlExportProgress'
 import { McpApprovalDialog } from './components/dialog/McpApprovalDialog'
+import { TranslationOptInDialog } from './components/chat/MessageTranslationControls'
 import { AppConfirm } from './components/dialog/AppConfirm'
 import { NewerSchemaDialog } from './components/dialog/NewerSchemaDialog'
 import { EnableEncryptionDialog } from './components/crypto/EnableEncryptionDialog'
@@ -198,6 +199,7 @@ export default function App() {
         <EmlExportProgress />
         <AppConfirm />
         <McpApprovalDialog />
+        <TranslationOptInDialog />
         <CertificateTrustDialog />
         <NewerSchemaDialog />
       </main>

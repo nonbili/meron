@@ -27,6 +27,7 @@ import {
 } from './states/settings'
 import { configurationRefresh } from './lib/configurationRefresh'
 import { applyUpdateStatus, loadUpdateStatus, runUpdateCheck } from './states/update'
+import { loadTranslationStatus } from './states/translation'
 import type { UpdateStatus } from './lib/update'
 import { syncFolderAndWait, useFoldersByAccount } from './lib/kanbanData'
 import { boardBadgeAccountIds, boardBadgeSyncTargets } from './lib/boardUnread'
@@ -72,6 +73,7 @@ export function useAppEffects() {
         if (active && !changed) externalThreadDrafts$.set(ids)
       })
       .catch(console.error)
+    void loadTranslationStatus()
     const offContact = eventsOn?.('threadWindow.openContact', (detail: { contact?: import('./types').Contact }) =>
       openContact(detail.contact),
     )
