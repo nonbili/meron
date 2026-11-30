@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -57,6 +59,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -89,10 +92,15 @@ private var nextConditionKey = 0
 private fun conditionRow(condition: RuleCondition = RuleCondition()) = ConditionRow(nextConditionKey++, condition)
 
 /** The fields a new row may take: `words` only ever comes from an older rule. */
-private val RULE_FIELDS = listOf("from", "to", "subject", "body", "subject_or_body", "tag", "attachment", "unread", "starred")
+private val RULE_FIELDS =
+    listOf("from", "to", "subject", "body", "subject_or_body", "attachment_name", "folder", "tag", "attachment", "unread", "starred")
 
-/** Whether a condition says anything: one left blank is dropped on save. */
-private fun RuleCondition.isSet(): Boolean = !valued || value.isNotBlank()
+/**
+ * Whether a condition says anything: one left blank is dropped on save. A pattern, a folder or an
+ * attachment name stays, for the core to refuse: dropping a rule's only one would make it take all
+ * mail.
+ */
+private fun RuleCondition.isSet(): Boolean = !valued || value.isNotBlank() || regex || field == "folder" || field == "attachment_name"
 
 private const val RUN_POLL_MS = 1500L
 private const val ACTIVITY_SHOWN = 20
@@ -303,6 +311,8 @@ private fun ruleFieldLabel(field: String): String =
         "subject" -> tr("composer.fields.subject")
         "body" -> tr("rules.field.body")
         "subject_or_body" -> tr("rules.field.subjectOrBody")
+        "attachment_name" -> tr("rules.field.attachmentName")
+        "folder" -> tr("rules.field.folder")
         "words" -> tr("rules.field.words")
         "tag" -> tr("rules.field.tag")
         "attachment" -> tr("filters.hasAttachment")
@@ -311,13 +321,36 @@ private fun ruleFieldLabel(field: String): String =
         else -> field
     }
 
-/** What a condition's two choices say: it holds, or it doesn't. */
+/** One way a condition can compare: what it says, whether it negates, and whether it takes a pattern. */
+private data class RuleOperator(
+    val label: String,
+    val negate: Boolean,
+    val regex: Boolean = false,
+)
+
+/** What a condition's choices say: it holds, or it doesn't, and for text, as a pattern too. */
 @Composable
-private fun ruleOperators(condition: RuleCondition): Pair<String, String> =
+private fun ruleOperators(condition: RuleCondition): List<RuleOperator> =
     when {
-        !condition.valued -> tr("rules.op.yes") to tr("rules.op.no")
-        condition.field == "tag" -> tr("rules.op.is") to tr("rules.op.isNot")
-        else -> tr("rules.op.contains") to tr("rules.op.notContains")
+        !condition.valued -> {
+            listOf(RuleOperator(tr("rules.op.yes"), false), RuleOperator(tr("rules.op.no"), true))
+        }
+
+        condition.field == "tag" || condition.field == "folder" -> {
+            listOf(RuleOperator(tr("rules.op.is"), false), RuleOperator(tr("rules.op.isNot"), true))
+        }
+
+        else -> {
+            listOf(RuleOperator(tr("rules.op.contains"), false), RuleOperator(tr("rules.op.notContains"), true)) +
+                if (condition.readsText) {
+                    listOf(
+                        RuleOperator(tr("rules.op.matches"), false, regex = true),
+                        RuleOperator(tr("rules.op.notMatches"), true, regex = true),
+                    )
+                } else {
+                    emptyList()
+                }
+        }
     }
 
 /** A rule's conditions in the editor's own words. */
@@ -326,7 +359,16 @@ private fun ruleConditionSummary(rule: Rule): String {
     val parts =
         rule.conditions.filter { it.isSet() }.map { condition ->
             val label = ruleFieldLabel(condition.field)
-            val text = if (condition.valued) "$label: ${condition.value.trim()}" else label
+            val value = if (condition.regex) "/${condition.value}/" else condition.value.trim()
+            // How it reads the text matters as much as what it looks for.
+            val options =
+                listOfNotNull(
+                    tr("rules.ignoreAccents").takeIf { condition.ignoreAccents },
+                    tr("rules.skipQuoted").takeIf { condition.skipQuoted },
+                )
+            val text =
+                (if (condition.valued) "$label: $value" else label) +
+                    if (options.isEmpty()) "" else " (${options.joinToString(", ")})"
             if (condition.negate) tr("rules.summary.not", mapOf("condition" to text)) else text
         }
     if (parts.isEmpty()) return tr("rules.allMail")
@@ -377,6 +419,28 @@ private fun ConditionPicker(
                 )
             }
         }
+    }
+}
+
+/** A switch on how a condition reads its text, under the condition's value. */
+@Composable
+private fun RuleConditionOption(
+    label: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .toggleable(value = checked, role = Role.Checkbox, onValueChange = onChange)
+                .padding(end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = checked, onCheckedChange = null)
+        Spacer(Modifier.width(8.dp))
+        Text(label, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -441,11 +505,16 @@ private fun MeronMobileState.RuleConditionsEditor(
         key(row.key) {
             val condition = row.condition
             val label = ruleFieldLabel(condition.field)
-            val (yes, no) = ruleOperators(condition)
+            val operators = ruleOperators(condition)
+            val operator =
+                operators.firstOrNull { it.negate == condition.negate && it.regex == condition.regex } ?: operators.first()
             val fieldOptions =
-                // A row keeps the field it has, even one no new row is offered.
-                (RULE_FIELDS.filterNot { sent && RuleCondition(field = it).readsBody } + listOf(condition.field))
-                    .distinct()
+                // A row keeps the field it has, even one no new row is offered. Sent mail is
+                // always in Sent, and acted on before its body is here.
+                (
+                    RULE_FIELDS.filterNot { sent && (RuleCondition(field = it).readsBody || it == "folder") } +
+                        listOf(condition.field)
+                ).distinct()
                     .map { field ->
                         ruleFieldLabel(field) to {
                             // A value only carries over between fields that take the same kind:
@@ -454,11 +523,24 @@ private fun MeronMobileState.RuleConditionsEditor(
                                 when {
                                     !RuleCondition(field = of).valued -> ""
                                     of == "from" || of == "to" -> "address"
-                                    of == "tag" -> "tag"
+                                    of == "tag" || of == "folder" -> of
                                     else -> "text"
                                 }
-                            val kept = kind(field).isNotEmpty() && kind(field) == kind(condition.field)
-                            update(row.key, condition.copy(field = field, value = if (kept) condition.value else ""))
+                            val next = RuleCondition(field = field)
+                            // A pattern stays one between text fields; options go where they mean nothing.
+                            val kept =
+                                (kind(field).isNotEmpty() && kind(field) == kind(condition.field)) ||
+                                    (next.readsText && condition.readsText)
+                            update(
+                                row.key,
+                                condition.copy(
+                                    field = field,
+                                    value = if (kept) condition.value else "",
+                                    regex = next.readsText && condition.regex,
+                                    ignoreAccents = next.readsText && condition.ignoreAccents,
+                                    skipQuoted = next.readsBody && condition.skipQuoted,
+                                ),
+                            )
                         }
                     }
             Surface(
@@ -480,13 +562,14 @@ private fun MeronMobileState.RuleConditionsEditor(
                         )
                         Spacer(Modifier.width(4.dp))
                         ConditionPicker(
-                            value = if (condition.negate) no else yes,
+                            value = operator.label,
                             description = tr("rules.op"),
                             options =
-                                listOf(
-                                    yes to { update(row.key, condition.copy(negate = false)) },
-                                    no to { update(row.key, condition.copy(negate = true)) },
-                                ),
+                                operators.map { option ->
+                                    option.label to {
+                                        update(row.key, condition.copy(negate = option.negate, regex = option.regex))
+                                    }
+                                },
                             modifier = Modifier.weight(1f, fill = false),
                         )
                         Spacer(Modifier.weight(1f))
@@ -509,13 +592,23 @@ private fun MeronMobileState.RuleConditionsEditor(
                                     description = label,
                                     options = shown.map { tag -> tag to { update(row.key, condition.copy(value = tag)) } },
                                 )
-                            } else if (condition.field == "from" || condition.field == "to") {
+                            } else if ((condition.field == "from" || condition.field == "to") && !condition.regex) {
                                 SearchOptionsAddressField(this@RuleConditionsEditor, "", label, condition.value, {}) {
                                     update(row.key, condition.copy(value = it))
                                 }
                             } else {
                                 SearchOptionsTextField(label, condition.value, {}) { update(row.key, condition.copy(value = it)) }
                             }
+                        }
+                    }
+                    if (condition.readsText) {
+                        RuleConditionOption(tr("rules.ignoreAccents"), condition.ignoreAccents) {
+                            update(row.key, condition.copy(ignoreAccents = it))
+                        }
+                    }
+                    if (condition.readsBody) {
+                        RuleConditionOption(tr("rules.skipQuoted"), condition.skipQuoted) {
+                            update(row.key, condition.copy(skipQuoted = it))
                         }
                     }
                 }
@@ -774,7 +867,15 @@ internal fun MeronMobileState.RulesPage(
                 val question = tr(message, mapOf("count" to count.toString(), "addresses" to rule.forwardTo))
                 // A rule reading the body can't tell about mail whose body isn't here.
                 val skipped = tr("rules.runWithoutBody", mapOf("count" to matches.withoutBody.toString())).takeIf { matches.withoutBody > 0 }
-                Text(listOfNotNull(question, skipped).joinToString("\n"))
+                // A folder condition reaches past the Inbox the question names.
+                val folders =
+                    rule.conditions
+                        .filter { it.field == "folder" && !it.negate && it.value.isNotBlank() }
+                        .map { it.value.trim() }
+                        .filterNot { rule.sent || it.equals("inbox", ignoreCase = true) }
+                        .distinct()
+                val elsewhere = tr("rules.runFolders", mapOf("folders" to folders.joinToString(", "))).takeIf { folders.isNotEmpty() }
+                Text(listOfNotNull(question, elsewhere, skipped).joinToString("\n"))
             },
             confirmButton = {
                 TextButton(
@@ -1148,7 +1249,16 @@ internal fun MeronMobileState.RulesPage(
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(tr("rules.import")) }
         } else {
-            SettingsSectionLabel(tr("rules.when"), hint = tr("rules.queryHint"), first = true)
+            SettingsSectionLabel(
+                tr("rules.when"),
+                hint =
+                    if (conditionRows.any { it.condition.regex }) {
+                        tr("rules.queryHint") + "\n" + tr("rules.patternHint")
+                    } else {
+                        tr("rules.queryHint")
+                    },
+                first = true,
+            )
             if (mailAccounts.size > 1 || scoped) {
                 val allPos = if (scoped) ConnectedPosition.First else ConnectedPosition.Single
                 Surface(
@@ -1217,7 +1327,8 @@ internal fun MeronMobileState.RulesPage(
                             change(draft.copy(sent = false))
                         } else {
                             pickTiming("now")
-                            conditionRows = conditionRows.filterNot { it.condition.readsBody }
+                            // Sent mail is always in Sent, and acted on before its body is here.
+                            conditionRows = conditionRows.filterNot { it.condition.readsBody || it.condition.field == "folder" }
                             shownActions = shownActions - NOT_FOR_SENT.toSet()
                             change(
                                 draft.copy(sent = true, markRead = false, moveTo = "", folder = "", folderAccount = "", forwardTo = ""),

@@ -5,12 +5,24 @@ export type RuleTrigger = 'arrival' | 'read' | 'age'
 export type RuleMove = '' | 'archive' | 'trash' | 'folder'
 
 /**
- * From, To and Subject take comma-separated alternatives; the last three take no
- * value. Body and Subject or body wait for the message to be downloaded. Words is
- * search text, where a rule from before rows keeps what no row could say.
+ * From, To, Subject and Attachment name take comma-separated alternatives; the
+ * last three take no value. Body and Subject or body wait for the message to be
+ * downloaded. Folder is the folder the mail is in. Words is search text, where a
+ * rule from before rows keeps what no row could say.
  */
 export type RuleField =
-  'from' | 'to' | 'subject' | 'body' | 'subject_or_body' | 'words' | 'tag' | 'attachment' | 'unread' | 'starred'
+  | 'from'
+  | 'to'
+  | 'subject'
+  | 'body'
+  | 'subject_or_body'
+  | 'attachment_name'
+  | 'folder'
+  | 'words'
+  | 'tag'
+  | 'attachment'
+  | 'unread'
+  | 'starred'
 
 /** The fields a new row may take: Words only ever comes from an older rule. */
 export const RULE_FIELDS: RuleField[] = [
@@ -19,6 +31,8 @@ export const RULE_FIELDS: RuleField[] = [
   'subject',
   'body',
   'subject_or_body',
+  'attachment_name',
+  'folder',
   'tag',
   'attachment',
   'unread',
@@ -30,11 +44,21 @@ export const readsBody = (field: RuleField) => field === 'body' || field === 'su
 
 export const valuedRuleField = (field: RuleField) => !['attachment', 'unread', 'starred'].includes(field)
 
+/** Whether a field reads text, which can be a pattern or read without accents. */
+export const textRuleField = (field: RuleField) =>
+  ['from', 'to', 'subject', 'body', 'subject_or_body', 'attachment_name'].includes(field)
+
 export type RuleCondition = {
   field: RuleField
   value: string
   /** Matches the mail the condition otherwise wouldn't. */
   negate: boolean
+  /** `value` is one regular expression, ignoring case. For text fields. */
+  regex?: boolean
+  /** Reads text and value without accents, so "lodz" finds "Łódź". For text fields. */
+  ignore_accents?: boolean
+  /** Reads the body without the quotes of a reply. For body fields. */
+  skip_quoted?: boolean
 }
 
 export type Rule = {
@@ -81,6 +105,16 @@ export type RuleStatus = {
   /** How many messages each rule run by hand has left. */
   running: Record<string, number>
 }
+
+/** The folders besides the Inbox a run over existing mail looks in: those its folder conditions name. */
+export const ruleRunFolders = (rule: Rule) => [
+  ...new Set(
+    rule.conditions
+      .filter((condition) => condition.field === 'folder' && !condition.negate && condition.value.trim())
+      .map((condition) => condition.value.trim())
+      .filter((folder) => folder.toLowerCase() !== 'inbox'),
+  ),
+]
 
 /** How many messages already in the Inbox, or in Sent for a rule for sent mail, a saved rule would run on. */
 export async function ruleMatches(rule: Rule): Promise<{ count: number; withoutBody: number }> {

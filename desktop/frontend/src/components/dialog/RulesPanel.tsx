@@ -22,6 +22,7 @@ import {
   type RuleMove,
   type RuleTrigger,
   type RuleStatus,
+  ruleRunFolders,
 } from '../../states/mailRules'
 import { confirmAction, showToast } from '../../states/ui'
 import { Button } from '../button/Button'
@@ -33,7 +34,7 @@ import { useTaskDragSensors } from '../tasks/taskDrag'
 import { accountLabel } from '../threads/ThreadMoveCopyItems'
 import { SegmentedRow, SettingRow, SettingsGroup, Switch } from './AccountSettingsRows'
 import { RuleActions, ruleActions, sentActions, type RuleAction } from './RuleActions'
-import { useRuleTargetLabel } from './RuleFolderPicker'
+import { useRuleActionSummary } from './RuleFolderPicker'
 import {
   conditionSet,
   draftCondition,
@@ -178,7 +179,6 @@ export function RulesPanel() {
   const { t } = useTranslation()
   const allAccounts = useValue(accounts$)
   const mailAccounts = allAccounts.filter(isSendableAccount)
-  const targetLabel = useRuleTargetLabel()
   // Each save replaces the whole list, so nothing may start from a stale one:
   // not before the list has loaded, and not while another save is on its way.
   const [rules, setRules] = useState<Rule[] | null>(null)
@@ -194,6 +194,7 @@ export function RulesPanel() {
   // which as a list would mean all of them.
   const [scoped, setScoped] = useState(false)
   const [invalid, setInvalid] = useState(false)
+  const [patternError, setPatternError] = useState('')
   const [editConflict, setEditConflict] = useState(false)
   const [starting, setStarting] = useState<string | null>(null)
   const [status, setStatus] = useState<RuleStatus>({ log: [], running: {} })
@@ -242,9 +243,12 @@ export function RulesPanel() {
         : forwards
           ? t('rules.runForwardConfirm', { count, addresses: rule.forward_to })
           : t(rule.move_to === 'trash' ? 'rules.runTrashConfirm' : 'rules.runConfirm', { count })
+      // A folder condition reaches past the Inbox the question names.
+      const folders = rule.sent ? [] : ruleRunFolders(rule)
+      const elsewhere = folders.length > 0 ? t('rules.runFolders', { folders: folders.join(', ') }) : ''
       const confirmed = await confirmAction({
         title: t('rules.run'),
-        message: [question, skipped].filter(Boolean).join('\n'),
+        message: [question, elsewhere, skipped].filter(Boolean).join('\n'),
         confirmLabel: t('rules.runAction'),
         cancelLabel: t('buttons.cancel'),
         tone: removes || forwards ? 'danger' : 'default',
@@ -310,7 +314,10 @@ export function RulesPanel() {
             folder_account: '',
             forward_to: '',
             actions: sentActions(draft.actions),
-            conditions: draft.conditions.filter((condition) => !readsBody(condition.field)),
+            // Sent mail is always in Sent, and acted on before its body is here.
+            conditions: draft.conditions.filter(
+              (condition) => !readsBody(condition.field) && condition.field !== 'folder',
+            ),
           }
         : { sent },
     )
@@ -322,6 +329,7 @@ export function RulesPanel() {
     setImported(false)
     setScoped(false)
     setInvalid(false)
+    setPatternError('')
     setEditConflict(false)
   }
 
@@ -348,9 +356,12 @@ export function RulesPanel() {
         return false
       }
       return true
-    } catch {
+    } catch (err) {
       setRules(rules)
       setInvalid(true)
+      // The core says what is wrong with a pattern; nothing else here can.
+      const pattern = /a rule's pattern is invalid: ([\s\S]*)/.exec(String(err))
+      setPatternError(pattern ? pattern[1].trim() : '')
       return false
     } finally {
       setSaving(false)
@@ -437,14 +448,7 @@ export function RulesPanel() {
 
   const condition = (rule: Rule) => conditionSummary(rule.conditions, rule.match_any)
 
-  const moveLabel = ({ move_to, folder, folder_account }: Pick<Rule, 'move_to' | 'folder' | 'folder_account'>) => {
-    if (move_to === 'archive') return t('folders.roles.archive')
-    if (move_to === 'trash') return t('folders.roles.trash')
-    return folder_account ? targetLabel({ accountId: folder_account, folderId: folder }) : folder
-  }
-
-  const copyLabel = ({ copy_account, copy_folder }: Pick<Rule, 'copy_account' | 'copy_folder'>) =>
-    targetLabel({ accountId: copy_account, folderId: copy_folder })
+  const { moveLabel, copyLabel, actions: actionSummary } = useRuleActionSummary()
 
   const timingSummary = ({ trigger = 'arrival', delay_seconds: delay = 0 }: Rule) => {
     if (trigger === 'arrival' && delay === 0) return ''
@@ -460,18 +464,7 @@ export function RulesPanel() {
   }
 
   const summary = (rule: Rule) =>
-    [
-      rule.sent && t('rules.sentMail'),
-      timingSummary(rule),
-      rule.tags.length > 0 && t('rules.summaryTags', { tags: rule.tags.join(', ') }),
-      rule.mark_read && t('notification.actionMarkRead'),
-      rule.star && t('chat.star'),
-      rule.copy_folder && t('rules.summaryCopy', { folder: copyLabel(rule) }),
-      rule.forward_to && t('rules.summaryForward', { addresses: rule.forward_to }),
-      rule.move_to && t('rules.summaryMove', { folder: moveLabel(rule) }),
-    ]
-      .filter(Boolean)
-      .join(' · ')
+    [rule.sent && t('rules.sentMail'), timingSummary(rule), ...actionSummary(rule)].filter(Boolean).join(' · ')
 
   const share = (rule: Rule) =>
     ruleSource(rule)
@@ -651,7 +644,13 @@ export function RulesPanel() {
             {t('rules.editConflict')}
           </p>
         )}
-        {invalid && <p className="text-[0.6875rem] font-medium text-rose-500">{t('rules.invalid')}</p>}
+        {invalid && !patternError && <p className="text-[0.6875rem] font-medium text-rose-500">{t('rules.invalid')}</p>}
+        {invalid && patternError && (
+          <div role="alert" className="flex flex-col gap-1 text-[0.6875rem] font-medium text-rose-500">
+            <p>{t('rules.invalidPattern')}</p>
+            <pre className="overflow-x-auto whitespace-pre font-mono text-[0.625rem]">{patternError}</pre>
+          </div>
+        )}
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={reset}>
             {t('buttons.cancel')}

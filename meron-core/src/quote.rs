@@ -41,6 +41,11 @@ const MAX_ATTRIBUTION_CHARS: usize = 300;
 /// has one — as a UTF-16 offset into `body`, the unit JavaScript and Kotlin
 /// index strings by. `None` when there is nothing to fold.
 pub fn plain_quote_start(body: &str) -> Option<usize> {
+    plain_quote_start_byte(body).map(|byte| body[..byte].encode_utf16().count())
+}
+
+/// [`plain_quote_start`] as a byte offset into `body`.
+pub fn plain_quote_start_byte(body: &str) -> Option<usize> {
     let mut lines: Vec<(usize, &str)> = Vec::new();
     let mut offset = 0;
     for line in body.split_inclusive('\n') {
@@ -111,7 +116,7 @@ pub fn plain_quote_start(body: &str) -> Option<usize> {
     if body[..byte].trim().is_empty() {
         return None;
     }
-    Some(body[..byte].encode_utf16().count())
+    Some(byte)
 }
 
 fn is_attribution(line: &str) -> bool {
@@ -194,6 +199,96 @@ pub fn mark_html_quote(html: &str, forward: bool) -> String {
     find_and_mark_html_quote(html, forward)
         .or_else(|| mark_text_quote(html, forward))
         .unwrap_or_else(|| html.to_string())
+}
+
+/// `html` without the quotes a reply carries: its quoted tail, as
+/// [`mark_html_quote`] finds it, and any other quote container a client wrote,
+/// as where the sender answered inline. The sender's own signature under the
+/// quote folds away with it for display, but stays here. A forward keeps all
+/// of it: what it quotes is what it passes on.
+pub fn html_without_quotes(html: &str, forward: bool) -> String {
+    if forward {
+        return html.to_string();
+    }
+    let marked = mark_html_quote(html, false);
+    let mut document = Html::parse_fragment(&marked);
+    let Ok(selector) = Selector::parse(&format!("[{HTML_QUOTE_ATTR}], {HTML_QUOTE_SELECTOR}"))
+    else {
+        return html.to_string();
+    };
+    let quoted: Vec<NodeId> = document
+        .select(&selector)
+        // A signature inside a quote container goes with the container.
+        .filter(|element| !is_signature(**element) && !element.ancestors().any(is_signature))
+        // A forward that says so in its body passes on what it quotes, all of
+        // it: by what opens the block, not whatever an older forward deep
+        // inside it says.
+        .filter(|element| {
+            !opens_forward(*element)
+                && !element
+                    .ancestors()
+                    .filter_map(ElementRef::wrap)
+                    .any(|ancestor| selector.matches(&ancestor) && opens_forward(ancestor))
+        })
+        .map(|element| element.id())
+        .collect();
+    if quoted.is_empty() {
+        return html.to_string();
+    }
+    for id in quoted {
+        if let Some(mut node) = document.tree.get_mut(id) {
+            node.detach();
+        }
+    }
+    document.root_element().inner_html()
+}
+
+/// Whether a quote container opens with a forward's header.
+fn opens_forward(element: ElementRef) -> bool {
+    let opening = element
+        .text()
+        .map(str::trim)
+        .find(|text| !text.is_empty())
+        .unwrap_or_default();
+    is_forward_header(opening)
+}
+
+/// Plain `body` without the quotes a reply carries: its quoted tail, as
+/// [`plain_quote_start`] finds it, and every other `>` line, as where the
+/// sender answered inline. A forward keeps all of it.
+pub fn plain_without_quotes(body: &str, forward: bool) -> String {
+    // A forward may say so only in its body, in a header line of its own as
+    // Apple Mail's "Begin forwarded message:" or Gmail's "---------- Forwarded
+    // message ---------": not a divider some replies draw, or a sentence.
+    let forward = forward
+        || body.lines().any(|line| {
+            let line = line.trim().to_lowercase();
+            line.starts_with("begin forwarded message")
+                || (line.starts_with('-') && line.contains("forwarded message"))
+        });
+    if forward {
+        return body.to_string();
+    }
+    let start = plain_quote_start_byte(body).unwrap_or(body.len());
+    // Gmail writes the sender's signature under the quote: it folds away with
+    // it, but the sender wrote it.
+    let tail = &body[start..];
+    let mut offset = 0;
+    let mut signature = None;
+    for line in tail.split_inclusive('\n') {
+        if line.trim_end() == "--" {
+            signature = Some(offset);
+        } else if line.trim_start().starts_with('>') {
+            signature = None;
+        }
+        offset += line.len();
+    }
+    let signature = signature.map_or("", |at| &tail[at..]);
+    body[..start]
+        .split_inclusive('\n')
+        .chain(signature.split_inclusive('\n'))
+        .filter(|line| !line.trim_start().starts_with('>'))
+        .collect()
 }
 
 /// Elements that start a line of their own when they sit among a quote's text.

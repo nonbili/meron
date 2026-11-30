@@ -191,6 +191,39 @@ pub(crate) async fn dispatch(
             )?;
             Ok(json!({ "rule": rule }))
         }
+        "rules.create_many" => {
+            let rules: Vec<store::Rule> = serde_json::from_value(p["rules"].clone())?;
+            anyhow::ensure!(!rules.is_empty(), "rules is empty");
+            anyhow::ensure!(rules.len() <= 100, "at most 100 rules at once");
+            let local_folders: Vec<String> = local_rule_folders(engine)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|folder| folder.name)
+                .collect();
+            let rules = store::create_rules(&engine.db.lock().unwrap(), rules, &local_folders)?;
+            Ok(json!({ "rules": rules }))
+        }
+        "rules.test" => {
+            let db = engine.db.lock().unwrap();
+            let rule = match p.get("rule").filter(|rule| !rule.is_null()) {
+                Some(rule) => serde_json::from_value(rule.clone())?,
+                None => store::saved_rule(&db, &req_str(p, "id")?)?,
+            };
+            let visible: Option<Vec<String>> = p
+                .get("visible_accounts")
+                .filter(|accounts| !accounts.is_null())
+                .map(|accounts| serde_json::from_value(accounts.clone()))
+                .transpose()?;
+            let limit = req_u32(p, "limit").unwrap_or(20).min(100) as usize;
+            let with_uids = p["with_uids"].as_bool().unwrap_or(false);
+            Ok(store::test_rule(
+                &db,
+                rule,
+                limit,
+                visible.as_deref(),
+                with_uids,
+            )?)
+        }
         "rules.status" => {
             let db = engine.db.lock().unwrap();
             Ok(json!({ "log": store::rule_log(&db)?, "running": store::running_rules(&db)? }))
@@ -213,7 +246,14 @@ pub(crate) async fn dispatch(
         "rules.run" => {
             let id = req_str(p, "id")?;
             let expected: Option<store::Rule> = serde_json::from_value(p["expected_rule"].clone())?;
-            let count = run_rule_on_existing_if_current(engine, &id, expected.as_ref()).await?;
+            let only: Option<Vec<store::RuleRunScope>> = p
+                .get("only")
+                .filter(|only| !only.is_null())
+                .map(|only| serde_json::from_value(only.clone()))
+                .transpose()?;
+            let count =
+                run_rule_on_existing_if_current(engine, &id, expected.as_ref(), only.as_deref())
+                    .await?;
             Ok(json!({ "count": count }))
         }
 

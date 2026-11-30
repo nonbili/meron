@@ -228,6 +228,7 @@ fn rule_conditions_can_be_negated_and_any_one_enough() {
         field: field.into(),
         value: value.into(),
         negate,
+        ..Default::default()
     };
     let rule = |id: &str, tag: &str, match_any, conditions| Rule {
         id: id.into(),
@@ -335,6 +336,7 @@ fn a_rule_search_becomes_conditions_and_empty_ones_are_refused() {
             field: field.into(),
             value: value.into(),
             negate: false,
+            ..Default::default()
         }],
         star: true,
         ..Default::default()
@@ -410,6 +412,7 @@ fn older_releases_read_a_rule_as_the_same_search_or_none() {
         field: field.into(),
         value: value.into(),
         negate,
+        ..Default::default()
     };
     let rule = |match_any, conditions| Rule {
         conditions,
@@ -628,6 +631,7 @@ fn deleting_a_tag_turns_off_rules_for_mail_without_it() {
             field: "tag".into(),
             value: "old".into(),
             negate,
+            ..Default::default()
         }],
         star: true,
         ..Default::default()
@@ -637,6 +641,7 @@ fn deleting_a_tag_turns_off_rules_for_mail_without_it() {
             field: "words".into(),
             value: "tag:old".into(),
             negate: true,
+            ..Default::default()
         }],
         star: true,
         ..Default::default()

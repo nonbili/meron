@@ -699,7 +699,7 @@ func (a *App) runRule(payload map[string]any) (any, error) {
 	if a.sidecar == nil || !a.sidecar.Started() {
 		return nil, fmt.Errorf("mail core is not running")
 	}
-	return a.sidecar.Call("rules.run", map[string]any{"id": payload["id"], "expected_rule": payload["expected_rule"]})
+	return a.sidecar.Call("rules.run", map[string]any{"id": payload["id"], "expected_rule": payload["expected_rule"], "only": payload["only"]})
 }
 
 // ruleStatus answers with what rules did lately and what runs by hand have left.

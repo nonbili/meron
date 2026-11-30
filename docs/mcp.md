@@ -139,6 +139,9 @@ results are kept for one hour while Meron runs.
 | `list_rules` | Lists saved mail rules in evaluation order, including their IDs and full definitions. Requires **Manage mail rules**. |
 | `list_rule_targets` | Lists mail account and cached folder IDs and names for rules. Requires **Manage mail rules**. |
 | `create_rule` | Appends a rule and returns the saved definition with its new ID. Requires **Manage mail rules**. |
+| `import_rules` | Appends up to 100 rules at once, all or none, and returns them with their new IDs. Requires **Manage mail rules**. |
+| `test_rule` | Dry run: counts the mail on this device in approved accounts that a saved rule or an unsaved draft matches, and lists the newest matches. Changes nothing. Requires **Manage mail rules**. |
+| `run_rule` | Applies an enabled rule to matching mail already on this device, as **Run on existing mail** does. Usually returns `pending_approval`. Requires **Manage mail rules**. |
 | `update_rule` | Edits the supplied fields of a rule by `rule_id`, keeping its ID and position. Requires **Manage mail rules**. |
 | `delete_rule` | Removes one rule by `rule_id`. Requires **Manage mail rules**. |
 | `read_thread` | Up to 50 messages using an exact thread ID from search; accepts a pagination cursor. Each message carries a `reply` object with the recipients a reply to it should use. Missing bodies may be filled in the background, so a subsequent read may be needed. |
@@ -150,7 +153,7 @@ results are kept for one hour while Meron runs.
 | `send_message` | Optional: sends a plain text message, reply or forward. Usually returns `pending_approval`. |
 | `delete_permanently` | Optional: permanently deletes the exact selected UIDs, skipping Trash. Requires IMAP UIDPLUS. Usually returns `pending_approval`. |
 | `empty_trash` | Optional: snapshots the Trash folder (at most 1000 messages) and permanently deletes that snapshot; later arrivals are excluded. Usually returns `pending_approval`. |
-| `operation_status` | Reports the outcome of an operation from the three tools above. Remains available after a permission is removed so a client can learn its own result. |
+| `operation_status` | Reports the outcome of an operation from `send_message`, `delete_permanently`, `empty_trash` or `run_rule`. Remains available after a permission is removed so a client can learn its own result. |
 
 ### Managing mail rules
 
@@ -198,6 +201,47 @@ from the cache. See the
 [mail rules guide](rules.md) for condition, timing, and action behavior.
 Each create call appends a rule, so check the list before retrying after a
 lost response.
+
+A condition can match text as a regular expression with `regex: true`, compare
+without accents with `ignore_accents: true`, and, on `body` or
+`subject_or_body`, leave out what a reply quotes with `skip_quoted: true`.
+`attachment_name` matches attachment filenames and `folder` the folder the
+mail is in; see the [mail rules guide](rules.md#conditions). This draft tags
+Polish invoices whatever their accents, sent as PDFs, and ignores quoted
+replies that mention them:
+
+```json
+{
+  "rule": {
+    "conditions": [
+      {"field": "subject", "value": "^faktura\\b", "regex": true, "ignore_accents": true},
+      {"field": "attachment_name", "value": "\\.pdf$", "regex": true},
+      {"field": "body", "value": "zaplacono", "ignore_accents": true, "skip_quoted": true, "negate": true}
+    ],
+    "tags": ["invoices"]
+  }
+}
+```
+
+Pass it as `rule` to `test_rule` to see what it would take before saving it,
+or pass a saved rule's `rule_id`. Looking only at accounts the client can
+read, the answer gives the total, the count per account and folder, how many
+messages were skipped as their body isn't downloaded, and up to `limit` newest
+matches (20 by default). `import_rules` takes the definitions `list_rules` returns, so
+a rule set can be exported and restored as one batch; if any rule is invalid,
+none is saved and the error names it.
+
+`run_rule` applies an enabled rule to the mail already on this device, as
+**Run on existing mail** does in Settings → Rules. Meron shows the rule, how
+many messages it takes and the newest of them, and asks the user to approve.
+It runs the rule as shown, on the messages counted then: one edited in the
+meantime is refused, and mail that arrives while the approval waits is left
+alone. Unlike a dry run, the approval covers every account the rule runs on. A rule with
+no matches returns `completed` at once with a `count` of 0, unless it covers
+accounts the client can't read: then the user decides either way, so the answer
+says nothing about that mail. Pass a fresh
+`request_id` and poll `operation_status`; its result gives how many messages
+were queued.
 
 ### Searching and acting on mail
 

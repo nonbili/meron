@@ -4,7 +4,10 @@ import { Lock } from 'lucide-react'
 import { accounts$ } from '../../states/accounts'
 import { invoke } from '../../lib/bridge'
 import { useTranslation } from '../../lib/i18n'
+import type { Rule } from '../../states/mailRules'
 import { Dialog } from './Dialog'
+import { useConditionSummary } from './RuleConditions'
+import { useRuleActionSummary } from './RuleFolderPicker'
 
 type Approval = {
   id: string
@@ -13,7 +16,7 @@ type Approval = {
   tool: string
   expires_at: string
   preview: {
-    kind: 'send' | 'delete'
+    kind: 'send' | 'delete' | 'run_rule'
     to?: string
     cc?: string
     bcc?: string
@@ -24,12 +27,20 @@ type Approval = {
     /** Answers encrypted mail: the core sends it encrypted. */
     encrypted?: boolean
     selection?: { folder: string; messages: { uid: number; subject: string; from: string; date: number }[] }
+    /** For run_rule: the rule as it will run, and what it takes among mail already here. */
+    rule?: Rule
+    count?: number
+    without_body?: number
+    folders?: { account: string; folder: string; count: number }[]
+    messages?: { account: string; folder: string; uid: number; subject: string; from: string; date: number }[]
   }
 }
 
 export function McpApprovalDialog() {
   const { t } = useTranslation()
   const accounts = useValue(accounts$)
+  const conditionSummary = useConditionSummary()
+  const { actions: actionSummary } = useRuleActionSummary()
   const [pending, setPending] = useState<Approval[]>([])
   const [busy, setBusy] = useState(false)
   // A failed operation is no longer pending, so its report cannot live on the
@@ -129,7 +140,10 @@ export function McpApprovalDialog() {
   }
   if (!current) return null
   const deleting = current.preview.kind === 'delete'
+  const running = current.preview.kind === 'run_rule'
   const selection = current.preview.selection
+  const accountLabel = (id: string) => accounts.find((a) => a.id === id)?.email || id
+  const rule = current.preview.rule
 
   return (
     <Dialog
@@ -144,19 +158,55 @@ export function McpApprovalDialog() {
       className="flex max-h-[85vh] max-w-2xl flex-col gap-3 rounded-2xl p-5"
     >
       <h2 id="mcp-approval-title" className="font-bold">
-        {deleting ? t('mcp.approveDeleteTitle') : t('mcp.approveSendTitle')}
+        {deleting ? t('mcp.approveDeleteTitle') : running ? t('mcp.approveRunRuleTitle') : t('mcp.approveSendTitle')}
       </h2>
       <p className="text-sm">
         {t('mcp.requestingClient')}: <strong>{current.client}</strong>
       </p>
-      <p className="break-all text-sm">
-        {t('settings.account.account')}: {accounts.find((a) => a.id === current.account)?.email || current.account}
-      </p>
+      {current.account && (
+        <p className="break-all text-sm">
+          {t('settings.account.account')}: {accountLabel(current.account)}
+        </p>
+      )}
       <p className="text-xs text-secondary">
         {t('accounts.certificate.expires')}: {new Date(current.expires_at).toLocaleTimeString()}
       </p>
       <div tabIndex={0} className="min-h-0 overflow-y-auto rounded-lg border border-border p-3 text-sm select-text">
-        {deleting ? (
+        {running ? (
+          <>
+            {rule && (
+              <>
+                <p className="break-words">
+                  {t('rules.when')}: {conditionSummary(rule.conditions ?? [], !!rule.match_any)}
+                </p>
+                <p className="break-words font-semibold">
+                  {t('rules.then')}: {actionSummary(rule).join(' · ')}
+                </p>
+              </>
+            )}
+            <p className="mt-3">
+              {t('mcp.messageCount')}: {current.preview.count ?? 0}
+            </p>
+            {current.preview.folders?.map((folder) => (
+              <p key={`${folder.account}\n${folder.folder}`} className="break-all text-secondary">
+                {accountLabel(folder.account)} / {folder.folder}: {folder.count}
+              </p>
+            ))}
+            {!!current.preview.without_body && (
+              <p className="text-secondary">{t('rules.runWithoutBody', { count: current.preview.without_body })}</p>
+            )}
+            <ul className="mt-3 space-y-3">
+              {current.preview.messages?.map((message) => (
+                <li key={`${message.account}\n${message.folder}\n${message.uid}`}>
+                  <p className="break-words font-semibold">{message.subject || t('threads.noSubject')}</p>
+                  <p className="break-all text-secondary">
+                    {message.from} · {new Date(message.date * 1000).toLocaleString()}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : deleting ? (
           <>
             <p className="mb-3 font-semibold text-rose-500">{t('mcp.irreversible')}</p>
             <p>
@@ -209,7 +259,13 @@ export function McpApprovalDialog() {
           onClick={() => void resolve(true)}
           className="rounded-lg bg-accent px-4 py-2 text-sm text-accent-label disabled:opacity-50"
         >
-          {busy ? t('settings.storage.working') : deleting ? t('mcp.approveDelete') : t('mcp.approveSend')}
+          {busy
+            ? t('settings.storage.working')
+            : deleting
+              ? t('mcp.approveDelete')
+              : running
+                ? t('mcp.approveRunRule')
+                : t('mcp.approveSend')}
         </button>
       </div>
     </Dialog>

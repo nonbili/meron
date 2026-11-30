@@ -24,7 +24,7 @@ func TestIntegrationMCPRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tool := range list.Tools {
-		if strings.HasSuffix(tool.Name, "_rule") || tool.Name == "list_rules" || tool.Name == "list_rule_targets" {
+		if strings.HasSuffix(tool.Name, "_rule") || strings.HasSuffix(tool.Name, "_rules") || tool.Name == "list_rule_targets" {
 			t.Fatalf("rule tool without Manage mail rules: %s", tool.Name)
 		}
 	}
@@ -112,6 +112,71 @@ func TestIntegrationMCPRules(t *testing.T) {
 	visible, err := app.rules()
 	if err != nil || !reflect.DeepEqual(visible.(map[string]any)["rules"], []any{second}) {
 		t.Fatalf("desktop rules after deletion = %v (%v)", visible, err)
+	}
+
+	// Several rules at once are saved together or not at all, disabled by default.
+	pattern := map[string]any{"field": "subject", "value": `^invoice \d+`, "regex": true, "ignore_accents": true}
+	if failed := callMCP(t, session, "import_rules", map[string]any{"rules": []map[string]any{
+		{"conditions": []map[string]any{pattern}, "star": true},
+		{"conditions": []map[string]any{{"field": "subject", "value": "(", "regex": true}}, "star": true},
+	}}); !failed.IsError || len(listRules()) != 1 {
+		t.Fatal("imported some rules of a batch with an invalid pattern")
+	}
+	if !callMCP(t, session, "import_rules", map[string]any{"rules": []map[string]any{
+		{"trigger": "age", "delay_seconds": 60, "star": true, "disabled": false},
+	}}).IsError {
+		t.Fatal("imported an enabled age rule over MCP")
+	}
+	imported := call("import_rules", map[string]any{"rules": []map[string]any{
+		{"conditions": []map[string]any{pattern, {"field": "body", "value": "paid", "skip_quoted": true}}, "star": true},
+		{"conditions": []map[string]any{{"field": "folder", "value": "Lists"}}, "tags": []string{"lists"}},
+	}})["rules"].([]any)
+	if len(imported) != 2 || len(listRules()) != 3 {
+		t.Fatalf("imported rules = %v", imported)
+	}
+	saved := imported[0].(map[string]any)
+	if saved["disabled"] != true || !reflect.DeepEqual(saved["conditions"], []any{
+		map[string]any{"field": "subject", "value": `^invoice \d+`, "negate": false, "regex": true, "ignore_accents": true},
+		map[string]any{"field": "body", "value": "paid", "negate": false, "skip_quoted": true},
+	}) {
+		t.Fatalf("imported rule = %v", saved)
+	}
+
+	// What list_rules returns imports back as new rules.
+	again := call("import_rules", map[string]any{"rules": []any{saved}})["rules"].([]any)
+	if copied := again[0].(map[string]any); copied["id"] == saved["id"] || !reflect.DeepEqual(copied["conditions"], saved["conditions"]) {
+		t.Fatalf("round-tripped rule = %v", copied)
+	}
+	imported = append(imported, again...)
+
+	// A dry run takes a saved rule or a draft without actions, and changes nothing.
+	tested := call("test_rule", map[string]any{"rule_id": str(saved, "id")})
+	if tested["count"] != float64(0) || len(tested["messages"].([]any)) != 0 {
+		t.Fatalf("test_rule = %v", tested)
+	}
+	call("test_rule", map[string]any{"rule": map[string]any{"conditions": []map[string]any{pattern}}})
+	if !callMCP(t, session, "test_rule", map[string]any{}).IsError {
+		t.Fatal("tested without a rule")
+	}
+	if !callMCP(t, session, "test_rule", map[string]any{"rule": map[string]any{"conditions": []map[string]any{{"field": "subject", "value": "[", "regex": true}}}}).IsError {
+		t.Fatal("tested an invalid pattern")
+	}
+
+	// Running a rule wants it on, and with nothing to take there is nothing to approve.
+	if !callMCP(t, session, "run_rule", map[string]any{"rule_id": str(saved, "id"), "request_id": "run-1"}).IsError {
+		t.Fatal("ran a disabled rule")
+	}
+	call("update_rule", map[string]any{"rule_id": str(saved, "id"), "rule": map[string]any{"disabled": false}})
+	ran := call("run_rule", map[string]any{"rule_id": str(saved, "id"), "request_id": "run-2"})
+	if ran["status"] != "completed" || ran["result"].(map[string]any)["count"] != float64(0) {
+		t.Fatalf("run_rule with no matches = %v", ran)
+	}
+	// Its outcome is kept for a retry, even once the permission is gone.
+	if again := call("run_rule", map[string]any{"rule_id": str(saved, "id"), "request_id": "run-2"}); again["operation_id"] != ran["operation_id"] {
+		t.Fatalf("retried run_rule = %v, first %v", again, ran)
+	}
+	for _, rule := range imported {
+		call("delete_rule", map[string]any{"rule_id": str(rule.(map[string]any), "id")})
 	}
 
 	s.mu.Lock()

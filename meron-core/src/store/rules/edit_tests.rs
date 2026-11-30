@@ -189,9 +189,9 @@ fn stale_rules_cannot_overwrite_the_list_or_run() {
     let (current, saved) = set_rules_if_current(&conn, &snapshot, vec![]).unwrap();
     assert!(!saved);
     assert_eq!(current, vec![changed.clone()]);
-    assert!(queue_existing_rule_checked(&conn, &snapshot[0]).is_err());
+    assert!(queue_existing_rule_checked(&conn, &snapshot[0], None).is_err());
     assert!(
-        queue_existing_rule_checked(&conn, &changed)
+        queue_existing_rule_checked(&conn, &changed, None)
             .unwrap()
             .is_empty()
     );

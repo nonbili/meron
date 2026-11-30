@@ -76,6 +76,11 @@ pub struct Rule {
     /// Kept, but not run.
     #[serde(default)]
     pub disabled: bool,
+    /// Where the store keeps `conditions` that a release from before them
+    /// would read as something else: see [`stored_rules`]. Read into
+    /// `conditions` whenever a rule is, so it is only ever set on the way in.
+    #[serde(default, skip_serializing)]
+    pub conditions_v2: Vec<RuleCondition>,
     /// Runs on mail the user sent, as its copy shows up in the Sent folder,
     /// instead of on mail that arrives. Such a rule runs right away and leaves
     /// the copy where it is: it can tag, star and copy it, but not forward it.
@@ -95,26 +100,65 @@ pub enum RuleTrigger {
 /// One thing a message has to say, or not say, for a rule to take it.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct RuleCondition {
-    /// `from`, `to` and `subject` take comma-separated alternatives, any of
-    /// which matches; `body` and `subject_or_body` one piece of text, which
-    /// waits for the body to be downloaded; `words` is search text, what a
-    /// rule from before conditions couldn't say as rows; `tag` one tag;
-    /// `attachment`, `unread` and `starred` take no value.
+    /// `from`, `to`, `subject` and `attachment_name` take comma-separated
+    /// alternatives, any of which matches; `body` and `subject_or_body` one
+    /// piece of text, which waits for the body to be downloaded; `words` is
+    /// search text, what a rule from before conditions couldn't say as rows;
+    /// `tag` one tag; `folder` the folder the mail is in; `attachment`,
+    /// `unread` and `starred` take no value.
     pub field: String,
     #[serde(default)]
     pub value: String,
     /// Matches the mail the condition otherwise wouldn't.
     #[serde(default)]
     pub negate: bool,
+    /// `value` is a regular expression, ignoring case, rather than text to
+    /// find: one, not alternatives. For the fields that take text.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub regex: bool,
+    /// Reads text and `value` without their accents, so that "lodz" finds
+    /// "Łódź". For the fields that take text.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ignore_accents: bool,
+    /// Reads the body without the quotes of a reply: only what the sender
+    /// wrote. For `body` and `subject_or_body`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub skip_quoted: bool,
 }
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+/// Fields that read text, which can be a pattern or read without accents.
+const TEXT_FIELDS: &[&str] = &[
+    "from",
+    "to",
+    "subject",
+    "body",
+    "subject_or_body",
+    "attachment_name",
+];
 
 impl RuleCondition {
     fn new(field: &str, value: impl Into<String>) -> Self {
         RuleCondition {
             field: field.to_string(),
             value: value.into(),
-            negate: false,
+            ..RuleCondition::default()
         }
+    }
+
+    /// Whether this is read message by message (see [`text`]) rather than
+    /// answered by a search.
+    fn read_as_text(&self) -> bool {
+        self.regex || self.ignore_accents || self.skip_quoted || self.field == "attachment_name"
+    }
+
+    /// Whether a release from before patterns, accents and quotes, which
+    /// reads every condition as a search, would read this one differently.
+    fn new_since_search(&self) -> bool {
+        self.read_as_text() || self.field == "folder"
     }
 
     /// Whether this reads the message body, which arrives after the headers.
@@ -147,11 +191,47 @@ impl RuleCondition {
 
     /// Tidied, or why it could never apply.
     fn clean(mut self) -> Result<Self> {
-        self.value = self.value.trim().to_string();
+        if !self.regex {
+            self.value = self.value.trim().to_string();
+        }
+        if !TEXT_FIELDS.contains(&self.field.as_str()) {
+            self.regex = false;
+            self.ignore_accents = false;
+        }
+        if !self.reads_body() {
+            self.skip_quoted = false;
+        }
+        if self.regex {
+            anyhow::ensure!(
+                !self.value.trim().is_empty(),
+                "a rule's pattern is invalid: it is empty"
+            );
+        }
+        if self.read_as_text() && !self.value.trim().is_empty() {
+            text::check(&self)?;
+        }
+        if self.regex {
+            return Ok(self);
+        }
         match self.field.as_str() {
             "from" | "to" | "subject" | "words" => {}
             "body" | "subject_or_body" => {
                 anyhow::ensure!(!self.value.is_empty(), "a rule's body condition needs text");
+                return Ok(self);
+            }
+            "attachment_name" => {
+                anyhow::ensure!(
+                    self.value.split(',').any(|name| !name.trim().is_empty()),
+                    "a rule's attachment name condition needs text"
+                );
+                return Ok(self);
+            }
+            "folder" => {
+                anyhow::ensure!(
+                    !self.value.is_empty(),
+                    "a rule's folder condition needs a folder"
+                );
+                self.value = crate::mail_model::canon_folder(&self.value);
                 return Ok(self);
             }
             "tag" => {
@@ -244,6 +324,11 @@ impl Rule {
     /// Read a rule from before conditions: its search becomes them.
     fn upgrade(mut self) -> Self {
         let query = std::mem::take(&mut self.query);
+        let conditions = std::mem::take(&mut self.conditions_v2);
+        if !conditions.is_empty() {
+            self.conditions = conditions;
+            return self;
+        }
         if self.conditions.is_empty() && !query.trim().is_empty() {
             self.conditions = conditions_from_query(query.trim());
             self.match_any = false;
@@ -255,11 +340,9 @@ impl Rule {
     /// rule: the same one, or one that matches nothing when it can't say it,
     /// so a rule never acts on more mail there than here.
     fn compat_query(&self) -> String {
-        if self
-            .conditions
-            .iter()
-            .any(|condition| condition.negate || condition.reads_body())
-            || (self.match_any && self.conditions.len() > 1)
+        if self.conditions.iter().any(|condition| {
+            condition.negate || condition.reads_body() || condition.new_since_search()
+        }) || (self.match_any && self.conditions.len() > 1)
         {
             return "is:read AND is:unread".to_string();
         }
@@ -360,6 +443,12 @@ fn decode_rules(value: Option<serde_json::Value>) -> serde_json::Result<Vec<Rule
 /// `rules` as the store keeps them: each with the search an older release
 /// would run for it, as that is all such a release, or a backup restored
 /// there, reads.
+///
+/// A release that reads `conditions` but predates patterns, accents, quotes,
+/// attachment names and folders would take such a condition for something
+/// else, and negated, for all mail. Those conditions are kept apart, under
+/// `conditions_v2`, leaving such a release no conditions and so the search,
+/// which matches nothing.
 fn stored_rules(rules: &[Rule]) -> serde_json::Value {
     serde_json::Value::Array(
         rules
@@ -367,6 +456,10 @@ fn stored_rules(rules: &[Rule]) -> serde_json::Value {
             .map(|rule| {
                 let mut value = serde_json::json!(rule);
                 value["query"] = rule.compat_query().into();
+                if rule.conditions.iter().any(RuleCondition::new_since_search) {
+                    value["conditions_v2"] = value["conditions"].take();
+                    value["conditions"] = serde_json::json!([]);
+                }
                 value
             })
             .collect(),
@@ -416,7 +509,17 @@ fn rule_matching_uids(
         if open.is_empty() {
             break;
         }
-        let hits: BTreeSet<u32> = if condition.reads_body() {
+        let hits: BTreeSet<u32> = if condition.field == "folder" {
+            if crate::mail_model::canon_folder(folder) == condition.value {
+                open.clone()
+            } else {
+                Vec::new()
+            }
+        } else if condition.read_as_text() {
+            text::matching_uids(conn, account, folder, condition, &open)?
+                .into_iter()
+                .collect()
+        } else if condition.reads_body() {
             super::body_matching_uids(
                 conn,
                 account,
@@ -503,20 +606,7 @@ pub fn parse_rule_source(source: &str) -> Result<Rule> {
 }
 
 fn clean_rule(rule: Rule) -> Result<Rule> {
-    let query = rule.query.trim().to_string();
-    let mut rule = rule.upgrade();
-    anyhow::ensure!(
-        query.is_empty() || !SearchQuery::parse(&query).is_empty(),
-        "a rule's search means nothing"
-    );
-    rule.conditions = rule
-        .conditions
-        .into_iter()
-        .map(RuleCondition::clean)
-        .collect::<Result<_>>()?;
-    if rule.conditions.len() < 2 {
-        rule.match_any = false;
-    }
+    let mut rule = clean_rule_conditions(rule)?;
     anyhow::ensure!(
         (0..=315_360_000).contains(&rule.delay_seconds),
         "a rule's delay must be between zero and ten years"
@@ -543,6 +633,17 @@ fn clean_rule(rule: Rule) -> Result<Rule> {
         !rule.sent || (rule.trigger == RuleTrigger::Arrival && rule.delay_seconds == 0),
         "a rule for sent mail runs right away"
     );
+    // One that only takes mail elsewhere would never run.
+    anyhow::ensure!(
+        rule.trigger != RuleTrigger::Age
+            || !rule.conditions.iter().any(|condition| {
+                condition.field == "folder"
+                    && !condition.negate
+                    && condition.value != EXISTING_RULE_FOLDER
+                    && !rule.match_any
+            }),
+        "a rule for mail older than a given age looks only in the Inbox"
+    );
     rule.forward_to = crate::smtp::normalize_recipients(&rule.forward_to)
         .map_err(|err| anyhow::anyhow!("a rule's forward: {err}"))?;
     anyhow::ensure!(
@@ -556,6 +657,25 @@ fn clean_rule(rule: Rule) -> Result<Rule> {
     anyhow::ensure!(rule.has_action(), "a rule needs an action");
     if rule.id.is_empty() {
         rule.id = uuid::Uuid::new_v4().to_string();
+    }
+    Ok(rule)
+}
+
+/// `rule` with its conditions tidied, or why they could never apply.
+fn clean_rule_conditions(rule: Rule) -> Result<Rule> {
+    let query = rule.query.trim().to_string();
+    let mut rule = rule.upgrade();
+    anyhow::ensure!(
+        query.is_empty() || !SearchQuery::parse(&query).is_empty(),
+        "a rule's search means nothing"
+    );
+    rule.conditions = rule
+        .conditions
+        .into_iter()
+        .map(RuleCondition::clean)
+        .collect::<Result<_>>()?;
+    if rule.conditions.len() < 2 {
+        rule.match_any = false;
     }
     Ok(rule)
 }
@@ -651,6 +771,33 @@ pub fn edit_rule_with_local_folders(
     )?;
     tx.commit()?;
     Ok(changed)
+}
+
+/// Append `incoming` as new rules, all of them or, when one of them could
+/// never apply, none. Answers with them as saved.
+pub fn create_rules(
+    conn: &Connection,
+    incoming: Vec<Rule>,
+    local_folders: &[String],
+) -> Result<Vec<Rule>> {
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+    let previous = rules_for_editing(&tx)?;
+    let mut next = previous.clone();
+    let mut created = Vec::with_capacity(incoming.len());
+    for (index, mut rule) in incoming.into_iter().enumerate() {
+        rule.id.clear();
+        let rule = clean_rule(rule)
+            .and_then(|rule| {
+                validate_rule_edit(&tx, None, &rule, local_folders)?;
+                Ok(rule)
+            })
+            .map_err(|err| anyhow::anyhow!("rule {}: {err}", index + 1))?;
+        next.push(rule.clone());
+        created.push(rule);
+    }
+    save_rules(&tx, &previous, &next, None)?;
+    tx.commit()?;
+    Ok(created)
 }
 
 fn rule_index(rules: &[Rule], id: &str) -> Result<usize> {
@@ -1534,6 +1681,44 @@ fn existing_rule_folder(conn: &Connection, account: &str, rule: &Rule) -> Option
     crate::engine::sent_folder_from_db(conn, account, EXISTING_RULE_FOLDER)
 }
 
+/// Where a run over existing mail looks: [`existing_rule_folder`], and for
+/// received mail the folders its folder conditions name, too.
+fn existing_rule_folders(conn: &Connection, account: &str, rule: &Rule) -> Vec<String> {
+    let mut folders: Vec<String> = existing_rule_folder(conn, account, rule)
+        .into_iter()
+        .collect();
+    if !rule.sent {
+        for condition in &rule.conditions {
+            // Mail the user wrote or threw away hasn't arrived: rules for
+            // received mail leave it alone, as they do when it shows up.
+            if condition.field == "folder"
+                && !condition.negate
+                && !folders.contains(&condition.value)
+                && !super::folder_role(conn, account, &condition.value)
+                    .is_ok_and(|role| matches!(role.as_str(), "sent" | "drafts" | "trash" | "junk"))
+            {
+                folders.push(condition.value.clone());
+            }
+        }
+    }
+    // Nor where its folder conditions could never hold, so a dry run counts
+    // nothing it couldn't take there.
+    folders.retain(|folder| rule_can_match_folder(rule, folder));
+    folders
+}
+
+/// Whether mail in `folder` could meet `rule`'s folder conditions, when all
+/// of its conditions have to hold.
+fn rule_can_match_folder(rule: &Rule, folder: &str) -> bool {
+    let folder = crate::mail_model::canon_folder(folder);
+    rule.match_any
+        || rule
+            .conditions
+            .iter()
+            .filter(|condition| condition.field == "folder")
+            .all(|condition| (condition.value == folder) != condition.negate)
+}
+
 /// [`existing_rule_folder`] for a saved rule.
 pub fn saved_rule_folder(conn: &Connection, id: &str, account: &str) -> Result<Option<String>> {
     Ok(existing_rule_folder(conn, account, &saved_rule(conn, id)?))
@@ -1586,7 +1771,7 @@ pub fn rule_targets(conn: &Connection) -> Result<serde_json::Value> {
     Ok(serde_json::json!({ "accounts": targets }))
 }
 
-pub(crate) fn saved_rule(conn: &Connection, id: &str) -> Result<Rule> {
+pub fn saved_rule(conn: &Connection, id: &str) -> Result<Rule> {
     rules(conn)?
         .into_iter()
         .find(|rule| rule.id == id)
@@ -1628,7 +1813,7 @@ pub fn count_existing_rule_matches(conn: &Connection, id: &str) -> Result<usize>
     let rule = saved_rule(conn, id)?;
     let mut count = 0;
     for account in rule_accounts(conn, &rule)? {
-        if let Some(folder) = existing_rule_folder(conn, &account, &rule) {
+        for folder in existing_rule_folders(conn, &account, &rule) {
             count += existing_rule_matches(conn, &account, &folder, &rule)?.len();
         }
     }
@@ -1639,26 +1824,132 @@ pub fn count_existing_rule_matches(conn: &Connection, id: &str) -> Result<usize>
 /// condition of it reads the body and theirs isn't downloaded, or can't be
 /// opened.
 pub fn count_existing_rule_without_body(conn: &Connection, id: &str) -> Result<usize> {
-    let rule = saved_rule(conn, id)?;
+    existing_rule_without_body(conn, &saved_rule(conn, id)?)
+}
+
+fn existing_rule_without_body(conn: &Connection, rule: &Rule) -> Result<usize> {
+    let mut count = 0;
+    for account in rule_accounts(conn, rule)? {
+        count += account_rule_without_body(conn, &account, rule)?;
+    }
+    Ok(count)
+}
+
+fn account_rule_without_body(conn: &Connection, account: &str, rule: &Rule) -> Result<usize> {
     if !rule.reads_body() {
         return Ok(0);
     }
     let mut count = 0;
-    for account in rule_accounts(conn, &rule)? {
-        if let Some(folder) = existing_rule_folder(conn, &account, &rule) {
-            count += conn.query_row(
-                &format!(
-                    "SELECT COUNT(*) FROM messages m
-                     WHERE m.account = ?1 AND m.folder = ?2 AND m.uid <> 0
-                       AND NOT {}",
-                    super::RULE_BODY_READABLE
-                ),
-                params![account, folder],
-                |row| row.get::<_, i64>(0),
-            )? as usize;
-        }
+    for folder in existing_rule_folders(conn, account, rule) {
+        count += conn.query_row(
+            &format!(
+                "SELECT COUNT(*) FROM messages m
+                 WHERE m.account = ?1 AND m.folder = ?2 AND m.uid <> 0
+                   AND NOT {}",
+                super::RULE_BODY_READABLE
+            ),
+            params![account, folder],
+            |row| row.get::<_, i64>(0),
+        )? as usize;
     }
     Ok(count)
+}
+
+/// What `rule`, saved or not, would take among mail already on this device,
+/// without doing anything to it: how many messages in each account and folder
+/// a run over existing mail would look at, how many it would skip as their
+/// body isn't here, and the newest it takes, up to `limit`, among the accounts
+/// in `visible`, or all of them with `None`. A rule's actions and whether it
+/// is turned on make no difference.
+pub fn test_rule(
+    conn: &Connection,
+    rule: Rule,
+    limit: usize,
+    visible: Option<&[String]>,
+    with_uids: bool,
+) -> Result<serde_json::Value> {
+    let rule = clean_rule_conditions(rule)?;
+    let mut folders = Vec::new();
+    let mut count = 0;
+    let mut without_body = 0;
+    let mut samples: Vec<(i64, serde_json::Value)> = Vec::new();
+    // An account the caller can't read says nothing, not even how much matches.
+    let accounts: Vec<String> = rule_accounts(conn, &rule)?
+        .into_iter()
+        .filter(|account| visible.is_none_or(|visible| visible.contains(account)))
+        .collect();
+    for account in accounts {
+        without_body += account_rule_without_body(conn, &account, &rule)?;
+        for folder in existing_rule_folders(conn, &account, &rule) {
+            let matched = existing_rule_matches(conn, &account, &folder, &rule)?;
+            if matched.is_empty() {
+                continue;
+            }
+            count += matched.len();
+            let mut entry = serde_json::json!({
+                "account": account, "folder": folder, "count": matched.len(),
+            });
+            // What a run approved from this answer may take, and no more.
+            if with_uids {
+                entry["uidvalidity"] = super::get_folder_state(conn, &account, &folder)?
+                    .map(|(validity, _)| validity)
+                    .into();
+                entry["uids"] = matched.clone().into();
+            }
+            folders.push(entry);
+            if limit == 0 {
+                continue;
+            }
+            let list = matched
+                .iter()
+                .map(u32::to_string)
+                .collect::<Vec<_>>()
+                .join(",");
+            let mut stmt = conn.prepare(&format!(
+                "SELECT uid, date, COALESCE(from_name, ''), COALESCE(from_addr, ''),
+                        COALESCE(subject, '')
+                 FROM messages WHERE account = ?1 AND folder = ?2 AND uid IN ({list})
+                 ORDER BY date DESC, uid DESC LIMIT ?3"
+            ))?;
+            let rows = stmt.query_map(params![account, folder, limit as i64], |row| {
+                let date: i64 = row.get(1)?;
+                Ok((
+                    date,
+                    serde_json::json!({
+                        "account": account,
+                        "folder": folder,
+                        "uid": row.get::<_, u32>(0)?,
+                        "date": date,
+                        "from_name": row.get::<_, String>(2)?,
+                        "from": row.get::<_, String>(3)?,
+                        "subject": row.get::<_, String>(4)?,
+                    }),
+                ))
+            })?;
+            for row in rows {
+                samples.push(row?);
+            }
+        }
+    }
+    samples.sort_by_key(|(date, _)| std::cmp::Reverse(*date));
+    samples.truncate(limit);
+    Ok(serde_json::json!({
+        "count": count,
+        "without_body": without_body,
+        "folders": folders,
+        "messages": samples.into_iter().map(|(_, message)| message).collect::<Vec<_>>(),
+    }))
+}
+
+/// Mail a run over existing mail may take in one folder, as [`test_rule`]
+/// answered `with_uids`: what was shown for approval.
+#[derive(Clone, Debug, serde::Deserialize)]
+pub struct RuleRunScope {
+    pub account: String,
+    pub folder: String,
+    pub uidvalidity: Option<u32>,
+    #[serde(default)]
+    pub uids: Vec<u32>,
 }
 
 /// Run a saved rule over mail already in the Inbox, or in Sent for a rule for
@@ -1670,7 +1961,7 @@ pub fn count_existing_rule_without_body(conn: &Connection, id: &str) -> Result<u
 /// running a rule twice doesn't double what it did.
 pub fn queue_existing_rule(conn: &Connection, id: &str) -> Result<Vec<(String, usize)>> {
     let rule = saved_rule(conn, id)?;
-    Ok(queue_existing_rule_checked(conn, &rule)?
+    Ok(queue_existing_rule_checked(conn, &rule, None)?
         .into_iter()
         .map(|(account, _, count)| (account, count))
         .collect())
@@ -1679,6 +1970,7 @@ pub fn queue_existing_rule(conn: &Connection, id: &str) -> Result<Vec<(String, u
 pub(crate) fn queue_existing_rule_checked(
     conn: &Connection,
     expected: &Rule,
+    only: Option<&[RuleRunScope]>,
 ) -> Result<Vec<(String, String, usize)>> {
     let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
     let rule = require_current_rule(&tx, &expected.id, expected)?;
@@ -1687,17 +1979,31 @@ pub(crate) fn queue_existing_rule_checked(
         .duration_since(std::time::UNIX_EPOCH)?
         .as_micros() as i64;
     let mut queued = Vec::new();
-    for account in rule_accounts(&tx, &rule)? {
-        let Some(folder) = existing_rule_folder(&tx, &account, &rule) else {
-            continue;
-        };
+    for (account, folder) in rule_accounts(&tx, &rule)?.into_iter().flat_map(|account| {
+        existing_rule_folders(&tx, &account, &rule)
+            .into_iter()
+            .map(move |folder| (account.clone(), folder))
+    }) {
         let folder = folder.as_str();
         let Some((uidvalidity, _)) = super::get_folder_state(&tx, &account, folder)? else {
             continue;
         };
+        // A run someone approved takes only what they were shown, as it was then.
+        let scope: Option<BTreeSet<u32>> = match only {
+            None => None,
+            Some(only) => match only.iter().find(|scope| {
+                scope.account == account
+                    && scope.folder == folder
+                    && scope.uidvalidity == Some(uidvalidity)
+            }) {
+                Some(scope) => Some(scope.uids.iter().copied().collect()),
+                None => continue,
+            },
+        };
         let pending = pending_rule_actions(&tx, &account, folder)?;
         let matched: Vec<u32> = existing_rule_matches(&tx, &account, folder, &rule)?
             .into_iter()
+            .filter(|uid| scope.as_ref().is_none_or(|scope| scope.contains(uid)))
             .filter(|uid| {
                 !pending
                     .iter()
@@ -1906,6 +2212,8 @@ pub fn replace_rule_tag(conn: &Connection, tag: &str, to: Option<&str>) -> Resul
     set_rules(conn, next)
 }
 
+mod text;
+
 #[cfg(test)]
 mod timing_tests;
 
@@ -1914,3 +2222,6 @@ mod sent_tests;
 
 #[cfg(test)]
 mod edit_tests;
+
+#[cfg(test)]
+mod condition_tests;

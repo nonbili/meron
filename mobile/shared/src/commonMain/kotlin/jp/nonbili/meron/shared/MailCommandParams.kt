@@ -587,27 +587,41 @@ data class SetTagsParams(
 }
 
 /**
- * One thing a message has to say, or not say, for a rule to take it. [field] is `from`, `to` or
- * `subject` (comma-separated alternatives, any of which matches), `body` or `subject_or_body` (one
- * piece of text, waiting for the body to download), `words` (search text, only from an older rule),
- * `tag`, or `attachment`, `unread` or `starred`, which take no [value].
+ * One thing a message has to say, or not say, for a rule to take it. [field] is `from`, `to`,
+ * `subject` or `attachment_name` (comma-separated alternatives, any of which matches), `body` or
+ * `subject_or_body` (one piece of text, waiting for the body to download), `folder` (the folder the
+ * mail is in), `words` (search text, only from an older rule), `tag`, or `attachment`, `unread` or
+ * `starred`, which take no [value].
  */
 data class RuleCondition(
     val field: String = "from",
     val value: String = "",
     /** Matches the mail the condition otherwise wouldn't. */
     val negate: Boolean = false,
+    /** [value] is one regular expression, ignoring case. For [readsText] fields. */
+    val regex: Boolean = false,
+    /** Reads text and [value] without accents, so "lodz" finds "Łódź". For [readsText] fields. */
+    val ignoreAccents: Boolean = false,
+    /** Reads the body without the quotes of a reply. For [readsBody] fields. */
+    val skipQuoted: Boolean = false,
 ) {
     val valued: Boolean get() = this.field !in setOf("attachment", "unread", "starred")
 
     /** Whether this reads the body: such a rule waits for it, and can't be one for sent mail. */
     val readsBody: Boolean get() = this.field == "body" || this.field == "subject_or_body"
 
+    /** Whether this reads text, which can be a pattern or read without accents. */
+    val readsText: Boolean
+        get() = this.field in setOf("from", "to", "subject", "body", "subject_or_body", "attachment_name")
+
     fun toJson(): String =
         jsonObject(
             "field" to field.jsonString(),
             "value" to value.jsonString(),
             "negate" to negate.toString(),
+            "regex" to regex.takeIf { it }?.toString(),
+            "ignore_accents" to ignoreAccents.takeIf { it }?.toString(),
+            "skip_quoted" to skipQuoted.takeIf { it }?.toString(),
         )
 }
 

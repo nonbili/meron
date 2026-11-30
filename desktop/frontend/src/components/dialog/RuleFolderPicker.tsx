@@ -9,6 +9,7 @@ import { FloatingContextMenu } from '../menu/FloatingContextMenu'
 import { FolderMenuTree } from '../menu/FolderMenuTree'
 import { MenuItem } from '../menu/MenuItem'
 import { AccountFolderItem, accountLabel, flyoutClass, FolderListStatus } from '../threads/ThreadMoveCopyItems'
+import type { Rule } from '../../states/mailRules'
 import type { Folder } from '../../types'
 
 export type RuleFolderTarget = { accountId: string; folderId: string }
@@ -25,6 +26,29 @@ export function useRuleTargetLabel() {
     const account = accounts.find((item) => item.id === accountId)
     return accounts.length > 1 && account ? `${accountLabel(account)} / ${name}` : name
   }
+}
+
+/** How a rule's actions read, as the rule list and an approval show them. */
+export function useRuleActionSummary() {
+  const { t } = useTranslation()
+  const targetLabel = useRuleTargetLabel()
+  const moveLabel = ({ move_to, folder, folder_account }: Pick<Rule, 'move_to' | 'folder' | 'folder_account'>) => {
+    if (move_to === 'archive') return t('folders.roles.archive')
+    if (move_to === 'trash') return t('folders.roles.trash')
+    return folder_account ? targetLabel({ accountId: folder_account, folderId: folder }) : folder
+  }
+  const copyLabel = ({ copy_account, copy_folder }: Pick<Rule, 'copy_account' | 'copy_folder'>) =>
+    targetLabel({ accountId: copy_account, folderId: copy_folder })
+  const actions = (rule: Rule) =>
+    [
+      rule.tags.length > 0 && t('rules.summaryTags', { tags: rule.tags.join(', ') }),
+      rule.mark_read && t('notification.actionMarkRead'),
+      rule.star && t('chat.star'),
+      rule.copy_folder && t('rules.summaryCopy', { folder: copyLabel(rule) }),
+      rule.forward_to && t('rules.summaryForward', { addresses: rule.forward_to }),
+      rule.move_to && t('rules.summaryMove', { folder: moveLabel(rule) }),
+    ].filter((part): part is string => !!part)
+  return { moveLabel, copyLabel, actions }
 }
 
 /**

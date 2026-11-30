@@ -29,13 +29,16 @@ const RULE_COPY_BUDGET: Duration = Duration::from_secs(600);
 /// messages it took on once they are queued; the server work goes on in the
 /// background, and whatever an interruption leaves is done by the next sync.
 pub async fn run_rule_on_existing(engine: &Arc<Engine>, id: &str) -> anyhow::Result<usize> {
-    run_rule_on_existing_if_current(engine, id, None).await
+    run_rule_on_existing_if_current(engine, id, None, None).await
 }
 
+/// [`run_rule_on_existing`], refusing a rule changed since `expected`, and
+/// with `only` taking no more than that.
 pub async fn run_rule_on_existing_if_current(
     engine: &Arc<Engine>,
     id: &str,
     expected: Option<&store::Rule>,
+    only: Option<&[store::RuleRunScope]>,
 ) -> anyhow::Result<usize> {
     // With every turn on these accounts out of the way: one mid-move would take a
     // message away from under what is queued here. In a set order, so that two
@@ -67,7 +70,7 @@ pub async fn run_rule_on_existing_if_current(
                 .map_err(|_| anyhow::anyhow!("the account is busy with rules"))?,
         );
     }
-    let queued = store::queue_existing_rule_checked(&engine.db.lock().unwrap(), &rule)?;
+    let queued = store::queue_existing_rule_checked(&engine.db.lock().unwrap(), &rule, only)?;
     drop(turns);
     let total = queued.iter().map(|(_, _, count)| count).sum();
     for (account, folder, _) in queued {

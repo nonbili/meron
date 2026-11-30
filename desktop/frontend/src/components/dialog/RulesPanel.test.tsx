@@ -748,3 +748,101 @@ it('keeps the search an older rule could only say as one, and says what a run sk
   expect((view.getByLabelText('Condition') as HTMLSelectElement).value).toBe('words')
   expect(view.getByRole('option', { name: 'Search' })).toBeTruthy()
 })
+
+it('matches text as a pattern or without accents, and the body without quotes', async () => {
+  const saved = stubCore([])
+  const view = render(<RulesPanel />)
+  await waitFor(() => expect(view.getByText('No rules yet.')).toBeTruthy())
+
+  fireEvent.click(view.getByRole('button', { name: 'Add rule' }))
+  fireEvent.change(view.getByLabelText('Condition'), { target: { value: 'subject' } })
+  fireEvent.change(view.getByLabelText('Comparison'), { target: { value: 'isRe' } })
+  expect(view.getByText(/A pattern is a regular expression/)).toBeTruthy()
+  fireEvent.change(view.getByLabelText('Subject'), { target: { value: '^faktura \\d+' } })
+  fireEvent.click(view.getByLabelText('Ignore accents'))
+  // Only body rows can skip quotes; a pattern carries over to another text field.
+  expect(view.queryByLabelText('Skip quoted text')).toBeNull()
+  fireEvent.click(view.getByRole('button', { name: 'Add condition' }))
+  fireEvent.change(view.getAllByLabelText('Condition')[1], { target: { value: 'body' } })
+  fireEvent.change(view.getByLabelText('Body'), { target: { value: 'invoice' } })
+  fireEvent.click(view.getByLabelText('Skip quoted text'))
+  fireEvent.click(view.getByRole('button', { name: 'Add condition' }))
+  fireEvent.change(view.getAllByLabelText('Condition')[2], { target: { value: 'attachment_name' } })
+  fireEvent.change(view.getAllByLabelText('Comparison')[2], { target: { value: 'not' } })
+  fireEvent.change(view.getByLabelText('Attachment name'), { target: { value: '.exe' } })
+  fireEvent.click(view.getByRole('button', { name: 'Add condition' }))
+  fireEvent.change(view.getAllByLabelText('Condition')[3], { target: { value: 'folder' } })
+  // A folder is or isn't, and can't be a pattern.
+  expect(
+    Array.from((view.getAllByLabelText('Comparison')[3] as HTMLSelectElement).options).map((option) => option.value),
+  ).toEqual(['is', 'not'])
+  fireEvent.change(view.getByLabelText('Folder'), { target: { value: 'Lists' } })
+  addAction(view, 'Star')
+  fireEvent.click(view.getByRole('button', { name: 'Add rule' }))
+
+  await waitFor(() => expect(saved.length).toBe(1))
+  expect(saved[0][0].conditions).toEqual([
+    { field: 'subject', value: '^faktura \\d+', negate: false, regex: true, ignore_accents: true },
+    { field: 'body', value: 'invoice', negate: false, skip_quoted: true },
+    { field: 'attachment_name', value: '.exe', negate: true },
+    { field: 'folder', value: 'Lists', negate: false },
+  ])
+  await waitFor(() =>
+    expect(
+      view.getByText(
+        'Subject: /^faktura \\d+/ (Ignore accents) · Body: invoice (Skip quoted text) · not Attachment name: .exe · Folder: Lists',
+      ),
+    ).toBeTruthy(),
+  )
+})
+
+it('says what is wrong with a pattern the core refuses', async () => {
+  stubCore([])
+  const invoke = (window as any).go.main.App.Invoke
+  ;(window as any).go.main.App.Invoke = async (command: string, payload: any) => {
+    if (command === 'mail.setRules') {
+      throw new Error("a rule's pattern is invalid: regex parse error:\n    (\n    ^\nerror: unclosed group")
+    }
+    return invoke(command, payload)
+  }
+  const view = render(<RulesPanel />)
+  await waitFor(() => expect(view.getByText('No rules yet.')).toBeTruthy())
+  fireEvent.click(view.getByRole('button', { name: 'Add rule' }))
+  fireEvent.change(view.getByLabelText('Comparison'), { target: { value: 'isRe' } })
+  fireEvent.change(view.getByLabelText('From'), { target: { value: '(' } })
+  addAction(view, 'Star')
+  fireEvent.click(view.getByRole('button', { name: 'Add rule' }))
+  await waitFor(() => expect(view.getByText("This pattern isn't a valid regular expression.")).toBeTruthy())
+  expect(view.getByText(/error: unclosed group/)).toBeTruthy()
+  expect(view.queryByText(/A rule needs at least one action/)).toBeNull()
+})
+
+it('keeps a blank pattern for the core to refuse rather than taking all mail', async () => {
+  const saved = stubCore([])
+  const view = render(<RulesPanel />)
+  await waitFor(() => expect(view.getByText('No rules yet.')).toBeTruthy())
+  fireEvent.click(view.getByRole('button', { name: 'Add rule' }))
+  fireEvent.change(view.getByLabelText('Comparison'), { target: { value: 'isRe' } })
+  addAction(view, 'Star')
+  fireEvent.click(view.getByRole('button', { name: 'Add rule' }))
+  await waitFor(() => expect(saved.length).toBe(1))
+  expect(saved[0][0].conditions).toEqual([{ field: 'from', value: '', negate: false, regex: true }])
+})
+
+it('says which folders past the Inbox a run on existing mail reaches', async () => {
+  stubCore([
+    {
+      ...bills,
+      conditions: [
+        { field: 'folder', value: 'Lists', negate: false },
+        { field: 'folder', value: 'INBOX', negate: false },
+      ],
+    },
+  ])
+  matches = 3
+  const view = render(<RulesPanel />)
+  await waitFor(() => expect(view.getByText(/Folder: Lists/)).toBeTruthy())
+  fireEvent.click(view.getByLabelText('Run on existing mail'))
+  await waitFor(() => expect(ui$.confirm.get()?.message).toContain('Also includes mail in: Lists.'))
+  settleConfirm(false)
+})

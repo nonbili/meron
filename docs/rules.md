@@ -4,7 +4,15 @@ In Settings → Rules, choose the conditions, actions, and **When to run**.
 
 ## Conditions
 
-Each condition is a row: pick what to look at (From, To, Subject, Body, Subject or body, Tag, Has attachment, Unread, Starred), whether it should or shouldn't match (**contains** / **doesn't contain**, or **Yes** / **No**), and the value. From, To and Subject take several values separated by commas, any of which matches. With more than one row, **Match** chooses whether all conditions must hold or any one is enough. A rule with no conditions takes all mail. Tags are picked from those you have.
+Each condition is a row: pick what to look at (From, To, Subject, Body, Subject or body, Attachment name, Folder, Tag, Has attachment, Unread, Starred), whether it should or shouldn't match (**contains** / **doesn't contain**, **matches pattern** / **doesn't match pattern**, or **Yes** / **No**), and the value. From, To, Subject and Attachment name take several values separated by commas, any of which matches. With more than one row, **Match** chooses whether all conditions must hold or any one is enough. A rule with no conditions takes all mail. Tags are picked from those you have.
+
+**matches pattern** reads the value as one regular expression, ignoring case, so its commas are part of it: `^order #\d{5}` matches a subject that starts with an order number. From is tried against the sender's name, their address, and both as `Name <address>`; To against each To and Cc addressee the same way; Attachment name against each attachment's filename. Patterns use [Rust's syntax](https://docs.rs/regex/latest/regex/#syntax), which has no lookaround or backreferences. A pattern that isn't valid can't be saved.
+
+**Ignore accents** compares text without accents and diacritics, so `lodz` finds "Łódź" and `strasse` finds "Straße". It works with **contains** and with patterns.
+
+**Skip quoted text**, on Body and Subject or body, checks only what the sender wrote: the earlier mail a reply quotes, and lines quoted with `>` where they answered inline, are left out. A forward keeps what it quotes, since that is what it passes on.
+
+**Folder** matches mail in that folder. Rules for received mail run on mail that arrives in any folder this device syncs except Sent, Drafts, Trash and Junk, so a folder condition can pick out mail your provider files on its own, such as a mailing list folder. **Run on existing mail** also looks in the folders a rule's folder conditions name.
 
 A rule that checks **Body** or **Subject or body** waits until the message is downloaded: sync downloads the bodies such rules are waiting on, so **Right away** means as soon as the body is in. Once a **Right away** rule checks the body, the other **Right away** rules for that account wait for it too, so they all still run together, in their order: the first to move a message decides where it goes, and two forwarding to one address send it once. A message whose body never downloads, or is encrypted mail that couldn't be opened, is never acted on, whether the row says contains or doesn't. **Run on existing mail** skips mail whose body isn't on this device yet, and says how much. Rules for mail you send can't check the body.
 
@@ -39,4 +47,4 @@ On desktop, choose a folder under **Local Folders** for **Copy to** or **Move to
 
 ## Changing and running rules
 
-Editing or disabling a rule before it becomes due changes what will run. Once actions are queued, they use the existing retry mechanism. **Run on existing mail** applies the rule immediately to cached Inbox mail, independently of its trigger and delay.
+Editing or disabling a rule before it becomes due changes what will run. Once actions are queued, they use the existing retry mechanism. **Run on existing mail** applies the rule immediately to cached Inbox mail, and to the folders its folder conditions name, independently of its trigger and delay. AI assistants connected over [MCP](mcp.md#managing-mail-rules) can test a rule against existing mail without changing anything, and ask you to approve running it.

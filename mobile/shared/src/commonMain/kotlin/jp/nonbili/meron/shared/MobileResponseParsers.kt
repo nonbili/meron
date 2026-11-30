@@ -869,6 +869,9 @@ fun parseRulesResponse(responseJson: String): List<Rule> =
                                 field = condition.findJsonStringProperty("field").orEmpty(),
                                 value = condition.findJsonStringProperty("value").orEmpty(),
                                 negate = condition.findJsonBooleanProperty("negate") ?: false,
+                                regex = condition.findJsonBooleanProperty("regex") ?: false,
+                                ignoreAccents = condition.findJsonBooleanProperty("ignore_accents") ?: false,
+                                skipQuoted = condition.findJsonBooleanProperty("skip_quoted") ?: false,
                             )
                         }.orEmpty(),
                 matchAny = rule.findJsonBooleanProperty("match_any") ?: false,

@@ -123,6 +123,15 @@ func (s *mcpService) newOperation(c mcpClient, tool, account, requestID, fingerp
 	}
 	return op.response()
 }
+
+// An operation without an account, such as running a mail rule, rests on a
+// device-wide grant alone.
+func mcpOperationAllows(c mcpClient, op *mcpOperation) bool {
+	if op.Account == "" {
+		return mcpPermitted(c, op.permission)
+	}
+	return mcpAllows(c, op.Account)
+}
 func (s *mcpService) expireOperations() {
 	now := time.Now()
 	expired := false
@@ -188,7 +197,7 @@ func (s *mcpService) resolveOperation(id string, approve bool) (any, error) {
 	// No MCP tool exposes this method. The trusted Wails UI alone can approve.
 	allowed := false
 	for _, c := range s.config.Clients {
-		if c.ID == op.client.ID && c.TokenHash == op.client.TokenHash && mcpAllows(c, op.Account) && mcpPermitted(c, op.permission) {
+		if c.ID == op.client.ID && c.TokenHash == op.client.TokenHash && mcpOperationAllows(c, op) && mcpPermitted(c, op.permission) {
 			allowed = true
 			break
 		}

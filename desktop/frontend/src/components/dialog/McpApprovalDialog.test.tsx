@@ -155,3 +155,61 @@ test('a prompt arrives on the backend event, without polling for it', async () =
   await view.findByRole('alertdialog')
   expect(view.getByText('My assistant')).toBeTruthy()
 })
+
+test('shows what a rule run would take, without an account of its own', async () => {
+  requests = [
+    {
+      id: 'request-run',
+      client: 'My assistant',
+      account: '',
+      tool: 'run_rule',
+      expires_at: new Date(Date.now() + 300000).toISOString(),
+      preview: {
+        kind: 'run_rule',
+        rule: {
+          id: 'r1',
+          conditions: [{ field: 'subject', value: '^invoice \\d+', negate: false, regex: true }],
+          match_any: false,
+          tags: [],
+          mark_read: false,
+          star: false,
+          move_to: 'trash',
+          folder: '',
+          folder_account: '',
+          accounts: [],
+          copy_folder: '',
+          copy_account: '',
+          disabled: false,
+        },
+        count: 2,
+        without_body: 0,
+        folders: [{ account: 'work', folder: 'INBOX', count: 2 }],
+        messages: [
+          {
+            account: 'work',
+            folder: 'INBOX',
+            uid: 7,
+            subject: 'Invoice 42',
+            from: 'billing@shop.example',
+            date: 1700000000,
+          },
+        ],
+      },
+    },
+  ]
+  const view = render(<McpApprovalDialog />)
+  await view.findByRole('alertdialog')
+  await act(async () => {})
+  expect(view.getByText('Run this rule on existing mail?')).toBeTruthy()
+  expect(view.queryByText(/^Account:/)).toBeNull()
+  const text = view.getByRole('alertdialog').textContent
+  expect(text).toContain('Subject: /^invoice \\d+/')
+  expect(text).toContain('Move to Trash')
+  expect(text).toContain('work@example.com / INBOX: 2')
+  expect(view.getByText('Invoice 42')).toBeTruthy()
+  fireEvent.click(view.getByText('Run rule'))
+  expect(calls.filter((c) => c.command === 'mcp.resolve')).toEqual([
+    { command: 'mcp.resolve', payload: { id: 'request-run', approve: true } },
+  ])
+  await act(async () => settle?.())
+})

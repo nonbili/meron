@@ -208,7 +208,7 @@ pub(crate) async fn dispatch(
 
         "tags.list" | "rules.list" | "rules.targets" | "rules.set" | "rules.create"
         | "rules.update" | "rules.delete" | "rules.matches" | "rules.run" | "rules.status"
-        | "rules.stop" | "rules.parse" | "rules.source" => {
+        | "rules.stop" | "rules.parse" | "rules.source" | "rules.test" | "rules.create_many" => {
             messages::dispatch(engine, req, out).await
         }
 

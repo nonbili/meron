@@ -168,6 +168,7 @@ fn body_rule(field: &str, value: &str, negate: bool) -> Rule {
             field: field.into(),
             value: value.into(),
             negate,
+            ..Default::default()
         }],
         ..rule(RuleTrigger::Arrival, 0)
     }
@@ -228,6 +229,7 @@ fn rules_acting_on_arrival_wait_together_once_one_reads_the_body() {
             field: "subject".into(),
             value: "login".into(),
             negate: false,
+            ..Default::default()
         }],
         star: false,
         ..rule(RuleTrigger::Arrival, 0)
@@ -277,11 +279,13 @@ fn a_rule_acting_on_arrival_checks_a_message_once() {
                 field: "unread".into(),
                 value: String::new(),
                 negate: true,
+                ..Default::default()
             },
             RuleCondition {
                 field: "body".into(),
                 value: "code".into(),
                 negate: false,
+                ..Default::default()
             },
         ],
         ..rule(RuleTrigger::Arrival, 0)
@@ -306,6 +310,7 @@ fn starting_to_wait_for_bodies_does_not_replay_arrivals() {
             field: "subject".into(),
             value: "login".into(),
             negate: false,
+            ..Default::default()
         }],
         ..rule(RuleTrigger::Arrival, 0)
     };
