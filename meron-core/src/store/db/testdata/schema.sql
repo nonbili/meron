@@ -1,4 +1,4 @@
-PRAGMA user_version = 37;
+PRAGMA user_version = 38;
 
 -- table account_secrets
 CREATE TABLE account_secrets (
@@ -336,6 +336,14 @@ CREATE TABLE openpgp_sign_plain (
   account_id TEXT PRIMARY KEY
 );
 
+-- table pending_secret_writes
+CREATE TABLE pending_secret_writes (
+            seq INTEGER PRIMARY KEY AUTOINCREMENT,
+            kind TEXT NOT NULL,
+            row_key TEXT NOT NULL,
+            sealed_value BLOB
+        );
+
 -- table reminder_deliveries
 CREATE TABLE reminder_deliveries (
             key TEXT PRIMARY KEY,
@@ -431,6 +439,47 @@ CREATE TABLE subscriptions (
   created_at    INTEGER NOT NULL DEFAULT 0,
   updated_at    INTEGER NOT NULL DEFAULT 0
 , json TEXT NOT NULL DEFAULT '{}');
+
+-- table sync_changes
+CREATE TABLE sync_changes (
+            seq INTEGER PRIMARY KEY AUTOINCREMENT,
+            source TEXT NOT NULL,
+            row_key TEXT NOT NULL,
+            deleted INTEGER NOT NULL CHECK (deleted IN (0, 1))
+        );
+
+-- table sync_devices
+CREATE TABLE sync_devices (
+            id TEXT PRIMARY KEY NOT NULL,
+            name TEXT NOT NULL DEFAULT '',
+            platform TEXT NOT NULL DEFAULT '',
+            last_segment INTEGER NOT NULL DEFAULT 0
+        );
+
+-- table sync_received_accounts
+CREATE TABLE sync_received_accounts (
+            account TEXT PRIMARY KEY NOT NULL
+        ) WITHOUT ROWID;
+
+-- table sync_records
+CREATE TABLE sync_records (
+            kind TEXT NOT NULL,
+            id TEXT NOT NULL,
+            account TEXT,
+            wall_ms INTEGER NOT NULL,
+            counter INTEGER NOT NULL,
+            device_id TEXT NOT NULL,
+            deleted INTEGER NOT NULL CHECK (deleted IN (0, 1)),
+            payload BLOB,
+            PRIMARY KEY (kind, id),
+            CHECK (deleted = 0 OR payload IS NULL)
+        ) WITHOUT ROWID;
+
+-- table sync_state
+CREATE TABLE sync_state (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            applying INTEGER NOT NULL DEFAULT 0 CHECK (applying IN (0, 1))
+        );
 
 -- table task_lists
 CREATE TABLE task_lists (
@@ -744,3 +793,714 @@ CREATE TRIGGER rule_tag_evaluations_au AFTER UPDATE ON message_tags
                 (SELECT id FROM messages WHERE uid <> 0 AND account = old.account AND COALESCE(NULLIF(lower(trim(COALESCE(json_extract(json, '$.message_id'), ''), ' <>')), ''), 'uid:' || folder || ':' || uid) = old.tag_key
                  UNION SELECT id FROM messages WHERE uid <> 0 AND account = new.account AND COALESCE(NULLIF(lower(trim(COALESCE(json_extract(json, '$.message_id'), ''), ' <>')), ''), 'uid:' || folder || ':' || uid) = new.tag_key);
          END;
+
+-- trigger sync_account_secrets_delete
+CREATE TRIGGER sync_account_secrets_delete AFTER DELETE ON account_secrets
+             WHEN (SELECT applying FROM sync_state) = 0 AND (((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(OLD.blob) THEN OLD.blob END, '$.password')) = 'text' THEN json_extract(CASE WHEN json_valid(OLD.blob) THEN OLD.blob END, '$.password') END, '') IS NOT NULL)) AND (NOT EXISTS (SELECT 1 FROM accounts AS a
+        WHERE a.id = OLD.account_id AND a.engine = 'local')))
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) VALUES ('account_secrets', OLD.account_id, 1);
+             END;
+
+-- trigger sync_account_secrets_insert
+CREATE TRIGGER sync_account_secrets_insert AFTER INSERT ON account_secrets
+             WHEN (SELECT applying FROM sync_state) = 0 AND (((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(NEW.blob) THEN NEW.blob END, '$.password')) = 'text' THEN json_extract(CASE WHEN json_valid(NEW.blob) THEN NEW.blob END, '$.password') END, '') IS NOT NULL)) AND (NOT EXISTS (SELECT 1 FROM accounts AS a
+        WHERE a.id = NEW.account_id AND a.engine = 'local')))
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) VALUES ('account_secrets', NEW.account_id, 0);
+             END;
+
+-- trigger sync_account_secrets_update
+CREATE TRIGGER sync_account_secrets_update AFTER UPDATE OF account_id, blob ON account_secrets
+             WHEN (SELECT applying FROM sync_state) = 0 AND (
+                 ((((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(OLD.blob) THEN OLD.blob END, '$.password')) = 'text' THEN json_extract(CASE WHEN json_valid(OLD.blob) THEN OLD.blob END, '$.password') END, '') IS NOT NULL)) AND (NOT EXISTS (SELECT 1 FROM accounts AS a
+        WHERE a.id = OLD.account_id AND a.engine = 'local'))) AND (NOT (((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(NEW.blob) THEN NEW.blob END, '$.password')) = 'text' THEN json_extract(CASE WHEN json_valid(NEW.blob) THEN NEW.blob END, '$.password') END, '') IS NOT NULL)) AND (NOT EXISTS (SELECT 1 FROM accounts AS a
+        WHERE a.id = NEW.account_id AND a.engine = 'local'))) OR OLD.account_id IS NOT NEW.account_id))
+                 OR ((((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(NEW.blob) THEN NEW.blob END, '$.password')) = 'text' THEN json_extract(CASE WHEN json_valid(NEW.blob) THEN NEW.blob END, '$.password') END, '') IS NOT NULL)) AND (NOT EXISTS (SELECT 1 FROM accounts AS a
+        WHERE a.id = NEW.account_id AND a.engine = 'local'))) AND (NOT (((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(OLD.blob) THEN OLD.blob END, '$.password')) = 'text' THEN json_extract(CASE WHEN json_valid(OLD.blob) THEN OLD.blob END, '$.password') END, '') IS NOT NULL)) AND (NOT EXISTS (SELECT 1 FROM accounts AS a
+        WHERE a.id = OLD.account_id AND a.engine = 'local'))) OR OLD.account_id IS NOT NEW.account_id OR NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(OLD.blob) THEN OLD.blob END, '$.password')) = 'text' THEN json_extract(CASE WHEN json_valid(OLD.blob) THEN OLD.blob END, '$.password') END, '') IS NOT NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(NEW.blob) THEN NEW.blob END, '$.password')) = 'text' THEN json_extract(CASE WHEN json_valid(NEW.blob) THEN NEW.blob END, '$.password') END, '')))
+             )
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'account_secrets', OLD.account_id, 1
+                 WHERE (((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(OLD.blob) THEN OLD.blob END, '$.password')) = 'text' THEN json_extract(CASE WHEN json_valid(OLD.blob) THEN OLD.blob END, '$.password') END, '') IS NOT NULL)) AND (NOT EXISTS (SELECT 1 FROM accounts AS a
+        WHERE a.id = OLD.account_id AND a.engine = 'local'))) AND (NOT (((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(NEW.blob) THEN NEW.blob END, '$.password')) = 'text' THEN json_extract(CASE WHEN json_valid(NEW.blob) THEN NEW.blob END, '$.password') END, '') IS NOT NULL)) AND (NOT EXISTS (SELECT 1 FROM accounts AS a
+        WHERE a.id = NEW.account_id AND a.engine = 'local'))) OR OLD.account_id IS NOT NEW.account_id);
+                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'account_secrets', NEW.account_id, 0
+                 WHERE (((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(NEW.blob) THEN NEW.blob END, '$.password')) = 'text' THEN json_extract(CASE WHEN json_valid(NEW.blob) THEN NEW.blob END, '$.password') END, '') IS NOT NULL)) AND (NOT EXISTS (SELECT 1 FROM accounts AS a
+        WHERE a.id = NEW.account_id AND a.engine = 'local'))) AND (NOT (((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(OLD.blob) THEN OLD.blob END, '$.password')) = 'text' THEN json_extract(CASE WHEN json_valid(OLD.blob) THEN OLD.blob END, '$.password') END, '') IS NOT NULL)) AND (NOT EXISTS (SELECT 1 FROM accounts AS a
+        WHERE a.id = OLD.account_id AND a.engine = 'local'))) OR OLD.account_id IS NOT NEW.account_id OR NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(OLD.blob) THEN OLD.blob END, '$.password')) = 'text' THEN json_extract(CASE WHEN json_valid(OLD.blob) THEN OLD.blob END, '$.password') END, '') IS NOT NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(NEW.blob) THEN NEW.blob END, '$.password')) = 'text' THEN json_extract(CASE WHEN json_valid(NEW.blob) THEN NEW.blob END, '$.password') END, ''));
+             END;
+
+-- trigger sync_accounts_delete
+CREATE TRIGGER sync_accounts_delete AFTER DELETE ON accounts
+             WHEN (SELECT applying FROM sync_state) = 0 AND ((1) AND (OLD.engine IN ('mail', 'rss')))
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) VALUES ('accounts', OLD.id, 1);
+             END;
+
+-- trigger sync_accounts_insert
+CREATE TRIGGER sync_accounts_insert AFTER INSERT ON accounts
+             WHEN (SELECT applying FROM sync_state) = 0 AND ((1) AND (NEW.engine IN ('mail', 'rss')))
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) VALUES ('accounts', NEW.id, 0);
+             END;
+
+-- trigger sync_accounts_prefs_delete
+CREATE TRIGGER sync_accounts_prefs_delete AFTER DELETE ON accounts
+             WHEN (SELECT applying FROM sync_state) = 0 AND ((1) AND (OLD.engine IN ('mail', 'rss')))
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) VALUES ('accounts.prefs', OLD.id, 1);
+             END;
+
+-- trigger sync_accounts_prefs_insert
+CREATE TRIGGER sync_accounts_prefs_insert AFTER INSERT ON accounts
+             WHEN (SELECT applying FROM sync_state) = 0 AND ((1) AND (NEW.engine IN ('mail', 'rss')))
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) VALUES ('accounts.prefs', NEW.id, 0);
+             END;
+
+-- trigger sync_accounts_prefs_update
+CREATE TRIGGER sync_accounts_prefs_update AFTER UPDATE OF id, engine, prefs ON accounts
+             WHEN (SELECT applying FROM sync_state) = 0 AND (
+                 (((1) AND (OLD.engine IN ('mail', 'rss'))) AND (NOT ((1) AND (NEW.engine IN ('mail', 'rss'))) OR OLD.id IS NOT NEW.id))
+                 OR (((1) AND (NEW.engine IN ('mail', 'rss'))) AND (NOT ((1) AND (OLD.engine IN ('mail', 'rss'))) OR OLD.id IS NOT NEW.id OR json_extract(CASE WHEN json_valid(OLD.prefs) THEN OLD.prefs END, '$.load_remote_images') IS NOT json_extract(CASE WHEN json_valid(NEW.prefs) THEN NEW.prefs END, '$.load_remote_images')
+                     OR json_extract(CASE WHEN json_valid(OLD.prefs) THEN OLD.prefs END, '$.included_in_unified') IS NOT json_extract(CASE WHEN json_valid(NEW.prefs) THEN NEW.prefs END, '$.included_in_unified')
+                     OR json_extract(CASE WHEN json_valid(OLD.prefs) THEN OLD.prefs END, '$.paused') IS NOT json_extract(CASE WHEN json_valid(NEW.prefs) THEN NEW.prefs END, '$.paused')
+                     OR json_extract(CASE WHEN json_valid(OLD.prefs) THEN OLD.prefs END, '$.conversation_html') IS NOT json_extract(CASE WHEN json_valid(NEW.prefs) THEN NEW.prefs END, '$.conversation_html')
+                     OR json_extract(CASE WHEN json_valid(OLD.prefs) THEN OLD.prefs END, '$.save_sent_copy') IS NOT json_extract(CASE WHEN json_valid(NEW.prefs) THEN NEW.prefs END, '$.save_sent_copy')
+                     OR json_extract(CASE WHEN json_valid(OLD.prefs) THEN OLD.prefs END, '$.rss_sync_interval_minutes') IS NOT json_extract(CASE WHEN json_valid(NEW.prefs) THEN NEW.prefs END, '$.rss_sync_interval_minutes')
+                     OR json_extract(CASE WHEN json_valid(OLD.prefs) THEN OLD.prefs END, '$.aliases') IS NOT json_extract(CASE WHEN json_valid(NEW.prefs) THEN NEW.prefs END, '$.aliases')
+                     OR json_extract(CASE WHEN json_valid(OLD.prefs) THEN OLD.prefs END, '$.signature') IS NOT json_extract(CASE WHEN json_valid(NEW.prefs) THEN NEW.prefs END, '$.signature')
+                     OR json_extract(CASE WHEN json_valid(OLD.prefs) THEN OLD.prefs END, '$.color') IS NOT json_extract(CASE WHEN json_valid(NEW.prefs) THEN NEW.prefs END, '$.color')
+                     OR CASE WHEN json_extract(CASE WHEN json_valid(OLD.prefs) THEN OLD.prefs END, '$.chat_wallpaper.kind') = 'preset' THEN json_extract(CASE WHEN json_valid(OLD.prefs) THEN OLD.prefs END, '$.chat_wallpaper.presetId') END IS NOT CASE WHEN json_extract(CASE WHEN json_valid(NEW.prefs) THEN NEW.prefs END, '$.chat_wallpaper.kind') = 'preset' THEN json_extract(CASE WHEN json_valid(NEW.prefs) THEN NEW.prefs END, '$.chat_wallpaper.presetId') END))
+             )
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'accounts.prefs', OLD.id, 1
+                 WHERE ((1) AND (OLD.engine IN ('mail', 'rss'))) AND (NOT ((1) AND (NEW.engine IN ('mail', 'rss'))) OR OLD.id IS NOT NEW.id);
+                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'accounts.prefs', NEW.id, 0
+                 WHERE ((1) AND (NEW.engine IN ('mail', 'rss'))) AND (NOT ((1) AND (OLD.engine IN ('mail', 'rss'))) OR OLD.id IS NOT NEW.id OR json_extract(CASE WHEN json_valid(OLD.prefs) THEN OLD.prefs END, '$.load_remote_images') IS NOT json_extract(CASE WHEN json_valid(NEW.prefs) THEN NEW.prefs END, '$.load_remote_images')
+                     OR json_extract(CASE WHEN json_valid(OLD.prefs) THEN OLD.prefs END, '$.included_in_unified') IS NOT json_extract(CASE WHEN json_valid(NEW.prefs) THEN NEW.prefs END, '$.included_in_unified')
+                     OR json_extract(CASE WHEN json_valid(OLD.prefs) THEN OLD.prefs END, '$.paused') IS NOT json_extract(CASE WHEN json_valid(NEW.prefs) THEN NEW.prefs END, '$.paused')
+                     OR json_extract(CASE WHEN json_valid(OLD.prefs) THEN OLD.prefs END, '$.conversation_html') IS NOT json_extract(CASE WHEN json_valid(NEW.prefs) THEN NEW.prefs END, '$.conversation_html')
+                     OR json_extract(CASE WHEN json_valid(OLD.prefs) THEN OLD.prefs END, '$.save_sent_copy') IS NOT json_extract(CASE WHEN json_valid(NEW.prefs) THEN NEW.prefs END, '$.save_sent_copy')
+                     OR json_extract(CASE WHEN json_valid(OLD.prefs) THEN OLD.prefs END, '$.rss_sync_interval_minutes') IS NOT json_extract(CASE WHEN json_valid(NEW.prefs) THEN NEW.prefs END, '$.rss_sync_interval_minutes')
+                     OR json_extract(CASE WHEN json_valid(OLD.prefs) THEN OLD.prefs END, '$.aliases') IS NOT json_extract(CASE WHEN json_valid(NEW.prefs) THEN NEW.prefs END, '$.aliases')
+                     OR json_extract(CASE WHEN json_valid(OLD.prefs) THEN OLD.prefs END, '$.signature') IS NOT json_extract(CASE WHEN json_valid(NEW.prefs) THEN NEW.prefs END, '$.signature')
+                     OR json_extract(CASE WHEN json_valid(OLD.prefs) THEN OLD.prefs END, '$.color') IS NOT json_extract(CASE WHEN json_valid(NEW.prefs) THEN NEW.prefs END, '$.color')
+                     OR CASE WHEN json_extract(CASE WHEN json_valid(OLD.prefs) THEN OLD.prefs END, '$.chat_wallpaper.kind') = 'preset' THEN json_extract(CASE WHEN json_valid(OLD.prefs) THEN OLD.prefs END, '$.chat_wallpaper.presetId') END IS NOT CASE WHEN json_extract(CASE WHEN json_valid(NEW.prefs) THEN NEW.prefs END, '$.chat_wallpaper.kind') = 'preset' THEN json_extract(CASE WHEN json_valid(NEW.prefs) THEN NEW.prefs END, '$.chat_wallpaper.presetId') END);
+             END;
+
+-- trigger sync_accounts_proxy_password_delete
+CREATE TRIGGER sync_accounts_proxy_password_delete AFTER DELETE ON accounts
+             WHEN (SELECT applying FROM sync_state) = 0 AND (((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.proxy.password')) = 'text' THEN json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.proxy.password') END, '') IS NOT NULL)) AND (OLD.engine IN ('mail', 'rss')))
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) VALUES ('accounts.proxy_password', OLD.id, 1);
+             END;
+
+-- trigger sync_accounts_proxy_password_insert
+CREATE TRIGGER sync_accounts_proxy_password_insert AFTER INSERT ON accounts
+             WHEN (SELECT applying FROM sync_state) = 0 AND (((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.proxy.password')) = 'text' THEN json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.proxy.password') END, '') IS NOT NULL)) AND (NEW.engine IN ('mail', 'rss')))
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) VALUES ('accounts.proxy_password', NEW.id, 0);
+             END;
+
+-- trigger sync_accounts_proxy_password_update
+CREATE TRIGGER sync_accounts_proxy_password_update AFTER UPDATE OF id, engine, config ON accounts
+             WHEN (SELECT applying FROM sync_state) = 0 AND (
+                 ((((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.proxy.password')) = 'text' THEN json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.proxy.password') END, '') IS NOT NULL)) AND (OLD.engine IN ('mail', 'rss'))) AND (NOT (((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.proxy.password')) = 'text' THEN json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.proxy.password') END, '') IS NOT NULL)) AND (NEW.engine IN ('mail', 'rss'))) OR OLD.id IS NOT NEW.id))
+                 OR ((((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.proxy.password')) = 'text' THEN json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.proxy.password') END, '') IS NOT NULL)) AND (NEW.engine IN ('mail', 'rss'))) AND (NOT (((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.proxy.password')) = 'text' THEN json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.proxy.password') END, '') IS NOT NULL)) AND (OLD.engine IN ('mail', 'rss'))) OR OLD.id IS NOT NEW.id OR NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.proxy.password')) = 'text' THEN json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.proxy.password') END, '') IS NOT NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.proxy.password')) = 'text' THEN json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.proxy.password') END, '')))
+             )
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'accounts.proxy_password', OLD.id, 1
+                 WHERE (((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.proxy.password')) = 'text' THEN json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.proxy.password') END, '') IS NOT NULL)) AND (OLD.engine IN ('mail', 'rss'))) AND (NOT (((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.proxy.password')) = 'text' THEN json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.proxy.password') END, '') IS NOT NULL)) AND (NEW.engine IN ('mail', 'rss'))) OR OLD.id IS NOT NEW.id);
+                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'accounts.proxy_password', NEW.id, 0
+                 WHERE (((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.proxy.password')) = 'text' THEN json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.proxy.password') END, '') IS NOT NULL)) AND (NEW.engine IN ('mail', 'rss'))) AND (NOT (((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.proxy.password')) = 'text' THEN json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.proxy.password') END, '') IS NOT NULL)) AND (OLD.engine IN ('mail', 'rss'))) OR OLD.id IS NOT NEW.id OR NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.proxy.password')) = 'text' THEN json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.proxy.password') END, '') IS NOT NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.proxy.password')) = 'text' THEN json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.proxy.password') END, ''));
+             END;
+
+-- trigger sync_accounts_update
+CREATE TRIGGER sync_accounts_update AFTER UPDATE OF id, engine, provider, email, display_name, sender_name, sort_order, config ON accounts
+             WHEN (SELECT applying FROM sync_state) = 0 AND (
+                 (((1) AND (OLD.engine IN ('mail', 'rss'))) AND (NOT ((1) AND (NEW.engine IN ('mail', 'rss'))) OR OLD.id IS NOT NEW.id))
+                 OR (((1) AND (NEW.engine IN ('mail', 'rss'))) AND (NOT ((1) AND (OLD.engine IN ('mail', 'rss'))) OR OLD.id IS NOT NEW.id OR OLD.engine IS NOT NEW.engine
+                     OR OLD.provider IS NOT NEW.provider
+                     OR OLD.email IS NOT NEW.email
+                     OR OLD.display_name IS NOT NEW.display_name
+                     OR OLD.sender_name IS NOT NEW.sender_name
+                     OR OLD.sort_order IS NOT NEW.sort_order
+                     OR json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.proxy.host') IS NOT json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.proxy.host')
+                     OR json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.proxy.port') IS NOT json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.proxy.port')
+                     OR json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.proxy.username') IS NOT json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.proxy.username')
+                     OR COALESCE(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.host'), '') IS NOT COALESCE(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.host'), '')
+                     OR COALESCE(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.port'), 993) IS NOT COALESCE(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.port'), 993)
+                     OR COALESCE(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.user'), '') IS NOT COALESCE(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.user'), '')
+                     OR COALESCE(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.tls'), 1) IS NOT COALESCE(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.tls'), 1)
+                     OR COALESCE(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.starttls'), 0) IS NOT COALESCE(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.starttls'), 0)
+                     OR COALESCE(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.smtp_host'), '') IS NOT COALESCE(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.smtp_host'), '')
+                     OR COALESCE(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.smtp_port'), 587) IS NOT COALESCE(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.smtp_port'), 587)
+                     OR COALESCE(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.smtp_tls'), 1) IS NOT COALESCE(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.smtp_tls'), 1)
+                     OR COALESCE(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.smtp_starttls'), 0) IS NOT COALESCE(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.smtp_starttls'), 0)
+                     OR COALESCE(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.auth_type'), 'password') IS NOT COALESCE(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.auth_type'), 'password')
+                     OR COALESCE(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.oauth_client_id'), '') IS NOT COALESCE(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.oauth_client_id'), '')
+                     OR COALESCE(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.oauth_token_url'), '') IS NOT COALESCE(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.oauth_token_url'), '')
+                     OR COALESCE(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.oauth_scope'), '') IS NOT COALESCE(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.oauth_scope'), '')
+                     OR COALESCE(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.proxy.mode'), 'global') IS NOT COALESCE(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.proxy.mode'), 'global')
+                     OR NULLIF(lower(trim(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.cert_pin'))), '') IS NOT NULLIF(lower(trim(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.cert_pin'))), '')
+                     OR NULLIF(lower(trim(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.smtp_cert_pin'))), '') IS NOT NULLIF(lower(trim(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.smtp_cert_pin'))), '')))
+             )
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'accounts', OLD.id, 1
+                 WHERE ((1) AND (OLD.engine IN ('mail', 'rss'))) AND (NOT ((1) AND (NEW.engine IN ('mail', 'rss'))) OR OLD.id IS NOT NEW.id);
+                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'accounts', NEW.id, 0
+                 WHERE ((1) AND (NEW.engine IN ('mail', 'rss'))) AND (NOT ((1) AND (OLD.engine IN ('mail', 'rss'))) OR OLD.id IS NOT NEW.id OR OLD.engine IS NOT NEW.engine
+                     OR OLD.provider IS NOT NEW.provider
+                     OR OLD.email IS NOT NEW.email
+                     OR OLD.display_name IS NOT NEW.display_name
+                     OR OLD.sender_name IS NOT NEW.sender_name
+                     OR OLD.sort_order IS NOT NEW.sort_order
+                     OR json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.proxy.host') IS NOT json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.proxy.host')
+                     OR json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.proxy.port') IS NOT json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.proxy.port')
+                     OR json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.proxy.username') IS NOT json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.proxy.username')
+                     OR COALESCE(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.host'), '') IS NOT COALESCE(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.host'), '')
+                     OR COALESCE(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.port'), 993) IS NOT COALESCE(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.port'), 993)
+                     OR COALESCE(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.user'), '') IS NOT COALESCE(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.user'), '')
+                     OR COALESCE(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.tls'), 1) IS NOT COALESCE(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.tls'), 1)
+                     OR COALESCE(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.starttls'), 0) IS NOT COALESCE(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.starttls'), 0)
+                     OR COALESCE(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.smtp_host'), '') IS NOT COALESCE(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.smtp_host'), '')
+                     OR COALESCE(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.smtp_port'), 587) IS NOT COALESCE(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.smtp_port'), 587)
+                     OR COALESCE(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.smtp_tls'), 1) IS NOT COALESCE(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.smtp_tls'), 1)
+                     OR COALESCE(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.smtp_starttls'), 0) IS NOT COALESCE(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.smtp_starttls'), 0)
+                     OR COALESCE(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.auth_type'), 'password') IS NOT COALESCE(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.auth_type'), 'password')
+                     OR COALESCE(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.oauth_client_id'), '') IS NOT COALESCE(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.oauth_client_id'), '')
+                     OR COALESCE(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.oauth_token_url'), '') IS NOT COALESCE(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.oauth_token_url'), '')
+                     OR COALESCE(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.oauth_scope'), '') IS NOT COALESCE(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.oauth_scope'), '')
+                     OR COALESCE(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.proxy.mode'), 'global') IS NOT COALESCE(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.proxy.mode'), 'global')
+                     OR NULLIF(lower(trim(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.cert_pin'))), '') IS NOT NULLIF(lower(trim(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.cert_pin'))), '')
+                     OR NULLIF(lower(trim(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.smtp_cert_pin'))), '') IS NOT NULLIF(lower(trim(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.smtp_cert_pin'))), ''));
+             END;
+
+-- trigger sync_carddav_accounts_delete
+CREATE TRIGGER sync_carddav_accounts_delete AFTER DELETE ON carddav_accounts
+             WHEN (SELECT applying FROM sync_state) = 0 AND ((1) AND (OLD.google = 0))
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) VALUES ('carddav_accounts', OLD.id, 1);
+             END;
+
+-- trigger sync_carddav_accounts_insert
+CREATE TRIGGER sync_carddav_accounts_insert AFTER INSERT ON carddav_accounts
+             WHEN (SELECT applying FROM sync_state) = 0 AND ((1) AND (NEW.google = 0))
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) VALUES ('carddav_accounts', NEW.id, 0);
+             END;
+
+-- trigger sync_carddav_accounts_update
+CREATE TRIGGER sync_carddav_accounts_update AFTER UPDATE OF id, google, server, username ON carddav_accounts
+             WHEN (SELECT applying FROM sync_state) = 0 AND (
+                 (((1) AND (OLD.google = 0)) AND (NOT ((1) AND (NEW.google = 0)) OR OLD.id IS NOT NEW.id))
+                 OR (((1) AND (NEW.google = 0)) AND (NOT ((1) AND (OLD.google = 0)) OR OLD.id IS NOT NEW.id OR OLD.server IS NOT NEW.server
+                     OR OLD.username IS NOT NEW.username))
+             )
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'carddav_accounts', OLD.id, 1
+                 WHERE ((1) AND (OLD.google = 0)) AND (NOT ((1) AND (NEW.google = 0)) OR OLD.id IS NOT NEW.id);
+                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'carddav_accounts', NEW.id, 0
+                 WHERE ((1) AND (NEW.google = 0)) AND (NOT ((1) AND (OLD.google = 0)) OR OLD.id IS NOT NEW.id OR OLD.server IS NOT NEW.server
+                     OR OLD.username IS NOT NEW.username);
+             END;
+
+-- trigger sync_carddav_books_delete
+CREATE TRIGGER sync_carddav_books_delete AFTER DELETE ON carddav_books
+             WHEN (SELECT applying FROM sync_state) = 0 AND ((1) AND (EXISTS (SELECT 1 FROM carddav_accounts AS a WHERE a.id = OLD.account AND a.google = 0)))
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) VALUES ('carddav_books', OLD.id, 1);
+             END;
+
+-- trigger sync_carddav_books_insert
+CREATE TRIGGER sync_carddav_books_insert AFTER INSERT ON carddav_books
+             WHEN (SELECT applying FROM sync_state) = 0 AND ((1) AND (EXISTS (SELECT 1 FROM carddav_accounts AS a WHERE a.id = NEW.account AND a.google = 0)))
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) VALUES ('carddav_books', NEW.id, 0);
+             END;
+
+-- trigger sync_carddav_books_update
+CREATE TRIGGER sync_carddav_books_update AFTER UPDATE OF id, account, url, enabled ON carddav_books
+             WHEN (SELECT applying FROM sync_state) = 0 AND (
+                 (((1) AND (EXISTS (SELECT 1 FROM carddav_accounts AS a WHERE a.id = OLD.account AND a.google = 0))) AND (NOT ((1) AND (EXISTS (SELECT 1 FROM carddav_accounts AS a WHERE a.id = NEW.account AND a.google = 0))) OR OLD.id IS NOT NEW.id))
+                 OR (((1) AND (EXISTS (SELECT 1 FROM carddav_accounts AS a WHERE a.id = NEW.account AND a.google = 0))) AND (NOT ((1) AND (EXISTS (SELECT 1 FROM carddav_accounts AS a WHERE a.id = OLD.account AND a.google = 0))) OR OLD.id IS NOT NEW.id OR OLD.account IS NOT NEW.account
+                     OR OLD.url IS NOT NEW.url
+                     OR OLD.enabled IS NOT NEW.enabled))
+             )
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'carddav_books', OLD.id, 1
+                 WHERE ((1) AND (EXISTS (SELECT 1 FROM carddav_accounts AS a WHERE a.id = OLD.account AND a.google = 0))) AND (NOT ((1) AND (EXISTS (SELECT 1 FROM carddav_accounts AS a WHERE a.id = NEW.account AND a.google = 0))) OR OLD.id IS NOT NEW.id);
+                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'carddav_books', NEW.id, 0
+                 WHERE ((1) AND (EXISTS (SELECT 1 FROM carddav_accounts AS a WHERE a.id = NEW.account AND a.google = 0))) AND (NOT ((1) AND (EXISTS (SELECT 1 FROM carddav_accounts AS a WHERE a.id = OLD.account AND a.google = 0))) OR OLD.id IS NOT NEW.id OR OLD.account IS NOT NEW.account
+                     OR OLD.url IS NOT NEW.url
+                     OR OLD.enabled IS NOT NEW.enabled);
+             END;
+
+-- trigger sync_dav_accounts_delete
+CREATE TRIGGER sync_dav_accounts_delete AFTER DELETE ON dav_accounts
+             WHEN (SELECT applying FROM sync_state) = 0 AND ((1) AND (COALESCE(json_extract(CASE WHEN json_valid(OLD.json) THEN OLD.json END, '$.google'), 0) = 0))
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) VALUES ('dav_accounts', OLD.id, 1);
+             END;
+
+-- trigger sync_dav_accounts_insert
+CREATE TRIGGER sync_dav_accounts_insert AFTER INSERT ON dav_accounts
+             WHEN (SELECT applying FROM sync_state) = 0 AND ((1) AND (COALESCE(json_extract(CASE WHEN json_valid(NEW.json) THEN NEW.json END, '$.google'), 0) = 0))
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) VALUES ('dav_accounts', NEW.id, 0);
+             END;
+
+-- trigger sync_dav_accounts_update
+CREATE TRIGGER sync_dav_accounts_update AFTER UPDATE OF id, json, server_url, username, display_name ON dav_accounts
+             WHEN (SELECT applying FROM sync_state) = 0 AND (
+                 (((1) AND (COALESCE(json_extract(CASE WHEN json_valid(OLD.json) THEN OLD.json END, '$.google'), 0) = 0)) AND (NOT ((1) AND (COALESCE(json_extract(CASE WHEN json_valid(NEW.json) THEN NEW.json END, '$.google'), 0) = 0)) OR OLD.id IS NOT NEW.id))
+                 OR (((1) AND (COALESCE(json_extract(CASE WHEN json_valid(NEW.json) THEN NEW.json END, '$.google'), 0) = 0)) AND (NOT ((1) AND (COALESCE(json_extract(CASE WHEN json_valid(OLD.json) THEN OLD.json END, '$.google'), 0) = 0)) OR OLD.id IS NOT NEW.id OR OLD.server_url IS NOT NEW.server_url
+                     OR OLD.username IS NOT NEW.username
+                     OR OLD.display_name IS NOT NEW.display_name
+                     OR json_extract(CASE WHEN json_valid(OLD.json) THEN OLD.json END, '$.sync_interval') IS NOT json_extract(CASE WHEN json_valid(NEW.json) THEN NEW.json END, '$.sync_interval')))
+             )
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'dav_accounts', OLD.id, 1
+                 WHERE ((1) AND (COALESCE(json_extract(CASE WHEN json_valid(OLD.json) THEN OLD.json END, '$.google'), 0) = 0)) AND (NOT ((1) AND (COALESCE(json_extract(CASE WHEN json_valid(NEW.json) THEN NEW.json END, '$.google'), 0) = 0)) OR OLD.id IS NOT NEW.id);
+                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'dav_accounts', NEW.id, 0
+                 WHERE ((1) AND (COALESCE(json_extract(CASE WHEN json_valid(NEW.json) THEN NEW.json END, '$.google'), 0) = 0)) AND (NOT ((1) AND (COALESCE(json_extract(CASE WHEN json_valid(OLD.json) THEN OLD.json END, '$.google'), 0) = 0)) OR OLD.id IS NOT NEW.id OR OLD.server_url IS NOT NEW.server_url
+                     OR OLD.username IS NOT NEW.username
+                     OR OLD.display_name IS NOT NEW.display_name
+                     OR json_extract(CASE WHEN json_valid(OLD.json) THEN OLD.json END, '$.sync_interval') IS NOT json_extract(CASE WHEN json_valid(NEW.json) THEN NEW.json END, '$.sync_interval'));
+             END;
+
+-- trigger sync_dav_calendars_delete
+CREATE TRIGGER sync_dav_calendars_delete AFTER DELETE ON dav_calendars
+             WHEN (SELECT applying FROM sync_state) = 0 AND ((1) AND (EXISTS (SELECT 1 FROM dav_accounts AS a WHERE a.id = OLD.account
+             AND COALESCE(json_extract(a.json, '$.google'), 0) = 0)))
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) VALUES ('dav_calendars', OLD.id, 1);
+             END;
+
+-- trigger sync_dav_calendars_insert
+CREATE TRIGGER sync_dav_calendars_insert AFTER INSERT ON dav_calendars
+             WHEN (SELECT applying FROM sync_state) = 0 AND ((1) AND (EXISTS (SELECT 1 FROM dav_accounts AS a WHERE a.id = NEW.account
+             AND COALESCE(json_extract(a.json, '$.google'), 0) = 0)))
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) VALUES ('dav_calendars', NEW.id, 0);
+             END;
+
+-- trigger sync_dav_calendars_update
+CREATE TRIGGER sync_dav_calendars_update AFTER UPDATE OF id, account, url, enabled, json ON dav_calendars
+             WHEN (SELECT applying FROM sync_state) = 0 AND (
+                 (((1) AND (EXISTS (SELECT 1 FROM dav_accounts AS a WHERE a.id = OLD.account
+             AND COALESCE(json_extract(a.json, '$.google'), 0) = 0))) AND (NOT ((1) AND (EXISTS (SELECT 1 FROM dav_accounts AS a WHERE a.id = NEW.account
+             AND COALESCE(json_extract(a.json, '$.google'), 0) = 0))) OR OLD.id IS NOT NEW.id))
+                 OR (((1) AND (EXISTS (SELECT 1 FROM dav_accounts AS a WHERE a.id = NEW.account
+             AND COALESCE(json_extract(a.json, '$.google'), 0) = 0))) AND (NOT ((1) AND (EXISTS (SELECT 1 FROM dav_accounts AS a WHERE a.id = OLD.account
+             AND COALESCE(json_extract(a.json, '$.google'), 0) = 0))) OR OLD.id IS NOT NEW.id OR OLD.account IS NOT NEW.account
+                     OR OLD.url IS NOT NEW.url
+                     OR OLD.enabled IS NOT NEW.enabled
+                     OR json_extract(CASE WHEN json_valid(OLD.json) THEN OLD.json END, '$.tasks_enabled') IS NOT json_extract(CASE WHEN json_valid(NEW.json) THEN NEW.json END, '$.tasks_enabled')
+                     OR json_extract(CASE WHEN json_valid(OLD.json) THEN OLD.json END, '$.local_color') IS NOT json_extract(CASE WHEN json_valid(NEW.json) THEN NEW.json END, '$.local_color')))
+             )
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'dav_calendars', OLD.id, 1
+                 WHERE ((1) AND (EXISTS (SELECT 1 FROM dav_accounts AS a WHERE a.id = OLD.account
+             AND COALESCE(json_extract(a.json, '$.google'), 0) = 0))) AND (NOT ((1) AND (EXISTS (SELECT 1 FROM dav_accounts AS a WHERE a.id = NEW.account
+             AND COALESCE(json_extract(a.json, '$.google'), 0) = 0))) OR OLD.id IS NOT NEW.id);
+                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'dav_calendars', NEW.id, 0
+                 WHERE ((1) AND (EXISTS (SELECT 1 FROM dav_accounts AS a WHERE a.id = NEW.account
+             AND COALESCE(json_extract(a.json, '$.google'), 0) = 0))) AND (NOT ((1) AND (EXISTS (SELECT 1 FROM dav_accounts AS a WHERE a.id = OLD.account
+             AND COALESCE(json_extract(a.json, '$.google'), 0) = 0))) OR OLD.id IS NOT NEW.id OR OLD.account IS NOT NEW.account
+                     OR OLD.url IS NOT NEW.url
+                     OR OLD.enabled IS NOT NEW.enabled
+                     OR json_extract(CASE WHEN json_valid(OLD.json) THEN OLD.json END, '$.tasks_enabled') IS NOT json_extract(CASE WHEN json_valid(NEW.json) THEN NEW.json END, '$.tasks_enabled')
+                     OR json_extract(CASE WHEN json_valid(OLD.json) THEN OLD.json END, '$.local_color') IS NOT json_extract(CASE WHEN json_valid(NEW.json) THEN NEW.json END, '$.local_color'));
+             END;
+
+-- trigger sync_events_delete
+CREATE TRIGGER sync_events_delete AFTER DELETE ON events
+             WHEN (SELECT applying FROM sync_state) = 0 AND ((1) AND (OLD.calendar = '' AND OLD.invite_uid = ''))
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) VALUES ('events', OLD.id, 1);
+             END;
+
+-- trigger sync_events_insert
+CREATE TRIGGER sync_events_insert AFTER INSERT ON events
+             WHEN (SELECT applying FROM sync_state) = 0 AND ((1) AND (NEW.calendar = '' AND NEW.invite_uid = ''))
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) VALUES ('events', NEW.id, 0);
+             END;
+
+-- trigger sync_events_update
+CREATE TRIGGER sync_events_update AFTER UPDATE OF id, calendar, invite_uid, title, notes, location, start_at, end_at, all_day, recurring, rrule, tzid, account, thread_id, message_id, recurrence_id, response, ics, alerts ON events
+             WHEN (SELECT applying FROM sync_state) = 0 AND (
+                 (((1) AND (OLD.calendar = '' AND OLD.invite_uid = '')) AND (NOT ((1) AND (NEW.calendar = '' AND NEW.invite_uid = '')) OR OLD.id IS NOT NEW.id))
+                 OR (((1) AND (NEW.calendar = '' AND NEW.invite_uid = '')) AND (NOT ((1) AND (OLD.calendar = '' AND OLD.invite_uid = '')) OR OLD.id IS NOT NEW.id OR OLD.title IS NOT NEW.title
+                     OR OLD.notes IS NOT NEW.notes
+                     OR OLD.location IS NOT NEW.location
+                     OR OLD.start_at IS NOT NEW.start_at
+                     OR OLD.end_at IS NOT NEW.end_at
+                     OR OLD.all_day IS NOT NEW.all_day
+                     OR OLD.recurring IS NOT NEW.recurring
+                     OR OLD.rrule IS NOT NEW.rrule
+                     OR OLD.tzid IS NOT NEW.tzid
+                     OR OLD.account IS NOT NEW.account
+                     OR OLD.thread_id IS NOT NEW.thread_id
+                     OR OLD.message_id IS NOT NEW.message_id
+                     OR OLD.recurrence_id IS NOT NEW.recurrence_id
+                     OR OLD.response IS NOT NEW.response
+                     OR OLD.ics IS NOT NEW.ics
+                     OR OLD.alerts IS NOT NEW.alerts))
+             )
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'events', OLD.id, 1
+                 WHERE ((1) AND (OLD.calendar = '' AND OLD.invite_uid = '')) AND (NOT ((1) AND (NEW.calendar = '' AND NEW.invite_uid = '')) OR OLD.id IS NOT NEW.id);
+                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'events', NEW.id, 0
+                 WHERE ((1) AND (NEW.calendar = '' AND NEW.invite_uid = '')) AND (NOT ((1) AND (OLD.calendar = '' AND OLD.invite_uid = '')) OR OLD.id IS NOT NEW.id OR OLD.title IS NOT NEW.title
+                     OR OLD.notes IS NOT NEW.notes
+                     OR OLD.location IS NOT NEW.location
+                     OR OLD.start_at IS NOT NEW.start_at
+                     OR OLD.end_at IS NOT NEW.end_at
+                     OR OLD.all_day IS NOT NEW.all_day
+                     OR OLD.recurring IS NOT NEW.recurring
+                     OR OLD.rrule IS NOT NEW.rrule
+                     OR OLD.tzid IS NOT NEW.tzid
+                     OR OLD.account IS NOT NEW.account
+                     OR OLD.thread_id IS NOT NEW.thread_id
+                     OR OLD.message_id IS NOT NEW.message_id
+                     OR OLD.recurrence_id IS NOT NEW.recurrence_id
+                     OR OLD.response IS NOT NEW.response
+                     OR OLD.ics IS NOT NEW.ics
+                     OR OLD.alerts IS NOT NEW.alerts);
+             END;
+
+-- trigger sync_openpgp_accounts_delete
+CREATE TRIGGER sync_openpgp_accounts_delete AFTER DELETE ON openpgp_accounts
+             WHEN (SELECT applying FROM sync_state) = 0 AND ((1) AND (NOT EXISTS (SELECT 1 FROM accounts AS a
+        WHERE a.id = OLD.account_id AND a.engine = 'local')))
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) VALUES ('openpgp_accounts', OLD.account_id, 1);
+             END;
+
+-- trigger sync_openpgp_accounts_insert
+CREATE TRIGGER sync_openpgp_accounts_insert AFTER INSERT ON openpgp_accounts
+             WHEN (SELECT applying FROM sync_state) = 0 AND ((1) AND (NOT EXISTS (SELECT 1 FROM accounts AS a
+        WHERE a.id = NEW.account_id AND a.engine = 'local')))
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) VALUES ('openpgp_accounts', NEW.account_id, 0);
+             END;
+
+-- trigger sync_openpgp_accounts_update
+CREATE TRIGGER sync_openpgp_accounts_update AFTER UPDATE OF account_id, enabled ON openpgp_accounts
+             WHEN (SELECT applying FROM sync_state) = 0 AND (
+                 (((1) AND (NOT EXISTS (SELECT 1 FROM accounts AS a
+        WHERE a.id = OLD.account_id AND a.engine = 'local'))) AND (NOT ((1) AND (NOT EXISTS (SELECT 1 FROM accounts AS a
+        WHERE a.id = NEW.account_id AND a.engine = 'local'))) OR OLD.account_id IS NOT NEW.account_id))
+                 OR (((1) AND (NOT EXISTS (SELECT 1 FROM accounts AS a
+        WHERE a.id = NEW.account_id AND a.engine = 'local'))) AND (NOT ((1) AND (NOT EXISTS (SELECT 1 FROM accounts AS a
+        WHERE a.id = OLD.account_id AND a.engine = 'local'))) OR OLD.account_id IS NOT NEW.account_id OR OLD.enabled IS NOT NEW.enabled))
+             )
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'openpgp_accounts', OLD.account_id, 1
+                 WHERE ((1) AND (NOT EXISTS (SELECT 1 FROM accounts AS a
+        WHERE a.id = OLD.account_id AND a.engine = 'local'))) AND (NOT ((1) AND (NOT EXISTS (SELECT 1 FROM accounts AS a
+        WHERE a.id = NEW.account_id AND a.engine = 'local'))) OR OLD.account_id IS NOT NEW.account_id);
+                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'openpgp_accounts', NEW.account_id, 0
+                 WHERE ((1) AND (NOT EXISTS (SELECT 1 FROM accounts AS a
+        WHERE a.id = NEW.account_id AND a.engine = 'local'))) AND (NOT ((1) AND (NOT EXISTS (SELECT 1 FROM accounts AS a
+        WHERE a.id = OLD.account_id AND a.engine = 'local'))) OR OLD.account_id IS NOT NEW.account_id OR OLD.enabled IS NOT NEW.enabled);
+             END;
+
+-- trigger sync_openpgp_own_keys_delete
+CREATE TRIGGER sync_openpgp_own_keys_delete AFTER DELETE ON openpgp_own_keys
+             WHEN (SELECT applying FROM sync_state) = 0 AND ((1) AND (NOT EXISTS (SELECT 1 FROM accounts AS a
+        WHERE a.id = OLD.account_id AND a.engine = 'local')))
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) VALUES ('openpgp_own_keys', OLD.fingerprint, 1);
+             END;
+
+-- trigger sync_openpgp_own_keys_insert
+CREATE TRIGGER sync_openpgp_own_keys_insert AFTER INSERT ON openpgp_own_keys
+             WHEN (SELECT applying FROM sync_state) = 0 AND ((1) AND (NOT EXISTS (SELECT 1 FROM accounts AS a
+        WHERE a.id = NEW.account_id AND a.engine = 'local')))
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) VALUES ('openpgp_own_keys', NEW.fingerprint, 0);
+             END;
+
+-- trigger sync_openpgp_own_keys_update
+CREATE TRIGGER sync_openpgp_own_keys_update AFTER UPDATE OF fingerprint, account_id, secret_key, is_default, added_at ON openpgp_own_keys
+             WHEN (SELECT applying FROM sync_state) = 0 AND (
+                 (((1) AND (NOT EXISTS (SELECT 1 FROM accounts AS a
+        WHERE a.id = OLD.account_id AND a.engine = 'local'))) AND (NOT ((1) AND (NOT EXISTS (SELECT 1 FROM accounts AS a
+        WHERE a.id = NEW.account_id AND a.engine = 'local'))) OR OLD.fingerprint IS NOT NEW.fingerprint))
+                 OR (((1) AND (NOT EXISTS (SELECT 1 FROM accounts AS a
+        WHERE a.id = NEW.account_id AND a.engine = 'local'))) AND (NOT ((1) AND (NOT EXISTS (SELECT 1 FROM accounts AS a
+        WHERE a.id = OLD.account_id AND a.engine = 'local'))) OR OLD.fingerprint IS NOT NEW.fingerprint OR OLD.account_id IS NOT NEW.account_id
+                     OR OLD.secret_key IS NOT NEW.secret_key
+                     OR OLD.is_default IS NOT NEW.is_default
+                     OR OLD.added_at IS NOT NEW.added_at))
+             )
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'openpgp_own_keys', OLD.fingerprint, 1
+                 WHERE ((1) AND (NOT EXISTS (SELECT 1 FROM accounts AS a
+        WHERE a.id = OLD.account_id AND a.engine = 'local'))) AND (NOT ((1) AND (NOT EXISTS (SELECT 1 FROM accounts AS a
+        WHERE a.id = NEW.account_id AND a.engine = 'local'))) OR OLD.fingerprint IS NOT NEW.fingerprint);
+                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'openpgp_own_keys', NEW.fingerprint, 0
+                 WHERE ((1) AND (NOT EXISTS (SELECT 1 FROM accounts AS a
+        WHERE a.id = NEW.account_id AND a.engine = 'local'))) AND (NOT ((1) AND (NOT EXISTS (SELECT 1 FROM accounts AS a
+        WHERE a.id = OLD.account_id AND a.engine = 'local'))) OR OLD.fingerprint IS NOT NEW.fingerprint OR OLD.account_id IS NOT NEW.account_id
+                     OR OLD.secret_key IS NOT NEW.secret_key
+                     OR OLD.is_default IS NOT NEW.is_default
+                     OR OLD.added_at IS NOT NEW.added_at);
+             END;
+
+-- trigger sync_openpgp_peer_keys_delete
+CREATE TRIGGER sync_openpgp_peer_keys_delete AFTER DELETE ON openpgp_peer_keys
+             WHEN (SELECT applying FROM sync_state) = 0 AND (1)
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) VALUES ('openpgp_peer_keys', json_array(OLD.addr, OLD.fingerprint), 1);
+             END;
+
+-- trigger sync_openpgp_peer_keys_insert
+CREATE TRIGGER sync_openpgp_peer_keys_insert AFTER INSERT ON openpgp_peer_keys
+             WHEN (SELECT applying FROM sync_state) = 0 AND (1)
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) VALUES ('openpgp_peer_keys', json_array(NEW.addr, NEW.fingerprint), 0);
+             END;
+
+-- trigger sync_openpgp_peer_keys_update
+CREATE TRIGGER sync_openpgp_peer_keys_update AFTER UPDATE OF addr, fingerprint, public_key ON openpgp_peer_keys
+             WHEN (SELECT applying FROM sync_state) = 0 AND (
+                 ((1) AND (NOT (1) OR json_array(OLD.addr, OLD.fingerprint) IS NOT json_array(NEW.addr, NEW.fingerprint)))
+                 OR ((1) AND (NOT (1) OR json_array(OLD.addr, OLD.fingerprint) IS NOT json_array(NEW.addr, NEW.fingerprint) OR OLD.public_key IS NOT NEW.public_key))
+             )
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'openpgp_peer_keys', json_array(OLD.addr, OLD.fingerprint), 1
+                 WHERE (1) AND (NOT (1) OR json_array(OLD.addr, OLD.fingerprint) IS NOT json_array(NEW.addr, NEW.fingerprint));
+                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'openpgp_peer_keys', json_array(NEW.addr, NEW.fingerprint), 0
+                 WHERE (1) AND (NOT (1) OR json_array(OLD.addr, OLD.fingerprint) IS NOT json_array(NEW.addr, NEW.fingerprint) OR OLD.public_key IS NOT NEW.public_key);
+             END;
+
+-- trigger sync_openpgp_peer_keys_verified_delete
+CREATE TRIGGER sync_openpgp_peer_keys_verified_delete AFTER DELETE ON openpgp_peer_keys
+             WHEN (SELECT applying FROM sync_state) = 0 AND (1)
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) VALUES ('openpgp_peer_keys.verified', json_array(OLD.addr, OLD.fingerprint), 1);
+             END;
+
+-- trigger sync_openpgp_peer_keys_verified_insert
+CREATE TRIGGER sync_openpgp_peer_keys_verified_insert AFTER INSERT ON openpgp_peer_keys
+             WHEN (SELECT applying FROM sync_state) = 0 AND (1)
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) VALUES ('openpgp_peer_keys.verified', json_array(NEW.addr, NEW.fingerprint), 0);
+             END;
+
+-- trigger sync_openpgp_peer_keys_verified_update
+CREATE TRIGGER sync_openpgp_peer_keys_verified_update AFTER UPDATE OF addr, fingerprint, verified ON openpgp_peer_keys
+             WHEN (SELECT applying FROM sync_state) = 0 AND (
+                 ((1) AND (NOT (1) OR json_array(OLD.addr, OLD.fingerprint) IS NOT json_array(NEW.addr, NEW.fingerprint)))
+                 OR ((1) AND (NOT (1) OR json_array(OLD.addr, OLD.fingerprint) IS NOT json_array(NEW.addr, NEW.fingerprint) OR OLD.verified IS NOT NEW.verified))
+             )
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'openpgp_peer_keys.verified', json_array(OLD.addr, OLD.fingerprint), 1
+                 WHERE (1) AND (NOT (1) OR json_array(OLD.addr, OLD.fingerprint) IS NOT json_array(NEW.addr, NEW.fingerprint));
+                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'openpgp_peer_keys.verified', json_array(NEW.addr, NEW.fingerprint), 0
+                 WHERE (1) AND (NOT (1) OR json_array(OLD.addr, OLD.fingerprint) IS NOT json_array(NEW.addr, NEW.fingerprint) OR OLD.verified IS NOT NEW.verified);
+             END;
+
+-- trigger sync_openpgp_sign_plain_delete
+CREATE TRIGGER sync_openpgp_sign_plain_delete AFTER DELETE ON openpgp_sign_plain
+             WHEN (SELECT applying FROM sync_state) = 0 AND ((1) AND (NOT EXISTS (SELECT 1 FROM accounts AS a
+        WHERE a.id = OLD.account_id AND a.engine = 'local')))
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) VALUES ('openpgp_sign_plain', OLD.account_id, 1);
+             END;
+
+-- trigger sync_openpgp_sign_plain_insert
+CREATE TRIGGER sync_openpgp_sign_plain_insert AFTER INSERT ON openpgp_sign_plain
+             WHEN (SELECT applying FROM sync_state) = 0 AND ((1) AND (NOT EXISTS (SELECT 1 FROM accounts AS a
+        WHERE a.id = NEW.account_id AND a.engine = 'local')))
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) VALUES ('openpgp_sign_plain', NEW.account_id, 0);
+             END;
+
+-- trigger sync_openpgp_sign_plain_update
+CREATE TRIGGER sync_openpgp_sign_plain_update AFTER UPDATE OF account_id ON openpgp_sign_plain
+             WHEN (SELECT applying FROM sync_state) = 0 AND (
+                 (((1) AND (NOT EXISTS (SELECT 1 FROM accounts AS a
+        WHERE a.id = OLD.account_id AND a.engine = 'local'))) AND (NOT ((1) AND (NOT EXISTS (SELECT 1 FROM accounts AS a
+        WHERE a.id = NEW.account_id AND a.engine = 'local'))) OR OLD.account_id IS NOT NEW.account_id))
+                 OR (((1) AND (NOT EXISTS (SELECT 1 FROM accounts AS a
+        WHERE a.id = NEW.account_id AND a.engine = 'local'))) AND (NOT ((1) AND (NOT EXISTS (SELECT 1 FROM accounts AS a
+        WHERE a.id = OLD.account_id AND a.engine = 'local'))) OR OLD.account_id IS NOT NEW.account_id))
+             )
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'openpgp_sign_plain', OLD.account_id, 1
+                 WHERE ((1) AND (NOT EXISTS (SELECT 1 FROM accounts AS a
+        WHERE a.id = OLD.account_id AND a.engine = 'local'))) AND (NOT ((1) AND (NOT EXISTS (SELECT 1 FROM accounts AS a
+        WHERE a.id = NEW.account_id AND a.engine = 'local'))) OR OLD.account_id IS NOT NEW.account_id);
+                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'openpgp_sign_plain', NEW.account_id, 0
+                 WHERE ((1) AND (NOT EXISTS (SELECT 1 FROM accounts AS a
+        WHERE a.id = NEW.account_id AND a.engine = 'local'))) AND (NOT ((1) AND (NOT EXISTS (SELECT 1 FROM accounts AS a
+        WHERE a.id = OLD.account_id AND a.engine = 'local'))) OR OLD.account_id IS NOT NEW.account_id);
+             END;
+
+-- trigger sync_settings_delete
+CREATE TRIGGER sync_settings_delete AFTER DELETE ON settings
+             WHEN (SELECT applying FROM sync_state) = 0 AND (1)
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) VALUES ('settings', OLD.key, 1);
+             END;
+
+-- trigger sync_settings_insert
+CREATE TRIGGER sync_settings_insert AFTER INSERT ON settings
+             WHEN (SELECT applying FROM sync_state) = 0 AND (1)
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) VALUES ('settings', NEW.key, 0);
+             END;
+
+-- trigger sync_settings_proxy_password_delete
+CREATE TRIGGER sync_settings_proxy_password_delete AFTER DELETE ON settings
+             WHEN (SELECT applying FROM sync_state) = 0 AND (((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(OLD.value) THEN OLD.value END, '$.password')) = 'text' THEN json_extract(CASE WHEN json_valid(OLD.value) THEN OLD.value END, '$.password') END, '') IS NOT NULL)) AND (OLD.key = 'proxy'))
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) VALUES ('settings.proxy_password', OLD.key, 1);
+             END;
+
+-- trigger sync_settings_proxy_password_insert
+CREATE TRIGGER sync_settings_proxy_password_insert AFTER INSERT ON settings
+             WHEN (SELECT applying FROM sync_state) = 0 AND (((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(NEW.value) THEN NEW.value END, '$.password')) = 'text' THEN json_extract(CASE WHEN json_valid(NEW.value) THEN NEW.value END, '$.password') END, '') IS NOT NULL)) AND (NEW.key = 'proxy'))
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) VALUES ('settings.proxy_password', NEW.key, 0);
+             END;
+
+-- trigger sync_settings_proxy_password_update
+CREATE TRIGGER sync_settings_proxy_password_update AFTER UPDATE OF key, value ON settings
+             WHEN (SELECT applying FROM sync_state) = 0 AND (
+                 ((((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(OLD.value) THEN OLD.value END, '$.password')) = 'text' THEN json_extract(CASE WHEN json_valid(OLD.value) THEN OLD.value END, '$.password') END, '') IS NOT NULL)) AND (OLD.key = 'proxy')) AND (NOT (((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(NEW.value) THEN NEW.value END, '$.password')) = 'text' THEN json_extract(CASE WHEN json_valid(NEW.value) THEN NEW.value END, '$.password') END, '') IS NOT NULL)) AND (NEW.key = 'proxy')) OR OLD.key IS NOT NEW.key))
+                 OR ((((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(NEW.value) THEN NEW.value END, '$.password')) = 'text' THEN json_extract(CASE WHEN json_valid(NEW.value) THEN NEW.value END, '$.password') END, '') IS NOT NULL)) AND (NEW.key = 'proxy')) AND (NOT (((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(OLD.value) THEN OLD.value END, '$.password')) = 'text' THEN json_extract(CASE WHEN json_valid(OLD.value) THEN OLD.value END, '$.password') END, '') IS NOT NULL)) AND (OLD.key = 'proxy')) OR OLD.key IS NOT NEW.key OR NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(OLD.value) THEN OLD.value END, '$.password')) = 'text' THEN json_extract(CASE WHEN json_valid(OLD.value) THEN OLD.value END, '$.password') END, '') IS NOT NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(NEW.value) THEN NEW.value END, '$.password')) = 'text' THEN json_extract(CASE WHEN json_valid(NEW.value) THEN NEW.value END, '$.password') END, '')))
+             )
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'settings.proxy_password', OLD.key, 1
+                 WHERE (((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(OLD.value) THEN OLD.value END, '$.password')) = 'text' THEN json_extract(CASE WHEN json_valid(OLD.value) THEN OLD.value END, '$.password') END, '') IS NOT NULL)) AND (OLD.key = 'proxy')) AND (NOT (((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(NEW.value) THEN NEW.value END, '$.password')) = 'text' THEN json_extract(CASE WHEN json_valid(NEW.value) THEN NEW.value END, '$.password') END, '') IS NOT NULL)) AND (NEW.key = 'proxy')) OR OLD.key IS NOT NEW.key);
+                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'settings.proxy_password', NEW.key, 0
+                 WHERE (((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(NEW.value) THEN NEW.value END, '$.password')) = 'text' THEN json_extract(CASE WHEN json_valid(NEW.value) THEN NEW.value END, '$.password') END, '') IS NOT NULL)) AND (NEW.key = 'proxy')) AND (NOT (((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(OLD.value) THEN OLD.value END, '$.password')) = 'text' THEN json_extract(CASE WHEN json_valid(OLD.value) THEN OLD.value END, '$.password') END, '') IS NOT NULL)) AND (OLD.key = 'proxy')) OR OLD.key IS NOT NEW.key OR NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(OLD.value) THEN OLD.value END, '$.password')) = 'text' THEN json_extract(CASE WHEN json_valid(OLD.value) THEN OLD.value END, '$.password') END, '') IS NOT NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(NEW.value) THEN NEW.value END, '$.password')) = 'text' THEN json_extract(CASE WHEN json_valid(NEW.value) THEN NEW.value END, '$.password') END, ''));
+             END;
+
+-- trigger sync_settings_update
+CREATE TRIGGER sync_settings_update AFTER UPDATE OF key, value ON settings
+             WHEN (SELECT applying FROM sync_state) = 0 AND (
+                 ((1) AND (NOT (1) OR OLD.key IS NOT NEW.key))
+                 OR ((1) AND (NOT (1) OR OLD.key IS NOT NEW.key OR CASE WHEN OLD.key = 'proxy' THEN json_array(json_extract(CASE WHEN json_valid(OLD.value) THEN OLD.value END, '$.mode'), json_extract(CASE WHEN json_valid(OLD.value) THEN OLD.value END, '$.host'), json_extract(CASE WHEN json_valid(OLD.value) THEN OLD.value END, '$.port'), json_extract(CASE WHEN json_valid(OLD.value) THEN OLD.value END, '$.username'), json_extract(CASE WHEN json_valid(OLD.value) THEN OLD.value END, '$.type')) ELSE OLD.value END IS NOT CASE WHEN NEW.key = 'proxy' THEN json_array(json_extract(CASE WHEN json_valid(NEW.value) THEN NEW.value END, '$.mode'), json_extract(CASE WHEN json_valid(NEW.value) THEN NEW.value END, '$.host'), json_extract(CASE WHEN json_valid(NEW.value) THEN NEW.value END, '$.port'), json_extract(CASE WHEN json_valid(NEW.value) THEN NEW.value END, '$.username'), json_extract(CASE WHEN json_valid(NEW.value) THEN NEW.value END, '$.type')) ELSE NEW.value END))
+             )
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'settings', OLD.key, 1
+                 WHERE (1) AND (NOT (1) OR OLD.key IS NOT NEW.key);
+                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'settings', NEW.key, 0
+                 WHERE (1) AND (NOT (1) OR OLD.key IS NOT NEW.key OR CASE WHEN OLD.key = 'proxy' THEN json_array(json_extract(CASE WHEN json_valid(OLD.value) THEN OLD.value END, '$.mode'), json_extract(CASE WHEN json_valid(OLD.value) THEN OLD.value END, '$.host'), json_extract(CASE WHEN json_valid(OLD.value) THEN OLD.value END, '$.port'), json_extract(CASE WHEN json_valid(OLD.value) THEN OLD.value END, '$.username'), json_extract(CASE WHEN json_valid(OLD.value) THEN OLD.value END, '$.type')) ELSE OLD.value END IS NOT CASE WHEN NEW.key = 'proxy' THEN json_array(json_extract(CASE WHEN json_valid(NEW.value) THEN NEW.value END, '$.mode'), json_extract(CASE WHEN json_valid(NEW.value) THEN NEW.value END, '$.host'), json_extract(CASE WHEN json_valid(NEW.value) THEN NEW.value END, '$.port'), json_extract(CASE WHEN json_valid(NEW.value) THEN NEW.value END, '$.username'), json_extract(CASE WHEN json_valid(NEW.value) THEN NEW.value END, '$.type')) ELSE NEW.value END);
+             END;
+
+-- trigger sync_subscriptions_delete
+CREATE TRIGGER sync_subscriptions_delete AFTER DELETE ON subscriptions
+             WHEN (SELECT applying FROM sync_state) = 0 AND (1)
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) VALUES ('subscriptions', OLD.id, 1);
+             END;
+
+-- trigger sync_subscriptions_insert
+CREATE TRIGGER sync_subscriptions_insert AFTER INSERT ON subscriptions
+             WHEN (SELECT applying FROM sync_state) = 0 AND (1)
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) VALUES ('subscriptions', NEW.id, 0);
+             END;
+
+-- trigger sync_subscriptions_update
+CREATE TRIGGER sync_subscriptions_update AFTER UPDATE OF id, account, url, title, enabled ON subscriptions
+             WHEN (SELECT applying FROM sync_state) = 0 AND (
+                 ((1) AND (NOT (1) OR OLD.id IS NOT NEW.id))
+                 OR ((1) AND (NOT (1) OR OLD.id IS NOT NEW.id OR OLD.account IS NOT NEW.account
+                     OR OLD.url IS NOT NEW.url
+                     OR OLD.title IS NOT NEW.title
+                     OR OLD.enabled IS NOT NEW.enabled))
+             )
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'subscriptions', OLD.id, 1
+                 WHERE (1) AND (NOT (1) OR OLD.id IS NOT NEW.id);
+                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'subscriptions', NEW.id, 0
+                 WHERE (1) AND (NOT (1) OR OLD.id IS NOT NEW.id OR OLD.account IS NOT NEW.account
+                     OR OLD.url IS NOT NEW.url
+                     OR OLD.title IS NOT NEW.title
+                     OR OLD.enabled IS NOT NEW.enabled);
+             END;
+
+-- trigger sync_task_lists_delete
+CREATE TRIGGER sync_task_lists_delete AFTER DELETE ON task_lists
+             WHEN (SELECT applying FROM sync_state) = 0 AND ((1) AND (instr(OLD.id, 'caldav:') <> 1 AND instr(OLD.id, 'google-tasklist-') <> 1))
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) VALUES ('task_lists', OLD.id, 1);
+             END;
+
+-- trigger sync_task_lists_insert
+CREATE TRIGGER sync_task_lists_insert AFTER INSERT ON task_lists
+             WHEN (SELECT applying FROM sync_state) = 0 AND ((1) AND (instr(NEW.id, 'caldav:') <> 1 AND instr(NEW.id, 'google-tasklist-') <> 1))
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) VALUES ('task_lists', NEW.id, 0);
+             END;
+
+-- trigger sync_task_lists_update
+CREATE TRIGGER sync_task_lists_update AFTER UPDATE OF id, title, sort_order ON task_lists
+             WHEN (SELECT applying FROM sync_state) = 0 AND (
+                 (((1) AND (instr(OLD.id, 'caldav:') <> 1 AND instr(OLD.id, 'google-tasklist-') <> 1)) AND (NOT ((1) AND (instr(NEW.id, 'caldav:') <> 1 AND instr(NEW.id, 'google-tasklist-') <> 1)) OR OLD.id IS NOT NEW.id))
+                 OR (((1) AND (instr(NEW.id, 'caldav:') <> 1 AND instr(NEW.id, 'google-tasklist-') <> 1)) AND (NOT ((1) AND (instr(OLD.id, 'caldav:') <> 1 AND instr(OLD.id, 'google-tasklist-') <> 1)) OR OLD.id IS NOT NEW.id OR OLD.title IS NOT NEW.title
+                     OR OLD.sort_order IS NOT NEW.sort_order))
+             )
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'task_lists', OLD.id, 1
+                 WHERE ((1) AND (instr(OLD.id, 'caldav:') <> 1 AND instr(OLD.id, 'google-tasklist-') <> 1)) AND (NOT ((1) AND (instr(NEW.id, 'caldav:') <> 1 AND instr(NEW.id, 'google-tasklist-') <> 1)) OR OLD.id IS NOT NEW.id);
+                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'task_lists', NEW.id, 0
+                 WHERE ((1) AND (instr(NEW.id, 'caldav:') <> 1 AND instr(NEW.id, 'google-tasklist-') <> 1)) AND (NOT ((1) AND (instr(OLD.id, 'caldav:') <> 1 AND instr(OLD.id, 'google-tasklist-') <> 1)) OR OLD.id IS NOT NEW.id OR OLD.title IS NOT NEW.title
+                     OR OLD.sort_order IS NOT NEW.sort_order);
+             END;
+
+-- trigger sync_tasks_delete
+CREATE TRIGGER sync_tasks_delete AFTER DELETE ON tasks
+             WHEN (SELECT applying FROM sync_state) = 0 AND ((1) AND (instr(OLD.list_id, 'caldav:') <> 1 AND instr(OLD.list_id, 'google-tasklist-') <> 1))
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) VALUES ('tasks', OLD.id, 1);
+             END;
+
+-- trigger sync_tasks_insert
+CREATE TRIGGER sync_tasks_insert AFTER INSERT ON tasks
+             WHEN (SELECT applying FROM sync_state) = 0 AND ((1) AND (instr(NEW.list_id, 'caldav:') <> 1 AND instr(NEW.list_id, 'google-tasklist-') <> 1))
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) VALUES ('tasks', NEW.id, 0);
+             END;
+
+-- trigger sync_tasks_update
+CREATE TRIGGER sync_tasks_update AFTER UPDATE OF id, list_id, title, notes, due_at, completed_at, sort_order, account, thread_id, message_id, json ON tasks
+             WHEN (SELECT applying FROM sync_state) = 0 AND (
+                 (((1) AND (instr(OLD.list_id, 'caldav:') <> 1 AND instr(OLD.list_id, 'google-tasklist-') <> 1)) AND (NOT ((1) AND (instr(NEW.list_id, 'caldav:') <> 1 AND instr(NEW.list_id, 'google-tasklist-') <> 1)) OR OLD.id IS NOT NEW.id))
+                 OR (((1) AND (instr(NEW.list_id, 'caldav:') <> 1 AND instr(NEW.list_id, 'google-tasklist-') <> 1)) AND (NOT ((1) AND (instr(OLD.list_id, 'caldav:') <> 1 AND instr(OLD.list_id, 'google-tasklist-') <> 1)) OR OLD.id IS NOT NEW.id OR OLD.list_id IS NOT NEW.list_id
+                     OR OLD.title IS NOT NEW.title
+                     OR OLD.notes IS NOT NEW.notes
+                     OR OLD.due_at IS NOT NEW.due_at
+                     OR OLD.completed_at IS NOT NEW.completed_at
+                     OR OLD.sort_order IS NOT NEW.sort_order
+                     OR OLD.account IS NOT NEW.account
+                     OR OLD.thread_id IS NOT NEW.thread_id
+                     OR OLD.message_id IS NOT NEW.message_id
+                     OR json_extract(CASE WHEN json_valid(OLD.json) THEN OLD.json END, '$.due_has_time') IS NOT json_extract(CASE WHEN json_valid(NEW.json) THEN NEW.json END, '$.due_has_time')))
+             )
+             BEGIN
+                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'tasks', OLD.id, 1
+                 WHERE ((1) AND (instr(OLD.list_id, 'caldav:') <> 1 AND instr(OLD.list_id, 'google-tasklist-') <> 1)) AND (NOT ((1) AND (instr(NEW.list_id, 'caldav:') <> 1 AND instr(NEW.list_id, 'google-tasklist-') <> 1)) OR OLD.id IS NOT NEW.id);
+                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'tasks', NEW.id, 0
+                 WHERE ((1) AND (instr(NEW.list_id, 'caldav:') <> 1 AND instr(NEW.list_id, 'google-tasklist-') <> 1)) AND (NOT ((1) AND (instr(OLD.list_id, 'caldav:') <> 1 AND instr(OLD.list_id, 'google-tasklist-') <> 1)) OR OLD.id IS NOT NEW.id OR OLD.list_id IS NOT NEW.list_id
+                     OR OLD.title IS NOT NEW.title
+                     OR OLD.notes IS NOT NEW.notes
+                     OR OLD.due_at IS NOT NEW.due_at
+                     OR OLD.completed_at IS NOT NEW.completed_at
+                     OR OLD.sort_order IS NOT NEW.sort_order
+                     OR OLD.account IS NOT NEW.account
+                     OR OLD.thread_id IS NOT NEW.thread_id
+                     OR OLD.message_id IS NOT NEW.message_id
+                     OR json_extract(CASE WHEN json_valid(OLD.json) THEN OLD.json END, '$.due_has_time') IS NOT json_extract(CASE WHEN json_valid(NEW.json) THEN NEW.json END, '$.due_has_time'));
+             END;

@@ -319,8 +319,9 @@ pub fn dispatch(engine: &Engine, method: &str, p: &Value) -> Result<Value> {
         }
         "carddav.remove" => {
             let id = required("account_id")?;
-            let db = lock(engine)?;
-            let (username, google): (String, bool) = db
+            let mut db = lock(engine)?;
+            let tx = db.transaction()?;
+            let (username, google): (String, bool) = tx
                 .query_row(
                     "SELECT username, google FROM carddav_accounts WHERE id=?1",
                     [id],
@@ -328,8 +329,21 @@ pub fn dispatch(engine: &Engine, method: &str, p: &Value) -> Result<Value> {
                 )
                 .optional()?
                 .context("address book account not found")?;
-            db.execute("DELETE FROM carddav_accounts WHERE id=?1", [id])?;
-            engine.host.delete_secret(&db, id)?;
+            // Keep the parent in scope while deleting its books so the
+            // capture triggers can distinguish Google books from other books.
+            tx.execute("DELETE FROM carddav_books WHERE account=?1", [id])?;
+            tx.execute("DELETE FROM carddav_accounts WHERE id=?1", [id])?;
+            tx.commit()?;
+            if engine.host.uses_keychain() {
+                drop(db);
+                crate::secrets::delete(id)?;
+                db = lock(engine)?;
+                if !google {
+                    crate::sync::mark_secret_change(&db, id, true)?;
+                }
+            } else {
+                engine.host.delete_secret(&db, id)?;
+            }
             engine.carddav_secrets.lock().unwrap().remove(id);
             if google {
                 crate::google_grant::release(engine, &db, &username)?;
@@ -461,6 +475,9 @@ fn save_account(
         engine.host.delete_secret(&tx, &id)?;
     } else {
         engine.host.store_secret(&tx, &id, &secrets)?;
+        if engine.host.uses_keychain() && !google && !secrets.password.is_empty() {
+            crate::sync::mark_secret_change(&tx, &id, false)?;
+        }
     }
     tx.commit()?;
     let mut cache = engine.carddav_secrets.lock().unwrap();

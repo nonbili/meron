@@ -70,6 +70,10 @@ impl EngineHost for DesktopHost {
         }
     }
 
+    fn uses_keychain(&self) -> bool {
+        true
+    }
+
     fn store_secret(
         &self,
         _conn: &rusqlite::Connection,

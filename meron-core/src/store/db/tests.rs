@@ -129,12 +129,11 @@ fn other_contacts_leave_out_every_address_an_enabled_book_holds() {
 #[test]
 fn v32_makes_every_cached_card_download_again() {
     let conn = Connection::open_in_memory().unwrap();
-    run_migrations(&conn).unwrap();
+    migrate_to(&conn, 31).unwrap();
     conn.execute_batch(
         r#"INSERT INTO carddav_accounts(id, server, username) VALUES ('a', 'https://dav.example.test/', 'cora@example.test');
         INSERT INTO carddav_books(id, account, url, name, sync_token) VALUES ('b', 'a', '/b/', 'Work', 'token-1');
-        INSERT INTO carddav_cards(book, url, etag, name, emails) VALUES ('b', '/b/1.vcf', '"v1"', 'Ada', '[]');
-        PRAGMA user_version = 31;"#,
+        INSERT INTO carddav_cards(book, url, etag, name, emails) VALUES ('b', '/b/1.vcf', '"v1"', 'Ada', '[]');"#,
     )
     .unwrap();
     run_migrations(&conn).unwrap();
@@ -151,22 +150,7 @@ fn v32_makes_every_cached_card_download_again() {
 #[test]
 fn contact_v24_backfills_existing_cache_and_is_idempotent() {
     let conn = Connection::open_in_memory().unwrap();
-    run_migrations(&conn).unwrap();
-    // Restore the v23 shape without changing the message cache.
-    conn.execute_batch(
-        "DROP TRIGGER rule_tag_evaluations_ai; DROP TRIGGER rule_tag_evaluations_au; DROP TRIGGER rule_tag_evaluations_ad;
-         DROP TRIGGER rule_evaluations_au;
-         DROP TRIGGER rule_arrival_au;
-         DROP TABLE rule_activation; DROP TABLE rule_evaluations; DROP TABLE rule_event_sequence;
-         DROP TRIGGER rule_events_ai; DROP TRIGGER rule_events_au; DROP TRIGGER rule_events_ad;
-         DROP TABLE rule_events; DROP TABLE rule_firings;
-         DROP TRIGGER contacts_ai; DROP TRIGGER contacts_ad; DROP TRIGGER contacts_au;
-         DROP TABLE contact_participants; DROP TABLE contacts;
-         CREATE TABLE contacts(account TEXT, addr_key TEXT, name TEXT, addr TEXT,
-           count INTEGER, last_date INTEGER);
-         PRAGMA user_version = 23;",
-    )
-    .unwrap();
+    migrate_to(&conn, 23).unwrap();
     contact_message(&conn, 1, "INBOX", 10);
     contact_message(&conn, 2, "Trash", 20);
     run_migrations(&conn).unwrap();

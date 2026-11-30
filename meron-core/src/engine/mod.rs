@@ -207,6 +207,10 @@ pub trait EngineHost: Send + Sync {
     /// DB on mobile). `conn` is the engine's open store, for hosts that read or
     /// migrate secrets there.
     fn apply_secret(&self, conn: &rusqlite::Connection, account: &str, creds: &mut imap::Creds);
+    /// Whether the host stores secrets in the OS keychain.
+    fn uses_keychain(&self) -> bool {
+        false
+    }
     /// Persist a refreshed secret after an OAuth token refresh.
     fn store_secret(
         &self,

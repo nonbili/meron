@@ -785,7 +785,8 @@ pub fn scrub_account_secrets(_conn: &Connection, _id: &str) -> Result<()> {
 
 /// Mobile secret storage (no OS keychain). Persists a per-account JSON secret
 /// blob in the app-private DB. Desktop uses the `secrets` keychain module
-/// instead; these are only called from the mobile FFI path in `protocol.rs`.
+/// instead. Capture runs in the same SQLite transaction. Remote apply uses
+/// this same function with `sync_state.applying = 1` in its transaction.
 #[allow(dead_code)]
 pub fn upsert_secret(conn: &Connection, account_id: &str, blob: &str) -> Result<()> {
     conn.execute(
@@ -820,6 +821,7 @@ pub fn delete_secret(conn: &Connection, account_id: &str) -> Result<()> {
 /// subscriptions/items) from the DB.
 pub fn delete_account(conn: &Connection, id: &str) -> Result<()> {
     let tx = conn.unchecked_transaction()?;
+    delete_secret(&tx, id)?;
     tx.execute("DELETE FROM accounts WHERE id = ?1", params![id])?;
     tx.execute("DELETE FROM folders WHERE account = ?1", params![id])?;
     tx.execute("DELETE FROM messages WHERE account = ?1", params![id])?;
@@ -850,10 +852,6 @@ pub fn delete_account(conn: &Connection, id: &str) -> Result<()> {
     tx.execute("DELETE FROM subscriptions WHERE account = ?1", params![id])?;
     tx.execute(
         "DELETE FROM observed_mail_identities WHERE account = ?1",
-        params![id],
-    )?;
-    tx.execute(
-        "DELETE FROM account_secrets WHERE account_id = ?1",
         params![id],
     )?;
     tx.execute(

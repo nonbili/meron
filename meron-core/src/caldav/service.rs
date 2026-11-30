@@ -258,6 +258,9 @@ pub fn add_account(engine: &Engine, new: &NewAccount<'_>) -> Result<Value> {
                 ..Default::default()
             },
         )?;
+        if engine.host.uses_keychain() {
+            crate::sync::mark_secret_change(&conn, &id, false)?;
+        }
         if store::account(&conn, &id)?.is_none() {
             store::save_account(
                 &conn,
@@ -383,6 +386,9 @@ pub fn set_password(engine: &Engine, account_id: &str, password: &str) -> Result
             ..Default::default()
         },
     )?;
+    if engine.host.uses_keychain() && !password.is_empty() {
+        crate::sync::mark_secret_change(&conn, account_id, false)?;
+    }
     store::record_sync(&conn, account_id, "")?;
     remember_password(engine, account_id, password);
     Ok(json!({ "accounts": accounts_payload(&conn)? }))
@@ -414,7 +420,18 @@ pub fn remove_account(engine: &Engine, account_id: &str, discard_unsent: bool) -
     }
     let account = store::account(&conn, account_id)?;
     store::delete_account(&conn, account_id)?;
-    engine.host.delete_secret(&conn, account_id)?;
+    let conn = if engine.host.uses_keychain() {
+        drop(conn);
+        crate::secrets::delete(account_id)?;
+        let conn = lock(engine)?;
+        if account.as_ref().is_some_and(|account| !account.google) {
+            crate::sync::mark_secret_change(&conn, account_id, true)?;
+        }
+        conn
+    } else {
+        engine.host.delete_secret(&conn, account_id)?;
+        conn
+    };
     if let Ok(mut credentials) = engine.dav_credentials.lock() {
         credentials.remove(account_id);
     }

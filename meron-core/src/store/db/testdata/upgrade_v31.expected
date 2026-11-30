@@ -106,6 +106,8 @@
 
 [openpgp_sign_plain] account_id
 
+[pending_secret_writes] seq, kind, row_key, sealed_value
+
 [reminder_deliveries] key, delivered_at
 
 [removed_message_uids] account, folder, uid, epoch
@@ -133,6 +135,17 @@
 
 [subscriptions] id, account, url, title, site_url, feed_title, enabled, last_sync_at, last_error, etag, last_modified, created_at, updated_at, json
 "sub" | "feeds" | "https://feeds.example.test/a.xml" | "A feed" | "" | "" | 1 | 0 | "" | "" | "" | 0 | 0 | "{}"
+
+[sync_changes] seq, source, row_key, deleted
+
+[sync_devices] id, name, platform, last_segment
+
+[sync_received_accounts] account
+
+[sync_records] kind, id, account, wall_ms, counter, device_id, deleted, payload
+
+[sync_state] id, applying
+1 | 0
 
 [task_lists] id, title, sort_order, created_at, updated_at
 "list" | "Errands" | 0 | 0 | 0
