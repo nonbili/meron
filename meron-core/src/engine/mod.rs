@@ -156,6 +156,8 @@ pub struct Engine {
     /// Hears the account and folder when rules changed mail with no sync around
     /// to say so. Set once by the host, which knows how to tell its clients.
     pub rule_progress: std::sync::OnceLock<Arc<dyn Fn(&str, &str) + Send + Sync>>,
+    /// Receives sync.applied once the local caches have been refreshed.
+    pub sync_applied: std::sync::OnceLock<crate::sync::AppliedCallback>,
     /// Keep an archive destination in place through the server half of a move.
     pub archive_transfers: ArchiveTransfers,
     /// Pulsed when an account is paused so live IDLE watchers wake and re-check
@@ -222,6 +224,28 @@ pub trait EngineHost: Send + Sync {
     /// one), from the same place mail secrets live.
     fn load_secret(&self, _conn: &rusqlite::Connection, _account: &str) -> secrets::Secrets {
         secrets::Secrets::default()
+    }
+    /// Read a secret for device sync, distinguishing an unavailable backend
+    /// from an account with no password.
+    fn load_sync_secret(
+        &self,
+        conn: &rusqlite::Connection,
+        account: &str,
+    ) -> anyhow::Result<secrets::Secrets> {
+        Ok(self.load_secret(conn, account))
+    }
+    /// Keychain-only access for device sync. These calls run outside the DB lock.
+    fn load_keychain_secret(&self, _account: &str) -> anyhow::Result<secrets::Secrets> {
+        anyhow::bail!("host has no keychain")
+    }
+    /// Replace a keychain entry only if it still matches the captured value.
+    fn replace_keychain_secret(
+        &self,
+        _account: &str,
+        _expected: &secrets::Secrets,
+        _replacement: &secrets::Secrets,
+    ) -> anyhow::Result<bool> {
+        anyhow::bail!("host has no keychain")
     }
     /// Where attachment files go: the bridge's own directory on mobile.
     fn media_root(&self) -> std::path::PathBuf {
@@ -492,6 +516,7 @@ impl Engine {
             rule_workers: std::sync::Mutex::new(Default::default()),
             rule_forwards: std::sync::Mutex::new(HashMap::new()),
             rule_progress: std::sync::OnceLock::new(),
+            sync_applied: std::sync::OnceLock::new(),
             archive_transfers: ArchiveTransfers::default(),
             pause_signal: Notify::new(),
             resume_signal: Notify::new(),

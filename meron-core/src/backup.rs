@@ -424,7 +424,7 @@ fn parse_json_column(text: &str) -> Value {
 /// the user, and often reused) and the OAuth client secret. An OAuth account
 /// cannot be restored without its tokens anyway, so dropping the client secret
 /// costs nothing — re-authenticating re-supplies it.
-fn redact_account_config(config: &mut Value) {
+pub(crate) fn redact_account_config(config: &mut Value) {
     let Some(map) = config.as_object_mut() else {
         return;
     };

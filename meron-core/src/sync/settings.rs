@@ -146,3 +146,238 @@ pub(super) fn explicit_setting_label(key: &str) -> Option<SettingLabel> {
             .then_some(SettingLabel::Synced)
     })
 }
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Platform {
+    Desktop,
+    Mobile,
+}
+
+#[derive(Clone, Copy)]
+enum Format {
+    Same,
+    JsonString,
+    Toolbar,
+    Language,
+    Themes,
+}
+
+use Format::*;
+
+const PAIRS: &[(&str, &str, Format)] = &[
+    ("tasks_enabled", "mobile.app.tasks_enabled_v1", Same),
+    ("calendar_enabled", "mobile.app.calendar_enabled_v1", Same),
+    ("quote_replies", "mobile.app.quote_replies_v1", Same),
+    ("language", "mobile.app.app_language_v1", Language),
+    (
+        "kanban_boards",
+        "mobile.kanban.kanban_boards_v1",
+        JsonString,
+    ),
+    ("theme_id", "mobile.app.appearance_mode_v1", Same),
+    ("light_theme_id", "mobile.app.light_theme_v1", Same),
+    ("dark_theme_id", "mobile.app.dark_theme_v1", Same),
+    (
+        "theme_follow_system",
+        "mobile.app.theme_follow_system_v1",
+        Same,
+    ),
+    ("custom_themes", "mobile.app.custom_themes_v1", Themes),
+    (
+        "message_font_scale",
+        "mobile.app.message_font_scale_v1",
+        Same,
+    ),
+    (
+        "conversation_layout",
+        "mobile.app.conversation_layout_v1",
+        Same,
+    ),
+    (
+        "conversation_footer",
+        "mobile.app.conversation_footer_v1",
+        Same,
+    ),
+    (
+        "conversation_toolbar",
+        "mobile.app.conversation_toolbar_v1",
+        Toolbar,
+    ),
+    (
+        "chat_full_messages",
+        "mobile.app.chat_full_messages_v1",
+        Same,
+    ),
+    ("auto_fit_messages", "mobile.app.auto_fit_messages_v1", Same),
+    (
+        "dark_message_bodies",
+        "mobile.app.dark_mail_bodies_v1",
+        Same,
+    ),
+    (
+        "show_real_avatars",
+        "mobile.app.show_sender_images_v1",
+        Same,
+    ),
+    (
+        "show_thread_avatars",
+        "mobile.app.show_thread_avatars_v1",
+        Same,
+    ),
+];
+
+fn shared(key: &str) -> bool {
+    matches!(
+        key,
+        "detect_one_time_codes"
+            | "forwarding_device"
+            | "openpgp_key_sources"
+            | "pinned_contacts"
+            | "proxy"
+            | "reminder_all_day_days"
+            | "reminder_lead_minutes"
+            | "remote_image_senders"
+            | "signature"
+    ) || key.starts_with("contact_note:")
+}
+
+fn mobile_only(key: &str) -> bool {
+    key.starts_with("mobile.")
+}
+
+/// The canonical key is the desktop spelling for a mapped pair.
+pub(super) fn encode(platform: Platform, key: &str, value: Value) -> Option<(&str, Value)> {
+    if setting_label(key) == SettingLabel::Local || key == "rules" {
+        return None;
+    }
+    if let Some(&(desktop, mobile, format)) = PAIRS.iter().find(|(d, m, _)| key == *d || key == *m)
+    {
+        return match (platform, key) {
+            (Platform::Desktop, _) if key == desktop => {
+                Some((desktop, to_wire(format, value, false)?))
+            }
+            (Platform::Mobile, _) if key == mobile => {
+                Some((desktop, to_wire(format, value, true)?))
+            }
+            _ => None,
+        };
+    }
+    local_key(platform, key).map(|key| (key, value))
+}
+
+pub(super) fn local_key(platform: Platform, id: &str) -> Option<&str> {
+    if setting_label(id) == SettingLabel::Local || id == "rules" {
+        return None;
+    }
+    if let Some(&(desktop, mobile, _)) = PAIRS.iter().find(|(d, _, _)| id == *d) {
+        return Some(if platform == Platform::Desktop {
+            desktop
+        } else {
+            mobile
+        });
+    }
+    if PAIRS.iter().any(|(_, mobile, _)| id == *mobile) {
+        return None;
+    }
+    (shared(id) || mobile_only(id) == (platform == Platform::Mobile)).then_some(id)
+}
+
+pub(super) fn decode(platform: Platform, id: &str, value: Value) -> Option<(&str, Value)> {
+    let key = local_key(platform, id)?;
+    let format = PAIRS
+        .iter()
+        .find(|(d, _, _)| *d == id)
+        .map_or(Same, |p| p.2);
+    let value = match (platform, format) {
+        (Platform::Mobile, JsonString | Themes) => json!(value.to_string()),
+        (Platform::Mobile, Toolbar) => json!(
+            value
+                .as_array()?
+                .iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(",")
+        ),
+        (Platform::Mobile, Language) => json!(value.as_str().unwrap_or_default()),
+        (Platform::Desktop, Language) => match value.as_str() {
+            Some("zh-Hans") => json!("zh_Hans"),
+            Some("zh-Hant") => json!("zh_Hant"),
+            _ => value,
+        },
+        (Platform::Desktop, Themes) => themes(value, false)?,
+        _ => value,
+    };
+    Some((key, value))
+}
+
+fn to_wire(format: Format, value: Value, mobile: bool) -> Option<Value> {
+    Some(match (mobile, format) {
+        (true, JsonString | Themes) => {
+            let raw = value.as_str()?;
+            if raw.is_empty() {
+                json!([])
+            } else {
+                serde_json::from_str(raw).ok()?
+            }
+        }
+        (true, Toolbar) => json!(
+            value
+                .as_str()?
+                .split(',')
+                .map(str::trim)
+                .filter(|id| !id.is_empty())
+                .collect::<Vec<_>>()
+        ),
+        (_, Language) => match value.as_str() {
+            Some("zh_Hans") => json!("zh-Hans"),
+            Some("zh_Hant") => json!("zh-Hant"),
+            Some("") => Value::Null,
+            _ => value,
+        },
+        (false, Themes) => themes(value, true)?,
+        _ => value,
+    })
+}
+
+fn themes(value: Value, to_wire: bool) -> Option<Value> {
+    const FIELDS: [&str; 6] = [
+        "appearance",
+        "bgApp",
+        "surface",
+        "sideNav",
+        "accent",
+        "text",
+    ];
+    let themes = value
+        .as_array()?
+        .iter()
+        .filter_map(|theme| {
+            let source = if to_wire {
+                json!(
+                    FIELDS
+                        .iter()
+                        .map(|key| theme["source"][*key].as_str())
+                        .collect::<Option<Vec<_>>>()?
+                        .join(",")
+                )
+            } else {
+                let colors: Vec<_> = theme["source"].as_str()?.split(',').collect();
+                if colors.len() != FIELDS.len() {
+                    return None;
+                }
+                json!(
+                    FIELDS
+                        .into_iter()
+                        .zip(colors)
+                        .collect::<std::collections::BTreeMap<_, _>>()
+                )
+            };
+            Some(json!({"id": theme["id"], "name": theme["name"], "source": source}))
+        })
+        .collect::<Vec<_>>();
+    Some(json!(themes))
+}

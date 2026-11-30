@@ -1036,6 +1036,9 @@ fn rule_move(
             }));
         }
         "folder" if !rule.folder_account.is_empty() && rule.folder_account != account => {
+            if !crate::sync::rule_destination_known(conn, &rule.folder_account)? {
+                return Ok(None);
+            }
             return Ok(Some(RuleDestination {
                 trash: true,
                 target: String::new(),
@@ -1560,7 +1563,10 @@ fn add_rule_effects(
         write_tag_changes(conn, account, &keys, &rule.tags, &[], true)?;
     }
     let destination = rule_move(conn, account, folder, rule)?;
-    let copy = rule_copy(account, folder, rule);
+    let copy = match rule_copy(account, folder, rule) {
+        Some(copy) if crate::sync::rule_destination_known(conn, &copy.account)? => Some(copy),
+        _ => None,
+    };
     // A server copy without a Message-ID can set off rules again where it
     // lands. Local copies deduplicate by raw bytes and never trigger rules.
     let server_copy = |copy: &RuleCopy| !super::is_local_account(&copy.account);

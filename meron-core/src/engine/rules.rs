@@ -708,9 +708,16 @@ async fn forward_rule_mail(
     run: i64,
 ) -> anyhow::Result<bool> {
     let slot = RuleForwardSlot::acquire(engine, account, folder, action.uid, run).await;
-    // A send that was in flight when the slot was taken may have finished it.
-    if !store::rule_forward_pending(&engine.db.lock().unwrap(), account, folder, action.uid, run)? {
-        return Ok(true);
+    {
+        let db = engine.db.lock().unwrap();
+        if !crate::sync::can_forward(&db)? {
+            store::finish_rule_forward(&db, account, folder, action.uid, run)?;
+            return Ok(true);
+        }
+        // A send that was in flight when the slot was taken may have finished it.
+        if !store::rule_forward_pending(&db, account, folder, action.uid, run)? {
+            return Ok(true);
+        }
     }
     let mut messages = engine
         .with_transfer_session(account, RULE_COPY_BUDGET, |session| {
@@ -747,6 +754,10 @@ async fn forward_rule_mail(
     let (account, folder, uid) = (account.to_string(), folder.to_string(), action.uid);
     tokio::spawn(async move {
         let _slot = slot;
+        if !crate::sync::can_forward(&engine.db.lock().unwrap())? {
+            store::finish_rule_forward(&engine.db.lock().unwrap(), &account, &folder, uid, run)?;
+            return Ok(());
+        }
         let raw = smtp::send_rule_forward(&creds, &from, &sender_name, &to, &message.raw).await?;
         store::finish_rule_forward(&engine.db.lock().unwrap(), &account, &folder, uid, run)?;
         // Out already: filing it can't be what fails the forward, or a retry
@@ -1031,6 +1042,52 @@ mod tests {
         assert!(!store::rule_forward_pending(&db, "acc", "INBOX", 8, 3).unwrap());
         store::finish_rule_forward(&db, "acc", "INBOX", 7, 3).unwrap();
         assert!(!store::rule_forward_pending(&db, "acc", "INBOX", 7, 3).unwrap());
+    }
+
+    #[tokio::test]
+    async fn another_device_strikes_off_only_the_forward() {
+        let engine = memory_engine();
+        {
+            let mut replica =
+                crate::sync::Replica::new("this-device", crate::sync::Platform::Mobile).unwrap();
+            replica
+                .sync(
+                    &engine.db,
+                    engine.host.as_ref(),
+                    &mut crate::sync::MemoryStore::default(),
+                    &crate::sync::Choices::default(),
+                    1,
+                )
+                .unwrap();
+            let db = engine.db.lock().unwrap();
+            store::setting_set(&db, "forwarding_device", &serde_json::json!("other-device"))
+                .unwrap();
+            db.execute(
+                r#"INSERT INTO rule_actions
+                   (account, folder, uid, uidvalidity, mark_read, star, trash, target, copies,
+                    rule_ids, run, attempts, forwards)
+                 VALUES ('acc', 'INBOX', 7, 1, 0, 0, 1, '', '[]', '[]', 3, 0, '["to@example.test"]')"#,
+                [],
+            ).unwrap();
+        }
+        let action = RuleAction {
+            uid: 7,
+            forwards: vec!["to@example.test".into()],
+            ..Default::default()
+        };
+        assert!(
+            forward_rule_mail(&engine, "acc", "INBOX", &action, 3)
+                .await
+                .unwrap()
+        );
+        let db = engine.db.lock().unwrap();
+        assert!(!store::rule_forward_pending(&db, "acc", "INBOX", 7, 3).unwrap());
+        let trash: bool = db
+            .query_row("SELECT trash FROM rule_actions WHERE uid=7", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert!(trash);
     }
 
     // A forward's send outlives the sync that started it; a retry meanwhile
