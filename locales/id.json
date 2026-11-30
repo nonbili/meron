@@ -1970,5 +1970,11 @@
   "chat.translation.unsupportedLanguage": "Pasangan bahasa ini tidak tersedia di perangkat ini.",
   "chat.translation.downloadFailed": "Tidak dapat mengunduh model bahasa. Coba lagi.",
   "chat.translation.offlineDownload": "Hubungkan ke internet untuk mengunduh model bahasa ini.",
-  "chat.translation.translateWithAgent": "Terjemahkan dengan {backend}"
+  "chat.translation.translateWithAgent": "Terjemahkan dengan {backend}",
+  "settings.messages.meronpanStatusPortInUse": "Port sedang digunakan",
+  "settings.messages.meronpanPortAutoFromApp": "Otomatis ({port}, dari Meronpan)",
+  "settings.messages.meronpanPortAutoDefault": "Otomatis ({port})",
+  "settings.messages.meronpanPortUseAutomatic": "Otomatis",
+  "chat.translation.meronpanPortInUseTitle": "Port Meronpan sedang digunakan",
+  "chat.translation.meronpanPortInUseBody": "Aplikasi lain mendengarkan di port {port}. Ubah port MCP di Pengaturan Meronpan, atau atur port yang sama di pengaturan Terjemahan Meron."
 }

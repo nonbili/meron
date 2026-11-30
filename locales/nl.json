@@ -1970,5 +1970,11 @@
   "chat.translation.unsupportedLanguage": "Dit talenpaar is niet beschikbaar op dit apparaat.",
   "chat.translation.downloadFailed": "Kan het taalmodel niet downloaden. Probeer het opnieuw.",
   "chat.translation.offlineDownload": "Maak verbinding met internet om dit taalmodel te downloaden.",
-  "chat.translation.translateWithAgent": "Vertalen met {backend}"
+  "chat.translation.translateWithAgent": "Vertalen met {backend}",
+  "settings.messages.meronpanStatusPortInUse": "Poort in gebruik",
+  "settings.messages.meronpanPortAutoFromApp": "Automatisch ({port}, van Meronpan)",
+  "settings.messages.meronpanPortAutoDefault": "Automatisch ({port})",
+  "settings.messages.meronpanPortUseAutomatic": "Automatisch",
+  "chat.translation.meronpanPortInUseTitle": "Poort van Meronpan is in gebruik",
+  "chat.translation.meronpanPortInUseBody": "Een andere app luistert op poort {port}. Wijzig de MCP-poort in de instellingen van Meronpan of stel dezelfde poort in bij Merons vertaalinstellingen."
 }

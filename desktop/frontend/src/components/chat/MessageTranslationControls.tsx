@@ -358,6 +358,51 @@ export function TranslationOptInDialog() {
     )
   }
 
+  if (setup.kind === 'port_in_use') {
+    return (
+      <Dialog
+        role="alertdialog"
+        onClose={dismissTranslationSetupPrompt}
+        aria-label={t('chat.translation.meronpanPortInUseTitle')}
+        className="w-full max-w-sm border-border/80 bg-chats p-5 shadow-xl"
+      >
+        <div className="flex items-start gap-3">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-500/12 text-rose-500">
+            <Languages size={18} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <h3 className="text-sm font-semibold text-primary">{t('chat.translation.meronpanPortInUseTitle')}</h3>
+            <p className="mt-1.5 text-xs leading-relaxed text-secondary">
+              {t('chat.translation.meronpanPortInUseBody', { port: setup.port ?? 43828 })}
+            </p>
+          </div>
+        </div>
+        <div className="mt-5 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={dismissTranslationSetupPrompt}
+            className="rounded-lg px-3 py-1.5 text-xs font-medium text-secondary hover:bg-hover hover:text-primary cursor-pointer"
+          >
+            {t('buttons.cancel')}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const msg = setup.pendingMessage
+              const tgt = setup.pendingTarget ?? null
+              dismissTranslationSetupPrompt()
+              if (msg) requestMessageTranslation(msg, tgt)
+              else void loadTranslationStatus()
+            }}
+            className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 cursor-pointer"
+          >
+            {t('chat.retry')}
+          </button>
+        </div>
+      </Dialog>
+    )
+  }
+
   if (setup.kind === 'not_running') {
     return (
       <Dialog

@@ -1970,5 +1970,11 @@
   "chat.translation.unsupportedLanguage": "Cặp ngôn ngữ này không khả dụng trên thiết bị này.",
   "chat.translation.downloadFailed": "Không thể tải xuống mô hình ngôn ngữ. Hãy thử lại.",
   "chat.translation.offlineDownload": "Kết nối internet để tải xuống mô hình ngôn ngữ này.",
-  "chat.translation.translateWithAgent": "Dịch bằng {backend}"
+  "chat.translation.translateWithAgent": "Dịch bằng {backend}",
+  "settings.messages.meronpanStatusPortInUse": "Cổng đang được dùng",
+  "settings.messages.meronpanPortAutoFromApp": "Tự động ({port}, từ Meronpan)",
+  "settings.messages.meronpanPortAutoDefault": "Tự động ({port})",
+  "settings.messages.meronpanPortUseAutomatic": "Tự động",
+  "chat.translation.meronpanPortInUseTitle": "Cổng của Meronpan đang được dùng",
+  "chat.translation.meronpanPortInUseBody": "Một ứng dụng khác đang lắng nghe trên cổng {port}. Hãy đổi cổng MCP trong thiết lập của Meronpan hoặc đặt cổng khớp trong thiết lập Dịch của Meron."
 }

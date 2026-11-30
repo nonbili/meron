@@ -1970,5 +1970,11 @@
   "chat.translation.unsupportedLanguage": "زوج اللغات هذا غير متوفر على هذا الجهاز.",
   "chat.translation.downloadFailed": "تعذّر تنزيل نموذج اللغة. حاول مرة أخرى.",
   "chat.translation.offlineDownload": "اتصل بالإنترنت لتنزيل نموذج اللغة هذا.",
-  "chat.translation.translateWithAgent": "الترجمة باستخدام {backend}"
+  "chat.translation.translateWithAgent": "الترجمة باستخدام {backend}",
+  "settings.messages.meronpanStatusPortInUse": "المنفذ قيد الاستخدام",
+  "settings.messages.meronpanPortAutoFromApp": "تلقائي ({port}، من Meronpan)",
+  "settings.messages.meronpanPortAutoDefault": "تلقائي ({port})",
+  "settings.messages.meronpanPortUseAutomatic": "تلقائي",
+  "chat.translation.meronpanPortInUseTitle": "منفذ Meronpan قيد الاستخدام",
+  "chat.translation.meronpanPortInUseBody": "يوجد تطبيق آخر يستمع على المنفذ {port}. غيّر منفذ MCP في إعدادات Meronpan، أو عيّن منفذًا مطابقًا في إعدادات الترجمة في Meron."
 }

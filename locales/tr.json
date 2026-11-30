@@ -1970,5 +1970,11 @@
   "chat.translation.unsupportedLanguage": "Bu dil çifti bu cihazda kullanılamıyor.",
   "chat.translation.downloadFailed": "Dil modeli indirilemedi. Tekrar deneyin.",
   "chat.translation.offlineDownload": "Bu dil modelini indirmek için internete bağlanın.",
-  "chat.translation.translateWithAgent": "{backend} ile çevir"
+  "chat.translation.translateWithAgent": "{backend} ile çevir",
+  "settings.messages.meronpanStatusPortInUse": "Bağlantı noktası kullanımda",
+  "settings.messages.meronpanPortAutoFromApp": "Otomatik ({port}, Meronpan’dan)",
+  "settings.messages.meronpanPortAutoDefault": "Otomatik ({port})",
+  "settings.messages.meronpanPortUseAutomatic": "Otomatik",
+  "chat.translation.meronpanPortInUseTitle": "Meronpan bağlantı noktası kullanımda",
+  "chat.translation.meronpanPortInUseBody": "Başka bir uygulama {port} bağlantı noktasını dinliyor. Meronpan ayarlarından MCP bağlantı noktasını değiştirin veya Meron’un Çeviri ayarlarında eşleşen bir bağlantı noktası belirleyin."
 }

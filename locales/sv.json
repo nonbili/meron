@@ -1970,5 +1970,11 @@
   "chat.translation.unsupportedLanguage": "Det här språkparet är inte tillgängligt på den här enheten.",
   "chat.translation.downloadFailed": "Det gick inte att hämta språkmodellen. Försök igen.",
   "chat.translation.offlineDownload": "Anslut till internet för att hämta den här språkmodellen.",
-  "chat.translation.translateWithAgent": "Översätt med {backend}"
+  "chat.translation.translateWithAgent": "Översätt med {backend}",
+  "settings.messages.meronpanStatusPortInUse": "Porten används",
+  "settings.messages.meronpanPortAutoFromApp": "Automatisk ({port}, från Meronpan)",
+  "settings.messages.meronpanPortAutoDefault": "Automatisk ({port})",
+  "settings.messages.meronpanPortUseAutomatic": "Automatisk",
+  "chat.translation.meronpanPortInUseTitle": "Meronpans port används",
+  "chat.translation.meronpanPortInUseBody": "En annan app lyssnar på port {port}. Ändra MCP-porten i Meronpans inställningar eller ange en matchande port i Merons översättningsinställningar."
 }

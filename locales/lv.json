@@ -1970,5 +1970,11 @@
   "chat.translation.unsupportedLanguage": "Šis valodu pāris šajā ierīcē nav pieejams.",
   "chat.translation.downloadFailed": "Neizdevās lejupielādēt valodas modeli. Mēģiniet vēlreiz.",
   "chat.translation.offlineDownload": "Lai lejupielādētu šo valodas modeli, izveidojiet savienojumu ar internetu.",
-  "chat.translation.translateWithAgent": "Tulkot ar {backend}"
+  "chat.translation.translateWithAgent": "Tulkot ar {backend}",
+  "settings.messages.meronpanStatusPortInUse": "Ports tiek izmantots",
+  "settings.messages.meronpanPortAutoFromApp": "Automātiski ({port}, no Meronpan)",
+  "settings.messages.meronpanPortAutoDefault": "Automātiski ({port})",
+  "settings.messages.meronpanPortUseAutomatic": "Automātiski",
+  "chat.translation.meronpanPortInUseTitle": "Meronpan ports tiek izmantots",
+  "chat.translation.meronpanPortInUseBody": "Cita lietotne klausās portā {port}. Mainiet MCP portu Meronpan iestatījumos vai norādiet atbilstošu portu Meron tulkošanas iestatījumos."
 }

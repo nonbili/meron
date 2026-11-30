@@ -22,7 +22,9 @@ export type TranslationProblem =
   | 'failed'
 
 export type TranslationConnectionState =
-  'not_installed' | 'not_running' | 'needs_pairing' | 'pairing' | 'incompatible' | 'ready'
+  'not_installed' | 'not_running' | 'port_in_use' | 'needs_pairing' | 'pairing' | 'incompatible' | 'ready'
+
+export type TranslationPortSource = 'manual' | 'app_json' | 'default'
 
 export type TranslationBackendInfo = {
   id: string
@@ -41,6 +43,7 @@ export type TranslationStatus = {
   state: TranslationConnectionState
   enabled: boolean
   port: number
+  portSource?: TranslationPortSource
   isMAS?: boolean
   wasPaired?: boolean
   pairingCode?: string
@@ -52,8 +55,9 @@ export type TranslationStatus = {
 }
 
 export type TranslationSetupPrompt = {
-  kind: 'not_installed' | 'not_running' | 'pairing' | 'incompatible'
+  kind: 'not_installed' | 'not_running' | 'port_in_use' | 'pairing' | 'incompatible'
   isMAS?: boolean
+  port?: number
   code?: string
   busy?: boolean
   error?: string | null
@@ -255,6 +259,7 @@ export function canShowTranslateAction(status: TranslationStatus): boolean {
     status.state === 'ready' ||
     status.state === 'needs_pairing' ||
     status.state === 'pairing' ||
+    status.state === 'port_in_use' ||
     status.state === 'incompatible'
   )
 }
@@ -299,10 +304,13 @@ function normalizeStatus(raw: Partial<TranslationStatus> | null | undefined): Tr
   const backends = Array.isArray(raw?.backends) ? raw.backends : []
   const enabled = Boolean(raw?.enabled)
   const state: TranslationConnectionState = raw?.state ?? (enabled ? 'ready' : 'not_installed')
+  const portSource: TranslationPortSource =
+    raw?.portSource === 'manual' || raw?.portSource === 'app_json' ? raw.portSource : 'default'
   return {
     state,
     enabled: enabled || state === 'ready',
     port: typeof raw?.port === 'number' && raw.port >= 1024 ? raw.port : MERONPAN_DEFAULT_PORT,
+    portSource,
     isMAS: Boolean(raw?.isMAS),
     wasPaired: Boolean(raw?.wasPaired),
     pairingCode: raw?.pairingCode,
@@ -442,6 +450,13 @@ export async function launchMeronpan(): Promise<TranslationStatus> {
     } else if (status.state === 'incompatible') {
       translation$.setupPrompt.set({
         kind: 'incompatible',
+        pendingMessage,
+        pendingTarget,
+      })
+    } else if (status.state === 'port_in_use') {
+      translation$.setupPrompt.set({
+        kind: 'port_in_use',
+        port: status.port,
         pendingMessage,
         pendingTarget,
       })
@@ -655,6 +670,14 @@ function routeUnavailableStatus(status: TranslationStatus, message: Message, tar
       translation$.setupPrompt.set({
         kind: 'not_running',
         isMAS: status.isMAS,
+        pendingMessage: message,
+        pendingTarget: target,
+      })
+      return
+    case 'port_in_use':
+      translation$.setupPrompt.set({
+        kind: 'port_in_use',
+        port: status.port,
         pendingMessage: message,
         pendingTarget: target,
       })

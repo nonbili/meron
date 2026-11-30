@@ -517,6 +517,32 @@ describe('translation state machine', () => {
     expect(forgotten.state).toBe('needs_pairing')
     cancelTranslationPairing()
     expect(cancelled).toBe(true)
+
+    // port_in_use opens port_in_use setup prompt and saveMeronpanPort(0) resets to automatic
+    installInvokeMock(async (cmd, payload) => {
+      if (cmd === 'translate.status') {
+        return { state: 'port_in_use', port: 43828, portSource: 'default', enabled: false, backends: [] }
+      }
+      if (cmd === 'translate.setPort' && payload.port === 0) {
+        return { state: 'ready', port: 44123, portSource: 'app_json', enabled: true, backends: [] }
+      }
+      return { ok: true }
+    })
+    translation$.status.set({
+      state: 'port_in_use',
+      port: 43828,
+      portSource: 'default',
+      enabled: false,
+      backends: [],
+    })
+    requestMessageTranslation(msg, null)
+    await flush()
+    expect(translation$.setupPrompt.peek()?.kind).toBe('port_in_use')
+    expect(translation$.setupPrompt.peek()?.port).toBe(43828)
+
+    const autoRes = await saveMeronpanPort(0)
+    expect(autoRes.status.port).toBe(44123)
+    expect(autoRes.status.portSource).toBe('app_json')
   })
 
   it('skips opt-in when Meronpan default is bergamot (onDevice), requires opt-in for cloud agent, and tracks download progress', async () => {

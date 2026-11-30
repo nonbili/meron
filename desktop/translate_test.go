@@ -7,7 +7,10 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -122,6 +125,22 @@ func newFakeMeronpanServer(t *testing.T) *fakeMeronpanServer {
 	mcpHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return mcpSrv }, nil)
 
 	mux := http.NewServeMux()
+	mux.HandleFunc("/meronpan", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Origin") != "" {
+			f.sawOriginHeader.Store(true)
+			http.Error(w, "origin rejected", http.StatusForbidden)
+			return
+		}
+		f.mu.Lock()
+		ver := f.protocolVersion
+		f.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"app":             "meronpan",
+			"version":         "0.1.0",
+			"protocolVersion": ver,
+		})
+	})
 	mux.HandleFunc("/pair", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Origin") != "" {
 			f.sawOriginHeader.Store(true)
@@ -216,13 +235,13 @@ func newTestTranslateApp(t *testing.T, channelKind string, port int) (*App, *mem
 	})
 	app.translate = &translateService{
 		app:            app,
-		port:           port,
+		manualPort:     port,
 		prefsLoaded:    true,
 		inFlight:       make(map[string]context.CancelFunc),
 		secrets:        secrets,
+		readAppInfo:    func() (meronpanAppInfo, bool) { return meronpanAppInfo{}, false },
 		findBinary:     func(string) (string, bool) { return "", false },
 		launchBinary:   func(string) error { return errors.New("unexpected launch") },
-		probePortFn:    probeLocalPort,
 		launchPollTime: 400 * time.Millisecond,
 		launchPollTick: 20 * time.Millisecond,
 		pairTimeout:    5 * time.Second,
@@ -561,8 +580,11 @@ func TestTranslateDiscoveryAndLaunch(t *testing.T) {
 		probeReady.Store(true)
 		return nil
 	}
-	app.translate.probePortFn = func(context.Context, int) bool {
-		return probeReady.Load()
+	app.translate.probePortFn = func(context.Context, int) meronpanProbeResult {
+		if probeReady.Load() {
+			return probeMeronpan
+		}
+		return probeUnreachable
 	}
 
 	rawSt, _ = app.Invoke("translate.status", nil)
@@ -586,7 +608,7 @@ func TestTranslateDiscoveryAndLaunch(t *testing.T) {
 	if _, err := app.Invoke("translate.setPort", map[string]any{"port": 44000}); err != nil {
 		t.Fatalf("translate.setPort(44000): %v", err)
 	}
-	if p, _, _ := app.translate.getPortAndPath(); p != 44000 {
+	if p, _, _, _, _ := app.translate.resolveConfig(); p != 44000 {
 		t.Fatalf("port = %d, want 44000", p)
 	}
 
@@ -721,5 +743,210 @@ func TestMeronpanDiscoveryPathsPerOS(t *testing.T) {
 func TestTranslatePortFormat(t *testing.T) {
 	if !strings.HasPrefix(meronpanToolCapabilities, "meron.") || meronpanDefaultPort != 43828 {
 		t.Fatalf("unexpected protocol constants")
+	}
+}
+
+func TestReadMeronpanAppInfoFrom(t *testing.T) {
+	dir := t.TempDir()
+
+	// Missing file.
+	if _, ok := readMeronpanAppInfoFrom(dir + "/missing.json"); ok {
+		t.Fatal("missing app.json should return false")
+	}
+
+	// Garbled JSON.
+	garbled := dir + "/garbled.json"
+	if err := os.WriteFile(garbled, []byte("{not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := readMeronpanAppInfoFrom(garbled); ok {
+		t.Fatal("garbled app.json should return false")
+	}
+
+	// Valid file.
+	valid := dir + "/app.json"
+	if err := os.WriteFile(valid, []byte(`{"executable":"/opt/meronpan/meronpan","port":44100,"version":"0.1.1","protocolVersion":"1"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	info, ok := readMeronpanAppInfoFrom(valid)
+	if !ok || info.Executable != "/opt/meronpan/meronpan" || info.Port != 44100 || info.Version != "0.1.1" {
+		t.Fatalf("unexpected appInfo: %+v, ok=%v", info, ok)
+	}
+
+	// Out-of-range port is ignored, executable still kept.
+	badPort := dir + "/badport.json"
+	if err := os.WriteFile(badPort, []byte(`{"executable":"/opt/meronpan/meronpan","port":80}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	info, ok = readMeronpanAppInfoFrom(badPort)
+	if !ok || info.Port != 0 || info.Executable != "/opt/meronpan/meronpan" {
+		t.Fatalf("unexpected badPort appInfo: %+v, ok=%v", info, ok)
+	}
+}
+
+func TestMeronpanDiscoveryAppJSONAndFallback(t *testing.T) {
+	// app.json executable present -> wins over known paths.
+	got, ok := resolveMeronpanBinary(meronpanDiscoverEnv{
+		goos:    "linux",
+		homeDir: "/home/alex",
+		appInfo: &meronpanAppInfo{Executable: "/home/alex/Apps/Meronpan.AppImage", Port: 43828},
+		fileExists: func(p string) bool {
+			return p == "/home/alex/Apps/Meronpan.AppImage" || p == "/usr/bin/meronpan"
+		},
+		lookPath: func(string) (string, error) { return "/usr/bin/meronpan", nil },
+	})
+	if !ok || got != "/home/alex/Apps/Meronpan.AppImage" {
+		t.Fatalf("app.json executable should win, got (%q, %v)", got, ok)
+	}
+
+	// app.json executable deleted/stale -> falls back to known paths.
+	got, ok = resolveMeronpanBinary(meronpanDiscoverEnv{
+		goos:    "linux",
+		homeDir: "/home/alex",
+		appInfo: &meronpanAppInfo{Executable: "/deleted/meronpan", Port: 43828},
+		fileExists: func(p string) bool {
+			return p == "/usr/bin/meronpan"
+		},
+		lookPath: func(string) (string, error) { return "", errors.New("not found") },
+	})
+	if !ok || got != "/usr/bin/meronpan" {
+		t.Fatalf("stale app.json should fall back to /usr/bin/meronpan, got (%q, %v)", got, ok)
+	}
+}
+
+func TestTranslatePortResolutionOrderAndMAS(t *testing.T) {
+	// Order: (1) manual port -> (2) app.json port -> (3) default 43828.
+	app, _, _, _ := newTestTranslateApp(t, channelTarball, 0)
+	app.translate.readAppInfo = func() (meronpanAppInfo, bool) {
+		return meronpanAppInfo{Executable: "/opt/meronpan/meronpan", Port: 44123}, true
+	}
+
+	port, src, _, _, _ := app.translate.resolveConfig()
+	if port != 44123 || src != portSourceAppJSON {
+		t.Fatalf("expected app_json port 44123, got (%d, %q)", port, src)
+	}
+
+	// Manual override wins.
+	if err := app.translate.setPort(45000); err != nil {
+		t.Fatalf("setPort(45000): %v", err)
+	}
+	port, src, _, _, _ = app.translate.resolveConfig()
+	if port != 45000 || src != portSourceManual {
+		t.Fatalf("expected manual port 45000, got (%d, %q)", port, src)
+	}
+
+	// setPort(0) returns to automatic.
+	if err := app.translate.setPort(0); err != nil {
+		t.Fatalf("setPort(0): %v", err)
+	}
+	port, src, _, _, _ = app.translate.resolveConfig()
+	if port != 44123 || src != portSourceAppJSON {
+		t.Fatalf("expected automatic app_json port 44123, got (%d, %q)", port, src)
+	}
+
+	// Without app.json -> default 43828.
+	app.translate.readAppInfo = func() (meronpanAppInfo, bool) { return meronpanAppInfo{}, false }
+	port, src, _, _, _ = app.translate.resolveConfig()
+	if port != meronpanDefaultPort || src != portSourceDefault {
+		t.Fatalf("expected default port 43828, got (%d, %q)", port, src)
+	}
+
+	// MAS never reads app.json and uses default 43828 unless manual port is set.
+	masApp, _, _, _ := newTestTranslateApp(t, channelMAS, 0)
+	masApp.translate.readAppInfo = func() (meronpanAppInfo, bool) {
+		t.Error("MAS build must not read app.json")
+		return meronpanAppInfo{Executable: "/Applications/Meronpan.app", Port: 44123}, true
+	}
+	port, src, _, _, appInfo := masApp.translate.resolveConfig()
+	if port != meronpanDefaultPort || src != portSourceDefault || appInfo != nil {
+		t.Fatalf("MAS expected default port without appInfo, got (%d, %q, %+v)", port, src, appInfo)
+	}
+}
+
+func TestTranslateIdentityProbeAndPortInUse(t *testing.T) {
+	// Foreign HTTP server on the port (returns 404 or non-meronpan JSON).
+	foreign := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"app":"other-service"}`))
+	}))
+	defer foreign.Close()
+	foreignPort := foreign.Listener.Addr().(*net.TCPAddr).Port
+
+	app, _, _, _ := newTestTranslateApp(t, channelTarball, foreignPort)
+	var launched atomic.Bool
+	app.translate.findBinary = func(string) (string, bool) { return "/usr/bin/meronpan", true }
+	app.translate.launchBinary = func(string) error {
+		launched.Store(true)
+		return nil
+	}
+
+	raw, err := app.Invoke("translate.status", nil)
+	if err != nil {
+		t.Fatalf("translate.status: %v", err)
+	}
+	st := raw.(translateStatusOutput)
+	if st.State != translateStatePortInUse || st.Port != foreignPort || st.PortSource != portSourceManual {
+		t.Fatalf("expected port_in_use on %d, got %+v", foreignPort, st)
+	}
+
+	// translate.launch must also report port_in_use and NOT launch meronpan.
+	raw, err = app.Invoke("translate.launch", nil)
+	if err != nil {
+		t.Fatalf("translate.launch: %v", err)
+	}
+	if st := raw.(translateStatusOutput); st.State != translateStatePortInUse {
+		t.Fatalf("expected port_in_use on launch, got %+v", st)
+	}
+	if launched.Load() {
+		t.Fatal("must not launch meronpan when port is in use by another app")
+	}
+
+	// Real Meronpan identity server -> probeMeronpan.
+	fake := newFakeMeronpanServer(t)
+	if res := probeMeronpanIdentity(context.Background(), nil, fake.port); res != probeMeronpan {
+		t.Fatalf("probeMeronpanIdentity(fake) = %v, want probeMeronpan", res)
+	}
+	if res := probeMeronpanIdentity(context.Background(), nil, foreignPort); res != probePortInUse {
+		t.Fatalf("probeMeronpanIdentity(foreign) = %v, want probePortInUse", res)
+	}
+}
+
+// Meronpan v0.1.0 predates GET /meronpan: it answers 404, but with the
+// Cache-Control: no-store header its server sets on every response. That must
+// read as an outdated Meronpan ("update it"), not as another app on the port,
+// while a plain 404 from some other server stays port_in_use.
+func TestProbeMeronpanIdentityRecognisesOutdatedMeronpan(t *testing.T) {
+	portOf := func(srv *httptest.Server) int {
+		u, err := url.Parse(srv.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := strconv.Atoi(u.Port())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	old := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		http.NotFound(w, r)
+	}))
+	defer old.Close()
+	if res := probeMeronpanIdentity(context.Background(), nil, portOf(old)); res != probeOutdatedMeronpan {
+		t.Fatalf("v0.1.0-style 404 = %v, want probeOutdatedMeronpan", res)
+	}
+
+	other := httptest.NewServer(http.NotFoundHandler())
+	defer other.Close()
+	if res := probeMeronpanIdentity(context.Background(), nil, portOf(other)); res != probePortInUse {
+		t.Fatalf("plain 404 = %v, want probePortInUse", res)
+	}
+
+	app, _, _, _ := newTestTranslateApp(t, "", 43828)
+	app.translate.probePortFn = func(context.Context, int) meronpanProbeResult { return probeOutdatedMeronpan }
+	raw, _ := app.Invoke("translate.status", nil)
+	if st := raw.(translateStatusOutput); st.State != translateStateIncompatible {
+		t.Fatalf("status with outdated Meronpan = %+v, want %q", st, translateStateIncompatible)
 	}
 }

@@ -1970,5 +1970,11 @@
   "chat.translation.unsupportedLanguage": "Αυτό το ζεύγος γλωσσών δεν είναι διαθέσιμο σε αυτήν τη συσκευή.",
   "chat.translation.downloadFailed": "Δεν ήταν δυνατή η λήψη του γλωσσικού μοντέλου. Δοκιμάστε ξανά.",
   "chat.translation.offlineDownload": "Συνδεθείτε στο διαδίκτυο για λήψη αυτού του γλωσσικού μοντέλου.",
-  "chat.translation.translateWithAgent": "Μετάφραση με {backend}"
+  "chat.translation.translateWithAgent": "Μετάφραση με {backend}",
+  "settings.messages.meronpanStatusPortInUse": "Η θύρα χρησιμοποιείται",
+  "settings.messages.meronpanPortAutoFromApp": "Αυτόματα ({port}, από το Meronpan)",
+  "settings.messages.meronpanPortAutoDefault": "Αυτόματα ({port})",
+  "settings.messages.meronpanPortUseAutomatic": "Αυτόματα",
+  "chat.translation.meronpanPortInUseTitle": "Η θύρα του Meronpan χρησιμοποιείται",
+  "chat.translation.meronpanPortInUseBody": "Μια άλλη εφαρμογή ακούει στη θύρα {port}. Αλλάξτε τη θύρα MCP στις ρυθμίσεις του Meronpan ή ορίστε αντίστοιχη θύρα στις ρυθμίσεις μετάφρασης του Meron."
 }

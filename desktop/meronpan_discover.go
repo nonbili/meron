@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path"
@@ -9,9 +10,55 @@ import (
 	"strings"
 )
 
+// meronpanAppInfo is the discovery file Meronpan writes to
+// <os.UserConfigDir()>/meronpan/app.json.
+type meronpanAppInfo struct {
+	Executable      string `json:"executable"`
+	Port            int    `json:"port"`
+	Version         string `json:"version"`
+	ProtocolVersion string `json:"protocolVersion"`
+}
+
+func meronpanAppJSONPath() string {
+	dir, err := os.UserConfigDir()
+	if err != nil || dir == "" {
+		return ""
+	}
+	return filepath.Join(dir, "meronpan", "app.json")
+}
+
+func readMeronpanAppInfoFrom(p string) (meronpanAppInfo, bool) {
+	if strings.TrimSpace(p) == "" {
+		return meronpanAppInfo{}, false
+	}
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		return meronpanAppInfo{}, false
+	}
+	var info meronpanAppInfo
+	if err := json.Unmarshal(raw, &info); err != nil {
+		return meronpanAppInfo{}, false
+	}
+	info.Executable = strings.TrimSpace(info.Executable)
+	info.Version = strings.TrimSpace(info.Version)
+	info.ProtocolVersion = strings.TrimSpace(info.ProtocolVersion)
+	if info.Port < 1024 || info.Port > 65535 {
+		info.Port = 0
+	}
+	if info.Executable == "" && info.Port == 0 {
+		return meronpanAppInfo{}, false
+	}
+	return info, true
+}
+
+func readMeronpanAppInfo() (meronpanAppInfo, bool) {
+	return readMeronpanAppInfoFrom(meronpanAppJSONPath())
+}
+
 type meronpanDiscoverEnv struct {
 	goos            string
 	customPath      string
+	appInfo         *meronpanAppInfo
 	homeDir         string
 	localAppData    string
 	programFiles    string
@@ -104,6 +151,14 @@ func resolveMeronpanBinary(env meronpanDiscoverEnv) (string, bool) {
 		}
 	}
 
+	// app.json executable takes priority over known-path heuristics when present
+	// on disk; if missing or stale, fall back to known paths below.
+	if env.appInfo != nil && strings.TrimSpace(env.appInfo.Executable) != "" {
+		if exists(env.appInfo.Executable) {
+			return env.appInfo.Executable, true
+		}
+	}
+
 	// On Linux, check PATH first so user-installed binaries take priority.
 	if env.goos == "linux" {
 		if p, err := lookPath("meronpan"); err == nil && p != "" && exists(p) {
@@ -137,10 +192,19 @@ func resolveMeronpanBinary(env meronpanDiscoverEnv) (string, bool) {
 }
 
 func findMeronpanBinary(customPath string) (string, bool) {
+	var appInfoPtr *meronpanAppInfo
+	if info, ok := readMeronpanAppInfo(); ok {
+		appInfoPtr = &info
+	}
+	return findMeronpanBinaryWithInfo(customPath, appInfoPtr)
+}
+
+func findMeronpanBinaryWithInfo(customPath string, appInfo *meronpanAppInfo) (string, bool) {
 	home, _ := os.UserHomeDir()
 	return resolveMeronpanBinary(meronpanDiscoverEnv{
 		goos:            runtime.GOOS,
 		customPath:      customPath,
+		appInfo:         appInfo,
 		homeDir:         home,
 		localAppData:    os.Getenv("LOCALAPPDATA"),
 		programFiles:    os.Getenv("ProgramFiles"),

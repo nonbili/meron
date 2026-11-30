@@ -11,7 +11,6 @@ import (
 	"math/big"
 	"net"
 	"net/http"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -27,10 +26,30 @@ type translateState string
 const (
 	translateStateNotInstalled translateState = "not_installed"
 	translateStateNotRunning   translateState = "not_running"
+	translateStatePortInUse    translateState = "port_in_use"
 	translateStateNeedsPairing translateState = "needs_pairing"
 	translateStatePairing      translateState = "pairing"
 	translateStateIncompatible translateState = "incompatible"
 	translateStateReady        translateState = "ready"
+)
+
+const (
+	portSourceManual  = "manual"
+	portSourceAppJSON = "app_json"
+	portSourceDefault = "default"
+)
+
+type meronpanProbeResult int
+
+const (
+	probeUnreachable meronpanProbeResult = iota
+	probeMeronpan
+	probePortInUse
+	// probeOutdatedMeronpan is a Meronpan from before GET /meronpan existed
+	// (v0.1.0): it answers 404, but with the Cache-Control: no-store header its
+	// HTTP server sets on every response. It is told to update, not reported as
+	// another app on the port.
+	probeOutdatedMeronpan
 )
 
 const (
@@ -54,6 +73,7 @@ type translateStatusOutput struct {
 	State           translateState        `json:"state"`
 	Enabled         bool                  `json:"enabled"`
 	Port            int                   `json:"port"`
+	PortSource      string                `json:"portSource,omitempty"`
 	IsMAS           bool                  `json:"isMAS,omitempty"`
 	WasPaired       bool                  `json:"wasPaired,omitempty"`
 	PairingCode     string                `json:"pairingCode,omitempty"`
@@ -145,7 +165,7 @@ type translateService struct {
 	app *App
 
 	mu          sync.Mutex
-	port        int
+	manualPort  int // 0 = automatic (app.json -> default 43828)
 	customPath  string
 	wasPaired   bool
 	prefsLoaded bool
@@ -167,9 +187,10 @@ type translateService struct {
 
 	// Injectable hooks for tests.
 	secrets        translateSecretStore
+	readAppInfo    func() (meronpanAppInfo, bool)
 	findBinary     func(customPath string) (string, bool)
 	launchBinary   func(binPath string) error
-	probePortFn    func(ctx context.Context, port int) bool
+	probePortFn    func(ctx context.Context, port int) meronpanProbeResult
 	httpTransport  http.RoundTripper
 	launchPollTime time.Duration
 	launchPollTick time.Duration
@@ -185,14 +206,12 @@ func (a *App) translateSvc() *translateService {
 	a.translateMu.Lock()
 	defer a.translateMu.Unlock()
 	if a.translate == nil {
-		a.translate = &translateService{
+		svc := &translateService{
 			app:            a,
-			port:           meronpanDefaultPort,
 			inFlight:       make(map[string]context.CancelFunc),
 			secrets:        sidecarTokenStore{app: a},
-			findBinary:     findMeronpanBinary,
+			readAppInfo:    readMeronpanAppInfo,
 			launchBinary:   launchMeronpanDetached,
-			probePortFn:    probeLocalPort,
 			launchPollTime: meronpanLaunchPollTimeout,
 			launchPollTick: meronpanLaunchPollInterval,
 			pairTimeout:    meronpanPairTimeout,
@@ -202,6 +221,7 @@ func (a *App) translateSvc() *translateService {
 				}
 			},
 		}
+		a.translate = svc
 	}
 	return a.translate
 }
@@ -250,9 +270,6 @@ func (s *translateService) loadPrefsLocked() {
 	if s.prefsLoaded {
 		return
 	}
-	if s.port < 1024 || s.port > 65535 {
-		s.port = meronpanDefaultPort
-	}
 	if s.app == nil || s.app.sidecar == nil || !s.app.sidecar.Started() {
 		return
 	}
@@ -269,7 +286,7 @@ func (s *translateService) loadPrefsLocked() {
 		return
 	}
 	if p := translatePortArg(prefs[prefKeyMeronpanPort]); p >= 1024 && p <= 65535 {
-		s.port = p
+		s.manualPort = p
 	}
 	if cp := strings.TrimSpace(jsonString(prefs[prefKeyMeronpanPath])); cp != "" {
 		s.customPath = cp
@@ -279,11 +296,38 @@ func (s *translateService) loadPrefsLocked() {
 	}
 }
 
-func (s *translateService) getPortAndPath() (int, string, bool) {
+func (s *translateService) loadAppInfo() *meronpanAppInfo {
+	if s.isMAS() {
+		return nil
+	}
+	readFn := s.readAppInfo
+	if readFn == nil {
+		readFn = readMeronpanAppInfo
+	}
+	info, ok := readFn()
+	if !ok {
+		return nil
+	}
+	return &info
+}
+
+func (s *translateService) resolveConfig() (port int, portSource string, customPath string, wasPaired bool, appInfo *meronpanAppInfo) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.loadPrefsLocked()
-	return s.port, s.customPath, s.wasPaired
+	manualPort := s.manualPort
+	customPath = s.customPath
+	wasPaired = s.wasPaired
+	s.mu.Unlock()
+
+	appInfo = s.loadAppInfo()
+
+	if manualPort >= 1024 && manualPort <= 65535 {
+		return manualPort, portSourceManual, customPath, wasPaired, appInfo
+	}
+	if appInfo != nil && appInfo.Port >= 1024 && appInfo.Port <= 65535 {
+		return appInfo.Port, portSourceAppJSON, customPath, wasPaired, appInfo
+	}
+	return meronpanDefaultPort, portSourceDefault, customPath, wasPaired, appInfo
 }
 
 func (s *translateService) loadToken() string {
@@ -367,11 +411,11 @@ func (s *translateService) dropSession() {
 }
 
 func (s *translateService) setPort(port int) error {
-	if port < 1024 || port > 65535 {
+	if port != 0 && (port < 1024 || port > 65535) {
 		return fmt.Errorf("port must be between 1024 and 65535")
 	}
 	s.mu.Lock()
-	s.port = port
+	s.manualPort = port
 	s.prefsLoaded = true
 	oldSess := s.clientSess
 	s.clientSess = nil
@@ -394,52 +438,97 @@ func (s *translateService) isMAS() bool {
 	return s.app != nil && s.app.translateIsMAS()
 }
 
-func probeLocalPort(ctx context.Context, port int) bool {
-	dialer := net.Dialer{Timeout: meronpanProbeTimeout}
-	conn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+func probeMeronpanIdentity(ctx context.Context, transport http.RoundTripper, port int) meronpanProbeResult {
+	probeCtx, cancel := context.WithTimeout(ctx, meronpanProbeTimeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(probeCtx, http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/meronpan", port), nil)
 	if err != nil {
-		return false
+		return probeUnreachable
 	}
-	_ = conn.Close()
-	return true
+	req.Header.Del("Origin")
+
+	client := &http.Client{Transport: transport}
+	resp, err := client.Do(req)
+	if err != nil {
+		var opErr *net.OpError
+		if errors.As(err, &opErr) && opErr.Op == "dial" {
+			return probeUnreachable
+		}
+		// If the context expired before connecting, check if anything is
+		// listening; if a non-HTTP server accepted the TCP connection and spoke
+		// non-HTTP, that's a foreign responder on the port.
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+			return probeUnreachable
+		}
+		return probePortInUse
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode == http.StatusNotFound && resp.Header.Get("Cache-Control") == "no-store" {
+		return probeOutdatedMeronpan
+	}
+	if resp.StatusCode != http.StatusOK {
+		return probePortInUse
+	}
+	var body struct {
+		App string `json:"app"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&body); err != nil {
+		return probePortInUse
+	}
+	if body.App != "meronpan" {
+		return probePortInUse
+	}
+	return probeMeronpan
 }
 
-func (s *translateService) probe(ctx context.Context, port int) bool {
+func (s *translateService) probe(ctx context.Context, port int) meronpanProbeResult {
 	if s.probePortFn != nil {
 		return s.probePortFn(ctx, port)
 	}
-	return probeLocalPort(ctx, port)
+	return probeMeronpanIdentity(ctx, s.httpTransport, port)
 }
 
-// ensureReachable checks if meronpan is listening on port. When allowLaunch is
-// true and we are not on MAS, it discovers and launches meronpan --background
-// and polls the port briefly.
-// Returns (reachable, installed, launchErr).
-func (s *translateService) ensureReachable(ctx context.Context, allowLaunch bool) (bool, bool, error) {
-	port, customPath, _ := s.getPortAndPath()
-	if s.probe(ctx, port) {
-		return true, true, nil
+// ensureReachable probes port for Meronpan. When allowLaunch is true and we are
+// not on MAS, it discovers and launches meronpan --background and polls briefly.
+// Returns (probeResult, installed, launchErr).
+func (s *translateService) ensureReachable(ctx context.Context, allowLaunch bool) (meronpanProbeResult, bool, error) {
+	port, _, customPath, _, appInfo := s.resolveConfig()
+	res := s.probe(ctx, port)
+	if res == probeMeronpan {
+		return probeMeronpan, true, nil
+	}
+	if res == probePortInUse {
+		return probePortInUse, false, nil
+	}
+	if res == probeOutdatedMeronpan {
+		return probeOutdatedMeronpan, true, nil
 	}
 	if s.isMAS() {
-		return false, false, nil
+		return probeUnreachable, false, nil
 	}
-	find := s.findBinary
-	if find == nil {
-		find = findMeronpanBinary
+	var (
+		binPath string
+		found   bool
+	)
+	if s.findBinary != nil {
+		binPath, found = s.findBinary(customPath)
+	} else {
+		binPath, found = findMeronpanBinaryWithInfo(customPath, appInfo)
 	}
-	binPath, found := find(customPath)
 	if !found {
-		return false, false, nil
+		return probeUnreachable, false, nil
 	}
 	if !allowLaunch {
-		return false, true, nil
+		return probeUnreachable, true, nil
 	}
 	launch := s.launchBinary
 	if launch == nil {
 		launch = launchMeronpanDetached
 	}
 	if err := launch(binPath); err != nil {
-		return false, true, err
+		return probeUnreachable, true, err
 	}
 
 	timeout := s.launchPollTime
@@ -452,15 +541,15 @@ func (s *translateService) ensureReachable(ctx context.Context, allowLaunch bool
 	}
 	deadline := time.Now().Add(timeout)
 	for {
-		if s.probe(ctx, port) {
-			return true, true, nil
+		if r := s.probe(ctx, port); r != probeUnreachable {
+			return r, true, nil
 		}
 		if time.Now().After(deadline) {
-			return false, true, errors.New("meronpan did not start listening in time")
+			return probeUnreachable, true, errors.New("meronpan did not start listening in time")
 		}
 		select {
 		case <-ctx.Done():
-			return false, true, ctx.Err()
+			return probeUnreachable, true, ctx.Err()
 		case <-time.After(tick):
 		}
 	}
@@ -471,7 +560,7 @@ func (s *translateService) ensureClient(ctx context.Context) (*mcp.ClientSession
 	if token == "" {
 		return nil, nil, errMeronpanUnauthorized
 	}
-	port, _, _ := s.getPortAndPath()
+	port, _, _, _, _ := s.resolveConfig()
 
 	s.mu.Lock()
 	if s.closed {
@@ -564,12 +653,13 @@ func isHTTPUnauthorizedErr(err error) bool {
 }
 
 func (s *translateService) status(ctx context.Context, requestedBackend string, allowLaunch bool) translateStatusOutput {
-	port, _, wasPaired := s.getPortAndPath()
+	port, portSource, _, wasPaired, _ := s.resolveConfig()
 	base := translateStatusOutput{
-		Port:      port,
-		IsMAS:     s.isMAS(),
-		WasPaired: wasPaired,
-		Backends:  []meronpanBackendInfo{},
+		Port:       port,
+		PortSource: portSource,
+		IsMAS:      s.isMAS(),
+		WasPaired:  wasPaired,
+		Backends:   []meronpanBackendInfo{},
 	}
 
 	// If a pairing flow is actively waiting for user approval in meronpan,
@@ -583,8 +673,16 @@ func (s *translateService) status(ctx context.Context, requestedBackend string, 
 		return base
 	}
 
-	reachable, installed, launchErr := s.ensureReachable(ctx, allowLaunch)
-	if !reachable {
+	probeRes, installed, launchErr := s.ensureReachable(ctx, allowLaunch)
+	if probeRes == probePortInUse {
+		base.State = translateStatePortInUse
+		return base
+	}
+	if probeRes == probeOutdatedMeronpan {
+		base.State = translateStateIncompatible
+		return base
+	}
+	if probeRes != probeMeronpan {
 		if s.isMAS() || installed {
 			base.State = translateStateNotRunning
 			if launchErr != nil {
@@ -670,8 +768,11 @@ func (s *translateService) callToolCapabilities(ctx context.Context, session *mc
 }
 
 func (s *translateService) languages(ctx context.Context) (meronpanLanguagesOutput, error) {
-	reachable, _, err := s.ensureReachable(ctx, true)
-	if !reachable {
+	probeRes, _, err := s.ensureReachable(ctx, true)
+	if probeRes != probeMeronpan {
+		if probeRes == probePortInUse {
+			return meronpanLanguagesOutput{Tags: []string{}}, errors.New("another app is using Meronpan's port")
+		}
 		if err != nil {
 			return meronpanLanguagesOutput{Tags: []string{}}, err
 		}
@@ -697,8 +798,11 @@ func (s *translateService) languages(ctx context.Context) (meronpanLanguagesOutp
 }
 
 func (s *translateService) translateText(ctx context.Context, requestID string, input meronpanTranslateTextInput) (meronpanTranslateTextOutput, error) {
-	reachable, _, err := s.ensureReachable(ctx, true)
-	if !reachable {
+	probeRes, _, err := s.ensureReachable(ctx, true)
+	if probeRes != probeMeronpan {
+		if probeRes == probePortInUse {
+			return meronpanTranslateTextOutput{}, errors.New("another app is using Meronpan's port")
+		}
 		if err != nil {
 			return meronpanTranslateTextOutput{}, err
 		}
@@ -756,9 +860,12 @@ func generatePairingCode() (string, error) {
 }
 
 func (s *translateService) pair(ctx context.Context) (translateStatusOutput, error) {
-	reachable, _, launchErr := s.ensureReachable(ctx, true)
-	if !reachable {
+	probeRes, _, launchErr := s.ensureReachable(ctx, true)
+	if probeRes != probeMeronpan {
 		st := s.status(ctx, "", false)
+		if probeRes == probePortInUse {
+			return st, errors.New("another app is using Meronpan's port")
+		}
 		if launchErr != nil {
 			return st, launchErr
 		}
@@ -801,7 +908,7 @@ func (s *translateService) pair(ctx context.Context) (translateStatusOutput, err
 		})
 	}
 
-	port, _, _ := s.getPortAndPath()
+	port, _, _, _, _ := s.resolveConfig()
 	bodyBytes, err := json.Marshal(map[string]string{
 		"clientName": "Meron",
 		"code":       code,

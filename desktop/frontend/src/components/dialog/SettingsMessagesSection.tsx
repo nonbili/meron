@@ -55,11 +55,23 @@ function meronpanStatusHint(status: TranslationStatus, t: ReturnType<typeof useT
       return t('settings.messages.meronpanStatusPairing')
     case 'not_running':
       return t('settings.messages.meronpanStatusNotRunning')
+    case 'port_in_use':
+      return t('settings.messages.meronpanStatusPortInUse')
     case 'incompatible':
       return t('settings.messages.meronpanStatusIncompatible')
     default:
       return t('settings.messages.meronpanStatusNotInstalled')
   }
+}
+
+function meronpanPortHint(status: TranslationStatus, t: ReturnType<typeof useTranslation>['t']): string {
+  if (status.portSource === 'manual') {
+    return `127.0.0.1:${status.port}`
+  }
+  if (status.portSource === 'app_json') {
+    return t('settings.messages.meronpanPortAutoFromApp', { port: status.port })
+  }
+  return t('settings.messages.meronpanPortAutoDefault', { port: status.port })
 }
 
 // How received mail is shown and handled: layout, rendering, the reader's
@@ -101,6 +113,14 @@ export function SettingsMessagesSection() {
     setSavingPort(true)
     setPortError(null)
     const { error } = await saveMeronpanPort(parsed)
+    setSavingPort(false)
+    if (error) setPortError(error)
+  }
+
+  const handleResetPort = async () => {
+    setSavingPort(true)
+    setPortError(null)
+    const { error } = await saveMeronpanPort(0)
     setSavingPort(false)
     if (error) setPortError(error)
   }
@@ -172,7 +192,11 @@ export function SettingsMessagesSection() {
               <div className="flex items-center gap-2">
                 <span
                   className={`text-[0.6875rem] font-medium ${
-                    translationStatus.state === 'ready' ? 'text-accent' : 'text-secondary'
+                    translationStatus.state === 'ready'
+                      ? 'text-accent'
+                      : translationStatus.state === 'port_in_use'
+                        ? 'text-rose-600 dark:text-rose-400'
+                        : 'text-secondary'
                   }`}
                 >
                   {meronpanStatusHint(translationStatus, t)}
@@ -201,6 +225,14 @@ export function SettingsMessagesSection() {
                     className="px-2.5 py-1.5 rounded-xl bg-accent text-white font-bold text-[0.625rem] hover:opacity-90 cursor-pointer transition-opacity"
                   >
                     {t('settings.messages.meronpanPair')}
+                  </button>
+                ) : translationStatus.state === 'port_in_use' ? (
+                  <button
+                    type="button"
+                    onClick={() => void loadTranslationStatus()}
+                    className="px-2.5 py-1.5 rounded-xl bg-hover hover:bg-active text-primary font-bold text-[0.625rem] cursor-pointer transition-colors"
+                  >
+                    {t('chat.retry')}
                   </button>
                 ) : translationStatus.state === 'not_running' ? (
                   translationStatus.isMAS ? (
@@ -234,12 +266,35 @@ export function SettingsMessagesSection() {
               </div>
             }
           />
+          {translationStatus.state === 'port_in_use' && (
+            <div className="px-3.5 pb-2.5 -mt-1 text-[0.6875rem] leading-relaxed text-rose-600 dark:text-rose-400">
+              {t('chat.translation.meronpanPortInUseBody', { port: translationStatus.port })}
+            </div>
+          )}
 
-          <SettingRow
-            title={t('settings.messages.meronpanPort')}
-            hint={portError ?? `127.0.0.1:${translationStatus.port}`}
-            control={
-              <form onSubmit={handleSavePort} className="flex items-center gap-1.5">
+          <div className="px-3.5 py-2.5">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-[0.8125rem] font-medium text-primary">{t('settings.messages.meronpanPort')}</div>
+                <div
+                  className={`mt-0.5 text-[0.6875rem] ${
+                    portError ? 'text-rose-600 dark:text-rose-400' : 'text-secondary'
+                  }`}
+                >
+                  {portError ?? meronpanPortHint(translationStatus, t)}
+                </div>
+              </div>
+              <form onSubmit={handleSavePort} className="flex shrink-0 items-center gap-1.5">
+                {translationStatus.portSource === 'manual' && (
+                  <button
+                    type="button"
+                    disabled={savingPort}
+                    onClick={() => void handleResetPort()}
+                    className="px-2.5 py-1.5 rounded-xl bg-hover hover:bg-active text-secondary hover:text-primary font-bold text-[0.625rem] disabled:opacity-50 cursor-pointer transition-colors"
+                  >
+                    {t('settings.messages.meronpanPortUseAutomatic')}
+                  </button>
+                )}
                 <input
                   type="number"
                   aria-label={t('settings.messages.meronpanPort')}
@@ -260,8 +315,8 @@ export function SettingsMessagesSection() {
                   {t('buttons.save')}
                 </button>
               </form>
-            }
-          />
+            </div>
+          </div>
 
           {translationStatus.state === 'ready' && availableBackends.length > 0 && (
             <SelectRow

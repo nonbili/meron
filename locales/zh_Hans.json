@@ -1970,5 +1970,11 @@
   "chat.translation.unsupportedLanguage": "此设备不支持该语言对。",
   "chat.translation.downloadFailed": "无法下载语言模型，请重试。",
   "chat.translation.offlineDownload": "请连接互联网以下载此语言模型。",
-  "chat.translation.translateWithAgent": "使用 {backend} 翻译"
+  "chat.translation.translateWithAgent": "使用 {backend} 翻译",
+  "settings.messages.meronpanStatusPortInUse": "端口被占用",
+  "settings.messages.meronpanPortAutoFromApp": "自动（{port}，来自 Meronpan）",
+  "settings.messages.meronpanPortAutoDefault": "自动（{port}）",
+  "settings.messages.meronpanPortUseAutomatic": "自动",
+  "chat.translation.meronpanPortInUseTitle": "Meronpan 端口被占用",
+  "chat.translation.meronpanPortInUseBody": "另一个应用正在监听端口 {port}。请在 Meronpan 设置中更改 MCP 端口，或在 Meron 的翻译设置中指定匹配的端口。"
 }

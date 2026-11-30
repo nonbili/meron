@@ -1970,5 +1970,11 @@
   "chat.translation.unsupportedLanguage": "See keelepaar ei ole selles seadmes saadaval.",
   "chat.translation.downloadFailed": "Keelemudeli allalaadimine ebaõnnestus. Proovi uuesti.",
   "chat.translation.offlineDownload": "Selle keelemudeli allalaadimiseks loo internetiühendus.",
-  "chat.translation.translateWithAgent": "Tõlgi rakendusega {backend}"
+  "chat.translation.translateWithAgent": "Tõlgi rakendusega {backend}",
+  "settings.messages.meronpanStatusPortInUse": "Port on kasutusel",
+  "settings.messages.meronpanPortAutoFromApp": "Automaatne ({port}, Meronpanist)",
+  "settings.messages.meronpanPortAutoDefault": "Automaatne ({port})",
+  "settings.messages.meronpanPortUseAutomatic": "Automaatne",
+  "chat.translation.meronpanPortInUseTitle": "Meronpani port on kasutusel",
+  "chat.translation.meronpanPortInUseBody": "Teine rakendus kuulab pordil {port}. Muuda MCP-porti Meronpani seadetes või määra vastav port Meroni tõlkeseadetes."
 }
