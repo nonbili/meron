@@ -47,3 +47,4 @@ pub mod tls;
 pub mod unified;
 pub mod utf7;
 pub mod verification_code;
+mod xml_ref;

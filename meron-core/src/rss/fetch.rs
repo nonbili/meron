@@ -1,3 +1,4 @@
+use super::parse::parse_feed;
 use anyhow::{Context, Result, anyhow};
 use std::time::Duration;
 
@@ -75,7 +76,7 @@ pub(super) fn fetch_feed(raw_url: &str, etag: &str, last_modified: &str) -> Resu
             not_modified: true,
         });
     }
-    if let Ok(feed) = feed_rs::parser::parse(&resp.body[..]) {
+    if let Ok(feed) = parse_feed(&resp.body) {
         return Ok(FetchedFeed {
             feed: Some(feed),
             resolved_url: raw_url.to_string(),
@@ -89,7 +90,7 @@ pub(super) fn fetch_feed(raw_url: &str, etag: &str, last_modified: &str) -> Resu
     let discovered = discover_feed_url(raw_url, &html)
         .ok_or_else(|| anyhow!("no RSS feed found at {raw_url}"))?;
     let feed_resp = http_get(&discovered, "", "")?;
-    let feed = feed_rs::parser::parse(&feed_resp.body[..])
+    let feed = parse_feed(&feed_resp.body)
         .with_context(|| format!("parse discovered feed {discovered}"))?;
     let _ = resp.content_type;
     Ok(FetchedFeed {

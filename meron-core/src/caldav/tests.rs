@@ -166,6 +166,18 @@ fn xml_matches_by_namespace_not_prefix() {
 }
 
 #[test]
+fn xml_resolves_entity_and_char_refs_in_text_and_attrs() {
+    let root = xml::parse(
+        "<d:multistatus xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\"><c:calendar-data a=\"x&amp;y\">BEGIN:VCALENDAR&#13;\nX:&lt;a&amp;b&gt;&#x41;\r\nEND:VCALENDAR</c:calendar-data></d:multistatus>",
+    )
+    .unwrap();
+    let data = root.child(CALDAV, "calendar-data").unwrap();
+    assert_eq!(data.attr("a"), Some("x&y"));
+    assert_eq!(data.text(), "BEGIN:VCALENDAR\r\nX:<a&b>A\r\nEND:VCALENDAR");
+    assert!(xml::parse("<a xmlns=\"DAV:\">&bogus;</a>").is_err());
+}
+
+#[test]
 fn xml_keeps_cdata_calendar_data() {
     let root = xml::parse(
         "<d:multistatus xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\"><c:calendar-data><![CDATA[BEGIN:VCALENDAR\r\nX:<&>\r\nEND:VCALENDAR]]></c:calendar-data></d:multistatus>",

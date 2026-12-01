@@ -14,11 +14,10 @@ ignore = [
   # 0.21 doesn't use. Meron's own keys use curve25519-dalek; only imported keys
   # on those curves are affected. Look again on every rPGP upgrade.
   "RUSTSEC-2026-0387",
-  # quick-xml 0.37.5, used directly (account autoconfig XML, OPML import) and by
-  # feed-rs 2.3 (RSS/Atom): a hostile feed or autoconfig server can make the
-  # parser slow (quadratic duplicate-attribute check) or allocate without bound
-  # (NsReader namespaces). Fixed in quick-xml 0.41; needs quick-xml 0.42 in
-  # Cargo.toml and feed-rs 3.0, both major updates.
-  "RUSTSEC-2026-0194",
-  "RUSTSEC-2026-0195",
+  # curve25519-dalek 4.1.3, via rPGP (ed25519-dalek, x25519-dalek): the AVX-512
+  # backend miscomputes scalar multiplication. In 4.1.x that backend is only
+  # compiled on nightly rustc; every Meron build uses stable, so the serial/AVX2
+  # backends are used and aren't affected. Fixed only in 5.1.0, which rPGP 0.21
+  # doesn't use. Look again on every rPGP upgrade.
+  "RUSTSEC-2026-0620",
 ]

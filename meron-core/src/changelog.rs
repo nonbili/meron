@@ -64,8 +64,9 @@ pub fn fetch(variant: Variant) -> Result<Value> {
                 .to_string();
             let date = entry
                 .updated
-                .or(entry.published)
-                .map(|dt| dt.to_rfc3339())
+                .as_ref()
+                .or(entry.published.as_ref())
+                .map(|dt| dt.strftime("%Y-%m-%dT%H:%M:%S%:z").to_string())
                 .unwrap_or_default();
             let notes = entry
                 .content
@@ -191,6 +192,7 @@ mod tests {
         let mut entry = feed_rs::model::Entry::default();
         entry.links = vec![feed_rs::model::Link {
             href: "https://github.com/nonbili/meron/releases/tag/android/v0.1.3".to_string(),
+            target: None,
             rel: None,
             media_type: None,
             href_lang: None,

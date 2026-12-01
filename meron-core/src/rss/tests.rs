@@ -12,6 +12,7 @@ fn entry(id: &str, link: &str, title: &str, published: i64) -> feed_rs::model::E
     if !link.is_empty() {
         e.links = vec![feed_rs::model::Link {
             href: link.to_string(),
+            target: None,
             rel: None,
             media_type: None,
             href_lang: None,
@@ -27,7 +28,9 @@ fn entry(id: &str, link: &str, title: &str, published: i64) -> feed_rs::model::E
         });
     }
     if published != 0 {
-        e.published = chrono::DateTime::from_timestamp(published, 0);
+        e.published = jiff::Timestamp::from_second(published)
+            .ok()
+            .map(|t| t.to_zoned_datetime(jiff::tz::TimeZone::UTC));
     }
     e
 }
@@ -58,6 +61,50 @@ fn item_identity_prefers_guid_then_link_then_fallback() {
 
     let fallback = parse_item(&entry("", "", "A", 1700000000), 1);
     assert!(!fallback.unwrap().item_key.is_empty());
+}
+
+#[test]
+fn comment_links_do_not_change_article_url_or_existing_item_key() {
+    let url = serve_feed(
+        r#"<rss version="2.0" xmlns:wfw="http://wellformedweb.org/CommentAPI/">
+  <channel>
+    <title>Example</title>
+    <item>
+      <title>Example article</title>
+      <wfw:commentRss>https://example.com/article/comments.xml</wfw:commentRss>
+      <comments>https://example.com/article#comments</comments>
+      <link>https://example.com/article</link>
+    </item>
+  </channel>
+</rss>"#,
+    );
+    let feed = fetch_feed(&url, "", "").unwrap().feed.unwrap();
+    let item = parse_item(&feed.entries[0], 1).unwrap();
+    assert_eq!(item.extra.link, "https://example.com/article");
+    // This is the ID generated for this entry by feed-rs 2.3.1.
+    assert_eq!(
+        item.item_key,
+        stable_hash("b5a72fff231d0f4983ace0c20748927e")
+    );
+}
+
+#[test]
+fn fractional_feed_timestamps_before_the_epoch_round_down() {
+    let feed = parse::parse_feed(
+        br#"<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Example</title>
+  <entry>
+    <id>example-article</id>
+    <title>Example article</title>
+    <published>1969-12-31T23:59:58.250Z</published>
+    <updated>1969-12-31T23:59:59.500Z</updated>
+  </entry>
+</feed>"#,
+    )
+    .unwrap();
+    let item = parse_item(&feed.entries[0], 1).unwrap();
+    assert_eq!(item.extra.published_at, -2);
+    assert_eq!(item.extra.updated_at, -1);
 }
 
 #[test]

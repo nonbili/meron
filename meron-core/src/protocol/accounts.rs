@@ -1,8 +1,8 @@
 use super::*;
 use hickory_resolver::Resolver;
 use hickory_resolver::proto::rr::RData;
-use quick_xml::Reader;
 use quick_xml::events::Event;
+use quick_xml::{Reader, XmlVersion};
 use std::time::Duration;
 use url::form_urlencoded;
 
@@ -233,9 +233,11 @@ fn fetch_mobile_autoconfig(url: &str) -> Option<String> {
 
 fn parse_mobile_autoconfig(xml: &str, email: &str) -> Option<DiscoveredMailSettings> {
     let mut reader = Reader::from_str(xml);
-    let decoder = reader.decoder();
     let mut buf = Vec::new();
     let mut path: Vec<String> = Vec::new();
+    // Text of the innermost element so far: quick-xml splits it around
+    // entity references, so it is applied when the element ends.
+    let mut text = String::new();
     let mut display_name = String::new();
     let mut incoming: Vec<AutoconfigServer> = Vec::new();
     let mut outgoing: Vec<AutoconfigServer> = Vec::new();
@@ -245,57 +247,58 @@ fn parse_mobile_autoconfig(xml: &str, email: &str) -> Option<DiscoveredMailSetti
         match reader.read_event_into(&mut buf) {
             Ok(Event::Eof) => break,
             Ok(Event::Start(e)) => {
-                let name = String::from_utf8_lossy(e.name().as_ref()).to_string();
+                let name = e.name().as_ref().to_string();
                 if name == "incomingServer" || name == "outgoingServer" {
                     let mut server = AutoconfigServer::default();
                     for attr in e.attributes().flatten() {
-                        if attr.key.as_ref() == b"type" {
-                            server.server_type =
-                                attr.decode_and_unescape_value(decoder).ok()?.to_string();
+                        if attr.key.as_ref() == "type" {
+                            server.server_type = attr
+                                .normalized_value(XmlVersion::Implicit1_0)
+                                .ok()?
+                                .to_string();
                         }
                     }
                     current = Some(server);
                 }
                 path.push(name);
+                text.clear();
             }
-            Ok(Event::Text(e)) => {
-                let text = e.unescape().ok()?.trim().to_string();
-                if text.is_empty() {
-                    buf.clear();
-                    continue;
-                }
-                match path.last().map(String::as_str) {
-                    Some("displayName") if current.is_none() => display_name = text,
-                    Some("hostname") => {
-                        if let Some(server) = current.as_mut() {
-                            server.hostname = text;
-                        }
-                    }
-                    Some("port") => {
-                        if let Some(server) = current.as_mut() {
-                            server.port = text.parse::<u16>().unwrap_or(0);
-                        }
-                    }
-                    Some("socketType") => {
-                        if let Some(server) = current.as_mut() {
-                            server.socket_type = text;
-                        }
-                    }
-                    Some("username") => {
-                        if let Some(server) = current.as_mut() {
-                            server.username = text;
-                        }
-                    }
-                    _ => {}
-                }
-            }
+            Ok(Event::Text(e)) => text.push_str(&e.into_inner()),
+            Ok(Event::GeneralRef(r)) => text.push_str(&crate::xml_ref::resolve(&r).ok()?),
             Ok(Event::End(e)) => {
-                let name = e.name().as_ref().to_vec();
-                if name.as_slice() == b"incomingServer" {
+                let value = std::mem::take(&mut text).trim().to_string();
+                if !value.is_empty() {
+                    match path.last().map(String::as_str) {
+                        Some("displayName") if current.is_none() => display_name = value,
+                        Some("hostname") => {
+                            if let Some(server) = current.as_mut() {
+                                server.hostname = value;
+                            }
+                        }
+                        Some("port") => {
+                            if let Some(server) = current.as_mut() {
+                                server.port = value.parse::<u16>().unwrap_or(0);
+                            }
+                        }
+                        Some("socketType") => {
+                            if let Some(server) = current.as_mut() {
+                                server.socket_type = value;
+                            }
+                        }
+                        Some("username") => {
+                            if let Some(server) = current.as_mut() {
+                                server.username = value;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                let name = e.name();
+                if name.as_ref() == "incomingServer" {
                     if let Some(server) = current.take() {
                         incoming.push(server);
                     }
-                } else if name.as_slice() == b"outgoingServer" {
+                } else if name.as_ref() == "outgoingServer" {
                     if let Some(server) = current.take() {
                         outgoing.push(server);
                     }
@@ -495,6 +498,19 @@ mod tests {
         assert_eq!(settings.smtp_host, "smtp.example.com");
         assert_eq!(settings.smtp_port, 587);
         assert_eq!(settings.username, "alice");
+    }
+
+    #[test]
+    fn mobile_autoconfig_parser_resolves_entities() {
+        let xml = r#"<clientConfig><emailProvider>
+<displayName>Fish &amp; Chips &#x2709;</displayName>
+<incomingServer type="imap"><hostname>imap.example.com</hostname><port>99&#51;</port><socketType>SSL</socketType><username>a&amp;b</username></incomingServer>
+<outgoingServer type="smtp"><hostname>smtp.example.com</hostname><socketType>SSL</socketType></outgoingServer>
+</emailProvider></clientConfig>"#;
+        let settings = parse_mobile_autoconfig(xml, "alice@example.com").unwrap();
+        assert_eq!(settings.provider_name, "Fish & Chips \u{2709}");
+        assert_eq!(settings.imap_port, 993);
+        assert_eq!(settings.username, "a&b");
     }
 
     #[test]

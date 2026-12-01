@@ -34,8 +34,8 @@ mail-builder = "1.0.0"
 base64 = "0.22.1"
 ureq = { version = "3.3.0", features = ["socks-proxy"] }
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
-feed-rs = "2.3.1"
-quick-xml = "0.37.5"
+feed-rs = "3.1.0"
+quick-xml = "0.42.0"
 scraper = "0.27.0"
 ego-tree = "0.11.0"
 ammonia = "4.2.5"
@@ -43,6 +43,7 @@ image = { version = "0.25", default-features = false, features = ["ico", "png"] 
 psl = "2"
 sha2 = "0.11.0"
 chrono = "0.4.44"
+jiff = "1.0.3"
 charset = "0.1.5"
 url = "2.5.9"
 percent-encoding = "2"

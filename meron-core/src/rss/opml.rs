@@ -147,7 +147,6 @@ enum OpmlFrame {
 /// lazily-created default group.
 fn parse_opml(xml: &str) -> Result<Vec<OpmlGroup>> {
     let mut reader = Reader::from_str(xml);
-    let decoder = reader.decoder();
     let mut buf = Vec::new();
     let mut groups: Vec<OpmlGroup> = Vec::new();
     let mut default_group: Option<usize> = None;
@@ -156,8 +155,8 @@ fn parse_opml(xml: &str) -> Result<Vec<OpmlGroup>> {
     loop {
         match reader.read_event_into(&mut buf) {
             Ok(Event::Eof) => break,
-            Ok(Event::Start(e)) if e.name().as_ref() == b"outline" => {
-                let (label, xml_url, html_url) = parse_outline_attrs(&e, decoder)?;
+            Ok(Event::Start(e)) if e.name().as_ref() == "outline" => {
+                let (label, xml_url, html_url) = parse_outline_attrs(&e)?;
                 if !xml_url.is_empty() {
                     let gi = feed_group(&stack, &mut groups, &mut default_group);
                     groups[gi].feeds.push(OpmlFeed {
@@ -179,8 +178,8 @@ fn parse_opml(xml: &str) -> Result<Vec<OpmlGroup>> {
                     stack.push(OpmlFrame::Folder(gi));
                 }
             }
-            Ok(Event::Empty(e)) if e.name().as_ref() == b"outline" => {
-                let (label, xml_url, html_url) = parse_outline_attrs(&e, decoder)?;
+            Ok(Event::Empty(e)) if e.name().as_ref() == "outline" => {
+                let (label, xml_url, html_url) = parse_outline_attrs(&e)?;
                 // Self-closing outlines are feeds; an empty folder has no feeds.
                 if !xml_url.is_empty() {
                     let gi = feed_group(&stack, &mut groups, &mut default_group);
@@ -191,7 +190,7 @@ fn parse_opml(xml: &str) -> Result<Vec<OpmlGroup>> {
                     });
                 }
             }
-            Ok(Event::End(e)) if e.name().as_ref() == b"outline" => {
+            Ok(Event::End(e)) if e.name().as_ref() == "outline" => {
                 stack.pop();
             }
             Ok(_) => {}
@@ -223,10 +222,7 @@ fn feed_group(
 
 /// Pull the display label (`text`, falling back to `title`) and feed/site URLs
 /// off an `<outline>` element, with XML entities decoded.
-fn parse_outline_attrs(
-    e: &quick_xml::events::BytesStart,
-    decoder: quick_xml::Decoder,
-) -> Result<(String, String, String)> {
+fn parse_outline_attrs(e: &quick_xml::events::BytesStart) -> Result<(String, String, String)> {
     let mut text = String::new();
     let mut title = String::new();
     let mut xml_url = String::new();
@@ -234,14 +230,14 @@ fn parse_outline_attrs(
     for attr in e.attributes() {
         let attr = attr.map_err(|err| anyhow!("invalid OPML attribute: {err}"))?;
         let value = attr
-            .decode_and_unescape_value(decoder)
+            .normalized_value(quick_xml::XmlVersion::Implicit1_0)
             .map_err(|err| anyhow!("invalid OPML attribute value: {err}"))?
             .to_string();
         match attr.key.as_ref() {
-            b"xmlUrl" | b"xmlurl" => xml_url = value,
-            b"htmlUrl" | b"htmlurl" => html_url = value,
-            b"text" => text = value,
-            b"title" => title = value,
+            "xmlUrl" | "xmlurl" => xml_url = value,
+            "htmlUrl" | "htmlurl" => html_url = value,
+            "text" => text = value,
+            "title" => title = value,
             _ => {}
         }
     }

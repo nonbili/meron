@@ -6,9 +6,9 @@
 //! prefix is thrown away.
 
 use anyhow::{Context, Result};
-use quick_xml::NsReader;
 use quick_xml::events::Event;
 use quick_xml::name::ResolveResult;
+use quick_xml::{NsReader, XmlVersion};
 
 pub const DAV: &str = "DAV:";
 pub const CALDAV: &str = "urn:ietf:params:xml:ns:caldav";
@@ -76,16 +76,16 @@ pub fn parse(body: &str) -> Result<Element> {
                 let self_closing = matches!(event, Event::Empty(_));
                 let mut element = Element {
                     ns: match ns {
-                        ResolveResult::Bound(n) => String::from_utf8_lossy(n.as_ref()).into_owned(),
+                        ResolveResult::Bound(n) => n.as_ref().to_string(),
                         _ => String::new(),
                     },
-                    name: String::from_utf8_lossy(e.local_name().as_ref()).into_owned(),
+                    name: e.local_name().as_ref().to_string(),
                     ..Default::default()
                 };
                 for attr in e.attributes().flatten() {
-                    let key = String::from_utf8_lossy(attr.key.local_name().as_ref()).into_owned();
+                    let key = attr.key.local_name().as_ref().to_string();
                     let value = attr
-                        .decode_and_unescape_value(reader.decoder())
+                        .normalized_value(XmlVersion::Implicit1_0)
                         .map(|v| v.into_owned())
                         .unwrap_or_default();
                     element.attrs.push((key, value));
@@ -104,12 +104,18 @@ pub fn parse(body: &str) -> Result<Element> {
             }
             Event::Text(t) => {
                 if let Some(top) = stack.last_mut() {
-                    top.text.push_str(&t.unescape().context("bad XML text")?);
+                    top.text.push_str(&t.into_inner());
+                }
+            }
+            Event::GeneralRef(r) => {
+                if let Some(top) = stack.last_mut() {
+                    top.text
+                        .push_str(&crate::xml_ref::resolve(&r).context("bad XML text")?);
                 }
             }
             Event::CData(t) => {
                 if let Some(top) = stack.last_mut() {
-                    top.text.push_str(&String::from_utf8_lossy(&t.into_inner()));
+                    top.text.push_str(&t.into_inner());
                 }
             }
             Event::Eof => break,

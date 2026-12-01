@@ -1,5 +1,28 @@
 use super::{ParsedItem, stable_hash};
 use crate::store::{RssItemExtra, RssMedia};
+use feed_rs::model::{Feed, Link};
+use feed_rs::parser::{self, ParseFeedResult};
+
+pub(super) fn parse_feed(body: &[u8]) -> ParseFeedResult<Feed> {
+    parser::Builder::new()
+        .id_generator(|links, title, uri| {
+            // Keep the IDs generated before feed-rs began including comment links.
+            let links = article_link(links).map_or(&[][..], std::slice::from_ref);
+            parser::generate_id(links, title, uri)
+        })
+        .build()
+        .parse(body)
+}
+
+fn article_link(links: &[Link]) -> Option<&Link> {
+    links.iter().find(|link| link.target.is_none())
+}
+
+fn epoch_seconds(date: &jiff::ZonedDateTime) -> i64 {
+    let timestamp = date.timestamp();
+    // Jiff truncates toward zero. Keep the previous floor rounding.
+    timestamp.as_second() - i64::from(timestamp.subsec_nanosecond() < 0)
+}
 
 pub(super) fn parse_items(feed: &feed_rs::model::Feed, fetched_at: i64) -> Vec<ParsedItem> {
     feed.entries
@@ -16,7 +39,8 @@ pub(super) fn parse_item(entry: &feed_rs::model::Entry, fetched_at: i64) -> Opti
     let author = entry
         .authors
         .first()
-        .map(|p| p.name.trim().to_string())
+        .and_then(|p| p.name.as_deref())
+        .map(|name| name.trim().to_string())
         .unwrap_or_default();
     let summary_html = text_content(&entry.summary);
     let content_html = entry
@@ -52,13 +76,11 @@ pub(super) fn parse_item(entry: &feed_rs::model::Entry, fetched_at: i64) -> Opti
         .into_iter()
         .map(|url| RssMedia { url, key: None })
         .collect();
-    let link = entry
-        .links
-        .first()
+    let link = article_link(&entry.links)
         .map(|l| l.href.trim().to_string())
         .unwrap_or_default();
-    let published_at = entry.published.map(|d| d.timestamp()).unwrap_or(0);
-    let updated_at = entry.updated.map(|d| d.timestamp()).unwrap_or(0);
+    let published_at = entry.published.as_ref().map_or(0, epoch_seconds);
+    let updated_at = entry.updated.as_ref().map_or(0, epoch_seconds);
 
     // Keep the raw HTML (content preferred, summary as fallback) for HTML mode.
     let content_html = if !content_html.trim().is_empty() {
