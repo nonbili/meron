@@ -31,6 +31,12 @@ type Sidecar struct {
 	stderr  io.Writer
 	onEvent func(name string, detail any)
 
+	// gen identifies the running process so a process that Restart replaced
+	// cannot touch the state of its successor. exited closes once the
+	// current process has been reaped.
+	gen    uint64
+	exited chan struct{}
+
 	// coreUp closes once the core can answer requests (see awaitCore), and
 	// releaseCore is what closes it. Both are nil for a sidecar never Started.
 	coreUp      chan struct{}
@@ -93,22 +99,48 @@ func (s *Sidecar) Start(ctx context.Context) error {
 	s.stdin = stdin
 	s.cancel = cancel
 	s.started = true
+	s.gen++
+	gen := s.gen
+	exited := make(chan struct{})
+	s.exited = exited
 	coreUp := make(chan struct{})
 	s.coreUp = coreUp
 	s.releaseCore = sync.OnceFunc(func() { close(coreUp) })
-	go s.readLoop(ctx, stdout)
+	go s.readLoop(ctx, stdout, gen)
 	go func() {
+		defer close(exited)
 		_ = cmd.Wait()
 		s.mu.Lock()
+		if s.gen != gen {
+			s.mu.Unlock()
+			return
+		}
 		s.started = false
 		for id, ch := range s.pending {
 			delete(s.pending, id)
 			ch <- sidecarResponse{Error: "sidecar exited"}
 		}
 		s.mu.Unlock()
-		s.finishStarting(ctx)
+		s.finishStarting(ctx, gen)
 	}()
 	return nil
+}
+
+// Restart replaces the core process in place, so callers holding this
+// Sidecar keep using it. Requests in flight fail with "sidecar exited".
+func (s *Sidecar) Restart(ctx context.Context) error {
+	s.Close()
+	s.mu.Lock()
+	exited := s.exited
+	s.mu.Unlock()
+	if exited != nil {
+		select {
+		case <-exited:
+		case <-time.After(10 * time.Second):
+			return errors.New("sidecar did not exit")
+		}
+	}
+	return s.Start(ctx)
 }
 
 // Migrating reports whether the core is upgrading its store right now.
@@ -136,8 +168,12 @@ func (s *Sidecar) NewerSchema() map[string]any {
 
 // finishStarting lets waiting calls through: the core is ready, has reported it
 // cannot start (and now answers every call with the reason), or has exited.
-func (s *Sidecar) finishStarting(ctx context.Context) {
+func (s *Sidecar) finishStarting(ctx context.Context, gen uint64) {
 	s.mu.Lock()
+	if s.gen != gen {
+		s.mu.Unlock()
+		return
+	}
 	release := s.releaseCore
 	s.mu.Unlock()
 	if release != nil {
@@ -278,7 +314,7 @@ func (s *Sidecar) Call(method string, params any) (any, error) {
 	}
 }
 
-func (s *Sidecar) readLoop(ctx context.Context, stdout io.Reader) {
+func (s *Sidecar) readLoop(ctx context.Context, stdout io.Reader, gen uint64) {
 	scanner := bufio.NewScanner(stdout)
 	scanner.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
 	for scanner.Scan() {
@@ -306,7 +342,7 @@ func (s *Sidecar) readLoop(ctx context.Context, stdout io.Reader) {
 				s.newerSchema = detail
 				s.mu.Unlock()
 			case "ready", "core.fatal":
-				s.finishStarting(ctx)
+				s.finishStarting(ctx, gen)
 			}
 			if ctx != nil {
 				wailsRuntime.EventsEmit(ctx, eventName, object["detail"])

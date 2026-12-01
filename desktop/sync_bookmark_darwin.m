@@ -186,6 +186,11 @@ int meronResolveSyncBookmark(
         }
 
         BOOL accessing = [url startAccessingSecurityScopedResource];
+        if (sandboxed && !accessing) {
+            // Inside the sandbox the folder is unreachable without access.
+            *outError = strdup("Could not access the sync folder; choose it again");
+            return -1;
+        }
         MeronSyncBookmarkHandle *handle = (MeronSyncBookmarkHandle *)malloc(sizeof(MeronSyncBookmarkHandle));
         if (handle != NULL) {
             handle->url = [url retain];

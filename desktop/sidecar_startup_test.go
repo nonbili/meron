@@ -22,7 +22,7 @@ func TestAwaitCoreOutlastsTimeoutWhileMigrating(t *testing.T) {
 		t.Fatalf("awaitCore returned during a migration: %v", err)
 	case <-time.After(60 * time.Millisecond):
 	}
-	s.finishStarting(nil)
+	s.finishStarting(nil, 0)
 	if err := <-done; err != nil {
 		t.Fatalf("awaitCore after migration: %v", err)
 	}
@@ -41,7 +41,7 @@ func TestAwaitCoreOutlastsTimeoutWhileAwaitingKeychain(t *testing.T) {
 		t.Fatalf("awaitCore returned while the keychain was being waited on: %v", err)
 	case <-time.After(60 * time.Millisecond):
 	}
-	s.finishStarting(nil)
+	s.finishStarting(nil, 0)
 	if err := <-done; err != nil {
 		t.Fatalf("awaitCore after the keychain answered: %v", err)
 	}
@@ -79,7 +79,7 @@ func TestAwaitCoreHoldsCallsWhileANewerStoreAwaitsTheUser(t *testing.T) {
 	if err := s.awaitCore("store.openNewer", 10*time.Millisecond); err != nil {
 		t.Fatalf("store.openNewer was held: %v", err)
 	}
-	s.finishStarting(nil)
+	s.finishStarting(nil, 0)
 	if err := <-done; err != nil {
 		t.Fatalf("awaitCore after the store opened: %v", err)
 	}

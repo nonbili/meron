@@ -20,6 +20,8 @@ use crate::{caldav, caldav::xml, proxy};
 use super::{Store, folder};
 
 const PROPERTIES: &[u8] = br#"<propfind xmlns="DAV:"><prop><getetag/><getlastmodified/><resourcetype/></prop></propfind>"#;
+/// Upper bound for one downloaded sync file (snapshots included).
+const MAX_FILE_BYTES: u64 = 1 << 30;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -409,9 +411,8 @@ impl Store for WebDavStore {
             }
         }
         let mut response = self.request("GET", &self.url(path, false), &[], &[], &[404])?;
-        let mut cache = self.cache.lock().unwrap();
         if response.status() == 404 {
-            cache.files.remove(path);
+            self.cache.lock().unwrap().files.remove(path);
             return Ok(None);
         }
         if response.status() != 200 {
@@ -424,10 +425,15 @@ impl Store for WebDavStore {
             // A weak validator can match representations with different stored bytes.
             .filter(|tag| tag.len() >= 2 && tag.starts_with('"') && tag.ends_with('"'))
             .map(str::to_owned);
+        // Snapshots can outgrow ureq's 10 MiB default. Read the body before
+        // taking the cache lock so other calls are not blocked on the network.
         let bytes = response
             .body_mut()
+            .with_config()
+            .limit(MAX_FILE_BYTES)
             .read_to_vec()
             .map_err(|e| request_error("GET", e))?;
+        let mut cache = self.cache.lock().unwrap();
         if let Some(tag) = etag {
             cache.files.insert(path.to_owned(), (tag, bytes.clone()));
         } else {

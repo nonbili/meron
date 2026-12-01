@@ -6,9 +6,11 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 type recordedCall struct {
@@ -61,7 +63,7 @@ func newFakeSidecarApp(t *testing.T, handler func(method string, params map[stri
 		sync:    newSyncManager(t.TempDir()),
 	}
 	s.onEvent = app.handleSidecarEvent
-	go s.readLoop(nil, stdoutR)
+	go s.readLoop(nil, stdoutR, 0)
 
 	t.Cleanup(func() {
 		_ = stdinW.Close()
@@ -128,6 +130,7 @@ func TestSyncInvokeBindingsAndValidation(t *testing.T) {
 	}{
 		{"sync.status", nil},
 		{"sync.enable", map[string]any{"folder_path": "/tmp/sync", "device_name": "Desk"}},
+		{"sync.enable", map[string]any{"folder_path": "/tmp/sync", "webdav": nil, "device_name": "Desk"}},
 		{"sync.invite", nil},
 		{"sync.invite", map[string]any{"include_password": true}},
 		{"sync.enable", map[string]any{"webdav": webdav, "device_name": "Desk"}},
@@ -224,6 +227,10 @@ func TestSyncBookmarkLifecycleAndStaleRefresh(t *testing.T) {
 	if _, err := os.Stat(mgr.bookmarkPath); !os.IsNotExist(err) {
 		t.Fatalf("bookmark still exists after rollback: %v", err)
 	}
+	// The picked grant survives so a retry needs no second pick.
+	if mgr.pendingPath != "/Users/alex/Sync" || string(mgr.pendingBookmark) != "fresh-bookmark" {
+		t.Fatalf("pending after rollback = %q %q", mgr.pendingPath, mgr.pendingBookmark)
+	}
 
 	// Stale bookmark on startup is resolved and atomically refreshed on disk.
 	if err := os.WriteFile(mgr.bookmarkPath, []byte("stale-bookmark"), 0o600); err != nil {
@@ -280,5 +287,40 @@ func TestAccountListDecodesFromSyncFlagFromCore(t *testing.T) {
 	}
 	if !accounts[1].FromSync {
 		t.Fatal("synced@example.test FromSync = false, want true")
+	}
+}
+
+func TestSyncBookmarkCreationFailureIsAnErrorInTheSandbox(t *testing.T) {
+	mgr := newSyncManager(t.TempDir())
+	mgr.requireBookmark = true
+	mgr.createBookmark = func(string) ([]byte, error) { return nil, errors.New("denied") }
+	if _, _, err := mgr.activateBookmark("/Users/alex/Sync"); err == nil {
+		t.Fatal("expected an error when no bookmark can be created")
+	}
+	mgr.requireBookmark = false
+	if changed, _, err := mgr.activateBookmark("/Users/alex/Sync"); err != nil || changed {
+		t.Fatalf("outside the sandbox: changed=%v err=%v", changed, err)
+	}
+}
+
+func TestSidecarRestartKeepsTheSameSidecarRunning(t *testing.T) {
+	cat, err := exec.LookPath("cat")
+	if err != nil {
+		t.Skip("cat not available")
+	}
+	s := NewSidecar(cat, io.Discard)
+	if err := s.Start(nil); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	for range 3 {
+		if err := s.Restart(nil); err != nil {
+			t.Fatalf("Restart: %v", err)
+		}
+	}
+	// A replaced process exiting must not mark its successor stopped.
+	time.Sleep(100 * time.Millisecond)
+	if !s.Started() {
+		t.Fatal("sidecar not running after restart")
 	}
 }

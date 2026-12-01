@@ -23,6 +23,10 @@ pub trait Store {
             (bytes, hash)
         }))
     }
+    /// SHA-256 of the stored bytes without authenticating them.
+    fn stored_hash(&self, path: &str) -> Result<Option<String>> {
+        Ok(self.get_with_hash(path)?.map(|(_, hash)| hash))
+    }
     fn put(&mut self, path: &str, bytes: Vec<u8>) -> Result<()>;
     fn delete(&mut self, path: &str) -> Result<()>;
     fn modified(&self, _path: &str) -> Result<Option<std::time::SystemTime>> {
@@ -162,20 +166,35 @@ pub(super) fn read(
     positions: &mut BTreeMap<String, Position>,
 ) -> Result<Vec<Record>> {
     let mut records = Vec::new();
-    for file in files(store)? {
-        if positions.get(&file.origin).is_some_and(|position| {
-            file.number <= position.through
-                || (!file.snapshot && position.segments.contains(&file.number))
-        }) {
+    let files = files(store)?;
+    let listed: BTreeSet<&str> = files.iter().map(|file| file.path.as_str()).collect();
+    // Compaction deletes segments; their hashes no longer describe the log.
+    for position in positions.values_mut() {
+        position
+            .hashes
+            .retain(|path, _| listed.contains(path.as_str()));
+    }
+    for file in &files {
+        if let Some(position) = positions.get_mut(&file.origin)
+            && (file.number <= position.through
+                || (!file.snapshot && position.segments.contains(&file.number)))
+        {
+            // Already applied, but a compaction snapshot or a re-encrypted
+            // file has new bytes. Track them so a removal accepts them.
+            if store.stored_hash(&file.path)?.as_ref() != position.hashes.get(&file.path)
+                && let Some((_, hash)) = store.get_with_hash(&file.path)?
+            {
+                position.hashes.insert(file.path.clone(), hash);
+            }
             continue;
         }
-        let Some((batch, hash)) = batch(store, &file)? else {
+        let Some((batch, hash)) = batch(store, file)? else {
             continue;
         };
         records.extend(batch.records);
-        let position = positions.entry(file.origin).or_default();
+        let position = positions.entry(file.origin.clone()).or_default();
         position.mark(file.number, file.snapshot);
-        position.hashes.insert(file.path, hash);
+        position.hashes.insert(file.path.clone(), hash);
     }
     Ok(records)
 }
@@ -495,6 +514,10 @@ impl<S: Store> Store for Protected<'_, S> {
             return Ok(Some(data));
         }
         Ok(None)
+    }
+
+    fn stored_hash(&self, path: &str) -> Result<Option<String>> {
+        Ok(self.store.get(path)?.map(|bytes| crypto::hash(&bytes)))
     }
 
     fn get_with_hash(&self, path: &str) -> Result<Option<(Vec<u8>, String)>> {

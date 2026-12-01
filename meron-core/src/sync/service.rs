@@ -34,6 +34,9 @@ const CONFIG: &str = "sync.folder_config";
 const STATE: &str = "sync.folder_state";
 const SYNC_INTERVAL: Duration = Duration::from_secs(120);
 const DEBOUNCE: Duration = Duration::from_secs(2);
+/// Mobile syncs only on demand, so a failed pass (for example while offline)
+/// is retried on this interval until one succeeds.
+const RETRY_INTERVAL: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Default, Debug, PartialEq, Eq, Serialize)]
 pub struct SyncStatus {
@@ -578,6 +581,7 @@ impl Local {
 
     fn refresh(&mut self, engine: &Engine) -> Result<()> {
         self.state.replay |= self.state.group.refresh(&self.store)?;
+        self.state.group.chain.settle(clock_ms());
         if self.state.group.removed() {
             set_meta(&engine.db.lock().unwrap(), ACTIVE_DEVICE, "")?;
         }
@@ -607,18 +611,28 @@ impl Local {
         {
             let mut protected = group.protected(&self.identity, &mut self.store);
             protected.repair_own()?;
-            runtime.block_on(engine.sync_device_pass(
-                &mut self.replica,
-                &mut protected,
-                &choices,
-                now,
-                ExchangeOptions {
-                    can_push,
-                    replay: self.state.replay,
-                },
-            ))?;
+            runtime.block_on(
+                engine.sync_device_pass(
+                    &mut self.replica,
+                    &mut protected,
+                    &choices,
+                    now,
+                    ExchangeOptions {
+                        can_push,
+                        replay: self.state.replay,
+                        removed: group
+                            .chain
+                            .tip()
+                            .map(|(_, tip)| tip.removed.keys().cloned().collect())
+                            .unwrap_or_default(),
+                    },
+                ),
+            )?;
         }
-        self.state.replay = false;
+        // Keep a pending replay until a pass has actually reapplied the logs.
+        if self.replica.pulled() {
+            self.state.replay = false;
+        }
         let housekeeping_now = clock_ms();
         self.state
             .group
@@ -936,8 +950,10 @@ impl Worker {
         }
         let interval = if local.state.group.has_pending_exchange(clock_ms()) {
             Some(DEBOUNCE)
+        } else if self.platform == Platform::Desktop {
+            Some(SYNC_INTERVAL)
         } else {
-            (self.platform == Platform::Desktop).then_some(SYNC_INTERVAL)
+            (self.status.last_error.is_some() && !self.status.removed).then_some(RETRY_INTERVAL)
         };
         if self.last_attempt.is_none_or(|last| {
             interval.is_some_and(|interval| now.duration_since(last) >= interval)

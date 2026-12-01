@@ -121,18 +121,23 @@ pub(super) fn merge(current: Option<&Record>, incoming: &Record) -> Result<Recor
         (current, incoming)
     };
     let mut merged = winner.clone();
-    if winner.kind == Kind::PgpPeer
-        && !winner.deleted
-        && !other.deleted
-        && winner.payload != other.payload
-    {
-        use crate::openpgp::keys;
-        let left = keys::parse_public(&serde_json::from_value::<Vec<u8>>(winner.value().clone())?)?;
-        let right = keys::parse_public(&serde_json::from_value::<Vec<u8>>(other.value().clone())?)?;
-        // The process-global keyring can differ from replica to replica. The
-        // existing merger retains pending designated revocations for later validation.
-        let union = keys::merge_with(&left, &right, &|_| None).unwrap_or(left);
-        merged.payload = Some(serde_json::to_value(peer_bytes(union)?)?);
+    if winner.kind == Kind::PgpPeer {
+        // Peer key packets form a grow-only set and only the deleted flag is
+        // last-writer-wins. A tombstone keeps the packets it superseded so
+        // the result is the same whatever order the versions merge in.
+        merged.payload = match (&winner.payload, &other.payload) {
+            (Some(left), Some(right)) if left != right => {
+                use crate::openpgp::keys;
+                let left = keys::parse_public(&serde_json::from_value::<Vec<u8>>(left.clone())?)?;
+                let right = keys::parse_public(&serde_json::from_value::<Vec<u8>>(right.clone())?)?;
+                // The process-global keyring can differ from replica to replica. The
+                // existing merger retains pending designated revocations for later validation.
+                let union = keys::merge_with(&left, &right, &|_| None).unwrap_or(left);
+                Some(serde_json::to_value(peer_bytes(union)?)?)
+            }
+            (Some(value), _) | (None, Some(value)) => Some(value.clone()),
+            (None, None) => None,
+        };
     }
     Ok(merged)
 }

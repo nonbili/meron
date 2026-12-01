@@ -188,6 +188,13 @@ fn settings_rules_tasks_events_and_proxy_password_edits_are_captured() {
             ("accounts.proxy_password", "mail", false),
         ],
     );
+    store::setting_set(
+        &conn,
+        "proxy",
+        &json!({"mode":"http","host":"proxy.example.test","port":8080,"password":"fixture","type":"socks5"}),
+    )
+    .unwrap();
+    expect(&conn, &[("settings", "proxy", false)]);
 
     store::insert_task_list(&conn, "list", "List").unwrap();
     store::insert_task(&conn, "task", "list", "Task", "", 0, "", "", "").unwrap();

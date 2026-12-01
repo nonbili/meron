@@ -238,13 +238,28 @@ fn dav(
         }
         return Ok(());
     }
-    let generated = || uuid::Uuid::new_v4().to_string();
-    let local = local.map_or_else(generated, str::to_owned);
     let mut p = record.value().clone();
     ensure!(
         project::dav_id(string(&p, server), string(&p, "username")) == record.id,
         "invalid DAV account identity"
     );
+    // A local Google CardDAV account is not synced but holds the same
+    // UNIQUE(server, username) slot. Keep it rather than failing the apply.
+    if card
+        && local.is_none()
+        && conn
+            .query_row(
+                "SELECT 1 FROM carddav_accounts WHERE server=?1 AND username=?2 AND google<>0",
+                (string(&p, server), string(&p, "username")),
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some()
+    {
+        return Ok(());
+    }
+    let generated = || uuid::Uuid::new_v4().to_string();
+    let local = local.map_or_else(generated, str::to_owned);
     if !card {
         let mut json = json_column(conn, table, "json", &local)?;
         set_fields(&mut json, &p["json"], &["sync_interval"]);
@@ -663,20 +678,27 @@ pub(super) fn drain_secrets(
     let mut failure = None;
     for pending in pending {
         let removal = pending.kind != "account_secret";
-        let record = (!removal)
+        let stored = (!removal)
             .then(|| records.get(&(Kind::AccountSecret, pending.id.clone())))
             .flatten()
-            .filter(|record| {
-                choices.allows(platform, record) && (record.deleted || record.payload.is_some())
-            });
-        if !removal && record.is_none() {
+            .filter(|record| choices.allows(platform, record));
+        // Sensitive payloads live only in the session; after a restart the
+        // marker waits for rehydration to supply the password again.
+        if stored.is_some_and(|record| !record.deleted && record.payload.is_none()) {
             continue;
         }
+        let record = stored;
         let password = record.and_then(|r| r.value().as_str()).unwrap_or_default();
         let target = {
             let conn = db.lock().unwrap();
-            let target = pending.target(&conn, record, seen)?;
-            if removal && target.is_none() {
+            let target = if removal || record.is_some() {
+                pending.target(&conn, record, seen)?
+            } else {
+                None
+            };
+            // Nothing left to write: the account was removed, left the scope,
+            // switched away from a password, or was edited locally.
+            if target.is_none() {
                 pending.finish(&conn)?;
             }
             target

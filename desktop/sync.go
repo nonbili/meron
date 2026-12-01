@@ -28,6 +28,8 @@ type syncManager struct {
 	// Injectable hooks for unit tests.
 	resolveBookmark func([]byte) (string, []byte, func(), error)
 	createBookmark  func(string) ([]byte, error)
+	// requireBookmark makes a failed bookmark creation an error (sandbox).
+	requireBookmark bool
 }
 
 func newSyncManager(configDir string) *syncManager {
@@ -35,6 +37,7 @@ func newSyncManager(configDir string) *syncManager {
 		bookmarkPath:    filepath.Join(configDir, "sync-folder.bookmark"),
 		resolveBookmark: resolveSyncFolderBookmarkData,
 		createBookmark:  createSyncFolderBookmark,
+		requireBookmark: isMacAppSandbox(),
 	}
 }
 
@@ -128,13 +131,20 @@ func (m *syncManager) activateBookmark(folderPath string) (changed bool, rollbac
 	if m.pendingPath == folderPath && len(m.pendingBookmark) > 0 {
 		bookmark = append([]byte(nil), m.pendingBookmark...)
 	} else if m.createBookmark != nil {
-		if b, bErr := m.createBookmark(folderPath); bErr == nil && len(b) > 0 {
+		b, bErr := m.createBookmark(folderPath)
+		if bErr != nil && m.requireBookmark {
+			// Without a bookmark the sandboxed core cannot reach the folder.
+			return false, func() {}, fmt.Errorf("create sync folder bookmark: %w", bErr)
+		}
+		if bErr == nil && len(b) > 0 {
 			bookmark = b
 		}
 	}
 	if len(bookmark) == 0 {
 		return false, func() {}, nil
 	}
+	pickedPath := m.pendingPath
+	pickedBookmark := m.pendingBookmark
 
 	prevData, prevErr := os.ReadFile(m.bookmarkPath)
 	hadPrev := prevErr == nil
@@ -191,6 +201,12 @@ func (m *syncManager) activateBookmark(folderPath string) (changed bool, rollbac
 		} else {
 			_ = os.Remove(m.bookmarkPath)
 		}
+		// Keep the picked folder's grant so a retry (for example after a
+		// mistyped join code) does not need the folder picked again.
+		if m.pendingPath == "" {
+			m.pendingPath = pickedPath
+			m.pendingBookmark = pickedBookmark
+		}
 	}
 	return nextPath != prevActivePath || !hadPrev, rollbackFn, nil
 }
@@ -210,20 +226,17 @@ func (m *syncManager) clearBookmark() {
 
 // restartSidecarForSyncBookmark respawns meron-core inside the Mac App Store
 // sandbox after a new security-scoped folder bookmark is activated, because
-// com.apple.security.inherit copies sandbox extensions only at exec time.
+// com.apple.security.inherit copies sandbox extensions only at exec time. The
+// sidecar restarts in place so concurrent callers never see it swapped.
 func (a *App) restartSidecarForSyncBookmark() error {
 	if a.sidecar == nil || a.ctx == nil {
 		return nil
 	}
 	a.logf("sync: restarting sidecar so sandboxed helper inherits folder access")
-	a.sidecar.Close()
-	next := NewSidecar(coreBinaryPath(), a.coreLogWriter())
-	next.onEvent = a.handleSidecarEvent
-	if err := next.Start(a.ctx); err != nil {
+	if err := a.sidecar.Restart(a.ctx); err != nil {
 		a.setCoreError(fmt.Sprintf("core failed to restart: %v", err))
 		return err
 	}
-	a.sidecar = next
 	return nil
 }
 
@@ -286,7 +299,8 @@ func (a *App) syncInvoke(command string, payload map[string]any) (any, error) {
 	case "sync.enable", "sync.join":
 		folderPath := strings.TrimSpace(jsonString(payload["folder_path"]))
 		deviceName := strings.TrimSpace(jsonString(payload["device_name"]))
-		webdav, hasWebDAV := payload["webdav"]
+		webdav := payload["webdav"]
+		hasWebDAV := webdav != nil
 		if deviceName == "" {
 			return nil, errors.New("device name is required")
 		}
@@ -309,7 +323,13 @@ func (a *App) syncInvoke(command string, payload map[string]any) (any, error) {
 				return nil, errors.New("provide one sync folder or WebDAV setup")
 			}
 			params["webdav"] = webdav
-			return a.sidecar.Call(command, params)
+			res, err := a.sidecar.Call(command, params)
+			if err != nil {
+				return nil, err
+			}
+			// A folder bookmark from an earlier setup no longer applies.
+			a.syncMgr().clearBookmark()
+			return res, nil
 		}
 		if folderPath == "" {
 			if command == "sync.join" {
@@ -321,16 +341,27 @@ func (a *App) syncInvoke(command string, payload map[string]any) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		if changed && isMacAppSandbox() {
+		restart := changed && isMacAppSandbox()
+		undo := func() {
+			rollback()
+			// The running core holds the new folder's grant; respawn it so it
+			// inherits the restored one instead.
+			if restart {
+				if err := a.restartSidecarForSyncBookmark(); err != nil {
+					a.logf("sync: could not restart sidecar after rollback: %v", err)
+				}
+			}
+		}
+		if restart {
 			if err := a.restartSidecarForSyncBookmark(); err != nil {
-				rollback()
+				undo()
 				return nil, err
 			}
 		}
 		params["folder_path"] = folderPath
 		res, err := a.sidecar.Call(command, params)
 		if err != nil {
-			rollback()
+			undo()
 			return nil, err
 		}
 		return res, nil

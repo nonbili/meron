@@ -9,7 +9,10 @@ use super::{
     Choices, DeviceDirectory, Platform, Store,
     crypto::{self, File, Header, Key, PrivateKeys, PublicKeys},
     folder,
-    membership::{Chain, Change, Epoch, Grant, INVITE_LIFETIME_MS, Keyring, Removal, SignedGrant},
+    membership::{
+        CLOCK_SKEW_MS, Chain, Change, Epoch, Grant, INVITE_LIFETIME_MS, Keyring, Removal,
+        SignedGrant,
+    },
 };
 
 /// The QR payload and the join code carry the same information. A folder is
@@ -289,7 +292,9 @@ impl Group {
     }
 
     pub fn has_pending_exchange(&self, now: u64) -> bool {
-        self.invites.values().any(|&expiry| now < expiry)
+        self.invites
+            .values()
+            .any(|&expiry| now < expiry.saturating_add(CLOCK_SKEW_MS))
             || self
                 .waiting_for()
                 .is_some_and(|_| self.check_redemption(now).is_ok())
@@ -432,7 +437,7 @@ impl Group {
         let mut pending = BTreeMap::new();
         let mut inspected = false;
         let mut invites = self.invites.clone();
-        invites.retain(|_, expiry| now < *expiry);
+        invites.retain(|_, expiry| now < expiry.saturating_add(CLOCK_SKEW_MS));
         for path in store.list("invites/")? {
             let Some(id) = folder::invite_path(&path) else {
                 continue;
@@ -444,7 +449,7 @@ impl Group {
                 continue;
             };
             let grant = &signed_grant.grant;
-            if now >= grant.expires_ms
+            if grant.expired_for(&self.device, now)
                 || !tip.members.contains_key(&grant.inviter)
                 || self.chain.used_invite(id)
             {

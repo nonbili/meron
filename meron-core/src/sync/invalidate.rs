@@ -26,7 +26,7 @@ impl Engine {
             now_ms,
             super::replica::ExchangeOptions {
                 can_push: true,
-                replay: false,
+                ..Default::default()
             },
         )
         .await

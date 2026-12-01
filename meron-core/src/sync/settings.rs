@@ -30,6 +30,7 @@ const SYNCED_SETTINGS: &[&str] = &[
     "rules",
     "signature",
     "tasks_enabled",
+    "translation_target",
 ];
 
 const APPEARANCE_SETTINGS: &[&str] = &[
@@ -121,6 +122,8 @@ const LOCAL_SETTINGS: &[&str] = &[
     "spell_check",
     "sync_scope",
     "thread_list_width",
+    "translation_backend",
+    "translation_opted_in_backends",
     "update_channel",
 ];
 

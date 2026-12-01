@@ -886,9 +886,13 @@ fn reconcile_own_key_removals(
 
 /// A single device's sync session. Keep one instance per device/store pair.
 /// The caller serializes exchanges and owns store membership and scheduling.
+#[derive(Default)]
 pub(super) struct ExchangeOptions {
     pub can_push: bool,
     pub replay: bool,
+    /// Devices the membership chain removed. A forwarder among them can no
+    /// longer forward, so another device takes over.
+    pub removed: BTreeSet<String>,
 }
 
 pub struct Replica {
@@ -897,6 +901,9 @@ pub struct Replica {
     platform: Platform,
     state: Option<State>,
     applied: Applied,
+    /// Whether the last exchange committed what it pulled. A pass that bails
+    /// out because the scope changed mid-pull leaves cursors untouched.
+    pulled: bool,
 }
 
 impl Replica {
@@ -915,6 +922,7 @@ impl Replica {
             platform,
             state: None,
             applied: Applied::default(),
+            pulled: false,
         })
     }
 
@@ -963,7 +971,7 @@ impl Replica {
             now_ms,
             ExchangeOptions {
                 can_push: true,
-                replay: false,
+                ..Default::default()
             },
         )
     }
@@ -985,6 +993,10 @@ impl Replica {
         self.applied.extend(applied);
     }
 
+    pub(super) fn pulled(&self) -> bool {
+        self.pulled
+    }
+
     pub fn take_applied(&mut self) -> Applied {
         std::mem::take(&mut self.applied)
     }
@@ -998,6 +1010,7 @@ impl Replica {
         now: u64,
         options: ExchangeOptions,
     ) -> Result<()> {
+        self.pulled = false;
         let mut next = match &self.state {
             Some(state) => state.clone(),
             None => State::load(&db.lock().unwrap(), &self.device)?,
@@ -1180,7 +1193,14 @@ impl Replica {
                                 .as_str()
                                 .is_some_and(|device| mobile_forwarders.contains(device))
                     });
-                let elect = options.can_push && (current.is_none() || take_over);
+                let orphaned = current.is_some_and(|record| {
+                    !record.deleted
+                        && record
+                            .value()
+                            .as_str()
+                            .is_some_and(|device| options.removed.contains(device))
+                });
+                let elect = options.can_push && (current.is_none() || take_over || orphaned);
                 if elect {
                     next.stage(
                         tx,
@@ -1190,7 +1210,7 @@ impl Replica {
                             None,
                             Value::String(self.device.clone()),
                         ),
-                        !take_over,
+                        !take_over && !orphaned,
                         now,
                     )?;
                     changed.insert((Kind::Setting, FORWARDING_DEVICE.into()));
@@ -1224,6 +1244,7 @@ impl Replica {
         let Some(changed) = changed else {
             return Ok(());
         };
+        self.pulled = true;
         self.applied.extend(changed);
         self.state = Some(next.clone());
 

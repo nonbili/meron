@@ -12,7 +12,7 @@ use serde_json::json;
 use super::{
     crypto::{self, File, Header, PrivateKeys},
     group::Group,
-    membership::{INVITE_LIFETIME_MS, Removal},
+    membership::{CLOCK_SKEW_MS, INVITE_LIFETIME_MS, Removal},
     *,
 };
 use crate::{
@@ -423,7 +423,7 @@ fn dropped_join_is_reasserted_after_expiry_with_the_winning_key() -> Result<()> 
     copy(&left, &mut right, &epoch.path())?;
     assert!(high.refresh(&right)?);
     assert!(newcomer.refresh(&right)?);
-    let after_expiry = 4 + INVITE_LIFETIME_MS;
+    let after_expiry = 4 + INVITE_LIFETIME_MS + CLOCK_SKEW_MS;
     newcomer.group.check_redemption(after_expiry)?;
     assert!(!newcomer.group.can_push());
     high.housekeeping(&mut right, after_expiry)?;
@@ -480,7 +480,7 @@ fn invite_replay_prefers_lowest_id_and_rejects_expired_or_removed_issuers() -> R
     let expired_code = expired.join_code()?;
     let expired_path = format!("invites/{}.bin", expired.invite_id);
     let _claim = Peer::begin_join(&mut store, expired, PrivateKeys::generate()?, 11)?;
-    let cutoff = 10 + INVITE_LIFETIME_MS;
+    let cutoff = 10 + INVITE_LIFETIME_MS + CLOCK_SKEW_MS;
     assert!(
         Group::join(
             &store,
@@ -1129,5 +1129,158 @@ async fn runner_joins_syncs_every_category_persists_and_rotates() -> Result<()> 
     assert!(resumed.status().last_error.is_none());
     resumed.request(SyncCommand::Disable).await?;
     assert!(!resumed.status().enabled);
+    Ok(())
+}
+
+#[test]
+fn settled_remover_survives_a_backdated_counter_removal() -> Result<()> {
+    use super::membership::SETTLE_MS;
+    let mut base = MemoryStore::default();
+    let mut lower = PrivateKeys::generate()?;
+    let mut higher = PrivateKeys::generate()?;
+    if lower.public()?.id() > higher.public()?.id() {
+        std::mem::swap(&mut lower, &mut higher);
+    }
+    // The removed device has the lower id, so it would win a plain tie-break.
+    let mut honest = Peer::create(&mut base, higher)?;
+    let mut attacker = honest.join(&mut base, lower, 10)?;
+    let mut store = base.clone();
+    honest
+        .group
+        .remove_intent(attacker.group.device.clone(), Removal::default())?;
+    honest.housekeeping(&mut store, 20)?;
+    let removal = honest.tip().to_owned();
+    honest.group.chain.settle(20);
+    honest.group.chain.settle(20 + SETTLE_MS);
+
+    // Later, the removed device forks from its stale view.
+    let mut forged = base.clone();
+    attacker
+        .group
+        .remove_intent(honest.group.device.clone(), Removal::default())?;
+    attacker.housekeeping(&mut forged, 30 + SETTLE_MS)?;
+    for path in forged.list("epochs/")? {
+        if store.get(&path)?.is_none() {
+            copy(&forged, &mut store, &path)?;
+        }
+    }
+    honest.refresh(&store)?;
+    assert_eq!(honest.tip(), removal);
+    assert!(honest.group.can_push());
+    Ok(())
+}
+
+#[test]
+fn writer_can_republish_its_slot_after_its_branch_was_vetoed() -> Result<()> {
+    let mut base = MemoryStore::default();
+    let mut founder = Peer::create(&mut base, PrivateKeys::generate()?)?;
+    let mut b = founder.join(&mut base, PrivateKeys::generate()?, 1)?;
+    let mut c = founder.join(&mut base, PrivateKeys::generate()?, 2)?;
+    let d = founder.join(&mut base, PrivateKeys::generate()?, 3)?;
+    let e = founder.join(&mut base, PrivateKeys::generate()?, 4)?;
+    b.refresh(&base)?;
+    c.refresh(&base)?;
+    let remove = |peer: &mut Peer, store: &mut MemoryStore, device: &str| -> Result<()> {
+        peer.refresh(store)?;
+        peer.group
+            .remove_intent(device.to_owned(), Removal::default())?;
+        peer.housekeeping(store, 5)
+    };
+
+    // C and then the founder change membership on one side of a partition...
+    let mut left = base.clone();
+    remove(&mut c, &mut left, &d.group.device)?;
+    remove(&mut founder, &mut left, &e.group.device)?;
+    let vetoed = founder.group.chain.epoch(founder.tip()).unwrap().path();
+
+    // ...while B removes C on the other, which vetoes C's branch.
+    let mut right = base.clone();
+    remove(&mut b, &mut right, &c.group.device)?;
+    for path in left.list("epochs/")? {
+        if right.get(&path)?.is_none() {
+            copy(&left, &mut right, &path)?;
+        }
+    }
+    founder.refresh(&right)?;
+    assert_eq!(founder.tip(), b.tip());
+
+    // The founder's next epoch lands on the slot its vetoed epoch holds.
+    remove(&mut founder, &mut right, &e.group.device)?;
+    let tip = founder.group.chain.epoch(founder.tip()).unwrap();
+    assert_eq!(tip.path(), vetoed);
+    assert!(tip.removed.contains_key(&e.group.device));
+    b.refresh(&right)?;
+    assert_eq!(b.tip(), founder.tip());
+    Ok(())
+}
+
+#[test]
+fn compacted_snapshot_is_accepted_when_its_writer_is_removed() -> Result<()> {
+    let mut store = MemoryStore::default();
+    let mut founder = Peer::create(&mut store, PrivateKeys::generate()?)?;
+    let victim = founder.join(&mut store, PrivateKeys::generate()?, 2)?;
+    let origin = &victim.group.device;
+    let record = |id: &str, time| {
+        let mut record = Record::new(Kind::Setting, id.to_owned(), None, json!(time));
+        record.hlc = Hlc {
+            wall_ms: time,
+            counter: 0,
+            device_id: origin.clone(),
+        };
+        record
+    };
+    {
+        let mut log = victim.group.protected(&victim.key, &mut store);
+        super::log::write(&mut log, origin, 0, vec![record("one", 1)])?;
+        super::log::write(&mut log, origin, 0, vec![record("two", 2)])?;
+    }
+    let mut positions = Default::default();
+    super::log::read(
+        &founder.group.protected(&founder.key, &mut store),
+        &mut positions,
+    )?;
+    super::log::compact(&mut victim.group.protected(&victim.key, &mut store), origin)?;
+    let snapshot = format!("devices/{origin}/snap-2.bin");
+    assert!(store.get(&snapshot)?.is_some());
+    assert!(
+        super::log::read(
+            &founder.group.protected(&founder.key, &mut store),
+            &mut positions
+        )?
+        .is_empty()
+    );
+    let accepted = positions[origin].accepted();
+    assert_eq!(
+        accepted.files.keys().collect::<Vec<_>>(),
+        [&snapshot],
+        "segments deleted by compaction are dropped"
+    );
+    founder.group.remove_intent(origin.clone(), accepted)?;
+    founder.housekeeping(&mut store, 3)?;
+    let replayed = super::log::read(
+        &founder.group.protected(&founder.key, &mut store),
+        &mut Default::default(),
+    )?;
+    assert_eq!(replayed.len(), 2);
+    Ok(())
+}
+
+#[test]
+fn invites_tolerate_clock_skew_between_devices() -> Result<()> {
+    let mut store = MemoryStore::default();
+    let mut founder = Peer::create(&mut store, PrivateKeys::generate()?)?;
+    let mut other = founder.join(&mut store, PrivateKeys::generate()?, 1)?;
+    // The joiner's clock runs a minute behind the inviter's.
+    let payload = founder.invite(&mut store, 100_000)?;
+    let path = format!("invites/{}.bin", payload.invite_id);
+    let joiner = Peer::begin_join(&mut store, payload, PrivateKeys::generate()?, 40_000)?;
+    // A member whose clock runs ahead must not delete a live invite.
+    other.refresh(&store)?;
+    other.housekeeping(&mut store, 100_000 + INVITE_LIFETIME_MS + CLOCK_SKEW_MS)?;
+    assert!(store.get(&path)?.is_some());
+    founder.housekeeping(&mut store, 100_002)?;
+    let mut joiner = joiner;
+    joiner.refresh(&store)?;
+    assert!(joiner.group.can_push());
     Ok(())
 }

@@ -25,6 +25,11 @@ pub(super) struct Grant {
 }
 
 pub(super) const INVITE_LIFETIME_MS: u64 = 600_000;
+/// How long an epoch must stay on this device's winning branch before a
+/// mutual-removal fork that predates it can no longer displace it.
+pub(super) const SETTLE_MS: u64 = 3_600_000;
+/// Tolerated wall-clock difference between the inviter and other devices.
+pub(super) const CLOCK_SKEW_MS: u64 = 300_000;
 
 #[derive(Clone, Deserialize, Serialize)]
 pub(super) struct SignedGrant {
@@ -61,7 +66,20 @@ impl Grant {
     }
 
     pub fn valid_at(&self, now: u64) -> bool {
-        now >= self.issued_ms && now < self.expires_ms
+        now.saturating_add(CLOCK_SKEW_MS) >= self.issued_ms
+            && now < self.expires_ms.saturating_add(CLOCK_SKEW_MS)
+    }
+
+    /// Whether `device` may delete the published invite. The inviter waits
+    /// out the skew allowance; other members wait twice as long so a clock
+    /// running ahead of the inviter's does not cut a live invite short.
+    pub fn expired_for(&self, device: &str, now: u64) -> bool {
+        let grace = if device == self.inviter {
+            CLOCK_SKEW_MS
+        } else {
+            CLOCK_SKEW_MS * 2
+        };
+        now >= self.expires_ms.saturating_add(grace)
     }
 }
 
@@ -151,12 +169,43 @@ pub(super) struct PublishedEpoch {
 pub(super) struct Chain {
     pub epochs: BTreeMap<String, PublishedEpoch>,
     pub winning: Vec<String>,
+    /// When each winning epoch first became winning on this device.
+    #[serde(default)]
+    held: BTreeMap<String, u64>,
+    /// The deepest epoch this device has held as winning for `SETTLE_MS`, or
+    /// the epoch an invite pinned. A removed device keeps the membership key
+    /// and could otherwise publish a backdated fork that removes its remover
+    /// and wins the mutual-removal tie-break.
+    #[serde(default)]
+    settled: Option<String>,
 }
 
 impl Chain {
     pub fn tip(&self) -> Option<(&str, &Epoch)> {
         let hash = self.winning.last()?;
         Some((hash, &self.epochs[hash].epoch))
+    }
+
+    /// Record how long the winning epochs have been held and settle those
+    /// held long enough. Settling only affects mutual-removal tie-breaks.
+    pub fn settle(&mut self, now: u64) {
+        let winning: BTreeSet<_> = self.winning.iter().cloned().collect();
+        self.held.retain(|hash, _| winning.contains(hash));
+        for hash in &self.winning {
+            self.held.entry(hash.clone()).or_insert(now);
+        }
+        if let Some(hash) = self
+            .winning
+            .iter()
+            .rev()
+            .find(|hash| self.held[*hash].saturating_add(SETTLE_MS) <= now)
+            && self.settled.as_ref().is_none_or(|settled| {
+                // Never move the settled point off the branch it is on.
+                self.ancestors(hash).any(|ancestor| ancestor == settled)
+            })
+        {
+            self.settled = Some(hash.clone());
+        }
     }
 
     pub fn epoch(&self, hash: &str) -> Option<&Epoch> {
@@ -371,7 +420,14 @@ impl Chain {
         eligible.sort_by(|a, b| self.normal_order(a, b));
         let best = eligible.into_iter().reduce(|best, branch| {
             let order = if self.removal_conflict(&branch, &best) == (true, true) {
-                self.divergence_order(&branch, &best)
+                let settled = |b: &[&str]| {
+                    self.settled
+                        .as_deref()
+                        .is_some_and(|settled| b.contains(&settled))
+                };
+                settled(best)
+                    .cmp(&settled(branch))
+                    .then_with(|| self.divergence_order(&branch, &best))
             } else {
                 self.normal_order(&branch, &best)
             };
@@ -438,6 +494,8 @@ impl Chain {
             .cloned()
             .collect();
         self.epochs.retain(|hash, _| trusted.contains(hash));
+        // The inviter vouched for this epoch.
+        self.settled = Some(pin.to_owned());
         self.choose(Some(&root));
         Ok(root)
     }
@@ -518,8 +576,12 @@ impl Chain {
         if let Some(bytes) = store.get(&path)?
             && let Ok(file) = File::parse(&bytes)
         {
+            // Our own epoch from a branch that lost (for example to a veto)
+            // may be replaced; peers keep authenticated epochs cached. Never
+            // replace one on the winning branch.
             ensure!(
-                file.verify(group, &path, &identity.public()?).is_err(),
+                file.verify(group, &path, &identity.public()?).is_err()
+                    || !self.winning.contains(&crypto::hash(&bytes)),
                 "sync epoch writer slot is already occupied"
             );
         }

@@ -1089,3 +1089,49 @@ fn removing_an_account_only_here_preserves_it_in_the_group() -> Result<()> {
     assert!(store::load_account(&phone.db(), &id)?.is_none());
     Ok(())
 }
+
+#[test]
+fn peer_key_merge_is_order_independent_across_tombstones() -> Result<()> {
+    use super::records::merge;
+    use crate::openpgp::keys;
+    let first = keys::generate(&["peer@example.test".into()])?.to_public_key();
+    let mut second = first.clone();
+    let other = keys::generate(&["alias@example.test".into()])?.to_public_key();
+    second.details.users.extend(other.details.users.clone());
+    let fingerprint = keys::fingerprint_hex(&first.primary_key);
+    let id = format!("peer@example.test\u{1f}{fingerprint}");
+    let version = |device: &str, wall_ms, payload: Option<serde_json::Value>| Record {
+        kind: Kind::PgpPeer,
+        id: id.clone(),
+        account: None,
+        hlc: Hlc {
+            wall_ms,
+            counter: 0,
+            device_id: device.into(),
+        },
+        deleted: payload.is_none(),
+        payload,
+    };
+    let a = version("a", 100, Some(json!(keys::binary_public(&first)?)));
+    let c = version("c", 150, None);
+    let b = version("b", 200, Some(json!(keys::binary_public(&second)?)));
+    let fold = |order: [&Record; 3]| -> Result<Record> {
+        let mut merged = None;
+        for record in order {
+            merged = Some(merge(merged.as_ref(), record)?);
+        }
+        Ok(merged.unwrap())
+    };
+    let expected = fold([&a, &b, &c])?;
+    assert!(!expected.deleted);
+    for order in [
+        [&a, &c, &b],
+        [&b, &a, &c],
+        [&b, &c, &a],
+        [&c, &a, &b],
+        [&c, &b, &a],
+    ] {
+        assert!(fold(order)? == expected);
+    }
+    Ok(())
+}
