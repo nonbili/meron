@@ -267,6 +267,7 @@ func (a *App) threadList(payload map[string]any) (any, error) {
 		"folder":        req.FolderID,
 		"folder_role":   folderRole,
 		"query":         req.Query,
+		"scope":         req.Scope,
 		"filter":        req.Filter,
 		"attachments":   req.Attachments,
 		"before_cursor": req.BeforeCursor,

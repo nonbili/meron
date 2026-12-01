@@ -1,6 +1,10 @@
 package jp.nonbili.meron.ui
 
+import jp.nonbili.meron.shared.AccountSummary
 import jp.nonbili.meron.shared.FolderSummary
+import jp.nonbili.meron.shared.ThreadSummary
+import jp.nonbili.meron.shared.accountSummaryIsRss
+import jp.nonbili.meron.shared.threadIdIsRss
 
 /**
  * A folder in the hierarchy built from IMAP path names. [folder] is null for a
@@ -38,6 +42,44 @@ internal fun threadFolderLabel(
     val folder = folders.firstOrNull { it.name == folderId } ?: folders.firstOrNull { it.name.equals(folderId, ignoreCase = true) }
     if (folder?.role == INBOX_FOLDER || folderId.equals(INBOX_FOLDER, ignoreCase = true)) return inboxLabel
     return folder?.let(::folderLeafName) ?: folderId
+}
+
+/**
+ * Display name for a thread's folder when it differs from the folder being
+ * viewed — e.g. an Archive or Sent result inside an all-folders search from
+ * Inbox. Returns null when the thread lives in the viewed folder, for starred
+ * views, or for RSS feeds.
+ */
+internal fun foreignFolderLabel(
+    thread: ThreadSummary,
+    viewedAccountId: String,
+    viewedFolderId: String,
+    folders: List<FolderSummary>,
+    foldersByAccount: Map<String, List<FolderSummary>>,
+    accounts: List<AccountSummary>,
+    inboxLabel: String,
+): String? {
+    if (thread.folder.isBlank() || viewedFolderId.isBlank()) return null
+    if (viewedAccountId == UNIFIED_ACCOUNT_ID && isUnifiedStarredFolder(viewedFolderId)) return null
+    val account = accounts.firstOrNull { it.id == thread.accountId }
+    if (account != null && accountSummaryIsRss(account)) return null
+    if (threadIdIsRss(thread.id)) return null
+
+    if (viewedAccountId == UNIFIED_ACCOUNT_ID) {
+        val role = unifiedFolderRole(viewedFolderId)
+        val accountFolders = foldersByAccount[thread.accountId].orEmpty()
+        val expected = unifiedAccountFolder(accountFolders, role)
+        if (expected != null) {
+            if (kanbanFolderIdsEqual(expected, thread.folder)) return null
+        } else if (thread.folderRole.equals(role, ignoreCase = true) || kanbanFolderIdsEqual(role, thread.folder)) {
+            return null
+        }
+    } else if (kanbanFolderIdsEqual(viewedFolderId, thread.folder)) {
+        return null
+    }
+
+    val knownFolders = foldersByAccount[thread.accountId].orEmpty() + folders
+    return threadFolderLabel(thread.folder, knownFolders, inboxLabel)
 }
 
 /** Pick the hierarchy delimiter: prefer the server-reported one, else infer. */

@@ -132,6 +132,9 @@ data class ThreadListParams(
     val accountId: String,
     val folderId: String = "inbox",
     val query: String = "",
+    // Which folders a search spans: "folder" (only folderId) or "all" (whole
+    // account outside Trash/Junk). Null lets the core apply its default ("all").
+    val scope: String? = null,
     val filter: String = "all",
     // Keep only threads with attachments; combines with `filter`.
     val attachments: Boolean = false,
@@ -153,6 +156,7 @@ data class ThreadListParams(
             "account_id" to accountId.jsonString(),
             "folder_id" to folderId.jsonString(),
             "query" to query.jsonString(),
+            "scope" to scope?.jsonString(),
             "filter" to filter.jsonString(),
             "attachments" to attachments.toString(),
             "before_cursor" to beforeCursor?.jsonString(),

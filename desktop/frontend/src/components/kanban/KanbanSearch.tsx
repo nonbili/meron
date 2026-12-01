@@ -26,6 +26,7 @@ export function KanbanSearch({ boardId, compact = false }: { boardId: string; co
   const boards = useValue(settings$.kanbanBoards)
   const searchQuery = useValue(kanban$.searchQuery)
   const searchScope = useValue(kanban$.searchScope)
+  const searchFolderScope = useValue(kanban$.searchFolderScope)
   const globalSearchFocus = useValue(ui$.globalSearchFocus)
   const visibleColumns = useMemo(() => getKanbanColumns(boardId), [boards, boardId])
   const scopedColumn = visibleColumns.find((column) => kanbanColumnKey(column) === searchScope)
@@ -120,6 +121,10 @@ export function KanbanSearch({ boardId, compact = false }: { boardId: string; co
           if (scope !== undefined && scope !== searchScope) setScope(scope)
           kanban$.searchQuery.set(query)
           inputRef.current?.focus()
+        },
+        folderScope: {
+          value: searchFolderScope,
+          onChange: (scope) => kanban$.searchFolderScope.set(scope),
         },
         board: {
           scope: searchScope,

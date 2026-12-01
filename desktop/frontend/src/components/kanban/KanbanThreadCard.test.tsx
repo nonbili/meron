@@ -3,6 +3,7 @@ import { act, cleanup, render } from '@testing-library/react'
 import { DndContext } from '@dnd-kit/core'
 import { compose$ } from '../../states/composeState'
 import { kanban$, kanbanBoardColumnKey, type KanbanColumn } from '../../states/kanban'
+import { mail$ } from '../../states/mailState'
 import type { Message } from '../../types'
 import { KanbanThreadCard } from './KanbanThreadCard'
 
@@ -113,5 +114,63 @@ describe('KanbanThreadCard after Esc', () => {
     expect(kanban$.keyboardCard.get()?.threadId).toBe('t-2')
     expect(second.hasAttribute('data-active')).toBe(true)
     expect(first.hasAttribute('data-active')).toBe(false)
+  })
+})
+
+describe('KanbanThreadCard folder chip', () => {
+  beforeEach(() => {
+    mail$.folders.set([])
+    mail$.foldersByAccount.set({
+      'acc-1': [
+        { id: 'INBOX', account_id: 'acc-1', name: 'INBOX', role: 'inbox', unread: 0 },
+        { id: 'Archive', account_id: 'acc-1', name: 'Archive', role: 'archive', unread: 0 },
+        {
+          id: '[Gmail]/Sent Mail',
+          account_id: 'acc-1',
+          name: '[Gmail]/Sent Mail',
+          delimiter: '/',
+          role: 'sent',
+          unread: 0,
+        },
+      ],
+    })
+  })
+
+  afterEach(() => {
+    cleanup()
+    mail$.foldersByAccount.set({})
+  })
+
+  it('shows a folder chip when the card belongs to another folder', () => {
+    const archived = { ...thread, folder_id: 'Archive' }
+    const view = render(
+      <DndContext>
+        <KanbanThreadCard
+          boardId="board-1"
+          thread={archived}
+          column={inbox}
+          menuOpen={false}
+          onOpenMenu={() => {}}
+          ownerKey="col-1"
+        />
+      </DndContext>,
+    )
+    expect(view.queryByText('Archive')).not.toBeNull()
+  })
+
+  it('omits the folder chip when the card belongs to the viewed folder', () => {
+    const view = render(
+      <DndContext>
+        <KanbanThreadCard
+          boardId="board-1"
+          thread={thread}
+          column={inbox}
+          menuOpen={false}
+          onOpenMenu={() => {}}
+          ownerKey="col-1"
+        />
+      </DndContext>,
+    )
+    expect(view.queryByText('Inbox')).toBeNull()
   })
 })

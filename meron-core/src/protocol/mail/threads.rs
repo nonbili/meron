@@ -85,7 +85,13 @@ fn list_mobile_account_threads(
             // One folder list for both halves: the live search and the offline
             // fallback must cover the same mailboxes, or losing the network
             // would silently drop the Sent hits from the results.
-            let folders = mobile_search_folders(data_dir, &account_id, &folder_id, &request.query)?;
+            let folders = mobile_search_folders(
+                data_dir,
+                &account_id,
+                &folder_id,
+                &request.query,
+                request.scope,
+            )?;
             // Mobile renders indexed local hits first, then repeats the first
             // page with refresh=true off the UI thread. Later pages are local
             // reads (the live snapshot, else cached keyset order), served
@@ -112,6 +118,7 @@ fn list_mobile_account_threads(
                             &account_id,
                             &folders,
                             &request.query,
+                            request.scope,
                             limit,
                             Some(cursor),
                         )
@@ -126,6 +133,7 @@ fn list_mobile_account_threads(
                     &account_id,
                     &folders,
                     &request.query,
+                    request.scope,
                     limit,
                     None,
                 ) {
@@ -327,10 +335,11 @@ fn mobile_search_folders(
     account_id: &str,
     folder_id: &str,
     query: &str,
+    scope: thread_list::SearchScope,
 ) -> Result<Vec<String>, String> {
     let conn = open_mobile_db(data_dir)?;
     Ok(crate::engine::query_folders(
-        &conn, account_id, folder_id, query,
+        &conn, account_id, folder_id, query, scope,
     ))
 }
 
@@ -364,6 +373,7 @@ fn search_live_mobile_mail_messages(
     account_id: &str,
     folders: &[String],
     query: &str,
+    scope: thread_list::SearchScope,
     limit: u32,
     before_cursor: Option<&crate::thread_list::SearchCursor>,
 ) -> Result<crate::engine::SearchMailPage, String> {
@@ -381,6 +391,7 @@ fn search_live_mobile_mail_messages(
         account_id,
         folders,
         query,
+        scope,
         limit,
         before_cursor,
     ))

@@ -198,6 +198,8 @@ internal fun KanbanRouteContent(
                 scopeColumns = activeKanbanBoard?.columns.orEmpty(),
                 scope = kanbanSearchScope,
                 onScopeChange = ::persistKanbanSearchScope,
+                folderScope = kanbanSearchFolderScope,
+                onFolderScopeChange = ::persistKanbanSearchFolderScope,
             )
         }
         // A saved search column's query, edited in the same form.
@@ -683,6 +685,7 @@ internal fun MailRouteContent(
         }
         BackHandler(enabled = showMailSearch && !mailSelectionActive && drawerState.isClosed, onBack = closeMailSearch)
         if (searchOptionsOpen) {
+            val starredView = selectedCoreAccountId == UNIFIED_ACCOUNT_ID && isUnifiedStarredFolder(selectedCoreFolder)
             SearchOptionsSheet(
                 state = state,
                 query = mailSearch,
@@ -692,11 +695,13 @@ internal fun MailRouteContent(
                     syncCoreThreads(syncFirst = false)
                 },
                 contactsAccountId = selectedCoreAccountId.takeUnless { it == UNIFIED_ACCOUNT_ID }.orEmpty(),
+                folderScope = if (starredView || selectedAccountIsRss) null else mailSearchScope,
+                onFolderScopeChange = ::persistMailSearchScope,
             )
         }
         val mailListKey =
             visibleMailboxKey
-                ?: mailboxCacheKey(selectedCoreAccountId, selectedCoreFolder, mailSearch, mailFilter, mailAttachmentsOnly)
+                ?: mailboxCacheKey(selectedCoreAccountId, selectedCoreFolder, mailSearch, mailFilter, mailAttachmentsOnly, mailSearchScope)
         val mailListPosition =
             remember(mailListKey) {
                 // Keyed by search text and filter as well as the mailbox, so every
@@ -1633,6 +1638,10 @@ internal fun MailRouteContent(
                                     },
                                     showSenderImages = showSenderImages,
                                     showAccountBadge = selectedCoreAccountId == UNIFIED_ACCOUNT_ID,
+                                    viewedAccountId = selectedCoreAccountId,
+                                    viewedFolderId = selectedCoreFolder,
+                                    folders = coreFolders,
+                                    foldersByAccount = foldersByAccount,
                                 )
                             }
                         }

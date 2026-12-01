@@ -40,6 +40,17 @@ internal fun MeronMobileState.persistKanbanSearchScope(next: String) {
     saveKanbanSearchScope(kanbanPrefs, kanbanSearchScope)
 }
 
+internal fun MeronMobileState.persistKanbanSearchFolderScope(next: SearchScope) {
+    if (kanbanSearchFolderScope == next) return
+    kanbanSearchFolderScope = next
+    saveKanbanSearchFolderScope(kanbanPrefs, next)
+    val board = kanbanBoards.firstOrNull { it.id == activeKanbanBoardId } ?: return
+    // Only searching columns change; the rest keep their pages and scroll.
+    board.columns
+        .filter { kanbanColumnSearchQuery(it).isNotBlank() }
+        .forEach { loadKanbanColumn(it, refresh = true) }
+}
+
 // The board search as it applies to [column]; a saved search column is read with
 // its own query narrowed by it.
 internal fun MeronMobileState.kanbanColumnSearchQuery(column: KanbanColumnSpec): String {
@@ -49,12 +60,16 @@ internal fun MeronMobileState.kanbanColumnSearchQuery(column: KanbanColumnSpec):
     return narrowKanbanQuery(column.query, boardSearch)
 }
 
-internal fun MeronMobileState.currentKanbanColumnView(column: KanbanColumnSpec): KanbanColumnView =
-    KanbanColumnView(
-        query = kanbanColumnSearchQuery(column),
+internal fun MeronMobileState.currentKanbanColumnView(column: KanbanColumnSpec): KanbanColumnView {
+    val query = kanbanColumnSearchQuery(column)
+    return KanbanColumnView(
+        query = query,
         filter = kanbanFilter,
         attachmentsOnly = kanbanAttachmentsOnly,
+        // Scope only shapes a search; an unsearched column is the same either way.
+        searchScope = if (query.isBlank()) SearchScope.Folder else kanbanSearchFolderScope,
     )
+}
 
 internal fun isUnifiedStarredColumn(column: KanbanColumnSpec): Boolean = column.accountId == UNIFIED_ACCOUNT_ID && column.folderId.equals(STARRED_FOLDER, ignoreCase = true)
 
@@ -161,6 +176,7 @@ internal suspend fun MeronMobileState.fetchKanbanColumn(
             client = client,
             accounts = unifiedAccounts,
             query = columnQuery,
+            searchScope = view.searchScope,
             filter = view.filter,
             attachmentsOnly = view.attachmentsOnly,
             syncFirst = refresh,
@@ -177,6 +193,7 @@ internal suspend fun MeronMobileState.fetchKanbanColumn(
             account,
             column.folderId,
             query = columnQuery,
+            searchScope = view.searchScope,
             filter = view.filter,
             attachmentsOnly = view.attachmentsOnly,
             syncFirst = refresh,

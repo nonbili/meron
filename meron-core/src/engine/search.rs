@@ -592,6 +592,7 @@ pub async fn search_mail_messages(
     account: &str,
     folders: &[String],
     query: &str,
+    scope: crate::thread_list::SearchScope,
     limit: u32,
     before_cursor: Option<&crate::thread_list::SearchCursor>,
 ) -> anyhow::Result<SearchMailPage> {
@@ -605,14 +606,22 @@ pub async fn search_mail_messages(
     }
     let mut incomplete = false;
     // A freshly synced Unified Inbox can have messages before Meron has listed
-    // the account's other mailboxes. Discover them on the first live search.
+    // the account's other mailboxes. Discover them on the first live search
+    // when searching all folders.
     let discovered;
-    let folders = if before_cursor.is_none()
+    let folders = if scope == crate::thread_list::SearchScope::All
+        && before_cursor.is_none()
         && folders.len() == 1
         && folders[0].eq_ignore_ascii_case("INBOX")
     {
         incomplete = sync_folders(engine, account).await.is_err();
-        discovered = query_folders(&engine.db.lock().unwrap(), account, &folders[0], query);
+        discovered = query_folders(
+            &engine.db.lock().unwrap(),
+            account,
+            &folders[0],
+            query,
+            scope,
+        );
         &discovered
     } else {
         folders

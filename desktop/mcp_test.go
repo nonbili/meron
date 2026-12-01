@@ -409,7 +409,7 @@ func TestMCPSearchScopesAndSources(t *testing.T) {
 			if result.IsError {
 				t.Fatal(result)
 			}
-			if len(writer.calls) != 1 || writer.calls[0].Method != "messages.recent" || writer.calls[0].Params["account"] != "allowed" || writer.calls[0].Params["folder"] != "Archive" || writer.calls[0].Params["refresh"] != online {
+			if len(writer.calls) != 1 || writer.calls[0].Method != "messages.recent" || writer.calls[0].Params["account"] != "allowed" || writer.calls[0].Params["folder"] != "Archive" || writer.calls[0].Params["scope"] != "folder" || writer.calls[0].Params["refresh"] != online {
 				t.Fatal(writer.calls)
 			}
 			encoded, _ := json.Marshal(result)

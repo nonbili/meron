@@ -185,6 +185,7 @@ async function setThreadStar(threadId: string, starred: boolean, options: { refr
       ui$.selectedFolder.peek(),
       ui$.query.peek(),
       listFilterKey(ui$.filterMode.peek(), ui$.attachmentsOnly.peek()),
+      ui$.searchScope.peek(),
     )
   const previousView = viewKey()
   // Restore only this action's stars, preserving concurrent changes to other
@@ -335,6 +336,7 @@ async function writeAllRead(selectedAcc: string, selectedFolder: string, initial
       ui$.selectedFolder.peek(),
       ui$.query.peek(),
       listFilterKey(ui$.filterMode.peek(), ui$.attachmentsOnly.peek()),
+      ui$.searchScope.peek(),
     )
   const previousView = viewKey()
   const previousMessages = activeView ? mail$.messages.get() : []

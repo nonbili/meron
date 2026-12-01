@@ -36,6 +36,8 @@ export function isKanbanCopyModifier(event: { ctrlKey: boolean; altKey: boolean 
 export function useKanbanBoardSync(boardId: string, visibleColumns: KanbanColumn[], accounts: Account[]) {
   const searchQuery = useValue(kanban$.searchQuery)
   const searchScope = useValue(kanban$.searchScope)
+  const searchFolderScope = useValue(kanban$.searchFolderScope)
+  const activeSearchFolderScope = searchQuery.trim() ? searchFolderScope : ''
   const foldersByAccount = useFoldersByAccount()
   const searchedColumnKeysRef = useRef<Set<string>>(new Set())
   const watchedKanbanFoldersRef = useRef<Set<string>>(new Set())
@@ -57,7 +59,12 @@ export function useKanbanBoardSync(boardId: string, visibleColumns: KanbanColumn
       const account = accounts.find((item) => item.id === column.accountId)
       if (!account || account.paused || isRSSAccount(column.accountId, accounts)) continue
       // Keyed by folder alone: a saved search shares its folder's watch.
-      desired.add(kanbanColumnKey({ accountId: column.accountId, folderId: column.folderId }))
+      desired.add(
+        kanbanColumnKey({
+          accountId: column.accountId,
+          folderId: column.folderId,
+        }),
+      )
     }
 
     const current = watchedKanbanFoldersRef.current
@@ -119,7 +126,22 @@ export function useKanbanBoardSync(boardId: string, visibleColumns: KanbanColumn
 
     const timer = window.setTimeout(run, SEARCH_DEBOUNCE_MS)
     return () => window.clearTimeout(timer)
-  }, [searchQuery, searchScope, visibleColumns])
+  }, [searchQuery, searchScope, activeSearchFolderScope, visibleColumns])
+
+  // A saved-search column searches whether or not the board search is on, so a
+  // scope change reloads it too. Columns the board search covers reload above.
+  const previousFolderScopeRef = useRef(searchFolderScope)
+  useEffect(() => {
+    if (previousFolderScopeRef.current === searchFolderScope) return
+    previousFolderScopeRef.current = searchFolderScope
+    const query = kanban$.searchQuery.peek().trim()
+    const searched = new Set(
+      query ? searchTargets(visibleColumns, kanban$.searchScope.peek()).map(kanbanColumnKey) : [],
+    )
+    for (const column of visibleColumns) {
+      if (column.query && !searched.has(kanbanColumnKey(column))) void loadKanbanColumn(column, true)
+    }
+  }, [searchFolderScope, visibleColumns])
 
   // Columns serve cached threads; when a background sync finishes — or new mail
   // arrives via IMAP IDLE — pull the freshly-cached threads into any column that
@@ -140,7 +162,10 @@ export function useKanbanBoardSync(boardId: string, visibleColumns: KanbanColumn
 // Thread/column drag-and-drop: the optimistic cross-column move plus the dnd-kit
 // drag start/end handlers and the drag-overlay preview state.
 export function useKanbanDnd(boardId: string, accounts: Account[]) {
-  const [dragPreview, setDragPreview] = useState<{ thread: Message; column: KanbanColumn } | null>(null)
+  const [dragPreview, setDragPreview] = useState<{
+    thread: Message
+    column: KanbanColumn
+  } | null>(null)
   // Whether the copy modifier is held, followed for the length of a card drag
   // so pressing or releasing it mid-drag switches between move and copy.
   const [copyDrag, setCopyDrag] = useState(false)
@@ -246,7 +271,11 @@ export function useKanbanDnd(boardId: string, accounts: Account[]) {
         if (movedThread) {
           kanban$.threads[sourceKey].set(sourceBefore.filter((thread) => thread.thread_id !== threadId))
           kanban$.threads[targetKey].set([
-            { ...movedThread, account_id: target.accountId, folder_id: target.folderId },
+            {
+              ...movedThread,
+              account_id: target.accountId,
+              folder_id: target.folderId,
+            },
             ...targetBefore.filter((thread) => thread.thread_id !== threadId),
           ])
         }
@@ -268,7 +297,11 @@ export function useKanbanDnd(boardId: string, accounts: Account[]) {
       if (movedThread) {
         kanban$.threads[sourceKey].set(sourceBefore.filter((thread) => thread.thread_id !== threadId))
         kanban$.threads[targetKey].set([
-          { ...movedThread, account_id: target.accountId, folder_id: target.folderId },
+          {
+            ...movedThread,
+            account_id: target.accountId,
+            folder_id: target.folderId,
+          },
           ...targetBefore.filter((thread) => thread.thread_id !== threadId),
         ])
       }
@@ -315,7 +348,12 @@ export function useKanbanDnd(boardId: string, accounts: Account[]) {
     const thread = kanban$.threads[kanbanColumnKey(source)].peek()?.find((item) => item.thread_id === threadId)
     setDragPreview(thread ? { thread, column: source } : null)
     const activator = event.activatorEvent as Partial<MouseEvent> | null
-    setCopy(isKanbanCopyModifier({ ctrlKey: !!activator?.ctrlKey, altKey: !!activator?.altKey }))
+    setCopy(
+      isKanbanCopyModifier({
+        ctrlKey: !!activator?.ctrlKey,
+        altKey: !!activator?.altKey,
+      }),
+    )
   }
 
   function cancelDrag() {
@@ -348,5 +386,12 @@ export function useKanbanDnd(boardId: string, accounts: Account[]) {
     void moveThread(String(activeData?.threadId ?? event.active.id), source, target, copy)
   }
 
-  return { dragPreview, copyDrag, cancelDrag, moveThread, handleDragStart, handleDragEnd }
+  return {
+    dragPreview,
+    copyDrag,
+    cancelDrag,
+    moveThread,
+    handleDragStart,
+    handleDragEnd,
+  }
 }

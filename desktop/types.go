@@ -208,7 +208,10 @@ type ThreadListRequest struct {
 	// Archive, …). Ignored for a single account, which names a real folder.
 	FolderRole string `json:"folder_role"`
 	Query      string `json:"query"`
-	Filter     string `json:"filter"`
+	// Scope restricts a search to "folder" (only the requested folder) or "all"
+	// (every folder in the account outside Trash/Junk; default when empty).
+	Scope  string `json:"scope"`
+	Filter string `json:"filter"`
 	// Attachments keeps only threads with attachments; it combines with Filter.
 	Attachments  bool   `json:"attachments"`
 	BeforeCursor string `json:"before_cursor"`

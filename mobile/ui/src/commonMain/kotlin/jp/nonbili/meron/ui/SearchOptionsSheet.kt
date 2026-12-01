@@ -37,6 +37,9 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -99,6 +102,9 @@ internal fun SearchOptionsSheet(
     scopeColumns: List<KanbanColumnSpec> = emptyList(),
     scope: String = "all",
     onScopeChange: (String) -> Unit = {},
+    /** Toggle between searching only the viewed folder or all folders in the account. */
+    folderScope: SearchScope? = null,
+    onFolderScopeChange: (SearchScope) -> Unit = {},
 ) {
     var fields by remember { mutableStateOf<SearchFields?>(null) }
     var pickingColumn by remember { mutableStateOf(false) }
@@ -153,6 +159,13 @@ internal fun SearchOptionsSheet(
                     pickedScope = column?.let(::kanbanColumnKey) ?: "all"
                     pickingColumn = false
                 }
+            }
+            if (folderScope != null && scopedColumn?.let(::isUnifiedStarredColumn) != true) {
+                SearchOptionsFolderScopeField(
+                    label = tr(if (scopeColumns.isNotEmpty()) "search.scope.label" else "search.searchIn"),
+                    value = folderScope,
+                    onChange = onFolderScopeChange,
+                )
             }
             SearchOptionsAddressField(state, contactsAccount, tr("composer.fields.from"), current.from, submit) {
                 fields = current.copy(from = it)
@@ -246,6 +259,36 @@ internal fun SearchOptionsSheet(
 }
 
 private enum class DateField { After, Before }
+
+@Composable
+private fun SearchOptionsFolderScopeField(
+    label: String,
+    value: SearchScope,
+    onChange: (SearchScope) -> Unit,
+) {
+    val options =
+        listOf(
+            SearchScope.Folder to tr("search.scope.folder"),
+            SearchScope.All to tr("search.scope.all"),
+        )
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            options.forEachIndexed { index, (option, text) ->
+                SegmentedButton(
+                    selected = value == option,
+                    onClick = { onChange(option) },
+                    shape = SegmentedButtonDefaults.itemShape(index, options.size),
+                    label = { Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                )
+            }
+        }
+    }
+}
 
 /** "Search in": all of a board's columns, or one of them, picked from a menu. */
 @OptIn(ExperimentalMaterial3Api::class)

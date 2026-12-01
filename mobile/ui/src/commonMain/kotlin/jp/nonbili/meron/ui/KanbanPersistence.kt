@@ -168,3 +168,10 @@ internal fun saveKanbanSearchScope(
     prefs: AppPreferences,
     scope: String,
 ) = prefs.putString(KANBAN_SEARCH_SCOPE_PREF, scope.ifBlank { "all" })
+
+internal fun loadKanbanSearchFolderScope(prefs: AppPreferences): SearchScope = parseSearchScope(prefs.getString(KANBAN_SEARCH_FOLDER_SCOPE_PREF, ""), SearchScope.Folder)
+
+internal fun saveKanbanSearchFolderScope(
+    prefs: AppPreferences,
+    scope: SearchScope,
+) = prefs.putString(KANBAN_SEARCH_FOLDER_SCOPE_PREF, scope.protocolValue())

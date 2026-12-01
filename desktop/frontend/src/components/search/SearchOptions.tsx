@@ -3,10 +3,12 @@ import type { ReactNode, RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { BookmarkPlus, ChevronDown, Columns3, SlidersHorizontal } from 'lucide-react'
 import { invoke } from '../../lib/bridge'
+import { isUnifiedStarredColumn } from '../../lib/kanbanData'
 import { useTranslation } from '../../lib/i18n'
 import { useEscapeKey } from '../../lib/useEscapeKey'
 import { clsx } from '../../lib/utils'
 import { kanbanColumnKey, type KanbanColumn } from '../../states/kanban'
+import type { SearchScope } from '../../states/ui'
 import { Button } from '../button/Button'
 import { RecipientInput } from '../composer/RecipientInput'
 import { Checkbox } from '../field/Checkbox'
@@ -30,6 +32,11 @@ export type SearchOptionsProps = {
   /** The search box: the form opens under it, as wide as it. Must be positioned. */
   anchorRef: RefObject<HTMLElement | null>
   board?: BoardSearchOptions
+  /** Toggle between searching only the current folder or all folders in the account. */
+  folderScope?: {
+    value: SearchScope
+    onChange: (scope: SearchScope) => void
+  }
   /**
    * The form closed while focus was in it. Removing a focused field fires no
    * blur, so the box must take focus back, or anything tracking its focus is
@@ -54,6 +61,7 @@ export function SearchOptions({
   onSearch,
   anchorRef,
   board,
+  folderScope,
   onDismiss,
   compact = false,
   submitLabel,
@@ -90,14 +98,20 @@ export function SearchOptions({
     }
     const parsed = await invoke<SearchFields>('search.parse', { query }).catch(() => null)
     setScope(board?.scope ?? 'all')
-    setFields({ ...EMPTY_FIELDS, ...parsed, words: parsed ? parsed.words : query })
+    setFields({
+      ...EMPTY_FIELDS,
+      ...parsed,
+      words: parsed ? parsed.words : query,
+    })
   }
 
   // Null when the core couldn't build it: the form then stays open with the
   // user's edits, rather than reading the failure as an empty search.
   const build = async () => {
     if (!fields) return null
-    const built = await invoke<{ query: string }>('search.build', { fields }).catch(() => null)
+    const built = await invoke<{ query: string }>('search.build', {
+      fields,
+    }).catch(() => null)
     return built?.query ?? null
   }
 
@@ -195,6 +209,11 @@ export function SearchOptions({
                 <ScopeSelect value={scope} onChange={setScope} columns={board.columns} />
               </Row>
             )}
+            {folderScope && !(scopedColumn && isUnifiedStarredColumn(scopedColumn)) && (
+              <Row label={board ? t('search.scope.label') : t('search.searchIn')} menu>
+                <FolderScopeToggle value={folderScope.value} onChange={folderScope.onChange} />
+              </Row>
+            )}
             {address('from', t('composer.fields.from'), true)}
             {address('to', t('composer.fields.to'))}
             {text('subject', t('composer.fields.subject'))}
@@ -281,6 +300,40 @@ export function Row({ label, menu = false, children }: { label: string; menu?: b
   )
 }
 
+function FolderScopeToggle({ value, onChange }: { value: SearchScope; onChange: (scope: SearchScope) => void }) {
+  const { t } = useTranslation()
+  const options: { value: SearchScope; label: string }[] = [
+    { value: 'folder', label: t('search.scope.folder') },
+    { value: 'all', label: t('search.scope.all') },
+  ]
+  return (
+    <div
+      role="radiogroup"
+      aria-label={t('search.scope.label')}
+      className="flex min-w-0 flex-1 rounded-lg bg-app p-0.5 ring-1 ring-border"
+    >
+      {options.map((option) => {
+        const active = value === option.value
+        return (
+          <button
+            key={option.value}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            onClick={() => onChange(option.value)}
+            className={clsx(
+              'flex-1 cursor-pointer rounded-md px-2 py-1 text-center text-xs font-medium transition-colors select-none',
+              active ? 'bg-accent/15 text-accent' : 'text-secondary hover:text-primary',
+            )}
+          >
+            {option.label}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
 /** "Search in": each column with its account's avatar, since a board can hold the same folder of several accounts. */
 function ScopeSelect({
   value,
@@ -334,7 +387,12 @@ function ScopeSelect({
         <MenuSurface className="absolute top-full right-0 left-0 z-50 mt-1 max-h-72 overflow-y-auto shadow-xl shadow-black/10 dark:shadow-black/35">
           <ScopeOption selected={value === 'all'} onClick={() => pick('all')}>
             <Columns3 size={14} className="shrink-0 text-secondary" />
-            <ScopeText label={{ folder: t('kanban.searchScope.allColumns'), account: '' }} />
+            <ScopeText
+              label={{
+                folder: t('kanban.searchScope.allColumns'),
+                account: '',
+              }}
+            />
           </ScopeOption>
           {columns.map((column) => {
             const key = kanbanColumnKey(column)

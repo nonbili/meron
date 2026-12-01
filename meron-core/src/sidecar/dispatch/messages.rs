@@ -58,6 +58,7 @@ pub(crate) async fn dispatch(
                     "account": account.clone(),
                     "folder": folder,
                     "query": req_str(p, "query").unwrap_or_default(),
+                    "scope": req_str(p, "scope").unwrap_or_default(),
                     "filter": req_str(p, "filter").unwrap_or_default(),
                     "attachments": p.get("attachments").and_then(Value::as_bool).unwrap_or(false),
                     "limit": from.fetch_limit(limit),
@@ -602,6 +603,7 @@ async fn messages_recent(engine: &Arc<Engine>, p: &Value, out: &Writer) -> anyho
                 &account,
                 &folder,
                 &request.query,
+                request.scope,
             );
             let (mut messages, next_cursor) =
                 if refresh || request.search_before_cursor.as_ref().is_some() {
@@ -610,6 +612,7 @@ async fn messages_recent(engine: &Arc<Engine>, p: &Value, out: &Writer) -> anyho
                         &account,
                         &folders,
                         &request.query,
+                        request.scope,
                         limit,
                         request.search_before_cursor.as_ref(),
                     )

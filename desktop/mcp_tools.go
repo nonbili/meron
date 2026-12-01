@@ -22,7 +22,7 @@ type mcpAccountArgs struct {
 }
 type mcpSearchArgs struct {
 	AccountID    string `json:"account_id,omitempty" jsonschema:"Account ID returned by list_accounts; omit to search every approved account at once"`
-	FolderID     string `json:"folder_id,omitempty" jsonschema:"Folder ID; defaults to INBOX. Search also includes Sent. Requires account_id, since folder IDs are per account."`
+	FolderID     string `json:"folder_id,omitempty" jsonschema:"Folder ID; omit to search across the account (excluding Trash and Junk) or list INBOX. When set, searches only that folder. Requires account_id, since folder IDs are per account."`
 	Query        string `json:"query,omitempty" jsonschema:"Search text; omit to list recent cached conversations"`
 	Filter       string `json:"filter,omitempty" jsonschema:"Restrict to unread or starred conversations; omit for all"`
 	BeforeCursor string `json:"before_cursor,omitempty" jsonschema:"Cursor returned by a previous page for the same account folder and query"`
@@ -401,7 +401,11 @@ func (s *mcpService) tools(c mcpClient) *mcp.Server {
 		if a.AccountID == "" {
 			return s.searchApprovedAccounts(a, grant)
 		}
-		res, err := s.app.threadList(map[string]any{"account_id": a.AccountID, "folder_id": a.FolderID, "query": a.Query, "filter": a.Filter, "before_cursor": a.BeforeCursor, "refresh": a.ServerSearch})
+		scope := "all"
+		if strings.TrimSpace(a.FolderID) != "" {
+			scope = "folder"
+		}
+		res, err := s.app.threadList(map[string]any{"account_id": a.AccountID, "folder_id": a.FolderID, "query": a.Query, "scope": scope, "filter": a.Filter, "before_cursor": a.BeforeCursor, "refresh": a.ServerSearch})
 		if err != nil {
 			return nil, err
 		}

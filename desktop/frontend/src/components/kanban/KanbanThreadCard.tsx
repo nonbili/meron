@@ -3,14 +3,16 @@ import { useDraggable } from '@dnd-kit/core'
 import { CSS } from '@dnd-kit/utilities'
 import { Plus } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
+import { useTranslation } from '../../lib/i18n'
 import { accounts$ } from '../../states/accounts'
 import { ui$ } from '../../states/ui'
 import { openMessageTab, openDraftConversationOrCompose, openThreadTab } from '../../states/compose'
 import { compose$ } from '../../states/composeState'
+import { mail$ } from '../../states/mailState'
 import { isDraftFolder } from '../../states/mailFolders'
 import { thread$ } from '../../states/thread'
 import { focusKanbanThreadFolder, kanbanBoardColumnKey, kanban$, type KanbanColumn } from '../../states/kanban'
-import { isUnifiedStarredColumn } from '../../lib/kanbanData'
+import { foreignFolderLabel, isUnifiedStarredColumn, useFoldersByAccount } from '../../lib/kanbanData'
 import { isRssAccount } from '../../lib/threadActions'
 import type { Message } from '../../types'
 import { ThreadListItem } from '../threads/ThreadListItem'
@@ -54,11 +56,24 @@ export const KanbanThreadCard = memo(function KanbanThreadCard({
   onBulkPlainSelect?: () => void
   onBulkContextMenu?: (thread: Message, event: ReactMouseEvent) => void
 }) {
-  const account = useValue(() => accounts$.get().find((item) => item.id === thread.account_id))
+  const { t } = useTranslation()
+  const accounts = useValue(accounts$)
+  const account = accounts.find((item) => item.id === thread.account_id)
+  const folders = useValue(mail$.folders)
+  const foldersByAccount = useFoldersByAccount()
   const moving = useValue(() => kanban$.movingThread.get() === thread.thread_id)
   const selectedItemRef = useRef<HTMLDivElement | null>(null)
   const starredColumn = isUnifiedStarredColumn(column)
   const starredFeed = starredColumn && isRssAccount(account, thread.account_id)
+  const sourceFolderLabel = foreignFolderLabel(
+    thread,
+    column.accountId,
+    column.folderId,
+    folders,
+    foldersByAccount,
+    accounts,
+    t,
+  )
   // Scoped to the column: the same thread can sit in two columns of one board
   // (a unified inbox next to the account's own), and draggable ids must be unique.
   const draggableId = `${ownerKey}\n${starredFeed ? thread.id : thread.thread_id}`
@@ -157,6 +172,7 @@ export const KanbanThreadCard = memo(function KanbanThreadCard({
         active={starredColumn ? active : paneSelected || keyboardSelected}
         rootRef={active ? selectedItemRef : undefined}
         badgeAccount={column.accountId === 'unified' ? account : undefined}
+        folderLabel={sourceFolderLabel}
         // The margin reaches past the column's own padding and border to the
         // board's gutter, so scrolling to a card shows its whole column.
         // Off-screen cards skip style and layout: every layout read (opening a

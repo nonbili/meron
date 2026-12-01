@@ -46,12 +46,20 @@ internal const val MAILBOX_MAX_RELOAD_DEPTH = 500
 // them into one instead of running the burst back to back.
 internal const val MAILBOX_RELOAD_DEBOUNCE_MS = 400L
 
+internal fun MeronMobileState.persistMailSearchScope(next: SearchScope) {
+    if (mailSearchScope == next) return
+    mailSearchScope = next
+    saveMailSearchScope(prefs, next)
+    if (mailSearch.isNotBlank()) syncCoreThreads(syncFirst = false)
+}
+
 internal fun mailboxCacheKey(
     accountId: String,
     folderId: String,
     query: String,
     filter: FilterMode,
     attachmentsOnly: Boolean = false,
+    searchScope: SearchScope = SearchScope.All,
 ): MailboxCacheKey =
     MailboxCacheKey(
         accountId = accountId.ifBlank { UNIFIED_ACCOUNT_ID },
@@ -64,6 +72,8 @@ internal fun mailboxCacheKey(
         query = query.trim(),
         filter = filter,
         attachmentsOnly = attachmentsOnly,
+        // Scope only shapes a search; an unsearched list is the same either way.
+        searchScope = if (query.isBlank()) SearchScope.All else searchScope,
     )
 
 internal fun mailboxSyncKey(
@@ -75,7 +85,7 @@ private fun MeronMobileState.cacheVisibleMailbox() {
     if (!initialThreadsLoaded) return
     val accountId = selectedCoreAccountId.ifBlank { UNIFIED_ACCOUNT_ID }
     val folderId = selectedCoreFolder.ifBlank { INBOX_FOLDER }
-    val key = visibleMailboxKey ?: mailboxCacheKey(accountId, folderId, mailSearch, mailFilter, mailAttachmentsOnly)
+    val key = visibleMailboxKey ?: mailboxCacheKey(accountId, folderId, mailSearch, mailFilter, mailAttachmentsOnly, mailSearchScope)
     mailboxCache =
         mailboxCache +
         (
@@ -95,7 +105,7 @@ private fun MeronMobileState.restoreCachedMailbox(
     accountId: String,
     folderId: String,
 ): Boolean {
-    val key = mailboxCacheKey(accountId, folderId, mailSearch, mailFilter, mailAttachmentsOnly)
+    val key = mailboxCacheKey(accountId, folderId, mailSearch, mailFilter, mailAttachmentsOnly, mailSearchScope)
     val cached = mailboxCache[key] ?: return false
     coreFolders = reconcileFolderUnread(cached.folders, folderReadGuard.version)
     if (cached.folders.isNotEmpty()) {
@@ -282,6 +292,7 @@ internal fun MeronMobileState.syncCoreThreads(
     val requestedFolder = folderOverride ?: selectedCoreFolder.ifBlank { INBOX_FOLDER }
     val unifiedStarred = accountId == UNIFIED_ACCOUNT_ID && isUnifiedStarredFolder(requestedFolder)
     val query = mailSearch
+    val searchScope = mailSearchScope
     val filter = mailFilter
     val attachmentsOnly = mailAttachmentsOnly
     val selectedAccounts =
@@ -296,7 +307,7 @@ internal fun MeronMobileState.syncCoreThreads(
         initialThreadsLoaded = true
         return
     }
-    val requestKey = mailboxCacheKey(accountId, requestedFolder, query, filter, attachmentsOnly)
+    val requestKey = mailboxCacheKey(accountId, requestedFolder, query, filter, attachmentsOnly, searchScope)
     val mailbox = mailboxSyncKey(accountId, requestedFolder)
     // Changing the search or filters replaces the list read. Its first server
     // sync still belongs to the same folder, and the replacement can join it.
@@ -375,6 +386,7 @@ internal fun MeronMobileState.syncCoreThreads(
                             client = client,
                             accounts = selectedAccounts,
                             query = query,
+                            searchScope = searchScope,
                             filter = filter,
                             attachmentsOnly = attachmentsOnly,
                             syncFirst = syncFirst,
@@ -390,6 +402,7 @@ internal fun MeronMobileState.syncCoreThreads(
                             selectedAccounts.first(),
                             requestedFolder,
                             query = query,
+                            searchScope = searchScope,
                             filter = filter,
                             attachmentsOnly = attachmentsOnly,
                             syncFirst = syncFirst,
@@ -430,7 +443,7 @@ internal fun MeronMobileState.syncCoreThreads(
                 }
             Triple(result, readDepth, initialSyncFailure)
         }.onSuccess { (result, readDepth, initialSyncFailure) ->
-            val resultKey = mailboxCacheKey(accountId, result.folder, query, filter, attachmentsOnly)
+            val resultKey = mailboxCacheKey(accountId, result.folder, query, filter, attachmentsOnly, searchScope)
             // A read begun before a folder rename holds the old names.
             if (folderGeneration == mailboxFolderGeneration) {
                 mailboxCache =
@@ -508,7 +521,7 @@ internal fun MeronMobileState.syncCoreThreads(
             // Search is cache-first on mobile: paint indexed matches before
             // starting the potentially expensive IMAP search. The second load
             // leaves those matches visible and replaces them when it completes.
-            if (query.isNotBlank() && mailSearch == query && !refreshSearch) {
+            if (query.isNotBlank() && mailSearch == query && mailSearchScope == searchScope && !refreshSearch) {
                 syncCoreThreads(
                     accountOverride = accountId,
                     folderOverride = folder,
@@ -808,6 +821,7 @@ internal fun MeronMobileState.loadMoreCoreThreads(quiet: Boolean = false) {
     val accountId = selectedCoreAccountId.ifBlank { UNIFIED_ACCOUNT_ID }
     val requestedFolder = selectedCoreFolder.ifBlank { INBOX_FOLDER }
     val query = mailSearch
+    val searchScope = mailSearchScope
     val filter = mailFilter
     val attachmentsOnly = mailAttachmentsOnly
     val selectedAccounts = pageableCoreAccounts()
@@ -826,6 +840,7 @@ internal fun MeronMobileState.loadMoreCoreThreads(quiet: Boolean = false) {
                         client = client,
                         accounts = selectedAccounts,
                         query = query,
+                        searchScope = searchScope,
                         filter = filter,
                         attachmentsOnly = attachmentsOnly,
                         syncFirst = false,
@@ -838,6 +853,7 @@ internal fun MeronMobileState.loadMoreCoreThreads(quiet: Boolean = false) {
                         selectedAccounts.first(),
                         requestedFolder,
                         query = query,
+                        searchScope = searchScope,
                         filter = filter,
                         attachmentsOnly = attachmentsOnly,
                         syncFirst = false,
@@ -886,6 +902,7 @@ internal suspend fun MeronMobileState.loadAccountInbox(
     account: AccountSummary,
     requestedFolder: String,
     query: String = mailSearch,
+    searchScope: SearchScope = mailSearchScope,
     filter: FilterMode = mailFilter,
     attachmentsOnly: Boolean = mailAttachmentsOnly,
     syncFirst: Boolean = true,
@@ -943,6 +960,7 @@ internal suspend fun MeronMobileState.loadAccountInbox(
                 accountId = account.id,
                 folderId = folder,
                 query = query.trim(),
+                scope = searchScope.protocolValue(),
                 filter = filter.protocolValue(),
                 attachments = attachmentsOnly,
                 beforeCursor = beforeCursor,
@@ -982,6 +1000,7 @@ internal suspend fun MeronMobileState.loadUnifiedInbox(
     client: MobileMailCommandClient,
     accounts: List<AccountSummary>,
     query: String = mailSearch,
+    searchScope: SearchScope = mailSearchScope,
     filter: FilterMode = mailFilter,
     attachmentsOnly: Boolean = mailAttachmentsOnly,
     syncFirst: Boolean = true,
@@ -1065,6 +1084,7 @@ internal suspend fun MeronMobileState.loadUnifiedInbox(
                     folderId = role,
                     folderRole = role,
                     query = query.trim(),
+                    scope = searchScope.protocolValue(),
                     filter = filter.protocolValue(),
                     attachments = attachmentsOnly,
                     beforeCursor = beforeCursor,

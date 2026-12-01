@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { useValue } from '@legendapp/state/react'
 import { useTranslation } from '../../lib/i18n'
 import { isRssAccount } from '../../lib/threadActions'
+import { isUnifiedStarred } from '../../lib/unifiedFolders'
 import { accounts$ } from '../../states/accounts'
 import { ui$ } from '../../states/ui'
 import { SearchBox } from '../search/SearchBox'
@@ -19,12 +20,15 @@ type ThreadSearchInputProps = {
 export function ThreadSearchInput({ compact = false, onFocusChange }: ThreadSearchInputProps) {
   const { t } = useTranslation()
   const query = useValue(ui$.query)
+  const searchScope = useValue(ui$.searchScope)
   const selectedAccount = useValue(ui$.selectedAccount)
+  const selectedFolder = useValue(ui$.selectedFolder)
   const accounts = useValue(accounts$)
   const rss = isRssAccount(
     accounts.find((account) => account.id === selectedAccount),
     selectedAccount,
   )
+  const starred = isUnifiedStarred(selectedAccount, selectedFolder)
   // Focus the search box when ⌘/Ctrl+Shift+F (or the palette) bumps the signal.
   const inputRef = useRef<HTMLInputElement | null>(null)
   const globalSearchFocus = useValue(ui$.globalSearchFocus)
@@ -53,6 +57,12 @@ export function ThreadSearchInput({ compact = false, onFocusChange }: ThreadSear
                 ui$.query.set(next)
                 inputRef.current?.focus()
               },
+              folderScope: starred
+                ? undefined
+                : {
+                    value: searchScope,
+                    onChange: (scope) => ui$.searchScope.set(scope),
+                  },
             }
       }
     />

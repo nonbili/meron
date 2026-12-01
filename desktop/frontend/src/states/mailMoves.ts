@@ -208,7 +208,13 @@ function restoreRemovedThread(current: Message[], previous: Message[], threadId:
 
 // Which list mail$.threads holds, so a late rollback can tell it was left.
 function currentListView() {
-  return threadListViewKey(ui$.selectedAccount.peek(), ui$.selectedFolder.peek(), ui$.query.peek(), listFilterKey())
+  return threadListViewKey(
+    ui$.selectedAccount.peek(),
+    ui$.selectedFolder.peek(),
+    ui$.query.peek(),
+    listFilterKey(),
+    ui$.searchScope.peek(),
+  )
 }
 
 // What the board's columns are showing: a column pointed at another folder, or

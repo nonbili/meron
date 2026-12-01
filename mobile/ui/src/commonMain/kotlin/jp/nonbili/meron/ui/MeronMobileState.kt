@@ -143,6 +143,7 @@ internal class MeronMobileState(
     var foldersByAccount by mutableStateOf(emptyMap<String, List<FolderSummary>>())
     var selectedCoreFolder by mutableStateOf(loadLastMailFolder(prefs))
     var mailSearch by mutableStateOf("")
+    var mailSearchScope by mutableStateOf(loadMailSearchScope(prefs))
     var mailFilter by mutableStateOf(FilterMode.All)
 
     /** Keep only threads with attachments; combines with [mailFilter]. */
@@ -246,6 +247,7 @@ internal class MeronMobileState(
     var kanbanAttachmentsOnly by mutableStateOf(loadKanbanAttachmentsOnly(kanbanPrefs))
     var kanbanSearch by mutableStateOf(loadKanbanSearch(kanbanPrefs))
     var kanbanSearchScope by mutableStateOf(loadKanbanSearchScope(kanbanPrefs))
+    var kanbanSearchFolderScope by mutableStateOf(loadKanbanSearchFolderScope(kanbanPrefs))
     var kanbanActionThread by mutableStateOf<ThreadSummary?>(null)
     var kanbanSettingsTargetId by mutableStateOf<String?>(null)
     var kanbanMenuOpen by mutableStateOf(false)

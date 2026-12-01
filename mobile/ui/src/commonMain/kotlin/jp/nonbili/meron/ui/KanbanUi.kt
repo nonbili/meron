@@ -721,6 +721,7 @@ internal fun KanbanColumn(
                 LaunchedEffect(nearBottom, canLoadMore, state.loadingMore) {
                     if (nearBottom && canLoadMore && !state.loadingMore) onLoadMore()
                 }
+                val inboxLabel = tr("folders.roles.inbox")
                 LazyColumn(
                     Modifier.fillMaxSize().appScrollbar(columnListState),
                     state = columnListState,
@@ -731,6 +732,16 @@ internal fun KanbanColumn(
                         MailRow(
                             thread = thread,
                             account = accountsById[thread.accountId].takeIf { showAccountBadge },
+                            folderLabel =
+                                foreignFolderLabel(
+                                    thread = thread,
+                                    viewedAccountId = column.accountId,
+                                    viewedFolderId = column.folderId,
+                                    folders = emptyList(),
+                                    foldersByAccount = foldersByAccount,
+                                    accounts = accounts,
+                                    inboxLabel = inboxLabel,
+                                ),
                             showSenderImages = showSenderImages,
                             selected = thread.id in selectedThreadIds,
                             selectionActive = selectionActive,
@@ -1367,7 +1378,7 @@ internal fun KanbanThreadActionDialog(
                         .filter { target ->
                             val targetAccount = accounts.firstOrNull { it.id == target.accountId }
                             targetAccount != null && (threadIdIsRss(thread.id) == accountSummaryIsRss(targetAccount))
-                        }.filterNot { it.accountId == thread.accountId && it.folderId.equals(thread.folder, ignoreCase = true) }
+                        }.filterNot { it.accountId == thread.accountId && kanbanFolderIdsEqual(it.folderId, thread.folder) }
                 // A tag column is a state: joining it tags the thread where it lies.
                 val tagTargets =
                     // Tag searches skip the trash, so that mail could not join one.

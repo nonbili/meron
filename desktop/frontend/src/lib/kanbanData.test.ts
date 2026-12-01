@@ -29,6 +29,7 @@ import {
   columnSearchActive,
   folderLabel,
   folderMatches,
+  foreignFolderLabel,
   isUnifiedStarredColumn,
   isRSSAccount,
   kanbanColumnMatchesMailEvent,
@@ -69,6 +70,7 @@ beforeEach(() => {
   kanban$.loadingMore.set({})
   kanban$.filters.set({})
   kanban$.globalFilter.set('all')
+  kanban$.searchFolderScope.set('folder')
   mail$.readThreads.set({})
   mail$.foldersByAccount.set({})
   ;(window as any).go = undefined
@@ -1145,6 +1147,7 @@ describe('subscribeKanbanMailReloads', () => {
           account_id: 'acc1',
           folder_id: 'INBOX',
           query: '',
+          scope: 'folder',
           filter: 'all',
           attachments: false,
           refresh: false,
@@ -1167,6 +1170,7 @@ describe('subscribeKanbanMailReloads', () => {
           account_id: 'acc1',
           folder_id: 'INBOX',
           query: '',
+          scope: 'folder',
           filter: 'all',
           attachments: false,
           refresh: false,
@@ -1211,6 +1215,7 @@ describe('subscribeKanbanMailReloads', () => {
           folder_id: 'archive',
           folder_role: 'archive',
           query: '',
+          scope: 'folder',
           filter: 'all',
           attachments: false,
           refresh: false,
@@ -1428,5 +1433,103 @@ describe('kanban move strings', () => {
       // covers the one message that interpolates an error.
       expect(t(key, { error: 'x' })).not.toBe(key)
     }
+  })
+})
+
+describe('foreignFolderLabel', () => {
+  const accs = [account('a1'), account('a2')]
+  const foldersByAccount: Record<string, Folder[]> = {
+    a1: [
+      { id: 'INBOX', account_id: 'a1', name: 'INBOX', role: 'inbox', unread: 0 },
+      { id: 'Archive', account_id: 'a1', name: 'Archive', role: 'archive', unread: 0 },
+      { id: '[Gmail]/Sent Mail', account_id: 'a1', name: '[Gmail]/Sent Mail', delimiter: '/', role: 'sent', unread: 0 },
+    ],
+    a2: [
+      { id: 'INBOX', account_id: 'a2', name: 'INBOX', role: 'inbox', unread: 0 },
+      { id: 'Sent', account_id: 'a2', name: 'Sent', role: 'sent', unread: 0 },
+    ],
+  }
+
+  it('returns undefined when the thread is in the viewed folder', () => {
+    const msg = message({ account_id: 'a1', folder_id: 'INBOX' })
+    expect(foreignFolderLabel(msg, 'a1', 'inbox', [], foldersByAccount, accs, t)).toBeUndefined()
+  })
+
+  it('returns the display name when the thread is in a different folder', () => {
+    const archived = message({ account_id: 'a1', folder_id: 'Archive' })
+    expect(foreignFolderLabel(archived, 'a1', 'INBOX', [], foldersByAccount, accs, t)).toBe('Archive')
+
+    const sent = message({ account_id: 'a1', folder_id: '[Gmail]/Sent Mail' })
+    expect(foreignFolderLabel(sent, 'a1', 'INBOX', [], foldersByAccount, accs, t)).toBe('Sent Mail')
+  })
+
+  it('compares against each account role folder in unified views', () => {
+    const sentA1 = message({ account_id: 'a1', folder_id: '[Gmail]/Sent Mail' })
+    const sentA2 = message({ account_id: 'a2', folder_id: 'Sent' })
+    const archivedA1 = message({ account_id: 'a1', folder_id: 'Archive' })
+
+    expect(foreignFolderLabel(sentA1, 'unified', 'sent', [], foldersByAccount, accs, t)).toBeUndefined()
+    expect(foreignFolderLabel(sentA2, 'unified', 'sent', [], foldersByAccount, accs, t)).toBeUndefined()
+    expect(foreignFolderLabel(archivedA1, 'unified', 'sent', [], foldersByAccount, accs, t)).toBe('Archive')
+    expect(foreignFolderLabel(sentA1, 'unified', 'inbox', [], foldersByAccount, accs, t)).toBe('Sent Mail')
+  })
+
+  it('omits the chip for unified starred views', () => {
+    const archived = message({ account_id: 'a1', folder_id: 'Archive' })
+    expect(foreignFolderLabel(archived, 'unified', 'starred', [], foldersByAccount, accs, t)).toBeUndefined()
+  })
+})
+
+describe('resolveKanbanMove with foreign-folder search results', () => {
+  const mailAccounts = [account('a1')]
+
+  it('uses the card real folder as origin instead of the column folder', () => {
+    const inboxCol = { accountId: 'a1', folderId: 'INBOX' }
+    const archiveCol = { accountId: 'a1', folderId: 'Archive' }
+    const workCol = { accountId: 'a1', folderId: 'Work' }
+    const archivedHit = message({ account_id: 'a1', folder_id: 'Archive' })
+
+    // Dropping a search hit from Archive onto the Archive column is a no-op.
+    expect(resolveKanbanMove(inboxCol, archiveCol, archivedHit, mailAccounts)).toEqual({ kind: 'noop' })
+    // Dropping it onto Work moves it from Archive, not INBOX.
+    expect(resolveKanbanMove(inboxCol, workCol, archivedHit, mailAccounts)).toEqual({
+      kind: 'move',
+      origin: { accountId: 'a1', folderId: 'Archive' },
+    })
+  })
+})
+
+describe('kanban searchFolderScope default and threadList param', () => {
+  it('defaults to folder scope and forwards scope to mail.threadList', async () => {
+    const calls: Array<{ command: string; payload: Record<string, unknown> }> = []
+    ;(window as any).go = {
+      main: {
+        App: {
+          Invoke: async (command: string, payload: Record<string, unknown>) => {
+            calls.push({ command, payload })
+            return { threads: [] }
+          },
+        },
+      },
+    }
+    const col = { accountId: 'a1', folderId: 'INBOX' }
+    expect(kanban$.searchFolderScope.get()).toBe('folder')
+    await loadKanbanColumn(col, false, 'budget')
+    expect(calls.find((c) => c.command === 'mail.threadList')?.payload).toMatchObject({
+      account_id: 'a1',
+      folder_id: 'INBOX',
+      query: 'budget',
+      scope: 'folder',
+    })
+
+    calls.length = 0
+    kanban$.searchFolderScope.set('all')
+    await loadKanbanColumn(col, false, 'budget')
+    expect(calls.find((c) => c.command === 'mail.threadList')?.payload).toMatchObject({
+      account_id: 'a1',
+      folder_id: 'INBOX',
+      query: 'budget',
+      scope: 'all',
+    })
   })
 })

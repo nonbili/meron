@@ -112,6 +112,25 @@ data class NotificationThreadTarget(
 
 internal enum class FilterMode { All, Unread, Starred }
 
+/** Which folders a search spans: only the viewed folder, or all folders in the account. */
+internal enum class SearchScope { Folder, All }
+
+internal fun SearchScope.protocolValue(): String =
+    when (this) {
+        SearchScope.Folder -> "folder"
+        SearchScope.All -> "all"
+    }
+
+internal fun parseSearchScope(
+    raw: String?,
+    default: SearchScope,
+): SearchScope =
+    when (raw) {
+        "folder" -> SearchScope.Folder
+        "all" -> SearchScope.All
+        else -> default
+    }
+
 internal enum class SendShortcutMode { Enter, ModEnter }
 
 /**
@@ -136,7 +155,9 @@ internal const val KANBAN_FILTER_PREF = "kanban_filter_v1"
 internal const val KANBAN_ATTACHMENTS_PREF = "kanban_attachments_only_v1"
 internal const val KANBAN_SEARCH_PREF = "kanban_search_v1"
 internal const val KANBAN_SEARCH_SCOPE_PREF = "kanban_search_scope_v1"
+internal const val KANBAN_SEARCH_FOLDER_SCOPE_PREF = "kanban_search_folder_scope_v1"
 internal const val APP_PREFS = "meron_app_prefs"
+internal const val MAIL_SEARCH_SCOPE_PREF = "mail_search_scope_v1"
 internal const val APPEARANCE_MODE_PREF = "appearance_mode_v1"
 internal const val THEME_FOLLOW_SYSTEM_PREF = "theme_follow_system_v1"
 internal const val LIGHT_THEME_PREF = "light_theme_v1"
@@ -263,6 +284,7 @@ internal data class MailboxCacheKey(
     val query: String,
     val filter: FilterMode,
     val attachmentsOnly: Boolean = false,
+    val searchScope: SearchScope = SearchScope.All,
 )
 
 /** See `MeronMobileState.deferredMailboxReload`. `refreshSearch` is kept so a
@@ -400,6 +422,7 @@ internal data class KanbanColumnView(
     val query: String = "",
     val filter: FilterMode = FilterMode.All,
     val attachmentsOnly: Boolean = false,
+    val searchScope: SearchScope = SearchScope.Folder,
 )
 
 internal data class ConversationParticipant(

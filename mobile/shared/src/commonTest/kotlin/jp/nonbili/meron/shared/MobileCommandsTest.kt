@@ -42,6 +42,37 @@ class MobileCommandsTest {
     }
 
     @Test
+    fun threadListParamsSerializesSearchScopeWhenProvided() {
+        val core = FakeMeronCore("""{"threads":[]}""")
+        val client = MobileMailCommandClient(core)
+
+        runSuspend {
+            client.listThreads(ThreadListParams(accountId = "user1@example.com", folderId = "INBOX", query = "budget"))
+        }
+        assertEquals(MobileCommand.ThreadList, core.lastCommand)
+        assertEquals(
+            """{"account_id":"user1@example.com","folder_id":"INBOX","query":"budget","filter":"all","attachments":false,"refresh":false}""",
+            core.lastPayloadJson,
+        )
+
+        runSuspend {
+            client.listThreads(ThreadListParams(accountId = "user1@example.com", folderId = "INBOX", query = "budget", scope = "folder"))
+        }
+        assertEquals(
+            """{"account_id":"user1@example.com","folder_id":"INBOX","query":"budget","scope":"folder","filter":"all","attachments":false,"refresh":false}""",
+            core.lastPayloadJson,
+        )
+
+        runSuspend {
+            client.listThreads(ThreadListParams(accountId = "user1@example.com", folderId = "INBOX", query = "budget", scope = "all"))
+        }
+        assertEquals(
+            """{"account_id":"user1@example.com","folder_id":"INBOX","query":"budget","scope":"all","filter":"all","attachments":false,"refresh":false}""",
+            core.lastPayloadJson,
+        )
+    }
+
+    @Test
     fun accountListUsesDesktopBridgeMethodName() {
         assertEquals(
             """{"id":3,"method":"account.list","params":{}}""",

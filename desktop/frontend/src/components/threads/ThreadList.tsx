@@ -44,7 +44,7 @@ import {
 import { exportFolderAsEml } from '../../states/emlExport'
 import { isRssAccount } from '../../lib/threadActions'
 import { isThreadListDeleteKey, isTyping } from '../../lib/shortcuts'
-import { accountLabel, folderLabel } from '../../lib/kanbanData'
+import { accountLabel, folderLabel, foreignFolderLabel, useFoldersByAccount } from '../../lib/kanbanData'
 import { isUnifiedStarred } from '../../lib/unifiedFolders'
 import { AccountAvatar } from '../avatar/AccountAvatar'
 import { EmptyState } from '../empty-state/EmptyState'
@@ -82,6 +82,7 @@ export function threadListFolderLabelClass(searchInTitleBar: boolean, hasAvatar 
 export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
   const { t } = useTranslation()
   const query = useValue(ui$.query)
+  const searchScope = useValue(ui$.searchScope)
   const busy = useValue(ui$.busy)
   const mobilePane = useValue(ui$.mobilePane)
   const selectedAccount = useValue(ui$.selectedAccount)
@@ -90,6 +91,7 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
   const bulkSelection = useValue(ui$.bulkSelection)
   const accounts = useValue(accounts$)
   const folders = useValue(mail$.folders)
+  const foldersByAccount = useFoldersByAccount()
   const system = useValue(ui$.system)
   const filteredThreads = useValue(getFilteredThreads)
   const filterMode = useValue(ui$.filterMode)
@@ -105,7 +107,7 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
   const threadsLoading =
     coreMigrating ||
     threadsLoadedKey !==
-      threadListViewKey(selectedAccount, selectedFolder, query, listFilterKey(filterMode, attachmentsOnly))
+      threadListViewKey(selectedAccount, selectedFolder, query, listFilterKey(filterMode, attachmentsOnly), searchScope)
   const threadMenu = useThreadContextMenu(accounts)
   // Starred is a folder of the unified view whose rows span every account. It
   // lists ordinary threads, so it shares this list's selection, context menu and
@@ -187,7 +189,13 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
   const canLoadMore = !!threadsCursor && (!!query.trim() || filterMode === 'all')
   const scrollerRef = useRef<HTMLDivElement | null>(null)
   useFillScroller(scrollerRef, {
-    viewKey: threadListViewKey(selectedAccount, selectedFolder, query, listFilterKey(filterMode, attachmentsOnly)),
+    viewKey: threadListViewKey(
+      selectedAccount,
+      selectedFolder,
+      query,
+      listFilterKey(filterMode, attachmentsOnly),
+      searchScope,
+    ),
     count: filteredThreads.length,
     canLoad: canLoadMore,
     busy: threadsLoading || threadsLoadingMore,
@@ -544,6 +552,15 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
                       ? accounts.find((acc) => acc.id === thread.account_id)
                       : undefined
                   }
+                  folderLabel={foreignFolderLabel(
+                    thread,
+                    selectedAccount,
+                    selectedFolder,
+                    folders,
+                    foldersByAccount,
+                    accounts,
+                    t,
+                  )}
                   contextMenuOpen={threadMenu.isOpen(thread)}
                   rootRef={thread.thread_id === selectedThread ? selectedItemRef : undefined}
                   draggable={feedRowsDraggable}

@@ -95,6 +95,13 @@ internal fun loadMailFolderForAccount(
 
 internal fun loadLastMailFolder(prefs: AppPreferences): String = loadMailFolderForAccount(prefs, loadLastMailAccountId(prefs))
 
+internal fun loadMailSearchScope(prefs: AppPreferences): SearchScope = parseSearchScope(prefs.getString(MAIL_SEARCH_SCOPE_PREF, ""), SearchScope.All)
+
+internal fun saveMailSearchScope(
+    prefs: AppPreferences,
+    scope: SearchScope,
+) = prefs.putString(MAIL_SEARCH_SCOPE_PREF, scope.protocolValue())
+
 internal fun saveLastMailLocation(
     prefs: AppPreferences,
     accountId: String,

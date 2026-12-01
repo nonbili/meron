@@ -46,6 +46,7 @@ internal fun MeronMobileState.importOpmlFile(picked: PickedFile?) {
                                         accountId = accountId,
                                         folderId = INBOX_FOLDER,
                                         query = mailSearch.trim(),
+                                        scope = mailSearchScope.protocolValue(),
                                         filter = mailFilter.protocolValue(),
                                         attachments = mailAttachmentsOnly,
                                     ),
@@ -58,7 +59,7 @@ internal fun MeronMobileState.importOpmlFile(picked: PickedFile?) {
                         coreThreads = withLocalDraftFlags(read.filter(parseThreadListResponse(threadsJson)))
                         selectedCoreFolder = INBOX_FOLDER
                         visibleMailboxKey =
-                            mailboxCacheKey(accountId, INBOX_FOLDER, mailSearch, mailFilter, mailAttachmentsOnly)
+                            mailboxCacheKey(accountId, INBOX_FOLDER, mailSearch, mailFilter, mailAttachmentsOnly, mailSearchScope)
                         mailboxPageDepth = MAILBOX_PAGE_SIZE
                         status = if (imported == 0) trs("feeds.toast.noNewFeedsToImport") else trs("feeds.toast.importedFeeds", mapOf("count" to imported))
                     }.onFailure {

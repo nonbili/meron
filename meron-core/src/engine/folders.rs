@@ -52,32 +52,32 @@ pub fn sent_folder_from_db(conn: &Connection, account: &str, inbox: &str) -> Opt
     )
 }
 
-/// The folders a chat-view search covers: the open mailbox plus the account's
-/// Sent, so a lookup surfaces both received and self-sent mail. Shared by the
-/// live and cache-only search paths so they never disagree on scope.
-pub fn search_folders(conn: &Connection, account: &str, folder: &str) -> Vec<String> {
-    let mut folders = vec![folder.to_string()];
-    if let Some(sent) = sent_folder_from_db(conn, account, folder) {
-        folders.push(sent);
-    }
-    folders
-}
-
-/// An Inbox search or a tag search spans the account, outside Trash and Junk.
-/// Searches from other folders keep the folder plus Sent scope. Where the
-/// account has an All Mail (`\All`) mailbox, as Gmail does, a text search from
-/// the Inbox reads Inbox, Sent and All Mail: All Mail already holds Drafts
-/// and every label once, and searching each label too returned a message once
-/// per label it carried. Sent stays in, though All Mail covers it, because it is
-/// synced locally while All Mail mostly is not, so cached and offline searches
-/// still find sent mail; the Message-ID dedupe drops the All Mail copies.
-pub fn query_folders(conn: &Connection, account: &str, folder: &str, query: &str) -> Vec<String> {
+/// Which folders a search reads.
+///
+/// - `SearchScope::Folder`: only `folder`.
+/// - `SearchScope::All`: every folder in the account outside Trash and Junk
+///   (and flagged/noselect). Where the account has an All Mail (`\All`)
+///   mailbox, as Gmail does, a text search reads `folder`, Inbox, Sent and
+///   All Mail:
+///   All Mail already holds Drafts and every label once, and searching each
+///   label too returned a message once per label it carried. Sent stays in,
+///   though All Mail covers it, because it is synced locally while All Mail
+///   mostly is not, so cached and offline searches still find sent mail; the
+///   Message-ID dedupe drops the All Mail copies.
+/// - Queries containing `tag:` always span the whole account (every label)
+///   regardless of `scope`, since tags live on the copy they were applied to.
+pub fn query_folders(
+    conn: &Connection,
+    account: &str,
+    folder: &str,
+    query: &str,
+    scope: crate::thread_list::SearchScope,
+) -> Vec<String> {
     let tagged = !crate::search_query::SearchQuery::parse(query)
         .tags
         .is_empty();
-    let inbox = folder.eq_ignore_ascii_case("INBOX");
-    if !inbox && !tagged {
-        return search_folders(conn, account, folder);
+    if scope == crate::thread_list::SearchScope::Folder && !tagged {
+        return vec![folder.to_string()];
     }
     let known = store::get_folders(conn, account).unwrap_or_default();
     if !tagged
@@ -85,13 +85,22 @@ pub fn query_folders(conn: &Connection, account: &str, folder: &str, query: &str
             .iter()
             .find(|known| known.special_use.as_deref() == Some("all"))
     {
-        let mut folders = search_folders(conn, account, folder);
-        if !folders
-            .iter()
-            .any(|name| name.eq_ignore_ascii_case(&all_mail.name))
-        {
-            folders.push(all_mail.name.clone());
+        let mut folders = vec![folder.to_string()];
+        let mut push = |name: String| {
+            if !folders
+                .iter()
+                .any(|known| known.eq_ignore_ascii_case(&name))
+            {
+                folders.push(name);
+            }
+        };
+        // Inbox ahead of All Mail, so the dedupe keeps a message's Inbox copy
+        // and a search from another label labels it Inbox, not All Mail.
+        push("INBOX".to_string());
+        if let Some(sent) = sent_folder_from_db(conn, account, folder) {
+            push(sent);
         }
+        push(all_mail.name.clone());
         return folders;
     }
     let mut folders = vec![folder.to_string()];
@@ -162,12 +171,13 @@ pub fn canon_folder(folder: &str) -> String {
 #[cfg(test)]
 mod query_folder_tests {
     use super::*;
+    use crate::thread_list::SearchScope;
 
     #[test]
-    fn inbox_and_tag_searches_span_the_account_short_of_trash_and_junk() {
+    fn scope_controls_folder_vs_all_and_tags_always_span_the_account() {
         let path = std::env::temp_dir().join(format!("meron-qf-{}.db", uuid::Uuid::new_v4()));
         let conn = store::open_at(&path).unwrap();
-        for folder in ["INBOX", "Archive", "Projects", "Trash", "Junk"] {
+        for folder in ["INBOX", "Archive", "Projects", "Sent", "Trash", "Junk"] {
             store::ensure_folder(&conn, "a", folder).unwrap();
             store::upsert_messages(
                 &conn,
@@ -184,28 +194,56 @@ mod query_folder_tests {
         store::upsert_folders(
             &conn,
             "a",
-            &[imap::Folder {
-                name: "Parent".to_string(),
-                special_use: Some("noselect".to_string()),
-                ..Default::default()
-            }],
+            &[
+                imap::Folder {
+                    name: "Sent".to_string(),
+                    special_use: Some("sent".to_string()),
+                    ..Default::default()
+                },
+                imap::Folder {
+                    name: "Parent".to_string(),
+                    special_use: Some("noselect".to_string()),
+                    ..Default::default()
+                },
+            ],
         )
         .unwrap();
-        let mut folders = query_folders(&conn, "a", "INBOX", "tag:todo");
-        assert_eq!(folders.remove(0), "INBOX");
-        assert_eq!(folders, ["Archive", "Projects"]);
-        let folders = query_folders(&conn, "a", "INBOX", "fictional");
-        assert_eq!(folders, ["INBOX", "Archive", "Projects"]);
+
+        // All-folders scope from INBOX spans the account outside Trash/Junk/noselect.
+        let folders = query_folders(&conn, "a", "INBOX", "fictional", SearchScope::All);
+        assert_eq!(folders, ["INBOX", "Archive", "Projects", "Sent"]);
         let hits =
             store::search_messages_in_folders(&conn, "a", &folders, "fictional", 10, None).unwrap();
         let mut hit_folders = hits.into_iter().map(|hit| hit.folder).collect::<Vec<_>>();
         hit_folders.sort();
-        assert_eq!(hit_folders, ["Archive", "INBOX", "Projects"]);
-        assert_eq!(query_folders(&conn, "a", "Projects", "plain"), ["Projects"]);
+        assert_eq!(hit_folders, ["Archive", "INBOX", "Projects", "Sent"]);
+
+        // All-folders scope from another folder puts that folder first and spans the rest.
+        let folders = query_folders(&conn, "a", "Projects", "fictional", SearchScope::All);
+        assert_eq!(folders, ["Projects", "Archive", "INBOX", "Sent"]);
+
+        // Folder scope searches ONLY that folder (no Sent, no other folders).
+        assert_eq!(
+            query_folders(&conn, "a", "INBOX", "fictional", SearchScope::Folder),
+            ["INBOX"]
+        );
+        assert_eq!(
+            query_folders(&conn, "a", "Projects", "plain", SearchScope::Folder),
+            ["Projects"]
+        );
+
+        // Tag searches always span the whole account regardless of scope.
+        let mut folders = query_folders(&conn, "a", "INBOX", "tag:todo", SearchScope::All);
+        assert_eq!(folders.remove(0), "INBOX");
+        assert_eq!(folders, ["Archive", "Projects", "Sent"]);
+
+        let mut folders = query_folders(&conn, "a", "Projects", "tag:todo", SearchScope::Folder);
+        assert_eq!(folders.remove(0), "Projects");
+        assert_eq!(folders, ["Archive", "INBOX", "Sent"]);
     }
 
     #[test]
-    fn an_inbox_search_with_all_mail_reads_inbox_sent_and_all_mail_once() {
+    fn all_mail_account_uses_folder_sent_and_all_mail_for_all_scope_only() {
         let path = std::env::temp_dir().join(format!("meron-qf-{}.db", uuid::Uuid::new_v4()));
         let conn = store::open_at(&path).unwrap();
         let folder = |name: &str, special_use: Option<&str>| imap::Folder {
@@ -236,7 +274,7 @@ mod query_folder_tests {
             store::upsert_messages(&conn, "g", name, &[hit(uid)]).unwrap();
         }
 
-        let folders = query_folders(&conn, "g", "INBOX", "launch");
+        let folders = query_folders(&conn, "g", "INBOX", "launch", SearchScope::All);
         assert_eq!(folders, ["INBOX", "[Gmail]/Sent Mail", "[Gmail]/All Mail"]);
         let mut hits =
             store::search_messages_in_folders(&conn, "g", &folders, "launch", 10, None).unwrap();
@@ -244,6 +282,31 @@ mod query_folder_tests {
         store::dedupe_search_hits(&mut hits, &folders);
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].folder, "INBOX");
+
+        // All scope from a non-Inbox label keeps that label first, then Inbox
+        // ahead of All Mail, so the dedupe keeps the Inbox copy over All Mail.
+        let folders = query_folders(&conn, "g", "Projects", "launch", SearchScope::All);
+        assert_eq!(
+            folders,
+            ["Projects", "INBOX", "[Gmail]/Sent Mail", "[Gmail]/All Mail"]
+        );
+        let folders = query_folders(&conn, "g", "[Gmail]/Sent Mail", "launch", SearchScope::All);
+        assert_eq!(folders, ["[Gmail]/Sent Mail", "INBOX", "[Gmail]/All Mail"]);
+        let mut hits =
+            store::search_messages_in_folders(&conn, "g", &folders, "launch", 10, None).unwrap();
+        store::dedupe_search_hits(&mut hits, &folders);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].folder, "INBOX");
+
+        // Folder scope on a Gmail account reads ONLY that folder.
+        assert_eq!(
+            query_folders(&conn, "g", "INBOX", "launch", SearchScope::Folder),
+            ["INBOX"]
+        );
+        assert_eq!(
+            query_folders(&conn, "g", "Projects", "launch", SearchScope::Folder),
+            ["Projects"]
+        );
 
         // Sent is synced locally while All Mail mostly is not, so a sent
         // message cached only under Sent is still found offline.
@@ -255,6 +318,7 @@ mod query_folder_tests {
             ..Default::default()
         };
         store::upsert_messages(&conn, "g", "[Gmail]/Sent Mail", &[sent]).unwrap();
+        let folders = query_folders(&conn, "g", "INBOX", "launch", SearchScope::All);
         let mut hits =
             store::search_messages_in_folders(&conn, "g", &folders, "launch", 10, None).unwrap();
         store::dedupe_search_hits(&mut hits, &folders);
@@ -273,8 +337,9 @@ mod query_folder_tests {
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].folder, "INBOX");
 
-        // A tag lives on the copy it was put on, so tag searches keep every label.
-        let folders = query_folders(&conn, "g", "INBOX", "tag:todo");
+        // A tag lives on the copy it was put on, so tag searches keep every label,
+        // even when scope is Folder.
+        let folders = query_folders(&conn, "g", "INBOX", "tag:todo", SearchScope::Folder);
         assert_eq!(
             folders,
             ["INBOX", "Projects", "[Gmail]/All Mail", "[Gmail]/Sent Mail"]

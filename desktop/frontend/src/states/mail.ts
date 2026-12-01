@@ -4,7 +4,7 @@ import { attachmentSaveFilename } from '../lib/attachmentFilename'
 import type { Folder, Message, MessageTab } from '../types'
 import { invoke } from '../lib/bridge'
 import { t } from '../lib/i18n'
-import { ui$, showToast, type BulkSelectionItem } from './ui'
+import { ui$, showToast, type BulkSelectionItem, type SearchScope } from './ui'
 import { accounts$, unifiedAccounts } from './accounts'
 import { kanban$, getKanbanColumns, kanbanColumnKey } from './kanban'
 import { columnSearchActive, loadKanbanColumn } from '../lib/kanbanData'
@@ -397,8 +397,14 @@ type ThreadSearchStage = 'auto' | 'cache' | 'live'
 // id nor a single-line search box carries one). Both the loader and the list
 // build the key from the same fields, so the list can tell "these rows are for
 // what I'm showing" from "these rows are the previous view's".
-export function threadListViewKey(account: string, folder: string, query: string, filter: string) {
-  return [account, folder, query, filter].join('\n')
+export function threadListViewKey(
+  account: string,
+  folder: string,
+  query: string,
+  filter: string,
+  scope: SearchScope = ui$.searchScope.peek(),
+) {
+  return query.trim() ? [account, folder, query, filter, scope].join('\n') : [account, folder, query, filter].join('\n')
 }
 
 /** The list's filter inputs as one comparable value — the read-state filter
@@ -542,6 +548,7 @@ async function loadThreadsWithRead(refresh: boolean, searchStage: ThreadSearchSt
   const initialAccount = ui$.selectedAccount.get()
   const initialFolder = ui$.selectedFolder.get()
   const initialQuery = ui$.query.get()
+  const initialScope = ui$.searchScope.get()
   const initialFilter = listFilterKey()
   const activeAccount = accounts$.get().find((account) => account.id === initialAccount)
   // Starred is answered from the local cache, so there is no live stage to run.
@@ -558,6 +565,7 @@ async function loadThreadsWithRead(refresh: boolean, searchStage: ThreadSearchSt
       ui$.selectedAccount.get() !== initialAccount ||
       ui$.selectedFolder.get() !== initialFolder ||
       ui$.query.get() !== initialQuery ||
+      ui$.searchScope.get() !== initialScope ||
       listFilterKey() !== initialFilter
     ) {
       return
@@ -569,10 +577,11 @@ async function loadThreadsWithRead(refresh: boolean, searchStage: ThreadSearchSt
   const selectedAcc = ui$.selectedAccount.get()
   const selectedFol = ui$.selectedFolder.get()
   const q = ui$.query.get()
+  const searchScope = ui$.searchScope.get()
   const filter = ui$.filterMode.get()
   const attachments = ui$.attachmentsOnly.get()
   const filterKey = listFilterKey(filter, attachments)
-  const viewKey = threadListViewKey(selectedAcc, selectedFol, q, filterKey)
+  const viewKey = threadListViewKey(selectedAcc, selectedFol, q, filterKey, searchScope)
 
   // A background refresh steps aside for a server-bound load already running for
   // the same view. Taking the version from it would throw away the fresher rows
@@ -621,6 +630,7 @@ async function loadThreadsWithRead(refresh: boolean, searchStage: ThreadSearchSt
       ui$.selectedAccount.get() !== selectedAcc ||
       ui$.selectedFolder.get() !== selectedFol ||
       ui$.query.get() !== q ||
+      (q.trim() !== '' && ui$.searchScope.get() !== searchScope) ||
       listFilterKey() !== filterKey
     if (stale) releasePendingRefresh()
     return stale
@@ -687,6 +697,7 @@ async function loadThreadsWithRead(refresh: boolean, searchStage: ThreadSearchSt
         folder_id: role,
         folder_role: role,
         query: q,
+        scope: searchScope,
         filter,
         attachments,
         refresh,
@@ -737,6 +748,7 @@ async function loadThreadsWithRead(refresh: boolean, searchStage: ThreadSearchSt
         account_id: selectedAcc,
         folder_id: selectedFol,
         query: q,
+        scope: searchScope,
         filter,
         attachments,
         refresh,
@@ -913,6 +925,7 @@ export async function loadMoreThreads() {
   const selectedAcc = ui$.selectedAccount.get()
   const selectedFol = ui$.selectedFolder.get()
   const q = ui$.query.get()
+  const searchScope = ui$.searchScope.get()
   const filter = ui$.filterMode.get()
   const attachments = ui$.attachmentsOnly.get()
   const filterKey = listFilterKey(filter, attachments)
@@ -922,6 +935,7 @@ export async function loadMoreThreads() {
     ui$.selectedAccount.get() === selectedAcc &&
     ui$.selectedFolder.get() === selectedFol &&
     ui$.query.get() === q &&
+    (q.trim() === '' || ui$.searchScope.get() === searchScope) &&
     listFilterKey() === filterKey &&
     mail$.threadsCursor.get() === cursor
   // The starred filter is one unpaginated page; a search over it is paged like
@@ -963,6 +977,7 @@ export async function loadMoreThreads() {
         folder_id: role,
         folder_role: role,
         query: q,
+        scope: searchScope,
         filter,
         attachments,
         before_cursor: cursor,
@@ -990,6 +1005,7 @@ export async function loadMoreThreads() {
         account_id: selectedAcc,
         folder_id: selectedFol,
         query: q,
+        scope: searchScope,
         filter,
         attachments,
         before_cursor: cursor,

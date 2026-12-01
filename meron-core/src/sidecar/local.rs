@@ -428,7 +428,8 @@ async fn local_mail(
                     filter,
                 )?,
                 thread_list::MailSource::Search => {
-                    let folders = engine::query_folders(&db, account, &folder, &request.query);
+                    let folders =
+                        engine::query_folders(&db, account, &folder, &request.query, request.scope);
                     let mut messages = store::search_messages_in_folders(
                         &db,
                         account,

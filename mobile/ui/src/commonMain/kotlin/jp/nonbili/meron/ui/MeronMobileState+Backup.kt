@@ -380,6 +380,10 @@ internal fun MeronMobileState.applyHydratedSettings(changed: Map<String, Any>) {
                         .coerceIn(KANBAN_COLUMN_MIN_WIDTH, KANBAN_COLUMN_MAX_WIDTH)
             }
 
+            settingKeyFor(MAIL_SEARCH_SCOPE_PREF) -> {
+                mailSearchScope = loadMailSearchScope(prefs)
+            }
+
             settingKeyFor(HIDDEN_NAV_ACCOUNTS_PREF) -> {
                 hiddenNavigationAccountIds = loadAppStringSet(prefs, HIDDEN_NAV_ACCOUNTS_PREF)
             }
@@ -394,6 +398,10 @@ internal fun MeronMobileState.applyHydratedSettings(changed: Map<String, Any>) {
 
             settingKeyFor(ACTIVE_KANBAN_BOARD_PREF, PrefStore.Kanban) -> {
                 activeKanbanBoardId = loadActiveKanbanBoardId(kanbanPrefs)
+            }
+
+            settingKeyFor(KANBAN_SEARCH_FOLDER_SCOPE_PREF, PrefStore.Kanban) -> {
+                kanbanSearchFolderScope = loadKanbanSearchFolderScope(kanbanPrefs)
             }
         }
     }

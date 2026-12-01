@@ -26,12 +26,33 @@ pub const DEFAULT_LIMIT: u32 = 50;
 /// offer "Load more" on an empty list that has one.
 pub const ATTACHMENT_PAGE_HOPS: u32 = 5;
 
+/// Which folders a search spans.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SearchScope {
+    /// Only the requested folder.
+    Folder,
+    /// Every folder in the account outside Trash and Junk (or Inbox, Sent and
+    /// All Mail on accounts with an `\All` mailbox).
+    #[default]
+    All,
+}
+
+impl SearchScope {
+    pub fn parse(value: &str) -> Self {
+        match value {
+            "folder" => Self::Folder,
+            _ => Self::All,
+        }
+    }
+}
+
 /// The mailbox-view inputs, as both transports send them. Only the folder key
 /// differs between the two param vocabularies ("folder" vs "folder_id").
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ThreadListQuery {
     pub folder: String,
     pub query: String,
+    pub scope: SearchScope,
     pub filter: String,
     /// Keep only threads with attachments. Independent of `filter`, so it
     /// combines with unread and starred.
@@ -73,6 +94,11 @@ impl ThreadListQuery {
                 .unwrap_or_default()
                 .trim()
                 .to_string(),
+            scope: params
+                .get("scope")
+                .and_then(Value::as_str)
+                .map(SearchScope::parse)
+                .unwrap_or_default(),
             filter: params
                 .get("filter")
                 .and_then(Value::as_str)
@@ -169,7 +195,7 @@ pub enum MailSource {
     /// Newest-first cached page, cursor paged, optionally narrowed to unread
     /// mail or mail with attachments.
     Recent { filter: store::RecentFilter },
-    /// Text search across the folder plus Sent, cursor-paginated.
+    /// Text search within the requested scope, cursor-paginated.
     Search,
 }
 
@@ -427,5 +453,14 @@ mod tests {
         assert!(query(json!({"filter": "unread"})).wants_background_sync());
         assert!(!query(json!({"filter": "starred"})).wants_background_sync());
         assert!(!query(json!({"query": "hello"})).wants_background_sync());
+    }
+
+    #[test]
+    fn scope_defaults_to_all_and_parses_folder() {
+        let query = |params: Value| ThreadListQuery::from_params(&params, "folder");
+        assert_eq!(query(json!({})).scope, SearchScope::All);
+        assert_eq!(query(json!({"scope": "all"})).scope, SearchScope::All);
+        assert_eq!(query(json!({"scope": "folder"})).scope, SearchScope::Folder);
+        assert_eq!(query(json!({"scope": "unknown"})).scope, SearchScope::All);
     }
 }

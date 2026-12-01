@@ -171,6 +171,8 @@ export function useAppEffects() {
   const selectedFolder = useValue(ui$.selectedFolder)
   const selectedThread = useValue(ui$.selectedThread)
   const query = useValue(ui$.query)
+  const searchScope = useValue(ui$.searchScope)
+  const activeSearchScope = query.trim() ? searchScope : ''
   const filterMode = useValue(ui$.filterMode)
   const attachmentsOnly = useValue(ui$.attachmentsOnly)
   const activeBoardId = useValue(kanban$.activeBoardId)
@@ -450,7 +452,7 @@ export function useAppEffects() {
       void loadThreads()
     }, SEARCH_DEBOUNCE_MS)
     return () => window.clearTimeout(timer)
-  }, [selectedAccount, selectedFolder, query, filterMode, attachmentsOnly, activeBoardId])
+  }, [selectedAccount, selectedFolder, query, activeSearchScope, filterMode, attachmentsOnly, activeBoardId])
 
   useEffect(() => {
     if (!selectedThread) return

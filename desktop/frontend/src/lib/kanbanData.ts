@@ -15,7 +15,7 @@ import {
 import { beginThreadListRead, mail$, nextSelectedAfterRefresh } from '../states/mail'
 import { updateCachedFolderUnread } from '../states/mailFolders'
 import { showToast, ui$ } from '../states/ui'
-import type { FilterMode } from '../states/ui'
+import type { FilterMode, SearchScope } from '../states/ui'
 import { accountFolderForRole, unifiedFolderLabel, unifiedFolderRole, type UnifiedFolderRole } from './unifiedFolders'
 import type { Account, Folder, Message } from '../types'
 import type { ThreadContextAction, ThreadContextActionDetail } from '../components/threads/ThreadContextMenu'
@@ -212,6 +212,49 @@ export function searchColumnLabel(
 ) {
   if (column.accountId === 'unified') return unifiedFolderLabel(column.folderId, t)
   return `${accountLabel(column.accountId, accounts)} / ${folderLabel(column, folders, accounts, t)}`
+}
+
+/**
+ * Display name for a thread's real folder when it differs from the folder
+ * currently being viewed (e.g. an account-wide or `tag:` search surfacing mail
+ * from Archive or Sent). Returns `undefined` when the thread already lives in
+ * the viewed folder (or in Starred / RSS views).
+ *
+ * For unified views, compares against the thread's own account's folder for
+ * the viewed role.
+ */
+export function foreignFolderLabel(
+  thread: Pick<Message, 'account_id' | 'folder_id' | 'folder_role'>,
+  viewedAccountId: string,
+  viewedFolderId: string,
+  folders: Folder[],
+  foldersByAccount: Record<string, Folder[]>,
+  accounts: Account[],
+  t: (key: string) => string,
+): string | undefined {
+  if (!thread.folder_id || !viewedFolderId) return undefined
+  if (viewedAccountId === 'unified' && viewedFolderId.toLowerCase() === 'starred') return undefined
+  if (isRSSAccount(thread.account_id, accounts)) return undefined
+
+  if (viewedAccountId === 'unified') {
+    const role = unifiedFolderRole(viewedFolderId)
+    const accountFolders = foldersByAccount[thread.account_id]
+    const expected = accountFolderForRole(accountFolders, role) ?? (role === 'inbox' ? 'INBOX' : undefined)
+    if (expected) {
+      if (folderMatches(expected, thread.folder_id)) return undefined
+    } else if (thread.folder_role === role || folderMatches(role, thread.folder_id)) {
+      return undefined
+    }
+  } else if (folderMatches(viewedFolderId, thread.folder_id)) {
+    return undefined
+  }
+
+  return folderLabel(
+    { accountId: thread.account_id, folderId: thread.folder_id },
+    [...(foldersByAccount[thread.account_id] ?? []), ...folders],
+    accounts,
+    t,
+  )
 }
 
 /// Every column an account-wide cache change can touch. `mail.sentCopyCached`
@@ -433,14 +476,18 @@ export function resolveKanbanMove(
     }
     return copy ? { kind: 'copy', origin } : { kind: 'move', origin, removeTag: sourceTag }
   }
-  if (sameColumn(source, target)) return { kind: 'noop' }
+  if (kanbanColumnKey(source) === kanbanColumnKey(target)) return { kind: 'noop' }
   if (source.accountId === 'unified' && !thread) {
     return { kind: 'blocked', reasonKey: KANBAN_DROP_REASONS.unknownOrigin }
   }
+  // A card can come from a folder other than the column's (unified views, or
+  // account-wide / tag searches), so the card's own account and folder are
+  // always the real move origin when present.
   const origin: KanbanColumn =
-    source.accountId === 'unified' && thread ? { accountId: thread.account_id, folderId: thread.folder_id } : source
+    thread?.account_id && thread?.folder_id ? { accountId: thread.account_id, folderId: thread.folder_id } : source
   // The card's own mailbox can be the column it was dropped on — dragging out of
-  // Unified Inbox onto that same account's Inbox column.
+  // Unified Inbox onto that same account's Inbox column, or dragging a search
+  // hit from Archive onto the Archive column.
   if (sameColumn(origin, target)) return { kind: 'noop' }
   const originRSS = isRSSAccount(origin.accountId, accounts)
   const targetRSS = isRSSAccount(target.accountId, accounts)
@@ -545,20 +592,23 @@ export function activeKanbanColumnQuery(column: KanbanColumn): string {
   return columnSearchActive(key, query, kanban$.searchScope.peek()) ? query.trim() : ''
 }
 
-type ColumnView = { query: string; filter: FilterMode; attachments: boolean }
+type ColumnView = { query: string; scope: SearchScope; filter: FilterMode; attachments: boolean }
 
 // `query` is the board search as it applies to the column; a saved search column
 // is read with its own query narrowed by it.
 function currentColumnView(column: KanbanColumn, query: string): ColumnView {
+  const narrowed = narrowKanbanQuery(column.query, query)
   return {
-    query: narrowKanbanQuery(column.query, query),
+    query: narrowed,
+    // Scope only shapes a search; an unsearched column is the same either way.
+    scope: narrowed ? kanban$.searchFolderScope.peek() : 'folder',
     filter: activeKanbanColumnFilter(column),
     attachments: activeKanbanColumnAttachmentsOnly(column),
   }
 }
 
 function sameColumnView(a: ColumnView | undefined, b: ColumnView): boolean {
-  return !!a && a.query === b.query && a.filter === b.filter && a.attachments === b.attachments
+  return !!a && a.query === b.query && a.scope === b.scope && a.filter === b.filter && a.attachments === b.attachments
 }
 
 // Fetch one page of a column's threads. `before` carries the cursors from the
@@ -571,7 +621,7 @@ async function fetchColumnThreads(
   before?: { single?: string; unified?: Record<string, string> },
   limit = COLUMN_LIMIT,
 ): Promise<ColumnPage> {
-  const { query: trimmedQuery, filter, attachments } = view
+  const { query: trimmedQuery, scope, filter, attachments } = view
   if (isUnifiedStarredColumn(column)) {
     const result = await invoke<{ items: Message[]; next_cursor?: string }>('mail.starredItems', {
       query: trimmedQuery,
@@ -603,6 +653,7 @@ async function fetchColumnThreads(
       folder_id: role,
       folder_role: role,
       query: trimmedQuery,
+      scope,
       filter,
       attachments,
       refresh,
@@ -628,6 +679,7 @@ async function fetchColumnThreads(
     account_id: column.accountId,
     folder_id: column.folderId,
     query: trimmedQuery,
+    scope,
     filter,
     attachments,
     refresh,

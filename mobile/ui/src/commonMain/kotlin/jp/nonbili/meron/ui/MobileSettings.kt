@@ -79,6 +79,7 @@ internal val mobileSettings =
         MobileSetting(PrefStore.App, QUOTE_REPLIES_PREF, PrefType.Bool),
         MobileSetting(PrefStore.App, HIDDEN_NAV_ACCOUNTS_PREF, PrefType.StrSet),
         MobileSetting(PrefStore.App, KANBAN_COLUMN_WIDTH_PREF, PrefType.Int),
+        MobileSetting(PrefStore.App, MAIL_SEARCH_SCOPE_PREF, PrefType.Str),
         // Sync and notifications.
         MobileSetting(PrefStore.App, LIVE_MAIL_PUSH_PREF, PrefType.Bool),
         MobileSetting(PrefStore.App, BACKGROUND_SYNC_ENABLED_PREF, PrefType.Bool),
@@ -87,6 +88,7 @@ internal val mobileSettings =
         // Kanban boards, in their own store.
         MobileSetting(PrefStore.Kanban, KANBAN_BOARDS_PREF, PrefType.Str),
         MobileSetting(PrefStore.Kanban, ACTIVE_KANBAN_BOARD_PREF, PrefType.Str),
+        MobileSetting(PrefStore.Kanban, KANBAN_SEARCH_FOLDER_SCOPE_PREF, PrefType.Str),
     )
 
 /**

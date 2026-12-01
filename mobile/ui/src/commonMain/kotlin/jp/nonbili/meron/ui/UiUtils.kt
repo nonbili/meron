@@ -350,18 +350,17 @@ internal fun folderTitle(
         return unifiedFolderLabel(folderId)
     }
     val account = accounts.firstOrNull { it.id == accountId }
+    val isRss = account?.let(::accountSummaryIsRss) == true
+    if (folderId.equals(INBOX_FOLDER, ignoreCase = true)) {
+        return tr(if (isRss) "mobile.feedTitle" else "folders.roles.inbox")
+    }
     val folder =
         foldersByAccount[accountId]
             ?.firstOrNull { it.name.equals(folderId, ignoreCase = true) }
-            ?.name
-            ?: folderId
-    val folderLabel =
-        if (folder.equals(INBOX_FOLDER, ignoreCase = true)) {
-            tr(if (account?.let(::accountSummaryIsRss) == true) "mobile.feedTitle" else "folders.roles.inbox")
-        } else {
-            folder
-        }
-    return folderLabel
+            ?: return folderId
+    // Like desktop, a mailbox is named without the path above it ("Sent Mail",
+    // not "[Gmail]/Sent Mail"); feed titles are not paths, so they stay whole.
+    return if (isRss) folder.displayName else folderLeafName(folder)
 }
 
 internal fun KanbanBoardSpec.hasBoardStyle(): Boolean = avatarUrl.isNotBlank() || wallpaperPresetId.isNotBlank() || wallpaperUrl.isNotBlank()

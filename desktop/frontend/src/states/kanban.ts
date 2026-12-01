@@ -2,7 +2,16 @@ import { threadWindowSession } from '../lib/windowSession'
 import { observable } from '@legendapp/state'
 import { isNarrowWindow } from '../lib/useNarrowWindow'
 import type { ChatWallpaper, Folder, Message } from '../types'
-import { isFilterMode, pauseMailFolderPersist, persistMailFolder, ui$, showToast, type FilterMode } from './ui'
+import {
+  isFilterMode,
+  isSearchScope,
+  pauseMailFolderPersist,
+  persistMailFolder,
+  ui$,
+  showToast,
+  type FilterMode,
+  type SearchScope,
+} from './ui'
 import { mail$ } from './mail'
 import {
   captureFolderUnreadVersion,
@@ -62,6 +71,8 @@ export const kanban$ = observable({
   globalAttachmentsOnly: false,
   searchQuery: '',
   searchScope: 'all',
+  /** Whether a column search reads only that column's folder or the whole account. */
+  searchFolderScope: 'folder' as SearchScope,
   movingThread: '',
   // The card conversation in the pane, behind any tabs (see kanbanPaneThreadId).
   paneThreadId: '',
@@ -373,6 +384,11 @@ const activeBoardSession = persistedField(kanban$.activeBoardId, 'session_kanban
 const parsePaneString = (raw: unknown) => (typeof raw === 'string' ? raw : undefined)
 const paneThreadSession = persistedField(kanban$.paneThreadId, 'session_kanban_pane_thread', parsePaneString)
 const paneColumnSession = persistedField(kanban$.paneColumnKey, 'session_kanban_pane_column', parsePaneString)
+const searchFolderScopeSession = persistedField(
+  kanban$.searchFolderScope,
+  'session_kanban_search_folder_scope',
+  (raw) => (isSearchScope(raw) ? raw : undefined),
+)
 
 /** Prefs keys this module owns; boot requests them in its single prefsGet. */
 export const KANBAN_SESSION_KEYS = [
@@ -383,6 +399,7 @@ export const KANBAN_SESSION_KEYS = [
   activeBoardSession.key,
   paneThreadSession.key,
   paneColumnSession.key,
+  searchFolderScopeSession.key,
 ]
 
 /** Seed kanban session state from persisted last session. Call once at boot. */
@@ -394,6 +411,7 @@ export function restoreKanbanSession(prefs: Record<string, unknown>) {
   activeBoardSession.restore(prefs)
   paneThreadSession.restore(prefs)
   paneColumnSession.restore(prefs)
+  searchFolderScopeSession.restore(prefs)
 }
 
 // A saved search is its own column beside the folder's plain one, so its query is

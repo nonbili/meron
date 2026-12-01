@@ -14,6 +14,10 @@ export type FilterMode = 'all' | 'unread' | 'starred'
 
 export const isFilterMode = (value: unknown): value is FilterMode =>
   value === 'all' || value === 'unread' || value === 'starred'
+
+export type SearchScope = 'folder' | 'all'
+
+export const isSearchScope = (value: unknown): value is SearchScope => value === 'folder' || value === 'all'
 export type SetupMode = 'gmail' | 'outlook' | 'custom' | 'rss'
 export type MobilePane = 'threads' | 'conversation'
 export type ToastTone = 'success' | 'error'
@@ -63,6 +67,7 @@ export const ui$ = observable({
   bulkSelection: {} as Record<string, BulkSelectionItem>,
   bulkAnchorKey: '',
   query: '',
+  searchScope: 'all' as SearchScope,
   filterMode: 'all' as FilterMode,
   /** Keep only threads with attachments. Independent of `filterMode`, so it
    * combines with unread and starred. */
@@ -374,6 +379,9 @@ const filterSession = persistedField(ui$.filterMode, 'session_filter_mode', (raw
 const attachmentsSession = persistedField(ui$.attachmentsOnly, 'session_attachments_only', (raw) =>
   typeof raw === 'boolean' ? raw : undefined,
 )
+const searchScopeSession = persistedField(ui$.searchScope, 'session_search_scope', (raw) =>
+  isSearchScope(raw) ? raw : undefined,
+)
 
 let restoringNav = false
 function persistNav(key: string, value: string) {
@@ -404,11 +412,18 @@ ui$.selectedFolder.onChange(({ value }) => {
 ui$.selectedAccount.onChange(() => clearBulkSelection())
 ui$.selectedFolder.onChange(() => clearBulkSelection())
 ui$.query.onChange(() => clearBulkSelection())
+ui$.searchScope.onChange(() => clearBulkSelection())
 ui$.filterMode.onChange(() => clearBulkSelection())
 ui$.attachmentsOnly.onChange(() => clearBulkSelection())
 
 /** Prefs keys this module owns; boot requests them in its single prefsGet. */
-export const UI_SESSION_KEYS = ['session_account', 'session_folder', filterSession.key, attachmentsSession.key]
+export const UI_SESSION_KEYS = [
+  'session_account',
+  'session_folder',
+  filterSession.key,
+  attachmentsSession.key,
+  searchScopeSession.key,
+]
 
 /**
  * Seed ui$ navigation from the persisted last session. Call once at boot after
@@ -436,4 +451,5 @@ export function restoreUiSession(prefs: Record<string, unknown>, accounts: Accou
   }
   filterSession.restore(prefs)
   attachmentsSession.restore(prefs)
+  searchScopeSession.restore(prefs)
 }

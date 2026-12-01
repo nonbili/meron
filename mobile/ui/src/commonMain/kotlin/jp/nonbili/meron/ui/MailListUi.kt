@@ -335,6 +335,10 @@ internal fun MailList(
     onLoadMore: (userInitiated: Boolean) -> Unit,
     showSenderImages: Boolean,
     showAccountBadge: Boolean,
+    viewedAccountId: String = "",
+    viewedFolderId: String = "",
+    folders: List<FolderSummary> = emptyList(),
+    foldersByAccount: Map<String, List<FolderSummary>> = emptyMap(),
 ) {
     val listState = position.listState
     LaunchedEffect(scrollToTopRequest) {
@@ -364,6 +368,7 @@ internal fun MailList(
     }
     var pendingFeedRemoval by remember { mutableStateOf<ThreadSummary?>(null) }
     val accountsById = remember(accounts) { accounts.associateBy { it.id } }
+    val inboxLabel = tr("folders.roles.inbox")
     // Read the list through rememberUpdatedState so the derivation tracks the
     // current page count; a keyless remember would freeze the first list's size
     // into the closure and near-bottom detection would drift after reloads.
@@ -412,11 +417,22 @@ internal fun MailList(
         verticalArrangement = Arrangement.spacedBy(GroupedRowGap),
     ) {
         itemsIndexed(threads, key = { _, thread -> thread.id }) { index, thread ->
+            val folderLabel =
+                foreignFolderLabel(
+                    thread = thread,
+                    viewedAccountId = viewedAccountId,
+                    viewedFolderId = viewedFolderId,
+                    folders = folders,
+                    foldersByAccount = foldersByAccount,
+                    accounts = accounts,
+                    inboxLabel = inboxLabel,
+                )
             Box(Modifier.clip(groupedRowShape(index, threads.size))) {
                 if (selectionActive) {
                     MailRow(
                         thread = thread,
                         account = accountsById[thread.accountId].takeIf { showAccountBadge },
+                        folderLabel = folderLabel,
                         showSenderImages = showSenderImages,
                         selected = thread.id in selectedThreadIds,
                         selectionActive = true,
@@ -488,6 +504,7 @@ internal fun MailList(
                         MailRow(
                             thread = thread,
                             account = accountsById[thread.accountId].takeIf { showAccountBadge },
+                            folderLabel = folderLabel,
                             showSenderImages = showSenderImages,
                             selected = false,
                             selectionActive = false,
@@ -616,6 +633,7 @@ internal fun HeaderSearchField(
 internal fun MailRow(
     thread: ThreadSummary,
     account: AccountSummary?,
+    folderLabel: String? = null,
     showSenderImages: Boolean,
     selected: Boolean,
     selectionActive: Boolean,
@@ -729,6 +747,23 @@ internal fun MailRow(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    if (!folderLabel.isNullOrBlank()) {
+                        Surface(
+                            modifier = Modifier.widthIn(max = 96.dp),
+                            shape = RoundedCornerShape(4.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        ) {
+                            Text(
+                                folderLabel,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                     val unreadContentDescription = tr("filters.unread")
                     Text(
                         formatInboxTimestamp(thread.dateEpochSeconds),
