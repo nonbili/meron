@@ -30,6 +30,7 @@
 		A10000000000000000000009 /* OAuthCallbackContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000001C /* OAuthCallbackContractTests.swift */; };
 		A1000000000000000000000A /* IosBackgroundRefreshContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000001D /* IosBackgroundRefreshContractTests.swift */; };
 		A1000000000000000000000B /* IosDbKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000000C /* IosDbKey.swift */; };
+		A10000000000000000000198 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000199 /* InfoPlist.xcstrings */; };
 		A10000000000000000000114 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000115 /* Localizable.xcstrings */; };
 		A10000000000000000000117 /* LocalizationContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000118 /* LocalizationContractTests.swift */; };
 		A10000000000000000000119 /* LocalizedCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000011A /* LocalizedCatalog.swift */; };
@@ -100,6 +101,7 @@
 		A1000000000000000000001C /* OAuthCallbackContractTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OAuthCallbackContractTests.swift; sourceTree = "<group>"; };
 		A1000000000000000000001D /* IosBackgroundRefreshContractTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosBackgroundRefreshContractTests.swift; sourceTree = "<group>"; };
 		A1000000000000000000001E /* Meron.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Meron.entitlements; sourceTree = "<group>"; };
+		A10000000000000000000199 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
 		A10000000000000000000115 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		A10000000000000000000118 /* LocalizationContractTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalizationContractTests.swift; sourceTree = "<group>"; };
 		A1000000000000000000011A /* LocalizedCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalizedCatalog.swift; sourceTree = "<group>"; };
@@ -170,6 +172,7 @@
 				A10000000000000000000015 /* Meron-Bridging-Header.h */,
 				A10000000000000000000013 /* Info.plist */,
 				A10000000000000000000115 /* Localizable.xcstrings */,
+				A10000000000000000000199 /* InfoPlist.xcstrings */,
 				A10000000000000000000200 /* Assets.xcassets */,
 				A10000000000000000000202 /* LaunchScreen.storyboard */,
 			);
@@ -345,6 +348,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A10000000000000000000114 /* Localizable.xcstrings in Resources */,
+				A10000000000000000000198 /* InfoPlist.xcstrings in Resources */,
 				A10000000000000000000201 /* Assets.xcassets in Resources */,
 				A10000000000000000000203 /* LaunchScreen.storyboard in Resources */,
 			);
@@ -419,6 +423,7 @@
 			);
 			outputPaths = (
 				"$(SRCROOT)/Meron/Localizable.xcstrings",
+				"$(SRCROOT)/Meron/InfoPlist.xcstrings",
 				"$(SRCROOT)/MeronWidgets/Localizable.xcstrings",
 			);
 			runOnlyForDeploymentPostprocessing = 0;

@@ -26,6 +26,7 @@ use crate::protocol::{
     invoke_mobile_protocol_json, is_rss_account, load_mobile_account_creds, mobile_db_key,
     ping_response, ready_event, req_account_id, req_str, sync_mobile_mail,
 };
+use crate::sync::{Platform, SyncService, dispatch_command};
 
 type EventCallback = unsafe extern "C" fn(event_json: *const c_char, user_data: *mut c_void);
 
@@ -224,8 +225,8 @@ fn start_foreground() -> Result<Value, String> {
         .map(|config| config.data_dir.clone())
         .ok_or_else(|| "mobile core is not initialized".to_string())?;
     // Make sure the runtime is ready so the first routed op doesn't pay for it.
-    engine_runtime().ok_or_else(|| "engine runtime unavailable".to_string())?;
-    {
+    let runtime = engine_runtime().ok_or_else(|| "engine runtime unavailable".to_string())?;
+    let engine = {
         let mut slot = ENGINE.lock().unwrap();
         if slot.is_none() {
             let host = Box::new(MobileHost {
@@ -238,12 +239,44 @@ fn start_foreground() -> Result<Value, String> {
                     json!({ "account": account, "folder": folder, "synced": 0 }),
                 );
             }));
-            *slot = Some(Arc::new(engine));
+            let engine = Arc::new(engine);
+            let applied_dir = data_dir.clone();
+            let _ = engine.sync_applied.set(Arc::new(move |changes| {
+                let detail = json!(changes);
+                let accounts = changes.accounts.clone();
+                let proxy = changes.proxy;
+                let data_dir = applied_dir.clone();
+                runtime.spawn_blocking(move || {
+                    if proxy || !accounts.is_empty() {
+                        refresh_sync_watches(&data_dir, &accounts, proxy);
+                    }
+                    emit_event("sync.applied", detail);
+                });
+            }));
+            let _entered = runtime.enter();
+            let service = engine
+                .sync_service
+                .get_or_init(|| SyncService::start(&engine, Platform::Mobile));
+            let mut status = service.subscribe();
+            runtime.spawn(async move {
+                while status.changed().await.is_ok() {
+                    let detail = json!(status.borrow_and_update().clone());
+                    emit_event("sync.status", detail);
+                }
+            });
+            *slot = Some(engine);
         }
-    }
+        slot.as_ref().unwrap().clone()
+    };
     {
         let _ownership = WATCH_OWNERSHIP.lock().unwrap();
+        if !FOREGROUND_WANTED.load(Ordering::SeqCst) {
+            return Ok(json!({ "ok": true }));
+        }
         FOREGROUND_SESSION.store(true, Ordering::SeqCst);
+        if let Some(service) = engine.sync_service.get() {
+            service.set_foreground(true);
+        }
     }
     ensure_notify_poller(&data_dir);
     start_foreground_idle(&data_dir);
@@ -255,8 +288,15 @@ fn start_foreground() -> Result<Value, String> {
 /// itself (DB + creds) is kept so the next foreground transition resumes fast.
 fn engine_background() -> Result<Value, String> {
     FOREGROUND_WANTED.store(false, Ordering::SeqCst);
+    let engine = current_engine();
     {
         let _ownership = WATCH_OWNERSHIP.lock().unwrap();
+        if FOREGROUND_WANTED.load(Ordering::SeqCst) {
+            return Ok(json!({ "ok": true }));
+        }
+        if let Some(service) = engine.as_ref().and_then(|engine| engine.sync_service.get()) {
+            service.set_foreground(false);
+        }
         FOREGROUND_SESSION.store(false, Ordering::SeqCst);
         let owned: Vec<(String, String)> = ENGINE_OWNED_WATCHES.lock().unwrap().drain(..).collect();
         for (account, folder) in owned {
@@ -265,7 +305,7 @@ fn engine_background() -> Result<Value, String> {
             }
         }
     }
-    if let Some(engine) = ENGINE.lock().unwrap().as_ref() {
+    if let Some(engine) = engine {
         engine.clear_all_pools();
     }
     Ok(json!({ "ok": true }))
@@ -318,6 +358,32 @@ fn start_foreground_idle(data_dir: &str) {
         for folder in notify {
             start_owned_watch(data_dir, &id, &folder);
         }
+    }
+}
+
+/// The core has refreshed credentials and pools. Existing IDLE connections
+/// must reconnect as well, including a host-owned watch on a changed account.
+fn refresh_sync_watches(data_dir: &str, changed: &std::collections::BTreeSet<String>, proxy: bool) {
+    {
+        let _ownership = WATCH_OWNERSHIP.lock().unwrap();
+        let mut owned = ENGINE_OWNED_WATCHES.lock().unwrap();
+        owned.retain(|(id, folder)| {
+            if proxy || changed.contains(id) {
+                let _ = stop_mobile_idle_watch(id, folder);
+                false
+            } else {
+                true
+            }
+        });
+        for (id, folder) in HOST_WATCHES.lock().unwrap().iter() {
+            if proxy || changed.contains(id) {
+                let _ = stop_mobile_idle_watch(id, folder);
+                let _ = start_mobile_idle_watch(data_dir, id.clone(), folder.clone());
+            }
+        }
+    }
+    if FOREGROUND_SESSION.load(Ordering::SeqCst) {
+        start_foreground_idle(data_dir);
     }
 }
 
@@ -994,6 +1060,14 @@ fn invoke_mobile_request_json(request: &str) -> serde_json::Value {
     {
         prepare_mobile_store(data_dir);
     }
+    if let Some(req) = req.as_ref()
+        && req.method.starts_with("sync.")
+    {
+        return match dispatch_mobile_sync(current_engine().as_deref(), req) {
+            Ok(result) => json!({ "id": req.id, "result": result }),
+            Err(message) => json!({ "id": req.id, "error": { "message": message } }),
+        };
+    }
     if let Some(data_dir) = data_dir.as_deref()
         && let Some(req) = req
         && matches!(
@@ -1012,6 +1086,20 @@ fn invoke_mobile_request_json(request: &str) -> serde_json::Value {
         };
     }
     invoke_mobile_protocol_json(request, data_dir.as_deref())
+}
+
+fn dispatch_mobile_sync(engine: Option<&Engine>, req: &Request) -> Result<Value, String> {
+    let engine = engine.ok_or_else(|| "device sync requires the foreground".to_string())?;
+    let service = engine
+        .sync_service
+        .get()
+        .ok_or_else(|| "device sync unavailable".to_string())?;
+    engine_block_on(dispatch_command(
+        service,
+        Platform::Mobile,
+        &req.method,
+        &req.params,
+    ))
 }
 
 /// `store.checkNewer`: `{"newerSchema": {"found", "supported"}}` when a newer
@@ -1611,6 +1699,124 @@ mod tests {
         );
         assert_eq!(again["result"]["backups"].as_array().unwrap().len(), 0);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn ffi_mobile_sync_commands_require_webdav_and_a_foreground_session() {
+        struct TestHost;
+        impl crate::engine::EngineHost for TestHost {
+            fn open_db(&self) -> anyhow::Result<rusqlite::Connection> {
+                crate::store::open_at(":memory:")
+            }
+
+            fn apply_secret(&self, _: &rusqlite::Connection, _: &str, _: &mut crate::imap::Creds) {}
+
+            fn store_secret(
+                &self,
+                _: &rusqlite::Connection,
+                _: &str,
+                _: &crate::secrets::Secrets,
+            ) -> anyhow::Result<()> {
+                Ok(())
+            }
+        }
+        let engine = Arc::new(Engine::new(Box::new(TestHost)).unwrap());
+        let service = {
+            let _runtime = engine_runtime().unwrap().enter();
+            engine
+                .sync_service
+                .get_or_init(|| SyncService::start(&engine, Platform::Mobile))
+        };
+        service.set_foreground(true);
+        let call = |method: &str, params: Value| {
+            let req = Request {
+                id: 7,
+                method: method.into(),
+                params,
+            };
+            match dispatch_mobile_sync(Some(&engine), &req) {
+                Ok(result) => json!({"result": result}),
+                Err(message) => json!({"error": {"message": message}}),
+            }
+        };
+        assert_eq!(call("sync.status", json!({}))["result"]["enabled"], false);
+        assert_eq!(
+            call("sync.devices", json!({}))["result"],
+            json!({"devices": []})
+        );
+        assert_eq!(
+            call("sync.accounts_directory", json!({}))["result"],
+            json!({"accounts": []})
+        );
+        let params = json!({"choices": {"passwords": true, "scope": {
+            "all": false, "accounts": ["mobile@example.test"]
+        }}});
+        let saved = call("sync.set_choices", params.clone());
+        assert_eq!(saved["result"]["choices"]["passwords"], true);
+        assert_eq!(
+            saved["result"]["choices"]["scope"],
+            params["choices"]["scope"]
+        );
+        assert_eq!(call("sync.get_choices", json!({})), saved);
+        let enable = call(
+            "sync.enable",
+            json!({"device_name":"Phone", "folder_path": "/fixture/sync"}),
+        );
+        assert!(
+            enable["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("WebDAV")
+        );
+        let join = call(
+            "sync.join",
+            json!({
+                "device_name": "Phone",
+                "payload": {
+                    "location": {"type": "folder"},
+                    "group_id": "0123456789abcdef0123456789abcdef",
+                    "invite_id": "0123456789abcdef0123456789abcdef",
+                    "secret": "AAAAAAAAAAAAAAAAAAAAAA"
+                }
+            }),
+        );
+        assert!(
+            join["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("folder")
+        );
+        assert_eq!(call("sync.disable", json!({}))["result"]["enabled"], false);
+        service.set_foreground(false);
+        let background = call("sync.now", json!({}));
+        assert!(
+            background["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("foreground")
+        );
+    }
+
+    #[test]
+    fn mobile_host_round_trips_device_sync_secrets_without_account_rows() -> anyhow::Result<()> {
+        use crate::{engine::EngineHost, secrets::Secrets};
+
+        let db = crate::store::open_at(":memory:")?;
+        let host = MobileHost {
+            data_dir: String::new(),
+        };
+        assert!(!host.uses_keychain());
+        for id in ["__meron_sync_fixture__", "__meron_sync_webdav_fixture__"] {
+            let secret = Secrets {
+                password: "fictional sync secret".into(),
+                ..Default::default()
+            };
+            host.store_secret(&db, id, &secret)?;
+            assert_eq!(host.load_sync_secret(&db, id)?.password, secret.password);
+            host.delete_secret(&db, id)?;
+            assert!(host.load_sync_secret(&db, id)?.password.is_empty());
+        }
+        Ok(())
     }
 
     #[test]

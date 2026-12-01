@@ -4,6 +4,7 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 mod apply;
+mod commands;
 mod crypto;
 mod folder;
 mod group;
@@ -18,6 +19,7 @@ mod settings;
 mod webdav;
 
 pub use apply::Applied;
+pub use commands::dispatch_command;
 pub use folder::FolderStore;
 pub use group::{InvitePayload, StoreLocation};
 pub use invalidate::AppliedCallback;
@@ -44,6 +46,41 @@ fn silently<T>(
     tx.execute("UPDATE sync_state SET applying=0", [])?;
     tx.commit()?;
     Ok(value)
+}
+
+/// Exclude and delete an account in one transaction. Keep rules and avoid
+/// publishing a tombstone even if the user later switches back to All.
+pub(crate) fn remove_account_only_here(
+    conn: &Connection,
+    id: &str,
+    directory: Vec<String>,
+) -> anyhow::Result<()> {
+    let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
+    let account_directory = project::directory(&tx)?;
+    let mut scope = Scope::load(&tx)?;
+    let natural = project::Identities::load(&tx)?;
+    if let Some(natural_id) = natural.natural(id) {
+        if scope.all {
+            scope.all = false;
+            scope.accounts = directory
+                .into_iter()
+                .chain(account_directory.into_iter().map(|entry| entry.id))
+                .collect();
+        }
+        scope.accounts.remove(natural_id);
+        store_scope(&tx, &scope)?;
+        replica::mark_local_removal(&tx, natural_id)?;
+    }
+    tx.execute("UPDATE sync_state SET applying=1", [])?;
+    crate::store::delete_secret(&tx, id)?;
+    crate::store::delete_account_for_sync(&tx, id)?;
+    tx.execute("UPDATE sync_state SET applying=0", [])?;
+    tx.commit()?;
+    Ok(())
+}
+
+fn store_scope(conn: &Connection, scope: &Scope) -> anyhow::Result<()> {
+    crate::store::setting_set(conn, "sync_scope", &serde_json::to_value(scope)?)
 }
 
 /// Queue a desktop password write or removal. The caller handles keychain

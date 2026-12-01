@@ -1182,16 +1182,20 @@ internal fun MeronMobileState.setAccountNavigationVisible(
     }
 }
 
-internal fun MeronMobileState.removeAccount(account: AccountSummary) {
+internal fun MeronMobileState.removeAccount(
+    account: AccountSummary,
+    onlyThisDevice: Boolean = false,
+) {
     if (!coreLoaded) {
         status = coreUnavailableMessage
         return
     }
     scope.launch {
         runCatching {
+            val directory = deviceSync.directory.map { it.naturalId }.distinct()
             withContext(ioDispatcher) {
                 val client = MobileMailCommandClient(core)
-                client.removeAccount(AccountIdParams(account.id))
+                client.removeAccount(AccountIdParams(account.id), onlyThisDevice, directory)
                 client.listAccounts()
             }
         }.onSuccess {
@@ -1202,6 +1206,7 @@ internal fun MeronMobileState.removeAccount(account: AccountSummary) {
             coreThreads = emptyList()
             applyAccounts(it)
             clearMailFolderForAccount(prefs, account.id)
+            if (onlyThisDevice) readOrKeep(Unit) { deviceSync.refreshChoices() }
             status = trs("mobile.status.accountRemoved")
             syncCoreThreads(syncFirst = false, successStatus = trs("mobile.status.accountRemoved"))
         }.onFailure {

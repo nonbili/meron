@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.Visibility
@@ -95,7 +96,10 @@ internal fun SettingsAccountDetailPage(
     onOpenWallpaper: () -> Unit,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
-    onRemove: () -> Unit,
+    deviceSync: DeviceSyncState,
+    encryptionRevision: Int,
+    onFinishSyncSetup: () -> Unit,
+    onRemove: (Boolean) -> Unit,
     focusProxy: Boolean = false,
     /** The account's folders, for the per-folder notification switches. */
     folders: List<FolderSummary> = emptyList(),
@@ -104,7 +108,11 @@ internal fun SettingsAccountDetailPage(
     modifier: Modifier = Modifier,
 ) {
     val isRss = accountSummaryIsRss(account)
-    LaunchedEffect(account.id) { if (!isRss) onRequestFolders() }
+    LaunchedEffect(account.id) {
+        if (!isRss) onRequestFolders()
+        readOrKeep(Unit) { deviceSync.refreshStatus() }
+        if (deviceSync.status.enabled) readOrKeep(Unit) { deviceSync.refreshChoices() }
+    }
     // Folders switched off here keep their row until the page is left, so a
     // mis-tap can be undone where it was made.
     var keptNotifyFolders by remember(account.id) { mutableStateOf(emptySet<String>()) }
@@ -172,16 +180,47 @@ internal fun SettingsAccountDetailPage(
         )
     }
     if (confirmRemove) {
+        val syncStatus = deviceSync.status
+        val syncChoices = deviceSync.configuration
+        val inSync =
+            syncStatus.enabled && !syncStatus.removed &&
+                (syncChoices?.includes(account) ?: account.fromSync)
+        if (inSync) {
+            LaunchedEffect(Unit) { readOrKeep(Unit) { deviceSync.refreshDetails() } }
+        }
+        val devices = deviceSync.devices.count { !it.thisDevice && !it.pending }
         AlertDialog(
             onDismissRequest = { confirmRemove = false },
-            title = { Text(tr("settings.account.removeAccountTitle")) },
-            text = { Text(trf("settings.account.removeAccountText", accountTitle)) },
+            title = { Text(tr(if (inSync) "sync.removeAccount.title" else "settings.account.removeAccountTitle")) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (inSync) {
+                        Text(
+                            if (devices == 0) {
+                                tr("sync.removeAccount.alsoRemovesStore")
+                            } else {
+                                tr("sync.removeAccount.alsoRemovesDevices", mapOf("count" to devices))
+                            },
+                        )
+                        if (syncChoices?.scope?.all != false) Text(tr("sync.removeAccount.switchesToSelected"))
+                        TextButton(onClick = {
+                            confirmRemove = false
+                            onRemove(true)
+                        }) { Text(tr("sync.removeAccount.onlyThisDevice")) }
+                    } else {
+                        Text(trf("settings.account.removeAccountText", accountTitle))
+                    }
+                }
+            },
             confirmButton = {
                 TextButton(onClick = {
                     confirmRemove = false
-                    onRemove()
+                    onRemove(false)
                 }) {
-                    Text(tr("settings.account.removeAccount"), color = MaterialTheme.colorScheme.error)
+                    Text(
+                        tr(if (inSync) "sync.removeAccount.everywhere" else "settings.account.removeAccount"),
+                        color = MaterialTheme.colorScheme.error,
+                    )
                 }
             },
             dismissButton = {
@@ -191,7 +230,7 @@ internal fun SettingsAccountDetailPage(
     }
     // Held, and its dialogs shown, outside the list: a row that opens one may
     // be scrolled far from any other row that could host it.
-    val encryption = if (isRss) null else rememberAccountEncryption(account.id, account.email)
+    val encryption = if (isRss) null else rememberAccountEncryption(account.id, account.email, encryptionRevision)
     encryption?.Dialogs()
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = if (focusProxy && !isRss) 10 else 0)
     SettingsList(modifier.appScrollbar(listState), state = listState) {
@@ -224,10 +263,23 @@ internal fun SettingsAccountDetailPage(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    if (account.fromSync) {
+                        Text(tr("sync.account.fromSync"), style = MaterialTheme.typography.labelMedium)
+                    }
                 }
             }
         }
 
+        if (account.fromSync && account.needsReconnect && account.authType.contains("oauth")) {
+            item {
+                SettingsRow(
+                    icon = Icons.Filled.Lock,
+                    title = tr("sync.account.signInToFinish"),
+                    subtitle = tr("sync.account.signInToFinishHint"),
+                    onClick = onFinishSyncSetup,
+                )
+            }
+        }
         section(tr("settings.account.profile"))
         item {
             SettingsTextRow(

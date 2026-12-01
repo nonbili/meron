@@ -45,6 +45,7 @@ pub struct SyncStatus {
     pub error_kind: Option<ErrorKind>,
     pub group_id: Option<String>,
     pub device_id: Option<String>,
+    pub device_name: Option<String>,
     pub last_sync_ms: Option<u64>,
     pub last_error: Option<String>,
     pub waiting_for_confirmation: bool,
@@ -150,12 +151,14 @@ type Request = (SyncCommand, oneshot::Sender<Result<SyncReply>>);
 pub struct SyncService {
     requests: mpsc::Sender<Request>,
     status: watch::Receiver<SyncStatus>,
+    foreground: watch::Sender<bool>,
 }
 
 impl SyncService {
     pub fn start(engine: &Arc<Engine>, platform: Platform) -> Self {
         let (requests, mut rx) = mpsc::channel::<Request>(16);
         let (status_tx, status) = watch::channel(SyncStatus::default());
+        let (foreground, mut active) = watch::channel(platform == Platform::Desktop);
         let weak = Arc::downgrade(engine);
         let runtime = Handle::current();
         tokio::spawn(async move {
@@ -163,17 +166,34 @@ impl SyncService {
             let mut timer = tokio::time::interval(Duration::from_secs(1));
             timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
+                let automatic = *active.borrow();
+                let mut resumed = false;
                 let request = tokio::select! {
-                    _ = timer.tick() => None,
+                    biased;
+                    result = active.changed() => {
+                        if result.is_err() { break; }
+                        if !*active.borrow_and_update() { continue; }
+                        resumed = true;
+                        None
+                    },
                     request = rx.recv() => match request {
                         Some(request) => Some(request),
                         None => break,
                     },
+                    _ = timer.tick(), if automatic => None,
                 };
                 let Some(engine) = weak.upgrade() else { break };
                 let events = status_tx.clone();
+                let active = active.clone();
                 let task = tokio::task::spawn_blocking(move || {
-                    worker.run(&engine, request, &events);
+                    if *active.borrow() {
+                        if resumed {
+                            worker.last_attempt = None;
+                        }
+                        worker.run(&engine, request, &events);
+                    } else if let Some((_, tx)) = request {
+                        let _ = tx.send(Err(anyhow!("device sync requires the foreground")));
+                    }
                     worker
                 });
                 match task.await {
@@ -188,7 +208,19 @@ impl SyncService {
                 }
             }
         });
-        Self { requests, status }
+        Self {
+            requests,
+            status,
+            foreground,
+        }
+    }
+
+    pub(crate) fn set_foreground(&self, active: bool) {
+        self.foreground.send_if_modified(|prior| {
+            let changed = *prior != active;
+            *prior = active;
+            changed
+        });
     }
 
     pub fn status(&self) -> SyncStatus {
@@ -807,6 +839,11 @@ impl Worker {
         let raw = meta(&engine.db.lock().unwrap(), CONFIG)?;
         if let Some(raw) = raw {
             let config: Config = serde_json::from_str(&raw)?;
+            ensure!(
+                self.platform != Platform::Mobile
+                    || matches!(&config.location, Location::Webdav { .. }),
+                "device sync on mobile requires WebDAV"
+            );
             self.status.enabled = true;
             self.set_location_status(&config.location);
             self.status.group_id = Some(config.group_id.clone());
@@ -849,6 +886,7 @@ impl Worker {
             self.status.enabled = true;
             self.status.group_id = Some(group.id.clone());
             self.status.device_id = Some(group.device.clone());
+            self.status.device_name = Some(group.name.clone());
             self.status.last_sync_ms = local.state.last_sync_ms;
             self.status.waiting_for_confirmation = waiting.is_some();
             self.status.waiting_for = waiting;
@@ -897,16 +935,15 @@ impl Worker {
             self.dirty = Some(now);
         }
         let interval = if local.state.group.has_pending_exchange(clock_ms()) {
-            DEBOUNCE
+            Some(DEBOUNCE)
         } else {
-            SYNC_INTERVAL
+            (self.platform == Platform::Desktop).then_some(SYNC_INTERVAL)
         };
-        if self
-            .last_attempt
-            .is_none_or(|last| now.duration_since(last) >= interval)
-            || self
-                .dirty
-                .is_some_and(|last| now.duration_since(last) >= DEBOUNCE)
+        if self.last_attempt.is_none_or(|last| {
+            interval.is_some_and(|interval| now.duration_since(last) >= interval)
+        }) || self
+            .dirty
+            .is_some_and(|last| now.duration_since(last) >= DEBOUNCE)
         {
             self.sync(engine)?;
         }
@@ -993,6 +1030,14 @@ impl Worker {
         Ok(SyncReply::Status(self.status.clone()))
     }
 
+    fn require_supported_target(&self, target: &SyncTarget) -> Result<()> {
+        ensure!(
+            self.platform != Platform::Mobile || matches!(target, SyncTarget::Webdav(_)),
+            "device sync on mobile requires WebDAV"
+        );
+        Ok(())
+    }
+
     fn command(&mut self, engine: &Engine, command: SyncCommand) -> Result<SyncReply> {
         let now = clock_ms();
         match command {
@@ -1003,6 +1048,7 @@ impl Worker {
                 ensure!(self.local.is_none(), "device sync is already enabled");
                 let device_name = valid_name(device_name)?;
                 let identity = PrivateKeys::generate()?;
+                self.require_supported_target(&target)?;
                 let id = uuid::Uuid::new_v4().simple().to_string();
                 let mut connection = target.connect(&id, true)?;
                 let group =
@@ -1018,8 +1064,9 @@ impl Worker {
                 let device_name = valid_name(device_name)?;
                 let identity = PrivateKeys::generate()?;
                 payload.validate()?;
-                let connection = SyncTarget::for_join(target, &mut payload)?
-                    .connect(&payload.group_id, false)?;
+                let target = SyncTarget::for_join(target, &mut payload)?;
+                self.require_supported_target(&target)?;
+                let connection = target.connect(&payload.group_id, false)?;
                 let group = Group::join(
                     &connection.1,
                     payload,
@@ -1133,7 +1180,7 @@ impl Worker {
                 let conn = engine.db.lock().unwrap();
                 let tx = conn.unchecked_transaction()?;
                 set_meta(&tx, "sync.choices", &serde_json::to_string(&choices)?)?;
-                store::setting_set(&tx, "sync_scope", &serde_json::to_value(&choices.scope)?)?;
+                super::store_scope(&tx, &choices.scope)?;
                 if let Some(device) = forwarding_device {
                     store::setting_set(&tx, FORWARDING_DEVICE, &json!(device))?;
                 }

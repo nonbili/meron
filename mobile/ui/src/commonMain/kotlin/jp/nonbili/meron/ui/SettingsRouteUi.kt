@@ -28,6 +28,10 @@ internal fun SettingsRouteContent(
     with(state) {
         LaunchedEffect(Unit) { loadStorageUsage() }
         SettingsScreen(
+            deviceSync = deviceSync,
+            syncPage = { modifier -> DeviceSyncPage(this@with, modifier) },
+            encryptionRevision = syncedEncryptionRevision,
+            onFinishSyncSetup = ::reconnectAccount,
             rulesPage = { modifier, onEditor -> RulesPage(modifier, onEditor) },
             calendarsPage = { modifier -> CalendarsTasksPage(this@with, modifier) },
             onOpenTags = { showTagsDialog = true },

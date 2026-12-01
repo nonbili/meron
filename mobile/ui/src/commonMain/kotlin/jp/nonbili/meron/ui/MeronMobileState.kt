@@ -71,6 +71,10 @@ internal class MeronMobileState(
     }
 
     val snackbarHost = SnackbarHostState()
+    val deviceSync = DeviceSyncState(core)
+    var syncedSettingsRevision by mutableStateOf(0)
+    var syncedRulesRevision by mutableStateOf(0)
+    var syncedEncryptionRevision by mutableStateOf(0)
     var recentThreadTransfers by mutableStateOf(loadRecentThreadTransfers(prefs))
 
     /** Error for actions that need the native core when it failed to load;

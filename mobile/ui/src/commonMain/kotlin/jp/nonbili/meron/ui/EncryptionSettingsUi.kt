@@ -578,12 +578,13 @@ internal class AccountEncryption(
 internal fun rememberAccountEncryption(
     account: String,
     address: String,
+    syncRevision: Int = 0,
 ): AccountEncryption? {
     val state = LocalCryptoState.current ?: return null
     val services = LocalPlatformServices.current
     val scope = rememberCoroutineScope()
     val encryption = remember(account) { AccountEncryption(state, services, scope, account, address) }
-    LaunchedEffect(encryption) { encryption.load() }
+    LaunchedEffect(encryption, syncRevision) { encryption.load() }
     return encryption
 }
 
@@ -860,7 +861,10 @@ private fun ExportSecretDialog(
  * lives in each account's settings.
  */
 @Composable
-internal fun EncryptionSettingsPage(modifier: Modifier = Modifier) {
+internal fun EncryptionSettingsPage(
+    modifier: Modifier = Modifier,
+    syncRevision: Int = 0,
+) {
     val state = LocalCryptoState.current ?: return
     val services = LocalPlatformServices.current
     val scope = rememberCoroutineScope()
@@ -920,7 +924,7 @@ internal fun EncryptionSettingsPage(modifier: Modifier = Modifier) {
         }
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(syncRevision) {
         act { refreshPeers() }
         act {
             val result = state.pgp("pgp.lookup.sources", buildJsonObject {})

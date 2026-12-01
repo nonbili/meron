@@ -116,6 +116,10 @@ internal fun SettingsScreen(
     rulesPage: @Composable (Modifier, (RuleEditorBar?) -> Unit) -> Unit,
     /** Settings › Calendars & tasks (CalendarsTasksPage), given its modifier. */
     calendarsPage: @Composable (Modifier) -> Unit,
+    deviceSync: DeviceSyncState,
+    syncPage: @Composable (Modifier) -> Unit,
+    onFinishSyncSetup: (AccountSummary) -> Unit,
+    encryptionRevision: Int,
     onOpenTags: () -> Unit,
     onBack: () -> Unit,
     initialGeneral: Boolean,
@@ -160,7 +164,7 @@ internal fun SettingsScreen(
     onPickKanbanBoardWallpaper: (KanbanBoardSpec) -> Unit,
     onMoveAccountUp: (AccountSummary) -> Unit,
     onMoveAccountDown: (AccountSummary) -> Unit,
-    onRemoveAccount: (AccountSummary) -> Unit,
+    onRemoveAccount: (AccountSummary, Boolean) -> Unit,
     themeChoice: ThemeChoice,
     systemDark: Boolean,
     onThemeChoiceChange: (ThemeChoice) -> Unit,
@@ -266,6 +270,7 @@ internal fun SettingsScreen(
             SettingsRoutes.AccountWallpaper -> selectedSettingsAccountId?.let { SettingsPage.AccountWallpaper(it) } ?: SettingsPage.Root
             SettingsRoutes.KanbanBoard -> selectedSettingsBoardId?.let { SettingsPage.KanbanBoardDetail(it) } ?: SettingsPage.Root
             SettingsRoutes.KanbanBoardWallpaper -> selectedSettingsBoardId?.let { SettingsPage.KanbanBoardWallpaper(it) } ?: SettingsPage.Root
+            SettingsRoutes.Sync -> SettingsPage.Sync
             SettingsRoutes.SyncLog -> SettingsPage.SyncLog
             SettingsRoutes.RemoteSenders -> SettingsPage.RemoteSenders
             SettingsRoutes.Encryption -> SettingsPage.Encryption
@@ -347,6 +352,7 @@ internal fun SettingsScreen(
                             is SettingsPage.AccountWallpaper -> tr("settings.account.chatBackground")
                             is SettingsPage.KanbanBoardDetail -> tr("kanban.board.label")
                             is SettingsPage.KanbanBoardWallpaper -> tr("settings.account.chatBackground")
+                            SettingsPage.Sync -> tr("sync.title")
                             SettingsPage.SyncLog -> tr("settings.viewSyncLog")
                             SettingsPage.RemoteSenders -> tr("settings.privacy.remoteSenders")
                             SettingsPage.Encryption -> tr("crypto.peers.nav")
@@ -504,7 +510,7 @@ internal fun SettingsScreen(
             }
 
             composable(SettingsRoutes.Encryption) {
-                EncryptionSettingsPage(Modifier.fillMaxSize())
+                EncryptionSettingsPage(Modifier.fillMaxSize(), syncRevision = encryptionRevision)
             }
 
             composable(SettingsRoutes.Calendars) {
@@ -567,7 +573,10 @@ internal fun SettingsScreen(
                         onOpenWallpaper = { settingsNavController.navigate(SettingsRoutes.AccountWallpaper) },
                         onMoveUp = { onMoveAccountUp(account) },
                         onMoveDown = { onMoveAccountDown(account) },
-                        onRemove = { onRemoveAccount(account) },
+                        deviceSync = deviceSync,
+                        encryptionRevision = encryptionRevision,
+                        onFinishSyncSetup = { onFinishSyncSetup(account) },
+                        onRemove = { onlyThisDevice -> onRemoveAccount(account, onlyThisDevice) },
                         focusProxy = focusAccountProxy && directOpenRoute == SettingsRoutes.Account,
                         folders = foldersByAccount[account.id].orEmpty(),
                         onRequestFolders = { onRequestAccountFolders(account) },
@@ -654,6 +663,10 @@ internal fun SettingsScreen(
                 }
             }
 
+            composable(SettingsRoutes.Sync) {
+                syncPage(Modifier.fillMaxSize())
+            }
+
             composable(SettingsRoutes.SyncLog) {
                 // The log is a file read: keep it off the UI thread.
                 val logLines by produceState<List<String>?>(null) {
@@ -719,6 +732,13 @@ internal fun SettingsScreen(
                             title = tr("crypto.peers.nav"),
                             subtitle = null,
                             onClick = { settingsNavController.navigate(SettingsRoutes.Encryption) },
+                        )
+                    }
+                    item {
+                        SettingsRow(
+                            icon = Icons.Filled.Refresh,
+                            title = tr("sync.title"),
+                            onClick = { settingsNavController.navigate(SettingsRoutes.Sync) },
                         )
                     }
                     section(tr("settings.sections.kanbanBoards"))
@@ -885,6 +905,8 @@ private sealed class SettingsPage {
         val boardId: String,
     ) : SettingsPage()
 
+    data object Sync : SettingsPage()
+
     data object SyncLog : SettingsPage()
 }
 
@@ -898,6 +920,7 @@ private object SettingsRoutes {
     const val AccountWallpaper = "settings/account-wallpaper"
     const val KanbanBoard = "settings/kanban-board"
     const val KanbanBoardWallpaper = "settings/kanban-board-wallpaper"
+    const val Sync = "settings/sync"
     const val SyncLog = "settings/sync-log"
     const val RemoteSenders = "settings/remote-senders"
     const val Encryption = "settings/encryption"
@@ -1636,6 +1659,7 @@ internal fun SettingsAccountRow(
             listOfNotNull(
                 account.email.takeIf { showAccountIdFallback && it.isNotBlank() && it != label },
                 if (hidden) tr("settings.account.hiddenFromNavigation") else null,
+                if (account.fromSync) tr("sync.account.fromSync") else null,
             ).joinToString(" · ").ifBlank {
                 tr("settings.account.accountSettings").takeIf { showDefaultSubtitle }
             },

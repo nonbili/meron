@@ -171,10 +171,21 @@ fun MeronApp(
         }
         state.coreMigrating = false
     }
-    LaunchedEffect(coreLoaded) {
+    LaunchedEffect(coreLoaded, state.syncedSettingsRevision) {
         if (!coreLoaded) return@LaunchedEffect
         val changed = hydrateSettingsFromCore(prefs, kanbanPrefs, mirror)
-        if (changed.isNotEmpty()) state.applyHydratedSettings(changed)
+        if (changed.isNotEmpty()) {
+            state.applyHydratedSettings(changed)
+            customThemes = loadCustomThemes(backedPrefs)
+            themeChoice = loadThemeChoice(backedPrefs, customThemes)
+            val languageSetting = mobileSettingFor(PrefStore.App, APP_LANGUAGE_PREF)?.settingKey
+            if (languageSetting != null && languageSetting in changed) {
+                appLanguageTag = loadAppLanguageTag(backedPrefs)
+                if (locale.systemLanguageTag()?.let { it != appLanguageTag } == true) {
+                    locale.applySystem(appLanguageTag)
+                }
+            }
+        }
     }
     // Appearance and language are persisted by the host (and, for language, by
     // LocaleController, which normalizes the tag first), so the write-through

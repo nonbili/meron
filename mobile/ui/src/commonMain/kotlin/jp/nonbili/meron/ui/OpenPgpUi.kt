@@ -62,7 +62,7 @@ internal fun ComposeEncryptionControl() {
     var error by remember { mutableStateOf("") }
     var offConfirm by remember { mutableStateOf(false) }
     var lookup by remember { mutableStateOf(false) }
-    LaunchedEffect(account, state.to, state.cc, state.bcc, state.composeSessionGeneration) {
+    LaunchedEffect(account, state.to, state.cc, state.bcc, state.composeSessionGeneration, state.syncedEncryptionRevision) {
         try {
             val recipients =
                 listOf(state.to, state.cc, state.bcc).flatMap { value ->

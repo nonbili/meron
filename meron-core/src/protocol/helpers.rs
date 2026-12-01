@@ -95,6 +95,18 @@ impl crate::engine::EngineHost for MobileHost {
         load_mobile_secret(conn, account)
     }
 
+    fn load_sync_secret(
+        &self,
+        conn: &rusqlite::Connection,
+        account: &str,
+    ) -> anyhow::Result<Secrets> {
+        store::load_secret(conn, account)?
+            .map(|blob| serde_json::from_str(&blob))
+            .transpose()
+            .map(Option::unwrap_or_default)
+            .map_err(Into::into)
+    }
+
     fn delete_secret(&self, conn: &rusqlite::Connection, account: &str) -> anyhow::Result<()> {
         store::delete_secret(conn, account)
     }

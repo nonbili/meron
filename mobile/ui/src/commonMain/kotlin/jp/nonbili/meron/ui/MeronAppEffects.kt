@@ -20,11 +20,23 @@ internal fun CoreEventSubscription(
     state: MeronMobileState,
 ) {
     with(state) {
-        DisposableEffect(Unit) {
+        DisposableEffect(core, coreLoaded) {
             val handle =
                 if (coreLoaded) {
                     core.events().subscribe { event ->
                         when (event.name) {
+                            "sync.status" -> {
+                                scope.launch {
+                                    deviceSync.acceptStatus(deviceSyncJson.decodeFromString<DeviceSyncStatus>(event.detailJson))
+                                }
+                            }
+
+                            "sync.applied" -> {
+                                scope.launch {
+                                    applyDeviceSync(deviceSyncJson.decodeFromString<DeviceSyncApplied>(event.detailJson))
+                                }
+                            }
+
                             "mail.newMessages" -> {
                                 if (!liveMailPushEnabled) {
                                     mobileHost.notifyNewMail(event.detailJson)
@@ -167,6 +179,7 @@ internal fun CoreSyncEffects(
         // own client, and task-list sync follows the Tasks switch.
         LaunchedEffect(coreLoaded) {
             if (!coreLoaded) return@LaunchedEffect
+            readOrKeep(Unit) { deviceSync.refreshStatus() }
             configureCoreOAuth()
             loadSyncedCalendars()
         }

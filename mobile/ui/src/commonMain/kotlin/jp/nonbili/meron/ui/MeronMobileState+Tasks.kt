@@ -236,16 +236,20 @@ internal suspend fun MeronMobileState.deleteTaskList(listId: String) {
  */
 internal suspend fun MeronMobileState.refreshTasksAfterChange(method: String) {
     if (method.startsWith("caldav.") || method.startsWith("googleTasks.")) {
-        val response = onCore { requireCoreOk(it.taskLists()) } ?: return
-        val parsed = parseTaskListsResponse(response)
-        taskLists = parsed.lists
-        if (parsed.lists.none { it.id == activeTaskListId }) {
-            activeTaskListId = parsed.defaultListId
-        }
-        loadTasks()
+        reloadTaskListsAndTasks()
     } else if (method == "tasks.create") {
         loadTasks()
     }
+}
+
+internal suspend fun MeronMobileState.reloadTaskListsAndTasks() {
+    val response = onCore { requireCoreOk(it.taskLists()) } ?: return
+    val parsed = parseTaskListsResponse(response)
+    taskLists = parsed.lists
+    if (parsed.lists.none { it.id == activeTaskListId }) {
+        activeTaskListId = parsed.defaultListId
+    }
+    loadTasks()
 }
 
 private suspend fun MeronMobileState.refreshTaskLists() {
