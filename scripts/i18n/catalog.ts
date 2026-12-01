@@ -20,6 +20,7 @@ const androidHelperOutput = path.join(
   'GeneratedIcuStrings.kt',
 )
 const iosOutput = path.join(root, 'mobile', 'ios', 'Meron', 'Localizable.xcstrings')
+const iosInfoPlistOutput = path.join(root, 'mobile', 'ios', 'Meron', 'InfoPlist.xcstrings')
 const iosWidgetsOutput = path.join(root, 'mobile', 'ios', 'MeronWidgets', 'Localizable.xcstrings')
 
 type Catalog = Record<string, string>
@@ -152,6 +153,9 @@ function generateAll(catalogs: Catalogs) {
   generateDesktop(catalogs)
   generateAndroid(catalogs)
   generateIos(catalogs)
+  generateIos(catalogs, iosInfoPlistOutput, ['sync.join.cameraPermission'], {
+    'sync.join.cameraPermission': 'NSCameraUsageDescription',
+  })
   generateIos(catalogs, iosWidgetsOutput, Object.keys(catalogs.en).filter(isWidgetCatalogKey))
 }
 
@@ -234,7 +238,12 @@ function isWidgetCatalogKey(key: string) {
   return key.startsWith('mobile.ios.widget') || ['accounts.unified', 'settings.account.account'].includes(key)
 }
 
-function generateIos(catalogs: Catalogs, output = iosOutput, keys = Object.keys(catalogs.en)) {
+function generateIos(
+  catalogs: Catalogs,
+  output = iosOutput,
+  keys = Object.keys(catalogs.en),
+  keyNames: Record<string, string> = {},
+) {
   ensureDir(path.dirname(output))
   const strings: Record<
     string,
@@ -250,7 +259,7 @@ function generateIos(catalogs: Catalogs, output = iosOutput, keys = Object.keys(
         },
       }
     }
-    strings[key] = {
+    strings[keyNames[key] ?? key] = {
       extractionState: 'manual',
       localizations,
     }

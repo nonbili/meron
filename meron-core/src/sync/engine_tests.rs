@@ -1042,3 +1042,50 @@ fn received_accounts_expose_from_sync_until_reconnected_or_deleted() -> Result<(
     );
     Ok(())
 }
+
+#[test]
+fn removing_an_account_only_here_preserves_it_in_the_group() -> Result<()> {
+    let mut first = Device::new("desktop", Platform::Desktop)?;
+    let mut phone = Device::new("phone", Platform::Mobile)?;
+    let mut remote = MemoryStore::default();
+    first.db().execute_batch(
+        "INSERT INTO accounts(id,email) VALUES('legacy-mail','Journal@Example.Test');",
+    )?;
+    phone.db().execute_batch(
+        "INSERT INTO accounts(id,email) VALUES('local-mail','Phone@Example.Test');",
+    )?;
+    first.sync(&mut remote, 1)?;
+    phone.sync(&mut remote, 2)?;
+    let id: String = phone.db().query_row(
+        "SELECT id FROM accounts WHERE lower(email)='journal@example.test'",
+        [],
+        |row| row.get(0),
+    )?;
+
+    crate::sync::remove_account_only_here(&phone.db(), &id, vec!["rss-remote".into()])?;
+    let scope = Scope::load(&phone.db())?;
+    assert!(!scope.all);
+    assert!(!scope.includes("journal@example.test"));
+    assert!(scope.includes("phone@example.test"));
+    assert!(scope.includes("rss-remote"));
+    assert!(store::load_account(&phone.db(), &id)?.is_none());
+    phone.db().execute(
+        "UPDATE accounts SET display_name='Field notes' WHERE id='local-mail'",
+        [],
+    )?;
+    phone.sync(&mut remote, 3)?;
+    first.sync(&mut remote, 4)?;
+    assert!(store::load_account(&first.db(), "legacy-mail")?.is_some());
+
+    crate::sync::store_scope(&phone.db(), &Scope::default())?;
+    phone.sync(&mut remote, 5)?;
+    assert!(store::load_account(&phone.db(), &id)?.is_some());
+
+    crate::sync::remove_account_only_here(&phone.db(), &id, Vec::new())?;
+    store::delete_account(&first.db(), "legacy-mail")?;
+    first.sync(&mut remote, 6)?;
+    crate::sync::store_scope(&phone.db(), &Scope::default())?;
+    phone.sync(&mut remote, 7)?;
+    assert!(store::load_account(&phone.db(), &id)?.is_none());
+    Ok(())
+}

@@ -111,6 +111,7 @@ fun parseAccountListResponse(responseJson: String): List<AccountSummary> {
             senderName = item.findJsonStringProperty("sender_name").orEmpty(),
             avatarUrl = item.findJsonStringProperty("avatar_url").orEmpty(),
             needsReconnect = item.findJsonBooleanProperty("needs_reconnect") ?: false,
+            fromSync = item.findJsonBooleanProperty("from_sync") ?: false,
             engine = item.findJsonStringProperty("engine").orEmpty(),
             provider = item.findJsonStringProperty("provider").orEmpty(),
             authType = item.findJsonStringProperty("auth_type").orEmpty(),

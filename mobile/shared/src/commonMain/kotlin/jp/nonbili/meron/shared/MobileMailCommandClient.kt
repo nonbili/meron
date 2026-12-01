@@ -23,7 +23,23 @@ class MobileMailCommandClient(
 
     suspend fun addRssAccount(params: AddRssAccountParams): String = core.invoke(MobileCommand.AccountAddRss, params.toJson())
 
-    suspend fun removeAccount(params: AccountIdParams): String = core.invoke(MobileCommand.AccountRemove, params.toJson())
+    suspend fun removeAccount(
+        params: AccountIdParams,
+        onlyThisDevice: Boolean = false,
+        syncDirectory: List<String> = emptyList(),
+    ): String =
+        core.invoke(
+            MobileCommand.AccountRemove,
+            if (onlyThisDevice) {
+                jsonObject(
+                    "id" to params.accountId.jsonString(),
+                    "only_this_device" to "true",
+                    "sync_directory" to syncDirectory.joinToString(prefix = "[", postfix = "]") { it.jsonString() },
+                )
+            } else {
+                params.toJson()
+            },
+        )
 
     suspend fun setAccountName(params: AccountNameParams): String = core.invoke(MobileCommand.AccountSetName, params.toJson())
 

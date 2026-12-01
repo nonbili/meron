@@ -194,8 +194,45 @@ pub fn can_forward(conn: &Connection) -> Result<bool> {
             == Some(&active))
 }
 
+const LOCAL_REMOVALS: &str = "sync.local_removals";
+
+fn local_removals(conn: &Connection) -> Result<BTreeSet<String>> {
+    let raw: Option<String> = conn
+        .query_row(
+            "SELECT value FROM meta WHERE key=?1",
+            [LOCAL_REMOVALS],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(raw
+        .map(|raw| serde_json::from_str(&raw))
+        .transpose()?
+        .unwrap_or_default())
+}
+
+fn save_local_removals(conn: &Connection, removed: &BTreeSet<String>) -> Result<()> {
+    if removed.is_empty() {
+        conn.execute("DELETE FROM meta WHERE key=?1", [LOCAL_REMOVALS])?;
+    } else {
+        conn.execute(
+            "INSERT INTO meta(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            (LOCAL_REMOVALS, serde_json::to_string(removed)?),
+        )?;
+    }
+    Ok(())
+}
+
+pub(super) fn mark_local_removal(conn: &Connection, id: &str) -> Result<()> {
+    let mut removed = local_removals(conn)?;
+    removed.insert(id.to_owned());
+    save_local_removals(conn, &removed)
+}
+
 pub fn deactivate(conn: &Connection) -> Result<()> {
-    conn.execute("DELETE FROM meta WHERE key=?1", [ACTIVE_DEVICE])?;
+    conn.execute(
+        "DELETE FROM meta WHERE key IN (?1,?2)",
+        [ACTIVE_DEVICE, LOCAL_REMOVALS],
+    )?;
     Ok(())
 }
 
@@ -549,6 +586,24 @@ fn capture(
     now: u64,
 ) -> Result<()> {
     let marks = marks(conn)?;
+    let mut removed = local_removals(conn)?;
+    if !removed.is_empty() {
+        // An account can be set up locally again while it is out of scope.
+        let ids = project::Identities::load(conn)?;
+        let count = removed.len();
+        removed.retain(|id| ids.local(id).is_none());
+        if removed.len() != count {
+            save_local_removals(conn, &removed)?;
+        }
+        // Projection diffs can run for another account's edit even though
+        // this deletion was deliberately performed without capture triggers.
+        for projection in [&mut state.projection, &mut state.sensitive] {
+            for entries in projection.values_mut() {
+                entries
+                    .retain(|_, row| row.account.as_ref().is_none_or(|id| !removed.contains(id)));
+            }
+        }
+    }
     let first = !state.initialized;
     let ordinary_dirty: BTreeSet<_> = marks
         .iter()
@@ -978,6 +1033,13 @@ impl Replica {
         )?;
         self.state = Some(next.clone());
         let configured = &captured.choices;
+        let mut restoring = local_removals(&db.lock().unwrap())?;
+        restoring.retain(|id| {
+            configured.allows(
+                platform,
+                &Record::new(Kind::Account, id.clone(), Some(id.clone()), Value::Null),
+            )
+        });
 
         let previous = next.choices.clone();
         if options.replay {
@@ -987,7 +1049,7 @@ impl Replica {
         let widening = previous
             .as_ref()
             .is_some_and(|before| configured.widens(before));
-        if widening || next.rehydrate {
+        if widening || next.rehydrate || !restoring.is_empty() {
             let mut replay_positions = BTreeMap::new();
             let replay = log::read(store, &mut replay_positions)?;
             for (device, replay_position) in replay_positions {
@@ -999,6 +1061,10 @@ impl Replica {
             incoming.extend(replay.into_iter().filter(|record| {
                 configured.allows(platform, record)
                     && ((next.rehydrate && record.sensitive())
+                        || record
+                            .account
+                            .as_ref()
+                            .is_some_and(|id| restoring.contains(id))
                         || previous
                             .as_ref()
                             .is_none_or(|before| !before.allows(platform, record)))
@@ -1083,11 +1149,14 @@ impl Replica {
                             next.outbox.remove(&key);
                         }
                     }
+                    let restore_account = key.0 == Kind::Account && restoring.contains(&key.1);
+                    if restore_account
+                        || local.is_none_or(|old| !old.same_value(&merged))
+                        || unpublished_baseline
+                    {
+                        changed.insert(key);
+                    }
                     if local != Some(&merged) {
-                        if local.is_none_or(|old| !old.same_value(&merged)) || unpublished_baseline
-                        {
-                            changed.insert(key);
-                        }
                         next.accept(tx, merged)?;
                     }
                 }
@@ -1127,6 +1196,11 @@ impl Replica {
                     changed.insert((Kind::Setting, FORWARDING_DEVICE.into()));
                 }
                 let applied = apply::materialize(tx, &next.records, &changed, choices, platform)?;
+                if !restoring.is_empty() {
+                    let mut removed = local_removals(tx)?;
+                    removed.retain(|id| !restoring.contains(id));
+                    save_local_removals(tx, &removed)?;
+                }
                 if elect || !applied.is_empty() {
                     next.projection = projection(&project::ordinary(tx, platform)?)?;
                 }

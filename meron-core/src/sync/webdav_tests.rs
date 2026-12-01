@@ -435,7 +435,8 @@ async fn services_join_recover_and_remove_over_webdav() -> Result<()> {
     let second = Arc::new(CoreEngine::new(Box::new(Host(stored.clone(), false)))?);
     let third = Arc::new(CoreEngine::new(Box::new(Host(Arc::default(), true)))?);
     let a = SyncService::start(&first, Platform::Desktop);
-    let b = SyncService::start(&second, Platform::Desktop);
+    let b = SyncService::start(&second, Platform::Mobile);
+    b.set_foreground(true);
     let c = SyncService::start(&third, Platform::Desktop);
 
     let err = a
@@ -525,10 +526,23 @@ async fn services_join_recover_and_remove_over_webdav() -> Result<()> {
     server.state.lock().unwrap().fault = Some(("PROPFIND", Fault::Drop));
     assert!(b.request(SyncCommand::Now).await.is_err());
     server.state.lock().unwrap().fault = None;
-    b.request(SyncCommand::Now).await?;
+    b.set_foreground(false);
+    assert!(b.request(SyncCommand::Now).await.is_err());
+    let mut status = b.subscribe();
+    b.set_foreground(true);
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while status.borrow_and_update().error_kind.is_some() {
+            status.changed().await?;
+        }
+        Ok::<_, tokio::sync::watch::error::RecvError>(())
+    })
+    .await??;
     assert!(b.status().error_kind.is_none());
     assert_eq!(
-        store::settings_get(&second.db.lock().unwrap(), &["tasks_enabled".into()])?["tasks_enabled"],
+        store::settings_get(
+            &second.db.lock().unwrap(),
+            &["mobile.app.tasks_enabled_v1".into()],
+        )?["mobile.app.tasks_enabled_v1"],
         true
     );
 
@@ -542,7 +556,10 @@ async fn services_join_recover_and_remove_over_webdav() -> Result<()> {
     a.request(SyncCommand::Now).await?;
     b.request(SyncCommand::Now).await?;
     assert_eq!(
-        store::settings_get(&second.db.lock().unwrap(), &["tasks_enabled".into()])?["tasks_enabled"],
+        store::settings_get(
+            &second.db.lock().unwrap(),
+            &["mobile.app.tasks_enabled_v1".into()],
+        )?["mobile.app.tasks_enabled_v1"],
         false
     );
 

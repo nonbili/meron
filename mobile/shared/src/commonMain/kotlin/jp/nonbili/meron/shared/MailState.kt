@@ -40,6 +40,7 @@ data class AccountSummary(
     val color: String = "",
     val proxy: ProxySpec = ProxySpec.followApp,
     val signature: SignatureSpec = SignatureSpec.followApp,
+    val fromSync: Boolean = false,
 )
 
 /**

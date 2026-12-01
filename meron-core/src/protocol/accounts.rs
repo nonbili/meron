@@ -66,8 +66,25 @@ pub(crate) fn req_account_pref_id(params: &Value) -> Result<String, String> {
 
 pub(crate) fn remove_mobile_account(data_dir: &str, params: &Value) -> Result<Value, String> {
     let id = req_account_pref_id(params)?;
+    let only_this_device = params
+        .get("only_this_device")
+        .map(|value| value.as_bool().ok_or("invalid only_this_device"))
+        .transpose()?
+        .unwrap_or(false);
     let result = with_mobile_db(data_dir, |conn| {
-        store::delete_account(&conn, &id).map_err(|err| err.to_string())?;
+        if only_this_device {
+            let directory = params
+                .get("sync_directory")
+                .cloned()
+                .map(serde_json::from_value::<Vec<String>>)
+                .transpose()
+                .map_err(|err| err.to_string())?
+                .unwrap_or_default();
+            crate::sync::remove_account_only_here(&conn, &id, directory)
+                .map_err(|err| err.to_string())?;
+        } else {
+            store::delete_account(&conn, &id).map_err(|err| err.to_string())?;
+        }
         Ok(json!({ "ok": true }))
     })?;
     remove_mobile_account_media(data_dir, &id);

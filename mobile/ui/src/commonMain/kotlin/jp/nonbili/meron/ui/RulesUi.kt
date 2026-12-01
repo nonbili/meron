@@ -757,7 +757,7 @@ internal fun MeronMobileState.RulesPage(
     var invalid by remember { mutableStateOf(false) }
     val coroutines = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
-    LaunchedEffect(Unit) {
+    LaunchedEffect(syncedRulesRevision) {
         rules = loadRules()
         loadRuleStatus()?.let { status = it }
     }
@@ -953,6 +953,14 @@ internal fun MeronMobileState.RulesPage(
         // be inserted on both sides of every divider Spacer.
         verticalArrangement = Arrangement.spacedBy(if (formOpen) 0.dp else 10.dp),
     ) {
+        if (formOpen && deviceSync.status.enabled) {
+            LaunchedEffect(Unit) { readOrKeep(Unit) { deviceSync.refreshDetails() } }
+            val forwarding = deviceSync.configuration?.forwardingDevice
+            if (forwarding != null) {
+                val device = deviceSync.devices.firstOrNull { it.id == forwarding }?.label ?: forwarding
+                Text(tr("sync.rules.forwardsFrom", mapOf("device" to device)), modifier = Modifier.padding(vertical = 8.dp))
+            }
+        }
         if (!formOpen) {
             if (rules?.isEmpty() == true) {
                 Surface(

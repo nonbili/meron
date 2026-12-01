@@ -22,6 +22,7 @@
 /mobile/android/src/main/res/values-*/strings.xml
 /mobile/android/src/main/java/jp/nonbili/meron/GeneratedIcuStrings.kt
 /mobile/ios/Meron/Localizable.xcstrings
+/mobile/ios/Meron/InfoPlist.xcstrings
 /mobile/ios/MeronWidgets/Localizable.xcstrings
 /mobile/ui/src/commonMain/kotlin/jp/nonbili/meron/ui/GeneratedStrings.kt
 
