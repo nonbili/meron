@@ -22,13 +22,10 @@ const PATTERN_SIZE_LIMIT: usize = 1 << 20;
 ///
 /// Only letters change, and only into letters: a pattern read this way keeps
 /// its syntax, where folding all of it would turn a full-width "．" into ".".
-pub(crate) fn without_accents(text: &str) -> String {
-    fold_accents(text, false)
-}
-
-/// [`without_accents`], with `one_for_one` keeping a letter that would become
-/// several as it is: a pattern and its text are both read so, and `[ß]` still
-/// takes "ß" rather than turning into `[ss]`.
+///
+/// `one_for_one` keeps a letter that would become several as it is: a pattern
+/// and its text are both read so, and `[ß]` still takes "ß" rather than turning
+/// into `[ss]`.
 fn fold_accents(text: &str, one_for_one: bool) -> String {
     let mut plain = String::with_capacity(text.len());
     for c in text.chars() {
@@ -321,20 +318,23 @@ mod tests {
 
     #[test]
     fn accents_read_plainly_whatever_the_language() {
-        assert_eq!(without_accents("Zażółć gęślą jaźń"), "Zazolc gesla jazn");
-        assert_eq!(without_accents("ŁÓDŹ"), "LODZ");
         assert_eq!(
-            without_accents("Straße Øresund Æble"),
+            fold_accents("Zażółć gęślą jaźń", false),
+            "Zazolc gesla jazn"
+        );
+        assert_eq!(fold_accents("ŁÓDŹ", false), "LODZ");
+        assert_eq!(
+            fold_accents("Straße Øresund Æble", false),
             "Strasse Oresund AEble"
         );
-        assert_eq!(without_accents("Crème brûlée"), "Creme brulee");
+        assert_eq!(fold_accents("Crème brûlée", false), "Creme brulee");
         // What has no accent reads as written.
-        assert_eq!(without_accents("한국어 日本語"), "한국어 日本語");
+        assert_eq!(fold_accents("한국어 日本語", false), "한국어 日本語");
         // A pattern's escapes keep their case, and only letters change.
-        assert_eq!(without_accents(r"\D\S\W"), r"\D\S\W");
-        assert_eq!(without_accents("^．$ ①"), "^．$ ①");
+        assert_eq!(fold_accents(r"\D\S\W", false), r"\D\S\W");
+        assert_eq!(fold_accents("^．$ ①", false), "^．$ ①");
         // An accent written apart from its letter goes too.
-        assert_eq!(without_accents("Cre\u{300}me"), "Creme");
+        assert_eq!(fold_accents("Cre\u{300}me", false), "Creme");
         // A pattern and its text fold letter for letter.
         assert_eq!(fold_accents("^[ßł]$ Æ", true), "^[ßl]$ Æ");
         let pattern = RuleCondition {
