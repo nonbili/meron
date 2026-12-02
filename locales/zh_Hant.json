@@ -414,6 +414,8 @@
   "chat.previousImage": "上一張圖片",
   "chat.previousMatch": "上一個相符項",
   "chat.remoteBlocked": "已封鎖遠端內容",
+  "chat.remoteAllowed": "已允許遠端內容",
+  "chat.remoteNoneDetected": "未偵測到遠端內容",
   "chat.remoteSenderAllowed": "已允許此寄件者",
   "chat.replyTo": "回覆",
   "chat.retry": "重試",

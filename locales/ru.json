@@ -414,6 +414,8 @@
   "chat.previousImage": "Предыдущее изображение",
   "chat.previousMatch": "Предыдущее совпадение",
   "chat.remoteBlocked": "Внешнее содержимое заблокировано",
+  "chat.remoteAllowed": "Внешнее содержимое разрешено",
+  "chat.remoteNoneDetected": "Внешнее содержимое не обнаружено",
   "chat.remoteSenderAllowed": "Отправитель уже разрешён",
   "chat.replyTo": "Адрес для ответа",
   "chat.retry": "Повторить",

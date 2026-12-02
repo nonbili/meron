@@ -414,6 +414,8 @@
   "chat.previousImage": "Önceki resim",
   "chat.previousMatch": "Önceki eşleşme",
   "chat.remoteBlocked": "Uzak içerik engellendi",
+  "chat.remoteAllowed": "Uzak içeriğe izin verildi",
+  "chat.remoteNoneDetected": "Uzak içerik algılanmadı",
   "chat.remoteSenderAllowed": "Göndericiye zaten izin verildi",
   "chat.replyTo": "Yanıtla",
   "chat.retry": "Yeniden dene",

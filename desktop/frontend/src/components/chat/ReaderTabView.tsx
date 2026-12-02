@@ -155,6 +155,7 @@ export function ReaderTabView({ tab }: { tab: MessageTab }) {
                     blocked={blockedRemote}
                     hiddenRemoteCount={hiddenRemoteCount}
                     canReveal={canRevealRemote}
+                    allowed={allowRemote}
                     senderAddress={isRSS || encrypted ? '' : sender}
                   />
                 </>

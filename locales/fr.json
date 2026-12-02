@@ -414,6 +414,8 @@
   "chat.previousImage": "Image précédente",
   "chat.previousMatch": "Correspondance précédente",
   "chat.remoteBlocked": "Contenu distant bloqué",
+  "chat.remoteAllowed": "Contenu distant autorisé",
+  "chat.remoteNoneDetected": "Aucun contenu distant détecté",
   "chat.remoteSenderAllowed": "Expéditeur déjà autorisé",
   "chat.replyTo": "Répondre à",
   "chat.retry": "Réessayer",

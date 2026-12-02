@@ -414,6 +414,8 @@
   "chat.previousImage": "Προηγούμενη εικόνα",
   "chat.previousMatch": "Προηγούμενη αντιστοίχιση",
   "chat.remoteBlocked": "Το απομακρυσμένο περιεχόμενο αποκλείστηκε",
+  "chat.remoteAllowed": "Το απομακρυσμένο περιεχόμενο επιτρέπεται",
+  "chat.remoteNoneDetected": "Δεν εντοπίστηκε απομακρυσμένο περιεχόμενο",
   "chat.remoteSenderAllowed": "Ο αποστολέας επιτρέπεται ήδη",
   "chat.replyTo": "Απάντηση-Σε",
   "chat.retry": "Επαναδοκιμή",

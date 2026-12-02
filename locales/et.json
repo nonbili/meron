@@ -414,6 +414,8 @@
   "chat.previousImage": "Eelmine pilt",
   "chat.previousMatch": "Eelmine vaste",
   "chat.remoteBlocked": "Väline sisu on blokeeritud",
+  "chat.remoteAllowed": "Väline sisu on lubatud",
+  "chat.remoteNoneDetected": "Välist sisu ei tuvastatud",
   "chat.remoteSenderAllowed": "Saatja on juba lubatud",
   "chat.replyTo": "Vastus",
   "chat.retry": "Proovi uuesti",

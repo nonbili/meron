@@ -414,6 +414,8 @@
   "chat.previousImage": "Iepriekšējais attēls",
   "chat.previousMatch": "Iepriekšējā sakritība",
   "chat.remoteBlocked": "Attālinātais saturs bloķēts",
+  "chat.remoteAllowed": "Attālinātais saturs atļauts",
+  "chat.remoteNoneDetected": "Attālinātais saturs nav atrasts",
   "chat.remoteSenderAllowed": "Sūtītājs jau ir atļauts",
   "chat.replyTo": "Atbildēt uz",
   "chat.retry": "Mēģināt vēlreiz",

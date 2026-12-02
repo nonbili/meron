@@ -220,6 +220,7 @@ export function MessageRow({
             messageId={message.id}
             blocked={view.blockedRemote}
             canReveal={view.canRevealRemote}
+            allowed={view.remoteVisible}
             hiddenRemoteCount={view.hiddenRemoteCount}
             senderAddress={view.senderAddress}
             size={15}
@@ -333,6 +334,7 @@ export function MessageRow({
               messageId={message.id}
               blocked={view.blockedRemote}
               canReveal={view.canRevealRemote}
+              allowed={view.remoteVisible}
               hiddenRemoteCount={view.hiddenRemoteCount}
               senderAddress={view.senderAddress}
               size={15}

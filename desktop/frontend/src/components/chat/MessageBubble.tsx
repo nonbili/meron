@@ -186,6 +186,7 @@ export function MessageBubble({ message, galleryOffset }: MessageBubbleProps) {
               messageId={message.id}
               blocked={view.blockedRemote}
               canReveal={view.canRevealRemote}
+              allowed={view.remoteVisible}
               hiddenRemoteCount={view.hiddenRemoteCount}
               senderAddress={view.senderAddress}
               size={14}

@@ -12,6 +12,7 @@ export function RemoteContentButton({
   messageId,
   blocked,
   canReveal = blocked,
+  allowed = false,
   hiddenRemoteCount,
   senderAddress,
   size = 15,
@@ -21,6 +22,8 @@ export function RemoteContentButton({
   /** Whether this message is holding remote content back. */
   blocked: boolean
   canReveal?: boolean
+  /** Whether remote content may load (account setting, sender or reveal). */
+  allowed?: boolean
   /** Blocked attachment images/videos, 0 when only the body is held back. */
   hiddenRemoteCount: number
   /** From address, or empty when sender management is unavailable. */
@@ -38,7 +41,13 @@ export function RemoteContentButton({
   if (!canReveal && !sender) return null
 
   const label = t(
-    blocked ? 'chat.remoteBlocked' : senderAllowed ? 'chat.remoteSenderAllowed' : 'settings.privacy.remoteSenders',
+    blocked
+      ? 'chat.remoteBlocked'
+      : senderAllowed
+        ? 'chat.remoteSenderAllowed'
+        : allowed
+          ? 'chat.remoteAllowed'
+          : 'chat.remoteNoneDetected',
   )
   const StatusIcon = blocked ? ImageOff : senderAllowed ? Check : Image
 

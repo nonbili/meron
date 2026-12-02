@@ -414,6 +414,8 @@
   "chat.previousImage": "Ảnh trước",
   "chat.previousMatch": "Kết quả trước",
   "chat.remoteBlocked": "Đã chặn nội dung từ xa",
+  "chat.remoteAllowed": "Đã cho phép nội dung từ xa",
+  "chat.remoteNoneDetected": "Không phát hiện nội dung từ xa",
   "chat.remoteSenderAllowed": "Người gửi đã được cho phép",
   "chat.replyTo": "Trả lời",
   "chat.retry": "Thử lại",

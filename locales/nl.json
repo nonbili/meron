@@ -414,6 +414,8 @@
   "chat.previousImage": "Vorige afbeelding",
   "chat.previousMatch": "Vorige overeenkomst",
   "chat.remoteBlocked": "Externe inhoud geblokkeerd",
+  "chat.remoteAllowed": "Externe inhoud toegestaan",
+  "chat.remoteNoneDetected": "Geen externe inhoud gedetecteerd",
   "chat.remoteSenderAllowed": "Afzender al toegestaan",
   "chat.replyTo": "Antwoorden aan",
   "chat.retry": "Opnieuw proberen",

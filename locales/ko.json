@@ -414,6 +414,8 @@
   "chat.previousImage": "이전 이미지",
   "chat.previousMatch": "이전 검색 결과",
   "chat.remoteBlocked": "원격 콘텐츠가 차단됨",
+  "chat.remoteAllowed": "원격 콘텐츠 허용됨",
+  "chat.remoteNoneDetected": "감지된 원격 콘텐츠 없음",
   "chat.remoteSenderAllowed": "이미 허용된 발신자",
   "chat.replyTo": "회신",
   "chat.retry": "재시도",

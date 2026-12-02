@@ -414,6 +414,8 @@
   "chat.previousImage": "前の画像",
   "chat.previousMatch": "前の検索結果",
   "chat.remoteBlocked": "リモートコンテンツをブロックしました",
+  "chat.remoteAllowed": "リモートコンテンツを許可済み",
+  "chat.remoteNoneDetected": "リモートコンテンツは検出されませんでした",
   "chat.remoteSenderAllowed": "送信者は許可済み",
   "chat.replyTo": "返信先",
   "chat.retry": "再試行",

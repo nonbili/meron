@@ -414,6 +414,8 @@
   "chat.previousImage": "Gambar sebelumnya",
   "chat.previousMatch": "Kecocokan sebelumnya",
   "chat.remoteBlocked": "Konten jarak jauh diblokir",
+  "chat.remoteAllowed": "Konten jarak jauh diizinkan",
+  "chat.remoteNoneDetected": "Tidak ada konten jarak jauh yang terdeteksi",
   "chat.remoteSenderAllowed": "Pengirim sudah diizinkan",
   "chat.replyTo": "Balas ke",
   "chat.retry": "Coba lagi",

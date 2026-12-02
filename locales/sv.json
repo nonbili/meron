@@ -414,6 +414,8 @@
   "chat.previousImage": "Föregående bild",
   "chat.previousMatch": "Föregående matchning",
   "chat.remoteBlocked": "Fjärrinnehåll blockerat",
+  "chat.remoteAllowed": "Fjärrinnehåll tillåtet",
+  "chat.remoteNoneDetected": "Inget fjärrinnehåll hittades",
   "chat.remoteSenderAllowed": "Avsändaren är redan tillåten",
   "chat.replyTo": "Svara-till",
   "chat.retry": "Försök igen",
