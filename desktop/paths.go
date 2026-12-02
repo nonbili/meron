@@ -192,7 +192,12 @@ func appCacheDir() string {
 	return filepath.Join(cacheHome(), appDirName())
 }
 
+// The web version keeps a profile of its own, so it can run next to the
+// desktop app without both syncing into, or cleaning up, the same files.
 func appDirName() string {
+	if serverMode {
+		return "meron-web"
+	}
 	if isWailsDevLaunch() {
 		return "meron-dev"
 	}
@@ -207,6 +212,9 @@ func appTitle() string {
 }
 
 func appUniqueID() string {
+	if serverMode {
+		return "jp.nonbili.meron-web"
+	}
 	if isWailsDevLaunch() {
 		return "jp.nonbili.meron-dev"
 	}

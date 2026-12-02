@@ -8,6 +8,7 @@ import (
 )
 
 func TestAppDirsUseProductionProfileByDefault(t *testing.T) {
+	skipInWebVersion(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", "")
@@ -42,6 +43,7 @@ func TestAppDirsUseProductionProfileByDefault(t *testing.T) {
 }
 
 func TestAppDirsUseDevProfileForWailsDev(t *testing.T) {
+	skipInWebVersion(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", "")
@@ -76,6 +78,7 @@ func TestAppDirsUseDevProfileForWailsDev(t *testing.T) {
 }
 
 func TestAppDirsRespectXDGBaseDirs(t *testing.T) {
+	skipInWebVersion(t)
 	if runtime.GOOS == "darwin" {
 		t.Skip("XDG base directories are not respected on macOS (os.UserConfigDir uses ~/Library/Application Support)")
 	}
@@ -117,6 +120,7 @@ func TestAppDirsRespectXDGBaseDirs(t *testing.T) {
 }
 
 func TestSidecarEnvUsesProfileDirs(t *testing.T) {
+	skipInWebVersion(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", "")
@@ -150,4 +154,13 @@ func assertEnvContains(t *testing.T, env []string, want string) {
 		}
 	}
 	t.Fatalf("env missing %q; matching keys: %v", want, matches)
+}
+
+// skipInWebVersion skips tests of the desktop app's profiles, which the web
+// version never uses.
+func skipInWebVersion(t *testing.T) {
+	t.Helper()
+	if serverMode {
+		t.Skip("the web version has a profile of its own")
+	}
 }

@@ -1,4 +1,4 @@
-//go:build (!linux && !darwin && !windows) || (linux && bindings)
+//go:build (!linux && !darwin && !windows) || (linux && (bindings || server))
 
 package main
 

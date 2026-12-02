@@ -64,6 +64,9 @@ func TestLoadWindowStateKeepsOnlyTheSystemTitlebarOptOut(t *testing.T) {
 }
 
 func TestWindowChromeReportsDesktopSettings(t *testing.T) {
+	if serverMode {
+		t.Skip("the web version has no window of its own")
+	}
 	stubWindowChrome(t)
 	integratedTitlebar.Store(true)
 	app := newWindowStateApp(t)

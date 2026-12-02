@@ -14,7 +14,8 @@ import "unsafe"
 // The Dock, the app switcher and Mission Control draw the running app's icon,
 // which AppKit lets the app replace. Finder and Launchpad read the bundle and
 // keep the shipped icon, as does the Dock once Meron has quit.
-func appIconStyleSupported() bool { return true }
+// The web version has no icon of its own on this computer to change.
+func appIconStyleSupported() bool { return !serverMode }
 
 // platformSetAppIcon draws a PNG as the running app's icon; nil restores the
 // bundle's own.

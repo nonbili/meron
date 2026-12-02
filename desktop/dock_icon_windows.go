@@ -15,7 +15,8 @@ import (
 // The taskbar and Alt+Tab draw each window's own icon, which a running app can
 // replace. A pinned shortcut and the Start menu read the icon stored in the
 // executable and keep the shipped one, as does the taskbar once Meron has quit.
-func appIconStyleSupported() bool { return true }
+// The web version has no icon of its own on this computer to change.
+func appIconStyleSupported() bool { return !serverMode }
 
 const (
 	wmSetIcon = 0x0080

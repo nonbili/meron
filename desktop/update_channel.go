@@ -43,6 +43,9 @@ func (c updateChannel) SelfUpdatable() bool {
 // detectChannel inspects the environment and the running executable's path to
 // work out which packaging this build came from.
 func detectChannel() updateChannel {
+	if serverMode {
+		return updateChannel{Kind: channelUnknown, Managed: true}
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		return updateChannel{Kind: channelUnknown}

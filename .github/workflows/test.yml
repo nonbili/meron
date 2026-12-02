@@ -46,6 +46,22 @@ jobs:
           MERON_TEST_NATIVE_TITLEBAR: '1'
           MERON_REQUIRE_NATIVE_DISPLAY: '1'
 
+  # The web version must build without the desktop's native libraries.
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: desktop/go.mod
+          cache-dependency-path: desktop/go.sum
+      - name: Create desktop/frontend/dist placeholder
+        run: mkdir -p desktop/frontend/dist && touch desktop/frontend/dist/placeholder
+      - run: go test -tags server ./...
+        working-directory: desktop
+        env:
+          CGO_ENABLED: '0'
+
   windows-update:
     runs-on: windows-latest
     steps:
