@@ -340,6 +340,17 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="0.6.3" date="2026-12-02">
+      <description>
+        <ul>
+          <li>Device sync between desktop and mobile over an encrypted shared folder or WebDAV, with QR join.</li>
+          <li>Translate mail with Meronpan.</li>
+          <li>Search the current folder or all folders, with source folder chips on results.</li>
+          <li>Edit or delete one date of a repeating event, and draw or create events from slots in week view.</li>
+          <li>Rule patterns with accent and quote options, remembered save folders, and header decoding fixes.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.6.2" date="2026-11-29">
       <description>
         <ul>

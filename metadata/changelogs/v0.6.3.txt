@@ -1,0 +1,5 @@
+- Device sync between desktop and mobile over an encrypted shared folder or WebDAV, with QR join.
+- Translate mail with Meronpan.
+- Search the current folder or all folders, with source folder chips on results.
+- Edit or delete one date of a repeating event, and draw or create events from slots in week view.
+- Rule patterns with accent and quote options, remembered save folders, and header decoding fixes.
