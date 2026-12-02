@@ -161,6 +161,19 @@ class MobileResponseParsersTest {
     }
 
     @Test
+    fun readsAccountFieldsFromTheTopLevelWhenNestedObjectsComeFirst() {
+        // Accounts synced over WebDAV can list aliases and proxy before the account's own fields.
+        val account =
+            parseAccountListResponse(
+                """{"accounts":[{"id":"acc1","aliases":[{"email":"alias@example.com","name":"Alias"}],"proxy":{"mode":"socks5","host":"127.0.0.1","port":9050,"username":"proxy-user"},"email":"main@example.com","username":"main-user"}]}""",
+            ).single()
+        assertEquals("main@example.com", account.email)
+        assertEquals("main-user", account.username)
+        assertEquals(listOf("alias@example.com"), account.aliases.map { it.email })
+        assertEquals("proxy-user", account.proxy.username)
+    }
+
+    @Test
     fun parsesAppProxyResponse() {
         assertEquals(
             ProxySpec(mode = "http", host = "gateway.corp", port = 3128),

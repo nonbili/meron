@@ -100,41 +100,45 @@ fun parseFolderUnreadChanges(responseJson: String): List<FolderUnreadChange> =
 
 fun parseAccountListResponse(responseJson: String): List<AccountSummary> {
     val accountsJson = responseJson.findJsonArrayProperty("accounts") ?: return emptyList()
-    return accountsJson.jsonArrayElements().mapNotNull { item ->
-        val id = item.findJsonStringProperty("id").orEmpty()
+    return accountsJson.jsonArrayElements().mapNotNull { accountJson ->
+        // Only the account's own properties: nested aliases and proxy carry
+        // `email` and `username` too (#214). Indexed once so a large signature
+        // is not rescanned for every field.
+        val item = accountJson.topLevelJsonProperties()
+        val id = item.jsonString("id").orEmpty()
         if (id.isBlank()) return@mapNotNull null
-        val wallpaperJson = item.findJsonPropertyValue("chat_wallpaper").orEmpty()
+        val wallpaperJson = item["chat_wallpaper"].orEmpty()
         AccountSummary(
             id = id,
-            email = item.findJsonStringProperty("email").orEmpty(),
-            displayName = item.findJsonStringProperty("display_name").orEmpty(),
-            senderName = item.findJsonStringProperty("sender_name").orEmpty(),
-            avatarUrl = item.findJsonStringProperty("avatar_url").orEmpty(),
-            needsReconnect = item.findJsonBooleanProperty("needs_reconnect") ?: false,
-            fromSync = item.findJsonBooleanProperty("from_sync") ?: false,
-            engine = item.findJsonStringProperty("engine").orEmpty(),
-            provider = item.findJsonStringProperty("provider").orEmpty(),
-            authType = item.findJsonStringProperty("auth_type").orEmpty(),
-            username = item.findJsonStringProperty("username").orEmpty(),
-            imapHost = item.findJsonStringProperty("imap_host").orEmpty(),
-            imapPort = item.findJsonLongProperty("imap_port")?.toInt() ?: 0,
-            smtpHost = item.findJsonStringProperty("smtp_host").orEmpty(),
-            smtpPort = item.findJsonLongProperty("smtp_port")?.toInt() ?: 0,
-            tls = item.findJsonBooleanProperty("tls") ?: true,
-            starttls = item.findJsonBooleanProperty("starttls") ?: false,
-            smtpTls = item.findJsonBooleanProperty("smtp_tls") ?: true,
-            smtpStarttls = item.findJsonBooleanProperty("smtp_starttls") ?: false,
-            loadRemoteImages = item.findJsonBooleanProperty("load_remote_images") ?: false,
-            includedInUnified = item.findJsonBooleanProperty("included_in_unified") ?: true,
-            muted = item.findJsonBooleanProperty("muted") ?: false,
-            paused = item.findJsonBooleanProperty("paused") ?: false,
-            conversationHtml = item.findJsonBooleanProperty("conversation_html") ?: true,
-            saveSentCopy = item.findJsonBooleanProperty("save_sent_copy"),
-            inviteCalendar = item.findJsonStringProperty("invite_calendar"),
-            rssSyncIntervalMinutes = item.findJsonLongProperty("rss_sync_interval_minutes")?.toInt() ?: 60,
+            email = item.jsonString("email").orEmpty(),
+            displayName = item.jsonString("display_name").orEmpty(),
+            senderName = item.jsonString("sender_name").orEmpty(),
+            avatarUrl = item.jsonString("avatar_url").orEmpty(),
+            needsReconnect = item.jsonBoolean("needs_reconnect") ?: false,
+            fromSync = item.jsonBoolean("from_sync") ?: false,
+            engine = item.jsonString("engine").orEmpty(),
+            provider = item.jsonString("provider").orEmpty(),
+            authType = item.jsonString("auth_type").orEmpty(),
+            username = item.jsonString("username").orEmpty(),
+            imapHost = item.jsonString("imap_host").orEmpty(),
+            imapPort = item.jsonLong("imap_port")?.toInt() ?: 0,
+            smtpHost = item.jsonString("smtp_host").orEmpty(),
+            smtpPort = item.jsonLong("smtp_port")?.toInt() ?: 0,
+            tls = item.jsonBoolean("tls") ?: true,
+            starttls = item.jsonBoolean("starttls") ?: false,
+            smtpTls = item.jsonBoolean("smtp_tls") ?: true,
+            smtpStarttls = item.jsonBoolean("smtp_starttls") ?: false,
+            loadRemoteImages = item.jsonBoolean("load_remote_images") ?: false,
+            includedInUnified = item.jsonBoolean("included_in_unified") ?: true,
+            muted = item.jsonBoolean("muted") ?: false,
+            paused = item.jsonBoolean("paused") ?: false,
+            conversationHtml = item.jsonBoolean("conversation_html") ?: true,
+            saveSentCopy = item.jsonBoolean("save_sent_copy"),
+            inviteCalendar = item.jsonString("invite_calendar"),
+            rssSyncIntervalMinutes = item.jsonLong("rss_sync_interval_minutes")?.toInt() ?: 60,
             aliases =
-                item
-                    .findJsonArrayProperty("aliases")
+                item["aliases"]
+                    ?.takeIf { it.startsWith('[') }
                     ?.jsonArrayElements()
                     ?.mapNotNull { aliasJson ->
                         val email = aliasJson.findJsonStringProperty("email").orEmpty()
@@ -147,12 +151,12 @@ fun parseAccountListResponse(responseJson: String): List<AccountSummary> {
                             )
                         }
                     }.orEmpty(),
-            proxy = parseProxySpec(item.findJsonPropertyValue("proxy"), ProxySpec.followApp),
-            signature = parseSignatureSpec(item.findJsonPropertyValue("signature")),
+            proxy = parseProxySpec(item["proxy"], ProxySpec.followApp),
+            signature = parseSignatureSpec(item["signature"]),
             chatWallpaperKind = wallpaperJson.findJsonStringProperty("kind").orEmpty(),
             chatWallpaperPresetId = wallpaperJson.findJsonStringProperty("presetId").orEmpty(),
             chatWallpaperUrl = wallpaperJson.findJsonStringProperty("url").orEmpty(),
-            color = item.findJsonStringProperty("color").orEmpty(),
+            color = item.jsonString("color").orEmpty(),
         )
     }
 }
@@ -1262,6 +1266,36 @@ private fun String.findJsonBooleanProperty(
     }
 
 private fun String.findJsonLongProperty(name: String): Long? = findJsonPropertyValue(name)?.toLongOrNull()
+
+/** The raw values of this JSON object's own properties, by name; nested objects are not searched. */
+private fun String.topLevelJsonProperties(): Map<String, String> {
+    val properties = mutableMapOf<String, String>()
+    var cursor = skipWhitespace(0)
+    if (getOrNull(cursor) != '{') return properties
+    cursor = skipWhitespace(cursor + 1)
+    while (cursor < length && this[cursor] != '}') {
+        val key = readJsonString(cursor)
+        cursor = skipWhitespace(key.nextIndex)
+        require(getOrNull(cursor) == ':') { "Expected JSON property value" }
+        val value = readJsonValue(skipWhitespace(cursor + 1))
+        properties.getOrPut(key.value) { value.value }
+        cursor = skipWhitespace(value.nextIndex)
+        if (getOrNull(cursor) != ',') break
+        cursor = skipWhitespace(cursor + 1)
+    }
+    return properties
+}
+
+private fun Map<String, String>.jsonString(name: String): String? = this[name]?.takeIf { it.startsWith('"') }?.readJsonString(0)?.value
+
+private fun Map<String, String>.jsonBoolean(name: String): Boolean? =
+    when (this[name]) {
+        "true" -> true
+        "false" -> false
+        else -> null
+    }
+
+private fun Map<String, String>.jsonLong(name: String): Long? = this[name]?.toLongOrNull()
 
 // Mutation responses also contain change.thread_id, which identifies the
 // source. The action's location fields belong to the outer object only.
