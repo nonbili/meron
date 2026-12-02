@@ -1,0 +1,5 @@
+- Device sync with desktop over WebDAV, with QR join and foreground sync
+- Search the current folder or all folders, with source folder chips on results
+- Edit or delete one date of a repeating event, and create events from slots in week view
+- Rule patterns with accent and quote options
+- Header decoding fixes
