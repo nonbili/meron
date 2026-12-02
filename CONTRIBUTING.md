@@ -55,7 +55,22 @@ with `MERON_KEYRING=off`.
 bun run build:core    # build the Rust core
 bun run build         # build the desktop app
 bun run build:release # full release build (scripts/build.sh)
+bun run build:web     # web version (desktop/build/bin/meron-web)
 ```
+
+### Web version
+
+The web version serves Meron to a web browser instead of opening a window,
+for using it on the go or where the app can't be installed. It finds the core
+like the desktop app and listens on http://localhost:8080; `WAILS_SERVER_HOST`
+and `WAILS_SERVER_PORT` change that. It keeps its accounts and mail in a
+profile of its own (`meron-web`), so it can run next to the desktop app
+without touching its data or its launcher entry.
+
+It is for one person and has no sign-in of its own, so keep it on localhost or
+behind a proxy that asks for one. Where no keychain is available,
+`MERON_KEYRING=off` keeps the mail database unencrypted. The tray,
+notifications, and picking or saving files aren't available yet.
 
 ### Mac App Store
 

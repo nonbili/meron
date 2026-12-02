@@ -149,7 +149,7 @@ func (a *App) Startup(ctx context.Context) {
 	// With an icon colour of the user's own the entry is written by
 	// applyAppIcon, once the icon is rendered; writing the shipped one first
 	// would make the launcher flash it on every start.
-	if wailsRuntime.Environment(ctx).BuildType != "dev" && !a.launcherIconPending() {
+	if !serverMode && wailsRuntime.Environment(ctx).BuildType != "dev" && !a.launcherIconPending() {
 		installDesktopEntry("", nil)
 	}
 	// A staged update either landed on the last quit or was abandoned; either
@@ -161,7 +161,9 @@ func (a *App) Startup(ctx context.Context) {
 	if err := prepareSecureMedia(); err != nil {
 		a.logf("startup: secure media dir: %v", err)
 	}
-	a.startTray()
+	if !serverMode {
+		a.startTray()
+	}
 	// Resolve any persisted macOS App Store security-scoped sync folder
 	// bookmark before starting meron-core, so the sandboxed helper inherits
 	// folder access at exec time.
@@ -177,6 +179,12 @@ func (a *App) Startup(ctx context.Context) {
 		a.logf("core started")
 	}
 	_ = os.RemoveAll(filepath.Join(mediaDir(), "_eml"))
+	if !serverMode {
+		a.startDesktopIntegration(ctx)
+	}
+}
+
+func (a *App) startDesktopIntegration(ctx context.Context) {
 	a.startMCP()
 	a.setupNotificationListener()
 	go a.runReminders()
@@ -296,6 +304,8 @@ func (a *App) invoke(command string, payload map[string]any) (any, error) {
 		return nil, fmt.Errorf("unknown command %q", command)
 	case "system.check":
 		return a.systemCheck()
+	case "system.serverMode":
+		return serverMode, nil
 	case "system.appearance":
 		return a.systemAppearance()
 	case "system.pickImageFile":

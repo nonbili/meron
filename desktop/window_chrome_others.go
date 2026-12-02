@@ -1,4 +1,4 @@
-//go:build (!linux && !windows) || bindings
+//go:build (!linux && !windows) || bindings || (linux && server)
 
 package main
 
