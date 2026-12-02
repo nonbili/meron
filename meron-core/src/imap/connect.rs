@@ -730,7 +730,7 @@ pub(super) async fn connect_inner(creds: &Creds) -> Result<Session> {
         .map_err(|_| anyhow!("login timed out"))?
         .map_err(|(e, _)| anyhow!("login failed: {e}"))
     };
-    let session = session_result?;
+    let mut session = session_result?;
     let auth_ms = auth_started.elapsed().as_millis();
     if auth_ms > 1_000 {
         crate::mlog!(
@@ -740,7 +740,48 @@ pub(super) async fn connect_inner(creds: &Creds) -> Result<Session> {
             creds.host
         );
     }
+    tokio::time::timeout(
+        imap_protocol_timeout(),
+        send_client_id(&mut session, &creds.host),
+    )
+    .await
+    .map_err(|_| anyhow!("timed out"))
+    .context("IMAP ID")??;
     Ok(session)
+}
+
+/// Identify the client with the RFC 2971 ID command when the server offers it.
+/// NetEase (163.com, 126.com, yeah.net) rejects SELECT with "Unsafe Login" on
+/// a session that never sent ID. A server that answers ID with NO or BAD still
+/// gets the session; I/O errors fail the connection, since the stream may be
+/// left mid-response.
+async fn send_client_id(session: &mut Session, host: &str) -> Result<()> {
+    let caps = session.capabilities().await.context("CAPABILITY")?;
+    // Capability names are case-insensitive, but has_str matches atoms exactly.
+    let has_id = caps.iter().any(|cap| {
+        matches!(cap, async_imap::types::Capability::Atom(atom) if atom.eq_ignore_ascii_case("ID"))
+    });
+    if !has_id {
+        return Ok(());
+    }
+    // Session::id ignores the tagged status, so run the command directly to
+    // tell a refusal (NO/BAD) from a dropped connection. The server's own
+    // identification is unused.
+    match session
+        .run_command_and_check_ok(r#"ID ("name" "Meron" "vendor" "Nonbili")"#)
+        .await
+    {
+        Ok(_) => Ok(()),
+        Err(e @ (async_imap::error::Error::No(_) | async_imap::error::Error::Bad(_))) => {
+            crate::mlog!(
+                crate::log::Level::Warn,
+                "net",
+                "IMAP ID refused by {host}: {e}"
+            );
+            Ok(())
+        }
+        Err(e) => Err(e).context("ID"),
+    }
 }
 
 #[derive(serde::Deserialize)]
