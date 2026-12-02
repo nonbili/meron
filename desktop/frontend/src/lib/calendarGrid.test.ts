@@ -2,7 +2,11 @@ import { describe, expect, it } from 'bun:test'
 import {
   droppedEventStart,
   gridRange,
+  isoWeek,
   layoutDay,
+  resizedEventBounds,
+  rowWeekNumber,
+  weekGrid,
   localInstant,
   monthGrid,
   occursOn,
@@ -116,5 +120,52 @@ describe('layoutDay', () => {
       c: [660, 720, 0, 2],
       d: [780, 840, 0, 1],
     })
+  })
+})
+
+describe('isoWeek', () => {
+  it('numbers weeks from the one holding the first Thursday', () => {
+    expect(isoWeek(new Date(2026, 0, 1))).toBe(1) // Thursday
+    expect(isoWeek(new Date(2026, 11, 2))).toBe(49)
+    // 2027 begins on a Friday: its first days are week 53 of 2026.
+    expect(isoWeek(new Date(2027, 0, 1))).toBe(53)
+    expect(isoWeek(new Date(2027, 0, 4))).toBe(1)
+    // A Sunday ends its ISO week.
+    expect(isoWeek(new Date(2026, 10, 29))).toBe(48)
+  })
+
+  it('labels a row by the ISO week most of it falls in, whatever day it starts on', () => {
+    // Sunday 29 November 2026 to Saturday 5 December: week 49 from Monday on.
+    expect(rowWeekNumber(weekGrid(new Date(2026, 11, 2), 0))).toBe(49)
+    expect(rowWeekNumber(weekGrid(new Date(2026, 11, 2), 1))).toBe(49)
+    expect(rowWeekNumber(weekGrid(new Date(2026, 11, 2), 6))).toBe(49)
+  })
+})
+
+describe('resizedEventBounds', () => {
+  const day = new Date(2026, 11, 2)
+  const at = (hour: number, minute = 0) => new Date(2026, 11, 2, hour, minute).getTime() / 1000
+  const item = { start: at(9), end: at(10), all_day: false }
+
+  it('moves the dragged edge to the nearest quarter hour, keeping the other', () => {
+    expect(resizedEventBounds(item, day, 'end', 11 * 60 + 8)).toEqual({ start: at(9), end: at(11, 15) })
+    expect(resizedEventBounds(item, day, 'start', 8 * 60 + 22)).toEqual({ start: at(8, 15), end: at(10) })
+  })
+
+  it('keeps at least one step between the edges', () => {
+    expect(resizedEventBounds(item, day, 'end', 8 * 60)).toEqual({ start: at(9), end: at(9, 15) })
+    expect(resizedEventBounds(item, day, 'start', 12 * 60)).toEqual({ start: at(9, 45), end: at(10) })
+  })
+
+  it('leaves an edge where it was rather than cross midnight for the minimum length', () => {
+    const late = { start: at(23, 55), end: at(23, 59), all_day: false }
+    expect(resizedEventBounds(late, day, 'end', 24 * 60)).toEqual({ start: late.start, end: late.end })
+    const early = { start: at(0, 1), end: at(0, 5), all_day: false }
+    expect(resizedEventBounds(early, day, 'start', 0)).toEqual({ start: early.start, end: early.end })
+  })
+
+  it('stays within the day', () => {
+    expect(resizedEventBounds(item, day, 'end', 30 * 60).end).toBe(new Date(2026, 11, 3).getTime() / 1000)
+    expect(resizedEventBounds(item, day, 'start', -90).start).toBe(at(0))
   })
 })

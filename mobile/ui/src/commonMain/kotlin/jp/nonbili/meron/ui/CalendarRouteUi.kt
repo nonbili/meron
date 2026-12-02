@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -60,6 +61,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -200,6 +203,7 @@ internal fun CalendarRouteContent(
                             year = calendarYear,
                             month = calendarMonth,
                             weekStart = firstDayOfWeek(),
+                            weekNumbers = calendarWeekNumbers,
                             today = today,
                             selected = visibleDay,
                             marks = marks,
@@ -315,6 +319,7 @@ private fun MonthCard(
     year: Int,
     month: Int,
     weekStart: Int,
+    weekNumbers: Boolean,
     today: CivilDate,
     selected: CivilDate,
     marks: (CivilDate) -> List<Color>,
@@ -356,6 +361,7 @@ private fun MonthCard(
             MonthGrid(
                 days = monthGrid(index.floorDiv(12), shownMonth, weekStart),
                 month = shownMonth,
+                weekNumbers = weekNumbers,
                 today = today,
                 selected = selected,
                 marks = marks,
@@ -365,10 +371,14 @@ private fun MonthCard(
     }
 }
 
+/** The narrow column before each week that carries its number. */
+private val WeekNumberWidth = 24.dp
+
 @Composable
 private fun MonthGrid(
     days: List<CivilDate>,
     month: Int,
+    weekNumbers: Boolean,
     today: CivilDate,
     selected: CivilDate,
     marks: (CivilDate) -> List<Color>,
@@ -378,6 +388,7 @@ private fun MonthGrid(
     val muted = colors.onSurfaceVariant
     Column(Modifier.padding(horizontal = 8.dp).padding(top = 8.dp, bottom = 10.dp)) {
         Row {
+            if (weekNumbers) Spacer(Modifier.width(WeekNumberWidth))
             days.take(7).forEach { day ->
                 Text(
                     formatDate(localMidnight(day) * 1000, DateStyle.Weekday),
@@ -392,6 +403,26 @@ private fun MonthGrid(
         // month is not worth a row.
         days.chunked(7).filter { week -> week.any { it.month == month } }.forEach { week ->
             Row {
+                if (weekNumbers) {
+                    // The row's ISO week, level with its day numbers.
+                    val number = rowWeekNumber(week)
+                    val label = tr("calendar.weekNumberTitle", mapOf("number" to number))
+                    Box(
+                        modifier =
+                            Modifier
+                                .width(WeekNumberWidth)
+                                .height(50.dp)
+                                .padding(bottom = 7.dp)
+                                .semantics { contentDescription = label },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            number.toString(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = muted.copy(alpha = 0.7f),
+                        )
+                    }
+                }
                 week.forEach { day ->
                     val isSelected = day == selected
                     val isToday = day == today

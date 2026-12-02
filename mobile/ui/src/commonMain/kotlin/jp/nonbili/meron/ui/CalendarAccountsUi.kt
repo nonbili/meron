@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Numbers
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
@@ -284,6 +285,15 @@ internal fun CalendarsTasksPage(
                 )
             }
             if (calendarEnabled) {
+                item {
+                    SettingsToggleRow(
+                        icon = Icons.Filled.Numbers,
+                        title = tr("settings.calendar.weekNumbers"),
+                        hint = tr("settings.calendar.weekNumbersHint"),
+                        checked = calendarWeekNumbers,
+                        onToggle = { setCalendarWeekNumbers(!calendarWeekNumbers) },
+                    )
+                }
                 item {
                     AlertDefaultRow(
                         title = tr("settings.calendar.reminderLead"),
@@ -1449,6 +1459,12 @@ internal fun MeronMobileState.setCalendarEnabled(enabled: Boolean) {
     calendarEnabled = enabled
     saveAppBoolean(prefs, CALENDAR_ENABLED_PREF, enabled)
     if (!enabled && screen == Screen.Calendar) screen = Screen.Mail
+}
+
+/** Number the weeks in the month grid, or not. */
+internal fun MeronMobileState.setCalendarWeekNumbers(enabled: Boolean) {
+    calendarWeekNumbers = enabled
+    saveAppBoolean(prefs, CALENDAR_WEEK_NUMBERS_PREF, enabled)
 }
 
 /** Switch Tasks on or off, in the core too: task-list sync rests while it is

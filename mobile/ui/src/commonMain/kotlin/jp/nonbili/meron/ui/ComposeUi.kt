@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,6 +38,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
@@ -97,22 +100,29 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.FocusState
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -124,9 +134,13 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -140,6 +154,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.PopupProperties
@@ -240,6 +255,7 @@ import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.DrawableResource
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 private const val COMPOSE_AUTOSAVE_DELAY_MS = 3_000L
 
@@ -317,6 +333,34 @@ internal fun ComposeScreen(
     var overflowOpen by remember { mutableStateOf(false) }
     var showCcBcc by remember { mutableStateOf(cc.isNotBlank() || bcc.isNotBlank()) }
     var maxLabelWidth by remember { mutableStateOf(0.dp) }
+    val fields by rememberUpdatedState(mapOf("to" to to, "cc" to cc, "bcc" to bcc))
+    val fieldSetters by rememberUpdatedState(mapOf("to" to onToChange, "cc" to onCcChange, "bcc" to onBccChange))
+    // Cc and Bcc opened for a chip being dragged, to fold away again if it
+    // landed elsewhere.
+    var ccBccOpenedForDrag by remember { mutableStateOf(false) }
+    val recipientDrag =
+        remember {
+            RecipientDragState(
+                onMove = { chip, into ->
+                    moveRecipient(fields, chip, into)?.forEach { (field, value) -> fieldSetters[field]?.invoke(value) }
+                    if (into != "to") {
+                        // Moved there from the chip's menu, the field shows.
+                        showCcBcc = true
+                        ccBccOpenedForDrag = false
+                    }
+                },
+                onDragChanged = { dragging ->
+                    if (dragging && !showCcBcc) {
+                        showCcBcc = true
+                        ccBccOpenedForDrag = true
+                    } else if (!dragging && ccBccOpenedForDrag) {
+                        ccBccOpenedForDrag = false
+                        if (fields["cc"].isNullOrBlank() && fields["bcc"].isNullOrBlank()) showCcBcc = false
+                    }
+                },
+            )
+        }
+    var composeOrigin by remember { mutableStateOf(Offset.Zero) }
     val hasContent =
         to.isNotBlank() || cc.isNotBlank() || bcc.isNotBlank() ||
             subject.isNotBlank() || body.isNotBlank() || attachments.isNotEmpty()
@@ -444,206 +488,226 @@ internal fun ComposeScreen(
                 .background(MaterialTheme.colorScheme.background)
                 .padding(innerPadding)
                 .consumeWindowInsets(innerPadding)
-                .imePadding(),
+                .imePadding()
+                .onGloballyPositioned { composeOrigin = it.positionInRoot() },
         ) {
-            val optionalFieldsHeight = (if (sendIdentities.size > 1) 56 else 0) + (if (showCcBcc) 128 else 0)
-            val attachmentHeight = attachments.size * 64 + (if (attachments.isNotEmpty()) 16 else 0) + (if (attachments.size > 1) 48 else 0)
-            // With a folded quote the body only grows with what is typed, so the
-            // quote's dots sit right under the text rather than below an empty box.
-            val bodyMinHeight =
-                if (hasFoldedQuote) {
-                    96.dp
-                } else {
-                    max(
-                        280f,
-                        maxHeight.value - optionalFieldsHeight - attachmentHeight - 220f,
-                    ).dp
-                }
-            val bodyScrollState = rememberScrollState()
-            // The message is what the screen is for: a size up from the header fields.
-            val bodyTextStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 16.sp, lineHeight = 24.sp)
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .appScrollbar(bodyScrollState)
-                    .verticalScroll(bodyScrollState),
-            ) {
-                if (sendIdentities.size > 1) {
-                    FromIdentitySelector(
-                        identities = sendIdentities,
-                        selectedKey = selectedFromKey,
-                        onSelect = onFromChange,
-                        labelWidth = maxLabelWidth,
-                        onLabelWidthChanged = { maxLabelWidth = it },
-                    )
-                }
-                ComposeField(
-                    value = to,
-                    onChange = onToChange,
-                    label = tr("composer.fields.to"),
-                    field = "to",
-                    suggestions = if (recipientSuggestionField == "to") recipientSuggestions else emptyList(),
-                    onFocus = onRecipientFocus,
-                    onAcceptSuggestion = onAcceptRecipientSuggestion,
-                    trailingContent = {
-                        if (!showCcBcc) {
-                            Text(
-                                text = tr("composer.actions.ccBcc"),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier =
-                                    Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .clickable { showCcBcc = true }
-                                        .padding(horizontal = 8.dp, vertical = 14.dp),
-                            )
-                        } else if (cc.isBlank() && bcc.isBlank()) {
-                            // Empty Cc and Bcc rows fold away again.
-                            IconButton(onClick = { showCcBcc = false }) {
-                                Icon(
-                                    imageVector = Icons.Filled.KeyboardArrowUp,
-                                    contentDescription = tr("composer.actions.hideCcBcc"),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            CompositionLocalProvider(LocalRecipientDrag provides recipientDrag) {
+                val optionalFieldsHeight = (if (sendIdentities.size > 1) 56 else 0) + (if (showCcBcc) 128 else 0)
+                val attachmentHeight = attachments.size * 64 + (if (attachments.isNotEmpty()) 16 else 0) + (if (attachments.size > 1) 48 else 0)
+                // With a folded quote the body only grows with what is typed, so the
+                // quote's dots sit right under the text rather than below an empty box.
+                val bodyMinHeight =
+                    if (hasFoldedQuote) {
+                        96.dp
+                    } else {
+                        max(
+                            280f,
+                            maxHeight.value - optionalFieldsHeight - attachmentHeight - 220f,
+                        ).dp
+                    }
+                val bodyScrollState = rememberScrollState()
+                // The message is what the screen is for: a size up from the header fields.
+                val bodyTextStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 16.sp, lineHeight = 24.sp)
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .appScrollbar(bodyScrollState)
+                        .verticalScroll(bodyScrollState),
+                ) {
+                    if (sendIdentities.size > 1) {
+                        FromIdentitySelector(
+                            identities = sendIdentities,
+                            selectedKey = selectedFromKey,
+                            onSelect = onFromChange,
+                            labelWidth = maxLabelWidth,
+                            onLabelWidthChanged = { maxLabelWidth = it },
+                        )
+                    }
+                    ComposeField(
+                        value = to,
+                        onChange = onToChange,
+                        label = tr("composer.fields.to"),
+                        field = "to",
+                        suggestions = if (recipientSuggestionField == "to") recipientSuggestions else emptyList(),
+                        onFocus = onRecipientFocus,
+                        onAcceptSuggestion = onAcceptRecipientSuggestion,
+                        trailingContent = {
+                            if (!showCcBcc) {
+                                Text(
+                                    text = tr("composer.actions.ccBcc"),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier =
+                                        Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable { showCcBcc = true }
+                                            .padding(horizontal = 8.dp, vertical = 14.dp),
                                 )
-                            }
-                        }
-                    },
-                    labelWidth = maxLabelWidth,
-                    onLabelWidthChanged = { maxLabelWidth = it },
-                )
-                if (showCcBcc) {
-                    ComposeField(
-                        value = cc,
-                        onChange = onCcChange,
-                        label = tr("composer.fields.cc"),
-                        field = "cc",
-                        suggestions = if (recipientSuggestionField == "cc") recipientSuggestions else emptyList(),
-                        onFocus = onRecipientFocus,
-                        onAcceptSuggestion = onAcceptRecipientSuggestion,
-                        labelWidth = maxLabelWidth,
-                        onLabelWidthChanged = { maxLabelWidth = it },
-                    )
-                    ComposeField(
-                        value = bcc,
-                        onChange = onBccChange,
-                        label = tr("composer.fields.bcc"),
-                        field = "bcc",
-                        suggestions = if (recipientSuggestionField == "bcc") recipientSuggestions else emptyList(),
-                        onFocus = onRecipientFocus,
-                        onAcceptSuggestion = onAcceptRecipientSuggestion,
-                        labelWidth = maxLabelWidth,
-                        onLabelWidthChanged = { maxLabelWidth = it },
-                    )
-                }
-                ComposeField(
-                    value = subject,
-                    onChange = onSubjectChange,
-                    label = tr("composer.fields.subject"),
-                    labelWidth = maxLabelWidth,
-                    onLabelWidthChanged = { maxLabelWidth = it },
-                )
-                TextField(
-                    value = body,
-                    onValueChange = onBodyChange,
-                    placeholder = { Text(tr("composer.placeholders.message"), style = bodyTextStyle) },
-                    keyboardOptions = nativeTextKeyboardOptions,
-                    colors =
-                        TextFieldDefaults.colors(
-                            focusedContainerColor = Color.Transparent,
-                            unfocusedContainerColor = Color.Transparent,
-                            disabledContainerColor = Color.Transparent,
-                            focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent,
-                            disabledIndicatorColor = Color.Transparent,
-                        ),
-                    textStyle = bodyTextStyle,
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = bodyMinHeight)
-                            .onPreviewKeyEvent { event ->
-                                if (shouldSendFromEditor(event, sendShortcutMode)) {
-                                    onSend()
-                                    true
-                                } else {
-                                    false
+                            } else if (cc.isBlank() && bcc.isBlank()) {
+                                // Empty Cc and Bcc rows fold away again.
+                                IconButton(onClick = { showCcBcc = false }) {
+                                    Icon(
+                                        imageVector = Icons.Filled.KeyboardArrowUp,
+                                        contentDescription = tr("composer.actions.hideCcBcc"),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
-                            },
-                )
-                if (hasFoldedQuote) {
-                    FoldedQuoteChip(onExpand = onExpandQuote, onRemove = onRemoveQuote)
-                }
-                if (attachments.isNotEmpty()) {
-                    Column(
+                            }
+                        },
+                        labelWidth = maxLabelWidth,
+                        onLabelWidthChanged = { maxLabelWidth = it },
+                    )
+                    if (showCcBcc) {
+                        ComposeField(
+                            value = cc,
+                            onChange = onCcChange,
+                            label = tr("composer.fields.cc"),
+                            field = "cc",
+                            suggestions = if (recipientSuggestionField == "cc") recipientSuggestions else emptyList(),
+                            onFocus = onRecipientFocus,
+                            onAcceptSuggestion = onAcceptRecipientSuggestion,
+                            labelWidth = maxLabelWidth,
+                            onLabelWidthChanged = { maxLabelWidth = it },
+                        )
+                        ComposeField(
+                            value = bcc,
+                            onChange = onBccChange,
+                            label = tr("composer.fields.bcc"),
+                            field = "bcc",
+                            suggestions = if (recipientSuggestionField == "bcc") recipientSuggestions else emptyList(),
+                            onFocus = onRecipientFocus,
+                            onAcceptSuggestion = onAcceptRecipientSuggestion,
+                            labelWidth = maxLabelWidth,
+                            onLabelWidthChanged = { maxLabelWidth = it },
+                        )
+                    }
+                    ComposeField(
+                        value = subject,
+                        onChange = onSubjectChange,
+                        label = tr("composer.fields.subject"),
+                        labelWidth = maxLabelWidth,
+                        onLabelWidthChanged = { maxLabelWidth = it },
+                    )
+                    TextField(
+                        value = body,
+                        onValueChange = onBodyChange,
+                        placeholder = { Text(tr("composer.placeholders.message"), style = bodyTextStyle) },
+                        keyboardOptions = nativeTextKeyboardOptions,
+                        colors =
+                            TextFieldDefaults.colors(
+                                focusedContainerColor = Color.Transparent,
+                                unfocusedContainerColor = Color.Transparent,
+                                disabledContainerColor = Color.Transparent,
+                                focusedIndicatorColor = Color.Transparent,
+                                unfocusedIndicatorColor = Color.Transparent,
+                                disabledIndicatorColor = Color.Transparent,
+                            ),
+                        textStyle = bodyTextStyle,
                         modifier =
                             Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        attachments.forEach { attachment ->
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                border =
-                                    androidx.compose.foundation.BorderStroke(
-                                        0.5.dp,
-                                        MaterialTheme.colorScheme.outlineVariant,
-                                    ),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Row(
-                                    modifier = Modifier.heightIn(min = 56.dp).padding(start = 12.dp, end = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                .heightIn(min = bodyMinHeight)
+                                .onPreviewKeyEvent { event ->
+                                    if (shouldSendFromEditor(event, sendShortcutMode)) {
+                                        onSend()
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                },
+                    )
+                    if (hasFoldedQuote) {
+                        FoldedQuoteChip(onExpand = onExpandQuote, onRemove = onRemoveQuote)
+                    }
+                    if (attachments.isNotEmpty()) {
+                        Column(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            attachments.forEach { attachment ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    border =
+                                        androidx.compose.foundation.BorderStroke(
+                                            0.5.dp,
+                                            MaterialTheme.colorScheme.outlineVariant,
+                                        ),
+                                    modifier = Modifier.fillMaxWidth(),
                                 ) {
-                                    Box(
-                                        modifier =
-                                            Modifier
-                                                .size(36.dp)
-                                                .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
-                                        contentAlignment = Alignment.Center,
+                                    Row(
+                                        modifier = Modifier.heightIn(min = 56.dp).padding(start = 12.dp, end = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.AttachFile,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp),
-                                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        )
-                                    }
-                                    Column(Modifier.weight(1f)) {
-                                        Text(
-                                            text = attachment.displayName,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Text(
-                                            text = formatBytes(attachment.sizeBytes),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                        )
-                                    }
-                                    IconButton(onClick = { onRemoveAttachment(attachment) }) {
-                                        Icon(
-                                            imageVector = Icons.Filled.Close,
-                                            contentDescription = tr("composer.actions.removeAttachment"),
-                                            modifier = Modifier.size(20.dp),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
+                                        Box(
+                                            modifier =
+                                                Modifier
+                                                    .size(36.dp)
+                                                    .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.AttachFile,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp),
+                                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            )
+                                        }
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                text = attachment.displayName,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                text = formatBytes(attachment.sizeBytes),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                        IconButton(onClick = { onRemoveAttachment(attachment) }) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Close,
+                                                contentDescription = tr("composer.actions.removeAttachment"),
+                                                modifier = Modifier.size(20.dp),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
                                     }
                                 }
                             }
-                        }
-                        if (attachments.size > 1) {
-                            TextButton(
-                                onClick = onClearAttachments,
-                                modifier = Modifier.align(Alignment.Start),
-                            ) {
-                                Text(tr("mobile.compose.clearAttachments"))
+                            if (attachments.size > 1) {
+                                TextButton(
+                                    onClick = onClearAttachments,
+                                    modifier = Modifier.align(Alignment.Start),
+                                ) {
+                                    Text(tr("mobile.compose.clearAttachments"))
+                                }
                             }
                         }
+                    }
+                }
+                // The chip being dragged, under the finger where it was picked up.
+                recipientDrag.dragged?.let { chip ->
+                    val at = recipientDrag.pointer - recipientDrag.grab - composeOrigin
+                    Box(
+                        Modifier
+                            .absoluteOffset { IntOffset(at.x.roundToInt(), at.y.roundToInt()) }
+                            .graphicsLayer {
+                                scaleX = 1.05f
+                                scaleY = 1.05f
+                                shadowElevation = 6.dp.toPx()
+                                shape = RoundedCornerShape(14.dp)
+                                clip = true
+                            },
+                    ) {
+                        RecipientChipFace(recipient = chip.entry, selected = true)
                     }
                 }
             }
@@ -734,61 +798,108 @@ internal fun isBackspaceIntoChips(
     new: String,
 ): Boolean = old.startsWith(CHIP_BACKSPACE_SENTINEL) && new == old.removePrefix(CHIP_BACKSPACE_SENTINEL)
 
+/** A recipient chip as it looks: its avatar initial and name or address. */
+@Composable
+internal fun RecipientChipFace(
+    recipient: String,
+    selected: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val (name, email) = remember(recipient) { parseEmailRecipient(recipient) }
+    val displayName = if (name.isNotEmpty()) name else email
+    val initials = if (displayName.isNotEmpty()) displayName.take(1).uppercase() else "?"
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
+        border =
+            androidx.compose.foundation.BorderStroke(
+                1.dp,
+                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+            ),
+        modifier = modifier.height(28.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(start = 3.dp, end = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .size(22.dp)
+                        .background(getAvatarColor(email), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = initials,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                )
+            }
+            Text(
+                text = displayName,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
 @Composable
 internal fun RecipientChip(
     recipient: String,
     onDelete: () -> Unit,
     selected: Boolean = false,
+    /** Which chip this is, for dragging it or moving it to another field. */
+    chip: DraggedRecipient? = null,
 ) {
     val (name, email) = remember(recipient) { parseEmailRecipient(recipient) }
     val displayName = if (name.isNotEmpty()) name else email
     val initials = if (displayName.isNotEmpty()) displayName.take(1).uppercase() else "?"
     var menuExpanded by remember { mutableStateOf(false) }
     val clipboardManager = LocalClipboardManager.current
+    val drag = LocalRecipientDrag.current.takeIf { chip != null && chip.field in RECIPIENT_FIELDS }
+    val haptics = LocalHapticFeedback.current
+    var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val current by rememberUpdatedState(chip)
+    val lifted = drag != null && drag.dragged == chip
 
     Box {
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
-            border =
-                androidx.compose.foundation.BorderStroke(
-                    1.dp,
-                    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                ),
+        RecipientChipFace(
+            recipient = recipient,
+            selected = selected,
             modifier =
                 Modifier
-                    .height(28.dp)
+                    .onGloballyPositioned { coordinates = it }
+                    // Left behind faintly while it is carried elsewhere.
+                    .alpha(if (lifted) 0.35f else 1f)
                     .clip(RoundedCornerShape(14.dp))
-                    .clickable { menuExpanded = true },
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(start = 3.dp, end = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Box(
-                    modifier =
-                        Modifier
-                            .size(22.dp)
-                            .background(getAvatarColor(email), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = initials,
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
-                    )
-                }
-                Text(
-                    text = displayName,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
+                    .then(
+                        if (drag == null) {
+                            Modifier
+                        } else {
+                            // A long press picks the chip up, to drop on To, Cc or Bcc.
+                            Modifier.pointerInput(drag) {
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = { offset ->
+                                        val picked = current ?: return@detectDragGesturesAfterLongPress
+                                        val origin = coordinates?.positionInRoot() ?: Offset.Zero
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        drag.start(picked, origin + offset, offset)
+                                    },
+                                    onDragEnd = { drag.drop() },
+                                    onDragCancel = { drag.cancel() },
+                                ) { change, amount ->
+                                    change.consume()
+                                    drag.moveBy(amount)
+                                }
+                            }
+                        },
+                    ).clickable { menuExpanded = true },
+        )
 
         DropdownMenu(
             expanded = menuExpanded,
@@ -877,6 +988,34 @@ internal fun RecipientChip(
                     },
                 )
 
+                if (drag != null && chip != null) {
+                    RECIPIENT_FIELDS.filter { it != chip.field }.forEach { field ->
+                        DropdownMenuItem(
+                            text = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.DriveFileMove,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                    Text(
+                                        text = tr("composer.actions.moveRecipient", mapOf("field" to tr("composer.fields.$field"))),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                }
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                drag.onMove(chip, field)
+                            },
+                        )
+                    }
+                }
+
                 HorizontalDivider(
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                     thickness = 0.5.dp,
@@ -917,6 +1056,7 @@ internal fun RecipientChip(
 internal fun RecipientChipsInput(
     value: String,
     onChange: (String) -> Unit,
+    field: String = "",
     placeholder: String,
     keyboardOptions: KeyboardOptions,
     onFocusChanged: (FocusState) -> Unit,
@@ -979,6 +1119,7 @@ internal fun RecipientChipsInput(
         completed.forEachIndexed { index, recipient ->
             RecipientChip(
                 recipient = recipient,
+                chip = DraggedRecipient(field, index, recipient),
                 selected = lastChipSelected && index == completed.lastIndex,
                 onDelete = {
                     lastChipMarked = false
@@ -1181,16 +1322,28 @@ internal fun ComposeField(
     onLabelWidthChanged: (Dp) -> Unit = {},
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    val isRecipientField = field == "to" || field == "cc" || field == "bcc"
+    val isRecipientField = field in RECIPIENT_FIELDS
     val density = LocalDensity.current
     val focusRequester = remember { FocusRequester() }
+    val drag = LocalRecipientDrag.current.takeIf { isRecipientField }
+    // Where a dragged chip can land: a field gone (Cc and Bcc folding away)
+    // is no longer one.
+    if (drag != null) {
+        DisposableEffect(drag, field) { onDispose { drag.fieldBounds.remove(field) } }
+    }
+    val dropHere = drag != null && drag.target == field
 
-    Column(modifier) {
+    Column(
+        modifier.then(
+            if (drag == null) Modifier else Modifier.onGloballyPositioned { drag.fieldBounds[field] = it.boundsInRoot() },
+        ),
+    ) {
         Row(
             modifier =
                 Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
+                    .then(if (dropHere) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)) else Modifier)
                     // A tap anywhere on the row, its label included, lands in the field.
                     .pointerInput(Unit) { detectTapGestures { focusRequester.requestFocus() } }
                     .padding(start = 16.dp, end = 8.dp),
@@ -1218,6 +1371,7 @@ internal fun ComposeField(
                     RecipientChipsInput(
                         value = value,
                         onChange = onChange,
+                        field = field,
                         placeholder = placeholder,
                         keyboardOptions = nativeTextKeyboardOptions,
                         onFocusChanged = {

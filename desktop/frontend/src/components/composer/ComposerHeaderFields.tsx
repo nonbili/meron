@@ -1,14 +1,50 @@
 import { useValue } from '@legendapp/state/react'
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from '../../lib/i18n'
 import { accounts$, isSendableAccount, accountIdentities } from '../../states/accounts'
 import { settings$ } from '../../states/settings'
 import type { ComposeDraft } from '../../types'
-import { RecipientInput } from './RecipientInput'
+import { joinRecipients, settledRecipients, splitRecipients } from '../../lib/recipientInput'
+import { RecipientInput, type RecipientDrag } from './RecipientInput'
+
+type RecipientField = 'to' | 'cc' | 'bcc'
+
+/** The three fields after a chip moved from one to another (or within one)
+ * to land before chip `at` of `field`; null when the chip is no longer where
+ * the drag found it. The `focused` field's token is being typed, so it stays
+ * text even when it reads as a whole address, as that field shows it. */
+export function moveRecipient(
+  fields: Record<RecipientField, string>,
+  from: { field: RecipientField; index: number; entry: string },
+  field: RecipientField,
+  at: number,
+  focused: RecipientField | null = null,
+): Partial<Record<RecipientField, string>> | null {
+  const chips = (name: RecipientField) =>
+    name === focused ? splitRecipients(fields[name]) : settledRecipients(fields[name])
+  const lists = { to: chips('to'), cc: chips('cc'), bcc: chips('bcc') }
+  const source = lists[from.field]
+  if (source.entries[from.index] !== from.entry) return null
+  if (from.field === field && (at === from.index || at === from.index + 1)) return null
+  source.entries.splice(from.index, 1)
+  const target = lists[field]
+  // Within one field, the chips after the moved one have moved up by one.
+  const index = from.field === field && at > from.index ? at - 1 : at
+  target.entries.splice(Math.min(index, target.entries.length), 0, from.entry)
+  const changed: Partial<Record<RecipientField, string>> = {
+    [from.field]: joinRecipients(source.entries, source.tail),
+  }
+  changed[field] = joinRecipients(target.entries, target.tail)
+  return changed
+}
 
 const fieldClass = 'flex-1 bg-transparent text-[0.8125rem] text-primary placeholder-secondary outline-none'
 
 const labelClass = 'w-12 shrink-0 text-[0.6875rem] font-bold text-secondary'
+// A recipient row's chips can wrap onto more lines: its label and button
+// stay level with the first, a chip's height.
+const recipientRowClass = 'flex items-start gap-2 border-b border-border/60 py-1.5'
+const recipientLabelClass = `${labelClass} leading-5.5`
 
 // The From/To/Cc/Bcc/Subject header block of the composer.
 export function ComposerHeaderFields({
@@ -25,8 +61,50 @@ export function ComposerHeaderFields({
   const { t } = useTranslation()
   const toRef = useRef<HTMLInputElement>(null)
   const ccRef = useRef<HTMLInputElement>(null)
+  const bccRef = useRef<HTMLInputElement>(null)
   const ccBccRef = useRef<HTMLDivElement>(null)
   const subjectRef = useRef<HTMLInputElement>(null)
+  // The latest draft, for a drag that ends after renders have moved on.
+  const draftRef = useRef(draft)
+  draftRef.current = draft
+  // Cc and Bcc opened for a chip being dragged, to fold away again if it
+  // landed elsewhere.
+  const revealedForDrag = useRef(false)
+  // Unique across windows too: each composer window is its own webview.
+  // (randomUUID needs a secure context, which Linux's wails:// is not.)
+  const [composerId] = useState(() => `composer-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+  const recipientDrag = (field: RecipientField) => ({
+    source: composerId,
+    field,
+    onMove: (from: RecipientDrag, at: number) => {
+      const current = draftRef.current
+      const active = toRef.current?.ownerDocument.activeElement
+      const focused =
+        active === toRef.current ? 'to' : active === ccRef.current ? 'cc' : active === bccRef.current ? 'bcc' : null
+      const changed = moveRecipient(
+        { to: current.to, cc: current.cc, bcc: current.bcc },
+        { field: from.field as RecipientField, index: from.index, entry: from.entry },
+        field,
+        at,
+        focused,
+      )
+      if (changed) update(changed)
+    },
+    onStart: () => {
+      if (draftRef.current.showCcBcc) return
+      revealedForDrag.current = true
+      // After the drag has begun: changing the page as it starts can cancel it.
+      setTimeout(() => update({ showCcBcc: true }))
+    },
+    onEnd: () => {
+      if (!revealedForDrag.current) return
+      revealedForDrag.current = false
+      setTimeout(() => {
+        const current = draftRef.current
+        if (!current.cc.trim() && !current.bcc.trim()) update({ showCcBcc: false })
+      })
+    },
+  })
   const accounts = useValue(accounts$)
   const spellCheck = useValue(settings$.spellCheck)
   const sendable = accounts.filter(isSendableAccount)
@@ -61,8 +139,8 @@ export function ComposerHeaderFields({
         </div>
       )}
 
-      <div className="flex items-center gap-2 border-b border-border/60 py-1.5">
-        <span className={labelClass}>{t('composer.fields.to')}</span>
+      <div className={recipientRowClass}>
+        <span className={recipientLabelClass}>{t('composer.fields.to')}</span>
         <RecipientInput
           inputRef={toRef}
           autoFocus={focusTo}
@@ -71,6 +149,8 @@ export function ComposerHeaderFields({
           onChange={(to) => update({ to })}
           accountId={draft.accountId}
           placeholder={t('composer.placeholders.recipient')}
+          chips
+          drag={recipientDrag('to')}
         />
         <button
           onClick={() => {
@@ -80,7 +160,7 @@ export function ComposerHeaderFields({
             if (draft.showCcBcc && active && ccBccRef.current?.contains(active)) toRef.current?.focus()
             update({ showCcBcc: !draft.showCcBcc })
           }}
-          className="shrink-0 text-[0.6875rem] font-semibold text-accent hover:underline cursor-pointer"
+          className="shrink-0 text-[0.6875rem] leading-5.5 font-semibold text-accent hover:underline cursor-pointer"
         >
           {draft.showCcBcc ? t('composer.actions.hideCcBcc') : t('composer.actions.ccBcc')}
         </button>
@@ -88,22 +168,27 @@ export function ComposerHeaderFields({
 
       {draft.showCcBcc && (
         <div ref={ccBccRef}>
-          <div className="flex items-center gap-2 border-b border-border/60 py-1.5">
-            <span className={labelClass}>{t('composer.fields.cc')}</span>
+          <div className={recipientRowClass}>
+            <span className={recipientLabelClass}>{t('composer.fields.cc')}</span>
             <RecipientInput
               inputRef={ccRef}
               value={draft.cc}
               onChange={(cc) => update({ cc })}
               accountId={draft.accountId}
+              chips
+              drag={recipientDrag('cc')}
               placeholder={t('composer.placeholders.commaSeparated')}
             />
           </div>
-          <div className="flex items-center gap-2 border-b border-border/60 py-1.5">
-            <span className={labelClass}>{t('composer.fields.bcc')}</span>
+          <div className={recipientRowClass}>
+            <span className={recipientLabelClass}>{t('composer.fields.bcc')}</span>
             <RecipientInput
+              inputRef={bccRef}
               value={draft.bcc}
               onChange={(bcc) => update({ bcc })}
               accountId={draft.accountId}
+              chips
+              drag={recipientDrag('bcc')}
               placeholder={t('composer.placeholders.commaSeparated')}
             />
           </div>

@@ -928,6 +928,8 @@ pub fn events_payload(conn: &Connection, from: i64, to: i64, include_tasks: bool
             if event.recurring {
                 // What changing or removing this occurrence alone names it by.
                 item["occurrence"] = json!(occurrence.recurrence_id);
+                // Changed on its own, as a later change to it must know.
+                item["occurrence_changed"] = json!(occurrence.overridden);
             }
             if let Some(response) = occurrence.response {
                 item["response"] = json!(response);

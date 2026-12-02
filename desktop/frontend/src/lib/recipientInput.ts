@@ -1,6 +1,6 @@
 // Composer input is more permissive than an RFC header. Keep this scanner in
 // sync with mobile's recipientSeparatorIndices and SMTP's parse_addrs.
-function isBareEmail(value: string): boolean {
+export function isBareEmail(value: string): boolean {
   return /^[^\s<>@,;"\\]+@[^\s<>@,;"\\]+$/.test(value)
 }
 
@@ -43,24 +43,61 @@ export function recipientSeparatorIndices(value: string): number[] {
   return indices
 }
 
-/** Normalize separators without dropping unrecognized text or the active tail. */
-export function normalizeRecipientInput(value: string): string {
-  const indices = recipientSeparatorIndices(value)
-  if (!indices.length) return value
+/** A field's finished entries, trimmed, and the token still being typed
+ * after the last separator (leading space dropped). */
+export function splitRecipients(value: string): { entries: string[]; tail: string } {
   const entries: string[] = []
   let start = 0
-  for (const index of indices) {
+  for (const index of recipientSeparatorIndices(value)) {
     const entry = value.slice(start, index).trim()
     if (entry) entries.push(entry)
     start = index + 1
   }
-  const tail = value.slice(start).trimStart()
-  // Keep hard cell boundaries if a malformed entry would swallow a comma on
-  // the next parse. Tabs survive a single-line input, unlike CR/LF.
-  if (entries.some((entry) => !recipientSeparatorIndices(`${entry},`).includes(entry.length))) {
-    return [...entries, tail].join('\t')
+  return { entries, tail: value.slice(start).trimStart() }
+}
+
+/** Entries and a tail back into a field's text, the way
+ * [normalizeRecipientInput] writes it: `a, b, tail`, or tab-separated when an
+ * entry would swallow a comma on the next parse. */
+export function joinRecipients(entries: string[], tail = ''): string {
+  if (!entries.length) return tail
+  const hard = entries.some((entry) => !recipientSeparatorIndices(`${entry},`).includes(entry.length))
+  return hard ? [...entries, tail].join('\t') : `${entries.join(', ')}, ${tail}`
+}
+
+/** Whether a token reads as a whole recipient, nothing more to type: a bare
+ * address or one in angle brackets after a name. */
+export function isCompleteRecipient(value: string): boolean {
+  const token = value.trim()
+  return isBareEmail(token) || /<[^\s<>@,;"\\]+@[^\s<>@,;"\\]+>$/.test(token)
+}
+
+/** A field as its chips show it at rest: a complete address left without a
+ * separator after it (as a reply fills To) counts as an entry. */
+export function settledRecipients(value: string): { entries: string[]; tail: string } {
+  const { entries, tail } = splitRecipients(value)
+  return isCompleteRecipient(tail) ? { entries: [...entries, tail.trim()], tail: '' } : { entries, tail }
+}
+
+/** The display name and address of one entry: `"Lee, Ann" <ann@x>` gives
+ * `Lee, Ann` and `ann@x`; a bare address has no name. */
+export function parseRecipient(entry: string): { name: string; addr: string } {
+  const match = /^(.*?)<([^<>]*)>\s*$/.exec(entry.trim())
+  if (!match) return { name: '', addr: entry.trim() }
+  let name = match[1].trim()
+  if (name.startsWith('"') && name.endsWith('"') && name.length >= 2) {
+    name = name.slice(1, -1).replace(/\\(.)/g, '$1')
   }
-  return entries.length ? `${entries.join(', ')}, ${tail}` : tail
+  return { name: name.trim(), addr: match[2].trim() }
+}
+
+/** Normalize separators without dropping unrecognized text or the active tail. */
+export function normalizeRecipientInput(value: string): string {
+  if (!recipientSeparatorIndices(value).length) return value
+  // Hard cell boundaries (tabs) are kept if a malformed entry would swallow a
+  // comma on the next parse. Tabs survive a single-line input, unlike CR/LF.
+  const { entries, tail } = splitRecipients(value)
+  return joinRecipients(entries, tail)
 }
 
 export function pasteRecipientInput(

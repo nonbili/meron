@@ -79,6 +79,8 @@ export type CalendarItem = {
   /** A repeating event's occurrence: when its rule puts it, before any
    * change made to it alone. What changing or deleting only it names it by. */
   occurrence?: number
+  /** This occurrence alone has been moved or resized away from its series. */
+  occurrence_changed?: boolean
 }
 
 /** What the event editor sends, and what it was opened on. */
@@ -461,15 +463,15 @@ export async function askOccurrenceScope(
 }
 
 /** Give one occurrence of a repeating event its own times (see
- * [askOccurrenceScope]). */
-export async function rescheduleOccurrence(item: CalendarItem, start: number) {
-  if (start === item.start || item.occurrence === undefined) return
+ * [askOccurrenceScope]); `end` defaults to keeping its length. */
+export async function rescheduleOccurrence(item: CalendarItem, start: number, end = start + (item.end - item.start)) {
+  if ((start === item.start && end === item.end) || item.occurrence === undefined) return
   await updateEvent(item.id, {
     title: item.title,
     notes: item.notes,
     location: item.location,
     start,
-    end: start + (item.end - item.start),
+    end,
     all_day: item.all_day,
     repeat: item.repeat,
     alerts: item.alerts ?? null,
@@ -477,8 +479,10 @@ export async function rescheduleOccurrence(item: CalendarItem, start: number) {
   })
 }
 
-export async function rescheduleEvent(item: CalendarItem, start: number) {
-  if (start === item.start || !canRescheduleEvent(item, calendar$.calendars.peek())) return
+/** Move an event, or with `end` also change its length (a series: every
+ * occurrence alike). */
+export async function rescheduleEvent(item: CalendarItem, start: number, end = start + (item.end - item.start)) {
+  if ((start === item.start && end === item.end) || !canRescheduleEvent(item, calendar$.calendars.peek())) return
   const original: EventInput = {
     title: item.title,
     notes: item.notes,
@@ -493,7 +497,7 @@ export async function rescheduleEvent(item: CalendarItem, start: number) {
   await updateEvent(item.id, {
     ...original,
     start,
-    end: start + (item.end - item.start),
+    end,
     original,
     repeat_as_shown: false,
   })

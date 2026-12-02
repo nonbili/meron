@@ -303,6 +303,10 @@ internal fun MeronMobileState.applyHydratedSettings(changed: Map<String, Any>) {
                 if (!calendarEnabled && screen == Screen.Calendar) screen = Screen.Mail
             }
 
+            settingKeyFor(CALENDAR_WEEK_NUMBERS_PREF) -> {
+                calendarWeekNumbers = loadAppBoolean(prefs, CALENDAR_WEEK_NUMBERS_PREF, false)
+            }
+
             settingKeyFor(SHOW_SENDER_IMAGES_PREF) -> {
                 showSenderImages = loadAppBoolean(prefs, SHOW_SENDER_IMAGES_PREF, false)
             }

@@ -1,6 +1,6 @@
 import { useValue } from '@legendapp/state/react'
 import { CalendarDays, Check, ChevronLeft, ChevronRight, Minimize2, Plus, Repeat, Settings2, X } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import {
   dateValue,
   droppedEventStart,
@@ -8,6 +8,8 @@ import {
   layoutDay,
   monthGrid,
   occursOn,
+  resizedEventBounds,
+  rowWeekNumber,
   sameDay,
   sameMonth,
   weekGrid,
@@ -60,6 +62,7 @@ export function CalendarView() {
   const month = new Date(useValue(calendar$.month))
   const selected = new Date(useValue(calendar$.day))
   const items = useVisibleItems()
+  const weekNumbers = useValue(settings$.calendarWeekNumbers)
   const editor = useValue(calendar$.editor)
   const view = useValue(calendar$.view)
   const drag = useRef<{ item: CalendarItem; day: Date } | null>(null)
@@ -129,38 +132,54 @@ export function CalendarView() {
         event.preventDefault()
         const { item, day: from } = drag.current
         endDrag()
-        const start = droppedEventStart(item, from, day, hour)
-        if (start === item.start || pending.current.has(item.id)) return
-        pending.current.add(item.id)
-        try {
-          // A date already moved on its own is dragged as itself: moving the
-          // series from it would leave it behind.
-          if (hasOwnOccurrences(item) && item.start !== item.occurrence) {
-            await rescheduleOccurrence(item, start)
-            return
-          }
-          if (hasOwnOccurrences(item)) {
-            const scope = await askOccurrenceScope(item, 'move')
-            if (scope === 'occurrence') await rescheduleOccurrence(item, start)
-            else if (scope === 'series') await rescheduleEvent(item, start)
-            return
-          }
-          if (
-            item.recurring &&
-            !(await confirmAction({
-              title: t('calendar.moveSeries', { defaultValue: 'Move recurring series' }),
-              message: t('calendar.moveSeriesConfirm', {
-                defaultValue: 'Move every occurrence in this recurring series?',
-              }),
-              confirmLabel: t('buttons.move', { defaultValue: 'Move' }),
-            }))
-          )
-            return
-          await rescheduleEvent(item, start)
-        } finally {
-          pending.current.delete(item.id)
-        }
+        await reschedule(item, droppedEventStart(item, from, day, hour), 'move')
       },
+    }
+  }
+
+  /** Give `item` new bounds, the way the user asked: by dragging it whole
+   * (`move`) or by one of its edges (`resize`). `end` defaults to keeping the
+   * event as long as it was. */
+  const reschedule = async (item: CalendarItem, start: number, action: 'move' | 'resize', end?: number) => {
+    const length = item.end - item.start
+    const nextEnd = end ?? start + length
+    if ((start === item.start && nextEnd === item.end) || pending.current.has(item.id)) return
+    pending.current.add(item.id)
+    try {
+      // A date already moved on its own is dragged as itself: moving the
+      // series from it would leave it behind.
+      if (hasOwnOccurrences(item) && (item.occurrence_changed ?? item.start !== item.occurrence)) {
+        await rescheduleOccurrence(item, start, nextEnd)
+        return
+      }
+      if (hasOwnOccurrences(item)) {
+        const scope = await askOccurrenceScope(item, action === 'move' ? 'move' : 'change')
+        if (scope === 'occurrence') await rescheduleOccurrence(item, start, nextEnd)
+        else if (scope === 'series') await rescheduleEvent(item, start, nextEnd)
+        return
+      }
+      if (
+        item.recurring &&
+        !(await confirmAction(
+          action === 'move'
+            ? {
+                title: t('calendar.moveSeries', { defaultValue: 'Move recurring series' }),
+                message: t('calendar.moveSeriesConfirm', {
+                  defaultValue: 'Move every occurrence in this recurring series?',
+                }),
+                confirmLabel: t('buttons.move', { defaultValue: 'Move' }),
+              }
+            : {
+                title: t('calendar.resizeSeries'),
+                message: t('calendar.resizeSeriesConfirm'),
+                confirmLabel: t('buttons.save'),
+              },
+        ))
+      )
+        return
+      await rescheduleEvent(item, start, nextEnd)
+    } finally {
+      pending.current.delete(item.id)
     }
   }
 
@@ -269,10 +288,18 @@ export function CalendarView() {
             dropProps={dropProps}
             dropTarget={dropTarget}
             dragging={dragging}
+            weekNumbers={weekNumbers}
+            onResize={(item, start, end) => reschedule(item, start, 'resize', end)}
           />
         ) : (
           <div className="flex min-w-0 flex-1 flex-col">
-            <div className="grid shrink-0 grid-cols-7 border-b border-border/50 text-[0.6875rem] font-semibold text-secondary">
+            <div
+              className={clsx(
+                'grid shrink-0 border-b border-border/50 text-[0.6875rem] font-semibold text-secondary',
+                weekNumbers ? MONTH_COLUMNS_NUMBERED : 'grid-cols-7',
+              )}
+            >
+              {weekNumbers && <div />}
               {weekdays.map((weekday, index) => (
                 <div key={index} className="px-2 py-1.5 text-right">
                   {weekday}
@@ -280,15 +307,22 @@ export function CalendarView() {
               ))}
             </div>
 
-            <div className="grid min-h-0 flex-1 grid-cols-7 grid-rows-6">
-              {days.map((day) => {
+            <div
+              className={clsx('grid min-h-0 flex-1 grid-rows-6', weekNumbers ? MONTH_COLUMNS_NUMBERED : 'grid-cols-7')}
+            >
+              {days.flatMap((day, index) => {
+                const row =
+                  index % 7 === 0 && weekNumbers
+                    ? [<WeekNumberCell key={`w${index}`} row={days.slice(index, index + 7)} />]
+                    : []
                 const dayItems = items.filter((item) => occursOn(item, day))
                 const expanded = expandedDay === day.getTime()
                 const shown = expanded ? dayItems : dayItems.slice(0, VISIBLE_PER_DAY)
                 const hidden = dayItems.length - shown.length
                 const isToday = sameDay(day, today)
                 const isSelected = sameDay(day, selected)
-                return (
+                return [
+                  ...row,
                   <div
                     key={day.getTime()}
                     {...dropProps(day)}
@@ -339,8 +373,8 @@ export function CalendarView() {
                         </button>
                       )}
                     </div>
-                  </div>
-                )
+                  </div>,
+                ]
               })}
             </div>
           </div>
@@ -353,6 +387,22 @@ export function CalendarView() {
 }
 
 const WEEK_COLUMNS = 'grid grid-cols-[3.5rem_repeat(7,minmax(0,1fr))]'
+/** The month grid with a narrow leading column for week numbers. */
+const MONTH_COLUMNS_NUMBERED = 'grid-cols-[1.75rem_repeat(7,minmax(0,1fr))]'
+
+/** A month row's ISO week number, in the column before its days. */
+function WeekNumberCell({ row }: { row: Date[] }) {
+  const { t } = useTranslation()
+  const week = rowWeekNumber(row)
+  return (
+    <div
+      className="border-b border-r border-border/40 pt-1.5 text-center text-[0.625rem] font-semibold tabular-nums text-secondary/70"
+      title={t('calendar.weekNumberTitle', { number: week })}
+    >
+      {week}
+    </div>
+  )
+}
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour)
 /** An hour row's height in rem (h-9), which timed events are drawn against. */
 const HOUR_REM = 2.25
@@ -365,6 +415,8 @@ function CalendarWeekGrid({
   dropProps,
   dropTarget,
   dragging,
+  weekNumbers,
+  onResize,
 }: {
   days: Date[]
   today: Date
@@ -375,8 +427,17 @@ function CalendarWeekGrid({
   /** An event is being dragged: the events let the hour slots under them
    * take the drop. */
   dragging: boolean
+  /** Label the week with its ISO week number. */
+  weekNumbers: boolean
+  /** An event's edge was dragged to new bounds; resolves once saved (or not). */
+  onResize: (item: CalendarItem, start: number, end: number) => Promise<void>
 }) {
   const { t } = useTranslation()
+  const calendars = useValue(calendar$.calendars)
+  // The bounds an event is drawn at while its edge is dragged, and until
+  // what was dropped is saved, so it does not spring back meanwhile.
+  const [resize, setResize] = useState<{ key: string; start: number; end: number } | null>(null)
+  const resizing = useRef(false)
   const heading = useRef<HTMLDivElement>(null)
   const morning = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -385,7 +446,69 @@ function CalendarWeekGrid({
     if (row && scroller) scroller.scrollTop = row.offsetTop - (heading.current?.offsetHeight ?? 0)
   }, [])
 
-  const columns = days.map((day) => ({ day, items: items.filter((item) => occursOn(item, day)) }))
+  const drawn = resize
+    ? items.map((item) => (item.key === resize.key ? { ...item, start: resize.start, end: resize.end } : item))
+    : items
+  const columns = days.map((day) => ({ day, items: drawn.filter((item) => occursOn(item, day)) }))
+
+  const beginResize = (
+    event: ReactPointerEvent<HTMLDivElement>,
+    item: CalendarItem,
+    day: Date,
+    edge: 'start' | 'end',
+  ) => {
+    if (event.button !== 0 || resizing.current) return
+    const column = event.currentTarget.closest<HTMLElement>('[data-week-day]')
+    if (!column) return
+    event.preventDefault()
+    event.stopPropagation()
+    // The day's column holds the capture: the handle itself can go while the
+    // preview redraws (an overnight event's second day, resized to midnight).
+    column.setPointerCapture(event.pointerId)
+    resizing.current = true
+    const original = items.find((candidate) => candidate.key === item.key) ?? item
+    // The edge moves as far as the pointer does from where it took hold,
+    // from the event's real time: a short event is drawn taller than it is.
+    // Measured within the column, so scrolling the grid meanwhile counts.
+    const startY = event.clientY - column.getBoundingClientRect().top
+    // In clock minutes, as the grid draws them (a DST day still has 24 rows).
+    const edgeAt = new Date((edge === 'start' ? original.start : Math.max(original.end, original.start)) * 1000)
+    const edgeMinute = sameDay(edgeAt, day) ? edgeAt.getHours() * 60 + edgeAt.getMinutes() : edgeAt < day ? 0 : 24 * 60
+    let bounds = { start: original.start, end: original.end }
+    const move = (moved: PointerEvent) => {
+      if (moved.pointerId !== event.pointerId) return
+      // Read each time: the grid may have scrolled under the pointer.
+      const rect = column.getBoundingClientRect()
+      const minute = edgeMinute + ((moved.clientY - rect.top - startY) / rect.height) * 24 * 60
+      bounds = resizedEventBounds(original, day, edge, minute)
+      setResize({ key: original.key, ...bounds })
+    }
+    let done = false
+    const finish = async (ended: PointerEvent) => {
+      if (done || ended.pointerId !== event.pointerId) return
+      done = true
+      column.removeEventListener('pointermove', move)
+      column.removeEventListener('pointerup', finish)
+      column.removeEventListener('pointercancel', finish)
+      column.removeEventListener('lostpointercapture', finish)
+      if (column.hasPointerCapture(event.pointerId)) column.releasePointerCapture(event.pointerId)
+      resizing.current = false
+      const changed = bounds.start !== original.start || bounds.end !== original.end
+      if (ended.type === 'pointerup' && changed) {
+        try {
+          await onResize(original, bounds.start, bounds.end)
+        } finally {
+          setResize((current) => (current?.key === original.key ? null : current))
+        }
+      } else {
+        setResize((current) => (current?.key === original.key ? null : current))
+      }
+    }
+    column.addEventListener('pointermove', move)
+    column.addEventListener('pointerup', finish)
+    column.addEventListener('pointercancel', finish)
+    column.addEventListener('lostpointercapture', finish)
+  }
   const dateLabel = new Intl.DateTimeFormat([], { weekday: 'short', day: 'numeric' })
   const timeLabel = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit', hour12: false })
   const dropRing = (day: Date, hour?: number) =>
@@ -404,7 +527,12 @@ function CalendarWeekGrid({
     <div data-week-scroller className="relative min-h-0 min-w-0 flex-1 overflow-auto">
       <div ref={heading} className="sticky top-0 z-20 bg-chats">
         <div className={WEEK_COLUMNS}>
-          <div className="border-b border-border/40" />
+          <div
+            className="border-b border-border/40 px-1 py-1.5 text-center text-[0.6875rem] font-semibold tabular-nums text-secondary"
+            title={weekNumbers ? t('calendar.weekNumberTitle', { number: rowWeekNumber(days) }) : undefined}
+          >
+            {weekNumbers && t('calendar.weekNumber', { number: rowWeekNumber(days) })}
+          </div>
           {days.map((day) => (
             <div
               key={day.getTime()}
@@ -465,20 +593,51 @@ function CalendarWeekGrid({
                 {...dropProps(day, hour)}
               />
             ))}
-            {layoutDay(items, day).map(({ item, top, bottom, column, columns }) => (
-              <div
-                key={item.key}
-                className={clsx('absolute z-10 flex p-px', dragging && 'pointer-events-none')}
-                style={{
-                  top: `${(top / 60) * HOUR_REM}rem`,
-                  height: `${((bottom - top) / 60) * HOUR_REM}rem`,
-                  left: `${(column / columns) * 100}%`,
-                  width: `${100 / columns}%`,
-                }}
-              >
-                {renderChip(item, day, true)}
-              </div>
-            ))}
+            {layoutDay(items, day).map(({ item, top, bottom, column, columns }) => {
+              const resizable = canRescheduleEvent(item, calendars)
+              const nextDay = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1).getTime() / 1000
+              // Only an edge that falls on this day can be dragged here.
+              const handles = resizable
+                ? ([
+                    sameDay(new Date(item.start * 1000), day) && 'start',
+                    item.end >= item.start && item.end <= nextDay && 'end',
+                  ].filter(Boolean) as ('start' | 'end')[])
+                : []
+              const active = resize?.key === item.key
+              return (
+                <div
+                  key={item.key}
+                  className={clsx(
+                    'group/event absolute flex p-px',
+                    active ? 'z-20' : 'z-10',
+                    dragging && 'pointer-events-none',
+                  )}
+                  style={{
+                    top: `${(top / 60) * HOUR_REM}rem`,
+                    height: `${((bottom - top) / 60) * HOUR_REM}rem`,
+                    left: `${(column / columns) * 100}%`,
+                    width: `${100 / columns}%`,
+                  }}
+                >
+                  {renderChip(item, day, true)}
+                  {handles.map((edge) => (
+                    <div
+                      key={edge}
+                      role="separator"
+                      aria-orientation="horizontal"
+                      aria-label={edge === 'start' ? t('calendar.resizeStart') : t('calendar.resizeEnd')}
+                      className={clsx(
+                        'absolute inset-x-1 h-1.5 cursor-ns-resize touch-none rounded-full',
+                        edge === 'start' ? 'top-0' : 'bottom-0',
+                        active ? 'bg-accent/60' : 'group-hover/event:bg-accent/40',
+                      )}
+                      onPointerDown={(event) => beginResize(event, item, day, edge)}
+                      onClick={(event) => event.stopPropagation()}
+                    />
+                  ))}
+                </div>
+              )
+            })}
           </div>
         ))}
       </div>

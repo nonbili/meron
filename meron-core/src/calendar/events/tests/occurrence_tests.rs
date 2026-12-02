@@ -1095,6 +1095,8 @@ fn one_occurrence_of_a_series_made_here_changes_on_its_own() {
     assert_eq!(all[1]["notes"], "Demo day");
     // Still named by when the rule puts it, so it can be changed again.
     assert_eq!(all[1]["occurrence"], rid);
+    assert_eq!(all[1]["occurrence_changed"], true);
+    assert_eq!(all[0]["occurrence_changed"], false);
     assert_eq!(all[2]["title"], "Standup");
     assert!(
         !all.iter().any(|item| item["start"] == rid),

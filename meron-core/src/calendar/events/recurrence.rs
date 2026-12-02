@@ -32,6 +32,8 @@ pub(super) struct Occurrence {
     /// When the series' own rule puts it, before any override moved it: the
     /// RECURRENCE-ID one occurrence is changed or removed by on its own.
     pub(super) recurrence_id: i64,
+    /// Changed on its own: it comes from an override VEVENT.
+    pub(super) overridden: bool,
     /// The user's answer about this occurrence alone, when it differs from
     /// the event's (see [`OCCURRENCE_RESPONSE`]).
     pub(super) response: Option<String>,
@@ -112,6 +114,7 @@ pub(super) fn occurrences(
                 location: None,
                 notes: None,
                 recurrence_id: event.start_at,
+                overridden: false,
                 response: None,
             })
             .into_iter()
@@ -272,6 +275,7 @@ pub(super) fn occurrences(
                 location: own(ICalendarProperty::Location),
                 notes: own(ICalendarProperty::Description),
                 recurrence_id: original,
+                overridden: rid.is_some(),
                 response: own(ICalendarProperty::Other(OCCURRENCE_RESPONSE.to_string())),
             })
         })

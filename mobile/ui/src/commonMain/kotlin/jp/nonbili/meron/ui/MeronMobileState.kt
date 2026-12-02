@@ -411,6 +411,7 @@ internal class MeronMobileState(
     var showUnifiedInboxNav by mutableStateOf(loadAppBoolean(prefs, SHOW_UNIFIED_INBOX_PREF, true))
     var tasksEnabled by mutableStateOf(loadAppBoolean(prefs, TASKS_ENABLED_PREF, false))
     var calendarEnabled by mutableStateOf(loadAppBoolean(prefs, CALENDAR_ENABLED_PREF, false))
+    var calendarWeekNumbers by mutableStateOf(loadAppBoolean(prefs, CALENDAR_WEEK_NUMBERS_PREF, false))
 
     /** The calendar screen's month (1-12) and what is in it; empty until opened. */
     var calendarYear by mutableStateOf(localDateParts(currentTimeMillis()).year)

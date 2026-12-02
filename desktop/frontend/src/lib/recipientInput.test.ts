@@ -1,5 +1,13 @@
 import { expect, it } from 'bun:test'
-import { normalizeRecipientInput, pasteRecipientInput } from './recipientInput'
+import {
+  isCompleteRecipient,
+  joinRecipients,
+  normalizeRecipientInput,
+  parseRecipient,
+  pasteRecipientInput,
+  settledRecipients,
+  splitRecipients,
+} from './recipientInput'
 
 it('normalizes Excel rows, columns, rectangles, and mixed separators', () => {
   for (const separator of [',', '; ', '\t', '\r\n', ' ', '  ', '\t\r\n']) {
@@ -30,4 +38,31 @@ it('maps the paste caret through separator changes caused by malformed suffixes'
   const result = pasteRecipientInput('a@x.com\t"Bob <b@y.com\tc@z.com', 0, 0, 'd@d.com\te@e.com\t')
   expect(result.value).toBe('d@d.com\te@e.com\ta@x.com\t"Bob <b@y.com\tc@z.com')
   expect(result.caret).toBe('d@d.com\te@e.com\t'.length)
+})
+
+it('splits a field into its entries and the token being typed, and back', () => {
+  const value = '"Lee, Ann" <ann@x.com>, b@y.com, ca'
+  expect(splitRecipients(value)).toEqual({ entries: ['"Lee, Ann" <ann@x.com>', 'b@y.com'], tail: 'ca' })
+  expect(joinRecipients(['"Lee, Ann" <ann@x.com>', 'b@y.com'], 'ca')).toBe(value)
+  expect(joinRecipients([], 'ca')).toBe('ca')
+  expect(joinRecipients(['a@x.com'])).toBe('a@x.com, ')
+  // An entry that would swallow a comma keeps a hard boundary.
+  expect(joinRecipients(['"unfinished', 'b@y.com'])).toBe('"unfinished\tb@y.com\t')
+})
+
+it('reads a complete address left unseparated as an entry at rest', () => {
+  expect(isCompleteRecipient('bob@x.com')).toBe(true)
+  expect(isCompleteRecipient('Bob <bob@x.com>')).toBe(true)
+  expect(isCompleteRecipient('bob@x')).toBe(true)
+  expect(isCompleteRecipient('bob')).toBe(false)
+  expect(isCompleteRecipient('Bob <bob@x')).toBe(false)
+  expect(settledRecipients('a@x.com, Bob <bob@x.com>')).toEqual({ entries: ['a@x.com', 'Bob <bob@x.com>'], tail: '' })
+  expect(settledRecipients('a@x.com, bo')).toEqual({ entries: ['a@x.com'], tail: 'bo' })
+})
+
+it('parses the name and address a chip shows', () => {
+  expect(parseRecipient('"Lee, Ann" <ann@x.com>')).toEqual({ name: 'Lee, Ann', addr: 'ann@x.com' })
+  expect(parseRecipient('"Say \\"hi\\"" <s@x.com>')).toEqual({ name: 'Say "hi"', addr: 's@x.com' })
+  expect(parseRecipient('Bob <bob@x.com>')).toEqual({ name: 'Bob', addr: 'bob@x.com' })
+  expect(parseRecipient(' bob@x.com ')).toEqual({ name: '', addr: 'bob@x.com' })
 })

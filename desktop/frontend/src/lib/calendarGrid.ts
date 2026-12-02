@@ -29,6 +29,23 @@ export function weekGrid(day: Date, weekStart: number): Date[] {
   )
 }
 
+/** The ISO 8601 week number (1–53) of local date `day`: weeks start on
+ * Monday, and week 1 is the one holding the year's first Thursday. */
+export function isoWeek(day: Date): number {
+  // The Thursday of this ISO week decides its year.
+  const thursday = new Date(Date.UTC(day.getFullYear(), day.getMonth(), day.getDate()))
+  thursday.setUTCDate(thursday.getUTCDate() + 3 - ((thursday.getUTCDay() + 6) % 7))
+  const yearStart = Date.UTC(thursday.getUTCFullYear(), 0, 1)
+  return Math.floor((thursday.getTime() - yearStart) / DAY_MS / 7) + 1
+}
+
+/** The ISO week number to label a row of seven days with, whichever day the
+ * row starts on: its middle day always falls in the ISO week that holds most
+ * of the row. */
+export function rowWeekNumber(row: Date[]): number {
+  return isoWeek(row[Math.min(3, row.length - 1)])
+}
+
 /** The six weeks a month view shows for `month` (any Date in it), starting on
  *  `weekStart`. Always 42 days, so the grid does not jump between months. */
 export function monthGrid(month: Date, weekStart = 0): Date[] {
@@ -70,6 +87,34 @@ export function droppedEventStart(item: DayItem, from: Date, to: Date, hour?: nu
     return item.start + (target.getTime() - from.getTime()) / 1000
   }
   return start.getTime() / 1000
+}
+
+/** How finely a resized event's edge snaps, in minutes. */
+export const RESIZE_STEP_MINUTES = 15
+
+/** The new bounds of a timed `item` whose `edge` was dragged to `minute`
+ * (from local midnight of `day`, snapped to [RESIZE_STEP_MINUTES]). The edge
+ * stays within the day and at least one step from the other edge; the edge
+ * not dragged keeps its instant. */
+export function resizedEventBounds(
+  item: DayItem,
+  day: Date,
+  edge: 'start' | 'end',
+  minute: number,
+): { start: number; end: number } {
+  const step = RESIZE_STEP_MINUTES
+  const snapped = Math.min(24 * 60, Math.max(0, Math.round(minute / step) * step))
+  const at = (minutes: number) =>
+    new Date(day.getFullYear(), day.getMonth(), day.getDate(), 0, minutes).getTime() / 1000
+  const end = Math.max(item.end, item.start)
+  // Both edges stay in this day; when the minimum length would take the
+  // edge out of it, the edge stays where it was.
+  if (edge === 'start') {
+    const start = Math.min(at(snapped), end - step * 60)
+    return start < at(0) ? { start: item.start, end } : { start, end }
+  }
+  const moved = Math.max(at(snapped), item.start + step * 60)
+  return moved > at(24 * 60) ? { start: item.start, end } : { start: item.start, end: moved }
 }
 
 /** Whether `item` happens on local day `day`. */

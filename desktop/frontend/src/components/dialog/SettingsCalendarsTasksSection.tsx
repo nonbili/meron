@@ -1,5 +1,5 @@
 import { useTranslation } from '../../lib/i18n'
-import { CalendarDays, CalendarCheck, SquareCheckBig, Bell } from 'lucide-react'
+import { CalendarDays, CalendarCheck, SquareCheckBig, Bell, Hash } from 'lucide-react'
 import { useEffect } from 'react'
 import { useValue } from '@legendapp/state/react'
 import { calendar$, calendarLabel, loadSyncedCalendars } from '../../states/calendar'
@@ -14,6 +14,7 @@ export function SettingsCalendarsTasksSection() {
   const { t } = useTranslation()
   const tasksEnabled = useValue(settings$.tasksEnabled)
   const calendarEnabled = useValue(settings$.calendarEnabled)
+  const weekNumbers = useValue(settings$.calendarWeekNumbers)
   const reminderLeadMinutes = useValue(settings$.reminderLeadMinutes)
   const reminderAllDayDays = useValue(settings$.reminderAllDayDays)
   const inviteCalendar = useValue(settings$.inviteCalendar)
@@ -40,6 +41,15 @@ export function SettingsCalendarsTasksSection() {
           checked={tasksEnabled}
           onChange={() => setTasksEnabled(!tasksEnabled)}
         />
+        {calendarEnabled && (
+          <ToggleRow
+            icon={<Hash size={15} />}
+            title={t('settings.calendar.weekNumbers')}
+            hint={t('settings.calendar.weekNumbersHint')}
+            checked={weekNumbers}
+            onChange={() => settings$.calendarWeekNumbers.set(!weekNumbers)}
+          />
+        )}
         {calendarEnabled && (
           <SelectRow
             icon={<Bell size={15} />}

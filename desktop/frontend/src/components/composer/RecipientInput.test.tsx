@@ -181,3 +181,83 @@ it('never reopens suggestions an edit has overtaken', async () => {
   })
   expect(view.getByRole('list').textContent).toContain('bob@example.com')
 })
+
+function ChipField({ initial = '' }: { initial?: string }) {
+  const [value, setValue] = useState(initial)
+  return (
+    <>
+      <RecipientInput value={value} onChange={setValue} accountId="a" chips />
+      <output data-testid="value">{value}</output>
+    </>
+  )
+}
+
+it('turns a typed address into a chip at a space, leaving the input for the next', () => {
+  const view = render(<ChipField />)
+  const input = view.getByRole('textbox') as HTMLInputElement
+  fireEvent.change(input, { target: { value: 'a@x.com ' } })
+  expect(view.getByTestId('value').textContent).toBe('a@x.com, ')
+  expect(input.value).toBe('')
+  expect(view.getByTitle('a@x.com')).toBeTruthy()
+  fireEvent.change(input, { target: { value: 'b@y.com,' } })
+  expect(view.getByTestId('value').textContent).toBe('a@x.com, b@y.com, ')
+})
+
+it('shows a complete address a reply filled in as a chip at rest', () => {
+  const view = render(<ChipField initial="Bob <bob@x.com>" />)
+  const input = view.getByRole('textbox') as HTMLInputElement
+  expect(input.value).toBe('')
+  expect(view.getByTitle('Bob <bob@x.com>').textContent).toContain('Bob')
+})
+
+it('picks the last chip with one Backspace and removes it with a second', () => {
+  const view = render(<ChipField initial="a@x.com, b@y.com, " />)
+  const input = view.getByRole('textbox') as HTMLInputElement
+  input.focus()
+  fireEvent.focus(input)
+  fireEvent.keyDown(input, { key: 'Backspace' })
+  expect(view.getByTestId('value').textContent).toBe('a@x.com, b@y.com, ')
+  fireEvent.keyDown(input, { key: 'Backspace' })
+  expect(view.getByTestId('value').textContent).toBe('a@x.com, ')
+})
+
+it('finishes the typed address with Enter and removes a chip with its button', () => {
+  const view = render(<ChipField initial="a@x.com, " />)
+  const input = view.getByRole('textbox') as HTMLInputElement
+  fireEvent.change(input, { target: { value: 'bob' } })
+  fireEvent.keyDown(input, { key: 'Enter' })
+  expect(view.getByTestId('value').textContent).toBe('a@x.com, bob, ')
+  fireEvent.click(view.getAllByRole('button')[0])
+  expect(view.getByTestId('value').textContent).toBe('bob, ')
+})
+
+it('takes a chip back into the input to edit it on double-click', () => {
+  const view = render(<ChipField initial="a@x.com, b@y.com, " />)
+  const input = view.getByRole('textbox') as HTMLInputElement
+  fireEvent.doubleClick(view.getByTitle('a@x.com'))
+  expect(view.getByTestId('value').textContent).toBe('b@y.com, a@x.com')
+  expect(input.value).toBe('a@x.com')
+})
+
+it('picks every chip with Select All, for Delete or a paste to replace', () => {
+  const view = render(<ChipField initial="Bob <bob@x.com>, a@x.com, " />)
+  const input = view.getByRole('textbox') as HTMLInputElement
+  fireEvent.focus(input)
+  fireEvent.keyDown(input, { key: 'a', ctrlKey: true })
+  fireEvent.paste(input, { clipboardData: { getData: () => 'new@y.com' } })
+  expect(view.getByTestId('value').textContent).toBe('new@y.com')
+  fireEvent.change(input, { target: { value: 'new@y.com ' } })
+  fireEvent.keyDown(input, { key: 'a', metaKey: true })
+  fireEvent.keyDown(input, { key: 'Delete' })
+  expect(view.getByTestId('value').textContent).toBe('')
+})
+
+it('replaces every chip picked with what is typed', () => {
+  const view = render(<ChipField initial="a@x.com, b@y.com, " />)
+  const input = view.getByRole('textbox') as HTMLInputElement
+  fireEvent.focus(input)
+  fireEvent.keyDown(input, { key: 'a', ctrlKey: true })
+  fireEvent.keyDown(input, { key: 'z' })
+  expect(view.getByTestId('value').textContent).toBe('z')
+  expect(input.value).toBe('z')
+})

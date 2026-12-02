@@ -35,6 +35,7 @@ const SYNCED_SETTINGS: &[&str] = &[
 
 const APPEARANCE_SETTINGS: &[&str] = &[
     "auto_fit_messages",
+    "calendar_week_numbers",
     "chat_full_messages",
     "conversation_footer",
     "conversation_layout",
@@ -49,6 +50,7 @@ const APPEARANCE_SETTINGS: &[&str] = &[
     "message_font_scale",
     "mobile.app.appearance_mode_v1",
     "mobile.app.auto_fit_messages_v1",
+    "mobile.app.calendar_week_numbers_v1",
     "mobile.app.chat_full_messages_v1",
     "mobile.app.conversation_footer_v1",
     "mobile.app.conversation_layout_v1",
@@ -178,6 +180,11 @@ use Format::*;
 const PAIRS: &[(&str, &str, Format)] = &[
     ("tasks_enabled", "mobile.app.tasks_enabled_v1", Same),
     ("calendar_enabled", "mobile.app.calendar_enabled_v1", Same),
+    (
+        "calendar_week_numbers",
+        "mobile.app.calendar_week_numbers_v1",
+        Same,
+    ),
     ("quote_replies", "mobile.app.quote_replies_v1", Same),
     ("language", "mobile.app.app_language_v1", Language),
     (

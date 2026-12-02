@@ -211,6 +211,8 @@ export type Settings = {
   tasksEnabled: boolean
   /** Whether the optional calendar is available, like [tasksEnabled]. */
   calendarEnabled: boolean
+  /** Label weeks with their ISO week numbers in the calendar. */
+  calendarWeekNumbers: boolean
   /** Default alert for timed events, minutes before start or NO_ALERT. Read by the core. */
   reminderLeadMinutes: number
   /** Default alert for all-day events, days before at 09:00 or NO_ALERT. Read by the core. */
@@ -299,6 +301,7 @@ const DB_KEY = {
   showCalendarInSideNav: 'show_calendar_in_sidenav',
   tasksEnabled: 'tasks_enabled',
   calendarEnabled: 'calendar_enabled',
+  calendarWeekNumbers: 'calendar_week_numbers',
   reminderLeadMinutes: 'reminder_lead_minutes',
   reminderAllDayDays: 'reminder_all_day_days',
   inviteCalendar: 'invite_calendar',
@@ -525,6 +528,7 @@ export const settings$ = observable<Settings>({
   showCalendarInSideNav: true,
   tasksEnabled: true,
   calendarEnabled: true,
+  calendarWeekNumbers: false,
   reminderLeadMinutes: DEFAULT_ALERT_MINUTES,
   reminderAllDayDays: DEFAULT_ALL_DAY_ALERT_DAYS,
   inviteCalendar: '',
@@ -1159,6 +1163,10 @@ export function hydrateSettings(prefs: Record<string, unknown>) {
 
     if (typeof prefs[DB_KEY.calendarEnabled] === 'boolean') {
       settings$.calendarEnabled.set(prefs[DB_KEY.calendarEnabled] as boolean)
+    }
+
+    if (typeof prefs[DB_KEY.calendarWeekNumbers] === 'boolean') {
+      settings$.calendarWeekNumbers.set(prefs[DB_KEY.calendarWeekNumbers] as boolean)
     }
 
     const reminderLead = prefs[DB_KEY.reminderLeadMinutes]

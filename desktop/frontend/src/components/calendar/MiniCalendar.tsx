@@ -1,8 +1,10 @@
 import { ChevronDown, ChevronLeft, ChevronRight, Minus, Plus } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
-import { occursOn, sameDay, sameMonth } from '../../lib/calendarGrid'
+import { useValue } from '@legendapp/state/react'
+import { occursOn, rowWeekNumber, sameDay, sameMonth } from '../../lib/calendarGrid'
 import { useTranslation } from '../../lib/i18n'
 import { clsx } from '../../lib/utils'
+import { settings$ } from '../../states/settings'
 import { goToToday, selectDay, shiftMonth, type CalendarItem } from '../../states/calendar'
 import { Button } from '../button/Button'
 import { IconButton } from '../button/IconButton'
@@ -33,6 +35,8 @@ export function MiniCalendar({
   onNavigate?: () => void
 }) {
   const { t } = useTranslation()
+  const weekNumbers = useValue(settings$.calendarWeekNumbers)
+  const columns = weekNumbers ? 'grid-cols-[1.25rem_repeat(7,minmax(0,1fr))]' : 'grid-cols-7'
   const today = new Date()
   const navigate = (action: () => void) => () => {
     onNavigate?.()
@@ -67,19 +71,36 @@ export function MiniCalendar({
           onClick={navigate(() => shiftMonth(1))}
         />
       </div>
-      <div aria-hidden className="mt-1 grid grid-cols-7 text-center text-[0.65625rem] font-semibold text-secondary">
+      <div
+        aria-hidden
+        className={clsx('mt-1 grid text-center text-[0.65625rem] font-semibold text-secondary', columns)}
+      >
+        {weekNumbers && <div />}
         {days.slice(0, 7).map((day) => (
           <div key={day.getTime()} className="py-1">
             {WEEKDAY.format(day)}
           </div>
         ))}
       </div>
-      <div className="grid grid-cols-7">
-        {days.map((day) => {
+      <div className={clsx('grid', columns)}>
+        {days.flatMap((day, index) => {
+          const week =
+            weekNumbers && index % 7 === 0
+              ? [
+                  <span
+                    key={`w${index}`}
+                    title={t('calendar.weekNumberTitle', { number: rowWeekNumber(days.slice(index, index + 7)) })}
+                    className="flex h-8 items-center justify-center pb-1.5 text-[0.5625rem] font-semibold tabular-nums text-secondary/60"
+                  >
+                    {rowWeekNumber(days.slice(index, index + 7))}
+                  </span>,
+                ]
+              : []
           const busy = items.some((item) => occursOn(item, day))
           const isSelected = sameDay(day, selected)
           const isToday = sameDay(day, today)
-          return (
+          return [
+            ...week,
             <button
               key={day.getTime()}
               type="button"
@@ -104,8 +125,8 @@ export function MiniCalendar({
                 {day.getDate()}
               </span>
               <span className={clsx('h-1 w-1 rounded-full', busy ? 'bg-accent/70' : 'bg-transparent')} />
-            </button>
-          )
+            </button>,
+          ]
         })}
       </div>
     </div>

@@ -65,4 +65,19 @@ class CalendarGridTest {
         assertEquals(tokyoMidnight(days.first()) - DAY_SECONDS, from)
         assertEquals(tokyoMidnight(CivilDate(2026, 11, 8)) + DAY_SECONDS, to)
     }
+
+    @Test
+    fun weeksAreNumberedTheIsoWay() {
+        assertEquals(1, isoWeek(CivilDate(2026, 1, 1)), "a Thursday")
+        assertEquals(49, isoWeek(CivilDate(2026, 12, 2)))
+        assertEquals(53, isoWeek(CivilDate(2027, 1, 1)), "2027 begins in 2026's last week")
+        assertEquals(1, isoWeek(CivilDate(2027, 1, 4)))
+        assertEquals(48, isoWeek(CivilDate(2026, 11, 29)), "a Sunday ends its week")
+        // Rows starting Sunday, Monday or Saturday are labelled by the ISO
+        // week most of them fall in.
+        for (weekStart in listOf(0, 1, 6)) {
+            val row = monthGrid(2026, 12, weekStart).chunked(7).first { CivilDate(2026, 12, 2) in it }
+            assertEquals(49, rowWeekNumber(row), "week starting on $weekStart")
+        }
+    }
 }

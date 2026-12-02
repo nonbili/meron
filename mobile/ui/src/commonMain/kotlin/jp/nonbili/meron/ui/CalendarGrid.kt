@@ -55,6 +55,19 @@ internal fun monthGrid(
     return List(42) { start.plusDays(it.toLong()) }
 }
 
+/** The ISO 8601 week number (1–53) of [day]: weeks start on Monday, and
+ *  week 1 is the one holding the year's first Thursday. Mirrors desktop's
+ *  isoWeek. */
+internal fun isoWeek(day: CivilDate): Int {
+    // The Thursday of this ISO week decides its year.
+    val thursday = day.plusDays((3 - (day.weekday + 6).mod(7)).toLong())
+    return ((thursday.epochDay - CivilDate(thursday.year, 1, 1).epochDay) / 7).toInt() + 1
+}
+
+/** The ISO week number to label a row of seven days with, whichever day it
+ *  starts on: its middle day falls in the ISO week holding most of the row. */
+internal fun rowWeekNumber(row: List<CivilDate>): Int = isoWeek(row[minOf(3, row.lastIndex)])
+
 /** The month [months] after [year]/[month]. */
 internal fun shiftMonth(
     year: Int,
