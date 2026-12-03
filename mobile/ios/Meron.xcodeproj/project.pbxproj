@@ -312,6 +312,7 @@
 				es,
 				et,
 				fr,
+				hu,
 				id,
 				it,
 				ja,
