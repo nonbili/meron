@@ -174,6 +174,11 @@ internal const val CHAT_FULL_MESSAGES_PREF = "chat_full_messages_v1"
  *  scrolls the content. */
 internal const val PULL_UP_TO_CLOSE_PREF = "pull_up_to_close_v1"
 
+/** Whether a drag down past the top of a conversation or the message reader,
+ *  or down from the reader's top bar, pulls the view down to close it. On by
+ *  default; off, a drag down only ever scrolls the content. */
+internal const val PULL_DOWN_TO_CLOSE_PREF = "pull_down_to_close_v1"
+
 /** What sits at the bottom of a conversation (see [ConversationFooter]). */
 internal const val CONVERSATION_FOOTER_PREF = "conversation_footer_v1"
 

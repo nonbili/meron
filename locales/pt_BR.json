@@ -1517,6 +1517,8 @@
   "settings.appearance.chatFullMessagesHint": "Mensagens longas crescem para caber em vez de rolar dentro do balão.",
   "settings.appearance.pullUpToClose": "Puxar para cima para fechar",
   "settings.appearance.pullUpToCloseHint": "Arrastar para cima além do fim de uma conversa ou mensagem a fecha. Desative para apenas rolar.",
+  "settings.appearance.pullDownToClose": "Puxar para baixo para fechar",
+  "settings.appearance.pullDownToCloseHint": "Arrastar para baixo além do início de uma conversa ou mensagem, ou a partir da barra superior da mensagem, fecha-a. Desative para apenas rolar.",
   "settings.appearance.conversationLayout": "Layout da conversa",
   "settings.appearance.conversationLayoutChat": "Chat",
   "settings.appearance.conversationLayoutHint": "O chat mostra as mensagens como balões. O tradicional empilha as mensagens em toda a largura e recolhe as mais antigas.",

@@ -1517,6 +1517,8 @@
   "settings.appearance.chatFullMessagesHint": "Uzun iletiler balonlarının içinde kaymak yerine içeriğe göre uzar.",
   "settings.appearance.pullUpToClose": "Kapatmak için yukarı çek",
   "settings.appearance.pullUpToCloseHint": "Bir konuşmanın veya iletinin sonundan öteye yukarı sürüklemek onu kapatır. Yalnızca kaydırmak için kapatın.",
+  "settings.appearance.pullDownToClose": "Kapatmak için aşağı çek",
+  "settings.appearance.pullDownToCloseHint": "Bir konuşmanın veya iletinin başını geçecek şekilde ya da iletinin üst çubuğundan aşağı sürüklemek onu kapatır. Yalnızca kaydırmak için kapatın.",
   "settings.appearance.conversationLayout": "Konuşma düzeni",
   "settings.appearance.conversationLayoutChat": "Sohbet",
   "settings.appearance.conversationLayoutHint": "Sohbet iletileri balon olarak gösterir. Geleneksel düzen ise tam genişlikte sıralar ve eskileri daraltır.",

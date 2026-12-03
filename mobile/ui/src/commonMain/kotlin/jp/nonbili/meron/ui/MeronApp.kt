@@ -210,6 +210,7 @@ fun MeronApp(
             scrollLongHtmlMessages = state.scrollLongHtmlMessages,
             chatFullMessages = state.chatFullMessages,
             pullUpToClose = state.pullUpToClose,
+            pullDownToClose = state.pullDownToClose,
         ) {
             MeronMobileScreenContent(
                 state = state,

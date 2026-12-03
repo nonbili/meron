@@ -1517,6 +1517,8 @@
   "settings.appearance.chatFullMessagesHint": "Pikad sõnumid kasvavad sisu järgi, selle asemel et mullis kerida.",
   "settings.appearance.pullUpToClose": "Sulgemiseks tõmba üles",
   "settings.appearance.pullUpToCloseHint": "Vestluse või kirja lõpust edasi üles lohistamine sulgeb selle. Lülita välja, et ainult kerida.",
+  "settings.appearance.pullDownToClose": "Sulgemiseks tõmba alla",
+  "settings.appearance.pullDownToCloseHint": "Vestluse või sõnumi algusest edasi või sõnumi ülaribalt alla tõmbamine sulgeb selle. Lülita välja, et ainult kerida.",
   "settings.appearance.conversationLayout": "Vestluse paigutus",
   "settings.appearance.conversationLayoutChat": "Vestlus",
   "settings.appearance.conversationLayoutHint": "Vestlus kuvab sõnumeid mullidena. Traditsiooniline laotab need täislaiuses ja ahendab vanemad.",

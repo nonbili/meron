@@ -1517,6 +1517,8 @@
   "settings.appearance.chatFullMessagesHint": "Завжди показувати повний текст листів замість скороченого вигляду",
   "settings.appearance.pullUpToClose": "Закривати жестом угору",
   "settings.appearance.pullUpToCloseHint": "Жест угору за кінець розмови чи листа закриває їх. Вимкніть, щоб лише прокручувати.",
+  "settings.appearance.pullDownToClose": "Закривати жестом униз",
+  "settings.appearance.pullDownToCloseHint": "Жест униз за початок розмови чи листа, а також від верхньої панелі листа закриває його. Вимкніть, щоб лише прокручувати.",
   "settings.appearance.conversationLayout": "Вигляд перегляду розмов",
   "settings.appearance.conversationLayoutChat": "Чат (сучасний)",
   "settings.appearance.conversationLayoutHint": "Виберіть стиль відображення ланцюжків повідомлень",

@@ -1517,6 +1517,8 @@
   "settings.appearance.chatFullMessagesHint": "长邮件随内容展开，而不是在气泡内滚动。",
   "settings.appearance.pullUpToClose": "上拉关闭",
   "settings.appearance.pullUpToCloseHint": "在会话或邮件末尾继续向上拖动即可关闭。关闭此项后仅滚动内容。",
+  "settings.appearance.pullDownToClose": "下拉关闭",
+  "settings.appearance.pullDownToCloseHint": "在对话或邮件顶部继续下拉，或从邮件顶栏下拉，即可关闭。关闭此项则只滚动。",
   "settings.appearance.conversationLayout": "会话布局",
   "settings.appearance.conversationLayoutChat": "聊天",
   "settings.appearance.conversationLayoutHint": "聊天以气泡显示邮件；传统布局按整宽堆叠，并折叠较早的邮件。",

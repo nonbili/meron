@@ -1517,6 +1517,8 @@
   "settings.appearance.chatFullMessagesHint": "تتمدّد الرسائل الطويلة لتتسع لمحتواها بدلًا من التمرير داخل فقاعتها.",
   "settings.appearance.pullUpToClose": "اسحب لأعلى للإغلاق",
   "settings.appearance.pullUpToCloseHint": "السحب لأعلى بعد نهاية المحادثة أو الرسالة يغلقها. أوقفه للتمرير فقط.",
+  "settings.appearance.pullDownToClose": "اسحب لأسفل للإغلاق",
+  "settings.appearance.pullDownToCloseHint": "السحب لأسفل بعد بداية المحادثة أو الرسالة، أو من الشريط العلوي للرسالة، يغلقها. أوقفه للتمرير فقط.",
   "settings.appearance.conversationLayout": "تخطيط المحادثة",
   "settings.appearance.conversationLayoutChat": "دردشة",
   "settings.appearance.conversationLayoutHint": "تعرض الدردشة الرسائل كفقاعات. أما التقليدي فيرتّبها بعرض كامل ويطوي الأقدم منها.",

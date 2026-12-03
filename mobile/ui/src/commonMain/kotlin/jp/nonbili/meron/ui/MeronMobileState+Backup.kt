@@ -331,6 +331,10 @@ internal fun MeronMobileState.applyHydratedSettings(changed: Map<String, Any>) {
                 pullUpToClose = loadAppBoolean(prefs, PULL_UP_TO_CLOSE_PREF, true)
             }
 
+            settingKeyFor(PULL_DOWN_TO_CLOSE_PREF) -> {
+                pullDownToClose = loadAppBoolean(prefs, PULL_DOWN_TO_CLOSE_PREF, true)
+            }
+
             settingKeyFor(CONVERSATION_FOOTER_PREF) -> {
                 setConversationFooter(loadConversationFooter(prefs))
             }

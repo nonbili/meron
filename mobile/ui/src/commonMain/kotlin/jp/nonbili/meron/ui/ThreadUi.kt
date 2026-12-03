@@ -1234,7 +1234,7 @@ internal fun ThreadScreen(
                         .pullToDismiss(
                             pull,
                             enabled = active && swipeOpen && WindowInsets.ime.getBottom(LocalDensity.current) == 0,
-                            isAtTop = { !listState.canScrollBackward },
+                            isAtTop = if (LocalPullDownToClose.current) ({ !listState.canScrollBackward }) else null,
                             isAtBottom = if (LocalPullUpToClose.current) ({ !listState.canScrollForward }) else null,
                             onDismiss = onBack,
                         ),

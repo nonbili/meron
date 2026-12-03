@@ -451,6 +451,11 @@ val LocalChatFullMessages = staticCompositionLocalOf { false }
  *  pulls the view up to close it (see pullToDismiss). */
 val LocalPullUpToClose = staticCompositionLocalOf { true }
 
+/** Whether a drag down past the top of a conversation or the message reader,
+ *  or down from the reader's top bar, pulls the view down to close it (see
+ *  pullToDismiss). */
+val LocalPullDownToClose = staticCompositionLocalOf { true }
+
 /** The handful of colors a theme swatch paints, mirroring desktop's ThemeSwatch. */
 internal data class ThemePreviewColors(
     val dark: Boolean,
@@ -492,6 +497,7 @@ fun MeronTheme(
     scrollLongHtmlMessages: Boolean = false,
     chatFullMessages: Boolean = false,
     pullUpToClose: Boolean = true,
+    pullDownToClose: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val resolved = resolveThemeSpec(appearanceMode)
@@ -505,6 +511,7 @@ fun MeronTheme(
         LocalScrollLongHtmlMessages provides scrollLongHtmlMessages,
         LocalChatFullMessages provides chatFullMessages,
         LocalPullUpToClose provides pullUpToClose,
+        LocalPullDownToClose provides pullDownToClose,
     ) {
         MaterialTheme(colorScheme = resolved.scheme ?: materialColors(spec), content = content)
     }

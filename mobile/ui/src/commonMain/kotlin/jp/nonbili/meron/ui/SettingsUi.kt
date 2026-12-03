@@ -58,6 +58,7 @@ import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.SwipeDown
 import androidx.compose.material.icons.filled.SwipeUp
 import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material.icons.filled.ViewKanban
@@ -184,6 +185,8 @@ internal fun SettingsScreen(
     onToggleChatFullMessages: () -> Unit,
     pullUpToClose: Boolean,
     onTogglePullUpToClose: () -> Unit,
+    pullDownToClose: Boolean,
+    onTogglePullDownToClose: () -> Unit,
     autoFitMessages: Boolean,
     onToggleAutoFitMessages: () -> Unit,
     scrollLongHtmlMessages: Boolean,
@@ -446,6 +449,8 @@ internal fun SettingsScreen(
                     onToggleChatFullMessages = onToggleChatFullMessages,
                     pullUpToClose = pullUpToClose,
                     onTogglePullUpToClose = onTogglePullUpToClose,
+                    pullDownToClose = pullDownToClose,
+                    onTogglePullDownToClose = onTogglePullDownToClose,
                     autoFitMessages = autoFitMessages,
                     onToggleAutoFitMessages = onToggleAutoFitMessages,
                     scrollLongHtmlMessages = scrollLongHtmlMessages,
@@ -1217,6 +1222,8 @@ internal fun SettingsMessagesPage(
     onToggleChatFullMessages: () -> Unit,
     pullUpToClose: Boolean,
     onTogglePullUpToClose: () -> Unit,
+    pullDownToClose: Boolean,
+    onTogglePullDownToClose: () -> Unit,
     autoFitMessages: Boolean,
     onToggleAutoFitMessages: () -> Unit,
     scrollLongHtmlMessages: Boolean,
@@ -1318,6 +1325,15 @@ internal fun SettingsMessagesPage(
                 hint = tr("settings.appearance.pullUpToCloseHint"),
                 checked = pullUpToClose,
                 onToggle = onTogglePullUpToClose,
+            )
+        }
+        item {
+            SettingsToggleRow(
+                icon = Icons.Filled.SwipeDown,
+                title = tr("settings.appearance.pullDownToClose"),
+                hint = tr("settings.appearance.pullDownToCloseHint"),
+                checked = pullDownToClose,
+                onToggle = onTogglePullDownToClose,
             )
         }
 

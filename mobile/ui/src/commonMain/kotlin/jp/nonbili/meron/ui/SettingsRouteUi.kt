@@ -154,6 +154,11 @@ internal fun SettingsRouteContent(
                 pullUpToClose = !pullUpToClose
                 saveAppBoolean(prefs, PULL_UP_TO_CLOSE_PREF, pullUpToClose)
             },
+            pullDownToClose = pullDownToClose,
+            onTogglePullDownToClose = {
+                pullDownToClose = !pullDownToClose
+                saveAppBoolean(prefs, PULL_DOWN_TO_CLOSE_PREF, pullDownToClose)
+            },
             autoFitMessages = autoFitMessages,
             onToggleAutoFitMessages = {
                 autoFitMessages = !autoFitMessages
