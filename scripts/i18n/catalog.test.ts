@@ -117,6 +117,11 @@ describe('platform mapping helpers', () => {
     expect(iosLocale('zh_Hant')).toBe('zh-Hant')
   })
 
+  test('maps Hungarian to the default Android and iOS locale identifiers', () => {
+    expect(androidLocaleDir('hu')).toBe('values-hu')
+    expect(iosLocale('hu')).toBe('hu')
+  })
+
   test('escapes Android XML string values', () => {
     expect(androidName('buttons.cancel')).toBe('buttons_cancel')
     expect(androidEscape("@Don't use <x> or 50%")).toBe("\\@Don\\'t use &lt;x&gt; or 50%%")
@@ -157,6 +162,24 @@ describe('Ukrainian catalog', () => {
     }
     expect(androidLocaleDir('uk')).toBe('values-uk')
     expect(iosLocale('uk')).toBe('uk')
+  })
+})
+
+describe('Hungarian catalog', () => {
+  test('covers every English key and preserves named and positional placeholders', async () => {
+    const en = (await import('../../locales/en.json')).default
+    const hu = (await import('../../locales/hu.json')).default
+    expect(() => validateCatalogs({ en, hu })).not.toThrow()
+    for (const key of Object.keys(en) as (keyof typeof en)[]) {
+      expect(hu[key].match(/%\d+\$[sd]/g) ?? []).toEqual(en[key].match(/%\d+\$[sd]/g) ?? [])
+      if (en[key].includes(', plural,')) {
+        for (const category of ['one', 'other']) {
+          expect(hu[key]).toContain(`${category} {`)
+        }
+      }
+    }
+    expect(androidLocaleDir('hu')).toBe('values-hu')
+    expect(iosLocale('hu')).toBe('hu')
   })
 })
 
