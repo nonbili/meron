@@ -555,6 +555,7 @@ export function EventEditorDialog({ editor }: { editor: EventEditor }) {
             </span>
             {item.location && <InviteLocation location={item.location} />}
             {item.response === 'tentative' && <span>{t('invite.youTentative')}</span>}
+            {item.response === 'needs-action' && <span>{t('invite.notAnswered')}</span>}
             {showPicker && (
               <div className="mt-2 grid grid-cols-[auto_1fr_auto] items-center gap-x-2">
                 <span className={label}>{t('calendar.fields.calendar')}</span>

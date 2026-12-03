@@ -12,8 +12,8 @@ mod tests;
 mod invitations;
 mod recurrence;
 pub use invitations::{
-    apply_cached_updates, apply_invite_update, link_synced_invite, record_invite_event,
-    server_answer,
+    AUTO_ADD_INVITES_SETTING_KEY, AUTO_ADDED_RESPONSE, apply_cached_updates, apply_invite_update,
+    auto_file_invite, link_synced_invite, record_invite_event, server_answer,
 };
 pub(crate) use recurrence::{
     OCCURRENCE_RESPONSE, date_lines, early_occurrence_start, excludes_occurrence, first_day,

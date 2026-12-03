@@ -8,6 +8,7 @@ pub enum SettingLabel {
 }
 
 const SYNCED_SETTINGS: &[&str] = &[
+    "auto_add_invites",
     "calendar_enabled",
     "detect_one_time_codes",
     "encrypt_when_possible",
@@ -247,7 +248,8 @@ const PAIRS: &[(&str, &str, Format)] = &[
 fn shared(key: &str) -> bool {
     matches!(
         key,
-        "detect_one_time_codes"
+        "auto_add_invites"
+            | "detect_one_time_codes"
             | "forwarding_device"
             | "openpgp_key_sources"
             | "pinned_contacts"

@@ -499,7 +499,10 @@ private fun CalendarItemRow(
     val colors = MaterialTheme.colorScheme
     val muted = colors.onSurfaceVariant
     val task = item.source == "task"
-    val tint = tint.copy(alpha = if (!task && item.response == "tentative") 0.4f else 1f)
+    // "needs-action": put in the calendar before any answer (the auto-add
+    // invitations setting), drawn as unsettled as a maybe.
+    val unsettled = item.response == "tentative" || item.response == "needs-action"
+    val tint = tint.copy(alpha = if (!task && unsettled) 0.4f else 1f)
     Row(
         modifier =
             Modifier
@@ -537,6 +540,7 @@ private fun CalendarItemRow(
                 listOfNotNull(
                     item.location.takeIf { it.isNotBlank() },
                     tr("invite.youTentative").takeIf { item.response == "tentative" },
+                    tr("invite.notAnswered").takeIf { item.response == "needs-action" },
                 ).joinToString(" · ")
             if (detail.isNotEmpty()) {
                 Text(detail, style = MaterialTheme.typography.bodyMedium, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)

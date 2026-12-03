@@ -1357,6 +1357,14 @@ pub fn save_cached_message(
         );
         // Answered on another device, and synced here before this mail.
         let _ = crate::calendar::events::link_synced_invite(conn, &invite.uid);
+        // Put in the calendar unanswered, when the user asked for that.
+        let _ = crate::calendar::events::auto_file_invite(
+            conn,
+            account,
+            &message.from_addr,
+            &message.message_id,
+            invite,
+        );
     }
 
     Ok(())

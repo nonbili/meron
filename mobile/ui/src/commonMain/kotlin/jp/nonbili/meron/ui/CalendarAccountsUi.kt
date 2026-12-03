@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Key
@@ -292,6 +293,15 @@ internal fun CalendarsTasksPage(
                         hint = tr("settings.calendar.weekNumbersHint"),
                         checked = calendarWeekNumbers,
                         onToggle = { setCalendarWeekNumbers(!calendarWeekNumbers) },
+                    )
+                }
+                item {
+                    SettingsToggleRow(
+                        icon = Icons.Filled.EventAvailable,
+                        title = tr("settings.calendar.autoAddInvites"),
+                        hint = tr("settings.calendar.autoAddInvitesHint"),
+                        checked = autoAddInvites,
+                        onToggle = { saveAutoAddInvites(!autoAddInvites) },
                     )
                 }
                 item {

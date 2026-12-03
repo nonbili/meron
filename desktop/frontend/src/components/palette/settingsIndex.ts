@@ -129,6 +129,12 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   { page: 'calendars', titleKey: 'settings.tasks.enable', keywords: 'todo' },
   {
     page: 'calendars',
+    titleKey: 'settings.calendar.autoAddInvites',
+    keywords: 'invitation ics invite automatically unanswered',
+    available: calendarOn,
+  },
+  {
+    page: 'calendars',
     titleKey: 'settings.calendar.weekNumbers',
     keywords: 'iso week number',
     available: calendarOn,
