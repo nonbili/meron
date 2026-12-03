@@ -340,6 +340,11 @@ func (a *App) invoke(command string, payload map[string]any) (any, error) {
 		}
 		backup, _ := payload["backup"].(bool)
 		return a.sidecar.Call("store.openNewer", map[string]any{"backup": backup})
+	case "app.notificationPermission":
+		return map[string]any{"status": notificationPermission()}, nil
+	case "app.openNotificationSettings":
+		openSystemNotificationSettings()
+		return map[string]any{"ok": true}, nil
 	case "app.prefsGet":
 		return a.appPrefsGet(payload)
 	case "app.prefsSet":
