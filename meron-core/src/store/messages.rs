@@ -595,6 +595,45 @@ pub fn cached_body_preview(
     (!preview.trim().is_empty()).then_some(preview)
 }
 
+/// How much of a cached body a list preview reads. The preview keeps 200
+/// characters of text after markup and quotes are stripped, so a few thousand
+/// leave room for a leading quote or link block without loading whole bodies
+/// for every row on a page.
+const CARD_PREVIEW_BODY_CHARS: i64 = 4000;
+
+/// One-line snippets for the list rows of `uids` in `folder`, keyed by uid, for
+/// the messages whose body is cached. Uncached messages have no entry.
+pub fn card_previews(
+    conn: &Connection,
+    account: &str,
+    folder: &str,
+    uids: &[u32],
+) -> Result<std::collections::HashMap<u32, String>> {
+    let mut previews = std::collections::HashMap::new();
+    if uids.is_empty() {
+        return Ok(previews);
+    }
+    let mut stmt = conn.prepare_cached(
+        "SELECT substr(body, 1, ?4) FROM messages
+         WHERE account = ?1 AND folder = ?2 AND uid = ?3
+           AND body IS NOT NULL AND body <> ''",
+    )?;
+    for &uid in uids {
+        let body: Option<String> = stmt
+            .query_row(
+                params![account, folder, uid, CARD_PREVIEW_BODY_CHARS],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(body) = body else { continue };
+        let preview = crate::parse::preview_of(&body);
+        if !preview.trim().is_empty() {
+            previews.insert(uid, preview);
+        }
+    }
+    Ok(previews)
+}
+
 pub fn get_starred(
     conn: &Connection,
     account: &str,
