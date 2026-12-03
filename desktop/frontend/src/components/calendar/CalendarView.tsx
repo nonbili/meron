@@ -66,9 +66,9 @@ export function CalendarView() {
   const weekNumbers = useValue(settings$.calendarWeekNumbers)
   const editor = useValue(calendar$.editor)
   const view = useValue(calendar$.view)
-  const drag = useRef<{ item: CalendarItem; day: Date } | null>(null)
+  const drag = useRef<DraggedEvent | null>(null)
   const [dropTarget, setDropTarget] = useState<string | null>(null)
-  const [dragging, setDragging] = useState(false)
+  const [dragged, setDragged] = useState<DraggedEvent | null>(null)
   const pending = useRef(new Set<string>())
   const week = view === 'week'
   const [expandedDay, setExpandedDay] = useState<number | null>(null)
@@ -99,7 +99,7 @@ export function CalendarView() {
   const endDrag = () => {
     drag.current = null
     setDropTarget(null)
-    setDragging(false)
+    setDragged(null)
   }
 
   const startDrag = (event: DragEvent<HTMLButtonElement>, item: CalendarItem, day: Date) => {
@@ -107,11 +107,19 @@ export function CalendarView() {
       event.preventDefault()
       return
     }
-    drag.current = { item, day }
+    // The hour slot of the week grid the event was taken by, so it moves
+    // from there rather than from its first hour.
+    const column = event.currentTarget.closest<HTMLElement>('[data-week-day]')
+    let hour: number | undefined
+    if (column && !item.all_day) {
+      const rect = column.getBoundingClientRect()
+      hour = Math.min(23, Math.max(0, Math.floor(((event.clientY - rect.top) / rect.height) * 24)))
+    }
+    drag.current = { item, day, hour }
     event.dataTransfer.effectAllowed = 'move'
     event.dataTransfer.setData('application/x-meron-calendar-event', item.key)
     // After the drag has begun: changing the source as it starts can cancel it.
-    setTimeout(() => setDragging(!!drag.current))
+    setTimeout(() => setDragged(drag.current))
   }
 
   const dropProps = (day: Date, hour?: number) => {
@@ -131,9 +139,9 @@ export function CalendarView() {
       onDrop: async (event: DragEvent) => {
         if (!accepts() || !drag.current) return
         event.preventDefault()
-        const { item, day: from } = drag.current
+        const { item, day: from, hour: grabbed } = drag.current
         endDrag()
-        await reschedule(item, droppedEventStart(item, from, day, hour), 'move')
+        await reschedule(item, droppedEventStart(item, from, day, hour, grabbed), 'move')
       },
     }
   }
@@ -288,7 +296,7 @@ export function CalendarView() {
             renderChip={renderChip}
             dropProps={dropProps}
             dropTarget={dropTarget}
-            dragging={dragging}
+            dragged={dragged}
             weekNumbers={weekNumbers}
             onResize={(item, start, end) => reschedule(item, start, 'resize', end)}
           />
@@ -408,6 +416,10 @@ const HOURS = Array.from({ length: 24 }, (_, hour) => hour)
 /** An hour row's height in rem (h-9), which timed events are drawn against. */
 const HOUR_REM = 2.25
 
+/** An event being dragged, the day it was taken from, and in the week grid
+ * the hour slot it was taken by. */
+type DraggedEvent = { item: CalendarItem; day: Date; hour?: number }
+
 function CalendarWeekGrid({
   days,
   today,
@@ -415,7 +427,7 @@ function CalendarWeekGrid({
   renderChip,
   dropProps,
   dropTarget,
-  dragging,
+  dragged,
   weekNumbers,
   onResize,
 }: {
@@ -425,9 +437,10 @@ function CalendarWeekGrid({
   renderChip: (item: CalendarItem, day: Date, block?: boolean) => React.ReactNode
   dropProps: (day: Date, hour?: number) => React.HTMLAttributes<HTMLDivElement>
   dropTarget: string | null
-  /** An event is being dragged: the events let the hour slots under them
-   * take the drop. */
-  dragging: boolean
+  /** The event being dragged, and the day it was taken from: the events let
+   * the hour slots under them take the drop, and where it would land is drawn
+   * at its full length. */
+  dragged: DraggedEvent | null
   /** Label the week with its ISO week number. */
   weekNumbers: boolean
   /** An event's edge was dragged to new bounds; resolves once saved (or not). */
@@ -451,6 +464,14 @@ function CalendarWeekGrid({
     ? items.map((item) => (item.key === resize.key ? { ...item, start: resize.start, end: resize.end } : item))
     : items
   const columns = days.map((day) => ({ day, items: drawn.filter((item) => occursOn(item, day)) }))
+  // Where a timed event dragged over an hour slot would land, as long as it is.
+  const landing = (() => {
+    if (!dragged || dragged.item.all_day || !dropTarget) return null
+    const [time, hour] = dropTarget.split(':')
+    if (!hour) return null
+    const start = droppedEventStart(dragged.item, dragged.day, new Date(Number(time)), Number(hour), dragged.hour)
+    return { ...dragged.item, start, end: start + Math.max(0, dragged.item.end - dragged.item.start) }
+  })()
 
   const beginResize = (
     event: ReactPointerEvent<HTMLDivElement>,
@@ -512,8 +533,7 @@ function CalendarWeekGrid({
   }
   const dateLabel = new Intl.DateTimeFormat([], { weekday: 'short', day: 'numeric' })
   const timeLabel = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit', hour12: false })
-  const dropRing = (day: Date, hour?: number) =>
-    dropTarget === `${day.getTime()}:${hour ?? ''}` && 'ring-2 ring-inset ring-accent'
+  const dropRing = (day: Date) => dropTarget === `${day.getTime()}:` && 'ring-2 ring-inset ring-accent'
   // Clicking an empty slot starts a new event there, as a month day does.
   const create = (day: Date, hour?: number) => {
     selectDay(day)
@@ -526,7 +546,7 @@ function CalendarWeekGrid({
 
   return (
     <div data-week-scroller className="relative min-h-0 min-w-0 flex-1 overflow-auto">
-      <div ref={heading} className="sticky top-0 z-20 bg-chats">
+      <div ref={heading} className="sticky top-0 z-30 bg-chats">
         <div className={WEEK_COLUMNS}>
           <div
             className="border-b border-border/40 px-1 py-1.5 text-center text-[0.6875rem] font-semibold tabular-nums text-secondary"
@@ -588,8 +608,9 @@ function CalendarWeekGrid({
             {HOURS.map((hour) => (
               <div
                 key={hour}
-                className={clsx('h-9 cursor-pointer border-b border-border/40 hover:bg-hover/40', dropRing(day, hour))}
-                title={`${dateLabel.format(day)} ${timeLabel.format(new Date(2000, 0, 1, hour))}`}
+                className="h-9 cursor-pointer border-b border-border/40 hover:bg-hover/40"
+                // Not while dragging: the tooltip would cover the landing.
+                title={dragged ? undefined : `${dateLabel.format(day)} ${timeLabel.format(new Date(2000, 0, 1, hour))}`}
                 onClick={() => create(day, hour)}
                 {...dropProps(day, hour)}
               />
@@ -608,11 +629,7 @@ function CalendarWeekGrid({
               return (
                 <div
                   key={item.key}
-                  className={clsx(
-                    'group/event absolute flex p-px',
-                    active ? 'z-20' : 'z-10',
-                    dragging && 'pointer-events-none',
-                  )}
+                  className={clsx('absolute flex p-px', active ? 'z-20' : 'z-10', dragged && 'pointer-events-none')}
                   style={{
                     top: `${(top / 60) * HOUR_REM}rem`,
                     height: `${((bottom - top) / 60) * HOUR_REM}rem`,
@@ -630,7 +647,7 @@ function CalendarWeekGrid({
                       className={clsx(
                         'absolute inset-x-1 h-1.5 cursor-ns-resize touch-none rounded-full',
                         edge === 'start' ? 'top-0' : 'bottom-0',
-                        active ? 'bg-accent/60' : 'group-hover/event:bg-accent/40',
+                        active && 'bg-accent/60',
                       )}
                       onPointerDown={(event) => beginResize(event, item, day, edge)}
                       onClick={(event) => event.stopPropagation()}
@@ -639,6 +656,18 @@ function CalendarWeekGrid({
                 </div>
               )
             })}
+            {landing &&
+              layoutDay([landing], day).map(({ top, bottom }) => (
+                <div
+                  key="landing"
+                  aria-hidden
+                  className="pointer-events-none absolute inset-x-0 z-20 overflow-hidden rounded bg-accent/10 px-1.5 py-0.5 text-[0.6875rem] tabular-nums text-accent ring-2 ring-inset ring-accent"
+                  style={{ top: `${(top / 60) * HOUR_REM}rem`, height: `${((bottom - top) / 60) * HOUR_REM}rem` }}
+                >
+                  {sameDay(new Date(landing.start * 1000), day) &&
+                    `${timeLabel.format(new Date(landing.start * 1000))} – ${timeLabel.format(new Date(landing.end * 1000))}`}
+                </div>
+              ))}
           </div>
         ))}
       </div>

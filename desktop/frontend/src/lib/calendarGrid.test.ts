@@ -73,6 +73,29 @@ describe('droppedEventStart', () => {
       localInstant('2026-10-08', '07:00'),
     )
   })
+
+  it('keeps the hour grabbed under the dropped hour', () => {
+    const event = {
+      start: localInstant('2026-10-05', '08:00'),
+      end: localInstant('2026-10-05', '11:45'),
+      all_day: false,
+    }
+    const day = new Date(2026, 9, 5)
+    expect(droppedEventStart(event, day, day, 9, 10)).toBe(localInstant('2026-10-05', '07:00'))
+    expect(droppedEventStart(event, day, day, 10, 10)).toBe(event.start)
+    expect(droppedEventStart(event, day, new Date(2026, 9, 6), 1, 10)).toBe(localInstant('2026-10-05', '23:00'))
+  })
+
+  it('keeps the hour grabbed of a continuation under the dropped hour', () => {
+    const event = {
+      start: localInstant('2026-10-05', '22:00'),
+      end: localInstant('2026-10-06', '04:00'),
+      all_day: false,
+    }
+    expect(droppedEventStart(event, new Date(2026, 9, 6), new Date(2026, 9, 8), 9, 2)).toBe(
+      localInstant('2026-10-08', '05:00'),
+    )
+  })
 })
 
 describe('layoutDay', () => {
