@@ -193,11 +193,30 @@ func (a *App) startDesktopIntegration(ctx context.Context) {
 	a.setupAppearanceListener()
 }
 
+// resumeBurstWindow is how close together resume reports count as one.
+const resumeBurstWindow = 15 * time.Second
+
+// lastSystemResume is when onSystemResumed last kicked the sidecar, in Unix
+// nanoseconds; 0 before the first resume.
+var lastSystemResume atomic.Int64
+
 // onSystemResumed tells the sidecar the host woke from suspend so its IDLE
 // watchers drop sockets that died during sleep and reconnect immediately,
 // instead of waiting out TCP keepalive / the IDLE timeout. Called from the
 // per-platform resume listeners.
 func (a *App) onSystemResumed() {
+	// One return from sleep can report itself several times (on macOS: the
+	// wake, the displays waking, then the screen unlocking), and each resume
+	// drops and redials every account's connections. Only the first of a burst
+	// does.
+	now := time.Now().UnixNano()
+	last := lastSystemResume.Load()
+	if last != 0 && time.Duration(now-last) < resumeBurstWindow {
+		return
+	}
+	if !lastSystemResume.CompareAndSwap(last, now) {
+		return
+	}
 	a.logf("resume: system woke, kicking IDLE watchers")
 	if a.sidecar != nil && a.sidecar.Started() {
 		if _, err := a.sidecar.Call("system.resumed", nil); err != nil {
