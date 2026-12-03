@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -127,7 +128,7 @@ internal fun DeviceSyncPage(
                         error = ""
                     }
                 },
-                onSubmit = { name, code, url, username, password ->
+                onSubmit = { name, code, url, username, password, proxy ->
                     run {
                         sync.awaitingJoinSummary = code != null
                         try {
@@ -137,13 +138,14 @@ internal fun DeviceSyncPage(
                                     buildJsonObject {
                                         put("device_name", name.trim())
                                         if (code != null) put("join_code", code.trim())
-                                        if (code == null || password.isNotEmpty()) {
+                                        if (code == null || password.isNotEmpty() || proxy != "global") {
                                             put(
                                                 "webdav",
                                                 buildJsonObject {
                                                     put("url", url.trim())
                                                     put("username", username.trim())
                                                     put("password", password)
+                                                    put("proxy", proxy)
                                                 },
                                             )
                                         }
@@ -282,6 +284,17 @@ internal fun DeviceSyncPage(
                     headlineContent = { Text(status.url.orEmpty()) },
                     supportingContent = { Text(status.username.orEmpty()) },
                 )
+            }
+            item {
+                SyncProxyChoice(
+                    status.proxy ?: "global",
+                    enabled = !busy && !status.removed,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                ) { proxy ->
+                    if (proxy != (status.proxy ?: "global")) {
+                        run { sync.acceptStatus(sync.call("set_webdav_proxy", buildJsonObject { put("proxy", proxy) })) }
+                    }
+                }
             }
             item {
                 SettingsRow(Icons.Filled.Refresh, tr("sync.syncNow"), onClick = {
@@ -481,13 +494,14 @@ private fun SyncSetupDialog(
     busy: Boolean,
     error: String,
     onDismiss: () -> Unit,
-    onSubmit: (name: String, code: String?, url: String, username: String, password: String) -> Unit,
+    onSubmit: (name: String, code: String?, url: String, username: String, password: String, proxy: String) -> Unit,
 ) {
     var name by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var proxy by remember { mutableStateOf("global") }
     var scanning by remember { mutableStateOf(false) }
     val location = remember(code) { syncJoinLocation(code) }
     val webdav = location as? SyncJoinLocation.WebDav
@@ -532,6 +546,7 @@ private fun SyncSetupDialog(
                     if (webdav?.includesPassword != true) {
                         SyncField(password, { password = it }, "accounts.fields.password", !busy, KeyboardType.Password)
                     }
+                    SyncProxyChoice(proxy, enabled = !busy) { proxy = it }
                 }
                 if (code.isNotBlank() && location == null) SyncError(tr("sync.join.invalidCode"))
                 if (location == SyncJoinLocation.Folder) SyncError(tr("sync.join.requiresFolder"))
@@ -541,11 +556,49 @@ private fun SyncSetupDialog(
         confirmButton = {
             TextButton(
                 enabled = !busy && name.isNotBlank() && name.trim().encodeToByteArray().size <= 256 && validCredentials,
-                onClick = { onSubmit(name, code.takeIf { joining }, webdav?.url ?: url, webdav?.username ?: username, password) },
+                onClick = { onSubmit(name, code.takeIf { joining }, webdav?.url ?: url, webdav?.username ?: username, password, proxy) },
             ) { Text(tr(if (joining) "sync.join.action" else "sync.enable")) }
         },
         dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text(tr("buttons.cancel")) } },
     )
+}
+
+/** Device-local: whether this device reaches the WebDAV server through the app proxy. */
+@Composable
+private fun SyncProxyChoice(
+    value: String,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onChange: (String) -> Unit,
+) {
+    Column(modifier) {
+        Text(tr("settings.network.proxy"), style = MaterialTheme.typography.titleSmall)
+        Text(
+            tr("sync.webdav.proxyHint"),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            for (mode in listOf("global", "direct")) {
+                // One selectable item, so screen readers announce the label with the state.
+                Row(
+                    Modifier.selectable(
+                        selected = value == mode,
+                        enabled = enabled,
+                        role = Role.RadioButton,
+                        onClick = { onChange(mode) },
+                    ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(value == mode, onClick = null, enabled = enabled)
+                    Text(
+                        tr(if (mode == "global") "settings.network.modeGlobal" else "settings.network.modeDirect"),
+                        modifier = Modifier.padding(end = 16.dp),
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable

@@ -52,6 +52,10 @@ pub async fn dispatch_command(
         "sync.update_webdav_password" => SyncCommand::UpdateWebDavPassword {
             password: req_str(p, "password")?,
         },
+        "sync.set_webdav_proxy" => SyncCommand::SetWebDavProxy {
+            proxy: serde_json::from_value(p.get("proxy").context("missing proxy")?.clone())
+                .map_err(|_| anyhow::anyhow!("invalid WebDAV proxy choice"))?,
+        },
         "sync.devices" => SyncCommand::Devices,
         "sync.remove_device" => SyncCommand::RemoveDevice {
             device_id: req_str(p, "device_id")?,

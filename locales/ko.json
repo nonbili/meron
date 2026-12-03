@@ -2104,6 +2104,7 @@
   "sync.storage": "저장 위치",
   "sync.webdav.url": "WebDAV URL",
   "sync.webdav.updatePassword": "WebDAV 비밀번호 변경",
+  "sync.webdav.proxyHint": "앱 프록시를 사용하거나 WebDAV 서버에 직접 연결합니다. 이 기기에만 적용됩니다.",
   "sync.webdav.includePassword": "WebDAV 비밀번호 포함",
   "sync.webdav.passwordWarning": "이 코드를 보는 사람은 누구나 WebDAV 비밀번호를 알 수 있습니다.",
   "sync.webdav.authFailed": "WebDAV 로그인에 실패했습니다",

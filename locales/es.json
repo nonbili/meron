@@ -2104,6 +2104,7 @@
   "sync.storage": "Almacenamiento",
   "sync.webdav.url": "URL de WebDAV",
   "sync.webdav.updatePassword": "Actualizar contraseña de WebDAV",
+  "sync.webdav.proxyHint": "Usa el proxy de la app o conéctate directamente al servidor WebDAV. Solo se aplica a este dispositivo.",
   "sync.webdav.includePassword": "Incluir contraseña de WebDAV",
   "sync.webdav.passwordWarning": "Cualquiera que vea este código tendrá tu contraseña de WebDAV.",
   "sync.webdav.authFailed": "No se pudo iniciar sesión en WebDAV",

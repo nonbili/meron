@@ -33,10 +33,12 @@ import {
   syncNaturalAccountId,
   syncNow,
   syncJoinLocation,
+  setSyncWebDavProxy,
   updateSyncWebDavPassword,
   type SyncChoices,
   type SyncDevice,
   type SyncTransport,
+  type WebDavProxy,
 } from '../../states/sync'
 import { confirmAction, showToast } from '../../states/ui'
 import { AccountAvatar } from '../avatar/AccountAvatar'
@@ -72,6 +74,7 @@ export function SyncSettingsPanel() {
   const [url, setUrl] = useState('')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
+  const [proxy, setProxy] = useState<WebDavProxy>('global')
   const [newPassword, setNewPassword] = useState('')
   const [joinOpen, setJoinOpen] = useState(false)
   const [joinCode, setJoinCode] = useState('')
@@ -82,7 +85,11 @@ export function SyncSettingsPanel() {
   const inviteLocation = useMemo(() => syncJoinLocation(joinCode.trim()), [joinCode])
   const joinIncludesPassword = joinOpen && inviteLocation?.type === 'webdav' && inviteLocation.includesPassword
   const webdavReady = !!(url.trim() && username.trim() && (password || joinIncludesPassword))
-  const webdavTarget = { webdav: { url: url.trim(), username: username.trim(), password } }
+  const webdavTarget = { webdav: { url: url.trim(), username: username.trim(), password, proxy } }
+  const proxyOptions: { value: WebDavProxy; label: string }[] = [
+    { value: 'global', label: t('settings.network.modeGlobal') },
+    { value: 'direct', label: t('settings.network.modeDirect') },
+  ]
 
   useEffect(() => {
     void loadSyncState().catch((err) => setError(formatSyncError(String(err), t)))
@@ -368,6 +375,13 @@ export function SyncSettingsPanel() {
               }
             />
           )}
+          <SegmentedRow
+            title={t('settings.network.proxy')}
+            hint={t('sync.webdav.proxyHint')}
+            value={proxy}
+            options={proxyOptions}
+            onChange={setProxy}
+          />
         </>
       )}
     </>
@@ -562,6 +576,14 @@ export function SyncSettingsPanel() {
                       </Button>
                     </form>
                   }
+                />
+                <SegmentedRow
+                  title={t('settings.network.proxy')}
+                  hint={t('sync.webdav.proxyHint')}
+                  value={status.webdav_proxy ?? 'global'}
+                  options={proxyOptions}
+                  disabled={busy}
+                  onChange={(next) => void run(() => setSyncWebDavProxy(next))}
                 />
               </>
             ) : (

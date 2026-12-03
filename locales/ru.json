@@ -2104,6 +2104,7 @@
   "sync.storage": "Хранилище",
   "sync.webdav.url": "URL сервера WebDAV",
   "sync.webdav.updatePassword": "Обновить пароль WebDAV",
+  "sync.webdav.proxyHint": "Использовать прокси приложения или подключаться к серверу WebDAV напрямую. Действует только на этом устройстве.",
   "sync.webdav.includePassword": "Включить пароль WebDAV",
   "sync.webdav.passwordWarning": "Любой, кто увидит этот код, получит ваш пароль WebDAV.",
   "sync.webdav.authFailed": "Не удалось войти в WebDAV",

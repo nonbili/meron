@@ -2104,6 +2104,7 @@
   "sync.storage": "Opslag",
   "sync.webdav.url": "WebDAV-URL",
   "sync.webdav.updatePassword": "WebDAV-wachtwoord bijwerken",
+  "sync.webdav.proxyHint": "Gebruik de app-proxy of maak rechtstreeks verbinding met de WebDAV-server. Geldt alleen voor dit apparaat.",
   "sync.webdav.includePassword": "WebDAV-wachtwoord toevoegen",
   "sync.webdav.passwordWarning": "Iedereen die deze code ziet, krijgt je WebDAV-wachtwoord.",
   "sync.webdav.authFailed": "Aanmelden bij WebDAV mislukt",

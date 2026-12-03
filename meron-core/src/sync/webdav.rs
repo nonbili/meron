@@ -10,7 +10,7 @@ use std::{
 use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use percent_encoding::percent_decode_str;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use ureq::{RequestExt, http::Response};
 use url::Url;
 use zeroize::Zeroizing;
@@ -22,6 +22,34 @@ use super::{Store, folder};
 const PROPERTIES: &[u8] = br#"<propfind xmlns="DAV:"><prop><getetag/><getlastmodified/><resourcetype/></prop></propfind>"#;
 /// Upper bound for one downloaded sync file (snapshots included).
 const MAX_FILE_BYTES: u64 = 1 << 30;
+
+/// How this device reaches the WebDAV server. Device-local: it never syncs,
+/// since one device may sit behind a proxy that another can't use.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProxyMode {
+    /// Follow the app-wide proxy setting.
+    #[default]
+    Global,
+    /// Connect directly even when an app-wide proxy is set.
+    Direct,
+}
+
+impl ProxyMode {
+    fn route(self) -> Option<proxy::ProxyConfig> {
+        match self {
+            Self::Global => proxy::global(),
+            Self::Direct => None,
+        }
+    }
+
+    fn agent(self, route: Option<&proxy::ProxyConfig>) -> Result<ureq::Agent> {
+        match self {
+            Self::Global => proxy::agent_for(route),
+            Self::Direct => Ok(proxy::direct_agent()),
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -161,12 +189,20 @@ pub struct WebDavStore {
     username: String,
     password: Zeroizing<String>,
     agent: ureq::Agent,
-    route: Option<proxy::ProxyConfig>,
+    proxy: ProxyMode,
+    /// What `agent` was built for, so `begin` rebuilds it only on a change.
+    applied: (ProxyMode, Option<proxy::ProxyConfig>),
     cache: Mutex<Cache>,
 }
 
 impl WebDavStore {
-    pub(super) fn open(url: &str, username: &str, password: &str, group: &str) -> Result<Self> {
+    pub(super) fn open(
+        url: &str,
+        username: &str,
+        password: &str,
+        group: &str,
+        proxy: ProxyMode,
+    ) -> Result<Self> {
         let mut root = Url::parse(url.trim()).map_err(|_| anyhow::anyhow!("Invalid WebDAV URL"))?;
         ensure!(
             matches!(root.scheme(), "http" | "https")
@@ -187,13 +223,14 @@ impl WebDavStore {
             .unwrap()
             .pop_if_empty()
             .extend(["meron-sync", group, ""]);
-        let route = proxy::global();
+        let route = proxy.route();
         Ok(Self {
             root,
             username: username.to_owned(),
             password: Zeroizing::new(password.to_owned()),
-            agent: proxy::agent_for(route.as_ref())?,
-            route,
+            agent: proxy.agent(route.as_ref())?,
+            proxy,
+            applied: (proxy, route),
             cache: Mutex::default(),
         })
     }
@@ -202,11 +239,20 @@ impl WebDavStore {
         &self.password
     }
 
+    /// Switch routes, failing without a change when the new one's agent
+    /// can't be built.
+    pub(super) fn set_proxy(&mut self, proxy: ProxyMode) -> Result<()> {
+        let route = proxy.route();
+        self.agent = proxy.agent(route.as_ref())?;
+        self.proxy = proxy;
+        self.applied = (proxy, route);
+        Ok(())
+    }
+
     pub(super) fn begin(&mut self) -> Result<()> {
-        let route = proxy::global();
-        if route != self.route {
-            self.agent = proxy::agent_for(route.as_ref())?;
-            self.route = route;
+        // The app-wide proxy may have changed since the agent was built.
+        if (self.proxy, self.proxy.route()) != self.applied {
+            self.set_proxy(self.proxy)?;
         }
         self.cache.get_mut().unwrap().listings.clear();
         Ok(())

@@ -2104,6 +2104,7 @@
   "sync.storage": "التخزين",
   "sync.webdav.url": "عنوان URL لخادم WebDAV",
   "sync.webdav.updatePassword": "تحديث كلمة مرور WebDAV",
+  "sync.webdav.proxyHint": "استخدم وكيل التطبيق أو اتصل بخادم WebDAV مباشرةً. ينطبق على هذا الجهاز فقط.",
   "sync.webdav.includePassword": "تضمين كلمة مرور WebDAV",
   "sync.webdav.passwordWarning": "سيحصل أي شخص يرى هذا الرمز على كلمة مرور WebDAV الخاصة بك.",
   "sync.webdav.authFailed": "تعذّر تسجيل الدخول إلى WebDAV",

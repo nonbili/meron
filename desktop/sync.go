@@ -296,6 +296,8 @@ func (a *App) syncInvoke(command string, payload map[string]any) (any, error) {
 		return a.sidecar.Call(command, params)
 	case "sync.update_webdav_password":
 		return a.sidecar.Call(command, map[string]any{"password": payload["password"]})
+	case "sync.set_webdav_proxy":
+		return a.sidecar.Call(command, map[string]any{"proxy": payload["proxy"]})
 	case "sync.enable", "sync.join":
 		folderPath := strings.TrimSpace(jsonString(payload["folder_path"]))
 		deviceName := strings.TrimSpace(jsonString(payload["device_name"]))

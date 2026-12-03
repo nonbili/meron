@@ -27,7 +27,7 @@ use super::{
     log,
     replica::{ACTIVE_DEVICE, ExchangeOptions, FORWARDING_DEVICE, current_choices, last_mark},
     silently,
-    webdav::{ErrorKind, WebDavStore},
+    webdav::{ErrorKind, ProxyMode, WebDavStore},
 };
 
 const CONFIG: &str = "sync.folder_config";
@@ -45,6 +45,7 @@ pub struct SyncStatus {
     pub transport_kind: Option<TransportKind>,
     pub webdav_url: Option<String>,
     pub webdav_username: Option<String>,
+    pub webdav_proxy: Option<ProxyMode>,
     pub error_kind: Option<ErrorKind>,
     pub group_id: Option<String>,
     pub device_id: Option<String>,
@@ -101,6 +102,8 @@ pub struct WebDavCredentials {
     pub username: String,
     #[serde(default)]
     pub password: String,
+    #[serde(default)]
+    pub proxy: ProxyMode,
 }
 
 pub enum SyncTarget {
@@ -124,6 +127,9 @@ pub enum SyncCommand {
     },
     UpdateWebDavPassword {
         password: String,
+    },
+    SetWebDavProxy {
+        proxy: ProxyMode,
     },
     Devices,
     RemoveDevice {
@@ -263,6 +269,9 @@ enum Location {
 struct WebDavLocation {
     url: String,
     username: String,
+    /// Absent in configs written before the choice existed.
+    #[serde(default)]
+    proxy: ProxyMode,
 }
 
 impl Location {
@@ -280,7 +289,7 @@ impl Location {
 
 impl WebDavLocation {
     fn open(&self, group: &str, password: &str) -> Result<WebDavStore> {
-        WebDavStore::open(&self.url, &self.username, password, group)
+        WebDavStore::open(&self.url, &self.username, password, group, self.proxy)
     }
 }
 
@@ -300,6 +309,9 @@ impl SyncTarget {
                         url: url.clone(),
                         username: username.clone(),
                         password,
+                        proxy: entered
+                            .map(|credentials| credentials.proxy)
+                            .unwrap_or_default(),
                     }));
                 }
                 let mut credentials = entered.context("WebDAV password is required")?;
@@ -333,10 +345,12 @@ impl SyncTarget {
                 url,
                 username,
                 password,
+                proxy,
             }) => {
                 let webdav = WebDavLocation {
                     url: url.trim().into(),
                     username: username.trim().into(),
+                    proxy,
                 };
                 let secret = webdav_secret(password)?;
                 let store = webdav.open(group, &secret.password)?;
@@ -886,6 +900,7 @@ impl Worker {
                 self.status.transport_kind = Some(TransportKind::Webdav);
                 self.status.webdav_url = Some(webdav.url.clone());
                 self.status.webdav_username = Some(webdav.username.clone());
+                self.status.webdav_proxy = Some(webdav.proxy);
             }
         }
     }
@@ -1149,6 +1164,36 @@ impl Worker {
                 }
                 local.store = Transport::Webdav(Box::new(store));
                 let _ = self.sync(engine);
+                Ok(SyncReply::Status(self.status.clone()))
+            }
+            SyncCommand::SetWebDavProxy { proxy } => {
+                let local = self.local.as_mut().context("device sync is disabled")?;
+                let (Location::Webdav { webdav }, Transport::Webdav(store)) =
+                    (&mut local.config.location, &mut local.store)
+                else {
+                    anyhow::bail!("device sync is not using WebDAV");
+                };
+                let previous = webdav.proxy;
+                if previous != proxy {
+                    // Build the new route first, so one that can't be used
+                    // (a malformed app proxy) is never saved.
+                    store.set_proxy(proxy)?;
+                    webdav.proxy = proxy;
+                    let saved = serde_json::to_string(&local.config)
+                        .map_err(anyhow::Error::from)
+                        .and_then(|config| set_meta(&engine.db.lock().unwrap(), CONFIG, &config));
+                    if let Err(err) = saved {
+                        if let (Location::Webdav { webdav }, Transport::Webdav(store)) =
+                            (&mut local.config.location, &mut local.store)
+                        {
+                            webdav.proxy = previous;
+                            let _ = store.set_proxy(previous);
+                        }
+                        return Err(err);
+                    }
+                    self.status.webdav_proxy = Some(proxy);
+                    let _ = self.sync(engine);
+                }
                 Ok(SyncReply::Status(self.status.clone()))
             }
             SyncCommand::Devices => {

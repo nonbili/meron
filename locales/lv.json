@@ -2104,6 +2104,7 @@
   "sync.storage": "Glabāšanas vieta",
   "sync.webdav.url": "WebDAV URL adrese",
   "sync.webdav.updatePassword": "Atjaunināt WebDAV paroli",
+  "sync.webdav.proxyHint": "Izmantot lietotnes starpniekserveri vai savienoties ar WebDAV serveri tieši. Attiecas tikai uz šo ierīci.",
   "sync.webdav.includePassword": "Iekļaut WebDAV paroli",
   "sync.webdav.passwordWarning": "Ikviens, kurš redzēs šo kodu, uzzinās jūsu WebDAV paroli.",
   "sync.webdav.authFailed": "Neizdevās pierakstīties WebDAV",

@@ -83,6 +83,7 @@ beforeEach(() => {
                 transport_kind: payload.webdav ? 'webdav' : 'folder',
                 webdav_url: payload.webdav?.url ?? null,
                 webdav_username: payload.webdav?.username ?? null,
+                webdav_proxy: payload.webdav?.proxy ?? null,
                 device_id: 'dev-local',
                 last_sync_ms: Date.now(),
               }
@@ -113,6 +114,9 @@ beforeEach(() => {
               }
               return mockStatus
             case 'sync.update_webdav_password':
+              return mockStatus
+            case 'sync.set_webdav_proxy':
+              mockStatus = { ...mockStatus, webdav_proxy: payload.proxy }
               return mockStatus
             case 'sync.disable':
               mockStatus = defaultSyncStatus()
@@ -187,16 +191,27 @@ test('join flow pastes a join code, picks folder, and shows waiting status', asy
   expect(await view.findByText('Waiting for MacBook')).toBeTruthy()
 })
 
-test('WebDAV setup can save credentials, rotate the password, and opt in to sharing it', async () => {
+test('WebDAV setup can save credentials, rotate the password, switch the proxy, and opt in to sharing it', async () => {
   const view = render(<SyncSettingsPanel />)
   fireEvent.click(await view.findByRole('button', { name: 'WebDAV' }))
-  const webdav = { url: 'https://dav.example.test/shared/', username: 'fixture', password: 'fictional-password' }
+  const webdav = {
+    url: 'https://dav.example.test/shared/',
+    username: 'fixture',
+    password: 'fictional-password',
+    proxy: 'direct',
+  }
   fireEvent.change(view.getByLabelText('WebDAV URL'), { target: { value: webdav.url } })
   fireEvent.change(view.getByLabelText('Username'), { target: { value: webdav.username } })
   fireEvent.change(view.getByLabelText('Password'), { target: { value: webdav.password } })
+  fireEvent.click(view.getByRole('button', { name: 'Direct' }))
   fireEvent.click(view.getByRole('switch', { name: 'Sync this device' }))
   await view.findByText(webdav.url)
   expect(calls.find((call) => call.command === 'sync.enable')?.payload).toEqual({ webdav, device_name: 'Studio-Mac' })
+
+  fireEvent.click(view.getByRole('button', { name: 'App proxy' }))
+  await waitFor(() =>
+    expect(calls.find((call) => call.command === 'sync.set_webdav_proxy')?.payload).toEqual({ proxy: 'global' }),
+  )
 
   fireEvent.change(view.getByLabelText('Update WebDAV password'), { target: { value: 'fictional-replacement' } })
   fireEvent.click(view.getByRole('button', { name: 'Save' }))
@@ -240,7 +255,7 @@ test('WebDAV join prefills the endpoint and accepts a password included in the c
   fireEvent.click(joinButton)
   await waitFor(() =>
     expect(calls.find((call) => call.command === 'sync.join')?.payload).toEqual({
-      webdav: { url: location.url, username: location.username, password: '' },
+      webdav: { url: location.url, username: location.username, password: '', proxy: 'global' },
       device_name: 'Studio-Mac',
       join_code: code,
     }),

@@ -2104,6 +2104,7 @@
   "sync.storage": "Penyimpanan",
   "sync.webdav.url": "URL WebDAV",
   "sync.webdav.updatePassword": "Perbarui kata sandi WebDAV",
+  "sync.webdav.proxyHint": "Gunakan proksi aplikasi atau sambungkan langsung ke server WebDAV. Hanya berlaku untuk perangkat ini.",
   "sync.webdav.includePassword": "Sertakan kata sandi WebDAV",
   "sync.webdav.passwordWarning": "Siapa pun yang melihat kode ini akan mengetahui kata sandi WebDAV Anda.",
   "sync.webdav.authFailed": "Gagal masuk ke WebDAV",

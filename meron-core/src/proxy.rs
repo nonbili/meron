@@ -409,6 +409,12 @@ pub fn agent() -> Result<ureq::Agent> {
     agent_for(global().as_ref())
 }
 
+/// An HTTP agent that never uses a proxy, including one from the environment
+/// (`HTTPS_PROXY`, `ALL_PROXY`), which ureq's default agent would pick up.
+pub fn direct_agent() -> ureq::Agent {
+    ureq::Agent::new_with_config(ureq::Agent::config_builder().proxy(None).build())
+}
+
 /// Build an HTTP agent for a resolved account route. `None` is deliberately
 /// direct; callers that want the app-wide route should use [`agent`].
 pub fn agent_for(cfg: Option<&ProxyConfig>) -> Result<ureq::Agent> {

@@ -2104,6 +2104,7 @@
   "sync.storage": "Depolama",
   "sync.webdav.url": "WebDAV adresi",
   "sync.webdav.updatePassword": "WebDAV parolasını güncelle",
+  "sync.webdav.proxyHint": "Uygulama proxy'sini kullanın veya WebDAV sunucusuna doğrudan bağlanın. Yalnızca bu cihaz için geçerlidir.",
   "sync.webdav.includePassword": "WebDAV parolasını ekle",
   "sync.webdav.passwordWarning": "Bu kodu gören herkes WebDAV parolanızı öğrenebilir.",
   "sync.webdav.authFailed": "WebDAV oturumu açılamadı",

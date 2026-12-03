@@ -29,6 +29,7 @@ internal data class DeviceSyncStatus(
     @SerialName("device_name") val deviceName: String? = null,
     @SerialName("webdav_url") val url: String? = null,
     @SerialName("webdav_username") val username: String? = null,
+    @SerialName("webdav_proxy") val proxy: String? = null,
     @SerialName("last_sync_ms") val lastSyncMs: Long? = null,
     @SerialName("last_error") val lastError: String? = null,
     @SerialName("error_kind") val errorKind: String? = null,

@@ -170,6 +170,7 @@ impl Server {
             url: self.url.clone(),
             username: USER.into(),
             password: password.into(),
+            proxy: ProxyMode::Global,
         })
     }
 }
@@ -318,11 +319,35 @@ fn serve(stream: &mut TcpStream, state: &Mutex<ServerState>) -> Result<()> {
 }
 
 #[test]
+fn direct_proxy_mode_ignores_the_app_and_environment_proxies() -> Result<()> {
+    assert_eq!(ProxyMode::Direct.route(), None);
+    let mut store = WebDavStore::open(
+        "https://dav.example.test/",
+        USER,
+        PASSWORD,
+        GROUP,
+        ProxyMode::Direct,
+    )?;
+    assert!(store.agent.config().proxy().is_none());
+    store.set_proxy(ProxyMode::Global)?;
+    assert_eq!(store.applied.0, ProxyMode::Global);
+    store.set_proxy(ProxyMode::Direct)?;
+    store.begin()?;
+    assert!(store.agent.config().proxy().is_none());
+    assert_eq!(
+        serde_json::from_str::<ProxyMode>(r#""direct""#).unwrap(),
+        ProxyMode::Direct
+    );
+    assert_eq!(ProxyMode::default(), ProxyMode::Global);
+    Ok(())
+}
+
+#[test]
 fn store_reuses_etags_and_retries_atomic_writes() -> Result<()> {
     let server = Server::start()?;
-    let mut writer = WebDavStore::open(&server.url, USER, PASSWORD, GROUP)?;
+    let mut writer = WebDavStore::open(&server.url, USER, PASSWORD, GROUP, ProxyMode::Global)?;
     writer.validate(true)?;
-    let mut reader = WebDavStore::open(&server.url, USER, PASSWORD, GROUP)?;
+    let mut reader = WebDavStore::open(&server.url, USER, PASSWORD, GROUP, ProxyMode::Global)?;
     let path = format!("devices/{}/device.bin", "a".repeat(64));
     writer.put(&path, b"first".to_vec())?;
     assert_eq!(reader.list("devices/")?, [path.as_str()]);
@@ -465,6 +490,20 @@ async fn services_join_recover_and_remove_over_webdav() -> Result<()> {
         |row| row.get(0),
     )?;
     assert!(!config.contains(PASSWORD));
+    assert!(config.contains(r#""proxy":"global""#), "{config}");
+    assert_eq!(a.status().webdav_proxy, Some(ProxyMode::Global));
+    a.request(SyncCommand::SetWebDavProxy {
+        proxy: ProxyMode::Direct,
+    })
+    .await?;
+    assert_eq!(a.status().webdav_proxy, Some(ProxyMode::Direct));
+    assert!(a.status().error_kind.is_none(), "{:?}", a.status());
+    let config: String = first.db.lock().unwrap().query_row(
+        "SELECT value FROM meta WHERE key='sync.folder_config'",
+        [],
+        |row| row.get(0),
+    )?;
+    assert!(config.contains(r#""proxy":"direct""#), "{config}");
     assert!(
         keychain
             .lock()

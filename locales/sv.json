@@ -2104,6 +2104,7 @@
   "sync.storage": "Lagring",
   "sync.webdav.url": "WebDAV-adress",
   "sync.webdav.updatePassword": "Uppdatera WebDAV-lösenord",
+  "sync.webdav.proxyHint": "Använd appens proxy eller anslut direkt till WebDAV-servern. Gäller bara den här enheten.",
   "sync.webdav.includePassword": "Inkludera WebDAV-lösenord",
   "sync.webdav.passwordWarning": "Alla som ser den här koden får tillgång till ditt WebDAV-lösenord.",
   "sync.webdav.authFailed": "Det gick inte att logga in på WebDAV",

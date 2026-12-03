@@ -2104,6 +2104,7 @@
   "sync.storage": "Nơi lưu trữ",
   "sync.webdav.url": "Địa chỉ WebDAV",
   "sync.webdav.updatePassword": "Cập nhật mật khẩu WebDAV",
+  "sync.webdav.proxyHint": "Dùng proxy của ứng dụng hoặc kết nối trực tiếp tới máy chủ WebDAV. Chỉ áp dụng cho thiết bị này.",
   "sync.webdav.includePassword": "Đính kèm mật khẩu WebDAV",
   "sync.webdav.passwordWarning": "Bất kỳ ai thấy mã này đều có thể biết mật khẩu WebDAV của bạn.",
   "sync.webdav.authFailed": "Không thể đăng nhập vào WebDAV",

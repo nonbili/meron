@@ -2104,6 +2104,7 @@
   "sync.storage": "Storage",
   "sync.webdav.url": "WebDAV URL",
   "sync.webdav.updatePassword": "Update WebDAV password",
+  "sync.webdav.proxyHint": "Use the app proxy or connect to the WebDAV server directly. Applies to this device only.",
   "sync.webdav.includePassword": "Include WebDAV password",
   "sync.webdav.passwordWarning": "Anyone who sees this code will have your WebDAV password.",
   "sync.webdav.authFailed": "WebDAV sign-in failed",

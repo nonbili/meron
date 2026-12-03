@@ -2104,6 +2104,7 @@
   "sync.storage": "Χώρος αποθήκευσης",
   "sync.webdav.url": "Διεύθυνση URL WebDAV",
   "sync.webdav.updatePassword": "Ενημέρωση κωδικού πρόσβασης WebDAV",
+  "sync.webdav.proxyHint": "Χρησιμοποιήστε τον διακομιστή μεσολάβησης της εφαρμογής ή συνδεθείτε απευθείας στον διακομιστή WebDAV. Ισχύει μόνο για αυτή τη συσκευή.",
   "sync.webdav.includePassword": "Συμπερίληψη κωδικού πρόσβασης WebDAV",
   "sync.webdav.passwordWarning": "Όποιος δει αυτόν τον κωδικό θα αποκτήσει τον κωδικό πρόσβασής σας στο WebDAV.",
   "sync.webdav.authFailed": "Η σύνδεση στο WebDAV απέτυχε",

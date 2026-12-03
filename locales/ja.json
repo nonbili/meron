@@ -2104,6 +2104,7 @@
   "sync.storage": "保存先",
   "sync.webdav.url": "WebDAV の URL",
   "sync.webdav.updatePassword": "WebDAV パスワードを更新",
+  "sync.webdav.proxyHint": "アプリのプロキシを使うか、WebDAV サーバーに直接接続します。このデバイスにのみ適用されます。",
   "sync.webdav.includePassword": "WebDAV パスワードを含める",
   "sync.webdav.passwordWarning": "このコードを見た人は誰でも、あなたの WebDAV パスワードを知ることができます。",
   "sync.webdav.authFailed": "WebDAV へのサインインに失敗しました",

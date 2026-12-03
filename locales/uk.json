@@ -2104,6 +2104,7 @@
   "sync.storage": "Сховище",
   "sync.webdav.url": "URL-адреса WebDAV",
   "sync.webdav.updatePassword": "Оновити пароль WebDAV",
+  "sync.webdav.proxyHint": "Використовувати проксі застосунку або підключатися до сервера WebDAV напряму. Діє лише на цьому пристрої.",
   "sync.webdav.includePassword": "Додати пароль WebDAV",
   "sync.webdav.passwordWarning": "Кожен, хто побачить цей код, отримає ваш пароль WebDAV.",
   "sync.webdav.authFailed": "Не вдалося увійти до WebDAV",

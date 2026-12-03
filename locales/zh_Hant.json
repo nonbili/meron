@@ -2104,6 +2104,7 @@
   "sync.storage": "儲存位置",
   "sync.webdav.url": "WebDAV 網址",
   "sync.webdav.updatePassword": "更新 WebDAV 密碼",
+  "sync.webdav.proxyHint": "使用應用程式代理，或直接連線至 WebDAV 伺服器。僅適用於此裝置。",
   "sync.webdav.includePassword": "包含 WebDAV 密碼",
   "sync.webdav.passwordWarning": "任何看到這組代碼的人都能取得你的 WebDAV 密碼。",
   "sync.webdav.authFailed": "WebDAV 登入失敗",

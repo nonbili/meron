@@ -123,6 +123,7 @@ export function SegmentedRow<T extends string>({
   value,
   options,
   onChange,
+  disabled,
 }: {
   icon?: ReactNode
   title: string
@@ -130,6 +131,7 @@ export function SegmentedRow<T extends string>({
   value: T
   options: { value: T; label: string }[]
   onChange: (value: T) => void
+  disabled?: boolean
 }) {
   return (
     <SettingRow
@@ -142,8 +144,9 @@ export function SegmentedRow<T extends string>({
             <button
               key={opt.value}
               type="button"
+              disabled={disabled}
               onClick={() => onChange(opt.value)}
-              className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
+              className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer disabled:cursor-default disabled:opacity-50 ${
                 value === opt.value
                   ? 'bg-chats text-accent shadow-sm dark:shadow-black/10'
                   : 'text-secondary hover:text-primary'

@@ -16,7 +16,8 @@ import { ui$ } from './ui'
 export type SyncPlatform = 'desktop' | 'mobile'
 export type SyncTransport = 'folder' | 'webdav'
 export type SyncErrorKind = 'auth' | 'unreachable' | 'other'
-export type WebDavCredentials = { url: string; username: string; password: string }
+export type WebDavProxy = 'global' | 'direct'
+export type WebDavCredentials = { url: string; username: string; password: string; proxy?: WebDavProxy }
 export type SyncTarget = { folder_path: string } | { webdav: WebDavCredentials }
 
 export type SyncScope = {
@@ -51,6 +52,7 @@ export type SyncStatus = {
   transport_kind: SyncTransport | null
   webdav_url: string | null
   webdav_username: string | null
+  webdav_proxy?: WebDavProxy | null
   error_kind: SyncErrorKind | null
   group_id: string | null
   device_id: string | null
@@ -123,6 +125,7 @@ export const defaultSyncStatus = (): SyncStatus => ({
   transport_kind: null,
   webdav_url: null,
   webdav_username: null,
+  webdav_proxy: null,
   error_kind: null,
   group_id: null,
   device_id: null,
@@ -402,6 +405,12 @@ export async function createSyncInvite(includePassword: boolean): Promise<SyncIn
 
 export async function updateSyncWebDavPassword(password: string): Promise<void> {
   const status = await invoke<SyncStatus>('sync.update_webdav_password', { password })
+  sync$.status.set(status)
+  await loadSyncState()
+}
+
+export async function setSyncWebDavProxy(proxy: WebDavProxy): Promise<void> {
+  const status = await invoke<SyncStatus>('sync.set_webdav_proxy', { proxy })
   sync$.status.set(status)
   await loadSyncState()
 }

@@ -2104,6 +2104,7 @@
   "sync.storage": "Salvestuskoht",
   "sync.webdav.url": "WebDAV-i URL",
   "sync.webdav.updatePassword": "Uuenda WebDAV-i parooli",
+  "sync.webdav.proxyHint": "Kasuta rakenduse puhverserverit või ühenda WebDAV-serveriga otse. Kehtib ainult selles seadmes.",
   "sync.webdav.includePassword": "Lisa WebDAV-i parool",
   "sync.webdav.passwordWarning": "Igaüks, kes seda koodi näeb, saab teada sinu WebDAV-i parooli.",
   "sync.webdav.authFailed": "WebDAV-i sisselogimine ebaõnnestus",
