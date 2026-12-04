@@ -243,9 +243,11 @@ internal fun CoreSyncEffects(
         // Android's background worker, iOS's poll — and on Android the activity
         // may have been stopped for all of it, leaving the list showing what was
         // on screen when the user left even though the store has moved on. A
-        // store re-read is enough to close that gap, so only platforms that have
-        // to fetch for themselves (iOS, and only when its poll is on) go to the
-        // network here.
+        // store re-read closes most of that gap. iOS goes to the network only
+        // when its poll is on (that fetch reaches the other accounts too). On
+        // Android the worker runs at most every 15 minutes, or not at all, so
+        // every account's inbox is fetched quietly as well, unless live push
+        // already keeps them current.
         LaunchedEffect(coreLoaded, pollIntervalMinutes) {
             if (!coreLoaded) return@LaunchedEffect
             AppForegroundSignal.events.collect {
@@ -255,10 +257,7 @@ internal fun CoreSyncEffects(
                     folderOverride = selectedCoreFolder,
                     syncFirst = fetchVisible,
                 )
-                // The background worker may not have run for a while (Android
-                // spaces it out, and it is off for some users): fetch every
-                // account on return, not just the one on screen.
-                if (!fetchVisible) syncOtherAccountsInBackground(skipAccountId = null)
+                if (mobileHost.supportsBackgroundPush) syncOtherAccountsInBackground(skipAccountId = null)
             }
         }
         LaunchedEffect(Unit) {

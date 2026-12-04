@@ -74,6 +74,7 @@ fun MainViewController(
     googleRedirectUri: String = "",
     coreProtocolVersion: Int = 0,
     translationBridge: IosMailTranslationBridge? = null,
+    newMailNotifier: IosNewMailNotifier? = null,
 ): UIViewController {
     ComposeFoundationFlags.isNewContextMenuEnabled = true
     val appPrefs = IosAppPreferences("meron_app")
@@ -99,6 +100,7 @@ fun MainViewController(
             packageName = packageName,
             appVersionName = appVersion,
             coreProtocolVersion = coreProtocolVersion,
+            newMailNotifier = newMailNotifier,
         )
     return ComposeUIViewController {
         // An iOS app may not close itself: quitting leaves the store as it was
@@ -123,11 +125,18 @@ fun MainViewController(
     }
 }
 
+/** Posts a `mail.newMessages` detail through the Swift notification service,
+ *  which owns the iOS payload shape and the muted-account check. */
+interface IosNewMailNotifier {
+    fun notifyNewMail(detailJson: String)
+}
+
 private class IosMobileHost(
     private val delegate: MobileHost,
     override val packageName: String,
     override val appVersionName: String,
     override val coreProtocolVersion: Int,
+    private val newMailNotifier: IosNewMailNotifier?,
 ) : MobileHost by delegate {
     // UNUserNotificationCenter reports authorization asynchronously, but the
     // shared UI reads it synchronously — cache the last known status and nudge
@@ -175,6 +184,10 @@ private class IosMobileHost(
     }
 
     override fun notificationsEnabled(): Boolean = notificationsGranted
+
+    override fun notifyNewMail(detailJson: String) {
+        newMailNotifier?.notifyNewMail(detailJson)
+    }
 
     override fun requestNotificationPermission() {
         if (authorizationDetermined && !notificationsGranted) {
