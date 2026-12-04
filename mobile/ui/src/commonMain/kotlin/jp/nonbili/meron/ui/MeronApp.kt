@@ -201,6 +201,7 @@ fun MeronApp(
         LocalPlatformServices provides services,
         LocalAvatarCore provides core,
         LocalShowThreadAvatars provides state.showThreadAvatars,
+        LocalThreadPreviewLine provides state.threadPreviewLine,
         LocalMessageHtmlChoices provides state.messageHtmlChoices,
     ) {
         MeronTheme(

@@ -60,6 +60,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.SwipeUp
 import androidx.compose.material.icons.filled.UnfoldMore
+import androidx.compose.material.icons.filled.ViewHeadline
 import androidx.compose.material.icons.filled.ViewKanban
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
@@ -178,6 +179,8 @@ internal fun SettingsScreen(
     onToggleSenderImages: () -> Unit,
     showThreadAvatars: Boolean,
     onToggleThreadAvatars: () -> Unit,
+    threadPreviewLine: Boolean,
+    onToggleThreadPreviewLine: () -> Unit,
     darkMailBodies: Boolean,
     onToggleDarkMailBodies: () -> Unit,
     chatFullMessages: Boolean,
@@ -400,6 +403,8 @@ internal fun SettingsScreen(
                     onToggleSenderImages = onToggleSenderImages,
                     showThreadAvatars = showThreadAvatars,
                     onToggleThreadAvatars = onToggleThreadAvatars,
+                    threadPreviewLine = threadPreviewLine,
+                    onToggleThreadPreviewLine = onToggleThreadPreviewLine,
                     showUnreadBadges = showUnreadBadges,
                     onToggleUnreadBadges = onToggleUnreadBadges,
                     showUnifiedInboxNav = showUnifiedInboxNav,
@@ -942,6 +947,8 @@ internal fun SettingsGeneralPage(
     onToggleSenderImages: () -> Unit,
     showThreadAvatars: Boolean,
     onToggleThreadAvatars: () -> Unit,
+    threadPreviewLine: Boolean,
+    onToggleThreadPreviewLine: () -> Unit,
     showUnreadBadges: Boolean,
     onToggleUnreadBadges: () -> Unit,
     showUnifiedInboxNav: Boolean,
@@ -1044,6 +1051,15 @@ internal fun SettingsGeneralPage(
                 hint = tr("settings.appearance.showThreadAvatarsHint"),
                 checked = showThreadAvatars,
                 onToggle = onToggleThreadAvatars,
+            )
+        }
+        item {
+            SettingsToggleRow(
+                icon = Icons.Filled.ViewHeadline,
+                title = tr("settings.appearance.threadPreviewLine"),
+                hint = tr("settings.appearance.threadPreviewLineHint"),
+                checked = threadPreviewLine,
+                onToggle = onToggleThreadPreviewLine,
             )
         }
 

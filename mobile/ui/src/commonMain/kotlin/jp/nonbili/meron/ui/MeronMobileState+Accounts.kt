@@ -263,8 +263,9 @@ internal fun MeronMobileState.loadRemoteImageSenders(): Job? {
     }
 }
 
-/** Read the default event alerts (timed and all-day), and the calendar
- *  accepted invitations go in, from the core store. */
+/** Read the default event alerts (timed and all-day), the calendar accepted
+ *  invitations go in, and whether invitations are added unanswered, from the
+ *  core store. */
 internal fun MeronMobileState.loadAlertDefaults(): Job? {
     if (!coreLoaded) return null
     val generation = ++reminderLeadLoadGeneration
@@ -274,7 +275,14 @@ internal fun MeronMobileState.loadAlertDefaults(): Job? {
                 val response =
                     requireCoreOk(
                         MobileMailCommandClient(core).getPrefs(
-                            AppPrefsGetParams(listOf(REMINDER_LEAD_SETTING_KEY, REMINDER_ALL_DAY_SETTING_KEY, INVITE_CALENDAR_SETTING_KEY)),
+                            AppPrefsGetParams(
+                                listOf(
+                                    REMINDER_LEAD_SETTING_KEY,
+                                    REMINDER_ALL_DAY_SETTING_KEY,
+                                    INVITE_CALENDAR_SETTING_KEY,
+                                    AUTO_ADD_INVITES_SETTING_KEY,
+                                ),
+                            ),
                         ),
                     )
                 parseAppPrefsResponse(response)
@@ -289,6 +297,7 @@ internal fun MeronMobileState.loadAlertDefaults(): Job? {
             reminderLeadMinutes = lead(REMINDER_LEAD_SETTING_KEY, false) ?: DEFAULT_ALERT_MINUTES
             reminderAllDayDays = lead(REMINDER_ALL_DAY_SETTING_KEY, true) ?: DEFAULT_ALL_DAY_ALERT_DAYS
             inviteCalendar = stored[INVITE_CALENDAR_SETTING_KEY] as? String ?: ""
+            autoAddInvites = stored[AUTO_ADD_INVITES_SETTING_KEY] == true
         }
     }
 }
@@ -400,6 +409,35 @@ internal fun MeronMobileState.saveInviteCalendar(calendar: String) {
             }.onFailure {
                 if (inviteCalendar == calendar) inviteCalendar = previous
                 status = trsError("mobile.status.inviteCalendarUpdateFailed", it)
+            }
+        }
+    }
+}
+
+/** Switch adding every invitation to the calendar unanswered on or off. The
+ *  core reads the row itself as each invitation downloads. */
+internal fun MeronMobileState.saveAutoAddInvites(enabled: Boolean) {
+    if (!coreLoaded) {
+        status = coreUnavailableMessage
+        return
+    }
+    val previous = autoAddInvites
+    // Retire any read still in flight so it cannot take the edit back.
+    ++reminderLeadLoadGeneration
+    autoAddInvites = enabled
+    scope.launch {
+        autoAddInvitesWrites.withLock {
+            runCatching {
+                withContext(ioDispatcher) {
+                    requireCoreOk(
+                        MobileMailCommandClient(core).setPref(
+                            AppPrefsSetParams(AUTO_ADD_INVITES_SETTING_KEY, encodeAppPrefValue(enabled)),
+                        ),
+                    )
+                }
+            }.onFailure {
+                if (autoAddInvites == enabled) autoAddInvites = previous
+                status = trsError("mobile.status.autoAddInvitesUpdateFailed", it)
             }
         }
     }

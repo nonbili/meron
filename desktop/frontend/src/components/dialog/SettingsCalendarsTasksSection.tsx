@@ -1,5 +1,5 @@
 import { useTranslation } from '../../lib/i18n'
-import { CalendarDays, CalendarCheck, SquareCheckBig, Bell, Hash } from 'lucide-react'
+import { CalendarDays, CalendarCheck, CalendarPlus, SquareCheckBig, Bell, Hash } from 'lucide-react'
 import { useEffect } from 'react'
 import { useValue } from '@legendapp/state/react'
 import { calendar$, calendarLabel, loadSyncedCalendars } from '../../states/calendar'
@@ -18,6 +18,7 @@ export function SettingsCalendarsTasksSection() {
   const reminderLeadMinutes = useValue(settings$.reminderLeadMinutes)
   const reminderAllDayDays = useValue(settings$.reminderAllDayDays)
   const inviteCalendar = useValue(settings$.inviteCalendar)
+  const autoAddInvites = useValue(settings$.autoAddInvites)
   const writableCalendars = useValue(calendar$.calendars).filter((calendar) => calendar.writable)
 
   useEffect(() => {
@@ -74,6 +75,15 @@ export function SettingsCalendarsTasksSection() {
               label: alertLabel(days, true),
             }))}
             onChange={(value) => settings$.reminderAllDayDays.set(Number(value))}
+          />
+        )}
+        {calendarEnabled && (
+          <ToggleRow
+            icon={<CalendarPlus size={15} />}
+            title={t('settings.calendar.autoAddInvites')}
+            hint={t('settings.calendar.autoAddInvitesHint')}
+            checked={autoAddInvites}
+            onChange={() => settings$.autoAddInvites.set(!autoAddInvites)}
           />
         )}
         {calendarEnabled && writableCalendars.length > 0 && (

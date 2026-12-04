@@ -8,6 +8,7 @@ pub enum SettingLabel {
 }
 
 const SYNCED_SETTINGS: &[&str] = &[
+    "auto_add_invites",
     "calendar_enabled",
     "detect_one_time_codes",
     "encrypt_when_possible",
@@ -64,6 +65,7 @@ const APPEARANCE_SETTINGS: &[&str] = &[
     "mobile.app.show_sender_images_v1",
     "mobile.app.show_thread_avatars_v1",
     "mobile.app.theme_follow_system_v1",
+    "mobile.app.thread_preview_line_v1",
     "show_real_avatars",
     "show_thread_avatars",
     "theme_follow_system",
@@ -242,12 +244,18 @@ const PAIRS: &[(&str, &str, Format)] = &[
         "mobile.app.show_thread_avatars_v1",
         Same,
     ),
+    (
+        "thread_preview_line",
+        "mobile.app.thread_preview_line_v1",
+        Same,
+    ),
 ];
 
 fn shared(key: &str) -> bool {
     matches!(
         key,
-        "detect_one_time_codes"
+        "auto_add_invites"
+            | "detect_one_time_codes"
             | "forwarding_device"
             | "openpgp_key_sources"
             | "pinned_contacts"

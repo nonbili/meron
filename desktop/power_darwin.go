@@ -16,9 +16,15 @@ func goSystemResumed() {
 	if globalApp == nil {
 		return
 	}
-	// The Cocoa callback runs on the main thread; hop off it so the sidecar
-	// round-trip doesn't block AppKit.
-	go globalApp.onSystemResumed()
+	globalApp.onSystemResumed()
+}
+
+//export goSystemSuspending
+func goSystemSuspending() {
+	if globalApp == nil {
+		return
+	}
+	globalApp.onSystemSuspending()
 }
 
 func (a *App) setupResumeListener() {

@@ -472,6 +472,7 @@ internal class MeronMobileState(
     var pendingTaskEditId by mutableStateOf("")
     var showSenderImages by mutableStateOf(loadAppBoolean(prefs, SHOW_SENDER_IMAGES_PREF, false))
     var showThreadAvatars by mutableStateOf(loadAppBoolean(prefs, SHOW_THREAD_AVATARS_PREF, true))
+    var threadPreviewLine by mutableStateOf(loadAppBoolean(prefs, THREAD_PREVIEW_LINE_PREF, false))
     var darkMailBodies by mutableStateOf(loadAppBoolean(prefs, DARK_MAIL_BODIES_PREF, false))
     var autoFitMessages by mutableStateOf(loadAppBoolean(prefs, AUTO_FIT_MESSAGES_PREF, false))
     var scrollLongHtmlMessages by mutableStateOf(loadAppBoolean(prefs, SCROLL_LONG_HTML_MESSAGES_PREF, false))
@@ -613,6 +614,7 @@ internal class MeronMobileState(
     // The synced calendar accepted invitations go in, or empty for this
     // device; the core `settings` row desktop shares. Read with the alerts.
     var inviteCalendar by mutableStateOf("")
+    var autoAddInvites by mutableStateOf(false)
 
     // Whether the core looks for one-time codes in mail, from the core
     // `settings` row desktop shares. Off until the user switches it on.
@@ -629,6 +631,7 @@ internal class MeronMobileState(
 
     // Likewise for the calendar invitations are filed in.
     val inviteCalendarWrites = Mutex()
+    val autoAddInvitesWrites = Mutex()
 
     // What the compose body knows about the signature in it, so changing the From
     // identity can swap it for the new account's. Null means unmanaged — a body

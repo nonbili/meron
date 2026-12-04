@@ -19,6 +19,7 @@ import { CalendarFilter } from './CalendarFilter'
 import { CalendarSyncButton } from './CalendarSyncButton'
 import { EventEditorDialog } from './EventEditorDialog'
 import { MiniCalendar } from './MiniCalendar'
+import { looksTentative } from '../../lib/eventResponse'
 
 /**
  * The calendar as a right-hand panel, in the slot Tasks also uses: a small
@@ -135,9 +136,9 @@ function AgendaRow({ item, day }: { item: CalendarItem; day: Date }) {
       <span
         className={clsx(
           'mt-1 flex h-3 w-1 shrink-0 rounded-full',
-          task ? 'bg-emerald-500' : item.response === 'tentative' ? 'border border-dashed border-accent' : 'bg-accent',
+          task ? 'bg-emerald-500' : looksTentative(item.response) ? 'border border-dashed border-accent' : 'bg-accent',
         )}
-        style={color && !task && item.response !== 'tentative' ? { backgroundColor: color } : undefined}
+        style={color && !task && !looksTentative(item.response) ? { backgroundColor: color } : undefined}
       />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex min-w-0 items-center gap-1 text-[0.8125rem] text-primary">

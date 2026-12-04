@@ -242,8 +242,12 @@ internal fun CalendarEventEditor(
         )
     }
 
-    // One date of an invitation's series stays on this device.
-    val showCalendarPicker = (writableCalendars.isNotEmpty() || synced != null) && item?.inviteOccurrence != true
+    // One date of an invitation's series stays on this device, and so does an
+    // invitation added before any answer: answering files it.
+    val showCalendarPicker =
+        (writableCalendars.isNotEmpty() || synced != null) &&
+            item?.inviteOccurrence != true &&
+            item?.response != "needs-action"
 
     @Composable
     fun CalendarPicker() {

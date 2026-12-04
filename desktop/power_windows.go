@@ -15,6 +15,7 @@ const (
 	wmDestroy           = 0x0002
 	wmClose             = 0x0010
 	wmPowerBroadcast    = 0x0218
+	pbtApmSuspend       = 0x0004
 	pbtApmResumeSuspend = 0x0007
 	pbtApmResumeAuto    = 0x0012
 	hwndMessage         = ^uintptr(2) // (HWND)-3, a message-only window parent
@@ -71,8 +72,11 @@ func (a *App) setupResumeListener() {
 		wndProc := syscall.NewCallback(func(hwnd windows.Handle, msg uint32, wParam, lParam uintptr) uintptr {
 			switch msg {
 			case wmPowerBroadcast:
-				if wParam == pbtApmResumeAuto || wParam == pbtApmResumeSuspend {
-					go a.onSystemResumed()
+				switch wParam {
+				case pbtApmSuspend:
+					a.onSystemSuspending()
+				case pbtApmResumeAuto, pbtApmResumeSuspend:
+					a.onSystemResumed()
 				}
 				return 1
 			case wmDestroy:

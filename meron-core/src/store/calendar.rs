@@ -230,6 +230,8 @@ pub fn cached_invites(
 pub struct InviteMail {
     pub account: String,
     pub folder: String,
+    /// The message's From address.
+    pub from_addr: String,
     pub thread_key: String,
     pub message_id: String,
     pub invite: crate::calendar::Invite,
@@ -275,7 +277,8 @@ pub fn invite_mails(conn: &Connection, uid: &str) -> Result<Vec<InviteMail>> {
     }
     let mut stmt = conn.prepare(
         "SELECT account, folder, COALESCE(thread_key, ''), uid,
-                json_extract(json, '$.message_id'), json_extract(json, '$.invite')
+                json_extract(json, '$.message_id'), json_extract(json, '$.invite'),
+                COALESCE(from_addr, '')
          FROM messages
          WHERE json_extract(json, '$.invite.uid') = ?1",
     )?;
@@ -287,15 +290,17 @@ pub fn invite_mails(conn: &Connection, uid: &str) -> Result<Vec<InviteMail>> {
             row.get::<_, i64>(3)?,
             row.get::<_, Option<String>>(4)?.unwrap_or_default(),
             row.get::<_, String>(5)?,
+            row.get::<_, String>(6)?,
         ))
     })?;
     let mut mails = Vec::new();
     for row in rows {
-        let (account, folder, thread_key, uid, message_id, invite) = row?;
+        let (account, folder, thread_key, uid, message_id, invite, from_addr) = row?;
         if let Ok(invite) = serde_json::from_str(&invite) {
             mails.push(InviteMail {
                 account,
                 folder,
+                from_addr,
                 // A message threaded alone goes by its UID.
                 thread_key: if thread_key.is_empty() {
                     format!("uid:{uid}")
