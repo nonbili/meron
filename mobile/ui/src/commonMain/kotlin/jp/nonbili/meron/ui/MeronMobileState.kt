@@ -230,9 +230,6 @@ internal class MeronMobileState(
     // HTML or plain text chosen from a conversation's menu, by thread id, for
     // the session; other conversations follow their account's setting.
     var conversationHtmlOverrides by mutableStateOf(emptyMap<String, Boolean>())
-
-    // The same choice for single messages, from a message's own menu.
-    val messageHtmlChoices = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
     var previousTopScreen by mutableStateOf(Screen.Mail)
     var composeReturnScreen by mutableStateOf(Screen.Mail)
 

@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Forward
 import androidx.compose.material.icons.automirrored.filled.ReplyAll
-import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.EditNote
@@ -23,24 +22,10 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import jp.nonbili.meron.shared.MessageBody
 import jp.nonbili.meron.shared.folderIsDrafts
-
-/** Messages switched between their HTML and plain text from their own menu,
- *  by message id, for the session. Any other message follows its
- *  conversation's choice (the account setting, or the conversation menu). */
-internal val LocalMessageHtmlChoices = compositionLocalOf<MutableMap<String, Boolean>> { mutableStateMapOf() }
-
-/** Whether [message] is shown as HTML: its own choice, else [preferHtml]. */
-@Composable
-internal fun messagePrefersHtml(
-    message: MessageBody,
-    preferHtml: Boolean,
-): Boolean = LocalMessageHtmlChoices.current[message.id] ?: preferHtml
 
 /** A message's actions menu, shared by the conversation layouts and the reader:
  *  copy actions plus the read/star and mail actions the caller enables. */
@@ -69,7 +54,6 @@ internal fun MessageActionsMenu(
 ) {
     val printMessage = rememberPrintMessage(preferHtml, allowRemote)
     val translation = translations?.state(message)
-    val htmlChoices = LocalMessageHtmlChoices.current
     val messageTextLabel = tr("chat.messageText")
     val subjectLabel = tr("composer.fields.subject")
     val messageIdLabel = tr("chat.messageId")
@@ -132,13 +116,6 @@ internal fun MessageActionsMenu(
             Item(tr("chat.actions.openLink"), Icons.Filled.Public) { onOpenUrl(message.link) }
             Item(tr("chat.actions.copyLinkAddress"), Icons.Filled.Link) {
                 onCopyMessageText(linkLabel, message.link)
-            }
-        }
-        // A quick look at the sender's layout when the account reads mail as
-        // plain text, or the reverse, for this message only.
-        if (message.bodyHtml.isNotBlank() && !message.bodyMissing) {
-            Item(if (preferHtml) tr("chat.viewAsPlainText") else tr("chat.viewAsHtml"), Icons.Filled.Code) {
-                htmlChoices[message.id] = !preferHtml
             }
         }
         Item(tr("chat.copyMessageText"), Icons.Filled.ContentCopy) {

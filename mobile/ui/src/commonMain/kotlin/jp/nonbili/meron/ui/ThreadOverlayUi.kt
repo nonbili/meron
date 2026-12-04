@@ -80,7 +80,7 @@ internal fun OpenThreadPager(
                     MessageTranslationScope {
                         val active = slot == 0
                         val pageAccount = pageThread?.accountId?.let { accountId -> coreAccounts.firstOrNull { it.id == accountId } }
-                        val pagePreferHtml = pageAccount?.let { (pageThread?.let { thread -> conversationHtmlOverrides[thread.id] }) ?: it.conversationHtml } ?: true
+                        val pagePreferHtml = pageThread?.let { conversationHtmlOverrides[it.id] } ?: pageAccount?.conversationHtml ?: true
                         val preview = pageThread?.let { threadPreviews[it.id]?.page }
                         val pageMessages = if (active) visibleThreadMessages() else preview?.messages.orEmpty()
                         val pageCursor = if (active) messageCursor else preview?.nextCursor.orEmpty()
