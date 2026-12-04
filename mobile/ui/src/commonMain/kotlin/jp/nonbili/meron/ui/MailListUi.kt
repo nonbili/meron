@@ -645,6 +645,7 @@ internal fun MailRow(
     val chat = LocalChatColors.current
     val senderLabel = thread.sender.ifBlank { thread.accountId }
     val showAvatar = LocalShowThreadAvatars.current
+    val previewLine = LocalThreadPreviewLine.current
     val accountColor = account?.let { accountColorOrNull(it.color) }
     val badgeAccount = account.takeIf { accountColor == null }
     val hasDraft = thread.hasDraft || thread.folderRole == "drafts"
@@ -804,7 +805,7 @@ internal fun MailRow(
                         ) {
                             append(thread.subject.ifBlank { "(no subject)" })
                         }
-                        if (thread.preview.isNotBlank()) {
+                        if (!previewLine && thread.preview.isNotBlank()) {
                             withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
                                 append(" — ${thread.preview}")
                             }
@@ -827,6 +828,18 @@ internal fun MailRow(
                         )
                     }
                 }
+            }
+            // Gmail-style third line: the preview under the subject, kept clear
+            // of the star column like the chips below.
+            if (previewLine && thread.preview.isNotBlank()) {
+                Text(
+                    thread.preview,
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(end = 30.dp),
+                )
             }
             MailRowTagChips(thread.tags, Modifier.padding(top = 4.dp))
             if (thread.files.isNotEmpty()) {
@@ -889,6 +902,10 @@ internal fun MailRowAttachmentChips(
 
 /** Whether thread rows show the sender avatar (Settings, Appearance). */
 internal val LocalShowThreadAvatars = compositionLocalOf { true }
+
+/** Whether thread rows show the preview on a third line of its own (sender,
+ *  subject, preview) rather than after the subject. */
+internal val LocalThreadPreviewLine = compositionLocalOf { false }
 
 /**
  * A mixed-account row's account, inline before the sender, for when there is

@@ -315,6 +315,10 @@ internal fun MeronMobileState.applyHydratedSettings(changed: Map<String, Any>) {
                 showThreadAvatars = loadAppBoolean(prefs, SHOW_THREAD_AVATARS_PREF, true)
             }
 
+            settingKeyFor(THREAD_PREVIEW_LINE_PREF) -> {
+                threadPreviewLine = loadAppBoolean(prefs, THREAD_PREVIEW_LINE_PREF, false)
+            }
+
             settingKeyFor(DARK_MAIL_BODIES_PREF) -> {
                 darkMailBodies = loadAppBoolean(prefs, DARK_MAIL_BODIES_PREF, false)
             }

@@ -466,6 +466,7 @@ internal class MeronMobileState(
     var pendingTaskEditId by mutableStateOf("")
     var showSenderImages by mutableStateOf(loadAppBoolean(prefs, SHOW_SENDER_IMAGES_PREF, false))
     var showThreadAvatars by mutableStateOf(loadAppBoolean(prefs, SHOW_THREAD_AVATARS_PREF, true))
+    var threadPreviewLine by mutableStateOf(loadAppBoolean(prefs, THREAD_PREVIEW_LINE_PREF, false))
     var darkMailBodies by mutableStateOf(loadAppBoolean(prefs, DARK_MAIL_BODIES_PREF, false))
     var autoFitMessages by mutableStateOf(loadAppBoolean(prefs, AUTO_FIT_MESSAGES_PREF, false))
     var scrollLongHtmlMessages by mutableStateOf(loadAppBoolean(prefs, SCROLL_LONG_HTML_MESSAGES_PREF, false))
