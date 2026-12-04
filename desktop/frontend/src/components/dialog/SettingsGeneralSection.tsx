@@ -16,7 +16,9 @@ import {
   AppWindow,
   Rows3,
 } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { useValue } from '@legendapp/state/react'
+import { invoke } from '../../lib/bridge'
 import { showToast, ui$ } from '../../states/ui'
 import {
   settings$,
@@ -99,6 +101,7 @@ export function SettingsGeneralSection() {
         <AppIconRows />
         <TrayIconRow />
         <TaskbarUnreadBadgeRow />
+        <MacNotificationsRow />
       </SettingsGroup>
 
       <SettingsGroup title={t('settings.sections.typography')}>
@@ -254,6 +257,73 @@ function TaskbarUnreadBadgeRow() {
       hint={t('settings.appearance.showTaskbarUnreadBadgeHint')}
       checked={showTaskbarUnreadBadge}
       onChange={() => settings$.showTaskbarUnreadBadge.set(!showTaskbarUnreadBadge)}
+    />
+  )
+}
+
+type NotificationPermission = 'granted' | 'denied' | 'undetermined' | 'unsupported'
+
+// macOS only: whether the system lets Meron show notifications, which the user
+// grants once and changes in System Settings. Re-read when the window regains
+// focus, as that is where the user comes back from System Settings.
+function MacNotificationsRow() {
+  const { t } = useTranslation()
+  const [status, setStatus] = useState<NotificationPermission | null>(null)
+  const [asking, setAsking] = useState(false)
+
+  useEffect(() => {
+    if (!isMac) return
+    let live = true
+    const refresh = () => {
+      invoke<{ status?: NotificationPermission }>('app.notificationPermission', {})
+        .then((res) => live && setStatus(res?.status ?? 'unsupported'))
+        .catch(() => live && setStatus('unsupported'))
+    }
+    refresh()
+    window.addEventListener('focus', refresh)
+    return () => {
+      live = false
+      window.removeEventListener('focus', refresh)
+    }
+  }, [])
+
+  if (!isMac || status === null || status === 'unsupported') return null
+
+  // Never asked yet: the button asks (the system prompt), as System Settings
+  // has nothing to change until Meron has asked. Once answered it opens there.
+  const undetermined = status === 'undetermined'
+  const allow = () => {
+    setAsking(true)
+    invoke<{ status?: NotificationPermission }>('app.requestNotificationPermission', {})
+      .then((res) => res?.status && setStatus(res.status))
+      .catch(() => {})
+      .finally(() => setAsking(false))
+  }
+
+  return (
+    <SettingRow
+      icon={<Bell size={15} />}
+      title={t('settings.macNotifications.title')}
+      hint={t('settings.macNotifications.hint')}
+      control={
+        <div className="flex items-center gap-2">
+          <span className={status === 'granted' ? 'text-xs text-secondary' : 'text-xs text-rose-500'}>
+            {status === 'granted'
+              ? t('settings.macNotifications.granted')
+              : status === 'denied'
+                ? t('settings.macNotifications.denied')
+                : t('settings.macNotifications.undetermined')}
+          </span>
+          <button
+            type="button"
+            onClick={undetermined ? allow : () => void invoke('app.openNotificationSettings', {}).catch(() => {})}
+            disabled={asking}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-hover hover:bg-active text-primary font-bold text-[0.625rem] cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-default"
+          >
+            {undetermined ? t('settings.macNotifications.allow') : t('settings.macNotifications.open')}
+          </button>
+        </div>
+      }
     />
   )
 }

@@ -126,6 +126,7 @@ func main() {
 		event.Cancel()
 		app.mainWindowCloseRequested()
 	})
+	setupNotificationDelegateEarly()
 	if err := native.Run(); err != nil {
 		log.Fatal(err)
 	}
