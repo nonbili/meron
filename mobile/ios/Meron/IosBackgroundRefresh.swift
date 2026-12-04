@@ -117,9 +117,19 @@ final class IosNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNoti
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        let isReminder = notification.request.identifier.hasPrefix("meron-reminder:")
+        let identifier = notification.request.identifier
+        let isReminder = identifier.hasPrefix("meron-reminder:")
         if isReminder { IosReminders.refresh() }
-        completionHandler(isReminder ? [.banner, .sound] : [])
+        // New mail posted while the app is open comes from a foreground sync
+        // that already stored it, so no later refresh would alert for it.
+        let isNewMail = identifier.hasPrefix(iosNewMailNotificationPrefix)
+        if isReminder {
+            completionHandler([.banner, .sound])
+        } else if isNewMail {
+            completionHandler([.banner, .list, .sound])
+        } else {
+            completionHandler([])
+        }
     }
 }
 
@@ -186,6 +196,22 @@ enum IosNotificationService {
             content.userInfo = userInfo
         }
         return content
+    }
+
+    /// Post a `new_messages` detail from a `mail.sync` or `rss.sync` response;
+    /// a muted account or an empty batch posts nothing.
+    static func notifyArrivals(detail: [String: Any]) {
+        guard let batch = iosNewMailBatch(detail) else { return }
+        notifyNewMail(
+            accountName: batch.accountName,
+            from: batch.from,
+            subject: batch.subject,
+            count: batch.count,
+            accountId: batch.accountId,
+            folder: batch.folder,
+            threadKey: batch.threadKey,
+            storeMessages: batch.storeMessages
+        )
     }
 
     static func notifyNewMail(
@@ -596,19 +622,9 @@ enum IosBackgroundRefresh {
 
     private static func notifyArrivals(_ response: [String: Any]) {
         guard let result = response["result"] as? [String: Any],
-              let detail = result["new_messages"] as? [String: Any],
-              let batch = iosNewMailBatch(detail)
+              let detail = result["new_messages"] as? [String: Any]
         else { return }
-        IosNotificationService.notifyNewMail(
-            accountName: batch.accountName,
-            from: batch.from,
-            subject: batch.subject,
-            count: batch.count,
-            accountId: batch.accountId,
-            folder: batch.folder,
-            threadKey: batch.threadKey,
-            storeMessages: batch.storeMessages
-        )
+        IosNotificationService.notifyArrivals(detail: detail)
     }
 
     /// Sync the folders the user opted in to notifications, after the account's

@@ -122,11 +122,23 @@ struct IosComposeHost: UIViewControllerRepresentable {
             googleClientId: Bundle.main.object(forInfoDictionaryKey: "MERON_GOOGLE_CLIENT_ID") as? String ?? "",
             googleRedirectUri: Bundle.main.object(forInfoDictionaryKey: "MERON_GOOGLE_REDIRECT_URI") as? String ?? "",
             coreProtocolVersion: coreProtocolVersion,
-            translationBridge: availableTranslationBridge
+            translationBridge: availableTranslationBridge,
+            newMailNotifier: IosNewMailNotifierBridge()
         )
     }
 
     func updateUIViewController(_: UIViewController, context _: Context) {}
+}
+
+/// Posts the arrivals a foreground sync found, which the background refresh will
+/// no longer see as new, the way that refresh would have.
+final class IosNewMailNotifierBridge: NSObject, IosNewMailNotifier {
+    func notifyNewMail(detailJson: String) {
+        guard let data = detailJson.data(using: .utf8),
+              let detail = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return }
+        IosNotificationService.notifyArrivals(detail: detail)
+    }
 }
 
 final class IosMailTranslationCoordinator: ObservableObject, IosMailTranslationBridge {

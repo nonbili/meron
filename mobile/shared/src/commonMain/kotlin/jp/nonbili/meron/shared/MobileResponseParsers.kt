@@ -196,6 +196,11 @@ private fun parseProxySpec(
     )
 }
 
+/** The `new_messages` detail a `mail.sync` or `rss.sync` response carries when
+ *  the sync found arrivals worth notifying about, shaped like a
+ *  `mail.newMessages` event's detail; null when it found none. */
+fun parseSyncNewMessages(responseJson: String): String? = responseJson.findJsonObjectProperty("new_messages")
+
 fun parseFolderListResponse(responseJson: String): List<FolderSummary> {
     val foldersJson = responseJson.findJsonArrayProperty("folders") ?: return emptyList()
     return foldersJson.jsonArrayElements().mapNotNull { item ->

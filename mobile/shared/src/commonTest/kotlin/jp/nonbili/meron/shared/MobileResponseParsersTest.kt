@@ -818,6 +818,16 @@ class MobileResponseParsersTest {
     }
 
     @Test
+    fun parsesSyncNewMessagesDetail() {
+        val detail = """{"account":"a1","folder":"INBOX","count":1,"messages":[{"uid":7,"subject":"Hi"}]}"""
+        assertEquals(
+            detail,
+            parseSyncNewMessages("""{"id":1,"result":{"ok":true,"synced":1,"new_messages":$detail}}"""),
+        )
+        assertNull(parseSyncNewMessages("""{"id":1,"result":{"ok":true,"synced":0}}"""))
+    }
+
+    @Test
     fun parsesPartialFolderDeleteResult() {
         val result =
             parseFolderDeleteResponse(

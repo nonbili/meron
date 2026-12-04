@@ -5,7 +5,6 @@ import androidx.compose.ui.input.key.key
 import jp.nonbili.meron.shared.AccountSummary
 import jp.nonbili.meron.shared.MobileMailCommandClient
 import jp.nonbili.meron.shared.StarredItemSummary
-import jp.nonbili.meron.shared.SyncMailParams
 import jp.nonbili.meron.shared.ThreadSummary
 import jp.nonbili.meron.shared.accountSummaryIsRss
 import kotlinx.coroutines.launch
@@ -699,17 +698,7 @@ internal fun MeronMobileState.ensureAccountFolders(accountId: String) {
         runCatching {
             withContext(ioDispatcher) {
                 val client = MobileMailCommandClient(core)
-                withManagedGoogleAuth(client, account.id) {
-                    client.sync(
-                        SyncMailParams(
-                            accountId = account.id,
-                            folderId = INBOX_FOLDER,
-                            limit = 1,
-                            folders = true,
-                            deferTail = true,
-                        ),
-                    )
-                }
+                syncAccountFromServer(client, account, INBOX_FOLDER, limit = 1)
                 loadAccountFolders(client, account)
             }
         }.onSuccess { folders ->
