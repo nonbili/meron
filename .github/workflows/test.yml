@@ -54,11 +54,17 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: desktop/go.mod
-          cache-dependency-path: desktop/go.sum
+          cache-dependency-path: |
+            desktop/go.sum
+            web/go.sum
       - name: Create desktop/frontend/dist placeholder
         run: mkdir -p desktop/frontend/dist && touch desktop/frontend/dist/placeholder
       - run: go test -tags server ./...
         working-directory: desktop
+        env:
+          CGO_ENABLED: '0'
+      - run: go build -tags server .
+        working-directory: web
         env:
           CGO_ENABLED: '0'
 

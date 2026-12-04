@@ -233,7 +233,7 @@ export function useAppEffects() {
     window.addEventListener('resize', onResize)
     const eventsOn = (window as any).runtime?.EventsOn
     const offStateChanged = typeof eventsOn === 'function' ? eventsOn('window.stateChanged', onResize) : null
-    // The window may have changed between the pre-render sample and now (main.go
+    // The window may have changed between the pre-render sample and now (run.go
     // maximises it on DOM ready), with neither event heard yet.
     onResize()
     return () => {

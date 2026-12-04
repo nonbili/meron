@@ -1,6 +1,6 @@
 //go:build !darwin
 
-package main
+package meron
 
 func (a *App) startTray() {
 	a.startTrayPhysical()

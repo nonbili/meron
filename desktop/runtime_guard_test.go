@@ -1,4 +1,4 @@
-package main
+package meron
 
 import (
 	"net/http"
@@ -9,7 +9,7 @@ import (
 )
 
 func TestRuntimeGuard(t *testing.T) {
-	args := `{"call-id":"poc","methodName":"main.desktopService.Invoke","args":["storage.usage",{}]}`
+	args := `{"call-id":"poc","methodName":"meron.desktopService.Invoke","args":["storage.usage",{}]}`
 	payloadURL := "/wails/runtime?" + url.Values{
 		"object": {"0"}, "method": {"0"}, "args": {args},
 	}.Encode()

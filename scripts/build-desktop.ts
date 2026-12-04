@@ -72,7 +72,7 @@ if (os === 'windows') {
       '-info',
       'build/windows/info.generated.json',
       '-out',
-      `wails_windows_${arch}.syso`,
+      `cmd/meron/wails_windows_${arch}.syso`,
     ],
     desktop,
     process.env,
@@ -90,7 +90,7 @@ async function build(targetArch: string, output: string) {
       ...(dev ? [] : ['-ldflags', os === 'windows' ? '-s -w -H windowsgui' : '-s -w']),
       '-o',
       output,
-      '.',
+      './cmd/meron',
     ],
     desktop,
     { ...env, GOARCH: targetArch },
@@ -103,7 +103,7 @@ if (arch === 'universal' && os === 'darwin') {
 } else {
   await build(arch, binary)
 }
-if (os === 'windows') await unlink(resolve(desktop, `wails_windows_${arch}.syso`))
+if (os === 'windows') await unlink(resolve(desktop, `cmd/meron/wails_windows_${arch}.syso`))
 if (os === 'darwin') {
   const bundle = resolve(desktop, 'build/bin/meron.app/Contents')
   await mkdir(`${bundle}/MacOS`, { recursive: true })

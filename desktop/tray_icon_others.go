@@ -1,6 +1,6 @@
 //go:build !linux && !darwin
 
-package main
+package meron
 
 // Windows keeps the colour icon: the setting isn't offered there.
 func applyPlatformTrayIcon(unread, monochrome bool) error {

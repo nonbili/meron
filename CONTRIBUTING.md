@@ -55,10 +55,13 @@ with `MERON_KEYRING=off`.
 bun run build:core    # build the Rust core
 bun run build         # build the desktop app
 bun run build:release # full release build (scripts/build.sh)
-bun run build:web     # web version (desktop/build/bin/meron-web)
+bun run build:web     # web version (web/build/bin/meron-web)
 ```
 
 ### Web version
+
+The app's code lives in `desktop/` as the `meron` package; `desktop/cmd/meron`
+starts it as the desktop app and `web/` as the web version.
 
 The web version serves Meron to a web browser instead of opening a window,
 for using it on the go or where the app can't be installed. It finds the core

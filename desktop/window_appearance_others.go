@@ -1,6 +1,6 @@
 //go:build (!linux && !darwin && !windows) || (linux && (bindings || server))
 
-package main
+package meron
 
 // No native chrome to tint here.
 func setNativeWindowDark(dark bool) {}

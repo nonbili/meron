@@ -1,4 +1,4 @@
-package main
+package meron
 
 type Account struct {
 	ID                string  `json:"id"`

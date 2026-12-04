@@ -1,6 +1,6 @@
 //go:build !production
 
-package main
+package meron
 
 // devBuild is true for `wails dev` and plain `bun run build --dev`: builds a
 // developer runs from the repository, whose core is the freshly built debug

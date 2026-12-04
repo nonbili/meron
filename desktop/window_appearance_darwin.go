@@ -1,6 +1,6 @@
 //go:build darwin
 
-package main
+package meron
 
 /*
 #cgo CFLAGS: -x objective-c
@@ -12,7 +12,7 @@ import "C"
 
 // setNativeWindowDark pins NSApp's appearance to the app's own theme.
 //
-// The title bar is hidden here (see main.go), but the appearance still drives
+// The title bar is hidden here (see run.go), but the appearance still drives
 // the traffic lights, the native context menus, sheets and scroll bars, which
 // would otherwise follow the system while the window paints the opposite theme.
 func setNativeWindowDark(dark bool) {

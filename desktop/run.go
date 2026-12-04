@@ -1,4 +1,4 @@
-package main
+package meron
 
 import (
 	"context"
@@ -37,7 +37,8 @@ var trayIconUnreadICO []byte
 
 var globalApp *App
 
-func main() {
+// Run starts Meron: a desktop window, or with the server build tag, a web server.
+func Run() {
 	if cliOptionRequested(os.Args[1:], "-h", "--help") {
 		attachHelpConsole()
 		fmt.Print(commandLineHelp)

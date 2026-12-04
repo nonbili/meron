@@ -1,6 +1,6 @@
 //go:build darwin
 
-package main
+package meron
 
 /*
 #cgo CFLAGS: -x objective-c -Wno-deprecated-declarations

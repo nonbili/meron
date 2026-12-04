@@ -1,6 +1,6 @@
 //go:build linux && !bindings && !server
 
-package main
+package meron
 
 /*
 #cgo pkg-config: gtk+-3.0

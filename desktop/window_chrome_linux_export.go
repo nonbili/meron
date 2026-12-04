@@ -1,6 +1,6 @@
 //go:build linux && !bindings
 
-package main
+package meron
 
 // A file of its own: a cgo file with //export may only declare in its preamble,
 // and window_chrome_linux.go defines its C there.

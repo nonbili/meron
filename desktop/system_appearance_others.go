@@ -1,6 +1,6 @@
 //go:build !linux && !darwin && !windows
 
-package main
+package meron
 
 // No system appearance source on this platform; the frontend falls back to
 // prefers-color-scheme.

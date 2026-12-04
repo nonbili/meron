@@ -1,5 +1,5 @@
 //go:build !linux || (linux && (!gtk3 || bindings))
 
-package main
+package meron
 
 func setupNativeSpellChecking() {}

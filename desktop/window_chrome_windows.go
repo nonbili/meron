@@ -1,6 +1,6 @@
 //go:build windows && !bindings
 
-package main
+package meron
 
 // The integrated title bar on Windows is Wails' frameless window: no caption,
 // but DWM keeps the shadow, the Windows 11 rounded corners and the resize

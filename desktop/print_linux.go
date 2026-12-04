@@ -1,6 +1,6 @@
 //go:build linux && gtk3 && !bindings
 
-package main
+package meron
 
 /*
 #cgo pkg-config: webkit2gtk-4.1
