@@ -385,13 +385,7 @@ private fun MeronMobileScreenContent(
             )
             val selectedAccount = coreAccounts.firstOrNull { it.id == selectedCoreAccountId }
             val selectedAccountIsRss = selectedAccount != null && accountSummaryIsRss(selectedAccount)
-            val selectedThreadAccount = selectedCoreThread?.accountId?.let { accountId -> coreAccounts.firstOrNull { it.id == accountId } }
-            val selectedThreadAccountId = selectedThreadAccount?.id.orEmpty()
             val drawerFolders = foldersByAccount.values.flatten().ifEmpty { coreFolders }
-            val selectedThreadPreferHtml =
-                selectedThreadAccount?.let { account ->
-                    conversationHtmlOverrides[account.id] ?: account.conversationHtml
-                } ?: true
             val activeKanbanBoard = kanbanBoards.firstOrNull { it.id == activeKanbanBoardId } ?: kanbanBoards.firstOrNull()
             val appBarTitle = tr(if (selectedCoreAccountId == UNIFIED_ACCOUNT_ID) "kanban.columns.unifiedInbox" else "folders.roles.inbox")
             val appBarSubtitle =
@@ -589,7 +583,6 @@ private fun MeronMobileScreenContent(
                                 threadOpen = threadOpen,
                                 popAppBack = popAppBack,
                                 pickAttachmentInto = pickAttachmentInto,
-                                selectedThreadAccountId = selectedThreadAccountId,
                                 pull = pull,
                             )
                         }

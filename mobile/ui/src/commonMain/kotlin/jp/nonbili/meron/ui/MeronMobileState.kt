@@ -226,6 +226,9 @@ internal class MeronMobileState(
     // a later refresh that fails writes nothing.
     var threadRefreshGeneration = 0L
     var threadRefreshApplied = 0L
+
+    // HTML or plain text chosen from a conversation's menu, by thread id, for
+    // the session; other conversations follow their account's setting.
     var conversationHtmlOverrides by mutableStateOf(emptyMap<String, Boolean>())
     var previousTopScreen by mutableStateOf(Screen.Mail)
     var composeReturnScreen by mutableStateOf(Screen.Mail)

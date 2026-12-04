@@ -36,7 +36,6 @@ internal fun OpenThreadPager(
     threadOpen: Boolean,
     popAppBack: () -> Unit,
     pickAttachmentInto: ((DraftAttachment) -> Unit) -> Unit,
-    selectedThreadAccountId: String,
     pull: PullToDismissState,
 ) {
     with(state) {
@@ -81,7 +80,7 @@ internal fun OpenThreadPager(
                     MessageTranslationScope {
                         val active = slot == 0
                         val pageAccount = pageThread?.accountId?.let { accountId -> coreAccounts.firstOrNull { it.id == accountId } }
-                        val pagePreferHtml = pageAccount?.let { conversationHtmlOverrides[it.id] ?: it.conversationHtml } ?: true
+                        val pagePreferHtml = pageThread?.let { conversationHtmlOverrides[it.id] } ?: pageAccount?.conversationHtml ?: true
                         val preview = pageThread?.let { threadPreviews[it.id]?.page }
                         val pageMessages = if (active) visibleThreadMessages() else preview?.messages.orEmpty()
                         val pageCursor = if (active) messageCursor else preview?.nextCursor.orEmpty()
@@ -110,8 +109,10 @@ internal fun OpenThreadPager(
                                         .orEmpty(),
                                 preferHtml = pagePreferHtml,
                                 onPreferHtmlChange = { preferHtml ->
-                                    if (selectedThreadAccountId.isNotBlank()) {
-                                        conversationHtmlOverrides = conversationHtmlOverrides + (selectedThreadAccountId to preferHtml)
+                                    // This conversation only: the account's setting stays
+                                    // the default for the others.
+                                    pageThread?.id?.let { threadId ->
+                                        conversationHtmlOverrides = conversationHtmlOverrides + (threadId to preferHtml)
                                     }
                                 },
                                 onBack = popAppBack,
