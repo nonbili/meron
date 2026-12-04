@@ -8,16 +8,21 @@ pub enum SettingLabel {
 }
 
 const SYNCED_SETTINGS: &[&str] = &[
+    "auto_add_invites",
     "calendar_enabled",
     "detect_one_time_codes",
     "encrypt_when_possible",
     "forwarding_device",
     "kanban_boards",
     "language",
+    "mark_as_read_after",
     "mobile.app.app_language_v1",
     "mobile.app.calendar_enabled_v1",
     "mobile.app.mail_translation_target_v1",
+    "mobile.app.mark_as_read_after_v1",
     "mobile.app.quote_replies_v1",
+    "mobile.app.swipe_end_to_start_v1",
+    "mobile.app.swipe_start_to_end_v1",
     "mobile.app.tasks_enabled_v1",
     "mobile.kanban.kanban_boards_v1",
     "openpgp_key_sources",
@@ -64,6 +69,7 @@ const APPEARANCE_SETTINGS: &[&str] = &[
     "mobile.app.show_sender_images_v1",
     "mobile.app.show_thread_avatars_v1",
     "mobile.app.theme_follow_system_v1",
+    "mobile.app.thread_preview_line_v1",
     "show_real_avatars",
     "show_thread_avatars",
     "theme_follow_system",
@@ -185,6 +191,11 @@ const PAIRS: &[(&str, &str, Format)] = &[
         "mobile.app.calendar_week_numbers_v1",
         Same,
     ),
+    (
+        "mark_as_read_after",
+        "mobile.app.mark_as_read_after_v1",
+        Same,
+    ),
     ("quote_replies", "mobile.app.quote_replies_v1", Same),
     ("language", "mobile.app.app_language_v1", Language),
     (
@@ -242,12 +253,18 @@ const PAIRS: &[(&str, &str, Format)] = &[
         "mobile.app.show_thread_avatars_v1",
         Same,
     ),
+    (
+        "thread_preview_line",
+        "mobile.app.thread_preview_line_v1",
+        Same,
+    ),
 ];
 
 fn shared(key: &str) -> bool {
     matches!(
         key,
-        "detect_one_time_codes"
+        "auto_add_invites"
+            | "detect_one_time_codes"
             | "forwarding_device"
             | "openpgp_key_sources"
             | "pinned_contacts"

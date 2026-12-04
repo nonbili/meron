@@ -111,6 +111,7 @@ func TestThreadReadPassesBranchKeyThrough(t *testing.T) {
 				"thread_id": threadID,
 				"subject":   "Re: Todo",
 				"from_name": "Ann",
+				"unread":    true,
 			},
 		},
 	}})
@@ -137,7 +138,7 @@ func TestThreadReadPassesBranchKeyThrough(t *testing.T) {
 		t.Fatalf("messages = %#v, want the sidecar's rows unmodified", messages)
 	}
 	first, _ := messages[0].(map[string]any)
-	if first["id"] != threadID+"#11" || first["from_name"] != "Ann" {
+	if first["id"] != threadID+"#11" || first["from_name"] != "Ann" || first["unread"] != true {
 		t.Fatalf("passed-through message = %#v", first)
 	}
 }

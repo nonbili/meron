@@ -187,6 +187,10 @@ internal fun saveSendShortcutMode(
     mode: SendShortcutMode,
 ) = prefs.putString(SEND_SHORTCUT_PREF, mode.storageValue())
 
+internal val markAsReadChoices = listOf(0, 1, 2, 3, 5, -1)
+
+internal fun loadMarkAsReadAfter(prefs: AppPreferences): Int = loadAppInt(prefs, MARK_AS_READ_AFTER_PREF, 0).takeIf { it in markAsReadChoices } ?: 0
+
 internal fun loadConversationLayout(prefs: AppPreferences): ConversationLayout =
     when (prefs.getString(CONVERSATION_LAYOUT_PREF, "chat")) {
         "traditional" -> ConversationLayout.Traditional
@@ -204,6 +208,20 @@ internal fun loadConversationFooter(prefs: AppPreferences): ConversationFooter =
         "none" -> ConversationFooter.None
         else -> ConversationFooter.Reply
     }
+
+internal fun loadSwipeAction(
+    prefs: AppPreferences,
+    key: String,
+): SwipeAction {
+    val default = if (key == SWIPE_END_TO_START_PREF) SwipeAction.Delete else SwipeAction.Archive
+    return SwipeAction.entries.firstOrNull { it.storageValue() == prefs.getString(key, default.storageValue()) } ?: default
+}
+
+internal fun saveSwipeAction(
+    prefs: AppPreferences,
+    key: String,
+    action: SwipeAction,
+) = prefs.putString(key, action.storageValue())
 
 internal fun saveConversationFooter(
     prefs: AppPreferences,

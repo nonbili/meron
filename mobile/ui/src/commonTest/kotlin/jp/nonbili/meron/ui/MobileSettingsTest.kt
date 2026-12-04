@@ -31,6 +31,39 @@ class MobileSettingsTest {
         assertFalse(collected.containsKey("mobile.app.$LIVE_MAIL_PUSH_PREF"))
     }
 
+    @Test
+    fun markAsReadDelayDefaultsToImmediateAndRestoresSupportedChoices() {
+        val app = FakePreferences()
+        val kanban = FakePreferences()
+        val key = "mobile.app.$MARK_AS_READ_AFTER_PREF"
+        assertEquals(0, loadMarkAsReadAfter(app))
+        assertFalse(collectCachedSettings(app, kanban).containsKey(key))
+
+        for (seconds in markAsReadChoices) {
+            writeSettingsToCache(app, kanban, mapOf(key to seconds.toLong()))
+            assertEquals(seconds, loadMarkAsReadAfter(app))
+            assertEquals(seconds, collectCachedSettings(app, kanban)[key])
+        }
+
+        app.putInt(MARK_AS_READ_AFTER_PREF, 4)
+        assertEquals(0, loadMarkAsReadAfter(app))
+    }
+
+    @Test
+    fun swipeActionsDefaultToArchiveRightDeleteLeftAndRestore() {
+        val app = FakePreferences()
+        val kanban = FakePreferences()
+        assertEquals(SwipeAction.Archive, loadSwipeAction(app, SWIPE_START_TO_END_PREF))
+        assertEquals(SwipeAction.Delete, loadSwipeAction(app, SWIPE_END_TO_START_PREF))
+
+        writeSettingsToCache(app, kanban, mapOf("mobile.app.$SWIPE_END_TO_START_PREF" to "none"))
+        assertEquals(SwipeAction.None, loadSwipeAction(app, SWIPE_END_TO_START_PREF))
+        assertEquals("none", collectCachedSettings(app, kanban)["mobile.app.$SWIPE_END_TO_START_PREF"])
+
+        app.putString(SWIPE_START_TO_END_PREF, "bogus")
+        assertEquals(SwipeAction.Archive, loadSwipeAction(app, SWIPE_START_TO_END_PREF))
+    }
+
     /** A `false` the user chose must survive; it is not the same as "unset". */
     @Test
     fun anExplicitFalseIsCollected() {

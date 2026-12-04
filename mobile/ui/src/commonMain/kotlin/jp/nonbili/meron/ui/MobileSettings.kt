@@ -61,11 +61,12 @@ internal val mobileSettings =
         MobileSetting(PrefStore.App, MESSAGE_FONT_SCALE_PREF, PrefType.Int),
         MobileSetting(PrefStore.App, SHOW_SENDER_IMAGES_PREF, PrefType.Bool),
         MobileSetting(PrefStore.App, SHOW_THREAD_AVATARS_PREF, PrefType.Bool),
+        MobileSetting(PrefStore.App, THREAD_PREVIEW_LINE_PREF, PrefType.Bool),
         MobileSetting(PrefStore.App, DARK_MAIL_BODIES_PREF, PrefType.Bool),
         MobileSetting(PrefStore.App, AUTO_FIT_MESSAGES_PREF, PrefType.Bool),
         MobileSetting(PrefStore.App, SCROLL_LONG_HTML_MESSAGES_PREF, PrefType.Bool),
         MobileSetting(PrefStore.App, CHAT_FULL_MESSAGES_PREF, PrefType.Bool),
-        MobileSetting(PrefStore.App, PULL_UP_TO_CLOSE_PREF, PrefType.Bool),
+        MobileSetting(PrefStore.App, PULL_TO_CLOSE_PREF, PrefType.Bool),
         MobileSetting(PrefStore.App, SHOW_UNREAD_BADGES_PREF, PrefType.Bool),
         // Layout and navigation.
         MobileSetting(PrefStore.App, SHOW_UNIFIED_INBOX_PREF, PrefType.Bool),
@@ -74,7 +75,10 @@ internal val mobileSettings =
         MobileSetting(PrefStore.App, CALENDAR_WEEK_NUMBERS_PREF, PrefType.Bool),
         MobileSetting(PrefStore.App, HIDDEN_CALENDARS_PREF, PrefType.StrSet),
         MobileSetting(PrefStore.App, CONVERSATION_LAYOUT_PREF, PrefType.Str),
+        MobileSetting(PrefStore.App, MARK_AS_READ_AFTER_PREF, PrefType.Int),
         MobileSetting(PrefStore.App, CONVERSATION_FOOTER_PREF, PrefType.Str),
+        MobileSetting(PrefStore.App, SWIPE_START_TO_END_PREF, PrefType.Str),
+        MobileSetting(PrefStore.App, SWIPE_END_TO_START_PREF, PrefType.Str),
         MobileSetting(PrefStore.App, CONVERSATION_TOOLBAR_PREF, PrefType.Str),
         MobileSetting(PrefStore.App, SEND_SHORTCUT_PREF, PrefType.Str),
         MobileSetting(PrefStore.App, QUOTE_REPLIES_PREF, PrefType.Bool),
@@ -142,6 +146,9 @@ internal const val DETECT_ONE_TIME_CODES_SETTING_KEY = "detect_one_time_codes"
  *  desktop and read by the core, which files on this device while that
  *  calendar is gone or read-only. */
 internal const val INVITE_CALENDAR_SETTING_KEY = "invite_calendar"
+
+/** Core row: every invitation goes in the calendar unanswered as it arrives. */
+internal const val AUTO_ADD_INVITES_SETTING_KEY = "auto_add_invites"
 
 /** Core `settings` row holding the default all-day event alert, in days before
  *  the event or [NO_ALERT]; shared with desktop like [REMINDER_LEAD_SETTING_KEY]. */

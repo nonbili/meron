@@ -315,6 +315,10 @@ internal fun MeronMobileState.applyHydratedSettings(changed: Map<String, Any>) {
                 showThreadAvatars = loadAppBoolean(prefs, SHOW_THREAD_AVATARS_PREF, true)
             }
 
+            settingKeyFor(THREAD_PREVIEW_LINE_PREF) -> {
+                threadPreviewLine = loadAppBoolean(prefs, THREAD_PREVIEW_LINE_PREF, false)
+            }
+
             settingKeyFor(DARK_MAIL_BODIES_PREF) -> {
                 darkMailBodies = loadAppBoolean(prefs, DARK_MAIL_BODIES_PREF, false)
             }
@@ -331,12 +335,20 @@ internal fun MeronMobileState.applyHydratedSettings(changed: Map<String, Any>) {
                 chatFullMessages = loadAppBoolean(prefs, CHAT_FULL_MESSAGES_PREF, false)
             }
 
-            settingKeyFor(PULL_UP_TO_CLOSE_PREF) -> {
-                pullUpToClose = loadAppBoolean(prefs, PULL_UP_TO_CLOSE_PREF, true)
+            settingKeyFor(PULL_TO_CLOSE_PREF) -> {
+                pullToClose = loadAppBoolean(prefs, PULL_TO_CLOSE_PREF, true)
             }
 
             settingKeyFor(CONVERSATION_FOOTER_PREF) -> {
                 setConversationFooter(loadConversationFooter(prefs))
+            }
+
+            settingKeyFor(SWIPE_START_TO_END_PREF) -> {
+                swipeStartToEndAction = loadSwipeAction(prefs, SWIPE_START_TO_END_PREF)
+            }
+
+            settingKeyFor(SWIPE_END_TO_START_PREF) -> {
+                swipeEndToStartAction = loadSwipeAction(prefs, SWIPE_END_TO_START_PREF)
             }
 
             settingKeyFor(CONVERSATION_TOOLBAR_PREF) -> {
@@ -368,6 +380,10 @@ internal fun MeronMobileState.applyHydratedSettings(changed: Map<String, Any>) {
 
             settingKeyFor(SEND_SHORTCUT_PREF) -> {
                 sendShortcutMode = loadSendShortcutMode(prefs)
+            }
+
+            settingKeyFor(MARK_AS_READ_AFTER_PREF) -> {
+                markAsReadAfter = loadMarkAsReadAfter(prefs)
             }
 
             settingKeyFor(CONVERSATION_LAYOUT_PREF) -> {

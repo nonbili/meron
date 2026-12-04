@@ -17,6 +17,9 @@ import (
 )
 
 type App struct {
+	// lastSystemResume is when onSystemResumed last kicked the sidecar, in
+	// Unix nanoseconds; 0 before the first resume.
+	lastSystemResume        atomic.Int64
 	composeOpenMu           sync.Mutex
 	composeMu               sync.Mutex
 	composeWindow           *composeWindow
@@ -41,7 +44,10 @@ type App struct {
 	trayStopOnce  sync.Once
 	// closeToTray is pushed by the frontend. Tray style is restored from
 	// native storage before publication.
-	closeToTray       atomic.Bool
+	closeToTray atomic.Bool
+	// ctxSet is set once Startup has set ctx, for code that can run before it
+	// (an early notification click) to read ctx without a race.
+	ctxSet            atomic.Bool
 	quitting          atomic.Bool
 	closing           atomic.Bool
 	windowHidden      atomic.Bool
@@ -91,6 +97,12 @@ type App struct {
 
 	mailtoMu      sync.Mutex
 	pendingMailto []string
+
+	// Notification clicks that came before the frontend listened for them,
+	// such as the click that launched Meron; see openThreadFromNotification.
+	notificationClickMu       sync.Mutex
+	notificationClickListened bool
+	pendingNotificationClicks []map[string]string
 
 	updaterOnce        sync.Once
 	updater            *updater
@@ -143,6 +155,7 @@ func NewApp() *App {
 
 func (a *App) Startup(ctx context.Context) {
 	a.ctx = ctx
+	a.ctxSet.Store(true)
 	a.armStartupWindowFallback(startupWindowRevealDelay)
 	a.quitOnSignal()
 	a.queueStartupMailtoURLs(os.Args[1:])
@@ -187,18 +200,51 @@ func (a *App) Startup(ctx context.Context) {
 func (a *App) startDesktopIntegration(ctx context.Context) {
 	a.startMCP()
 	a.setupNotificationListener()
+	go a.requestNotificationPermissionIfAccounts()
 	go a.runReminders()
 	a.setupResumeListener()
 	a.setupFileDrop(ctx)
 	a.setupAppearanceListener()
 }
 
+// resumeBurstWindow is how close together resume reports count as one.
+const resumeBurstWindow = 15 * time.Second
+
+// onSystemSuspending is called by the per-platform listeners as the host goes
+// to sleep. Sockets can die in this sleep, so the resume that ends it must
+// kick even if the previous one was just now.
+func (a *App) onSystemSuspending() {
+	a.lastSystemResume.Store(0)
+}
+
 // onSystemResumed tells the sidecar the host woke from suspend so its IDLE
 // watchers drop sockets that died during sleep and reconnect immediately,
 // instead of waiting out TCP keepalive / the IDLE timeout. Called from the
-// per-platform resume listeners.
+// per-platform resume listeners, in the order the OS reports them: the burst
+// is decided here before returning, so a suspend reported after this resume
+// can't be undone by it, and only the sidecar round-trip runs in the
+// background, off the caller's thread (AppKit's main thread on macOS).
 func (a *App) onSystemResumed() {
+	// One return from sleep can report itself several times (on macOS: the
+	// wake, the displays waking, then the screen unlocking; on Windows: both
+	// resume broadcasts), and each resume drops and redials every account's
+	// connections. Only the first of a burst does. A last resume in the future
+	// means the clock moved backwards, so it doesn't hold this one back. last
+	// is read before the clock so that a resume stored in between fails the
+	// swap below instead of looking like a clock moved back.
+	last := a.lastSystemResume.Load()
+	now := time.Now().UnixNano()
+	if last != 0 && now >= last && time.Duration(now-last) < resumeBurstWindow {
+		return
+	}
+	if !a.lastSystemResume.CompareAndSwap(last, now) {
+		return
+	}
 	a.logf("resume: system woke, kicking IDLE watchers")
+	go a.kickSidecarAfterResume()
+}
+
+func (a *App) kickSidecarAfterResume() {
 	if a.sidecar != nil && a.sidecar.Started() {
 		if _, err := a.sidecar.Call("system.resumed", nil); err != nil {
 			a.logf("resume: system.resumed failed: %v", err)
@@ -326,6 +372,8 @@ func (a *App) invoke(command string, payload map[string]any) (any, error) {
 		return a.threadWindowCommand(command, payload)
 	case "mailto.consumePending":
 		return a.consumePendingMailto(), nil
+	case "notification.consumePendingClicks":
+		return a.consumePendingNotificationClicks(), nil
 	case "core.status":
 		status := map[string]any{"migrating": a.sidecar != nil && a.sidecar.Migrating()}
 		if a.sidecar != nil {
@@ -340,6 +388,13 @@ func (a *App) invoke(command string, payload map[string]any) (any, error) {
 		}
 		backup, _ := payload["backup"].(bool)
 		return a.sidecar.Call("store.openNewer", map[string]any{"backup": backup})
+	case "app.notificationPermission":
+		return map[string]any{"status": notificationPermission()}, nil
+	case "app.requestNotificationPermission":
+		return map[string]any{"status": requestNotificationPermissionAndWait()}, nil
+	case "app.openNotificationSettings":
+		openSystemNotificationSettings()
+		return map[string]any{"ok": true}, nil
 	case "app.prefsGet":
 		return a.appPrefsGet(payload)
 	case "app.prefsSet":
@@ -411,7 +466,7 @@ func (a *App) invoke(command string, payload map[string]any) (any, error) {
 	case "account.list":
 		return a.accountList()
 	case "account.addPassword":
-		return a.accountAddPassword(payload)
+		return afterAccountAdded(a.accountAddPassword(payload))
 	case "account.autodiscover":
 		return a.autodiscover(payload)
 	case "account.probeCert":
@@ -419,11 +474,11 @@ func (a *App) invoke(command string, payload map[string]any) (any, error) {
 	case "account.setCertPin":
 		return a.accountSetCertPin(payload)
 	case "account.addGmailOAuth", "oauth.gmailComplete":
-		return a.accountAddGmailOAuth(payload)
+		return afterAccountAdded(a.accountAddGmailOAuth(payload))
 	case "account.addOutlookOAuth", "oauth.outlookComplete":
-		return a.accountAddOutlookOAuth(payload)
+		return afterAccountAdded(a.accountAddOutlookOAuth(payload))
 	case "account.addRSS":
-		return a.accountAddRSS(payload)
+		return afterAccountAdded(a.accountAddRSS(payload))
 	case "account.addLocal":
 		return a.accountAddLocal(payload)
 	case "account.localStats":

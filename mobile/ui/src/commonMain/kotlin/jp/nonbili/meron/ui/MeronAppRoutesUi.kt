@@ -1612,6 +1612,8 @@ internal fun MailRouteContent(
                                     onToggleStar = ::toggleStar,
                                     onArchive = ::archiveOrRemove,
                                     onDelete = ::deleteThread,
+                                    swipeStartToEndAction = swipeStartToEndAction,
+                                    swipeEndToStartAction = swipeEndToStartAction,
                                     selectedThreadIds = selectedMailThreadIds,
                                     selectionActive = mailSelectionActive,
                                     onToggleSelected = { thread ->

@@ -58,8 +58,12 @@ import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.SwipeUp
+import androidx.compose.material.icons.filled.SwipeLeft
+import androidx.compose.material.icons.filled.SwipeRight
+import androidx.compose.material.icons.filled.SwipeVertical
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.UnfoldMore
+import androidx.compose.material.icons.filled.ViewHeadline
 import androidx.compose.material.icons.filled.ViewKanban
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
@@ -93,10 +97,12 @@ import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -178,18 +184,24 @@ internal fun SettingsScreen(
     onToggleSenderImages: () -> Unit,
     showThreadAvatars: Boolean,
     onToggleThreadAvatars: () -> Unit,
+    threadPreviewLine: Boolean,
+    onToggleThreadPreviewLine: () -> Unit,
     darkMailBodies: Boolean,
     onToggleDarkMailBodies: () -> Unit,
     chatFullMessages: Boolean,
     onToggleChatFullMessages: () -> Unit,
-    pullUpToClose: Boolean,
-    onTogglePullUpToClose: () -> Unit,
+    pullToClose: Boolean,
+    onTogglePullToClose: () -> Unit,
     autoFitMessages: Boolean,
     onToggleAutoFitMessages: () -> Unit,
     scrollLongHtmlMessages: Boolean,
     onToggleScrollLongHtmlMessages: () -> Unit,
     conversationFooter: ConversationFooter,
     onConversationFooterChange: (ConversationFooter) -> Unit,
+    swipeStartToEndAction: SwipeAction,
+    onSwipeStartToEndActionChange: (SwipeAction) -> Unit,
+    swipeEndToStartAction: SwipeAction,
+    onSwipeEndToStartActionChange: (SwipeAction) -> Unit,
     conversationToolbar: List<ConversationToolbarAction>,
     onConversationToolbarChange: (List<ConversationToolbarAction>) -> Unit,
     showUnreadBadges: Boolean,
@@ -200,6 +212,8 @@ internal fun SettingsScreen(
     onToggleSendShortcut: () -> Unit,
     quoteReplies: Boolean,
     onToggleQuoteReplies: () -> Unit,
+    markAsReadAfter: Int,
+    onMarkAsReadAfterChange: (Int) -> Unit,
     conversationLayout: ConversationLayout,
     onToggleConversationLayout: () -> Unit,
     messageFontScale: Int,
@@ -400,6 +414,8 @@ internal fun SettingsScreen(
                     onToggleSenderImages = onToggleSenderImages,
                     showThreadAvatars = showThreadAvatars,
                     onToggleThreadAvatars = onToggleThreadAvatars,
+                    threadPreviewLine = threadPreviewLine,
+                    onToggleThreadPreviewLine = onToggleThreadPreviewLine,
                     showUnreadBadges = showUnreadBadges,
                     onToggleUnreadBadges = onToggleUnreadBadges,
                     showUnifiedInboxNav = showUnifiedInboxNav,
@@ -436,6 +452,8 @@ internal fun SettingsScreen(
 
             composable(SettingsRoutes.Messages) {
                 SettingsMessagesPage(
+                    markAsReadAfter = markAsReadAfter,
+                    onMarkAsReadAfterChange = onMarkAsReadAfterChange,
                     conversationLayout = conversationLayout,
                     onToggleConversationLayout = onToggleConversationLayout,
                     messageFontScale = messageFontScale,
@@ -444,14 +462,18 @@ internal fun SettingsScreen(
                     onToggleDarkMailBodies = onToggleDarkMailBodies,
                     chatFullMessages = chatFullMessages,
                     onToggleChatFullMessages = onToggleChatFullMessages,
-                    pullUpToClose = pullUpToClose,
-                    onTogglePullUpToClose = onTogglePullUpToClose,
+                    pullToClose = pullToClose,
+                    onTogglePullToClose = onTogglePullToClose,
                     autoFitMessages = autoFitMessages,
                     onToggleAutoFitMessages = onToggleAutoFitMessages,
                     scrollLongHtmlMessages = scrollLongHtmlMessages,
                     onToggleScrollLongHtmlMessages = onToggleScrollLongHtmlMessages,
                     conversationFooter = conversationFooter,
                     onConversationFooterChange = onConversationFooterChange,
+                    swipeStartToEndAction = swipeStartToEndAction,
+                    onSwipeStartToEndActionChange = onSwipeStartToEndActionChange,
+                    swipeEndToStartAction = swipeEndToStartAction,
+                    onSwipeEndToStartActionChange = onSwipeEndToStartActionChange,
                     conversationToolbarCount = conversationToolbar.size,
                     onOpenConversationToolbar = { settingsNavController.navigate(SettingsRoutes.ConversationToolbar) },
                     remoteImageSenderCount = remoteImageSenders.size,
@@ -942,6 +964,8 @@ internal fun SettingsGeneralPage(
     onToggleSenderImages: () -> Unit,
     showThreadAvatars: Boolean,
     onToggleThreadAvatars: () -> Unit,
+    threadPreviewLine: Boolean,
+    onToggleThreadPreviewLine: () -> Unit,
     showUnreadBadges: Boolean,
     onToggleUnreadBadges: () -> Unit,
     showUnifiedInboxNav: Boolean,
@@ -1044,6 +1068,15 @@ internal fun SettingsGeneralPage(
                 hint = tr("settings.appearance.showThreadAvatarsHint"),
                 checked = showThreadAvatars,
                 onToggle = onToggleThreadAvatars,
+            )
+        }
+        item {
+            SettingsToggleRow(
+                icon = Icons.Filled.ViewHeadline,
+                title = tr("settings.appearance.threadPreviewLine"),
+                hint = tr("settings.appearance.threadPreviewLineHint"),
+                checked = threadPreviewLine,
+                onToggle = onToggleThreadPreviewLine,
             )
         }
 
@@ -1204,9 +1237,19 @@ internal fun SettingsGeneralPage(
     }
 }
 
+@Composable
+private fun markAsReadDelayLabel(seconds: Int): String =
+    when (seconds) {
+        0 -> tr("settings.messages.markAsReadImmediately")
+        -1 -> tr("settings.messages.markAsReadNever")
+        else -> tr("settings.messages.markAsReadSeconds", mapOf("count" to seconds))
+    }
+
 // How received mail is shown and handled.
 @Composable
 internal fun SettingsMessagesPage(
+    markAsReadAfter: Int,
+    onMarkAsReadAfterChange: (Int) -> Unit,
     conversationLayout: ConversationLayout,
     onToggleConversationLayout: () -> Unit,
     messageFontScale: Int,
@@ -1215,14 +1258,18 @@ internal fun SettingsMessagesPage(
     onToggleDarkMailBodies: () -> Unit,
     chatFullMessages: Boolean,
     onToggleChatFullMessages: () -> Unit,
-    pullUpToClose: Boolean,
-    onTogglePullUpToClose: () -> Unit,
+    pullToClose: Boolean,
+    onTogglePullToClose: () -> Unit,
     autoFitMessages: Boolean,
     onToggleAutoFitMessages: () -> Unit,
     scrollLongHtmlMessages: Boolean,
     onToggleScrollLongHtmlMessages: () -> Unit,
     conversationFooter: ConversationFooter,
     onConversationFooterChange: (ConversationFooter) -> Unit,
+    swipeStartToEndAction: SwipeAction,
+    onSwipeStartToEndActionChange: (SwipeAction) -> Unit,
+    swipeEndToStartAction: SwipeAction,
+    onSwipeEndToStartActionChange: (SwipeAction) -> Unit,
     conversationToolbarCount: Int,
     onOpenConversationToolbar: () -> Unit,
     remoteImageSenderCount: Int,
@@ -1233,6 +1280,7 @@ internal fun SettingsMessagesPage(
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     SettingsList(modifier.appScrollbar(listState), state = listState) {
         section(tr("settings.pages.appearance"))
         item {
@@ -1243,6 +1291,28 @@ internal fun SettingsMessagesPage(
                 onClick = onToggleConversationLayout,
                 trailing = { Text(conversationLayout.label(), color = MaterialTheme.colorScheme.onSurfaceVariant) },
             )
+        }
+        item {
+            var menu by remember { mutableStateOf(false) }
+            Box {
+                SettingsRow(
+                    icon = Icons.Filled.Timer,
+                    title = tr("settings.messages.markAsReadAfter"),
+                    onClick = { menu = true },
+                    trailing = { Text(markAsReadDelayLabel(markAsReadAfter), color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                )
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    markAsReadChoices.forEach { seconds ->
+                        DropdownMenuItem(
+                            text = { Text(markAsReadDelayLabel(seconds)) },
+                            onClick = {
+                                menu = false
+                                onMarkAsReadAfterChange(seconds)
+                            },
+                        )
+                    }
+                }
+            }
         }
         if (conversationLayout == ConversationLayout.Chat) {
             item {
@@ -1313,11 +1383,31 @@ internal fun SettingsMessagesPage(
         }
         item {
             SettingsToggleRow(
-                icon = Icons.Filled.SwipeUp,
-                title = tr("settings.appearance.pullUpToClose"),
-                hint = tr("settings.appearance.pullUpToCloseHint"),
-                checked = pullUpToClose,
-                onToggle = onTogglePullUpToClose,
+                icon = Icons.Filled.SwipeVertical,
+                title = tr("settings.appearance.pullToClose"),
+                hint = tr("settings.appearance.pullToCloseHint"),
+                checked = pullToClose,
+                onToggle = onTogglePullToClose,
+            )
+        }
+
+        section(tr("settings.sections.swipeActions"))
+        // Stored by reading direction, shown by the way the finger moves:
+        // right first, which is from the start only left to right.
+        item {
+            SwipeActionRow(
+                icon = Icons.Filled.SwipeRight,
+                title = tr("settings.swipe.right"),
+                action = if (rtl) swipeEndToStartAction else swipeStartToEndAction,
+                onChange = if (rtl) onSwipeEndToStartActionChange else onSwipeStartToEndActionChange,
+            )
+        }
+        item {
+            SwipeActionRow(
+                icon = Icons.Filled.SwipeLeft,
+                title = tr("settings.swipe.left"),
+                action = if (rtl) swipeStartToEndAction else swipeEndToStartAction,
+                onChange = if (rtl) onSwipeStartToEndActionChange else onSwipeEndToStartActionChange,
             )
         }
 
@@ -1399,6 +1489,40 @@ internal fun SettingsComposerPage(
                 html = appSignatureHtml,
                 onSave = onSaveAppSignature,
             )
+        }
+    }
+}
+
+/** What swiping a mail list row one way does, picked from a menu. */
+@Composable
+private fun SwipeActionRow(
+    icon: ImageVector,
+    title: String,
+    action: SwipeAction,
+    onChange: (SwipeAction) -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        SettingsRow(
+            icon = icon,
+            title = title,
+            onClick = { menu = true },
+            trailing = { Text(action.label(), color = MaterialTheme.colorScheme.onSurfaceVariant) },
+        )
+        Box(Modifier.matchParentSize(), contentAlignment = Alignment.TopEnd) {
+            Box(Modifier.fillMaxHeight().width(0.dp)) {
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    SwipeAction.entries.forEach { option ->
+                        DropdownMenuItem(
+                            text = { Text(option.label()) },
+                            onClick = {
+                                menu = false
+                                if (option != action) onChange(option)
+                            },
+                        )
+                    }
+                }
+            }
         }
     }
 }

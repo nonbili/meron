@@ -30,6 +30,20 @@ const baseBoard = {
   columns: [{ accountId: 'acc-1', folderId: 'inbox' }],
 }
 
+it('defaults to immediate read marking and hydrates only supported delays', () => {
+  expect(settings$.markAsReadAfter.peek()).toBe(0)
+  try {
+    for (const seconds of [1, 2, 3, 5, -1, 0]) {
+      hydrateSettings({ mark_as_read_after: seconds })
+      expect(settings$.markAsReadAfter.peek()).toBe(seconds)
+    }
+    hydrateSettings({ mark_as_read_after: 4 })
+    expect(settings$.markAsReadAfter.peek()).toBe(0)
+  } finally {
+    hydrateSettings({ mark_as_read_after: 0 })
+  }
+})
+
 describe('sanitizeKanbanBoards', () => {
   it('keeps boards without customization fields untouched', () => {
     expect(sanitizeKanbanBoards([baseBoard])).toEqual([baseBoard])

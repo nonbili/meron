@@ -309,7 +309,29 @@ func (a *App) copyNotificationCode(code string) {
 // The frontend (useAppEffects) keys off threadId/threadKey; account is passed for
 // parity/future use.
 func (a *App) openThreadFromNotification(account, threadID string) {
-	if a == nil || a.ctx == nil {
+	if a == nil {
+		return
+	}
+	detail := map[string]string{
+		"account":   account,
+		"threadId":  threadID,
+		"threadKey": threadID,
+	}
+	// A click that launched Meron can come before startup, or before the
+	// frontend listens: its thread waits for consumePendingNotificationClicks
+	// then. The window is raised now if startup has got that far (on Linux,
+	// while the click's activation token is still good), else by the consume.
+	a.notificationClickMu.Lock()
+	if !a.notificationClickListened {
+		a.pendingNotificationClicks = append(a.pendingNotificationClicks, detail)
+		a.notificationClickMu.Unlock()
+		if a.ctxSet.Load() {
+			a.showMainWindow()
+		}
+		return
+	}
+	a.notificationClickMu.Unlock()
+	if !a.ctxSet.Load() {
 		return
 	}
 	a.logf("notification clicked: account=%s, threadID=%s", account, threadID)
@@ -318,11 +340,28 @@ func (a *App) openThreadFromNotification(account, threadID string) {
 	if account == reminderNotificationAccount {
 		return
 	}
-	wailsRuntime.EventsEmit(a.ctx, "notification-clicked", map[string]string{
-		"account":   account,
-		"threadId":  threadID,
-		"threadKey": threadID,
-	})
+	wailsRuntime.EventsEmit(a.ctx, "notification-clicked", detail)
+}
+
+// consumePendingNotificationClicks hands the frontend the clicks that came
+// before it listened, once it does: later clicks reach it as events.
+// A reminder's click only shows the window, so it is not handed on.
+func (a *App) consumePendingNotificationClicks() []map[string]string {
+	a.notificationClickMu.Lock()
+	a.notificationClickListened = true
+	pending := a.pendingNotificationClicks
+	a.pendingNotificationClicks = nil
+	a.notificationClickMu.Unlock()
+	clicks := []map[string]string{}
+	for _, detail := range pending {
+		if detail["account"] != reminderNotificationAccount {
+			clicks = append(clicks, detail)
+		}
+	}
+	if len(pending) > 0 && a.ctxSet.Load() {
+		a.showMainWindow()
+	}
+	return clicks
 }
 
 func (a *App) notifyNewMail(detail any) {
@@ -589,4 +628,28 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
+}
+
+// requestNotificationPermissionIfAccounts asks for permission to notify at
+// launch, but only once there is an account to notify about: on a first launch
+// the prompt waits for the first account (afterAccountAdded) instead.
+func (a *App) requestNotificationPermissionIfAccounts() {
+	res, err := a.accountList()
+	if err != nil {
+		return
+	}
+	if obj, _ := res.(map[string]any); obj != nil {
+		if accounts, _ := obj["accounts"].([]Account); len(accounts) > 0 {
+			requestNotificationPermission()
+		}
+	}
+}
+
+// afterAccountAdded asks for permission to notify once an account was added,
+// the moment the prompt makes sense. Passes the add's result through.
+func afterAccountAdded(res any, err error) (any, error) {
+	if err == nil {
+		requestNotificationPermission()
+	}
+	return res, err
 }

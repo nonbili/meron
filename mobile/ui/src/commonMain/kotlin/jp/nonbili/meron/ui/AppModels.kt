@@ -145,6 +145,9 @@ internal enum class ConversationLayout { Chat, Traditional }
  *  reply/forward/delete buttons, or nothing. */
 internal enum class ConversationFooter { Reply, Actions, None }
 
+/** What swiping a row of the mail list one way does. */
+internal enum class SwipeAction { Archive, Delete, None }
+
 internal const val UNIFIED_ACCOUNT_ID = "unified"
 internal const val INBOX_FOLDER = "inbox"
 internal const val STARRED_FOLDER = "starred"
@@ -178,6 +181,10 @@ internal const val SHOW_SENDER_IMAGES_PREF = "show_sender_images_v1"
 /** Whether thread rows show the sender avatar; off gives denser rows. */
 internal const val SHOW_THREAD_AVATARS_PREF = "show_thread_avatars_v1"
 
+/** Whether thread rows put the preview on a line of its own, under the subject
+ *  (sender, subject, preview), instead of after the subject. Off by default. */
+internal const val THREAD_PREVIEW_LINE_PREF = "thread_preview_line_v1"
+
 /** Whether HTML mail bodies are darkened under a dark theme. Off by default:
  *  the sender's own colors are what the mail was designed in. */
 internal const val DARK_MAIL_BODIES_PREF = "dark_mail_bodies_v1"
@@ -191,13 +198,20 @@ internal const val SCROLL_LONG_HTML_MESSAGES_PREF = "scroll_long_html_messages_v
  *  capped box, so only the conversation scrolls. Off by default. */
 internal const val CHAT_FULL_MESSAGES_PREF = "chat_full_messages_v1"
 
-/** Whether a drag up past the bottom of a conversation or the message reader
- *  pulls the view up to close it. On by default; off, a drag up only ever
- *  scrolls the content. */
-internal const val PULL_UP_TO_CLOSE_PREF = "pull_up_to_close_v1"
+/** Whether a drag past either end of a conversation or the message reader,
+ *  or down from the reader's top bar, pulls the view to close it. On by
+ *  default; off, a drag only ever scrolls the content. The key predates the
+ *  top edge joining in, when it covered only the drag up past the bottom. */
+internal const val PULL_TO_CLOSE_PREF = "pull_up_to_close_v1"
 
 /** What sits at the bottom of a conversation (see [ConversationFooter]). */
 internal const val CONVERSATION_FOOTER_PREF = "conversation_footer_v1"
+
+/** What swiping a mail list row from its start, or from its end, does (see
+ *  [SwipeAction]). By reading direction, as the row's own gestures are, so a
+ *  right-to-left layout keeps the gestures it had before they were settable. */
+internal const val SWIPE_START_TO_END_PREF = "swipe_start_to_end_v1"
+internal const val SWIPE_END_TO_START_PREF = "swipe_end_to_start_v1"
 
 /** Which actions sit on a conversation's top bar, in order (see ConversationToolbarUi.kt). */
 internal const val CONVERSATION_TOOLBAR_PREF = "conversation_toolbar_v1"
@@ -229,6 +243,7 @@ internal fun loadNotificationActions(prefs: AppPreferences): Set<String> {
 
 internal const val POLL_INTERVAL_MINUTES_PREF = "poll_interval_minutes_v1"
 internal const val SEND_SHORTCUT_PREF = "send_shortcut_v1"
+internal const val MARK_AS_READ_AFTER_PREF = "mark_as_read_after_v1"
 internal const val CONVERSATION_LAYOUT_PREF = "conversation_layout_v1"
 internal const val MESSAGE_FONT_SCALE_PREF = "message_font_scale_v1"
 internal const val APP_LANGUAGE_PREF = "app_language_v1"

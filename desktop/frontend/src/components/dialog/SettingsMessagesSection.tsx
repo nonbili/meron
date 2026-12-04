@@ -7,12 +7,18 @@ import {
   Languages,
   MessagesSquare,
   Moon,
+  Timer,
   Shrink,
   PanelBottom,
   ExternalLink,
 } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
-import { settings$, type ConversationFooter, type ConversationLayout } from '../../states/settings'
+import {
+  MARK_AS_READ_CHOICES,
+  settings$,
+  type ConversationFooter,
+  type ConversationLayout,
+} from '../../states/settings'
 import {
   canShowTranslateAction,
   forgetTranslationPairing,
@@ -80,6 +86,7 @@ export function SettingsMessagesSection() {
   const { t } = useTranslation()
   const [remoteSendersOpen, setRemoteSendersOpen] = useState(false)
   const remoteImageSenders = useValue(settings$.remoteImageSenders)
+  const markAsReadAfter = useValue(settings$.markAsReadAfter)
   const conversationLayout = useValue(settings$.conversationLayout)
   const chatFullMessages = useValue(settings$.chatFullMessages)
   const darkMessageBodies = useValue(settings$.darkMessageBodies)
@@ -141,6 +148,21 @@ export function SettingsMessagesSection() {
           value={conversationLayout}
           options={CONVERSATION_LAYOUT_OPTIONS(t)}
           onChange={(value) => settings$.conversationLayout.set(value)}
+        />
+        <SelectRow
+          icon={<Timer size={15} />}
+          title={t('settings.messages.markAsReadAfter')}
+          value={String(markAsReadAfter)}
+          options={MARK_AS_READ_CHOICES.map((seconds) => ({
+            value: String(seconds),
+            label:
+              seconds === 0
+                ? t('settings.messages.markAsReadImmediately')
+                : seconds === -1
+                  ? t('settings.messages.markAsReadNever')
+                  : t('settings.messages.markAsReadSeconds', { count: seconds }),
+          }))}
+          onChange={(value) => settings$.markAsReadAfter.set(Number(value))}
         />
         {conversationLayout === 'chat' && (
           <ToggleRow

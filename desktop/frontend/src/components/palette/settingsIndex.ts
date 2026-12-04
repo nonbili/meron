@@ -93,6 +93,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
     keywords: 'expand',
     available: () => settings$.conversationLayout.peek() === 'chat',
   },
+  { page: 'messages', titleKey: 'settings.messages.markAsReadAfter', keywords: 'unread delay timer' },
   { page: 'messages', titleKey: 'settings.appearance.darkMessageBodies', keywords: 'dark mode email html' },
   { page: 'messages', titleKey: 'settings.appearance.autoFitMessages', keywords: 'shrink wide zoom' },
   {
@@ -127,6 +128,12 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   // Calendars & tasks
   { page: 'calendars', titleKey: 'settings.calendar.enable', keywords: 'events' },
   { page: 'calendars', titleKey: 'settings.tasks.enable', keywords: 'todo' },
+  {
+    page: 'calendars',
+    titleKey: 'settings.calendar.autoAddInvites',
+    keywords: 'invitation ics invite automatically unanswered',
+    available: calendarOn,
+  },
   {
     page: 'calendars',
     titleKey: 'settings.calendar.weekNumbers',

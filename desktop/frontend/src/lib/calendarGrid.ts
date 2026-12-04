@@ -65,8 +65,11 @@ export function gridRange(days: Date[]): { from: number; to: number } {
 
 export type DayItem = { start: number; end: number; all_day: boolean }
 
-/** Reschedule from the displayed day, which may be a continuation of the event. */
-export function droppedEventStart(item: DayItem, from: Date, to: Date, hour?: number): number {
+/** Reschedule from the displayed day, which may be a continuation of the
+ * event. A timed event dropped on `hour` moves by as many hours as the slot
+ * it was dropped on is from `grabbedHour`, the slot it was taken by (its
+ * first by default), so the part of it grabbed stays under the pointer. */
+export function droppedEventStart(item: DayItem, from: Date, to: Date, hour?: number, grabbedHour?: number): number {
   const utcMidnight = (day: Date) => Date.UTC(day.getFullYear(), day.getMonth(), day.getDate())
   const days = (utcMidnight(to) - utcMidnight(from)) / DAY_MS
   if (item.all_day) return item.start + (days * DAY_MS) / 1000
@@ -74,17 +77,20 @@ export function droppedEventStart(item: DayItem, from: Date, to: Date, hour?: nu
   const start = new Date(item.start * 1000)
   const startsOnSourceDay = sameDay(start, from)
   const sourceHour = startsOnSourceDay ? start.getHours() : 0
-  if (!days && (hour === undefined || hour === sourceHour)) return item.start
+  const grabbed = grabbedHour ?? sourceHour
+  if (!days && (hour === undefined || hour === grabbed)) return item.start
 
   if (hour === undefined) {
     start.setDate(start.getDate() + days)
   } else if (startsOnSourceDay) {
-    return new Date(to.getFullYear(), to.getMonth(), to.getDate(), hour).getTime() / 1000
+    // On the hour, as many hours above the drop as it began above the grab.
+    return new Date(to.getFullYear(), to.getMonth(), to.getDate(), hour - (grabbed - sourceHour)).getTime() / 1000
   } else {
-    // A continuation begins at midnight in its column. Keep that point of
-    // the event under the drop target.
+    // A continuation begins at midnight in its column. Keep the point of the
+    // event grabbed under the drop target.
     const target = new Date(to.getFullYear(), to.getMonth(), to.getDate(), hour)
-    return item.start + (target.getTime() - from.getTime()) / 1000
+    const grab = new Date(from.getFullYear(), from.getMonth(), from.getDate(), grabbed)
+    return item.start + (target.getTime() - grab.getTime()) / 1000
   }
   return start.getTime() / 1000
 }

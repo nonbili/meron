@@ -226,6 +226,9 @@ internal class MeronMobileState(
     // a later refresh that fails writes nothing.
     var threadRefreshGeneration = 0L
     var threadRefreshApplied = 0L
+
+    // HTML or plain text chosen from a conversation's menu, by thread id, for
+    // the session; other conversations follow their account's setting.
     var conversationHtmlOverrides by mutableStateOf(emptyMap<String, Boolean>())
     var previousTopScreen by mutableStateOf(Screen.Mail)
     var composeReturnScreen by mutableStateOf(Screen.Mail)
@@ -466,11 +469,12 @@ internal class MeronMobileState(
     var pendingTaskEditId by mutableStateOf("")
     var showSenderImages by mutableStateOf(loadAppBoolean(prefs, SHOW_SENDER_IMAGES_PREF, false))
     var showThreadAvatars by mutableStateOf(loadAppBoolean(prefs, SHOW_THREAD_AVATARS_PREF, true))
+    var threadPreviewLine by mutableStateOf(loadAppBoolean(prefs, THREAD_PREVIEW_LINE_PREF, false))
     var darkMailBodies by mutableStateOf(loadAppBoolean(prefs, DARK_MAIL_BODIES_PREF, false))
     var autoFitMessages by mutableStateOf(loadAppBoolean(prefs, AUTO_FIT_MESSAGES_PREF, false))
     var scrollLongHtmlMessages by mutableStateOf(loadAppBoolean(prefs, SCROLL_LONG_HTML_MESSAGES_PREF, false))
     var chatFullMessages by mutableStateOf(loadAppBoolean(prefs, CHAT_FULL_MESSAGES_PREF, false))
-    var pullUpToClose by mutableStateOf(loadAppBoolean(prefs, PULL_UP_TO_CLOSE_PREF, true))
+    var pullToClose by mutableStateOf(loadAppBoolean(prefs, PULL_TO_CLOSE_PREF, true))
     var quoteReplies by mutableStateOf(loadAppBoolean(prefs, QUOTE_REPLIES_PREF, false))
     var liveMailPushEnabled by mutableStateOf(loadAppBoolean(prefs, LIVE_MAIL_PUSH_PREF, false))
     var backgroundSyncEnabled by mutableStateOf(loadAppBoolean(prefs, BACKGROUND_SYNC_ENABLED_PREF, true))
@@ -479,8 +483,11 @@ internal class MeronMobileState(
         coercePollIntervalMinutes(loadAppInt(prefs, POLL_INTERVAL_MINUTES_PREF, 15)),
     )
     var sendShortcutMode by mutableStateOf(loadSendShortcutMode(prefs))
+    var markAsReadAfter by mutableStateOf(loadMarkAsReadAfter(prefs))
     var conversationLayout by mutableStateOf(loadConversationLayout(prefs))
     var conversationFooter by mutableStateOf(loadConversationFooter(prefs))
+    var swipeStartToEndAction by mutableStateOf(loadSwipeAction(prefs, SWIPE_START_TO_END_PREF))
+    var swipeEndToStartAction by mutableStateOf(loadSwipeAction(prefs, SWIPE_END_TO_START_PREF))
     var conversationToolbar by mutableStateOf(loadConversationToolbar(prefs))
     var messageFontScale by mutableStateOf(loadMessageFontScale(prefs))
     var kanbanColumnWidth by mutableStateOf(
@@ -607,6 +614,7 @@ internal class MeronMobileState(
     // The synced calendar accepted invitations go in, or empty for this
     // device; the core `settings` row desktop shares. Read with the alerts.
     var inviteCalendar by mutableStateOf("")
+    var autoAddInvites by mutableStateOf(false)
 
     // Whether the core looks for one-time codes in mail, from the core
     // `settings` row desktop shares. Off until the user switches it on.
@@ -623,6 +631,7 @@ internal class MeronMobileState(
 
     // Likewise for the calendar invitations are filed in.
     val inviteCalendarWrites = Mutex()
+    val autoAddInvitesWrites = Mutex()
 
     // What the compose body knows about the signature in it, so changing the From
     // identity can swap it for the new account's. Null means unmanaged — a body

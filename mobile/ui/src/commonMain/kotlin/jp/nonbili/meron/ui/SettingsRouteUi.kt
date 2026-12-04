@@ -139,6 +139,11 @@ internal fun SettingsRouteContent(
                 showThreadAvatars = !showThreadAvatars
                 saveAppBoolean(prefs, SHOW_THREAD_AVATARS_PREF, showThreadAvatars)
             },
+            threadPreviewLine = threadPreviewLine,
+            onToggleThreadPreviewLine = {
+                threadPreviewLine = !threadPreviewLine
+                saveAppBoolean(prefs, THREAD_PREVIEW_LINE_PREF, threadPreviewLine)
+            },
             darkMailBodies = darkMailBodies,
             onToggleDarkMailBodies = {
                 darkMailBodies = !darkMailBodies
@@ -149,10 +154,10 @@ internal fun SettingsRouteContent(
                 chatFullMessages = !chatFullMessages
                 saveAppBoolean(prefs, CHAT_FULL_MESSAGES_PREF, chatFullMessages)
             },
-            pullUpToClose = pullUpToClose,
-            onTogglePullUpToClose = {
-                pullUpToClose = !pullUpToClose
-                saveAppBoolean(prefs, PULL_UP_TO_CLOSE_PREF, pullUpToClose)
+            pullToClose = pullToClose,
+            onTogglePullToClose = {
+                pullToClose = !pullToClose
+                saveAppBoolean(prefs, PULL_TO_CLOSE_PREF, pullToClose)
             },
             autoFitMessages = autoFitMessages,
             onToggleAutoFitMessages = {
@@ -168,6 +173,16 @@ internal fun SettingsRouteContent(
             onConversationFooterChange = { footer ->
                 setConversationFooter(footer)
                 saveConversationFooter(prefs, footer)
+            },
+            swipeStartToEndAction = swipeStartToEndAction,
+            onSwipeStartToEndActionChange = { action ->
+                swipeStartToEndAction = action
+                saveSwipeAction(prefs, SWIPE_START_TO_END_PREF, action)
+            },
+            swipeEndToStartAction = swipeEndToStartAction,
+            onSwipeEndToStartActionChange = { action ->
+                swipeEndToStartAction = action
+                saveSwipeAction(prefs, SWIPE_END_TO_START_PREF, action)
             },
             conversationToolbar = conversationToolbar,
             onConversationToolbarChange = { actions ->
@@ -194,6 +209,11 @@ internal fun SettingsRouteContent(
             onToggleQuoteReplies = {
                 quoteReplies = !quoteReplies
                 saveAppBoolean(prefs, QUOTE_REPLIES_PREF, quoteReplies)
+            },
+            markAsReadAfter = markAsReadAfter,
+            onMarkAsReadAfterChange = { seconds ->
+                markAsReadAfter = seconds
+                saveAppInt(prefs, MARK_AS_READ_AFTER_PREF, seconds)
             },
             conversationLayout = conversationLayout,
             onToggleConversationLayout = {

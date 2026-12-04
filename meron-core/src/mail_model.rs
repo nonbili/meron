@@ -340,6 +340,16 @@ fn thread_cards_json_keyed(
     // The lock on an encrypted card, coloured by its signature's trust.
     let ring = crate::openpgp::keyring::current();
     let mut locks: HashMap<(String, u32), crate::openpgp::keyring::Trust> = HashMap::new();
+    // A snippet of each card's newest message, from its cached body: the list
+    // shows it after the subject, or on a line of its own.
+    let mut previews: HashMap<(String, u32), String> = HashMap::new();
+    for (folder, uids) in &uids_by_folder {
+        previews.extend(
+            store::card_previews(conn, account_id, folder, uids)?
+                .into_iter()
+                .map(|(uid, preview)| ((folder.to_string(), uid), preview)),
+        );
+    }
     for (folder, uids) in uids_by_folder {
         locks.extend(
             crate::openpgp::store::card_locks(conn, &ring, account_id, folder, &uids)?
@@ -450,7 +460,13 @@ fn thread_cards_json_keyed(
                 "from_addr": card.header.from_addr,
                 "to": "",
                 "subject": subject,
-                "preview": "",
+                // End-to-end encrypted mail keeps its text out of the list, as its
+                // subject stays a placeholder there.
+                "preview": previews
+                    .get(&(folder.to_string(), card.header.uid))
+                    .filter(|_| !locks.contains_key(&(folder.to_string(), card.header.uid)))
+                    .map(String::as_str)
+                    .unwrap_or(""),
                 "body": "",
                 "date": card.header.date,
                 "unread": card.unread_count > 0,
@@ -785,6 +801,59 @@ mod tests {
         assert!(draft.ends_with("@example.com"));
         assert!(outgoing.ends_with("@example.com"));
         assert_ne!(draft, outgoing);
+    }
+
+    #[test]
+    fn thread_cards_carry_a_preview_of_the_cached_newest_body() {
+        // The list shows a snippet of each thread's newest mail after its
+        // subject (or on a line of its own), read from the cached body; a mail
+        // whose body was never fetched has none rather than holding up the page.
+        let conn = Connection::open_in_memory().unwrap();
+        store::run_migrations(&conn).unwrap();
+        store::ensure_folder(&conn, "me@example.com", "INBOX").unwrap();
+        let headers = vec![
+            MessageHeader {
+                uid: 1,
+                subject: "Cached".to_string(),
+                date: 300,
+                thread_key: "cached@example.com".to_string(),
+                folder: "INBOX".to_string(),
+                ..Default::default()
+            },
+            MessageHeader {
+                uid: 2,
+                subject: "Not fetched".to_string(),
+                date: 200,
+                thread_key: "fresh@example.com".to_string(),
+                folder: "INBOX".to_string(),
+                ..Default::default()
+            },
+        ];
+        store::upsert_messages(&conn, "me@example.com", "INBOX", &headers).unwrap();
+        store::save_cached_message(
+            &conn,
+            "me@example.com",
+            "INBOX",
+            1,
+            &crate::parse::Message {
+                subject: "Cached".to_string(),
+                body: "Hi team,\n\n  the build is green again.".to_string(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        let cards =
+            thread_cards_json(&conn, "me@example.com", "INBOX", headers, &HashSet::new()).unwrap();
+        let preview_of = |subject: &str| {
+            cards
+                .iter()
+                .find(|card| card["subject"] == subject)
+                .map(|card| card["preview"].as_str().unwrap().to_string())
+                .unwrap()
+        };
+        assert_eq!(preview_of("Cached"), "Hi team, the build is green again.");
+        assert_eq!(preview_of("Not fetched"), "");
     }
 
     #[test]

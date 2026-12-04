@@ -428,6 +428,8 @@ export function useAppEffects() {
         }
       },
     )
+    // Clicks from before startup finished, such as the one that launched
+    // Meron, are opened by boot() instead.
     return () => {
       if (typeof offNotification === 'function') offNotification()
     }
