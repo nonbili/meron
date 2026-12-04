@@ -64,6 +64,7 @@ const APPEARANCE_SETTINGS: &[&str] = &[
     "mobile.app.show_sender_images_v1",
     "mobile.app.show_thread_avatars_v1",
     "mobile.app.theme_follow_system_v1",
+    "mobile.app.thread_preview_line_v1",
     "show_real_avatars",
     "show_thread_avatars",
     "theme_follow_system",
