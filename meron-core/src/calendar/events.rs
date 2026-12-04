@@ -460,6 +460,12 @@ fn update_filed_invite(
             "one date of an invitation stays in this device's calendar"
         ));
     }
+    // Answering files it where answers go; until then it stays here.
+    if event.response == AUTO_ADDED_RESPONSE {
+        return Err(anyhow!(
+            "an unanswered invitation stays in this device's calendar"
+        ));
+    }
     // Moving: as an event made here moves (see `update_event_in`).
     let unsent_copy = caldav::store::object_for_event(conn, &event.id)?
         .filter(|object| object.state == caldav::store::CREATED);

@@ -1281,7 +1281,7 @@ pub fn save_cached_message(
     })
     .to_string();
 
-    conn.execute(
+    let saved = conn.execute(
         "INSERT INTO messages (account, folder, msg_id, uid, subject, from_name, from_addr, date, body, json, files)
          SELECT ?1, ?2, ?3, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10
          WHERE NOT EXISTS (
@@ -1357,14 +1357,18 @@ pub fn save_cached_message(
         );
         // Answered on another device, and synced here before this mail.
         let _ = crate::calendar::events::link_synced_invite(conn, &invite.uid);
-        // Put in the calendar unanswered, when the user asked for that.
-        let _ = crate::calendar::events::auto_file_invite(
-            conn,
-            account,
-            &message.from_addr,
-            &message.message_id,
-            invite,
-        );
+        // Put in the calendar unanswered, when the user asked for that; not
+        // for a message removed from this folder while its body downloaded.
+        if saved > 0 {
+            let _ = crate::calendar::events::auto_file_invite(
+                conn,
+                account,
+                folder,
+                &message.from_addr,
+                &message.message_id,
+                invite,
+            );
+        }
     }
 
     Ok(())

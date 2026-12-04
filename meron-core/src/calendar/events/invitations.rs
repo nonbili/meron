@@ -140,72 +140,217 @@ fn is_auto_added(event: &CalendarEvent) -> bool {
 /// downloaded mail that carries one:
 ///
 /// - a request for a whole event nobody answered and nothing filed yet adds it;
-/// - the organizer's newer revision of one added this way moves it along;
-/// - the organizer's cancellation of one added this way takes it out.
+/// - the organizer's newer revision of one added this way moves it along, one
+///   date of it included;
+/// - the organizer's cancellation of one added this way takes it (or the date
+///   it names) out.
 ///
+/// Events added this way are kept up to date even once the setting is off.
 /// An event the user answered (declining included), one already filed, and
 /// one a calendar server put in a synced calendar are left to the usual paths.
+/// So are the user's own meetings (they organize it: there is nothing to
+/// answer) and mail in Sent, Drafts, Trash or Junk, where an invitation is
+/// the user's own copy, or one nobody asked for.
 pub fn auto_file_invite(
+    conn: &Connection,
+    account: &str,
+    folder: &str,
+    sender: &str,
+    message_id: &str,
+    invite: &Invite,
+) -> Result<()> {
+    if invite.uid.is_empty() {
+        return Ok(());
+    }
+    match store::invite_event(conn, account, &invite.uid)? {
+        Some(filed) if is_auto_added(&filed) => {
+            update_auto_added(conn, account, sender, message_id, invite, filed)
+        }
+        Some(_) => Ok(()),
+        None => add_unanswered(conn, account, folder, message_id, invite),
+    }
+}
+
+/// [`auto_file_invite`] with nothing filed yet: add the invitation unanswered,
+/// when the setting is on and it is one to add.
+fn add_unanswered(
+    conn: &Connection,
+    account: &str,
+    folder: &str,
+    message_id: &str,
+    invite: &Invite,
+) -> Result<()> {
+    if invite.recurrence_id != 0
+        || invite.method != "request"
+        || invite.cancelled
+        || !auto_add_enabled(conn)
+    {
+        return Ok(());
+    }
+    // By the role the rest of the app gives it: a plain folder named "Trash"
+    // beside the server's own is plain.
+    let role = store::folder_role(conn, account, folder).unwrap_or_default();
+    if !matches!(role.as_str(), "inbox" | "archive" | "folder") {
+        return Ok(());
+    }
+    let organizer = invite.organizer.addr.trim().to_ascii_lowercase();
+    if organizer.is_empty() || store::all_self_addrs(conn).contains(&organizer) {
+        return Ok(());
+    }
+    // Answered here, (as the organizer's own copy says) elsewhere, or some of
+    // its dates answered on their own: the answer flow has it.
+    let recorded = store::invite_response(conn, account, &invite.uid, 0)?;
+    if recorded.is_some()
+        || !calendar::my_response(invite, &store::self_addrs(conn, account), None).is_empty()
+        || !store::invite_occurrence_events(conn, account, &invite.uid)?.is_empty()
+        || !store::declined_occurrences(conn, account, &invite.uid)?.is_empty()
+    {
+        return Ok(());
+    }
+    // Mail can download newest first: what the organizer sent since may be
+    // here already.
+    let mut later: Vec<_> = store::invite_mails(conn, &invite.uid)?
+        .into_iter()
+        .filter(|mail| {
+            mail.account == account
+                && mail.message_id != message_id
+                && mail.invite.organizer.addr.trim().to_ascii_lowercase() == organizer
+                && mail.from_addr.trim().to_ascii_lowercase() == organizer
+        })
+        .collect();
+    // A cancellation of this revision or a later one: the meeting is off.
+    let cancelled = later.iter().any(|mail| {
+        mail.invite.recurrence_id == 0
+            && (mail.invite.cancelled || mail.invite.method == "cancel")
+            && mail.invite.sequence >= invite.sequence
+    });
+    if cancelled || synced_copy(conn, &invite.uid, None)?.is_some() {
+        return Ok(());
+    }
+    let event = CalendarEvent {
+        id: crate::tasks::new_id("event"),
+        notes: invite.description.clone(),
+        ..Default::default()
+    };
+    save_unanswered(conn, account, message_id, invite, event)?;
+    // Then the organizer's later changes, oldest first, as if they came after.
+    later.sort_by_key(|mail| mail.invite.sequence);
+    for mail in later {
+        let Some(filed) = store::invite_event(conn, account, &invite.uid)?.filter(is_auto_added)
+        else {
+            break;
+        };
+        update_auto_added(
+            conn,
+            account,
+            &mail.from_addr,
+            &mail.message_id,
+            &mail.invite,
+            filed,
+        )?;
+    }
+    Ok(())
+}
+
+/// [`auto_file_invite`] with an event it added, still unanswered: the
+/// organizer's newer revision or cancellation, from them, applies to it.
+fn update_auto_added(
     conn: &Connection,
     account: &str,
     sender: &str,
     message_id: &str,
     invite: &Invite,
+    mut filed: CalendarEvent,
 ) -> Result<()> {
-    if invite.uid.is_empty() || invite.recurrence_id != 0 || !auto_add_enabled(conn) {
+    let organizer = calendar::parse_invite(&filed.ics)
+        .map(|filed| filed.organizer.addr.trim().to_ascii_lowercase())
+        .unwrap_or_default();
+    if organizer.is_empty()
+        || organizer != invite.organizer.addr.trim().to_ascii_lowercase()
+        || organizer != sender.trim().to_ascii_lowercase()
+    {
         return Ok(());
     }
-    let filed = store::invite_event(conn, account, &invite.uid)?;
-    if filed.as_ref().is_some_and(|filed| !is_auto_added(filed)) {
+    let rid = invite.recurrence_id;
+    // One date of the series: its own revision, or its cancellation.
+    if rid != 0 {
+        if !filed.recurring || filed.ics.is_empty() || excludes_occurrence(&filed, rid) {
+            return Ok(());
+        }
+        let sequence = filed_sequence(&filed, rid);
+        if invite.cancelled || invite.method == "cancel" {
+            if invite.sequence < sequence {
+                return Ok(());
+            }
+            // A date moved before it was called off goes with it.
+            let series = without_moved(&filed.ics, rid, invite.this_and_future);
+            filed.ics = if invite.this_and_future {
+                cut_from(&series, rid)?
+            } else {
+                without_occurrence(&series, rid, filed.all_day)?
+            };
+        } else if invite.method == "request" && invite.sequence > sequence {
+            let answer = occurrence_answer(&filed.ics, rid);
+            filed.ics = with_occurrence(&filed.ics, invite, answer)?;
+        } else {
+            return Ok(());
+        }
+        settle_start(&mut filed);
+        store::save_event(conn, &filed)?;
         return Ok(());
     }
-    let from_organizer = |filed: &CalendarEvent| {
-        let organizer = calendar::parse_invite(&filed.ics)
-            .map(|filed| filed.organizer.addr.trim().to_ascii_lowercase())
-            .unwrap_or_default();
-        !organizer.is_empty()
-            && organizer == invite.organizer.addr.trim().to_ascii_lowercase()
-            && organizer == sender.trim().to_ascii_lowercase()
-    };
+    let sequence = filed_sequence(&filed, 0);
     if invite.cancelled || invite.method == "cancel" {
-        if let Some(filed) = filed.filter(|filed| from_organizer(filed)) {
+        // A stale cancellation does not take out a meeting reissued since.
+        if invite.sequence >= sequence {
             drop_filed(conn, &filed)?;
         }
         return Ok(());
     }
-    if invite.method != "request"
-        || store::invite_response(conn, account, &invite.uid, 0)?.is_some()
-    {
+    // Something in it newer than what is filed (the series, or one date it
+    // carries), and the series not older: as `apply_invite_update` decides.
+    let newer = revisions(invite)
+        .iter()
+        .any(|&(recurrence_id, revision)| revision > filed_sequence(&filed, recurrence_id));
+    if invite.method != "request" || !newer || invite.sequence < sequence {
         return Ok(());
     }
-    let existing = match filed {
-        // Only the organizer revises it, and only forwards.
-        Some(filed) => {
-            if !from_organizer(&filed) || invite.sequence <= filed_sequence(&filed, 0) {
-                return Ok(());
-            }
-            Some(filed)
-        }
-        None => {
-            if synced_copy(conn, &invite.uid, None)?.is_some() {
-                return Ok(());
-            }
-            None
-        }
+    save_unanswered(conn, account, message_id, invite, filed)
+}
+
+/// `series` without its overrides of the date at `recurrence_id` (and, with
+/// `and_later`, of every later one): the dates a cancellation calls off.
+fn without_moved(series: &str, recurrence_id: i64, and_later: bool) -> String {
+    let Some(mut ical) = calendar::parse_ical(series) else {
+        return series.to_string();
     };
+    let dates: Vec<i64> = overrides(&ical)
+        .filter_map(|component| recurrence_instant(&ical, component))
+        .filter(|&date| date == recurrence_id || (and_later && date > recurrence_id))
+        .collect();
+    if dates.is_empty() {
+        return series.to_string();
+    }
+    for date in dates {
+        remove_overrides(&mut ical, date);
+    }
+    ical.to_string()
+}
+
+/// `event` as `invite` describes it, saved unanswered on this device.
+fn save_unanswered(
+    conn: &Connection,
+    account: &str,
+    message_id: &str,
+    invite: &Invite,
+    mut event: CalendarEvent,
+) -> Result<()> {
     let thread_id = store::invite_mails(conn, &invite.uid)?
         .into_iter()
         .find(|mail| mail.account == account && mail.message_id == message_id)
         .map(|mail| crate::mail_model::format_thread_id(account, &mail.folder, &mail.thread_key))
         .unwrap_or_default();
-    let mut event = existing.unwrap_or_else(|| CalendarEvent {
-        id: crate::tasks::new_id("event"),
-        ..Default::default()
-    });
     event.title = invite.summary.clone();
-    if event.notes.is_empty() {
-        event.notes = invite.description.clone();
-    }
     event.location = invite.location.clone();
     event.start_at = invite.start;
     event.end_at = invite.end;
@@ -219,7 +364,13 @@ pub fn auto_file_invite(
     event.invite_uid = invite.uid.clone();
     event.recurrence_id = 0;
     event.response = AUTO_ADDED_RESPONSE.to_string();
-    event.ics = with_series_sequence(&invite.ics)?;
+    // A revised series keeps the dates already changed or taken out.
+    let incoming = with_series_sequence(&invite.ics)?;
+    event.ics = if event.recurring && !event.ics.is_empty() {
+        carry_exceptions(&event.ics, &incoming)?
+    } else {
+        incoming
+    };
     settle_start(&mut event);
     store::save_event(conn, &event)?;
     Ok(())
@@ -453,10 +604,13 @@ fn file_invite(
     response: Response,
 ) -> Result<CalendarEvent> {
     // An event put in the calendar unanswered (see [`auto_file_invite`]) gives
-    // way to the first answer, which files it where answers go.
+    // way to the first answer, which files it where answers go. The notes and
+    // alerts the user gave it meanwhile go with the answer.
+    let mut carried = None;
     let existing = match existing {
         Some(auto) if is_auto_added(&auto) => {
             drop_filed(conn, &auto)?;
+            carried = Some((auto.notes, auto.alerts, auto.ics));
             None
         }
         existing => existing,
@@ -484,14 +638,18 @@ fn file_invite(
             // One with the organizer's newer revision than the mail answered
             // keeps it: only the answer goes onto it.
             Some(copy) if super::invite_revision(&copy.ics) > invite.sequence => {
+                let (notes, alerts) = carried
+                    .clone()
+                    .map(|(notes, alerts, _)| (notes, alerts))
+                    .unwrap_or_else(|| (copy.notes.clone(), copy.alerts.clone()));
                 let filed = CalendarEvent {
                     account: account.to_string(),
                     thread_id: thread_id.to_string(),
                     message_id: message_id.to_string(),
                     invite_uid: invite.uid.clone(),
                     response: response.as_str().to_string(),
-                    notes: copy.notes.clone(),
-                    alerts: copy.alerts.clone(),
+                    notes,
+                    alerts,
                     id: copy.id.clone(),
                     ..Default::default()
                 };
@@ -506,6 +664,15 @@ fn file_invite(
         id: crate::tasks::new_id("event"),
         ..Default::default()
     });
+    if let Some((notes, alerts, ics)) = carried {
+        event.notes = notes;
+        event.alerts = alerts;
+        // Dates the organizer changed or cancelled meanwhile, and those the
+        // user answered on their own, carry over as onto an earlier answer.
+        if new && event.ics.is_empty() {
+            event.ics = ics;
+        }
+    }
     event.title = invite.summary.clone();
     // The user's own notes on an earlier revision outlive the organizer's.
     if event.notes.is_empty() {
@@ -635,9 +802,26 @@ fn link_copy(
         }) {
             continue;
         }
-        let Some(answer) = server_answer(conn, &mail.account, &copy.ics)
-            .filter(|response| *response != Response::Declined)
-        else {
+        let answer = server_answer(conn, &mail.account, &copy.ics);
+        // Declined on another device: what was put here unanswered goes,
+        // unless the organizer has revised the meeting since.
+        if answer == Some(Response::Declined) {
+            if let Some(auto) = &auto
+                && revision >= filed_sequence(auto, 0)
+            {
+                store::record_invite_response(
+                    conn,
+                    &mail.account,
+                    uid,
+                    0,
+                    Response::Declined.as_str(),
+                    revision,
+                )?;
+                drop_filed(conn, auto)?;
+            }
+            continue;
+        }
+        let Some(answer) = answer else {
             continue;
         };
         // The server's copy has the latest answer, given on another device,
@@ -658,6 +842,19 @@ fn link_copy(
         copy.recurrence_id = 0;
         copy.response = response.as_str().to_string();
         if let Some(auto) = &auto {
+            // What the user gave it meanwhile stays on this device: nothing
+            // is sent to the server for it.
+            if auto.alerts.is_some() {
+                copy.alerts = auto.alerts.clone();
+            }
+            // Notes the user wrote (not the organizer's description it
+            // started with) win over the copy's.
+            let description = calendar::parse_invite(&auto.ics)
+                .map(|invite| invite.description)
+                .unwrap_or_default();
+            if copy.notes.trim().is_empty() || auto.notes.trim() != description.trim() {
+                copy.notes = auto.notes.clone();
+            }
             drop_filed(conn, auto)?;
         }
         // The server has it so already: nothing to send.
