@@ -1,6 +1,6 @@
 // Wails v3 delegates builds to Taskfile.yml. Keep Meron's existing output paths,
 // platform flags and release metadata so store/signing workflows share one build.
-import { mkdir, copyFile, readFile, writeFile, unlink } from 'node:fs/promises'
+import { mkdir, copyFile, readFile, writeFile, unlink, rm } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
 const desktop = resolve(import.meta.dir, '../desktop')
@@ -58,6 +58,9 @@ if (os === 'windows') {
 </assembly>`,
   )
   await run(['wails3', 'generate', 'icons', '-input', 'build/appicon.png'], desktop, process.env)
+  // Builds before cmd/meron wrote the resource object to desktop/; one left by an
+  // interrupted build would now link in too and fail with "too many .rsrc sections".
+  await rm(resolve(desktop, `wails_windows_${arch}.syso`), { force: true })
   await run(
     [
       'wails3',
