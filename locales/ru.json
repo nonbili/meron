@@ -1486,6 +1486,7 @@
   "settings.kanban.newBoardHint": "Создать доску из текущих аккаунтов",
   "settings.label": "Настройки",
   "settings.language.hint": "Выберите язык или используйте системный.",
+  "settings.macNotifications.allow": "Разрешить уведомления",
   "settings.macNotifications.denied": "Выключены в Системных настройках",
   "settings.macNotifications.granted": "Разрешены",
   "settings.macNotifications.hint": "macOS решает, может ли Meron показывать уведомления о новых письмах. Измените это в Системных настройках → Уведомления.",

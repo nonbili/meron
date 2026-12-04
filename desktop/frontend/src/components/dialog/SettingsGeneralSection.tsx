@@ -269,6 +269,7 @@ type NotificationPermission = 'granted' | 'denied' | 'undetermined' | 'unsupport
 function MacNotificationsRow() {
   const { t } = useTranslation()
   const [status, setStatus] = useState<NotificationPermission | null>(null)
+  const [asking, setAsking] = useState(false)
 
   useEffect(() => {
     if (!isMac) return
@@ -288,6 +289,17 @@ function MacNotificationsRow() {
 
   if (!isMac || status === null || status === 'unsupported') return null
 
+  // Never asked yet: the button asks (the system prompt), as System Settings
+  // has nothing to change until Meron has asked. Once answered it opens there.
+  const undetermined = status === 'undetermined'
+  const allow = () => {
+    setAsking(true)
+    invoke<{ status?: NotificationPermission }>('app.requestNotificationPermission', {})
+      .then((res) => res?.status && setStatus(res.status))
+      .catch(() => {})
+      .finally(() => setAsking(false))
+  }
+
   return (
     <SettingRow
       icon={<Bell size={15} />}
@@ -304,10 +316,11 @@ function MacNotificationsRow() {
           </span>
           <button
             type="button"
-            onClick={() => void invoke('app.openNotificationSettings', {}).catch(() => {})}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-hover hover:bg-active text-primary font-bold text-[0.625rem] cursor-pointer transition-colors"
+            onClick={undetermined ? allow : () => void invoke('app.openNotificationSettings', {}).catch(() => {})}
+            disabled={asking}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-hover hover:bg-active text-primary font-bold text-[0.625rem] cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-default"
           >
-            {t('settings.macNotifications.open')}
+            {undetermined ? t('settings.macNotifications.allow') : t('settings.macNotifications.open')}
           </button>
         </div>
       }

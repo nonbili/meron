@@ -1685,6 +1685,7 @@
   "settings.kanban.newBoardHint": "Créer un tableau à partir de comptes courants",
   "settings.label": "Paramètres",
   "settings.language.hint": "Choisissez une langue ou suivez la langue du système.",
+  "settings.macNotifications.allow": "Autoriser les notifications",
   "settings.macNotifications.denied": "Désactivées dans Réglages Système",
   "settings.macNotifications.granted": "Autorisées",
   "settings.macNotifications.hint": "macOS décide si Meron peut afficher les notifications de nouveaux e-mails. Modifiez-le dans Réglages Système → Notifications.",

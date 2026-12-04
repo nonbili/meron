@@ -1685,6 +1685,7 @@
   "settings.kanban.newBoardHint": "Skapa en styrelse från löpande konton",
   "settings.label": "Inställningar",
   "settings.language.hint": "Välj ett språk eller följ systemspråket.",
+  "settings.macNotifications.allow": "Tillåt notiser",
   "settings.macNotifications.denied": "Av i Systeminställningar",
   "settings.macNotifications.granted": "Tillåtna",
   "settings.macNotifications.hint": "macOS avgör om Meron får visa notiser om ny e-post. Ändra det i Systeminställningar → Notiser.",

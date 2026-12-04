@@ -1685,6 +1685,7 @@
   "settings.kanban.newBoardHint": "Creare una bacheca dai conti correnti",
   "settings.label": "Impostazioni",
   "settings.language.hint": "Scegli una lingua oppure utilizza la lingua di sistema.",
+  "settings.macNotifications.allow": "Consenti notifiche",
   "settings.macNotifications.denied": "Disattivate in Impostazioni di Sistema",
   "settings.macNotifications.granted": "Consentite",
   "settings.macNotifications.hint": "macOS decide se Meron può mostrare le notifiche dei nuovi messaggi. Modificalo in Impostazioni di Sistema → Notifiche.",

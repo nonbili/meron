@@ -1685,6 +1685,7 @@
   "settings.kanban.newBoardHint": "現在の口座からボードを作成する",
   "settings.label": "設定",
   "settings.language.hint": "言語を選択するか、システム言語に従います。",
+  "settings.macNotifications.allow": "通知を許可",
   "settings.macNotifications.denied": "システム設定でオフ",
   "settings.macNotifications.granted": "許可済み",
   "settings.macNotifications.hint": "Meron が新着メールの通知を表示できるかは macOS が決めます。システム設定 → 通知 で変更できます。",

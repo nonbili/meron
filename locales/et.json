@@ -1685,6 +1685,7 @@
   "settings.kanban.newBoardHint": "Looge arvelduskontodest tahvel",
   "settings.label": "Seaded",
   "settings.language.hint": "Vali keel või kasuta süsteemi keelt.",
+  "settings.macNotifications.allow": "Luba teavitused",
   "settings.macNotifications.denied": "Süsteemiseadetes väljas",
   "settings.macNotifications.granted": "Lubatud",
   "settings.macNotifications.hint": "macOS otsustab, kas Meron tohib uue kirja teavitusi näidata. Muuda seda: Süsteemiseaded → Teavitused.",

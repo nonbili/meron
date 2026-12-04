@@ -11,7 +11,9 @@ package main
 void setupNotificationDelegate();
 void deliverUserNotification(char *title, char *body, char *account, char *threadID, char *identifier, char *code, char *copyLabel);
 void removeUserNotification(char *identifier);
+void requestNotificationAuthorization();
 char *notificationAuthorizationStatus();
+char *requestNotificationAuthorizationAndWait(int seconds);
 void openNotificationSettings();
 */
 import "C"
@@ -48,6 +50,13 @@ func goNotificationCopyCode(code *C.char) {
 }
 
 func (a *App) setupNotificationListener() {
+	C.setupNotificationDelegate()
+}
+
+// setupNotificationDelegateEarly installs the notification delegate from
+// main(), on the main thread, before the app finishes launching: macOS hands
+// the click that launched Meron only to a delegate set by then.
+func setupNotificationDelegateEarly() {
 	C.setupNotificationDelegate()
 }
 
@@ -93,8 +102,23 @@ func notificationPermission() string {
 	return C.GoString(cStatus)
 }
 
-// openSystemNotificationSettings asks for permission if it was never asked,
-// then opens Meron's page in System Settings → Notifications.
+// requestNotificationPermission asks macOS for permission to notify, without
+// waiting for the answer. It prompts only while the answer is undetermined.
+func requestNotificationPermission() {
+	C.requestNotificationAuthorization()
+}
+
+// requestNotificationPermissionAndWait asks, as requestNotificationPermission
+// does, and returns the resulting status once the user answers (or
+// "undetermined" if they have not within a minute).
+func requestNotificationPermissionAndWait() string {
+	cStatus := C.requestNotificationAuthorizationAndWait(60)
+	defer C.free(unsafe.Pointer(cStatus))
+	return C.GoString(cStatus)
+}
+
+// openSystemNotificationSettings opens Meron's page in System Settings →
+// Notifications.
 func openSystemNotificationSettings() {
 	C.openNotificationSettings()
 }

@@ -94,37 +94,63 @@ API_AVAILABLE(macos(10.14))
 }
 @end
 
-// The categories registered so far, one per "copy code" button label: a
-// category's actions are fixed when it is registered, and the label follows
-// the app language. Touched only on the main queue.
-static NSMutableDictionary<NSString *, NSString *> *meronCodeCategories = nil;
+// Every "copy code" category Meron has registered, by identifier: this run's
+// and, once loaded at startup (meronLoadCategories), earlier runs'. Setting
+// the categories replaces the registered ones, so each set passes them all and
+// older notifications keep their button. Touched only on the main queue.
+static NSMutableDictionary<NSString *, UNNotificationCategory *> *meronCategories API_AVAILABLE(macos(10.14)) = nil;
 
-// The category whose action button reads `label`, registering it on first use.
-// Runs on the main queue.
+static void meronSetCategories(void) API_AVAILABLE(macos(10.14)) {
+    [[UNUserNotificationCenter currentNotificationCenter]
+        setNotificationCategories:[NSSet setWithArray:[meronCategories allValues]]];
+}
+
+// Adds the categories earlier runs registered to meronCategories. Runs on the
+// main queue.
+static void meronLoadCategories(void) API_AVAILABLE(macos(10.14)) {
+    if (meronCategories == nil) {
+        meronCategories = [[NSMutableDictionary alloc] init];
+    }
+    [[UNUserNotificationCenter currentNotificationCenter]
+        getNotificationCategoriesWithCompletionHandler:^(NSSet<UNNotificationCategory *> *registered) {
+            [registered retain];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                BOOL added = NO;
+                for (UNNotificationCategory *category in registered) {
+                    if ([meronCategories objectForKey:category.identifier] == nil) {
+                        [meronCategories setObject:category forKey:category.identifier];
+                        added = YES;
+                    }
+                }
+                [registered release];
+                if (added) {
+                    meronSetCategories();
+                }
+            });
+        }];
+}
+
+// The category whose action button reads `label`, registering it on first
+// use: one per label, as a category's actions are fixed when it is registered
+// and the label follows the app language. The identifier comes from the label,
+// so it means the same button across launches. Runs on the main queue.
 static NSString *meronCodeCategory(NSString *label) API_AVAILABLE(macos(10.14)) {
-    if (meronCodeCategories == nil) {
-        meronCodeCategories = [[NSMutableDictionary alloc] init];
+    NSString *identifier = [@"meron.code." stringByAppendingString:label];
+    if (meronCategories == nil) {
+        meronCategories = [[NSMutableDictionary alloc] init];
     }
-    NSString *existing = [meronCodeCategories objectForKey:label];
-    if (existing != nil) {
-        return existing;
+    if ([meronCategories objectForKey:identifier] != nil) {
+        return identifier;
     }
-    NSString *identifier = [NSString stringWithFormat:@"meron.code.%lu", (unsigned long)meronCodeCategories.count];
-    [meronCodeCategories setObject:identifier forKey:label];
-
-    NSMutableSet<UNNotificationCategory *> *categories = [NSMutableSet set];
-    for (NSString *title in meronCodeCategories) {
-        UNNotificationAction *copy = [UNNotificationAction actionWithIdentifier:MeronCopyCodeAction
-                                                                          title:title
-                                                                        options:UNNotificationActionOptionNone];
-        UNNotificationCategory *category =
-            [UNNotificationCategory categoryWithIdentifier:[meronCodeCategories objectForKey:title]
-                                                   actions:@[ copy ]
-                                         intentIdentifiers:@[]
-                                                   options:UNNotificationCategoryOptionNone];
-        [categories addObject:category];
-    }
-    [[UNUserNotificationCenter currentNotificationCenter] setNotificationCategories:categories];
+    UNNotificationAction *copy = [UNNotificationAction actionWithIdentifier:MeronCopyCodeAction
+                                                                      title:label
+                                                                    options:UNNotificationActionOptionNone];
+    UNNotificationCategory *category = [UNNotificationCategory categoryWithIdentifier:identifier
+                                                                              actions:@[ copy ]
+                                                                    intentIdentifiers:@[]
+                                                                              options:UNNotificationCategoryOptionNone];
+    [meronCategories setObject:category forKey:identifier];
+    meronSetCategories();
     return identifier;
 }
 
@@ -158,30 +184,108 @@ static id meronNotifyDelegate = nil;
 
 #pragma mark - Entry points
 
-void setupNotificationDelegate() {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        if (meronNotifyDelegate != nil) {
-            return;
+// The permissions Meron asks for. Badge is included because once Meron is
+// listed in System Settings → Notifications, its "Badge app icon" switch also
+// gates the dock badge.
+static const UNAuthorizationOptions MeronAuthorizationOptions API_AVAILABLE(macos(10.14)) =
+    UNAuthorizationOptionAlert | UNAuthorizationOptionSound | UNAuthorizationOptionBadge;
+
+// Whether this run has the user's answer to the permission request: until it
+// does, a notification waits for the answer instead of being posted unseen.
+// Touched only on the main queue.
+static BOOL meronAuthorizationSettled = NO;
+
+// Identifiers of notifications being added (addNotificationRequest not yet
+// completed), and those of them withdrawn meanwhile: removing a delivered
+// notification misses one still being added, so it is removed again once the
+// add completes. Touched only on the main queue.
+static NSMutableSet<NSString *> *meronAddingIdentifiers = nil;
+static NSMutableSet<NSString *> *meronWithdrawnWhileAdding = nil;
+
+// Identifiers of notifications waiting for that answer. Withdrawing one takes
+// it out, so it is dropped instead of posted once the user answers. Touched
+// only on the main queue.
+static NSMutableSet<NSString *> *meronWaitingIdentifiers = nil;
+
+// Asks for permission, then runs `then` (may be NULL) on the main queue. macOS
+// prompts only while the answer is undetermined; after that the stored answer
+// comes back at once. Runs on the main queue.
+static void meronRequestAuthorization(void (^then)(void)) API_AVAILABLE(macos(10.14)) {
+    void (^next)(void) = then != NULL ? Block_copy(then) : NULL;
+    [[UNUserNotificationCenter currentNotificationCenter]
+        requestAuthorizationWithOptions:MeronAuthorizationOptions
+                      completionHandler:^(BOOL granted, NSError *error) {
+                          if (error != nil) {
+                              NSLog(@"meron: notification authorization failed: %@", error);
+                          }
+                          dispatch_async(dispatch_get_main_queue(), ^{
+                              // An error leaves the answer unknown: the next
+                              // notification asks again.
+                              if (error == nil) {
+                                  meronAuthorizationSettled = YES;
+                              }
+                              if (next != NULL) {
+                                  next();
+                                  Block_release(next);
+                              }
+                          });
+                      }];
+}
+
+static NSString *meronStatusName(UNAuthorizationStatus status) API_AVAILABLE(macos(10.14)) {
+    switch (status) {
+        case UNAuthorizationStatusDenied:
+            return @"denied";
+        case UNAuthorizationStatusNotDetermined:
+            return @"undetermined";
+        default:
+            // Authorized, provisional (and ephemeral) all deliver.
+            return @"granted";
+    }
+}
+
+// Sets the delegate that shows banners in front and hands clicks to Go. Runs
+// on the main queue. It does not ask for permission: that waits until Meron
+// has an account (see requestNotificationAuthorization), so a first launch
+// does not open with a prompt the user has no reason to answer yet.
+static void meronInstallDelegate(void) {
+    if (meronNotifyDelegate != nil) {
+        return;
+    }
+    if (meronUseUserNotifications()) {
+        if (@available(macOS 10.14, *)) {
+            meronNotifyDelegate = [[MeronUNDelegate alloc] init];
+            [UNUserNotificationCenter currentNotificationCenter].delegate = meronNotifyDelegate;
+            meronLoadCategories();
         }
+        return;
+    }
+    meronNotifyDelegate = [[MeronNotificationDelegate alloc] init];
+    [NSUserNotificationCenter defaultUserNotificationCenter].delegate = meronNotifyDelegate;
+}
+
+// Installs the delegate right away when called on the main thread, as main()
+// does before the app finishes launching: a click on a notification that
+// launched Meron is handed only to a delegate set by then.
+void setupNotificationDelegate() {
+    if ([NSThread isMainThread]) {
+        meronInstallDelegate();
+        return;
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        meronInstallDelegate();
+    });
+}
+
+// Asks for permission without waiting for the answer: called when Meron has
+// an account to notify about (at launch, or once one is added).
+void requestNotificationAuthorization() {
+    dispatch_async(dispatch_get_main_queue(), ^{
         if (meronUseUserNotifications()) {
             if (@available(macOS 10.14, *)) {
-                UNUserNotificationCenter *center = [UNUserNotificationCenter currentNotificationCenter];
-                meronNotifyDelegate = [[MeronUNDelegate alloc] init];
-                center.delegate = meronNotifyDelegate;
-                // Asks once; later launches get the stored answer without a
-                // prompt. A denial is the user's to undo in System Settings.
-                [center requestAuthorizationWithOptions:(UNAuthorizationOptionAlert | UNAuthorizationOptionSound |
-                                                         UNAuthorizationOptionBadge)
-                                      completionHandler:^(BOOL granted, NSError *error) {
-                                          if (error != nil) {
-                                              NSLog(@"meron: notification authorization failed: %@", error);
-                                          }
-                                      }];
+                meronRequestAuthorization(NULL);
             }
-            return;
         }
-        meronNotifyDelegate = [[MeronNotificationDelegate alloc] init];
-        [NSUserNotificationCenter defaultUserNotificationCenter].delegate = meronNotifyDelegate;
     });
 }
 
@@ -214,14 +318,50 @@ void deliverUserNotification(char *title, char *body, char *account, char *threa
                 UNNotificationRequest *request = [UNNotificationRequest requestWithIdentifier:ident
                                                                                       content:content
                                                                                       trigger:nil];
-                [[UNUserNotificationCenter currentNotificationCenter]
-                    addNotificationRequest:request
-                     withCompletionHandler:^(NSError *error) {
-                         if (error != nil) {
-                             NSLog(@"meron: notification not delivered: %@", error);
-                         }
-                     }];
                 [content release];
+                void (^post)(void) = ^{
+                    if (meronAddingIdentifiers == nil) {
+                        meronAddingIdentifiers = [[NSMutableSet alloc] init];
+                        meronWithdrawnWhileAdding = [[NSMutableSet alloc] init];
+                    }
+                    [meronAddingIdentifiers addObject:ident];
+                    [[UNUserNotificationCenter currentNotificationCenter]
+                        addNotificationRequest:request
+                         withCompletionHandler:^(NSError *error) {
+                             if (error != nil) {
+                                 NSLog(@"meron: notification not delivered: %@", error);
+                             }
+                             dispatch_async(dispatch_get_main_queue(), ^{
+                                 [meronAddingIdentifiers removeObject:ident];
+                                 if ([meronWithdrawnWhileAdding containsObject:ident]) {
+                                     [meronWithdrawnWhileAdding removeObject:ident];
+                                     [[UNUserNotificationCenter currentNotificationCenter]
+                                         removeDeliveredNotificationsWithIdentifiers:@[ ident ]];
+                                 }
+                             });
+                         }];
+                };
+                if (meronAuthorizationSettled) {
+                    post();
+                } else {
+                    // An account that came in without being added here (a
+                    // restored backup, a synced profile) still gets asked,
+                    // and the notification that prompted it is posted once
+                    // the user answers, unless it was withdrawn meanwhile.
+                    if (meronWaitingIdentifiers == nil) {
+                        meronWaitingIdentifiers = [[NSMutableSet alloc] init];
+                    }
+                    [meronWaitingIdentifiers addObject:ident];
+                    meronRequestAuthorization(^{
+                        if ([meronWaitingIdentifiers containsObject:ident]) {
+                            [meronWaitingIdentifiers removeObject:ident];
+                if ([meronAddingIdentifiers containsObject:ident]) {
+                    [meronWithdrawnWhileAdding addObject:ident];
+                }
+                            post();
+                        }
+                    });
+                }
             }
         } else {
             NSUserNotification *n = [[NSUserNotification alloc] init];
@@ -252,6 +392,10 @@ void removeUserNotification(char *identifier) {
     dispatch_async(dispatch_get_main_queue(), ^{
         if (meronUseUserNotifications()) {
             if (@available(macOS 10.14, *)) {
+                [meronWaitingIdentifiers removeObject:ident];
+                if ([meronAddingIdentifiers containsObject:ident]) {
+                    [meronWithdrawnWhileAdding addObject:ident];
+                }
                 UNUserNotificationCenter *center = [UNUserNotificationCenter currentNotificationCenter];
                 [center removeDeliveredNotificationsWithIdentifiers:@[ ident ]];
                 [center removePendingNotificationRequestsWithIdentifiers:@[ ident ]];
@@ -282,39 +426,44 @@ char *notificationAuthorizationStatus() {
         dispatch_semaphore_t done = dispatch_semaphore_create(0);
         [[UNUserNotificationCenter currentNotificationCenter]
             getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
-                switch (settings.authorizationStatus) {
-                    case UNAuthorizationStatusDenied:
-                        status = @"denied";
-                        break;
-                    case UNAuthorizationStatusNotDetermined:
-                        status = @"undetermined";
-                        break;
-                    default:
-                        // Authorized, provisional (and ephemeral) all deliver.
-                        status = @"granted";
-                        break;
-                }
+                status = meronStatusName(settings.authorizationStatus);
                 dispatch_semaphore_signal(done);
             }];
-        dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC));
+        long timedOut = dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC));
         dispatch_release(done);
+        if (timedOut != 0) {
+            // The callback may still write `status`: leave it alone.
+            return strdup("undetermined");
+        }
     }
     return strdup([status UTF8String]);
 }
 
-// Asks for permission again (a no-op prompt-wise once answered), then opens
-// Meron's page in System Settings → Notifications, where a denial is undone.
+// Asks for permission and waits for the answer, at most `seconds`: the
+// settings page's "Allow" button, shown while the answer is undetermined.
+// Returns the status as notificationAuthorizationStatus does. Blocks the
+// calling (non-main) thread.
+char *requestNotificationAuthorizationAndWait(int seconds) {
+    if (!meronUseUserNotifications()) {
+        return strdup("unsupported");
+    }
+    if (@available(macOS 10.14, *)) {
+        dispatch_semaphore_t done = dispatch_semaphore_create(0);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            meronRequestAuthorization(^{
+                dispatch_semaphore_signal(done);
+            });
+        });
+        dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, (int64_t)seconds * NSEC_PER_SEC));
+        dispatch_release(done);
+    }
+    return notificationAuthorizationStatus();
+}
+
+// Opens Meron's page in System Settings → Notifications, where a denial is
+// undone.
 void openNotificationSettings() {
     dispatch_async(dispatch_get_main_queue(), ^{
-        if (meronUseUserNotifications()) {
-            if (@available(macOS 10.14, *)) {
-                [[UNUserNotificationCenter currentNotificationCenter]
-                    requestAuthorizationWithOptions:(UNAuthorizationOptionAlert | UNAuthorizationOptionSound |
-                                                     UNAuthorizationOptionBadge)
-                                  completionHandler:^(BOOL granted, NSError *error) {
-                                  }];
-            }
-        }
         NSString *bundleID = [[NSBundle mainBundle] bundleIdentifier];
         NSString *link = @"x-apple.systempreferences:com.apple.preference.notifications";
         if (bundleID != nil) {

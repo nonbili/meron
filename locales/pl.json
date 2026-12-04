@@ -1685,6 +1685,7 @@
   "settings.kanban.newBoardHint": "Utwórz tablicę z rachunków bieżących",
   "settings.label": "Ustawienia",
   "settings.language.hint": "Wybierz język lub użyj języka systemowego.",
+  "settings.macNotifications.allow": "Zezwól na powiadomienia",
   "settings.macNotifications.denied": "Wyłączone w Ustawieniach systemowych",
   "settings.macNotifications.granted": "Dozwolone",
   "settings.macNotifications.hint": "macOS decyduje, czy Meron może pokazywać powiadomienia o nowej poczcie. Zmień to w Ustawieniach systemowych → Powiadomienia.",

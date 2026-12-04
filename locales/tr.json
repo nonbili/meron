@@ -1685,6 +1685,7 @@
   "settings.kanban.newBoardHint": "Cari hesaplardan pano oluşturma",
   "settings.label": "Ayarlar",
   "settings.language.hint": "Bir dil seçin veya sistem dilini kullanın.",
+  "settings.macNotifications.allow": "Bildirimlere izin ver",
   "settings.macNotifications.denied": "Sistem Ayarları'nda kapalı",
   "settings.macNotifications.granted": "İzin verildi",
   "settings.macNotifications.hint": "Meron'un yeni posta bildirimleri gösterip gösteremeyeceğine macOS karar verir. Sistem Ayarları → Bildirimler'den değiştirin.",

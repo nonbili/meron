@@ -1685,6 +1685,7 @@
   "settings.kanban.newBoardHint": "Crie um quadro a partir de contas correntes",
   "settings.label": "Configurações",
   "settings.language.hint": "Escolha um idioma ou siga o idioma do sistema.",
+  "settings.macNotifications.allow": "Permitir notificações",
   "settings.macNotifications.denied": "Desativadas nas Definições do Sistema",
   "settings.macNotifications.granted": "Permitidas",
   "settings.macNotifications.hint": "O macOS decide se o Meron pode mostrar notificações de novo correio. Altere em Definições do Sistema → Notificações.",

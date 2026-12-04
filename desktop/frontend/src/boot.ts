@@ -7,7 +7,13 @@ import { restoreTasksSession, TASKS_SESSION_KEYS } from './states/tasks'
 import { CALENDAR_SESSION_KEYS, restoreCalendarSession } from './states/calendar'
 import { accounts$ } from './states/accounts'
 import { CONTACTS_PREF_KEYS, restoreContacts } from './states/contacts'
-import { openMailtoCompose, pruneComposerMedia, restoreTabSession, restoreThreadWindowDrafts } from './states/compose'
+import {
+  openMailtoCompose,
+  openThreadTabById,
+  pruneComposerMedia,
+  restoreTabSession,
+  restoreThreadWindowDrafts,
+} from './states/compose'
 
 // App bootstrap: load the system check, accounts, and persisted settings in
 // parallel, seed the initial selection, and drain any mailto: links the OS
@@ -55,6 +61,18 @@ export async function boot() {
     for (const raw of pendingMailto) {
       if (typeof raw !== 'string') continue
       openMailtoCompose(raw)
+    }
+  }
+
+  // Notification clicks from before startup finished, such as the one that
+  // launched Meron: opened only now that accounts are loaded. Later clicks
+  // reach the 'notification-clicked' listener as events.
+  const pendingClicks = await invoke<unknown>('notification.consumePendingClicks').catch(() => [])
+  if (Array.isArray(pendingClicks)) {
+    for (const detail of pendingClicks as { threadId?: string; threadKey?: string }[]) {
+      const threadId = detail?.threadId || detail?.threadKey
+      // In click order, so the last one clicked ends up selected.
+      if (threadId) await openThreadTabById(threadId).catch(() => {})
     }
   }
 

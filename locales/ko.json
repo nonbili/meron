@@ -1685,6 +1685,7 @@
   "settings.kanban.newBoardHint": "현재 계정에서 보드 만들기",
   "settings.label": "설정",
   "settings.language.hint": "언어를 직접 선택하거나 시스템 언어를 따릅니다.",
+  "settings.macNotifications.allow": "알림 허용",
   "settings.macNotifications.denied": "시스템 설정에서 꺼짐",
   "settings.macNotifications.granted": "허용됨",
   "settings.macNotifications.hint": "Meron이 새 메일 알림을 표시할 수 있는지는 macOS가 결정합니다. 시스템 설정 → 알림에서 변경하세요.",
