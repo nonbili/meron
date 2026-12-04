@@ -1,0 +1,5 @@
+- Swipe action settings for the mail list, mark-as-read delay, and separate-line message previews
+- Per-conversation HTML/plain text toggle and an option to disable pull-down-to-close
+- Option to add calendar invitations unanswered and per-device proxy choice for WebDAV sync
+- Hungarian language support
+- Fetch new mail for all accounts, fix alias primary email parsing, cached previews, and IMAP ID support
