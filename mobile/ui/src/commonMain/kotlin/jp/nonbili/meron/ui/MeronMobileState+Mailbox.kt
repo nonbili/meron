@@ -18,6 +18,8 @@ import jp.nonbili.meron.shared.accountSummaryIsRss
 import jp.nonbili.meron.shared.parseFolderListResponse
 import jp.nonbili.meron.shared.parseStarredItemsPage
 import jp.nonbili.meron.shared.parseThreadListPage
+import jp.nonbili.meron.shared.requireCoreOk
+import jp.nonbili.meron.shared.shouldBackgroundRefreshAccount
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -275,6 +277,103 @@ internal suspend fun readMailboxToOldestShown(
     return result to readDepth
 }
 
+/** The least time between two quiet fetches of the other accounts. */
+private const val OTHER_ACCOUNTS_SYNC_INTERVAL_MS = 60_000L
+
+/** The accounts a load of [accountId]'s list already fetches: every account in
+ *  the unified inbox for the unified view, else just that one. */
+private fun MeronMobileState.accountsCoveredBy(accountId: String): Set<String> =
+    if (accountId == UNIFIED_ACCOUNT_ID) {
+        coreAccounts.filter { it.includedInUnified }.map { it.id }.toSet()
+    } else {
+        setOf(accountId)
+    }
+
+/**
+ * Fetch the inbox of every account the visible list does not, so new mail
+ * and unread counts for those accounts show without opening them first.
+ * Before this, a sync on mobile only reached the account on screen (or the
+ * unified inbox's accounts), and the others waited for the background worker
+ * or for the user to open them.
+ *
+ * Runs quietly: nothing blocks, failures are only logged, and it runs at most
+ * once a minute. Each fetched account's folder unread counts are re-read
+ * after; the visible list re-reads through the core's sync events as usual.
+ * [skipAccountId] names the visible list's account (or the unified view) when
+ * that list is fetching for itself; null fetches every account.
+ */
+internal fun MeronMobileState.syncOtherAccountsInBackground(skipAccountId: String?) {
+    if (!coreLoaded || otherAccountsSyncing) return
+    val now = currentTimeMillis()
+    if (now - otherAccountsSyncedAtMillis < OTHER_ACCOUNTS_SYNC_INTERVAL_MS) return
+    val covered = skipAccountId?.let { accountsCoveredBy(it) }.orEmpty()
+    val targets =
+        coreAccounts.filter {
+            it.id !in covered && shouldBackgroundRefreshAccount(it.id, it.paused, it.needsReconnect)
+        }
+    if (targets.isEmpty()) return
+    otherAccountsSyncing = true
+    otherAccountsSyncedAtMillis = now
+    scope.launch {
+        try {
+            val client = MobileMailCommandClient(core)
+            for (account in targets) {
+                val version = folderReadGuard.version
+                runCatching {
+                    withContext(ioDispatcher) {
+                        if (accountSummaryIsRss(account)) {
+                            requireCoreOk(client.syncRss(SyncRssParams(accountId = account.id)))
+                        } else {
+                            requireCoreOk(
+                                withManagedGoogleAuth(client, account.id) {
+                                    client.sync(
+                                        SyncMailParams(
+                                            accountId = account.id,
+                                            folderId = INBOX_FOLDER,
+                                            limit = MAILBOX_SYNC_LIMIT,
+                                            folders = true,
+                                            deferTail = true,
+                                        ),
+                                    )
+                                },
+                            )
+                        }
+                        loadAccountFolders(client, account)
+                    }
+                }.onSuccess { folders ->
+                    if (coreAccounts.any { it.id == account.id }) {
+                        foldersByAccount = foldersByAccount + (account.id to reconcileFolderUnread(folders, version))
+                    }
+                }.onFailure {
+                    if (it is CancellationException) throw it
+                    Log.w("MailLoad", "background sync of other account failed account=${account.id}", it)
+                }
+            }
+        } finally {
+            otherAccountsSyncing = false
+        }
+    }
+}
+
+/** Re-read [accountId]'s folder unread counts from the store, for an account
+ *  whose mail changed while another one is on screen: the drawer and account
+ *  switcher otherwise keep the counts from when it was last opened. */
+internal suspend fun MeronMobileState.refreshFolderCountsFor(accountId: String) {
+    if (!coreLoaded || accountId.isBlank()) return
+    val account = coreAccounts.firstOrNull { it.id == accountId } ?: return
+    val version = folderReadGuard.version
+    runCatching {
+        withContext(ioDispatcher) { loadAccountFolders(MobileMailCommandClient(core), account) }
+    }.onSuccess { folders ->
+        if (folders.isNotEmpty() && coreAccounts.any { it.id == accountId }) {
+            foldersByAccount = foldersByAccount + (accountId to reconcileFolderUnread(folders, version))
+        }
+    }.onFailure {
+        if (it is CancellationException) throw it
+        Log.w("MailLoad", "refresh folder counts failed account=$accountId", it)
+    }
+}
+
 internal fun MeronMobileState.syncCoreThreads(
     accountOverride: String? = null,
     folderOverride: String? = null,
@@ -307,6 +406,9 @@ internal fun MeronMobileState.syncCoreThreads(
         initialThreadsLoaded = true
         return
     }
+    // A fetch from the server for this list is a fetch for the user's other
+    // accounts too, so their new mail doesn't wait until they are opened.
+    if (syncFirst && !unifiedStarred) syncOtherAccountsInBackground(skipAccountId = accountId)
     val requestKey = mailboxCacheKey(accountId, requestedFolder, query, filter, attachmentsOnly, searchScope)
     val mailbox = mailboxSyncKey(accountId, requestedFolder)
     // Changing the search or filters replaces the list read. Its first server

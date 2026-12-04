@@ -166,6 +166,11 @@ internal class MeronMobileState(
      *  reload changed it — a post-send draft discard, say — so its rows are not
      *  the answer the reload was after; it runs again once that load settles. */
     var deferredMailboxReload: DeferredMailboxReload? = null
+
+    // The quiet fetch of the accounts the visible list does not cover
+    // (see syncOtherAccountsInBackground).
+    var otherAccountsSyncing = false
+    var otherAccountsSyncedAtMillis = 0L
     var activeMailboxLoadToken by mutableStateOf(0L)
 
     /** Bumped when a folder rename changes an account's folder names, so a

@@ -47,6 +47,9 @@ internal fun CoreEventSubscription(
                                     reloadVisibleMailboxFor(eventAccount, eventFolder)
                                     refreshKanbanColumnsForMailEvent(eventAccount, eventFolder)
                                     refreshOpenThreadFor(eventAccount)
+                                    // An account not on screen keeps its unread
+                                    // counts current too.
+                                    refreshFolderCountsFor(eventAccount)
                                 }
                             }
 
@@ -57,6 +60,9 @@ internal fun CoreEventSubscription(
                                     reloadVisibleMailboxFor(eventAccount, eventFolder)
                                     refreshKanbanColumnsForMailEvent(eventAccount, eventFolder)
                                     refreshOpenThreadFor(eventAccount)
+                                    // An account not on screen keeps its unread
+                                    // counts current too.
+                                    refreshFolderCountsFor(eventAccount)
                                 }
                             }
 
@@ -71,6 +77,9 @@ internal fun CoreEventSubscription(
                                     reloadVisibleMailboxFor(eventAccount, eventFolder)
                                     refreshKanbanColumnsForMailEvent(eventAccount, eventFolder)
                                     refreshOpenThreadFor(eventAccount)
+                                    // An account not on screen keeps its unread
+                                    // counts current too.
+                                    refreshFolderCountsFor(eventAccount)
                                 }
                             }
 
@@ -240,11 +249,16 @@ internal fun CoreSyncEffects(
         LaunchedEffect(coreLoaded, pollIntervalMinutes) {
             if (!coreLoaded) return@LaunchedEffect
             AppForegroundSignal.events.collect {
+                val fetchVisible = !mobileHost.supportsBackgroundPush && pollIntervalMinutes > 0
                 syncCoreThreads(
                     accountOverride = selectedCoreAccountId,
                     folderOverride = selectedCoreFolder,
-                    syncFirst = !mobileHost.supportsBackgroundPush && pollIntervalMinutes > 0,
+                    syncFirst = fetchVisible,
                 )
+                // The background worker may not have run for a while (Android
+                // spaces it out, and it is off for some users): fetch every
+                // account on return, not just the one on screen.
+                if (!fetchVisible) syncOtherAccountsInBackground(skipAccountId = null)
             }
         }
         LaunchedEffect(Unit) {
