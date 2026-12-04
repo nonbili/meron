@@ -1,6 +1,7 @@
 package meron
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"os"
@@ -479,7 +480,7 @@ func TestEmlFilenameSanitizesSubject(t *testing.T) {
 
 func TestSaveMessageEmlRejectsFeedItems(t *testing.T) {
 	app, writer := newMailHandlerTestApp(t)
-	if _, err := app.saveMessageEml(map[string]any{"thread_id": "rssacc#rss#sub1#item1"}); err == nil {
+	if _, err := app.saveMessageEml(context.Background(), map[string]any{"thread_id": "rssacc#rss#sub1#item1"}); err == nil {
 		t.Fatal("saveMessageEml on a feed item = nil error, want rejection")
 	}
 	if len(writer.calls) != 0 {
@@ -535,7 +536,7 @@ func TestOpenAttachmentRefusesTraversalAndUnlistedTypes(t *testing.T) {
 
 	app := &App{}
 
-	res, err := app.openAttachment(map[string]any{"key": "acc/INBOX/1/0.exe", "filename": "invoice.exe"})
+	res, err := app.openAttachment(context.Background(), map[string]any{"key": "acc/INBOX/1/0.exe", "filename": "invoice.exe"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

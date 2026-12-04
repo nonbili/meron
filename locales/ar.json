@@ -2154,5 +2154,8 @@
   "sync.warnings.onlyBetween": "تتم مزامنة {category} بين {devices} فقط.",
   "sync.warnings.onlyOneDevice": "خيار {category} مفعّل على {device} فقط.",
   "sync.warnings.pair": "{first} و{second}",
-  "sync.whatToSync": "ما الذي تريد مزامنته على هذا الجهاز"
+  "sync.whatToSync": "ما الذي تريد مزامنته على هذا الجهاز",
+  "web.chooseFile": "اختيار ملف…",
+  "web.chooseFileMessage": "يحتاج متصفحك إلى نقرة أخرى لعرض نافذة اختيار الملفات.",
+  "web.uploadFailed": "تعذّر رفع الملف."
 }

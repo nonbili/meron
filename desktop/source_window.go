@@ -2,6 +2,7 @@ package meron
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -123,7 +124,7 @@ func (a *App) openMessageSource(payload map[string]any) (any, error) {
 	return map[string]any{"opened": true}, nil
 }
 
-func (a *App) sourceCommand(command string, payload map[string]any) (any, error) {
+func (a *App) sourceCommand(ctx context.Context, command string, payload map[string]any) (any, error) {
 	if command == "source.open" {
 		return a.openMessageSource(payload)
 	}
@@ -138,7 +139,7 @@ func (a *App) sourceCommand(command string, payload map[string]any) (any, error)
 	case "source.get":
 		return a.loadMessageSource(viewer)
 	case "source.save":
-		return a.saveMessageSource(viewer)
+		return a.saveMessageSource(ctx, viewer)
 	case "source.close":
 		if viewer.window != nil {
 			viewer.window.Close()
@@ -178,7 +179,7 @@ func (a *App) loadMessageSource(viewer *sourceViewer) (any, error) {
 	return data, nil
 }
 
-func (a *App) saveMessageSource(viewer *sourceViewer) (any, error) {
+func (a *App) saveMessageSource(ctx context.Context, viewer *sourceViewer) (any, error) {
 	raw := viewer.rawPath()
 	if raw == "" {
 		return nil, errors.New("the message has not loaded yet")
@@ -187,7 +188,7 @@ func (a *App) saveMessageSource(viewer *sourceViewer) (any, error) {
 	if window, ok := viewer.window.(*application.WebviewWindow); ok {
 		parent = window
 	}
-	dest, err := a.saveDownloadDialog(wailsRuntime.SaveDialogOptions{
+	dest, err := a.saveDownloadDialog(ctx, wailsRuntime.SaveDialogOptions{
 		Window: parent, Title: "Save message", DefaultFilename: emlFilename(viewer.subject), CanCreateDirectories: true,
 	})
 	if err != nil {

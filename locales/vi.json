@@ -2154,5 +2154,8 @@
   "sync.warnings.onlyBetween": "{category} chỉ đồng bộ giữa {devices}.",
   "sync.warnings.onlyOneDevice": "{category} chỉ được bật trên {device}.",
   "sync.warnings.pair": "{first} và {second}",
-  "sync.whatToSync": "Nội dung cần đồng bộ trên thiết bị này"
+  "sync.whatToSync": "Nội dung cần đồng bộ trên thiết bị này",
+  "web.chooseFile": "Chọn tệp…",
+  "web.chooseFileMessage": "Trình duyệt cần thêm một lần nhấp để hiển thị hộp chọn tệp.",
+  "web.uploadFailed": "Không thể tải tệp lên."
 }

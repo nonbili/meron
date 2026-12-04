@@ -23,7 +23,8 @@ import (
 // (system.readDroppedFiles, useFileDrop) and Go reads them. A drop anywhere
 // else is never read. macOS and Windows give the page real files and keep the
 // webview's own drop untouched.
-var nativeFileDrop = runtime.GOOS == "linux"
+// Browsers give the page real files too, so the web version has no use for it.
+var nativeFileDrop = runtime.GOOS == "linux" && !serverMode
 
 const (
 	// How long the paths of a native drop stay available to the page.

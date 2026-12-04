@@ -1,6 +1,7 @@
 package meron
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -780,7 +781,7 @@ func mediaFilePath(key string) (string, error) {
 
 // saveAttachment copies an attachment the sidecar already wrote under the media
 // dir to a user-chosen path via a native save dialog.
-func (a *App) saveAttachment(payload map[string]any) (any, error) {
+func (a *App) saveAttachment(ctx context.Context, payload map[string]any) (any, error) {
 	key, _ := payload["key"].(string)
 	filename, _ := payload["filename"].(string)
 	src, err := mediaFilePath(key)
@@ -791,7 +792,7 @@ func (a *App) saveAttachment(payload map[string]any) (any, error) {
 		filename = filepath.Base(src)
 	}
 
-	dest, err := a.saveDownloadDialog(wailsRuntime.SaveDialogOptions{
+	dest, err := a.saveDownloadDialog(ctx, wailsRuntime.SaveDialogOptions{
 		Title:                "Save attachment",
 		DefaultFilename:      filename,
 		CanCreateDirectories: true,
@@ -851,7 +852,7 @@ const attachmentOpenTTL = 24 * time.Hour
 // would put in its title bar, so they are copied into a per-open cache
 // directory under the real filename first. A type off the allowlist is not
 // opened at all: the caller falls back to the save dialog on {"opened": false}.
-func (a *App) openAttachment(payload map[string]any) (any, error) {
+func (a *App) openAttachment(ctx context.Context, payload map[string]any) (any, error) {
 	key, _ := payload["key"].(string)
 	filename, _ := payload["filename"].(string)
 	src, err := mediaFilePath(key)
@@ -878,7 +879,7 @@ func (a *App) openAttachment(payload map[string]any) (any, error) {
 	if err := copyFileTo(src, dest, 0o600); err != nil {
 		return nil, err
 	}
-	if err := openSystemFile(dest); err != nil {
+	if err := openSystemFile(ctx, dest); err != nil {
 		return nil, err
 	}
 	return map[string]any{"opened": true, "path": dest}, nil
@@ -1004,7 +1005,7 @@ func messageEmlSource(payload map[string]any) (map[string]any, error) {
 // path via the native save dialog. The sidecar writes directly to that path so
 // large messages never cross the size-bounded JSON protocol. Raw bytes aren't
 // cached locally, so this always needs the sidecar (and the network).
-func (a *App) saveMessageEml(payload map[string]any) (any, error) {
+func (a *App) saveMessageEml(ctx context.Context, payload map[string]any) (any, error) {
 	params, err := messageEmlSource(payload)
 	if err != nil {
 		return nil, err
@@ -1014,7 +1015,7 @@ func (a *App) saveMessageEml(payload map[string]any) (any, error) {
 	}
 
 	subject, _ := payload["subject"].(string)
-	dest, err := a.saveDownloadDialog(wailsRuntime.SaveDialogOptions{
+	dest, err := a.saveDownloadDialog(ctx, wailsRuntime.SaveDialogOptions{
 		Title:                "Save message",
 		DefaultFilename:      emlFilename(subject),
 		CanCreateDirectories: true,

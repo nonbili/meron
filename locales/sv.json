@@ -2154,5 +2154,8 @@
   "sync.warnings.onlyBetween": "”{category}” synkroniseras bara mellan {devices}.",
   "sync.warnings.onlyOneDevice": "”{category}” är bara aktiverat på {device}.",
   "sync.warnings.pair": "{first} och {second}",
-  "sync.whatToSync": "Vad som ska synkroniseras på den här enheten"
+  "sync.whatToSync": "Vad som ska synkroniseras på den här enheten",
+  "web.chooseFile": "Välj fil…",
+  "web.chooseFileMessage": "Webbläsaren behöver ett klick till för att visa filväljaren.",
+  "web.uploadFailed": "Filen kunde inte laddas upp."
 }

@@ -2154,5 +2154,8 @@
   "sync.warnings.onlyBetween": "A(z) {category} csak ezek között az eszközök között szinkronizál: {devices}.",
   "sync.warnings.onlyOneDevice": "A(z) {category} csak ezen az eszközön van engedélyezve: {device}.",
   "sync.warnings.pair": "{first} és {second}",
-  "sync.whatToSync": "Mit szinkronizáljon ezen az eszközön"
+  "sync.whatToSync": "Mit szinkronizáljon ezen az eszközön",
+  "web.chooseFile": "Fájl kiválasztása…",
+  "web.chooseFileMessage": "A böngészőnek még egy kattintásra van szüksége a fájlválasztó megjelenítéséhez.",
+  "web.uploadFailed": "A fájlt nem sikerült feltölteni."
 }

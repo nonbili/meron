@@ -2154,5 +2154,8 @@
   "sync.warnings.onlyBetween": "{category} 항목은 {devices} 간에만 동기화됩니다.",
   "sync.warnings.onlyOneDevice": "{category} 항목은 {device}에서만 활성화되어 있습니다.",
   "sync.warnings.pair": "{first} 및 {second}",
-  "sync.whatToSync": "이 기기에서 동기화할 항목"
+  "sync.whatToSync": "이 기기에서 동기화할 항목",
+  "web.chooseFile": "파일 선택…",
+  "web.chooseFileMessage": "파일 선택 창을 표시하려면 한 번 더 클릭해야 합니다.",
+  "web.uploadFailed": "파일을 업로드할 수 없습니다."
 }

@@ -2154,5 +2154,8 @@
   "sync.warnings.onlyBetween": "Kategooria {category} sünkroonib ainult seadmete {devices} vahel.",
   "sync.warnings.onlyOneDevice": "Kategooria {category} on lubatud ainult seadmes {device}.",
   "sync.warnings.pair": "{first} ja {second}",
-  "sync.whatToSync": "Mida selles seadmes sünkroonida"
+  "sync.whatToSync": "Mida selles seadmes sünkroonida",
+  "web.chooseFile": "Vali fail…",
+  "web.chooseFileMessage": "Sinu brauser vajab failivalija näitamiseks veel ühte klõpsu.",
+  "web.uploadFailed": "Faili ei õnnestunud üles laadida."
 }
