@@ -1233,9 +1233,9 @@ internal fun ThreadScreen(
                         // Not while typing a reply, whose field scrolls too.
                         .pullToDismiss(
                             pull,
-                            enabled = active && swipeOpen && WindowInsets.ime.getBottom(LocalDensity.current) == 0,
+                            enabled = LocalPullToClose.current && active && swipeOpen && WindowInsets.ime.getBottom(LocalDensity.current) == 0,
                             isAtTop = { !listState.canScrollBackward },
-                            isAtBottom = if (LocalPullUpToClose.current) ({ !listState.canScrollForward }) else null,
+                            isAtBottom = { !listState.canScrollForward },
                             onDismiss = onBack,
                         ),
                 ) {
