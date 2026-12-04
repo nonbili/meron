@@ -113,7 +113,9 @@ export function CalendarView() {
     let hour: number | undefined
     if (column && !item.all_day) {
       const rect = column.getBoundingClientRect()
-      hour = Math.min(23, Math.max(0, Math.floor(((event.clientY - rect.top) / rect.height) * 24)))
+      if (rect.height > 0) {
+        hour = Math.min(23, Math.max(0, Math.floor(((event.clientY - rect.top) / rect.height) * 24)))
+      }
     }
     drag.current = { item, day, hour }
     event.dataTransfer.effectAllowed = 'move'
