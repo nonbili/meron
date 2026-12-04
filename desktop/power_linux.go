@@ -48,8 +48,12 @@ func (a *App) setupResumeListener() {
 			}
 			// Body is a single bool: true = about to sleep, false = resumed.
 			if len(s.Body) == 1 {
-				if sleeping, ok := s.Body[0].(bool); ok && !sleeping {
-					a.onSystemResumed()
+				if sleeping, ok := s.Body[0].(bool); ok {
+					if sleeping {
+						a.onSystemSuspending()
+					} else {
+						a.onSystemResumed()
+					}
 				}
 			}
 		}

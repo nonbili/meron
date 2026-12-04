@@ -17,6 +17,9 @@ import (
 )
 
 type App struct {
+	// lastSystemResume is when onSystemResumed last kicked the sidecar, in
+	// Unix nanoseconds; 0 before the first resume.
+	lastSystemResume        atomic.Int64
 	composeOpenMu           sync.Mutex
 	composeMu               sync.Mutex
 	composeWindow           *composeWindow
@@ -204,12 +207,44 @@ func (a *App) startDesktopIntegration(ctx context.Context) {
 	a.setupAppearanceListener()
 }
 
+// resumeBurstWindow is how close together resume reports count as one.
+const resumeBurstWindow = 15 * time.Second
+
+// onSystemSuspending is called by the per-platform listeners as the host goes
+// to sleep. Sockets can die in this sleep, so the resume that ends it must
+// kick even if the previous one was just now.
+func (a *App) onSystemSuspending() {
+	a.lastSystemResume.Store(0)
+}
+
 // onSystemResumed tells the sidecar the host woke from suspend so its IDLE
 // watchers drop sockets that died during sleep and reconnect immediately,
 // instead of waiting out TCP keepalive / the IDLE timeout. Called from the
-// per-platform resume listeners.
+// per-platform resume listeners, in the order the OS reports them: the burst
+// is decided here before returning, so a suspend reported after this resume
+// can't be undone by it, and only the sidecar round-trip runs in the
+// background, off the caller's thread (AppKit's main thread on macOS).
 func (a *App) onSystemResumed() {
+	// One return from sleep can report itself several times (on macOS: the
+	// wake, the displays waking, then the screen unlocking; on Windows: both
+	// resume broadcasts), and each resume drops and redials every account's
+	// connections. Only the first of a burst does. A last resume in the future
+	// means the clock moved backwards, so it doesn't hold this one back. last
+	// is read before the clock so that a resume stored in between fails the
+	// swap below instead of looking like a clock moved back.
+	last := a.lastSystemResume.Load()
+	now := time.Now().UnixNano()
+	if last != 0 && now >= last && time.Duration(now-last) < resumeBurstWindow {
+		return
+	}
+	if !a.lastSystemResume.CompareAndSwap(last, now) {
+		return
+	}
 	a.logf("resume: system woke, kicking IDLE watchers")
+	go a.kickSidecarAfterResume()
+}
+
+func (a *App) kickSidecarAfterResume() {
 	if a.sidecar != nil && a.sidecar.Started() {
 		if _, err := a.sidecar.Call("system.resumed", nil); err != nil {
 			a.logf("resume: system.resumed failed: %v", err)
