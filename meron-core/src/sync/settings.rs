@@ -89,6 +89,7 @@ const LOCAL_SETTINGS: &[&str] = &[
     "mobile.app.notification_actions_v1",
     "mobile.app.notification_banner_dismissed_v1",
     "mobile.app.poll_interval_minutes_v1",
+    "mobile.app.pull_down_to_close_v1",
     "mobile.app.pull_up_to_close_v1",
     "mobile.app.send_shortcut_v1",
     "mobile.app.show_unified_inbox_v1",
