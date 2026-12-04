@@ -178,6 +178,10 @@ internal const val SHOW_SENDER_IMAGES_PREF = "show_sender_images_v1"
 /** Whether thread rows show the sender avatar; off gives denser rows. */
 internal const val SHOW_THREAD_AVATARS_PREF = "show_thread_avatars_v1"
 
+/** Whether thread rows put the preview on a line of its own, under the subject
+ *  (sender, subject, preview), instead of after the subject. Off by default. */
+internal const val THREAD_PREVIEW_LINE_PREF = "thread_preview_line_v1"
+
 /** Whether HTML mail bodies are darkened under a dark theme. Off by default:
  *  the sender's own colors are what the mail was designed in. */
 internal const val DARK_MAIL_BODIES_PREF = "dark_mail_bodies_v1"

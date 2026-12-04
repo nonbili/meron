@@ -370,6 +370,7 @@ private fun ContactThreadRow(
     val chat = LocalChatColors.current
     val senderLabel = thread.sender.ifBlank { thread.accountId }
     val showAvatar = LocalShowThreadAvatars.current
+    val previewLine = LocalThreadPreviewLine.current
     val accountColor = account?.let { accountColorOrNull(it.color) }
     val badgeAccount = account.takeIf { accountColor == null }
     val hasDraft = thread.hasDraft || thread.folderRole == "drafts"
@@ -507,7 +508,7 @@ private fun ContactThreadRow(
                         ) {
                             append(thread.subject.ifBlank { "(no subject)" })
                         }
-                        if (thread.preview.isNotBlank()) {
+                        if (!previewLine && thread.preview.isNotBlank()) {
                             withStyle(SpanStyle(color = colors.onSurfaceVariant, fontWeight = FontWeight.Normal)) {
                                 append(" — ${thread.preview}")
                             }
@@ -515,9 +516,19 @@ private fun ContactThreadRow(
                     },
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
-                    maxLines = 2,
+                    maxLines = if (previewLine) 1 else 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
+                )
+            }
+            if (previewLine && thread.preview.isNotBlank()) {
+                Text(
+                    thread.preview,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             MailRowTagChips(thread.tags, Modifier.padding(top = 4.dp))

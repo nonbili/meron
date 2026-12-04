@@ -139,6 +139,11 @@ internal fun SettingsRouteContent(
                 showThreadAvatars = !showThreadAvatars
                 saveAppBoolean(prefs, SHOW_THREAD_AVATARS_PREF, showThreadAvatars)
             },
+            threadPreviewLine = threadPreviewLine,
+            onToggleThreadPreviewLine = {
+                threadPreviewLine = !threadPreviewLine
+                saveAppBoolean(prefs, THREAD_PREVIEW_LINE_PREF, threadPreviewLine)
+            },
             darkMailBodies = darkMailBodies,
             onToggleDarkMailBodies = {
                 darkMailBodies = !darkMailBodies

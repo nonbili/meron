@@ -61,6 +61,7 @@ internal val mobileSettings =
         MobileSetting(PrefStore.App, MESSAGE_FONT_SCALE_PREF, PrefType.Int),
         MobileSetting(PrefStore.App, SHOW_SENDER_IMAGES_PREF, PrefType.Bool),
         MobileSetting(PrefStore.App, SHOW_THREAD_AVATARS_PREF, PrefType.Bool),
+        MobileSetting(PrefStore.App, THREAD_PREVIEW_LINE_PREF, PrefType.Bool),
         MobileSetting(PrefStore.App, DARK_MAIL_BODIES_PREF, PrefType.Bool),
         MobileSetting(PrefStore.App, AUTO_FIT_MESSAGES_PREF, PrefType.Bool),
         MobileSetting(PrefStore.App, SCROLL_LONG_HTML_MESSAGES_PREF, PrefType.Bool),
