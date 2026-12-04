@@ -2154,5 +2154,8 @@
   "sync.warnings.onlyBetween": "Категория «{category}» синхронизируется только между устройствами: {devices}.",
   "sync.warnings.onlyOneDevice": "Категория «{category}» включена только на устройстве {device}.",
   "sync.warnings.pair": "{first} и {second}",
-  "sync.whatToSync": "Что синхронизировать на этом устройстве"
+  "sync.whatToSync": "Что синхронизировать на этом устройстве",
+  "web.chooseFile": "Выбрать файл…",
+  "web.chooseFileMessage": "Браузеру нужен ещё один щелчок, чтобы показать окно выбора файлов.",
+  "web.uploadFailed": "Не удалось загрузить файл."
 }

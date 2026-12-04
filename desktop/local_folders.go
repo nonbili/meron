@@ -1,6 +1,7 @@
 package meron
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -54,7 +55,7 @@ func (a *App) accountLocalStats() (any, error) {
 // accountLocalBackup saves a consistent copy of the local folders' database
 // where the user picks, encrypted with the passphrase they chose rather than
 // this computer's keychain key, so it restores anywhere.
-func (a *App) accountLocalBackup(payload map[string]any) (any, error) {
+func (a *App) accountLocalBackup(ctx context.Context, payload map[string]any) (any, error) {
 	if a.sidecar == nil || !a.sidecar.Started() {
 		return nil, a.engineUnavailable()
 	}
@@ -62,7 +63,7 @@ func (a *App) accountLocalBackup(payload map[string]any) (any, error) {
 	if passphrase == "" {
 		return nil, errors.New("a passphrase is required")
 	}
-	dest, err := saveFileDialog(a.ctx, wailsRuntime.SaveDialogOptions{
+	dest, err := saveFileDialog(ctx, wailsRuntime.SaveDialogOptions{
 		Title:                "Back up local folders",
 		DefaultFilename:      fmt.Sprintf("meron-local-folders-%s.db", time.Now().Format("2006-01-02")),
 		CanCreateDirectories: true,
@@ -105,7 +106,7 @@ const wrongLocalBackupPassphrase = "wrong passphrase for this local folders back
 // accountLocalRestore adds the mail of a local folders backup. The first call
 // picks the file; a wrong passphrase comes back with that `path`, so the retry
 // does not make the user pick the same file again.
-func (a *App) accountLocalRestore(payload map[string]any) (any, error) {
+func (a *App) accountLocalRestore(ctx context.Context, payload map[string]any) (any, error) {
 	if a.sidecar == nil || !a.sidecar.Started() {
 		return nil, a.engineUnavailable()
 	}
@@ -115,7 +116,7 @@ func (a *App) accountLocalRestore(payload map[string]any) (any, error) {
 	}
 	src, _ := payload["path"].(string)
 	if src == "" {
-		chosen, err := openFileDialog(a.ctx, wailsRuntime.OpenDialogOptions{
+		chosen, err := openFileDialog(ctx, wailsRuntime.OpenDialogOptions{
 			Title: "Restore local folders",
 			Filters: []wailsRuntime.FileFilter{
 				{DisplayName: "Meron local folders (*.db)", Pattern: "*.db"},

@@ -9,7 +9,7 @@ import (
 
 func TestSystemServerModeTellsFrontendWhichBuildServesIt(t *testing.T) {
 	a := &App{ctx: context.Background()}
-	got, err := a.invoke("system.serverMode", nil)
+	got, err := a.invoke(context.Background(), "system.serverMode", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

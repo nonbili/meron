@@ -76,7 +76,7 @@ func (a *App) cancelEmlExport() {
 // IMAP in small batches; progress is pushed as "mail.exportProgress" events and
 // "mail.exportEmlCancel" stops the run between batches. A message that can't be
 // fetched is skipped and counted rather than failing the export.
-func (a *App) exportEml(payload map[string]any) (any, error) {
+func (a *App) exportEml(ctx context.Context, payload map[string]any) (any, error) {
 	if a.sidecar == nil || !a.sidecar.Started() {
 		return nil, a.engineUnavailable()
 	}
@@ -109,7 +109,7 @@ func (a *App) exportEml(payload map[string]any) (any, error) {
 		options.DefaultFilename = safeFilenameBase(name, "messages") + ".zip"
 		options.Filters = []wailsRuntime.FileFilter{{DisplayName: "Zip archive (*.zip)", Pattern: "*.zip"}}
 	}
-	dest, err := a.saveDownloadDialog(options)
+	dest, err := a.saveDownloadDialog(ctx, options)
 	if err != nil {
 		return nil, err
 	}

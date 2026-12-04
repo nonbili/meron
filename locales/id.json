@@ -2154,5 +2154,8 @@
   "sync.warnings.onlyBetween": "{category} hanya disinkronkan antara {devices}.",
   "sync.warnings.onlyOneDevice": "{category} hanya diaktifkan di {device}.",
   "sync.warnings.pair": "{first} dan {second}",
-  "sync.whatToSync": "Yang disinkronkan di perangkat ini"
+  "sync.whatToSync": "Yang disinkronkan di perangkat ini",
+  "web.chooseFile": "Pilih file…",
+  "web.chooseFileMessage": "Browser Anda memerlukan satu klik lagi untuk menampilkan pemilih file.",
+  "web.uploadFailed": "File tidak dapat diunggah."
 }

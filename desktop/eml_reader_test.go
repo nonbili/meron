@@ -1,6 +1,7 @@
 package meron
 
 import (
+	"context"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -59,17 +60,17 @@ func TestEmlReaderReusesCanonicalPathAndCleansOnlyItsSession(t *testing.T) {
 	if _, err := os.Stat(snapshot); !os.IsNotExist(err) {
 		t.Fatal("raw snapshot retained after parsing")
 	}
-	if data, err := app.emlCommand("eml.get", map[string]any{"session": token}); err != nil || data.(map[string]any)["subject"] != "Hello" {
+	if data, err := app.emlCommand(context.Background(), "eml.get", map[string]any{"session": token}); err != nil || data.(map[string]any)["subject"] != "Hello" {
 		t.Fatalf("document unavailable: %v, %v", data, err)
 	}
 	dir := filepath.Dir(snapshot)
 	if err := os.WriteFile(filepath.Join(dir, "attachment.png"), []byte("image"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := app.emlCommand("eml.saveAttachment", map[string]any{"session": token, "key": "another-account/INBOX/1/secret.pdf"}); err == nil {
+	if _, err := app.emlCommand(context.Background(), "eml.saveAttachment", map[string]any{"session": token, "key": "another-account/INBOX/1/secret.pdf"}); err == nil {
 		t.Fatal("allowed another message's attachment")
 	}
-	if _, err := app.emlCommand("eml.close", map[string]any{"session": token}); err != nil {
+	if _, err := app.emlCommand(context.Background(), "eml.close", map[string]any{"session": token}); err != nil {
 		t.Fatal(err)
 	}
 	if len(app.emlReaders) != 0 || window.closed != 1 {
@@ -78,7 +79,7 @@ func TestEmlReaderReusesCanonicalPathAndCleansOnlyItsSession(t *testing.T) {
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Fatal("reader media not cleaned up")
 	}
-	if _, err := app.emlCommand("eml.get", map[string]any{"session": token}); err == nil {
+	if _, err := app.emlCommand(context.Background(), "eml.get", map[string]any{"session": token}); err == nil {
 		t.Fatal("closed reader still accessible")
 	}
 	bytes, err := os.ReadFile(path)

@@ -2154,5 +2154,8 @@
   "sync.warnings.onlyBetween": "«{category}» si sincronizza solo tra {devices}.",
   "sync.warnings.onlyOneDevice": "«{category}» è attivo solo su {device}.",
   "sync.warnings.pair": "{first} e {second}",
-  "sync.whatToSync": "Cosa sincronizzare su questo dispositivo"
+  "sync.whatToSync": "Cosa sincronizzare su questo dispositivo",
+  "web.chooseFile": "Scegli file…",
+  "web.chooseFileMessage": "Il browser ha bisogno di un altro clic per mostrare la selezione dei file.",
+  "web.uploadFailed": "Impossibile caricare il file."
 }

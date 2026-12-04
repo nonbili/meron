@@ -44,6 +44,10 @@ func openFilePicker(
 	imagesOnly bool,
 	multiple bool,
 ) ([]string, bool, error) {
+	if serverMode {
+		paths, err := webTransfers.pickFiles(ctx, title, nil, imagesOnly, multiple)
+		return paths, true, err
+	}
 	if !useFileChooserPortal() {
 		paths, err := openWailsFilePicker(ctx, title, defaultDir, imagesOnly, multiple)
 		return paths, false, err
@@ -78,6 +82,9 @@ func useDirectoryChooserPortalEnv(getenv func(string) string) bool {
 // so the document portal exports the folder at a stable `/run/user/<uid>/doc/...`
 // path whose permissions persist across app restarts.
 func openDirectoryDialog(ctx context.Context, options wailsRuntime.OpenDialogOptions) (string, error) {
+	if serverMode {
+		return "", errNoWebDirectoryChooser
+	}
 	if !useDirectoryChooserPortal() {
 		return wailsRuntime.OpenDirectoryDialog(ctx, options)
 	}
@@ -103,6 +110,9 @@ func portalOpenDirectoryOptions(defaultDir string) map[string]dbus.Variant {
 // saveFileDialog is wailsRuntime.SaveFileDialog, routed through the portal
 // when sandboxed. It returns "" when the user cancels.
 func saveFileDialog(ctx context.Context, options wailsRuntime.SaveDialogOptions) (string, error) {
+	if serverMode {
+		return webSaveFileDialog(ctx, options)
+	}
 	if !useFileChooserPortal() {
 		return wailsRuntime.SaveFileDialog(ctx, options)
 	}
@@ -117,6 +127,9 @@ func saveFileDialog(ctx context.Context, options wailsRuntime.SaveDialogOptions)
 // openFileDialog is wailsRuntime.OpenFileDialog, routed through the portal
 // when sandboxed. It returns "" when the user cancels.
 func openFileDialog(ctx context.Context, options wailsRuntime.OpenDialogOptions) (string, error) {
+	if serverMode {
+		return webOpenFileDialog(ctx, options)
+	}
 	if !useFileChooserPortal() {
 		return wailsRuntime.OpenFileDialog(ctx, options)
 	}

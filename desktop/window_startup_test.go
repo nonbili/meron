@@ -49,7 +49,7 @@ func TestStartupFallbackWithoutFrontend(t *testing.T) {
 func TestStartupFallbackForcesPendingMaximise(t *testing.T) {
 	calls := stubStartupReveal(t)
 	a := &App{ctx: context.Background()}
-	if _, err := a.invoke("window.ready", nil); err != nil {
+	if _, err := a.invoke(context.Background(), "window.ready", nil); err != nil {
 		t.Fatal(err)
 	}
 	expectStartupReveal(t, calls, "reveal")
@@ -110,7 +110,7 @@ func TestBackgroundStartupStaysHiddenUntilNormalLaunch(t *testing.T) {
 
 	// Frontend readiness and the safety timeout must leave background sync
 	// running without opening the main window.
-	if _, err := a.invoke("window.ready", nil); err != nil {
+	if _, err := a.invoke(context.Background(), "window.ready", nil); err != nil {
 		t.Fatal(err)
 	}
 	timer := a.armStartupWindowFallback(time.Millisecond)
@@ -131,7 +131,7 @@ func TestBackgroundStartupStaysHiddenUntilNormalLaunch(t *testing.T) {
 	if len(windowCalls) == 0 || a.windowHidden.Load() {
 		t.Fatal("normal launch did not show the background window")
 	}
-	if _, err := a.invoke("window.ready", nil); err != nil {
+	if _, err := a.invoke(context.Background(), "window.ready", nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(calls) != 0 {
