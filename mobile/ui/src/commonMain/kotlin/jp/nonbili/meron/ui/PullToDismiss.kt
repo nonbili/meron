@@ -168,16 +168,14 @@ internal fun Modifier.pullToDismissLayer(state: PullToDismissState): Modifier =
  * its top ([isAtTop], read as the finger goes down), or a drag up that started
  * with it at its bottom ([isAtBottom]), and that nothing nested in it scrolls,
  * moves the view instead of the content. Flings never pull, so momentum
- * carrying the content to an end stops there. Without [isAtTop] the view never
- * moves down, and without [isAtBottom] it never moves up: a drag that way only
- * ever scrolls the content.
+ * carrying the content to an end stops there.
  */
 @Composable
 internal fun Modifier.pullToDismiss(
     state: PullToDismissState,
     enabled: Boolean = true,
-    isAtTop: (() -> Boolean)? = null,
-    isAtBottom: (() -> Boolean)? = null,
+    isAtTop: () -> Boolean,
+    isAtBottom: () -> Boolean,
     onDismiss: () -> Unit,
 ): Modifier {
     if (!enabled) return this
@@ -212,8 +210,8 @@ internal fun Modifier.pullToDismiss(
                         state.armedBottom = false
                         return Offset.Zero
                     }
-                    if (available.y > 0f && state.armedTop && atTop?.invoke() == true) return Offset(0f, state.dragBy(available.y))
-                    if (available.y < 0f && state.armedBottom && atBottom?.invoke() == true) return Offset(0f, state.dragBy(available.y))
+                    if (available.y > 0f && state.armedTop && atTop()) return Offset(0f, state.dragBy(available.y))
+                    if (available.y < 0f && state.armedBottom && atBottom()) return Offset(0f, state.dragBy(available.y))
                     return Offset.Zero
                 }
 
@@ -227,8 +225,8 @@ internal fun Modifier.pullToDismiss(
     return pointerInput(state) {
         awaitEachGesture {
             awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            state.armedTop = atTop?.invoke() == true
-            state.armedBottom = atBottom?.invoke() == true
+            state.armedTop = atTop()
+            state.armedBottom = atBottom()
         }
     }.nestedScroll(connection)
 }

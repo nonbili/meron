@@ -169,15 +169,11 @@ internal const val SCROLL_LONG_HTML_MESSAGES_PREF = "scroll_long_html_messages_v
  *  capped box, so only the conversation scrolls. Off by default. */
 internal const val CHAT_FULL_MESSAGES_PREF = "chat_full_messages_v1"
 
-/** Whether a drag up past the bottom of a conversation or the message reader
- *  pulls the view up to close it. On by default; off, a drag up only ever
- *  scrolls the content. */
-internal const val PULL_UP_TO_CLOSE_PREF = "pull_up_to_close_v1"
-
-/** Whether a drag down past the top of a conversation or the message reader,
- *  or down from the reader's top bar, pulls the view down to close it. On by
- *  default; off, a drag down only ever scrolls the content. */
-internal const val PULL_DOWN_TO_CLOSE_PREF = "pull_down_to_close_v1"
+/** Whether a drag past either end of a conversation or the message reader,
+ *  or down from the reader's top bar, pulls the view to close it. On by
+ *  default; off, a drag only ever scrolls the content. The key predates the
+ *  top edge joining in, when it covered only the drag up past the bottom. */
+internal const val PULL_TO_CLOSE_PREF = "pull_up_to_close_v1"
 
 /** What sits at the bottom of a conversation (see [ConversationFooter]). */
 internal const val CONVERSATION_FOOTER_PREF = "conversation_footer_v1"

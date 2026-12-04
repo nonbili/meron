@@ -327,12 +327,8 @@ internal fun MeronMobileState.applyHydratedSettings(changed: Map<String, Any>) {
                 chatFullMessages = loadAppBoolean(prefs, CHAT_FULL_MESSAGES_PREF, false)
             }
 
-            settingKeyFor(PULL_UP_TO_CLOSE_PREF) -> {
-                pullUpToClose = loadAppBoolean(prefs, PULL_UP_TO_CLOSE_PREF, true)
-            }
-
-            settingKeyFor(PULL_DOWN_TO_CLOSE_PREF) -> {
-                pullDownToClose = loadAppBoolean(prefs, PULL_DOWN_TO_CLOSE_PREF, true)
+            settingKeyFor(PULL_TO_CLOSE_PREF) -> {
+                pullToClose = loadAppBoolean(prefs, PULL_TO_CLOSE_PREF, true)
             }
 
             settingKeyFor(CONVERSATION_FOOTER_PREF) -> {

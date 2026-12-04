@@ -149,15 +149,10 @@ internal fun SettingsRouteContent(
                 chatFullMessages = !chatFullMessages
                 saveAppBoolean(prefs, CHAT_FULL_MESSAGES_PREF, chatFullMessages)
             },
-            pullUpToClose = pullUpToClose,
-            onTogglePullUpToClose = {
-                pullUpToClose = !pullUpToClose
-                saveAppBoolean(prefs, PULL_UP_TO_CLOSE_PREF, pullUpToClose)
-            },
-            pullDownToClose = pullDownToClose,
-            onTogglePullDownToClose = {
-                pullDownToClose = !pullDownToClose
-                saveAppBoolean(prefs, PULL_DOWN_TO_CLOSE_PREF, pullDownToClose)
+            pullToClose = pullToClose,
+            onTogglePullToClose = {
+                pullToClose = !pullToClose
+                saveAppBoolean(prefs, PULL_TO_CLOSE_PREF, pullToClose)
             },
             autoFitMessages = autoFitMessages,
             onToggleAutoFitMessages = {

@@ -113,8 +113,9 @@ internal fun MessageReaderScreen(
                 .pullToDismissLayer(pull)
                 .pullToDismiss(
                     pull,
-                    isAtTop = if (LocalPullDownToClose.current) ({ !scrollState.canScrollBackward }) else null,
-                    isAtBottom = if (LocalPullUpToClose.current) ({ !scrollState.canScrollForward }) else null,
+                    enabled = LocalPullToClose.current,
+                    isAtTop = { !scrollState.canScrollBackward },
+                    isAtBottom = { !scrollState.canScrollForward },
                     onDismiss = onBack,
                 ).pointerInput(Unit) {
                     detectTapGestures { }
@@ -123,7 +124,7 @@ internal fun MessageReaderScreen(
         Scaffold(
             topBar = {
                 TopAppBar(
-                    modifier = Modifier.pullToDismissHandle(pull, enabled = LocalPullDownToClose.current, onDismiss = onBack),
+                    modifier = Modifier.pullToDismissHandle(pull, enabled = LocalPullToClose.current, onDismiss = onBack),
                     // The subject lives in the content area below, so the bar
                     // stays empty and gives the body the full width.
                     title = {},

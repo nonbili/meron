@@ -58,8 +58,7 @@ import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.SwipeDown
-import androidx.compose.material.icons.filled.SwipeUp
+import androidx.compose.material.icons.filled.SwipeVertical
 import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material.icons.filled.ViewKanban
 import androidx.compose.material.icons.filled.Visibility
@@ -183,10 +182,8 @@ internal fun SettingsScreen(
     onToggleDarkMailBodies: () -> Unit,
     chatFullMessages: Boolean,
     onToggleChatFullMessages: () -> Unit,
-    pullUpToClose: Boolean,
-    onTogglePullUpToClose: () -> Unit,
-    pullDownToClose: Boolean,
-    onTogglePullDownToClose: () -> Unit,
+    pullToClose: Boolean,
+    onTogglePullToClose: () -> Unit,
     autoFitMessages: Boolean,
     onToggleAutoFitMessages: () -> Unit,
     scrollLongHtmlMessages: Boolean,
@@ -447,10 +444,8 @@ internal fun SettingsScreen(
                     onToggleDarkMailBodies = onToggleDarkMailBodies,
                     chatFullMessages = chatFullMessages,
                     onToggleChatFullMessages = onToggleChatFullMessages,
-                    pullUpToClose = pullUpToClose,
-                    onTogglePullUpToClose = onTogglePullUpToClose,
-                    pullDownToClose = pullDownToClose,
-                    onTogglePullDownToClose = onTogglePullDownToClose,
+                    pullToClose = pullToClose,
+                    onTogglePullToClose = onTogglePullToClose,
                     autoFitMessages = autoFitMessages,
                     onToggleAutoFitMessages = onToggleAutoFitMessages,
                     scrollLongHtmlMessages = scrollLongHtmlMessages,
@@ -1220,10 +1215,8 @@ internal fun SettingsMessagesPage(
     onToggleDarkMailBodies: () -> Unit,
     chatFullMessages: Boolean,
     onToggleChatFullMessages: () -> Unit,
-    pullUpToClose: Boolean,
-    onTogglePullUpToClose: () -> Unit,
-    pullDownToClose: Boolean,
-    onTogglePullDownToClose: () -> Unit,
+    pullToClose: Boolean,
+    onTogglePullToClose: () -> Unit,
     autoFitMessages: Boolean,
     onToggleAutoFitMessages: () -> Unit,
     scrollLongHtmlMessages: Boolean,
@@ -1320,20 +1313,11 @@ internal fun SettingsMessagesPage(
         }
         item {
             SettingsToggleRow(
-                icon = Icons.Filled.SwipeUp,
-                title = tr("settings.appearance.pullUpToClose"),
-                hint = tr("settings.appearance.pullUpToCloseHint"),
-                checked = pullUpToClose,
-                onToggle = onTogglePullUpToClose,
-            )
-        }
-        item {
-            SettingsToggleRow(
-                icon = Icons.Filled.SwipeDown,
-                title = tr("settings.appearance.pullDownToClose"),
-                hint = tr("settings.appearance.pullDownToCloseHint"),
-                checked = pullDownToClose,
-                onToggle = onTogglePullDownToClose,
+                icon = Icons.Filled.SwipeVertical,
+                title = tr("settings.appearance.pullToClose"),
+                hint = tr("settings.appearance.pullToCloseHint"),
+                checked = pullToClose,
+                onToggle = onTogglePullToClose,
             )
         }
 
