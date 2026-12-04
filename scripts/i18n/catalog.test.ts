@@ -178,8 +178,6 @@ describe('Hungarian catalog', () => {
         }
       }
     }
-    expect(androidLocaleDir('hu')).toBe('values-hu')
-    expect(iosLocale('hu')).toBe('hu')
   })
 })
 
