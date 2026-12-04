@@ -243,6 +243,11 @@ const PAIRS: &[(&str, &str, Format)] = &[
         "mobile.app.show_thread_avatars_v1",
         Same,
     ),
+    (
+        "thread_preview_line",
+        "mobile.app.thread_preview_line_v1",
+        Same,
+    ),
 ];
 
 fn shared(key: &str) -> bool {
