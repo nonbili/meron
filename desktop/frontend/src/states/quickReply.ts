@@ -39,6 +39,7 @@ import { compose$, newDraftMessageId } from './composeState'
 import { draftSaveRunning } from './composeSessions'
 import { parseAddressList } from '../components/chat/messageHelpers'
 import { bareAddr, splitAddressList } from '../lib/address'
+import { invoke } from '../lib/bridge'
 
 // Quick-reply draft lifecycle: signature seeding, autosave, hydration from a
 // thread's tail draft, and ownership hand-offs with compose tabs and sends.
@@ -297,17 +298,19 @@ async function matchesRestoredDraft(snapshot: DraftSaveSnapshot, row: Message) {
     })
   )
     return false
-  const attachments = await readComposerAttachments(manifest, '')
-  // A temporarily unreadable attachment isn't evidence of an external edit.
-  if (attachments.length !== expected.length) return true
-  return attachments.every((attachment, index) => {
-    const previous = expected[index]
-    return (
-      attachment.filename === previous.filename &&
-      attachment.mime === previous.mime &&
-      attachment.data === previous.data
-    )
-  })
+  const digests = await Promise.all(
+    manifest.map((attachment) =>
+      attachment.key
+        ? invoke<{ digest: string }>('composer.attachmentDigest', { key: attachment.key }).then(
+            (res) => res.digest,
+            () => null,
+          )
+        : null,
+    ),
+  )
+  // A temporarily unreadable attachment isn't evidence of an external edit,
+  // nor is one whose content the box can't compare.
+  return digests.every((digest, index) => !digest || !expected[index].digest || digest === expected[index].digest)
 }
 
 /** A cached page can arrive before the new read. Only the latter can tell us
@@ -943,7 +946,9 @@ function hydrateQuickReplyFromTailDraft(messages: Message[]) {
   compose$.quickReplyFrom.set(tail.from_addr ?? '')
   compose$.quickReplyAdded.set(holds.added)
   if (tail.has_attachments) {
-    loadQuickReplyAttachments({ files: readComposerAttachments(tail.attachments ?? [], tail.body_html ?? '') })
+    loadQuickReplyAttachments({
+      files: readComposerAttachments(tail.attachments ?? [], tail.body_html ?? '', tailDraftId ?? ''),
+    })
   }
   loadDraftBodyIntoQuickReply(activeThreadId, tail.body ?? '')
 }

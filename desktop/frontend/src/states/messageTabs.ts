@@ -1,11 +1,12 @@
 import { threadWindowSession } from '../lib/windowSession'
-import { standaloneCompose, STANDALONE_COMPOSE_KEY } from '../lib/composeWindow'
+import { standaloneCompose } from '../lib/composeWindow'
 import { forgetThreadView } from './threadView'
 import { arrayMove } from '@dnd-kit/sortable'
 import { t } from '../lib/i18n'
 import { isNarrowWindow } from '../lib/useNarrowWindow'
 import type { ComposeDraft, Message, MessageTab } from '../types'
 import { invoke } from '../lib/bridge'
+import { persistableAttachments } from '../lib/composerMedia'
 import { CONVERSATION_PAGE_SIZE } from '../lib/pagination'
 import { ui$, showToast, showUndoToast } from './ui'
 import { contextualErrorMessage } from '../lib/errors'
@@ -118,38 +119,9 @@ export async function restoreThreadWindowDrafts() {
   }
 }
 
-// Delete orphaned inline-image files from earlier sessions. writeMediaFile
-// writes one loose file per inline paste into the media root and nothing ever
-// reclaims them, so a discarded or sent draft leaks its images. On boot we
-// collect the `/media/<key>` keys still referenced by the rehydrated compose
-// tabs and let the backend remove every other loose file. Fire-and-forget.
-export function pruneComposerMedia() {
-  const keys = new Set<string>()
-  // Match a root-level media key (no slash) — exactly writeMediaFile's output.
-  // Per-account refs look like /media/<account>/… and are skipped by the regex
-  // (and ignored by the backend, which only deletes regular files at the root).
-  const re = /\/media\/([^/"'\s)>\\]+)/g
-  let tabs = compose$.tabs.get()
-  if (!standaloneCompose) {
-    try {
-      const saved = JSON.parse(localStorage.getItem(STANDALONE_COMPOSE_KEY) || '[]')
-      if (Array.isArray(saved)) tabs = [...tabs, ...saved.filter((tab) => tab && typeof tab === 'object')]
-    } catch {
-      /* Invalid recovery buffer. */
-    }
-  }
-  for (const tab of tabs) {
-    const html = tab.compose?.html
-    if (!html) continue
-    for (const m of html.matchAll(re)) keys.add(m[1])
-  }
-  invoke('composer.pruneMedia', { keys: [...keys] }).catch(() => {})
-}
-
-// Persist the tabs on every tab change. We only store the text portion of each
-// compose draft — attachments are dropped because their base64 payloads can blow
-// past localStorage's quota. On boot the tabs come back; the user reattaches
-// files if needed. Thread and reader tabs are stored as references.
+// Persist the tabs on every tab change. A compose draft keeps its attachments
+// as references to their files (composer_media.go), so on boot the tabs come
+// back with them. Thread and reader tabs are stored as references.
 const threadTabScopes = (tabs: MessageTab[]) =>
   new Set(tabs.filter((tab) => tab.kind === 'thread').map((tab) => `${tab.id}:${tab.threadId}`))
 let previousThreadTabScopes = threadTabScopes(compose$.tabs.peek())
@@ -171,7 +143,8 @@ compose$.tabs.onChange(({ value: tabs }) => {
     // there rather than with the tabs.
     if (t.compose.sensitiveSource || t.compose.decryptedInBody || t.compose.encryptedDraft || t.compose.encrypt)
       return []
-    return [{ id: t.id, subject: t.subject, compose: { ...t.compose, attachments: [] } }]
+    const attachments = persistableAttachments(t.compose.attachments)
+    return [{ id: t.id, subject: t.subject, compose: { ...t.compose, attachments } }]
   })
   try {
     localStorage.setItem(COMPOSE_TABS_KEY, JSON.stringify(persisted))

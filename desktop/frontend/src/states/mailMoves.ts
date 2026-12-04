@@ -18,7 +18,8 @@ import {
   type BulkSelectionItem,
 } from './ui'
 import { getKanbanColumns, kanban$, kanbanKeyboardCardAfterRemoving, type KanbanCardRef } from './kanban'
-import { isLocalSendId, discardPendingSend, cancelUnsentRescue } from './pendingSends'
+import { isLocalSendId, discardPendingSend, cancelUnsentRescue, getPendingSend } from './pendingSends'
+import { releaseComposerFiles } from '../lib/composerMedia'
 import {
   captureKeys,
   findLocalThread,
@@ -1104,6 +1105,9 @@ export async function deleteMessage(message: Message): Promise<boolean> {
   // server-side copy under this id, so just drop it from the pane and forget
   // any pending retry payload — no backend round-trip, no confirm.
   if (isLocalSendId(message.id)) {
+    // The user threw the reply away: its files go, unless a draft holds them.
+    const keys = (getPendingSend(message.id)?.attachments ?? []).flatMap((a) => (a.key ? [a.key] : []))
+    releaseComposerFiles({ keys, sent: message.id })
     discardPendingSend(message.id)
     // Also cancel any rescue keyed on it: without this the bubble the user
     // just deleted would be restored on the next thread load, and a rescue

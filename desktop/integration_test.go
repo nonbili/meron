@@ -99,6 +99,7 @@ func TestIntegrationMailFlow(t *testing.T) {
 	t.Run("draft lifecycle", f.draftLifecycle)
 	t.Run("quick reply draft lifecycle", f.quickReplyDraftLifecycle)
 	t.Run("attachments", f.attachments)
+	t.Run("attachment sent from a staged file", f.attachmentFromStagedFile)
 	t.Run("delete moves to trash", f.deleteMovesToTrash)
 	t.Run("empty trash", f.emptyTrash)
 	t.Run("copy keeps original", f.copyKeepsOriginal)

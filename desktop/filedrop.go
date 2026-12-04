@@ -130,7 +130,8 @@ func (a *App) readDroppedFilesCommand(payload map[string]any) (any, error) {
 		}
 	}
 	paths := a.takeDroppedPaths(wanted, droppedPathsWait)
-	files, skipped := a.readDroppedFiles(paths)
+	stage, _ := payload["stage"].(bool)
+	files, skipped := a.readDroppedFiles(paths, stage)
 	// Paths the page saw that GTK spells differently were left out of a
 	// partly matching report: count them, so the reader is told.
 	matched := 0
@@ -154,7 +155,8 @@ func (a *App) readDroppedFilesCommand(payload map[string]any) (any, error) {
 // drop, in the shape the file picker returns. Folders, unreadable entries and
 // whatever goes over the size limits are skipped (logged and counted), so one
 // bad entry doesn't lose the rest.
-func (a *App) readDroppedFiles(paths []string) (files []any, skipped int) {
+// With stage, they go into the media folder and only their keys come back.
+func (a *App) readDroppedFiles(paths []string, stage bool) (files []any, skipped int) {
 	files = make([]any, 0, len(paths))
 	var total int64
 	for _, path := range paths {
@@ -169,7 +171,11 @@ func (a *App) readDroppedFiles(paths []string) (files []any, skipped int) {
 		if err == nil {
 			// By its name, as the webview types a dropped file on macOS and
 			// Windows: sniffing calls a .docx a zip and an .svg plain XML.
-			file, err = readFileAs(path, info, true)
+			if stage {
+				file, err = stageComposerFile(path, filepath.Base(path), true)
+			} else {
+				file, err = readFileAs(path, info, true)
+			}
 		}
 		if err != nil {
 			fileDropLog(a, "file drop: skipped %s: %v", filepath.Base(path), err)

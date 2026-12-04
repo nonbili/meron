@@ -1,31 +1,39 @@
-import { expect, it, mock } from 'bun:test'
+import { afterEach, beforeEach, expect, it } from 'bun:test'
+import { pickImageFile } from './nativeFilePicker'
+import { setServedToWebBrowser } from './servedToWebBrowser'
 
 const invoked: string[] = []
+const realClick = HTMLInputElement.prototype.click
 let chosen: File[] | null = null
-mock.module('./bridge', () => ({
-  invoke: (command: string) => {
-    invoked.push(command)
-    return Promise.resolve({ cancelled: true })
-  },
-}))
-mock.module('./wails', () => ({ isServedToWebBrowser: () => Promise.resolve(true) }))
-mock.module('./browserFilePicker', () => ({ chooseBrowserFiles: () => Promise.resolve(chosen) }))
 
-const { pickFiles, pickImageFile } = await import('./nativeFilePicker')
+beforeEach(() => {
+  invoked.length = 0
+  setServedToWebBrowser(true)
+  ;(window as any).go = {
+    main: { App: { Invoke: async (command: string) => (invoked.push(command), { cancelled: true }) } },
+  }
+  HTMLInputElement.prototype.click = function (this: HTMLInputElement) {
+    if (chosen) Object.defineProperty(this, 'files', { value: chosen })
+    this.dispatchEvent(new Event(chosen ? 'change' : 'cancel'))
+  }
+})
+
+afterEach(() => {
+  setServedToWebBrowser(false)
+  HTMLInputElement.prototype.click = realClick
+})
 
 it('picks in the browser in the web version, without a round trip to the server', async () => {
-  chosen = [new File(['x'], 'a.txt', { type: 'text/plain' })]
-  expect((await pickFiles()).map((file) => file.name)).toEqual(['a.txt'])
+  chosen = [new File(['x'], 'a.png', { type: 'image/png' })]
+  expect((await pickImageFile())?.name).toBe('a.png')
   chosen = null
-  expect(await pickFiles()).toEqual([])
+  expect(await pickImageFile()).toBeNull()
   expect(invoked).toEqual([])
 })
 
 it('refuses a file that is not an image when an image was asked for', async () => {
   chosen = [new File(['x'], 'a.txt', { type: 'text/plain' })]
   await expect(pickImageFile()).rejects.toThrow('not an image')
-  chosen = [new File(['x'], 'a.png', { type: 'image/png' })]
-  expect((await pickImageFile())?.name).toBe('a.png')
 })
 
 it('leaves a file of no known type to the server, as browsers give none for some images', async () => {

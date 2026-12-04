@@ -7,13 +7,7 @@ import { restoreTasksSession, TASKS_SESSION_KEYS } from './states/tasks'
 import { CALENDAR_SESSION_KEYS, restoreCalendarSession } from './states/calendar'
 import { accounts$ } from './states/accounts'
 import { CONTACTS_PREF_KEYS, restoreContacts } from './states/contacts'
-import {
-  openMailtoCompose,
-  openThreadTabById,
-  pruneComposerMedia,
-  restoreTabSession,
-  restoreThreadWindowDrafts,
-} from './states/compose'
+import { openMailtoCompose, openThreadTabById, restoreTabSession, restoreThreadWindowDrafts } from './states/compose'
 
 // App bootstrap: load the system check, accounts, and persisted settings in
 // parallel, seed the initial selection, and drain any mailto: links the OS
@@ -75,8 +69,4 @@ export async function boot() {
       if (threadId) await openThreadTabById(threadId).catch(() => {})
     }
   }
-
-  // Reclaim inline-image files orphaned by drafts that were discarded or sent in
-  // a previous session. Runs after compose tabs are hydrated at module load.
-  pruneComposerMedia()
 }

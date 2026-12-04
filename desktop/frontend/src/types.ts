@@ -155,7 +155,15 @@ export type ComposerAttachment = {
   filename: string
   mime: string
   size: number
-  data: string // base64 encoded
+  /** The file in the media folder (lib/composerMedia.ts). */
+  key?: string
+  /** Tells whether two attachments hold the same content. */
+  digest?: string
+  /** The content, base64 encoded, for an attachment without a key. */
+  data?: string
+  /** An image's pixel size, when known. */
+  width?: number
+  height?: number
   /** Content-ID for images embedded in the rich-text body. */
   inlineId?: string
 }

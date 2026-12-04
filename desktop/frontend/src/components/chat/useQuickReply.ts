@@ -28,7 +28,13 @@ import {
 } from '../../lib/attachFiles'
 import { settings$, isSendKey } from '../../states/settings'
 import type { ComposerAttachment } from '../../types'
-import { pickFiles } from '../../lib/nativeFilePicker'
+import {
+  attachableMime,
+  measureStagedImage,
+  pickStagedFiles,
+  stagedAttachment,
+  type AttachableFile,
+} from '../../lib/composerMedia'
 import { needsClipboardImageFallback } from '../composer/composerHelpers'
 import {
   extractClipboardImages,
@@ -53,6 +59,7 @@ function sameAttachmentContent(left: readonly ComposerAttachment[], right: reado
         attachment.filename === right[index].filename &&
         attachment.mime === right[index].mime &&
         attachment.size === right[index].size &&
+        attachment.key === right[index].key &&
         attachment.data === right[index].data &&
         attachment.inlineId === right[index].inlineId,
     )
@@ -68,18 +75,25 @@ function appendQuickReplyAttachment(attachment: ComposerAttachment) {
   if (ui$.selectedThread.peek()) scheduleQuickReplyDraftSave()
 }
 
+/** The quick reply sends every image inline, sized from its pixel size. */
+async function withImageSize(attachment: ComposerAttachment): Promise<ComposerAttachment> {
+  if (!attachment.key || !attachment.mime.toLowerCase().startsWith('image/')) return attachment
+  const size = await measureStagedImage(attachment.key)
+  return size ? { ...attachment, ...size } : attachment
+}
+
 /** Adds files to the chat reply as attachments: from the file picker, a pasted
  *  image, or files dropped onto the conversation (MessagePane). Reading a file
  *  takes a moment; one read after the reader moved to another conversation is
  *  left out, not attached to that conversation's reply. So is what goes over
  *  the size limits. The reader is told. */
-export function addQuickReplyAttachments(files: ArrayLike<File>) {
+export function addQuickReplyAttachments(files: ArrayLike<AttachableFile>) {
   const scope = quickReplyScope
   logComposerPaste(
     'adding attachments',
     Array.from(files).map((file) => ({
       name: file.name,
-      type: file.type,
+      type: attachableMime(file),
       size: file.size,
     })),
   )
@@ -89,7 +103,8 @@ export function addQuickReplyAttachments(files: ArrayLike<File>) {
   if (taken.length < files.length) reportUnattachedFiles()
   for (const file of taken) {
     readAttachment(file)
-      .then(({ attachment }) => {
+      .then(({ attachment }) => withImageSize(attachment))
+      .then((attachment) => {
         if (quickReplyScope !== scope) return reportUnattachedFiles()
         appendQuickReplyAttachment(attachment)
       }, reportUnattachedFiles)
@@ -230,7 +245,7 @@ export function useQuickReply() {
   const pickAttachmentFiles = async () => {
     try {
       const scope = quickReplyScope
-      const files = await pickFiles(t('composer.actions.attachFiles'))
+      const files = await pickStagedFiles(t('composer.actions.attachFiles'))
       if (files.length === 0) return
       if (scope !== quickReplyScope) return reportUnattachedFiles()
       addAttachmentFiles(files)
@@ -244,12 +259,10 @@ export function useQuickReply() {
     const attached = compose$.composerAttachments.peek().reduce((bytes, attachment) => bytes + attachment.size, 0)
     if (takeWithinAttachmentLimits(key, [image], attached).length === 0) return reportUnattachedFiles()
     settleAttachment(key, image)
-    appendQuickReplyAttachment({
-      id: `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
-      filename: image.filename,
-      mime: image.mime || 'application/octet-stream',
-      size: image.size,
-      data: image.data,
+    const scope = quickReplyScope
+    void withImageSize(stagedAttachment({ ...image, name: image.filename })).then((attachment) => {
+      if (quickReplyScope !== scope) return reportUnattachedFiles()
+      appendQuickReplyAttachment(attachment)
     })
   }
 

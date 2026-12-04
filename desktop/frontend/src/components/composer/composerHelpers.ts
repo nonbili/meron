@@ -89,6 +89,33 @@ function blobToBase64(blob: Blob): Promise<string> {
   })
 }
 
+const IMAGE_MIME_BY_EXTENSION: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  svg: 'image/svg+xml',
+}
+
+/** The media key an image source names: `/media/<key>`, also spelled out with
+ *  the page's own origin. */
+export function mediaKeyOf(src: string): string | null {
+  let path = src
+  if (/^https?:/i.test(src)) {
+    try {
+      const url = new URL(src)
+      if (url.origin !== window.location.origin) return null
+      path = url.pathname
+    } catch {
+      return null
+    }
+  }
+  if (!path.startsWith('/media/')) return null
+  const key = decodeURIComponent(path.slice('/media/'.length).split(/[?#]/)[0])
+  return key && !key.split('/').includes('..') ? key : null
+}
+
 // Rewrite the body's <img> tags into cid: references and collect the matching
 // inline attachments. Data-URL and fetchable images become new attachments;
 // already-cid images are kept; remote http(s) images are left untouched. Returns
@@ -109,6 +136,32 @@ export async function prepareInlineImages(html: string, initialAttachments: Comp
     if (src.startsWith('cid:')) {
       const cid = src.slice(4)
       usedInlineIds.add(cid)
+      continue
+    }
+
+    // A file in the media folder: the composer's own, a draft's, or one quoted
+    // from a received message. It goes out by its key, never read back here.
+    const key = mediaKeyOf(src)
+    if (key) {
+      const existing = attachments.find((a) => a.key === key)
+      if (existing) {
+        existing.inlineId ||= createInlineId()
+        img.setAttribute('src', `cid:${existing.inlineId}`)
+        usedInlineIds.add(existing.inlineId)
+      } else {
+        const ext = key.includes('.') ? key.slice(key.lastIndexOf('.') + 1).toLowerCase() : 'png'
+        const inlineId = createInlineId()
+        attachments.push({
+          id: `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
+          filename: `inline-image-${Date.now()}-${Math.random().toString(36).substring(2, 5)}.${ext}`,
+          mime: IMAGE_MIME_BY_EXTENSION[ext] ?? 'image/png',
+          size: 0,
+          key,
+          inlineId,
+        })
+        img.setAttribute('src', `cid:${inlineId}`)
+        usedInlineIds.add(inlineId)
+      }
       continue
     }
 
@@ -147,7 +200,7 @@ export async function prepareInlineImages(html: string, initialAttachments: Comp
     }
 
     if (base64Data) {
-      let existing = attachments.find((a) => a.data === base64Data)
+      let existing = attachments.find((a) => !a.key && a.data === base64Data)
       if (existing) {
         if (!existing.inlineId) {
           existing.inlineId = createInlineId()
@@ -229,15 +282,17 @@ export async function readClipboardImages(): Promise<File[]> {
   return images
 }
 
+/** A clipboard image Go read and put in the media folder. */
 export type NativeClipboardImage = {
   filename: string
   mime: string
   size: number
-  data: string
+  key: string
+  digest: string
 }
 
 export async function readNativeClipboardImage(): Promise<NativeClipboardImage | null> {
-  const image = await invoke<NativeClipboardImage | null>('composer.readClipboardImage', {})
+  const image = await invoke<NativeClipboardImage | null>('composer.readClipboardImage', { stage: true })
   if (
     !image ||
     typeof image.filename !== 'string' ||
@@ -246,8 +301,8 @@ export async function readNativeClipboardImage(): Promise<NativeClipboardImage |
     !image.mime.startsWith('image/') ||
     !Number.isSafeInteger(image.size) ||
     image.size <= 0 ||
-    typeof image.data !== 'string' ||
-    !image.data
+    typeof image.key !== 'string' ||
+    !image.key
   ) {
     return null
   }

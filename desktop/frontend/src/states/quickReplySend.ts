@@ -16,7 +16,9 @@ import {
   setUnsentRescue,
   getUnsentRescue,
   discardUnsentRescue,
+  outgoingAttachment,
 } from './pendingSends'
+import { attachmentSrc, releaseComposerFiles } from '../lib/composerMedia'
 import { offerCertificateTrust } from './certificateTrust'
 import { undeliveredOf, warnUndelivered } from './undelivered'
 import {
@@ -88,7 +90,12 @@ const QUICK_REPLY_IMAGE_BOX = { width: 600, height: 480 }
 function inlineImageTag(image: ComposerAttachment): string {
   const src = `cid:${escapeHtml(image.inlineId ?? '')}`
   const alt = escapeHtml(image.filename)
-  const natural = imageSize(image.data)
+  const natural =
+    image.width && image.height
+      ? { width: image.width, height: image.height }
+      : image.data
+        ? imageSize(image.data)
+        : null
   if (!natural) return `<img src="${src}" alt="${alt}" style="max-width:100%;height:auto">`
   const { width, height } = fitImageSize(natural, QUICK_REPLY_IMAGE_BOX)
   return `<img src="${src}" alt="${alt}" width="${width}" height="${height}" style="max-width:100%;height:auto">`
@@ -243,7 +250,7 @@ export async function sendReply() {
       mime: a.mime,
       size: a.size,
       key: null,
-      url: a.mime.startsWith('image/') || a.mime.startsWith('video/') ? `data:${a.mime};base64,${a.data}` : null,
+      url: a.mime.startsWith('image/') || a.mime.startsWith('video/') ? attachmentSrc(a) : null,
     })),
   }
   mail$.messages.push(sent)
@@ -464,12 +471,7 @@ export async function sendReply() {
     plain: !encrypt,
     // Encrypted mail is always signed; unset follows the account's default.
     ...(sign === undefined || encrypt ? {} : { sign }),
-    attachments: outgoing.attachments.map((a) => ({
-      filename: a.filename,
-      mime: a.mime,
-      data: a.data,
-      inline_id: a.inlineId ?? '',
-    })),
+    attachments: outgoing.attachments.map(outgoingAttachment),
   }
   // Carry the real Message-ID and References chain on the bubble so a follow-up
   // reply sent before this one syncs back threads against it
@@ -529,9 +531,12 @@ async function dispatchSend(tempId: string) {
   }
   setSendStatus(tempId, 'sending')
   try {
-    const result = await invoke('mail.send', payload)
+    // The bubble keeps showing the message's files until the server's copy
+    // replaces it.
+    const result = await invoke('mail.send', { ...payload, sent_preview: tempId })
     discardPendingSend(tempId)
     setSendStatus(tempId, 'sent')
+    if (!mail$.messages.peek().some((m) => m.id === tempId)) releaseComposerFiles({ sent: tempId })
     warnUndelivered(undeliveredOf(result))
     void finishQuickReplySendLifecycle(tempId)
   } catch (error) {

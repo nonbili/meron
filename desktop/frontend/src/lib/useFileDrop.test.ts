@@ -301,7 +301,7 @@ describe('useFileDrop on Linux (WebKitGTK)', () => {
   beforeEach(() => {
     resetFileDropStateForTests({ fileAddressDrops: true })
     requests = []
-    answer = { files: [{ name: 'photo.png', mime: 'image/png', data: 'data:image/png;base64,eA==' }] }
+    answer = { files: [{ key: 'k.png', name: 'photo.png', mime: 'image/png', size: 1, digest: 'd' }] }
     ;(window as any).go = {
       main: {
         App: {
@@ -340,11 +340,11 @@ describe('useFileDrop on Linux (WebKitGTK)', () => {
     expect(onFiles).not.toHaveBeenCalled()
     await settled()
 
-    expect(requests).toEqual([{ command: 'system.readDroppedFiles', payload: { uris: [NOTE] } }])
+    expect(requests).toEqual([{ command: 'system.readDroppedFiles', payload: { uris: [NOTE], stage: true } }])
     // Not handled by a child: the composer body can't place a file it never got.
     expect(onFiles).toHaveBeenCalledTimes(1)
     const [files, info] = onFiles.mock.calls[0]
-    expect(files.map((f: File) => [f.name, f.type])).toEqual([['photo.png', 'image/png']])
+    expect(files.map((f: { key: string; mime: string }) => [f.key, f.mime])).toEqual([['k.png', 'image/png']])
     expect(info).toEqual({ handledByChild: false, zone: null })
   })
 
@@ -353,7 +353,7 @@ describe('useFileDrop on Linux (WebKitGTK)', () => {
     const { result } = renderHook(() => useFileDrop(onFiles))
     act(() => result.current.dropHandlers.onDrop(dragEvent(['text/uri-list'])))
     await settled()
-    expect(requests).toEqual([{ command: 'system.readDroppedFiles', payload: { uris: [] } }])
+    expect(requests).toEqual([{ command: 'system.readDroppedFiles', payload: { uris: [], stage: true } }])
     expect(onFiles).toHaveBeenCalledTimes(1)
   })
 

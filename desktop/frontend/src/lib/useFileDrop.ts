@@ -2,12 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { DragEvent } from 'react'
 import { invoke } from './bridge'
 import { reportUnattachedFiles } from './attachFiles'
-import { pickedToFile, type PickedFile } from './nativeFilePicker'
+import { attachableMime, type AttachableFile, type StagedFile } from './composerMedia'
 
 /** Which drop area the drop landed in (from `zoneOf`, decided at the drop), and
  *  whether a child (the composer body's editor) already took part of it. */
 export type FileDropInfo = { handledByChild: boolean; zone: string | null }
-type FilesHandler = (files: File[], drop: FileDropInfo) => void
+type FilesHandler = (files: AttachableFile[], drop: FileDropInfo) => void
 
 // A drag that starts inside the page (a link or an image in a message) is never
 // a file drop. Cards and columns use pointer events, not HTML drag and drop.
@@ -144,16 +144,17 @@ export function dragMayHoldImages(data: DataTransfer | null | undefined): boolea
   return fileTypes.some((type) => type === '' || type.startsWith('image/'))
 }
 
-/** The files of a Linux file manager drop, read by Go. Go got the same paths
- *  from GTK and reads only those, and only now that the drop landed on a drop
- *  area (filedrop.go). */
-async function readNativeDrop(addresses: string[]): Promise<File[]> {
+/** The files of a Linux file manager drop, staged by Go. Go got the same
+ *  paths from GTK and takes only those, and only now that the drop landed on
+ *  a drop area (filedrop.go). */
+async function readNativeDrop(addresses: string[]): Promise<StagedFile[]> {
   try {
-    const result = await invoke<{ files?: PickedFile[]; skipped?: number }>('system.readDroppedFiles', {
+    const result = await invoke<{ files?: StagedFile[]; skipped?: number }>('system.readDroppedFiles', {
       uris: addresses,
+      stage: true,
     })
     if ((result?.skipped ?? 0) > 0) reportUnattachedFiles()
-    return (result?.files ?? []).map(pickedToFile)
+    return result?.files ?? []
   } catch (error) {
     console.error('Failed to read dropped files:', error)
     reportUnattachedFiles()
@@ -401,16 +402,16 @@ export function useFileDrop(
   return { dragging, mayHoldImages, mayBeLink, dropHandlers: { ref, onDragEnter, onDragOver, onDragLeave, onDrop } }
 }
 
-const isImage = (file: File) => file.type.toLowerCase().startsWith('image/')
+const isImage = (file: AttachableFile) => attachableMime(file).toLowerCase().startsWith('image/')
 
 /** Splits a drop on the full composer: images dropped on the message body go
  *  inline (rich text only), everything else is attached. When the body's editor
  *  already placed the images itself (useComposer's handleDrop, macOS and
  *  Windows), only the other files are left. */
 export function routeComposerDrop(
-  files: File[],
+  files: AttachableFile[],
   { inBody, rich, handledByChild }: { inBody: boolean; rich: boolean; handledByChild: boolean },
-): { inline: File[]; attach: File[] } {
+): { inline: AttachableFile[]; attach: AttachableFile[] } {
   if (handledByChild) return { inline: [], attach: files.filter((file) => !isImage(file)) }
   if (!inBody || !rich) return { inline: [], attach: files }
   return { inline: files.filter(isImage), attach: files.filter((file) => !isImage(file)) }

@@ -49,7 +49,15 @@ import {
 import { contextualErrorMessage } from '../../lib/errors'
 import { discardSavedDraftCopy } from '../../states/mailMoves'
 import { discardClosedDraft, discardSentDraft } from '../../states/quickReply'
-import { pickFiles, pickImageFiles } from '../../lib/nativeFilePicker'
+import {
+  attachmentSrc,
+  composerFileKeys,
+  pickStagedFiles,
+  releaseComposerFiles,
+  stagedAttachment,
+  type AttachableFile,
+} from '../../lib/composerMedia'
+import { LOCAL_SEND_PREFIX } from '../../states/pendingSends'
 import { getComposeSession, registerComposeSession } from '../../states/composeSessions'
 import { accounts$, isSendableAccount } from '../../states/accounts'
 import { ResizableImage } from './composerImage'
@@ -314,7 +322,11 @@ export function useComposer(tabId: string) {
     try {
       await drained
       const target = standaloneCompose || threadWindowSession ? latestDraft() : current
-      if (target) await discardRemoteDraft(target)
+      if (target) {
+        await discardRemoteDraft(target)
+        // A saved draft's files went with it; these are the ones never saved.
+        releaseComposerFiles({ keys: composerFileKeys(target) })
+      }
       if (standaloneCompose || threadWindowSession) finishClosingMessageTab(tabId)
     } catch (err) {
       if (standaloneCompose || threadWindowSession) session.savesStopped = false
@@ -792,7 +804,11 @@ export function useComposer(tabId: string) {
   const removeAttachment = (id: string) => {
     if (!draft) return
     refocusIfLost()
+    const removed = draft.attachments.find((a) => a.id === id)
     update({ attachments: draft.attachments.filter((a) => a.id !== id) })
+    // Unless a saved draft still holds it, or the text shows it.
+    if (removed?.key && !composerFileKeys({ html: draft.html }).includes(removed.key))
+      releaseComposerFiles({ keys: [removed.key] })
   }
 
   const removeQuote = () => {
@@ -804,7 +820,7 @@ export function useComposer(tabId: string) {
   // in after it, so a dropped image never replaces one that is still selected
   // from the last insertion. The selection is read when each image is ready:
   // the body may have been edited while its file was written.
-  const addFiles = (files: ArrayLike<File>, options: { inline?: boolean; afterSelection?: boolean } = {}) => {
+  const addFiles = (files: ArrayLike<AttachableFile>, options: { inline?: boolean; afterSelection?: boolean } = {}) => {
     const attachmentsNow = () => compose$.tabs.get().find((t) => t.id === tabId)?.compose?.attachments ?? []
     const insertImage = (src: string, alt: string, attachmentId: string) => {
       try {
@@ -832,20 +848,13 @@ export function useComposer(tabId: string) {
     // inline images waits its turn, so they keep the order they came in.
     let placing: Promise<void> = Promise.resolve()
     for (const file of taken) {
-      const ready = readAttachment(file).then(async ({ attachment, dataUrl }) => {
-        const shouldInline = !!options.inline && file.type.toLowerCase().startsWith('image/') && !!editor
+      const ready = readAttachment(file).then(({ attachment }) => {
+        const shouldInline = !!options.inline && attachment.mime.toLowerCase().startsWith('image/') && !!editor
         const next: ComposerAttachment = { ...attachment, inlineId: shouldInline ? createInlineId() : undefined }
         update({ attachments: [...attachmentsNow(), next] })
         settleAttachment(tabId, file)
-        if (!shouldInline) return null
-        const src = await invoke<string>('composer.writeMediaFile', {
-          data: next.data,
-          filename: next.filename,
-        }).catch((err) => {
-          console.error('Failed to write media file:', err)
-          return dataUrl
-        })
-        return { src, next }
+        // The body shows the attachment's own file.
+        return shouldInline ? { src: attachmentSrc(next), next } : null
       })
       // Reported when its turn comes below; until then a failure is not one
       // nobody handles. A file that never attached is settled here.
@@ -868,37 +877,23 @@ export function useComposer(tabId: string) {
   const addNativeClipboardImage = (image: NativeClipboardImage, options: { inline?: boolean } = {}) => {
     const shouldInline = !!options.inline && image.mime.toLowerCase().startsWith('image/') && !!editor
     const next: ComposerAttachment = {
-      id: `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
-      filename: image.filename,
-      mime: image.mime || 'application/octet-stream',
-      size: image.size,
-      data: image.data,
+      ...stagedAttachment({ ...image, name: image.filename }),
       inlineId: shouldInline ? createInlineId() : undefined,
     }
     update({
       attachments: [...(compose$.tabs.get().find((t) => t.id === tabId)?.compose?.attachments ?? []), next],
     })
-    if (shouldInline) {
-      const placing = invoke<string>('composer.writeMediaFile', { data: image.data, filename: image.filename })
-        .then((url) => {
-          editor!.chain().focus().setImage({ src: url, alt: image.filename }).run()
-        })
-        .catch((err) => {
-          console.error('Failed to write media file:', err)
-          editor!
-            .chain()
-            .focus()
-            .setImage({ src: `data:${image.mime || 'image/png'};base64,${image.data}`, alt: image.filename })
-            .run()
-        })
-      session.pendingEdits.add(placing)
-      void placing.finally(() => session.pendingEdits.delete(placing))
-    }
+    if (shouldInline)
+      editor!
+        .chain()
+        .focus()
+        .setImage({ src: attachmentSrc(next), alt: image.filename })
+        .run()
   }
 
   const pickAttachmentFiles = async () => {
     try {
-      const files = await pickFiles(t('composer.actions.attachFiles'))
+      const files = await pickStagedFiles(t('composer.actions.attachFiles'))
       if (files.length > 0) addFiles(files)
     } catch (error) {
       showToast(error instanceof Error ? error.message : t('chat.failedToChooseFiles'), 'error')
@@ -907,7 +902,7 @@ export function useComposer(tabId: string) {
 
   const pickInlineImages = async () => {
     try {
-      const files = await pickImageFiles(t('composer.actions.insertInlineImages'))
+      const files = await pickStagedFiles(t('composer.actions.insertInlineImages'), { images: true })
       if (files.length > 0) addFiles(files, { inline: true })
     } catch (error) {
       showToast(error instanceof Error ? error.message : t('chat.failedToChooseImages'), 'error')
@@ -1040,7 +1035,9 @@ export function useComposer(tabId: string) {
         content = inlineRichStyles(prepared.html, { linkify: true })
         attachments = prepared.attachments
       }
+      const sentPreview = `${LOCAL_SEND_PREFIX}${Date.now()}`
       const undelivered = await sendComposed({
+        sentPreview,
         accountId: current.accountId,
         from: current.fromEmail,
         to: current.to.trim(),
@@ -1059,8 +1056,10 @@ export function useComposer(tabId: string) {
       })
       // When this tab is a reply to the open conversation, drop the sent message
       // into the thread immediately so it shows without waiting for the next sync.
-      if (tab?.threadId) {
+      const shown =
+        !!tab?.threadId &&
         appendSentMessage({
+          id: sentPreview,
           threadId: tab.threadId,
           accountId: current.accountId,
           from: current.fromEmail,
@@ -1074,7 +1073,8 @@ export function useComposer(tabId: string) {
           attachments,
           encrypt: current.decryptedInBody || current.encrypt,
         })
-      }
+      // No preview shows the message's files, so they go with its draft.
+      if (!shown) releaseComposerFiles({ sent: sentPreview })
       // The message is out, so the tab closes now rather than after the draft
       // cleanup: a slow Drafts server must not hold a delivered message on
       // "Sending". discardSentDraft takes the copy over before the tab lets go

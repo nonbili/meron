@@ -155,9 +155,14 @@ func desktopAssetHandlerWithAssets(assets fs.FS) http.Handler {
 	frontend := application.AssetFileServerFS(assets)
 	media := mediaHandler()
 	transfers := webTransfers.handler()
+	upload := composerUploadHandler()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/media/") {
 			media.ServeHTTP(w, r)
+			return
+		}
+		if r.URL.Path == composerUploadPath {
+			upload.ServeHTTP(w, r)
 			return
 		}
 		if serverMode && strings.HasPrefix(r.URL.Path, webTransferPath) {

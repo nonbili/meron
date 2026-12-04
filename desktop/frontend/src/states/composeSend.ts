@@ -6,7 +6,8 @@ import { ui$ } from './ui'
 import { accounts$ } from './accounts'
 import { getActiveThread } from './mail'
 import { mail$ } from './mailState'
-import { LOCAL_SEND_PREFIX } from './pendingSends'
+import { outgoingAttachment } from './pendingSends'
+import { attachmentSrc } from '../lib/composerMedia'
 import { ownSentCrypto } from '../lib/crypto'
 import { htmlToText, resolveInlineCids } from '../lib/html'
 import { undeliveredOf } from './undelivered'
@@ -37,11 +38,15 @@ export async function sendComposed(args: {
   /** The composer's sign switch (unencrypted mail only). Unset: the account's
    * default, decided by the core. */
   sign?: boolean
+  /** The id its preview in the conversation will have, which keeps showing
+   * the message's files until the server's copy replaces it. */
+  sentPreview?: string
 }) {
   const html = args.rich ? args.content : ''
   const body = args.rich ? htmlToText(args.content) : args.content
   const encrypt = args.decryptedInBody ? true : args.encrypt
   const result = await invoke('mail.send', {
+    ...(args.sentPreview ? { sent_preview: args.sentPreview } : {}),
     ...(args.sign === undefined || encrypt ? {} : { sign: args.sign }),
     encrypt: !!encrypt,
     // Plain only when encryption was switched off (`false`), never because the
@@ -59,12 +64,7 @@ export async function sendComposed(args: {
     html,
     in_reply_to: args.inReplyTo ?? '',
     references: args.references ?? '',
-    attachments: args.attachments.map((a) => ({
-      filename: a.filename,
-      mime: a.mime,
-      data: a.data,
-      inline_id: a.inlineId ?? '',
-    })),
+    attachments: args.attachments.map(outgoingAttachment),
   })
   return undeliveredOf(result)
 }
@@ -74,7 +74,10 @@ export async function sendComposed(args: {
 // it back from the Sent folder. No-op unless the message belongs to the
 // currently open thread. The optimistic bubble (id prefixed with
 // LOCAL_SEND_PREFIX) is replaced by the real DB row on the next thread reload.
+// Tells whether it showed the message.
 export function appendSentMessage(args: {
+  /** Its id, as given to sendComposed (`sentPreview`). */
+  id: string
   threadId: string
   accountId: string
   from: string
@@ -88,10 +91,10 @@ export function appendSentMessage(args: {
   attachments: ComposerAttachment[]
   /** Sent encrypted: the bubble shows the lock its Sent copy will have. */
   encrypt?: boolean
-}) {
-  if (!args.threadId || ui$.selectedThread.get() !== args.threadId) return
+}): boolean {
+  if (!args.threadId || ui$.selectedThread.get() !== args.threadId) return false
   const activeT = getActiveThread()
-  if (!activeT || activeT.thread_id !== args.threadId) return
+  if (!activeT || activeT.thread_id !== args.threadId) return false
 
   const account = accounts$.get().find((acc) => acc.id === args.accountId)
   // The content still carries `cid:` refs (what actually went out on the wire);
@@ -99,7 +102,7 @@ export function appendSentMessage(args: {
   const html = args.rich ? resolveInlineCids(args.content, args.attachments) : ''
   const body = args.rich ? htmlToText(args.content) : args.content
   const sent: Message = {
-    id: `${LOCAL_SEND_PREFIX}${Date.now()}`,
+    id: args.id,
     account_id: args.accountId,
     folder_id: activeT.folder_id,
     thread_id: args.threadId,
@@ -124,11 +127,12 @@ export function appendSentMessage(args: {
       mime: a.mime,
       size: a.size,
       key: null,
-      url: a.mime.startsWith('image/') || a.mime.startsWith('video/') ? `data:${a.mime};base64,${a.data}` : null,
+      url: a.mime.startsWith('image/') || a.mime.startsWith('video/') ? attachmentSrc(a) : null,
     })),
   }
   mail$.messages.push(sent)
   thread$.pendingOwnSendId.set(sent.id)
+  return true
 }
 
 // Save a composed draft message to the drafts folder on the server.
@@ -187,12 +191,9 @@ export async function saveComposedDraft(args: {
     in_reply_to: args.inReplyTo ?? '',
     references: args.references ?? '',
     draft_id: draftMessageId,
-    attachments: args.attachments.map((a) => ({
-      filename: a.filename,
-      mime: a.mime,
-      data: a.data,
-      inline_id: a.inlineId ?? '',
-    })),
+    // The provisional id the composer's files were held under until now.
+    ...(draftMessageId === args.draftMessageId ? {} : { previous_draft_id: args.draftMessageId }),
+    attachments: args.attachments.map(outgoingAttachment),
   })
   try {
     await request

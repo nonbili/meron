@@ -2,19 +2,22 @@ import { X } from 'lucide-react'
 import { useTranslation } from '../../lib/i18n'
 import { invoke } from '../../lib/bridge'
 import type { ComposerAttachment } from '../../types'
+import { attachmentSrc } from '../../lib/composerMedia'
 import { fileIconFor, formatFileSize } from '../chat/messageHelpers'
 
-export function composerAttachmentSrc(att: ComposerAttachment): string {
-  return `data:${att.mime};base64,${att.data}`
-}
+export const composerAttachmentSrc = attachmentSrc
 
 function isPreviewableImage(att: ComposerAttachment): boolean {
-  return att.mime.toLowerCase().startsWith('image/') && !!att.data
+  return att.mime.toLowerCase().startsWith('image/') && !!(att.key || att.data)
 }
 
 async function openAttachment(att: ComposerAttachment, onPreviewImage: (attachment: ComposerAttachment) => void) {
   if (isPreviewableImage(att)) {
     onPreviewImage(att)
+    return
+  }
+  if (att.key) {
+    await invoke('mail.openAttachment', { key: att.key, filename: att.filename })
     return
   }
   await invoke('composer.openAttachment', {

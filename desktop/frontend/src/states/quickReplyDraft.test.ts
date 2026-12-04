@@ -137,10 +137,10 @@ describe('quick reply draft sharing', () => {
       has_attachments: true,
       attachments: [{ filename: 'saved.txt', mime: 'text/plain', size: 1, key: 'saved-key' }],
     })
-    const file = Promise.withResolvers<{ data: string; mime: string; size: number }>()
+    const file = Promise.withResolvers<{ key: string; name: string; mime: string; size: number; digest: string }>()
     ;(window as any).go.main.App.Invoke = async (command: string, payload: unknown) => {
       calls.push({ command, payload })
-      if (command === 'mail.readAttachment') return file.promise
+      if (command === 'composer.stageAttachment') return file.promise
       return {}
     }
     mail$.threads.set([ancestor])
@@ -151,7 +151,7 @@ describe('quick reply draft sharing', () => {
 
     const saving = saveQuickReplyDraft()
     expect(calls.some((call) => call.command === 'mail.saveDraft')).toBe(false)
-    file.resolve({ data: 'YQ==', mime: 'text/plain', size: 1 })
+    file.resolve({ key: 'staged.txt', name: 'staged.txt', mime: 'text/plain', size: 1, digest: 'd' })
     await saving
 
     expect(compose$.composerAttachments.peek().map((attachment) => attachment.filename)).toEqual([
@@ -282,10 +282,10 @@ describe('quick reply draft sharing', () => {
       has_attachments: true,
       attachments: [{ filename: 'saved.txt', mime: 'text/plain', size: 1, key: 'saved-key' }],
     })
-    const file = Promise.withResolvers<{ data: string; mime: string; size: number }>()
+    const file = Promise.withResolvers<{ key: string; name: string; mime: string; size: number; digest: string }>()
     ;(window as any).go.main.App.Invoke = async (command: string, payload: unknown) => {
       calls.push({ command, payload })
-      if (command === 'mail.readAttachment') return file.promise
+      if (command === 'composer.stageAttachment') return file.promise
       return {}
     }
     mail$.threads.set([ancestor])
@@ -298,7 +298,7 @@ describe('quick reply draft sharing', () => {
     const saving = saveQuickReplyDraft()
     const finishRead = beginQuickReplyDraftRead(ancestor.thread_id)
     expect(finishRead).toBeDefined()
-    file.resolve({ data: 'YQ==', mime: 'text/plain', size: 1 })
+    file.resolve({ key: 'staged.txt', name: 'staged.txt', mime: 'text/plain', size: 1, digest: 'd' })
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(calls.some((call) => call.command === 'mail.saveDraft')).toBe(false)
 

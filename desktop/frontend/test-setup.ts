@@ -22,3 +22,29 @@ if (!(globalThis as any).document) {
   addEventListener: () => {},
   removeEventListener: () => {},
 })
+
+// Go's side of composer attachments (composer_media.go), answered in memory:
+// a file the page uploads lands under a key, and /media/<key> serves it back.
+// A test that stubs fetch itself replaces this.
+{
+  const staged = new Map<string, Blob>()
+  const realFetch = globalThis.fetch
+  let next = 0
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(
+      typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,
+      location.href,
+    )
+    if (url.pathname === '/composer/upload' && init?.method === 'POST') {
+      const body = (init.body as Blob | null) ?? new Blob()
+      const name = url.searchParams.get('name') ?? ''
+      const key = `staged-${++next}${name.includes('.') ? name.slice(name.lastIndexOf('.')) : ''}`
+      staged.set(key, body)
+      const mime = (init.headers as Record<string, string>)?.['Content-Type'] ?? 'application/octet-stream'
+      return Response.json({ key, name, mime, size: body.size, digest: `digest-${key}` })
+    }
+    const key = url.pathname.startsWith('/media/') ? url.pathname.slice('/media/'.length) : ''
+    if (staged.has(key)) return new Response(staged.get(key))
+    return realFetch(input, init)
+  }) as typeof fetch
+}

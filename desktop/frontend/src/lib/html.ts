@@ -1,16 +1,17 @@
-/** Rewrite `cid:<inlineId>` image refs to `data:` URLs from the matching
- * composer attachments. Used for locally-rendered copies of an outgoing
+/** Rewrite `cid:<inlineId>` image refs to the URLs of the matching composer
+ * attachments: their staged file, or a `data:` URL. Used for locally-rendered copies of an outgoing
  * message (the optimistic sent bubble/reader): they never went through the
  * backend's cid-to-`/media/<key>` rewrite, so without this the reader has no
  * way to resolve the refs and shows broken images. */
 export function resolveInlineCids(
   html: string,
-  attachments: Array<{ inlineId?: string; mime: string; data: string }>,
+  attachments: Array<{ inlineId?: string; mime: string; key?: string; data?: string }>,
 ): string {
   let out = html
   for (const attachment of attachments) {
     if (!attachment.inlineId) continue
-    out = out.split(`cid:${attachment.inlineId}`).join(`data:${attachment.mime};base64,${attachment.data}`)
+    const src = attachment.key ? `/media/${attachment.key}` : `data:${attachment.mime};base64,${attachment.data ?? ''}`
+    out = out.split(`cid:${attachment.inlineId}`).join(src)
   }
   return out
 }

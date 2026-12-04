@@ -93,9 +93,15 @@ func (a *App) pickFiles(ctx context.Context, payload map[string]any, imagesOnly,
 		return map[string]any{"cancelled": true}, nil
 	}
 
+	// Files to attach go into the media folder, and only their keys come back.
+	stage, _ := payload["stage"].(bool)
 	files := make([]any, 0, len(paths))
 	for _, path := range paths {
-		file, err := readPickedFile(path)
+		read := readPickedFile
+		if stage {
+			read = func(path string) (map[string]any, error) { return stageComposerFile(path, filepath.Base(path), false) }
+		}
+		file, err := read(path)
 		if err != nil {
 			return nil, err
 		}

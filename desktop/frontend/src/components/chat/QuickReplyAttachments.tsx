@@ -1,6 +1,7 @@
 import { useConversationView } from './conversationView'
 import { useEffect, useState } from 'react'
 import { compose$ } from '../../states/composeState'
+import { releaseComposerFiles } from '../../lib/composerMedia'
 import type { ComposerAttachment } from '../../types'
 import { AttachmentImagePreview } from '../composer/AttachmentImagePreview'
 import { PendingAttachmentList } from '../composer/PendingAttachmentList'
@@ -24,7 +25,10 @@ export function QuickReplyAttachments({
         <PendingAttachmentList
           attachments={attachments}
           onRemove={(id) => {
+            const removed = attachments.find((att) => att.id === id)
             compose$.composerAttachments.set(attachments.filter((att) => att.id !== id))
+            // Unless a saved draft still holds it.
+            if (removed?.key) releaseComposerFiles({ keys: [removed.key] })
             onRemoved?.()
           }}
           onPreviewImage={setPreviewAttachment}

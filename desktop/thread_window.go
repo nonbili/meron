@@ -303,6 +303,10 @@ func (a *App) threadWindowCommand(command string, payload map[string]any) (any, 
 				a.composeMu.Unlock()
 				return nil, fmt.Errorf("invalid composer attachment")
 			}
+			// A staged file travels by its key; only the rest carry their bytes.
+			if key, _ := file["key"].(string); key != "" {
+				continue
+			}
 			id, _ := file["id"].(string)
 			bytes, exists := data[id]
 			if !exists {

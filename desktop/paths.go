@@ -120,6 +120,15 @@ func wipeSecureMedia() {
 	_ = os.RemoveAll(secureMediaDir())
 }
 
+// outgoingMediaPrefix marks media keys of the files attached in the composer
+// (composer_media.go). They are the user's own, so they live in
+// userMediaDir, and go with the draft they belong to (composer_files.go).
+const outgoingMediaPrefix = "outgoing/"
+
+func outgoingMediaDir() string {
+	return filepath.Join(userMediaDir(), "outgoing")
+}
+
 // mediaDir is where the mail sidecar writes attachment files and the asset
 // handler serves them from at `/media/<key>`. Both sides must agree, so the
 // bridge sets MERON_MEDIA_DIR on the sidecar to this exact path.
@@ -127,11 +136,12 @@ func mediaDir() string {
 	return filepath.Join(appCacheDir(), "attachments")
 }
 
-// userMediaKinds are the `/media/<kind>/...` images the user picked (account
-// avatars, chat wallpapers). Unlike attachments they can't be fetched again,
-// so they live under userMediaDir, out of the cache that Meron's "Clear cache"
-// or any outside cache cleaner may empty. URLs stay `/media/<kind>/...`.
-var userMediaKinds = []string{"avatars", "wallpapers"}
+// userMediaKinds are the `/media/<kind>/...` files the user picked (account
+// avatars, chat wallpapers, files attached to mail being written). Unlike
+// received attachments they can't be fetched again, so they live under
+// userMediaDir, out of the cache that Meron's "Clear cache" or any outside
+// cache cleaner may empty. URLs stay `/media/<kind>/...`.
+var userMediaKinds = []string{"avatars", "wallpapers", "outgoing"}
 
 // userMediaDir holds userMediaKinds, in the config dir next to the DB that
 // points at them (mobile keeps them in <data>/media the same way).

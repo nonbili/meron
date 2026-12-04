@@ -23,6 +23,7 @@ const thread: Message = {
 
 const send = (encrypt: boolean) =>
   appendSentMessage({
+    id: 'sent-1',
     threadId: 't1',
     accountId: 'acc',
     from: 'me@example.com',
