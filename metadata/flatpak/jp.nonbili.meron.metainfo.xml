@@ -340,6 +340,17 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="0.6.4" date="2026-12-04">
+      <description>
+        <ul>
+          <li>Browser-accessible web version served from desktop.</li>
+          <li>Calendar event resizing, week numbers, full-length drag previews, and an option to add invitations unanswered.</li>
+          <li>Draggable recipient chips in the composer, mark-as-read delay setting, and per-device proxy choice for WebDAV sync.</li>
+          <li>Hungarian language support and week view translations.</li>
+          <li>macOS UserNotifications and wake/lock reconnect fixes, IMAP ID support, and cached thread previews.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.6.3" date="2026-12-02">
       <description>
         <ul>

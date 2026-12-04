@@ -1,0 +1,5 @@
+- Browser-accessible web version served from desktop.
+- Calendar event resizing, week numbers, full-length drag previews, and an option to add invitations unanswered.
+- Draggable recipient chips in the composer, mark-as-read delay setting, and per-device proxy choice for WebDAV sync.
+- Hungarian language support and week view translations.
+- macOS UserNotifications and wake/lock reconnect fixes, IMAP ID support, and cached thread previews.
