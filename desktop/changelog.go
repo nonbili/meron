@@ -1,4 +1,4 @@
-package main
+package meron
 
 // changelogFetch returns the in-app changelog (the GitHub releases atom feed,
 // filtered to the desktop `v*` tags). The fetch + parse lives in the shared

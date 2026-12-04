@@ -1,4 +1,4 @@
-package main
+package meron
 
 import (
 	"crypto/sha256"

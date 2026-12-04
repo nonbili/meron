@@ -1,6 +1,6 @@
 //go:build linux && !bindings
 
-package main
+package meron
 
 import (
 	"context"

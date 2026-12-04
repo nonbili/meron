@@ -10,7 +10,7 @@
 /desktop/build/windows/wails.exe.manifest
 /desktop/frontend/wailsjs/
 /desktop/frontend/bindings/
-/desktop/*.syso
+/desktop/cmd/meron/*.syso
 /desktop/build/windows/info.generated.json
 /desktop/build/windows/manifest.generated.xml
 /desktop/build/windows/MicrosoftEdgeWebview2Setup.exe
@@ -29,6 +29,8 @@
 # Local binaries produced by ad-hoc `go build`.
 /meron
 /desktop/meron
+/web/meron-web
+/web/build/
 
 # Release workflow staging/outputs.
 /snap/local/

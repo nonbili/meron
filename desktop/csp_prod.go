@@ -1,6 +1,6 @@
 //go:build production
 
-package main
+package meron
 
 // contentSecurityPolicy locks the production webview down to same-origin assets,
 // allowing only what the bundle actually needs: inline styles (Tailwind v4 injects

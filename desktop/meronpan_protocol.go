@@ -1,4 +1,4 @@
-package main
+package meron
 
 // Meronpan MCP protocol constants and types.
 // Copied from github.com/nonbili/meronpan/protocol/protocol.go (ProtocolVersion "1")

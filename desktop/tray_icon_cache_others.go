@@ -1,5 +1,5 @@
 //go:build !linux
 
-package main
+package meron
 
 func platformTrayIconNeedsRepair() bool { return false }

@@ -1,6 +1,6 @@
 //go:build integration
 
-package main
+package meron
 
 // Test harness that runs a real Postfix/Dovecot mail server via Docker and the Rust
 // sidecar so the integration tests can exercise the full IMAP/SMTP/store path.

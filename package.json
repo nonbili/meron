@@ -7,7 +7,7 @@
     "prebuild": "git config core.hooksPath .githooks",
     "build": "bun scripts/build-desktop.ts",
     "build:release": "./scripts/build.sh",
-    "build:web": "cd desktop/frontend && bun install && bun run build && cd .. && CGO_ENABLED=0 go build -tags server -o build/bin/meron-web .",
+    "build:web": "cd desktop/frontend && bun install && bun run build && cd ../../web && CGO_ENABLED=0 go build -tags server -o build/bin/meron-web .",
     "generate": "cd desktop && wails3 generate bindings -f '-tags gtk3' -ts",
     "generate:ios-icons": "cd desktop && go run ./cmd/iosicons",
     "generate:glyph-icons": "python3 scripts/icons/glyph.py",

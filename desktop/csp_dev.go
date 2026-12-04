@@ -1,6 +1,6 @@
 //go:build !production
 
-package main
+package meron
 
 // contentSecurityPolicy for `wails dev`: Wails serves the page from
 // wails.localhost and proxies to the Vite dev server, so this middleware runs on

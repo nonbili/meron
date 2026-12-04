@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package meron
 
 import (
 	"os"
@@ -40,7 +40,7 @@ var (
 
 // setNativeTitlebarColors paints the DWM caption in the side nav's colors.
 // Wails only sets the caption color when options.Windows.CustomTheme is given,
-// which main.go leaves unset, so this is the only writer. Windows 11 honors
+// which run.go leaves unset, so this is the only writer. Windows 11 honors
 // it; Windows 10 rejects the attribute and keeps its caption, which is fine.
 // Anything but an opaque #rrggbb pair restores the system colors.
 func setNativeTitlebarColors(bg, fg string) {

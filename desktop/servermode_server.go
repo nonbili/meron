@@ -1,6 +1,6 @@
 //go:build server
 
-package main
+package meron
 
 // Server builds serve Meron to web browsers instead of opening a window.
 const serverMode = true

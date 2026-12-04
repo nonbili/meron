@@ -40,7 +40,7 @@ it('calls the v3 service by its generated binding name', async () => {
   installDesktopRuntime()
   const result = await (window as any).go.main.App.Invoke('core.status', {})
   expect(result).toEqual({ ok: true })
-  expect(calls).toContainEqual(['main.desktopService.Invoke', 'core.status', {}])
+  expect(calls).toContainEqual(['meron.desktopService.Invoke', 'core.status', {}])
 })
 
 it('unwraps event data and preserves the unsubscribe function', () => {

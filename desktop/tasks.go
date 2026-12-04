@@ -1,4 +1,4 @@
-package main
+package meron
 
 // tasksInvoke forwards one Tasks command to the core unchanged.
 //

@@ -1,8 +1,8 @@
 //go:build (!linux && !windows) || bindings || (linux && server)
 
-package main
+package meron
 
-// macOS always hides its title bar (main.go); elsewhere there is no frame to
+// macOS always hides its title bar (run.go); elsewhere there is no frame to
 // keep without one.
 const integratedTitlebarSupported = false
 

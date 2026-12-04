@@ -1,6 +1,6 @@
 //go:build integration
 
-package main
+package meron
 
 // Test harness for a real CalDAV server: a throwaway Stalwart container,
 // configured over its admin API the way ~/repo/mservers does it, with one user

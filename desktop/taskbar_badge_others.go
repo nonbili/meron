@@ -1,6 +1,6 @@
 //go:build !windows
 
-package main
+package meron
 
 // Taskbar overlay badges are Windows-only; macOS uses the Dock badge and Linux
 // shows unread mail through the tray icon.

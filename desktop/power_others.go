@@ -1,6 +1,6 @@
 //go:build !linux && !darwin && !windows
 
-package main
+package meron
 
 // No OS resume signal on this platform; IDLE recovery falls back to TCP
 // keepalive and the IDLE timeout.

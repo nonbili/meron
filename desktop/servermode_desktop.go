@@ -1,5 +1,5 @@
 //go:build !server
 
-package main
+package meron
 
 const serverMode = false

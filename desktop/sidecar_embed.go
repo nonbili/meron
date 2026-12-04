@@ -1,6 +1,6 @@
 //go:build embed_sidecar
 
-package main
+package meron
 
 import _ "embed"
 

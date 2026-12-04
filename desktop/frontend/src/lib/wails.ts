@@ -1,6 +1,6 @@
 import { Browser, Call, Clipboard, Events } from '@wailsio/runtime'
 
-const invoke = (command: string, payload: unknown) => Call.ByName('main.desktopService.Invoke', command, payload)
+const invoke = (command: string, payload: unknown) => Call.ByName('meron.desktopService.Invoke', command, payload)
 
 // Keep the app's event payload contract independent of Wails' event envelope.
 // Installed before React so existing subscriptions can share one adapter.

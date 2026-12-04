@@ -1,6 +1,6 @@
 //go:build integration
 
-package main
+package meron
 
 // End-to-end tests over the real stack: sidecar → SMTP submission → mail server →
 // IMAP fetch → SQLite store. See mailserver_harness_test.go for the setup.
