@@ -209,6 +209,20 @@ internal fun loadConversationFooter(prefs: AppPreferences): ConversationFooter =
         else -> ConversationFooter.Reply
     }
 
+internal fun loadSwipeAction(
+    prefs: AppPreferences,
+    key: String,
+): SwipeAction {
+    val default = if (key == SWIPE_END_TO_START_PREF) SwipeAction.Delete else SwipeAction.Archive
+    return SwipeAction.entries.firstOrNull { it.storageValue() == prefs.getString(key, default.storageValue()) } ?: default
+}
+
+internal fun saveSwipeAction(
+    prefs: AppPreferences,
+    key: String,
+    action: SwipeAction,
+) = prefs.putString(key, action.storageValue())
+
 internal fun saveConversationFooter(
     prefs: AppPreferences,
     footer: ConversationFooter,

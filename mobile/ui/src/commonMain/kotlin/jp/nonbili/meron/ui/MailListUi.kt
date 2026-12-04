@@ -326,6 +326,8 @@ internal fun MailList(
     onToggleStar: (ThreadSummary) -> Unit,
     onArchive: (ThreadSummary) -> Unit,
     onDelete: (ThreadSummary) -> Unit,
+    swipeStartToEndAction: SwipeAction,
+    swipeEndToStartAction: SwipeAction,
     selectedThreadIds: Set<String>,
     selectionActive: Boolean,
     onToggleSelected: (ThreadSummary) -> Unit,
@@ -447,8 +449,12 @@ internal fun MailList(
                     val rowScope = rememberCoroutineScope()
                     SwipeToDismissBox(
                         state = dismissState,
-                        enableDismissFromStartToEnd = !isRss,
-                        enableDismissFromEndToStart = !isRssItem,
+                        // A feed is only ever removed, by a Delete swipe, and
+                        // after asking; a feed's item is not swiped at all.
+                        enableDismissFromStartToEnd =
+                            if (isRss) !isRssItem && swipeStartToEndAction == SwipeAction.Delete else swipeStartToEndAction != SwipeAction.None,
+                        enableDismissFromEndToStart =
+                            if (isRss) !isRssItem && swipeEndToStartAction == SwipeAction.Delete else swipeEndToStartAction != SwipeAction.None,
                         // Called once a swipe is released past the threshold, not
                         // while dragging. An effect keyed on the settled value had
                         // the snap back cancel it before the action ran, so the
@@ -456,16 +462,25 @@ internal fun MailList(
                         // after, so a removal that fails, or a feed removal
                         // cancelled in its dialog, leaves it swipeable again.
                         onDismiss = { direction ->
-                            when (direction) {
-                                SwipeToDismissBoxValue.StartToEnd -> onArchive(thread)
-                                SwipeToDismissBoxValue.EndToStart -> if (isRss) pendingFeedRemoval = thread else onDelete(thread)
-                                SwipeToDismissBoxValue.Settled -> Unit
+                            val action =
+                                when (direction) {
+                                    SwipeToDismissBoxValue.StartToEnd -> swipeStartToEndAction
+                                    SwipeToDismissBoxValue.EndToStart -> swipeEndToStartAction
+                                    SwipeToDismissBoxValue.Settled -> SwipeAction.None
+                                }
+                            when {
+                                action == SwipeAction.None -> Unit
+                                isRss -> pendingFeedRemoval = thread
+                                action == SwipeAction.Archive -> onArchive(thread)
+                                action == SwipeAction.Delete -> onDelete(thread)
                             }
                             rowScope.launch { dismissState.snapTo(SwipeToDismissBoxValue.Settled) }
                         },
                         backgroundContent = {
                             val direction = dismissState.dismissDirection
-                            val deleting = direction == SwipeToDismissBoxValue.EndToStart
+                            val fromStart = direction == SwipeToDismissBoxValue.StartToEnd
+                            val action = if (fromStart) swipeStartToEndAction else swipeEndToStartAction
+                            val deleting = isRss || action == SwipeAction.Delete
                             Box(
                                 Modifier
                                     .fillMaxSize()
@@ -476,19 +491,14 @@ internal fun MailList(
                                             MaterialTheme.colorScheme.primaryContainer
                                         },
                                     ).padding(horizontal = 24.dp),
-                                contentAlignment =
-                                    if (deleting) {
-                                        Alignment.CenterEnd
-                                    } else {
-                                        Alignment.CenterStart
-                                    },
+                                contentAlignment = if (fromStart) Alignment.CenterStart else Alignment.CenterEnd,
                             ) {
                                 Icon(
-                                    if (deleting || isRss) Icons.Filled.Delete else Icons.Filled.Archive,
+                                    if (deleting) Icons.Filled.Delete else Icons.Filled.Archive,
                                     contentDescription =
                                         when {
-                                            deleting -> tr("buttons.delete")
                                             isRss -> tr("mobile.actions.removeFeed")
+                                            deleting -> tr("buttons.delete")
                                             else -> tr("notification.actionArchive")
                                         },
                                     tint =

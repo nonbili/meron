@@ -58,6 +58,8 @@ import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.SwipeLeft
+import androidx.compose.material.icons.filled.SwipeRight
 import androidx.compose.material.icons.filled.SwipeVertical
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.UnfoldMore
@@ -95,10 +97,12 @@ import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -194,6 +198,10 @@ internal fun SettingsScreen(
     onToggleScrollLongHtmlMessages: () -> Unit,
     conversationFooter: ConversationFooter,
     onConversationFooterChange: (ConversationFooter) -> Unit,
+    swipeStartToEndAction: SwipeAction,
+    onSwipeStartToEndActionChange: (SwipeAction) -> Unit,
+    swipeEndToStartAction: SwipeAction,
+    onSwipeEndToStartActionChange: (SwipeAction) -> Unit,
     conversationToolbar: List<ConversationToolbarAction>,
     onConversationToolbarChange: (List<ConversationToolbarAction>) -> Unit,
     showUnreadBadges: Boolean,
@@ -462,6 +470,10 @@ internal fun SettingsScreen(
                     onToggleScrollLongHtmlMessages = onToggleScrollLongHtmlMessages,
                     conversationFooter = conversationFooter,
                     onConversationFooterChange = onConversationFooterChange,
+                    swipeStartToEndAction = swipeStartToEndAction,
+                    onSwipeStartToEndActionChange = onSwipeStartToEndActionChange,
+                    swipeEndToStartAction = swipeEndToStartAction,
+                    onSwipeEndToStartActionChange = onSwipeEndToStartActionChange,
                     conversationToolbarCount = conversationToolbar.size,
                     onOpenConversationToolbar = { settingsNavController.navigate(SettingsRoutes.ConversationToolbar) },
                     remoteImageSenderCount = remoteImageSenders.size,
@@ -1254,6 +1266,10 @@ internal fun SettingsMessagesPage(
     onToggleScrollLongHtmlMessages: () -> Unit,
     conversationFooter: ConversationFooter,
     onConversationFooterChange: (ConversationFooter) -> Unit,
+    swipeStartToEndAction: SwipeAction,
+    onSwipeStartToEndActionChange: (SwipeAction) -> Unit,
+    swipeEndToStartAction: SwipeAction,
+    onSwipeEndToStartActionChange: (SwipeAction) -> Unit,
     conversationToolbarCount: Int,
     onOpenConversationToolbar: () -> Unit,
     remoteImageSenderCount: Int,
@@ -1264,6 +1280,7 @@ internal fun SettingsMessagesPage(
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     SettingsList(modifier.appScrollbar(listState), state = listState) {
         section(tr("settings.pages.appearance"))
         item {
@@ -1374,6 +1391,26 @@ internal fun SettingsMessagesPage(
             )
         }
 
+        section(tr("settings.sections.swipeActions"))
+        // Stored by reading direction, shown by the way the finger moves:
+        // right first, which is from the start only left to right.
+        item {
+            SwipeActionRow(
+                icon = Icons.Filled.SwipeRight,
+                title = tr("settings.swipe.right"),
+                action = if (rtl) swipeEndToStartAction else swipeStartToEndAction,
+                onChange = if (rtl) onSwipeEndToStartActionChange else onSwipeStartToEndActionChange,
+            )
+        }
+        item {
+            SwipeActionRow(
+                icon = Icons.Filled.SwipeLeft,
+                title = tr("settings.swipe.left"),
+                action = if (rtl) swipeStartToEndAction else swipeEndToStartAction,
+                onChange = if (rtl) onSwipeStartToEndActionChange else onSwipeEndToStartActionChange,
+            )
+        }
+
         section(tr("tags.title"))
         item {
             SettingsRow(
@@ -1452,6 +1489,40 @@ internal fun SettingsComposerPage(
                 html = appSignatureHtml,
                 onSave = onSaveAppSignature,
             )
+        }
+    }
+}
+
+/** What swiping a mail list row one way does, picked from a menu. */
+@Composable
+private fun SwipeActionRow(
+    icon: ImageVector,
+    title: String,
+    action: SwipeAction,
+    onChange: (SwipeAction) -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        SettingsRow(
+            icon = icon,
+            title = title,
+            onClick = { menu = true },
+            trailing = { Text(action.label(), color = MaterialTheme.colorScheme.onSurfaceVariant) },
+        )
+        Box(Modifier.matchParentSize(), contentAlignment = Alignment.TopEnd) {
+            Box(Modifier.fillMaxHeight().width(0.dp)) {
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    SwipeAction.entries.forEach { option ->
+                        DropdownMenuItem(
+                            text = { Text(option.label()) },
+                            onClick = {
+                                menu = false
+                                if (option != action) onChange(option)
+                            },
+                        )
+                    }
+                }
+            }
         }
     }
 }

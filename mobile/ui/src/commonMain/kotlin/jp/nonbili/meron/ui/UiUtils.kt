@@ -448,6 +448,22 @@ internal fun ConversationFooter.label(): String =
         ConversationFooter.None -> tr("settings.appearance.conversationFooterNone")
     }
 
+@Composable
+@ReadOnlyComposable
+internal fun SwipeAction.label(): String =
+    when (this) {
+        SwipeAction.Archive -> tr("notification.actionArchive")
+        SwipeAction.Delete -> tr("buttons.delete")
+        SwipeAction.None -> tr("settings.swipe.none")
+    }
+
+internal fun SwipeAction.storageValue(): String =
+    when (this) {
+        SwipeAction.Archive -> "archive"
+        SwipeAction.Delete -> "delete"
+        SwipeAction.None -> "none"
+    }
+
 internal fun ConversationFooter.storageValue(): String =
     when (this) {
         ConversationFooter.Reply -> "reply"

@@ -77,6 +77,8 @@ internal val mobileSettings =
         MobileSetting(PrefStore.App, CONVERSATION_LAYOUT_PREF, PrefType.Str),
         MobileSetting(PrefStore.App, MARK_AS_READ_AFTER_PREF, PrefType.Int),
         MobileSetting(PrefStore.App, CONVERSATION_FOOTER_PREF, PrefType.Str),
+        MobileSetting(PrefStore.App, SWIPE_START_TO_END_PREF, PrefType.Str),
+        MobileSetting(PrefStore.App, SWIPE_END_TO_START_PREF, PrefType.Str),
         MobileSetting(PrefStore.App, CONVERSATION_TOOLBAR_PREF, PrefType.Str),
         MobileSetting(PrefStore.App, SEND_SHORTCUT_PREF, PrefType.Str),
         MobileSetting(PrefStore.App, QUOTE_REPLIES_PREF, PrefType.Bool),

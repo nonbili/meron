@@ -343,6 +343,14 @@ internal fun MeronMobileState.applyHydratedSettings(changed: Map<String, Any>) {
                 setConversationFooter(loadConversationFooter(prefs))
             }
 
+            settingKeyFor(SWIPE_START_TO_END_PREF) -> {
+                swipeStartToEndAction = loadSwipeAction(prefs, SWIPE_START_TO_END_PREF)
+            }
+
+            settingKeyFor(SWIPE_END_TO_START_PREF) -> {
+                swipeEndToStartAction = loadSwipeAction(prefs, SWIPE_END_TO_START_PREF)
+            }
+
             settingKeyFor(CONVERSATION_TOOLBAR_PREF) -> {
                 conversationToolbar = loadConversationToolbar(prefs)
             }

@@ -145,6 +145,9 @@ internal enum class ConversationLayout { Chat, Traditional }
  *  reply/forward/delete buttons, or nothing. */
 internal enum class ConversationFooter { Reply, Actions, None }
 
+/** What swiping a row of the mail list one way does. */
+internal enum class SwipeAction { Archive, Delete, None }
+
 internal const val UNIFIED_ACCOUNT_ID = "unified"
 internal const val INBOX_FOLDER = "inbox"
 internal const val STARRED_FOLDER = "starred"
@@ -203,6 +206,12 @@ internal const val PULL_TO_CLOSE_PREF = "pull_up_to_close_v1"
 
 /** What sits at the bottom of a conversation (see [ConversationFooter]). */
 internal const val CONVERSATION_FOOTER_PREF = "conversation_footer_v1"
+
+/** What swiping a mail list row from its start, or from its end, does (see
+ *  [SwipeAction]). By reading direction, as the row's own gestures are, so a
+ *  right-to-left layout keeps the gestures it had before they were settable. */
+internal const val SWIPE_START_TO_END_PREF = "swipe_start_to_end_v1"
+internal const val SWIPE_END_TO_START_PREF = "swipe_end_to_start_v1"
 
 /** Which actions sit on a conversation's top bar, in order (see ConversationToolbarUi.kt). */
 internal const val CONVERSATION_TOOLBAR_PREF = "conversation_toolbar_v1"

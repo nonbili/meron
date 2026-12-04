@@ -174,6 +174,16 @@ internal fun SettingsRouteContent(
                 setConversationFooter(footer)
                 saveConversationFooter(prefs, footer)
             },
+            swipeStartToEndAction = swipeStartToEndAction,
+            onSwipeStartToEndActionChange = { action ->
+                swipeStartToEndAction = action
+                saveSwipeAction(prefs, SWIPE_START_TO_END_PREF, action)
+            },
+            swipeEndToStartAction = swipeEndToStartAction,
+            onSwipeEndToStartActionChange = { action ->
+                swipeEndToStartAction = action
+                saveSwipeAction(prefs, SWIPE_END_TO_START_PREF, action)
+            },
             conversationToolbar = conversationToolbar,
             onConversationToolbarChange = { actions ->
                 conversationToolbar = actions
