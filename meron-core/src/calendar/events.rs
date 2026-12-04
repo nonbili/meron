@@ -12,8 +12,8 @@ mod tests;
 mod invitations;
 mod recurrence;
 pub use invitations::{
-    apply_cached_updates, apply_invite_update, link_synced_invite, record_invite_event,
-    server_answer,
+    AUTO_ADD_INVITES_SETTING_KEY, AUTO_ADDED_RESPONSE, apply_cached_updates, apply_invite_update,
+    auto_file_invite, link_synced_invite, record_invite_event, server_answer,
 };
 pub(crate) use recurrence::{
     OCCURRENCE_RESPONSE, date_lines, early_occurrence_start, excludes_occurrence, first_day,
@@ -458,6 +458,12 @@ fn update_filed_invite(
     if event.recurrence_id != 0 {
         return Err(anyhow!(
             "one date of an invitation stays in this device's calendar"
+        ));
+    }
+    // Answering files it where answers go; until then it stays here.
+    if event.response == AUTO_ADDED_RESPONSE {
+        return Err(anyhow!(
+            "an unanswered invitation stays in this device's calendar"
         ));
     }
     // Moving: as an event made here moves (see `update_event_in`).

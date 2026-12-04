@@ -1,6 +1,7 @@
 use super::*;
 use crate::calendar::{Invite, Response};
 
+mod auto_add_tests;
 mod basic_tests;
 mod custom_rule_tests;
 mod declined_tests;

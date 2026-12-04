@@ -52,6 +52,7 @@ import { confirmAction, openSettingsAt } from '../../states/ui'
 import { CalendarFileMenu } from './CalendarFileMenu'
 import { CalendarSyncButton } from './CalendarSyncButton'
 import { MiniCalendar } from './MiniCalendar'
+import { looksTentative } from '../../lib/eventResponse'
 
 /** How many items a day cell lists before folding the rest into "+N more". */
 const VISIBLE_PER_DAY = 3
@@ -737,13 +738,13 @@ function CalendarChip({
             ? 'border-emerald-500 bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/25 dark:text-emerald-400'
             : 'border-accent bg-accent/15 text-primary hover:bg-accent/25',
           draggable && 'active:cursor-grabbing',
-          item.response === 'tentative' && 'border-y border-r border-dashed bg-transparent',
+          looksTentative(item.response) && 'border-y border-r border-dashed bg-transparent',
         )}
         style={
           color && !task
             ? {
                 borderColor: color,
-                ...(item.response === 'tentative' ? {} : { backgroundColor: withAlpha(color, 0.18) }),
+                ...(looksTentative(item.response) ? {} : { backgroundColor: withAlpha(color, 0.18) }),
               }
             : undefined
         }
@@ -772,7 +773,7 @@ function CalendarChip({
             ? 'bg-accent/15 font-medium text-primary hover:bg-accent/25'
             : 'text-primary hover:bg-hover',
         draggable && 'active:cursor-grabbing',
-        item.response === 'tentative' && 'border border-dashed border-accent/60 bg-transparent',
+        looksTentative(item.response) && 'border border-dashed border-accent/60 bg-transparent',
       )}
       style={color && item.all_day && !task ? { backgroundColor: withAlpha(color, 0.18) } : undefined}
     >

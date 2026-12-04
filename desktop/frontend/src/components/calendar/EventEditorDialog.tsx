@@ -374,8 +374,10 @@ export function EventEditorDialog({ editor }: { editor: EventEditor }) {
   const readOnly = !!synced && !synced.writable
   const writableCalendars = calendars.filter((calendar) => calendar.writable)
   const pickedCalendar = calendars.find((calendar) => calendar.id === form.calendar)
-  // One date of an invitation's series stays on this device.
-  const showPicker = (writableCalendars.length > 0 || !!synced) && !item?.invite_occurrence
+  // One date of an invitation's series stays on this device, and so does an
+  // invitation added before any answer: answering files it.
+  const showPicker =
+    (writableCalendars.length > 0 || !!synced) && !item?.invite_occurrence && item?.response !== 'needs-action'
   const picker = (
     <div className="col-span-2 flex min-w-0 items-center gap-2">
       {/* The chosen calendar's colour, as its events show: the
@@ -555,6 +557,7 @@ export function EventEditorDialog({ editor }: { editor: EventEditor }) {
             </span>
             {item.location && <InviteLocation location={item.location} />}
             {item.response === 'tentative' && <span>{t('invite.youTentative')}</span>}
+            {item.response === 'needs-action' && <span>{t('invite.notAnswered')}</span>}
             {showPicker && (
               <div className="mt-2 grid grid-cols-[auto_1fr_auto] items-center gap-x-2">
                 <span className={label}>{t('calendar.fields.calendar')}</span>

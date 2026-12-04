@@ -221,6 +221,9 @@ export type Settings = {
    * device. Read by the core, which falls back to this device when the
    * calendar is gone or read-only. */
   inviteCalendar: string
+  /** Whether every invitation that arrives goes in the calendar right away,
+   * unanswered, on this device. Off by default. Read by the core. */
+  autoAddInvites: boolean
   /**
    * Whether the window's close button hides Meron to the tray instead of
    * quitting (Linux and Windows; macOS keeps its own close/quit split).
@@ -305,6 +308,7 @@ const DB_KEY = {
   reminderLeadMinutes: 'reminder_lead_minutes',
   reminderAllDayDays: 'reminder_all_day_days',
   inviteCalendar: 'invite_calendar',
+  autoAddInvites: 'auto_add_invites',
   closeToTray: 'close_to_tray',
   showTaskbarUnreadBadge: 'show_taskbar_unread_badge',
   detectOneTimeCodes: 'detect_one_time_codes',
@@ -532,6 +536,7 @@ export const settings$ = observable<Settings>({
   reminderLeadMinutes: DEFAULT_ALERT_MINUTES,
   reminderAllDayDays: DEFAULT_ALL_DAY_ALERT_DAYS,
   inviteCalendar: '',
+  autoAddInvites: false,
   closeToTray: true,
   showTaskbarUnreadBadge: true,
   detectOneTimeCodes: false,
@@ -1184,6 +1189,10 @@ export function hydrateSettings(prefs: Record<string, unknown>) {
 
     if (typeof prefs[DB_KEY.inviteCalendar] === 'string') {
       settings$.inviteCalendar.set(prefs[DB_KEY.inviteCalendar] as string)
+    }
+
+    if (typeof prefs[DB_KEY.autoAddInvites] === 'boolean') {
+      settings$.autoAddInvites.set(prefs[DB_KEY.autoAddInvites] as boolean)
     }
 
     if (typeof prefs[DB_KEY.closeToTray] === 'boolean') {
