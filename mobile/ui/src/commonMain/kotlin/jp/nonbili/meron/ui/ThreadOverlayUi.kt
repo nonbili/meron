@@ -95,6 +95,8 @@ internal fun OpenThreadPager(
                         ) {
                             ThreadScreen(
                                 active = active,
+                                markAsReadAfter = markAsReadAfter,
+                                autoReadActive = threadOpen && active,
                                 modifier = Modifier.graphicsLayer { translationX = threadSwipe.offsetPx + slot * size.width },
                                 loadPrintMessages = ::loadThreadForPrinting,
                                 onPrintError = { status = it },

@@ -1,6 +1,8 @@
 import { useConversationView } from './conversationView'
 import { createContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { useValue } from '@legendapp/state/react'
+import { settings$ } from '../../states/settings'
+import { useAutoRead } from './useAutoRead'
 import { markMessagesRead } from '../../states/mailFlags'
 import { threadView, type SavedScrollAnchor } from '../../states/threadView'
 import type { Message } from '../../types'
@@ -285,7 +287,7 @@ export function useConversationScroll(
     [activeThreadId, viewKey],
   )
 
-  const maybeMarkRead = useCallback(() => {
+  const markVisibleRead = useCallback(() => {
     const container = scrollRef.current
     if (!viewActive || !container || !activeThreadId) return
     // Mail arriving in the open thread while the window sits in the background
@@ -336,6 +338,13 @@ export function useConversationScroll(
       console.error('Failed to mark visible messages read:', error)
     })
   }, [viewActive, activeThreadId, messages])
+
+  const markAsReadAfter = useValue(settings$.markAsReadAfter)
+  const maybeMarkRead = useAutoRead(
+    viewActive && activeTab === '' && activeThreadId ? JSON.stringify([viewKey, activeThreadId]) : '',
+    markAsReadAfter,
+    markVisibleRead,
+  )
 
   const handleConversationScroll = useCallback(() => {
     if (!viewActiveRef.current) return
@@ -428,7 +437,7 @@ export function useConversationScroll(
 
     observer.observe(wrapper)
     return () => observer.disconnect()
-  }, [activeTab, activeThreadId, messages, applyScrollTop, armPinRelease])
+  }, [activeTab, activeThreadId, messages, applyScrollTop, armPinRelease, maybeMarkRead])
 
   useLayoutEffect(() => {
     const container = scrollRef.current
@@ -551,7 +560,7 @@ export function useConversationScroll(
 
   useEffect(() => {
     if (viewActive) maybeMarkRead()
-  }, [viewActive])
+  }, [viewActive, maybeMarkRead])
 
   return useMemo(
     () => ({

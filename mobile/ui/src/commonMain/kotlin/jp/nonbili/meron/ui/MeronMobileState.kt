@@ -483,6 +483,7 @@ internal class MeronMobileState(
         coercePollIntervalMinutes(loadAppInt(prefs, POLL_INTERVAL_MINUTES_PREF, 15)),
     )
     var sendShortcutMode by mutableStateOf(loadSendShortcutMode(prefs))
+    var markAsReadAfter by mutableStateOf(loadMarkAsReadAfter(prefs))
     var conversationLayout by mutableStateOf(loadConversationLayout(prefs))
     var conversationFooter by mutableStateOf(loadConversationFooter(prefs))
     var conversationToolbar by mutableStateOf(loadConversationToolbar(prefs))

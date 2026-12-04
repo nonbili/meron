@@ -54,6 +54,9 @@ import {
 
 /** How the quick reply composer sends: bare Enter, or Cmd/Ctrl+Enter. */
 export type SendShortcut = 'enter' | 'mod_enter'
+/** Seconds an open conversation waits before marking what is on screen read:
+ *  0 marks it right away, -1 never marks it automatically. */
+export const MARK_AS_READ_CHOICES = [0, 1, 2, 3, 5, -1]
 
 /**
  * How a thread's messages are laid out.
@@ -159,6 +162,8 @@ export type Settings = {
   sendShortcut: SendShortcut
   /** Chat bubbles or the traditional stacked reading view (desktop only). */
   conversationLayout: ConversationLayout
+  /** One of MARK_AS_READ_CHOICES. */
+  markAsReadAfter: number
   conversationFooter: ConversationFooter
   /** The actions pinned to the conversation toolbar, in order; the rest stay
    *  in its ⋯ menu (desktop only). */
@@ -285,6 +290,7 @@ const DB_KEY = {
   showUnreadAccountBadge: 'show_unread_account_badge',
   sendShortcut: 'send_shortcut',
   conversationLayout: 'conversation_layout',
+  markAsReadAfter: 'mark_as_read_after',
   conversationFooter: 'conversation_footer',
   conversationToolbar: 'conversation_toolbar',
   chatFullMessages: 'chat_full_messages',
@@ -513,6 +519,7 @@ export const settings$ = observable<Settings>({
   showUnreadAccountBadge: false,
   sendShortcut: 'mod_enter',
   conversationLayout: 'chat',
+  markAsReadAfter: 0,
   conversationFooter: 'reply',
   conversationToolbar: DEFAULT_CONVERSATION_TOOLBAR,
   chatFullMessages: false,
@@ -1079,6 +1086,10 @@ export function hydrateSettings(prefs: Record<string, unknown>) {
       settings$.sendShortcut.set(sendShortcut)
     }
 
+    const markAsReadAfter = prefs[DB_KEY.markAsReadAfter]
+    if (typeof markAsReadAfter === 'number' && MARK_AS_READ_CHOICES.includes(markAsReadAfter)) {
+      settings$.markAsReadAfter.set(markAsReadAfter)
+    }
     const conversationLayout = prefs[DB_KEY.conversationLayout]
     if (conversationLayout === 'chat' || conversationLayout === 'traditional') {
       settings$.conversationLayout.set(conversationLayout)

@@ -15,9 +15,11 @@ const SYNCED_SETTINGS: &[&str] = &[
     "forwarding_device",
     "kanban_boards",
     "language",
+    "mark_as_read_after",
     "mobile.app.app_language_v1",
     "mobile.app.calendar_enabled_v1",
     "mobile.app.mail_translation_target_v1",
+    "mobile.app.mark_as_read_after_v1",
     "mobile.app.quote_replies_v1",
     "mobile.app.tasks_enabled_v1",
     "mobile.kanban.kanban_boards_v1",
@@ -185,6 +187,11 @@ const PAIRS: &[(&str, &str, Format)] = &[
     (
         "calendar_week_numbers",
         "mobile.app.calendar_week_numbers_v1",
+        Same,
+    ),
+    (
+        "mark_as_read_after",
+        "mobile.app.mark_as_read_after_v1",
         Same,
     ),
     ("quote_replies", "mobile.app.quote_replies_v1", Same),

@@ -59,6 +59,7 @@ import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.SwipeVertical
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material.icons.filled.ViewHeadline
 import androidx.compose.material.icons.filled.ViewKanban
@@ -203,6 +204,8 @@ internal fun SettingsScreen(
     onToggleSendShortcut: () -> Unit,
     quoteReplies: Boolean,
     onToggleQuoteReplies: () -> Unit,
+    markAsReadAfter: Int,
+    onMarkAsReadAfterChange: (Int) -> Unit,
     conversationLayout: ConversationLayout,
     onToggleConversationLayout: () -> Unit,
     messageFontScale: Int,
@@ -441,6 +444,8 @@ internal fun SettingsScreen(
 
             composable(SettingsRoutes.Messages) {
                 SettingsMessagesPage(
+                    markAsReadAfter = markAsReadAfter,
+                    onMarkAsReadAfterChange = onMarkAsReadAfterChange,
                     conversationLayout = conversationLayout,
                     onToggleConversationLayout = onToggleConversationLayout,
                     messageFontScale = messageFontScale,
@@ -1220,9 +1225,19 @@ internal fun SettingsGeneralPage(
     }
 }
 
+@Composable
+private fun markAsReadDelayLabel(seconds: Int): String =
+    when (seconds) {
+        0 -> tr("settings.messages.markAsReadImmediately")
+        -1 -> tr("settings.messages.markAsReadNever")
+        else -> tr("settings.messages.markAsReadSeconds", mapOf("count" to seconds))
+    }
+
 // How received mail is shown and handled.
 @Composable
 internal fun SettingsMessagesPage(
+    markAsReadAfter: Int,
+    onMarkAsReadAfterChange: (Int) -> Unit,
     conversationLayout: ConversationLayout,
     onToggleConversationLayout: () -> Unit,
     messageFontScale: Int,
@@ -1259,6 +1274,28 @@ internal fun SettingsMessagesPage(
                 onClick = onToggleConversationLayout,
                 trailing = { Text(conversationLayout.label(), color = MaterialTheme.colorScheme.onSurfaceVariant) },
             )
+        }
+        item {
+            var menu by remember { mutableStateOf(false) }
+            Box {
+                SettingsRow(
+                    icon = Icons.Filled.Timer,
+                    title = tr("settings.messages.markAsReadAfter"),
+                    onClick = { menu = true },
+                    trailing = { Text(markAsReadDelayLabel(markAsReadAfter), color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                )
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    markAsReadChoices.forEach { seconds ->
+                        DropdownMenuItem(
+                            text = { Text(markAsReadDelayLabel(seconds)) },
+                            onClick = {
+                                menu = false
+                                onMarkAsReadAfterChange(seconds)
+                            },
+                        )
+                    }
+                }
+            }
         }
         if (conversationLayout == ConversationLayout.Chat) {
             item {

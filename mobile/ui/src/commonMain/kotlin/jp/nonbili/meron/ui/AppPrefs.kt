@@ -187,6 +187,10 @@ internal fun saveSendShortcutMode(
     mode: SendShortcutMode,
 ) = prefs.putString(SEND_SHORTCUT_PREF, mode.storageValue())
 
+internal val markAsReadChoices = listOf(0, 1, 2, 3, 5, -1)
+
+internal fun loadMarkAsReadAfter(prefs: AppPreferences): Int = loadAppInt(prefs, MARK_AS_READ_AFTER_PREF, 0).takeIf { it in markAsReadChoices } ?: 0
+
 internal fun loadConversationLayout(prefs: AppPreferences): ConversationLayout =
     when (prefs.getString(CONVERSATION_LAYOUT_PREF, "chat")) {
         "traditional" -> ConversationLayout.Traditional

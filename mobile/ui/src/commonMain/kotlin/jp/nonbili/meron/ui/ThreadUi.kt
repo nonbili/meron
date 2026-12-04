@@ -103,6 +103,7 @@ import jp.nonbili.meron.shared.folderIsDrafts
 import jp.nonbili.meron.shared.normalizeSenderAddr
 import jp.nonbili.meron.shared.threadIdIsRss
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.takeWhile
@@ -206,6 +207,8 @@ internal fun ThreadScreen(
     onRespondToInvite: (MessageBody, String) -> Unit,
     onRemoveInviteEvent: (MessageBody) -> Unit,
     onAddInviteToCalendar: (MessageBody) -> Unit,
+    markAsReadAfter: Int,
+    autoReadActive: Boolean,
     onMessagesRead: (List<String>) -> Unit,
     onViewedToBottom: () -> Unit,
     snackbarHost: SnackbarHostState,
@@ -776,7 +779,9 @@ internal fun ThreadScreen(
         // every other message too.
         heldUnreadIds.retainAll { id -> messages.any { it.id == id && it.unread } }
         messages.forEach { previousUnread[it.id] = it.unread }
-        LaunchedEffect(thread.id) {
+        LaunchedEffect(thread.id, markAsReadAfter, autoReadActive) {
+            if (!autoReadActive || markAsReadAfter < 0) return@LaunchedEffect
+            if (markAsReadAfter > 0) delay(markAsReadAfter * 1_000L)
             val topSlackPx = with(density) { 24.dp.roundToPx() }
             val bottomSlackPx = with(density) { 160.dp.roundToPx() }
             snapshotFlow {

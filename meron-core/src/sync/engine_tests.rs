@@ -238,6 +238,7 @@ fn cross_platform_settings_convert_and_local_settings_stay_local() -> Result<()>
     for (key, value) in [
         ("tasks_enabled", json!(true)),
         ("language", json!("zh_Hans")),
+        ("mark_as_read_after", json!(3)),
         ("theme_id", json!("mist")),
         ("light_theme_id", json!("paper")),
         ("conversation_toolbar", json!(["archive", "star"])),
@@ -269,6 +270,7 @@ fn cross_platform_settings_convert_and_local_settings_stay_local() -> Result<()>
         &[
             "mobile.app.tasks_enabled_v1",
             "mobile.app.app_language_v1",
+            "mobile.app.mark_as_read_after_v1",
             "mobile.app.appearance_mode_v1",
             "mobile.app.light_theme_v1",
             "mobile.app.conversation_toolbar_v1",
@@ -281,6 +283,7 @@ fn cross_platform_settings_convert_and_local_settings_stay_local() -> Result<()>
     );
     assert_eq!(p["mobile.app.tasks_enabled_v1"], json!(true));
     assert_eq!(p["mobile.app.app_language_v1"], json!("zh-Hans"));
+    assert_eq!(p["mobile.app.mark_as_read_after_v1"], json!(3));
     assert_eq!(p["mobile.app.appearance_mode_v1"], json!("mist"));
     assert_eq!(p["mobile.app.light_theme_v1"], json!("paper"));
     assert_eq!(
@@ -309,14 +312,20 @@ fn cross_platform_settings_convert_and_local_settings_stay_local() -> Result<()>
     )?;
     store::setting_set(&b.db(), "mobile.app.app_language_v1", &json!("zh-Hant"))?;
     store::setting_set(&b.db(), "mobile.app.thread_preview_line_v1", &json!(false))?;
+    store::setting_set(&b.db(), "mobile.app.mark_as_read_after_v1", &json!(-1))?;
     b.sync(&mut log, 3)?;
     a.sync(&mut log, 4)?;
     assert_eq!(
         values(
             &a,
-            &["conversation_toolbar", "language", "thread_preview_line"]
+            &[
+                "conversation_toolbar",
+                "language",
+                "thread_preview_line",
+                "mark_as_read_after"
+            ]
         ),
-        json!({"conversation_toolbar":["delete","tasks"],"language":"zh_Hant","thread_preview_line":false})
+        json!({"conversation_toolbar":["delete","tasks"],"language":"zh_Hant","thread_preview_line":false,"mark_as_read_after":-1})
     );
     a.assert_no_echo();
     Ok(())

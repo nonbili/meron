@@ -200,6 +200,11 @@ internal fun SettingsRouteContent(
                 quoteReplies = !quoteReplies
                 saveAppBoolean(prefs, QUOTE_REPLIES_PREF, quoteReplies)
             },
+            markAsReadAfter = markAsReadAfter,
+            onMarkAsReadAfterChange = { seconds ->
+                markAsReadAfter = seconds
+                saveAppInt(prefs, MARK_AS_READ_AFTER_PREF, seconds)
+            },
             conversationLayout = conversationLayout,
             onToggleConversationLayout = {
                 val next = conversationLayout.next()

@@ -374,6 +374,10 @@ internal fun MeronMobileState.applyHydratedSettings(changed: Map<String, Any>) {
                 sendShortcutMode = loadSendShortcutMode(prefs)
             }
 
+            settingKeyFor(MARK_AS_READ_AFTER_PREF) -> {
+                markAsReadAfter = loadMarkAsReadAfter(prefs)
+            }
+
             settingKeyFor(CONVERSATION_LAYOUT_PREF) -> {
                 conversationLayout = loadConversationLayout(prefs)
             }
