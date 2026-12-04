@@ -241,6 +241,7 @@ internal fun ThreadScreen(
     var moveDialogOpen by remember(thread?.id) { mutableStateOf(false) }
     var copyDialogOpen by remember(thread?.id) { mutableStateOf(false) }
     val printThread = rememberPrintThread(preferHtml)
+    val htmlChoices = LocalMessageHtmlChoices.current
     val printError = tr("chat.couldNotPrintThread")
     var printing by remember(thread?.id) { mutableStateOf(false) }
     val printScope = rememberCoroutineScope()
@@ -1124,6 +1125,9 @@ internal fun ThreadScreen(
                                                 leadingIcon = { Icon(Icons.Filled.Code, contentDescription = null) },
                                                 onClick = {
                                                     overflowOpen = false
+                                                    // The whole conversation follows: drop
+                                                    // its messages' own choices.
+                                                    messages.forEach { htmlChoices.remove(it.id) }
                                                     onPreferHtmlChange(!preferHtml)
                                                 },
                                             )
@@ -1296,7 +1300,7 @@ internal fun ThreadScreen(
                                     MessageRow(
                                         message = message,
                                         outgoing = outgoing,
-                                        preferHtml = preferHtml,
+                                        preferHtml = messagePrefersHtml(message, preferHtml),
                                         searchQuery = normalizedSearch,
                                         activeSearchMatch = message.id == activeSearchId,
                                         expanded = expanded,
@@ -1336,7 +1340,7 @@ internal fun ThreadScreen(
                                         message = message,
                                         outgoing = outgoing,
                                         chat = chat,
-                                        preferHtml = preferHtml,
+                                        preferHtml = messagePrefersHtml(message, preferHtml),
                                         searchQuery = normalizedSearch,
                                         activeSearchMatch = message.id == activeSearchId,
                                         actionsEnabled = !isRss,
@@ -1462,7 +1466,7 @@ internal fun ThreadScreen(
                                             textColor = textColor,
                                             mutedColor = textColor.copy(alpha = 0.6f),
                                             remoteContent = remoteContentFor(message),
-                                            preferHtml = preferHtml,
+                                            preferHtml = messagePrefersHtml(message, preferHtml),
                                             searchQuery = normalizedSearch,
                                             actionsEnabled = !isRss,
                                             itemActionsEnabled = true,
@@ -1623,7 +1627,7 @@ internal fun ThreadScreen(
                 ProvideQuoteSelection(reader, isRss) {
                     MessageReaderScreen(
                         message = reader,
-                        preferHtml = preferHtml,
+                        preferHtml = messagePrefersHtml(reader, preferHtml),
                         isRss = isRss,
                         actionsEnabled = !isRss,
                         remoteContent = remoteContentFor(reader),
