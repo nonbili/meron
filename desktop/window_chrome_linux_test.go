@@ -93,7 +93,10 @@ func TestNativeTitlebarStartup(t *testing.T) {
 				command := exec.CommandContext(ctx, binary, args...)
 				// Force server-side decorations on X11 to exercise the same
 				// missing initial GTK titlebar as KDE's default Wayland mode.
-				command.Env = append(os.Environ(), "GDK_BACKEND="+backend, "GTK_CSD=0", "G_DEBUG=")
+				// GTK 4 reads settings from xdg-desktop-portal synchronously
+				// at startup; on headless CI the portal is D-Bus activatable but
+				// never answers, so skip portals entirely.
+				command.Env = append(os.Environ(), "GDK_BACKEND="+backend, "GTK_CSD=0", "G_DEBUG=", "GDK_DEBUG=no-portals")
 				if output, err := command.CombinedOutput(); err != nil {
 					var exit *exec.ExitError
 					if errors.As(err, &exit) && exit.ExitCode() == 77 && os.Getenv("MERON_REQUIRE_NATIVE_DISPLAY") != "1" {
