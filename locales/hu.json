@@ -90,7 +90,7 @@
   "about.supportDevelopment": "Fejlesztés támogatása",
   "about.title": "A Meron névjegye",
   "about.version": "{version}. verzió",
-  "about.versionPackage": "%1$s. verzió · Csomag: %2$s",
+  "about.versionPackage": "Verzió: v%1$s · Csomag: %2$s",
   "accounts.actions.addAccount": "Fiók hozzáadása",
   "accounts.actions.addAccountTitle": "Fiók hozzáadása",
   "accounts.actions.collapseAccount": "Fiók összecsukása",
