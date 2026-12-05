@@ -1011,7 +1011,7 @@
   "mcp.irreversible": "Ez véglegesen törli az alább felsorolt üzeneteket. Ez a művelet nem vonható vissza.",
   "mcp.localServer": "Helyi kiszolgáló",
   "mcp.manageAccounts": "Fiókok kezelése",
-  "mcp.manageAccountsPermission": "Konfiguráció megtekintése, fiókok hozzáadása, feladási nevek és álnevek módosítása, valamint a szinkronizálás szüneteltetése minden fiók esetében. Nem biztosít hozzáférést az üzenetekhez.",
+  "mcp.manageAccountsPermission": "Konfiguráció megtekintése, fiókok hozzáadása, feladónevek és álnevek módosítása, valamint a szinkronizálás szüneteltetése minden fiók esetében. Nem biztosít hozzáférést az üzenetekhez.",
   "mcp.manageSettings": "Alkalmazásbeállítások kezelése",
   "mcp.manageSettingsPermission": "A támogatott alkalmazásszintű beállítások olvasása és módosítása, beleértve az alapértelmezett aláírást. Fiókok kiválasztása nélkül is működik.",
   "mcp.manageRules": "Levelezési szabályok kezelése",
