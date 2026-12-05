@@ -143,7 +143,9 @@ jobs:
         # `perl` is required by openssl-src (vendored OpenSSL via rusqlite's
         # bundled-sqlcipher-vendored-openssl feature) — its Configure script
         # needs core modules like FindBin, IPC::Cmd and Time::Piece.
-        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev perl
+        # `libdbus-1-dev` is what meron-core links against (libdbus-sys), as
+        # in the rust job; the GTK 4 packages don't bring it in.
+        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev libdbus-1-dev perl
       - name: Create desktop/frontend/dist placeholder
         run: mkdir -p desktop/frontend/dist && touch desktop/frontend/dist/placeholder
       - run: docker pull ghcr.io/docker-mailserver/docker-mailserver:16.0.1
