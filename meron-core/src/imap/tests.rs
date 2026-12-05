@@ -105,6 +105,29 @@ fn prefetch_search_includes_recent_read_mail() {
 }
 
 #[test]
+fn fetch_tolerates_missing_space_after_header_literal() {
+    use async_imap::imap_proto::{
+        parser::parse_response,
+        types::{AttributeValue, Response},
+    };
+    // QQ Mail and Strato/Open-Xchange send the next item right after a literal (#231).
+    let response = b"* 1 FETCH (UID 7 RFC822.HEADER {27}\r\nFrom: alice@example.com\r\n\r\nBODYSTRUCTURE (\"TEXT\" \"PLAIN\" NIL NIL NIL \"7BIT\" 4 1) FLAGS (\\Seen))\r\n";
+    let (rest, Response::Fetch(_, attributes)) = parse_response(response).unwrap() else {
+        panic!("expected FETCH")
+    };
+    assert!(rest.is_empty());
+    assert!(matches!(
+        attributes.as_slice(),
+        [
+            AttributeValue::Uid(7),
+            AttributeValue::Rfc822Header(Some(_)),
+            AttributeValue::BodyStructure(_),
+            AttributeValue::Flags(_),
+        ]
+    ));
+}
+
+#[test]
 fn bodystructure_attachments_include_unopened_nested_files() {
     use async_imap::imap_proto::{
         parser::parse_response,

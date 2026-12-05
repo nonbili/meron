@@ -2057,8 +2057,7 @@ dependencies = [
 [[package]]
 name = "imap-proto"
 version = "0.16.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "25f6af35c6a517aea5c72314abe90134980d2ae6a763809b50c208b3e429d71f"
+source = "git+https://github.com/nonbili/imap-proto.git?rev=c0558c7#c0558c74126cc211067226784ac5ffa340f24300"
 dependencies = [
  "nom 7.1.3",
 ]

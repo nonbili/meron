@@ -72,9 +72,11 @@ oo7 = { version = "0.6.0", default-features = false, features = ["tokio", "nativ
 [target.'cfg(target_os = "android")'.dependencies]
 ndk-context = "0.1.1"
 
-# Fork adds a `gmail_thread_id()` accessor (X-GM-THRID) missing from upstream.
+# async-imap fork adds a `gmail_thread_id()` accessor (X-GM-THRID) missing from upstream.
+# imap-proto fork (0.16.7) accepts FETCH items with no SP after a literal (#231).
 [patch.crates-io]
 async-imap = { git = "https://github.com/nonbili/async-imap.git", rev = "d04be74" }
+imap-proto = { git = "https://github.com/nonbili/imap-proto.git", rev = "c0558c7" }
 
 # Xcode 27's strip corrupts macOS proc-macro dylibs, and release strips
 # debuginfo by default, so rustc then fails with "can't find crate for
