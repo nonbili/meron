@@ -29,6 +29,7 @@ class MailViewModelTest {
         // The forward: an empty display name falls back to the address local part.
         assertEquals("alex.smith", formatRecipientSummary("\"\" <alex.smith@example.com>", ""))
         assertEquals("ada", formatRecipientSummary("ada@example.com, \"Ada\" <ada@example.com>"))
+        assertEquals("Jane \"JJ\" Smith, Smith, Jane", formatRecipientSummary("\"Jane \\\"JJ\\\" Smith\" <jj@x.com>", "\"Smith, Jane\" <jane@x.com>"))
         assertEquals("", formatRecipientSummary("", ""))
     }
 

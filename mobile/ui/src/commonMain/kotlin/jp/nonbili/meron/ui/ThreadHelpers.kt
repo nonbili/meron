@@ -339,7 +339,9 @@ internal fun addressChipItems(rawList: String): List<AddressChipItem> =
         val bracket = Regex("""^(.*)<([^>]+)>$""").matchEntire(entry)
         if (bracket == null) return@mapNotNull AddressChipItem(entry, "", entry)
         val address = bracket.groupValues[2].trim()
-        val name = bracket.groupValues[1].trim().trim('"')
+        val name =
+            jp.nonbili.meron.shared
+                .unquoteDisplayName(bracket.groupValues[1])
         if (name.isBlank() || name.equals(address, ignoreCase = true)) {
             AddressChipItem(address, "", entry)
         } else {
@@ -366,7 +368,9 @@ internal fun parseAddressList(value: String): List<Pair<String, String>> {
         if (entry.isBlank()) return@mapNotNull null
         val bracket = Regex("""^(.*)<([^>]+)>$""").matchEntire(entry)
         if (bracket != null) {
-            val name = bracket.groupValues[1].trim().trim('"')
+            val name =
+                jp.nonbili.meron.shared
+                    .unquoteDisplayName(bracket.groupValues[1])
             val email = bracket.groupValues[2].trim()
             return@mapNotNull name to email
         }

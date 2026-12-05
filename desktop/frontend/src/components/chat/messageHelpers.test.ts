@@ -284,6 +284,9 @@ describe('messageHelpers text and link helpers', () => {
       },
       { name: 'bob@y.com', email: 'bob@y.com', original: 'bob@y.com' },
     ])
+    // The core escapes a quote or backslash inside a quoted name.
+    expect(parseAddressList('"Jane \\"JJ\\" Smith" <jj@x.com>')[0].name).toBe('Jane "JJ" Smith')
+    expect(parseAddressList('"a\\\\b" <ab@x.com>')[0].name).toBe('a\\b')
     expect(extractAddr('Ada Lovelace <ada@example.com>')).toBe('ada@example.com')
     expect(extractAddr('plain@example.com')).toBe('plain@example.com')
     expect(parseAddressList('"Ada Lovelace" <ada@example.com>, bob@example.com')).toEqual([

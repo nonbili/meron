@@ -656,10 +656,14 @@ export function parseAddressList(raw: string | undefined | null): AddressItem[] 
 
     if (bracketEmail) {
       const rawName = bracketMatch?.[1]?.trim() ?? ''
+      // The core stores a name with specials quoted (`"Jane \"JJ\" Smith"`):
+      // the quotes come off and quoted-pair escapes are undone.
       const displayName =
-        (rawName.startsWith('"') && rawName.endsWith('"')) || (rawName.startsWith("'") && rawName.endsWith("'"))
-          ? rawName.slice(1, -1).trim()
-          : rawName
+        rawName.length >= 2 && rawName.startsWith('"') && rawName.endsWith('"')
+          ? rawName.slice(1, -1).replace(/\\(.)/g, '$1').trim()
+          : rawName.length >= 2 && rawName.startsWith("'") && rawName.endsWith("'")
+            ? rawName.slice(1, -1).trim()
+            : rawName
       results.push({
         name: displayName || bracketEmail,
         email: bracketEmail,

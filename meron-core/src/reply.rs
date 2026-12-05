@@ -188,14 +188,18 @@ fn from_entry(target: &ReplyTarget) -> String {
 /// often `Doe, Jane` — has to be quoted before it goes back into a list, or the
 /// comma splits it into a recipient named `Doe` that no address validation
 /// accepts.
-fn display_name_entry(name: &str) -> String {
+pub(crate) fn display_name_entry(name: &str) -> String {
     if !name.contains(|c: char| "()<>[]:;@\\,.\"".contains(c) || c.is_control()) {
         return name.to_string();
     }
     let mut quoted = String::with_capacity(name.len() + 2);
     quoted.push('"');
     for ch in name.chars() {
+        // A folded or tab-separated name keeps its word break.
         if ch.is_control() {
+            if ch.is_whitespace() {
+                quoted.push(' ');
+            }
             continue;
         }
         if ch == '"' || ch == '\\' {
@@ -421,6 +425,7 @@ mod tests {
             reply_recipients(&quoting, &ours(), false).to,
             "\"Jane \\\"J\\\" Doe\" <jane@example.com>"
         );
+        assert_eq!(display_name_entry("Doe,\tJane"), "\"Doe, Jane\"");
     }
 
     fn replying_to(to: &str) -> bool {

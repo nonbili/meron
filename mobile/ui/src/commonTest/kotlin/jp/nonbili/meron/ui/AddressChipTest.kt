@@ -14,6 +14,14 @@ class AddressChipTest {
     }
 
     @Test
+    fun quotedNamesHaveTheirEscapesUndone() {
+        // The core escapes a quote or backslash inside a quoted name.
+        val raw = """"Jane \"JJ\" Smith" <jj@x.com>, "a\\b" <ab@x.com>"""
+        assertEquals(listOf("Jane \"JJ\" Smith", "a\\b"), addressChipItems(raw).map { it.display })
+        assertEquals("Jane \"JJ\" Smith" to "jj@x.com", parseAddressList(raw).first())
+    }
+
+    @Test
     fun quotedNamesDoNotInflateRecipientSummary() {
         val items = addressChipItems(""""Doe, Jane" <jane@x.com>; Alice <a@y.com>""")
         assertEquals(listOf("Doe, Jane", "Alice"), items.map { it.display })

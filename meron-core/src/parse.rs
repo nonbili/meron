@@ -3,6 +3,7 @@
 //! Two jobs: decode RFC 2047 encoded-words in bare header fragments, and turn
 //! a full RFC822 message into a readable summary + body for the reader view.
 
+use crate::reply::display_name_entry;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use html_to_markdown_rs::{ConversionOptions, convert};
 use mailparse::body::Body;
@@ -396,7 +397,9 @@ fn normalize_references(raw: &str) -> String {
 }
 
 /// Flatten one or more header values (e.g. multiple `Cc:` lines) into a single
-/// comma-separated address list, with RFC 2047 encoded-words decoded. Group
+/// comma-separated address list, with RFC 2047 encoded-words decoded. A decoded
+/// name holding a comma (`"Smith, Jane"`) keeps its quotes, or every later split
+/// of the list would read `Smith` as a recipient of its own. Group
 /// syntax and nested groups are flattened to their member addresses; if parsing
 /// fails entirely the raw header value is preserved so the user still sees it.
 fn collect_address_list(headers: &[&MailHeader]) -> String {
@@ -424,7 +427,7 @@ fn push_addr(entry: &MailAddr, out: &mut Vec<String>) {
         MailAddr::Single(info) => {
             let formatted = match info.display_name.as_deref() {
                 Some(name) if !name.trim().is_empty() => {
-                    format!("{} <{}>", name.trim(), info.addr)
+                    format!("{} <{}>", display_name_entry(name.trim()), info.addr)
                 }
                 _ => info.addr.clone(),
             };
@@ -436,7 +439,7 @@ fn push_addr(entry: &MailAddr, out: &mut Vec<String>) {
             for addr in &group.addrs {
                 let formatted = match addr.display_name.as_deref() {
                     Some(name) if !name.trim().is_empty() => {
-                        format!("{} <{}>", name.trim(), addr.addr)
+                        format!("{} <{}>", display_name_entry(name.trim()), addr.addr)
                     }
                     _ => addr.addr.clone(),
                 };

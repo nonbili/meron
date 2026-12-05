@@ -1109,6 +1109,14 @@ fun splitAddressList(
     return entries
 }
 
+// A display name as the core stores it (`"Jane \"JJ\" Smith"`) back to its
+// text: the quotes come off and quoted-pair escapes are undone.
+fun unquoteDisplayName(raw: String): String {
+    val name = raw.trim()
+    if (name.length < 2 || !name.startsWith('"') || !name.endsWith('"')) return name.trim('"')
+    return name.substring(1, name.length - 1).replace(Regex("""\\(.)"""), "$1").trim()
+}
+
 // Recipient summary for an outgoing bubble header ("to nonbili/meron, Comment").
 // Display name when the address carries one, otherwise the local part. To and Cc
 // are merged and de-duplicated: an outgoing reply and an outgoing forward can
@@ -1123,10 +1131,8 @@ fun formatRecipientSummary(vararg lists: String): String {
             val key = address.lowercase()
             if (key.isBlank() || !seen.add(key)) continue
             val displayName =
-                entry
-                    .substringBefore('<', missingDelimiterValue = "")
-                    .trim()
-                    .trim('"', '\'')
+                unquoteDisplayName(entry.substringBefore('<', missingDelimiterValue = ""))
+                    .trim('\'')
                     .trim()
             names += displayName.ifBlank { address.substringBefore('@') }
         }

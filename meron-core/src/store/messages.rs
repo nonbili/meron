@@ -1107,7 +1107,9 @@ pub(super) fn format_recipient_list(json: Option<&str>) -> String {
             Some(if name.is_empty() {
                 addr.to_string()
             } else {
-                format!("{name} <{addr}>")
+                // Quoted when it holds a comma (`"Smith, Jane"`), or every
+                // split of the list would read `Smith` as its own recipient.
+                format!("{} <{addr}>", crate::reply::display_name_entry(name))
             })
         })
         .collect::<Vec<_>>()

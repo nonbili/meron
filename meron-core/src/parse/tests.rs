@@ -1188,3 +1188,22 @@ fn an_unparseable_message_has_a_blank_envelope() {
         SentEnvelope::default()
     );
 }
+
+#[test]
+fn a_quoted_name_with_a_comma_stays_one_recipient() {
+    // Directories often write names as `"Surname, Given"`: the decoded name
+    // must keep its quotes, or the stored list splits `Smith` off as a
+    // recipient of its own and a reply cannot be sent (#229).
+    let raw = concat!(
+        "Cc: \"Smith, Jane\" <jane.smith@example.org>,\r\n",
+        "    \"Jones, John\" <john.jones@example.org>, Bo <bo@example.org>\r\n",
+        "\r\n",
+    );
+    let (headers, _) = mailparse::parse_headers(raw.as_bytes()).unwrap();
+    let cc = collect_address_list(&headers.get_all_headers("Cc"));
+    assert_eq!(
+        cc,
+        "\"Smith, Jane\" <jane.smith@example.org>, \"Jones, John\" <john.jones@example.org>, Bo <bo@example.org>"
+    );
+    assert_eq!(crate::reply::split_address_list(&cc).len(), 3);
+}

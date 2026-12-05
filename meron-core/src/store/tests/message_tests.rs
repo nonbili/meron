@@ -627,3 +627,16 @@ fn synced_repeat_rules_are_read_again_once_the_editor_can_say_them() {
     db::reread_synced_repeat_rules(&conn).unwrap();
     assert_eq!(rule("sayable"), "");
 }
+
+#[test]
+fn a_cached_recipient_name_with_a_comma_stays_one_recipient() {
+    // Header sync keeps names whole; the list rebuilt from them must quote a
+    // `Surname, Given` name, or a reply copies `Smith` as a recipient (#229).
+    let json = r#"[{"name":"Smith, Jane","addr":"jane.smith@example.org"},{"name":"Bo","addr":"bo@example.org"},{"name":"","addr":"cy@example.org"}]"#;
+    let list = crate::store::messages::format_recipient_list(Some(json));
+    assert_eq!(
+        list,
+        "\"Smith, Jane\" <jane.smith@example.org>, Bo <bo@example.org>, cy@example.org"
+    );
+    assert_eq!(crate::reply::split_address_list(&list).len(), 3);
+}
