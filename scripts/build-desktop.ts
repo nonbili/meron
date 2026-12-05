@@ -16,7 +16,6 @@ const hostArch = process.arch === 'x64' ? 'amd64' : process.arch
 const [os, arch] = option('-platform', `${host}/${hostArch}`).split('/')
 const tags = new Set(option('-tags', '').split(/[ ,]+/).filter(Boolean))
 if (!dev) tags.add('production')
-if (os === 'linux') tags.add('gtk3')
 const env = { ...process.env, GOOS: os, GOARCH: arch, CGO_ENABLED: os === 'windows' ? '0' : '1' }
 async function run(command: string[], cwd = desktop, extraEnv = env) {
   const child = Bun.spawn(command, { cwd, env: extraEnv, stdout: 'inherit', stderr: 'inherit' })

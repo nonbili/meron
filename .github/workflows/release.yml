@@ -16,11 +16,11 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          - os: ubuntu-22.04
+          - os: ubuntu-24.04
             platform: linux/amd64
             target: x86_64-unknown-linux-gnu
             artifact: meron-linux-amd64
-            tags: 'embed_sidecar gtk3'
+            tags: 'embed_sidecar'
           - os: windows-latest
             platform: windows/amd64
             target: x86_64-pc-windows-msvc
@@ -82,8 +82,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential \
-            libgtk-3-dev \
-            libwebkit2gtk-4.1-dev \
+            libgtk-4-dev \
+            libwebkitgtk-6.0-dev \
             libdbus-1-dev \
             pkg-config \
             libfuse2 \
@@ -95,7 +95,7 @@ jobs:
 
       - name: install wails
         shell: bash
-        run: go install -tags gtk3 github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
 
       - name: use Strawberry Perl for vendored OpenSSL on Windows
         if: startsWith(matrix.os, 'windows')
@@ -305,16 +305,16 @@ jobs:
 
           # Ship no libraries: the app uses the host's GTK and WebKit.
           #
-          # A bundled libwebkit2gtk cannot work off Debian/Ubuntu. It spawns its
+          # A bundled libwebkitgtk-6.0 cannot work off Debian/Ubuntu. It spawns its
           # helper processes (WebKitNetworkProcess et al) from a path compiled
-          # into the library — /usr/lib/x86_64-linux-gnu/webkit2gtk-4.1 here —
+          # into the library — /usr/lib/x86_64-linux-gnu/webkitgtk-6.0 here —
           # and distro builds compile out the WEBKIT_EXEC_PATH override, so on
           # e.g. Fedora it aborts with "Failed to spawn child process".
           #
           # Keeping the GTK/glib stack while dropping only WebKit is worse: the
           # host WebKit would resolve glib against the older bundled copy and
           # die on missing symbols. So the AppImage carries just the binary and
-          # requires webkit2gtk-4.1 on the host (documented in the README),
+          # requires webkitgtk-6.0 on the host (documented in the README),
           # which every distro that can run the tarball already provides.
           rm -rf AppDir/usr/lib && mkdir -p AppDir/usr/lib
 
@@ -347,7 +347,7 @@ jobs:
 
       - name: package linux snap
         if: startsWith(matrix.os, 'ubuntu')
-        # Build on the runner itself: ubuntu-22.04 matches base core22, so
+        # Build on the runner itself: ubuntu-24.04 matches base core24, so
         # destructive mode skips LXD's base-image download and fetches
         # stage-packages through the runner's Azure apt mirror. Both the image
         # server and archive.ubuntu.com have been slow enough from GitHub's

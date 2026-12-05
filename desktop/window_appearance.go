@@ -12,7 +12,7 @@ var opaqueHexColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
 // roundedWindowCorners: on Linux the window is translucent so the frontend can
 // round the bottom corners to match the ones GTK draws on the title bar
-// (GTK 3 clips neither the webview nor its own frame to them).
+// (stock GTK rounds only the top two corners).
 var roundedWindowCorners = runtime.GOOS == "linux"
 
 // setWindowAppearance tells the native window chrome which appearance the

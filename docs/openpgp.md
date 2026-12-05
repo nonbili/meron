@@ -722,7 +722,7 @@ message iframe.
   that delivered mail and the Sent copy hold PGP/MIME ciphertext without the private subject or body. A temporary
   plaintext-send mutation was confirmed to fail the crypto assertions. Runs with the existing `integration` Go
   build tag and CI integration job.
-- **Go** (`-tags gtk3`): `secure_media_test.go` covers e2ee media resolving inside the secure dir, traversal clamping,
+- **Go**: `secure_media_test.go` covers e2ee media resolving inside the secure dir, traversal clamping,
   the env passed to the sidecar, the per-user fallback (fixed, private), the crash cleanup at the next start, a planted
   symlink, and the wipe (mutation-checked; `Startup` itself, which starts the tray, sidecar and window, isn't run in
   tests). **Frontend:** component and

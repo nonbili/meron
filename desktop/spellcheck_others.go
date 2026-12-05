@@ -1,4 +1,4 @@
-//go:build !linux || (linux && (!gtk3 || bindings))
+//go:build !linux || bindings || server
 
 package meron
 

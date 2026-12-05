@@ -3,7 +3,7 @@
 package meron
 
 /*
-#cgo pkg-config: gtk+-3.0
+#cgo pkg-config: gtk4
 
 #include <stdlib.h>
 #include <gtk/gtk.h>
@@ -11,7 +11,16 @@ package meron
 static gboolean applyPreferDarkTheme(gpointer data) {
 	GtkSettings *settings = gtk_settings_get_default();
 	if (settings != NULL) {
-		g_object_set(settings, "gtk-application-prefer-dark-theme", data != NULL ? TRUE : FALSE, NULL);
+		gboolean dark = data != NULL;
+		GParamSpec *pspec = g_object_class_find_property(G_OBJECT_GET_CLASS(settings), "gtk-interface-color-scheme");
+		if (pspec != NULL && G_IS_PARAM_SPEC_ENUM(pspec)) {
+			GEnumValue *val = g_enum_get_value_by_nick(G_PARAM_SPEC_ENUM(pspec)->enum_class, dark ? "dark" : "light");
+			if (val != NULL) {
+				g_object_set(settings, "gtk-interface-color-scheme", val->value, NULL);
+				return G_SOURCE_REMOVE;
+			}
+		}
+		g_object_set(settings, "gtk-application-prefer-dark-theme", dark, NULL);
 	}
 	return G_SOURCE_REMOVE;
 }
@@ -25,14 +34,14 @@ static GtkCssProvider *titlebarProvider = NULL;
 // Takes ownership of css (a g_strdup'd string).
 static gboolean applyTitlebarCss(gpointer data) {
 	gchar *css = data;
-	GdkScreen *screen = gdk_screen_get_default();
-	if (screen != NULL) {
+	GdkDisplay *display = gdk_display_get_default();
+	if (display != NULL) {
 		if (titlebarProvider == NULL) {
 			titlebarProvider = gtk_css_provider_new();
-			gtk_style_context_add_provider_for_screen(screen, GTK_STYLE_PROVIDER(titlebarProvider),
+			gtk_style_context_add_provider_for_display(display, GTK_STYLE_PROVIDER(titlebarProvider),
 				GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
 		}
-		gtk_css_provider_load_from_data(titlebarProvider, css, -1, NULL);
+		gtk_css_provider_load_from_string(titlebarProvider, css);
 	}
 	g_free(css);
 	return G_SOURCE_REMOVE;
@@ -68,10 +77,10 @@ func setNativeWindowDark(dark bool) {
 
 // floatingDecoration selects the frame GTK draws around a floating window;
 // maximised, fullscreen and tiled windows keep GTK's square frame.
-const floatingDecoration = `window.csd:not(.maximized):not(.fullscreen):not(.tiled):not(.tiled-top):not(.tiled-bottom):not(.tiled-left):not(.tiled-right) decoration`
+const floatingDecoration = `window.csd:not(.message):not(.maximized):not(.fullscreen):not(.tiled):not(.tiled-top):not(.tiled-bottom):not(.tiled-left):not(.tiled-right)`
 
 // decorationCss rounds all four corners of that frame (outline and shadow);
-// stock GTK 3 rounds only the top two. The webview rounds its own corners to
+// stock GTK 4 rounds only the top two. The webview rounds its own corners to
 // match (html.window-rounded). With the integrated title bar the window is
 // libadwaita's: 15px corners and its shadow (libadwaita 1.8 default.css,
 // window.csd and window.csd:backdrop).
@@ -90,15 +99,15 @@ func decorationCss(fg string) string {
 }
 
 // tiledDecorationCss: a tiled window's edge is libadwaita's 1px line in the
-// window's text color at 15% (window.csd.tiled, --border-opacity), where GTK 3
-// draws black at 75%, a hard dark line down the middle of a split screen.
+// window's text color at 15% (window.csd.tiled, --border-opacity), where GTK's
+// default theme draws a darker outline down the middle of a split screen.
 func tiledDecorationCss(fg string) string {
 	line := "rgba(255, 255, 255, 0.15)"
 	if opaqueHexColor.MatchString(fg) {
 		line = fmt.Sprintf("alpha(%s, 0.15)", fg)
 	}
-	return fmt.Sprintf(`.tiled decoration, .tiled-top decoration, .tiled-right decoration, .tiled-bottom decoration, .tiled-left decoration,
-.tiled decoration:backdrop, .tiled-top decoration:backdrop, .tiled-right decoration:backdrop, .tiled-bottom decoration:backdrop, .tiled-left decoration:backdrop {
+	return fmt.Sprintf(`window.csd.tiled, window.csd.tiled-top, window.csd.tiled-right, window.csd.tiled-bottom, window.csd.tiled-left,
+window.csd.tiled:backdrop, window.csd.tiled-top:backdrop, window.csd.tiled-right:backdrop, window.csd.tiled-bottom:backdrop, window.csd.tiled-left:backdrop {
 	box-shadow: 0 0 0 1px %s, 0 0 0 20px transparent;
 }
 `, line)
@@ -131,14 +140,17 @@ func setNativeTitlebarColors(bg, fg string) {
 	titlebarColorsMu.Unlock()
 	css := decorationCss(fg)
 	if opaqueHexColor.MatchString(bg) && opaqueHexColor.MatchString(fg) {
-		css += fmt.Sprintf(`.titlebar.default-decoration, .titlebar.default-decoration:backdrop {
+		css += fmt.Sprintf(`headerbar.default-decoration, headerbar.default-decoration:backdrop,
+.titlebar.default-decoration, .titlebar.default-decoration:backdrop {
 	background: %[1]s;
 	color: %[2]s;
 	border-color: %[1]s;
 	box-shadow: none;
 }
-.titlebar.default-decoration button.titlebutton,
-.titlebar.default-decoration:backdrop button.titlebutton {
+headerbar.default-decoration windowcontrols button,
+headerbar.default-decoration:backdrop windowcontrols button,
+.titlebar.default-decoration windowcontrols button,
+.titlebar.default-decoration:backdrop windowcontrols button {
 	color: %[2]s;
 }`, bg, fg)
 	}

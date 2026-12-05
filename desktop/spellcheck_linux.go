@@ -1,12 +1,12 @@
-//go:build linux && gtk3 && !bindings
+//go:build linux && !bindings && !server
 
 package meron
 
 /*
-#cgo pkg-config: webkit2gtk-4.1
+#cgo pkg-config: webkitgtk-6.0
 
 #include <glib.h>
-#include <webkit2/webkit2.h>
+#include <webkit/webkit.h>
 
 static gboolean applyWebKitSpellChecking(gpointer data) {
 	WebKitWebContext *context = webkit_web_context_get_default();

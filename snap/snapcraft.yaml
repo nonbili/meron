@@ -1,6 +1,6 @@
 name: meron
 title: Meron
-base: core22
+base: core24
 adopt-info: meron
 summary: Fast, secure mail client with kanban and chat views
 description: |
@@ -46,8 +46,8 @@ parts:
       meron.desktop: usr/share/applications/meron.desktop
       meron.png: usr/share/icons/hicolor/512x512/apps/meron.png
     stage-packages:
-      - libgtk-3-0
-      - libwebkit2gtk-4.1-0
+      - libgtk-4-1
+      - libwebkitgtk-6.0-4
       - libgles2
 
 apps:

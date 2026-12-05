@@ -3,12 +3,12 @@
 package meron
 
 /*
-#cgo pkg-config: gtk+-3.0
+#cgo pkg-config: gtk4
 
 #include <stdlib.h>
 #include <gtk/gtk.h>
 #ifdef GDK_WINDOWING_WAYLAND
-#include <gdk/gdkwayland.h>
+#include <gdk/wayland/gdkwayland.h>
 #endif
 
 static GtkWindow *mainWindow = NULL;
@@ -52,28 +52,16 @@ static void onChromeSettingChanged(GObject *object, GParamSpec *pspec, gpointer 
 // title bar, so the page's own title bar (TitleBar.tsx) takes its place.
 //
 // Switching back sets a title bar built the way GTK builds its default one
-// (gtkwindow.c, create_titlebar): unsetting the custom one instead left the
-// webview black until restart.
-//
-// Wails caps the window at the monitor size plus a frame allowance it measures
-// once from GTK's default frame (SetMinMaxSize in its window.c). The
-// integrated frame's libadwaita shadow is wider, so that cap left a maximised
-// window short of the right screen edge (1500x924 on a 1536x960 monitor).
-// Meron sets no size limits of its own, so the hints are dropped. Clearing
-// them once at startup was not enough: they were back by the time the window
-// was maximised (Wails re-applies them after leaving fullscreen; what else
-// does was not pinned down), so they are cleared on every state change too.
-static void clearSizeHints(void) {
-	if (mainWindow != NULL) gtk_window_set_geometry_hints(mainWindow, NULL, NULL, 0);
-}
+// (gtkwindow.c, create_titlebar): unsetting the custom one instead could leave
+// the webview unrefreshed until restart.
 
 // Whether the window is tiled (snapped to a screen edge), which Wails doesn't
 // report: its IsNormal() is true for a half-screen window. Written on the GTK
 // thread, read from Go.
 static volatile gint tiled = 0;
 
-static const GdkWindowState TILED_STATES = GDK_WINDOW_STATE_TILED | GDK_WINDOW_STATE_TOP_TILED |
-	GDK_WINDOW_STATE_RIGHT_TILED | GDK_WINDOW_STATE_BOTTOM_TILED | GDK_WINDOW_STATE_LEFT_TILED;
+static const GdkToplevelState TILED_STATES = GDK_TOPLEVEL_STATE_TILED | GDK_TOPLEVEL_STATE_TOP_TILED |
+	GDK_TOPLEVEL_STATE_RIGHT_TILED | GDK_TOPLEVEL_STATE_BOTTOM_TILED | GDK_TOPLEVEL_STATE_LEFT_TILED;
 
 static int isTiled(void) {
 	return g_atomic_int_get(&tiled);
@@ -85,27 +73,25 @@ extern void goWindowTitlebarUnavailable(void);
 
 // Tiling can land after the page's resize event, so the page is told to ask
 // again (window.stateChanged) once GTK has the new state.
-static gboolean onWindowState(GtkWidget *widget, GdkEventWindowState *event, gpointer data) {
-	g_atomic_int_set(&tiled, (event->new_window_state & TILED_STATES) != 0);
-	if (wantIntegrated) clearSizeHints();
-	if (event->new_window_state & GDK_WINDOW_STATE_MAXIMIZED) {
+static void onWindowState(GObject *object, GParamSpec *pspec, gpointer data) {
+	GdkToplevelState state = gdk_toplevel_get_state(GDK_TOPLEVEL(object));
+	g_atomic_int_set(&tiled, (state & TILED_STATES) != 0);
+	if (state & GDK_TOPLEVEL_STATE_MAXIMIZED) {
 		waitStartupMaximise = FALSE;
 		revealStartupIfReady();
 	}
 	goWindowStateChanged();
-	return FALSE;
 }
 
 static gboolean maximiseAfterConfigure = FALSE;
 
-static gboolean onBackgroundConfigure(GtkWidget *widget, GdkEventConfigure *event, gpointer data) {
-	if (maximiseAfterConfigure && gtk_widget_get_mapped(widget)) {
+static void onBackgroundConfigure(GdkSurface *surface, int width, int height, gpointer data) {
+	if (maximiseAfterConfigure && mainWindow != NULL && gtk_widget_get_mapped(GTK_WIDGET(mainWindow))) {
 		// The window manager has now configured the normal window and can
 		// retain its restore geometry before accepting maximisation.
 		maximiseAfterConfigure = FALSE;
-		gtk_window_maximize(GTK_WINDOW(widget));
+		gtk_window_maximize(mainWindow);
 	}
-	return FALSE;
 }
 
 static void maximiseOnNextConfigure(void) {
@@ -113,15 +99,17 @@ static void maximiseOnNextConfigure(void) {
 }
 
 // Whether the current GTK frame has transparent client-side decorations.
-// Re-read after installing a custom titlebar: KDE defaults to server-side
-// decorations, but a custom titlebar asks GTK to take ownership of the frame.
-// Without compositing GTK may use solid-csd, which must keep square corners.
+// Re-read after installing a custom titlebar: on X11, windows default to
+// server-side decorations, and a custom titlebar asks GTK to take ownership
+// of the frame. Without compositing GTK uses solid-csd, which must keep
+// square corners.
 static volatile gint gtkFrame = 0;
 static volatile gint liveTitlebar = 0;
 
 static void updateFrame(void) {
-	GtkStyleContext *style = gtk_widget_get_style_context(GTK_WIDGET(mainWindow));
-	g_atomic_int_set(&gtkFrame, gtk_style_context_has_class(style, "csd") && !gtk_style_context_has_class(style, "solid-csd"));
+	g_atomic_int_set(&gtkFrame,
+		gtk_widget_has_css_class(GTK_WIDGET(mainWindow), "csd") &&
+		!gtk_widget_has_css_class(GTK_WIDGET(mainWindow), "solid-csd"));
 }
 
 static int drawsFrame(void) {
@@ -136,15 +124,14 @@ static int switchesTitlebarLive(void) {
 
 static void applyTitlebar(void) {
 	if (mainWindow == NULL) return;
-	clearSizeHints();
 	if (wantIntegrated) {
 		GtkWidget *current = gtk_window_get_titlebar(mainWindow);
-		GtkStyleContext *style = gtk_widget_get_style_context(GTK_WIDGET(mainWindow));
 		// If preparation missed this window, adding its first titlebar now
 		// would unrealize it inside the realize signal. Keep the native bar.
 		// A preinstalled solid-csd titlebar is safe even without compositing.
 		if (gtk_widget_get_realized(GTK_WIDGET(mainWindow)) && current == NULL &&
-			!gtk_style_context_has_class(style, "csd")) {
+			!gtk_widget_has_css_class(GTK_WIDGET(mainWindow), "csd") &&
+			!gtk_widget_has_css_class(GTK_WIDGET(mainWindow), "solid-csd")) {
 			wantIntegrated = FALSE;
 			goWindowTitlebarUnavailable();
 			updateFrame();
@@ -155,50 +142,45 @@ static void applyTitlebar(void) {
 			return;
 		}
 		GtkWidget *bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
-		gtk_widget_set_no_show_all(bar, TRUE);
+		gtk_widget_set_visible(bar, FALSE);
 		gtk_window_set_titlebar(mainWindow, bar);
 	} else if (gtk_window_get_titlebar(mainWindow) != NULL) {
-		// As create_titlebar sets it up. has-subtitle defaults to TRUE, which
-		// reserves a subtitle line: 47px tall instead of GTK's 37px.
+		// As create_titlebar sets it up in gtkwindow.c.
 		GtkWidget *bar = gtk_header_bar_new();
-		g_object_set(bar, "spacing", 0, "has-subtitle", FALSE, NULL);
-		gtk_header_bar_set_title(GTK_HEADER_BAR(bar), gtk_window_get_title(mainWindow));
-		gtk_header_bar_set_show_close_button(GTK_HEADER_BAR(bar), TRUE);
-		gtk_style_context_add_class(gtk_widget_get_style_context(bar), "default-decoration");
-		gtk_widget_show(bar);
+		gtk_header_bar_set_show_title_buttons(GTK_HEADER_BAR(bar), TRUE);
+		gtk_widget_add_css_class(bar, "default-decoration");
 		gtk_window_set_titlebar(mainWindow, bar);
 	}
 	updateFrame();
 }
 
-// Wails has no callback between creating and showing its GtkWindow. GTK
-// validates the window's style before realizing it, so style-updated lets us
-// install the custom titlebar before the GdkWindow and WebKit child exist.
-// Installing the first titlebar from realize is too late: GTK unrealizes the
-// window while other realize handlers still expect a valid GdkWindow.
+// Wails has no callback between creating and showing its GtkWindow. Hooking
+// GtkApplication::window-added lets us install the custom titlebar as soon as
+// Wails constructs the GtkApplicationWindow, before the GdkSurface and WebKit
+// child are realized. Installing the first titlebar from realize is too late:
+// GTK unrealizes the window while other realize handlers expect a valid surface.
 static void prepareTitlebar(GtkWidget *widget) {
-	// Setting the titlebar may validate styles again before this hook returns.
 	static gboolean prepared = FALSE;
 	if (prepared) return;
 	prepared = TRUE;
 	GdkDisplay *display = gtk_widget_get_display(widget);
 	gboolean defaultCsd = g_strcmp0(g_getenv("GTK_CSD"), "1") == 0;
 #ifdef GDK_WINDOWING_WAYLAND
-	if (GDK_IS_WAYLAND_DISPLAY(display)) defaultCsd = !gdk_wayland_display_prefers_ssd(display);
+	if (GDK_IS_WAYLAND_DISPLAY(display)) defaultCsd = TRUE;
 #endif
-	// KDE and default X11 windows need a restart to return to the desktop's
-	// native frame. GNOME's two GTK titlebars can be swapped live.
+	// Default X11 windows need a restart to return to the desktop's native
+	// frame. Wayland and GTK_CSD=1 windows use GTK titlebars and can swap live.
 	g_atomic_int_set(&liveTitlebar, defaultCsd);
 	if (wantIntegrated) {
 		GtkWidget *bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
-		gtk_widget_set_no_show_all(bar, TRUE);
+		gtk_widget_set_visible(bar, FALSE);
 		gtk_window_set_titlebar(GTK_WINDOW(widget), bar);
 	}
 }
 
-static gboolean onStyleUpdated(GSignalInvocationHint *hint, guint n, const GValue *params, gpointer data) {
-	GObject *object = g_value_get_object(&params[0]);
-	if (!GTK_IS_WINDOW(object) || gtk_window_get_window_type(GTK_WINDOW(object)) != GTK_WINDOW_TOPLEVEL) return TRUE;
+static gboolean onWindowAdded(GSignalInvocationHint *hint, guint n, const GValue *params, gpointer data) {
+	GObject *object = g_value_get_object(&params[1]);
+	if (!GTK_IS_WINDOW(object)) return TRUE;
 	prepareTitlebar(GTK_WIDGET(object));
 	return FALSE;
 }
@@ -206,7 +188,7 @@ static gboolean onStyleUpdated(GSignalInvocationHint *hint, guint n, const GValu
 // The realized window owns the native state callbacks and startup reveal.
 static gboolean onRealize(GSignalInvocationHint *hint, guint n, const GValue *params, gpointer data) {
 	GObject *object = g_value_get_object(&params[0]);
-	if (!GTK_IS_WINDOW(object) || gtk_window_get_window_type(GTK_WINDOW(object)) != GTK_WINDOW_TOPLEVEL) {
+	if (!GTK_IS_WINDOW(object)) {
 		return TRUE;
 	}
 	mainWindow = GTK_WINDOW(object);
@@ -215,8 +197,13 @@ static gboolean onRealize(GSignalInvocationHint *hint, guint n, const GValue *pa
 	// it after its first frame, while WebKit continues rendering underneath.
 	gtk_widget_set_opacity(GTK_WIDGET(object), 0.0);
 	g_object_add_weak_pointer(object, (gpointer *)&mainWindow);
-	g_signal_connect(object, "window-state-event", G_CALLBACK(onWindowState), NULL);
-	g_signal_connect(object, "configure-event", G_CALLBACK(onBackgroundConfigure), NULL);
+	GdkSurface *surface = gtk_native_get_surface(GTK_NATIVE(object));
+	if (surface != NULL && GDK_IS_TOPLEVEL(surface)) {
+		GdkToplevelState state = gdk_toplevel_get_state(GDK_TOPLEVEL(surface));
+		g_atomic_int_set(&tiled, (state & TILED_STATES) != 0);
+		g_signal_connect(surface, "notify::state", G_CALLBACK(onWindowState), NULL);
+		g_signal_connect(surface, "layout", G_CALLBACK(onBackgroundConfigure), NULL);
+	}
 	readChromeSettings();
 	GtkSettings *settings = gtk_settings_get_default();
 	if (settings != NULL) {
@@ -231,17 +218,18 @@ static gboolean onRealize(GSignalInvocationHint *hint, guint n, const GValue *pa
 static gulong installWindowChrome(int integrated) {
 	wantIntegrated = integrated ? TRUE : FALSE;
 	// Before gtk_init the widget classes aren't loaded and the lookup fails.
+	g_type_class_unref(g_type_class_ref(GTK_TYPE_APPLICATION));
 	g_type_class_unref(g_type_class_ref(GTK_TYPE_WINDOW));
-	guint styleId = g_signal_lookup("style-updated", GTK_TYPE_WIDGET);
-	gulong styleHook = g_signal_add_emission_hook(styleId, 0, onStyleUpdated, NULL, NULL);
+	guint windowAddedId = g_signal_lookup("window-added", GTK_TYPE_APPLICATION);
+	gulong windowAddedHook = g_signal_add_emission_hook(windowAddedId, 0, onWindowAdded, NULL, NULL);
 	guint id = g_signal_lookup("realize", GTK_TYPE_WIDGET);
 	g_signal_add_emission_hook(id, 0, onRealize, NULL, NULL);
-	return styleHook;
+	return windowAddedHook;
 }
 
 static void prepareBackgroundWindow(GtkWidget *window) {
-	// Hidden widgets have not passed through GTK's style validation yet.
-	// Prepare the titlebar before realize, just as style-updated normally does.
+	// Ensure the titlebar is prepared before realize if the window-added hook
+	// has not run for this window yet.
 	prepareTitlebar(window);
 	gtk_widget_realize(window);
 }
@@ -272,7 +260,7 @@ static void expectStartupMaximise(int maximised) {
 	waitStartupMaximise = maximised ? TRUE : FALSE;
 }
 
-// The window's own close, so it runs through delete-event and Wails'
+// The window's own close, so it runs through close-request and Wails'
 // OnBeforeClose exactly like the title bar's close button.
 static gboolean closeIdle(gpointer data) {
 	if (mainWindow != NULL) gtk_window_close(mainWindow);
@@ -291,19 +279,8 @@ static void closeMainWindow(void) {
 static gboolean activateWithTokenIdle(gpointer data) {
 	gchar *token = data;
 	if (mainWindow != NULL) {
-		gboolean handled = FALSE;
-#ifdef GDK_WINDOWING_WAYLAND
-		GdkDisplay *display = gtk_widget_get_display(GTK_WIDGET(mainWindow));
-		if (GDK_IS_WAYLAND_DISPLAY(display)) {
-			gdk_wayland_display_set_startup_notification_id(display, token);
-			gtk_window_present(mainWindow);
-			handled = TRUE;
-		}
-#endif
-		if (!handled) {
-			gtk_window_set_startup_id(mainWindow, token);
-			gtk_window_present(mainWindow);
-		}
+		gtk_window_set_startup_id(mainWindow, token);
+		gtk_window_present(mainWindow);
 	}
 	g_free(token);
 	return G_SOURCE_REMOVE;

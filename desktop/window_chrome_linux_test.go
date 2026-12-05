@@ -61,7 +61,7 @@ func TestNativeTitlebarStartup(t *testing.T) {
 	if preamble == "" {
 		t.Fatal("missing C preamble")
 	}
-	preamble = strings.ReplaceAll(preamble, "#cgo pkg-config: gtk+-3.0", "")
+	preamble = strings.ReplaceAll(preamble, "#cgo pkg-config: gtk4", "")
 	harness, err := os.ReadFile("testdata/window_chrome_linux.c")
 	if err != nil {
 		t.Fatal(err)
@@ -71,7 +71,7 @@ func TestNativeTitlebarStartup(t *testing.T) {
 	if err := os.WriteFile(file, []byte(preamble+string(harness)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	flags, err := exec.Command("pkg-config", "--cflags", "--libs", "gtk+-3.0").Output()
+	flags, err := exec.Command("pkg-config", "--cflags", "--libs", "gtk4").Output()
 	if err != nil {
 		t.Fatal(err)
 	}

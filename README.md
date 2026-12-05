@@ -38,8 +38,8 @@ Install from Microsoft Store, Flathub, Snap Store, Google Play, App Store, F-Dro
 <summary>AppImage notes</summary>
 
 The Linux AppImage and tarball use the system WebKit, so they need
-`webkit2gtk-4.1` installed (`libwebkit2gtk-4.1-0` on Debian/Ubuntu,
-`webkit2gtk4.1` on Fedora, `webkit2gtk-4.1` on Arch). The Flatpak and snap
+`webkitgtk-6.0` installed (`libwebkitgtk-6.0-4` on Debian/Ubuntu,
+`webkitgtk6.0` on Fedora, `webkitgtk-6.0` on Arch). The Flatpak and snap
 bundle their own and need nothing extra.
 
 The AppImage carries update information and ships an accompanying

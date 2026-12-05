@@ -5,13 +5,12 @@
 - [Go](https://go.dev) 1.26+
 - [Rust](https://www.rust-lang.org) (with `cargo`)
 - [Bun](https://bun.sh) 1.4.4+ for desktop frontend formatting and its pre-commit hook
-- The [Wails v3 CLI](https://wails.io): `go install -tags gtk3 github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0` (the `gtk3` tag preserves Meron's Linux native integrations).
-- SQLite, and on Linux: GTK 3 + WebKitGTK 4.1
+- The [Wails v3 CLI](https://wails.io): `go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0`
+- SQLite, and on Linux: GTK 4 + WebKitGTK 6.0
 
 Desktop builds use `desktop/Taskfile.yml` and `scripts/build-desktop.ts`.
 `desktop/wails.json` is retained only as shared release/version metadata; it is
-not a Wails v2 build configuration. Linux Go commands must include `-tags gtk3`
-to use the same GTK/WebKit backend as Meron's native integrations.
+not a Wails v2 build configuration.
 
 A [Nix shell](shell.nix) is provided with these dependencies:
 

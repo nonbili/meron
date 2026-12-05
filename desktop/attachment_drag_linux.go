@@ -3,23 +3,22 @@
 package meron
 
 /*
-#cgo pkg-config: gtk+-3.0
+#cgo pkg-config: gtk4
 #include <gtk/gtk.h>
 #include <stdlib.h>
 
-static void attachmentDragData(GtkWidget *widget, GdkDragContext *context,
-                               GtkSelectionData *data, guint info, guint time, gpointer uri) {
-	char *uris[] = {uri, NULL};
-	gtk_selection_data_set_uris(data, uris);
+static void finishAttachmentDrag(GdkDrag *drag, gboolean success) {
+	g_signal_handlers_disconnect_by_data(drag, drag);
+	gdk_drag_drop_done(drag, success);
+	g_object_unref(drag);
 }
 
-static void freeAttachmentDragURI(gpointer uri, GClosure *closure) {
-	g_free(uri);
+static void attachmentDragFinished(GdkDrag *drag, gpointer unused) {
+	finishAttachmentDrag(drag, TRUE);
 }
 
-static void attachmentDragEnd(GtkWidget *widget, GdkDragContext *context, gpointer unused) {
-	g_signal_handlers_disconnect_matched(widget, G_SIGNAL_MATCH_FUNC, 0, 0, NULL, attachmentDragData, NULL);
-	g_signal_handlers_disconnect_by_func(widget, attachmentDragEnd, NULL);
+static void attachmentDragCancelled(GdkDrag *drag, GdkDragCancelReason reason, gpointer unused) {
+	finishAttachmentDrag(drag, FALSE);
 }
 
 static gboolean startAttachmentDrag(const char *path) {
@@ -34,28 +33,34 @@ static gboolean startAttachmentDrag(const char *path) {
 	g_list_free(windows);
 	if (!source || !gtk_widget_get_realized(source)) return FALSE;
 
-	GdkWindow *window = gtk_widget_get_window(source);
-	GdkSeat *seat = gdk_display_get_default_seat(gtk_widget_get_display(source));
+	GtkNative *native = gtk_widget_get_native(source);
+	GdkSurface *surface = native ? gtk_native_get_surface(native) : NULL;
+	GdkDisplay *display = gtk_widget_get_display(source);
+	GdkSeat *seat = display ? gdk_display_get_default_seat(display) : NULL;
 	GdkDevice *pointer = seat ? gdk_seat_get_pointer(seat) : NULL;
-	if (!pointer) return FALSE;
+	if (!surface || !pointer) return FALSE;
 	GdkModifierType state = 0;
-	gdk_window_get_device_position(window, pointer, NULL, NULL, &state);
+	if (!gdk_surface_get_device_position(surface, pointer, NULL, NULL, &state)) return FALSE;
 	if (!(state & GDK_BUTTON1_MASK)) return FALSE;
 
-	char *uri = g_filename_to_uri(path, NULL, NULL);
-	if (!uri) return FALSE;
+	GFile *file = g_file_new_for_path(path);
+	GdkFileList *files = gdk_file_list_new_from_array(&file, 1);
+	GdkContentProvider *content = gdk_content_provider_new_typed(GDK_TYPE_FILE_LIST, files);
+	g_boxed_free(GDK_TYPE_FILE_LIST, files);
+	g_object_unref(file);
+	if (!content) return FALSE;
 
-	GtkTargetList *targets = gtk_target_list_new(NULL, 0);
-	gtk_target_list_add_uri_targets(targets, 0);
-	GdkDragContext *drag = gtk_drag_begin_with_coordinates(source, targets, GDK_ACTION_COPY, 1, NULL, -1, -1);
-	gtk_target_list_unref(targets);
-	if (!drag) {
-		g_free(uri);
-		return FALSE;
-	}
-	g_signal_connect_data(source, "drag-data-get", G_CALLBACK(attachmentDragData), uri, freeAttachmentDragURI, 0);
-	g_signal_connect(source, "drag-end", G_CALLBACK(attachmentDragEnd), NULL);
-	gtk_drag_set_icon_name(drag, "text-x-generic", 0, 0);
+	GdkDrag *drag = gdk_drag_begin(surface, pointer, content, GDK_ACTION_COPY, 0, 0);
+	g_object_unref(content);
+	if (!drag) return FALSE;
+
+	GtkWidget *icon = gtk_drag_icon_get_for_drag(drag);
+	GtkWidget *image = gtk_image_new_from_icon_name("text-x-generic");
+	gtk_image_set_icon_size(GTK_IMAGE(image), GTK_ICON_SIZE_LARGE);
+	gtk_drag_icon_set_child(GTK_DRAG_ICON(icon), image);
+
+	g_signal_connect(drag, "dnd-finished", G_CALLBACK(attachmentDragFinished), drag);
+	g_signal_connect(drag, "cancel", G_CALLBACK(attachmentDragCancelled), drag);
 	return TRUE;
 }
 */

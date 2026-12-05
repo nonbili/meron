@@ -1,10 +1,10 @@
-//go:build linux && gtk3 && !bindings
+//go:build linux && !bindings && !server
 
 package meron
 
 /*
-#cgo pkg-config: webkit2gtk-4.1
-#include <webkit2/webkit2.h>
+#cgo pkg-config: webkitgtk-6.0
+#include <webkit/webkit.h>
 #include <stdlib.h>
 
 typedef struct {
@@ -27,13 +27,11 @@ static void releaseMailPrintResult(MailPrintResult *result) {
 
 static WebKitWebView *findMailWebView(GtkWidget *widget) {
     if (WEBKIT_IS_WEB_VIEW(widget)) return WEBKIT_WEB_VIEW(widget);
-    if (!GTK_IS_CONTAINER(widget)) return NULL;
-    GList *children = gtk_container_get_children(GTK_CONTAINER(widget));
-    WebKitWebView *view = NULL;
-    for (GList *child = children; child && !view; child = child->next)
-        view = findMailWebView(GTK_WIDGET(child->data));
-    g_list_free(children);
-    return view;
+    for (GtkWidget *child = gtk_widget_get_first_child(widget); child; child = gtk_widget_get_next_sibling(child)) {
+        WebKitWebView *view = findMailWebView(child);
+        if (view) return view;
+    }
+    return NULL;
 }
 
 static void mailPrintEvaluated(GObject *source, GAsyncResult *async, gpointer data) {
@@ -83,9 +81,14 @@ static gboolean runMailPrint(gpointer data) {
     }
     g_list_free(windows);
     if (source) {
-        // Use Wails' web context (including its local-media URI handler), but
-        // a new content manager so app scripts are not injected into the mail.
-        WebKitWebView *view = WEBKIT_WEB_VIEW(webkit_web_view_new_with_context(webkit_web_view_get_context(source)));
+        // Use Wails' web context (including its local-media URI handler) and
+        // network session, with a new content manager so app scripts are not
+        // injected into the mail.
+        WebKitWebView *view = WEBKIT_WEB_VIEW(g_object_new(
+            WEBKIT_TYPE_WEB_VIEW,
+            "web-context", webkit_web_view_get_context(source),
+            "network-session", webkit_web_view_get_network_session(source),
+            NULL));
         g_object_ref_sink(view);
         webkit_web_view_load_html(view, job->html, webkit_web_view_get_uri(source));
         gint64 deadline = g_get_monotonic_time() + 30 * G_TIME_SPAN_SECOND;
@@ -127,7 +130,6 @@ static gboolean runMailPrint(gpointer data) {
             }
         }
         webkit_web_view_stop_loading(view);
-        gtk_widget_destroy(GTK_WIDGET(view));
         g_object_unref(view);
     }
     g_mutex_lock(&job->mutex);

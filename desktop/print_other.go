@@ -1,4 +1,4 @@
-//go:build !darwin && (!linux || !gtk3 || bindings)
+//go:build !darwin && (!linux || bindings || server)
 
 package meron
 
