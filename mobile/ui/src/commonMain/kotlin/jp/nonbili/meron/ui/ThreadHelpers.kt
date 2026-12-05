@@ -93,7 +93,24 @@ internal data class ThreadScrollSnapshot(
     val visible: List<ListItemGeometry>,
     val totalItemCount: Int,
     val viewportEndOffset: Int,
+    // The list item keys of [visible], in the same order.
+    val visibleKeys: List<Any> = emptyList(),
 )
+
+// Whether a measured layout is of these messages: a list just changed (an older
+// page loaded, the load-older row gone) is observed before it is laid out
+// again, and the old indices would then name different messages.
+internal fun layoutMatchesMessages(
+    snapshot: ThreadScrollSnapshot,
+    headerItemCount: Int,
+    messageIds: List<String>,
+): Boolean {
+    if (snapshot.totalItemCount != headerItemCount + messageIds.size + 1) return false
+    return snapshot.visible.indices.all { i ->
+        val messageIndex = snapshot.visible[i].index - headerItemCount
+        messageIndex !in messageIds.indices || snapshot.visibleKeys.getOrNull(i) == messageIds[messageIndex]
+    }
+}
 
 // Ids of messages that just went from read to unread — the reader picking
 // "Mark as unread" on a message that is very likely still on screen. Scroll
@@ -385,5 +402,48 @@ internal fun highlightedMessageText(
             }
             start = index + needle.length
         }
+    }
+}
+
+// Prefixed to the oldest and newest message ids, stands for "the view reached the bottom of
+// the thread" among message ids in [ReadDwell], so marking the whole thread
+// read waits out the delay too.
+internal const val VIEWED_TO_BOTTOM_KEY = "\u0000viewed-to-bottom"
+
+// The mark-as-read delay, per message: each id has to stay readable for
+// `delayMs` in a row before it is due. Skimming past a message does not mark
+// it, however long the thread has been open, and one that stops being readable
+// before its time is up starts over the next time it is. Mirrors desktop's
+// useAutoRead.ts.
+internal class ReadDwell(
+    private val delayMs: Long,
+) {
+    private val since = mutableMapOf<String, Long>()
+
+    // The ids due to be marked now; each is returned once while it stays readable.
+    fun update(
+        readable: Collection<String>,
+        nowMs: Long,
+    ): List<String> {
+        since.keys.retainAll(readable.toSet())
+        val due = mutableListOf<String>()
+        for (id in readable) {
+            val start = since.getOrPut(id) { nowMs }
+            if (start != DONE && nowMs - start >= delayMs) {
+                due += id
+                since[id] = DONE
+            }
+        }
+        return due
+    }
+
+    // How long until the next pending id is due, or null when none is waiting.
+    fun nextDueInMs(nowMs: Long): Long? =
+        since.values
+            .filter { it != DONE }
+            .minOfOrNull { (it + delayMs - nowMs).coerceAtLeast(0) }
+
+    private companion object {
+        const val DONE = Long.MIN_VALUE
     }
 }

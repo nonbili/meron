@@ -87,6 +87,9 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import dev.chrisbanes.haze.rememberHazeState
 import jp.nonbili.meron.shared.DraftAttachment
 import jp.nonbili.meron.shared.FolderSummary
@@ -104,11 +107,13 @@ import jp.nonbili.meron.shared.normalizeSenderAddr
 import jp.nonbili.meron.shared.threadIdIsRss
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.TimeSource
 
 @Composable
 internal fun MarkAsSpamMenuItem(onClick: () -> Unit) {
@@ -759,6 +764,13 @@ internal fun ThreadScreen(
     val currentOnViewedToBottom by rememberUpdatedState(onViewedToBottom)
     if (thread != null && active) {
         val density = LocalDensity.current
+        // Out of sight (app in the background, screen off) nothing is being
+        // read: leaving drops any message still waiting out its delay.
+        val resumed =
+            LocalLifecycleOwner.current.lifecycle
+                .currentStateAsState()
+                .value
+                .isAtLeast(Lifecycle.State.RESUMED)
         val markedReadIds = remember(thread.id) { mutableSetOf<String>() }
         var viewedToBottomSent by remember(thread.id) { mutableStateOf(false) }
         // Messages the reader turned unread by hand, held out of scroll marking
@@ -779,67 +791,89 @@ internal fun ThreadScreen(
         // every other message too.
         heldUnreadIds.retainAll { id -> messages.any { it.id == id && it.unread } }
         messages.forEach { previousUnread[it.id] = it.unread }
-        LaunchedEffect(thread.id, markAsReadAfter, autoReadActive) {
-            if (!autoReadActive || markAsReadAfter < 0) return@LaunchedEffect
-            if (markAsReadAfter > 0) delay(markAsReadAfter * 1_000L)
+        LaunchedEffect(thread.id, markAsReadAfter, autoReadActive, resumed) {
+            if (!autoReadActive || !resumed || markAsReadAfter < 0) return@LaunchedEffect
+            // The delay runs per message from when it becomes readable, and
+            // reaching the bottom waits it out too before marking the thread.
+            val dwell = ReadDwell(markAsReadAfter * 1_000L)
+            val clock = TimeSource.Monotonic.markNow()
             val topSlackPx = with(density) { 24.dp.roundToPx() }
             val bottomSlackPx = with(density) { 160.dp.roundToPx() }
+            // The messages are observed with the geometry: one turning unread
+            // (or arriving) where the layout does not move still starts its wait.
             snapshotFlow {
                 val info = listState.layoutInfo
-                ThreadScrollSnapshot(
-                    firstVisibleIndex = listState.firstVisibleItemIndex,
-                    visible = info.visibleItemsInfo.map { ListItemGeometry(it.index, it.offset, it.size) },
-                    totalItemCount = info.totalItemsCount,
-                    viewportEndOffset = info.viewportEndOffset - replyOverlayPx,
+                Triple(
+                    ThreadScrollSnapshot(
+                        firstVisibleIndex = listState.firstVisibleItemIndex,
+                        visible = info.visibleItemsInfo.map { ListItemGeometry(it.index, it.offset, it.size) },
+                        totalItemCount = info.totalItemsCount,
+                        viewportEndOffset = info.viewportEndOffset - replyOverlayPx,
+                        visibleKeys = info.visibleItemsInfo.map { it.key },
+                    ),
+                    currentMessages,
+                    currentHeaderItemCount,
                 )
-            }.collect { snapshot ->
-                val msgs = currentMessages
-                if (msgs.isEmpty()) return@collect
-                // A held message is released once it is out of view; reading it
-                // again then marks it read like any other.
-                val visibleIndices = snapshot.visible.mapTo(mutableSetOf()) { it.index }
-                heldUnreadIds.removeAll { id ->
-                    val messageIndex = msgs.indexOfFirst { it.id == id }
-                    messageIndex < 0 || (messageIndex + currentHeaderItemCount) !in visibleIndices
-                }
-                val readIds =
-                    readMessageIndices(
-                        visible = snapshot.visible,
-                        firstVisibleIndex = snapshot.firstVisibleIndex,
-                        headerItemCount = currentHeaderItemCount,
-                        messageCount = msgs.size,
-                        topSlackPx = topSlackPx,
-                        viewportEndOffset = snapshot.viewportEndOffset,
-                    ).mapNotNull { msgs.getOrNull(it) }
-                        // A body still loading (or failed) shows only a short
-                        // placeholder, which fits on screen without having been
-                        // read. It is marked once the body lands and relayouts.
-                        .filter { it.unread && !it.bodyMissing }
-                        .map { it.id }
-                        .filter { it !in heldUnreadIds }
-                        .filter { markedReadIds.add(it) }
-                if (readIds.isNotEmpty()) currentOnMessagesRead(readIds)
-                val atBottom =
-                    listViewedToBottom(
-                        visible = snapshot.visible,
-                        totalItemCount = snapshot.totalItemCount,
-                        viewportEndOffset = snapshot.viewportEndOffset,
-                        bottomSlackPx = bottomSlackPx,
-                    )
-                // Reaching the bottom marks the whole thread read — including
-                // messages on older pages that are not loaded — so it has to
-                // stand down while a hand-unread message is on screen, or it
-                // undoes the action the held set just protected. It resumes as
-                // soon as that message scrolls out of view.
-                // It also waits for placeholder bodies, for the same reason.
-                if (
-                    atBottom &&
-                    heldUnreadIds.isEmpty() &&
-                    msgs.none { it.unread && it.bodyMissing } &&
-                    (!viewedToBottomSent || msgs.any { it.unread })
-                ) {
-                    viewedToBottomSent = true
-                    currentOnViewedToBottom()
+            }.collectLatest { (snapshot, msgs, headerItemCount) ->
+                // A new snapshot cancels the wait below and measures again, so
+                // a message that leaves the view before its time is up drops out.
+                while (true) {
+                    if (msgs.isEmpty()) return@collectLatest
+                    // Wait for the layout of this list; its arrival emits again.
+                    if (!layoutMatchesMessages(snapshot, headerItemCount, msgs.map { it.id })) return@collectLatest
+                    // A held message is released once it is out of view; reading it
+                    // again then marks it read like any other.
+                    val visibleIndices = snapshot.visible.mapTo(mutableSetOf()) { it.index }
+                    heldUnreadIds.removeAll { id ->
+                        val messageIndex = msgs.indexOfFirst { it.id == id }
+                        messageIndex < 0 || (messageIndex + headerItemCount) !in visibleIndices
+                    }
+                    val readableIds =
+                        readMessageIndices(
+                            visible = snapshot.visible,
+                            firstVisibleIndex = snapshot.firstVisibleIndex,
+                            headerItemCount = headerItemCount,
+                            messageCount = msgs.size,
+                            topSlackPx = topSlackPx,
+                            viewportEndOffset = snapshot.viewportEndOffset,
+                        ).mapNotNull { msgs.getOrNull(it) }
+                            // A body still loading (or failed) shows only a short
+                            // placeholder, which fits on screen without having been
+                            // read. It is marked once the body lands and relayouts.
+                            .filter { it.unread && !it.bodyMissing }
+                            .map { it.id }
+                            .filter { it !in heldUnreadIds && it !in markedReadIds }
+                    val atBottom =
+                        listViewedToBottom(
+                            visible = snapshot.visible,
+                            totalItemCount = snapshot.totalItemCount,
+                            viewportEndOffset = snapshot.viewportEndOffset,
+                            bottomSlackPx = bottomSlackPx,
+                        )
+                    // Reaching the bottom marks the whole thread read — including
+                    // messages on older pages that are not loaded — so it has to
+                    // stand down while a hand-unread message is on screen, or it
+                    // undoes the action the held set just protected. It resumes as
+                    // soon as that message scrolls out of view.
+                    // It also waits for placeholder bodies, for the same reason.
+                    val bottomReadable =
+                        atBottom &&
+                            heldUnreadIds.isEmpty() &&
+                            msgs.none { it.unread && it.bodyMissing } &&
+                            (!viewedToBottomSent || msgs.any { it.unread })
+                    // Keyed by the oldest and newest loaded message, so mail
+                    // arriving, or an older page loading, while the view sits at
+                    // the bottom waits out the delay afresh.
+                    val bottomKey = VIEWED_TO_BOTTOM_KEY + msgs.first().id + "\u0000" + msgs.last().id
+                    val now = clock.elapsedNow().inWholeMilliseconds
+                    val due = dwell.update(if (bottomReadable) readableIds + bottomKey else readableIds, now)
+                    val readIds = due.filter { it != bottomKey && markedReadIds.add(it) }
+                    if (readIds.isNotEmpty()) currentOnMessagesRead(readIds)
+                    if (bottomKey in due) {
+                        viewedToBottomSent = true
+                        currentOnViewedToBottom()
+                    }
+                    delay(dwell.nextDueInMs(now) ?: return@collectLatest)
                 }
             }
         }

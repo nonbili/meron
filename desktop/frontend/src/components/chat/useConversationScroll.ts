@@ -287,14 +287,16 @@ export function useConversationScroll(
     [activeThreadId, viewKey],
   )
 
-  const markVisibleRead = useCallback(() => {
+  // The unread messages the reader has read as the view stands now, or null
+  // when nobody is looking at it.
+  const readableMessageIds = useCallback((): string[] | null => {
     const container = scrollRef.current
-    if (!viewActive || !container || !activeThreadId) return
+    if (!viewActive || !container || !activeThreadId) return null
     // Mail arriving in the open thread while the window sits in the background
     // has not been seen yet; the focus listener below catches up on return.
-    if (document.visibilityState === 'hidden' || !document.hasFocus()) return
+    if (document.visibilityState === 'hidden' || !document.hasFocus()) return null
     const hasUnread = messages.some((message) => message.thread_id === activeThreadId && message.unread)
-    if (!hasUnread) return
+    if (!hasUnread) return []
     // A message whose body is still loading (or failed to) shows only a short
     // placeholder, which fits the viewport without having been read. It is
     // marked once the body arrives and resizes the list.
@@ -319,31 +321,37 @@ export function useConversationScroll(
       if (!element || !isVisible(element)) heldUnreadIdsRef.current.delete(id)
     }
 
-    const visibleMessageIds = Array.from(container.querySelectorAll<HTMLElement>('[data-unread="true"]'))
+    return Array.from(container.querySelectorAll<HTMLElement>('[data-unread="true"]'))
       .filter(isRead)
       .map((element) => element.dataset.messageId)
       .filter(
         (id): id is string =>
           !!id && !bodyMissingIds.has(id) && !markingMessageIdsRef.current.has(id) && !heldUnreadIdsRef.current.has(id),
       )
-
-    if (visibleMessageIds.length === 0) return
-    for (const id of visibleMessageIds) {
-      markingMessageIdsRef.current.add(id)
-    }
-    void markMessagesRead(activeThreadId, visibleMessageIds).catch((error) => {
-      for (const id of visibleMessageIds) {
-        markingMessageIdsRef.current.delete(id)
-      }
-      console.error('Failed to mark visible messages read:', error)
-    })
   }, [viewActive, activeThreadId, messages])
+
+  const markRead = useCallback(
+    (ids: string[]) => {
+      if (!activeThreadId) return
+      for (const id of ids) {
+        markingMessageIdsRef.current.add(id)
+      }
+      void markMessagesRead(activeThreadId, ids).catch((error) => {
+        for (const id of ids) {
+          markingMessageIdsRef.current.delete(id)
+        }
+        console.error('Failed to mark visible messages read:', error)
+      })
+    },
+    [activeThreadId],
+  )
 
   const markAsReadAfter = useValue(settings$.markAsReadAfter)
   const maybeMarkRead = useAutoRead(
     viewActive && activeTab === '' && activeThreadId ? JSON.stringify([viewKey, activeThreadId]) : '',
     markAsReadAfter,
-    markVisibleRead,
+    readableMessageIds,
+    markRead,
   )
 
   const handleConversationScroll = useCallback(() => {
@@ -389,18 +397,18 @@ export function useConversationScroll(
   }, [activeThreadId, unreadKey])
 
   // Back in the window: mark what is on screen now, including anything that
-  // arrived while it was in the background.
+  // arrived while it was in the background. Leaving it cancels any message
+  // still waiting out its mark-as-read delay.
   useEffect(() => {
     if (activeTab !== '') return
-    const onFocus = () => maybeMarkRead()
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible') maybeMarkRead()
-    }
-    window.addEventListener('focus', onFocus)
-    document.addEventListener('visibilitychange', onVisibility)
+    const onFocusChange = () => maybeMarkRead()
+    window.addEventListener('focus', onFocusChange)
+    window.addEventListener('blur', onFocusChange)
+    document.addEventListener('visibilitychange', onFocusChange)
     return () => {
-      window.removeEventListener('focus', onFocus)
-      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('focus', onFocusChange)
+      window.removeEventListener('blur', onFocusChange)
+      document.removeEventListener('visibilitychange', onFocusChange)
     }
   }, [activeTab, maybeMarkRead])
 

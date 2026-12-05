@@ -12,53 +12,109 @@ afterEach(() => {
   jest.useRealTimers()
 })
 
-it('opens immediately by default and disables automatic marking for Never', () => {
+// A stand-in view: the ids currently readable, or null when nobody is looking.
+function setup(seconds: number, key = 'thread') {
+  let readable: string[] | null = []
   const mark = mock()
-  const view = renderHook(({ seconds }) => useAutoRead('thread', seconds, mark), {
-    initialProps: { seconds: 0 },
+  const view = renderHook(({ key, seconds }) => useAutoRead(key, seconds, () => readable, mark), {
+    initialProps: { key, seconds },
   })
-  view.result.current()
-  expect(mark).toHaveBeenCalledTimes(1)
+  const set = (ids: string[] | null) => {
+    readable = ids
+  }
+  const show = (ids: string[] | null) => {
+    set(ids)
+    view.result.current()
+  }
+  return { view, mark, show, set }
+}
 
-  view.rerender({ seconds: -1 })
-  view.result.current()
+it('marks at once by default and never for Never', () => {
+  const { view, mark, show } = setup(0)
+  show(['a'])
+  expect(mark).toHaveBeenCalledWith(['a'])
+
+  view.rerender({ key: 'thread', seconds: -1 })
+  show(['b'])
   act(() => jest.advanceTimersByTime(6000))
   expect(mark).toHaveBeenCalledTimes(1)
 })
 
-it('waits the selected time, then checks the current view and respects later scroll events', () => {
-  const initialMark = mock()
-  const currentMark = mock()
-  const view = renderHook(({ mark }) => useAutoRead('thread', 2, mark), {
-    initialProps: { mark: initialMark },
-  })
-  act(() => jest.advanceTimersByTime(1999))
-  view.result.current()
-  expect(initialMark).not.toHaveBeenCalled()
+it('counts the delay from when each message becomes readable, not from opening', () => {
+  const { mark, show } = setup(5)
+  act(() => jest.advanceTimersByTime(10_000))
+  show(['a'])
+  expect(mark).not.toHaveBeenCalled()
 
-  view.rerender({ mark: currentMark })
+  act(() => jest.advanceTimersByTime(3000))
+  show(['a', 'b'])
+  act(() => jest.advanceTimersByTime(2000))
+  expect(mark).toHaveBeenCalledTimes(1)
+  expect(mark).toHaveBeenLastCalledWith(['a'])
+
+  act(() => jest.advanceTimersByTime(3000))
+  expect(mark).toHaveBeenCalledTimes(2)
+  expect(mark).toHaveBeenLastCalledWith(['b'])
+})
+
+it('starts over when a message stops being readable before its time is up', () => {
+  const { mark, show } = setup(5)
+  show(['a'])
+  act(() => jest.advanceTimersByTime(4000))
+  show([])
+  act(() => jest.advanceTimersByTime(1000))
+  show(['a'])
+  act(() => jest.advanceTimersByTime(4999))
+  expect(mark).not.toHaveBeenCalled()
   act(() => jest.advanceTimersByTime(1))
-  expect(initialMark).not.toHaveBeenCalled()
-  expect(currentMark).toHaveBeenCalledTimes(1)
-  view.result.current()
-  expect(currentMark).toHaveBeenCalledTimes(2)
+  expect(mark).toHaveBeenCalledWith(['a'])
+})
+
+it('cancels when the window loses focus', () => {
+  const { mark, show } = setup(2)
+  show(['a'])
+  act(() => jest.advanceTimersByTime(1000))
+  show(null)
+  act(() => jest.advanceTimersByTime(1000))
+  show(['a'])
+  act(() => jest.advanceTimersByTime(1999))
+  expect(mark).not.toHaveBeenCalled()
+  act(() => jest.advanceTimersByTime(1))
+  expect(mark).toHaveBeenCalledWith(['a'])
+})
+
+it('marks messages that became readable together in one batch', () => {
+  const { mark, show } = setup(2)
+  show(['a', 'b', 'c'])
+  act(() => jest.advanceTimersByTime(2000))
+  expect(mark).toHaveBeenCalledTimes(1)
+  expect(mark).toHaveBeenCalledWith(['a', 'b', 'c'])
+})
+
+it('measures the view again when the time is up', () => {
+  const { mark, show, set } = setup(2)
+  show(['a', 'b'])
+  set(['b'])
+  act(() => jest.advanceTimersByTime(2000))
+  expect(mark).toHaveBeenCalledTimes(1)
+  expect(mark).toHaveBeenCalledWith(['b'])
 })
 
 it('cancels pending marks when switching, closing, or unmounting the conversation', () => {
-  const mark = mock()
-  const view = renderHook(({ key }) => useAutoRead(key, 1, mark), {
-    initialProps: { key: 'first' },
-  })
+  const { view, mark, show } = setup(1, 'first')
+  show(['a'])
   act(() => jest.advanceTimersByTime(900))
-  view.rerender({ key: 'second' })
+  view.rerender({ key: 'second', seconds: 1 })
   act(() => jest.advanceTimersByTime(100))
   expect(mark).not.toHaveBeenCalled()
 
-  view.rerender({ key: '' })
+  show(['a'])
+  view.rerender({ key: '', seconds: 1 })
   act(() => jest.advanceTimersByTime(1000))
   expect(mark).not.toHaveBeenCalled()
 
-  view.rerender({ key: 'second' })
+  view.rerender({ key: 'second', seconds: 1 })
+  show(['a'])
   view.unmount()
   act(() => jest.advanceTimersByTime(1000))
   expect(mark).not.toHaveBeenCalled()
