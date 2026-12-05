@@ -767,11 +767,9 @@ func mediaFilePath(key string) (string, error) {
 	if key == "" {
 		return "", errors.New("missing attachment key")
 	}
-	root := mediaDir()
-	// Decrypted mail's attachments live in the secure (tmpfs) dir.
-	if rest, ok := strings.CutPrefix(key, secureMediaPrefix); ok {
-		root, key = secureMediaDir(), rest
-	}
+	// Decrypted mail's attachments live in the secure (tmpfs) dir, avatars
+	// and wallpapers in userMediaDir.
+	root, key := mediaRootForKey(key)
 	// Cleaning a rooted "/"+key strips any "..", then Join confines it to root.
 	src := filepath.Join(root, filepath.Clean("/"+key))
 	if rel, err := filepath.Rel(root, src); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {

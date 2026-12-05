@@ -174,6 +174,9 @@ func (a *App) Startup(ctx context.Context) {
 	if err := prepareSecureMedia(); err != nil {
 		a.logf("startup: secure media dir: %v", err)
 	}
+	if err := migrateUserMedia(); err != nil {
+		a.logf("startup: move avatars and wallpapers out of the cache: %v", err)
+	}
 	if !serverMode {
 		a.startTray()
 	}

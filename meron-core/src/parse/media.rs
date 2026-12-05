@@ -208,7 +208,15 @@ pub(super) fn collect_media_files(
     for entry in entries.flatten() {
         // Reader sessions have no refetchable mailbox source and are reclaimed
         // on close/startup. Ordinary cache eviction must leave them intact.
-        if skip_document_sessions && entry.file_name() == "_eml" {
+        // So must avatars and wallpapers an older desktop wrote here, until it
+        // moves them to its config dir: the user's only copy, and the oldest
+        // files, so the first to go.
+        if skip_document_sessions
+            && matches!(
+                entry.file_name().to_str(),
+                Some("_eml" | "avatars" | "wallpapers")
+            )
+        {
             continue;
         }
         let path = entry.path();

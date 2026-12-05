@@ -12,8 +12,14 @@ const tinyPNGBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42
 
 func setupMediaTestEnv(t *testing.T) {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	// Every root os.UserCacheDir / os.UserConfigDir reads, on every platform,
+	// so no test touches a real Meron profile.
+	base := t.TempDir()
+	t.Setenv("HOME", filepath.Join(base, "home"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(base, "cache"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(base, "config"))
+	t.Setenv("LocalAppData", filepath.Join(base, "cache"))
+	t.Setenv("AppData", filepath.Join(base, "config"))
 	t.Setenv("devserver", "")
 	t.Setenv("frontenddevserverurl", "")
 }
@@ -21,12 +27,18 @@ func setupMediaTestEnv(t *testing.T) {
 func TestResolveMediaPathConfinesKeysToMediaDir(t *testing.T) {
 	setupMediaTestEnv(t)
 
-	root := mediaDir()
-	got, err := resolveMediaPath("avatars/acct/photo.png")
+	got, err := resolveMediaPath("acct/photo.png")
 	if err != nil {
 		t.Fatalf("resolveMediaPath returned error: %v", err)
 	}
-	if want := filepath.Join(root, "avatars", "acct", "photo.png"); got != want {
+	if want := filepath.Join(mediaDir(), "acct", "photo.png"); got != want {
+		t.Fatalf("resolveMediaPath = %q, want %q", got, want)
+	}
+	got, err = resolveMediaPath("avatars/acct/photo.png")
+	if err != nil {
+		t.Fatalf("resolveMediaPath returned error: %v", err)
+	}
+	if want := filepath.Join(userMediaDir(), "avatars", "acct", "photo.png"); got != want {
 		t.Fatalf("resolveMediaPath = %q, want %q", got, want)
 	}
 
@@ -157,7 +169,7 @@ func TestWriteAvatarFileWritesValidatedImageWithSanitizedAccount(t *testing.T) {
 	if !strings.HasPrefix(url, "/media/avatars/acct----one-example-com/") || !strings.HasSuffix(url, ".png") {
 		t.Fatalf("writeAvatarFile url = %q", url)
 	}
-	path := filepath.Join(mediaDir(), strings.TrimPrefix(url, "/media/"))
+	path := filepath.Join(userMediaDir(), strings.TrimPrefix(url, "/media/"))
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("avatar file missing: %v", err)
 	}

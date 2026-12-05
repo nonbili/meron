@@ -11,10 +11,7 @@ import (
 )
 
 func TestDownloadAndSaveAvatar(t *testing.T) {
-	cacheHome := t.TempDir()
-	t.Setenv("XDG_CACHE_HOME", cacheHome)
-	t.Setenv("devserver", "")
-	t.Setenv("frontenddevserverurl", "")
+	setupMediaTestEnv(t)
 
 	// 1x1 transparent PNG
 	pngBytes, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=")
@@ -39,7 +36,7 @@ func TestDownloadAndSaveAvatar(t *testing.T) {
 	}
 
 	// Verify file exists on disk
-	path := filepath.Join(mediaDir(), strings.TrimPrefix(localURL, "/media/"))
+	path := filepath.Join(userMediaDir(), strings.TrimPrefix(localURL, "/media/"))
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("downloaded avatar file missing: %v", err)
 	}
@@ -59,9 +56,7 @@ func TestDownloadAndSaveAvatarIgnoresNonRemote(t *testing.T) {
 }
 
 func TestAccountAddOAuthSavesProviderPhoto(t *testing.T) {
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	t.Setenv("devserver", "")
-	t.Setenv("frontenddevserverurl", "")
+	setupMediaTestEnv(t)
 	photo := []byte("\xff\xd8\xff\xe0photo")
 	for _, provider := range []string{"gmail", "outlook"} {
 		t.Run(provider, func(t *testing.T) {
@@ -83,7 +78,7 @@ func TestAccountAddOAuthSavesProviderPhoto(t *testing.T) {
 			if !strings.HasPrefix(avatar, "/media/avatars/me-example-com/") || !strings.HasSuffix(avatar, ".jpg") {
 				t.Fatalf("connect avatar_url = %q", avatar)
 			}
-			saved, err := os.ReadFile(filepath.Join(mediaDir(), strings.TrimPrefix(avatar, "/media/")))
+			saved, err := os.ReadFile(filepath.Join(userMediaDir(), strings.TrimPrefix(avatar, "/media/")))
 			if err != nil || string(saved) != string(photo) {
 				t.Fatalf("saved photo = %q, %v", saved, err)
 			}

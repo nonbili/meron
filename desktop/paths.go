@@ -5,10 +5,12 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -125,6 +127,97 @@ func mediaDir() string {
 	return filepath.Join(appCacheDir(), "attachments")
 }
 
+// userMediaKinds are the `/media/<kind>/...` images the user picked (account
+// avatars, chat wallpapers). Unlike attachments they can't be fetched again,
+// so they live under userMediaDir, out of the cache that Meron's "Clear cache"
+// or any outside cache cleaner may empty. URLs stay `/media/<kind>/...`.
+var userMediaKinds = []string{"avatars", "wallpapers"}
+
+// userMediaDir holds userMediaKinds, in the config dir next to the DB that
+// points at them (mobile keeps them in <data>/media the same way).
+func userMediaDir() string {
+	return filepath.Join(appConfigDir(), "media")
+}
+
+// mediaRootForKey maps a `/media/<key>` key to the dir it is stored in and the
+// key relative to that dir.
+func mediaRootForKey(key string) (string, string) {
+	if rest, ok := strings.CutPrefix(key, secureMediaPrefix); ok {
+		return secureMediaDir(), rest
+	}
+	if isUserMediaKey(key) {
+		return userMediaDir(), key
+	}
+	return mediaDir(), key
+}
+
+func isUserMediaKey(key string) bool {
+	key = strings.TrimPrefix(filepath.ToSlash(key), "/")
+	for _, kind := range userMediaKinds {
+		if strings.HasPrefix(key, kind+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// migrateUserMedia moves avatars and wallpapers that older versions wrote
+// under the attachment cache into userMediaDir. A file already there is kept.
+func migrateUserMedia() error {
+	for _, kind := range userMediaKinds {
+		src := filepath.Join(mediaDir(), kind)
+		if _, err := os.Lstat(src); os.IsNotExist(err) {
+			continue
+		}
+		if err := moveTree(src, filepath.Join(userMediaDir(), kind)); err != nil {
+			return err
+		}
+		_ = os.RemoveAll(src)
+	}
+	return nil
+}
+
+// moveTree moves regular files under src into the same paths under dst,
+// skipping files dst already has. Symlinks and other special files are left
+// behind (and removed with src by the caller).
+func moveTree(src, dst string) error {
+	return filepath.WalkDir(src, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, rel)
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		if info, err := os.Lstat(target); err == nil {
+			if info.Mode().IsRegular() {
+				return nil
+			}
+			// Not a usable copy: keep the source (the caller only removes
+			// it when every file moved).
+			return fmt.Errorf("%s exists and is not a file", target)
+		}
+		if err := os.Rename(path, target); err == nil {
+			return nil
+		}
+		// Cache and config may be on different filesystems. Write the copy
+		// whole or not at all: a partial file would count as moved, and the
+		// source is removed after.
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return writeFileAtomic(target, data, 0o644, 0o755)
+	})
+}
+
 // storageUsage reports disk used by the clearable attachment cache and by the
 // SQLite DB. They are returned separately so the UI can offer to clear the
 // cache while making clear the DB (the user's mail) is not touched here.
@@ -152,6 +245,11 @@ func (a *App) storageClearCache() (any, error) {
 		// External reader media is the window's working copy, not a refetchable
 		// mailbox cache. Its owner removes it when the reader closes.
 		if entry.Name() == "_eml" {
+			continue
+		}
+		// Avatars and wallpapers an older version left here and that
+		// migrateUserMedia couldn't move yet: the user's only copy.
+		if slices.Contains(userMediaKinds, entry.Name()) {
 			continue
 		}
 		if err := os.RemoveAll(filepath.Join(dir, entry.Name())); err != nil {

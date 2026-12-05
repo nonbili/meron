@@ -28,7 +28,14 @@ func mediaHandler() http.Handler {
 	// keyed `/media/e2ee/<key>`. Route them through the same hardened handler
 	// (CSP, content-type clamp) rooted at that directory.
 	secure := mediaHandlerAt(secureMediaDir())
+	// Avatars and wallpapers the user picked, kept out of the cache.
+	user := mediaHandlerAt(userMediaDir())
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// One migrateUserMedia couldn't move yet is still served from the cache.
+		if key, ok := strings.CutPrefix(r.URL.Path, "/media/"); ok && isUserMediaKey(key) && !onlyInLegacyCache(key) {
+			user.ServeHTTP(w, r)
+			return
+		}
 		if rest, ok := strings.CutPrefix(r.URL.Path, "/media/"+secureMediaPrefix); ok {
 			r.URL.Path = "/media/" + rest
 			secure.ServeHTTP(w, r)
@@ -86,4 +93,20 @@ func mediaContentType(key string) string {
 		}
 	}
 	return "application/octet-stream"
+}
+
+// onlyInLegacyCache reports a user-media key that has no file in userMediaDir
+// but one in the cache, where versions before userMediaDir wrote it.
+func onlyInLegacyCache(key string) bool {
+	if moved, err := http.Dir(userMediaDir()).Open("/" + key); err == nil {
+		moved.Close()
+		return false
+	}
+	file, err := http.Dir(mediaDir()).Open("/" + key)
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	return err == nil && info.Mode().IsRegular()
 }

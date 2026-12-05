@@ -152,7 +152,7 @@ func resolveMediaPath(key string) (string, error) {
 			return "", errors.New("invalid attachment key")
 		}
 	}
-	root := mediaDir()
+	root, key := mediaRootForKey(key)
 	src := filepath.Join(root, filepath.Clean("/"+key))
 	if rel, err := filepath.Rel(root, src); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
 		return "", errors.New("invalid attachment key")
@@ -297,7 +297,7 @@ func (a *App) writeAvatarFile(payload map[string]any) (any, error) {
 		return nil, errors.New("invalid account id")
 	}
 
-	root := filepath.Join(mediaDir(), "avatars", safeAccount)
+	root := filepath.Join(userMediaDir(), "avatars", safeAccount)
 	if err := os.MkdirAll(root, 0755); err != nil {
 		return nil, fmt.Errorf("create avatar dir: %w", err)
 	}
@@ -353,7 +353,7 @@ func (a *App) writeChatWallpaperFile(payload map[string]any) (any, error) {
 		return nil, errors.New("invalid account id")
 	}
 
-	root := filepath.Join(mediaDir(), "wallpapers", safeAccount)
+	root := filepath.Join(userMediaDir(), "wallpapers", safeAccount)
 	if err := os.MkdirAll(root, 0755); err != nil {
 		return nil, fmt.Errorf("create wallpaper dir: %w", err)
 	}
@@ -410,7 +410,7 @@ func (a *App) pruneComposerMedia(payload map[string]any) (any, error) {
 	return map[string]any{"removed": removed}, nil
 }
 
-// downloadAndSaveAvatar downloads a remote image and writes it locally under mediaDir/avatars/<safeAccount>.
+// downloadAndSaveAvatar downloads a remote image and writes it locally under userMediaDir/avatars/<safeAccount>.
 // It returns the local media URL (e.g. "/media/avatars/account-id/uuid.ext"), or the original URL on error.
 func (a *App) downloadAndSaveAvatar(accountID, avatarURL string) string {
 	if avatarURL == "" || strings.HasPrefix(avatarURL, "/media/") {
@@ -444,7 +444,7 @@ func (a *App) downloadAndSaveAvatar(accountID, avatarURL string) string {
 	return avatarURL
 }
 
-// saveAvatar writes image bytes under mediaDir/avatars/<safeAccount> and
+// saveAvatar writes image bytes under userMediaDir/avatars/<safeAccount> and
 // returns the local media URL, or "" on error.
 func (a *App) saveAvatar(accountID string, raw []byte) string {
 	safeAccount := strings.Map(func(r rune) rune {
@@ -474,7 +474,7 @@ func (a *App) saveAvatar(accountID string, raw []byte) string {
 		ext = ".jpg"
 	}
 
-	root := filepath.Join(mediaDir(), "avatars", safeAccount)
+	root := filepath.Join(userMediaDir(), "avatars", safeAccount)
 	if err := os.MkdirAll(root, 0755); err != nil {
 		a.logf("create avatar dir failed: %v", err)
 		return ""
