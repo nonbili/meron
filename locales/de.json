@@ -2154,5 +2154,8 @@
   "sync.warnings.onlyBetween": "„{category}“ wird nur zwischen {devices} synchronisiert.",
   "sync.warnings.onlyOneDevice": "„{category}“ ist nur auf {device} aktiviert.",
   "sync.warnings.pair": "{first} und {second}",
-  "sync.whatToSync": "Auf diesem Gerät zu synchronisieren"
+  "sync.whatToSync": "Auf diesem Gerät zu synchronisieren",
+  "web.chooseFile": "Datei auswählen…",
+  "web.chooseFileMessage": "Dein Browser braucht noch einen Klick, um die Dateiauswahl zu zeigen.",
+  "web.uploadFailed": "Die Datei konnte nicht hochgeladen werden."
 }

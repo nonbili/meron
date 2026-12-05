@@ -2154,5 +2154,8 @@
   "sync.warnings.onlyBetween": "Sadaļa {category} tiek sinhronizēta tikai starp {devices}.",
   "sync.warnings.onlyOneDevice": "Sadaļa {category} ir iespējota tikai ierīcē {device}.",
   "sync.warnings.pair": "{first} un {second}",
-  "sync.whatToSync": "Ko sinhronizēt šajā ierīcē"
+  "sync.whatToSync": "Ko sinhronizēt šajā ierīcē",
+  "web.chooseFile": "Izvēlēties failu…",
+  "web.chooseFileMessage": "Pārlūkam vajag vēl vienu klikšķi, lai parādītu failu izvēli.",
+  "web.uploadFailed": "Failu neizdevās augšupielādēt."
 }

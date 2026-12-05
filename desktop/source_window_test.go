@@ -1,6 +1,7 @@
 package meron
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -247,7 +248,7 @@ func TestReadMessageSourceShowsASmallMessageWhole(t *testing.T) {
 
 func TestSourceCommandRefusesAClosedWindow(t *testing.T) {
 	app := &App{}
-	if _, err := app.sourceCommand("source.get", map[string]any{"session": "source-gone"}); err == nil {
+	if _, err := app.sourceCommand(context.Background(), "source.get", map[string]any{"session": "source-gone"}); err == nil {
 		t.Fatal("expected an error for an unknown session")
 	}
 }

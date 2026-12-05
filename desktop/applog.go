@@ -1,6 +1,7 @@
 package meron
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -118,12 +119,12 @@ func (a *App) recoverInvoke(command string, err *error) {
 
 // logExport writes the redacted log tail to a user-chosen path via a native
 // save dialog, with a disclosure header matching the mobile share flow.
-func (a *App) logExport() (any, error) {
+func (a *App) logExport(ctx context.Context) (any, error) {
 	tail, err := appLogTail()
 	if err != nil {
 		return nil, err
 	}
-	dest, err := saveFileDialog(a.ctx, wailsRuntime.SaveDialogOptions{
+	dest, err := saveFileDialog(ctx, wailsRuntime.SaveDialogOptions{
 		Title:                "Export log",
 		DefaultFilename:      "meron-log.txt",
 		CanCreateDirectories: true,

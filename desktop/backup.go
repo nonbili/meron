@@ -1,6 +1,7 @@
 package meron
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -22,7 +23,7 @@ func backupFilename(now time.Time) string {
 //
 // `include_secrets` requires a passphrase; the core refuses the combination
 // otherwise, so no plaintext file can ever carry a password.
-func (a *App) exportBackup(payload map[string]any) (any, error) {
+func (a *App) exportBackup(ctx context.Context, payload map[string]any) (any, error) {
 	// Validated before the engine check so the guard holds even with no sidecar:
 	// a plaintext file carrying passwords must be unreachable by every path.
 	includeSecrets, _ := payload["include_secrets"].(bool)
@@ -53,7 +54,7 @@ func (a *App) exportBackup(payload map[string]any) (any, error) {
 		return nil, errors.New("nothing to back up")
 	}
 
-	dest, err := saveFileDialog(a.ctx, wailsRuntime.SaveDialogOptions{
+	dest, err := saveFileDialog(ctx, wailsRuntime.SaveDialogOptions{
 		Title:                "Export backup",
 		DefaultFilename:      backupFilename(time.Now()),
 		CanCreateDirectories: true,
@@ -81,7 +82,7 @@ func (a *App) exportBackup(payload map[string]any) (any, error) {
 // call comes back `needsPassphrase` along with the chosen `path`. The frontend
 // prompts and calls again with that path, which skips the file dialog rather
 // than making the user pick the same file twice.
-func (a *App) importBackup(payload map[string]any) (any, error) {
+func (a *App) importBackup(ctx context.Context, payload map[string]any) (any, error) {
 	if a.sidecar == nil || !a.sidecar.Started() {
 		return nil, a.engineUnavailable()
 	}
@@ -89,7 +90,7 @@ func (a *App) importBackup(payload map[string]any) (any, error) {
 
 	src, _ := payload["path"].(string)
 	if src == "" {
-		chosen, err := openFileDialog(a.ctx, wailsRuntime.OpenDialogOptions{
+		chosen, err := openFileDialog(ctx, wailsRuntime.OpenDialogOptions{
 			Title: "Restore backup",
 			Filters: []wailsRuntime.FileFilter{
 				{DisplayName: "Meron backup (*.json)", Pattern: "*.json"},

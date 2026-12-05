@@ -1,6 +1,7 @@
 package meron
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -88,7 +89,7 @@ func (a *App) feedRename(payload map[string]any) (any, error) {
 
 // exportOpml asks the sidecar for an OPML document of one RSS account's feeds,
 // then writes it to a user-chosen path via a native save dialog.
-func (a *App) exportOpml(payload map[string]any) (any, error) {
+func (a *App) exportOpml(ctx context.Context, payload map[string]any) (any, error) {
 	if a.sidecar == nil || !a.sidecar.Started() {
 		return nil, a.engineUnavailable()
 	}
@@ -106,7 +107,7 @@ func (a *App) exportOpml(payload map[string]any) (any, error) {
 		return nil, errors.New("no feeds to export")
 	}
 
-	dest, err := saveFileDialog(a.ctx, wailsRuntime.SaveDialogOptions{
+	dest, err := saveFileDialog(ctx, wailsRuntime.SaveDialogOptions{
 		Title:                "Export feeds",
 		DefaultFilename:      "meron-feeds.opml",
 		CanCreateDirectories: true,
@@ -130,7 +131,7 @@ func (a *App) exportOpml(payload map[string]any) (any, error) {
 // importOpml reads a user-chosen OPML file via a native open dialog and hands its
 // contents to the sidecar, which adds the feeds to the given RSS account. Returns
 // the number of feeds added.
-func (a *App) importOpml(payload map[string]any) (any, error) {
+func (a *App) importOpml(ctx context.Context, payload map[string]any) (any, error) {
 	if a.sidecar == nil || !a.sidecar.Started() {
 		return nil, a.engineUnavailable()
 	}
@@ -138,7 +139,7 @@ func (a *App) importOpml(payload map[string]any) (any, error) {
 	if account == "" {
 		return nil, errors.New("account id required")
 	}
-	src, err := openFileDialog(a.ctx, wailsRuntime.OpenDialogOptions{
+	src, err := openFileDialog(ctx, wailsRuntime.OpenDialogOptions{
 		Title: "Import feeds",
 		Filters: []wailsRuntime.FileFilter{
 			{DisplayName: "OPML files (*.opml, *.xml)", Pattern: "*.opml;*.xml"},

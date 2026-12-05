@@ -177,7 +177,9 @@ func (a *App) Startup(ctx context.Context) {
 	if err := migrateUserMedia(); err != nil {
 		a.logf("startup: move avatars and wallpapers out of the cache: %v", err)
 	}
-	if !serverMode {
+	if serverMode {
+		webTransfers.cleanStaleTransfers()
+	} else {
 		a.startTray()
 	}
 	// Resolve any persisted macOS App Store security-scoped sync folder
@@ -313,10 +315,25 @@ var quietCommands = map[string]bool{
 // slowInvoke is how long a quiet command may take before it is logged anyway.
 const slowInvoke = time.Second
 
-func (a *App) Invoke(command string, payload map[string]any) (result any, err error) {
+func (a *App) Invoke(command string, payload map[string]any) (any, error) {
+	return a.InvokeContext(a.ctx, command, payload)
+}
+
+// InvokeContext runs a command. In the web version its context ties the
+// files the command saves, and the files it asks for, to the browser tab that
+// called it (webtransfer.go). The desktop app's dialogs belong to the app.
+func (a *App) InvokeContext(ctx context.Context, command string, payload map[string]any) (result any, err error) {
 	start := time.Now()
+	if serverMode {
+		var end func(error)
+		ctx, end = webTransfers.callStarted(ctx)
+		// Registered before recoverInvoke, so it sees the error of a panic.
+		defer func() { end(err) }()
+	} else {
+		ctx = a.ctx
+	}
 	defer a.recoverInvoke(command, &err)
-	result, err = a.invoke(command, payload)
+	result, err = a.invoke(ctx, command, payload)
 	if err == nil && windowMailMutations[command] && a.hasThreadWindows() {
 		wailsRuntime.EventsEmit(a.ctx, "mail.windowChanged", windowMailChangeDetail(payload))
 	}
@@ -340,7 +357,7 @@ func (a *App) Invoke(command string, payload map[string]any) (result any, err er
 	return result, err
 }
 
-func (a *App) invoke(command string, payload map[string]any) (any, error) {
+func (a *App) invoke(ctx context.Context, command string, payload map[string]any) (any, error) {
 	if payload == nil {
 		payload = map[string]any{}
 	}
@@ -358,17 +375,17 @@ func (a *App) invoke(command string, payload map[string]any) (any, error) {
 	case "system.appearance":
 		return a.systemAppearance()
 	case "system.pickImageFile":
-		return a.pickImageFile(payload)
+		return a.pickImageFile(ctx, payload)
 	case "system.pickFiles":
-		return a.pickFiles(payload, false, true)
+		return a.pickFiles(ctx, payload, false, true)
 	case "system.pickImageFiles":
-		return a.pickFiles(payload, true, true)
+		return a.pickFiles(ctx, payload, true, true)
 	case "system.readDroppedFiles":
 		return a.readDroppedFilesCommand(payload)
 	case "eml.open", "eml.get", "eml.close", "eml.saveAttachment":
-		return a.emlCommand(command, payload)
+		return a.emlCommand(ctx, command, payload)
 	case "source.open", "source.get", "source.save", "source.close":
-		return a.sourceCommand(command, payload)
+		return a.sourceCommand(ctx, command, payload)
 	case "composer.isOpen", "composer.setMainDrafts", "composer.claimDraft", "composer.closeResponded", "composer.discardDraft", "composer.getDraft", "composer.setDraft", "composer.focusDraft", "composer.closeWindow":
 		return a.composeWindowCommand(command, payload)
 	case "threadWindow.updateComposer", "threadWindow.activateComposer", "threadWindow.abortComposer", "threadWindow.setReady", "threadWindow.isReady", "threadWindow.open", "threadWindow.get", "threadWindow.sessions", "threadWindow.setSetting", "threadWindow.setRemoteSender", "threadWindow.close", "threadWindow.closeResponded", "threadWindow.setDrafts", "threadWindow.reserveDraft", "threadWindow.drafts", "threadWindow.focusDraft", "threadWindow.openDraft", "threadWindow.openCorrespondent", "threadWindow.openContact", "threadWindow.beginClose", "threadWindow.cancelClose", "threadWindow.discardDraft":
@@ -461,7 +478,7 @@ func (a *App) invoke(command string, payload map[string]any) (any, error) {
 	case "log.read":
 		return a.logRead()
 	case "log.export":
-		return a.logExport()
+		return a.logExport(ctx)
 	case "storage.usage":
 		return a.storageUsage()
 	case "storage.clearCache":
@@ -487,9 +504,9 @@ func (a *App) invoke(command string, payload map[string]any) (any, error) {
 	case "account.localStats":
 		return a.accountLocalStats()
 	case "account.localBackup":
-		return a.accountLocalBackup(payload)
+		return a.accountLocalBackup(ctx, payload)
 	case "account.localRestore":
-		return a.accountLocalRestore(payload)
+		return a.accountLocalRestore(ctx, payload)
 	case "rss.addFeed":
 		return a.feedAdd(payload)
 	case "rss.removeFeed":
@@ -499,9 +516,9 @@ func (a *App) invoke(command string, payload map[string]any) (any, error) {
 	case "rss.renameFeed":
 		return a.feedRename(payload)
 	case "rss.exportOpml":
-		return a.exportOpml(payload)
+		return a.exportOpml(ctx, payload)
 	case "rss.importOpml":
-		return a.importOpml(payload)
+		return a.importOpml(ctx, payload)
 	case "tasks.lists", "tasks.listCreate", "tasks.listRename", "tasks.listDelete",
 		"tasks.listReorder", "tasks.items", "tasks.create", "tasks.update",
 		"tasks.setDone", "tasks.delete", "tasks.reorder", "tasks.clearCompleted",
@@ -512,13 +529,13 @@ func (a *App) invoke(command string, payload map[string]any) (any, error) {
 		"invite.addToCalendar":
 		return a.calendarInvoke(command, payload)
 	case "calendar.previewImport", "calendar.importIcs":
-		return a.importCalendarFile(command, payload)
+		return a.importCalendarFile(ctx, command, payload)
 	case "calendar.exportIcs":
-		return a.exportCalendarFile(payload)
+		return a.exportCalendarFile(ctx, payload)
 	case "backup.export":
-		return a.exportBackup(payload)
+		return a.exportBackup(ctx, payload)
 	case "backup.import":
-		return a.importBackup(payload)
+		return a.importBackup(ctx, payload)
 	case "account.remove":
 		return a.accountRemove(payload)
 	case "account.setImages":
@@ -650,11 +667,11 @@ func (a *App) invoke(command string, payload map[string]any) (any, error) {
 	case "mail.dragAttachment":
 		return dragAttachment(payload)
 	case "mail.saveAttachment":
-		return a.saveAttachment(payload)
+		return a.saveAttachment(ctx, payload)
 	case "mail.cacheRemoteImage":
 		return a.cacheRemoteImage(payload)
 	case "mail.openAttachment":
-		return a.openAttachment(payload)
+		return a.openAttachment(ctx, payload)
 	case "mail.print":
 		html, _ := payload["html"].(string)
 		printed, fallback, err := printNativeMail(html)
@@ -663,9 +680,9 @@ func (a *App) invoke(command string, payload map[string]any) (any, error) {
 		}
 		return printed, err
 	case "mail.saveEml":
-		return a.saveMessageEml(payload)
+		return a.saveMessageEml(ctx, payload)
 	case "mail.exportEml":
-		return a.exportEml(payload)
+		return a.exportEml(ctx, payload)
 	case "mail.exportEmlCancel":
 		a.cancelEmlExport()
 		return map[string]any{"ok": true}, nil
@@ -678,7 +695,7 @@ func (a *App) invoke(command string, payload map[string]any) (any, error) {
 	case "composer.writeMediaFile":
 		return a.writeMediaFile(payload)
 	case "composer.openAttachment":
-		return a.openComposerAttachment(payload)
+		return a.openComposerAttachment(ctx, payload)
 	case "avatar.resolve":
 		return a.sidecar.Call("avatar.resolve", payload)
 	case "account.writeAvatarFile":
@@ -696,7 +713,7 @@ func (a *App) invoke(command string, payload map[string]any) (any, error) {
 		// payloads (passphrases, key files) are never logged (Invoke logs
 		// only the command name).
 		if strings.HasPrefix(command, "pgp.") {
-			return a.pgpInvoke(command, payload)
+			return a.pgpInvoke(ctx, command, payload)
 		}
 		// Synced calendar accounts; the password in caldav.add and
 		// caldav.setPassword is never logged (Invoke logs only the name).
@@ -713,13 +730,13 @@ func (a *App) invoke(command string, payload map[string]any) (any, error) {
 	}
 }
 
-func (a *App) pgpInvoke(command string, payload map[string]any) (any, error) {
+func (a *App) pgpInvoke(ctx context.Context, command string, payload map[string]any) (any, error) {
 	if a.sidecar == nil || !a.sidecar.Started() {
 		return nil, a.engineUnavailable()
 	}
 	switch command {
 	case "pgp.account.exportPublic", "pgp.account.exportSecret":
-		return a.pgpExport(command, payload)
+		return a.pgpExport(ctx, command, payload)
 	}
 	return a.sidecar.Call(command, payload)
 }
@@ -727,7 +744,7 @@ func (a *App) pgpInvoke(command string, payload map[string]any) (any, error) {
 // pgpExport writes an exported key straight to a file the user picks, owner
 // readable only, so even a passphrase-protected secret key never passes
 // through the webview.
-func (a *App) pgpExport(command string, payload map[string]any) (any, error) {
+func (a *App) pgpExport(ctx context.Context, command string, payload map[string]any) (any, error) {
 	res, err := a.sidecar.Call(command, payload)
 	if err != nil {
 		return nil, err
@@ -745,7 +762,7 @@ func (a *App) pgpExport(command string, payload map[string]any) (any, error) {
 			name = "secret-key.asc"
 		}
 	}
-	dest, err := saveFileDialog(a.ctx, wailsRuntime.SaveDialogOptions{
+	dest, err := saveFileDialog(ctx, wailsRuntime.SaveDialogOptions{
 		Title:                "Export key",
 		DefaultFilename:      filepath.Base(name),
 		CanCreateDirectories: true,

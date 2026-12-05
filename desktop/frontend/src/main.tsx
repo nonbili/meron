@@ -13,9 +13,12 @@ import { windowChromeReady } from './lib/windowChrome'
 import { invoke } from './lib/bridge'
 import { usesNativeScrollbars } from './lib/nativeScrollbars'
 import './index.css'
-import { installDesktopRuntime } from './lib/wails'
+import { installDesktopRuntime, isServedToWebBrowser } from './lib/wails'
 
 installDesktopRuntime()
+void isServedToWebBrowser().then(async (web) => {
+  if (web) (await import('./lib/webTransfer')).installWebTransfer()
+})
 
 document.documentElement.classList.toggle('native-scrollbars', usesNativeScrollbars(navigator.userAgent))
 

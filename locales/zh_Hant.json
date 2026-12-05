@@ -2154,5 +2154,8 @@
   "sync.warnings.onlyBetween": "「{category}」只會在 {devices} 之間同步。",
   "sync.warnings.onlyOneDevice": "「{category}」只在 {device} 上啟用。",
   "sync.warnings.pair": "{first} 與 {second}",
-  "sync.whatToSync": "此裝置要同步的項目"
+  "sync.whatToSync": "此裝置要同步的項目",
+  "web.chooseFile": "選擇檔案…",
+  "web.chooseFileMessage": "瀏覽器需要再點一下才能顯示檔案選擇器。",
+  "web.uploadFailed": "無法上傳檔案。"
 }

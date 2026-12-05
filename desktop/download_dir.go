@@ -2,6 +2,7 @@ package meron
 
 import (
 	"bufio"
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,17 +18,17 @@ import (
 // last good folder. The portal (Flatpak) is left alone: it remembers its own
 // last folder, and the paths it returns are document-portal paths that are no
 // use as a starting folder.
-func (a *App) saveDownloadDialog(options wailsRuntime.SaveDialogOptions) (string, error) {
+func (a *App) saveDownloadDialog(ctx context.Context, options wailsRuntime.SaveDialogOptions) (string, error) {
 	if !useFileChooserPortal() && options.DefaultDirectory == "" {
 		options.DefaultDirectory = a.downloadDialogDir()
 	}
-	return saveFileDialog(a.ctx, options)
+	return saveFileDialog(ctx, options)
 }
 
 // rememberSavedFile records the folder of a file saveDownloadDialog chose,
 // once it has been written.
 func (a *App) rememberSavedFile(dest string) {
-	if dest != "" && !useFileChooserPortal() {
+	if dest != "" && !useFileChooserPortal() && !serverMode {
 		a.rememberDownloadDir(filepath.Dir(dest))
 	}
 }

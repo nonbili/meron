@@ -3,6 +3,7 @@
 package meron
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,8 +30,8 @@ func TestStandaloneEmlReaderIntegration(t *testing.T) {
 	if _, err := app.openEml(path); err != nil {
 		t.Fatal(err)
 	}
-	defer app.emlCommand("eml.close", map[string]any{"session": token})
-	data, err := app.emlCommand("eml.get", map[string]any{"session": token})
+	defer app.emlCommand(context.Background(), "eml.close", map[string]any{"session": token})
+	data, err := app.emlCommand(context.Background(), "eml.get", map[string]any{"session": token})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +53,7 @@ func TestStandaloneEmlReaderIntegration(t *testing.T) {
 	if len(accounts["accounts"].([]any)) != 0 {
 		t.Fatal("reading an EML created an account")
 	}
-	if _, err := app.emlCommand("eml.close", map[string]any{"session": token}); err != nil {
+	if _, err := app.emlCommand(context.Background(), "eml.close", map[string]any{"session": token}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(mediaDir(), "_eml", token)); !os.IsNotExist(err) {
