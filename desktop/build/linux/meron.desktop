@@ -9,5 +9,5 @@ Terminal=false
 Categories=Network;Email;Feed;
 MimeType=x-scheme-handler/mailto;message/rfc822;
 StartupNotify=true
-StartupWMClass=meron
+StartupWMClass=jp.nonbili.meron.standalone
 Keywords=Email;Mail;Feed;RSS;

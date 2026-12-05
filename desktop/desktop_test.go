@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 func TestDesktopEntry(t *testing.T) {
@@ -127,5 +129,43 @@ func TestDesktopLaunchTarget(t *testing.T) {
 				t.Errorf("desktopLaunchTarget = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestLinuxOptionsKeepEditionsApart(t *testing.T) {
+	// A dev launch keeps the derived names; this is about release builds.
+	for _, key := range []string{"FRONTEND_DEVSERVER_URL", "devserver", "frontenddevserverurl"} {
+		t.Setenv(key, "")
+	}
+	env := func(key, value string) func(string) string {
+		return func(k string) string {
+			if k == key {
+				return value
+			}
+			return ""
+		}
+	}
+	inSandbox := func(string) bool { return true }
+	onHost := func(string) bool { return false }
+	standalone := linuxOptions(env("", ""), onHost)
+	flatpak := linuxOptions(env("FLATPAK_ID", "jp.nonbili.meron"), inSandbox)
+	snap := linuxOptions(env("SNAP_NAME", "meron"), onHost)
+	if standalone.ApplicationID != desktopProgramName || standalone.ProgramName != desktopProgramName {
+		t.Errorf("standalone options = %+v, want %q for both", standalone, desktopProgramName)
+	}
+	if flatpak.ApplicationID != "jp.nonbili.meron" || flatpak.ProgramName != "jp.nonbili.meron" {
+		t.Errorf("flatpak options = %+v, want the Flatpak id for both", flatpak)
+	}
+	if snap.ApplicationID != snapProgramName || snap.ProgramName != snapProgramName {
+		t.Errorf("snap options = %+v, want %q for both", snap, snapProgramName)
+	}
+	// Variables leaked from another app's sandbox leave the standalone id.
+	for name, options := range map[string]application.LinuxOptions{
+		"FLATPAK_ID": linuxOptions(env("FLATPAK_ID", "org.gnome.Ptyxis"), onHost),
+		"SNAP_NAME":  linuxOptions(env("SNAP_NAME", "code"), onHost),
+	} {
+		if options.ApplicationID != desktopProgramName {
+			t.Errorf("with a foreign %s, options = %+v, want %q", name, options, desktopProgramName)
+		}
 	}
 }

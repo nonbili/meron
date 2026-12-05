@@ -342,7 +342,11 @@ jobs:
           set -euo pipefail
           mkdir -p snap/local
           cp desktop/build/bin/meron snap/local/meron
-          cp desktop/build/linux/meron.desktop snap/local/meron.desktop
+          # The snap's windows announce snapProgramName (desktop/desktop.go),
+          # apart from the standalone build's.
+          sed 's/^StartupWMClass=.*/StartupWMClass=jp.nonbili.meron.snap/' \
+            desktop/build/linux/meron.desktop > snap/local/meron.desktop
+          grep -qx 'StartupWMClass=jp.nonbili.meron.snap' snap/local/meron.desktop
           cp desktop/build/appicon_512.png snap/local/meron.png
 
       - name: package linux snap
