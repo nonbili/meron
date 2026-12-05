@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/wailsapp/wails/v3/pkg/application"
 	wailsRuntime "meron/internal/desktopruntime"
 )
 
@@ -119,17 +120,44 @@ func writeIfChanged(path string, data []byte) {
 
 // desktopProgramName is the name the windows announce themselves under (the
 // Wayland app_id and the X11 WM_CLASS), and so what StartupWMClass has to say
-// for the shell to tie a window to the launcher. GTK would otherwise take it
-// from argv[0], which inside an AppImage is the image's file name.
-const desktopProgramName = "meron"
+// for the shell to tie a window to the launcher. GTK 4 takes the Wayland app_id
+// from the GtkApplication id, which Wails would otherwise derive from the app
+// name ("org.wails.Meron"), and X11 takes WM_CLASS from the program name, which
+// GTK would otherwise take from argv[0] (inside an AppImage, the image's file
+// name). Both are set to this, so it has to be a valid GApplication id.
+//
+// It is not the Flathub id: a launcher named after a window's id wins over
+// StartupWMClass in docks such as Waybar's, and GNOME checks StartupWMClass
+// before the sandbox, so with one id for both editions installed side by side
+// each edition's windows could land on the other's launcher.
+const desktopProgramName = "jp.nonbili.meron.standalone"
 
-// linuxProgramName is desktopProgramName for release builds. Dev launches keep
-// the name GTK derives, so they stay apart from an installed copy in the dock.
-func linuxProgramName() string {
+// snapProgramName is desktopProgramName for the snap, whose launcher the
+// release workflow gives this StartupWMClass, keeping it apart from the
+// standalone launcher in the same way.
+const snapProgramName = "jp.nonbili.meron.snap"
+
+// linuxOptions names the app for release builds: inside Flatpak after the
+// Flatpak id, which its exported launcher is named after, inside the snap
+// snapProgramName, and elsewhere desktopProgramName. Dev launches keep the
+// names Wails and GTK derive, so they stay apart from an installed copy in the
+// dock.
+//
+// A sandbox's variables leak into what is started from a shell inside another
+// app's sandbox, so they only count when they are Meron's own: SNAP_NAME has to
+// be this snap's name, and FLATPAK_ID needs /.flatpak-info, which only exists
+// within a Flatpak sandbox.
+func linuxOptions(getenv func(string) string, exists func(string) bool) application.LinuxOptions {
 	if isWailsDevLaunch() {
-		return ""
+		return application.LinuxOptions{}
 	}
-	return desktopProgramName
+	id := desktopProgramName
+	if flatpak := getenv("FLATPAK_ID"); flatpak != "" && exists("/.flatpak-info") {
+		id = flatpak
+	} else if getenv("SNAP_NAME") == "meron" {
+		id = snapProgramName
+	}
+	return application.LinuxOptions{ApplicationID: id, ProgramName: id}
 }
 
 // desktopLaunchTarget returns the path the launcher should execute. That is
