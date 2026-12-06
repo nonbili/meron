@@ -60,6 +60,7 @@ object MobileCommand {
     const val AllocateIdentity = "mail.allocateIdentity"
     const val ThreadRead = "mail.threadRead"
     const val AttachmentRead = "mail.attachmentRead"
+    const val MessageSource = "mail.messageSource"
     const val AvatarResolve = "avatar.resolve"
     const val ChangelogFetch = "changelog.fetch"
     const val SearchParse = "search.parse"

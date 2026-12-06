@@ -138,6 +138,8 @@ class MobileMailCommandClient(
 
     suspend fun readAttachment(params: AttachmentReadParams): String = core.invoke(MobileCommand.AttachmentRead, params.toJson())
 
+    suspend fun messageSource(params: MessageSourceParams): String = core.invoke(MobileCommand.MessageSource, params.toJson())
+
     suspend fun fetchChangelog(): String = core.invoke(MobileCommand.ChangelogFetch)
 
     suspend fun parseSearch(query: String): String = core.invoke(MobileCommand.SearchParse, jsonObject("query" to query.jsonString()))

@@ -575,6 +575,22 @@ data class MarkStarredParams(
         )
 }
 
+/** `mail.messageSource`: one message's original, as a summary or with [raw] its whole bytes. */
+data class MessageSourceParams(
+    val threadId: String,
+    val messageId: String,
+    val folderId: String? = null,
+    val raw: Boolean = false,
+) {
+    fun toJson(): String =
+        jsonObject(
+            "thread_id" to threadId.jsonString(),
+            "message_ids" to listOf(messageId).jsonStringArray(),
+            "folder" to folderId?.takeIf { it.isNotBlank() }?.jsonString(),
+            "raw" to raw.toString(),
+        )
+}
+
 data class SetTagsParams(
     val threadId: String,
     val add: List<String> = emptyList(),

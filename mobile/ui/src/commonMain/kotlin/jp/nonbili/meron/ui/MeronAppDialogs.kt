@@ -162,6 +162,16 @@ internal fun MeronAppDialogs(
             )
         }
 
+        messageSourceView?.let { view ->
+            MessageSourceDialog(
+                view = view,
+                onDismiss = { messageSourceView = null },
+                onRetry = ::loadMessageSource,
+                onCopy = ::copyMessageSource,
+                onSave = ::saveMessageSource,
+            )
+        }
+
         imagePreview?.let { preview ->
             ImagePreviewDialog(
                 preview = preview,

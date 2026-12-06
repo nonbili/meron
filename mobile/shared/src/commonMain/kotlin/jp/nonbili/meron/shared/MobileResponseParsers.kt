@@ -943,6 +943,76 @@ fun parseNewerSchemaResponse(responseJson: String): NewerSchema? {
     return NewerSchema(found, supported)
 }
 
+/** One header of a message's "Show original" summary, decoded for reading. */
+data class MessageSourceHeader(
+    val name: String,
+    val value: String,
+)
+
+/** An SPF, DKIM or DMARC verdict copied from the message's Authentication-Results. */
+data class MessageAuthResult(
+    val method: String,
+    val result: String,
+    val domain: String = "",
+)
+
+/** A message's original source as `mail.messageSource` answers: at most the core's display limit of it. */
+data class MessageSource(
+    /** The whole message's size in bytes. */
+    val size: Long,
+    val source: String,
+    val truncated: Boolean,
+    /** How many of the message's bytes [source] holds. */
+    val shown: Long,
+    /** Some bytes aren't UTF-8 and show as U+FFFD: the text isn't the original. */
+    val lossy: Boolean,
+    val headers: List<MessageSourceHeader>,
+    val auth: List<MessageAuthResult>,
+    /** Who wrote [auth], by its own account: normally the receiving server. */
+    val authServer: String,
+)
+
+/**
+ * The summary a `mail.messageSource` answer gives. Read by top-level property
+ * only: the source is arbitrary text that may itself spell out JSON keys.
+ */
+fun parseMessageSourceResponse(responseJson: String): MessageSource {
+    val body = responseJson.ruleResponseBody().topLevelJsonProperties()
+
+    fun objects(name: String): List<Map<String, String>> =
+        body[name]
+            ?.takeIf { it.startsWith("[") }
+            ?.jsonArrayElements()
+            ?.map { it.topLevelJsonProperties() }
+            .orEmpty()
+    return MessageSource(
+        size = body.jsonLong("size") ?: 0,
+        source = body.jsonString("source").orEmpty(),
+        truncated = body.jsonBoolean("truncated") == true,
+        shown = body.jsonLong("shown") ?: 0,
+        lossy = body.jsonBoolean("lossy") == true,
+        headers =
+            objects("headers").mapNotNull { header ->
+                val name = header.jsonString("name") ?: return@mapNotNull null
+                MessageSourceHeader(name, header.jsonString("value").orEmpty())
+            },
+        auth =
+            objects("auth").mapNotNull { verdict ->
+                val method = verdict.jsonString("method") ?: return@mapNotNull null
+                MessageAuthResult(method, verdict.jsonString("result").orEmpty(), verdict.jsonString("domain").orEmpty())
+            },
+        authServer = body.jsonString("authServer").orEmpty(),
+    )
+}
+
+/** The whole message, base64, that a `mail.messageSource` answer with `raw` gives. */
+fun parseMessageRawResponse(responseJson: String): String =
+    responseJson
+        .ruleResponseBody()
+        .topLevelJsonProperties()
+        .jsonString("data")
+        .orEmpty()
+
 /** JNI returns a protocol envelope; tests and other callers may pass the result directly. */
 private fun String.ruleResponseBody(): String =
     jsonObjectEntries()

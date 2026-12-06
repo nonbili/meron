@@ -668,4 +668,7 @@ internal class MeronMobileState(
     var storageClearConfirming by mutableStateOf(false)
     var imagePreview by mutableStateOf<ImagePreview?>(null)
     var pendingAttachmentSave by mutableStateOf<MessageAttachment?>(null)
+
+    // "Show original": the message whose source is open, null when closed.
+    var messageSourceView by mutableStateOf<MessageSourceView?>(null)
 }

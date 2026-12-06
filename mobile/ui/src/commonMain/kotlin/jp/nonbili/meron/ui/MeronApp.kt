@@ -285,6 +285,7 @@ private fun MeronMobileScreenContent(
         val contactsState = rememberContactsScreenState(core)
         androidx.compose.runtime.CompositionLocalProvider(
             LocalCryptoState provides state,
+            LocalShowMessageSource provides ::showMessageSource,
             LocalOpenContact provides { contact: ContactSuggestion ->
                 contactToOpen = contact
                 flushQuickReplyAutosave()
