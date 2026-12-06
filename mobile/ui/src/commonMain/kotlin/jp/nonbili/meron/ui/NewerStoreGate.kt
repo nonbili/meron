@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -100,7 +99,7 @@ fun NewerStoreGate(
                     }
 
                     StoreGate.BackedUp -> {
-                        AlertDialog(
+                        MeronAlertDialog(
                             onDismissRequest = { gate = StoreGate.Open },
                             title = { Text(tr("store.newer.backedUpHere")) },
                             confirmButton = {
@@ -126,7 +125,7 @@ fun NewerStoreGate(
     }
 }
 
-/** The app's theme and language, read from the stored preferences. */
+/** The app's theme, language and text size, read from the stored preferences. */
 @Composable
 private fun GateSurface(
     prefs: AppPreferences,
@@ -135,13 +134,14 @@ private fun GateSurface(
 ) {
     val systemDark = isSystemInDarkTheme()
     val theme = remember(prefs, systemDark) { loadThemeChoice(prefs, loadCustomThemes(prefs)).resolve(systemDark) }
+    val appFontScale = remember(prefs) { loadAppFontScale(prefs) }
     val language =
         remember(prefs, locale) {
             resolveAppLanguageTag(locale.systemLanguageTag(), loadAppLanguageTag(prefs))
                 .ifBlank { resolveDeviceLanguageTag(locale.deviceLanguageTag()) }
         }
     CompositionLocalProvider(LocalAppLocale provides language) {
-        MeronTheme(appearanceMode = theme) {
+        MeronTheme(appearanceMode = theme, appFontScale = appFontScale) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 Box(contentAlignment = Alignment.Center) { content() }
             }
@@ -179,7 +179,7 @@ private fun NewerStoreDialog(
             busy = null
         }
     }
-    AlertDialog(
+    MeronAlertDialog(
         // Nothing loads until the user chooses, so it can't be dismissed.
         onDismissRequest = {},
         modifier = Modifier.semantics { testTag = "newer-store-dialog" },

@@ -494,6 +494,7 @@ internal class MeronMobileState(
     var swipeStartToEndAction by mutableStateOf(loadSwipeAction(prefs, SWIPE_START_TO_END_PREF))
     var swipeEndToStartAction by mutableStateOf(loadSwipeAction(prefs, SWIPE_END_TO_START_PREF))
     var conversationToolbar by mutableStateOf(loadConversationToolbar(prefs))
+    var appFontScale by mutableStateOf(loadAppFontScale(prefs))
     var messageFontScale by mutableStateOf(loadMessageFontScale(prefs))
     var kanbanColumnWidth by mutableStateOf(
         loadAppInt(prefs, KANBAN_COLUMN_WIDTH_PREF, KANBAN_COLUMN_DEFAULT_WIDTH)

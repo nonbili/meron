@@ -31,7 +31,6 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -189,7 +188,7 @@ internal fun SettingsAccountDetailPage(
             LaunchedEffect(Unit) { readOrKeep(Unit) { deviceSync.refreshDetails() } }
         }
         val devices = deviceSync.devices.count { !it.thisDevice && !it.pending }
-        AlertDialog(
+        MeronAlertDialog(
             onDismissRequest = { confirmRemove = false },
             title = { Text(tr(if (inSync) "sync.removeAccount.title" else "settings.account.removeAccountTitle")) },
             text = {
@@ -741,7 +740,7 @@ private fun NotifyFolderPickerDialog(
                 buildFolderTree(folders.filter { needle.isEmpty() || it.displayName.contains(needle, ignoreCase = true) }),
             )
         }
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr("settings.account.folderNotificationsAdd")) },
         text = {

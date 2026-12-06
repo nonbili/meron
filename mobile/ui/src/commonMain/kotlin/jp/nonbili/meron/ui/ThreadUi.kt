@@ -42,9 +42,7 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.UnfoldLess
 import androidx.compose.material.icons.filled.UnfoldMore
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -298,7 +296,7 @@ internal fun ThreadScreen(
     var confirmFeedDelete by remember(thread?.id) { mutableStateOf(false) }
     val deletesForever = thread?.folderRole == "trash" || thread?.folderRole == "drafts"
     if (confirmDelete) {
-        AlertDialog(
+        MeronAlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text(deleteLabel) },
             text = { Text(tr("chat.deleteConversationForeverText")) },
@@ -318,7 +316,7 @@ internal fun ThreadScreen(
         )
     }
     if (confirmFeedDelete) {
-        AlertDialog(
+        MeronAlertDialog(
             onDismissRequest = { confirmFeedDelete = false },
             title = { Text(tr("feeds.actions.confirmDelete")) },
             text = { Text(tr("feeds.deleteHint")) },
@@ -1047,7 +1045,7 @@ internal fun ThreadScreen(
                                     IconButton(onClick = { overflowOpen = true }) {
                                         Icon(Icons.Filled.MoreVert, contentDescription = tr("chat.moreActions"))
                                     }
-                                    DropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
+                                    MeronDropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
                                         // Whatever is not pinned to the bar stays here.
                                         if (inMenu(ConversationToolbarAction.Star)) {
                                             DropdownMenuItem(

@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -29,7 +28,7 @@ internal fun ChangelogDialog(
     error: Boolean,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr("changelog.title")) },
         text = {

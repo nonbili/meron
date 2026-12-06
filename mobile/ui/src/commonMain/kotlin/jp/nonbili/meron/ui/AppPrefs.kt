@@ -228,6 +228,13 @@ internal fun saveConversationFooter(
     footer: ConversationFooter,
 ) = prefs.putString(CONVERSATION_FOOTER_PREF, footer.storageValue())
 
+internal fun loadAppFontScale(prefs: AppPreferences): Int = coerceAppFontScale(loadAppInt(prefs, APP_FONT_SCALE_PREF, DEFAULT_APP_FONT_SCALE))
+
+internal fun saveAppFontScale(
+    prefs: AppPreferences,
+    scale: Int,
+) = saveAppInt(prefs, APP_FONT_SCALE_PREF, coerceAppFontScale(scale))
+
 internal fun loadMessageFontScale(prefs: AppPreferences): Int = coerceMessageFontScale(loadAppInt(prefs, MESSAGE_FONT_SCALE_PREF, DEFAULT_MESSAGE_FONT_SCALE))
 
 internal fun saveMessageFontScale(

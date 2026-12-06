@@ -13,7 +13,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -176,14 +175,14 @@ internal fun ComposeEncryptionControl() {
         }
     }
     if (error.isNotBlank()) {
-        AlertDialog(
+        MeronAlertDialog(
             onDismissRequest = { error = "" },
             text = { Text(error) },
             confirmButton = { TextButton(onClick = { error = "" }) { Text(tr("buttons.close")) } },
         )
     }
     if (offConfirm) {
-        AlertDialog(
+        MeronAlertDialog(
             onDismissRequest = { offConfirm = false },
             title = { Text(tr("crypto.toggle.offTitle")) },
             text = { Text(tr("crypto.toggle.offMessage")) },
@@ -218,7 +217,7 @@ internal fun KeyLookupDialog(
     var result by remember { mutableStateOf<JsonObject?>(null) }
     var error by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr("crypto.lookup.title")) },
         text = {
@@ -380,7 +379,7 @@ internal suspend fun MeronMobileState.confirmChangedRecipientKeys(
 @Composable
 internal fun CryptoKeyChangeQuestion(state: MeronMobileState) {
     state.cryptoKeyChangeQuestion?.let { (addresses, answer) ->
-        AlertDialog(
+        MeronAlertDialog(
             onDismissRequest = { answer.complete(false) },
             title = { Text(tr("crypto.keyChange.confirmTitle")) },
             text = { Text(tr("crypto.keyChange.confirmMessage", mapOf("addresses" to addresses))) },

@@ -205,6 +205,7 @@ fun MeronApp(
     ) {
         MeronTheme(
             appearanceMode = themeChoice.resolve(systemDark),
+            appFontScale = state.appFontScale,
             messageFontScale = state.messageFontScale,
             darkMailBodies = state.darkMailBodies,
             autoFitMessages = state.autoFitMessages,

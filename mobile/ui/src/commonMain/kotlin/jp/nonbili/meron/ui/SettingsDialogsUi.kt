@@ -22,9 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -125,7 +123,7 @@ internal fun ThemePickerPage(
         )
     }
     deleting?.let { theme ->
-        AlertDialog(
+        MeronAlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text(tr("theme.delete")) },
             text = { Text(tr("theme.deleteMessage", mapOf("name" to theme.name))) },
@@ -168,7 +166,7 @@ private fun ImportThemeDialog(
     var name by remember { mutableStateOf("") }
     val source = parseThemeSource(text)
     val fallbackName = tr("theme.customTheme")
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr("theme.import")) },
         text = {
@@ -248,45 +246,88 @@ private fun LazyListScope.themeSwatchSection(
 }
 
 /**
+ * App text size picker: a slider over the size steps. There is no sample, as
+ * the setting is applied as the slider moves, so the dialog and the screen
+ * behind it are the preview.
+ */
+@Composable
+internal fun AppTextSizeDialog(
+    scale: Int,
+    onScaleChange: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    TextSizeDialog(
+        title = tr("settings.appearance.textSize"),
+        steps = APP_FONT_SCALE_STEPS,
+        defaultScale = DEFAULT_APP_FONT_SCALE,
+        scale = coerceAppFontScale(scale),
+        onScaleChange = onScaleChange,
+        onDismiss = onDismiss,
+    )
+}
+
+/**
  * Message text size picker: a slider over the size steps above a sample drawn
  * at the size it would pick. The setting is applied as the slider moves rather
  * than on dismiss, so the mail behind the dialog resizes with the sample and
  * there is nothing to confirm.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun MessageTextSizeDialog(
     scale: Int,
     onScaleChange: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val steps = MESSAGE_FONT_SCALE_STEPS
-    val index = steps.indexOf(coerceMessageFontScale(scale)).coerceAtLeast(0)
-    AlertDialog(
+    TextSizeDialog(
+        title = tr("settings.appearance.messageTextSize"),
+        steps = MESSAGE_FONT_SCALE_STEPS,
+        defaultScale = DEFAULT_MESSAGE_FONT_SCALE,
+        scale = coerceMessageFontScale(scale),
+        onScaleChange = onScaleChange,
+        onDismiss = onDismiss,
+        sample = {
+            // Fixed height: the sample reflows as it grows, and a box that
+            // resized with it would shift the slider under the finger.
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = RoundedCornerShape(10.dp),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(132.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(12.dp),
+                ) {
+                    Text(
+                        tr("settings.appearance.textSizeSample"),
+                        style = messageBodyTextStyle(MaterialTheme.typography.bodyLarge, scale),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        },
+    )
+}
+
+/** A size slider snapping to [steps], applied as it moves. [scale] is one of [steps]. */
+@Composable
+private fun TextSizeDialog(
+    title: String,
+    steps: List<Int>,
+    defaultScale: Int,
+    scale: Int,
+    onScaleChange: (Int) -> Unit,
+    onDismiss: () -> Unit,
+    sample: (@Composable () -> Unit)? = null,
+) {
+    val index = steps.indexOf(scale).coerceAtLeast(0)
+    MeronAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(tr("settings.appearance.messageTextSize")) },
+        title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                // Fixed height: the sample reflows as it grows, and a box that
-                // resized with it would shift the slider under the finger.
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    shape = RoundedCornerShape(10.dp),
-                ) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(132.dp)
-                            .verticalScroll(rememberScrollState())
-                            .padding(12.dp),
-                    ) {
-                        Text(
-                            tr("settings.appearance.textSizeSample"),
-                            style = messageBodyTextStyle(MaterialTheme.typography.bodyLarge, scale),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
+                sample?.invoke()
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -315,8 +356,8 @@ internal fun MessageTextSizeDialog(
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text(tr("buttons.done")) } },
         dismissButton = {
-            if (steps[index] != DEFAULT_MESSAGE_FONT_SCALE) {
-                TextButton(onClick = { onScaleChange(DEFAULT_MESSAGE_FONT_SCALE) }) {
+            if (steps[index] != defaultScale) {
+                TextButton(onClick = { onScaleChange(defaultScale) }) {
                     Text(tr("common.resetToDefault"))
                 }
             }
@@ -330,7 +371,7 @@ internal fun LanguagePickerDialog(
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr("settings.language.label")) },
         text = {
@@ -404,7 +445,7 @@ internal fun BackupPassphraseDialog(
     val mismatched = exporting && passphrase != confirmation
     val missing = if (exporting) includeSecrets && passphrase.isEmpty() else passphrase.isEmpty()
 
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(if (exporting) tr("settings.backup.exportTitle") else tr("settings.backup.restoreTitle")) },
         text = {

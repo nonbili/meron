@@ -42,7 +42,6 @@ import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerState
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -360,7 +359,7 @@ internal fun KanbanRouteContent(
                                     IconButton(onClick = { mailSelectionMenuOpen = true }) {
                                         Icon(Icons.Filled.MoreVert, contentDescription = tr("chat.moreActions"))
                                     }
-                                    DropdownMenu(
+                                    MeronDropdownMenu(
                                         expanded = mailSelectionMenuOpen,
                                         onDismissRequest = { mailSelectionMenuOpen = false },
                                     ) {
@@ -463,7 +462,7 @@ internal fun KanbanRouteContent(
                                     IconButton(onClick = { kanbanMenuOpen = true }) {
                                         Icon(Icons.Filled.MoreVert, contentDescription = tr("kanban.actions.boardOptions"))
                                     }
-                                    DropdownMenu(
+                                    MeronDropdownMenu(
                                         expanded = kanbanMenuOpen,
                                         onDismissRequest = { kanbanMenuOpen = false },
                                         modifier = Modifier.width(260.dp),
@@ -928,7 +927,7 @@ internal fun MailRouteContent(
                                     IconButton(onClick = { mailSelectionMenuOpen = true }) {
                                         Icon(Icons.Filled.MoreVert, contentDescription = tr("chat.moreActions"))
                                     }
-                                    DropdownMenu(
+                                    MeronDropdownMenu(
                                         expanded = mailSelectionMenuOpen,
                                         onDismissRequest = { mailSelectionMenuOpen = false },
                                     ) {
@@ -1095,7 +1094,7 @@ internal fun MailRouteContent(
                                                 },
                                         )
                                     }
-                                    DropdownMenu(
+                                    MeronDropdownMenu(
                                         expanded = mailboxMenuOpen,
                                         onDismissRequest = { mailboxMenuOpen = false },
                                         modifier = Modifier.width(260.dp),

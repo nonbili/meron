@@ -75,13 +75,11 @@ import androidx.compose.material.icons.filled.ViewKanban
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.Drafts
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -563,7 +561,7 @@ internal fun FilterModeButton(
         IconButton(onClick = { expanded = true }) {
             Icon(Icons.Filled.FilterList, contentDescription = tr("filters.label"))
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        MeronDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             FilterMode.values().forEach { mode ->
                 DropdownMenuItem(
                     text = { Text(mode.label()) },
@@ -868,7 +866,7 @@ internal fun KanbanColumnHeader(
             IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(34.dp)) {
                 Icon(Icons.Filled.MoreVert, contentDescription = tr("kanban.actions.columnActions"), modifier = Modifier.size(18.dp))
             }
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            MeronDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                 DropdownMenuItem(text = { Text(tr("threads.actions.markAllAsRead")) }, leadingIcon = {
                     Icon(Icons.Filled.DoneAll, contentDescription = null)
                 }, onClick = {
@@ -1180,7 +1178,7 @@ internal fun KanbanColumnDialog(
         val key = kanbanColumnKey(column)
         if (selected.remove(key) == null) selected[key] = column
     }
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr("kanban.actions.addColumn")) },
         text = {
@@ -1346,7 +1344,7 @@ internal fun KanbanThreadActionDialog(
     onMove: (KanbanColumnSpec) -> Unit,
 ) {
     val deleteLabel = tr(threadDeleteActionKey(thread.folderRole))
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(thread.subject.ifBlank { tr("threads.noSubject") }, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {

@@ -65,10 +65,8 @@ import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.ViewKanban
 import androidx.compose.material.icons.outlined.Drafts
 import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -395,7 +393,7 @@ internal fun ComposeScreen(
     }
 
     if (confirmDiscard) {
-        AlertDialog(
+        MeronAlertDialog(
             onDismissRequest = { confirmDiscard = false },
             title = { Text(tr("mobile.compose.discardDraftTitle")) },
             text = { Text(tr("mobile.compose.discardDraftText")) },
@@ -459,7 +457,7 @@ internal fun ComposeScreen(
                         IconButton(onClick = { overflowOpen = true }) {
                             Icon(Icons.Filled.MoreVert, contentDescription = tr("common.more"))
                         }
-                        DropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
+                        MeronDropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
                             DropdownMenuItem(
                                 text = { Text(tr("composer.actions.saveDraft")) },
                                 leadingIcon = { Icon(Icons.Outlined.Drafts, contentDescription = null) },
@@ -901,7 +899,7 @@ internal fun RecipientChip(
                     ).clickable { menuExpanded = true },
         )
 
-        DropdownMenu(
+        MeronDropdownMenu(
             expanded = menuExpanded,
             onDismissRequest = { menuExpanded = false },
             modifier =
@@ -1273,7 +1271,7 @@ internal fun FromIdentitySelector(
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                MeronDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                     identities.forEach { identity ->
                         DropdownMenuItem(
                             text = {
@@ -1502,7 +1500,7 @@ private fun FoldedQuoteChip(
             onToggle = onExpand,
             onLongClick = { menuOpen = true },
         )
-        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+        MeronDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
             DropdownMenuItem(
                 text = { Text(tr("chat.showQuotedText")) },
                 onClick = {

@@ -66,9 +66,7 @@ import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material.icons.filled.ViewHeadline
 import androidx.compose.material.icons.filled.ViewKanban
 import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -216,6 +214,8 @@ internal fun SettingsScreen(
     onMarkAsReadAfterChange: (Int) -> Unit,
     conversationLayout: ConversationLayout,
     onToggleConversationLayout: () -> Unit,
+    appFontScale: Int,
+    onAppFontScaleChange: (Int) -> Unit,
     messageFontScale: Int,
     onMessageFontScaleChange: (Int) -> Unit,
     appProxy: ProxySpec,
@@ -265,6 +265,7 @@ internal fun SettingsScreen(
     backupBusy: Boolean,
 ) {
     var showLanguagePicker by remember { mutableStateOf(false) }
+    var showAppTextSize by remember { mutableStateOf(false) }
     var showMessageTextSize by remember { mutableStateOf(false) }
     val settingsNavController = rememberNavController()
     val settingsBackStackEntry by settingsNavController.currentBackStackEntryAsState()
@@ -328,6 +329,13 @@ internal fun SettingsScreen(
             currentTag = appLanguageTag,
             onSelect = onAppLanguageChange,
             onDismiss = { showLanguagePicker = false },
+        )
+    }
+    if (showAppTextSize) {
+        AppTextSizeDialog(
+            scale = appFontScale,
+            onScaleChange = onAppFontScaleChange,
+            onDismiss = { showAppTextSize = false },
         )
     }
     if (showMessageTextSize) {
@@ -410,6 +418,8 @@ internal fun SettingsScreen(
                     onOpenTheme = { settingsNavController.navigate(SettingsRoutes.Theme) },
                     appLanguageTag = appLanguageTag,
                     onOpenLanguage = { showLanguagePicker = true },
+                    appFontScale = appFontScale,
+                    onOpenAppTextSize = { showAppTextSize = true },
                     showSenderImages = showSenderImages,
                     onToggleSenderImages = onToggleSenderImages,
                     showThreadAvatars = showThreadAvatars,
@@ -960,6 +970,8 @@ internal fun SettingsGeneralPage(
     onOpenTheme: () -> Unit,
     appLanguageTag: String,
     onOpenLanguage: () -> Unit,
+    appFontScale: Int,
+    onOpenAppTextSize: () -> Unit,
     showSenderImages: Boolean,
     onToggleSenderImages: () -> Unit,
     showThreadAvatars: Boolean,
@@ -998,9 +1010,9 @@ internal fun SettingsGeneralPage(
     focusProxy: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    // The Network label: Appearance (label + 4 rows), Side navigation (label +
-    // 2 rows) and Kanban (2) come before it on every platform.
-    val proxyIndex = 9
+    // The Network label: Appearance (label + 6 rows), Side navigation (label +
+    // 2 rows) and Kanban (label + 1 row) come before it on every platform.
+    val proxyIndex = 12
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = if (focusProxy) proxyIndex else 0)
     SettingsList(modifier.appScrollbar(listState), state = listState) {
         section(tr("settings.pages.appearance"))
@@ -1047,6 +1059,20 @@ internal fun SettingsGeneralPage(
                         } else {
                             appLanguageDisplayName(appLanguageTag)
                         },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                },
+            )
+        }
+        item {
+            SettingsRow(
+                icon = Icons.Filled.FormatSize,
+                title = tr("settings.appearance.textSize"),
+                hint = tr("settings.appearance.textSizeHint"),
+                onClick = onOpenAppTextSize,
+                trailing = {
+                    Text(
+                        trf("settings.appearance.textSizeValue", appFontScale),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 },
@@ -1301,7 +1327,7 @@ internal fun SettingsMessagesPage(
                     onClick = { menu = true },
                     trailing = { Text(markAsReadDelayLabel(markAsReadAfter), color = MaterialTheme.colorScheme.onSurfaceVariant) },
                 )
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                MeronDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     markAsReadChoices.forEach { seconds ->
                         DropdownMenuItem(
                             text = { Text(markAsReadDelayLabel(seconds)) },
@@ -1329,6 +1355,7 @@ internal fun SettingsMessagesPage(
             SettingsRow(
                 icon = Icons.Filled.FormatSize,
                 title = tr("settings.appearance.messageTextSize"),
+                hint = tr("settings.appearance.messageTextSizeHint"),
                 onClick = onOpenMessageTextSize,
                 trailing = {
                     Text(
@@ -1511,7 +1538,7 @@ private fun SwipeActionRow(
         )
         Box(Modifier.matchParentSize(), contentAlignment = Alignment.TopEnd) {
             Box(Modifier.fillMaxHeight().width(0.dp)) {
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                MeronDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     SwipeAction.entries.forEach { option ->
                         DropdownMenuItem(
                             text = { Text(option.label()) },
@@ -1546,7 +1573,7 @@ private fun ConversationFooterRow(
         // below the row (or above it, near the screen bottom) flush with its end.
         Box(Modifier.matchParentSize(), contentAlignment = Alignment.TopEnd) {
             Box(Modifier.fillMaxHeight().width(0.dp)) {
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                MeronDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     ConversationFooter.entries.forEach { option ->
                         DropdownMenuItem(
                             text = { Text(option.label()) },
@@ -1584,7 +1611,7 @@ internal fun AlertDefaultRow(
         // below the row (or above it, near the screen bottom) flush with its end.
         Box(Modifier.matchParentSize(), contentAlignment = Alignment.TopEnd) {
             Box(Modifier.fillMaxHeight().width(0.dp)) {
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                MeronDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     (listOf(NO_ALERT) + alertOptions(allDay)).forEach { option ->
                         DropdownMenuItem(
                             text = { Text(alertLabel(option, allDay)) },
@@ -1642,7 +1669,7 @@ internal fun InviteCalendarRow(
         // Anchored as AlertDefaultRow's menu is: below the row, at its end.
         Box(Modifier.matchParentSize(), contentAlignment = Alignment.TopEnd) {
             Box(Modifier.fillMaxHeight().width(0.dp)) {
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                MeronDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     options.forEach { (id, label) ->
                         DropdownMenuItem(
                             text = { Text(label) },
@@ -1686,7 +1713,7 @@ private fun NotificationActionsRow(
         // below the row (or above it, near the screen bottom) flush with its end.
         Box(Modifier.matchParentSize(), contentAlignment = Alignment.TopEnd) {
             Box(Modifier.fillMaxHeight().width(0.dp)) {
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                MeronDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     notificationActionIds.forEach { action ->
                         DropdownMenuItem(
                             text = { Text(tr(notificationActionLabelKey(action))) },
@@ -1732,7 +1759,7 @@ internal fun SettingsSectionLabel(
         }
     }
     if (showHint && hint != null) {
-        AlertDialog(
+        MeronAlertDialog(
             onDismissRequest = { showHint = false },
             title = { Text(text) },
             text = { Text(hint) },
@@ -1907,7 +1934,7 @@ internal fun SettingsHeadline(
         }
     }
     if (showHint && hint != null) {
-        AlertDialog(
+        MeronAlertDialog(
             onDismissRequest = { showHint = false },
             title = { Text(title) },
             text = { Text(hint) },

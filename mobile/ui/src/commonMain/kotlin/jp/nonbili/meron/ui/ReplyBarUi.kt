@@ -26,7 +26,6 @@ import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.OpenInFull
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
@@ -497,7 +496,7 @@ internal fun ReplyFromRow(
                 modifier = Modifier.size(16.dp),
             )
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        MeronDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             identities.forEach { identity ->
                 DropdownMenuItem(
                     text = {

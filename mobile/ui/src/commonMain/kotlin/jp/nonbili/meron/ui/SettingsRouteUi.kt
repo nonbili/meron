@@ -221,6 +221,11 @@ internal fun SettingsRouteContent(
                 conversationLayout = next
                 saveConversationLayout(prefs, next)
             },
+            appFontScale = appFontScale,
+            onAppFontScaleChange = { scale ->
+                appFontScale = coerceAppFontScale(scale)
+                saveAppFontScale(prefs, appFontScale)
+            },
             messageFontScale = messageFontScale,
             onMessageFontScaleChange = { scale ->
                 messageFontScale = coerceMessageFontScale(scale)

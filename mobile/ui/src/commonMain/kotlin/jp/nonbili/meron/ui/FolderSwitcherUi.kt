@@ -16,7 +16,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.outlined.NotificationsNone
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -91,7 +90,7 @@ internal fun FolderSwitcher(
                 )
             }
         }
-        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+        MeronDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
             if (folders.isEmpty()) {
                 DropdownMenuItem(text = { Text(tr("folders.loading")) }, onClick = {}, enabled = false)
             }
@@ -195,7 +194,7 @@ private fun NotifiableFolderRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        DropdownMenu(expanded = actionsOpen, onDismissRequest = { actionsOpen = false }) {
+        MeronDropdownMenu(expanded = actionsOpen, onDismissRequest = { actionsOpen = false }) {
             DropdownMenuItem(
                 text = { Text(tr(if (folder.notify) "folders.notify.disable" else "folders.notify.enable")) },
                 leadingIcon = {

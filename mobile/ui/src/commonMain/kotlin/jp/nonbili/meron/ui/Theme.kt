@@ -487,6 +487,7 @@ internal fun themePreviewColors(
 @Composable
 fun MeronTheme(
     appearanceMode: AppTheme = AppAppearanceMode.Light,
+    appFontScale: Int = DEFAULT_APP_FONT_SCALE,
     messageFontScale: Int = DEFAULT_MESSAGE_FONT_SCALE,
     darkMailBodies: Boolean = false,
     autoFitMessages: Boolean = false,
@@ -500,6 +501,7 @@ fun MeronTheme(
     SyncSystemBarAppearance(spec.dark)
     androidx.compose.runtime.CompositionLocalProvider(
         LocalChatColors provides chatColors(spec),
+        LocalAppFontScale provides appFontScale,
         LocalMessageFontScale provides messageFontScale,
         LocalDarkMailBodies provides (darkMailBodies && spec.dark),
         LocalAutoFitMessages provides autoFitMessages,
@@ -507,7 +509,9 @@ fun MeronTheme(
         LocalChatFullMessages provides chatFullMessages,
         LocalPullToClose provides pullToClose,
     ) {
-        MaterialTheme(colorScheme = resolved.scheme ?: materialColors(spec), content = content)
+        MaterialTheme(colorScheme = resolved.scheme ?: materialColors(spec)) {
+            ProvideAppFontScale(content)
+        }
     }
 }
 

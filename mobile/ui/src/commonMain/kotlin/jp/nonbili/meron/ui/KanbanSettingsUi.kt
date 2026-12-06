@@ -9,7 +9,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Image
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -55,7 +54,7 @@ internal fun SettingsKanbanBoardDetailPage(
     }
 
     if (confirmDelete) {
-        AlertDialog(
+        MeronAlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text(tr("kanban.board.deleteTitle")) },
             text = { Text(trf("settings.kanban.deleteBoardText", board.name)) },

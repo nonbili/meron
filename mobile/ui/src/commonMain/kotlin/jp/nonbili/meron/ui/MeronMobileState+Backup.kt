@@ -390,6 +390,10 @@ internal fun MeronMobileState.applyHydratedSettings(changed: Map<String, Any>) {
                 conversationLayout = loadConversationLayout(prefs)
             }
 
+            settingKeyFor(APP_FONT_SCALE_PREF) -> {
+                appFontScale = loadAppFontScale(prefs)
+            }
+
             settingKeyFor(MESSAGE_FONT_SCALE_PREF) -> {
                 messageFontScale = loadMessageFontScale(prefs)
             }

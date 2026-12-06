@@ -19,10 +19,8 @@ import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Upload
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -100,7 +98,7 @@ internal fun CalendarActionsMenu(state: MeronMobileState) =
             IconButton(onClick = { menu = true }) {
                 Icon(Icons.Filled.MoreVert, contentDescription = tr("calendar.file.actions"))
             }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            MeronDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 if (syncedCalendars.isNotEmpty() || calendarAccounts.isNotEmpty()) {
                     // A failure shows on the account in Calendars & tasks, as on desktop.
                     val failure = calendarAccounts.firstOrNull { it.lastError.isNotBlank() }?.lastError
@@ -162,7 +160,7 @@ internal fun CalendarActionsMenu(state: MeronMobileState) =
         }
 
         importing?.let { file ->
-            AlertDialog(
+            MeronAlertDialog(
                 onDismissRequest = { if (!busy) importing = null },
                 title = { Text(tr("calendar.file.importTitle")) },
                 text = {
@@ -286,7 +284,7 @@ private fun ExportCalendarDialog(
     onExport: (String) -> Unit,
 ) {
     var calendar by remember { mutableStateOf("") }
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(tr("calendar.file.exportTitle")) },
         text = {
@@ -343,7 +341,7 @@ private fun CalendarFilterDialog(
         hiddenCalendars = if (key in hiddenCalendars) hiddenCalendars - key else hiddenCalendars + key
         saveAppStringSet(prefs, HIDDEN_CALENDARS_PREF, hiddenCalendars)
     }
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr("calendar.chooseCalendars")) },
         text = {

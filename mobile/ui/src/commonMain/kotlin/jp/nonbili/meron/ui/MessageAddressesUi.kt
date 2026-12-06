@@ -15,7 +15,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -147,7 +146,7 @@ private fun AddressChip(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+        MeronDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
             if (item.email.isNotBlank()) {
                 DropdownMenuItem(
                     text = { Text(tr("chat.copyFullAddress")) },

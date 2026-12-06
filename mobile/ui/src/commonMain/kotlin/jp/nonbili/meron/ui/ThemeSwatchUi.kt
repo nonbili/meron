@@ -19,7 +19,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -145,7 +144,7 @@ internal fun ThemeSwatch(
                                 .size(18.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    MeronDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         if (onShare != null) {
                             DropdownMenuItem(
                                 text = { Text(tr("theme.share")) },

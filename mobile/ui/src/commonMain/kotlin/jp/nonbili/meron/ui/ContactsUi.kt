@@ -46,7 +46,6 @@ import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerState
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -225,7 +224,7 @@ internal fun ContactsScreen(
                                             )
                                             Icon(Icons.Filled.ArrowDropDown, contentDescription = tr("contacts.showBook"))
                                         }
-                                        DropdownMenu(expanded = bookMenu, onDismissRequest = { bookMenu = false }) {
+                                        MeronDropdownMenu(expanded = bookMenu, onDismissRequest = { bookMenu = false }) {
                                             val options =
                                                 buildList {
                                                     add("" to tr("contacts.allContacts"))
@@ -631,7 +630,7 @@ private fun ContactsSearchBar(
                     )
                 }
             }
-            DropdownMenu(expanded = sortOpen, onDismissRequest = { onSortOpenChange(false) }) {
+            MeronDropdownMenu(expanded = sortOpen, onDismissRequest = { onSortOpenChange(false) }) {
                 listOf("frequent", "recent", "name").forEach { option ->
                     val activeSort = sort == option
                     DropdownMenuItem(
@@ -796,7 +795,7 @@ private fun ContactDirectoryRow(
                 )
             }
         }
-        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+        MeronDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
             ContactPinMenuItem(state, contact) {
                 menuOpen = false
                 reveal = 0f

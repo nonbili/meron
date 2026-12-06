@@ -17,7 +17,6 @@ import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Translate
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -94,7 +93,7 @@ internal fun MessageActionsMenu(
         )
     }
 
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+    MeronDropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         // Grouped as on the desktop: the message's state, answering it, its
         // content, then delete on its own. A divider separates the groups shown.
         var groupShown = false

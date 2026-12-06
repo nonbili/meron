@@ -25,17 +25,14 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -344,7 +341,7 @@ internal fun AddressBooksPage(
         )
     }
     disconnecting?.let { account ->
-        AlertDialog(
+        MeronAlertDialog(
             onDismissRequest = { disconnecting = null },
             title = { Text(tr("contacts.addressBooksDisconnect")) },
             text = { Text(tr("contacts.addressBooksDisconnectConfirm", mapOf("name" to account.username))) },
@@ -375,7 +372,7 @@ private fun AddressBookServerDialog(
     // its password (which stays in the core) can stand in for a blank one.
     val mailAccount = state.mailAccountForLogin(username)
     val canSubmit = server.isNotBlank() && username.isNotBlank() && (password.isNotEmpty() || mailAccount != null) && !busy
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = onCancel,
         title = { Text(tr("contacts.addressBooksAdd")) },
         text = {
@@ -495,7 +492,7 @@ internal fun ContactEditorSheet(
         }
     }
 
-    ModalBottomSheet(
+    MeronModalBottomSheet(
         onDismissRequest = { if (!busy) onDismiss() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.surface,
@@ -564,7 +561,7 @@ internal fun ContactEditorSheet(
                     TextButton(onClick = { bookMenu = true }) {
                         Text(books.firstOrNull { it.id == bookId }?.let { bookLabel(it.name, it.account) }.orEmpty())
                     }
-                    DropdownMenu(expanded = bookMenu, onDismissRequest = { bookMenu = false }) {
+                    MeronDropdownMenu(expanded = bookMenu, onDismissRequest = { bookMenu = false }) {
                         books.forEach { book ->
                             DropdownMenuItem(
                                 text = { Text(bookLabel(book.name, book.account)) },
@@ -615,7 +612,7 @@ internal fun ContactEditorSheet(
     }
 
     if (confirmDelete && card != null) {
-        AlertDialog(
+        MeronAlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text(tr("contacts.editorDelete")) },
             text = { Text(tr("contacts.editorDeleteConfirm", mapOf("name" to card.name.ifBlank { card.emails.firstOrNull().orEmpty() }, "book" to card.bookName))) },
