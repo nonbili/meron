@@ -62,6 +62,9 @@ func macSandboxFlag() C.int {
 }
 
 func pickSyncFolderNative(_ context.Context, title, defaultDir string) (string, []byte, error) {
+	if serverMode {
+		return "", nil, errNoWebDirectoryChooser
+	}
 	cTitle := C.CString(title)
 	defer C.free(unsafe.Pointer(cTitle))
 	cDefaultDir := C.CString(defaultDir)

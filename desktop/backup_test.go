@@ -1,6 +1,7 @@
 package meron
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -38,7 +39,7 @@ func TestJSONInt(t *testing.T) {
 // if the core's own guard regressed.
 func TestExportBackupRequiresPassphraseForSecrets(t *testing.T) {
 	app := &App{}
-	_, err := app.exportBackup(map[string]any{"include_secrets": true})
+	_, err := app.exportBackup(context.Background(), map[string]any{"include_secrets": true})
 	if err == nil {
 		t.Fatal("exportBackup() with secrets and no passphrase succeeded, want error")
 	}

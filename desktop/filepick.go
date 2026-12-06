@@ -17,8 +17,8 @@ import (
 
 type pickerWindowKey struct{}
 
-func (a *App) pickImageFile(payload map[string]any) (any, error) {
-	res, err := a.pickFiles(payload, true, false)
+func (a *App) pickImageFile(ctx context.Context, payload map[string]any) (any, error) {
+	res, err := a.pickFiles(ctx, payload, true, false)
 	if err != nil {
 		return nil, err
 	}
@@ -33,7 +33,7 @@ func (a *App) pickImageFile(payload map[string]any) (any, error) {
 	return files[0], nil
 }
 
-func (a *App) pickFiles(payload map[string]any, imagesOnly, multiple bool) (any, error) {
+func (a *App) pickFiles(ctx context.Context, payload map[string]any, imagesOnly, multiple bool) (any, error) {
 	title, _ := payload["title"].(string)
 	if title == "" {
 		if imagesOnly {
@@ -64,7 +64,6 @@ func (a *App) pickFiles(payload map[string]any, imagesOnly, multiple bool) (any,
 
 	defaultDir = filePickerDefaultDir(defaultDir)
 
-	ctx := a.ctx
 	if standalone, _ := payload["compose_window"].(bool); standalone {
 		a.composeMu.Lock()
 		if a.composeWindow != nil {
@@ -154,7 +153,7 @@ func openWailsFilePicker(
 
 // openComposerAttachment writes an in-memory composer attachment to the app
 // cache and asks the OS to open it with the user's default handler.
-func (a *App) openComposerAttachment(payload map[string]any) (any, error) {
+func (a *App) openComposerAttachment(ctx context.Context, payload map[string]any) (any, error) {
 	filename, _ := payload["filename"].(string)
 	data, _ := payload["data"].(string)
 	if data == "" {
@@ -179,7 +178,7 @@ func (a *App) openComposerAttachment(payload map[string]any) (any, error) {
 	if err := os.WriteFile(path, bytes, 0o600); err != nil {
 		return nil, fmt.Errorf("write attachment: %w", err)
 	}
-	if err := openSystemFile(path); err != nil {
+	if err := openSystemFile(ctx, path); err != nil {
 		return nil, err
 	}
 	return map[string]any{"opened": true, "path": path}, nil
@@ -187,14 +186,20 @@ func (a *App) openComposerAttachment(payload map[string]any) (any, error) {
 
 func safeFilename(name string) string {
 	name = filepath.Base(strings.TrimSpace(name))
-	if name == "." || name == string(os.PathSeparator) || name == "" {
+	// ".." would name the folder above the one the file is meant for.
+	if name == "." || name == ".." || name == string(os.PathSeparator) || name == "" {
 		return "attachment"
 	}
 	replacer := strings.NewReplacer("/", "_", "\\", "_", "\x00", "_", ":", "_")
 	return replacer.Replace(name)
 }
 
-func openSystemFile(path string) error {
+func openSystemFile(ctx context.Context, path string) error {
+	// The web version can't open anything on the server's screen; the browser
+	// downloads the file instead.
+	if serverMode {
+		return webTransfers.offerFile(ctx, path)
+	}
 	// macOS goes through NSWorkspace rather than `open`, because the App Store
 	// build is sandboxed and the sandbox denies exec'ing it.
 	if runtime.GOOS == "darwin" {

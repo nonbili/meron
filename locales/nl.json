@@ -2154,5 +2154,8 @@
   "sync.warnings.onlyBetween": "“{category}” wordt alleen gesynchroniseerd tussen {devices}.",
   "sync.warnings.onlyOneDevice": "“{category}” is alleen ingeschakeld op {device}.",
   "sync.warnings.pair": "{first} en {second}",
-  "sync.whatToSync": "Wat op dit apparaat gesynchroniseerd wordt"
+  "sync.whatToSync": "Wat op dit apparaat gesynchroniseerd wordt",
+  "web.chooseFile": "Bestand kiezen…",
+  "web.chooseFileMessage": "Je browser heeft nog één klik nodig om de bestandskiezer te tonen.",
+  "web.uploadFailed": "Het bestand kon niet worden geüpload."
 }

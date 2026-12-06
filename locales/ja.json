@@ -2154,5 +2154,8 @@
   "sync.warnings.onlyBetween": "{category} は {devices} の間でのみ同期されます。",
   "sync.warnings.onlyOneDevice": "{category} は {device} でのみ有効になっています。",
   "sync.warnings.pair": "{first} と {second}",
-  "sync.whatToSync": "このデバイスで同期する項目"
+  "sync.whatToSync": "このデバイスで同期する項目",
+  "web.chooseFile": "ファイルを選択…",
+  "web.chooseFileMessage": "ファイル選択画面を表示するには、もう一度クリックしてください。",
+  "web.uploadFailed": "ファイルをアップロードできませんでした。"
 }

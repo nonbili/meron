@@ -1,6 +1,7 @@
 package meron
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -166,7 +167,7 @@ func (a *App) openEml(path string) (any, error) {
 	return map[string]any{"opened": true}, nil
 }
 
-func (a *App) emlCommand(command string, payload map[string]any) (any, error) {
+func (a *App) emlCommand(ctx context.Context, command string, payload map[string]any) (any, error) {
 	if command == "eml.open" {
 		var parent *application.WebviewWindow
 		if token, _ := payload["session"].(string); token != "" {
@@ -176,7 +177,7 @@ func (a *App) emlCommand(command string, payload map[string]any) (any, error) {
 			}
 			a.emlMu.Unlock()
 		}
-		path, err := openFileDialog(a.ctx, desktopruntime.OpenDialogOptions{
+		path, err := openFileDialog(ctx, desktopruntime.OpenDialogOptions{
 			Window: parent, Title: "Open EML file", Filters: []desktopruntime.FileFilter{{DisplayName: "Email message (*.eml)", Pattern: "*.eml"}},
 		})
 		if err != nil {
@@ -217,7 +218,7 @@ func (a *App) emlCommand(command string, payload map[string]any) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		dest, err := a.saveDownloadDialog(desktopruntime.SaveDialogOptions{
+		dest, err := a.saveDownloadDialog(ctx, desktopruntime.SaveDialogOptions{
 			Title: "Save attachment", DefaultFilename: safeFilename(filename), CanCreateDirectories: true, Window: nativeEmlWindow(window),
 		})
 		if err != nil {

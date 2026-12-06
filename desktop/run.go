@@ -141,8 +141,10 @@ func (s *desktopService) ServiceStartup(ctx context.Context, _ application.Servi
 	return nil
 }
 
-func (s *desktopService) Invoke(command string, payload map[string]any) (any, error) {
-	return s.app.Invoke(command, payload)
+// Invoke takes the call's context from Wails, which names the browser tab a
+// call came from in the web version.
+func (s *desktopService) Invoke(ctx context.Context, command string, payload map[string]any) (any, error) {
+	return s.app.InvokeContext(ctx, command, payload)
 }
 
 func desktopAssetHandler() http.Handler {
@@ -152,9 +154,14 @@ func desktopAssetHandler() http.Handler {
 func desktopAssetHandlerWithAssets(assets fs.FS) http.Handler {
 	frontend := application.AssetFileServerFS(assets)
 	media := mediaHandler()
+	transfers := webTransfers.handler()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/media/") {
 			media.ServeHTTP(w, r)
+			return
+		}
+		if serverMode && strings.HasPrefix(r.URL.Path, webTransferPath) {
+			transfers.ServeHTTP(w, r)
 			return
 		}
 		frontend.ServeHTTP(w, r)

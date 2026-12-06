@@ -2154,5 +2154,8 @@
   "sync.warnings.onlyBetween": "{category} yalnızca {devices} arasında eşitlenir.",
   "sync.warnings.onlyOneDevice": "{category} yalnızca {device} cihazında etkin.",
   "sync.warnings.pair": "{first} ve {second}",
-  "sync.whatToSync": "Bu cihazda eşitlenecekler"
+  "sync.whatToSync": "Bu cihazda eşitlenecekler",
+  "web.chooseFile": "Dosya seç…",
+  "web.chooseFileMessage": "Tarayıcınızın dosya seçiciyi göstermesi için bir tıklama daha gerekiyor.",
+  "web.uploadFailed": "Dosya yüklenemedi."
 }

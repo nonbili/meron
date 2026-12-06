@@ -2154,5 +2154,8 @@
   "sync.warnings.onlyBetween": "Η κατηγορία {category} συγχρονίζεται μόνο μεταξύ {devices}.",
   "sync.warnings.onlyOneDevice": "Η κατηγορία {category} είναι ενεργοποιημένη μόνο σε {device}.",
   "sync.warnings.pair": "{first} και {second}",
-  "sync.whatToSync": "Τι να συγχρονίζεται σε αυτή τη συσκευή"
+  "sync.whatToSync": "Τι να συγχρονίζεται σε αυτή τη συσκευή",
+  "web.chooseFile": "Επιλογή αρχείου…",
+  "web.chooseFileMessage": "Το πρόγραμμα περιήγησης χρειάζεται ένα ακόμη κλικ για να εμφανίσει την επιλογή αρχείων.",
+  "web.uploadFailed": "Δεν ήταν δυνατή η αποστολή του αρχείου."
 }

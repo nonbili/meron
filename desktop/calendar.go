@@ -1,6 +1,7 @@
 package meron
 
 import (
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -84,12 +85,12 @@ func calendarFileFilters() []wailsRuntime.FileFilter {
 	return []wailsRuntime.FileFilter{{DisplayName: "iCalendar (*.ics)", Pattern: "*.ics"}}
 }
 
-func (a *App) importCalendarFile(command string, payload map[string]any) (any, error) {
+func (a *App) importCalendarFile(ctx context.Context, command string, payload map[string]any) (any, error) {
 	preview := command == "calendar.previewImport"
 	path, _ := payload["path"].(string)
 	if preview {
 		var err error
-		path, err = openFileDialog(a.ctx, wailsRuntime.OpenDialogOptions{
+		path, err = openFileDialog(ctx, wailsRuntime.OpenDialogOptions{
 			Title: "Import calendar file", Filters: calendarFileFilters(),
 		})
 		if err != nil {
@@ -143,7 +144,7 @@ func (a *App) importCalendarFile(command string, payload map[string]any) (any, e
 	return res, nil
 }
 
-func (a *App) exportCalendarFile(payload map[string]any) (any, error) {
+func (a *App) exportCalendarFile(ctx context.Context, payload map[string]any) (any, error) {
 	res, err := a.calendarInvoke("calendar.exportIcs", payload)
 	if err != nil {
 		return nil, err
@@ -158,7 +159,7 @@ func (a *App) exportCalendarFile(payload map[string]any) (any, error) {
 	if eventID, _ := payload["event_id"].(string); eventID != "" {
 		filename = "meron-event.ics"
 	}
-	dest, err := saveFileDialog(a.ctx, wailsRuntime.SaveDialogOptions{
+	dest, err := saveFileDialog(ctx, wailsRuntime.SaveDialogOptions{
 		Title: "Export calendar file", DefaultFilename: filename, CanCreateDirectories: true,
 		Filters: calendarFileFilters(),
 	})

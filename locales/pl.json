@@ -2154,5 +2154,8 @@
   "sync.warnings.onlyBetween": "Kategoria „{category}” jest synchronizowana tylko między urządzeniami: {devices}.",
   "sync.warnings.onlyOneDevice": "Kategoria „{category}” jest włączona tylko na urządzeniu {device}.",
   "sync.warnings.pair": "{first} i {second}",
-  "sync.whatToSync": "Co synchronizować na tym urządzeniu"
+  "sync.whatToSync": "Co synchronizować na tym urządzeniu",
+  "web.chooseFile": "Wybierz plik…",
+  "web.chooseFileMessage": "Przeglądarka potrzebuje jeszcze jednego kliknięcia, aby pokazać wybór plików.",
+  "web.uploadFailed": "Nie udało się przesłać pliku."
 }

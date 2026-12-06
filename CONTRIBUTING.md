@@ -71,8 +71,12 @@ without touching its data or its launcher entry.
 
 It is for one person and has no sign-in of its own, so keep it on localhost or
 behind a proxy that asks for one. Where no keychain is available,
-`MERON_KEYRING=off` keeps the mail database unencrypted. The tray,
-notifications, and picking or saving files aren't available yet.
+`MERON_KEYRING=off` keeps the mail database unencrypted. The tray and
+notifications aren't available.
+
+Files go through the browser: where the app would show a file dialog, the
+browser offers its file chooser or downloads the file instead. Choosing a
+folder (for device sync) isn't available.
 
 ### Mac App Store
 
