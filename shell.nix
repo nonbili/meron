@@ -17,6 +17,7 @@ mkShell {
     rustup
     sqlite
   ] ++ pkgs.lib.optionals pkgs.stdenv.isLinux [
+    dbus
     gcc
     gtk4
     pkg-config
