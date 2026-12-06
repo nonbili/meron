@@ -2157,5 +2157,5 @@
   "sync.whatToSync": "Mit szinkronizáljon ezen az eszközön",
   "web.chooseFile": "Fájl kiválasztása…",
   "web.chooseFileMessage": "A böngészőnek még egy kattintásra van szüksége a fájlválasztó megjelenítéséhez.",
-  "web.uploadFailed": "A fájlt nem sikerült feltölteni."
+  "web.uploadFailed": "Nem sikerült feltölteni a fájlt."
 }
