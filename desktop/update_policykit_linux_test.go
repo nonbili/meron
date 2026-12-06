@@ -21,7 +21,20 @@ func fakePolicyKit(t *testing.T, body string) {
 	t.Setenv("PATH", dir)
 }
 
+// requireUpdateTools skips a test that runs the whole update script where its
+// fixed PATH (/usr/bin:/bin) lacks the tools it uses, as on NixOS. The script
+// keeps that PATH on purpose: it runs as root.
+func requireUpdateTools(t *testing.T) {
+	t.Helper()
+	for _, tool := range []string{"mktemp", "cat", "chown", "chmod", "mv", "rm"} {
+		if !fileExists("/usr/bin/"+tool) && !fileExists("/bin/"+tool) {
+			t.Skipf("no %s in /usr/bin or /bin, which the update script relies on", tool)
+		}
+	}
+}
+
 func TestPolicyKitUpdateAtomicReplacement(t *testing.T) {
+	requireUpdateTools(t)
 	fakePolicyKit(t, "[ \"$1\" = --disable-internal-agent ] || exit 1\nshift\nexec \"$@\"\n")
 	dir := t.TempDir()
 	// Shell syntax in a path must stay literal, including when passed to root.
