@@ -8,6 +8,7 @@ import { CALENDAR_SESSION_KEYS, restoreCalendarSession } from './states/calendar
 import { accounts$ } from './states/accounts'
 import { CONTACTS_PREF_KEYS, restoreContacts } from './states/contacts'
 import { openMailtoCompose, openThreadTabById, restoreTabSession, restoreThreadWindowDrafts } from './states/compose'
+import { sweepComposerFiles } from './lib/composerMedia'
 
 // App bootstrap: load the system check, accounts, and persisted settings in
 // parallel, seed the initial selection, and drain any mailto: links the OS
@@ -49,6 +50,9 @@ export async function boot() {
   ensureDefaultKanbanBoard()
   await restoreThreadWindowDrafts()
   restoreTabSession()
+  // Files earlier runs staged for composers that never kept them. Fire and
+  // forget, now that the tabs saved in this storage are all back.
+  sweepComposerFiles()
 
   const pendingMailto = await invoke<unknown>('mailto.consumePending').catch(() => [])
   if (Array.isArray(pendingMailto)) {

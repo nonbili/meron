@@ -389,7 +389,9 @@ describe('useFileDrop on Linux (WebKitGTK)', () => {
     act(() => result.current.dropHandlers.onDrop(dragEvent(['text/uri-list'], [], false, NOTE)))
     rerender({ scope: 'thread-b' })
     await settled()
-    expect(requests).toHaveLength(1)
+    // Go staged them: they are let go of again.
+    expect(requests.map((request) => request.command)).toEqual(['system.readDroppedFiles', 'composer.releaseFiles'])
+    expect(requests[1].payload).toEqual({ keys: ['k.png'] })
     expect(onFiles).not.toHaveBeenCalled()
   })
 

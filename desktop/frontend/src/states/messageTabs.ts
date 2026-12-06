@@ -7,6 +7,7 @@ import { isNarrowWindow } from '../lib/useNarrowWindow'
 import type { ComposeDraft, Message, MessageTab } from '../types'
 import { invoke } from '../lib/bridge'
 import { persistableAttachments } from '../lib/composerMedia'
+import { composeAttachmentsLoading } from './composeSessions'
 import { CONVERSATION_PAGE_SIZE } from '../lib/pagination'
 import { ui$, showToast, showUndoToast } from './ui'
 import { contextualErrorMessage } from '../lib/errors'
@@ -144,7 +145,10 @@ compose$.tabs.onChange(({ value: tabs }) => {
     if (t.compose.sensitiveSource || t.compose.decryptedInBody || t.compose.encryptedDraft || t.compose.encrypt)
       return []
     const attachments = persistableAttachments(t.compose.attachments)
-    return [{ id: t.id, subject: t.subject, compose: { ...t.compose, attachments } }]
+    // Complete only once the draft's own attachments are in: until then
+    // recovery takes the server copy's.
+    const attachmentsKept = !composeAttachmentsLoading(t.id)
+    return [{ id: t.id, subject: t.subject, compose: { ...t.compose, attachments, attachmentsKept } }]
   })
   try {
     localStorage.setItem(COMPOSE_TABS_KEY, JSON.stringify(persisted))

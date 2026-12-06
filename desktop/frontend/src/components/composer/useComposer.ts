@@ -51,9 +51,11 @@ import { discardSavedDraftCopy } from '../../states/mailMoves'
 import { discardClosedDraft, discardSentDraft } from '../../states/quickReply'
 import {
   attachmentSrc,
+  claimComposerFiles,
   composerFileKeys,
   pickStagedFiles,
   releaseComposerFiles,
+  releaseStagedFiles,
   stagedAttachment,
   type AttachableFile,
 } from '../../lib/composerMedia'
@@ -324,8 +326,9 @@ export function useComposer(tabId: string) {
       const target = standaloneCompose || threadWindowSession ? latestDraft() : current
       if (target) {
         await discardRemoteDraft(target)
-        // A saved draft's files went with it; these are the ones never saved.
-        releaseComposerFiles({ keys: composerFileKeys(target) })
+        // A saved draft's files went with it; these are the ones never saved,
+        // or held under the placeholder id it had until its first save.
+        releaseComposerFiles({ keys: composerFileKeys(target), draft: target.draftMessageId })
       }
       if (standaloneCompose || threadWindowSession) finishClosingMessageTab(tabId)
     } catch (err) {
@@ -513,9 +516,14 @@ export function useComposer(tabId: string) {
 
     // The next save must not reuse the old account's id, so the tab goes back
     // to a placeholder and the old copy is deleted where it actually lives.
-    updateComposeDraft(tabId, { draftMessageId: newDraftMessageId() })
+    const placeholder = newDraftMessageId()
+    // The files go to the placeholder first: discarding the old copy lets go
+    // of everything it held.
+    const files = composerFileKeys(draft ?? {})
+    updateComposeDraft(tabId, { draftMessageId: placeholder })
     session.savedDraftMessageId = undefined
     session.saveChain = session.saveChain.then(async () => {
+      await claimComposerFiles(placeholder, files)
       try {
         await discardSavedDraftCopy({
           threadId: '',
@@ -588,6 +596,9 @@ export function useComposer(tabId: string) {
         const latest = compose$.tabs.peek().find((t) => t.id === tabId)?.compose
         if (latest?.accountId !== current.accountId) {
           if (savedDraftId !== draftMessageId) {
+            // The copy took the editor's files along; the editor still lists
+            // them, so they go to its own id before that copy is discarded.
+            if (latest) await claimComposerFiles(latest.draftMessageId ?? '', composerFileKeys(latest))
             await discardSavedDraftCopy(
               { threadId: '', messageId: '', folderId: '', accountId: current.accountId, draftMessageId: savedDraftId },
               {
@@ -806,8 +817,9 @@ export function useComposer(tabId: string) {
     refocusIfLost()
     const removed = draft.attachments.find((a) => a.id === id)
     update({ attachments: draft.attachments.filter((a) => a.id !== id) })
-    // Unless a saved draft still holds it, or the text shows it.
-    if (removed?.key && !composerFileKeys({ html: draft.html }).includes(removed.key))
+    // Unless a saved draft still holds it, or the text shows it. A send on its
+    // way may still read it: the startup sweep takes it if nothing else does.
+    if (removed?.key && !sending && !composerFileKeys({ html: draft.html }).includes(removed.key))
       releaseComposerFiles({ keys: [removed.key] })
   }
 
@@ -843,12 +855,20 @@ export function useComposer(tabId: string) {
       Array.from(files),
       attachmentsNow().reduce((bytes, attachment) => bytes + attachment.size, 0),
     )
-    if (taken.length < files.length) reportUnattachedFiles()
+    if (taken.length < files.length) {
+      releaseStagedFiles(Array.from(files).filter((file) => !taken.includes(file)))
+      reportUnattachedFiles()
+    }
     // Every file is read and attached as soon as it can be; only placing the
     // inline images waits its turn, so they keep the order they came in.
     let placing: Promise<void> = Promise.resolve()
     for (const file of taken) {
       const ready = readAttachment(file).then(({ attachment }) => {
+        if (!compose$.tabs.peek().some((t) => t.id === tabId && t.compose)) {
+          // The composer closed while the file was on its way.
+          releaseComposerFiles({ keys: attachment.key ? [attachment.key] : [] })
+          throw new Error('composer closed')
+        }
         const shouldInline = !!options.inline && attachment.mime.toLowerCase().startsWith('image/') && !!editor
         const next: ComposerAttachment = { ...attachment, inlineId: shouldInline ? createInlineId() : undefined }
         update({ attachments: [...attachmentsNow(), next] })
@@ -1073,8 +1093,9 @@ export function useComposer(tabId: string) {
           attachments,
           encrypt: current.decryptedInBody || current.encrypt,
         })
-      // No preview shows the message's files, so they go with its draft.
-      if (!shown) releaseComposerFiles({ sent: sentPreview })
+      // The preview, if any, holds the message's files now; the composer's own
+      // hold goes, whatever happens to its server copy.
+      releaseComposerFiles({ draft: current.draftMessageId, ...(shown ? {} : { sent: sentPreview }) })
       // The message is out, so the tab closes now rather than after the draft
       // cleanup: a slow Drafts server must not hold a delivered message on
       // "Sending". discardSentDraft takes the copy over before the tab lets go

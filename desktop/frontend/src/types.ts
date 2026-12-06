@@ -303,6 +303,9 @@ export type Message = {
 
 // Editable state for a compose/reply draft living inside a compose tab.
 export type ComposeDraft = {
+  /** Saved with its attachments: a snapshot from before they were kept has
+   *  none, and takes the server copy's. */
+  attachmentsKept?: boolean
   accountId: string
   /** Chosen send-as address (the account's primary or one of its aliases).
    * Empty means the account's primary address. */

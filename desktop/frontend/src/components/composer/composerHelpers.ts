@@ -96,6 +96,12 @@ const IMAGE_MIME_BY_EXTENSION: Record<string, string> = {
   gif: 'image/gif',
   webp: 'image/webp',
   svg: 'image/svg+xml',
+  bmp: 'image/bmp',
+  avif: 'image/avif',
+  tif: 'image/tiff',
+  tiff: 'image/tiff',
+  ico: 'image/x-icon',
+  heic: 'image/heic',
 }
 
 /** The media key an image source names: `/media/<key>`, also spelled out with
@@ -112,7 +118,13 @@ export function mediaKeyOf(src: string): string | null {
     }
   }
   if (!path.startsWith('/media/')) return null
-  const key = decodeURIComponent(path.slice('/media/'.length).split(/[?#]/)[0])
+  let key: string
+  try {
+    key = decodeURIComponent(path.slice('/media/'.length).split(/[?#]/)[0])
+  } catch {
+    // A malformed escape names no file.
+    return null
+  }
   return key && !key.split('/').includes('..') ? key : null
 }
 
@@ -149,12 +161,14 @@ export async function prepareInlineImages(html: string, initialAttachments: Comp
         img.setAttribute('src', `cid:${existing.inlineId}`)
         usedInlineIds.add(existing.inlineId)
       } else {
-        const ext = key.includes('.') ? key.slice(key.lastIndexOf('.') + 1).toLowerCase() : 'png'
+        const name = key.slice(key.lastIndexOf('/') + 1)
+        const ext = name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : ''
         const inlineId = createInlineId()
         attachments.push({
           id: `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
-          filename: `inline-image-${Date.now()}-${Math.random().toString(36).substring(2, 5)}.${ext}`,
-          mime: IMAGE_MIME_BY_EXTENSION[ext] ?? 'image/png',
+          filename: `inline-image-${Date.now()}-${Math.random().toString(36).substring(2, 5)}${ext ? `.${ext}` : ''}`,
+          // Unknown here, Go tells it from the file (sidecarAttachments).
+          mime: IMAGE_MIME_BY_EXTENSION[ext] ?? '',
           size: 0,
           key,
           inlineId,

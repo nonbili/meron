@@ -706,6 +706,8 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 		return a.releaseComposerFiles(payload)
 	case "composer.claimFiles":
 		return a.claimComposerFiles(payload)
+	case "composer.sweepFiles":
+		return a.sweepComposerFiles(payload)
 	case "mail.archive":
 		return a.mailArchive(payload)
 	case "mail.delete":

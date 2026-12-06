@@ -534,14 +534,23 @@ async function dispatchSend(tempId: string) {
     // The bubble keeps showing the message's files until the server's copy
     // replaces it.
     const result = await invoke('mail.send', { ...payload, sent_preview: tempId })
+    // deleteMessage forgot the payload of a bubble the user threw away while
+    // it was sending: nothing shows its files. A bubble merely out of view (the
+    // reader moved to another conversation) keeps them until the server's copy
+    // replaces it (loadThread), or until the next run.
+    const thrownAway = !getPendingSend(tempId)
     discardPendingSend(tempId)
     setSendStatus(tempId, 'sent')
-    if (!mail$.messages.peek().some((m) => m.id === tempId)) releaseComposerFiles({ sent: tempId })
+    if (thrownAway) releaseComposerFiles({ sent: tempId })
     warnUndelivered(undeliveredOf(result))
     void finishQuickReplySendLifecycle(tempId)
   } catch (error) {
     settleFailedQuickReplySendGuard(tempId)
     setSendStatus(tempId, 'failed')
+    // The bubble was thrown away while this send was out (deleteMessage forgot
+    // its payload): nothing will retry it.
+    if (!getPendingSend(tempId))
+      releaseComposerFiles({ keys: payload.attachments.flatMap((a) => (a.key ? [a.key] : [])) })
     const message = error instanceof Error ? error.message : t('compose.toast.sendFailed')
     // A submission server whose certificate we cannot validate (a local bridge
     // with a self-signed one, or one that rotated since setup) is unreachable

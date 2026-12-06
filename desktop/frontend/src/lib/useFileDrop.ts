@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { DragEvent } from 'react'
 import { invoke } from './bridge'
 import { reportUnattachedFiles } from './attachFiles'
-import { attachableMime, type AttachableFile, type StagedFile } from './composerMedia'
+import { attachableMime, releaseStagedFiles, type AttachableFile, type StagedFile } from './composerMedia'
 
 /** Which drop area the drop landed in (from `zoneOf`, decided at the drop), and
  *  whether a child (the composer body's editor) already took part of it. */
@@ -301,8 +301,12 @@ export function useFileDrop(
       const scopeAtDrop = scopeRef.current
       const zone = zoneOfRef.current?.(hit) ?? null
       const files = await readNativeDrop([])
-      if (mountedRef.current && enabledRef.current && scopeRef.current === scopeAtDrop && files.length > 0) {
+      if (files.length === 0) return
+      if (mountedRef.current && enabledRef.current && scopeRef.current === scopeAtDrop) {
         onFilesRef.current(files, { handledByChild: false, zone })
+      } else {
+        // Go staged them for a drop area that is gone.
+        releaseStagedFiles(files)
       }
     })
     return () => {
@@ -391,6 +395,7 @@ export function useFileDrop(
         // No longer what they were dropped on: not attached, and said so.
         // Nor still a drop area: something opened in front of it meanwhile.
         if (!mountedRef.current || !enabledRef.current || scopeRef.current !== droppedOn) {
+          releaseStagedFiles(read)
           return reportUnattachedFiles()
         }
         onFilesRef.current(read, { handledByChild: false, zone })

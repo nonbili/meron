@@ -2,10 +2,13 @@ import { afterEach, beforeEach, expect, it } from 'bun:test'
 import {
   attachmentSrc,
   composerFileKeys,
+  isStagedFile,
   persistableAttachments,
   pickStagedFiles,
+  releaseStagedFiles,
   sameAttachmentFile,
   stagedAttachment,
+  sweepComposerFiles,
   uploadComposerFile,
 } from './composerMedia'
 import { setServedToWebBrowser } from './servedToWebBrowser'
@@ -59,15 +62,16 @@ it('streams a file to the media folder and takes back its key', async () => {
 it('has Go stage what the desktop picker picked', async () => {
   const files = await pickStagedFiles('Attach')
   expect(invoked).toEqual([{ command: 'system.pickFiles', payload: { title: 'Attach', stage: true } }])
-  expect(files.map((file) => file.key)).toEqual(['k1.pdf'])
+  expect(files.map((file) => (isStagedFile(file) ? file.key : null))).toEqual(['k1.pdf'])
   expect(uploads).toHaveLength(0)
 })
 
-it('uploads what the browser picked in the web version', async () => {
+it('leaves what the browser picked to upload until the composer takes it', async () => {
   setServedToWebBrowser(true)
   chosen = [new File(['x'], 'a.txt', { type: 'text/plain' })]
   const files = await pickStagedFiles('Attach')
-  expect(files.map((file) => file.key)).toEqual(['up-a.txt'])
+  expect(files).toEqual(chosen)
+  expect(uploads).toHaveLength(0)
   expect(invoked).toHaveLength(0)
 })
 
@@ -100,4 +104,26 @@ it("finds the composer's files a draft refers to, in its attachments and its tex
   const html = ['outgoing/a.png', 'acct/inbox/b.png', 'e2ee/c.png'].map((key) => `<img src="/media/${key}">`).join('')
   const attachments = [{ id: '1', filename: 'd.txt', mime: 'text/plain', size: 1, key: 'outgoing/d.txt' }]
   expect(composerFileKeys({ attachments, html }).sort()).toEqual(['e2ee/c.png', 'outgoing/a.png', 'outgoing/d.txt'])
+})
+
+it('lets go only of staged files left out', () => {
+  releaseStagedFiles([
+    { key: 'outgoing/a.txt', name: 'a.txt', mime: 'text/plain', size: 1, digest: 'd' },
+    new File(['x'], 'b.txt'),
+  ])
+  expect(invoked).toEqual([{ command: 'composer.releaseFiles', payload: { keys: ['outgoing/a.txt'] } }])
+})
+
+it('sweeps keeping the files any saved tab refers to', () => {
+  const kept = 'outgoing/0b9d6f9e-5d2a-4c39-9c1b-2f8f5e0a7c11.png'
+  const inBody = 'outgoing/7f3e2a10-1c4b-4d6e-8a9f-0e1d2c3b4a59.jpg'
+  localStorage.clear()
+  localStorage.setItem('meron-compose-tabs', JSON.stringify([{ compose: { attachments: [{ key: kept }] } }]))
+  localStorage.setItem('meron-thread-s1-tabs', JSON.stringify([{ compose: { html: `<img src="/media/${inBody}">` } }]))
+  localStorage.setItem('other-app', 'outgoing/11111111-1111-1111-1111-111111111111.png')
+  sweepComposerFiles()
+  expect(invoked).toHaveLength(1)
+  expect(invoked[0].command).toBe('composer.sweepFiles')
+  expect(invoked[0].payload.keys.sort()).toEqual([kept, inBody].sort())
+  localStorage.clear()
 })

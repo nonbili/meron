@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // useTempComposerFiles points the composer's folders and its record of who
@@ -56,7 +57,8 @@ func TestDraftKeepsItsFilesUntilDiscarded(t *testing.T) {
 		t.Fatal("a draft's file went while the draft still exists")
 	}
 
-	composerFiles.finish("<draft@example.com>")
+	// However the page spells the draft's Message-ID.
+	composerFiles.finish("<DRAFT@example.com>")
 	if composerFileExists(t, kept) || composerFileExists(t, removed) {
 		t.Fatal("a discarded draft's files are still there")
 	}
@@ -68,7 +70,7 @@ func TestDraftKeepsItsFilesUntilDiscarded(t *testing.T) {
 func TestFileTakenOutBeforeSavingGoesAtOnce(t *testing.T) {
 	useTempComposerFiles(t)
 	key := stageText(t, "never saved")
-	composerFiles.release([]string{key, "avatars/acct/photo.png", "outgoing/../meron.db"})
+	composerFiles.release([]string{key, "avatars/acct/photo.png", "outgoing/../meron.db", "outgoing/drafts.json"})
 	if composerFileExists(t, key) {
 		t.Fatal("file still there")
 	}
@@ -132,5 +134,50 @@ func TestReopenedDraftUsesItsFileAgain(t *testing.T) {
 	}
 	if other := stage("<other@example.com>"); other == first {
 		t.Fatal("another draft got this draft's file")
+	}
+}
+
+func TestSweepTakesWhatEarlierRunsLeftUnheld(t *testing.T) {
+	useTempComposerFiles(t)
+	held, kept, loose, fresh := stageText(t, "held"), stageText(t, "kept"), stageText(t, "loose"), stageText(t, "fresh")
+	composerFiles.claim("<draft@example.com>", "", []string{held})
+	earlier := time.Now().Add(-time.Hour)
+	for _, key := range []string{held, kept, loose} {
+		path, _ := mediaFilePath(key)
+		if err := os.Chtimes(path, earlier, earlier); err != nil {
+			t.Fatal(err)
+		}
+	}
+	restartComposerFiles()
+	if removed := composerFiles.sweep([]string{kept}, time.Now().Add(-time.Minute)); removed != 1 {
+		t.Fatalf("removed %d files, want 1", removed)
+	}
+	if composerFileExists(t, loose) {
+		t.Fatal("a file nothing holds or refers to is still there")
+	}
+	for _, key := range []string{held, kept, fresh} {
+		if !composerFileExists(t, key) {
+			t.Fatalf("%s went: a draft holds it, a tab refers to it, or this run staged it", key)
+		}
+	}
+	if _, err := os.Stat(composerFiles.path()); err != nil {
+		t.Fatalf("the record went with the sweep: %v", err)
+	}
+}
+
+func TestRecordIsNoComposerFile(t *testing.T) {
+	useTempComposerFiles(t)
+	key := stageText(t, "held")
+	composerFiles.claim("<draft@example.com>", "", []string{key})
+	if filepath.Dir(composerFiles.path()) == outgoingMediaDir() {
+		t.Fatal("the record sits in the folder /media/ serves")
+	}
+	for _, name := range []string{"drafts.json", "x.txt", "../outgoing-drafts.json"} {
+		if isComposerFileKey(outgoingMediaPrefix + name) {
+			t.Errorf("%q taken for a composer file", name)
+		}
+	}
+	if !isComposerFileKey(key) {
+		t.Errorf("%q not taken for a composer file", key)
 	}
 }

@@ -96,6 +96,14 @@ func (a *App) pickFiles(ctx context.Context, payload map[string]any, imagesOnly,
 	// Files to attach go into the media folder, and only their keys come back.
 	stage, _ := payload["stage"].(bool)
 	files := make([]any, 0, len(paths))
+	// A pick that fails as a whole takes back the files it already staged:
+	// the page never learns their keys, so nothing else would.
+	fail := func(err error) (any, error) {
+		if stage {
+			removeStagedFiles(files)
+		}
+		return nil, err
+	}
 	for _, path := range paths {
 		read := readPickedFile
 		if stage {
@@ -103,12 +111,12 @@ func (a *App) pickFiles(ctx context.Context, payload map[string]any, imagesOnly,
 		}
 		file, err := read(path)
 		if err != nil {
-			return nil, err
-		}
-		if mime, _ := file["mime"].(string); imagesOnly && !strings.HasPrefix(mime, "image/") {
-			return nil, errors.New("selected file is not an image")
+			return fail(err)
 		}
 		files = append(files, file)
+		if mime, _ := file["mime"].(string); imagesOnly && !strings.HasPrefix(mime, "image/") {
+			return fail(errors.New("selected file is not an image"))
+		}
 	}
 
 	if !usedPortal {

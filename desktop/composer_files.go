@@ -9,7 +9,14 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
+
+	"github.com/google/uuid"
 )
+
+// composerRunStarted tells this run's files from earlier ones: a file
+// staged since may be on its way into a composer no draft holds yet.
+var composerRunStarted = time.Now()
 
 // The composer's files (composer_media.go) live exactly as long as the
 // composing they are part of. A file belongs to the draft that saved it, and
@@ -21,8 +28,11 @@ import (
 // conversation.
 //
 // Which files belong to which draft is kept on disk next to the files, so
-// this holds across restarts. Nothing is deleted on a timer, and nothing is
-// swept at start: what no draft holds is deleted when it is let go.
+// this holds across restarts. Nothing is deleted on a timer: what no draft
+// holds is deleted when it is let go. A file can still miss that, staged for
+// a composer that was gone before it landed, or by a run that ended before
+// the first save: the main window sweeps those from earlier runs at start
+// (sweep), keeping what its saved tabs still refer to.
 
 // sentFilesOwner names the files a sent message's preview still shows.
 const sentFilesOwner = "sent:"
@@ -36,18 +46,31 @@ type composerFileOwners struct {
 	owners map[string]map[string]string
 }
 
+// The record lives next to the folder, not in it: /media/ serves the folder,
+// and the page names files in it to let go of.
 var composerFiles = &composerFileOwners{
-	path: func() string { return filepath.Join(outgoingMediaDir(), "drafts.json") },
+	path: func() string { return filepath.Join(userMediaDir(), "outgoing-drafts.json") },
 }
 
-// isComposerFileKey tells a file the composer wrote from any other media.
+// isComposerFileKey tells a file the composer wrote (newComposerMediaKey: a
+// UUID and an extension) from any other media.
 func isComposerFileKey(key string) bool {
 	for _, prefix := range []string{outgoingMediaPrefix, secureMediaPrefix} {
 		if name, ok := strings.CutPrefix(key, prefix); ok {
-			return name != "" && !strings.ContainsAny(name, `/\`) && name != "." && name != ".."
+			id, ext, _ := strings.Cut(name, ".")
+			_, err := uuid.Parse(id)
+			return err == nil && len(id) == 36 && (ext == "" || "."+ext == storedExtension("x."+ext))
 		}
 	}
 	return false
+}
+
+// draftOwner spells a draft's id as the record keys it: a Message-ID with
+// or without its angle brackets, in any case, is the same draft.
+func draftOwner(id string) string {
+	id = strings.TrimSpace(id)
+	id = strings.TrimSuffix(strings.TrimPrefix(id, "<"), ">")
+	return strings.ToLower(id)
 }
 
 func composerKeys(attachments []AttachmentInput) []string {
@@ -162,6 +185,7 @@ func (c *composerFileOwners) finishLocked(owner string) {
 // a provisional id until now (previous) hands over what it held. Files taken
 // out of the draft stay with it until it is gone: an undo may bring them back.
 func (c *composerFileOwners) claim(draftID, previous string, keys []string) {
+	draftID, previous = draftOwner(draftID), draftOwner(previous)
 	if draftID == "" {
 		return
 	}
@@ -186,6 +210,9 @@ func (c *composerFileOwners) claim(draftID, previous string, keys []string) {
 
 // finish lets go of everything a draft held: it was discarded, or sent.
 func (c *composerFileOwners) finish(owner string) {
+	if !strings.HasPrefix(owner, sentFilesOwner) {
+		owner = draftOwner(owner)
+	}
 	if owner == "" {
 		return
 	}
@@ -226,6 +253,7 @@ func (c *composerFileOwners) release(keys []string) {
 // reuse finds a file the draft already holds with the given content, so that
 // reopening a draft doesn't copy its attachments once more.
 func (c *composerFileOwners) reuse(draftID, digest string) (string, int64, bool) {
+	draftID = draftOwner(draftID)
 	if draftID == "" || digest == "" {
 		return "", 0, false
 	}
@@ -261,6 +289,40 @@ func (c *composerFileOwners) reuse(draftID, digest string) (string, int64, bool)
 	return "", 0, false
 }
 
+// sweep deletes the composer's files that an earlier run left behind with
+// nothing holding them: no draft, and none of the keys the page's saved tabs
+// refer to (keep). Decrypted files don't outlive a run, so only the outgoing
+// folder is looked at.
+func (c *composerFileOwners) sweep(keep []string, before time.Time) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.loadLocked()
+	kept := make(map[string]bool, len(keep))
+	for _, key := range keep {
+		kept[key] = true
+	}
+	root := outgoingMediaDir()
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return 0
+	}
+	removed := 0
+	for _, entry := range entries {
+		name := entry.Name()
+		key := outgoingMediaPrefix + name
+		if !entry.Type().IsRegular() || !isComposerFileKey(key) || kept[key] || c.heldLocked(key) {
+			continue
+		}
+		if info, err := entry.Info(); err != nil || !info.ModTime().Before(before) {
+			continue
+		}
+		if os.Remove(filepath.Join(root, name)) == nil {
+			removed++
+		}
+	}
+	return removed
+}
+
 func fileDigest(path string) (string, error) {
 	file, err := os.Open(path)
 	if err != nil {
@@ -280,11 +342,15 @@ func isRegularFile(path string) bool {
 }
 
 // releaseComposerFiles (composer.releaseFiles) lets go of files the page no
-// longer needs: `keys` taken out of a composer or thrown away with it, and
-// `sent`, the preview of a sent message the server's copy has replaced.
+// longer needs: `keys` taken out of a composer or thrown away with it,
+// `sent`, the preview of a sent message the server's copy has replaced, and
+// `draft`, a draft deleted other than by discarding it (mail.delete).
 func (a *App) releaseComposerFiles(payload map[string]any) (any, error) {
 	if preview, _ := payload["sent"].(string); preview != "" {
 		composerFiles.finish(sentFilesOwner + preview)
+	}
+	if draft, _ := payload["draft"].(string); draft != "" {
+		composerFiles.finish(draft)
 	}
 	composerFiles.release(stringList(payload["keys"]))
 	return map[string]any{"ok": true}, nil
@@ -297,6 +363,17 @@ func (a *App) claimComposerFiles(payload map[string]any) (any, error) {
 	draftID, _ := payload["draft_id"].(string)
 	composerFiles.claim(draftID, "", stringList(payload["keys"]))
 	return map[string]any{"ok": true}, nil
+}
+
+// sweepComposerFiles (composer.sweepFiles) is the main window's sweep at
+// start, given the keys its saved tabs refer to (`keys`). A server serves
+// browsers that each keep their own tabs, so none of them can tell.
+func (a *App) sweepComposerFiles(payload map[string]any) (any, error) {
+	if serverMode {
+		return map[string]any{"removed": 0}, nil
+	}
+	removed := composerFiles.sweep(stringList(payload["keys"]), composerRunStarted)
+	return map[string]any{"removed": removed}, nil
 }
 
 func stringList(value any) []string {

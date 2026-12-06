@@ -58,8 +58,24 @@ func newComposerMediaKey(name string, secure bool) (key, path string, err error)
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		return "", "", fmt.Errorf("create media dir: %w", err)
 	}
-	name = uuid.New().String() + strings.ToLower(filepath.Ext(safeFilename(name)))
+	name = uuid.New().String() + storedExtension(name)
 	return prefix + name, filepath.Join(root, name), nil
+}
+
+// storedExtension is the extension a staged file keeps: lower case letters
+// and digits only, so its key goes into a /media/ URL as it is. The name the
+// user sees is kept apart.
+func storedExtension(name string) string {
+	ext := strings.ToLower(filepath.Ext(safeFilename(name)))
+	if len(ext) < 2 || len(ext) > 16 {
+		return ""
+	}
+	for _, r := range ext[1:] {
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') {
+			return ""
+		}
+	}
+	return ext
 }
 
 // stageComposerFile copies a file into the media folder. Its type is sniffed
@@ -132,18 +148,18 @@ func sniffContentType(path string) string {
 	return http.DetectContentType(head[:n])
 }
 
-// stageComposerFiles stages the files of a picker or a drop, in the shape
-// the page expects of either.
-func stageComposerFiles(paths []string, byExtension bool) ([]any, error) {
-	files := make([]any, 0, len(paths))
-	for _, path := range paths {
-		file, err := stageComposerFile(path, filepath.Base(path), byExtension)
-		if err != nil {
-			return nil, err
+// removeStagedFiles deletes files staged for a request that failed, before
+// any draft could hold them.
+func removeStagedFiles(files []any) {
+	for _, file := range files {
+		key, _ := file.(map[string]any)["key"].(string)
+		if !isComposerFileKey(key) {
+			continue
 		}
-		files = append(files, file)
+		if path, err := mediaFilePath(key); err == nil {
+			_ = os.Remove(path)
+		}
 	}
-	return files, nil
 }
 
 // stageAttachment (composer.stageAttachment) gives a received attachment,
@@ -233,9 +249,20 @@ func sidecarAttachments(in []AttachmentInput) ([]map[string]any, error) {
 				return nil, fmt.Errorf("attachment %q: %w", att.Filename, err)
 			}
 			if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+				// An image quoted from a received message whose cached copy
+				// went (Clear cache) is left out, as it was before files went
+				// by key. One the user attached must not go missing unsaid.
+				if att.InlineID != "" && !isComposerFileKey(att.Key) {
+					continue
+				}
 				return nil, fmt.Errorf("attachment %q is no longer available", att.Filename)
 			}
 			item["path"] = path
+			if att.Mime == "" {
+				// The page couldn't tell, say for an image quoted from a
+				// received message: the file's content does.
+				item["mime"] = sniffContentType(path)
+			}
 		}
 		out = append(out, item)
 	}

@@ -755,6 +755,8 @@ async function deleteBulkTargets(items: BulkSelectionItem[]) {
       })
       assertDeleteAffected(res)
       recoveryIds[index].forEach(({ id, account }) => forgetStandaloneRecoveryDraft(id, account))
+      // Deleted drafts take their files along.
+      if (item.draft) recoveryIds[index].forEach(({ id }) => releaseComposerFiles({ draft: id }))
       removals[index]?.complete()
       completed.push(item)
       applyMutationFolderUnreads(res as MutationResult)
@@ -915,6 +917,8 @@ export async function deleteThread(threadId: string, options: { permanent?: bool
     })
     assertDeleteAffected(res)
     recoveryIds.forEach(({ id, account }) => forgetStandaloneRecoveryDraft(id, account))
+    // Deleted drafts take their files along.
+    if (isDraft) recoveryIds.forEach(({ id }) => releaseComposerFiles({ draft: id }))
     complete()
     applyMutationFolderUnreads(res)
     const trashedThreadId = res.thread_id ?? threadIdInFolder(threadId, sourceThread?.account_id, res.trash)
@@ -1106,8 +1110,12 @@ export async function deleteMessage(message: Message): Promise<boolean> {
   // any pending retry payload — no backend round-trip, no confirm.
   if (isLocalSendId(message.id)) {
     // The user threw the reply away: its files go, unless a draft holds them.
-    const keys = (getPendingSend(message.id)?.attachments ?? []).flatMap((a) => (a.key ? [a.key] : []))
-    releaseComposerFiles({ keys, sent: message.id })
+    // A send still on the wire may yet read them: it lets go of them once it
+    // settles (quickReplySend's dispatchSend).
+    if (message.send_status !== 'sending') {
+      const keys = (getPendingSend(message.id)?.attachments ?? []).flatMap((a) => (a.key ? [a.key] : []))
+      releaseComposerFiles({ keys, sent: message.id })
+    }
     discardPendingSend(message.id)
     // Also cancel any rescue keyed on it: without this the bubble the user
     // just deleted would be restored on the next thread load, and a rescue
@@ -1150,6 +1158,8 @@ export async function deleteMessage(message: Message): Promise<boolean> {
     })
     if (!isDraft) assertDeleteAffected(res)
     forgetStandaloneRecoveryDraft(message.message_id, message.account_id)
+    // A draft deleted here, not discarded from its composer: its files go too.
+    if (isDraft && message.message_id) releaseComposerFiles({ draft: message.message_id })
     applyMutationFolderUnreads(res)
     // Say what the core did, not what the folder list predicted: the list
     // can be stale, and only the reply names the Trash it went to.

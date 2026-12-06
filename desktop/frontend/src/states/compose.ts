@@ -200,6 +200,12 @@ export function openComposeTab(seed?: ComposeSeed): string | undefined {
     sourceDraft: seed?.sourceDraft,
     attachments: seed?.attachments ?? [],
   }
+  // The composer's files it starts with, a quote of a sent message's preview
+  // included, are this draft's from now on: what showed them may let go.
+  void claimComposerFiles(
+    draft.draftMessageId ?? '',
+    composerFileKeys({ attachments: draft.attachments, html: `${draft.html ?? ''}${draft.quote?.html ?? ''}` }),
+  )
   const id = `compose-${Date.now()}-${composeSeq++}`
   compose$.tabs.push({
     id,
@@ -293,7 +299,7 @@ export function openReplyInFullEditor(options?: { replyAll?: boolean }) {
   // A bar holding a saved quoted reply already carries its quote.
   const quote = replyQuote(target)
   const handed = compose$.composerAttachments.get()
-  const tabId = openComposeTab({
+  openComposeTab({
     accountId: t.account_id || undefined,
     fromEmail: resolveQuickReplyFrom(target, replyAcc),
     to,
@@ -324,10 +330,9 @@ export function openReplyInFullEditor(options?: { replyAll?: boolean }) {
     threadId: t.thread_id,
     quote: quote && !bodyHasReplyQuote(carried, quote) ? quote : undefined,
   })
-  // The tab's draft holds the files from now on: a quick reply draft that is
-  // discarded before the tab first saves must not take them along.
-  const tabDraftId = compose$.tabs.peek().find((tab) => tab.id === tabId)?.compose?.draftMessageId ?? ''
-  claimComposerFiles(tabDraftId, composerFileKeys({ attachments: handed }))
+  // The tab's draft holds the files from now on (openComposeTab): a quick
+  // reply draft that is discarded before the tab first saves must not take
+  // them along.
   clearQuickReplyDraftOwnership()
   compose$.quickReplyFrom.set('')
   compose$.quickReplyAdded.set([])

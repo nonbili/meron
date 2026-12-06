@@ -83,26 +83,60 @@ export function composerFileKeys(draft: { attachments?: ComposerAttachment[]; ht
   return [...keys]
 }
 
-export function releaseComposerFiles(release: { keys?: string[]; sent?: string }) {
-  if (!release.keys?.length && !release.sent) return
+/** `draft`: a draft deleted other than by discarding it from its composer. */
+export function releaseComposerFiles(release: { keys?: string[]; sent?: string; draft?: string }) {
+  if (!release.keys?.length && !release.sent && !release.draft) return
   invoke('composer.releaseFiles', release).catch(() => {})
+}
+
+/** Lets go of files Go staged that were then left out: over the size limits,
+ *  or meant for a composer that is gone. */
+export function releaseStagedFiles(files: Iterable<AttachableFile>) {
+  const keys = [...files].flatMap((file) => (isStagedFile(file) ? [file.key] : []))
+  releaseComposerFiles({ keys })
+}
+
+// A staged file's key wherever a saved tab spells it: as an attachment's key,
+// or in a body's /media/ URL.
+const STAGED_KEY = /outgoing\/[0-9a-f-]{36}(?:\.[a-z0-9]+)?/g
+
+/** Has Go delete the files earlier runs staged that nothing holds any more,
+ *  keeping those the tabs saved in this browser storage refer to: the main
+ *  window's, a standalone composer's, and the reader windows' buffers. */
+export function sweepComposerFiles() {
+  const keys = new Set<string>()
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const name = localStorage.key(i)
+      if (!name?.startsWith('meron-')) continue
+      for (const match of (localStorage.getItem(name) ?? '').matchAll(STAGED_KEY)) keys.add(match[0])
+    }
+  } catch {
+    // Without the saved tabs there is no telling what they still need.
+    return
+  }
+  invoke('composer.sweepFiles', { keys: [...keys] }).catch(() => {})
 }
 
 /** Files moving to a draft that hasn't been saved yet, from one that may be
  *  discarded first. */
-export function claimComposerFiles(draftId: string, keys: string[]) {
-  if (!draftId || keys.length === 0) return
-  invoke('composer.claimFiles', { draft_id: draftId, keys }).catch(() => {})
+export function claimComposerFiles(draftId: string, keys: string[]): Promise<void> {
+  if (!draftId || keys.length === 0) return Promise.resolve()
+  return invoke('composer.claimFiles', { draft_id: draftId, keys }).then(
+    () => {},
+    () => {},
+  )
 }
 
 /** Asks for files to attach. On the desktop Go stages what was picked; in a
- *  browser the files are picked there and uploaded. */
-export async function pickStagedFiles(title: string, { images = false } = {}): Promise<StagedFile[]> {
+ *  browser the files are picked there, and uploaded once the composer has
+ *  taken what fits its size limits (readAttachment). */
+export async function pickStagedFiles(title: string, { images = false } = {}): Promise<AttachableFile[]> {
   if (await isServedToWebBrowser()) {
     const files = (await chooseBrowserFiles({ accept: images ? 'image/*' : undefined, multiple: true })) ?? []
     if (images && files.some((file) => file.type && !file.type.startsWith('image/')))
       throw new Error('selected file is not an image')
-    return Promise.all(files.map(uploadComposerFile))
+    return files
   }
   const res = await invoke<{ files: StagedFile[] } | { cancelled: true }>(
     images ? 'system.pickImageFiles' : 'system.pickFiles',
@@ -127,6 +161,15 @@ export function stagedAttachment(file: StagedFile): ComposerAttachment {
     key: file.key,
     digest: file.digest,
   }
+}
+
+/** The attachment with its pixel size, for a staged image: the quick reply
+ *  sends every image inline, sized from it. */
+export async function withStagedImageSize(attachment: ComposerAttachment): Promise<ComposerAttachment> {
+  if (!attachment.key || !attachment.mime.toLowerCase().startsWith('image/')) return attachment
+  if (attachment.width && attachment.height) return attachment
+  const size = await measureStagedImage(attachment.key)
+  return size ? { ...attachment, ...size } : attachment
 }
 
 /** An image's dimensions, read from the first bytes of its staged file. */

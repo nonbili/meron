@@ -171,3 +171,64 @@ func TestPageCannotPassAttachmentPath(t *testing.T) {
 		t.Fatalf("a path from the page reached the core: %v", out[0])
 	}
 }
+
+func TestRemoveStagedFilesTakesBackAFailedPick(t *testing.T) {
+	useTempMediaDirs(t)
+	src := filepath.Join(t.TempDir(), "notes.txt")
+	if err := os.WriteFile(src, []byte("notes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	file, err := stageComposerFile(src, "notes.txt", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	received := filepath.Join(mediaDir(), "acct", "kept.txt")
+	_ = os.MkdirAll(filepath.Dir(received), 0o755)
+	_ = os.WriteFile(received, []byte("kept"), 0o600)
+	removeStagedFiles([]any{file, map[string]any{"key": "acct/kept.txt"}})
+	path, _ := mediaFilePath(file["key"].(string))
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("staged file still there: %v", err)
+	}
+	if _, err := os.Stat(received); err != nil {
+		t.Fatalf("a received attachment went: %v", err)
+	}
+}
+
+func TestSidecarAttachmentsSniffAnUnknownType(t *testing.T) {
+	useTempMediaDirs(t)
+	_ = os.MkdirAll(mediaDir(), 0o755)
+	_ = os.WriteFile(filepath.Join(mediaDir(), "quoted"), []byte("GIF89a\x01\x00\x01\x00"), 0o600)
+	out, err := sidecarAttachments([]AttachmentInput{{Filename: "inline-image", Key: "quoted"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out[0]["mime"] != "image/gif" {
+		t.Fatalf("mime = %v, want the file's own", out[0]["mime"])
+	}
+}
+
+func TestStoredExtensionIsURLSafe(t *testing.T) {
+	for name, want := range map[string]string{
+		"report.PDF":       ".pdf",
+		"report.txt#final": "",
+		"a.tar gz":         "",
+		"noext":            "",
+		"photo.jpeg?x=1":   "",
+	} {
+		if got := storedExtension(name); got != want {
+			t.Errorf("storedExtension(%q) = %q, want %q", name, got, want)
+		}
+	}
+}
+
+func TestSidecarAttachmentsLeaveOutAGoneQuotedImage(t *testing.T) {
+	useTempMediaDirs(t)
+	out, err := sidecarAttachments([]AttachmentInput{{Filename: "quoted.png", Key: "acct/gone.png", InlineID: "cid1"}})
+	if err != nil || len(out) != 0 {
+		t.Fatalf("out = %v, %v; want the quoted image left out", out, err)
+	}
+	if _, err := sidecarAttachments([]AttachmentInput{{Filename: "mine.png", Key: outgoingMediaPrefix + "0b9d6f9e-5d2a-4c39-9c1b-2f8f5e0a7c11.png", InlineID: "cid2"}}); err == nil {
+		t.Fatal("an attached image that went was left out unsaid")
+	}
+}

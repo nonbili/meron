@@ -30,9 +30,11 @@ import { settings$, isSendKey } from '../../states/settings'
 import type { ComposerAttachment } from '../../types'
 import {
   attachableMime,
-  measureStagedImage,
   pickStagedFiles,
+  releaseComposerFiles,
+  releaseStagedFiles,
   stagedAttachment,
+  withStagedImageSize,
   type AttachableFile,
 } from '../../lib/composerMedia'
 import { needsClipboardImageFallback } from '../composer/composerHelpers'
@@ -75,11 +77,14 @@ function appendQuickReplyAttachment(attachment: ComposerAttachment) {
   if (ui$.selectedThread.peek()) scheduleQuickReplyDraftSave()
 }
 
-/** The quick reply sends every image inline, sized from its pixel size. */
-async function withImageSize(attachment: ComposerAttachment): Promise<ComposerAttachment> {
-  if (!attachment.key || !attachment.mime.toLowerCase().startsWith('image/')) return attachment
-  const size = await measureStagedImage(attachment.key)
-  return size ? { ...attachment, ...size } : attachment
+/** Gives an image in the reply its pixel size once it is read: the quick
+ *  reply sends every image inline, sized from it. */
+async function fillImageSize(attachment: ComposerAttachment) {
+  const sized = await withStagedImageSize(attachment)
+  if (sized === attachment) return
+  compose$.composerAttachments.set((attachments) =>
+    attachments.map((a) => (a.id === attachment.id ? { ...a, width: sized.width, height: sized.height } : a)),
+  )
 }
 
 /** Adds files to the chat reply as attachments: from the file picker, a pasted
@@ -100,13 +105,21 @@ export function addQuickReplyAttachments(files: ArrayLike<AttachableFile>) {
   const attached = compose$.composerAttachments.peek().reduce((bytes, attachment) => bytes + attachment.size, 0)
   const key = `reply:${scope}`
   const taken = takeWithinAttachmentLimits(key, Array.from(files), attached)
-  if (taken.length < files.length) reportUnattachedFiles()
+  if (taken.length < files.length) {
+    releaseStagedFiles(Array.from(files).filter((file) => !taken.includes(file)))
+    reportUnattachedFiles()
+  }
   for (const file of taken) {
     readAttachment(file)
-      .then(({ attachment }) => withImageSize(attachment))
-      .then((attachment) => {
-        if (quickReplyScope !== scope) return reportUnattachedFiles()
+      .then(({ attachment }) => {
+        if (quickReplyScope !== scope) {
+          releaseComposerFiles({ keys: attachment.key ? [attachment.key] : [] })
+          return reportUnattachedFiles()
+        }
+        // In the reply at once, so a send right now takes it along; its pixel
+        // size, for sizing it in the message, follows.
         appendQuickReplyAttachment(attachment)
+        void fillImageSize(attachment)
       }, reportUnattachedFiles)
       .finally(() => settleAttachment(key, file))
   }
@@ -247,7 +260,10 @@ export function useQuickReply() {
       const scope = quickReplyScope
       const files = await pickStagedFiles(t('composer.actions.attachFiles'))
       if (files.length === 0) return
-      if (scope !== quickReplyScope) return reportUnattachedFiles()
+      if (scope !== quickReplyScope) {
+        releaseStagedFiles(files)
+        return reportUnattachedFiles()
+      }
       addAttachmentFiles(files)
     } catch (error) {
       showToast(error instanceof Error ? error.message : t('chat.failedToChooseFiles'), 'error')
@@ -257,13 +273,16 @@ export function useQuickReply() {
   const addNativeClipboardImage = (image: NativeClipboardImage) => {
     const key = `reply:${quickReplyScope}`
     const attached = compose$.composerAttachments.peek().reduce((bytes, attachment) => bytes + attachment.size, 0)
-    if (takeWithinAttachmentLimits(key, [image], attached).length === 0) return reportUnattachedFiles()
+    if (takeWithinAttachmentLimits(key, [image], attached).length === 0) {
+      releaseComposerFiles({ keys: [image.key] })
+      return reportUnattachedFiles()
+    }
     settleAttachment(key, image)
-    const scope = quickReplyScope
-    void withImageSize(stagedAttachment({ ...image, name: image.filename })).then((attachment) => {
-      if (quickReplyScope !== scope) return reportUnattachedFiles()
-      appendQuickReplyAttachment(attachment)
-    })
+    // In the reply at once, so a send right now takes it along; its pixel
+    // size, for sizing it in the message, follows.
+    const attachment = stagedAttachment({ ...image, name: image.filename })
+    appendQuickReplyAttachment(attachment)
+    void fillImageSize(attachment)
   }
 
   const handleComposerPaste = (e: React.ClipboardEvent) => {

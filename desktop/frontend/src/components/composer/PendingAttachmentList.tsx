@@ -3,6 +3,7 @@ import { useTranslation } from '../../lib/i18n'
 import { invoke } from '../../lib/bridge'
 import type { ComposerAttachment } from '../../types'
 import { attachmentSrc } from '../../lib/composerMedia'
+import { openAttachment as openStoredAttachment } from '../../states/mail'
 import { fileIconFor, formatFileSize } from '../chat/messageHelpers'
 
 export const composerAttachmentSrc = attachmentSrc
@@ -17,7 +18,8 @@ async function openAttachment(att: ComposerAttachment, onPreviewImage: (attachme
     return
   }
   if (att.key) {
-    await invoke('mail.openAttachment', { key: att.key, filename: att.filename })
+    // As a received attachment opens: what the system won't open is saved.
+    await openStoredAttachment({ key: att.key, filename: att.filename })
     return
   }
   await invoke('composer.openAttachment', {
