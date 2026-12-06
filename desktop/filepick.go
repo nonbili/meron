@@ -186,7 +186,8 @@ func (a *App) openComposerAttachment(ctx context.Context, payload map[string]any
 
 func safeFilename(name string) string {
 	name = filepath.Base(strings.TrimSpace(name))
-	if name == "." || name == string(os.PathSeparator) || name == "" {
+	// ".." would name the folder above the one the file is meant for.
+	if name == "." || name == ".." || name == string(os.PathSeparator) || name == "" {
 		return "attachment"
 	}
 	replacer := strings.NewReplacer("/", "_", "\\", "_", "\x00", "_", ":", "_")
@@ -197,8 +198,7 @@ func openSystemFile(ctx context.Context, path string) error {
 	// The web version can't open anything on the server's screen; the browser
 	// downloads the file instead.
 	if serverMode {
-		webTransfers.offerFile(ctx, path)
-		return nil
+		return webTransfers.offerFile(ctx, path)
 	}
 	// macOS goes through NSWorkspace rather than `open`, because the App Store
 	// build is sandboxed and the sandbox denies exec'ing it.

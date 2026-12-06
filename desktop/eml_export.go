@@ -80,7 +80,9 @@ func (a *App) exportEml(ctx context.Context, payload map[string]any) (any, error
 	if a.sidecar == nil || !a.sidecar.Started() {
 		return nil, a.engineUnavailable()
 	}
-	ctx, err := a.beginEmlExport()
+	// The export's own context, which mail.exportEmlCancel cancels. ctx is
+	// the call's, which the save dialog needs in the web version.
+	exportCtx, err := a.beginEmlExport()
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +125,7 @@ func (a *App) exportEml(ctx context.Context, payload map[string]any) (any, error
 		})
 	}
 	emit(0, 0)
-	result, err := runEmlExport(ctx, sources, dest, a.fetchEmlBatch, emit)
+	result, err := runEmlExport(exportCtx, sources, dest, a.fetchEmlBatch, emit)
 	if err != nil {
 		return nil, err
 	}

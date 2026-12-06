@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -25,8 +26,9 @@ import (
 // open dialog asks that tab to show its own file chooser and waits for the
 // chosen files to be uploaded. Files travel as plain HTTP requests, streamed
 // to and from disk. Nothing depends on a clock: a download is deleted once the
-// browser has it, uploaded files once the tab's next pick replaces them, and
-// whatever is left over when the server starts again.
+// browser has it, uploaded files once the tab's next pick replaces them, what a
+// closed tab leaves behind once the next call starts, and whatever is left over
+// when the server starts again.
 
 const (
 	webTransferPath = "/transfer/"
@@ -40,6 +42,7 @@ const (
 type webDownload struct {
 	path    string
 	name    string
+	client  string
 	ownsDir bool // the folder holding path is the transfer's own, to delete with it
 	offered bool
 }
@@ -48,6 +51,7 @@ type webPick struct {
 	dir      string
 	client   string
 	multiple bool
+	claimed  bool          // an upload request has taken the pick; set under the lock
 	closed   bool          // the command stopped waiting; set under the lock
 	result   chan []string // nil when the browser cancelled
 }
@@ -62,9 +66,13 @@ type webCall struct {
 type webCallKey struct{}
 
 type webTransferState struct {
-	mu        sync.Mutex
-	root      func() string
-	emit      func(name string, data any)
+	mu   sync.Mutex
+	root func() string
+	emit func(name string, data any)
+	// connected tells whether a tab is still open; a waiting pick asks every
+	// tabCheck.
+	connected func(client string) bool
+	tabCheck  time.Duration
 	downloads map[string]*webDownload
 	picks     map[string]*webPick
 	// Each tab's last uploaded files, kept until its next pick: a command
@@ -81,6 +89,8 @@ var webTransfers = newWebTransferState(
 func newWebTransferState(root func() string, emit func(string, any)) *webTransferState {
 	return &webTransferState{
 		root: root, emit: emit,
+		connected:  func(client string) bool { return application.GetBrowserWindow(client) != nil },
+		tabCheck:   5 * time.Second,
 		downloads:  map[string]*webDownload{},
 		picks:      map[string]*webPick{},
 		lastUpload: map[string]string{},
@@ -107,6 +117,9 @@ func (s *webTransferState) callStarted(ctx context.Context) (context.Context, fu
 		ctx = context.Background()
 	}
 	call := &webCall{client: webClientOf(ctx)}
+	s.mu.Lock()
+	s.dropClosedTabsLocked()
+	s.mu.Unlock()
 	return context.WithValue(ctx, webCallKey{}, call), func(err error) {
 		var ready []map[string]any
 		s.mu.Lock()
@@ -142,6 +155,23 @@ func (s *webTransferState) removeDownloadLocked(token string) {
 	}
 }
 
+// dropClosedTabsLocked deletes the files waiting for tabs that are gone: the
+// downloads they never fetched and the files they last uploaded. Files of a
+// call still running stay; the call ends on its own.
+func (s *webTransferState) dropClosedTabsLocked() {
+	for token, d := range s.downloads {
+		if d.offered && !s.connected(d.client) {
+			s.removeDownloadLocked(token)
+		}
+	}
+	for client, dir := range s.lastUpload {
+		if !s.connected(client) {
+			_ = os.RemoveAll(dir)
+			delete(s.lastUpload, client)
+		}
+	}
+}
+
 // newTransferDir makes a private folder for one transfer.
 func (s *webTransferState) newTransferDir() (string, string, error) {
 	token := randomBase64URL(18)
@@ -159,6 +189,10 @@ func (s *webTransferState) saveFile(ctx context.Context, options wailsRuntime.Sa
 	if !ok {
 		return "", errNoWebCall
 	}
+	if call.client == "" {
+		// Every tab would download it.
+		return "", errNoWebTab
+	}
 	token, dir, err := s.newTransferDir()
 	if err != nil {
 		return "", err
@@ -169,7 +203,7 @@ func (s *webTransferState) saveFile(ctx context.Context, options wailsRuntime.Sa
 	}
 	path := filepath.Join(dir, name)
 	s.mu.Lock()
-	s.downloads[token] = &webDownload{path: path, name: name, ownsDir: true}
+	s.downloads[token] = &webDownload{path: path, name: name, client: call.client, ownsDir: true}
 	call.downloads = append(call.downloads, token)
 	s.mu.Unlock()
 	return path, nil
@@ -177,25 +211,35 @@ func (s *webTransferState) saveFile(ctx context.Context, options wailsRuntime.Sa
 
 // offerFile lets the calling tab download a file that is already complete, in
 // place of opening it with another app on the server.
-func (s *webTransferState) offerFile(ctx context.Context, path string) {
+func (s *webTransferState) offerFile(ctx context.Context, path string) error {
+	client := webClientOf(ctx)
+	if client == "" {
+		return errNoWebTab
+	}
 	token := randomBase64URL(18)
 	name := filepath.Base(path)
 	s.mu.Lock()
-	s.downloads[token] = &webDownload{path: path, name: name, offered: true}
+	s.downloads[token] = &webDownload{path: path, name: name, client: client, offered: true}
 	s.mu.Unlock()
-	s.emit(webDownloadEvent, downloadOffer(token, name, webClientOf(ctx)))
+	s.emit(webDownloadEvent, downloadOffer(token, name, client))
+	return nil
 }
 
 // pickFiles stands in for the open dialog: the browser shows its file chooser
 // and uploads the chosen files, whose paths on the server come back here. No
 // paths and no error means the user cancelled. A tab shows one file chooser
 // at a time, so a new pick ends one of the same tab still waiting, as
-// cancelled.
+// cancelled. A closed tab never answers, so the pick ends as cancelled once
+// its tab is gone.
 func (s *webTransferState) pickFiles(ctx context.Context, title string, filters []wailsRuntime.FileFilter, imagesOnly, multiple bool) ([]string, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	client := webClientOf(ctx)
+	if client == "" {
+		// Every tab would show its file chooser.
+		return nil, errNoWebTab
+	}
 	token, dir, err := s.newTransferDir()
 	if err != nil {
 		return nil, err
@@ -223,11 +267,7 @@ func (s *webTransferState) pickFiles(ctx context.Context, title string, filters 
 		"client": client,
 	})
 
-	var paths []string
-	select {
-	case paths = <-pick.result:
-	case <-ctx.Done():
-	}
+	paths := s.waitForPick(ctx, pick)
 	// From here on an upload still arriving is turned away, so nothing lands
 	// in a folder after it is deleted.
 	s.mu.Lock()
@@ -243,6 +283,46 @@ func (s *webTransferState) pickFiles(ctx context.Context, title string, filters 
 	}
 	s.lastUpload[client] = dir
 	return paths, nil
+}
+
+// waitForPick waits for the browser's answer to a pick: its uploaded files,
+// or nil when the user cancelled, the call ended, or the tab is gone. A tab
+// counts as gone only when two checks in a row miss it, so a connection that
+// drops for a moment and comes back doesn't end the pick.
+func (s *webTransferState) waitForPick(ctx context.Context, pick *webPick) []string {
+	ticker := time.NewTicker(s.tabCheck)
+	defer ticker.Stop()
+	missed := 0
+	for {
+		select {
+		case paths := <-pick.result:
+			return paths
+		case <-ctx.Done():
+			return nil
+		case <-ticker.C:
+			if s.connected(pick.client) {
+				missed = 0
+			} else if missed++; missed >= 2 {
+				return nil
+			}
+		}
+	}
+}
+
+// abandonPick ends a pick whose upload failed as cancelled, so the command
+// waiting for it doesn't wait for good. The pick deletes what had arrived; if
+// it already stopped waiting, what arrived since is deleted here.
+func (s *webTransferState) abandonPick(pick *webPick) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if pick.closed {
+		_ = os.RemoveAll(pick.dir)
+		return
+	}
+	select {
+	case pick.result <- nil:
+	default:
+	}
 }
 
 // webAccept turns dialog filters ("*.png;*.jpg") into the browser's accept
@@ -285,8 +365,9 @@ func (s *webTransferState) handler() http.Handler {
 func (s *webTransferState) serveDownload(w http.ResponseWriter, r *http.Request, token string) {
 	s.mu.Lock()
 	d := s.downloads[token]
+	offered := d != nil && d.offered
 	s.mu.Unlock()
-	if d == nil || !d.offered {
+	if !offered {
 		http.NotFound(w, r)
 		return
 	}
@@ -339,17 +420,33 @@ func (w *countingResponseWriter) ReadFrom(r io.Reader) (int64, error) {
 // multipart form parts named "file", or an empty "cancel" part. Each file is
 // streamed to disk as it arrives.
 func (s *webTransferState) receiveUpload(w http.ResponseWriter, r *http.Request, token string) {
+	// One request answers a pick: a second one, say a retry, would write
+	// into the same folder, or delete files the command was given.
 	s.mu.Lock()
 	pick := s.picks[token]
+	claimed := pick != nil && pick.claimed
+	if pick != nil {
+		pick.claimed = true
+	}
 	s.mu.Unlock()
 	if pick == nil {
 		http.NotFound(w, r)
 		return
 	}
+	if claimed {
+		http.Error(w, "already being answered", http.StatusConflict)
+		return
+	}
+	// A failed upload ends the pick as cancelled: the browser shows the error,
+	// and nothing would answer the pick after it.
+	fail := func(message string, code int) {
+		s.abandonPick(pick)
+		http.Error(w, message, code)
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, webMaxUploadBytes)
 	reader, err := r.MultipartReader()
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		fail(err.Error(), http.StatusBadRequest)
 		return
 	}
 	var paths []string
@@ -360,7 +457,7 @@ func (s *webTransferState) receiveUpload(w http.ResponseWriter, r *http.Request,
 			break
 		}
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+			fail(err.Error(), http.StatusBadRequest)
 			return
 		}
 		switch part.FormName() {
@@ -368,19 +465,21 @@ func (s *webTransferState) receiveUpload(w http.ResponseWriter, r *http.Request,
 			cancelled = true
 		case "file":
 			if len(paths) > 0 && !pick.multiple {
-				http.Error(w, "one file only", http.StatusBadRequest)
+				fail("one file only", http.StatusBadRequest)
 				return
 			}
 			s.mu.Lock()
 			closed := pick.closed
 			s.mu.Unlock()
 			if closed {
+				// An earlier file may have landed after the pick deleted its folder.
+				_ = os.RemoveAll(pick.dir)
 				http.Error(w, "no longer waiting", http.StatusGone)
 				return
 			}
 			path, err := storeUploadedPart(pick.dir, len(paths), part)
 			if err != nil {
-				http.Error(w, err.Error(), http.StatusBadRequest)
+				fail(err.Error(), http.StatusBadRequest)
 				return
 			}
 			paths = append(paths, path)
@@ -390,7 +489,7 @@ func (s *webTransferState) receiveUpload(w http.ResponseWriter, r *http.Request,
 	if cancelled {
 		paths = nil
 	} else if len(paths) == 0 {
-		http.Error(w, "no files", http.StatusBadRequest)
+		fail("no files", http.StatusBadRequest)
 		return
 	}
 	s.mu.Lock()
@@ -454,6 +553,10 @@ func webSaveFileDialog(ctx context.Context, options wailsRuntime.SaveDialogOptio
 }
 
 var errNoWebDirectoryChooser = errors.New("choosing a folder isn't available in the web version")
+
+// errNoWebTab: a file was to be picked or downloaded by a call that names no
+// browser tab, so every tab would show the chooser or download the file.
+var errNoWebTab = errors.New("the browser tab that asked for this file is not connected")
 
 // errNoWebCall: a file was to be saved outside a command call from a tab,
 // with no tab to hand it to.

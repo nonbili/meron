@@ -35,6 +35,8 @@ func newTestWebTransfers(t *testing.T) (*webTransferState, func() []recordedEven
 		defer mu.Unlock()
 		events = append(events, recordedEvent{name, data.(map[string]any)})
 	})
+	// Every tab stays open unless a test closes it.
+	s.connected = func(string) bool { return true }
 	return s, func() []recordedEvent {
 		mu.Lock()
 		defer mu.Unlock()
@@ -198,7 +200,8 @@ func pickAndAnswer(t *testing.T, s *webTransferState, events func() []recordedEv
 	type result struct{ paths []string }
 	out := make(chan result, 1)
 	go func() {
-		paths, err := s.pickFiles(context.Background(), "Restore backup", []wailsRuntime.FileFilter{{Pattern: "*.json"}}, false, true)
+		ctx, _ := tabCall(s, "tab-1")
+		paths, err := s.pickFiles(ctx, "Restore backup", []wailsRuntime.FileFilter{{Pattern: "*.json"}}, false, true)
 		if err != nil {
 			t.Error(err)
 		}
@@ -282,7 +285,8 @@ func TestWebPickEndsEarlierPickStillWaiting(t *testing.T) {
 	s, events := newTestWebTransfers(t)
 	earlier := make(chan []string, 1)
 	go func() {
-		paths, _ := s.pickFiles(context.Background(), "First", nil, false, false)
+		ctx, _ := tabCall(s, "tab-1")
+		paths, _ := s.pickFiles(ctx, "First", nil, false, false)
 		earlier <- paths
 	}()
 	for deadline := time.Now().Add(2 * time.Second); len(events()) == 0; time.Sleep(5 * time.Millisecond) {
@@ -376,18 +380,132 @@ func TestWebPickIsForItsTabAndLeavesOtherTabsWaiting(t *testing.T) {
 
 func TestWebSinglePickTakesOneFile(t *testing.T) {
 	s, events := newTestWebTransfers(t)
-	go func() { _, _ = s.pickFiles(context.Background(), "One", nil, false, false) }()
+	result := make(chan []string, 1)
+	go func() {
+		ctx, _ := tabCall(s, "tab-1")
+		paths, _ := s.pickFiles(ctx, "One", nil, false, false)
+		result <- paths
+	}()
 	url := waitForEvents(t, events, 1)[0].data["url"].(string)
 	rec := httptest.NewRecorder()
 	s.handler().ServeHTTP(rec, uploadRequest(t, url, map[string]string{"a.json": "{}", "b.json": "{}"}, false))
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("code = %d", rec.Code)
 	}
+	assertPickCancelled(t, s, result)
+}
+
+// assertPickCancelled waits for a pick to end with no files and checks it
+// left nothing on disk.
+func assertPickCancelled(t *testing.T, s *webTransferState, result chan []string) {
+	t.Helper()
+	select {
+	case paths := <-result:
+		if paths != nil {
+			t.Fatalf("paths = %v, want cancelled", paths)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("pick still waiting")
+	}
+	if entries, _ := os.ReadDir(s.root()); len(entries) != 0 {
+		t.Fatalf("ended pick left %d folders", len(entries))
+	}
+}
+
+func TestWebFailedUploadEndsThePick(t *testing.T) {
+	s, events := newTestWebTransfers(t)
+	result := make(chan []string, 1)
+	go func() {
+		ctx, _ := tabCall(s, "tab-1")
+		paths, _ := s.pickFiles(ctx, "Restore backup", nil, false, true)
+		result <- paths
+	}()
+	url := waitForEvents(t, events, 1)[0].data["url"].(string)
+	// A part that is cut off halfway through.
+	req := uploadRequest(t, url, map[string]string{"a.json": strings.Repeat("x", 1000)}, false)
+	body, _ := io.ReadAll(req.Body)
+	req.Body = io.NopCloser(bytes.NewReader(body[:len(body)/2]))
+	rec := httptest.NewRecorder()
+	s.handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("code = %d", rec.Code)
+	}
+	assertPickCancelled(t, s, result)
+}
+
+func TestWebPickEndsWhenItsTabCloses(t *testing.T) {
+	s, events := newTestWebTransfers(t)
+	s.tabCheck = 5 * time.Millisecond
+	var open sync.Map
+	open.Store("tab-1", true)
+	s.connected = func(client string) bool { _, ok := open.Load(client); return ok }
+	result := make(chan []string, 1)
+	go func() {
+		ctx, _ := tabCall(s, "tab-1")
+		paths, _ := s.pickFiles(ctx, "Restore backup", nil, false, false)
+		result <- paths
+	}()
+	waitForEvents(t, events, 1)
+	select {
+	case paths := <-result:
+		t.Fatalf("pick of an open tab ended: %v", paths)
+	case <-time.After(50 * time.Millisecond):
+	}
+	open.Delete("tab-1")
+	assertPickCancelled(t, s, result)
+}
+
+func TestWebPickNeedsATab(t *testing.T) {
+	s, events := newTestWebTransfers(t)
+	if _, err := s.pickFiles(context.Background(), "Restore backup", nil, false, false); !errors.Is(err, errNoWebTab) {
+		t.Fatalf("err = %v", err)
+	}
+	if got := events(); len(got) != 0 {
+		t.Fatalf("events = %v, want none", got)
+	}
+}
+
+func TestWebClosedTabsFilesAreDroppedWhenTheNextCallStarts(t *testing.T) {
+	s, events := newTestWebTransfers(t)
+	open := map[string]bool{"tab-1": true, "tab-2": true}
+	var mu sync.Mutex
+	s.connected = func(client string) bool { mu.Lock(); defer mu.Unlock(); return open[client] }
+
+	// tab-1 is offered a download it never fetches, and keeps an upload.
+	ctx, done := tabCall(s, "tab-1")
+	saved, _ := s.saveFile(ctx, wailsRuntime.SaveDialogOptions{DefaultFilename: "a.txt"})
+	_ = os.WriteFile(saved, []byte("a"), 0o600)
+	done(nil)
+	uploaded, _ := pickAndAnswer(t, s, events, func(url string) int {
+		rec := httptest.NewRecorder()
+		s.handler().ServeHTTP(rec, uploadRequest(t, url, map[string]string{"b.json": "{}"}, false))
+		return rec.Code
+	})
+	// tab-2 is offered one too, which it hasn't fetched yet.
+	ctx, done = tabCall(s, "tab-2")
+	other, _ := s.saveFile(ctx, wailsRuntime.SaveDialogOptions{DefaultFilename: "c.txt"})
+	_ = os.WriteFile(other, []byte("c"), 0o600)
+	done(nil)
+
+	mu.Lock()
+	delete(open, "tab-1")
+	mu.Unlock()
+	_, done = tabCall(s, "tab-2")
+	done(nil)
+	for _, path := range []string{saved, uploaded[0]} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("%s of the closed tab still on disk: %v", path, err)
+		}
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Fatalf("open tab's download gone: %v", err)
+	}
 }
 
 func TestWebUploadAfterPickEndedIsTurnedAway(t *testing.T) {
 	s, events := newTestWebTransfers(t)
-	ctx, cancel := context.WithCancel(context.Background())
+	tab, _ := tabCall(s, "tab-1")
+	ctx, cancel := context.WithCancel(tab)
 	done := make(chan struct{})
 	go func() {
 		_, _ = s.pickFiles(ctx, "Gone", nil, false, false)
@@ -410,5 +528,95 @@ func TestWebUploadAfterPickEndedIsTurnedAway(t *testing.T) {
 	}
 	if _, err := os.Stat(pick.dir); !os.IsNotExist(err) {
 		t.Fatalf("upload landed in the ended pick's folder: %v", err)
+	}
+}
+
+func TestWebEmlExportSavesThroughTheBrowser(t *testing.T) {
+	if !serverMode {
+		t.Skip("the desktop app shows a native save dialog")
+	}
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	a, writer := newMailHandlerTestApp(t,
+		sidecarResponsePlan{Result: map[string]any{"uids": []any{float64(7), float64(8)}}},
+		sidecarResponsePlan{Result: map[string]any{"saved": []any{}}},
+	)
+	ctx, done := webTransfers.callStarted(context.WithValue(context.Background(), application.WindowKey, browserTab("tab-1")))
+	_, err := a.exportEml(ctx, map[string]any{"account_id": "acc", "folder_id": "INBOX", "name": "Inbox"})
+	done(err)
+	if errors.Is(err, errNoWebCall) {
+		t.Fatal("the save dialog lost the call's browser tab")
+	}
+	if len(writer.calls) != 2 || writer.calls[1].Method != "messages.saveRawBatch" {
+		t.Fatalf("sidecar calls = %v, want the export to get past the save dialog", writer.calls)
+	}
+}
+
+func TestWebSaveFileStaysInItsFolder(t *testing.T) {
+	s, _ := newTestWebTransfers(t)
+	ctx, done := tabCall(s, "tab-1")
+	defer done(nil)
+	for _, name := range []string{"..", "a/..", " .. "} {
+		path, err := s.saveFile(ctx, wailsRuntime.SaveDialogOptions{DefaultFilename: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if dir := filepath.Dir(filepath.Dir(path)); dir != s.root() {
+			t.Fatalf("%q saves to %q, outside a transfer folder of %q", name, path, s.root())
+		}
+	}
+}
+
+func TestWebFilesNeedATab(t *testing.T) {
+	s, events := newTestWebTransfers(t)
+	ctx, done := s.callStarted(context.Background())
+	defer done(nil)
+	if _, err := s.saveFile(ctx, wailsRuntime.SaveDialogOptions{DefaultFilename: "a.txt"}); !errors.Is(err, errNoWebTab) {
+		t.Fatalf("saveFile err = %v", err)
+	}
+	if err := s.offerFile(ctx, filepath.Join(t.TempDir(), "a.txt")); !errors.Is(err, errNoWebTab) {
+		t.Fatalf("offerFile err = %v", err)
+	}
+	if got := events(); len(got) != 0 {
+		t.Fatalf("events = %v, want none", got)
+	}
+}
+
+func TestWebPickIsAnsweredByOneRequest(t *testing.T) {
+	s, events := newTestWebTransfers(t)
+	result := make(chan []string, 1)
+	go func() {
+		ctx, _ := tabCall(s, "tab-1")
+		paths, _ := s.pickFiles(ctx, "Restore backup", nil, false, false)
+		result <- paths
+	}()
+	url := waitForEvents(t, events, 1)[0].data["url"].(string)
+	// The first request is still streaming its file when a second arrives.
+	body, writer := io.Pipe()
+	form := multipart.NewWriter(writer)
+	first := httptest.NewRequest(http.MethodPost, url, body)
+	first.Header.Set("Content-Type", form.FormDataContentType())
+	firstDone := make(chan int, 1)
+	go func() {
+		rec := httptest.NewRecorder()
+		s.handler().ServeHTTP(rec, first)
+		firstDone <- rec.Code
+	}()
+	part, _ := form.CreateFormFile("file", "a.json")
+	_, _ = io.WriteString(part, "{")
+
+	rec := httptest.NewRecorder()
+	s.handler().ServeHTTP(rec, uploadRequest(t, url, map[string]string{"a.json": "{}"}, false))
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("second request code = %d", rec.Code)
+	}
+	_, _ = io.WriteString(part, "}")
+	_ = form.Close()
+	_ = writer.Close()
+	if code := <-firstDone; code != http.StatusNoContent {
+		t.Fatalf("first request code = %d", code)
+	}
+	paths := <-result
+	if data, err := os.ReadFile(paths[0]); err != nil || string(data) != "{}" {
+		t.Fatalf("uploaded file = %q, %v", data, err)
 	}
 }

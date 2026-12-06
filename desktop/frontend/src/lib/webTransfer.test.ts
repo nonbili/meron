@@ -73,9 +73,27 @@ it('asks for a click first when the last one no longer counts', async () => {
   expect(sent[0].cancel).toBe(true)
 })
 
+it('cancels the pick when the upload fails', async () => {
+  let toasts = 0
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    const form = init.body as FormData
+    sent.push({ url, files: form.getAll('file') as File[], cancel: form.has('cancel') })
+    if (!form.has('cancel')) throw new TypeError('network error')
+    return new Response(null, { status: 204 })
+  }) as typeof fetch
+  choose = (input) => {
+    Object.defineProperty(input, 'files', { value: [new File(['x'], 'a.ics')] })
+    input.dispatchEvent(new Event('change'))
+  }
+  await pickFilesWith(request, { ...ui, showToast: () => void toasts++ })
+  expect(sent.map((s) => s.cancel)).toEqual([false, true])
+  expect(toasts).toBe(1)
+})
+
 it("takes only events for this tab's own commands", () => {
   expect(forThisTab({ client: clientId })).toBe(true)
   expect(forThisTab({ client: 'another-tab' })).toBe(false)
+  expect(forThisTab({})).toBe(false)
 })
 
 it('downloads an offered file through a link', () => {

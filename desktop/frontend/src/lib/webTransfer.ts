@@ -15,7 +15,7 @@ type PickRequest = { url: string; title: string; accept: string; multiple: boole
 export type PickUi = { confirmAction: typeof confirmAction; showToast: typeof showToast }
 
 /** Whether an event is for this tab: the one whose command asked. */
-export const forThisTab = (event: { client?: string }) => !event.client || event.client === clientId
+export const forThisTab = (event: { client?: string }) => event.client === clientId
 
 export function installWebTransfer() {
   const ui = { confirmAction, showToast }
@@ -60,14 +60,21 @@ export async function pickFiles(request: PickRequest, ui: PickUi) {
 /** Uploads the chosen files, or tells the server the user cancelled. The
  *  browser streams each file from disk; nothing is read into the page. */
 async function answer(url: string, files: File[] | null, ui: PickUi) {
-  const form = new FormData()
-  if (files) for (const file of files) form.append('file', file, file.name)
-  else form.append('cancel', '')
   try {
-    const response = await fetch(url, { method: 'POST', body: form })
-    if (!response.ok) throw new Error(`${response.status} ${await response.text()}`)
+    await send(url, files)
   } catch (error) {
     console.error('File upload failed:', error)
     ui.showToast(t('web.uploadFailed'), 'error')
+    // The server ends the pick when an upload it received fails; one that
+    // never got there is cancelled, so the command isn't left waiting.
+    if (files) await send(url, null).catch(() => {})
   }
+}
+
+async function send(url: string, files: File[] | null) {
+  const form = new FormData()
+  if (files) for (const file of files) form.append('file', file, file.name)
+  else form.append('cancel', '')
+  const response = await fetch(url, { method: 'POST', body: form })
+  if (!response.ok) throw new Error(`${response.status} ${await response.text()}`)
 }
