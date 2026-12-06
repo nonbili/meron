@@ -224,23 +224,30 @@ type ThreadListRequest struct {
 type AttachmentInput struct {
 	Filename string `json:"filename"`
 	Mime     string `json:"mime"`
-	Data     string `json:"data"` // base64 encoded
+	Data     string `json:"data"` // base64 encoded, when there is no key
+	// Key names the file in the media folder (composer_media.go).
+	Key      string `json:"key,omitempty"`
 	InlineID string `json:"inline_id"`
 }
 
 type SendMailRequest struct {
-	AccountID   string            `json:"account_id"`
-	To          string            `json:"to"`
-	Cc          string            `json:"cc"`
-	Bcc         string            `json:"bcc"`
-	Subject     string            `json:"subject"`
-	Body        string            `json:"body"`
-	Html        string            `json:"html"`
-	InReplyTo   string            `json:"in_reply_to"`
-	References  string            `json:"references"`
-	ReplyTo     string            `json:"reply_to"`
-	From        string            `json:"from"`
-	DraftID     string            `json:"draft_id"`
+	AccountID  string `json:"account_id"`
+	To         string `json:"to"`
+	Cc         string `json:"cc"`
+	Bcc        string `json:"bcc"`
+	Subject    string `json:"subject"`
+	Body       string `json:"body"`
+	Html       string `json:"html"`
+	InReplyTo  string `json:"in_reply_to"`
+	References string `json:"references"`
+	ReplyTo    string `json:"reply_to"`
+	From       string `json:"from"`
+	DraftID    string `json:"draft_id"`
+	// PreviousDraftID: the provisional id the draft was saved under so far.
+	PreviousDraftID string `json:"previous_draft_id,omitempty"`
+	// SentPreview: the conversation's preview of a message being sent, which
+	// keeps showing its files until the server's copy replaces it.
+	SentPreview string            `json:"sent_preview,omitempty"`
 	MessageID   string            `json:"message_id"`
 	Attachments []AttachmentInput `json:"attachments"`
 	// End-to-end encrypt (PGP/MIME). The core refuses rather than sending

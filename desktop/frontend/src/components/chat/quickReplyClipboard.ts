@@ -77,7 +77,7 @@ export async function readNativeClipboardImage(): Promise<NativeClipboardImage |
           filename: image.filename,
           mime: image.mime,
           size: image.size,
-          dataLength: image.data.length,
+          key: image.key,
         }
       : null,
   )

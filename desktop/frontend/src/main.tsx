@@ -13,7 +13,8 @@ import { windowChromeReady } from './lib/windowChrome'
 import { invoke } from './lib/bridge'
 import { usesNativeScrollbars } from './lib/nativeScrollbars'
 import './index.css'
-import { installDesktopRuntime, isServedToWebBrowser } from './lib/wails'
+import { installDesktopRuntime } from './lib/wails'
+import { isServedToWebBrowser } from './lib/servedToWebBrowser'
 
 installDesktopRuntime()
 void isServedToWebBrowser().then(async (web) => {

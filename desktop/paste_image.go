@@ -22,7 +22,10 @@ type clipboardImageResult struct {
 	Filename string `json:"filename"`
 	Mime     string `json:"mime"`
 	Size     int    `json:"size"`
-	Data     string `json:"data"`
+	Data     string `json:"data,omitempty"`
+	// Key names the image in the media folder, when asked to stage it.
+	Key    string `json:"key,omitempty"`
+	Digest string `json:"digest,omitempty"`
 }
 
 var preferredClipboardImageTypes = []struct {
@@ -116,7 +119,7 @@ func hasClipboardType(types []string, want string) bool {
 	return false
 }
 
-func (a *App) readClipboardImageAttachment(map[string]any) (any, error) {
+func (a *App) readClipboardImageAttachment(payload map[string]any) (any, error) {
 	raw, mime, ext, err := readClipboardImage()
 	if err != nil {
 		log.Printf("[composer-paste] native read failed: %v", err)
@@ -132,17 +135,30 @@ func (a *App) readClipboardImageAttachment(map[string]any) (any, error) {
 	if ext == "" {
 		ext = "png"
 	}
-	return clipboardImageResult{
+	result := clipboardImageResult{
 		Filename: fmt.Sprintf("pasted-image-%d.%s", time.Now().UnixMilli(), ext),
 		Mime:     mime,
 		Size:     len(raw),
-		Data:     base64.StdEncoding.EncodeToString(raw),
-	}, nil
+	}
+	if stage, _ := payload["stage"].(bool); stage {
+		key, dest, err := newComposerMediaKey(result.Filename, false)
+		if err != nil {
+			return nil, err
+		}
+		written, err := writeComposerMedia(dest, bytes.NewReader(raw))
+		if err != nil {
+			return nil, err
+		}
+		result.Key, result.Digest = key, written.digest
+		return result, nil
+	}
+	result.Data = base64.StdEncoding.EncodeToString(raw)
+	return result, nil
 }
 
 // resolveMediaPath maps a `/media/<key>` key to an on-disk path, path-cleaned
 // and confined to the media root to block traversal (same guard as
-// saveAttachment / readAttachment).
+// saveAttachment / openAttachment).
 func resolveMediaPath(key string) (string, error) {
 	if key == "" {
 		return "", errors.New("missing attachment key")
@@ -221,38 +237,6 @@ func copyImageToClipboard(path string) error {
 		return nil
 	}
 	return errors.New("no clipboard helper found (install wl-clipboard or xclip)")
-}
-
-func (a *App) writeMediaFile(payload map[string]any) (any, error) {
-	dataStr, _ := payload["data"].(string)
-	filename, _ := payload["filename"].(string)
-	if dataStr == "" {
-		return nil, errors.New("missing data")
-	}
-	raw, err := base64.StdEncoding.DecodeString(dataStr)
-	if err != nil {
-		return nil, fmt.Errorf("decode base64: %w", err)
-	}
-
-	root := mediaDir()
-	if err := os.MkdirAll(root, 0755); err != nil {
-		return nil, fmt.Errorf("create media dir: %w", err)
-	}
-
-	key := uuid.New().String()
-	if ext := filepath.Ext(filename); ext != "" {
-		key = key + ext
-	} else {
-		key = key + ".png"
-	}
-
-	dest := filepath.Join(root, key)
-	if err := os.WriteFile(dest, raw, 0644); err != nil {
-		return nil, fmt.Errorf("write media file: %w", err)
-	}
-
-	// Served by mediaHandler at this path; both sides agree on mediaDir().
-	return "/media/" + key, nil
 }
 
 func (a *App) writeAvatarFile(payload map[string]any) (any, error) {
@@ -365,49 +349,6 @@ func (a *App) writeChatWallpaperFile(payload map[string]any) (any, error) {
 	}
 
 	return map[string]any{"url": "/media/wallpapers/" + safeAccount + "/" + key}, nil
-}
-
-// pruneComposerMedia deletes loose inline-image files written by writeMediaFile
-// that are no longer referenced by any persisted compose draft. The frontend
-// passes the set of `/media/<key>` keys it still references (scanned from
-// persisted draft HTML on boot); every other regular file in the media root is
-// an orphan from a discarded or sent draft and gets removed. Per-account
-// attachment subdirectories (written by the sidecar) are never touched — only
-// regular files at the root, which are exclusively writeMediaFile's output.
-func (a *App) pruneComposerMedia(payload map[string]any) (any, error) {
-	a.composeOpenMu.Lock()
-	defer a.composeOpenMu.Unlock()
-	if a.hasThreadWindows() {
-		return map[string]any{"removed": 0}, nil
-	}
-	keep := map[string]bool{}
-	if raw, ok := payload["keys"].([]any); ok {
-		for _, k := range raw {
-			if s, ok := k.(string); ok && s != "" {
-				keep[s] = true
-			}
-		}
-	}
-
-	root := mediaDir()
-	entries, err := os.ReadDir(root)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return map[string]any{"removed": 0}, nil
-		}
-		return nil, fmt.Errorf("read media dir: %w", err)
-	}
-
-	removed := 0
-	for _, entry := range entries {
-		if entry.IsDir() || keep[entry.Name()] {
-			continue
-		}
-		if err := os.Remove(filepath.Join(root, entry.Name())); err == nil {
-			removed++
-		}
-	}
-	return map[string]any{"removed": removed}, nil
 }
 
 // downloadAndSaveAvatar downloads a remote image and writes it locally under userMediaDir/avatars/<safeAccount>.

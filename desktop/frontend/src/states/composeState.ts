@@ -4,6 +4,7 @@ import { observable } from '@legendapp/state'
 import { t } from '../lib/i18n'
 import type { ComposeDraft, ComposerAttachment, MessageTab } from '../types'
 import { invoke } from '../lib/bridge'
+import { persistableAttachments } from '../lib/composerMedia'
 
 // Compose/reader-tab + draft state. Reader tabs open using the account's
 // conversation view preference; compose tabs hold a full-editor draft. The
@@ -11,9 +12,8 @@ import { invoke } from '../lib/bridge'
 // drafts live here too. Persisted to localStorage (volatile editor buffers, not
 // DB settings).
 
-// Persisted full-editor drafts. Attachments are intentionally NOT persisted —
-// their base64 payloads would quickly blow past localStorage's ~5MB budget.
-// Only text fields survive restarts; the user reattaches files if needed.
+// Persisted full-editor drafts. Attachments are kept as references to their
+// files in the composer's folder (composer_media.go), never their content.
 export const COMPOSE_TABS_KEY = threadWindowSession
   ? `meron-thread-${threadWindowSession}-tabs`
   : standaloneCompose
@@ -45,7 +45,7 @@ export async function allocateMessageIdentity(accountId: string, draft: boolean)
 export type PersistedComposeTab = {
   id: string
   subject: string
-  compose: Omit<ComposeDraft, 'attachments'> & { attachments: [] }
+  compose: ComposeDraft
 }
 // Thread and reader tabs share the compose tabs' list so the strip keeps its
 // order, but only as references: a mail body could use up the quota the drafts
@@ -89,7 +89,8 @@ export function loadPersistedTabs(key = COMPOSE_TABS_KEY): MessageTab[] {
             // Backfill for tabs persisted before draftMessageId existed, so the
             // first autosave after restart still replaces rather than duplicates.
             draftMessageId: t.compose.draftMessageId || newDraftMessageId(),
-            attachments: [],
+            // Tabs saved before attachments were kept have none.
+            attachments: persistableAttachments(Array.isArray(t.compose.attachments) ? t.compose.attachments : []),
           },
         },
       ]

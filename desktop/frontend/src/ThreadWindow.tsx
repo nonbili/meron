@@ -276,10 +276,12 @@ export function ThreadWindow({ session }: { session: string }) {
           const tab = pending
           pending = undefined
           const draft = tab.compose!
-          const files = new Map(draft.attachments.map((file) => [file.id, file.data]))
+          // A staged file goes by its key; only an attachment without one
+          // carries bytes.
+          const files = new Map(draft.attachments.map((file) => [file.id, file.key ?? file.data ?? '']))
           const data = Object.fromEntries(
             draft.attachments
-              .filter((file) => lastFiles.get(file.id) !== file.data)
+              .filter((file) => !file.key && lastFiles.get(file.id) !== file.data)
               .map((file) => [file.id, file.data]),
           )
           const result = await invoke<{ applied: boolean; revision: number }>('threadWindow.updateComposer', {

@@ -1,19 +1,17 @@
 import { Browser, Call, Clipboard, Events } from '@wailsio/runtime'
+import { setServedToWebBrowser } from './servedToWebBrowser'
 
 const invoke = (command: string, payload: unknown) => Call.ByName('meron.desktopService.Invoke', command, payload)
-
-let servedToWebBrowserCheck: Promise<boolean> = Promise.resolve(false)
-
-/** Whether the page is the web version, served to a web browser. */
-export const isServedToWebBrowser = () => servedToWebBrowserCheck
 
 // Keep the app's event payload contract independent of Wails' event envelope.
 // Installed before React so existing subscriptions can share one adapter.
 export function installDesktopRuntime() {
   let servedToWebBrowser = false
-  servedToWebBrowserCheck = Promise.resolve(invoke('system.serverMode', {}))
-    .then((value) => (servedToWebBrowser = value === true))
-    .catch(() => false)
+  setServedToWebBrowser(
+    Promise.resolve(invoke('system.serverMode', {}))
+      .then((value) => (servedToWebBrowser = value === true))
+      .catch(() => false),
+  )
   ;(window as any).go = {
     main: {
       App: { Invoke: invoke },

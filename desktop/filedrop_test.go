@@ -18,7 +18,7 @@ func TestReadDroppedFilesReadsFilesAndSkipsTheRest(t *testing.T) {
 	defer func(old func(*App, string, ...any)) { fileDropLog = old }(fileDropLog)
 	fileDropLog = func(*App, string, ...any) { logged++ }
 
-	files, skipped := (&App{}).readDroppedFiles([]string{pdf, dir, filepath.Join(dir, "missing.txt"), ""})
+	files, skipped := (&App{}).readDroppedFiles([]string{pdf, dir, filepath.Join(dir, "missing.txt"), ""}, false)
 	if skipped != 2 {
 		t.Fatalf("counted %d skipped, want 2", skipped)
 	}
@@ -44,7 +44,7 @@ func TestDroppedFilesAreTypedByTheirName(t *testing.T) {
 	if err := os.WriteFile(svg, []byte(`<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"/>`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	files, _ := (&App{}).readDroppedFiles([]string{svg})
+	files, _ := (&App{}).readDroppedFiles([]string{svg}, false)
 	if len(files) != 1 || files[0].(map[string]any)["mime"] != "image/svg+xml" {
 		t.Fatalf("got %v, want an SVG image", files)
 	}
@@ -100,7 +100,7 @@ func TestReadDroppedFilesSkipsOversizedFiles(t *testing.T) {
 	logged := 0
 	fileDropLog = func(*App, string, ...any) { logged++ }
 
-	if files, skipped := (&App{}).readDroppedFiles([]string{big}); len(files) != 0 || skipped != 1 || logged != 1 {
+	if files, skipped := (&App{}).readDroppedFiles([]string{big}, false); len(files) != 0 || skipped != 1 || logged != 1 {
 		t.Fatalf("got %d files, %d skipped, %d log lines, want the file skipped and logged", len(files), skipped, logged)
 	}
 }
@@ -124,7 +124,7 @@ func TestReadDroppedFilesStopsAtTheTotalLimit(t *testing.T) {
 	defer func(old func(*App, string, ...any)) { fileDropLog = old }(fileDropLog)
 	fileDropLog = func(*App, string, ...any) {}
 
-	if files, skipped := (&App{}).readDroppedFiles(paths); len(files) != 1 || skipped != 1 {
+	if files, skipped := (&App{}).readDroppedFiles(paths, false); len(files) != 1 || skipped != 1 {
 		t.Fatalf("got %d files and %d skipped, want the second file left out", len(files), skipped)
 	}
 }

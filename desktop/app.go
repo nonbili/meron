@@ -688,12 +688,12 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 		return map[string]any{"ok": true}, nil
 	case "mail.copyImage":
 		return a.copyImage(payload)
-	case "mail.readAttachment":
-		return a.readAttachment(payload)
 	case "composer.readClipboardImage":
 		return a.readClipboardImageAttachment(payload)
-	case "composer.writeMediaFile":
-		return a.writeMediaFile(payload)
+	case "composer.stageAttachment":
+		return a.stageAttachment(payload)
+	case "composer.attachmentDigest":
+		return a.attachmentDigest(payload)
 	case "composer.openAttachment":
 		return a.openComposerAttachment(ctx, payload)
 	case "avatar.resolve":
@@ -702,8 +702,12 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 		return a.writeAvatarFile(payload)
 	case "account.writeChatWallpaperFile":
 		return a.writeChatWallpaperFile(payload)
-	case "composer.pruneMedia":
-		return a.pruneComposerMedia(payload)
+	case "composer.releaseFiles":
+		return a.releaseComposerFiles(payload)
+	case "composer.claimFiles":
+		return a.claimComposerFiles(payload)
+	case "composer.sweepFiles":
+		return a.sweepComposerFiles(payload)
 	case "mail.archive":
 		return a.mailArchive(payload)
 	case "mail.delete":

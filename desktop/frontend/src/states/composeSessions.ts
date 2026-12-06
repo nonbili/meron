@@ -46,6 +46,11 @@ export async function draftSavesSettled(matches: (draft: ComposeDraft) => boolea
   return saved.filter((save) => save !== null)
 }
 
+/** Whether a tab's attachments are still being copied in from its draft. */
+export function composeAttachmentsLoading(tabId: string): boolean {
+  return (sessions.get(tabId)?.attachmentFetches.size ?? 0) > 0
+}
+
 export function getComposeSession(tabId: string): ComposeSession {
   const existing = sessions.get(tabId)
   if (existing) return existing

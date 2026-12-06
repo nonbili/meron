@@ -4,6 +4,20 @@
 // it without forming an import cycle.
 import type { Message } from '../types'
 
+/** An attachment as `mail.send` takes it: a staged file's key, or its bytes. */
+export type OutgoingAttachment = { filename: string; mime: string; key?: string; data?: string; inline_id: string }
+
+export function outgoingAttachment(a: {
+  filename: string
+  mime: string
+  key?: string
+  data?: string
+  inlineId?: string
+}): OutgoingAttachment {
+  const content = a.key ? { key: a.key } : { data: a.data ?? '' }
+  return { filename: a.filename, mime: a.mime, ...content, inline_id: a.inlineId ?? '' }
+}
+
 /** Args forwarded verbatim to the `mail.send` bridge command. Held here so a
  * failed send can be retried with the original payload — including raw
  * attachment bytes, which the rendered Message drops for non-image files. */
@@ -18,7 +32,7 @@ export type PendingSend = {
   references: string
   from: string
   message_id: string
-  attachments: { filename: string; mime: string; data: string; inline_id: string }[]
+  attachments: OutgoingAttachment[]
   /** End-to-end encrypt (the core refuses to send it unencrypted). */
   encrypt?: boolean
   /** Encryption was chosen off. Without it, the core encrypts a reply to

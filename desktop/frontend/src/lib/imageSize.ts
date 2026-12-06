@@ -4,7 +4,7 @@
 export type ImageSize = { width: number; height: number }
 
 // Enough of the file to reach a JPEG's SOF marker past typical EXIF blocks.
-const HEADER_BYTES = 256 * 1024
+export const HEADER_BYTES = 256 * 1024
 
 function decodeHead(base64: string): Uint8Array | null {
   try {
@@ -98,7 +98,11 @@ function jpegSize(b: Uint8Array): ImageSize | null {
  * upright size. */
 export function imageSize(base64: string): ImageSize | null {
   const bytes = decodeHead(base64)
-  if (!bytes) return null
+  return bytes ? imageSizeOfBytes(bytes) : null
+}
+
+/** The dimensions from an image's first bytes; HEADER_BYTES of them suffice. */
+export function imageSizeOfBytes(bytes: Uint8Array): ImageSize | null {
   const size = pngSize(bytes) ?? gifSize(bytes) ?? webpSize(bytes) ?? jpegSize(bytes)
   if (!size || size.width <= 0 || size.height <= 0) return null
   return size

@@ -11,6 +11,7 @@ import { columnSearchActive, loadKanbanColumn } from '../lib/kanbanData'
 import { filterThreads, isRssAccount } from '../lib/threadActions'
 import { isUnifiedStarred, unifiedFolderRole } from '../lib/unifiedFolders'
 import { isLocalSendId } from './pendingSends'
+import { releaseComposerFiles } from '../lib/composerMedia'
 import { CONVERSATION_PAGE_SIZE } from '../lib/pagination'
 import { bareAddr, splitAddressList } from '../lib/address'
 import { decrementFolderUnread, isDraftFolder, updateCachedFolderUnread } from './mailFolders'
@@ -1074,6 +1075,12 @@ export async function loadThread(threadId: string) {
           )
         : []
     const messages = mergeRefreshedThreadMessages(current, [...older, ...refreshed], threadId)
+    // A sent message's preview the server's copy replaced no longer shows its
+    // files.
+    const kept = new Set(messages.map((message) => message.id))
+    for (const message of current)
+      if (isLocalSendId(message.id) && message.send_status === 'sent' && !kept.has(message.id))
+        releaseComposerFiles({ sent: message.id })
     const cursor = older.length ? data.cursor.peek() : (result.next_cursor ?? '')
     data.assign({ messages, cursor })
     if (ui$.selectedThread.peek() === threadId) {

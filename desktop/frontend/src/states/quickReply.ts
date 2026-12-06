@@ -39,6 +39,8 @@ import { compose$, newDraftMessageId } from './composeState'
 import { draftSaveRunning } from './composeSessions'
 import { parseAddressList } from '../components/chat/messageHelpers'
 import { bareAddr, splitAddressList } from '../lib/address'
+import { invoke } from '../lib/bridge'
+import { composerFileKeys, releaseComposerFiles, withStagedImageSize } from '../lib/composerMedia'
 
 // Quick-reply draft lifecycle: signature seeding, autosave, hydration from a
 // thread's tail draft, and ownership hand-offs with compose tabs and sends.
@@ -217,7 +219,8 @@ type DraftSaveSnapshot = {
   loading: LoadingQuickReplyAttachments | null
   startTick: number
 }
-type LoadingQuickReplyAttachments = { files: Promise<ComposerAttachment[]> }
+/** `taken`: a draft save carries them, which claims them when it lands. */
+type LoadingQuickReplyAttachments = { files: Promise<ComposerAttachment[]>; taken?: boolean }
 let loadingQuickReplyAttachments: LoadingQuickReplyAttachments | null = null
 
 let writingQuickReplyDraft: DraftIdentity | null = null
@@ -297,17 +300,19 @@ async function matchesRestoredDraft(snapshot: DraftSaveSnapshot, row: Message) {
     })
   )
     return false
-  const attachments = await readComposerAttachments(manifest, '')
-  // A temporarily unreadable attachment isn't evidence of an external edit.
-  if (attachments.length !== expected.length) return true
-  return attachments.every((attachment, index) => {
-    const previous = expected[index]
-    return (
-      attachment.filename === previous.filename &&
-      attachment.mime === previous.mime &&
-      attachment.data === previous.data
-    )
-  })
+  const digests = await Promise.all(
+    manifest.map((attachment) =>
+      attachment.key
+        ? invoke<{ digest: string }>('composer.attachmentDigest', { key: attachment.key }).then(
+            (res) => res.digest,
+            () => null,
+          )
+        : null,
+    ),
+  )
+  // A temporarily unreadable attachment isn't evidence of an external edit,
+  // nor is one whose content the box can't compare.
+  return digests.every((digest, index) => !digest || !expected[index].digest || digest === expected[index].digest)
 }
 
 /** A cached page can arrive before the new read. Only the latter can tell us
@@ -393,6 +398,7 @@ function snapshotQuickReplyDraft(threadId: string): DraftSaveSnapshot | null {
         ? pendingIdentity
         : { id: draftId, saved: boxDraftId === draftId && compose$.quickReplyDraftSaved.peek() }
   ownQuickReplyDraft(identity.id, threadId, identity.saved)
+  if (loadingQuickReplyAttachments) loadingQuickReplyAttachments.taken = true
   return {
     threadId,
     identity,
@@ -943,7 +949,12 @@ function hydrateQuickReplyFromTailDraft(messages: Message[]) {
   compose$.quickReplyFrom.set(tail.from_addr ?? '')
   compose$.quickReplyAdded.set(holds.added)
   if (tail.has_attachments) {
-    loadQuickReplyAttachments({ files: readComposerAttachments(tail.attachments ?? [], tail.body_html ?? '') })
+    loadQuickReplyAttachments({
+      // Sized as a new image would be: a reopened one has no data to measure.
+      files: readComposerAttachments(tail.attachments ?? [], tail.body_html ?? '', tailDraftId ?? '').then(
+        (attachments) => Promise.all(attachments.map(withStagedImageSize)),
+      ),
+    })
   }
   loadDraftBodyIntoQuickReply(activeThreadId, tail.body ?? '')
 }
@@ -951,7 +962,12 @@ function hydrateQuickReplyFromTailDraft(messages: Message[]) {
 function loadQuickReplyAttachments(loading: LoadingQuickReplyAttachments) {
   loadingQuickReplyAttachments = loading
   void loading.files.then((attachments) => {
-    if (loadingQuickReplyAttachments !== loading) return
+    if (loadingQuickReplyAttachments !== loading) {
+      // Nobody took them: copies made for a reply the reader left. What the
+      // draft already held stays.
+      if (!loading.taken) releaseComposerFiles({ keys: composerFileKeys({ attachments }) })
+      return
+    }
     loadingQuickReplyAttachments = null
     if (attachments.length > 0) {
       compose$.composerAttachments.set((added) => [...attachments, ...added])

@@ -127,13 +127,31 @@ pub(crate) async fn starttls_socket(tcp: tokio::net::TcpStream) -> Result<tokio:
     }
 }
 
-#[derive(serde::Deserialize, Debug)]
+#[derive(serde::Deserialize, Debug, Default)]
 pub struct AttachmentInput {
     pub filename: String,
     pub mime: String,
-    pub data: String, // base64 encoded
+    /// The file's content, base64 encoded. Unused when `path` is given.
+    #[serde(default)]
+    pub data: String,
+    /// A file to read the content from, so a large file need not travel as
+    /// base64. The desktop host only passes files it put in place itself.
+    #[serde(default)]
+    pub path: String,
     #[serde(default)]
     pub inline_id: String,
+}
+
+impl AttachmentInput {
+    fn content(&self) -> Result<Vec<u8>> {
+        if !self.path.is_empty() {
+            return std::fs::read(&self.path)
+                .with_context(|| format!("read attachment {:?}", self.filename));
+        }
+        base64::engine::general_purpose::STANDARD
+            .decode(&self.data)
+            .with_context(|| format!("decode attachment {:?}", self.filename))
+    }
 }
 
 /// Split composer recipients, including spreadsheet rows/columns and Outlook lists.
@@ -327,11 +345,10 @@ pub fn build_message(
     let mut related = Vec::new();
     let mut mixed = Vec::new();
     for att in attachments {
-        // A decode failure must fail the whole build: silently dropping the
-        // attachment would send the message without its file and report success.
-        let bytes = base64::engine::general_purpose::STANDARD
-            .decode(&att.data)
-            .with_context(|| format!("decode attachment {:?}", att.filename))?;
+        // A read or decode failure must fail the whole build: silently dropping
+        // the attachment would send the message without its file and report
+        // success.
+        let bytes = att.content()?;
         let part = MimePart::new(&att.mime, bytes);
         let cid = att.inline_id.trim();
         if cid.is_empty() {
@@ -1266,6 +1283,7 @@ mod tests {
             filename: "broken.bin".into(),
             mime: "application/octet-stream".into(),
             data: "not!!valid@@base64".into(),
+            path: String::new(),
             inline_id: String::new(),
         }];
         let err = build_message(
@@ -1286,6 +1304,48 @@ mod tests {
         )
         .expect_err("must fail instead of sending without the attachment");
         assert!(err.to_string().contains("broken.bin"), "{err:#}");
+    }
+
+    #[test]
+    fn build_message_reads_attachment_from_path() {
+        let dir = std::env::temp_dir().join(format!("meron-att-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("notes.txt");
+        std::fs::write(&path, b"from disk").unwrap();
+        let build = |path: &std::path::Path| {
+            let atts = vec![super::AttachmentInput {
+                filename: "notes.txt".into(),
+                mime: "text/plain".into(),
+                path: path.to_string_lossy().into_owned(),
+                ..Default::default()
+            }];
+            build_message(
+                "Alice",
+                "alice@x.com",
+                "bob@y.com",
+                "",
+                "",
+                false,
+                "Subject",
+                "body",
+                "",
+                &atts,
+                "",
+                "",
+                "",
+                "",
+            )
+        };
+        let raw = build(&path).unwrap();
+        let parsed = mailparse::parse_mail(&raw).unwrap();
+        let part = parsed.subparts.iter().find(|part| {
+            part.ctype.mimetype == "text/plain" && part.get_body_raw().unwrap() == b"from disk"
+        });
+        assert!(part.is_some(), "attachment read from the file");
+
+        let err = build(&dir.join("missing.txt")).expect_err("a missing file must fail the build");
+        assert!(err.to_string().contains("notes.txt"), "{err:#}");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -1418,12 +1478,14 @@ mod tests {
                 filename: "pasted-image-1.png".into(),
                 mime: "image/png".into(),
                 data: base64::engine::general_purpose::STANDARD.encode([1u8, 2, 3]),
+                path: String::new(),
                 inline_id: "meron-image-1784002518563-a1b2c3d@meron".into(),
             },
             super::AttachmentInput {
                 filename: "pasted-image-2.png".into(),
                 mime: "image/png".into(),
                 data: base64::engine::general_purpose::STANDARD.encode([9u8, 8, 7]),
+                path: String::new(),
                 inline_id: "meron-image-1784002609378-x9y8z7w@meron".into(),
             },
         ];
@@ -1472,6 +1534,7 @@ mod tests {
             filename: "notes.txt".into(),
             mime: "text/plain".into(),
             data: "bm90ZXM=".into(),
+            path: String::new(),
             inline_id: String::new(),
         });
         let mixed_raw = build_message(

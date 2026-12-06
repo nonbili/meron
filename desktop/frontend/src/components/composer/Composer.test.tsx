@@ -99,13 +99,13 @@ describe('Composer', () => {
               }
               return { message_id: id }
             }
-            if (command === 'mail.readAttachment') {
+            if (command === 'composer.stageAttachment') {
               if (holdAttachment) {
                 await new Promise<void>((resolve) => {
                   holdAttachment = resolve
                 })
               }
-              return { data: 'AAAA', mime: 'application/pdf', size: 3 }
+              return { key: 'staged.pdf', name: 'staged.pdf', mime: 'application/pdf', size: 3, digest: 'd' }
             }
             if (command === 'mail.saveDraft' && holdSave) {
               await new Promise<void>((resolve) => {
@@ -256,10 +256,7 @@ describe('Composer', () => {
           getType: async () => new Blob(['image'], { type: 'image/png' }),
         },
       ])
-      const bridge = spyOn((window as any).go.main.App, 'Invoke').mockImplementation(async (command: string) => {
-        if (command === 'composer.writeMediaFile') return '/media/pasted.png'
-        return {}
-      })
+      const bridge = spyOn((window as any).go.main.App, 'Invoke').mockImplementation(async () => ({}))
       try {
         const id = openComposeTab({ to: 'friend@example.com', rich })!
         const view = render(<Composer tabId={id} />)
@@ -276,7 +273,8 @@ describe('Composer', () => {
         expect(read).toHaveBeenCalledTimes(1)
         await waitFor(() => expect(draftOf(id)?.attachments).toHaveLength(1))
         expect(!!draftOf(id)?.attachments[0].inlineId).toBe(rich)
-        if (rich) await waitFor(() => expect(bodyHtml()).toContain('/media/pasted.png'))
+        // The body shows the attachment's own file.
+        if (rich) await waitFor(() => expect(bodyHtml()).toContain(`/media/${draftOf(id)?.attachments[0].key}`))
       } finally {
         bridge.mockRestore()
         read.mockRestore()
@@ -317,10 +315,7 @@ describe('Composer', () => {
     it(`pastes a macOS image exposed in both clipboard lists once ${rich ? 'inline' : 'as an attachment'}`, async () => {
       const restorePlatform = mockPlatform('MacIntel')
       const read = spyOn(navigator.clipboard, 'read').mockResolvedValue([])
-      const bridge = spyOn((window as any).go.main.App, 'Invoke').mockImplementation(async (command: string) => {
-        if (command === 'composer.writeMediaFile') return '/media/pasted.png'
-        return {}
-      })
+      const bridge = spyOn((window as any).go.main.App, 'Invoke').mockImplementation(async () => ({}))
       try {
         const id = openComposeTab({ to: 'friend@example.com', rich })!
         const view = render(<Composer tabId={id} />)
@@ -345,7 +340,7 @@ describe('Composer', () => {
         expect(!!draftOf(id)?.attachments[0].inlineId).toBe(rich)
         if (rich) {
           await waitFor(() => expect(view.container.querySelectorAll('.tiptap-body img')).toHaveLength(1))
-          expect(bodyHtml()).toContain('/media/pasted.png')
+          expect(bodyHtml()).toContain(`/media/${draftOf(id)?.attachments[0].key}`)
         }
         expect(read).not.toHaveBeenCalled()
       } finally {
@@ -384,7 +379,7 @@ describe('Composer', () => {
     const bridge = spyOn((window as any).go.main.App, 'Invoke')
     const invoke = bridge.getMockImplementation()!
     bridge.mockImplementation(async (command: string, payload: unknown) => {
-      if (command === 'composer.readClipboardImage') return { mime: 'image/png', size: 3, data: 'AAAA' }
+      if (command === 'composer.readClipboardImage') return { mime: 'image/png', size: 3, key: 'clip.png', digest: 'd' }
       return invoke(command, payload)
     })
     try {
@@ -401,7 +396,7 @@ describe('Composer', () => {
         // The browser's default paste updates the textarea.
         fireEvent.change(body, { target: { value: 'Copied text' } })
       })
-      expect(bridge).toHaveBeenCalledWith('composer.readClipboardImage', {})
+      expect(bridge).toHaveBeenCalledWith('composer.readClipboardImage', { stage: true })
       expect(draftOf(id)?.text).toBe('Copied text')
       expect(draftOf(id)?.attachments).toEqual([])
     } finally {

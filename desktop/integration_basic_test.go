@@ -583,3 +583,48 @@ func (f *mailFlow) attachments(t *testing.T) {
 		t.Fatalf("cached attachment bytes = %q, want %q", got, attachmentBytes)
 	}
 }
+
+// A composer attachment travels by its key: Go hands meron-core the staged
+// file's path, and the core reads it while sending.
+func (f *mailFlow) attachmentFromStagedFile(t *testing.T) {
+	sidecar, nonce := f.sidecar, f.nonce
+	subject := "Meron integration staged attachment " + nonce
+	content := []byte("staged attachment " + nonce)
+	src := filepath.Join(t.TempDir(), "itest-staged.txt")
+	if err := os.WriteFile(src, content, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	staged, err := stageComposerFile(src, "itest-staged.txt", true)
+	if err != nil {
+		t.Fatalf("stage attachment: %v", err)
+	}
+	attachments, err := sidecarAttachments([]AttachmentInput{{
+		Filename: "itest-staged.txt", Mime: "text/plain", Key: staged["key"].(string),
+	}})
+	if err != nil {
+		t.Fatalf("resolve attachment: %v", err)
+	}
+	if _, err := sidecar.Call("send", map[string]any{
+		"account":     "alice",
+		"to":          "bob@mail.test",
+		"subject":     subject,
+		"body":        "body " + nonce,
+		"message_id":  fmt.Sprintf("itest-staged-%s@mail.test", nonce),
+		"attachments": attachments,
+	}); err != nil {
+		t.Fatalf("send staged attachment: %v", err)
+	}
+
+	header := pollInbox(t, sidecar, "bob", func(m map[string]any) bool { return str(m, "subject") == subject })
+	thread := callMap(t, sidecar, "messages.thread", map[string]any{
+		"account": "bob", "folder": "INBOX", "thread_key": str(header, "thread_key"),
+	})
+	rows := attachmentRows(t, firstThreadMessage(t, thread))
+	if len(rows) != 1 || str(rows[0], "filename") != "itest-staged.txt" {
+		t.Fatalf("attachments = %v, want itest-staged.txt", rows)
+	}
+	got, err := os.ReadFile(filepath.Join(mediaDir(), str(rows[0], "key")))
+	if err != nil || string(got) != string(content) {
+		t.Fatalf("received attachment = %q, %v; want %q", got, err, content)
+	}
+}

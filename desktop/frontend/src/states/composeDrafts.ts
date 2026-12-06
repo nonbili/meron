@@ -30,11 +30,14 @@ import { newestMessage, updateComposeDraft } from './messageTabs'
 // meanwhile; bail if it's gone, otherwise merge onto what it now holds.
 export async function fetchComposeTabAttachments(id: string, attachments: Attachment[], inlineHtml: string) {
   const session = getComposeSession(id)
-  const fetch = readComposerAttachments(attachments, inlineHtml)
+  const draftId = compose$.tabs.peek().find((t) => t.id === id)?.compose?.draftMessageId ?? ''
+  const fetch = readComposerAttachments(attachments, inlineHtml, draftId)
   session.attachmentFetches.add(fetch)
   const valid = await fetch.finally(() => session.attachmentFetches.delete(fetch))
   if (valid.length === 0) return
   const tab = compose$.tabs.get().find((t) => t.id === id)
+  // A tab that closed meanwhile may still save them (closing keeps its draft,
+  // and waits for these): they are not this one's to let go of.
   if (!tab?.compose) return
   updateComposeDraft(id, { attachments: [...tab.compose.attachments, ...valid] })
 }
@@ -160,15 +163,19 @@ async function openDraftMessageInCompose(draft: Message) {
     if (recovery && (await invoke<boolean>('composer.isOpen')) !== true) {
       // The recovery buffer can contain edits newer than the server copy. Move
       // those into the inbox editor before retiring the hidden tray snapshot.
+      // Its attachments are newer than the server copy's too. A snapshot saved
+      // before attachments were kept has none, and takes the server's.
+      const kept = recovery.attachmentsKept === true
       const id = openComposeTab({
         ...recovery,
+        attachments: kept ? recovery.attachments : [],
         noSignature: true,
         quote: recovery.quote && { rich: recovery.rich, ...recovery.quote },
         sourceDraft: { threadId: draft.thread_id, messageId: draft.id, folderId: draft.folder_id },
       })
       if (id) {
         forgetStandaloneRecoveryDraft(recovery.draftMessageId, recovery.accountId)
-        await fetchComposeTabAttachments(id, draft.attachments ?? [], recovery.html)
+        if (!kept) await fetchComposeTabAttachments(id, draft.attachments ?? [], recovery.html)
       }
       return true
     }

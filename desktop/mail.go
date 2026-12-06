@@ -2,12 +2,10 @@ package meron
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -768,8 +766,8 @@ func mediaFilePath(key string) (string, error) {
 	if key == "" {
 		return "", errors.New("missing attachment key")
 	}
-	// Decrypted mail's attachments live in the secure (tmpfs) dir, avatars
-	// and wallpapers in userMediaDir.
+	// Decrypted mail's attachments live in the secure (tmpfs) dir; avatars,
+	// wallpapers and the composer's files in userMediaDir.
 	root, key := mediaRootForKey(key)
 	// Cleaning a rooted "/"+key strips any "..", then Join confines it to root.
 	src := filepath.Join(root, filepath.Clean("/"+key))
@@ -1034,28 +1032,6 @@ func (a *App) saveMessageEml(ctx context.Context, payload map[string]any) (any, 
 	return map[string]any{"saved": true, "path": dest}, nil
 }
 
-// readAttachment reads an attachment the sidecar already wrote under the media
-// dir and returns it base64-encoded, for pulling a stored attachment back into
-// the composer (e.g. "Edit as New Message").
-func (a *App) readAttachment(payload map[string]any) (any, error) {
-	key, _ := payload["key"].(string)
-	src, err := mediaFilePath(key)
-	if err != nil {
-		return nil, err
-	}
-
-	data, err := os.ReadFile(src)
-	if err != nil {
-		return nil, fmt.Errorf("read attachment: %w", err)
-	}
-	mime := http.DetectContentType(data)
-	return map[string]any{
-		"data": base64.StdEncoding.EncodeToString(data),
-		"mime": mime,
-		"size": len(data),
-	}, nil
-}
-
 // deleteFolder lets delete callers override the thread id's nominal folder with
 // the message/thread row's current folder. Thread ids can outlive a move, and a
 // UID/thread key is only meaningful within its source mailbox.
@@ -1099,6 +1075,10 @@ func (a *App) mailSend(payload map[string]any) (any, error) {
 	if a.sidecar == nil || !a.sidecar.Started() {
 		return nil, a.engineUnavailable()
 	}
+	attachments, err := sidecarAttachments(req.Attachments)
+	if err != nil {
+		return nil, err
+	}
 	params := map[string]any{
 		"account":     req.AccountID,
 		"to":          req.To,
@@ -1112,7 +1092,7 @@ func (a *App) mailSend(payload map[string]any) (any, error) {
 		"reply_to":    req.ReplyTo,
 		"from":        req.From,
 		"message_id":  req.MessageID,
-		"attachments": req.Attachments,
+		"attachments": attachments,
 		"encrypt":     req.Encrypt,
 		"plain":       req.Plain,
 	}
@@ -1123,6 +1103,7 @@ func (a *App) mailSend(payload map[string]any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	composerFiles.sent(req.SentPreview, composerKeys(req.Attachments))
 	out := map[string]any{"ok": true, "queued": false}
 	// Encrypted mail goes out as one copy per Bcc: some can be refused after
 	// the rest went out. That is not a failure (a retry would duplicate it),
@@ -1146,8 +1127,15 @@ func (a *App) mailSaveDraft(payload map[string]any) (any, error) {
 	if err := decode(payload, &req); err != nil {
 		return nil, err
 	}
+	// The draft holds its files from now on, whether or not this save gets
+	// through: the composer keeps them either way.
+	composerFiles.claim(req.DraftID, req.PreviousDraftID, composerKeys(req.Attachments))
 	if a.sidecar == nil || !a.sidecar.Started() {
 		return nil, a.engineUnavailable()
+	}
+	attachments, err := sidecarAttachments(req.Attachments)
+	if err != nil {
+		return nil, err
 	}
 	params := map[string]any{
 		"account":     req.AccountID,
@@ -1162,7 +1150,7 @@ func (a *App) mailSaveDraft(payload map[string]any) (any, error) {
 		"reply_to":    req.ReplyTo,
 		"from":        req.From,
 		"draft_id":    req.DraftID,
-		"attachments": req.Attachments,
+		"attachments": attachments,
 		"encrypt":     req.Encrypt,
 		"plain":       req.Plain,
 	}
@@ -1196,5 +1184,11 @@ func (a *App) mailDiscardDraft(payload map[string]any) (any, error) {
 			}
 		}
 	}
-	return a.sidecar.Call("discard_draft", params)
+	res, err := a.sidecar.Call("discard_draft", params)
+	if err != nil {
+		return nil, err
+	}
+	// The draft is gone, sent or thrown away: so are the files it held.
+	composerFiles.finish(draftID)
+	return res, nil
 }

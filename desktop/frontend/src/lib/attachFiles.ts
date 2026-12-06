@@ -1,4 +1,5 @@
 import type { ComposerAttachment } from '../types'
+import { stageFile, stagedAttachment, type AttachableFile } from './composerMedia'
 import { showToast } from '../states/ui'
 import { t } from './i18n'
 
@@ -46,26 +47,11 @@ export function reportUnattachedFiles() {
   showToast(t('chat.filesNotAttached'), 'error')
 }
 
-/** Reads a file into an attachment, and its data: URL for showing it. Rejects
- *  for a folder or a file that can't be read. */
-export function readAttachment(file: File): Promise<{ attachment: ComposerAttachment; dataUrl: string }> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onerror = () => reject(reader.error ?? new Error('Could not read file'))
-    reader.onload = () => {
-      const dataUrl = String(reader.result || '')
-      const ext = file.type.startsWith('image/') ? file.type.slice(6) : ''
-      resolve({
-        dataUrl,
-        attachment: {
-          id: `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
-          filename: file.name || (ext ? `pasted-image-${Date.now()}.${ext}` : `pasted-${Date.now()}`),
-          mime: file.type || 'application/octet-stream',
-          size: file.size,
-          data: dataUrl.split(',')[1] ?? '',
-        },
-      })
-    }
-    reader.readAsDataURL(file)
-  })
+/** Makes a file an attachment: puts it in the media folder, unless Go already
+ *  did. Rejects for a folder or a file that can't be read. */
+export async function readAttachment(file: AttachableFile): Promise<{ attachment: ComposerAttachment }> {
+  const staged = await stageFile(file)
+  // The page's type for a file it holds, as before; Go sniffs only the rest.
+  const mime = file instanceof File && file.type ? file.type : staged.mime
+  return { attachment: stagedAttachment({ ...staged, name: file.name, mime }) }
 }

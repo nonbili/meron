@@ -1,6 +1,6 @@
 import { invoke } from './bridge'
 import { chooseBrowserFiles } from './browserFilePicker'
-import { isServedToWebBrowser } from './wails'
+import { isServedToWebBrowser } from './servedToWebBrowser'
 
 export type PickedFile = {
   name: string
@@ -25,32 +25,15 @@ export function pickedToFile(picked: PickedFile): File {
 // returns, so it uses that directly rather than a dialog on the server, which
 // would send each file to the server and back.
 
-async function chooseBrowserImages(multiple: boolean): Promise<File[]> {
-  const files = (await chooseBrowserFiles({ accept: 'image/*', multiple })) ?? []
-  // Some browsers give no type for HEIC or AVIF; the server looks at the content.
-  if (files.some((file) => file.type && !file.type.startsWith('image/')))
-    throw new Error('selected file is not an image')
-  return files
-}
-
 export async function pickImageFile(title = 'Choose image'): Promise<File | null> {
-  if (await isServedToWebBrowser()) return (await chooseBrowserImages(false))[0] ?? null
+  if (await isServedToWebBrowser()) {
+    const file = (await chooseBrowserFiles({ accept: 'image/*' }))?.[0] ?? null
+    // Some browsers give no type for HEIC or AVIF; the server looks at the content.
+    if (file?.type && !file.type.startsWith('image/')) throw new Error('selected file is not an image')
+    return file
+  }
   const res = await invoke<PickedFile | { cancelled: true }>('system.pickImageFile', { title })
   if ('cancelled' in res && res.cancelled) return null
 
   return pickedToFile(res as PickedFile)
-}
-
-export async function pickFiles(title = 'Choose files'): Promise<File[]> {
-  if (await isServedToWebBrowser()) return (await chooseBrowserFiles({ multiple: true })) ?? []
-  const res = await invoke<{ files: PickedFile[] } | { cancelled: true }>('system.pickFiles', { title })
-  if (!('files' in res)) return []
-  return Promise.all(res.files.map(pickedToFile))
-}
-
-export async function pickImageFiles(title = 'Choose images'): Promise<File[]> {
-  if (await isServedToWebBrowser()) return chooseBrowserImages(true)
-  const res = await invoke<{ files: PickedFile[] } | { cancelled: true }>('system.pickImageFiles', { title })
-  if (!('files' in res)) return []
-  return Promise.all(res.files.map(pickedToFile))
 }

@@ -3,6 +3,7 @@ import { isNarrowWindow } from '../lib/useNarrowWindow'
 import { threadWindowSession } from '../lib/windowSession'
 import type { Account, Attachment, ComposeDraft, ComposerAttachment, Message } from '../types'
 import { invoke } from '../lib/bridge'
+import { claimComposerFiles, composerFileKeys, stageReceivedAttachment, stagedAttachment } from '../lib/composerMedia'
 import { focusQuickReply, ui$, showToast } from './ui'
 import { accounts$, isLocalAccountId, isSendableAccount } from './accounts'
 import { getActiveThread } from './mail'
@@ -199,6 +200,12 @@ export function openComposeTab(seed?: ComposeSeed): string | undefined {
     sourceDraft: seed?.sourceDraft,
     attachments: seed?.attachments ?? [],
   }
+  // The composer's files it starts with, a quote of a sent message's preview
+  // included, are this draft's from now on: what showed them may let go.
+  void claimComposerFiles(
+    draft.draftMessageId ?? '',
+    composerFileKeys({ attachments: draft.attachments, html: `${draft.html ?? ''}${draft.quote?.html ?? ''}` }),
+  )
   const id = `compose-${Date.now()}-${composeSeq++}`
   compose$.tabs.push({
     id,
@@ -291,6 +298,7 @@ export function openReplyInFullEditor(options?: { replyAll?: boolean }) {
   const carried = compose$.composer.peek()
   // A bar holding a saved quoted reply already carries its quote.
   const quote = replyQuote(target)
+  const handed = compose$.composerAttachments.get()
   openComposeTab({
     accountId: t.account_id || undefined,
     fromEmail: resolveQuickReplyFrom(target, replyAcc),
@@ -304,7 +312,7 @@ export function openReplyInFullEditor(options?: { replyAll?: boolean }) {
     ...(compose$.quickReplySignatureUnmanaged.peek()
       ? { noSignature: true }
       : { signatureOff: compose$.quickReplySignatureOff.peek() }),
-    attachments: compose$.composerAttachments.get(),
+    attachments: handed,
     inReplyTo: in_reply_to,
     references,
     draftMessageId: existingDraftId,
@@ -322,6 +330,9 @@ export function openReplyInFullEditor(options?: { replyAll?: boolean }) {
     threadId: t.thread_id,
     quote: quote && !bodyHasReplyQuote(carried, quote) ? quote : undefined,
   })
+  // The tab's draft holds the files from now on (openComposeTab): a quick
+  // reply draft that is discarded before the tab first saves must not take
+  // them along.
   clearQuickReplyDraftOwnership()
   compose$.quickReplyFrom.set('')
   compose$.quickReplyAdded.set([])
@@ -503,6 +514,8 @@ export async function forwardMessage(message: Message) {
 export async function readComposerAttachments(
   attachments: Attachment[],
   inlineHtml: string,
+  /** The draft being reopened, which may still hold these files. */
+  draftId = '',
 ): Promise<ComposerAttachment[]> {
   const toFetch = attachments.filter((a) => a.key && !inlineHtml.includes(`/media/${a.key}`))
   if (toFetch.length === 0) return []
@@ -510,16 +523,8 @@ export async function readComposerAttachments(
   const fetched = await Promise.all(
     toFetch.map(async (a) => {
       try {
-        const res = await invoke<{ data: string; mime: string; size: number }>('mail.readAttachment', { key: a.key })
-        if (!res?.data) return null
-        const att: ComposerAttachment = {
-          id: `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
-          filename: a.filename,
-          mime: a.mime || res.mime || 'application/octet-stream',
-          size: a.size || res.size,
-          data: res.data,
-        }
-        return att
+        const staged = await stageReceivedAttachment(a.key!, a.filename, draftId)
+        return stagedAttachment({ ...staged, name: a.filename, mime: a.mime || staged.mime })
       } catch {
         return null
       }
