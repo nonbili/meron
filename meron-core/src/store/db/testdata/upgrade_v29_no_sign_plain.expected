@@ -66,6 +66,8 @@
 [invite_responses] account, uid, recurrence_id, response, sequence, responded_at, this_and_future
 "acc" | "evt-1@example.org" | 0 | "accepted" | 1 | 0 | 0
 
+[local_contacts] id, version, vcard, name, emails, note
+
 [mail_search_hits] token, account, query, scope, position, folder, uid, created_at
 
 [mail_search_pending] token, account, folder, uid, date

@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -210,6 +211,8 @@ internal fun SettingsScreen(
     onToggleSendShortcut: () -> Unit,
     quoteReplies: Boolean,
     onToggleQuoteReplies: () -> Unit,
+    suggestSavedContactsOnly: Boolean,
+    onToggleSuggestSavedContactsOnly: () -> Unit,
     markAsReadAfter: Int,
     onMarkAsReadAfterChange: (Int) -> Unit,
     conversationLayout: ConversationLayout,
@@ -505,6 +508,8 @@ internal fun SettingsScreen(
                     onToggleSendShortcut = onToggleSendShortcut,
                     quoteReplies = quoteReplies,
                     onToggleQuoteReplies = onToggleQuoteReplies,
+                    suggestSavedContactsOnly = suggestSavedContactsOnly,
+                    onToggleSuggestSavedContactsOnly = onToggleSuggestSavedContactsOnly,
                     appSignatureHtml = appSignatureHtml,
                     onSaveAppSignature = onSaveAppSignature,
                     modifier = Modifier.fillMaxSize(),
@@ -1485,6 +1490,8 @@ internal fun SettingsComposerPage(
     onToggleSendShortcut: () -> Unit,
     quoteReplies: Boolean,
     onToggleQuoteReplies: () -> Unit,
+    suggestSavedContactsOnly: Boolean,
+    onToggleSuggestSavedContactsOnly: () -> Unit,
     appSignatureHtml: String,
     onSaveAppSignature: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -1507,6 +1514,15 @@ internal fun SettingsComposerPage(
                 hint = tr("settings.composer.quoteRepliesHint"),
                 checked = quoteReplies,
                 onToggle = onToggleQuoteReplies,
+            )
+        }
+        item {
+            SettingsToggleRow(
+                icon = Icons.Filled.Contacts,
+                title = tr("settings.composer.savedContactsOnly"),
+                hint = tr("settings.composer.savedContactsOnlyHint"),
+                checked = suggestSavedContactsOnly,
+                onToggle = onToggleSuggestSavedContactsOnly,
             )
         }
 

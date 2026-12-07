@@ -23,6 +23,16 @@ export type BookCard = {
   note: string
 }
 
+/** The address book kept on this device (no account, never synced). */
+export const LOCAL_BOOK = 'local'
+
+/** A book's name as shown: the one on this device is named in the app's language. */
+export const bookName = (
+  id: string,
+  name: string,
+  translate: (key: string, options: { defaultValue: string }) => string,
+) => (id === LOCAL_BOOK ? translate('contacts.localBook', { defaultValue: 'Local address book' }) : name)
+
 /** An enabled address book, with the login of the account it is in. */
 export type AddressBook = { id: string; name: string; account: string }
 
@@ -96,7 +106,12 @@ export function ContactEditor({
   const [emails, setEmails] = useState(card?.emails.length ? card.emails : [initialEmail])
   const [note, setNote] = useState(initialNote ?? card?.note ?? '')
   const [bookId, setBookId] = useState(
-    card?.book_id ?? books.find((book) => book.id === initialBookId)?.id ?? books[0]?.id ?? '',
+    card?.book_id ??
+      books.find((book) => book.id === initialBookId)?.id ??
+      // A synced book over this device's: someone who keeps contacts on a
+      // server should not save here by accident.
+      (books.find((book) => book.id !== LOCAL_BOOK) ?? books[0])?.id ??
+      '',
   )
   // One per new contact, so a retried create cannot make a second card.
   const [creationId] = useState(() => (card ? undefined : crypto.randomUUID()))
@@ -210,6 +225,14 @@ export function ContactEditor({
             {translate('contacts.editorSavedIn', {
               book: bookLabel(card.book_name, card.account),
               defaultValue: 'Saved in {book}',
+            })}
+          </p>
+        ) : books.length === 1 ? (
+          // One book: say where the contact goes, as there is nothing to pick.
+          <p className="px-0.5 text-[0.6875rem] text-secondary">
+            {translate('contacts.editorSavesTo', {
+              book: bookLabel(books[0].name, books[0].account),
+              defaultValue: 'Saves to {book}',
             })}
           </p>
         ) : (

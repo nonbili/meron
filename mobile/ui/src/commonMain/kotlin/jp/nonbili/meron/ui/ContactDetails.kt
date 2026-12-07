@@ -232,7 +232,7 @@ internal fun ContactDetails(
                     } else if (localNote.isNotBlank()) {
                         cards.forEach { card ->
                             OutlinedButton(onClick = { onMoveNote(card, localNote) }) {
-                                Text(tr("contacts.moveNote", mapOf("book" to card.bookName)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(tr("contacts.moveNote", mapOf("book" to bookName(card.bookId, card.bookName))), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -317,7 +317,7 @@ private fun BookCardSection(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.Contacts, contentDescription = null, modifier = Modifier.size(16.dp), tint = colors.onSurfaceVariant)
                 Text(
-                    bookLabel(card.bookName, card.account),
+                    bookLabel(bookName(card.bookId, card.bookName), card.account),
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.onSurfaceVariant,
                     maxLines = 1,

@@ -219,6 +219,7 @@ internal const val CONVERSATION_TOOLBAR_PREF = "conversation_toolbar_v1"
 /** Whether replies carry the message they answer, quoted under the reply text.
  *  Off by default: replies read as chat messages. */
 internal const val QUOTE_REPLIES_PREF = "quote_replies_v1"
+internal const val SUGGEST_SAVED_CONTACTS_ONLY_PREF = "suggest_saved_contacts_only_v1"
 internal const val NOTIFICATION_BANNER_DISMISSED_PREF = "notification_banner_dismissed_v1"
 internal const val LIVE_MAIL_PUSH_PREF = "live_mail_push_v1"
 internal const val BACKGROUND_SYNC_ENABLED_PREF = "background_sync_enabled_v1"

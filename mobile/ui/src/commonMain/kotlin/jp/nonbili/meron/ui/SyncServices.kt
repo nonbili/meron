@@ -88,6 +88,8 @@ internal data class AddressBookAccount(
     val server: String,
     val google: Boolean,
     val books: List<AddressBook>,
+    /** The address book on this device: no server, nothing to sync. */
+    val local: Boolean = false,
 )
 
 internal data class AddressBook(
@@ -96,6 +98,8 @@ internal data class AddressBook(
     val enabled: Boolean,
     /** vCards the server holds that could not be read. */
     val skipped: Int = 0,
+    /** How many contacts it holds; given for the book on this device. */
+    val count: Int = 0,
     /** The login of the account it is in. */
     val account: String = "",
 )
@@ -121,13 +125,24 @@ internal data class ListedCard(
     val emails: List<String>,
 )
 
+/** The address book kept on this device (no account, never synced). */
+internal const val LOCAL_BOOK = "local"
+
+/** A book's name as shown: the one on this device is named in the app's language. */
+@androidx.compose.runtime.Composable
+@androidx.compose.runtime.ReadOnlyComposable
+internal fun bookName(
+    id: String,
+    name: String,
+): String = if (id == LOCAL_BOOK) tr("contacts.localBook") else name
+
 /** "Work · cora@example.test": which server account a book is on. */
 internal fun bookLabel(
     name: String,
     account: String,
 ): String = if (account.isBlank()) name else "$name · $account"
 
-private fun JsonObject.long(key: String): Long = (get(key) as? JsonPrimitive)?.longOrNull ?: 0
+internal fun JsonObject.long(key: String): Long = (get(key) as? JsonPrimitive)?.longOrNull ?: 0
 
 private fun JsonObject.objects(key: String): List<JsonObject> = (get(key) as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
 
@@ -183,6 +198,7 @@ internal fun parseAddressBookAccounts(result: JsonObject): List<AddressBookAccou
             username = account.text("username"),
             server = account.text("server"),
             google = account.flag("google"),
+            local = account.flag("local"),
             books =
                 account.objects("books").map {
                     AddressBook(
@@ -190,6 +206,7 @@ internal fun parseAddressBookAccounts(result: JsonObject): List<AddressBookAccou
                         name = it.text("name"),
                         enabled = it.flag("enabled"),
                         skipped = it.long("skipped").toInt(),
+                        count = it.long("count").toInt(),
                         account = account.text("username"),
                     )
                 },

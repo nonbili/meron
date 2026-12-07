@@ -205,11 +205,42 @@ pub fn list_contacts(
     sort: ContactSort,
     directory: bool,
 ) -> Result<Vec<Contact>> {
-    list_contacts_in(conn, account, query, limit, sort, directory, false)
+    list_contacts_in(
+        conn,
+        account,
+        query,
+        limit,
+        sort,
+        directory,
+        ContactSource::All,
+    )
 }
 
-/// [`list_contacts`], or with `unsaved_only` just the addresses no enabled
-/// address book holds: the people known only from mail ("Other contacts").
+/// Which contacts [`list_contacts_in`] lists, by whether an enabled address
+/// book holds their address.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContactSource {
+    /// Everyone: the address books and the people known from mail.
+    All,
+    /// Only the people known only from mail ("Other contacts").
+    Unsaved,
+    /// Only the people in an address book (and the user's own addresses):
+    /// autocomplete when the user keeps collected addresses out of it.
+    Saved,
+}
+
+impl ContactSource {
+    /// From a request's `unsaved` and `saved` flags.
+    pub fn from_flags(unsaved: bool, saved: bool) -> Self {
+        match (unsaved, saved) {
+            (true, _) => Self::Unsaved,
+            (false, true) => Self::Saved,
+            _ => Self::All,
+        }
+    }
+}
+
+/// [`list_contacts`] limited to the contacts `source` names.
 pub fn list_contacts_in(
     conn: &Connection,
     account: &str,
@@ -217,12 +248,12 @@ pub fn list_contacts_in(
     limit: u32,
     sort: ContactSort,
     directory: bool,
-    unsaved_only: bool,
+    source: ContactSource,
 ) -> Result<Vec<Contact>> {
     use std::collections::{HashMap, HashSet};
 
     let q = query.trim().to_lowercase();
-    let own: HashSet<String> = if directory {
+    let own: HashSet<String> = if directory || source == ContactSource::Saved {
         own_addresses(conn)?
     } else {
         HashSet::new()
@@ -326,12 +357,26 @@ pub fn list_contacts_in(
     // Book contacts are separate records, but the directory and composer
     // return one suggestion per mailbox address across all contact sources.
     let booked = crate::carddav::contacts(conn)?;
-    if unsaved_only {
-        for (_, addr) in &booked {
-            tallies.remove(&addr.to_lowercase());
+    match source {
+        ContactSource::All => {}
+        ContactSource::Unsaved => {
+            for (_, addr) in &booked {
+                tallies.remove(&addr.to_lowercase());
+            }
+        }
+        ContactSource::Saved => {
+            let saved: HashSet<String> = booked
+                .iter()
+                .map(|(_, addr)| addr.to_lowercase())
+                .chain(own.iter().cloned())
+                .collect();
+            tallies.retain(|key, _| saved.contains(key));
         }
     }
-    for (name, addr) in booked.into_iter().filter(|_| !unsaved_only) {
+    for (name, addr) in booked
+        .into_iter()
+        .filter(|_| source != ContactSource::Unsaved)
+    {
         let entry = tallies.entry(addr.to_lowercase()).or_insert_with(|| Tally {
             names: Vec::new(),
             addr,
@@ -380,7 +425,7 @@ pub fn list_contacts_in(
         .into_values()
         .filter_map(|t| {
             let key = t.addr.to_lowercase();
-            if own.contains(&key) || (hide_automated && is_automated_address(&key)) {
+            if (directory && own.contains(&key)) || (hide_automated && is_automated_address(&key)) {
                 return None;
             }
             let all: Vec<_> = t.names.iter().collect();

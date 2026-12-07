@@ -1,4 +1,4 @@
-use super::{Account, Engine, account_client, accounts, lock, sync_book};
+use super::{Account, Engine, account_client, accounts, local, lock, sync_book};
 use anyhow::{Context, Result, anyhow, ensure};
 use calcard::vcard::{VCard, VCardEntry, VCardProperty as Prop, VCardValue as Val, VCardVersion};
 use rusqlite::{Connection, params};
@@ -11,11 +11,14 @@ pub(super) fn list(db: &Connection, book: &str, p: &Value) -> Result<Value> {
         .trim()
         .to_lowercase();
     let offset = p["offset"].as_u64().unwrap_or_default();
-    let mut stmt = db.prepare(
+    let mut stmt = db.prepare(if book == local::BOOK {
+        "SELECT id, version, name, emails FROM local_contacts WHERE ?1 IS NOT NULL
+         ORDER BY name COLLATE NOCASE, id"
+    } else {
         "SELECT card.url, card.etag, card.name, card.emails FROM carddav_cards card
          JOIN carddav_books book ON book.id=card.book WHERE book.enabled AND card.book=?1 AND NOT card.invalid
-         ORDER BY card.name COLLATE NOCASE, card.url",
-    )?;
+         ORDER BY card.name COLLATE NOCASE, card.url"
+    })?;
     let mut cards = Vec::new();
     let mut matched = 0;
     for row in stmt.query_map([book], |r| {
@@ -53,19 +56,22 @@ pub(super) fn list(db: &Connection, book: &str, p: &Value) -> Result<Value> {
 /// The editable cards holding `email`, in every enabled address book: what
 /// a directory entry (one per address) is saved as.
 pub(super) fn cards_for(db: &Connection, email: &str) -> Result<Value> {
+    // This device's book first, then the synced ones.
     let mut stmt = db.prepare(
-        "SELECT card.book, book.name, card.url, card.etag, card.name, card.emails,
+        "SELECT ?1, ?2, id, version, name, emails, '', 0, note FROM local_contacts
+         UNION ALL SELECT * FROM (
+         SELECT card.book, book.name, card.url, card.etag, card.name, card.emails,
                 account.username, account.google, card.note
          FROM carddav_cards card JOIN carddav_books book ON book.id=card.book
          JOIN carddav_accounts account ON account.id=book.account
          WHERE book.enabled AND NOT card.invalid
-         ORDER BY book.name COLLATE NOCASE, card.name COLLATE NOCASE, card.url",
+         ORDER BY book.name COLLATE NOCASE, card.name COLLATE NOCASE, card.url)",
     )?;
     // Matched in Rust, not SQLite's ASCII-only lower(): the directory folds
     // case the same way, so a card is found for every address it lists.
     let wanted = email.trim().to_lowercase();
     let cards = stmt
-        .query_map([], |r| {
+        .query_map([local::BOOK, local::NAME], |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, String>(1)?,
@@ -153,15 +159,15 @@ pub(super) fn mutate(engine: &Engine, book_id: &str, method: &str, p: &Value) ->
     Ok(json!({"sync_error": sync_error}))
 }
 
-struct Draft {
-    name: String,
+pub(super) struct Draft {
+    pub(super) name: String,
     emails: Vec<String>,
     /// The new NOTE; None leaves the card's note as it is.
     note: Option<String>,
 }
 
 impl Draft {
-    fn read(p: &Value) -> Result<Self> {
+    pub(super) fn read(p: &Value) -> Result<Self> {
         let name = p["name"].as_str().unwrap_or_default().trim();
         ensure!(
             name.len() <= 4096 && !name.chars().any(char::is_control),
@@ -196,7 +202,7 @@ impl Draft {
         })
     }
 
-    fn serialize(&self, raw: Option<&str>, uid: &str, google: bool) -> Result<String> {
+    pub(super) fn serialize(&self, raw: Option<&str>, uid: &str, google: bool) -> Result<String> {
         if let Some(raw) = raw {
             return self.edit_raw(raw);
         }

@@ -131,6 +131,7 @@ pub(crate) async fn dispatch(
                     | "carddav.contacts"
                     | "carddav.cardsFor"
                     | "carddav.discoverServer"
+                    | "carddav.exportLocal"
             ) {
                 crate::emit(out, "carddav.changed", serde_json::json!({})).await;
             }

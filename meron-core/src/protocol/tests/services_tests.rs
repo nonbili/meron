@@ -117,11 +117,15 @@ fn mobile_protocol_serves_the_sync_services() {
         (402, "googleTasks.accounts"),
     ] {
         let answer = call(id, method, "{}");
-        assert_eq!(
-            answer["result"]["accounts"],
-            json!([]),
-            "{method}: {answer}"
-        );
+        // Contacts always has the address book on this device.
+        let expected = if method == "carddav.accounts" {
+            json!([{"id": "local", "server": "", "username": "", "google": false, "local": true,
+                    "books": [{"id": "local", "name": "Local address book", "enabled": true,
+                               "skipped": 0, "count": 0}]}])
+        } else {
+            json!([])
+        };
+        assert_eq!(answer["result"]["accounts"], expected, "{method}: {answer}");
     }
 
     let poll = call(403, "googleTasks.pollState", "{}");

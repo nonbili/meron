@@ -175,6 +175,8 @@ export type Settings = {
   spellCheck: boolean
   /** Whether replies carry the message they answer, quoted under the reply text. */
   quoteReplies: boolean
+  /** Recipient autocomplete offers only contacts saved in an address book. */
+  suggestSavedContactsOnly: boolean
   /** End-to-end encryption: encrypt by default when every recipient has a key
    * (accounts with encryption on). The user can still turn it off per message. */
   encryptWhenPossible: boolean
@@ -296,6 +298,7 @@ const DB_KEY = {
   chatFullMessages: 'chat_full_messages',
   spellCheck: 'spell_check',
   quoteReplies: 'quote_replies',
+  suggestSavedContactsOnly: 'suggest_saved_contacts_only',
   encryptWhenPossible: 'encrypt_when_possible',
   signature: 'signature',
   remoteImageSenders: 'remote_image_senders',
@@ -525,6 +528,7 @@ export const settings$ = observable<Settings>({
   chatFullMessages: false,
   spellCheck: true,
   quoteReplies: false,
+  suggestSavedContactsOnly: false,
   encryptWhenPossible: true,
   signature: '',
   remoteImageSenders: [],
@@ -1111,6 +1115,9 @@ export function hydrateSettings(prefs: Record<string, unknown>) {
 
     if (typeof prefs[DB_KEY.quoteReplies] === 'boolean') {
       settings$.quoteReplies.set(prefs[DB_KEY.quoteReplies] as boolean)
+    }
+    if (typeof prefs[DB_KEY.suggestSavedContactsOnly] === 'boolean') {
+      settings$.suggestSavedContactsOnly.set(prefs[DB_KEY.suggestSavedContactsOnly] as boolean)
     }
     if (typeof prefs[DB_KEY.encryptWhenPossible] === 'boolean') {
       settings$.encryptWhenPossible.set(prefs[DB_KEY.encryptWhenPossible] as boolean)

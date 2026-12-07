@@ -1,5 +1,5 @@
 import { useTranslation } from '../../lib/i18n'
-import { Send, SpellCheck, Quote } from 'lucide-react'
+import { BookUser, Send, SpellCheck, Quote } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
 import { settings$, sendShortcutLabel, type SendShortcut } from '../../states/settings'
 import { SegmentedRow, SettingsGroup, ToggleRow } from './AccountSettingsRows'
@@ -15,6 +15,7 @@ export function SettingsComposerSection() {
   const sendShortcut = useValue(settings$.sendShortcut)
   const spellCheck = useValue(settings$.spellCheck)
   const quoteReplies = useValue(settings$.quoteReplies)
+  const savedContactsOnly = useValue(settings$.suggestSavedContactsOnly)
 
   return (
     <div className="flex flex-col gap-4">
@@ -32,6 +33,13 @@ export function SettingsComposerSection() {
           hint={t('settings.composer.quoteRepliesHint')}
           checked={quoteReplies}
           onChange={() => settings$.quoteReplies.set(!quoteReplies)}
+        />
+        <ToggleRow
+          icon={<BookUser size={15} />}
+          title={t('settings.composer.savedContactsOnly')}
+          hint={t('settings.composer.savedContactsOnlyHint')}
+          checked={savedContactsOnly}
+          onChange={() => settings$.suggestSavedContactsOnly.set(!savedContactsOnly)}
         />
         <SegmentedRow
           icon={<Send size={15} />}

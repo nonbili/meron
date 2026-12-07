@@ -8,6 +8,20 @@ use meron_core::{backup, proxy, secrets, store};
 use crate::Writer;
 use crate::sidecar::params::*;
 
+/// Write `data` to a new file only its owner can read: a backup may hold
+/// account passwords (encrypted) and contacts.
+fn write_private(path: &str, data: &[u8]) -> anyhow::Result<()> {
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut file = options.open(path)?;
+    file.write_all(data)?;
+    file.sync_all()?;
+    Ok(())
+}
+
 /// Handle `backup.*`: export and import of the whole store.
 pub(crate) async fn dispatch(
     engine: &Arc<Engine>,
@@ -82,7 +96,16 @@ pub(crate) async fn dispatch(
                 )
             })
             .await??;
-            Ok(json!({ "backup": text }))
+            // A large backup (photos in the Local address book) can outgrow
+            // what the host reads as one reply line, so the host may name a
+            // file for the document instead.
+            match p.get("file").and_then(Value::as_str) {
+                Some(file) => {
+                    write_private(file, text.as_bytes())?;
+                    Ok(json!({ "file": file }))
+                }
+                None => Ok(json!({ "backup": text })),
+            }
         }
 
         // Restore a backup document. An encrypted file opened without a

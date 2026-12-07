@@ -102,6 +102,8 @@ data class ContactSuggestParams(
     val directory: Boolean = false,
     /** Only addresses no synced address book holds: "Other contacts". */
     val unsaved: Boolean = false,
+    /** Only addresses an address book holds: autocomplete without collected ones. */
+    val saved: Boolean = false,
 ) {
     fun toJson(): String =
         jsonObject(
@@ -111,6 +113,7 @@ data class ContactSuggestParams(
             "sort" to if (sort == "frequent") null else sort.jsonString(),
             "directory" to if (directory) "true" else null,
             "unsaved" to if (unsaved) "true" else null,
+            "saved" to if (saved) "true" else null,
         )
 }
 

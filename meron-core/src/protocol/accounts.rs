@@ -535,14 +535,13 @@ pub(crate) fn suggest_mobile_contacts(data_dir: &str, params: &Value) -> Result<
         .get("directory")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    // Only addresses no address book holds ("Other contacts").
-    let unsaved = params
-        .get("unsaved")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    // Only addresses no address book holds ("Other contacts"), or only
+    // those one does (autocomplete without collected addresses).
+    let flag = |key: &str| params.get(key).and_then(Value::as_bool).unwrap_or(false);
+    let source = store::ContactSource::from_flags(flag("unsaved"), flag("saved"));
     with_mobile_db(data_dir, |conn| {
         let contacts =
-            store::list_contacts_in(&conn, &account, &query, limit, sort, directory, unsaved)
+            store::list_contacts_in(&conn, &account, &query, limit, sort, directory, source)
                 .map_err(|err| err.to_string())?;
         Ok(json!({ "contacts": contacts }))
     })

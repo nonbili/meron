@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useValue } from '@legendapp/state/react'
 import {
   ArrowUpDown,
@@ -55,7 +55,9 @@ import { AddressBooks } from './AddressBooks'
 import {
   ContactEditor,
   bookLabel,
+  bookName,
   deleteBookCard,
+  LOCAL_BOOK,
   type AddressBook,
   type BookCard,
   type EditorResult,
@@ -109,7 +111,7 @@ export function ContactsView() {
   const [query, setQuery] = useState('')
   const [limit, setLimit] = useState(100)
   const [contacts, setContacts] = useState<Contact[]>([])
-  // Whether `contacts` came from the Other contacts filter, so rows from the
+  // Whether `contacts` came from the Only in your mail filter, so rows from the
   // other list never show under its title.
   const [contactsOther, setContactsOther] = useState<boolean | null>(null)
   const selected = useValue(contacts$.selected)
@@ -131,7 +133,13 @@ export function ContactsView() {
   const historyAddr = useRef('')
   // Enabled address books (where a new contact can go), and the cards saved
   // in them for the open contact's address.
-  const [books, setBooks] = useState<AddressBook[]>([])
+  const [loadedBooks, setBooks] = useState<AddressBook[]>([])
+  // Book names as the server gives them; Local address book is named in
+  // the language shown now, so a change of language reaches it too.
+  const books = useMemo(
+    () => loadedBooks.map((book) => ({ ...book, name: bookName(book.id, book.name, t) })),
+    [loadedBooks, t],
+  )
   const [booksLoaded, setBooksLoaded] = useState(false)
   // The address book the list shows; one since disabled or removed shows
   // every contact again, without forgetting the choice before books load.
@@ -156,7 +164,11 @@ export function ContactsView() {
   const [bookWant, setBookWant] = useState(BOOK_PAGE)
   const [bookLoading, setBookLoading] = useState(false)
   const [bookError, setBookError] = useState(false)
-  const [cards, setCards] = useState<BookCard[]>([])
+  const [loadedCards, setCards] = useState<BookCard[]>([])
+  const cards = useMemo(
+    () => loadedCards.map((card) => ({ ...card, book_name: bookName(card.book_id, card.book_name, t) })),
+    [loadedCards, t],
+  )
   // The address whose cards `cards` holds, so "only in your mail" is not
   // shown before they have loaded.
   const [cardsAddr, setCardsAddr] = useState('')
@@ -188,16 +200,24 @@ export function ContactsView() {
   // shows only once there is a note on this device, or one is being written.
   const savedInBook = !!selected && cardsAddr === selected.addr && cards.length > 0
   const deviceCard = !savedInBook || !!localNote || localNoteEditing || deviceNoteOpen === selectedAddr
-  /** Once confirmed, add the device note to a card's note on the server,
-   * then drop it here. Whoever can read that address book will see it. */
+  /** Once confirmed, add the device note to a card's note in its address
+   * book, then drop it here. Whoever can read a synced book will see it; the
+   * book on this device is shared with no one. */
   async function moveLocalNote(addr: string, card: BookCard, text: string) {
+    const book = bookLabel(card.book_name, card.account)
     const confirmed = await confirmAction({
       title: t('contacts.moveNoteTitle', { defaultValue: 'Move note' }),
-      message: t('contacts.moveNoteConfirm', {
-        book: bookLabel(card.book_name, card.account),
-        defaultValue:
-          'Move this note to {book}? It is added to the contact there, and anyone with access to that address book will see it.',
-      }),
+      message:
+        card.book_id === LOCAL_BOOK
+          ? t('contacts.moveNoteConfirmLocal', {
+              book,
+              defaultValue: 'Move this note to {book}? It is added to the contact there and stays on this device.',
+            })
+          : t('contacts.moveNoteConfirm', {
+              book,
+              defaultValue:
+                'Move this note to {book}? It is added to the contact there, and anyone with access to that address book will see it.',
+            }),
       confirmLabel: t('contacts.moveNoteConfirmLabel', { defaultValue: 'Move' }),
     })
     if (!confirmed) return
@@ -509,7 +529,7 @@ export function ContactsView() {
     </button>
   )
   const isPinned = (contact: Contact) => pinned.some((c) => contactKey(c.addr) === contactKey(contact.addr))
-  // Other contacts are a filter of the directory, pinned ones included.
+  // Only in your mail is a filter of the directory, pinned ones included.
   const matchingPins = (otherOnly ? [] : pinned)
     .filter((c) => `${c.name} ${c.addr}`.toLowerCase().includes(query.trim().toLowerCase()))
     .sort((a, b) => (a.name || a.addr).localeCompare(b.name || b.addr))
@@ -605,7 +625,7 @@ export function ContactsView() {
                 {book
                   ? book.name
                   : otherOnly
-                    ? t('contacts.otherContacts', { defaultValue: 'Other contacts' })
+                    ? t('contacts.otherContacts', { defaultValue: 'Only in your mail' })
                     : t('contacts.title')}
               </h1>
               <ChevronDown size={14} aria-hidden className="shrink-0 text-secondary" />
@@ -626,7 +646,7 @@ export function ContactsView() {
                     ? [
                         {
                           id: OTHER_CONTACTS,
-                          label: t('contacts.otherContacts', { defaultValue: 'Other contacts' }),
+                          label: t('contacts.otherContacts', { defaultValue: 'Only in your mail' }),
                           icon: <Mail size={14} aria-hidden className="shrink-0" />,
                         },
                       ]

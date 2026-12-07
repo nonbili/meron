@@ -532,6 +532,10 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 		return a.importCalendarFile(ctx, command, payload)
 	case "calendar.exportIcs":
 		return a.exportCalendarFile(ctx, payload)
+	case "contacts.importVcf":
+		return a.importContactsFile(ctx)
+	case "contacts.exportVcf":
+		return a.exportContactsFile(ctx)
 	case "backup.export":
 		return a.exportBackup(ctx, payload)
 	case "backup.import":

@@ -200,6 +200,10 @@ pub struct BackupData {
     /// passphrase-encrypted); otherwise only the public keys.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub openpgp_keys: Vec<crate::openpgp::store::BackupKeys>,
+    /// The address book on this device, as vCards. Absent in files written
+    /// before it existed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub local_contacts: Vec<crate::carddav::local::BackupContact>,
 }
 
 /// What [`import`] changed, for the "restored N accounts" confirmation.
@@ -213,6 +217,8 @@ pub struct ImportSummary {
     pub tasks: u32,
     #[serde(default)]
     pub events: u32,
+    #[serde(default)]
+    pub contacts: u32,
     /// Accounts whose encryption keys were in the backup without their secret
     /// part (a backup made without secrets): encryption must be set up again.
     #[serde(default)]
@@ -229,6 +235,7 @@ impl ImportSummary {
             "secrets": self.secrets,
             "tasks": self.tasks,
             "events": self.events,
+            "contacts": self.contacts,
             "openpgp_missing_secret": self.openpgp_missing_secret,
         })
     }
@@ -308,6 +315,7 @@ pub fn collect(
         task_lists: collect_task_lists(conn)?,
         events: backup_events(conn)?,
         openpgp_keys: crate::openpgp::store::backup_collect(conn, include_secrets)?,
+        local_contacts: crate::carddav::local::all(conn)?,
     })
 }
 
@@ -724,6 +732,9 @@ pub fn apply(
             summary.events += 1;
         }
     }
+
+    // By id, never over a contact already here, like events.
+    summary.contacts = crate::carddav::local::restore(&tx, &data.local_contacts)?;
 
     if !data.openpgp_keys.is_empty() {
         summary.openpgp_missing_secret =

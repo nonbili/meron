@@ -680,6 +680,8 @@ data class BackupImportResult(
     val feeds: Int = 0,
     val settings: Int = 0,
     val secrets: Int = 0,
+    /** Contacts added to Local address book. */
+    val contacts: Int = 0,
 )
 
 fun parseBackupImportResponse(responseJson: String): BackupImportResult {
@@ -692,6 +694,7 @@ fun parseBackupImportResponse(responseJson: String): BackupImportResult {
         feeds = responseJson.findJsonLongProperty("feeds")?.toInt() ?: 0,
         settings = responseJson.findJsonLongProperty("settings")?.toInt() ?: 0,
         secrets = responseJson.findJsonLongProperty("secrets")?.toInt() ?: 0,
+        contacts = responseJson.findJsonLongProperty("contacts")?.toInt() ?: 0,
     )
 }
 

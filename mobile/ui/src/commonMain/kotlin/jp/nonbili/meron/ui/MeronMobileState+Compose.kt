@@ -291,7 +291,7 @@ internal fun MeronMobileState.loadRecipientSuggestions(
                 runCatching {
                     withContext(ioDispatcher) {
                         MobileMailCommandClient(core).suggestContacts(
-                            ContactSuggestParams(accountId = accountId, query = query, limit = 6),
+                            ContactSuggestParams(accountId = accountId, query = query, limit = 6, saved = suggestSavedContactsOnly),
                         )
                     }
                 }

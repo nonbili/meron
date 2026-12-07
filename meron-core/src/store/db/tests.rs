@@ -103,7 +103,7 @@ fn other_contacts_leave_out_every_address_an_enabled_book_holds() {
             20,
             super::super::ContactSort::Name,
             true,
-            unsaved,
+            super::super::ContactSource::from_flags(unsaved, false),
         )
         .unwrap()
         .into_iter()
@@ -124,6 +124,52 @@ fn other_contacts_leave_out_every_address_an_enabled_book_holds() {
     conn.execute("UPDATE carddav_books SET enabled = 0", [])
         .unwrap();
     assert_eq!(addrs(true), ["person@example.com"]);
+}
+
+#[test]
+fn saved_only_autocomplete_leaves_out_collected_addresses() {
+    let conn = Connection::open_in_memory().unwrap();
+    run_migrations(&conn).unwrap();
+    contact_message(&conn, 1, "INBOX", 10);
+    conn.execute(
+        "INSERT INTO messages(id, account, folder, msg_id, uid, from_name, from_addr, date, json)
+         VALUES(2, 'a', 'INBOX', 2, 2, 'Stranger', 'stranger@example.com', 20, '{\"to\":[],\"cc\":[]}')",
+        [],
+    )
+    .unwrap();
+    let addrs = |saved: bool| {
+        super::super::list_contacts_in(
+            &conn,
+            "a",
+            "",
+            20,
+            super::super::ContactSort::Name,
+            false,
+            super::super::ContactSource::from_flags(false, saved),
+        )
+        .unwrap()
+        .into_iter()
+        .map(|contact| contact.addr)
+        .collect::<Vec<_>>()
+    };
+    assert_eq!(addrs(false), ["person@example.com", "stranger@example.com"]);
+    assert!(addrs(true).is_empty());
+    // Saved on this device, with a name; then one with no mail yet.
+    conn.execute_batch(
+        r#"INSERT INTO local_contacts(id, version, vcard, name, emails) VALUES
+            ('1', 'v', '', 'Person Saved', '["Person@example.com"]'),
+            ('2', 'v', '', 'Dan Example', '["dan@example.test"]');"#,
+    )
+    .unwrap();
+    assert_eq!(addrs(true), ["dan@example.test", "person@example.com"]);
+    assert_eq!(
+        addrs(false),
+        [
+            "dan@example.test",
+            "person@example.com",
+            "stranger@example.com"
+        ]
+    );
 }
 
 #[test]

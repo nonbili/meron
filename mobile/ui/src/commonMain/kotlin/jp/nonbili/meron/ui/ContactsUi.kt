@@ -233,7 +233,7 @@ internal fun ContactsScreen(
                                         ) {
                                             Text(
                                                 when {
-                                                    book != null -> bookLabel(book.name, book.account)
+                                                    book != null -> bookLabel(bookName(book.id, book.name), book.account)
                                                     otherOnly -> tr("contacts.otherContacts")
                                                     state.books.isNotEmpty() -> tr("contacts.allContacts")
                                                     else -> tr("contacts.title")
@@ -249,7 +249,7 @@ internal fun ContactsScreen(
                                             val options =
                                                 buildList {
                                                     add("" to tr("contacts.allContacts"))
-                                                    state.books.forEach { add(it.id to bookLabel(it.name, it.account)) }
+                                                    state.books.forEach { add(it.id to bookLabel(bookName(it.id, it.name), it.account)) }
                                                     // With no address book every contact is an other one.
                                                     if (state.books.isNotEmpty()) add(OTHER_CONTACTS to tr("contacts.otherContacts"))
                                                 }

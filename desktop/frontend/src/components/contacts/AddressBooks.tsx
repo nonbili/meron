@@ -1,13 +1,13 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { useValue } from '@legendapp/state/react'
-import { BookUser, KeyRound, Plus, RefreshCw, Search, Trash2 } from 'lucide-react'
+import { BookUser, Download, HardDrive, KeyRound, Plus, RefreshCw, Search, Trash2, Upload } from 'lucide-react'
 import { invoke } from '../../lib/bridge'
 import { errorMessage } from '../../lib/errors'
 import { isGoogleMailbox } from '../../lib/googleMailbox'
 import { useTranslation } from '../../lib/i18n'
 import { accounts$ } from '../../states/accounts'
 import { sync$ } from '../../states/sync'
-import { confirmAction, ui$ } from '../../states/ui'
+import { confirmAction, showToast, ui$ } from '../../states/ui'
 import { Button } from '../button/Button'
 import { IconButton } from '../button/IconButton'
 import { SelectInput, TextInput } from '../field/Field'
@@ -19,7 +19,9 @@ type Account = {
   username: string
   server: string
   google?: boolean
-  books: { id: string; name: string; enabled: boolean; skipped?: number }[]
+  /** The address book on this device: no server, nothing to sync. */
+  local?: boolean
+  books: { id: string; name: string; enabled: boolean; skipped?: number; count?: number }[]
 }
 
 type Form = { server: string; email: string; discovered: boolean }
@@ -31,7 +33,9 @@ const sameLogin = (a: string, b: string) => a.trim().toLowerCase() === b.trim().
 export function AddressBooks({ onChange }: { onChange: () => void }) {
   const { t: translate } = useTranslation()
   const t = (key: string) => translate(`contacts.addressBooks${key}`, { defaultValue: labels[key] })
-  const [accounts, setAccounts] = useState<Account[]>([])
+  const [listed, setAccounts] = useState<Account[]>([])
+  const local = listed.find((account) => account.local)
+  const accounts = listed.filter((account) => !account.local)
   const [busy, setBusy] = useState(false)
   const [waitingForGoogle, setWaitingForGoogle] = useState(false)
   // Bumped to abandon a running step (a Google sign-in left in the browser):
@@ -137,6 +141,7 @@ export function AddressBooks({ onChange }: { onChange: () => void }) {
 
   return (
     <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-3">
+      {local && <LocalBookCard count={local.books[0]?.count ?? 0} locked={busy} t={t} onRun={run} />}
       <p className="px-1 text-xs leading-relaxed text-secondary">{t('Description')}</p>
       {waitingForGoogle && (
         <div className="flex items-center gap-2 rounded-xl border border-border/60 bg-raised/80 px-3 py-2">
@@ -328,6 +333,105 @@ function ServerForm({
   )
 }
 
+/** The address book on this device: what it holds, and vCard import and export. */
+function LocalBookCard({
+  count,
+  locked,
+  t,
+  onRun,
+}: {
+  count: number
+  locked: boolean
+  t: (key: string) => string
+  onRun: (work: () => Promise<unknown>) => Promise<boolean>
+}) {
+  const { t: translate } = useTranslation()
+  const id = useId()
+  return (
+    <section
+      aria-labelledby={`${id}-name`}
+      className="overflow-hidden rounded-2xl border border-border/60 bg-raised/80 shadow-sm shadow-black/[0.03] dark:shadow-black/30"
+    >
+      <div className="flex items-center gap-3 px-3.5 py-2.5">
+        <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full bg-accent/10 text-accent">
+          <HardDrive size={16} />
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span id={`${id}-name`} className="truncate text-xs font-semibold text-primary">
+            {translate('contacts.localBook', { defaultValue: 'Local address book' })}
+          </span>
+          <span className="truncate text-[0.6875rem] text-secondary">
+            {translate('contacts.localBookCount', {
+              count,
+              defaultValue: '{count, plural, one {{count} contact} other {{count} contacts}}',
+            })}
+          </span>
+        </span>
+      </div>
+      <p className="border-t border-border/40 px-3.5 py-2 text-xs leading-relaxed text-secondary">
+        {t('LocalDescription')}
+      </p>
+      <div className="flex flex-wrap items-center gap-1.5 border-t border-border/40 bg-hover/40 px-3.5 py-2">
+        <Button
+          variant="secondary"
+          size="sm"
+          leftIcon={Upload}
+          disabled={locked}
+          onClick={() =>
+            void onRun(async () => {
+              const result = await invoke<{
+                cancelled?: boolean
+                imported?: number
+                skipped?: number
+                unreadable?: number
+              }>('contacts.importVcf')
+              if (result.cancelled) return
+              const imported = result.imported ?? 0
+              const skipped = result.skipped ?? 0
+              const unreadable = result.unreadable ?? 0
+              // Whatever was left out is said, so a partial import doesn't
+              // pass for a whole one.
+              const parts = [
+                translate('contacts.addressBooksImported', {
+                  count: imported,
+                  defaultValue: '{count, plural, one {Imported {count} contact.} other {Imported {count} contacts.}}',
+                }),
+                skipped > 0 &&
+                  translate('contacts.addressBooksImportSkipped', {
+                    count: skipped,
+                    defaultValue: 'Skipped, already saved or without an email address: {count}.',
+                  }),
+                unreadable > 0 &&
+                  translate('contacts.addressBooksImportUnreadable', {
+                    count: unreadable,
+                    defaultValue: 'Could not be read: {count}.',
+                  }),
+              ]
+              showToast(parts.filter(Boolean).join(' '), imported === 0 && unreadable > 0 ? 'error' : 'success')
+            })
+          }
+        >
+          {t('Import')}
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          leftIcon={Download}
+          disabled={locked || count === 0}
+          onClick={() =>
+            void onRun(async () => {
+              const result = await invoke<{ saved: boolean }>('contacts.exportVcf')
+              if (result.saved) showToast(t('Exported'), 'success')
+            })
+          }
+        >
+          {t('Export')}
+        </Button>
+      </div>
+    </section>
+  )
+}
+
 function AccountCard({
   account,
   locked,
@@ -444,4 +548,9 @@ const labels: Record<string, string> = {
   Server: 'CardDAV server URL',
   Connect: 'Connect',
   ReconnectGoogle: 'Reconnect',
+  LocalDescription:
+    'Contacts saved here stay on this device and are included in backups. Import or export a vCard file to move them to or from another app.',
+  Import: 'Import vCard…',
+  Export: 'Export vCard…',
+  Exported: 'Contacts exported.',
 }

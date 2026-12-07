@@ -308,8 +308,9 @@ pub(crate) async fn dispatch(
             let sort =
                 store::ContactSort::parse(p.get("sort").and_then(Value::as_str).unwrap_or(""));
             let directory = p.get("directory").and_then(Value::as_bool).unwrap_or(false);
-            // Only addresses no address book holds.
-            let unsaved = p.get("unsaved").and_then(Value::as_bool).unwrap_or(false);
+            // Only addresses no address book holds, or only those one does.
+            let flag = |key: &str| p.get(key).and_then(Value::as_bool).unwrap_or(false);
+            let source = store::ContactSource::from_flags(flag("unsaved"), flag("saved"));
             let contacts = store::list_contacts_in(
                 &engine.db.lock().unwrap(),
                 &account,
@@ -317,7 +318,7 @@ pub(crate) async fn dispatch(
                 limit,
                 sort,
                 directory,
-                unsaved,
+                source,
             )?;
             Ok(json!({ "contacts": contacts }))
         }
