@@ -219,6 +219,9 @@ internal const val CONVERSATION_TOOLBAR_PREF = "conversation_toolbar_v1"
 /** Whether replies carry the message they answer, quoted under the reply text.
  *  Off by default: replies read as chat messages. */
 internal const val QUOTE_REPLIES_PREF = "quote_replies_v1"
+
+// Which addresses from mail recipient autocomplete offers: everyone, written, none.
+internal const val SUGGEST_CONTACTS_FROM_PREF = "suggest_contacts_from_v1"
 internal const val NOTIFICATION_BANNER_DISMISSED_PREF = "notification_banner_dismissed_v1"
 internal const val LIVE_MAIL_PUSH_PREF = "live_mail_push_v1"
 internal const val BACKGROUND_SYNC_ENABLED_PREF = "background_sync_enabled_v1"
@@ -245,6 +248,7 @@ internal const val POLL_INTERVAL_MINUTES_PREF = "poll_interval_minutes_v1"
 internal const val SEND_SHORTCUT_PREF = "send_shortcut_v1"
 internal const val MARK_AS_READ_AFTER_PREF = "mark_as_read_after_v1"
 internal const val CONVERSATION_LAYOUT_PREF = "conversation_layout_v1"
+internal const val APP_FONT_SCALE_PREF = "app_font_scale_v1"
 internal const val MESSAGE_FONT_SCALE_PREF = "message_font_scale_v1"
 internal const val APP_LANGUAGE_PREF = "app_language_v1"
 

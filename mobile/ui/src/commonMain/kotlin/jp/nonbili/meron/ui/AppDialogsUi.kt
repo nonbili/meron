@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -30,7 +29,7 @@ internal fun AddFeedDialog(
     onAdd: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr("feeds.actions.addFeed")) },
         text = {
@@ -77,7 +76,7 @@ internal fun RenameFeedDialog(
     onSave: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr("mobile.actions.renameFeed")) },
         text = {
@@ -109,7 +108,7 @@ internal fun EmptyFolderDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr("threads.emptyFolder.confirmTitle", mapOf("folder" to folderName))) },
         text = { Text(tr("threads.emptyFolder.confirmMessage", mapOf("folder" to folderName))) },
@@ -140,7 +139,7 @@ internal fun DeleteFolderDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr("folders.delete.confirmTitle", mapOf("folder" to folderName))) },
         text = {
@@ -182,7 +181,7 @@ internal fun CertificateTrustDialog(
     onTrust: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(tr("accounts.certificate.title")) },
         text = {
@@ -251,7 +250,7 @@ internal fun CrashReportDialog(
     onSend: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr("crash.title")) },
         text = {
@@ -294,7 +293,7 @@ internal fun FolderNameDialog(
     hint: String? = null,
 ) {
     val canConfirm = name.isNotBlank()
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {

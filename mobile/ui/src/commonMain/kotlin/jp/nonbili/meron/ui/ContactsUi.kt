@@ -46,7 +46,6 @@ import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerState
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -156,6 +155,8 @@ internal fun ContactsScreen(
     }
     val colors = MaterialTheme.colorScheme
     BackHandler(enabled = active && (selected != null || managingBooks)) { goBack() }
+    // Before any read of the contact's history below.
+    LaunchedEffect(mobile) { state.removalGuard = mobile?.threadRemovalGuard }
     LaunchedEffect(mobile?.addressBooksVersion, bookRefresh) { state.loadBooks() }
     LaunchedEffect(core) { state.loadPins() }
     LaunchedEffect(initialContact) {
@@ -179,6 +180,25 @@ internal fun ContactsScreen(
             launch { state.loadHistory() }
             launch { state.loadNote(selected.addr) }
         }
+    }
+    // A conversation opened from the contact is drawn over this screen, which
+    // stays live underneath; back from it, the contact's list may be stale (the
+    // conversation deleted, moved, read or starred), so read it again. A delete
+    // from there is still under way on return, so the list is read again once
+    // it is done, fails or is undone. Rows a removal still under way holds back
+    // stay off, as in the mailbox.
+    var wasActive by remember { mutableStateOf(active) }
+    val removalsSettled = mobile?.threadRemovalGuard?.settled ?: 0
+    var lastSettled by remember { mutableStateOf(removalsSettled) }
+    LaunchedEffect(active, removalsSettled) {
+        val returned = active && !wasActive
+        val settledChanged = removalsSettled != lastSettled
+        wasActive = active
+        lastSettled = removalsSettled
+        if (!active || !(returned || settledChanged)) return@LaunchedEffect
+        // Removals often settle in a burst; read once after the last.
+        if (!returned) delay(300)
+        state.refreshHistory()
     }
     LaunchedEffect(selected?.addr, mobile?.addressBooksVersion, bookRefresh) {
         if (selected != null) state.loadCards(selected.addr)
@@ -213,7 +233,7 @@ internal fun ContactsScreen(
                                         ) {
                                             Text(
                                                 when {
-                                                    book != null -> bookLabel(book.name, book.account)
+                                                    book != null -> bookLabel(bookName(book.id, book.name), book.account)
                                                     otherOnly -> tr("contacts.otherContacts")
                                                     state.books.isNotEmpty() -> tr("contacts.allContacts")
                                                     else -> tr("contacts.title")
@@ -225,11 +245,11 @@ internal fun ContactsScreen(
                                             )
                                             Icon(Icons.Filled.ArrowDropDown, contentDescription = tr("contacts.showBook"))
                                         }
-                                        DropdownMenu(expanded = bookMenu, onDismissRequest = { bookMenu = false }) {
+                                        MeronDropdownMenu(expanded = bookMenu, onDismissRequest = { bookMenu = false }) {
                                             val options =
                                                 buildList {
                                                     add("" to tr("contacts.allContacts"))
-                                                    state.books.forEach { add(it.id to bookLabel(it.name, it.account)) }
+                                                    state.books.forEach { add(it.id to bookLabel(bookName(it.id, it.name), it.account)) }
                                                     // With no address book every contact is an other one.
                                                     if (state.books.isNotEmpty()) add(OTHER_CONTACTS to tr("contacts.otherContacts"))
                                                 }
@@ -631,7 +651,7 @@ private fun ContactsSearchBar(
                     )
                 }
             }
-            DropdownMenu(expanded = sortOpen, onDismissRequest = { onSortOpenChange(false) }) {
+            MeronDropdownMenu(expanded = sortOpen, onDismissRequest = { onSortOpenChange(false) }) {
                 listOf("frequent", "recent", "name").forEach { option ->
                     val activeSort = sort == option
                     DropdownMenuItem(
@@ -796,7 +816,7 @@ private fun ContactDirectoryRow(
                 )
             }
         }
-        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+        MeronDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
             ContactPinMenuItem(state, contact) {
                 menuOpen = false
                 reveal = 0f

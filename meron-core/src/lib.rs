@@ -21,6 +21,7 @@ pub mod linkify;
 pub mod log;
 pub mod mail_model;
 pub mod mcp_mail;
+pub mod message_source;
 pub mod oauth;
 pub mod openpgp;
 pub mod parse;

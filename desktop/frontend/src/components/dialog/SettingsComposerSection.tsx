@@ -1,8 +1,8 @@
 import { useTranslation } from '../../lib/i18n'
-import { Send, SpellCheck, Quote } from 'lucide-react'
+import { BookUser, Send, SpellCheck, Quote } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
-import { settings$, sendShortcutLabel, type SendShortcut } from '../../states/settings'
-import { SegmentedRow, SettingsGroup, ToggleRow } from './AccountSettingsRows'
+import { settings$, sendShortcutLabel, type SendShortcut, type SuggestContactsFrom } from '../../states/settings'
+import { SegmentedRow, SelectRow, SettingsGroup, ToggleRow } from './AccountSettingsRows'
 import { SignatureSettingsSection } from './SignatureSettingsCard'
 
 const SEND_SHORTCUT_OPTIONS: { value: SendShortcut; label: string }[] = [
@@ -15,6 +15,7 @@ export function SettingsComposerSection() {
   const sendShortcut = useValue(settings$.sendShortcut)
   const spellCheck = useValue(settings$.spellCheck)
   const quoteReplies = useValue(settings$.quoteReplies)
+  const suggestFrom = useValue(settings$.suggestContactsFrom)
 
   return (
     <div className="flex flex-col gap-4">
@@ -32,6 +33,18 @@ export function SettingsComposerSection() {
           hint={t('settings.composer.quoteRepliesHint')}
           checked={quoteReplies}
           onChange={() => settings$.quoteReplies.set(!quoteReplies)}
+        />
+        <SelectRow
+          icon={<BookUser size={15} />}
+          title={t('settings.composer.suggestFrom')}
+          hint={t('settings.composer.suggestFromHint')}
+          value={suggestFrom}
+          options={[
+            { value: 'everyone', label: t('settings.composer.suggestFromEveryone') },
+            { value: 'written', label: t('settings.composer.suggestFromWritten') },
+            { value: 'none', label: t('settings.composer.suggestFromNone') },
+          ]}
+          onChange={(value) => settings$.suggestContactsFrom.set(value as SuggestContactsFrom)}
         />
         <SegmentedRow
           icon={<Send size={15} />}

@@ -27,6 +27,9 @@ type App struct {
 	threadWindows           map[string]*threadWindow
 	expiredComposerSessions map[string]bool
 
+	// openThreadForMCP stands in for showing a thread in the UI, in tests.
+	openThreadForMCP func(threadID, messageID, window, subject string) error
+
 	mcp           *mcpService
 	translateMu   sync.Mutex
 	translate     *translateService
@@ -532,6 +535,10 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 		return a.importCalendarFile(ctx, command, payload)
 	case "calendar.exportIcs":
 		return a.exportCalendarFile(ctx, payload)
+	case "contacts.importVcf":
+		return a.importContactsFile(ctx)
+	case "contacts.exportVcf":
+		return a.exportContactsFile(ctx)
 	case "backup.export":
 		return a.exportBackup(ctx, payload)
 	case "backup.import":

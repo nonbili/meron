@@ -23,7 +23,6 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDefaults
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
@@ -140,11 +139,11 @@ internal fun SearchOptionsSheet(
         }
     }
 
-    ModalBottomSheet(
+    MeronModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
-        val current = fields ?: return@ModalBottomSheet
+        val current = fields ?: return@MeronModalBottomSheet
         Column(
             Modifier
                 .fillMaxWidth()
@@ -240,7 +239,7 @@ internal fun SearchOptionsSheet(
         val current = fields ?: return@let
         val initial = if (field == DateField.After) current.after else current.before
         val pickerState = rememberDatePickerState(initialSelectedDateMillis = isoDateToPickerMillis(initial))
-        DatePickerDialog(
+        MeronDatePickerDialog(
             onDismissRequest = { pickingDate = null },
             confirmButton = {
                 TextButton(onClick = {
@@ -320,37 +319,40 @@ private fun SearchOptionsScopeField(
             modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
         )
         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(
-                text = { Text(tr("kanban.searchScope.allColumns")) },
-                leadingIcon = { Icon(Icons.Filled.ViewKanban, contentDescription = null) },
-                onClick = {
-                    expanded = false
-                    onPick(null)
-                },
-            )
-            columns.forEach { column ->
-                val (folder, account) = columnLabel(column)
+            // The menu opens in a window of its own: see ScaledPopups.kt.
+            ProvideAppFontScale {
                 DropdownMenuItem(
-                    text = {
-                        Column {
-                            Text(folder, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (account.isNotBlank()) {
-                                Text(
-                                    account,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    },
-                    leadingIcon = { Avatar(columnAvatarLabel(column, accounts), 24.dp, columnAvatarFallbackIcon(column, accounts)) },
+                    text = { Text(tr("kanban.searchScope.allColumns")) },
+                    leadingIcon = { Icon(Icons.Filled.ViewKanban, contentDescription = null) },
                     onClick = {
                         expanded = false
-                        onPick(column)
+                        onPick(null)
                     },
                 )
+                columns.forEach { column ->
+                    val (folder, account) = columnLabel(column)
+                    DropdownMenuItem(
+                        text = {
+                            Column {
+                                Text(folder, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (account.isNotBlank()) {
+                                    Text(
+                                        account,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        },
+                        leadingIcon = { Avatar(columnAvatarLabel(column, accounts), 24.dp, columnAvatarFallbackIcon(column, accounts)) },
+                        onClick = {
+                            expanded = false
+                            onPick(column)
+                        },
+                    )
+                }
             }
         }
     }

@@ -29,7 +29,17 @@ func TestCardDAVSync(t *testing.T) {
 	if _, err := app.Invoke("carddav.add", connect); err == nil {
 		t.Fatal("bad password was accepted")
 	}
-	if list := callMap(t, sidecar, "carddav.accounts", nil)["accounts"].([]any); len(list) != 0 {
+	// Only the built-in Local address book book: no server account was saved.
+	remote := func() []map[string]any {
+		var accounts []map[string]any
+		for _, entry := range callMap(t, sidecar, "carddav.accounts", nil)["accounts"].([]any) {
+			if account := entry.(map[string]any); account["local"] != true {
+				accounts = append(accounts, account)
+			}
+		}
+		return accounts
+	}
+	if list := remote(); len(list) != 0 {
 		t.Fatal("bad password left an account behind")
 	}
 	connect["password"] = password
@@ -41,7 +51,15 @@ func TestCardDAVSync(t *testing.T) {
 	if again := callMap(t, sidecar, "carddav.add", connect)["account_id"]; again != id {
 		t.Fatal("reconnecting duplicated the account")
 	}
-	account := callMap(t, sidecar, "carddav.accounts", nil)["accounts"].([]any)[0].(map[string]any)
+	var account map[string]any
+	for _, candidate := range remote() {
+		if candidate["id"] == id {
+			account = candidate
+		}
+	}
+	if account == nil {
+		t.Fatal("connected account not listed")
+	}
 	if _, leaked := account["password"]; leaked {
 		t.Fatal("password returned to the webview")
 	}

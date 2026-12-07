@@ -1,15 +1,18 @@
 import { invoke } from './bridge'
 import type { Contact } from '../types'
+import { settings$ } from '../states/settings'
 
 // Recipient autocomplete suggestions, drawn from the senders of cached messages
-// by the sidecar. `accountId` scopes the lookup to one account (pass "" for a
-// unified search across all accounts).
+// and the address books by the sidecar. `accountId` scopes the lookup to one
+// account (pass "" for a unified search across all accounts). The "Suggest
+// from your mail" setting narrows which addresses known from mail come too.
 export async function suggestContacts(accountId: string, query: string, limit = 8): Promise<Contact[]> {
   try {
     const res = await invoke<{ contacts?: Contact[] }>('mail.suggestContacts', {
       account: accountId,
       query,
       limit,
+      from: settings$.suggestContactsFrom.peek(),
     })
     return res.contacts ?? []
   } catch {

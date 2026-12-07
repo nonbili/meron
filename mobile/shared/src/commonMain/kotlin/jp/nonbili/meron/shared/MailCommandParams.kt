@@ -100,8 +100,11 @@ data class ContactSuggestParams(
     // frequent (autocomplete default), name, or recent.
     val sort: String = "frequent",
     val directory: Boolean = false,
-    /** Only addresses no synced address book holds: "Other contacts". */
+    /** Only addresses no address book holds: "Only in your mail". */
     val unsaved: Boolean = false,
+    /** Which addresses from mail autocomplete offers: "written" (those mail
+     * was sent to) or "none"; anything else, every one. */
+    val from: String = "",
 ) {
     fun toJson(): String =
         jsonObject(
@@ -111,6 +114,7 @@ data class ContactSuggestParams(
             "sort" to if (sort == "frequent") null else sort.jsonString(),
             "directory" to if (directory) "true" else null,
             "unsaved" to if (unsaved) "true" else null,
+            "from" to from.ifBlank { null }?.jsonString(),
         )
 }
 
@@ -572,6 +576,22 @@ data class MarkStarredParams(
             "starred" to starred.toString(),
             "message_ids" to messageIds.takeUnless { it.isEmpty() }?.jsonStringArray(),
             "folder" to folderId?.jsonString(),
+        )
+}
+
+/** `mail.messageSource`: one message's original, as a summary or with [raw] its whole bytes. */
+data class MessageSourceParams(
+    val threadId: String,
+    val messageId: String,
+    val folderId: String? = null,
+    val raw: Boolean = false,
+) {
+    fun toJson(): String =
+        jsonObject(
+            "thread_id" to threadId.jsonString(),
+            "message_ids" to listOf(messageId).jsonStringArray(),
+            "folder" to folderId?.takeIf { it.isNotBlank() }?.jsonString(),
+            "raw" to raw.toString(),
         )
 }
 

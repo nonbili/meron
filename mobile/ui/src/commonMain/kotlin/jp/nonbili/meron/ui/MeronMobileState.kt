@@ -481,6 +481,7 @@ internal class MeronMobileState(
     var chatFullMessages by mutableStateOf(loadAppBoolean(prefs, CHAT_FULL_MESSAGES_PREF, false))
     var pullToClose by mutableStateOf(loadAppBoolean(prefs, PULL_TO_CLOSE_PREF, true))
     var quoteReplies by mutableStateOf(loadAppBoolean(prefs, QUOTE_REPLIES_PREF, false))
+    var suggestContactsFrom by mutableStateOf(prefs.getString(SUGGEST_CONTACTS_FROM_PREF, "everyone"))
     var liveMailPushEnabled by mutableStateOf(loadAppBoolean(prefs, LIVE_MAIL_PUSH_PREF, false))
     var backgroundSyncEnabled by mutableStateOf(loadAppBoolean(prefs, BACKGROUND_SYNC_ENABLED_PREF, true))
     var notificationActions by mutableStateOf(loadNotificationActions(prefs))
@@ -494,6 +495,7 @@ internal class MeronMobileState(
     var swipeStartToEndAction by mutableStateOf(loadSwipeAction(prefs, SWIPE_START_TO_END_PREF))
     var swipeEndToStartAction by mutableStateOf(loadSwipeAction(prefs, SWIPE_END_TO_START_PREF))
     var conversationToolbar by mutableStateOf(loadConversationToolbar(prefs))
+    var appFontScale by mutableStateOf(loadAppFontScale(prefs))
     var messageFontScale by mutableStateOf(loadMessageFontScale(prefs))
     var kanbanColumnWidth by mutableStateOf(
         loadAppInt(prefs, KANBAN_COLUMN_WIDTH_PREF, KANBAN_COLUMN_DEFAULT_WIDTH)
@@ -668,4 +670,7 @@ internal class MeronMobileState(
     var storageClearConfirming by mutableStateOf(false)
     var imagePreview by mutableStateOf<ImagePreview?>(null)
     var pendingAttachmentSave by mutableStateOf<MessageAttachment?>(null)
+
+    // "Show original": the message whose source is open, null when closed.
+    var messageSourceView by mutableStateOf<MessageSourceView?>(null)
 }

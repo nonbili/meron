@@ -28,12 +28,9 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.outlined.Email
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DrawerState
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -41,7 +38,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -143,7 +139,7 @@ internal fun TasksRouteContent(
                                         Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
                                     }
                                 }
-                                DropdownMenu(
+                                MeronDropdownMenu(
                                     expanded = listSwitcherOpen,
                                     onDismissRequest = { listSwitcherOpen = false },
                                 ) {
@@ -188,7 +184,7 @@ internal fun TasksRouteContent(
                                 IconButton(onClick = { listMenuOpen = true }) {
                                     Icon(Icons.Filled.MoreVert, contentDescription = tr("chat.moreActions"))
                                 }
-                                DropdownMenu(
+                                MeronDropdownMenu(
                                     expanded = listMenuOpen,
                                     onDismissRequest = { listMenuOpen = false },
                                 ) {
@@ -256,7 +252,7 @@ internal fun TasksRouteContent(
         }
 
         if (renamingList) {
-            AlertDialog(
+            MeronAlertDialog(
                 onDismissRequest = { renamingList = false },
                 title = { Text(tr("tasks.renameList")) },
                 text = {
@@ -281,7 +277,7 @@ internal fun TasksRouteContent(
         }
 
         if (deletingList) {
-            AlertDialog(
+            MeronAlertDialog(
                 onDismissRequest = { deletingList = false },
                 title = { Text(tr("tasks.deleteList")) },
                 text = { Text(tr("tasks.deleteListConfirm", mapOf("name" to activeList?.title.orEmpty()))) },
@@ -352,7 +348,7 @@ private fun TaskEditSheet(
             unfocusedIndicatorColor = Color.Transparent,
         )
 
-    ModalBottomSheet(
+    MeronModalBottomSheet(
         // Swiping the sheet away keeps what was typed, as Save does: there is
         // no Cancel to tell the two apart.
         onDismissRequest = {
@@ -456,7 +452,7 @@ private fun TaskEditSheet(
     if (pickingTime) {
         val initial = localDateParts(dueAt * 1000)
         val picker = rememberTimePickerState(initialHour = if (dueHasTime) initial.hour else 9, initialMinute = if (dueHasTime) initial.minute else 0)
-        AlertDialog(
+        MeronAlertDialog(
             onDismissRequest = { pickingTime = false },
             title = { Text(tr("tasks.dueTime")) },
             text = { TimePicker(state = picker) },
@@ -472,7 +468,7 @@ private fun TaskEditSheet(
     }
     if (pickingDate) {
         val pickerState = rememberDatePickerState(initialSelectedDateMillis = taskDueToPickerMillis(dueAt))
-        DatePickerDialog(
+        MeronDatePickerDialog(
             onDismissRequest = { pickingDate = false },
             confirmButton = {
                 TextButton(onClick = {

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useValue } from '@legendapp/state/react'
 import {
   ArrowUpDown,
@@ -28,6 +28,7 @@ import { copyText } from '../../lib/native'
 import { formatContact } from '../../lib/contacts'
 import { folderLabel } from '../../lib/kanbanData'
 import { accountOwning, accounts$, isSendableAccount } from '../../states/accounts'
+import { beginThreadListRead, onThreadRemoval } from '../../states/mail'
 import { openComposeTab, openThreadTab } from '../../states/compose'
 import type { Contact, Message } from '../../types'
 import { Avatar } from '../avatar/Avatar'
@@ -54,7 +55,9 @@ import { AddressBooks } from './AddressBooks'
 import {
   ContactEditor,
   bookLabel,
+  bookName,
   deleteBookCard,
+  LOCAL_BOOK,
   type AddressBook,
   type BookCard,
   type EditorResult,
@@ -74,6 +77,10 @@ const SORT_LABELS = {
   recent: 'contacts.sortRecent',
   name: 'contacts.sortName',
 } as const satisfies Record<ContactSort, string>
+
+const CONTACT_HISTORY_PAGE = 50
+/** The most conversations the core gives in one read of a contact's history. */
+const CONTACT_HISTORY_MAX = 200
 
 // This directory and its history are local: opening Contacts never changes the
 // mailbox query, filters or folder, and never merges unrelated email threads.
@@ -104,7 +111,7 @@ export function ContactsView() {
   const [query, setQuery] = useState('')
   const [limit, setLimit] = useState(100)
   const [contacts, setContacts] = useState<Contact[]>([])
-  // Whether `contacts` came from the Other contacts filter, so rows from the
+  // Whether `contacts` came from the Only in your mail filter, so rows from the
   // other list never show under its title.
   const [contactsOther, setContactsOther] = useState<boolean | null>(null)
   const selected = useValue(contacts$.selected)
@@ -119,12 +126,20 @@ export function ContactsView() {
   const [error, setError] = useState(false)
   const [contactsError, setContactsError] = useState(false)
   const [retry, setRetry] = useState(0)
-  const [page, setPage] = useState('')
+  // The page "Load more" asked for; each ask is new, even for a cursor asked
+  // for before, as a re-read after a removal can hand that cursor back.
+  const [page, setPage] = useState<{ addr: string; cursor: string; seq: number } | null>(null)
   const [loadedAddr, setLoadedAddr] = useState('')
   const historyAddr = useRef('')
   // Enabled address books (where a new contact can go), and the cards saved
   // in them for the open contact's address.
-  const [books, setBooks] = useState<AddressBook[]>([])
+  const [loadedBooks, setBooks] = useState<AddressBook[]>([])
+  // Book names as the server gives them; Local address book is named in
+  // the language shown now, so a change of language reaches it too.
+  const books = useMemo(
+    () => loadedBooks.map((book) => ({ ...book, name: bookName(book.id, book.name, t) })),
+    [loadedBooks, t],
+  )
   const [booksLoaded, setBooksLoaded] = useState(false)
   // The address book the list shows; one since disabled or removed shows
   // every contact again, without forgetting the choice before books load.
@@ -149,7 +164,11 @@ export function ContactsView() {
   const [bookWant, setBookWant] = useState(BOOK_PAGE)
   const [bookLoading, setBookLoading] = useState(false)
   const [bookError, setBookError] = useState(false)
-  const [cards, setCards] = useState<BookCard[]>([])
+  const [loadedCards, setCards] = useState<BookCard[]>([])
+  const cards = useMemo(
+    () => loadedCards.map((card) => ({ ...card, book_name: bookName(card.book_id, card.book_name, t) })),
+    [loadedCards, t],
+  )
   // The address whose cards `cards` holds, so "only in your mail" is not
   // shown before they have loaded.
   const [cardsAddr, setCardsAddr] = useState('')
@@ -181,16 +200,24 @@ export function ContactsView() {
   // shows only once there is a note on this device, or one is being written.
   const savedInBook = !!selected && cardsAddr === selected.addr && cards.length > 0
   const deviceCard = !savedInBook || !!localNote || localNoteEditing || deviceNoteOpen === selectedAddr
-  /** Once confirmed, add the device note to a card's note on the server,
-   * then drop it here. Whoever can read that address book will see it. */
+  /** Once confirmed, add the device note to a card's note in its address
+   * book, then drop it here. Whoever can read a synced book will see it; the
+   * book on this device is shared with no one. */
   async function moveLocalNote(addr: string, card: BookCard, text: string) {
+    const book = bookLabel(card.book_name, card.account)
     const confirmed = await confirmAction({
       title: t('contacts.moveNoteTitle', { defaultValue: 'Move note' }),
-      message: t('contacts.moveNoteConfirm', {
-        book: bookLabel(card.book_name, card.account),
-        defaultValue:
-          'Move this note to {book}? It is added to the contact there, and anyone with access to that address book will see it.',
-      }),
+      message:
+        card.book_id === LOCAL_BOOK
+          ? t('contacts.moveNoteConfirmLocal', {
+              book,
+              defaultValue: 'Move this note to {book}? It is added to the contact there and stays on this device.',
+            })
+          : t('contacts.moveNoteConfirm', {
+              book,
+              defaultValue:
+                'Move this note to {book}? It is added to the contact there, and anyone with access to that address book will see it.',
+            }),
       confirmLabel: t('contacts.moveNoteConfirmLabel', { defaultValue: 'Move' }),
     })
     if (!confirmed) return
@@ -382,6 +409,10 @@ export function ContactsView() {
     }
   }, [query, limit, sort, retry, accounts, otherOnly])
 
+  // Each read of the contact's history, the ones below and the re-reads after
+  // a removal, takes a number; only the latest one fills the list, so an older
+  // answer can't put back rows a newer one dropped.
+  const historyRead = useRef(0)
   useEffect(() => {
     if (!selected) return
     if (historyAddr.current !== selected.addr) {
@@ -390,41 +421,107 @@ export function ContactsView() {
       setCursor('')
       setLoadedAddr('')
       if (page) {
-        setPage('')
+        setPage(null)
         return
       }
     }
     let cancelled = false
+    const id = ++historyRead.current
+    const read = beginThreadListRead()
     setLoading(true)
     setError(false)
     void invoke<{ threads: Message[]; next_cursor?: string }>('mail.contactThreads', {
       addr: selected.addr,
-      before_cursor: page.startsWith(`${selected.addr}\n`) ? page.slice(selected.addr.length + 1) : '',
-      limit: 50,
+      before_cursor: page?.addr === selected.addr ? page.cursor : '',
+      limit: CONTACT_HISTORY_PAGE,
     })
       .then((res) => {
-        if (cancelled) return
-        setThreads((old) => [
-          ...new Map(
-            (page.startsWith(`${selected.addr}\n`) ? [...old, ...res.threads] : res.threads).map((thread) => [
-              thread.thread_id,
-              thread,
-            ]),
-          ).values(),
-        ])
+        if (cancelled || id !== historyRead.current) return
+        setThreads((old) =>
+          read.filter([
+            ...new Map(
+              (page?.addr === selected.addr ? [...old, ...res.threads] : res.threads).map((thread) => [
+                thread.thread_id,
+                thread,
+              ]),
+            ).values(),
+          ]),
+        )
         setCursor(res.next_cursor ?? '')
         setLoadedAddr(selected.addr)
       })
       .catch(() => {
-        if (!cancelled) setError(true)
+        if (!cancelled && id === historyRead.current) setError(true)
       })
       .finally(() => {
-        if (!cancelled) setLoading(false)
+        read.dispose()
+        if (!cancelled && id === historyRead.current) setLoading(false)
       })
     return () => {
       cancelled = true
     }
   }, [selectedAddr, page, retry])
+
+  // The contact's conversations are read here, apart from the mailbox, so a
+  // conversation deleted or moved from its tab beside this panel would stay
+  // listed, and open onto nothing. It leaves at once, and once the change is
+  // done or undone the rows shown are read again, to show where it went. A
+  // re-read is for the contact it was asked for, never one opened since.
+  const [historyRefresh, setHistoryRefresh] = useState<{ addr: string; seq: number } | null>(null)
+  const threadsRef = useRef(threads)
+  threadsRef.current = threads
+  const loadedAddrRef = useRef(loadedAddr)
+  loadedAddrRef.current = loadedAddr
+  useEffect(() => {
+    if (!selectedAddr) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const stop = onThreadRemoval((threadId, settled) => {
+      if (!settled) {
+        setThreads((old) =>
+          old.some((thread) => thread.thread_id === threadId)
+            ? old.filter((thread) => thread.thread_id !== threadId)
+            : old,
+        )
+      }
+      clearTimeout(timer)
+      timer = setTimeout(() => setHistoryRefresh((old) => ({ addr: selectedAddr, seq: (old?.seq ?? 0) + 1 })), 300)
+    })
+    return () => {
+      stop()
+      clearTimeout(timer)
+    }
+  }, [selectedAddr])
+  useEffect(() => {
+    if (!historyRefresh) return
+    const addr = historyRefresh.addr
+    if (historyAddr.current !== addr) return
+    let cancelled = false
+    const id = ++historyRead.current
+    const read = beginThreadListRead()
+    void invoke<{ threads: Message[]; next_cursor?: string }>('mail.contactThreads', {
+      addr,
+      before_cursor: '',
+      limit: Math.min(Math.max(threadsRef.current.length, CONTACT_HISTORY_PAGE), CONTACT_HISTORY_MAX),
+    })
+      .then((res) => {
+        if (cancelled || id !== historyRead.current) return
+        setThreads(read.filter(res.threads))
+        setCursor(res.next_cursor ?? '')
+        setLoadedAddr(addr)
+        setError(false)
+      })
+      .catch(() => {
+        // A list already shown stays; one this re-read superseded offers retry.
+        if (!cancelled && id === historyRead.current && loadedAddrRef.current !== addr) setError(true)
+      })
+      .finally(() => {
+        read.dispose()
+        if (!cancelled && id === historyRead.current) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [historyRefresh])
 
   const retryButton = (
     <button className="p-4 text-sm text-accent" onClick={() => setRetry(retry + 1)}>
@@ -432,7 +529,7 @@ export function ContactsView() {
     </button>
   )
   const isPinned = (contact: Contact) => pinned.some((c) => contactKey(c.addr) === contactKey(contact.addr))
-  // Other contacts are a filter of the directory, pinned ones included.
+  // Only in your mail is a filter of the directory, pinned ones included.
   const matchingPins = (otherOnly ? [] : pinned)
     .filter((c) => `${c.name} ${c.addr}`.toLowerCase().includes(query.trim().toLowerCase()))
     .sort((a, b) => (a.name || a.addr).localeCompare(b.name || b.addr))
@@ -445,7 +542,7 @@ export function ContactsView() {
           contacts$.selected.set(contact)
           setThreads([])
           setCursor('')
-          setPage('')
+          setPage(null)
         }}
       >
         <Avatar name={contact.name || contact.addr} email={contact.addr} size={32} />
@@ -504,7 +601,7 @@ export function ContactsView() {
             label={t('buttons.back')}
             onClick={() => {
               contacts$.selected.set(null)
-              setPage('')
+              setPage(null)
               setThreads([])
             }}
           />
@@ -528,7 +625,7 @@ export function ContactsView() {
                 {book
                   ? book.name
                   : otherOnly
-                    ? t('contacts.otherContacts', { defaultValue: 'Other contacts' })
+                    ? t('contacts.otherContacts', { defaultValue: 'Only in your mail' })
                     : t('contacts.title')}
               </h1>
               <ChevronDown size={14} aria-hidden className="shrink-0 text-secondary" />
@@ -549,7 +646,7 @@ export function ContactsView() {
                     ? [
                         {
                           id: OTHER_CONTACTS,
-                          label: t('contacts.otherContacts', { defaultValue: 'Other contacts' }),
+                          label: t('contacts.otherContacts', { defaultValue: 'Only in your mail' }),
                           icon: <Mail size={14} aria-hidden className="shrink-0" />,
                         },
                       ]
@@ -710,7 +807,7 @@ export function ContactsView() {
                         contacts$.selected.set({ name: card.name, addr: contactKey(addr) })
                         setThreads([])
                         setCursor('')
-                        setPage('')
+                        setPage(null)
                       }}
                     />
                   ))}
@@ -924,7 +1021,10 @@ export function ContactsView() {
                 ) : error ? (
                   retryButton
                 ) : cursor ? (
-                  <button className="p-3 text-sm text-accent" onClick={() => setPage(`${selected.addr}\n${cursor}`)}>
+                  <button
+                    className="p-3 text-sm text-accent"
+                    onClick={() => setPage((old) => ({ addr: selected.addr, cursor, seq: (old?.seq ?? 0) + 1 }))}
+                  >
                     {t('threads.actions.loadMore')}
                   </button>
                 ) : (

@@ -428,10 +428,16 @@ export function useAppEffects() {
         }
       },
     )
+    // An MCP client's open_message, already checked against the mailbox and
+    // the client's accounts by the desktop side.
+    const offMCP = eventsOn('mcp.openThread', (detail: { thread_id?: string; message_id?: string }) => {
+      if (detail?.thread_id) void openThreadTabById(detail.thread_id, undefined, detail.message_id ?? '')
+    })
     // Clicks from before startup finished, such as the one that launched
     // Meron, are opened by boot() instead.
     return () => {
       if (typeof offNotification === 'function') offNotification()
+      if (typeof offMCP === 'function') offMCP()
     }
   }, [])
 

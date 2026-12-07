@@ -3,6 +3,7 @@ use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 
 mod compose;
 mod folders;
+mod source;
 mod sync;
 mod tags_and_rules;
 mod thread_flags;
@@ -16,6 +17,7 @@ pub(crate) use folders::{
     create_mobile_folder, delete_mobile_folder, empty_mobile_folder, list_mobile_folders,
     mark_mobile_folder_all_read, rename_mobile_folder, set_mobile_folder_notify,
 };
+pub(crate) use source::read_mobile_message_source;
 pub use sync::messages_still_unread;
 pub(crate) use sync::mobile_messages_still_unread;
 pub(crate) use sync::sync_mobile_mail;

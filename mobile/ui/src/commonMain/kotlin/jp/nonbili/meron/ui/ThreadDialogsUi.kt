@@ -15,7 +15,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -119,7 +118,7 @@ private fun ThreadDestinationDialog(
     val inlineAccount = accountGroups.singleOrNull()
     val targetCount = accountGroups.sumOf { targetFolders(it.id).size }
     var expandedAccountId by remember { mutableStateOf<String?>(null) }
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr(titleKey)) },
         text = {

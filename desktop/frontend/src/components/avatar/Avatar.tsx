@@ -110,12 +110,17 @@ export function Avatar({ name, email, src, size = 40, className = '', fallback }
     return () => observer.disconnect()
   }, [node, nearView])
 
+  // A manual image shows only while it loads. Its own effect, so that nearing
+  // the viewport later can't put back one whose error already showed the
+  // initials (a deleted avatar file fails fast once WebKit has cached the miss).
   useEffect(() => {
-    if (src) {
-      setResolvedSrc(src)
-      setSourceKind('manual')
-      return
-    }
+    if (!src) return
+    setResolvedSrc(src)
+    setSourceKind('manual')
+  }, [src])
+
+  useEffect(() => {
+    if (src) return
 
     if (!showRealAvatars || !email) {
       setResolvedSrc(undefined)

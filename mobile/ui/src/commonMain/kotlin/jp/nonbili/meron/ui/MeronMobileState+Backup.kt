@@ -166,6 +166,11 @@ internal fun MeronMobileState.importBackup(
                             trs("settings.backup.restoredRestart")
                         }
 
+                        // No new account, but Local address book gained some.
+                        result.accounts == 0 && result.contacts > 0 -> {
+                            trs("settings.backup.restoredContacts", mapOf("count" to result.contacts))
+                        }
+
                         result.accounts == 0 && result.skipped > 0 -> {
                             trs("settings.backup.restoredNothingNew")
                         }
@@ -359,6 +364,10 @@ internal fun MeronMobileState.applyHydratedSettings(changed: Map<String, Any>) {
                 quoteReplies = loadAppBoolean(prefs, QUOTE_REPLIES_PREF, false)
             }
 
+            settingKeyFor(SUGGEST_CONTACTS_FROM_PREF) -> {
+                suggestContactsFrom = prefs.getString(SUGGEST_CONTACTS_FROM_PREF, "everyone")
+            }
+
             settingKeyFor(LIVE_MAIL_PUSH_PREF) -> {
                 liveMailPushEnabled = loadAppBoolean(prefs, LIVE_MAIL_PUSH_PREF, false)
                 mobileHost.syncLiveMailPush(liveMailPushEnabled)
@@ -388,6 +397,10 @@ internal fun MeronMobileState.applyHydratedSettings(changed: Map<String, Any>) {
 
             settingKeyFor(CONVERSATION_LAYOUT_PREF) -> {
                 conversationLayout = loadConversationLayout(prefs)
+            }
+
+            settingKeyFor(APP_FONT_SCALE_PREF) -> {
+                appFontScale = loadAppFontScale(prefs)
             }
 
             settingKeyFor(MESSAGE_FONT_SCALE_PREF) -> {

@@ -34,10 +34,8 @@ import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Numbers
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -614,7 +612,7 @@ internal fun CalendarsTasksPage(
         }
 
         confirm?.let { question ->
-            AlertDialog(
+            MeronAlertDialog(
                 onDismissRequest = { confirm = null },
                 title = { Text(question.title) },
                 text = { Text(question.message) },
@@ -795,7 +793,7 @@ private fun CalendarAccountCard(
             ) { intervalMenu = true }
             Box(Modifier.matchParentSize(), contentAlignment = Alignment.TopEnd) {
                 Box(Modifier.fillMaxHeight().width(0.dp)) {
-                    DropdownMenu(expanded = intervalMenu, onDismissRequest = { intervalMenu = false }) {
+                    MeronDropdownMenu(expanded = intervalMenu, onDismissRequest = { intervalMenu = false }) {
                         CALDAV_SYNC_INTERVALS.forEach { minutes ->
                             DropdownMenuItem(
                                 text = { Text(if (minutes == 0) tr("settings.calendars.syncManually") else tr("settings.calendars.minutes", mapOf("count" to minutes))) },
@@ -1090,7 +1088,7 @@ private fun CalDavAccountDialog(
     var attempt by remember { mutableStateOf(0) }
     val mailAccount = mailAccountForLogin(username)
     val canSubmit = server.isNotBlank() && username.isNotBlank() && (password.isNotEmpty() || mailAccount != null) && !busy
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(tr("settings.calendars.add")) },
         text = {
@@ -1236,7 +1234,7 @@ internal fun EmailDialog(
     onSubmit: (String) -> Unit,
 ) {
     var email by remember { mutableStateOf(initial) }
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
@@ -1260,7 +1258,7 @@ internal fun MailboxPickerDialog(
     onDismiss: () -> Unit,
     onPick: (AccountSummary) -> Unit,
 ) {
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
@@ -1300,7 +1298,7 @@ private fun TextValueDialog(
     var value by remember { mutableStateOf(initial) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(title) },
         text = {
@@ -1348,7 +1346,7 @@ private fun EditCalendarDialog(
     val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf(calendar.name) }
     var error by remember { mutableStateOf("") }
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr("settings.calendars.edit")) },
         text = {
@@ -1399,7 +1397,7 @@ private fun NewCalendarDialog(
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     val failed = tr("settings.calendars.createFailed")
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(tr("settings.calendars.newCalendar")) },
         text = {
@@ -1437,7 +1435,7 @@ private fun CalendarColorDialog(
     onDismiss: () -> Unit,
     onPick: (String) -> Unit,
 ) {
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr("settings.calendars.color")) },
         text = { ColorSwatches(selected = color, onPick = { if (it != color) onPick(it) else onDismiss() }) },

@@ -1,6 +1,7 @@
 //! Address book sync and online contact edits, separate from mail and local notes.
 mod client;
 mod editing;
+pub mod local;
 
 use anyhow::{Context, Result, anyhow, ensure};
 use calcard::vcard::{VCard, VCardProperty, VCardValue};
@@ -184,7 +185,20 @@ pub fn dispatch(engine: &Engine, method: &str, p: &Value) -> Result<Value> {
             .with_context(|| format!("missing {key}"))
     };
     if method == "carddav.accounts" {
-        return Ok(json!({"accounts": accounts(&*lock(engine)?)?}));
+        let db = lock(engine)?;
+        let mut list = vec![local::account(&db)?];
+        for account in accounts(&db)? {
+            list.push(serde_json::to_value(account)?);
+        }
+        return Ok(json!({"accounts": list}));
+    }
+    if method == "carddav.exportLocal" {
+        let offset = p["offset"].as_u64().unwrap_or_default() as usize;
+        return local::export(&*lock(engine)?, offset, p["digest"].as_str());
+    }
+    if method == "carddav.importLocal" {
+        let text = p["vcf"].as_str().context("missing vcf")?;
+        return local::import(&mut *lock(engine)?, text);
     }
     if method == "carddav.contacts" {
         return editing::list(&*lock(engine)?, required("book_id")?, p);
@@ -245,6 +259,14 @@ pub fn dispatch(engine: &Engine, method: &str, p: &Value) -> Result<Value> {
             false,
         )?;
         return Ok(json!({"account_id": id}));
+    }
+    // This device's book is written here and now: no server to wait for.
+    if matches!(
+        method,
+        "carddav.createContact" | "carddav.updateContact" | "carddav.deleteContact"
+    ) && p["book_id"].as_str() == Some(local::BOOK)
+    {
+        return local::mutate(&*lock(engine)?, method, p);
     }
     // One mutation at a time; never hold the database mutex during a DAV request.
     let _guard = engine
@@ -531,15 +553,18 @@ fn sync_book(engine: &Engine, client: &Client, saved: &SavedBook) -> Result<usiz
     Ok(count)
 }
 
+/// Every (name, address) in the enabled address books, this device's included.
 pub(crate) fn contacts(db: &Connection) -> Result<Vec<(String, String)>> {
     let mut stmt = db.prepare(
         "SELECT card.name, email.value FROM carddav_cards card
         JOIN carddav_books book ON book.id=card.book, json_each(card.emails) email
         WHERE book.enabled ORDER BY card.name, email.value",
     )?;
-    Ok(stmt
+    let mut contacts = stmt
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
-        .collect::<rusqlite::Result<_>>()?)
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    contacts.extend(local::contacts(db)?);
+    Ok(contacts)
 }
 
 #[cfg(test)]

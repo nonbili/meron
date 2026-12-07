@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"time"
 
 	wailsRuntime "meron/internal/desktopruntime"
@@ -35,7 +36,17 @@ func (a *App) exportBackup(ctx context.Context, payload map[string]any) (any, er
 		return nil, a.engineUnavailable()
 	}
 
+	// The core writes the document to a private file rather than into its
+	// reply: a backup with a large Local address book can outgrow the line
+	// the sidecar reader accepts.
+	tmp, err := os.MkdirTemp("", "meron-backup-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(tmp)
+	file := filepath.Join(tmp, "backup.json")
 	res, err := a.sidecar.Call("backup.export", map[string]any{
+		"file":            file,
 		"include_secrets": includeSecrets,
 		"passphrase":      passphrase,
 		// The sidecar can't know the product version, so the envelope's
@@ -50,6 +61,13 @@ func (a *App) exportBackup(ctx context.Context, payload map[string]any) (any, er
 	}
 	resMap, _ := res.(map[string]any)
 	document, _ := resMap["backup"].(string)
+	if written, _ := resMap["file"].(string); written == file {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			return nil, fmt.Errorf("read backup: %w", err)
+		}
+		document = string(data)
+	}
 	if document == "" {
 		return nil, errors.New("nothing to back up")
 	}
@@ -129,6 +147,8 @@ func (a *App) importBackup(ctx context.Context, payload map[string]any) (any, er
 		"feeds":    jsonInt(resMap["feeds"]),
 		"settings": jsonInt(resMap["settings"]),
 		"secrets":  jsonInt(resMap["secrets"]),
+		// Contacts added to Local address book.
+		"contacts": jsonInt(resMap["contacts"]),
 		// Accounts with encryption whose secret key the backup didn't hold:
 		// their encrypted mail can't be read here until the key is imported.
 		"openpgpMissingSecret": jsonStrings(resMap["openpgp_missing_secret"]),

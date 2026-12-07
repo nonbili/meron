@@ -15,11 +15,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -148,7 +145,7 @@ internal fun CustomRepeatDialog(
     val result = rule.copy(interval = if (intervalValid) interval!! else 1, end = if (endValid) end else RepeatEnd.Never)
     val locale = LocalAppLocale.current
 
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr("calendar.repeat.customTitle")) },
         text = {
@@ -168,7 +165,7 @@ internal fun CustomRepeatDialog(
                             TextButton(onClick = { unitMenu = true }) {
                                 Text(tr(UNIT_KEYS.first { it.first == rule.freq }.second, mapOf("count" to (if (intervalValid) interval else 1))))
                             }
-                            DropdownMenu(expanded = unitMenu, onDismissRequest = { unitMenu = false }) {
+                            MeronDropdownMenu(expanded = unitMenu, onDismissRequest = { unitMenu = false }) {
                                 UNIT_KEYS.forEach { (freq, key) ->
                                     DropdownMenuItem(
                                         text = { Text(tr(key, mapOf("count" to (if (intervalValid) interval else 1)))) },
@@ -219,7 +216,7 @@ internal fun CustomRepeatDialog(
                 if (rule.freq == RepeatFreq.Monthly && monthly != null) {
                     Box {
                         TextButton(onClick = { monthlyMenu = true }) { Text(monthlyLabel(monthly)) }
-                        DropdownMenu(expanded = monthlyMenu, onDismissRequest = { monthlyMenu = false }) {
+                        MeronDropdownMenu(expanded = monthlyMenu, onDismissRequest = { monthlyMenu = false }) {
                             monthlyChoices.forEach { choice ->
                                 DropdownMenuItem(
                                     text = { Text(monthlyLabel(choice)) },
@@ -272,7 +269,7 @@ internal fun CustomRepeatDialog(
 
     if (pickingUntil) {
         val picker = rememberDatePickerState(initialSelectedDateMillis = until.utcSeconds * 1000)
-        DatePickerDialog(
+        MeronDatePickerDialog(
             onDismissRequest = { pickingUntil = false },
             confirmButton = {
                 TextButton(onClick = {

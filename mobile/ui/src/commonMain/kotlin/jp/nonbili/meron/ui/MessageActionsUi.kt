@@ -1,9 +1,11 @@
 package jp.nonbili.meron.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Forward
 import androidx.compose.material.icons.automirrored.filled.ReplyAll
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.EditNote
@@ -15,17 +17,22 @@ import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Translate
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
 import jp.nonbili.meron.shared.MessageBody
-import jp.nonbili.meron.shared.folderIsDrafts
+
+/** Opens a message's "Show original" view; null where there is none to open. */
+internal val LocalShowMessageSource = staticCompositionLocalOf<((MessageBody) -> Unit)?> { null }
 
 /** A message's actions menu, shared by the conversation layouts and the reader:
  *  copy actions plus the read/star and mail actions the caller enables. */
@@ -53,11 +60,9 @@ internal fun MessageActionsMenu(
     translations: MessageTranslations? = null,
 ) {
     val printMessage = rememberPrintMessage(preferHtml, allowRemote)
+    val showMessageSource = LocalShowMessageSource.current
     val translation = translations?.state(message)
     val messageTextLabel = tr("chat.messageText")
-    val subjectLabel = tr("composer.fields.subject")
-    val messageIdLabel = tr("chat.messageId")
-    val noSubjectLabel = tr("threads.noSubject")
     val linkLabel = tr("composer.toolbar.link")
 
     @Composable
@@ -88,14 +93,58 @@ internal fun MessageActionsMenu(
         )
     }
 
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        if (!isRss) {
+    MeronDropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        // Grouped as on the desktop: the message's state, answering it, its
+        // content, then delete on its own. A divider separates the groups shown.
+        var groupShown = false
+
+        @Composable
+        fun Group(
+            visible: Boolean,
+            content: @Composable () -> Unit,
+        ) {
+            if (!visible) return
+            if (groupShown) HorizontalDivider(Modifier.padding(vertical = 4.dp))
+            groupShown = true
+            content()
+        }
+
+        Group(onToggleRead != null || onToggleStarred != null) {
+            if (onToggleRead != null) {
+                Item(
+                    if (message.unread) tr("threads.actions.markAsRead") else tr("threads.actions.markAsUnread"),
+                    if (message.unread) Icons.Filled.MarkEmailRead else Icons.Filled.MarkEmailUnread,
+                ) { onToggleRead(message) }
+            }
+            if (onToggleStarred != null) {
+                Item(
+                    if (message.starred) tr("chat.unstar") else tr("chat.star"),
+                    if (message.starred) Icons.Filled.StarBorder else Icons.Filled.Star,
+                ) { onToggleStarred(message) }
+            }
+        }
+        Group(actionsEnabled) {
+            // A draft has no sender to reply to: replying to one would
+            // thread a new "Re:" under an unsent message instead of
+            // opening it to edit. A message with no other recipients has
+            // nobody for reply-all to add, which makes it the reply the
+            // bar already sends.
+            if (!mailActionsInBar && !message.inDraftsFolder() && canReplyAllToMessage(message)) {
+                Item(tr("chat.actions.replyAll"), Icons.AutoMirrored.Filled.ReplyAll) { onReplyAllToMessage(message) }
+            }
+            if (!mailActionsInBar) {
+                Item(tr("chat.actions.forward"), Icons.AutoMirrored.Filled.Forward) { onForward(message) }
+            }
+            Item(tr("chat.actions.editAsNewMessage"), Icons.Filled.EditNote) { onEditAsNew(message) }
+        }
+        Group(true) {
             // The core supplies plain text for both plain-text and HTML email.
-            if (translations != null && !message.bodyMissing && message.translatableText().isNotBlank()) {
+            // While a translation shows, the toggle under it switches back; here it
+            // would sit beside "Show original" (the source) with the same label.
+            if (!isRss && translations != null && translation?.translatedBody == null && !message.bodyMissing && message.translatableText().isNotBlank()) {
                 val label =
                     when {
                         translation?.failed == true -> "chat.actions.translate"
-                        translation?.translatedBody != null -> "chat.actions.showOriginal"
                         translation?.result?.unchanged == false -> "chat.translation.showTranslation"
                         else -> "chat.actions.translate"
                     }
@@ -108,55 +157,27 @@ internal fun MessageActionsMenu(
                     translations.toggle(message)
                 }
             }
-            Item(tr("chat.actions.print"), Icons.Filled.Print, enabled = !message.bodyMissing) {
-                printMessage(message)
+            if (isRss && message.link.isNotBlank()) {
+                Item(tr("chat.actions.openLink"), Icons.Filled.Public) { onOpenUrl(message.link) }
+                Item(tr("chat.actions.copyLinkAddress"), Icons.Filled.Link) {
+                    onCopyMessageText(linkLabel, message.link)
+                }
+            }
+            Item(tr("chat.copyMessageText"), Icons.Filled.ContentCopy) {
+                onCopyMessageText(messageTextLabel, messagePlainText(message))
+            }
+            if (!isRss) {
+                Item(tr("chat.actions.print"), Icons.Filled.Print, enabled = !message.bodyMissing) {
+                    printMessage(message)
+                }
+            }
+            // The server's copy: a draft or a message just sent has none to show.
+            if (showMessageSource != null && messageHasOriginal(message, isRss)) {
+                Item(tr("chat.actions.showOriginal"), Icons.Filled.Code) { showMessageSource(message) }
             }
         }
-        if (isRss && message.link.isNotBlank()) {
-            Item(tr("chat.actions.openLink"), Icons.Filled.Public) { onOpenUrl(message.link) }
-            Item(tr("chat.actions.copyLinkAddress"), Icons.Filled.Link) {
-                onCopyMessageText(linkLabel, message.link)
-            }
-        }
-        Item(tr("chat.copyMessageText"), Icons.Filled.ContentCopy) {
-            onCopyMessageText(messageTextLabel, messagePlainText(message))
-        }
-        Item(tr("chat.copySubject"), Icons.Filled.ContentCopy) {
-            onCopyMessageText(subjectLabel, message.subject.ifBlank { noSubjectLabel })
-        }
-        if (message.messageId.isNotBlank()) {
-            Item(tr("chat.copyMessageId"), Icons.Filled.ContentCopy) {
-                onCopyMessageText(messageIdLabel, message.messageId)
-            }
-        }
-        if (onToggleRead != null) {
-            Item(
-                if (message.unread) tr("threads.actions.markAsRead") else tr("threads.actions.markAsUnread"),
-                if (message.unread) Icons.Filled.MarkEmailRead else Icons.Filled.MarkEmailUnread,
-            ) { onToggleRead(message) }
-        }
-        if (onToggleStarred != null) {
-            Item(
-                if (message.starred) tr("chat.unstar") else tr("chat.star"),
-                if (message.starred) Icons.Filled.StarBorder else Icons.Filled.Star,
-            ) { onToggleStarred(message) }
-        }
-        if (actionsEnabled) {
-            // A draft has no sender to reply to: replying to one would
-            // thread a new "Re:" under an unsent message instead of
-            // opening it to edit. A message with no other recipients has
-            // nobody for reply-all to add, which makes it the reply the
-            // bar already sends.
-            if (!mailActionsInBar && !folderIsDrafts(message.folderId) && canReplyAllToMessage(message)) {
-                Item(tr("chat.actions.replyAll"), Icons.AutoMirrored.Filled.ReplyAll) { onReplyAllToMessage(message) }
-            }
-            if (!mailActionsInBar) {
-                Item(tr("chat.actions.forward"), Icons.AutoMirrored.Filled.Forward) { onForward(message) }
-            }
-            Item(tr("chat.actions.editAsNewMessage"), Icons.Filled.EditNote) { onEditAsNew(message) }
-            if (!mailActionsInBar) {
-                Item(tr("chat.actions.deleteMessage"), Icons.Filled.Delete, danger = true) { onDelete(message) }
-            }
+        Group(actionsEnabled && !mailActionsInBar) {
+            Item(tr("chat.actions.deleteMessage"), Icons.Filled.Delete, danger = true) { onDelete(message) }
         }
     }
 }

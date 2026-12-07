@@ -10,7 +10,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Draw
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -132,7 +131,7 @@ private fun SignatureEditorDialog(
 ) {
     var text by remember { mutableStateOf(signaturePlainText(initialHtml)) }
 
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr("settings.signature.label")) },
         text = {
@@ -168,7 +167,7 @@ private fun AccountSignatureDialog(
     var mode by remember { mutableStateOf(initial.mode) }
     var text by remember { mutableStateOf(signaturePlainText(initial.html)) }
 
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr("settings.signature.label")) },
         text = {

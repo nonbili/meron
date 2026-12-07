@@ -70,7 +70,7 @@ internal fun ProvideQuoteSelection(
     val quotable =
         quoter != null &&
             !isRss &&
-            !message.isDraft() &&
+            !message.inDraftsFolder() &&
             message.mayQuoteOriginal()
     val onQuote =
         remember(quoter, message, fromReader, quotable) {
@@ -78,8 +78,6 @@ internal fun ProvideQuoteSelection(
         }
     CompositionLocalProvider(LocalQuoteSelection provides onQuote, content = content)
 }
-
-private fun MessageBody.isDraft(): Boolean = folderRole == "drafts" || folderIsDrafts(folderId)
 
 /** A [androidx.compose.foundation.text.selection.SelectionContainer] whose text
  *  selection menu also offers "Quote in reply" when [onQuote] is set, handing it

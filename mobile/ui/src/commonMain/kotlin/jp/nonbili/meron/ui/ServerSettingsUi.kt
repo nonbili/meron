@@ -8,7 +8,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Dns
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -119,7 +118,7 @@ private fun ServerSettingsEditorDialog(
     val smtpPort = smtpPortText.toIntOrNull() ?: 0
     val canSave = imapHost.isNotBlank() && smtpHost.isNotBlank() && imapPort in 1..65535 && smtpPort in 1..65535
 
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr("settings.account.serverTitle")) },
         text = {

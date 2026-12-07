@@ -15,7 +15,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -109,7 +108,7 @@ internal fun MeronMobileState.TagDialog(
         }
     }
 
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr("tags.title")) },
         text = {
@@ -183,7 +182,7 @@ internal fun MeronMobileState.TagsDialog(onDismiss: () -> Unit) {
         }
     }
 
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr("tags.title")) },
         text = {
@@ -250,7 +249,7 @@ internal fun MeronMobileState.TagsDialog(onDismiss: () -> Unit) {
     )
 
     deleting?.let { entry ->
-        AlertDialog(
+        MeronAlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text(tr("tags.manage.delete")) },
             text = { Text(tr("tags.manage.deleteConfirm", mapOf("tag" to entry.tag, "count" to entry.count))) },

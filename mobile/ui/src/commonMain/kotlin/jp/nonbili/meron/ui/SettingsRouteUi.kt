@@ -210,6 +210,11 @@ internal fun SettingsRouteContent(
                 quoteReplies = !quoteReplies
                 saveAppBoolean(prefs, QUOTE_REPLIES_PREF, quoteReplies)
             },
+            suggestContactsFrom = suggestContactsFrom,
+            onSuggestContactsFromChange = { from ->
+                suggestContactsFrom = from
+                prefs.putString(SUGGEST_CONTACTS_FROM_PREF, from)
+            },
             markAsReadAfter = markAsReadAfter,
             onMarkAsReadAfterChange = { seconds ->
                 markAsReadAfter = seconds
@@ -220,6 +225,11 @@ internal fun SettingsRouteContent(
                 val next = conversationLayout.next()
                 conversationLayout = next
                 saveConversationLayout(prefs, next)
+            },
+            appFontScale = appFontScale,
+            onAppFontScaleChange = { scale ->
+                appFontScale = coerceAppFontScale(scale)
+                saveAppFontScale(prefs, appFontScale)
             },
             messageFontScale = messageFontScale,
             onMessageFontScaleChange = { scale ->

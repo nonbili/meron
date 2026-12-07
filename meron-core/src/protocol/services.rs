@@ -192,7 +192,11 @@ fn announce(method: &str, result: &Value) {
     if method.starts_with("carddav.") {
         let read = matches!(
             method,
-            "carddav.accounts" | "carddav.contacts" | "carddav.cardsFor" | "carddav.discoverServer"
+            "carddav.accounts"
+                | "carddav.contacts"
+                | "carddav.cardsFor"
+                | "carddav.discoverServer"
+                | "carddav.exportLocal"
         );
         if !read {
             emit("carddav.changed");

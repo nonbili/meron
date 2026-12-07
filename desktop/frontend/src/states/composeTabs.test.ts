@@ -22,6 +22,8 @@ import { ui$ } from './ui'
 import { mail$ } from './mail'
 import { resetThreadView, thread$ } from './thread'
 import { forgetThreadViews } from './threadView'
+import { ensureThreadData } from './threadData'
+import { LOCAL_SEND_PREFIX } from './pendingSends'
 
 const message = (overrides: Partial<Message> = {}): Message => ({
   id: 'm1',
@@ -142,6 +144,53 @@ describe('openThreadTabById', () => {
     expect(ui$.selectedFolder.get()).toBe('work')
     expect(ui$.toastTone.get()).toBe('error')
     expect(ui$.toast.get()).toBe('backend unavailable')
+  })
+
+  it('pages back to a requested message and jumps to it, even in an open tab', async () => {
+    const older = message({ id: 'm-old', date: message().date - 3600 })
+    ;(window as any).go.main.App.Invoke = async (command: string, payload: any) => {
+      calls.push({ command, payload })
+      if (command !== 'mail.threadRead') return {}
+      return payload.before_cursor === 'page2' ? { messages: [older] } : { messages: [message()], next_cursor: 'page2' }
+    }
+    openThreadTab(message())
+    calls.length = 0
+    thread$.pendingScrollMessageId.set('')
+
+    await openThreadTabById('t-notification', undefined, 'm-old')
+
+    expect(calls.filter((call) => call.command === 'mail.threadRead')).toHaveLength(2)
+    expect(compose$.tabs.get()).toHaveLength(1)
+    expect(compose$.activeTab.get()).toBe('thread-t-notification')
+    expect(mail$.messages.get().map((item) => item.id)).toEqual(['m-old', 'm1'])
+    expect(mail$.messagesCursor.get()).toBe('')
+    expect(thread$.pendingScrollMessageId.get()).toBe('m-old')
+    thread$.pendingScrollMessageId.set('')
+  })
+
+  it('keeps a reply still sending when it jumps', async () => {
+    const sending = message({ id: `${LOCAL_SEND_PREFIX}reply`, outgoing: true, send_status: 'sending' })
+    ensureThreadData('t-notification').assign({ messages: [message(), sending], cursor: '' })
+    thread$.pendingScrollMessageId.set('')
+
+    await openThreadTabById('t-notification', undefined, 'm1')
+
+    expect(
+      ensureThreadData('t-notification')
+        .messages.peek()
+        .map((item) => item.id),
+    ).toContain(sending.id)
+    expect(thread$.pendingScrollMessageId.get()).toBe('m1')
+    thread$.pendingScrollMessageId.set('')
+  })
+
+  it('opens the thread without a jump when the requested message is gone', async () => {
+    thread$.pendingScrollMessageId.set('')
+
+    await openThreadTabById('t-notification', undefined, 'm-gone')
+
+    expect(compose$.activeTab.get()).toBe('thread-t-notification')
+    expect(thread$.pendingScrollMessageId.get()).toBe('')
   })
 
   it('opens a Drafts row as an editable compose tab', async () => {

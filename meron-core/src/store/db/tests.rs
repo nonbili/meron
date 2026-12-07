@@ -103,7 +103,7 @@ fn other_contacts_leave_out_every_address_an_enabled_book_holds() {
             20,
             super::super::ContactSort::Name,
             true,
-            unsaved,
+            super::super::ContactSource::from_params(unsaved, ""),
         )
         .unwrap()
         .into_iter()
@@ -124,6 +124,116 @@ fn other_contacts_leave_out_every_address_an_enabled_book_holds() {
     conn.execute("UPDATE carddav_books SET enabled = 0", [])
         .unwrap();
     assert_eq!(addrs(true), ["person@example.com"]);
+}
+
+#[test]
+fn autocomplete_offers_everyone_those_written_to_or_only_the_saved() {
+    let conn = Connection::open_in_memory().unwrap();
+    run_migrations(&conn).unwrap();
+    contact_message(&conn, 1, "INBOX", 10);
+    conn.execute_batch(
+        r#"INSERT INTO messages(id, account, folder, msg_id, uid, from_name, from_addr, date, json)
+            VALUES(2, 'a', 'INBOX', 2, 2, 'Stranger', 'stranger@example.com', 20, '{"to":[],"cc":[]}');
+        INSERT INTO messages(id, account, folder, msg_id, uid, from_name, from_addr, date, json)
+            VALUES(3, 'a', 'Sent', 3, 3, 'Me', 'me@example.com', 30,
+                   '{"to":[{"name":"Friend","addr":"friend@example.com"}],"cc":[]}');
+        INSERT INTO accounts(id, email) VALUES('a', 'mine@example.com');
+        INSERT INTO messages(id, account, folder, msg_id, uid, from_name, from_addr, date, json)
+            VALUES(4, 'a', 'Archive', 4, 4, 'Mine', 'Mine@example.com', 40,
+                   '{"to":[],"cc":[{"name":"Colleague","addr":"Colleague@example.com"}]}');
+        -- A draft has gone nowhere yet; nor counts mail sent from another account.
+        INSERT INTO messages(id, account, folder, msg_id, uid, from_name, from_addr, date, json)
+            VALUES(5, 'a', 'Drafts', 5, 5, 'Mine', 'mine@example.com', 50,
+                   '{"to":[{"name":"","addr":"draftee@example.com"}],"cc":[]}');
+        -- From our address but delivered to us: a colleague on a shared alias.
+        INSERT INTO messages(id, account, folder, msg_id, uid, from_name, from_addr, date, json)
+            VALUES(8, 'a', 'INBOX', 8, 8, 'Mine', 'mine@example.com', 55,
+                   '{"to":[{"name":"","addr":"cohort@example.com"}],"cc":[],"delivered":true}');
+        INSERT INTO messages(id, account, folder, msg_id, uid, from_name, from_addr, date, json)
+            VALUES(6, 'b', 'Sent', 6, 6, 'Other', 'other-me@example.com', 60,
+                   '{"to":[{"name":"","addr":"elsewhere@example.com"}],"cc":[]}');"#,
+    )
+    .unwrap();
+    let addrs = |from: &str| {
+        super::super::list_contacts_in(
+            &conn,
+            "a",
+            "",
+            20,
+            super::super::ContactSort::Name,
+            false,
+            super::super::ContactSource::from_params(false, from),
+        )
+        .unwrap()
+        .into_iter()
+        .map(|contact| contact.addr)
+        .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        addrs(""),
+        [
+            "cohort@example.com",
+            "Colleague@example.com",
+            "draftee@example.com",
+            "friend@example.com",
+            "me@example.com",
+            "mine@example.com",
+            "person@example.com",
+            "stranger@example.com"
+        ]
+    );
+    // Whom mail went out to: from a Sent folder, or sent from our address
+    // and archived since. Never its sender, nor anyone who only wrote in.
+    // Our own address is offered whatever the choice.
+    assert_eq!(
+        addrs("written"),
+        [
+            "Colleague@example.com",
+            "friend@example.com",
+            "mine@example.com"
+        ]
+    );
+    assert_eq!(addrs("none"), ["mine@example.com"]);
+    // A folder the server names Sent counts once it is known, without new
+    // mail: "Outbox" holds a message from an address no account names.
+    conn.execute_batch(
+        r#"INSERT INTO messages(id, account, folder, msg_id, uid, from_name, from_addr, date, json)
+            VALUES(7, 'a', 'Outbox', 7, 7, 'Old', 'old-alias@example.com', 5,
+                   '{"to":[{"name":"","addr":"pen-pal@example.com"}],"cc":[]}');"#,
+    )
+    .unwrap();
+    assert!(!addrs("written").contains(&"pen-pal@example.com".to_string()));
+    conn.execute(
+        "INSERT INTO folders(account, name, special_use) VALUES('a', 'Outbox', 'sent')",
+        [],
+    )
+    .unwrap();
+    assert!(addrs("written").contains(&"pen-pal@example.com".to_string()));
+    conn.execute_batch(
+        "DELETE FROM messages WHERE id = 7; DELETE FROM folders WHERE name = 'Outbox';",
+    )
+    .unwrap();
+    // Saved on this device, with a name; then one with no mail yet.
+    conn.execute_batch(
+        r#"INSERT INTO local_contacts(id, version, vcard, name, emails) VALUES
+            ('1', 'v', '', 'Person Saved', '["Person@example.com"]'),
+            ('2', 'v', '', 'Dan Example', '["dan@example.test"]');"#,
+    )
+    .unwrap();
+    assert_eq!(
+        addrs("none"),
+        ["dan@example.test", "mine@example.com", "person@example.com"]
+    );
+    assert_eq!(
+        addrs("written"),
+        [
+            "Colleague@example.com",
+            "dan@example.test",
+            "friend@example.com",
+            "mine@example.com",
+            "person@example.com"
+        ]
+    );
 }
 
 #[test]

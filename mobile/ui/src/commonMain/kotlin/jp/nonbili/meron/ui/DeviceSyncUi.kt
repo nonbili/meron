@@ -16,9 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
@@ -412,7 +410,7 @@ internal fun DeviceSyncPage(
                         ) {
                             Text(current?.label ?: tr("sync.forwarding.none"))
                         }
-                        DropdownMenu(expanded = forwardingMenu, onDismissRequest = { forwardingMenu = false }) {
+                        MeronDropdownMenu(expanded = forwardingMenu, onDismissRequest = { forwardingMenu = false }) {
                             devices.filterNot { it.pending }.forEach { device ->
                                 DropdownMenuItem(
                                     text = { Text(device.label) },
@@ -524,7 +522,7 @@ private fun SyncSetupDialog(
         } else {
             url.isNotBlank() && username.isNotBlank() && password.isNotEmpty()
         }
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr(if (joining) "sync.join.title" else "sync.enable")) },
         text = {
@@ -634,7 +632,7 @@ private fun SyncPasswordDialog(
     onSave: (String) -> Unit,
 ) {
     var password by remember { mutableStateOf("") }
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr("sync.webdav.updatePassword")) },
         text = {
@@ -687,7 +685,7 @@ private fun SyncInviteDialog(
     }
     val current = invite
     val expired = current != null && now >= current.expiresMs
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr("sync.addDevice.title")) },
         text = {
@@ -781,7 +779,7 @@ private fun SyncConfirm(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(tr(title, titleArgs)) },
         text = {
@@ -820,7 +818,7 @@ internal fun SyncScannerDialog(
     onDismiss: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr("sync.join.scanCode")) },
         text = {

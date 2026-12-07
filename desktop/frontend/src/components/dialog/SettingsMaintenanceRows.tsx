@@ -62,13 +62,16 @@ export function SettingsBackupRow() {
         return
       }
       closePrompt()
-      const { accounts, skipped, openpgpMissingSecret } = outcome.summary
+      const { accounts, skipped, contacts, openpgpMissingSecret } = outcome.summary
       if (openpgpMissingSecret.length > 0) {
         // More pressing than the count: encrypted mail of these accounts
         // stays unreadable until their key is brought in.
         const all = accounts$.get()
         const names = openpgpMissingSecret.map((id) => all.find((acc) => acc.id === id)?.email || id)
         showToast(t('settings.backup.missingEncryptionKey', { accounts: names.join(', ') }), 'error')
+      } else if (accounts === 0 && contacts > 0) {
+        // No new account, but Local address book gained some: not "nothing new".
+        showToast(t('settings.backup.restoredContacts', { count: contacts }), 'success')
       } else if (accounts === 0 && skipped > 0) {
         showToast(t('settings.backup.restoredNothingNew'), 'success')
       } else {

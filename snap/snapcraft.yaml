@@ -82,3 +82,10 @@ slots:
     interface: dbus
     bus: session
     name: jp.nonbili.meron
+
+# WebKitGTK 6.0 is staged into the snap rather than provided by gnome-46-2404,
+# and release builds hardcode /usr/lib/<triplet>/webkitgtk-6.0 when spawning
+# WebKitNetworkProcess, WebKitWebProcess, and WebKitGPUProcess.
+layout:
+  /usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/webkitgtk-6.0:
+    bind: $SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/webkitgtk-6.0

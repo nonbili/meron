@@ -63,6 +63,8 @@
 
 [invite_responses] account, uid, recurrence_id, response, sequence, responded_at, this_and_future
 
+[local_contacts] id, version, vcard, name, emails, note
+
 [mail_search_hits] token, account, query, scope, position, folder, uid, created_at
 
 [mail_search_pending] token, account, folder, uid, date

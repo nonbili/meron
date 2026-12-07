@@ -30,10 +30,8 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -259,7 +257,7 @@ internal fun MeronMobileState.RuleTargetRow(
                 )
             }
         }
-        DropdownMenu(expanded = open, onDismissRequest = ::close) {
+        MeronDropdownMenu(expanded = open, onDismissRequest = ::close) {
             if (opened != null) {
                 DropdownMenuItem(text = { Text(tr("buttons.back")) }, onClick = { opened = null })
             } else {
@@ -408,7 +406,7 @@ private fun ConditionPicker(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        MeronDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             options.forEach { (label, pick) ->
                 DropdownMenuItem(
                     text = { Text(label) },
@@ -657,7 +655,7 @@ private fun MeronMobileState.RuleImportDialog(
     val conflict = tr("rules.changedElsewhere")
     val invalid = tr("rules.importInvalid")
     val saveFailed = tr("rules.importSaveFailed")
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = { if (!working) onDismiss() },
         title = { Text(tr("rules.import")) },
         text = {
@@ -860,7 +858,7 @@ internal fun MeronMobileState.RulesPage(
                 rule.moveTo == "trash" -> "rules.runTrashConfirm"
                 else -> "rules.runConfirm"
             }
-        AlertDialog(
+        MeronAlertDialog(
             onDismissRequest = { confirmRun = null },
             title = { Text(tr("rules.run")) },
             text = {
@@ -897,7 +895,7 @@ internal fun MeronMobileState.RulesPage(
     val editing = draft.id.isNotEmpty()
     val chosenAccounts = draft.accounts.filter { id -> coreAccounts.any { it.id == id } }
     confirmDelete?.let { rule ->
-        AlertDialog(
+        MeronAlertDialog(
             onDismissRequest = { confirmDelete = null },
             title = { Text(tr("rules.delete")) },
             text = {
@@ -1411,7 +1409,7 @@ internal fun MeronMobileState.RulesPage(
                                     Spacer(Modifier.width(4.dp))
                                     Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
                                 }
-                                DropdownMenu(expanded = unitMenu, onDismissRequest = { unitMenu = false }) {
+                                MeronDropdownMenu(expanded = unitMenu, onDismissRequest = { unitMenu = false }) {
                                     UNITS.forEach { option ->
                                         DropdownMenuItem(
                                             text = { Text(tr("rules.unit.$option")) },

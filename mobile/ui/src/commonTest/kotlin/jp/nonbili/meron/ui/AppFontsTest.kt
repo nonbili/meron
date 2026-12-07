@@ -23,6 +23,16 @@ class AppFontsTest {
     }
 
     @Test
+    fun testAppScaleSnapsToItsOwnSteps() {
+        assertEquals(APP_FONT_SCALE_STEPS, APP_FONT_SCALE_STEPS.map { coerceAppFontScale(it) })
+        assertEquals(APP_FONT_SCALE_STEPS.sorted(), APP_FONT_SCALE_STEPS)
+        assertEquals(DEFAULT_APP_FONT_SCALE, coerceAppFontScale(DEFAULT_APP_FONT_SCALE))
+        assertEquals(110, coerceAppFontScale(112))
+        assertEquals(80, coerceAppFontScale(0))
+        assertEquals(130, coerceAppFontScale(10_000))
+    }
+
+    @Test
     fun testDefaultIsAStep() {
         assertEquals(DEFAULT_MESSAGE_FONT_SCALE, coerceMessageFontScale(DEFAULT_MESSAGE_FONT_SCALE))
     }

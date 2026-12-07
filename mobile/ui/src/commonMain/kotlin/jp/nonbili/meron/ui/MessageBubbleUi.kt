@@ -25,7 +25,6 @@ import androidx.compose.material.icons.filled.HideImage
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInFull
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -840,7 +839,7 @@ internal fun RemoteContentButton(
                     },
             )
         }
-        DropdownMenu(expanded = menuOpen && enabled, onDismissRequest = { menuOpen = false }) {
+        MeronDropdownMenu(expanded = menuOpen && enabled, onDismissRequest = { menuOpen = false }) {
             if (canReveal) {
                 DropdownMenuItem(
                     text = {

@@ -36,11 +36,9 @@ import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -367,7 +365,7 @@ internal class AccountEncryption(
             }
 
             AccountEncryptionDialog.Disable -> {
-                AlertDialog(
+                MeronAlertDialog(
                     onDismissRequest = { dialog = null },
                     title = { Text(tr("crypto.account.disableTitle")) },
                     text = { Text(tr("crypto.account.disableMessage")) },
@@ -403,7 +401,7 @@ internal class AccountEncryption(
             }
 
             is AccountEncryptionDialog.DeleteKey -> {
-                AlertDialog(
+                MeronAlertDialog(
                     onDismissRequest = { dialog = null },
                     title = { Text(tr("crypto.account.deleteTitle")) },
                     text = {
@@ -444,7 +442,7 @@ internal class AccountEncryption(
         var passphrase by remember(step) { mutableStateOf("") }
         var code by remember(step) { mutableStateOf("") }
         val current = step
-        AlertDialog(
+        MeronAlertDialog(
             onDismissRequest = { if (!busy) close() },
             icon = { Icon(Icons.Filled.Lock, contentDescription = null) },
             title = { Text(tr(if (key == null) "crypto.enable.title" else "crypto.account.replace")) },
@@ -815,7 +813,7 @@ private fun ExportSecretDialog(
     var again by remember { mutableStateOf("") }
     val tooShort = passphrase.isNotEmpty() && passphrase.length < 8
     val mismatch = again.isNotEmpty() && passphrase != again
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Filled.VpnKey, contentDescription = null) },
         title = { Text(tr("crypto.account.exportSecret")) },
@@ -1093,7 +1091,7 @@ internal fun EncryptionSettingsPage(
         )
     }
     unverify?.let { peer ->
-        AlertDialog(
+        MeronAlertDialog(
             onDismissRequest = { unverify = null },
             title = { Text(tr("crypto.peers.unverifyTitle")) },
             text = { Text(tr("crypto.peers.unverifyMessage", mapOf("sender" to peer.peerName()))) },
@@ -1118,7 +1116,7 @@ internal fun EncryptionSettingsPage(
         )
     }
     remove?.let { peer ->
-        AlertDialog(
+        MeronAlertDialog(
             onDismissRequest = { remove = null },
             title = { Text(tr("crypto.peers.removeTitle")) },
             text = { Text(tr("crypto.peers.removeMessage", mapOf("sender" to peer.peerName()))) },
@@ -1238,7 +1236,7 @@ private fun PeerRow(
             IconButton(onClick = { menu = true }) {
                 Icon(Icons.Filled.MoreVert, contentDescription = tr("common.more"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            MeronDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 if (verified) {
                     DropdownMenuItem(
                         text = { Text(tr("crypto.peers.unverify")) },
@@ -1317,7 +1315,7 @@ private fun AddKeyserverDialog(
     onAdd: (String) -> Unit,
 ) {
     var value by remember { mutableStateOf("") }
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr("crypto.sources.add")) },
         text = {
@@ -1360,7 +1358,7 @@ private fun VerifyKeyDialog(
     var compared by remember { mutableStateOf(false) }
     val matches = pasted.isNotBlank() && fingerprintsMatch(pasted, fingerprint)
     val wrong = pasted.trim().length >= 8 && !matches
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Filled.VerifiedUser, contentDescription = null) },
         title = { Text(tr("crypto.verify.title", mapOf("sender" to name))) },
@@ -1429,7 +1427,7 @@ private fun ImportKeysDialog(
                 count("replaces_unverified") > 0
             },
         )
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Filled.UploadFile, contentDescription = null) },
         title = { Text(tr("crypto.peers.importTitle")) },

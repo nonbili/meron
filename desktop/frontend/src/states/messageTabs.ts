@@ -13,8 +13,10 @@ import { ui$, showToast, showUndoToast } from './ui'
 import { contextualErrorMessage } from '../lib/errors'
 import { inlineRichStyles, prepareInlineImages } from '../components/composer/composerHelpers'
 import { accounts$, accountIdentities } from './accounts'
-import { normalizeMessageId } from './mail'
+import { mergeRefreshedThreadMessages, normalizeMessageId } from './mail'
 import { mail$ } from './mailState'
+import { isLocalSendId } from './pendingSends'
+import { ensureThreadData } from './threadData'
 import { isBodyBlankWithoutSignature } from '../lib/signature'
 import { closeCurrentConversation, kanban$ } from './kanban'
 import { resolveConversationMode, revealRemote, thread$ } from './thread'
@@ -376,14 +378,68 @@ export function newestMessage(messages: Message[]): Message | null {
   }, null)
 }
 
+// Reads a conversation's newest page and, when `messageId` is not on it, older
+// pages until it is. A jump only finds a message that is on screen.
+async function readThroughMessage(threadId: string, messageId: string) {
+  let messages: Message[] = []
+  let cursor = ''
+  const visited = new Set<string>()
+  do {
+    visited.add(cursor)
+    const page = await restoredThreadPage(threadId, cursor)
+    messages = [...(page.messages ?? []), ...messages]
+    cursor = page.next_cursor ?? ''
+  } while (messageId && !messages.some((message) => message.id === messageId) && cursor && !visited.has(cursor))
+  return { messages, cursor }
+}
+
+// Seeds the pages read before the switch: the thread's load starts from them,
+// and the jump is spent on the first render of this thread. Replies still
+// sending are kept, as a refresh keeps them.
+function seedJump(threadId: string, messageId: string, fetched: Message[], cursor: string): Message[] {
+  const data = ensureThreadData(threadId)
+  const current = data.messages.peek()
+  // History already paged in further back than this read stays, with its
+  // cursor, as it does when loadThread refreshes the newest page.
+  const first = fetched[0]
+  const older =
+    cursor && first
+      ? current.filter(
+          (message) =>
+            !isLocalSendId(message.id) && message.date <= first.date && !fetched.some((item) => item.id === message.id),
+        )
+      : []
+  const messages = mergeRefreshedThreadMessages(current, [...older, ...fetched], threadId)
+  if (older.length) cursor = data.cursor.peek()
+  data.assign({ messages, cursor })
+  if (ui$.selectedThread.peek() === threadId) {
+    mail$.messages.set(messages)
+    mail$.messagesCursor.set(cursor)
+    mail$.messagesCursorThread.set(threadId)
+  }
+  if (messages.some((item) => item.id === messageId)) thread$.pendingScrollMessageId.set(messageId)
+  return messages
+}
+
+/** Scroll the conversation already showing to `messageId` and expand it, paging
+ *  its older history in first: a reader window asked to show another message. */
+export async function jumpToMessage(threadId: string, messageId: string) {
+  if (!threadId || !messageId) return
+  const { messages, cursor } = await readThroughMessage(threadId, messageId)
+  seedJump(threadId, messageId, messages, cursor)
+}
+
 /**
  * Open a thread in its own tab from an id alone — a notification tap, a task's
- * mail link. `notFoundMessage` is the toast for a thread the read cannot find
- * (deleted, expunged), since each caller knows what the user was pointing at.
+ * mail link, an MCP client's open_message. `notFoundMessage` is the toast for a
+ * thread the read cannot find (deleted, expunged), since each caller knows what
+ * the user was pointing at. With `messageId`, that message is scrolled to and
+ * expanded.
  */
 export async function openThreadTabById(
   threadId: string,
   notFoundMessage = t('compose.toast.couldNotOpenNotificationThread'),
+  messageId = '',
 ) {
   if (!threadId) return
   if (isNarrowWindow()) ui$.contactsOpen.set(false)
@@ -392,7 +448,7 @@ export async function openThreadTabById(
   ui$.calendarOpen.set(false)
   const id = `thread-${threadId}`
   const existing = compose$.tabs.get().find((tab) => tab.id === id)
-  if (existing) {
+  if (existing && !messageId) {
     compose$.activeTab.set(id)
     ui$.selectedThread.set(threadId)
     ui$.mobilePane.set('conversation')
@@ -400,22 +456,21 @@ export async function openThreadTabById(
   }
 
   try {
-    const result = await invoke<{ messages: Message[] }>('mail.threadRead', {
-      thread_id: threadId,
-      limit: CONVERSATION_PAGE_SIZE,
-    })
-    const message = newestMessage(result.messages ?? [])
+    const read = await readThroughMessage(threadId, messageId)
+    const message = newestMessage(read.messages)
     if (!message) {
       showToast(notFoundMessage, 'error')
       return
     }
+    const messages = messageId ? seedJump(threadId, messageId, read.messages, read.cursor) : read.messages
+    // Opens the tab again if it was closed while the pages were read.
     openThreadTab(message)
     // Seed the conversation with the messages we just fetched so the reply target
     // (and its Message-ID) is available immediately. Without this, a reply sent
     // before the selectedThread effect re-fetches falls back to the thread card,
     // which carries no Message-ID, and the reply lands unthreaded.
     if (ui$.selectedThread.get() === message.thread_id) {
-      mail$.messages.set(result.messages ?? [])
+      mail$.messages.set(messages)
     }
   } catch (error) {
     showToast(error instanceof Error ? error.message : notFoundMessage, 'error')

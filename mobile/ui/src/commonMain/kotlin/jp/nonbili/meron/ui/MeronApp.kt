@@ -205,6 +205,7 @@ fun MeronApp(
     ) {
         MeronTheme(
             appearanceMode = themeChoice.resolve(systemDark),
+            appFontScale = state.appFontScale,
             messageFontScale = state.messageFontScale,
             darkMailBodies = state.darkMailBodies,
             autoFitMessages = state.autoFitMessages,
@@ -285,6 +286,7 @@ private fun MeronMobileScreenContent(
         val contactsState = rememberContactsScreenState(core)
         androidx.compose.runtime.CompositionLocalProvider(
             LocalCryptoState provides state,
+            LocalShowMessageSource provides ::showMessageSource,
             LocalOpenContact provides { contact: ContactSuggestion ->
                 contactToOpen = contact
                 flushQuickReplyAutosave()

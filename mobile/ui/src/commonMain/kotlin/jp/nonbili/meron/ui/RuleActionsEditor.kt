@@ -13,7 +13,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -240,7 +239,7 @@ internal fun MeronMobileState.RuleActionsEditor(
                     )
                 }
             }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            MeronDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 addable.forEach { action ->
                     DropdownMenuItem(text = { Text(actionLabel(action)) }, onClick = { add(action) })
                 }

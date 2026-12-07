@@ -28,17 +28,13 @@ import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Place
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -279,7 +275,7 @@ internal fun CalendarEventEditor(
     val opened = remember { params() }
     val dirty by rememberUpdatedState(params() != opened)
     var confirmDiscard by remember { mutableStateOf(false) }
-    ModalBottomSheet(
+    MeronModalBottomSheet(
         // Back gets here even when the sheet refused to hide, so the question
         // is asked here too.
         onDismissRequest = { if (dirty && !busy) confirmDiscard = true else onDismiss() },
@@ -480,7 +476,7 @@ internal fun CalendarEventEditor(
     }
 
     if (confirmDiscard) {
-        AlertDialog(
+        MeronAlertDialog(
             onDismissRequest = { confirmDiscard = false },
             title = { Text(tr("contacts.notesDiscard")) },
             confirmButton = {
@@ -500,7 +496,7 @@ internal fun CalendarEventEditor(
                 rememberDatePickerState(
                     initialSelectedDateMillis = (if (current == Picking.StartDate) startDay else endDay).utcSeconds * 1000,
                 )
-            DatePickerDialog(
+            MeronDatePickerDialog(
                 onDismissRequest = { picking = null },
                 confirmButton = {
                     TextButton(onClick = {
@@ -526,7 +522,7 @@ internal fun CalendarEventEditor(
         Picking.StartTime, Picking.EndTime -> {
             val initial = if (current == Picking.StartTime) startMinutes else endMinutes
             val pickerState = rememberTimePickerState(initialHour = initial / 60, initialMinute = initial % 60)
-            AlertDialog(
+            MeronAlertDialog(
                 onDismissRequest = { picking = null },
                 text = { TimePicker(state = pickerState) },
                 confirmButton = {
@@ -715,7 +711,7 @@ private fun <T> PickerRow(
                 }
                 Text(value, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            MeronDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 options.forEach { option ->
                     DropdownMenuItem(
                         text = { Text(optionLabel(option)) },

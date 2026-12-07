@@ -175,6 +175,8 @@ export type Settings = {
   spellCheck: boolean
   /** Whether replies carry the message they answer, quoted under the reply text. */
   quoteReplies: boolean
+  /** Recipient autocomplete offers only contacts saved in an address book. */
+  suggestContactsFrom: SuggestContactsFrom
   /** End-to-end encryption: encrypt by default when every recipient has a key
    * (accounts with encryption on). The user can still turn it off per message. */
   encryptWhenPossible: boolean
@@ -296,6 +298,7 @@ const DB_KEY = {
   chatFullMessages: 'chat_full_messages',
   spellCheck: 'spell_check',
   quoteReplies: 'quote_replies',
+  suggestContactsFrom: 'suggest_contacts_from',
   encryptWhenPossible: 'encrypt_when_possible',
   signature: 'signature',
   remoteImageSenders: 'remote_image_senders',
@@ -334,6 +337,10 @@ export const SETTINGS_DB_KEYS = Object.values(DB_KEY)
 const isMac = /mac|iphone|ipad|ipod/i.test(navigator.userAgent + ' ' + (navigator.platform ?? ''))
 
 /** Human-readable key combo for a send shortcut, e.g. "Enter" or "⌘+Enter". */
+/** Which addresses from mail recipient autocomplete offers, besides the
+ * address books: every one, those mail was sent to, or none. */
+export type SuggestContactsFrom = 'everyone' | 'written' | 'none'
+
 export function sendShortcutLabel(shortcut: SendShortcut): string {
   if (shortcut === 'mod_enter') return isMac ? '⌘+Enter' : 'Ctrl+Enter'
   return 'Enter'
@@ -525,6 +532,7 @@ export const settings$ = observable<Settings>({
   chatFullMessages: false,
   spellCheck: true,
   quoteReplies: false,
+  suggestContactsFrom: 'everyone',
   encryptWhenPossible: true,
   signature: '',
   remoteImageSenders: [],
@@ -1111,6 +1119,10 @@ export function hydrateSettings(prefs: Record<string, unknown>) {
 
     if (typeof prefs[DB_KEY.quoteReplies] === 'boolean') {
       settings$.quoteReplies.set(prefs[DB_KEY.quoteReplies] as boolean)
+    }
+    const suggestContactsFrom = prefs[DB_KEY.suggestContactsFrom]
+    if (suggestContactsFrom === 'everyone' || suggestContactsFrom === 'written' || suggestContactsFrom === 'none') {
+      settings$.suggestContactsFrom.set(suggestContactsFrom)
     }
     if (typeof prefs[DB_KEY.encryptWhenPossible] === 'boolean') {
       settings$.encryptWhenPossible.set(prefs[DB_KEY.encryptWhenPossible] as boolean)

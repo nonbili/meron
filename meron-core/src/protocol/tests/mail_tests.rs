@@ -186,3 +186,40 @@ fn mobile_protocol_rejects_invalid_password_account() {
     );
     let _ = std::fs::remove_dir_all(data_dir);
 }
+
+#[test]
+fn mobile_protocol_message_source_reaches_the_server_only_for_mail() {
+    let data_dir = unique_data_dir("message-source");
+    seed_mobile_account(&data_dir, "me@example.com");
+    let conn = store::open_at(data_dir.join("meron.db")).unwrap();
+    store::ensure_folder(&conn, "me@example.com", "INBOX").unwrap();
+    drop(conn);
+    let data_dir_str = data_dir.to_str().unwrap();
+
+    // Feed items have no original message to fetch.
+    let rss = invoke_mobile_protocol_json(
+        r#"{"id":1,"method":"mail.messageSource","params":{"thread_id":"feed@example.com#rss#item","message_ids":["feed@example.com#rss#item#1"]}}"#,
+        Some(data_dir_str),
+    );
+    assert!(
+        rss["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("no original message")
+    );
+
+    // A mail message is fetched from the server, which needs the account's secret.
+    let mail = invoke_mobile_protocol_json(
+        r#"{"id":2,"method":"mail.messageSource","params":{"thread_id":"me@example.com#INBOX#t.dG9waWM","message_ids":["me@example.com#INBOX#t.dG9waWM#7"],"folder":"INBOX"}}"#,
+        Some(data_dir_str),
+    );
+    assert_eq!(mail["id"], 2);
+    assert!(
+        mail["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("account needs reconnect")
+    );
+
+    let _ = std::fs::remove_dir_all(data_dir);
+}

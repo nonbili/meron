@@ -7,7 +7,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.OpenInBrowser
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -192,7 +191,7 @@ internal fun MessageLinkContextMenu(
 ) {
     if (target == null) return
     val clipboardManager = LocalClipboardManager.current
-    DropdownMenu(expanded = true, onDismissRequest = onDismiss, offset = target.offset) {
+    MeronDropdownMenu(expanded = true, onDismissRequest = onDismiss, offset = target.offset) {
         DropdownMenuItem(
             text = { Text(tr("chat.actions.openLink")) },
             leadingIcon = { Icon(Icons.Filled.OpenInBrowser, contentDescription = null) },

@@ -1,5 +1,8 @@
 package jp.nonbili.meron.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import jp.nonbili.meron.shared.ThreadSummary
 import jp.nonbili.meron.shared.parseThreadActionLocationResponse
 import kotlinx.coroutines.CoroutineScope
@@ -35,6 +38,12 @@ internal class ThreadRemovalGuard {
 
     private val pending = mutableSetOf<Marker>()
     private val reads = mutableSetOf<Read>()
+
+    /** Counts removals that finished, failed or were released (an undo puts
+     *  the thread back), so a list read apart from the mailbox, like a
+     *  contact's conversations, knows to read again. */
+    var settled by mutableStateOf(0)
+        private set
 
     inner class Read internal constructor() {
         private val removed = pending.associateWith { mutableSetOf<String>() }.toMutableMap()
@@ -81,11 +90,13 @@ internal class ThreadRemovalGuard {
             onComplete = {
                 pending.remove(marker)
                 read.dispose()
+                settled++
             },
             onRollback = {
                 pending.remove(marker)
                 reads.forEach { it.remove(marker) }
                 read.dispose()
+                settled++
             },
             filter = read::filter,
         )
@@ -95,6 +106,7 @@ internal class ThreadRemovalGuard {
     // snapshots again; other pending mutations still hide it independently.
     fun release(threadId: String) {
         reads.forEach { it.release(threadId) }
+        settled++
     }
 }
 

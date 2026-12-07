@@ -20,7 +20,6 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Translate
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -366,7 +365,7 @@ private fun TranslationLanguageDialog(
         }
     // Opens on the current language rather than the top of the list.
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = (languages.indexOf(selected) - 2).coerceAtLeast(0))
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr("chat.translation.language")) },
         text = {

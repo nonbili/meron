@@ -23,19 +23,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -72,6 +71,65 @@ import kotlin.uuid.Uuid
  * ContactEditor.
  */
 
+/** The address book on this device: what it holds, and vCard import and export. */
+@Composable
+private fun LocalBookCard(
+    state: MeronMobileState,
+    count: Int,
+    busy: Boolean,
+    onImport: (String) -> Unit,
+    onExport: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+    ) {
+        Column {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Text(tr("contacts.localBook"), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    tr("contacts.localBookCount", mapOf("count" to count)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            Text(
+                tr("contacts.addressBooksLocalDescription"),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            val unreadable = tr("contacts.addressBooksImportFailed")
+            FlowRow(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(
+                    enabled = !busy,
+                    onClick = {
+                        state.services.pickFile(listOf("text/vcard", "text/x-vcard", "text/directory", "*/*")) { picked ->
+                            if (picked != null) {
+                                runCatching { picked.bytes.decodeToString(throwOnInvalidSequence = true) }
+                                    .onSuccess(onImport)
+                                    .onFailure { state.status = unreadable }
+                            }
+                        }
+                    },
+                ) {
+                    Icon(Icons.Filled.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(tr("contacts.addressBooksImport"))
+                }
+                TextButton(enabled = !busy && count > 0, onClick = onExport) {
+                    Icon(Icons.Filled.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(tr("contacts.addressBooksExport"))
+                }
+            }
+        }
+    }
+}
+
 /** The address book form, with what discovery found. */
 private data class ServerForm(
     val server: String,
@@ -90,7 +148,9 @@ internal fun AddressBooksPage(
     modifier: Modifier = Modifier,
 ) = with(state) {
     val scope = rememberCoroutineScope()
-    var accounts by remember { mutableStateOf(emptyList<AddressBookAccount>()) }
+    var listed by remember { mutableStateOf(emptyList<AddressBookAccount>()) }
+    val local = listed.firstOrNull { it.local }
+    val accounts = listed.filterNot { it.local }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var form by remember { mutableStateOf<ServerForm?>(null) }
@@ -103,7 +163,7 @@ internal fun AddressBooksPage(
     val failed = tr("contacts.addressBooksFailed")
 
     suspend fun reload() {
-        runCatching { accounts = parseAddressBookAccounts(coreCall("carddav.accounts")) }
+        runCatching { listed = parseAddressBookAccounts(coreCall("carddav.accounts")) }
             .onFailure { if (it is CancellationException) throw it else error = it.message.orEmpty() }
     }
     LaunchedEffect(addressBooksVersion) { reload() }
@@ -144,6 +204,61 @@ internal fun AddressBooksPage(
     }
 
     LazyColumn(modifier, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp + navigationBarInset())) {
+        local?.let { book ->
+            item(key = LOCAL_BOOK) {
+                LocalBookCard(
+                    state = state,
+                    count = book.books.firstOrNull()?.count ?: 0,
+                    busy = busy,
+                    onImport = { vcf ->
+                        run {
+                            val result = coreCall("carddav.importLocal", buildJsonObject { put("vcf", vcf) })
+                            val skipped = result.long("skipped")
+                            val unreadable = result.long("unreadable")
+                            // Whatever was left out is said, so a partial
+                            // import doesn't pass for a whole one.
+                            status =
+                                listOfNotNull(
+                                    trs("contacts.addressBooksImported", mapOf("count" to result.long("imported"))),
+                                    trs("contacts.addressBooksImportSkipped", mapOf("count" to skipped)).takeIf { skipped > 0 },
+                                    trs("contacts.addressBooksImportUnreadable", mapOf("count" to unreadable)).takeIf { unreadable > 0 },
+                                ).joinToString(" ")
+                        }
+                    },
+                    onExport = {
+                        run {
+                            // Joined from the pieces the core hands out; the
+                            // first piece's digest names the copy of the book
+                            // the rest come from.
+                            val vcf = StringBuilder()
+                            var offset = 0L
+                            var digest = ""
+                            while (true) {
+                                val page =
+                                    coreCall(
+                                        "carddav.exportLocal",
+                                        buildJsonObject {
+                                            put("offset", offset)
+                                            if (digest.isNotEmpty()) put("digest", digest)
+                                        },
+                                    )
+                                digest = page.text("digest")
+                                vcf.append(page.text("vcf"))
+                                val next = page.long("next")
+                                if (next <= offset) break
+                                offset = next
+                            }
+                            val document = vcf.toString()
+                            services.saveFile(document.encodeToByteArray(), "meron-contacts.vcf", "text/vcard") { result ->
+                                result
+                                    .onSuccess { saved -> if (saved) status = trs("contacts.addressBooksExported") }
+                                    .onFailure { status = trsError("contacts.addressBooksExportFailed", it) }
+                            }
+                        }
+                    },
+                )
+            }
+        }
         item {
             Text(
                 tr("contacts.addressBooksDescription"),
@@ -344,7 +459,7 @@ internal fun AddressBooksPage(
         )
     }
     disconnecting?.let { account ->
-        AlertDialog(
+        MeronAlertDialog(
             onDismissRequest = { disconnecting = null },
             title = { Text(tr("contacts.addressBooksDisconnect")) },
             text = { Text(tr("contacts.addressBooksDisconnectConfirm", mapOf("name" to account.username))) },
@@ -375,7 +490,7 @@ private fun AddressBookServerDialog(
     // its password (which stays in the core) can stand in for a blank one.
     val mailAccount = state.mailAccountForLogin(username)
     val canSubmit = server.isNotBlank() && username.isNotBlank() && (password.isNotEmpty() || mailAccount != null) && !busy
-    AlertDialog(
+    MeronAlertDialog(
         onDismissRequest = onCancel,
         title = { Text(tr("contacts.addressBooksAdd")) },
         text = {
@@ -455,7 +570,15 @@ internal fun ContactEditorSheet(
     var name by remember { mutableStateOf(card?.name ?: target.name) }
     var emails by remember { mutableStateOf(card?.emails?.takeIf { it.isNotEmpty() } ?: listOf(target.email)) }
     var note by remember { mutableStateOf(target.note ?: card?.note.orEmpty()) }
-    var bookId by remember { mutableStateOf(card?.bookId ?: books.firstOrNull { it.id == target.bookId }?.id ?: books.firstOrNull()?.id.orEmpty()) }
+    // The book chosen in the list, else a synced one: someone who keeps
+    // contacts on a server should not save to this device by accident.
+    var bookId by remember {
+        mutableStateOf(
+            card?.bookId
+                ?: books.firstOrNull { it.id == target.bookId }?.id
+                ?: (books.firstOrNull { it.id != LOCAL_BOOK } ?: books.firstOrNull())?.id.orEmpty(),
+        )
+    }
     // One per new contact, so a retried create cannot make a second card.
     val creationId = remember { if (card == null) Uuid.random().toString() else "" }
     var busy by remember { mutableStateOf(false) }
@@ -495,7 +618,7 @@ internal fun ContactEditorSheet(
         }
     }
 
-    ModalBottomSheet(
+    MeronModalBottomSheet(
         onDismissRequest = { if (!busy) onDismiss() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.surface,
@@ -554,7 +677,14 @@ internal fun ContactEditorSheet(
             )
             if (card != null) {
                 Text(
-                    tr("contacts.editorSavedIn", mapOf("book" to bookLabel(card.bookName, card.account))),
+                    tr("contacts.editorSavedIn", mapOf("book" to bookLabel(bookName(card.bookId, card.bookName), card.account))),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else if (books.size == 1) {
+                // One book: say where the contact goes, as there is nothing to pick.
+                Text(
+                    tr("contacts.editorSavesTo", mapOf("book" to bookLabel(bookName(books[0].id, books[0].name), books[0].account))),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -562,12 +692,12 @@ internal fun ContactEditorSheet(
                 Column {
                     Text(tr("contacts.editorBook"), style = MaterialTheme.typography.labelMedium)
                     TextButton(onClick = { bookMenu = true }) {
-                        Text(books.firstOrNull { it.id == bookId }?.let { bookLabel(it.name, it.account) }.orEmpty())
+                        Text(books.firstOrNull { it.id == bookId }?.let { bookLabel(bookName(it.id, it.name), it.account) }.orEmpty())
                     }
-                    DropdownMenu(expanded = bookMenu, onDismissRequest = { bookMenu = false }) {
+                    MeronDropdownMenu(expanded = bookMenu, onDismissRequest = { bookMenu = false }) {
                         books.forEach { book ->
                             DropdownMenuItem(
-                                text = { Text(bookLabel(book.name, book.account)) },
+                                text = { Text(bookLabel(bookName(book.id, book.name), book.account)) },
                                 onClick = {
                                     bookMenu = false
                                     bookId = book.id
@@ -615,10 +745,10 @@ internal fun ContactEditorSheet(
     }
 
     if (confirmDelete && card != null) {
-        AlertDialog(
+        MeronAlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text(tr("contacts.editorDelete")) },
-            text = { Text(tr("contacts.editorDeleteConfirm", mapOf("name" to card.name.ifBlank { card.emails.firstOrNull().orEmpty() }, "book" to card.bookName))) },
+            text = { Text(tr("contacts.editorDeleteConfirm", mapOf("name" to card.name.ifBlank { card.emails.firstOrNull().orEmpty() }, "book" to bookName(card.bookId, card.bookName)))) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = false

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it } from 'bun:test'
-import { act, cleanup, render, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { settings$ } from '../../states/settings'
 import { Avatar } from './Avatar'
 
@@ -109,4 +109,14 @@ it('waits until the avatar nears the viewport before resolving it', async () => 
   expect(calls).toHaveLength(0)
   await act(async () => reveal())
   await waitFor(() => expect(calls).toHaveLength(1))
+})
+
+it('keeps the initials once a manual image fails, even after it nears the viewport', async () => {
+  autoIntersect = false
+  const view = render(<Avatar name="Jane Doe" src="/media/avatars/missing.png" />)
+  await act(async () => fireEvent.error(view.getByRole('img')))
+  expect(view.getByText('JD')).toBeTruthy()
+  await act(async () => reveal())
+  expect(view.queryByRole('img')).toBeNull()
+  expect(view.getByText('JD')).toBeTruthy()
 })

@@ -1,4 +1,4 @@
-PRAGMA user_version = 38;
+PRAGMA user_version = 39;
 
 -- table account_secrets
 CREATE TABLE account_secrets (
@@ -199,6 +199,16 @@ CREATE TABLE invite_responses (
            responded_at  INTEGER NOT NULL DEFAULT 0, this_and_future INTEGER NOT NULL DEFAULT 0,
            PRIMARY KEY (account, uid, recurrence_id)
          );
+
+-- table local_contacts
+CREATE TABLE local_contacts (
+    id TEXT PRIMARY KEY,
+    version TEXT NOT NULL,
+    vcard TEXT NOT NULL,
+    name TEXT NOT NULL,
+    emails TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT ''
+);
 
 -- table mail_search_hits
 CREATE TABLE mail_search_hits (

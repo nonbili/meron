@@ -111,7 +111,7 @@ func TestMCPAccountBoundaryAndReadOnlyTools(t *testing.T) {
 			t.Fatalf("unexpected tool %s", tool.Name)
 		}
 	}
-	if len(list.Tools) != 7 {
+	if len(list.Tools) != 8 {
 		t.Fatalf("tools=%v", list.Tools)
 	}
 	for _, tc := range []struct {
@@ -127,6 +127,10 @@ func TestMCPAccountBoundaryAndReadOnlyTools(t *testing.T) {
 		{"read_thread", map[string]any{"thread_id": formatImapThreadID("excluded", "INBOX", "key")}},
 		{"read_thread", map[string]any{"thread_id": "excluded#rss#feed"}},
 		{"read_thread", map[string]any{"thread_id": "garbage"}},
+		{"open_message", map[string]any{"thread_id": formatImapThreadID("excluded", "INBOX", "key")}},
+		{"open_message", map[string]any{"thread_id": "excluded#rss#feed"}},
+		{"open_message", map[string]any{"thread_id": "garbage"}},
+		{"open_message", map[string]any{"thread_id": formatImapThreadID("allowed", "INBOX", "key"), "window": "side"}},
 	} {
 		if !callMCP(t, session, tc.name, tc.args).IsError {
 			t.Fatalf("allowed %s %#v", tc.name, tc.args)
@@ -304,6 +308,49 @@ func TestMCPReadDoesNotMarkRead(t *testing.T) {
 		t.Fatal(result)
 	}
 	if len(writer.calls) != 1 || writer.calls[0].Method != "messages.thread" || writer.calls[0].Params["account"] != "allowed" || writer.calls[0].Params["limit"] != float64(50) {
+		t.Fatal(writer.calls)
+	}
+}
+func TestMCPOpenMessageShowsOnlyWhatIsStillThere(t *testing.T) {
+	newest := map[string]any{"id": "m2", "message_id": "<b@example.com>", "subject": "Re: invoice", "date": 200}
+	first := sidecarResponsePlan{Result: map[string]any{"messages": []any{map[string]any{"id": "m1", "subject": "Invoice", "date": 100}, newest}, "next_cursor": "page2"}}
+	older := sidecarResponsePlan{Result: map[string]any{"messages": []any{map[string]any{"id": "m0", "message_id": "<a@example.com>", "subject": "Invoice", "date": 50}}}}
+	app, writer := newMailHandlerTestApp(t,
+		first,
+		first, older,
+		first, older,
+		sidecarResponsePlan{Result: map[string]any{"messages": []any{}}},
+	)
+	var opened [][4]string
+	app.openThreadForMCP = func(threadID, messageID, window, subject string) error {
+		opened = append(opened, [4]string{threadID, messageID, window, subject})
+		return nil
+	}
+	session := connectTestMCP(t, testMCPService(t, app, false))
+	id := formatImapThreadID("allowed", "INBOX", "key")
+	if result := operationResult(t, callMCP(t, session, "open_message", map[string]any{"thread_id": id})); result["opened"] != true {
+		t.Fatal(result)
+	}
+	// A message on an older page is found by its Message-ID, angle brackets or not.
+	if result := operationResult(t, callMCP(t, session, "open_message", map[string]any{"thread_id": id, "message_id": "a@example.com", "window": "new"})); result["opened"] != true {
+		t.Fatal(result)
+	}
+	if !callMCP(t, session, "open_message", map[string]any{"thread_id": id, "message_id": "gone"}).IsError {
+		t.Fatal("opened a message that is not in the thread")
+	}
+	if !callMCP(t, session, "open_message", map[string]any{"thread_id": id}).IsError {
+		t.Fatal("opened a thread that is gone")
+	}
+	want := [][4]string{{id, "", "main", "Re: invoice"}, {id, "m0", "new", "Re: invoice"}}
+	if !reflect.DeepEqual(opened, want) {
+		t.Fatalf("opened=%v", opened)
+	}
+	for _, call := range writer.calls {
+		if call.Method != "messages.thread" {
+			t.Fatalf("open_message changed the mailbox: %v", writer.calls)
+		}
+	}
+	if len(writer.calls) != 6 || writer.calls[2].Params["before_cursor"] != "page2" {
 		t.Fatal(writer.calls)
 	}
 }

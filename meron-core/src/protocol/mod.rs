@@ -263,6 +263,7 @@ pub fn dispatch_mobile_protocol_request(req: &Request, data_dir: &str) -> Result
         "mail.folderSetNotify" => set_mobile_folder_notify(data_dir, &req.params),
         "mail.threadList" => list_mobile_threads(data_dir, &req.params),
         "mail.threadRead" => read_mobile_thread(data_dir, &req.params),
+        "mail.messageSource" => read_mobile_message_source(data_dir, &req.params),
         "mail.attachmentRead" | "mail.readAttachment" => {
             read_mobile_attachment_file(data_dir, &req.params)
         }

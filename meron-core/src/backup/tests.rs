@@ -1045,3 +1045,30 @@ fn an_unsent_floating_series_keeps_its_wall_times_in_a_backup() {
     assert!(events[0].ics.is_empty() && events[0].calendar.is_empty());
     assert_eq!(Some(events[0].tzid.clone()), crate::calendar::local_tzid());
 }
+
+#[test]
+fn the_address_book_on_this_device_round_trips() {
+    let source = test_conn();
+    let vcard = "BEGIN:VCARD\r\nVERSION:4.0\r\nUID:ada-1\r\nFN:Ada Lane\r\nTEL:+1-202-555-0100\r\nEMAIL:ada@example.test\r\nEND:VCARD\r\n";
+    source
+        .execute(
+            "INSERT INTO local_contacts(id, version, vcard, name, emails) VALUES ('ada-1', 'v1', ?1, 'Ada Lane', '[\"ada@example.test\"]')",
+            [vcard],
+        )
+        .unwrap();
+
+    let text = export(&source, false, None, Host::default(), &no_secrets).unwrap();
+    let data = parse(&text, None).unwrap();
+    let target = test_conn();
+    let sink = SecretSink::default();
+    assert_eq!(apply(&target, &data, &sink.saver()).unwrap().contacts, 1);
+    // Restoring again keeps what is there.
+    assert_eq!(apply(&target, &data, &sink.saver()).unwrap().contacts, 0);
+    let (restored, emails): (String, String) = target
+        .query_row("SELECT vcard, emails FROM local_contacts", [], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })
+        .unwrap();
+    assert_eq!(restored, vcard);
+    assert_eq!(emails, "[\"ada@example.test\"]");
+}

@@ -90,7 +90,15 @@ describe('importBackup', () => {
     expect(calls[0]).toEqual({ command: 'backup.import', payload: { path: '', passphrase: '' } })
     expect(outcome).toEqual({
       status: 'done',
-      summary: { accounts: 2, skipped: 1, feeds: 3, settings: 4, secrets: 2, openpgpMissingSecret: ['acc-1'] },
+      summary: {
+        accounts: 2,
+        skipped: 1,
+        feeds: 3,
+        settings: 4,
+        secrets: 2,
+        contacts: 0,
+        openpgpMissingSecret: ['acc-1'],
+      },
     })
   })
 
@@ -140,7 +148,7 @@ describe('importBackup', () => {
 
     expect(outcome).toEqual({
       status: 'done',
-      summary: { accounts: 0, skipped: 0, feeds: 0, settings: 0, secrets: 0, openpgpMissingSecret: [] },
+      summary: { accounts: 0, skipped: 0, feeds: 0, settings: 0, secrets: 0, contacts: 0, openpgpMissingSecret: [] },
     })
   })
 })

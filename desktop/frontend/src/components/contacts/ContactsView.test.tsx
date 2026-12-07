@@ -4,7 +4,7 @@ import { ContactsView } from './ContactsView'
 import { settleConfirm, ui$ } from '../../states/ui'
 import { contactNotes$, contacts$, openContact } from '../../states/contacts'
 import { AddressRow } from '../chat/AddressList'
-import { mail$ } from '../../states/mail'
+import { completeRemovedThread, mail$, suppressRemovedThread } from '../../states/mail'
 import { accounts$ } from '../../states/accounts'
 import { compose$ } from '../../states/composeState'
 import type { Account, Message, SystemCheck } from '../../types'
@@ -268,6 +268,38 @@ it('creates a contact from the list in the chosen address book', async () => {
   expect(view.getByRole('heading', { name: 'Ada Lane' })).toBeTruthy()
 })
 
+it('names where a new contact goes, and prefers a synced book over this device', async () => {
+  const local = {
+    id: 'local',
+    local: true,
+    username: '',
+    server: '',
+    books: [{ id: 'local', name: 'Local address book', enabled: true }],
+  }
+  let accounts: object[] = [local]
+  ;(window as any).go = {
+    main: {
+      App: {
+        Invoke: async (method: string) => {
+          if (method === 'carddav.accounts') return { accounts }
+          if (method === 'carddav.cardsFor') return { cards: [] }
+          return { contacts: [], threads: [] }
+        },
+      },
+    },
+  }
+  const view = render(<ContactsView />)
+  fireEvent.click(await view.findByRole('button', { name: 'New contact' }))
+  // Nothing to pick, but the destination is still said.
+  expect(view.getByText('Saves to Local address book')).toBeTruthy()
+  expect(view.queryByRole('combobox')).toBeNull()
+  cleanup()
+  accounts = [local, ...bookAccounts.accounts]
+  const synced = render(<ContactsView />)
+  fireEvent.click(await synced.findByRole('button', { name: 'New contact' }))
+  expect((synced.getByRole('combobox') as HTMLSelectElement).value).toBe('work')
+})
+
 it('edits and deletes a saved contact from its page', async () => {
   const card = {
     book_id: 'work',
@@ -330,15 +362,15 @@ it('edits and deletes a saved contact from its page', async () => {
   expect((view.getByLabelText('Email addresses') as HTMLInputElement).value).toBe('cora@example.test')
 })
 
-function noteFixture(serverNote: string, failWrites = 0, deviceNote = 'Prefers calls', books = 1) {
+function noteFixture(serverNote: string, failWrites = 0, deviceNote = 'Prefers calls', books = 1, local = false) {
   const card = {
-    book_id: 'work',
-    book_name: 'Work',
+    book_id: local ? 'local' : 'work',
+    book_name: local ? 'Local address book' : 'Work',
     id: 'cora.vcf',
     version: '"v1"',
     name: 'Cora Fixture',
     emails: ['cora@example.test'],
-    account: 'cora@dav.example.test',
+    account: local ? '' : 'cora@dav.example.test',
     google: false,
     note: serverNote,
   }
@@ -370,9 +402,9 @@ function noteFixture(serverNote: string, failWrites = 0, deviceNote = 'Prefers c
 const updates = (calls: Array<[string, Record<string, unknown>]>) =>
   calls.filter(([method]) => method === 'carddav.updateContact').map(([, params]) => params.note)
 
-async function moveNote(view: ReturnType<typeof render>, book: string, confirm = true) {
+async function moveNote(view: ReturnType<typeof render>, book: string, confirm = true, warns = 'anyone with access') {
   fireEvent.click(await view.findByRole('button', { name: `Move to ${book}` }))
-  await waitFor(() => expect(ui$.confirm.peek()?.message).toContain('anyone with access'))
+  await waitFor(() => expect(ui$.confirm.peek()?.message).toContain(warns))
   await act(async () => settleConfirm(confirm))
 }
 
@@ -419,6 +451,16 @@ it('offers each address book holding the contact as a destination', async () => 
   expect(await view.findByRole('button', { name: 'Move to Family' })).toBeTruthy()
   await moveNote(view, 'Family')
   expect(calls.find(([method]) => method === 'carddav.updateContact')?.[1]).toMatchObject({ book_id: 'family' })
+})
+
+it('says a note moved to the book on this device stays on it', async () => {
+  const { calls, state } = noteFixture('', 0, 'Prefers calls', 1, true)
+  await act(async () => openContact({ name: 'Cora Fixture', addr: 'cora@example.test' }))
+  const view = render(<ContactsView />)
+  await moveNote(view, 'Local address book', true, 'stays on this device')
+  expect(ui$.confirm.peek()).toBeNull()
+  await waitFor(() => expect(state.deviceNote).toBe(''))
+  expect(calls.find(([method]) => method === 'carddav.updateContact')?.[1]).toMatchObject({ book_id: 'local' })
 })
 
 it('keeps the device note when the server refuses the move', async () => {
@@ -481,7 +523,7 @@ it('lists one address book when chosen and adds new contacts to it', async () =>
   expect(contacts$.selected.peek()).toEqual({ name: 'Ada Lane', addr: 'ada@example.test' })
   fireEvent.click(view.getByRole('button', { name: 'Back' }))
   fireEvent.click(view.getByRole('button', { name: 'Show address book' }))
-  fireEvent.click(view.getByRole('button', { name: 'Other contacts' }))
+  fireEvent.click(view.getByRole('button', { name: 'Only in your mail' }))
   expect(await view.findByText('Mail Only')).toBeTruthy()
   await waitFor(() =>
     expect(calls.at(-1)).toEqual([
@@ -489,7 +531,7 @@ it('lists one address book when chosen and adds new contacts to it', async () =>
       { account: '', query: '', limit: 100, sort: 'frequent', directory: true, unsaved: true },
     ]),
   )
-  expect(view.getByRole('heading', { name: 'Other contacts' })).toBeTruthy()
+  expect(view.getByRole('heading', { name: 'Only in your mail' })).toBeTruthy()
   fireEvent.click(view.getByRole('button', { name: 'Show address book' }))
   fireEvent.click(view.getByRole('button', { name: 'All contacts' }))
   await waitFor(() => expect(calls.at(-1)?.[1]).toMatchObject({ unsaved: false }))
@@ -685,6 +727,160 @@ it('starts history over when returning to a previously paged contact', async () 
   expect(view.queryByTitle('bob@example.com-first')).toBeNull()
 })
 
+it('drops a conversation deleted beside the panel and reads the history again once it is done', async () => {
+  let rows = ['first', 'deleted', 'last']
+  const calls: any[] = []
+  ;(window as any).go = {
+    main: {
+      App: {
+        Invoke: async (method: string, params: any) => {
+          if (method !== 'mail.contactThreads') return { contacts: [], prefs: {} }
+          calls.push(params)
+          return {
+            threads: rows.map(
+              (subject) =>
+                ({
+                  thread_id: subject,
+                  subject,
+                  from_addr: params.addr,
+                  folder_id: 'INBOX',
+                  account_id: 'acct',
+                  date: 1,
+                }) as Message,
+            ),
+            next_cursor: '',
+          }
+        },
+      },
+    },
+  }
+  openContact({ name: 'Alice', addr: 'alice@example.com' })
+  const view = render(<ContactsView />)
+  await settle()
+  expect(view.getByTitle('deleted')).toBeTruthy()
+
+  let unsuppress = () => {}
+  act(() => {
+    unsuppress = suppressRemovedThread('deleted')
+  })
+  expect(view.queryByTitle('deleted')).toBeNull()
+  // A read while the delete is under way still keeps it off.
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 400))
+  })
+  expect(view.queryByTitle('deleted')).toBeNull()
+
+  rows = ['first', 'last']
+  act(() => {
+    completeRemovedThread('deleted')
+    unsuppress()
+  })
+  const before = calls.length
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 400))
+  })
+  expect(calls.length).toBeGreaterThan(before)
+  expect(calls.at(-1)).toEqual({ addr: 'alice@example.com', before_cursor: '', limit: 50 })
+  expect(view.queryByTitle('deleted')).toBeNull()
+  expect(view.getByTitle('first')).toBeTruthy()
+  expect(view.getByTitle('last')).toBeTruthy()
+})
+
+it('keeps a pending removal off a first read and never re-reads for another contact', async () => {
+  const calls: any[] = []
+  ;(window as any).go = {
+    main: {
+      App: {
+        Invoke: async (method: string, params: any) => {
+          if (method !== 'mail.contactThreads') return { contacts: [], prefs: {} }
+          calls.push(params)
+          return {
+            threads: ['pending', 'kept'].map(
+              (name) =>
+                ({
+                  thread_id: `${params.addr}-${name}`,
+                  subject: `${params.addr}-${name}`,
+                  from_addr: params.addr,
+                  folder_id: 'INBOX',
+                  account_id: 'acct',
+                  date: 1,
+                }) as Message,
+            ),
+            next_cursor: '',
+          }
+        },
+      },
+    },
+  }
+  const unsuppress = suppressRemovedThread('alice@example.com-pending')
+  openContact({ name: 'Alice', addr: 'alice@example.com' })
+  const view = render(<ContactsView />)
+  await settle()
+  expect(view.queryByTitle('alice@example.com-pending')).toBeNull()
+  expect(view.getByTitle('alice@example.com-kept')).toBeTruthy()
+
+  act(() => unsuppress())
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 400))
+  })
+  expect(view.getByTitle('alice@example.com-pending')).toBeTruthy()
+
+  // The re-read is done; opening another contact reads that one just once.
+  const before = calls.length
+  act(() => openContact({ name: 'Bob', addr: 'bob@example.com' }))
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 400))
+  })
+  expect(calls.slice(before)).toEqual([{ addr: 'bob@example.com', before_cursor: '', limit: 50 }])
+  expect(view.getByTitle('bob@example.com-kept')).toBeTruthy()
+})
+
+it('loads more again after a re-read hands back a cursor asked for before', async () => {
+  const calls: any[] = []
+  ;(window as any).go = {
+    main: {
+      App: {
+        Invoke: async (method: string, params: any) => {
+          if (method !== 'mail.contactThreads') return { contacts: [], prefs: {} }
+          calls.push(params)
+          const name = params.before_cursor ? 'older' : 'newer'
+          return {
+            threads: [
+              {
+                thread_id: name,
+                subject: name,
+                from_addr: params.addr,
+                folder_id: 'INBOX',
+                account_id: 'acct',
+                date: 1,
+              } as Message,
+            ],
+            next_cursor: params.before_cursor ? '' : 'second',
+          }
+        },
+      },
+    },
+  }
+  openContact({ name: 'Alice', addr: 'alice@example.com' })
+  const view = render(<ContactsView />)
+  await settle()
+  fireEvent.click(view.getByRole('button', { name: 'Load more' }))
+  await settle()
+  expect(view.getByTitle('older')).toBeTruthy()
+
+  // A removal elsewhere re-reads the first page, which ends at the same cursor.
+  act(() => suppressRemovedThread('elsewhere')())
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 400))
+  })
+  expect(view.queryByTitle('older')).toBeNull()
+  const before = calls.length
+  fireEvent.click(view.getByRole('button', { name: 'Load more' }))
+  await settle()
+  expect(calls.slice(before)).toEqual([{ addr: 'alice@example.com', before_cursor: 'second', limit: 50 }])
+  expect(view.getByTitle('older')).toBeTruthy()
+})
+
 it('loads exact contact history without changing the mailbox navigation', async () => {
   const calls: Array<[string, any]> = []
   ;(window as any).go = {
@@ -870,4 +1066,57 @@ it('names the folder of each conversation in contact history', async () => {
   await settle()
   expect(view.getByTitle('Inbox')).toBeTruthy()
   expect(view.getByTitle('Now')).toBeTruthy()
+})
+
+it('keeps contacts on this device, with vCard import and export, when no server is connected', async () => {
+  const calls: string[] = []
+  let count = 0
+  ;(window as any).go = {
+    main: {
+      App: {
+        Invoke: async (method: string) => {
+          calls.push(method)
+          if (method === 'carddav.accounts')
+            return {
+              accounts: [
+                {
+                  id: 'local',
+                  local: true,
+                  username: '',
+                  server: '',
+                  books: [{ id: 'local', name: 'Local address book', enabled: true, count }],
+                },
+              ],
+            }
+          if (method === 'contacts.importVcf') {
+            count = 2
+            return { imported: 2, skipped: 1, unreadable: 1 }
+          }
+          if (method === 'contacts.exportVcf') return { saved: true }
+          return { contacts: [] }
+        },
+      },
+    },
+  }
+  const view = render(<ContactsView />)
+  // A contact can be added without connecting anything.
+  expect(await view.findByRole('button', { name: 'New contact' })).toBeTruthy()
+  fireEvent.click(view.getByRole('button', { name: 'Show address book' }))
+  expect(view.getByRole('button', { name: 'Local address book' })).toBeTruthy()
+  fireEvent.click(view.getByRole('button', { name: 'Manage address books…' }))
+  const card = await view.findByRole('region', { name: 'Local address book' })
+  expect(within(card).getByText('0 contacts')).toBeTruthy()
+  // Nothing to export yet; no sync or disconnect for a book with no server.
+  expect((within(card).getByRole('button', { name: 'Export vCard…' }) as HTMLButtonElement).disabled).toBe(true)
+  expect(within(card).queryByRole('button', { name: 'Disconnect' })).toBeNull()
+  expect(within(card).queryByRole('button', { name: 'Sync now' })).toBeNull()
+  await act(async () => fireEvent.click(within(card).getByRole('button', { name: 'Import vCard…' })))
+  await waitFor(() => expect(within(card).getByText('2 contacts')).toBeTruthy())
+  // What was left out is said too.
+  expect(ui$.toast.peek()).toBe(
+    'Imported 2 contacts. Skipped, already saved or without an email address: 1. Could not be read: 1.',
+  )
+  await act(async () => fireEvent.click(within(card).getByRole('button', { name: 'Export vCard…' })))
+  expect(calls).toContain('contacts.importVcf')
+  expect(calls).toContain('contacts.exportVcf')
 })

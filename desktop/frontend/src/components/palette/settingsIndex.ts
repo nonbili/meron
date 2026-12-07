@@ -116,6 +116,11 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   // Composer
   { page: 'composer', titleKey: 'settings.composer.spellCheck', keywords: 'spelling' },
   { page: 'composer', titleKey: 'settings.composer.quoteReplies', keywords: 'quoted' },
+  {
+    page: 'composer',
+    titleKey: 'settings.composer.suggestFrom',
+    keywords: 'autocomplete recipients address book',
+  },
   { page: 'composer', titleKey: 'settings.composer.sendMessageWith', keywords: 'enter shortcut send' },
   { page: 'composer', titleKey: 'settings.sections.signature', keywords: 'footer' },
 

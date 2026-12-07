@@ -364,9 +364,6 @@ internal fun MeronMobileState.effectiveConversationFooter(): ConversationFooter 
     return if (replyHeld) ConversationFooter.Reply else conversationFooter
 }
 
-// By the folder's role first: a localized Drafts folder's name can miss.
-private fun isDraftMessage(message: MessageBody): Boolean = message.folderRole == "drafts" || folderIsDrafts(message.folderId)
-
 /**
  * The message the conversation's buttons reply to and forward: the one the
  * reply bar would answer, but never a draft, which would answer a message never
@@ -375,7 +372,7 @@ private fun isDraftMessage(message: MessageBody): Boolean = message.folderRole =
 internal fun MeronMobileState.conversationActionTarget(
     thread: ThreadSummary?,
     messages: List<MessageBody>,
-): MessageBody? = quickReplyParent(thread, messages.filterNot { isDraftMessage(it) })?.takeUnless { isDraftMessage(it) }
+): MessageBody? = quickReplyParent(thread, messages.filterNot { it.inDraftsFolder() })?.takeUnless { it.inDraftsFolder() }
 
 /**
  * Switch what sits at the bottom of a conversation. Back to the reply bar, the
