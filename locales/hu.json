@@ -1070,7 +1070,7 @@
   "mobile.android.oauthBrowserLaunchFailed": "Nem sikerült elindítani az OAuth-böngészőt",
   "mobile.android.pushChannelDesc": "IMAP IDLE kapcsolat fenntartása az új levelekről szóló riasztásokhoz",
   "mobile.android.pushChannelName": "Élő „mail push” értesítés",
-  "mobile.android.pushNotificationBody": "Levelezési fiókok figyelése új üzenetekre",
+  "mobile.android.pushNotificationBody": "Beérkező levelek figyelése",
   "mobile.android.pushNotificationTitle": "Meron élő „mail push” értesítése",
   "mobile.android.refreshComplete": "Frissítés befejezve",
   "mobile.android.syncChannelDesc": "Háttérbeli levélfrissítési állapot",
