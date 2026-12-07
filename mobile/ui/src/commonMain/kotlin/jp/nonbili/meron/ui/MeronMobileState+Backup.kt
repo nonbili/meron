@@ -364,8 +364,8 @@ internal fun MeronMobileState.applyHydratedSettings(changed: Map<String, Any>) {
                 quoteReplies = loadAppBoolean(prefs, QUOTE_REPLIES_PREF, false)
             }
 
-            settingKeyFor(SUGGEST_SAVED_CONTACTS_ONLY_PREF) -> {
-                suggestSavedContactsOnly = loadAppBoolean(prefs, SUGGEST_SAVED_CONTACTS_ONLY_PREF, false)
+            settingKeyFor(SUGGEST_CONTACTS_FROM_PREF) -> {
+                suggestContactsFrom = prefs.getString(SUGGEST_CONTACTS_FROM_PREF, "everyone")
             }
 
             settingKeyFor(LIVE_MAIL_PUSH_PREF) -> {

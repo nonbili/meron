@@ -481,7 +481,7 @@ internal class MeronMobileState(
     var chatFullMessages by mutableStateOf(loadAppBoolean(prefs, CHAT_FULL_MESSAGES_PREF, false))
     var pullToClose by mutableStateOf(loadAppBoolean(prefs, PULL_TO_CLOSE_PREF, true))
     var quoteReplies by mutableStateOf(loadAppBoolean(prefs, QUOTE_REPLIES_PREF, false))
-    var suggestSavedContactsOnly by mutableStateOf(loadAppBoolean(prefs, SUGGEST_SAVED_CONTACTS_ONLY_PREF, false))
+    var suggestContactsFrom by mutableStateOf(prefs.getString(SUGGEST_CONTACTS_FROM_PREF, "everyone"))
     var liveMailPushEnabled by mutableStateOf(loadAppBoolean(prefs, LIVE_MAIL_PUSH_PREF, false))
     var backgroundSyncEnabled by mutableStateOf(loadAppBoolean(prefs, BACKGROUND_SYNC_ENABLED_PREF, true))
     var notificationActions by mutableStateOf(loadNotificationActions(prefs))

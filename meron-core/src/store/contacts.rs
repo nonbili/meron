@@ -222,19 +222,26 @@ pub fn list_contacts(
 pub enum ContactSource {
     /// Everyone: the address books and the people known from mail.
     All,
-    /// Only the people known only from mail ("Other contacts").
+    /// Only the people known only from mail ("Only in your mail").
     Unsaved,
+    /// The people in an address book, the user's own addresses, and those
+    /// the user has sent mail to: autocomplete without everyone who only
+    /// ever wrote in, or was copied in (newsletters, shops, strangers).
+    Written,
     /// Only the people in an address book (and the user's own addresses):
     /// autocomplete when the user keeps collected addresses out of it.
     Saved,
 }
 
 impl ContactSource {
-    /// From a request's `unsaved` and `saved` flags.
-    pub fn from_flags(unsaved: bool, saved: bool) -> Self {
-        match (unsaved, saved) {
+    /// From a request's `unsaved` flag and its `from`: which collected
+    /// addresses autocomplete offers, `written` or `none` (anything else:
+    /// every one).
+    pub fn from_params(unsaved: bool, from: &str) -> Self {
+        match (unsaved, from) {
             (true, _) => Self::Unsaved,
-            (false, true) => Self::Saved,
+            (false, "written") => Self::Written,
+            (false, "none") => Self::Saved,
             _ => Self::All,
         }
     }
@@ -253,11 +260,12 @@ pub fn list_contacts_in(
     use std::collections::{HashMap, HashSet};
 
     let q = query.trim().to_lowercase();
-    let own: HashSet<String> = if directory || source == ContactSource::Saved {
-        own_addresses(conn)?
-    } else {
-        HashSet::new()
-    };
+    let own: HashSet<String> =
+        if directory || matches!(source, ContactSource::Saved | ContactSource::Written) {
+            own_addresses(conn)?
+        } else {
+            HashSet::new()
+        };
     let hide_automated = directory && q.is_empty();
     // Resolve metadata once, not once per contact. Folder roles can change
     // after messages were cached, so exclusion belongs on the read side, not
@@ -364,13 +372,18 @@ pub fn list_contacts_in(
                 tallies.remove(&addr.to_lowercase());
             }
         }
-        ContactSource::Saved => {
+        ContactSource::Saved | ContactSource::Written => {
             let saved: HashSet<String> = booked
                 .iter()
                 .map(|(_, addr)| addr.to_lowercase())
                 .chain(own.iter().cloned())
                 .collect();
-            tallies.retain(|key, _| saved.contains(key));
+            let written = if source == ContactSource::Written {
+                written_to(conn, account, &account_folders)?
+            } else {
+                Default::default()
+            };
+            tallies.retain(|key, _| saved.contains(key) || written.contains(key));
         }
     }
     for (name, addr) in booked
@@ -498,6 +511,125 @@ pub fn list_contacts_in(
             name: hit.name,
             addr: hit.addr,
         })
+        .collect())
+}
+
+/// Everyone the user has sent mail to from `account` ('' for every
+/// account), lowercased: the To and Cc of each cached message that went
+/// out, whatever folder it sits in now. As in
+/// [`super::account_message_is_outgoing`], that is mail in a server's Sent
+/// folder (by the role the server gives it, or its name), or mail from one of
+/// the account's own addresses; never a draft, which has not gone anywhere.
+/// A message from our address that carries delivery headers was received,
+/// not sent (a shared address used as an alias), where the body cache has
+/// told. One pass over the messages, reading only outgoing ones.
+///
+/// Autocomplete asks on each keystroke, so the set is kept between asks for
+/// as long as the cached mail neither grows nor shrinks and the folders and
+/// own addresses stay the same; a message moved between folders can leave it
+/// a little behind until then.
+fn written_to(
+    conn: &Connection,
+    account: &str,
+    account_folders: &std::collections::HashMap<String, Vec<crate::imap::Folder>>,
+) -> Result<std::sync::Arc<std::collections::HashSet<String>>> {
+    type Kept = Option<(String, std::sync::Arc<std::collections::HashSet<String>>)>;
+    static KEPT: std::sync::Mutex<Kept> = std::sync::Mutex::new(None);
+    let (count, last): (i64, i64) = conn.query_row(
+        "SELECT count(*), COALESCE(max(id), 0) FROM messages",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    let folders: std::collections::BTreeSet<_> = account_folders
+        .iter()
+        .flat_map(|(account, folders)| {
+            folders
+                .iter()
+                .map(move |folder| (account, &folder.name, &folder.special_use))
+        })
+        .collect();
+    let key = format!(
+        "{}\n{account}\n{count}\n{last}\n{:?}\n{folders:?}",
+        conn.path().unwrap_or_default(),
+        own_addresses(conn)?
+            .into_iter()
+            .collect::<std::collections::BTreeSet<_>>(),
+    );
+    if let Some((kept, set)) = KEPT.lock().unwrap().as_ref()
+        && *kept == key
+    {
+        return Ok(set.clone());
+    }
+    let set = std::sync::Arc::new(read_written_to(conn, account, account_folders)?);
+    *KEPT.lock().unwrap() = Some((key, set.clone()));
+    Ok(set)
+}
+
+fn read_written_to(
+    conn: &Connection,
+    account: &str,
+    account_folders: &std::collections::HashMap<String, Vec<crate::imap::Folder>>,
+) -> Result<std::collections::HashSet<String>> {
+    let mut sent = Vec::new();
+    let mut drafts = Vec::new();
+    let mut own = Vec::new();
+    let mut accounts = std::collections::HashSet::new();
+    let mut stmt = conn.prepare(
+        "SELECT DISTINCT account, folder FROM messages WHERE uid <> 0 AND (?1 = '' OR account = ?1)",
+    )?;
+    for row in stmt.query_map([account], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    })? {
+        let (account, folder) = row?;
+        let folders = account_folders
+            .get(&account)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let special_use = folders
+            .iter()
+            .find(|known| known.name == folder)
+            .and_then(|known| known.special_use.as_deref());
+        match super::resolve_folder_role(&folder, special_use, folders) {
+            // A local folder's name is the user's own, not a server's Sent.
+            "sent" if !super::is_local_account(&account) => sent.push([account.clone(), folder]),
+            "drafts" => drafts.push([account.clone(), folder]),
+            _ => {}
+        }
+        if accounts.insert(account.clone()) {
+            for addr in super::self_addrs(conn, &account) {
+                own.push([account.clone(), addr]);
+            }
+        }
+    }
+    let pairs = |list: &[[String; 2]]| serde_json::to_string(list).unwrap_or_default();
+    let mut stmt = conn.prepare(
+        "WITH sent AS (SELECT json_extract(value, '$[0]') AS account, json_extract(value, '$[1]') AS folder
+                       FROM json_each(?2)),
+              drafts AS (SELECT json_extract(value, '$[0]') AS account, json_extract(value, '$[1]') AS folder
+                         FROM json_each(?3)),
+              own AS (SELECT json_extract(value, '$[0]') AS account, json_extract(value, '$[1]') AS addr
+                      FROM json_each(?4))
+         SELECT DISTINCT lower(trim(json_extract(e.value, '$.addr')))
+         FROM messages m, json_each(m.json) field, json_each(field.value) e
+         WHERE m.uid <> 0 AND (?1 = '' OR m.account = ?1)
+           AND (m.account, m.folder) NOT IN (SELECT account, folder FROM drafts)
+           AND ((m.account, m.folder) IN (SELECT account, folder FROM sent)
+                OR ((m.account, lower(trim(COALESCE(m.from_addr, '')))) IN (SELECT account, addr FROM own)
+                    AND NOT COALESCE(json_extract(m.json, '$.delivered'), 0)))
+           AND field.key IN ('to', 'cc') AND field.type = 'array' AND e.type = 'object'",
+    )?;
+    let written = stmt
+        .query_map(
+            params![account, pairs(&sent), pairs(&drafts), pairs(&own)],
+            |row| row.get::<_, Option<String>>(0),
+        )?
+        .filter_map(|addr| addr.transpose())
+        .collect::<rusqlite::Result<std::collections::HashSet<String>>>()?;
+    // Folded again: SQLite's `lower()` leaves non-ASCII capitals alone.
+    Ok(written
+        .into_iter()
+        .map(|addr| addr.to_lowercase())
+        .filter(|addr| !addr.is_empty())
         .collect())
 }
 

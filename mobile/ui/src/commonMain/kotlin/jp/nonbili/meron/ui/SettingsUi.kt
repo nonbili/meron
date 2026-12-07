@@ -211,8 +211,8 @@ internal fun SettingsScreen(
     onToggleSendShortcut: () -> Unit,
     quoteReplies: Boolean,
     onToggleQuoteReplies: () -> Unit,
-    suggestSavedContactsOnly: Boolean,
-    onToggleSuggestSavedContactsOnly: () -> Unit,
+    suggestContactsFrom: String,
+    onSuggestContactsFromChange: (String) -> Unit,
     markAsReadAfter: Int,
     onMarkAsReadAfterChange: (Int) -> Unit,
     conversationLayout: ConversationLayout,
@@ -508,8 +508,8 @@ internal fun SettingsScreen(
                     onToggleSendShortcut = onToggleSendShortcut,
                     quoteReplies = quoteReplies,
                     onToggleQuoteReplies = onToggleQuoteReplies,
-                    suggestSavedContactsOnly = suggestSavedContactsOnly,
-                    onToggleSuggestSavedContactsOnly = onToggleSuggestSavedContactsOnly,
+                    suggestContactsFrom = suggestContactsFrom,
+                    onSuggestContactsFromChange = onSuggestContactsFromChange,
                     appSignatureHtml = appSignatureHtml,
                     onSaveAppSignature = onSaveAppSignature,
                     modifier = Modifier.fillMaxSize(),
@@ -1490,8 +1490,8 @@ internal fun SettingsComposerPage(
     onToggleSendShortcut: () -> Unit,
     quoteReplies: Boolean,
     onToggleQuoteReplies: () -> Unit,
-    suggestSavedContactsOnly: Boolean,
-    onToggleSuggestSavedContactsOnly: () -> Unit,
+    suggestContactsFrom: String,
+    onSuggestContactsFromChange: (String) -> Unit,
     appSignatureHtml: String,
     onSaveAppSignature: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -1517,13 +1517,42 @@ internal fun SettingsComposerPage(
             )
         }
         item {
-            SettingsToggleRow(
-                icon = Icons.Filled.Contacts,
-                title = tr("settings.composer.savedContactsOnly"),
-                hint = tr("settings.composer.savedContactsOnlyHint"),
-                checked = suggestSavedContactsOnly,
-                onToggle = onToggleSuggestSavedContactsOnly,
-            )
+            val choices =
+                listOf(
+                    "everyone" to tr("settings.composer.suggestFromEveryone"),
+                    "written" to tr("settings.composer.suggestFromWritten"),
+                    "none" to tr("settings.composer.suggestFromNone"),
+                )
+            var menu by remember { mutableStateOf(false) }
+            Box {
+                SettingsRow(
+                    icon = Icons.Filled.Contacts,
+                    title = tr("settings.composer.suggestFrom"),
+                    hint = tr("settings.composer.suggestFromHint"),
+                    onClick = { menu = true },
+                    trailing = {
+                        Text(
+                            (choices.firstOrNull { it.first == suggestContactsFrom } ?: choices[0]).second,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                )
+                Box(Modifier.matchParentSize(), contentAlignment = Alignment.TopEnd) {
+                    Box(Modifier.fillMaxHeight().width(0.dp)) {
+                        MeronDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            choices.forEach { (value, label) ->
+                                DropdownMenuItem(
+                                    text = { Text(label) },
+                                    onClick = {
+                                        menu = false
+                                        onSuggestContactsFromChange(value)
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         section(tr("settings.sections.signature"))

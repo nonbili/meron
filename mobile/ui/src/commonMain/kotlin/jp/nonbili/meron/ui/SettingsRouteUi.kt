@@ -210,10 +210,10 @@ internal fun SettingsRouteContent(
                 quoteReplies = !quoteReplies
                 saveAppBoolean(prefs, QUOTE_REPLIES_PREF, quoteReplies)
             },
-            suggestSavedContactsOnly = suggestSavedContactsOnly,
-            onToggleSuggestSavedContactsOnly = {
-                suggestSavedContactsOnly = !suggestSavedContactsOnly
-                saveAppBoolean(prefs, SUGGEST_SAVED_CONTACTS_ONLY_PREF, suggestSavedContactsOnly)
+            suggestContactsFrom = suggestContactsFrom,
+            onSuggestContactsFromChange = { from ->
+                suggestContactsFrom = from
+                prefs.putString(SUGGEST_CONTACTS_FROM_PREF, from)
             },
             markAsReadAfter = markAsReadAfter,
             onMarkAsReadAfterChange = { seconds ->

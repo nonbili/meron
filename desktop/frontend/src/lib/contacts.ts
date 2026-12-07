@@ -4,15 +4,15 @@ import { settings$ } from '../states/settings'
 
 // Recipient autocomplete suggestions, drawn from the senders of cached messages
 // and the address books by the sidecar. `accountId` scopes the lookup to one
-// account (pass "" for a unified search across all accounts). With the
-// "saved contacts only" setting, addresses known only from mail are left out.
+// account (pass "" for a unified search across all accounts). The "Suggest
+// from your mail" setting narrows which addresses known from mail come too.
 export async function suggestContacts(accountId: string, query: string, limit = 8): Promise<Contact[]> {
   try {
     const res = await invoke<{ contacts?: Contact[] }>('mail.suggestContacts', {
       account: accountId,
       query,
       limit,
-      saved: settings$.suggestSavedContactsOnly.peek(),
+      from: settings$.suggestContactsFrom.peek(),
     })
     return res.contacts ?? []
   } catch {

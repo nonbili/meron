@@ -83,7 +83,7 @@ internal val mobileSettings =
         MobileSetting(PrefStore.App, CONVERSATION_TOOLBAR_PREF, PrefType.Str),
         MobileSetting(PrefStore.App, SEND_SHORTCUT_PREF, PrefType.Str),
         MobileSetting(PrefStore.App, QUOTE_REPLIES_PREF, PrefType.Bool),
-        MobileSetting(PrefStore.App, SUGGEST_SAVED_CONTACTS_ONLY_PREF, PrefType.Bool),
+        MobileSetting(PrefStore.App, SUGGEST_CONTACTS_FROM_PREF, PrefType.Str),
         MobileSetting(PrefStore.App, HIDDEN_NAV_ACCOUNTS_PREF, PrefType.StrSet),
         MobileSetting(PrefStore.App, KANBAN_COLUMN_WIDTH_PREF, PrefType.Int),
         MobileSetting(PrefStore.App, MAIL_SEARCH_SCOPE_PREF, PrefType.Str),
