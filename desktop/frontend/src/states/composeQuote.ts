@@ -2,7 +2,7 @@ import { t } from '../lib/i18n'
 import { linkifyLine } from '../lib/linkify'
 import type { ComposeDraft, Message } from '../types'
 import { mayQuoteOriginal } from '../lib/crypto'
-import { htmlToText } from '../lib/html'
+import { embeddableMailHtml, htmlToText } from '../lib/html'
 import { type ComposeBody, FORWARDED_MESSAGE_MARKER } from '../lib/signature'
 import { settings$ } from './settings'
 import { formatFullTimestamp } from '../components/chat/messageHelpers'
@@ -58,7 +58,7 @@ export function forwardedHtmlBody(message: Message): string {
   const header = presentRows
     .map(([label, value]) => `<div><strong>${escapeHtml(label)}:</strong> ${escapeHtml(value)}</div>`)
     .join('')
-  const body = message.body_html || textToHtml(message.body ?? '')
+  const body = (message.body_html && embeddableMailHtml(message.body_html)) || textToHtml(message.body ?? '')
   return `<p><br></p><div class="meron-forwarded-message"><p>${FORWARDED_MESSAGE_MARKER}</p>${header}<br>${body}</div>`
 }
 
@@ -93,7 +93,7 @@ export function replyQuote(message: Message): ComposeBody | undefined {
     .join('\n')
   return {
     rich: !!message.body_html,
-    html: `<p>${escapeHtml(attribution)}</p><blockquote type="cite">${message.body_html || textToHtml(body)}</blockquote>`,
+    html: `<p>${escapeHtml(attribution)}</p><blockquote type="cite">${(message.body_html && embeddableMailHtml(message.body_html)) || textToHtml(body)}</blockquote>`,
     text: `${attribution}\n${quoted}`,
   }
 }
