@@ -253,7 +253,7 @@ pub fn inner_payload(built: &[u8], autocrypt: &str) -> Result<Vec<u8>> {
     for field in fields(head) {
         if name_of(&field) == "content-type" {
             out.push_str(&field);
-            out.push_str("; protected-headers=\"v1\"\r\n");
+            out.push_str(";\r\n protected-headers=\"v1\"\r\n");
         } else {
             out.push_str(&field);
             out.push_str("\r\n");
@@ -343,24 +343,31 @@ pub fn draft_sign(headers: &[mailparse::MailHeader<'_>]) -> Option<bool> {
 
 /// Signs `built` and wraps it as RFC 3156 `multipart/signed`. The signed part
 /// is the message's own content with a copy of its headers (marked
-/// `protected-headers="v1"`, RFC 9788), so the subject and addresses are
-/// covered by the signature; the outer headers stay as they were, readable by
-/// every client. `Bcc` is never copied into the signed part.
+/// `protected-headers="v1"; hp="clear"`, RFC 9788), so the subject and
+/// addresses are covered by the signature; the outer headers stay as they were,
+/// readable by every client. `Bcc` is never copied into the signed part.
+///
+/// The signed part is laid out the way Thunderbird lays it out: its
+/// `Content-*` fields first, the copied headers after them, and the added
+/// parameters on a line of their own, so no line runs past 78 characters.
+/// Signed mail whose part opened with `From:`/`To:`/`Subject:` was reported
+/// as arriving empty for some recipients.
 pub fn sign_wrap(built: &[u8], signer: &SignedSecretKey) -> Result<Vec<u8>> {
     let (head, body) = split(built).context("built message has no header block")?;
     let is_content = |field: &str| name_of(field).starts_with("content-");
+    let head_fields = fields(head);
     let mut part = String::new();
-    for field in fields(head) {
-        match name_of(&field).as_str() {
-            "bcc" | "mime-version" => {}
-            "content-type" => {
-                part.push_str(&field);
-                part.push_str("; protected-headers=\"v1\"\r\n");
-            }
-            _ => {
-                part.push_str(&field);
-                part.push_str("\r\n");
-            }
+    for field in head_fields.iter().filter(|f| is_content(f)) {
+        part.push_str(field);
+        if name_of(field) == "content-type" {
+            part.push_str(";\r\n protected-headers=\"v1\"; hp=\"clear\"");
+        }
+        part.push_str("\r\n");
+    }
+    for field in head_fields.iter().filter(|f| !is_content(f)) {
+        if !matches!(name_of(field).as_str(), "bcc" | "mime-version") {
+            part.push_str(field);
+            part.push_str("\r\n");
         }
     }
     part.push_str("\r\n");
@@ -840,6 +847,60 @@ mod tests {
             assert_eq!(signed.body, plain.body, "{body:?}");
             let c = signed.crypto.unwrap();
             assert!(c.signed && c.problem.is_none(), "{body:?}: {c:?}");
+            assert_eq!(c.trust(&ring, &signed.from_addr), Trust::Verified);
+        }
+    }
+
+    // The signed part opens with its Content-* fields, as Thunderbird's does,
+    // and no line of it runs past 78 characters, attachment boundary included.
+    #[test]
+    fn the_signed_part_opens_with_its_content_type() {
+        let me = keys::generate(&["me@example.org".into()]).unwrap();
+        let ring = ring_with(&me, &[]);
+        let atts = vec![crate::smtp::AttachmentInput {
+            filename: "photo.jpg".into(),
+            mime: "image/jpeg".into(),
+            data: "/9j/4AAQSkZJRg==".into(),
+            path: String::new(),
+            inline_id: String::new(),
+        }];
+        for body in ["Hello with a photo", ""] {
+            let built = crate::smtp::build_message(
+                "Me",
+                "me@example.org",
+                "Peer <peer@example.org>",
+                "",
+                "",
+                false,
+                "Photo",
+                body,
+                "",
+                &atts,
+                "",
+                "",
+                "",
+                "abc@example.org",
+            )
+            .unwrap();
+            let raw = sign_wrap(&built, &me).unwrap();
+            let mail = mailparse::parse_mail(&raw).unwrap();
+            let part = String::from_utf8_lossy(mail.subparts[0].raw_bytes);
+            let (head, _) = part.split_once("\r\n\r\n").unwrap();
+            assert!(head.starts_with("Content-Type: multipart/mixed;"), "{head}");
+            assert!(head.contains("\r\n protected-headers=\"v1\"; hp=\"clear\"\r\n"));
+            let first_copied = head.find("\r\nFrom: ").unwrap();
+            assert!(!head[first_copied..].contains("Content-"), "{head}");
+            for line in head.split("\r\n") {
+                assert!(line.len() <= 78, "{line:?}");
+            }
+            assert_eq!(mail.subparts[0].subparts.len(), 2);
+
+            let signed = crate::parse::parse_message_with(&raw, None, &ring);
+            assert_eq!(signed.subject, "Photo");
+            assert!(signed.body.contains(body.trim()));
+            assert_eq!(signed.attachments.len(), 1);
+            let c = signed.crypto.unwrap();
+            assert!(c.signed && c.problem.is_none(), "{c:?}");
             assert_eq!(c.trust(&ring, &signed.from_addr), Trust::Verified);
         }
     }
