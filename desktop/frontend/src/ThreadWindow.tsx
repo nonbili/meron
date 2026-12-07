@@ -19,7 +19,7 @@ import i18n, { resolveI18nLanguageFromWebLocale, useTranslation } from './lib/i1
 import { isMac, type Chord } from './lib/shortcuts'
 import { closeTopEscapeLayer } from './lib/useEscapeKey'
 import { accounts$ } from './states/accounts'
-import { closeComposeTabKeepingDraft, closeMessageTab } from './states/compose'
+import { closeComposeTabKeepingDraft, closeMessageTab, jumpToMessage } from './states/compose'
 import { COMPOSE_TABS_KEY, TAB_VIEW_KEY, compose$ } from './states/composeState'
 import { getComposeSession, closeComposeSessionKeepingDraft } from './states/composeSessions'
 import { loadThread, mail$, normalizeMessageId } from './states/mail'
@@ -216,6 +216,12 @@ export function ThreadWindow({ session }: { session: string }) {
       if (closing.current) pendingRestore.current = true
       else restoreMovedView()
     })
+    // An MCP client's open_message for this window's thread and another message.
+    const stopJump = eventsOn?.('threadWindow.jumpToMessage', (detail?: { session?: string; message_id?: string }) => {
+      const threadId = ui$.selectedThread.peek()
+      if (detail?.session === session && detail.message_id && threadId)
+        void jumpToMessage(threadId, detail.message_id).catch(console.error)
+    })
     const stops = ['mail.newMessages', 'mail.synced', 'mail.sentCopyCached'].map((name) =>
       eventsOn?.(name, scheduleRefresh),
     )
@@ -250,6 +256,7 @@ export function ThreadWindow({ session }: { session: string }) {
       stopAppearance()
       stopSelection()
       stopRestoreView?.()
+      stopJump?.()
       stopActivate?.()
       refreshConfiguration.dispose()
       stops.forEach((stop) => stop?.())

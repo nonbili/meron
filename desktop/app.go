@@ -27,6 +27,9 @@ type App struct {
 	threadWindows           map[string]*threadWindow
 	expiredComposerSessions map[string]bool
 
+	// openThreadForMCP stands in for showing a thread in the UI, in tests.
+	openThreadForMCP func(threadID, messageID, window, subject string) error
+
 	mcp           *mcpService
 	translateMu   sync.Mutex
 	translate     *translateService
