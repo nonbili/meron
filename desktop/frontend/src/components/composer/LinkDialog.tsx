@@ -16,9 +16,6 @@ export function LinkDialog({
   onClose: () => void
   portalContainer?: HTMLElement
 }) {
-  const { t } = useTranslation()
-  const id = useId()
-  const input = useRef<HTMLInputElement>(null)
   const [selection] = useState(() => ({ from: editor.state.selection.from, to: editor.state.selection.to }))
   const [previous] = useState(() => (linkAtCaret(editor)?.attrs.href as string | undefined) ?? '')
   // Nothing selected and no link here: the URL goes in as its own text, as in
@@ -28,11 +25,6 @@ export function LinkDialog({
   // Formatting picked for the next text (Bold at an empty caret), which
   // restoring the selection would drop.
   const [storedMarks] = useState(() => editor.state.storedMarks)
-  const [url, setUrl] = useState(previous)
-
-  useEffect(() => {
-    input.current?.select()
-  }, [])
 
   const apply = (href: string) => {
     if (!editor.isDestroyed) {
@@ -61,6 +53,41 @@ export function LinkDialog({
   }
 
   return (
+    <LinkUrlDialog
+      initialUrl={previous}
+      onSubmit={apply}
+      onRemove={previous ? () => apply('') : undefined}
+      onClose={onClose}
+      portalContainer={portalContainer}
+    />
+  )
+}
+
+/** The link form on its own: asks for an address and hands it over, trimmed.
+ *  Shared by the rich editor's LinkDialog and plain-text bodies. */
+export function LinkUrlDialog({
+  initialUrl = '',
+  onSubmit,
+  onRemove,
+  onClose,
+  portalContainer,
+}: {
+  initialUrl?: string
+  onSubmit: (url: string) => void
+  onRemove?: () => void
+  onClose: () => void
+  portalContainer?: HTMLElement
+}) {
+  const { t } = useTranslation()
+  const id = useId()
+  const input = useRef<HTMLInputElement>(null)
+  const [url, setUrl] = useState(initialUrl)
+
+  useEffect(() => {
+    input.current?.select()
+  }, [])
+
+  return (
     <Dialog
       onClose={onClose}
       initialFocusRef={input}
@@ -78,7 +105,7 @@ export function LinkDialog({
         onSubmit={(event) => {
           event.preventDefault()
           event.stopPropagation()
-          apply(url.trim())
+          onSubmit(url.trim())
         }}
       >
         <div className="flex items-center justify-between gap-4">
@@ -109,15 +136,15 @@ export function LinkDialog({
           />
         </div>
         <div className="flex items-center justify-end gap-2">
-          {previous && (
-            <Button variant="ghost" className="mr-auto" onClick={() => apply('')}>
+          {onRemove && (
+            <Button variant="ghost" className="mr-auto" onClick={onRemove}>
               {t('composer.link.remove')}
             </Button>
           )}
           <Button variant="secondary" onClick={onClose}>
             {t('buttons.cancel')}
           </Button>
-          <Button type="submit" disabled={!url.trim() && !previous}>
+          <Button type="submit" disabled={!url.trim() && !onRemove}>
             {t('buttons.save')}
           </Button>
         </div>

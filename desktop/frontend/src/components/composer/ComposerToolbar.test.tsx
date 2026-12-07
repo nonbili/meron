@@ -3,8 +3,9 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { Editor } from '@tiptap/core'
 import type { Editor as ReactEditor } from '@tiptap/react'
 import { StarterKit } from '@tiptap/starter-kit'
-import { isMac } from '../../lib/shortcuts'
+import { isMac, setShortcutOverrides } from '../../lib/shortcuts'
 import { ComposerToolbar } from './ComposerToolbar'
+import { ComposerLink } from './composerLink'
 
 let editor: Editor | null = null
 
@@ -28,7 +29,7 @@ describe('ComposerToolbar link dialog', () => {
         <ComposerToolbar editor={editor as unknown as ReactEditor} />
       </div>,
     )
-    fireEvent.click(screen.getByTitle('Link'))
+    fireEvent.click(screen.getByTitle(/^Link\b/))
     const dialog = screen.getByRole('dialog')
     const backdrop = dialog.parentElement!
     expect(backdrop.parentElement).toBe(view.container.querySelector('[data-composer]'))
@@ -43,7 +44,7 @@ describe('ComposerToolbar link dialog', () => {
       editor!.commands.setContent('<p>Selected words and other words</p>')
       editor!.commands.setTextSelection({ from: 1, to: 15 })
     })
-    fireEvent.click(screen.getByTitle('Link'))
+    fireEvent.click(screen.getByTitle(/^Link\b/))
   }
 
   it('applies a link to the preserved text selection when submitted', () => {
@@ -95,7 +96,7 @@ describe('ComposerToolbar link dialog', () => {
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'https://example.com/' } })
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(editor!.getHTML()).toBe(before)
-    fireEvent.click(screen.getByTitle('Link'))
+    fireEvent.click(screen.getByTitle(/^Link\b/))
     fireEvent.keyDown(window, { key: 'Escape' })
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(editor!.getHTML()).toBe(before)
@@ -107,11 +108,59 @@ describe('ComposerToolbar link dialog', () => {
       editor!.commands.setContent('<p><a href="https://example.com/">Existing link</a></p>')
       editor!.commands.setTextSelection(4)
     })
-    fireEvent.click(screen.getByTitle('Link'))
+    fireEvent.click(screen.getByTitle(/^Link\b/))
     expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('https://example.com/')
     fireEvent.click(screen.getByRole('button', { name: 'Remove link' }))
     expect(editor!.getHTML()).toBe('<p>Existing link</p>')
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})
+
+describe('ComposerToolbar link shortcut', () => {
+  const modifier = isMac ? { metaKey: true } : { ctrlKey: true }
+
+  afterEach(() => setShortcutOverrides({}))
+
+  function renderLinkingEditor() {
+    editor = new Editor({
+      element: document.body.appendChild(document.createElement('div')),
+      extensions: [StarterKit.configure({ link: false }), ComposerLink.configure({ openOnClick: false })],
+      content: '<p>Selected words</p>',
+    })
+    render(<ComposerToolbar editor={editor as unknown as ReactEditor} />)
+    act(() => {
+      editor!.commands.setTextSelection({ from: 1, to: 9 })
+    })
+  }
+
+  it('opens the link dialog from the body and keeps the keystroke from the window', () => {
+    renderLinkingEditor()
+    let reachedWindow = 0
+    const onWindow = () => reachedWindow++
+    window.addEventListener('keydown', onWindow)
+    try {
+      expect(fireEvent.keyDown(editor!.view.dom, { key: 'k', ...modifier })).toBe(false)
+      expect(reachedWindow).toBe(0)
+    } finally {
+      window.removeEventListener('keydown', onWindow)
+    }
+    const input = screen.getByRole('textbox', { name: 'Link URL' })
+    fireEvent.change(input, { target: { value: 'https://example.com/' } })
+    fireEvent.submit(input.closest('form')!)
+    expect(editor!.getHTML()).toContain('href="https://example.com/">Selected</a> words')
+  })
+
+  it('runs ahead of the formatting keys when rebound onto one', () => {
+    setShortcutOverrides({ 'compose.link': { mod: true, key: 'b' } })
+    renderLinkingEditor()
+    fireEvent.keyDown(editor!.view.dom, { key: 'b', ...modifier })
+    expect(screen.getByRole('dialog')).toBeTruthy()
+    expect(editor!.getHTML()).toBe('<p>Selected words</p>')
+  })
+
+  it('shows the shortcut on the button', () => {
+    renderToolbar()
+    expect(screen.getByTitle(/^Link/).title).toBe(isMac ? 'Link (⌘K)' : 'Link (Ctrl+K)')
   })
 })
 

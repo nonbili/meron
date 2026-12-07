@@ -7,6 +7,7 @@ import { compose$ } from '../../states/composeState'
 import { isQuickReplyBlank, scheduleQuickReplyDraftSave, setQuickReplySign } from '../../states/quickReply'
 import { sendShortcutLabel, settings$ } from '../../states/settings'
 import { useQuickReply } from './useQuickReply'
+import { usePlainTextLink } from '../composer/usePlainTextLink'
 import { QuickReplyAttachments } from './QuickReplyAttachments'
 import { QuickReplyFrom } from './QuickReplyFrom'
 import { QuickReplyRecipients } from './QuickReplyRecipients'
@@ -41,6 +42,7 @@ export function QuickReplyComposer() {
   // Whether the box is blank is peeked rather than subscribed, but `composer`
   // is rendered below, so every keystroke re-renders this and re-evaluates it.
   const target = useValue(quickReplyTarget)
+  const link = usePlainTextLink(textareaRef, target?.thread_id)
   const { to, cc } = useValue(quickReplyRecipients)
   const encrypt = useValue(quickReplyEncrypts)
   const sign = useValue(quickReplySigns)
@@ -106,9 +108,16 @@ export function QuickReplyComposer() {
           rows={1}
           spellCheck={spellCheck}
           className="-mr-2 pl-1.5 pr-3.5 max-h-[254px] bg-transparent text-[calc(0.9375rem*var(--me-message-scale))] text-primary resize-none placeholder-secondary border-none outline-none leading-[1.3333]"
-          onKeyDown={handleComposerKeyDown}
-          onPaste={handleComposerPaste}
+          onKeyDown={(event) => {
+            if (!link.onKeyDown(event)) void handleComposerKeyDown(event)
+          }}
+          onPaste={(event) => {
+            // Images first: a paste they take isn't linked (the hook checks).
+            handleComposerPaste(event)
+            link.onPaste(event)
+          }}
         />
+        {link.dialog}
 
         {/* From and To are both single-address disclosures, kept to one line:
             the recipients sit against the send button, and the send-as address

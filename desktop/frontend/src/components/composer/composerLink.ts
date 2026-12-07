@@ -4,6 +4,11 @@ import type { Fragment, Mark, MarkType, Node as ProseMirrorNode } from '@tiptap/
 import { Plugin, PluginKey, type Transaction } from '@tiptap/pm/state'
 import { Mapping, ReplaceAroundStep, ReplaceStep, type Transform } from '@tiptap/pm/transform'
 import { findBareUrls } from '../../lib/linkify'
+import { matchComposerShortcut } from '../../lib/shortcuts'
+
+/** What the link shortcut (⌘/Ctrl+K) opens, per editor: its toolbar's link
+ *  dialog, registered while the toolbar is up. */
+export const linkDialogOpeners = new WeakMap<object, () => void>()
 
 /**
  * The editors' link, Gmail style: typing at either end of a link stays out of
@@ -24,9 +29,28 @@ export const ComposerLink = Link.extend({
   },
   addProseMirrorPlugins() {
     // Replaced text gets its link back first, so URL syncing sees it linked.
-    return [...(this.parent?.() ?? []), keepReplacedLinks(this.type), urlLinkSync(this.type)]
+    return [linkShortcut(this.editor), ...(this.parent?.() ?? []), keepReplacedLinks(this.type), urlLinkSync(this.type)]
   },
 })
+
+/** The link shortcut opens the link dialog. Ahead of the formatting keymaps
+ *  (the link's priority is above theirs), so a binding moved onto ⌘/Ctrl+B
+ *  doesn't also bold the text, and stopped here, so the command palette on the
+ *  same default chord stays shut. */
+function linkShortcut(editor: object): Plugin {
+  return new Plugin({
+    key: new PluginKey('linkShortcut'),
+    props: {
+      handleKeyDown(_view, event) {
+        const open = linkDialogOpeners.get(editor)
+        if (!open || matchComposerShortcut(event) !== 'compose.link') return false
+        event.stopPropagation()
+        if (!event.repeat) open()
+        return true
+      },
+    },
+  })
+}
 
 /** Whether an edit's transactions bring their own marks: undo and redo bring
  *  back what was there, a paste or drop what was copied, and the app's own

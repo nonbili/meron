@@ -9,6 +9,7 @@ import { ComposerToolbar } from './ComposerToolbar'
 import { ComposerAttachments } from './ComposerAttachments'
 import { ComposerFooter } from './ComposerFooter'
 import { ComposerQuote } from './ComposerQuote'
+import { usePlainTextLink } from './usePlainTextLink'
 import { closeMessageTab } from '../../states/compose'
 import { DropOverlay } from '../chat/DropOverlay'
 import { KeyChangeNote } from '../crypto/KeyChangeNote'
@@ -47,6 +48,7 @@ export function Composer({ tabId }: { tabId: string }) {
     submit,
     closeKeepingDraft,
   } = useComposer(tabId)
+  const link = usePlainTextLink(textRef)
 
   // Two drop areas while files are dragged in: the message body, where images go
   // inline (rich text only), and the rest of the composer, which attaches them.
@@ -180,7 +182,12 @@ export function Composer({ tabId }: { tabId: string }) {
               autoFocus={autoFocusText}
               value={draft.text}
               onChange={(e) => update({ text: e.target.value })}
-              onPaste={handlePaste}
+              onKeyDown={link.onKeyDown}
+              onPaste={(event) => {
+                // Images first: a paste they take isn't linked (the hook checks).
+                handlePaste(event)
+                link.onPaste(event)
+              }}
               placeholder={t('composer.placeholders.message')}
               spellCheck={spellCheck}
               rows={draft.quote ? Math.max(3, draft.text.split('\n').length + 1) : undefined}
@@ -271,6 +278,7 @@ export function Composer({ tabId }: { tabId: string }) {
         onSubmit={submit}
       />
       {fileDragging && !showInlineDrop && <DropOverlay passThrough={mayBeLink} />}
+      {link.dialog}
     </div>
   )
 }
