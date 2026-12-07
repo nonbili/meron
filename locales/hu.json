@@ -1497,7 +1497,7 @@
   "settings.account.removeAvatar": "Profilkép eltávolítása",
   "settings.account.renderHtmlMessages": "HTML-üzenetek megjelenítése",
   "settings.account.resumeChecking": "Ellenőrzés folytatása",
-  "settings.account.saveSentCopies": "Elküldött másolat feltöltése a kiszolgálóra",
+  "settings.account.saveSentCopies": "Elküldött levelek másolatának feltöltése a kiszolgálóra",
   "settings.account.saveSentCopiesHint": "Kapcsolja ki, ha az elküldött üzenetek megduplázódnak az Elküldött levelek mappában.",
   "settings.account.inviteCalendarHint": "Felülírja a naptárak és feladatok beállítását a fiókba érkező meghívók esetében.",
   "settings.account.senderName": "Feladónév",
