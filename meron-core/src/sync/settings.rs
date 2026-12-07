@@ -53,6 +53,7 @@ const APPEARANCE_SETTINGS: &[&str] = &[
     "light_theme_id",
     "message_font_family",
     "message_font_scale",
+    "mobile.app.app_font_scale_v1",
     "mobile.app.appearance_mode_v1",
     "mobile.app.auto_fit_messages_v1",
     "mobile.app.calendar_week_numbers_v1",

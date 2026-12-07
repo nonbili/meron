@@ -28,6 +28,7 @@ import { copyText } from '../../lib/native'
 import { formatContact } from '../../lib/contacts'
 import { folderLabel } from '../../lib/kanbanData'
 import { accountOwning, accounts$, isSendableAccount } from '../../states/accounts'
+import { beginThreadListRead, onThreadRemoval } from '../../states/mail'
 import { openComposeTab, openThreadTab } from '../../states/compose'
 import type { Contact, Message } from '../../types'
 import { Avatar } from '../avatar/Avatar'
@@ -75,6 +76,10 @@ const SORT_LABELS = {
   name: 'contacts.sortName',
 } as const satisfies Record<ContactSort, string>
 
+const CONTACT_HISTORY_PAGE = 50
+/** The most conversations the core gives in one read of a contact's history. */
+const CONTACT_HISTORY_MAX = 200
+
 // This directory and its history are local: opening Contacts never changes the
 // mailbox query, filters or folder, and never merges unrelated email threads.
 export function ContactsView() {
@@ -119,7 +124,9 @@ export function ContactsView() {
   const [error, setError] = useState(false)
   const [contactsError, setContactsError] = useState(false)
   const [retry, setRetry] = useState(0)
-  const [page, setPage] = useState('')
+  // The page "Load more" asked for; each ask is new, even for a cursor asked
+  // for before, as a re-read after a removal can hand that cursor back.
+  const [page, setPage] = useState<{ addr: string; cursor: string; seq: number } | null>(null)
   const [loadedAddr, setLoadedAddr] = useState('')
   const historyAddr = useRef('')
   // Enabled address books (where a new contact can go), and the cards saved
@@ -382,6 +389,10 @@ export function ContactsView() {
     }
   }, [query, limit, sort, retry, accounts, otherOnly])
 
+  // Each read of the contact's history, the ones below and the re-reads after
+  // a removal, takes a number; only the latest one fills the list, so an older
+  // answer can't put back rows a newer one dropped.
+  const historyRead = useRef(0)
   useEffect(() => {
     if (!selected) return
     if (historyAddr.current !== selected.addr) {
@@ -390,41 +401,107 @@ export function ContactsView() {
       setCursor('')
       setLoadedAddr('')
       if (page) {
-        setPage('')
+        setPage(null)
         return
       }
     }
     let cancelled = false
+    const id = ++historyRead.current
+    const read = beginThreadListRead()
     setLoading(true)
     setError(false)
     void invoke<{ threads: Message[]; next_cursor?: string }>('mail.contactThreads', {
       addr: selected.addr,
-      before_cursor: page.startsWith(`${selected.addr}\n`) ? page.slice(selected.addr.length + 1) : '',
-      limit: 50,
+      before_cursor: page?.addr === selected.addr ? page.cursor : '',
+      limit: CONTACT_HISTORY_PAGE,
     })
       .then((res) => {
-        if (cancelled) return
-        setThreads((old) => [
-          ...new Map(
-            (page.startsWith(`${selected.addr}\n`) ? [...old, ...res.threads] : res.threads).map((thread) => [
-              thread.thread_id,
-              thread,
-            ]),
-          ).values(),
-        ])
+        if (cancelled || id !== historyRead.current) return
+        setThreads((old) =>
+          read.filter([
+            ...new Map(
+              (page?.addr === selected.addr ? [...old, ...res.threads] : res.threads).map((thread) => [
+                thread.thread_id,
+                thread,
+              ]),
+            ).values(),
+          ]),
+        )
         setCursor(res.next_cursor ?? '')
         setLoadedAddr(selected.addr)
       })
       .catch(() => {
-        if (!cancelled) setError(true)
+        if (!cancelled && id === historyRead.current) setError(true)
       })
       .finally(() => {
-        if (!cancelled) setLoading(false)
+        read.dispose()
+        if (!cancelled && id === historyRead.current) setLoading(false)
       })
     return () => {
       cancelled = true
     }
   }, [selectedAddr, page, retry])
+
+  // The contact's conversations are read here, apart from the mailbox, so a
+  // conversation deleted or moved from its tab beside this panel would stay
+  // listed, and open onto nothing. It leaves at once, and once the change is
+  // done or undone the rows shown are read again, to show where it went. A
+  // re-read is for the contact it was asked for, never one opened since.
+  const [historyRefresh, setHistoryRefresh] = useState<{ addr: string; seq: number } | null>(null)
+  const threadsRef = useRef(threads)
+  threadsRef.current = threads
+  const loadedAddrRef = useRef(loadedAddr)
+  loadedAddrRef.current = loadedAddr
+  useEffect(() => {
+    if (!selectedAddr) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const stop = onThreadRemoval((threadId, settled) => {
+      if (!settled) {
+        setThreads((old) =>
+          old.some((thread) => thread.thread_id === threadId)
+            ? old.filter((thread) => thread.thread_id !== threadId)
+            : old,
+        )
+      }
+      clearTimeout(timer)
+      timer = setTimeout(() => setHistoryRefresh((old) => ({ addr: selectedAddr, seq: (old?.seq ?? 0) + 1 })), 300)
+    })
+    return () => {
+      stop()
+      clearTimeout(timer)
+    }
+  }, [selectedAddr])
+  useEffect(() => {
+    if (!historyRefresh) return
+    const addr = historyRefresh.addr
+    if (historyAddr.current !== addr) return
+    let cancelled = false
+    const id = ++historyRead.current
+    const read = beginThreadListRead()
+    void invoke<{ threads: Message[]; next_cursor?: string }>('mail.contactThreads', {
+      addr,
+      before_cursor: '',
+      limit: Math.min(Math.max(threadsRef.current.length, CONTACT_HISTORY_PAGE), CONTACT_HISTORY_MAX),
+    })
+      .then((res) => {
+        if (cancelled || id !== historyRead.current) return
+        setThreads(read.filter(res.threads))
+        setCursor(res.next_cursor ?? '')
+        setLoadedAddr(addr)
+        setError(false)
+      })
+      .catch(() => {
+        // A list already shown stays; one this re-read superseded offers retry.
+        if (!cancelled && id === historyRead.current && loadedAddrRef.current !== addr) setError(true)
+      })
+      .finally(() => {
+        read.dispose()
+        if (!cancelled && id === historyRead.current) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [historyRefresh])
 
   const retryButton = (
     <button className="p-4 text-sm text-accent" onClick={() => setRetry(retry + 1)}>
@@ -445,7 +522,7 @@ export function ContactsView() {
           contacts$.selected.set(contact)
           setThreads([])
           setCursor('')
-          setPage('')
+          setPage(null)
         }}
       >
         <Avatar name={contact.name || contact.addr} email={contact.addr} size={32} />
@@ -504,7 +581,7 @@ export function ContactsView() {
             label={t('buttons.back')}
             onClick={() => {
               contacts$.selected.set(null)
-              setPage('')
+              setPage(null)
               setThreads([])
             }}
           />
@@ -710,7 +787,7 @@ export function ContactsView() {
                         contacts$.selected.set({ name: card.name, addr: contactKey(addr) })
                         setThreads([])
                         setCursor('')
-                        setPage('')
+                        setPage(null)
                       }}
                     />
                   ))}
@@ -924,7 +1001,10 @@ export function ContactsView() {
                 ) : error ? (
                   retryButton
                 ) : cursor ? (
-                  <button className="p-3 text-sm text-accent" onClick={() => setPage(`${selected.addr}\n${cursor}`)}>
+                  <button
+                    className="p-3 text-sm text-accent"
+                    onClick={() => setPage((old) => ({ addr: selected.addr, cursor, seq: (old?.seq ?? 0) + 1 }))}
+                  >
                     {t('threads.actions.loadMore')}
                   </button>
                 ) : (

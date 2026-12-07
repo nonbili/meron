@@ -155,6 +155,8 @@ internal fun ContactsScreen(
     }
     val colors = MaterialTheme.colorScheme
     BackHandler(enabled = active && (selected != null || managingBooks)) { goBack() }
+    // Before any read of the contact's history below.
+    LaunchedEffect(mobile) { state.removalGuard = mobile?.threadRemovalGuard }
     LaunchedEffect(mobile?.addressBooksVersion, bookRefresh) { state.loadBooks() }
     LaunchedEffect(core) { state.loadPins() }
     LaunchedEffect(initialContact) {
@@ -178,6 +180,25 @@ internal fun ContactsScreen(
             launch { state.loadHistory() }
             launch { state.loadNote(selected.addr) }
         }
+    }
+    // A conversation opened from the contact is drawn over this screen, which
+    // stays live underneath; back from it, the contact's list may be stale (the
+    // conversation deleted, moved, read or starred), so read it again. A delete
+    // from there is still under way on return, so the list is read again once
+    // it is done, fails or is undone. Rows a removal still under way holds back
+    // stay off, as in the mailbox.
+    var wasActive by remember { mutableStateOf(active) }
+    val removalsSettled = mobile?.threadRemovalGuard?.settled ?: 0
+    var lastSettled by remember { mutableStateOf(removalsSettled) }
+    LaunchedEffect(active, removalsSettled) {
+        val returned = active && !wasActive
+        val settledChanged = removalsSettled != lastSettled
+        wasActive = active
+        lastSettled = removalsSettled
+        if (!active || !(returned || settledChanged)) return@LaunchedEffect
+        // Removals often settle in a burst; read once after the last.
+        if (!returned) delay(300)
+        state.refreshHistory()
     }
     LaunchedEffect(selected?.addr, mobile?.addressBooksVersion, bookRefresh) {
         if (selected != null) state.loadCards(selected.addr)

@@ -435,16 +435,35 @@ export function beginThreadListRead() {
 
 type ThreadListRead = ReturnType<typeof beginThreadListRead>
 
+/** Told when a conversation starts leaving the lists (`settled` false) and
+ *  when that removal is done or undone (`settled` true), so a list kept
+ *  outside the mailbox, like a contact's conversations, can follow. */
+type ThreadRemovalListener = (threadId: string, settled: boolean) => void
+const threadRemovalListeners = new Set<ThreadRemovalListener>()
+
+export function onThreadRemoval(listener: ThreadRemovalListener): () => void {
+  threadRemovalListeners.add(listener)
+  return () => {
+    threadRemovalListeners.delete(listener)
+  }
+}
+
+function notifyThreadRemoval(threadId: string, settled: boolean) {
+  for (const listener of [...threadRemovalListeners]) listener(threadId, settled)
+}
+
 export function suppressRemovedThread(threadId: string): () => void {
   if (!threadId) return () => {}
   const token = Symbol(threadId)
   pendingRemovals.set(threadId, token)
   for (const read of activeThreadListReads) read.set(threadId, token)
+  notifyThreadRemoval(threadId, false)
   return () => {
     if (pendingRemovals.get(threadId) === token) pendingRemovals.delete(threadId)
     for (const read of activeThreadListReads) {
       if (read.get(threadId) === token) read.delete(threadId)
     }
+    notifyThreadRemoval(threadId, true)
   }
 }
 
@@ -452,11 +471,13 @@ export function suppressRemovedThread(threadId: string): () => void {
 // new reply or a moved-back copy of this conversation; older reads stay guarded.
 export function completeRemovedThread(threadId: string) {
   pendingRemovals.delete(threadId)
+  notifyThreadRemoval(threadId, true)
 }
 
 export function releaseRemovedThread(threadId: string) {
   pendingRemovals.delete(threadId)
   for (const read of activeThreadListReads) read.delete(threadId)
+  notifyThreadRemoval(threadId, true)
 }
 
 // `mail.threadList` uses this when the client doesn't pass a limit. The

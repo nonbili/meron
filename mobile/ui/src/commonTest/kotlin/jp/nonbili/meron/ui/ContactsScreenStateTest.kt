@@ -6,6 +6,8 @@ import jp.nonbili.meron.shared.CoreEvent
 import jp.nonbili.meron.shared.CoreEventStream
 import jp.nonbili.meron.shared.MeronCore
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -216,6 +218,114 @@ class ContactsScreenStateTest {
             state.select(alice)
             state.loadHistory()
             assertEquals(listOf("a:INBOX:42", "a:Archive:42"), state.threads.map { it.id })
+        }
+
+    @Test
+    fun refreshDropsDeletedConversationAndKeepsPendingRemovalHidden() =
+        runBlocking {
+            val core = ContactsTestCore()
+            var rows = listOf("a:INBOX:1", "a:INBOX:2", "a:INBOX:3")
+            core.history = { _, _ ->
+                rows.joinToString(",", """{"threads":[""", "]}") { """{"id":"$it","account_id":"a","folder":"INBOX","subject":"$it"}""" }
+            }
+            val state = ContactsScreenState(core)
+            state.select(alice)
+            state.loadHistory()
+            assertEquals(3, state.threads.size)
+
+            // A delete already done is gone from the core's next read.
+            rows = listOf("a:INBOX:2", "a:INBOX:3")
+            state.refreshHistory()
+            assertEquals(listOf("a:INBOX:2", "a:INBOX:3"), state.threads.map { it.id })
+
+            // One still under way is hidden at once and kept off the read.
+            val guard = ThreadRemovalGuard()
+            state.removalGuard = guard
+            val removal = guard.suppress("a:INBOX:3")
+            state.refreshHistory()
+            assertEquals(listOf("a:INBOX:2"), state.threads.map { it.id })
+            // Undone: it is read back once the removal settles.
+            val settled = guard.settled
+            removal.rollback()
+            assertTrue(guard.settled > settled)
+            state.refreshHistory()
+            assertEquals(listOf("a:INBOX:2", "a:INBOX:3"), state.threads.map { it.id })
+
+            // A first read of the history keeps a pending removal off too.
+            guard.suppress("a:INBOX:2")
+            state.select(alice)
+            state.loadHistory()
+            assertEquals(listOf("a:INBOX:3"), state.threads.map { it.id })
+        }
+
+    @Test
+    fun refreshSupersedesAFirstReadUnderWayAndKeepsTheListWhenItFails() =
+        runBlocking {
+            val core = ContactsTestCore()
+            val firstAnswer = CompletableDeferred<String>()
+            val firstStarted = CompletableDeferred<Unit>()
+            var reads = 0
+            var failRefresh = false
+            core.history = { _, _ ->
+                reads++
+                when {
+                    reads == 1 -> {
+                        firstStarted.complete(Unit)
+                        firstAnswer.await()
+                    }
+
+                    failRefresh -> {
+                        error("read failed")
+                    }
+
+                    else -> {
+                        """{"threads":[{"id":"a:Archive:1","account_id":"a","folder":"Archive","subject":"moved"}]}"""
+                    }
+                }
+            }
+            val state = ContactsScreenState(core)
+            state.select(alice)
+            val first = launch { state.loadHistory() }
+            firstStarted.await()
+            // A move settles while the first read, from before it, is under way.
+            state.refreshHistory()
+            firstAnswer.complete("""{"threads":[{"id":"a:INBOX:1","account_id":"a","folder":"INBOX","subject":"old"}]}""")
+            first.join()
+            assertEquals(listOf("a:Archive:1"), state.threads.map { it.id })
+            assertFalse(state.historyLoading)
+
+            failRefresh = true
+            state.refreshHistory()
+            assertEquals(listOf("a:Archive:1"), state.threads.map { it.id })
+            assertFalse(state.historyError)
+        }
+
+    @Test
+    fun cancelledRefreshOfAFirstReadLeavesTheNextRefreshToRead() =
+        runBlocking {
+            val core = ContactsTestCore()
+            val hang = CompletableDeferred<String>()
+            val started = Channel<Unit>(Channel.UNLIMITED)
+            var reads = 0
+            core.history = { _, _ ->
+                reads++
+                started.send(Unit)
+                if (reads <= 2) {
+                    hang.await()
+                } else {
+                    """{"threads":[{"id":"a:INBOX:1","account_id":"a","folder":"INBOX","subject":"one"}]}"""
+                }
+            }
+            val state = ContactsScreenState(core)
+            state.select(alice)
+            val first = launch { state.loadHistory() }
+            started.receive()
+            val refresh = launch { state.refreshHistory() }
+            started.receive()
+            refresh.cancelAndJoin()
+            state.refreshHistory()
+            assertEquals(listOf("a:INBOX:1"), state.threads.map { it.id })
+            first.cancelAndJoin()
         }
 }
 

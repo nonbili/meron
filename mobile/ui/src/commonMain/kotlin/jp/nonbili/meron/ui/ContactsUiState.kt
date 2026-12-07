@@ -31,6 +31,11 @@ import kotlinx.serialization.json.put
 
 internal fun contactAddressKey(addr: String): String = addr.trim().lowercase()
 
+private const val HISTORY_PAGE_SIZE = 50
+
+/** The most rows the core returns in one page of a contact's conversations. */
+private const val HISTORY_REFRESH_MAX = 200
+
 /** [ContactsScreenState.book] for the correspondents no address book holds. */
 internal const val OTHER_CONTACTS = ":other"
 
@@ -328,31 +333,59 @@ internal class ContactsScreenState(
         failedPin?.let { togglePin(it) }
     }
 
+    /** The app's guard for conversations being deleted or moved: reads of the
+     *  contact's history keep those off, as the mailbox does. */
+    var removalGuard: ThreadRemovalGuard? = null
+
     suspend fun loadHistory(more: Boolean = false) {
-        val contact = selected ?: return
         if (historyLoading) return
+        readHistory(more)
+    }
+
+    /** Reads the open contact's conversations again, as many as are shown,
+     *  once one opened from here may have been deleted, moved or changed.
+     *  Rows a removal under way holds back leave at once. A read under way,
+     *  even the first, is superseded, since it may predate the change. A
+     *  failed re-read keeps the list shown rather than offering a retry that
+     *  would page on from it. */
+    suspend fun refreshHistory() {
+        if (selected == null) return
+        removalGuard?.let { threads = it.filter(threads) }
+        historyGeneration++
+        readHistory(more = false, limit = threads.size.coerceIn(HISTORY_PAGE_SIZE, HISTORY_REFRESH_MAX), refresh = true)
+    }
+
+    private suspend fun readHistory(
+        more: Boolean,
+        limit: Int = HISTORY_PAGE_SIZE,
+        refresh: Boolean = false,
+    ) {
+        val contact = selected ?: return
         val generation = historyGeneration
         val before = if (more) cursor else ""
+        val read = removalGuard?.beginRead()
         historyLoading = true
         historyError = false
         try {
             val response =
                 invoke(
                     MobileCommand.ContactThreads,
-                    ContactThreadsParams(addr = contact.addr, beforeCursor = before.takeIf { it.isNotEmpty() }).toJson(),
+                    ContactThreadsParams(addr = contact.addr, beforeCursor = before.takeIf { it.isNotEmpty() }, limit = limit).toJson(),
                 )
             currentCoroutineContext().ensureActive()
             val page = parseContactThreadsPage(response)
             val next = page.nextCursor
             if (generation == historyGeneration) {
-                threads = (if (more) threads + page.threads else page.threads).distinctBy { it.id }
+                val rows = (if (more) threads + page.threads else page.threads).distinctBy { it.id }
+                threads = read?.filter(rows) ?: rows
                 cursor = next.takeUnless { it == before }.orEmpty()
                 historyLoaded = true
             }
         } catch (error: Exception) {
             if (error is CancellationException) throw error
-            if (generation == historyGeneration) historyError = true
+            if (generation == historyGeneration && !(refresh && historyLoaded)) historyError = true
         } finally {
+            read?.dispose()
             if (generation == historyGeneration) historyLoading = false
         }
     }

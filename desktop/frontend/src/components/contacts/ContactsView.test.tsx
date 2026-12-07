@@ -4,7 +4,7 @@ import { ContactsView } from './ContactsView'
 import { settleConfirm, ui$ } from '../../states/ui'
 import { contactNotes$, contacts$, openContact } from '../../states/contacts'
 import { AddressRow } from '../chat/AddressList'
-import { mail$ } from '../../states/mail'
+import { completeRemovedThread, mail$, suppressRemovedThread } from '../../states/mail'
 import { accounts$ } from '../../states/accounts'
 import { compose$ } from '../../states/composeState'
 import type { Account, Message, SystemCheck } from '../../types'
@@ -683,6 +683,160 @@ it('starts history over when returning to a previously paged contact', async () 
   expect(view.getByTitle('alice@example.com-first')).toBeTruthy()
   expect(view.queryByTitle('alice@example.com-second')).toBeNull()
   expect(view.queryByTitle('bob@example.com-first')).toBeNull()
+})
+
+it('drops a conversation deleted beside the panel and reads the history again once it is done', async () => {
+  let rows = ['first', 'deleted', 'last']
+  const calls: any[] = []
+  ;(window as any).go = {
+    main: {
+      App: {
+        Invoke: async (method: string, params: any) => {
+          if (method !== 'mail.contactThreads') return { contacts: [], prefs: {} }
+          calls.push(params)
+          return {
+            threads: rows.map(
+              (subject) =>
+                ({
+                  thread_id: subject,
+                  subject,
+                  from_addr: params.addr,
+                  folder_id: 'INBOX',
+                  account_id: 'acct',
+                  date: 1,
+                }) as Message,
+            ),
+            next_cursor: '',
+          }
+        },
+      },
+    },
+  }
+  openContact({ name: 'Alice', addr: 'alice@example.com' })
+  const view = render(<ContactsView />)
+  await settle()
+  expect(view.getByTitle('deleted')).toBeTruthy()
+
+  let unsuppress = () => {}
+  act(() => {
+    unsuppress = suppressRemovedThread('deleted')
+  })
+  expect(view.queryByTitle('deleted')).toBeNull()
+  // A read while the delete is under way still keeps it off.
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 400))
+  })
+  expect(view.queryByTitle('deleted')).toBeNull()
+
+  rows = ['first', 'last']
+  act(() => {
+    completeRemovedThread('deleted')
+    unsuppress()
+  })
+  const before = calls.length
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 400))
+  })
+  expect(calls.length).toBeGreaterThan(before)
+  expect(calls.at(-1)).toEqual({ addr: 'alice@example.com', before_cursor: '', limit: 50 })
+  expect(view.queryByTitle('deleted')).toBeNull()
+  expect(view.getByTitle('first')).toBeTruthy()
+  expect(view.getByTitle('last')).toBeTruthy()
+})
+
+it('keeps a pending removal off a first read and never re-reads for another contact', async () => {
+  const calls: any[] = []
+  ;(window as any).go = {
+    main: {
+      App: {
+        Invoke: async (method: string, params: any) => {
+          if (method !== 'mail.contactThreads') return { contacts: [], prefs: {} }
+          calls.push(params)
+          return {
+            threads: ['pending', 'kept'].map(
+              (name) =>
+                ({
+                  thread_id: `${params.addr}-${name}`,
+                  subject: `${params.addr}-${name}`,
+                  from_addr: params.addr,
+                  folder_id: 'INBOX',
+                  account_id: 'acct',
+                  date: 1,
+                }) as Message,
+            ),
+            next_cursor: '',
+          }
+        },
+      },
+    },
+  }
+  const unsuppress = suppressRemovedThread('alice@example.com-pending')
+  openContact({ name: 'Alice', addr: 'alice@example.com' })
+  const view = render(<ContactsView />)
+  await settle()
+  expect(view.queryByTitle('alice@example.com-pending')).toBeNull()
+  expect(view.getByTitle('alice@example.com-kept')).toBeTruthy()
+
+  act(() => unsuppress())
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 400))
+  })
+  expect(view.getByTitle('alice@example.com-pending')).toBeTruthy()
+
+  // The re-read is done; opening another contact reads that one just once.
+  const before = calls.length
+  act(() => openContact({ name: 'Bob', addr: 'bob@example.com' }))
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 400))
+  })
+  expect(calls.slice(before)).toEqual([{ addr: 'bob@example.com', before_cursor: '', limit: 50 }])
+  expect(view.getByTitle('bob@example.com-kept')).toBeTruthy()
+})
+
+it('loads more again after a re-read hands back a cursor asked for before', async () => {
+  const calls: any[] = []
+  ;(window as any).go = {
+    main: {
+      App: {
+        Invoke: async (method: string, params: any) => {
+          if (method !== 'mail.contactThreads') return { contacts: [], prefs: {} }
+          calls.push(params)
+          const name = params.before_cursor ? 'older' : 'newer'
+          return {
+            threads: [
+              {
+                thread_id: name,
+                subject: name,
+                from_addr: params.addr,
+                folder_id: 'INBOX',
+                account_id: 'acct',
+                date: 1,
+              } as Message,
+            ],
+            next_cursor: params.before_cursor ? '' : 'second',
+          }
+        },
+      },
+    },
+  }
+  openContact({ name: 'Alice', addr: 'alice@example.com' })
+  const view = render(<ContactsView />)
+  await settle()
+  fireEvent.click(view.getByRole('button', { name: 'Load more' }))
+  await settle()
+  expect(view.getByTitle('older')).toBeTruthy()
+
+  // A removal elsewhere re-reads the first page, which ends at the same cursor.
+  act(() => suppressRemovedThread('elsewhere')())
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 400))
+  })
+  expect(view.queryByTitle('older')).toBeNull()
+  const before = calls.length
+  fireEvent.click(view.getByRole('button', { name: 'Load more' }))
+  await settle()
+  expect(calls.slice(before)).toEqual([{ addr: 'alice@example.com', before_cursor: 'second', limit: 50 }])
+  expect(view.getByTitle('older')).toBeTruthy()
 })
 
 it('loads exact contact history without changing the mailbox navigation', async () => {
