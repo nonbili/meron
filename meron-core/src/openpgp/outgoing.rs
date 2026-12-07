@@ -245,11 +245,12 @@ pub fn add_header(raw: &[u8], name: &str, value: &str) -> Vec<u8> {
 }
 
 /// The encrypted payload: the built message itself, its Content-Type marked
-/// `protected-headers="v1"`, plus our Autocrypt header.
+/// `protected-headers="v1"`, plus our Autocrypt header. Autocrypt goes last:
+/// Mailvelope only reads decrypted text as MIME when it starts with a header
+/// such as `From:` or `Content-Type:`, and shows anything else as raw text.
 pub fn inner_payload(built: &[u8], autocrypt: &str) -> Result<Vec<u8>> {
     let (head, body) = split(built).context("built message has no header block")?;
     let mut out = String::new();
-    out.push_str(&format!("Autocrypt: {autocrypt}\r\n"));
     for field in fields(head) {
         if name_of(&field) == "content-type" {
             out.push_str(&field);
@@ -259,6 +260,7 @@ pub fn inner_payload(built: &[u8], autocrypt: &str) -> Result<Vec<u8>> {
             out.push_str("\r\n");
         }
     }
+    out.push_str(&format!("Autocrypt: {autocrypt}\r\n"));
     out.push_str("\r\n");
     let mut bytes = out.into_bytes();
     bytes.extend_from_slice(body);
@@ -536,6 +538,38 @@ mod tests {
             m.crypto.unwrap().trust(&ring, &m.from_addr),
             Trust::Verified
         );
+    }
+
+    /// Mailvelope reads decrypted text as MIME only when it starts with one of
+    /// these headers (`src/modules/mime.js`, `parseMessage`); anything else,
+    /// such as a leading `Autocrypt:`, is shown to the reader as raw text.
+    const MAILVELOPE_MIME_START: &[&str] = &[
+        "MIME-Version:",
+        "Content-Type:",
+        "Content-Class:",
+        "Content-Transfer-Encoding:",
+        "Content-ID:",
+        "Content-Description:",
+        "Content-Disposition:",
+        "Content-Language:",
+        "From:",
+        "Date:",
+    ];
+
+    #[test]
+    fn inner_payload_starts_with_a_header_mailvelope_reads_as_mime() {
+        let payload = inner_payload(&built(false), "addr=me@example.org; keydata=AAAA").unwrap();
+        let text = String::from_utf8(payload).unwrap();
+        let start = text.trim_start();
+        assert!(
+            MAILVELOPE_MIME_START.iter().any(|h| start.starts_with(h)),
+            "payload starts with {:?}",
+            start.lines().next()
+        );
+        // Autocrypt and protected headers stay in the inner header block.
+        let (head, _) = text.split_once("\r\n\r\n").unwrap();
+        assert!(head.contains("\r\nAutocrypt: addr=me@example.org; keydata=AAAA"));
+        assert!(head.contains("protected-headers=\"v1\""));
     }
 
     #[test]
