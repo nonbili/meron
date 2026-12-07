@@ -552,6 +552,7 @@
   "composer.toolbar.bulletList": "无序列表",
   "composer.toolbar.heading": "标题",
   "composer.toolbar.italic": "斜体",
+  "composer.link.text": "文本",
   "composer.link.url": "链接地址",
   "composer.link.remove": "移除链接",
   "composer.toolbar.link": "链接",

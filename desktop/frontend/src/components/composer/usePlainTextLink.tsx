@@ -7,9 +7,10 @@ const isPlainPasteChord = (event: React.KeyboardEvent) =>
   (event.ctrlKey || event.metaKey) && event.shiftKey && (event.key === 'v' || event.key === 'V')
 
 /**
- * Links in a plain-text body: the link shortcut (⌘/Ctrl+K) asks for an address
- * for the selection, and pasting an address onto selected text links it rather
- * than replacing it, `label (https://…)` either way (see plainTextLink).
+ * Links in a plain-text body: the link shortcut (⌘/Ctrl+K) asks for the text
+ * (the selection) and an address, and pasting an address onto selected text
+ * links it rather than replacing it, `label (https://…)` either way (see
+ * plainTextLink).
  * ⌘/Ctrl+Shift+V pastes the address as text, as before.
  *
  * Both handlers return whether they took the event, for the field's own
@@ -22,7 +23,7 @@ export function usePlainTextLink(fieldRef: RefObject<HTMLTextAreaElement | null>
   const [linking, setLinking] = useState<(Target & { container?: HTMLElement }) | null>(null)
   // The address given, applied once the dialog is gone and has handed the
   // focus back: the edit goes through the field as typing does.
-  const [pending, setPending] = useState<(Target & { url: string }) | null>(null)
+  const [pending, setPending] = useState<(Target & { url: string; label: string }) | null>(null)
   const plainPaste = useRef(false)
   const scopeRef = useRef(scope)
   scopeRef.current = scope
@@ -40,7 +41,7 @@ export function usePlainTextLink(fieldRef: RefObject<HTMLTextAreaElement | null>
     // The box moved on meanwhile (another conversation's reply, or edited
     // text): the selection no longer points at what was picked.
     if (field && pending.scope === scopeRef.current && field.value === pending.text)
-      linkFieldSelection(field, pending.url, pending)
+      linkFieldSelection(field, pending.url, pending, pending.label)
   }, [pending, fieldRef])
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>): boolean => {
@@ -81,9 +82,10 @@ export function usePlainTextLink(fieldRef: RefObject<HTMLTextAreaElement | null>
 
   const dialog = linking && linking.scope === scope && (
     <LinkUrlDialog
-      onSubmit={(url) => {
+      initialText={linking.text.slice(linking.from, linking.to)}
+      onSubmit={(url, label) => {
         close()
-        if (url) setPending({ ...linking, url: normalizeLinkUrl(url) })
+        if (url) setPending({ ...linking, url: normalizeLinkUrl(url), label })
       }}
       onClose={close}
       portalContainer={linking.container}

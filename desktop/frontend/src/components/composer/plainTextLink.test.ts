@@ -62,3 +62,20 @@ describe('linkFieldSelection', () => {
     field.remove()
   })
 })
+
+describe('linkFieldSelection with a label', () => {
+  it('keeps the spaces selected around the text it replaces, and URLs literal', () => {
+    const field = document.createElement('textarea')
+    document.body.append(field)
+    field.value = 'Read the docs first'
+    linkFieldSelection(field, 'https://example.com', { from: 5, to: 14 }, 'the guide')
+    expect(field.value).toBe('Read the guide (https://example.com) first')
+    field.value = 'Read the docs first'
+    linkFieldSelection(field, 'https://example.com', { from: 5, to: 14 }, '')
+    expect(field.value).toBe('Read https://example.com first')
+    field.value = 'See '
+    linkFieldSelection(field, 'https://example.com/$$', { from: 4, to: 4 }, '')
+    expect(field.value).toBe('See https://example.com/$$')
+    field.remove()
+  })
+})

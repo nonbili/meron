@@ -122,6 +122,10 @@ function sliceHasLink(content: Fragment, linkType: MarkType): boolean {
   return found
 }
 
+/** Meta on a link the Link dialog sets: its address is the one given there,
+ *  not one to keep in step with its text (urlLinkSync). */
+export const LINK_DIALOG_META = 'linkDialog'
+
 const URL_START = /^(?:https?:\/\/|www\.)/i
 
 function urlLinkSync(linkType: MarkType): Plugin {
@@ -132,6 +136,7 @@ function urlLinkSync(linkType: MarkType): Plugin {
       // Undo and redo bring back what was there; the app's own updates (a
       // signature switch) bring their own links.
       if (transactions.some((tr) => tr.getMeta('history$') || tr.getMeta('addToHistory') === false)) return
+      if (transactions.some((tr) => tr.getMeta(LINK_DIALOG_META))) return
       const transform = combineTransactionSteps(oldState.doc, [...transactions])
       const back = transform.mapping.invert()
       const tr = state.tr

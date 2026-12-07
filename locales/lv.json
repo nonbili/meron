@@ -552,6 +552,7 @@
   "composer.toolbar.bulletList": "Saraksts ar aizzīmēm",
   "composer.toolbar.heading": "Virsraksts",
   "composer.toolbar.italic": "Slīpraksts",
+  "composer.link.text": "Teksts",
   "composer.link.url": "Saites URL",
   "composer.link.remove": "Noņemt saiti",
   "composer.toolbar.link": "Saite",

@@ -544,6 +544,7 @@
   "composer.toolbar.bulletList": "Felsorolás",
   "composer.toolbar.heading": "Címsor",
   "composer.toolbar.italic": "Dőlt",
+  "composer.link.text": "Szöveg",
   "composer.link.url": "Hivatkozás webcíme",
   "composer.link.remove": "Hivatkozás eltávolítása",
   "composer.toolbar.link": "Hivatkozás",

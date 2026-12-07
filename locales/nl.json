@@ -552,6 +552,7 @@
   "composer.toolbar.bulletList": "Opsommingslijst",
   "composer.toolbar.heading": "Kop",
   "composer.toolbar.italic": "Cursief",
+  "composer.link.text": "Tekst",
   "composer.link.url": "Link-URL",
   "composer.link.remove": "Link verwijderen",
   "composer.toolbar.link": "Link",

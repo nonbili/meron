@@ -552,6 +552,7 @@
   "composer.toolbar.bulletList": "Aufzählungsliste",
   "composer.toolbar.heading": "Überschrift",
   "composer.toolbar.italic": "Kursiv",
+  "composer.link.text": "Text",
   "composer.link.url": "Link-URL",
   "composer.link.remove": "Link entfernen",
   "composer.toolbar.link": "Link",

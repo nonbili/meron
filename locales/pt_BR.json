@@ -552,6 +552,7 @@
   "composer.toolbar.bulletList": "Lista com marcadores",
   "composer.toolbar.heading": "Título",
   "composer.toolbar.italic": "Itálico",
+  "composer.link.text": "Texto",
   "composer.link.url": "URL do link",
   "composer.link.remove": "Remover link",
   "composer.toolbar.link": "Link",

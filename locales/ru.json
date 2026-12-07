@@ -552,6 +552,7 @@
   "composer.toolbar.bulletList": "Маркированный список",
   "composer.toolbar.heading": "Заголовок",
   "composer.toolbar.italic": "Курсив",
+  "composer.link.text": "Текст",
   "composer.link.url": "URL ссылки",
   "composer.link.remove": "Удалить ссылку",
   "composer.toolbar.link": "Ссылка",

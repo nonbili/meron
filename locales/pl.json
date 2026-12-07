@@ -552,6 +552,7 @@
   "composer.toolbar.bulletList": "Lista punktowana",
   "composer.toolbar.heading": "Nagłówek",
   "composer.toolbar.italic": "Kursywa",
+  "composer.link.text": "Tekst",
   "composer.link.url": "Adres URL linku",
   "composer.link.remove": "Usuń link",
   "composer.toolbar.link": "Połączyć",

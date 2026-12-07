@@ -544,6 +544,7 @@
   "composer.toolbar.bulletList": "Bullet list",
   "composer.toolbar.heading": "Heading",
   "composer.toolbar.italic": "Italic",
+  "composer.link.text": "Text",
   "composer.link.url": "Link URL",
   "composer.link.remove": "Remove link",
   "composer.toolbar.link": "Link",

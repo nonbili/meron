@@ -21,19 +21,20 @@ export function normalizeLinkUrl(url: string): string {
   return /^(?:[a-z][a-z0-9+-]*:|www\.)/i.test(url) ? url : `https://${url}`
 }
 
-/** The text a selection becomes when linked to `url`. Spaces selected around
- *  the label stay outside the brackets. */
+/** The text a selection becomes when linked to `url`, labelled with the
+ *  selection or the text given in its place. Spaces around the label stay
+ *  outside the brackets; a label that is the address itself, or none, leaves
+ *  just the address. */
 export function plainLinkText(selected: string, url: string): string {
   const label = selected.trim()
-  if (!label) return url
   const start = selected.indexOf(label)
-  return `${selected.slice(0, start)}${label} (${url})${selected.slice(start + label.length)}`
+  const linked = !label || label === url ? url : `${label} (${url})`
+  return selected.slice(0, start) + linked + selected.slice(start + label.length)
 }
 
 /** Replace `from..to` of a text field with `text`, as typing would: through
  *  the editing command where the webview has it, so undo takes it back and a
- *  controlled field hears of it from its input event. The caret ends after
- *  the address, ahead of any space that followed the label. */
+ *  controlled field hears of it from its input event. */
 export function replaceFieldText(field: HTMLTextAreaElement, from: number, to: number, text: string, caret: number) {
   field.focus()
   field.setSelectionRange(from, to)
@@ -47,19 +48,30 @@ export function replaceFieldText(field: HTMLTextAreaElement, from: number, to: n
   field.setSelectionRange(caret, caret)
 }
 
-/** Link the field's selection to `url`, or with nothing selected, write the
- *  address at the caret. */
-export function linkFieldSelection(field: HTMLTextAreaElement, url: string, selection = currentSelection(field)) {
+/** Link the field's selection to `url`, labelled `label` (the selection by
+ *  default), or with nothing selected, write the label and address at the
+ *  caret. The caret ends after the address, ahead of any space that followed
+ *  the label. */
+export function linkFieldSelection(
+  field: HTMLTextAreaElement,
+  url: string,
+  selection = currentSelection(field),
+  label?: string,
+) {
   const selected = field.value.slice(selection.from, selection.to)
-  let text = plainLinkText(selected, url)
-  // A bare address written against a word would run into it.
+  // A label given in place of the selection keeps the spaces selected around
+  // it, which part it from the words beyond.
+  const inner = selected.trim()
+  const start = selected.indexOf(inner)
+  let text =
+    selected.slice(0, start) + plainLinkText((label ?? inner).trim(), url) + selected.slice(start + inner.length)
+  // Written at the caret, it would run into the words around it.
   if (!selected.trim()) {
+    text = text.trim()
     if (/\S$/.test(field.value.slice(0, selection.from))) text = ` ${text}`
     if (/^\S/.test(field.value.slice(selection.to))) text = `${text} `
   }
-  const trailing = selected.length - selected.trimEnd().length
-  const caret = selection.from + (selected.trim() ? text.length - trailing : text.trimEnd().length)
-  replaceFieldText(field, selection.from, selection.to, text, caret)
+  replaceFieldText(field, selection.from, selection.to, text, selection.from + text.trimEnd().length)
 }
 
 export function currentSelection(field: HTMLTextAreaElement) {

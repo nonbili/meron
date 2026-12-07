@@ -98,3 +98,33 @@ it('closes the dialog when the box moves to another conversation', () => {
   view.rerender(<Body initial="" scope="thread-1" />)
   expect(screen.queryByRole('dialog')).toBeNull()
 })
+
+it('labels the link with the text given in the dialog', () => {
+  const field = renderBody('Read the docs first', 5, 13)
+  fireEvent.keyDown(field, { key: 'k', ...modifier })
+  const text = screen.getByRole('textbox', { name: 'Text' }) as HTMLInputElement
+  expect(text.value).toBe('the docs')
+  fireEvent.change(text, { target: { value: 'the guide' } })
+  const input = screen.getByRole('textbox', { name: 'Link URL' })
+  fireEvent.change(input, { target: { value: 'https://example.com' } })
+  fireEvent.submit(input.closest('form')!)
+  expect(field.value).toBe('Read the guide (https://example.com) first')
+  cleanup()
+  const caret = renderBody('Seethis', 3, 3)
+  fireEvent.keyDown(caret, { key: 'k', ...modifier })
+  fireEvent.change(screen.getByRole('textbox', { name: 'Text' }), { target: { value: 'docs' } })
+  const url = screen.getByRole('textbox', { name: 'Link URL' })
+  fireEvent.change(url, { target: { value: 'https://example.com' } })
+  fireEvent.submit(url.closest('form')!)
+  expect(caret.value).toBe('See docs (https://example.com) this')
+})
+
+it('offers no text field for a selection spanning lines, and keeps its line breaks', () => {
+  const field = renderBody('Read\nthe docs', 0, 13)
+  fireEvent.keyDown(field, { key: 'k', ...modifier })
+  expect(screen.queryByRole('textbox', { name: 'Text' })).toBeNull()
+  const input = screen.getByRole('textbox', { name: 'Link URL' })
+  fireEvent.change(input, { target: { value: 'https://example.com' } })
+  fireEvent.submit(input.closest('form')!)
+  expect(field.value).toBe('Read\nthe docs (https://example.com)')
+})

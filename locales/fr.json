@@ -552,6 +552,7 @@
   "composer.toolbar.bulletList": "Liste à puces",
   "composer.toolbar.heading": "Titre",
   "composer.toolbar.italic": "Italique",
+  "composer.link.text": "Texte",
   "composer.link.url": "URL du lien",
   "composer.link.remove": "Supprimer le lien",
   "composer.toolbar.link": "Lien",

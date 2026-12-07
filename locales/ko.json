@@ -552,6 +552,7 @@
   "composer.toolbar.bulletList": "글머리 기호 목록",
   "composer.toolbar.heading": "제목",
   "composer.toolbar.italic": "기울임꼴",
+  "composer.link.text": "텍스트",
   "composer.link.url": "링크 URL",
   "composer.link.remove": "링크 제거",
   "composer.toolbar.link": "링크",
