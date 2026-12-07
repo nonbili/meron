@@ -112,6 +112,7 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
     sql!(37, "0037_invite_uid_index"),
     rust!(38, m0038_device_sync),
     sql!(39, "0039_local_contacts"),
+    sql!(40, "0040_drop_proxy_password_capture"),
 ];
 
 /// The `user_version` [`run_migrations`] leaves behind.

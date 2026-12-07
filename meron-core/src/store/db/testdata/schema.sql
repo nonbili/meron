@@ -1,4 +1,4 @@
-PRAGMA user_version = 39;
+PRAGMA user_version = 40;
 
 -- table account_secrets
 CREATE TABLE account_secrets (
@@ -900,33 +900,6 @@ CREATE TRIGGER sync_accounts_prefs_update AFTER UPDATE OF id, engine, prefs ON a
                      OR CASE WHEN json_extract(CASE WHEN json_valid(OLD.prefs) THEN OLD.prefs END, '$.chat_wallpaper.kind') = 'preset' THEN json_extract(CASE WHEN json_valid(OLD.prefs) THEN OLD.prefs END, '$.chat_wallpaper.presetId') END IS NOT CASE WHEN json_extract(CASE WHEN json_valid(NEW.prefs) THEN NEW.prefs END, '$.chat_wallpaper.kind') = 'preset' THEN json_extract(CASE WHEN json_valid(NEW.prefs) THEN NEW.prefs END, '$.chat_wallpaper.presetId') END);
              END;
 
--- trigger sync_accounts_proxy_password_delete
-CREATE TRIGGER sync_accounts_proxy_password_delete AFTER DELETE ON accounts
-             WHEN (SELECT applying FROM sync_state) = 0 AND (((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.proxy.password')) = 'text' THEN json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.proxy.password') END, '') IS NOT NULL)) AND (OLD.engine IN ('mail', 'rss')))
-             BEGIN
-                 INSERT INTO sync_changes (source, row_key, deleted) VALUES ('accounts.proxy_password', OLD.id, 1);
-             END;
-
--- trigger sync_accounts_proxy_password_insert
-CREATE TRIGGER sync_accounts_proxy_password_insert AFTER INSERT ON accounts
-             WHEN (SELECT applying FROM sync_state) = 0 AND (((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.proxy.password')) = 'text' THEN json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.proxy.password') END, '') IS NOT NULL)) AND (NEW.engine IN ('mail', 'rss')))
-             BEGIN
-                 INSERT INTO sync_changes (source, row_key, deleted) VALUES ('accounts.proxy_password', NEW.id, 0);
-             END;
-
--- trigger sync_accounts_proxy_password_update
-CREATE TRIGGER sync_accounts_proxy_password_update AFTER UPDATE OF id, engine, config ON accounts
-             WHEN (SELECT applying FROM sync_state) = 0 AND (
-                 ((((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.proxy.password')) = 'text' THEN json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.proxy.password') END, '') IS NOT NULL)) AND (OLD.engine IN ('mail', 'rss'))) AND (NOT (((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.proxy.password')) = 'text' THEN json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.proxy.password') END, '') IS NOT NULL)) AND (NEW.engine IN ('mail', 'rss'))) OR OLD.id IS NOT NEW.id))
-                 OR ((((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.proxy.password')) = 'text' THEN json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.proxy.password') END, '') IS NOT NULL)) AND (NEW.engine IN ('mail', 'rss'))) AND (NOT (((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.proxy.password')) = 'text' THEN json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.proxy.password') END, '') IS NOT NULL)) AND (OLD.engine IN ('mail', 'rss'))) OR OLD.id IS NOT NEW.id OR NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.proxy.password')) = 'text' THEN json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.proxy.password') END, '') IS NOT NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.proxy.password')) = 'text' THEN json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.proxy.password') END, '')))
-             )
-             BEGIN
-                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'accounts.proxy_password', OLD.id, 1
-                 WHERE (((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.proxy.password')) = 'text' THEN json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.proxy.password') END, '') IS NOT NULL)) AND (OLD.engine IN ('mail', 'rss'))) AND (NOT (((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.proxy.password')) = 'text' THEN json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.proxy.password') END, '') IS NOT NULL)) AND (NEW.engine IN ('mail', 'rss'))) OR OLD.id IS NOT NEW.id);
-                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'accounts.proxy_password', NEW.id, 0
-                 WHERE (((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.proxy.password')) = 'text' THEN json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.proxy.password') END, '') IS NOT NULL)) AND (NEW.engine IN ('mail', 'rss'))) AND (NOT (((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.proxy.password')) = 'text' THEN json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.proxy.password') END, '') IS NOT NULL)) AND (OLD.engine IN ('mail', 'rss'))) OR OLD.id IS NOT NEW.id OR NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.proxy.password')) = 'text' THEN json_extract(CASE WHEN json_valid(OLD.config) THEN OLD.config END, '$.proxy.password') END, '') IS NOT NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.proxy.password')) = 'text' THEN json_extract(CASE WHEN json_valid(NEW.config) THEN NEW.config END, '$.proxy.password') END, ''));
-             END;
-
 -- trigger sync_accounts_update
 CREATE TRIGGER sync_accounts_update AFTER UPDATE OF id, engine, provider, email, display_name, sender_name, sort_order, config ON accounts
              WHEN (SELECT applying FROM sync_state) = 0 AND (
@@ -1366,33 +1339,6 @@ CREATE TRIGGER sync_settings_insert AFTER INSERT ON settings
              WHEN (SELECT applying FROM sync_state) = 0 AND (1)
              BEGIN
                  INSERT INTO sync_changes (source, row_key, deleted) VALUES ('settings', NEW.key, 0);
-             END;
-
--- trigger sync_settings_proxy_password_delete
-CREATE TRIGGER sync_settings_proxy_password_delete AFTER DELETE ON settings
-             WHEN (SELECT applying FROM sync_state) = 0 AND (((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(OLD.value) THEN OLD.value END, '$.password')) = 'text' THEN json_extract(CASE WHEN json_valid(OLD.value) THEN OLD.value END, '$.password') END, '') IS NOT NULL)) AND (OLD.key = 'proxy'))
-             BEGIN
-                 INSERT INTO sync_changes (source, row_key, deleted) VALUES ('settings.proxy_password', OLD.key, 1);
-             END;
-
--- trigger sync_settings_proxy_password_insert
-CREATE TRIGGER sync_settings_proxy_password_insert AFTER INSERT ON settings
-             WHEN (SELECT applying FROM sync_state) = 0 AND (((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(NEW.value) THEN NEW.value END, '$.password')) = 'text' THEN json_extract(CASE WHEN json_valid(NEW.value) THEN NEW.value END, '$.password') END, '') IS NOT NULL)) AND (NEW.key = 'proxy'))
-             BEGIN
-                 INSERT INTO sync_changes (source, row_key, deleted) VALUES ('settings.proxy_password', NEW.key, 0);
-             END;
-
--- trigger sync_settings_proxy_password_update
-CREATE TRIGGER sync_settings_proxy_password_update AFTER UPDATE OF key, value ON settings
-             WHEN (SELECT applying FROM sync_state) = 0 AND (
-                 ((((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(OLD.value) THEN OLD.value END, '$.password')) = 'text' THEN json_extract(CASE WHEN json_valid(OLD.value) THEN OLD.value END, '$.password') END, '') IS NOT NULL)) AND (OLD.key = 'proxy')) AND (NOT (((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(NEW.value) THEN NEW.value END, '$.password')) = 'text' THEN json_extract(CASE WHEN json_valid(NEW.value) THEN NEW.value END, '$.password') END, '') IS NOT NULL)) AND (NEW.key = 'proxy')) OR OLD.key IS NOT NEW.key))
-                 OR ((((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(NEW.value) THEN NEW.value END, '$.password')) = 'text' THEN json_extract(CASE WHEN json_valid(NEW.value) THEN NEW.value END, '$.password') END, '') IS NOT NULL)) AND (NEW.key = 'proxy')) AND (NOT (((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(OLD.value) THEN OLD.value END, '$.password')) = 'text' THEN json_extract(CASE WHEN json_valid(OLD.value) THEN OLD.value END, '$.password') END, '') IS NOT NULL)) AND (OLD.key = 'proxy')) OR OLD.key IS NOT NEW.key OR NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(OLD.value) THEN OLD.value END, '$.password')) = 'text' THEN json_extract(CASE WHEN json_valid(OLD.value) THEN OLD.value END, '$.password') END, '') IS NOT NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(NEW.value) THEN NEW.value END, '$.password')) = 'text' THEN json_extract(CASE WHEN json_valid(NEW.value) THEN NEW.value END, '$.password') END, '')))
-             )
-             BEGIN
-                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'settings.proxy_password', OLD.key, 1
-                 WHERE (((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(OLD.value) THEN OLD.value END, '$.password')) = 'text' THEN json_extract(CASE WHEN json_valid(OLD.value) THEN OLD.value END, '$.password') END, '') IS NOT NULL)) AND (OLD.key = 'proxy')) AND (NOT (((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(NEW.value) THEN NEW.value END, '$.password')) = 'text' THEN json_extract(CASE WHEN json_valid(NEW.value) THEN NEW.value END, '$.password') END, '') IS NOT NULL)) AND (NEW.key = 'proxy')) OR OLD.key IS NOT NEW.key);
-                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'settings.proxy_password', NEW.key, 0
-                 WHERE (((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(NEW.value) THEN NEW.value END, '$.password')) = 'text' THEN json_extract(CASE WHEN json_valid(NEW.value) THEN NEW.value END, '$.password') END, '') IS NOT NULL)) AND (NEW.key = 'proxy')) AND (NOT (((1) AND (NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(OLD.value) THEN OLD.value END, '$.password')) = 'text' THEN json_extract(CASE WHEN json_valid(OLD.value) THEN OLD.value END, '$.password') END, '') IS NOT NULL)) AND (OLD.key = 'proxy')) OR OLD.key IS NOT NEW.key OR NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(OLD.value) THEN OLD.value END, '$.password')) = 'text' THEN json_extract(CASE WHEN json_valid(OLD.value) THEN OLD.value END, '$.password') END, '') IS NOT NULLIF(CASE WHEN typeof(json_extract(CASE WHEN json_valid(NEW.value) THEN NEW.value END, '$.password')) = 'text' THEN json_extract(CASE WHEN json_valid(NEW.value) THEN NEW.value END, '$.password') END, ''));
              END;
 
 -- trigger sync_settings_update

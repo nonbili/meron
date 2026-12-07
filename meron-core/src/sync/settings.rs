@@ -27,7 +27,6 @@ const SYNCED_SETTINGS: &[&str] = &[
     "mobile.kanban.kanban_boards_v1",
     "openpgp_key_sources",
     "pinned_contacts",
-    "proxy",
     "quote_replies",
     "reminder_all_day_days",
     "reminder_lead_minutes",
@@ -109,6 +108,8 @@ const LOCAL_SETTINGS: &[&str] = &[
     "openpgp_refetch_encrypted_cached_without_openpgp",
     "openpgp_reparse_key_attachments",
     "openpgp_reparse_signer_mismatches",
+    // Network environments differ between devices.
+    "proxy",
     "send_shortcut",
     "session_account",
     "session_attachments_only",
@@ -271,7 +272,6 @@ fn shared(key: &str) -> bool {
             | "forwarding_device"
             | "openpgp_key_sources"
             | "pinned_contacts"
-            | "proxy"
             | "reminder_all_day_days"
             | "reminder_lead_minutes"
             | "remote_image_senders"

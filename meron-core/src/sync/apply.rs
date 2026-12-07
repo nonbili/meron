@@ -20,7 +20,6 @@ pub struct Applied {
     pub accounts: BTreeSet<String>,
     pub dav_accounts: BTreeSet<String>,
     pub carddav_accounts: BTreeSet<String>,
-    pub proxy: bool,
     pub feeds_refetched: BTreeSet<String>,
 }
 
@@ -43,15 +42,6 @@ fn json_column(conn: &Connection, table: &str, column: &str, id: &str) -> Result
         .unwrap_or_else(|| json!({})))
 }
 
-fn existing_setting(conn: &Connection, key: &str) -> Result<Option<Value>> {
-    let raw: Option<String> = conn
-        .query_row("SELECT value FROM settings WHERE key=?1", [key], |r| {
-            r.get(0)
-        })
-        .optional()?;
-    Ok(raw.map(|raw| serde_json::from_str(&raw)).transpose()?)
-}
-
 fn set_fields(old: &mut Value, new: &Value, fields: &[&str]) {
     if !old.is_object() {
         *old = json!({});
@@ -63,14 +53,6 @@ fn set_fields(old: &mut Value, new: &Value, fields: &[&str]) {
             old.insert(field.into(), value.clone());
         }
     }
-}
-
-fn update_proxy(new: &Value, old: &Value, account: bool) -> Value {
-    let mut proxy = project::proxy(new, account);
-    if let Some(password) = project::password(old) {
-        proxy["password"] = password;
-    }
-    proxy
 }
 
 fn sql_value(value: &Value, column: &str) -> Result<SqlValue> {
@@ -156,11 +138,8 @@ fn account(
     };
     let mut config = json_column(conn, "accounts", "config", &local)?;
     let incoming = project::account_config(&p["config"]);
-    let proxy = update_proxy(&incoming["proxy"], &config["proxy"], true);
+    // The proxy is outside CONFIG and stays as this device set it.
     set_fields(&mut config, &incoming, project::CONFIG);
-    if !proxy.as_object().unwrap().is_empty() {
-        config["proxy"] = proxy;
-    }
     p["config"] = config;
     upsert(conn, "accounts", "id", &local, project::ACCOUNT, &p)?;
     if created {
@@ -358,13 +337,7 @@ fn feed(conn: &Connection, record: &Record, ids: &Identities, changes: &mut Appl
     Ok(())
 }
 
-fn setting(
-    conn: &Connection,
-    record: &Record,
-    platform: Platform,
-    ids: &Identities,
-    changes: &mut Applied,
-) -> Result<()> {
+fn setting(conn: &Connection, record: &Record, platform: Platform, ids: &Identities) -> Result<()> {
     let Some(key) = settings::local_key(platform, &record.id) else {
         return Ok(());
     };
@@ -372,9 +345,6 @@ fn setting(
         conn.execute("DELETE FROM settings WHERE key=?1", [key])?;
     } else {
         let mut p = record.value().clone();
-        if key == "proxy" {
-            p = update_proxy(&p, &existing_setting(conn, key)?.unwrap_or_default(), false);
-        }
         if record.id == "kanban_boards" {
             project::translate_refs(Kind::Setting, &mut p, |id| ids.resolve(id));
         }
@@ -382,7 +352,6 @@ fn setting(
             .ok_or_else(|| anyhow::anyhow!("invalid sync setting value for {}", record.id))?;
         store::setting_set(conn, key, &p)?;
     }
-    changes.proxy |= key == "proxy";
     Ok(())
 }
 
@@ -561,10 +530,8 @@ fn secret_target(
             }
             local
         }
-        "proxy" => ids.local(&id),
         "dav" => ids.dav_local(&id, false),
         "carddav" => ids.dav_local(&id, true),
-        "global_proxy" => Some("proxy"),
         _ => None,
     };
     Ok(local.map(|local| (kind, local.into())))
@@ -630,14 +597,9 @@ impl PendingSecret {
         let Some((kind, local)) = secret_target(conn, record, &Identities::load(conn)?)? else {
             return Ok(None);
         };
-        let source = match kind.as_str() {
-            "proxy" => "accounts.proxy_password",
-            "global_proxy" => "settings.proxy_password",
-            _ => "account_secrets",
-        };
         let edited: bool = conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM sync_changes WHERE seq>?1 AND source=?2 AND row_key=?3)",
-            params![seen, source, local],
+            "SELECT EXISTS(SELECT 1 FROM sync_changes WHERE seq>?1 AND source='account_secrets' AND row_key=?2)",
+            params![seen, local],
             |r| r.get(0),
         )?;
         Ok((!edited).then_some((kind, local)))
@@ -706,9 +668,7 @@ pub(super) fn drain_secrets(
         let Some((kind, local)) = target else {
             continue;
         };
-        let keychain_write =
-            host.uses_keychain() && !matches!(kind.as_str(), "proxy" | "global_proxy");
-        let result = if keychain_write {
+        let result = if host.uses_keychain() {
             (|| {
                 let expected = match keychain.get(&local) {
                     Some(value) => value.clone(),
@@ -742,7 +702,7 @@ pub(super) fn drain_secrets(
                 if removal {
                     host.delete_secret(tx, &local)?;
                 } else {
-                    write_secret(tx, host, &kind, &local, password)?;
+                    write_secret(tx, host, &local, password)?;
                 }
                 pending.finish(tx)?;
                 Ok(true)
@@ -752,7 +712,6 @@ pub(super) fn drain_secrets(
             Ok(true) if !removal => {
                 changes.kinds.insert(Kind::AccountSecret);
                 match kind.as_str() {
-                    "global_proxy" => changes.proxy = true,
                     "dav" => {
                         changes.dav_accounts.insert(local);
                     }
@@ -776,52 +735,15 @@ pub(super) fn drain_secrets(
 fn write_secret(
     conn: &Connection,
     host: &dyn EngineHost,
-    kind: &str,
     local: &str,
     password: &str,
 ) -> Result<()> {
-    match kind {
-        "proxy" | "global_proxy" => {
-            let mut p = if kind == "proxy" {
-                json_column(conn, "accounts", "config", local)?
-            } else {
-                match existing_setting(conn, local)? {
-                    Some(setting) => setting,
-                    None if password.is_empty() => return Ok(()),
-                    None => json!({}),
-                }
-            };
-            let proxy = if kind == "proxy" {
-                &mut p["proxy"]
-            } else {
-                &mut p
-            };
-            if !proxy.is_object() {
-                *proxy = json!({});
-            }
-            if password.is_empty() {
-                proxy.as_object_mut().unwrap().remove("password");
-            } else {
-                proxy["password"] = json!(password);
-            }
-            if kind == "proxy" {
-                conn.execute(
-                    "UPDATE accounts SET config=?2 WHERE id=?1",
-                    (local, p.to_string()),
-                )?;
-            } else {
-                store::setting_set(conn, local, &p)?;
-            }
-        }
-        _ => {
-            let mut secret = host.load_sync_secret(conn, local)?;
-            secret.password = password.into();
-            if secret.is_empty() {
-                host.delete_secret(conn, local)?;
-            } else {
-                host.store_secret(conn, local, &secret)?;
-            }
-        }
+    let mut secret = host.load_sync_secret(conn, local)?;
+    secret.password = password.into();
+    if secret.is_empty() {
+        host.delete_secret(conn, local)?;
+    } else {
+        host.store_secret(conn, local, &secret)?;
     }
     Ok(())
 }
@@ -877,8 +799,7 @@ pub(super) fn materialize(
                 match kind.as_str() {
                     "dav" => changed.contains(&(DavAccount, id)),
                     "carddav" => changed.contains(&(CarddavAccount, id)),
-                    "mail" | "proxy" => changed.contains(&(Account, id)),
-                    "global_proxy" => changed.contains(&(Setting, "proxy".into())),
+                    "mail" => changed.contains(&(Account, id)),
                     _ => false,
                 }
             }
@@ -896,7 +817,7 @@ pub(super) fn materialize(
             DavCalendar | CarddavBook => {
                 collection(conn, record, &ids, record.kind == CarddavBook)?
             }
-            Setting => setting(conn, record, platform, &ids, &mut applied)?,
+            Setting => setting(conn, record, platform, &ids)?,
             Feed => feed(conn, record, &ids, &mut applied)?,
             TaskList | Task | Event => local_item(conn, record, &ids)?,
             Rule | RuleOrder => refresh_rules = true,
@@ -920,7 +841,6 @@ impl Applied {
         self.accounts.extend(other.accounts);
         self.dav_accounts.extend(other.dav_accounts);
         self.carddav_accounts.extend(other.carddav_accounts);
-        self.proxy |= other.proxy;
         self.feeds_refetched.extend(other.feeds_refetched);
     }
 }

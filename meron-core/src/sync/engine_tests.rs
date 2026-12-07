@@ -365,7 +365,7 @@ fn passwords_wait_for_the_filter_and_failed_post_commit_writes_retry_without_ech
     b.replica = Replica::new("phone", Platform::Mobile)?;
     b.sync(&mut log, 5)?;
     assert_eq!(b.value("SELECT json_extract(blob,'$.password') FROM account_secrets WHERE account_id='user@example.test'"), "fixture-password");
-    assert_eq!(b.value("SELECT json_extract(config,'$.proxy.password') FROM accounts WHERE id='user@example.test'"), "fixture-proxy");
+    assert_eq!(b.value("SELECT CAST(json_type(config,'$.proxy') IS NULL AS TEXT) FROM accounts WHERE id='user@example.test'"), "1");
     assert_eq!(
         b.value("SELECT CAST(count(*) AS TEXT) FROM pending_secret_writes"),
         "0"
@@ -378,9 +378,165 @@ fn passwords_wait_for_the_filter_and_failed_post_commit_writes_retry_without_ech
                 && !content.contains("fixture-refresh")
                 && !content.contains("fixture-oauth-password")
                 && !content.contains("fixture-client")
+                && !content.contains("fixture-proxy")
         );
     }
     b.assert_no_echo();
+    Ok(())
+}
+
+#[test]
+fn proxy_settings_stay_on_each_device() -> Result<()> {
+    let mut a = Device::new("desktop", Platform::Desktop)?;
+    let mut b = Device::new("phone", Platform::Mobile)?;
+    a.choices.passwords = true;
+    b.choices.passwords = true;
+    let mut log = MemoryStore::default();
+    let proxy = |device: &Device| {
+        device.value(
+            "SELECT COALESCE(json_extract(config,'$.proxy.mode'),'') FROM accounts WHERE email='user@example.test'",
+        )
+    };
+    let global = |device: &Device| {
+        device.value("SELECT COALESCE((SELECT json_extract(value,'$.host') FROM settings WHERE key='proxy'),'')")
+    };
+    a.db().execute_batch("
+        INSERT INTO accounts(id,email,config) VALUES('local','user@example.test',
+          '{\"host\":\"example.test\",\"proxy\":{\"mode\":\"socks5\",\"host\":\"proxy.example.test\",\"port\":1080,\"password\":\"fixture-proxy\"}}');
+        INSERT INTO account_secrets VALUES('local','{\"password\":\"fixture-password\"}');
+    ")?;
+    store::setting_set(
+        &a.db(),
+        "proxy",
+        &json!({"mode":"http","host":"desktop.example.test","port":3128,"password":"fixture-global"}),
+    )?;
+    a.sync(&mut log, 1)?;
+    b.sync(&mut log, 2)?;
+    assert_eq!(proxy(&b), "");
+    assert_eq!(global(&b), "");
+
+    // Each device chooses its own proxy, and later account edits keep it.
+    b.db().execute(
+        "UPDATE accounts SET config=json_set(config,'$.proxy',json('{\"mode\":\"direct\"}'))",
+        [],
+    )?;
+    store::setting_set(
+        &b.db(),
+        "proxy",
+        &json!({"mode":"socks5","host":"phone.example.test","port":1080}),
+    )?;
+    b.sync(&mut log, 3)?;
+    a.db()
+        .execute("UPDATE accounts SET display_name='Renamed'", [])?;
+    a.sync(&mut log, 4)?;
+    b.sync(&mut log, 5)?;
+    assert_eq!(b.value("SELECT display_name FROM accounts"), "Renamed");
+    assert_eq!(proxy(&a), "socks5");
+    assert_eq!(proxy(&b), "direct");
+    assert_eq!(global(&a), "desktop.example.test");
+    assert_eq!(global(&b), "phone.example.test");
+
+    // Records from a device that still syncs proxies are ignored.
+    let old = |kind, id: &str, account: Option<&str>, payload| Record {
+        kind,
+        id: id.into(),
+        account: account.map(Into::into),
+        hlc: Hlc {
+            wall_ms: 10,
+            counter: 0,
+            device_id: "old".into(),
+        },
+        deleted: false,
+        payload: Some(payload),
+    };
+    log::write(
+        &mut log,
+        "old",
+        0,
+        vec![
+            old(
+                Kind::Setting,
+                "proxy",
+                None,
+                json!({"mode":"http","host":"old.example.test","port":8080}),
+            ),
+            old(
+                Kind::AccountSecret,
+                &project::pair("proxy", "user@example.test"),
+                Some("user@example.test"),
+                json!("fixture-old"),
+            ),
+        ],
+    )?;
+    a.sync(&mut log, 6)?;
+    b.sync(&mut log, 7)?;
+    assert_eq!(global(&a), "desktop.example.test");
+    assert_eq!(global(&b), "phone.example.test");
+    assert_eq!(
+        a.value("SELECT json_extract(config,'$.proxy.password') FROM accounts"),
+        "fixture-proxy"
+    );
+
+    for path in log.list("devices/")? {
+        let content = String::from_utf8(log.get(&path)?.unwrap())?;
+        assert!(
+            !content.contains("desktop.example.test") && !content.contains("phone.example.test")
+        );
+        assert!(!content.contains("fixture-proxy") && !content.contains("fixture-global"));
+    }
+    a.assert_no_echo();
+    b.assert_no_echo();
+    Ok(())
+}
+
+#[test]
+fn a_proxy_edit_after_upgrading_does_not_republish_the_account() -> Result<()> {
+    let mut a = Device::new("desktop", Platform::Desktop)?;
+    let mut log = MemoryStore::default();
+    a.db().execute(
+        "INSERT INTO accounts(id,email,display_name) VALUES('local','user@example.test','Fixture')",
+        [],
+    )?;
+    a.sync(&mut log, 1)?;
+    // Recreate what an older version left behind: the account record and the
+    // projection digest both included the proxy.
+    {
+        let conn = a.db();
+        let raw: Vec<u8> = conn.query_row(
+            "SELECT payload FROM sync_records WHERE kind='account'",
+            [],
+            |r| r.get(0),
+        )?;
+        let mut payload: serde_json::Value = serde_json::from_slice(&raw)?;
+        payload["config"]["proxy"] = json!({"mode":"global"});
+        conn.execute(
+            "UPDATE sync_records SET payload=?1 WHERE kind='account'",
+            [serde_json::to_vec(&payload)?],
+        )?;
+        let key = "sync.checkpoint.desktop";
+        let raw: String =
+            conn.query_row("SELECT value FROM meta WHERE key=?1", [key], |r| r.get(0))?;
+        let mut checkpoint: serde_json::Value = serde_json::from_str(&raw)?;
+        for entry in checkpoint["projection"]["accounts"].as_array_mut().unwrap() {
+            entry["digest"] = json!([0]);
+        }
+        conn.execute(
+            "UPDATE meta SET value=?2 WHERE key=?1",
+            (key, checkpoint.to_string()),
+        )?;
+    }
+    a.replica = Replica::new("desktop", Platform::Desktop)?;
+    let before = a.value("SELECT CAST(wall_ms AS TEXT) FROM sync_records WHERE kind='account'");
+    a.db().execute(
+        "UPDATE accounts SET config=json_set(config,'$.proxy',json('{\"mode\":\"direct\"}'))",
+        [],
+    )?;
+    a.sync(&mut log, 2)?;
+    assert_eq!(
+        a.value("SELECT CAST(wall_ms AS TEXT) FROM sync_records WHERE kind='account'"),
+        before
+    );
+    a.assert_no_echo();
     Ok(())
 }
 

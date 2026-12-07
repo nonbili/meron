@@ -105,10 +105,6 @@ impl Engine {
                 }
                 self.clear_pool(id);
             }
-            if changed.proxy {
-                crate::proxy::load_global(&conn)?;
-                self.clear_all_pools();
-            }
             if changed.kinds.iter().any(|kind| {
                 matches!(
                     kind,
@@ -134,7 +130,7 @@ impl Engine {
                 cache.remove(id);
             }
         }
-        if !changed.accounts.is_empty() || changed.proxy {
+        if !changed.accounts.is_empty() {
             self.pause_signal.notify_waiters();
             self.resume_signal.notify_waiters();
         }

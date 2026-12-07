@@ -244,11 +244,10 @@ fn start_foreground() -> Result<Value, String> {
             let _ = engine.sync_applied.set(Arc::new(move |changes| {
                 let detail = json!(changes);
                 let accounts = changes.accounts.clone();
-                let proxy = changes.proxy;
                 let data_dir = applied_dir.clone();
                 runtime.spawn_blocking(move || {
-                    if proxy || !accounts.is_empty() {
-                        refresh_sync_watches(&data_dir, &accounts, proxy);
+                    if !accounts.is_empty() {
+                        refresh_sync_watches(&data_dir, &accounts);
                     }
                     emit_event("sync.applied", detail);
                 });
@@ -363,12 +362,12 @@ fn start_foreground_idle(data_dir: &str) {
 
 /// The core has refreshed credentials and pools. Existing IDLE connections
 /// must reconnect as well, including a host-owned watch on a changed account.
-fn refresh_sync_watches(data_dir: &str, changed: &std::collections::BTreeSet<String>, proxy: bool) {
+fn refresh_sync_watches(data_dir: &str, changed: &std::collections::BTreeSet<String>) {
     {
         let _ownership = WATCH_OWNERSHIP.lock().unwrap();
         let mut owned = ENGINE_OWNED_WATCHES.lock().unwrap();
         owned.retain(|(id, folder)| {
-            if proxy || changed.contains(id) {
+            if changed.contains(id) {
                 let _ = stop_mobile_idle_watch(id, folder);
                 false
             } else {
@@ -376,7 +375,7 @@ fn refresh_sync_watches(data_dir: &str, changed: &std::collections::BTreeSet<Str
             }
         });
         for (id, folder) in HOST_WATCHES.lock().unwrap().iter() {
-            if proxy || changed.contains(id) {
+            if changed.contains(id) {
                 let _ = stop_mobile_idle_watch(id, folder);
                 let _ = start_mobile_idle_watch(data_dir, id.clone(), folder.clone());
             }

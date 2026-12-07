@@ -93,7 +93,6 @@ export type SyncApplied = {
   accounts?: string[]
   dav_accounts?: string[]
   carddav_accounts?: string[]
-  proxy?: boolean
   feeds_refetched?: string[]
 }
 

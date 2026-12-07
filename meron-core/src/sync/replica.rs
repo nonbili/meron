@@ -119,8 +119,7 @@ impl Choices {
                         .map(|pair| pair.0.as_str())
                     {
                         Ok("dav" | "carddav") => self.dav_accounts,
-                        Ok("global_proxy") => self.settings,
-                        Ok("mail" | "proxy") => self.mail_accounts,
+                        Ok("mail") => self.mail_accounts,
                         _ => false,
                     }
             }
@@ -346,10 +345,16 @@ impl State {
             };
             state.projection = restore_projection(checkpoint.projection);
             state.sensitive = restore_projection(checkpoint.sensitive_projection);
+            // Drop sources that no longer sync, such as proxy passwords.
+            state
+                .sensitive
+                .retain(|source, _| SENSITIVE.contains(&source.as_str()));
             state.outbox = checkpoint
                 .outbox
                 .into_iter()
                 .chain(checkpoint.sensitive_outbox)
+                .filter(|r| !project::retired(r))
+                .map(|r| project::without_retired_fields(&r).unwrap_or(r))
                 .map(|r| (r.key(), r))
                 .collect();
             state.records = super::records::load(conn)?;
@@ -413,11 +418,12 @@ impl State {
         now: u64,
     ) -> Result<()> {
         let key = record.key();
-        if self
-            .records
-            .get(&key)
-            .is_some_and(|old| old.same_value(&record))
-        {
+        // A record received or sent before proxies became device-local
+        // differs only by the proxy, which is not an edit to publish.
+        if self.records.get(&key).is_some_and(|old| {
+            old.same_value(&record)
+                || project::without_retired_fields(old).is_some_and(|old| old.same_value(&record))
+        }) {
             return Ok(());
         }
         if record.kind.single_use_id()
@@ -494,12 +500,7 @@ pub(super) fn last_mark(conn: &Connection) -> Result<i64> {
     )?)
 }
 
-const SENSITIVE: &[&str] = &[
-    "account_secrets",
-    "accounts.proxy_password",
-    "settings.proxy_password",
-    "openpgp_own_keys",
-];
+const SENSITIVE: &[&str] = &["account_secrets", "openpgp_own_keys"];
 
 fn projection(sources: &project::Sources) -> Result<Projection> {
     sources
@@ -529,10 +530,6 @@ fn secret_mark(
         )
     };
     Ok(match mark.source.as_str() {
-        "settings.proxy_password" => Some(secret("global_proxy", "", None)),
-        "accounts.proxy_password" => ids
-            .natural(&mark.row)
-            .map(|id| secret("proxy", id, Some(id.into()))),
         "account_secrets" => {
             if let Some(id) = ids.natural(&mark.row) {
                 if store::load_account(conn, &mark.row)?.is_some_and(|c| c.auth_type == "password")
@@ -643,10 +640,14 @@ fn capture(
             if !first && let Some(previous) = state.projection.get(&source) {
                 let removed: Vec<_> = previous
                     .iter()
-                    .filter(|(key, _)| {
+                    .filter(|(key, old)| {
                         !projected
                             .get(&source)
                             .is_some_and(|new| new.contains_key(*key))
+                            // A setting that became device-local is not deleted
+                            // on the other devices.
+                            && !(old.kind == Kind::Setting
+                                && settings::local_key(platform, &old.id).is_none())
                     })
                     .map(|(_, old)| old.tombstone())
                     .collect();
@@ -674,7 +675,7 @@ fn capture(
         && (widen || !ordinary_dirty.is_empty() || consumed.len() != marks.len())
     {
         let ids = project::Identities::load(conn)?;
-        let local = project::sensitive(conn, host, keychain, choices, platform)?;
+        let local = project::sensitive(conn, host, keychain, choices)?;
         let mut changes = BTreeMap::new();
         for mark in marks
             .iter()
@@ -1319,13 +1320,7 @@ impl Replica {
             if queued || (!record.deleted && record.payload.is_none()) {
                 continue;
             }
-            let (target, _) = project::split(&record.id)?;
-            let source = match target.as_str() {
-                "proxy" => "accounts.proxy_password",
-                "global_proxy" => "settings.proxy_password",
-                _ => "account_secrets",
-            };
-            let projections = state.sensitive.entry(source.into()).or_default();
+            let projections = state.sensitive.entry("account_secrets".into()).or_default();
             if record.deleted {
                 projections.remove(&record.key());
             } else {
