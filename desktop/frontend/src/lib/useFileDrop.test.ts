@@ -56,6 +56,23 @@ describe('useFileDrop', () => {
     expect(element.hasAttribute('data-file-drop-target')).toBe(false)
   })
 
+  it('ignores native hover from a drag that started in the page', async () => {
+    const element = document.createElement('div')
+    const { result, rerender } = renderHook(({ enabled }) => useFileDrop(() => {}, { enabled }), {
+      initialProps: { enabled: false },
+    })
+    act(() => result.current.dropHandlers.ref(element))
+    rerender({ enabled: true })
+    window.dispatchEvent(new Event('dragstart'))
+    // WebKitGTK moves the mouse, with no button, as the drag starts.
+    window.dispatchEvent(new MouseEvent('mousemove', { buttons: 0 }))
+    await act(async () => {
+      element.classList.add('file-drop-target-active')
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(result.current.dragging).toBe(false)
+  })
+
   it('shows the drop state only for drags that carry files', () => {
     const { result } = renderHook(() => useFileDrop(() => {}))
     act(() => result.current.dropHandlers.onDragEnter(dragEvent(['text/plain'])))
@@ -495,12 +512,27 @@ describe('useFileDrop on Linux (WebKitGTK)', () => {
 
   it('takes file drags again once the mouse is free, though the drag never reported its end', () => {
     const { result } = renderHook(() => useFileDrop(() => {}))
-    act(() => {
-      window.dispatchEvent(new Event('dragstart'))
-      window.dispatchEvent(new MouseEvent('mousemove', { buttons: 0 }))
-      result.current.dropHandlers.onDragEnter(dragEvent(['text/uri-list']))
-    })
-    expect(result.current.dragging).toBe(true)
+    const now = jest.spyOn(Date, 'now').mockReturnValue(10_000)
+    try {
+      act(() => {
+        window.dispatchEvent(new Event('dragstart'))
+        // The move WebKitGTK makes as the drag starts: still the drag.
+        window.dispatchEvent(new MouseEvent('mousemove', { buttons: 0 }))
+        result.current.dropHandlers.onDragEnter(dragEvent(['text/uri-list']))
+      })
+      expect(result.current.dragging).toBe(false)
+      // Any later free move says it is over, however soon, and however many
+      // drag events came since.
+      now.mockReturnValue(10_100)
+      act(() => {
+        window.dispatchEvent(new Event('dragover'))
+        window.dispatchEvent(new MouseEvent('mousemove', { buttons: 0 }))
+        result.current.dropHandlers.onDragEnter(dragEvent(['text/uri-list']))
+      })
+      expect(result.current.dragging).toBe(true)
+    } finally {
+      now.mockRestore()
+    }
   })
 })
 

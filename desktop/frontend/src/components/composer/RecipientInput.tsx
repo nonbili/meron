@@ -534,8 +534,10 @@ function RecipientChip({
         onDragStart={onDragStart}
         onDragEnd={onDragEnd}
         onMouseDown={(event) => {
-          // Keep the focus in the input, where the keys for chips are read.
-          if (!(event.target as HTMLElement).closest('button')) event.preventDefault()
+          // Keep the focus in the input, where the keys for chips are read. Not
+          // for a chip that drags: WebKit (macOS, Linux) starts no drag from a
+          // press whose default was prevented. Its click (onPick) refocuses.
+          if (!draggable && !(event.target as HTMLElement).closest('button')) event.preventDefault()
         }}
         onClick={onPick}
         onDoubleClick={onEdit}
