@@ -75,6 +75,7 @@ updater works as well and always fetches the full image.
 - Encrypted local storage with credentials kept in the OS keyring
 - Optional local desktop MCP access for AI clients, with per-client account permissions
 - Themes and 20+ languages
+- A [web version](docs/web.md) for hosted webmail, in the works
 
 ## Architecture
 
