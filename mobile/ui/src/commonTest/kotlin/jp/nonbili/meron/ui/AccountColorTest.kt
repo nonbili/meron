@@ -16,9 +16,4 @@ class AccountColorTest {
     fun unsetOrMalformedColorsDrawNoBar() {
         listOf("", "red", "#12345", "#3b82fg", "#3b82f6ff").forEach { assertNull(accountColorOrNull(it), it) }
     }
-
-    @Test
-    fun everyOfferedColorParses() {
-        ACCOUNT_COLORS.forEach { (id, hex) -> assertEquals(true, accountColorOrNull(hex) != null, id) }
-    }
 }

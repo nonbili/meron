@@ -85,14 +85,16 @@ impl DavCalendar {
         self.enabled && self.supports("VEVENT")
     }
 
-    /// The colour its events are drawn in, as far as the server and the
-    /// user have said; empty leaves it to the apps.
-    pub fn shown_color(&self) -> &str {
-        if self.local_color.is_empty() {
+    /// The color its events are drawn in, as lowercase `#rrggbb`: the one
+    /// chosen here, else the server's, else a preset picked by its id.
+    pub fn shown_color(&self) -> String {
+        let own = if self.local_color.is_empty() {
             &self.color
         } else {
             &self.local_color
-        }
+        };
+        crate::app::normalize_hex_color(own)
+            .unwrap_or_else(|| crate::app::default_color(&self.id).to_string())
     }
 
     pub fn supports(&self, component: &str) -> bool {

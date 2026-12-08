@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { Ban, Check, Pipette } from 'lucide-react'
-import { COLOR_PRESETS, normalizeHexColor } from '../../lib/colorPresets'
+import { normalizeHexColor } from '../../lib/colorPresets'
 import { useTranslation } from '../../lib/i18n'
 import { clsx } from '../../lib/utils'
+import { useAppConstants } from '../../states/appConstants'
 
 const swatchClass =
   'relative flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full transition-transform hover:scale-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent'
@@ -33,8 +34,9 @@ export function ColorSwatchPicker({
   noneLabel?: string
 }) {
   const { t } = useTranslation()
+  const { colors } = useAppConstants()
   const current = normalizeHexColor(value)
-  const isPreset = COLOR_PRESETS.some((preset) => preset.hex === current)
+  const isPreset = colors.some((preset) => preset.hex === current)
   // The colour the system picker is on while it is open, before it commits.
   const [draft, setDraft] = useState<string | null>(null)
   const customColor = draft ?? (current && !isPreset ? current : null)
@@ -78,7 +80,7 @@ export function ColorSwatchPicker({
           <Ban size={16} />
         </button>
       )}
-      {COLOR_PRESETS.map(({ id, hex }) => {
+      {colors.map(({ id, hex }) => {
         const name = t(`colors.${id}`)
         const selected = current === hex && !draft
         return (
@@ -109,7 +111,7 @@ export function ColorSwatchPicker({
           role="radio"
           aria-checked={customSelected}
           aria-label={t('colors.custom')}
-          value={customColor ?? current ?? COLOR_PRESETS[0].hex}
+          value={customColor ?? current ?? colors[0]?.hex ?? '#000000'}
           onChange={(event) => {
             const color = normalizeHexColor(event.target.value)
             if (!color) return

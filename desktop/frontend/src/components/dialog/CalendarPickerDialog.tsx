@@ -2,7 +2,6 @@ import { useId, useState } from 'react'
 import { useValue } from '@legendapp/state/react'
 import { useTranslation } from '../../lib/i18n'
 import { caldav$, setCalendarEnabled, syncCalendarAccount } from '../../states/caldav'
-import { calendarColor } from '../../states/calendar'
 import { Button } from '../button/Button'
 import { Avatar } from '../avatar/Avatar'
 import { Checkbox } from '../field/Checkbox'
@@ -47,11 +46,7 @@ export function CalendarPickerDialog({ accountId, onClose }: { accountId: string
                 disabled={busy}
                 onChange={(event) => void setCalendarEnabled(calendar.id, event.target.checked)}
               />
-              <span
-                aria-hidden
-                className="size-3 shrink-0 rounded-full"
-                style={{ background: calendarColor(calendar) }}
-              />
+              <span aria-hidden className="size-3 shrink-0 rounded-full" style={{ background: calendar.color }} />
               <span className="min-w-0 break-words">
                 {calendar.name}
                 {calendar.read_only && <span className="text-secondary"> · {t('calendar.readOnly')}</span>}

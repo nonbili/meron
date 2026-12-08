@@ -12,7 +12,6 @@ import { clsx } from '../../lib/utils'
 import { copyText, openExternal } from '../../lib/native'
 import {
   calendar$,
-  calendarColor,
   calendarLabel,
   calendarOf,
   askOccurrenceScope,
@@ -384,7 +383,7 @@ export function EventEditorDialog({ editor }: { editor: EventEditor }) {
         picker's own options cannot carry one. */}
       <span
         className={clsx('h-2.5 w-2.5 shrink-0 rounded-full', !pickedCalendar && 'bg-accent')}
-        style={pickedCalendar ? { backgroundColor: calendarColor(pickedCalendar) } : undefined}
+        style={pickedCalendar ? { backgroundColor: pickedCalendar.color } : undefined}
         aria-hidden
       />
       <SelectInput

@@ -105,16 +105,11 @@ internal fun CalendarRouteContent(
         val shown = remember(calendarItems, hiddenCalendars) { visibleCalendarItems(calendarItems, hiddenCalendars) }
         val dayItems = shown.filter { occursOn(it, visibleDay, ::localMidnight) }
         val colors = MaterialTheme.colorScheme
-        val calendarColors = remember(syncedCalendars) { syncedCalendars.associate { it.id to calendarColor(it.id, it.color) } }
+        val calendarColors = remember(syncedCalendars) { syncedCalendars.associate { it.id to calendarColor(it.color) } }
 
         // Each item in its calendar's colour: tasks in their own, events on
-        // this device in the app's.
-        fun tintOf(item: CalendarItem) =
-            when {
-                item.source == "task" -> colors.tertiary
-                item.calendar.isNotBlank() -> calendarColors[item.calendar] ?: calendarColor(item.calendar, "")
-                else -> colors.primary
-            }
+        // this device (or of a calendar not listed yet) in the app's.
+        fun tintOf(item: CalendarItem) = if (item.source == "task") colors.tertiary else calendarColors[item.calendar] ?: colors.primary
 
         // Also covers a process restart straight onto the remembered route, and
         // a rebuilt state, which starts with no items.

@@ -65,6 +65,7 @@ pub fn ping_response() -> Value {
 pub fn dispatch_protocol_request(req: &Request) -> Result<Value, String> {
     match req.method.as_str() {
         "ping" => Ok(ping_response()),
+        "app.constants" => Ok(crate::app::constants().clone()),
         "account.list" => Ok(json!({ "accounts": [] })),
         "account.autodiscover" => autodiscover_mobile_account(&req.params),
         "oauth.authorizeUrl" => mobile_oauth_authorize_url(&req.params),

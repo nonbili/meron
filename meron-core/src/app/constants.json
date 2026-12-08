@@ -1,0 +1,19 @@
+{
+  "source_url": "https://github.com/nonbili/meron",
+  "donate": [
+    { "id": "githubSponsors", "url": "https://github.com/sponsors/rnons" },
+    { "id": "liberapay", "url": "https://liberapay.com/rnons" },
+    { "id": "paypal", "url": "https://paypal.me/nonbili" },
+    { "id": "stripe", "url": "https://donate.stripe.com/dRm8wP0PJ94K4F9a9P48003" }
+  ],
+  "colors": [
+    { "id": "red", "hex": "#ef4444" },
+    { "id": "orange", "hex": "#f97316" },
+    { "id": "amber", "hex": "#f59e0b" },
+    { "id": "green", "hex": "#22c55e" },
+    { "id": "teal", "hex": "#14b8a6" },
+    { "id": "blue", "hex": "#3b82f6" },
+    { "id": "violet", "hex": "#8b5cf6" },
+    { "id": "pink", "hex": "#ec4899" }
+  ]
+}

@@ -291,7 +291,7 @@ private fun ExportCalendarDialog(
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 CalendarChoice(tr("calendar.onThisDevice"), null, calendar == "") { calendar = "" }
                 calendars.forEach {
-                    CalendarChoice(bookLabel(it.name, it.accountName), calendarColor(it.id, it.color), calendar == it.id) { calendar = it.id }
+                    CalendarChoice(bookLabel(it.name, it.accountName), calendarColor(it.color), calendar == it.id) { calendar = it.id }
                 }
                 if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
@@ -355,7 +355,7 @@ private fun CalendarFilterDialog(
                         modifier = Modifier.padding(start = 8.dp, top = 12.dp, bottom = 4.dp),
                     )
                     group.forEach { calendar ->
-                        FilterRow(calendar.name, calendarColor(calendar.id, calendar.color), calendar.id !in hiddenCalendars) { toggle(calendar.id) }
+                        FilterRow(calendar.name, calendarColor(calendar.color), calendar.id !in hiddenCalendars) { toggle(calendar.id) }
                     }
                 }
             }

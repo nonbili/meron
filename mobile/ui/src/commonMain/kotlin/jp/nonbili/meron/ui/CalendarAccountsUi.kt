@@ -587,7 +587,7 @@ internal fun CalendarsTasksPage(
 
             is CalendarDialog.Color -> {
                 CalendarColorDialog(
-                    color = calendarColorHex(open.calendar.id, open.calendar.color),
+                    color = open.calendar.color,
                     onDismiss = { dialog = null },
                     onPick = { color ->
                         dialog = null
@@ -747,7 +747,7 @@ private fun CalendarAccountCard(
                             .size(14.dp)
                             .alpha(if (calendar.enabled) 1f else 0.4f)
                             .clip(CircleShape)
-                            .background(calendarColor(calendar.id, calendar.color)),
+                            .background(calendarColor(calendar.color)),
                     )
                 }
                 Text(
@@ -1393,7 +1393,14 @@ private fun NewCalendarDialog(
 ) {
     val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf("") }
-    var color by remember { mutableStateOf(ACCOUNT_COLORS[5].second) }
+    // Blue until another color is picked.
+    val blue =
+        LocalAppConstants.current.colors
+            .firstOrNull { it.id == "blue" }
+            ?.hex
+            .orEmpty()
+    var picked by remember { mutableStateOf<String?>(null) }
+    val color = picked ?: blue
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     val failed = tr("settings.calendars.createFailed")
@@ -1408,7 +1415,7 @@ private fun NewCalendarDialog(
                     label = { Text(tr("settings.calendars.calendarName")) },
                     singleLine = true,
                 )
-                ColorSwatches(selected = color, onPick = { color = it })
+                ColorSwatches(selected = color, onPick = { picked = it })
                 if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
         },
@@ -1452,11 +1459,12 @@ private fun ColorSwatches(
     onPick: (String) -> Unit,
 ) {
     val current = selected.trim().lowercase()
+    val presets = LocalAppConstants.current.colors
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        ACCOUNT_COLORS.forEach { (id, hex) ->
+        presets.forEach { (id, hex) ->
             ColorSwatch(label = tr("colors.$id"), fill = accountColorOrNull(hex), selected = current == hex, onClick = { onPick(hex) })
         }
-        val custom = accountColorOrNull(current).takeIf { ACCOUNT_COLORS.none { it.second == current } }
+        val custom = accountColorOrNull(current).takeIf { presets.none { it.hex == current } }
         if (custom != null) ColorSwatch(label = tr("colors.custom"), fill = custom, selected = true, onClick = {})
     }
 }

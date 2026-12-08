@@ -31,23 +31,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
-/**
- * Account colours offered in account settings, the same presets desktop offers
- * (lib/colorPresets.ts). Desktop can also pick any other `#rrggbb` through the
- * system colour picker; such a colour shows here as its own selected swatch.
- */
-internal val ACCOUNT_COLORS: List<Pair<String, String>> =
-    listOf(
-        "red" to "#ef4444",
-        "orange" to "#f97316",
-        "amber" to "#f59e0b",
-        "green" to "#22c55e",
-        "teal" to "#14b8a6",
-        "blue" to "#3b82f6",
-        "violet" to "#8b5cf6",
-        "pink" to "#ec4899",
-    )
-
 /** Parse an account's `#rrggbb` colour; null when unset or malformed. */
 internal fun accountColorOrNull(hex: String): Color? {
     val digits = hex.trim().removePrefix("#")
@@ -64,6 +47,10 @@ internal fun SettingsAccountColorRow(
     onSelect: (String) -> Unit,
 ) {
     val current = color.trim().lowercase()
+    // The presets every app offers, from the core. Desktop can also pick any
+    // other `#rrggbb` through the system color picker; such a color shows
+    // here as its own selected swatch.
+    val presets = LocalAppConstants.current.colors
     ListItem(
         headlineContent = { SettingsHeadline(title = tr("settings.account.color"), hint = tr("settings.account.colorHint")) },
         supportingContent = {
@@ -79,7 +66,7 @@ internal fun SettingsAccountColorRow(
                     selected = current.isEmpty(),
                     onClick = { if (current.isNotEmpty()) onSelect("") },
                 )
-                ACCOUNT_COLORS.forEach { (id, hex) ->
+                presets.forEach { (id, hex) ->
                     ColorSwatch(
                         label = tr("colors.$id"),
                         fill = accountColorOrNull(hex),
@@ -88,7 +75,7 @@ internal fun SettingsAccountColorRow(
                     )
                 }
                 // A colour picked on desktop outside the presets.
-                val custom = accountColorOrNull(current).takeIf { ACCOUNT_COLORS.none { it.second == current } }
+                val custom = accountColorOrNull(current).takeIf { presets.none { it.hex == current } }
                 if (custom != null) {
                     ColorSwatch(label = tr("colors.custom"), fill = custom, selected = true, onClick = {})
                 }

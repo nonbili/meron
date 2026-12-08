@@ -287,6 +287,7 @@ private fun MeronMobileScreenContent(
         androidx.compose.runtime.CompositionLocalProvider(
             LocalCryptoState provides state,
             LocalShowMessageSource provides ::showMessageSource,
+            LocalAppConstants provides appConstants,
             LocalOpenContact provides { contact: ContactSuggestion ->
                 contactToOpen = contact
                 flushQuickReplyAutosave()

@@ -468,6 +468,8 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 		return a.setNativeLabels(payload)
 	case "changelog.fetch":
 		return a.changelogFetch()
+	case "app.constants":
+		return a.appConstants()
 	case "search.parse", "search.build":
 		return a.searchQuery(command, payload)
 	case "update.status":

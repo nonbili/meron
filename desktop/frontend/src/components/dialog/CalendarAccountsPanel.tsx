@@ -27,7 +27,7 @@ import {
   type CalendarAccount,
 } from '../../states/caldav'
 import { useValue } from '@legendapp/state/react'
-import { calendarColor } from '../../states/calendar'
+import { useAppConstants } from '../../states/appConstants'
 import { showToast, ui$ } from '../../states/ui'
 import { Button } from '../button/Button'
 import { IconButton } from '../button/IconButton'
@@ -35,7 +35,6 @@ import { clsx } from '../../lib/utils'
 import { Avatar } from '../avatar/Avatar'
 import { SelectInput, TextInput } from '../field/Field'
 import { ColorSwatchPicker } from '../field/ColorSwatchPicker'
-import { COLOR_PRESETS } from '../../lib/colorPresets'
 import { SettingRow, SettingsGroup, Switch } from './AccountSettingsRows'
 import { CalendarPickerDialog } from './CalendarPickerDialog'
 import { CalendarColorEditor } from '../calendar/CalendarColorEditor'
@@ -674,7 +673,7 @@ function CalendarRow({ calendar, manageCollection }: { calendar: CalendarAccount
   const { t } = useTranslation()
   const [editing, setEditing] = useState(false)
   return (
-    <CalendarColorEditor calendarId={calendar.id} color={calendarColor(calendar)} dimmed={!calendar.enabled}>
+    <CalendarColorEditor calendarId={calendar.id} color={calendar.color} dimmed={!calendar.enabled}>
       {(dot) => (
         <>
           <div className="flex min-h-9 items-center gap-2 rounded-lg px-1.5 hover:bg-hover">
@@ -759,7 +758,10 @@ function NewCalendar({ accountId }: { accountId: string }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
-  const [color, setColor] = useState<string>(COLOR_PRESETS[5].hex)
+  const { colors } = useAppConstants()
+  const [picked, setColor] = useState<string | null>(null)
+  // Blue until another color is picked.
+  const color = picked ?? colors.find((preset) => preset.id === 'blue')?.hex ?? ''
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   if (!open) {
@@ -774,6 +776,7 @@ function NewCalendar({ accountId }: { accountId: string }) {
   const close = () => {
     setOpen(false)
     setName('')
+    setColor(null)
     setError('')
   }
   return (
