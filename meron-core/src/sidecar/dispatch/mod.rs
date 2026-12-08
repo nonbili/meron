@@ -41,7 +41,6 @@ pub(crate) async fn dispatch(
         "mcp.delete" => meron_core::mcp_mail::delete(engine, p.clone()).await,
         "mcp.organize" => meron_core::mcp_mail::organize(engine, p.clone()).await,
         "ping" => Ok(ping_response()),
-        "app.constants" => Ok(meron_core::app::constants().clone()),
         "eml.read" => {
             let path = crate::sidecar::params::req_str(p, "path")?;
             let session = crate::sidecar::params::req_str(p, "session")?;

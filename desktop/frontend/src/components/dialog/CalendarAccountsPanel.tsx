@@ -27,7 +27,7 @@ import {
   type CalendarAccount,
 } from '../../states/caldav'
 import { useValue } from '@legendapp/state/react'
-import { useAppConstants } from '../../states/appConstants'
+import { APP_CONSTANTS } from '../../lib/appConstants'
 import { showToast, ui$ } from '../../states/ui'
 import { Button } from '../button/Button'
 import { IconButton } from '../button/IconButton'
@@ -753,15 +753,15 @@ function CalendarEditor({ calendar, onDone }: { calendar: CalendarAccountCalenda
   )
 }
 
+/** The color a new calendar starts with. */
+const BLUE = APP_CONSTANTS.colors.find((preset) => preset.id === 'blue')?.hex ?? APP_CONSTANTS.colors[0].hex
+
 /** Make a calendar on the account's server. */
 function NewCalendar({ accountId }: { accountId: string }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
-  const { colors } = useAppConstants()
-  const [picked, setColor] = useState<string | null>(null)
-  // Blue until another color is picked.
-  const color = picked ?? colors.find((preset) => preset.id === 'blue')?.hex ?? ''
+  const [color, setColor] = useState(BLUE)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   if (!open) {
@@ -776,7 +776,7 @@ function NewCalendar({ accountId }: { accountId: string }) {
   const close = () => {
     setOpen(false)
     setName('')
-    setColor(null)
+    setColor(BLUE)
     setError('')
   }
   return (

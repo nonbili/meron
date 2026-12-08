@@ -7,14 +7,13 @@ import { openExternal } from '../../lib/native'
 import { Button } from '../button/Button'
 import { IconButton } from '../button/IconButton'
 import { UpdateSection } from './UpdateSection'
-import { useAppConstants } from '../../states/appConstants'
+import { APP_CONSTANTS } from '../../lib/appConstants'
 import logo from '../../assets/logo.png'
 import wailsConfig from '../../../../wails.json'
 
 export function AboutDialog() {
   const { t } = useTranslation()
   const open = useValue(ui$.aboutOpen)
-  const { source_url, donate } = useAppConstants()
 
   const onClose = () => ui$.aboutOpen.set(false)
 
@@ -47,8 +46,7 @@ export function AboutDialog() {
             variant="secondary"
             size="sm"
             rightIcon={ExternalLink}
-            disabled={!source_url}
-            onClick={() => openExternal(source_url)}
+            onClick={() => openExternal(APP_CONSTANTS.source_url)}
           >
             {t('about.sourceCode')}
           </Button>
@@ -73,7 +71,7 @@ export function AboutDialog() {
             <span>{t('about.supportDevelopment')}</span>
           </div>
           <div className="mt-3 grid grid-cols-2 gap-2">
-            {donate.map((link) => (
+            {APP_CONSTANTS.donate.map((link) => (
               <Button
                 key={link.url}
                 variant="secondary"

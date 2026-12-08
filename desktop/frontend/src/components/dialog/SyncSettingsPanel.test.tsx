@@ -15,9 +15,6 @@ import type { Account } from '../../types'
 import { AccountPanel } from './AccountPanel'
 import { RuleActions } from './RuleActions'
 import { SyncSettingsPanel } from './SyncSettingsPanel'
-import { seedAppConstants } from '../../states/appConstantsTestFixture'
-
-seedAppConstants()
 
 const mailAccount = (id: string, extra: Partial<Account> = {}): Account =>
   ({

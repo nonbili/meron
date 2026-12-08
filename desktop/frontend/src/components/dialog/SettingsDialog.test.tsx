@@ -5,9 +5,6 @@ import type { Account } from '../../types'
 import { ui$, openSettingsAt } from '../../states/ui'
 import { settings$ } from '../../states/settings'
 import { AccountPanel, SettingsDialog } from './SettingsDialog'
-import { seedAppConstants } from '../../states/appConstantsTestFixture'
-
-seedAppConstants()
 
 const account = (avatar_url: string): Account =>
   ({

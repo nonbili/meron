@@ -1,9 +1,6 @@
 import { afterEach, expect, it, mock } from 'bun:test'
 import { cleanup, fireEvent, render } from '@testing-library/react'
 import { ColorSwatchPicker } from './ColorSwatchPicker'
-import { seedAppConstants } from '../../states/appConstantsTestFixture'
-
-seedAppConstants()
 
 afterEach(cleanup)
 

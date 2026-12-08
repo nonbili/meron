@@ -6,9 +6,6 @@ import { caldav$, setCalendarTasksEnabled, type CalendarAccount } from '../../st
 import { settleConfirm, ui$ } from '../../states/ui'
 import type { Account, SystemCheck } from '../../types'
 import { CalendarAccountsPanel } from './CalendarAccountsPanel'
-import { seedAppConstants } from '../../states/appConstantsTestFixture'
-
-seedAppConstants()
 
 const mailbox: Account = {
   id: 'custom',
