@@ -1,0 +1,5 @@
+- App text size setting that scales the whole UI
+- Show original with headers and authentication results, and save as .eml
+- Local address book with vCard import/export, and autocomplete from all mail, people you've written to, or address books only
+- Thai language support and Hungarian translation updates
+- Per-device proxy settings, and fixes for Mailvelope encryption, recipient names with commas, and contact conversations after delete or move
