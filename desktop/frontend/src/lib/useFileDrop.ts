@@ -12,6 +12,11 @@ type FilesHandler = (files: AttachableFile[], drop: FileDropInfo) => void
 // A drag that starts inside the page (a link or an image in a message) is never
 // a file drop. Cards and columns use pointer events, not HTML drag and drop.
 let internalDrag = false
+// When the internal drag started, while WebKitGTK's buttonless move that comes
+// with the start is still to be passed over (see trackInternalDrags); null once
+// passed.
+let internalDragStartedAt: number | null = null
+const DRAG_START_MOVE_MS = 500
 const internalDragTargets = new WeakSet<Window | Document>()
 
 // What the drop areas (useFileDrop) need to hear from the documents watched
@@ -51,17 +56,29 @@ export function trackInternalDrags(target: Window | Document, frame?: Element | 
   if (internalDragTargets.has(target)) return
   internalDragTargets.add(target)
   const ended = () => (internalDrag = false)
-  target.addEventListener('dragstart', () => (internalDrag = true), true)
+  target.addEventListener(
+    'dragstart',
+    () => {
+      internalDrag = true
+      internalDragStartedAt = Date.now()
+    },
+    true,
+  )
   target.addEventListener('dragend', ended, true)
   // `dragend` is lost when the dragged element is removed mid-drag, and a drag
   // that leaves the window may report nothing more. A mouse that moves or is
   // pressed with no button held from before says no drag is under way: the
   // mark is cleared, and drop areas put their overlays away.
   target.addEventListener('mousedown', ended, true)
+  // But WebKitGTK moves the mouse once, with no button, just as a drag starts:
+  // that one move is part of the drag. Any later one still ends it.
   target.addEventListener(
     'mousemove',
     (event) => {
       if ((event as MouseEvent).buttons !== 0) return
+      const startedAt = internalDragStartedAt
+      internalDragStartedAt = null
+      if (internalDrag && startedAt !== null && Date.now() - startedAt < DRAG_START_MOVE_MS) return
       internalDrag = false
       if (!fileDragSeen) return
       fileDragSeen = false
@@ -190,6 +207,7 @@ function outsideElement(element: HTMLElement | null, target: EventTarget | null)
 
 export function resetFileDropStateForTests(options: { fileAddressDrops?: boolean } = {}) {
   internalDrag = false
+  internalDragStartedAt = null
   fileDragSeen = false
   acceptedDrag = null
   fileAddressDrops = options.fileAddressDrops ?? false
@@ -281,8 +299,10 @@ export function useFileDrop(
     element.setAttribute('data-file-drop-target', '')
     // GTK intercepts DOM drag-enter/over/leave. Wails mirrors native hover
     // onto the target's class list; feed that into the same overlay state.
+    // GTK4's motion controller reports every drag, also one that started in
+    // the page (a recipient chip, a link): that one holds no files.
     const syncNativeHover = () => {
-      const active = element.classList.contains('file-drop-target-active')
+      const active = element.classList.contains('file-drop-target-active') && !internalDrag
       setDragging(active)
       if (active) {
         fileDragSeen = true

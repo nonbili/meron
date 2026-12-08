@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'bun:test'
 import {
+  chordBindable,
   chordFromEvent,
   DEFAULT_SHORTCUTS,
   formatShortcut,
@@ -8,6 +9,7 @@ import {
   isMac,
   isThreadListDeleteKey,
   isShortcutCustomized,
+  matchComposerShortcut,
   matchShortcut,
   sanitizeShortcutOverrides,
   SHORTCUT_GROUPS,
@@ -284,5 +286,35 @@ describe('SHORTCUT_GROUPS', () => {
     // would do nothing.
     const expected = SHORTCUT_IDS.filter((id) => !(isMac && id === 'app.quit'))
     expect([...listed].sort()).toEqual([...expected].sort())
+  })
+})
+
+describe('writing shortcuts', () => {
+  afterEach(() => setShortcutOverrides({}))
+
+  it('takes ⌘/Ctrl+K for a link while writing and leaves it to the palette everywhere else', () => {
+    expect(matchComposerShortcut(keydown('k', modKey))).toBe('compose.link')
+    expect(matchShortcut(keydown('k', modKey))).toBe('palette.open')
+    expect(shortcutConflict('compose.link', DEFAULT_SHORTCUTS['compose.link'])).toBeNull()
+    expect(shortcutConflict('palette.open', DEFAULT_SHORTCUTS['palette.open'])).toBeNull()
+    expect(formatShortcut('compose.link')).toEqual([modLabel, 'K'])
+  })
+
+  it('never matches a typed character or a chord with the other command key', () => {
+    expect(matchComposerShortcut(keydown('k'))).toBeNull()
+    expect(matchComposerShortcut(keydown('k', { ...modKey, ...otherModKey }))).toBeNull()
+    expect(matchComposerShortcut(keydown('k', { ...modKey, isComposing: true }))).toBeNull()
+  })
+
+  it('follows a rebinding, and refuses or drops one without ⌘/Ctrl', () => {
+    setShortcutOverrides({ 'compose.link': { mod: true, shift: true, key: 'l' } })
+    expect(matchComposerShortcut(keydown('k', modKey))).toBeNull()
+    expect(matchComposerShortcut(keydown('L', { ...modKey, shiftKey: true }))).toBe('compose.link')
+    expect(chordBindable('compose.link', { key: 'l' })).toBe(false)
+    expect(chordBindable('compose.link', { alt: true, key: '2' })).toBe(false)
+    expect(chordBindable('compose.link', { mod: true, alt: true, key: 'l' })).toBe(true)
+    expect(chordBindable('compose.link', { mod: true, key: 'Enter' })).toBe(false)
+    expect(chordBindable('thread.next', { key: 'l' })).toBe(true)
+    expect(sanitizeShortcutOverrides({ 'compose.link': { key: 'l' } })).toEqual({})
   })
 })

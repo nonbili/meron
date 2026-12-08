@@ -1,6 +1,6 @@
 //! Project only user-owned fields out of the application tables.
 use anyhow::Result;
-use rusqlite::{Connection, OptionalExtension, types::ValueRef};
+use rusqlite::{Connection, types::ValueRef};
 use serde_json::{Map, Value, json};
 
 use crate::{engine::EngineHost, store};
@@ -27,7 +27,6 @@ pub(super) const CONFIG: &[&str] = &[
     "oauth_client_id",
     "oauth_token_url",
     "oauth_scope",
-    "proxy",
 ];
 pub(super) const PREFS: &[&str] = &[
     "load_remote_images",
@@ -335,20 +334,33 @@ pub(super) fn translate_refs(kind: Kind, value: &mut Value, lookup: impl Fn(&str
     }
 }
 
-pub(super) fn proxy(value: &Value, account: bool) -> Value {
-    let fields: &[&str] = if account {
-        &["mode", "host", "port", "username"]
-    } else {
-        &["mode", "host", "port", "username", "type"]
-    };
-    object_fields(value, fields)
+/// Whether a record carries something only older versions sync: the proxy
+/// setting and proxy passwords now stay on each device.
+pub(super) fn retired(record: &Record) -> bool {
+    match record.kind {
+        Kind::Setting => record.id == crate::proxy::SETTING_KEY,
+        Kind::AccountSecret => split(&record.id)
+            .is_ok_and(|(kind, _)| matches!(kind.as_str(), "proxy" | "global_proxy")),
+        _ => false,
+    }
 }
 
-pub(super) fn password(value: &Value) -> Option<Value> {
-    value["password"]
-        .as_str()
-        .filter(|p| !p.is_empty())
-        .map(|p| json!(p))
+/// An account record as this version projects it: older versions also put
+/// the device's proxy into the config.
+pub(super) fn without_retired_fields(record: &Record) -> Option<Record> {
+    let config = record.payload.as_ref()?.get("config")?.as_object()?;
+    if record.kind != Kind::Account || !config.contains_key("proxy") {
+        return None;
+    }
+    let mut record = record.clone();
+    if let Some(config) = record
+        .payload
+        .as_mut()
+        .and_then(|p| p["config"].as_object_mut())
+    {
+        config.remove("proxy");
+    }
+    Some(record)
 }
 
 pub(super) fn account_config(value: &Value) -> Value {
@@ -381,11 +393,6 @@ pub(super) fn account_config(value: &Value) -> Value {
             json!(pin.to_ascii_lowercase())
         };
     }
-    let mut proxy_config = proxy(&config["proxy"], true);
-    if proxy_config["mode"].is_null() {
-        proxy_config["mode"] = json!("global");
-    }
-    config["proxy"] = proxy_config;
     config
 }
 
@@ -545,9 +552,6 @@ pub(super) fn ordinary(conn: &Connection, platform: Platform) -> Result<Sources>
         let Some((key, mut p)) = settings::encode(platform, &key, p["value"].clone()) else {
             continue;
         };
-        if key == "proxy" {
-            p = proxy(&p, false);
-        }
         if key == "kanban_boards" {
             translate_refs(Setting, &mut p, |local| ids.reference(local));
         }
@@ -676,7 +680,6 @@ pub(super) fn sensitive(
     host: &dyn EngineHost,
     keychain: &KeychainSecrets,
     choices: &Choices,
-    platform: Platform,
 ) -> Result<Sources> {
     let ids = Identities::load(conn)?;
     let mut out = Sources::new();
@@ -698,43 +701,6 @@ pub(super) fn sensitive(
                     pair(target.kind, &target.natural),
                     (target.kind == "mail").then_some(target.natural),
                     json!(secret.password),
-                );
-            }
-        }
-        for (local, p) in rows(conn, "accounts", "id", &["config"], "engine='mail'")? {
-            let Some(natural) = ids.natural(&local) else {
-                continue;
-            };
-            if !choices.mail_accounts || !choices.scope.includes(natural) {
-                continue;
-            }
-            if let Some(p) = password(&p["config"]["proxy"]) {
-                add(
-                    &mut out,
-                    "accounts.proxy_password",
-                    Kind::AccountSecret,
-                    pair("proxy", natural),
-                    Some(natural.into()),
-                    p,
-                );
-            }
-        }
-        if choices.settings && settings::local_key(platform, "proxy").is_some() {
-            let value: Option<String> = conn
-                .query_row("SELECT value FROM settings WHERE key='proxy'", [], |r| {
-                    r.get(0)
-                })
-                .optional()?;
-            if let Some(raw) = value
-                && let Some(p) = password(&serde_json::from_str(&raw)?)
-            {
-                add(
-                    &mut out,
-                    "settings.proxy_password",
-                    Kind::AccountSecret,
-                    pair("global_proxy", ""),
-                    None,
-                    p,
                 );
             }
         }

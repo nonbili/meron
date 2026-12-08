@@ -1064,6 +1064,18 @@ html:not(.native-scrollbars) [data-thread-list]::-webkit-scrollbar-thumb:hover {
     @apply w-full rounded-3xl border border-border bg-chats text-primary shadow-2xl outline-none;
   }
 
+  /* Floating controls over the content, as Liquid Glass: a mostly solid body
+     with what passes under it blurred and saturated into it. Lifted like the
+     composer (shadow-float), without a rim: a highlight and a shade along the
+     edges bevel the pill into a raised button. Opaque where the system asks
+     for less transparency or more contrast. */
+  .glass-pill {
+    background-color: color-mix(in srgb, var(--me-bg-chats) 85%, transparent);
+    /* The blur melts what still shows: any less and words smudge behind the
+       icons. */
+    backdrop-filter: blur(12px) saturate(180%);
+  }
+
   .menu-surface {
     @apply rounded-xl border border-border bg-chats p-1 text-primary shadow-2xl;
   }
@@ -1293,4 +1305,24 @@ html:not(.native-scrollbars) [data-thread-list]::-webkit-scrollbar-thumb:hover {
 /* While a pane is dragged wider or narrower (lib/paneResize). */
 .pane-resizing iframe {
   pointer-events: none;
+}
+
+/* Unlayered, so they win over the glass and the bands' utilities. */
+@media (prefers-reduced-transparency: reduce) {
+  .glass-pill {
+    background-color: var(--me-bg-chats);
+    backdrop-filter: none;
+  }
+
+  .frosted-band {
+    background-color: color-mix(in srgb, var(--me-bg-chat) 92%, transparent);
+  }
+}
+
+@media (prefers-contrast: more) {
+  .glass-pill {
+    border-color: var(--me-border);
+    background-color: var(--me-bg-chats);
+    backdrop-filter: none;
+  }
 }

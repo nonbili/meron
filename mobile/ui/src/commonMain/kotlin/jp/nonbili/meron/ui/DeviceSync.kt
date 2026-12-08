@@ -89,7 +89,6 @@ internal data class DeviceSyncInvite(
 internal data class DeviceSyncApplied(
     val kinds: Set<String> = emptySet(),
     val accounts: Set<String> = emptySet(),
-    val proxy: Boolean = false,
     @SerialName("feeds_refetched") val feedsRefetched: Set<String> = emptySet(),
 )
 

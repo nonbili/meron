@@ -142,7 +142,7 @@ fn configuration_and_its_removal_are_captured() {
 }
 
 #[test]
-fn settings_rules_tasks_events_and_proxy_password_edits_are_captured() {
+fn settings_rules_tasks_and_events_are_captured_but_proxy_passwords_are_not() {
     let mut conn = db();
     store::setting_set(&conn, "tasks_enabled", &json!(true)).unwrap();
     store::setting_set(&conn, "theme_id", &json!("dark")).unwrap();
@@ -182,10 +182,8 @@ fn settings_rules_tasks_events_and_proxy_password_edits_are_captured() {
         &[
             ("settings", "tasks_enabled", false),
             ("settings", "theme_id", true),
-            ("settings.proxy_password", "proxy", false),
             ("accounts", "mail", false),
             ("accounts.prefs", "mail", false),
-            ("accounts.proxy_password", "mail", false),
         ],
     );
     store::setting_set(

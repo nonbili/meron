@@ -169,7 +169,7 @@ describe('Composer', () => {
         getData: (type: string) => (type === 'text/plain' ? url : ''),
       },
     })
-    fireEvent.click(view.getByTitle('Link'))
+    fireEvent.click(view.getByTitle(/^Link\b/))
 
     const input = view.getByRole('textbox', { name: 'Link URL' }) as HTMLInputElement
     expect(input.value).toBe(url)
@@ -187,7 +187,7 @@ describe('Composer', () => {
     })
     const toolbar = render(<ComposerToolbar editor={editor} />)
     const url = 'https://example.com/video'
-    fireEvent.click(toolbar.getByTitle('Link'))
+    fireEvent.click(toolbar.getByTitle(/^Link\b/))
     fireEvent.change(toolbar.getByRole('textbox', { name: 'Link URL' }), { target: { value: url } })
     fireEvent.click(toolbar.getByRole('button', { name: 'Save' }))
 
@@ -213,7 +213,7 @@ describe('Composer', () => {
     })
     const toolbar = render(<ComposerToolbar editor={editor} />)
     const save = (url: string) => {
-      fireEvent.click(toolbar.getByTitle('Link'))
+      fireEvent.click(toolbar.getByTitle(/^Link\b/))
       fireEvent.change(toolbar.getByRole('textbox', { name: 'Link URL' }), { target: { value: url } })
       fireEvent.click(toolbar.getByRole('button', { name: 'Save' }))
     }
@@ -236,7 +236,7 @@ describe('Composer', () => {
       editor.chain().setTextSelection(2).toggleBold().run()
     })
     const toolbar = render(<ComposerToolbar editor={editor} />)
-    fireEvent.click(toolbar.getByTitle('Link'))
+    fireEvent.click(toolbar.getByTitle(/^Link\b/))
     fireEvent.change(toolbar.getByRole('textbox', { name: 'Link URL' }), {
       target: { value: 'https://example.com/x' },
     })

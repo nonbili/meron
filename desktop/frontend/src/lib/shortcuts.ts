@@ -45,7 +45,22 @@ export type ShortcutId =
   | 'reply.focus'
   | 'reply.all'
   | 'app.quit'
+  | 'compose.link'
   | RailShortcutId
+
+/** Shortcuts that act only inside a message body being written. They live in a
+ * scope of their own: the global table never matches them, and a chord can be
+ * both one of these and a global shortcut (⌘/Ctrl+K adds a link while writing
+ * and opens the command palette everywhere else). The body's own key handler
+ * matches them, with matchComposerShortcut, and keeps the keystroke from the
+ * global one. */
+export const COMPOSER_SHORTCUT_IDS = ['compose.link'] as const
+
+export type ComposerShortcutId = (typeof COMPOSER_SHORTCUT_IDS)[number]
+
+export function isComposerShortcut(id: ShortcutId): id is ComposerShortcutId {
+  return (COMPOSER_SHORTCUT_IDS as readonly ShortcutId[]).includes(id)
+}
 
 /** True for a single-key keystroke (no ⌘/Ctrl/Alt). The shortcuts these fire
  * only run when the user isn't typing and no modal is open — so they don't
@@ -130,9 +145,13 @@ export const DEFAULT_SHORTCUTS: Record<ShortcutId, Chord> = {
   'reply.focus': { key: 'r' },
   // A for Reply all, as in Gmail: the full editor, addressed to everyone.
   'reply.all': { key: 'a' },
+  // While writing, as in Slack and Gmail. Elsewhere ⌘/Ctrl+K stays the palette.
+  'compose.link': { mod: true, key: 'k' },
 }
 
 export const SHORTCUT_IDS = Object.keys(DEFAULT_SHORTCUTS) as ShortcutId[]
+
+const GLOBAL_SHORTCUT_IDS = SHORTCUT_IDS.filter((id) => !isComposerShortcut(id))
 
 // Live overrides. states/settings owns the persisted copy and pushes it here on
 // hydrate and on every edit; keeping the mirror local means this module stays
@@ -181,10 +200,11 @@ export function chordFromEvent(event: KeyboardEvent): Chord | null {
   return chord
 }
 
-/** The shortcut already using this chord, if any — so a rebind can warn first. */
+/** The shortcut already using this chord, if any — so a rebind can warn first.
+ * Only shortcuts of the same scope (global, or while writing) can conflict. */
 export function shortcutConflict(id: ShortcutId, chord: Chord): ShortcutId | null {
   for (const other of SHORTCUT_IDS) {
-    if (other === id) continue
+    if (other === id || isComposerShortcut(other) !== isComposerShortcut(id)) continue
     if (chordEquals(shortcutChord(other), chord)) return other
   }
   return null
@@ -207,6 +227,7 @@ export function sanitizeShortcutOverrides(raw: unknown): ShortcutOverrides | nul
     if (chord.mod === true) next.mod = true
     if (chord.shift === true) next.shift = true
     if (chord.alt === true) next.alt = true
+    if (!chordBindable(id as ShortcutId, next)) continue
     // A rebinding that matches the default is redundant; drop it so the row
     // doesn't read as customized.
     if (chordEquals(next, DEFAULT_SHORTCUTS[id as ShortcutId])) continue
@@ -250,6 +271,7 @@ export const SHORTCUT_LABELS: Record<ShortcutId, string> = {
   'thread.details': 'Toggle details sidebar',
   'thread.viewMode': 'Toggle HTML / plain text',
   'app.quit': 'Quit Meron',
+  'compose.link': 'Add / edit link',
 }
 
 export const isMac = isMacPlatform(navigator.userAgent, navigator.platform ?? '')
@@ -288,6 +310,7 @@ export const SHORTCUT_GROUPS: { title: string; ids: ShortcutId[] }[] = [
       'search.global',
     ],
   },
+  { title: 'Writing', ids: [...COMPOSER_SHORTCUT_IDS] },
   { title: 'View', ids: ['view.toggle', 'tab.close'] },
   // Every rail slot gets a row, so all nine are visible and rebindable.
   { title: 'Side navigation', ids: [...RAIL_SHORTCUT_IDS] },
@@ -300,12 +323,35 @@ export function matchShortcut(event: KeyboardEvent): ShortcutId | null {
   const otherMod = isMac ? event.ctrlKey : event.metaKey
   if (otherMod) return null
 
-  return shortcutForChord({
+  return shortcutForChord(eventChord(event))
+}
+
+function eventChord(event: KeyboardEvent): Chord {
+  return {
     key: event.key,
     mod: isMac ? event.metaKey : event.ctrlKey,
     shift: event.shiftKey,
     alt: event.altKey,
-  })
+  }
+}
+
+/** Whether a chord can be bound to a shortcut: one used while writing needs
+ * ⌘/Ctrl, so it can never take a typed character (Option types them on a Mac),
+ * and keeps off the send chord. */
+export function chordBindable(id: ShortcutId, chord: Chord): boolean {
+  if (!isComposerShortcut(id)) return true
+  // ⌘/Ctrl+Enter sends (or may, by the send setting) from the same body.
+  return !!chord.mod && chord.key !== 'Enter'
+}
+
+/** The writing shortcut a keydown in a message body matches, if any. Only
+ * chords with ⌘/Ctrl count (see chordBindable), and not while an IME is
+ * composing. */
+export function matchComposerShortcut(event: KeyboardEvent): ComposerShortcutId | null {
+  if (event.isComposing || (isMac ? event.ctrlKey : event.metaKey)) return null
+  const chord = eventChord(event)
+  if (!chord.mod) return null
+  return COMPOSER_SHORTCUT_IDS.find((id) => chordEquals(shortcutChord(id), chord)) ?? null
 }
 
 /** Same lookup for a chord reconstructed by hand — e.g. a keystroke forwarded
@@ -313,11 +359,11 @@ export function matchShortcut(event: KeyboardEvent): ShortcutId | null {
 export function shortcutForChord(chord: Chord): ShortcutId | null {
   // User rebindings first, so a newly added default can't take over a chord the
   // user already claimed for another shortcut.
-  for (const id of SHORTCUT_IDS) {
+  for (const id of GLOBAL_SHORTCUT_IDS) {
     const override = overrides[id]
     if (override && chordEquals(override, chord)) return id
   }
-  for (const id of SHORTCUT_IDS) {
+  for (const id of GLOBAL_SHORTCUT_IDS) {
     if (!overrides[id] && chordEquals(DEFAULT_SHORTCUTS[id], chord)) return id
   }
   for (const [id, alias] of SHORTCUT_ALIASES) {
@@ -357,6 +403,11 @@ export function isArrowKey(key: string): boolean {
 
 /** The effective action occupying this binding, if a user override shadows it. */
 export function shortcutBindingConflict(id: ShortcutId): ShortcutId | null {
+  if (isComposerShortcut(id)) {
+    const chord = shortcutChord(id)
+    const winner = COMPOSER_SHORTCUT_IDS.find((other) => chordEquals(shortcutChord(other), chord))
+    return winner && winner !== id ? winner : null
+  }
   const winner = shortcutForChord(shortcutChord(id))
   return winner && winner !== id ? winner : null
 }

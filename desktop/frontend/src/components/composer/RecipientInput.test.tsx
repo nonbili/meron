@@ -261,3 +261,20 @@ it('replaces every chip picked with what is typed', () => {
   expect(view.getByTestId('value').textContent).toBe('z')
   expect(input.value).toBe('z')
 })
+
+it('leaves the press on a draggable chip alone, as WebKit starts no drag from a prevented one', () => {
+  const drag = { source: 'c', field: 'to', onMove: () => {} }
+  const view = render(<RecipientInput value="a@x.com, " onChange={() => {}} accountId="a" chips drag={drag} />)
+  const input = view.getByRole('textbox') as HTMLInputElement
+  const chip = view.getByTitle('a@x.com')
+  expect(chip.getAttribute('draggable')).toBe('true')
+  // fireEvent returns false once the default is prevented.
+  expect(fireEvent.mouseDown(chip)).toBe(true)
+  fireEvent.click(chip)
+  expect(view.container.ownerDocument.activeElement).toBe(input)
+})
+
+it('keeps the focus in the input on a press on a chip that does not drag', () => {
+  const view = render(<ChipField initial="a@x.com, " />)
+  expect(fireEvent.mouseDown(view.getByTitle('a@x.com'))).toBe(false)
+})

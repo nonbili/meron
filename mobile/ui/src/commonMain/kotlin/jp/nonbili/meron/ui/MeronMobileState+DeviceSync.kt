@@ -8,7 +8,6 @@ internal suspend fun MeronMobileState.applyDeviceSync(applied: DeviceSyncApplied
     deviceSync.applyLock.withLock {
         deviceSync.takeApplied(applied)
         val kinds = applied.kinds
-        if ("setting" in kinds || applied.proxy) loadAppProxy()
         if ("setting" in kinds) {
             syncedSettingsRevision++
             loadAppSignature()

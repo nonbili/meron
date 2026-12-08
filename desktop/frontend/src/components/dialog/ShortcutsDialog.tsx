@@ -5,6 +5,7 @@ import { useTranslation } from '../../lib/i18n'
 import { Dialog } from './Dialog'
 import { ui$ } from '../../states/ui'
 import {
+  chordBindable,
   chordFromEvent,
   formatShortcut,
   formatShortcutAliases,
@@ -48,7 +49,9 @@ export function ShortcutsDialog() {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') return
       const chord = chordFromEvent(event)
-      if (!chord) return
+      // A chord without ⌘/Ctrl can't be a writing shortcut; it passes, and the
+      // row keeps listening.
+      if (!chord || !chordBindable(recording, chord)) return
       event.preventDefault()
       event.stopPropagation()
       const taken = shortcutConflict(recording, chord)

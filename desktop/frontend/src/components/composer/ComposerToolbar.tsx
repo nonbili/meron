@@ -9,13 +9,17 @@ import {
   Quote,
   Link2,
 } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Editor } from '@tiptap/react'
+import { useValue } from '@legendapp/state/react'
 import { useTranslation } from '../../lib/i18n'
+import { formatShortcut, isMac } from '../../lib/shortcuts'
+import { settings$ } from '../../states/settings'
 import { MenuSurface } from '../menu/MenuSurface'
 import { useDismissOnOutside } from '../menu/useDismissOnOutside'
 import { MarkdownIcon } from '../icons/Icons'
 import { LinkDialog, linkAtCaret } from './LinkDialog'
+import { linkDialogOpeners } from './composerLink'
 
 // Shortcuts the editor turns into formatting as you type (StarterKit's input
 // rules). Syntax, not words, so it needs no translation.
@@ -90,6 +94,20 @@ export function ComposerToolbar({ editor, trailing }: { editor: Editor; trailing
   const [editingLink, setEditingLink] = useState(false)
   const toolbarRef = useRef<HTMLDivElement>(null)
 
+  // The link shortcut (⌘/Ctrl+K) in the body opens the dialog, as the button
+  // does (ComposerLink's keydown handler).
+  useEffect(() => {
+    const open = () => setEditingLink(true)
+    linkDialogOpeners.set(editor, open)
+    return () => {
+      if (linkDialogOpeners.get(editor) === open) linkDialogOpeners.delete(editor)
+    }
+  }, [editor])
+
+  // Subscribed so the hint follows a rebinding; formatShortcut reads a mirror.
+  useValue(settings$.shortcutOverrides)
+  const linkShortcut = formatShortcut('compose.link').join(isMac ? '' : '+')
+
   return (
     <>
       {editingLink && (
@@ -163,7 +181,7 @@ export function ComposerToolbar({ editor, trailing }: { editor: Editor; trailing
         <ToolbarButton
           active={!!linkAtCaret(editor)}
           onClick={() => setEditingLink(true)}
-          title={t('composer.toolbar.link')}
+          title={linkShortcut ? `${t('composer.toolbar.link')} (${linkShortcut})` : t('composer.toolbar.link')}
         >
           <Link2 size={15} />
         </ToolbarButton>
