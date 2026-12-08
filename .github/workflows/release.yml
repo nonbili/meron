@@ -27,8 +27,10 @@ jobs:
             artifact: meron-windows-amd64
             tags: 'embed_sidecar'
           # macOS ships the sidecar inside the bundle instead (see "package
-          # macOS dmg"), so the bundle's signature covers it.
-          - os: macos-15-intel
+          # macOS dmg"), so the bundle's signature covers it. The amd64 build
+          # cross-compiles on Apple Silicon: the Intel runners took 2-3x as
+          # long to compile, and both Rust and cgo target x86_64 via -arch.
+          - os: macos-15
             platform: darwin/amd64
             target: x86_64-apple-darwin
             artifact: meron-darwin-amd64
@@ -72,9 +74,12 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
+      # Both macOS builds run on macos-15, and the default key only tells
+      # them apart by host triple, so key on the target too.
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: meron-core
+          key: ${{ matrix.target }}
 
       - name: install linux deps
         if: startsWith(matrix.os, 'ubuntu')
@@ -209,6 +214,14 @@ jobs:
           # every release, asking once per stored secret.
           cp desktop/build/sidecar/meron-core "$APP_PATH/Contents/MacOS/meron-core"
 
+          # The amd64 build is cross-compiled; make sure nothing in it fell
+          # back to the runner's own arch.
+          want=$([ "${{ matrix.platform }}" = darwin/amd64 ] && echo x86_64 || echo arm64)
+          for bin in meron meron-core; do
+            got=$(lipo -archs "$APP_PATH/Contents/MacOS/$bin")
+            [ "$got" = "$want" ] || { echo "$bin is $got, want $want" >&2; exit 1; }
+          done
+
           if [ -n "${KEYCHAIN_PATH:-}" ] && [ -n "${TEAM_ID:-}" ]; then
             SIGNING_IDENTITY="Developer ID Application: Nonbili Inc. ($TEAM_ID)"
             # Inside out: the core with its own fixed identifier and no
@@ -244,7 +257,7 @@ jobs:
               xcrun notarytool submit "$DMG_PATH" --apple-id "$APPLE_ID" \
                 --password "$APPLE_APP_SPECIFIC_PASSWORD" --team-id "$TEAM_ID" --wait
               # staple and validate round-trip to Apple's CloudKit, which drops
-              # connections often on Intel runners; retry transient failures
+              # connections now and then; retry transient failures
               for step in staple validate; do
                 for attempt in 1 2 3 4 5; do
                   if xcrun stapler "$step" "$DMG_PATH"; then
