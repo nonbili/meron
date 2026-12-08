@@ -23,6 +23,7 @@ function withScroll(overrides: Partial<ConversationScroll>, list: ReactElement) 
     setScrollTop: () => undefined,
     scrollMessageToTop: () => undefined,
     holdTopMessage: () => undefined,
+    holdMessage: () => undefined,
     releasePinForUserScroll: () => undefined,
     ...overrides,
   }

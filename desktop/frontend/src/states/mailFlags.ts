@@ -38,6 +38,7 @@ import {
   refreshAccountFoldersCache,
   updateCachedFolderUnread,
 } from './mailFolders'
+import { beginFolderReadChange, beginReadChange, beginThreadReadChange } from './localReadChanges'
 
 // Read and starred state changes for threads and messages, with optimistic updates.
 
@@ -98,9 +99,13 @@ async function writeThreadRead(threadId: string) {
   decrementFolderUnread(accountId, folderId, unreadCount)
   updateKanbanThread(threadId, (thread) => ({ ...thread, unread: false, unread_count: 0 }))
 
+  // The core marks the whole thread, loaded or not.
+  const settleChange = beginThreadReadChange(threadId, false)
   try {
     applyMutationFolderUnreads(await invoke<MutationResult>('mail.markRead', { thread_id: threadId }))
+    settleChange(true)
   } catch (error) {
+    settleChange(false)
     mail$.readThreads[threadId].delete()
     mail$.threads.set(previousThreads)
     mail$.messages.set(previousMessages)
@@ -154,7 +159,15 @@ async function writeThreadUnread(threadId: string) {
     unread_count: 1,
   }))
 
-  applyMutationFolderUnreads(await invoke<MutationResult>('mail.markRead', { thread_id: threadId, seen: false }))
+  // The core marks the newest message, loaded here or not.
+  const settleChange = beginThreadReadChange(threadId, true, { newestOnly: true })
+  try {
+    applyMutationFolderUnreads(await invoke<MutationResult>('mail.markRead', { thread_id: threadId, seen: false }))
+    settleChange(true)
+  } catch (error) {
+    settleChange(false)
+    throw error
+  }
 
   refreshFoldersAfterFlagChange(findLocalThread(threadId)?.account_id)
 }
@@ -364,9 +377,14 @@ async function writeAllRead(selectedAcc: string, selectedFolder: string, initial
   // refresh below left the nav counts stale until the server answered. A mail
   // account's folder goes to zero (its write is folder-wide); a folder marked
   // item by item loses only the items marked here.
+  let settleChange: ((took: boolean) => void) | undefined
   if (activeView) {
     mail$.threads.set(threads.map((thread) => (thread.unread ? { ...thread, unread: false, unread_count: 0 } : thread)))
     mail$.messages.set(previousMessages.map((message) => (message.unread ? { ...message, unread: false } : message)))
+    settleChange = beginReadChange(
+      previousMessages.filter((message) => message.unread).map((message) => message.id),
+      false,
+    )
   }
   for (const accountId of mailAccountIds) {
     const accountFolders = mail$.foldersByAccount[accountId].get()
@@ -380,6 +398,25 @@ async function writeAllRead(selectedAcc: string, selectedFolder: string, initial
     noteFolder(thread.account_id, thread.folder_id)
     decrementFolderUnread(thread.account_id, thread.folder_id, 1)
   }
+  // Each write covers messages not loaded here, in threads a load may be fetching.
+  const settleFolders = mailAccountIds.flatMap((accountId) => {
+    const folderId =
+      selectedAcc === 'unified'
+        ? accountFolderForRole(mail$.foldersByAccount[accountId].get(), folder as UnifiedFolderRole)
+        : folder
+    if (!folderId) return []
+    return [
+      beginFolderReadChange(
+        accountId,
+        folderId,
+        false,
+        (message) =>
+          message.folder_id === folderId ||
+          (folderId.toLowerCase() === 'inbox' && message.folder_id.toLowerCase() === 'inbox'),
+      ),
+    ]
+  })
+  const settleThreads = itemUnread.map((thread) => beginThreadReadChange(thread.thread_id, false))
 
   const results = await Promise.allSettled([
     ...(selectedAcc === 'unified' && mailAccountIds.length > 0 ? ['unified'] : mailAccountIds).map(
@@ -401,6 +438,8 @@ async function writeAllRead(selectedAcc: string, selectedFolder: string, initial
     ...itemUnread.map((thread) => invoke('mail.markRead', { thread_id: thread.thread_id })),
   ])
   const failure = results.find((result) => result.status === 'rejected')
+  settleChange?.(!failure)
+  for (const settle of [...settleFolders, ...settleThreads]) settle(!failure)
   if (failure?.status === 'rejected') {
     console.error('markAllRead failed:', failure.reason)
     mail$.threads.set(
@@ -538,6 +577,8 @@ async function writeAccountInboxRead(accountId: string, folderId: string) {
     return read
   }
   const settleCount = previousUnread === undefined ? undefined : holdFolderUnread(accountId, folderId)
+  // Covers the inbox's threads a load may be fetching, not only those loaded.
+  const settleChange = beginFolderReadChange(accountId, folderId, false, (row) => matchesInbox(row.folder_id, folderId))
   batch(() => {
     if (settleCount) updateCachedFolderUnread(accountId, folderId, 0, 'local')
     updateInboxReadRows(accountId, folderId, markRead)
@@ -550,7 +591,9 @@ async function writeAccountInboxRead(accountId: string, folderId: string) {
       folder_id: folderId,
     })
     if (result?.ok === false) throw new Error(t('notification.markReadFailed'))
+    settleChange(true)
   } catch (error) {
+    settleChange(false)
     showToast(error instanceof Error ? error.message : t('notification.markReadFailed'), 'error')
     // A refresh held during the write may have seen new mail. Read the cache
     // again before restoring the count, so that update is not lost.
@@ -709,8 +752,10 @@ async function writeMessagesRead(threadId: string, messageIds: string[]) {
   }
 
   applyOptimisticRead(unreadIds)
+  const settleChange = beginReadChange(unreadIds, false)
 
   const accountId = findLocalThread(threadId)?.account_id
+  let failedIds = new Set<string>()
   try {
     // A thread can span folders, and IMAP UIDs are mailbox-local, so each folder
     // gets its own call.
@@ -726,7 +771,7 @@ async function writeMessagesRead(threadId: string, messageIds: string[]) {
     )
     const failed = results.flatMap((result, index) => (result.status === 'rejected' ? [index] : []))
     if (failed.length > 0) {
-      const failedIds = new Set(failed.flatMap((index) => folders[index][1]))
+      failedIds = new Set(failed.flatMap((index) => folders[index][1]))
       restoreSnapshots()
       // Only the folders that failed go back to unread.
       const readIds = new Set(Array.from(unreadIds).filter((id) => !failedIds.has(id)))
@@ -734,6 +779,8 @@ async function writeMessagesRead(threadId: string, messageIds: string[]) {
       throw (results[failed[0]] as PromiseRejectedResult).reason
     }
   } finally {
+    // The folders that failed went back to unread; the rest took.
+    settleChange((id) => !failedIds.has(id))
     refreshFoldersAfterFlagChange(accountId)
   }
 }
@@ -768,6 +815,7 @@ async function writeMessageReadState(message: Message, seen: boolean) {
     return { ...thread, unread: unreadCount > 0, unread_count: unreadCount }
   })
 
+  const settleChange = beginReadChange([message.id], !seen)
   try {
     applyMutationFolderUnreads(
       await invoke<MutationResult>('mail.markRead', {
@@ -777,7 +825,9 @@ async function writeMessageReadState(message: Message, seen: boolean) {
         seen,
       }),
     )
+    settleChange(true)
   } catch (error) {
+    settleChange(false)
     mail$.threads.set(previousThreads)
     mail$.messages.set(previousMessages)
     restoreKanbanColumns(previousKanbanThreads, previousKanbanUnreadCounts)

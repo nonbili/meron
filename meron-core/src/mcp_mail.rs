@@ -139,6 +139,9 @@ pub async fn organize(engine: &Arc<Engine>, value: Value) -> Result<Value> {
     let account = input.account.clone();
     let target = match input.action.as_str() {
         "mark_read" | "mark_unread" | "star" | "unstar" => {
+            let _noted = engine
+                .local_flag_writes
+                .writing(&account, &input.folder, &input.uids);
             engine
                 .with_flag_write_session(
                     &account,

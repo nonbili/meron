@@ -4,9 +4,11 @@
 import { webkit, type FullConfig } from '@playwright/test'
 import { invoke } from './support/app'
 import { cleanupAll, cleanupAllNow } from './support/cleanup'
-import { TEST_PASSWORD, imapAppend, startMailServer } from './support/mailServer'
+import { withImap } from './support/imap'
+import { startImageServer } from './support/imageServer'
+import { TEST_PASSWORD, startMailServer } from './support/mailServer'
 import { ALICE } from './support/messages'
-import { SEED } from './seed'
+import { buildSeed } from './seed'
 import { startMeronWeb } from './support/meronWeb'
 
 export default async function globalSetup(_config: FullConfig) {
@@ -27,9 +29,11 @@ export default async function globalSetup(_config: FullConfig) {
   process.on('SIGINT', onSigint)
   process.on('SIGTERM', onSigterm)
   try {
+    const imageBase = await startImageServer()
     const mail = await startMailServer()
-    for (const message of SEED) {
-      await imapAppend(mail.imapPort, message.user, message.mailbox, message.raw, message.flags)
+    process.env.MERON_E2E_IMAP_PORT = String(mail.imapPort)
+    for (const message of buildSeed({ imageBase })) {
+      await withImap(mail.imapPort, message.user, (imap) => imap.append(message.mailbox, message.raw, message.flags))
     }
 
     const web = await startMeronWeb()

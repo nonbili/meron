@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useContext, useState } from 'react'
 import type { MouseEvent } from 'react'
 import { Check, Image, ImageOff, UserCheck } from 'lucide-react'
 import { useTranslation } from '../../lib/i18n'
@@ -7,6 +7,7 @@ import { useValue } from '@legendapp/state/react'
 import { normalizeSenderAddr, settings$, setRemoteImageSender } from '../../states/settings'
 import { FloatingContextMenu } from '../menu/FloatingContextMenu'
 import { MenuItem } from '../menu/MenuItem'
+import { ConversationHoldContext } from './useConversationScroll'
 
 export function RemoteContentButton({
   messageId,
@@ -33,6 +34,11 @@ export function RemoteContentButton({
   onReveal?: () => void
 }) {
   const { t } = useTranslation()
+  // Showing remote content grows the message: keep it where the reader has it.
+  const holdMessage = useContext(ConversationHoldContext)
+  const hold = () => {
+    if (messageId) holdMessage?.(messageId)
+  }
   const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null)
 
   const senders = useValue(settings$.remoteImageSenders)
@@ -93,6 +99,7 @@ export function RemoteContentButton({
               }
               onClick={() => {
                 setAnchor(null)
+                hold()
                 if (onReveal) onReveal()
                 else if (messageId) revealMessageRemote(messageId)
               }}
@@ -109,6 +116,7 @@ export function RemoteContentButton({
               trailing={<span />}
               onClick={() => {
                 setAnchor(null)
+                hold()
                 setRemoteImageSender(sender, true)
               }}
             />
