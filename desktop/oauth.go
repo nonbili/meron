@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -137,25 +138,25 @@ func (a *App) accountAddOAuth(provider string, payload map[string]any) (any, err
 	return map[string]any{"account": account}, nil
 }
 
-func (a *App) gmailBegin() (any, error) {
+func (a *App) gmailBegin(ctx context.Context) (any, error) {
 	if googleClientID() == "" {
 		return nil, errors.New("Google client ID missing")
 	}
 	if googleClientSecret() == "" {
 		return nil, errors.New("Google client secret missing")
 	}
-	return a.beginOAuth("gmail")
+	return a.beginOAuth(ctx, "gmail")
 }
 
-func (a *App) outlookBegin() (any, error) {
+func (a *App) outlookBegin(ctx context.Context) (any, error) {
 	if outlookClientID() == "" {
 		return nil, errors.New("Outlook client ID missing")
 	}
-	return a.beginOAuth("outlook")
+	return a.beginOAuth(ctx, "outlook")
 }
 
 // beginOAuth starts a mailbox sign-in whose result the account dialog polls.
-func (a *App) beginOAuth(provider string) (any, error) {
+func (a *App) beginOAuth(ctx context.Context, provider string) (any, error) {
 	state := randomBase64URL(32)
 	a.oauthMu.Lock()
 	a.oauthState = state
@@ -163,7 +164,7 @@ func (a *App) beginOAuth(provider string) (any, error) {
 	a.oauthProfile = nil
 	a.oauthErr = ""
 	a.oauthMu.Unlock()
-	return a.startOAuth(provider, state, "", nil, func(profile *ExchangedProfile, err error) {
+	return a.startOAuth(ctx, provider, state, "", nil, func(profile *ExchangedProfile, err error) {
 		if err != nil {
 			a.logf("oauth callback failed (provider=%s): %v", provider, err)
 		}
@@ -201,11 +202,35 @@ func (a *App) oauthPollProfile(provider string) any {
 	return map[string]any{"exchanged": true, "profile": profile}
 }
 
+// oauthAttempt is one sign-in waiting for the provider to send the browser
+// back: to the loopback listener, or, in the web version, to an address the
+// user pastes (oauth_web.go).
+type oauthAttempt struct {
+	provider    string
+	state       string
+	verifier    string
+	redirectURI string
+	complete    func(*ExchangedProfile, error)
+	claimed     atomic.Bool
+	server      *http.Server
+}
+
+// claim ends the wait; only the first of the listener, a pasted address and
+// the timeout gets to finish the sign-in.
+func (at *oauthAttempt) claim() bool {
+	if !at.claimed.CompareAndSwap(false, true) {
+		return false
+	}
+	forgetWebOAuthAttempt(at)
+	return true
+}
+
 // startOAuth opens the browser and binds PKCE state to this attempt's
 // listener. Calendar consent and mailbox sign-in can run independently.
 // scopes are the Google services sharing the account's grant (see
-// connectGoogleService); nil for a mailbox sign-in.
-func (a *App) startOAuth(provider, state, loginHint string, scopes []any, complete func(*ExchangedProfile, error)) (any, error) {
+// connectGoogleService); nil for a mailbox sign-in. ctx names the browser tab
+// that asked, in the web version.
+func (a *App) startOAuth(ctx context.Context, provider, state, loginHint string, scopes []any, complete func(*ExchangedProfile, error)) (any, error) {
 	verifier := randomBase64URL(32)
 	challengeBytes := sha256.Sum256([]byte(verifier))
 	challenge := base64.RawURLEncoding.EncodeToString(challengeBytes[:])
@@ -231,62 +256,101 @@ func (a *App) startOAuth(provider, state, loginHint string, scopes []any, comple
 		return nil, err
 	}
 	authURL, _ := res.(map[string]any)["url"].(string)
-	go a.serveOAuthRedirect(listener, provider, state, verifier, redirectURI, complete)
-	if a.ctx != nil {
+	attempt := &oauthAttempt{
+		provider: provider, state: state, verifier: verifier, redirectURI: redirectURI, complete: complete,
+		server: &http.Server{ReadHeaderTimeout: 10 * time.Second},
+	}
+	if serverMode {
+		// The browser is on another machine, most likely: its tab opens the
+		// sign-in and takes the address the provider sends it back to.
+		startWebOAuthAttempt(ctx, attempt, authURL)
+	}
+	go a.serveOAuthRedirect(listener, attempt)
+	if !serverMode && a.ctx != nil {
 		wailsRuntime.BrowserOpenURL(a.ctx, authURL)
 	}
 	return map[string]any{"url": authURL, "needs_external_browser": true}, nil
 }
 
-func (a *App) serveOAuthRedirect(listener net.Listener, provider, state, verifier, redirectURI string, complete func(*ExchangedProfile, error)) {
+func (a *App) serveOAuthRedirect(listener net.Listener, at *oauthAttempt) {
 	defer listener.Close()
 
-	server := &http.Server{ReadHeaderTimeout: 10 * time.Second}
-	var claimed atomic.Bool
-	timer := time.AfterFunc(3*time.Minute, func() {
-		if claimed.CompareAndSwap(false, true) {
-			_ = server.Close()
-			complete(nil, errors.New("Sign-in timed out. Try again."))
-		}
-	})
-	defer timer.Stop()
+	server := at.server
+	// The web version's sign-in ends with its dialog instead (oauth_web.go).
+	if !serverMode {
+		timer := time.AfterFunc(3*time.Minute, func() {
+			if at.claim() {
+				_ = server.Close()
+				at.complete(nil, errors.New("Sign-in timed out. Try again."))
+			}
+		})
+		defer timer.Stop()
+	}
 
 	server.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.URL.Path != "/" || r.URL.Query().Get("state") != state {
+		if r.Method != http.MethodGet || r.URL.Path != "/" || r.URL.Query().Get("state") != at.state {
 			http.Error(w, "Authorization state did not match this sign-in.", http.StatusBadRequest)
 			return
 		}
-		if !claimed.CompareAndSwap(false, true) {
+		if !at.claim() {
 			http.Error(w, "This sign-in has already ended.", http.StatusBadRequest)
 			return
 		}
-		timer.Stop()
 		defer func() { go server.Shutdown(context.Background()) }()
 
-		if r.URL.Query().Get("error") != "" {
-			http.Error(w, "The provider did not authorize the request.", http.StatusBadRequest)
-			complete(nil, errors.New("Sign-in was declined"))
-			return
-		}
-		code := r.URL.Query().Get("code")
-		if code == "" {
-			http.Error(w, "Missing authorization code.", http.StatusBadRequest)
-			complete(nil, errors.New("Sign-in returned no authorization code"))
-			return
-		}
-		profile, err := a.exchangeOAuthCode(provider, code, verifier, redirectURI)
-		if err != nil {
-			http.Error(w, "Sign-in failed. Return to Meron and try again.", http.StatusBadGateway)
-			complete(nil, err)
+		if err := a.finishOAuth(at, r.URL.Query()); err != nil {
+			status := http.StatusBadRequest
+			if errors.Is(err, errOAuthExchange) {
+				status = http.StatusBadGateway
+			}
+			http.Error(w, oauthFailurePage(err), status)
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = io.WriteString(w, "<html><body style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;text-align:center;padding-top:100px;background-color:#f8fafc;color:#1e293b;\"><h1>Authenticated</h1><p>You can close this tab and return to Meron.</p></body></html>")
-		complete(profile, nil)
 	})
 	err := server.Serve(listener)
-	if claimed.CompareAndSwap(false, true) {
-		complete(nil, fmt.Errorf("OAuth callback listener: %w", err))
+	if at.claim() {
+		at.complete(nil, fmt.Errorf("OAuth callback listener: %w", err))
+	}
+}
+
+var (
+	errOAuthDeclined = errors.New("Sign-in was declined")
+	errOAuthNoCode   = errors.New("Sign-in returned no authorization code")
+	errOAuthExchange = errors.New("token exchange failed")
+)
+
+// finishOAuth completes a claimed sign-in from the query the provider sent
+// the browser back with, and reports how it ended.
+func (a *App) finishOAuth(at *oauthAttempt, query url.Values) error {
+	if query.Get("error") != "" {
+		at.complete(nil, errOAuthDeclined)
+		return errOAuthDeclined
+	}
+	code := query.Get("code")
+	if code == "" {
+		at.complete(nil, errOAuthNoCode)
+		return errOAuthNoCode
+	}
+	profile, err := a.exchangeOAuthCode(at.provider, code, at.verifier, at.redirectURI)
+	if err != nil {
+		at.complete(nil, err)
+		return fmt.Errorf("%w: %v", errOAuthExchange, err)
+	}
+	at.complete(profile, nil)
+	return nil
+}
+
+// oauthFailurePage is what the loopback page says when a sign-in fails.
+func oauthFailurePage(err error) string {
+	switch {
+	case errors.Is(err, errOAuthExchange):
+		return "Sign-in failed. Return to Meron and try again."
+	case errors.Is(err, errOAuthDeclined):
+		return "The provider did not authorize the request."
+	default:
+		return "Missing authorization code."
 	}
 }
 

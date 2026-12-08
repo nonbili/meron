@@ -24,12 +24,12 @@ func (a *App) calendarInvoke(command string, payload map[string]any) (any, error
 }
 
 // connectGoogleCalendar keeps the calendar grant out of the webview.
-func (a *App) connectGoogleCalendar(payload map[string]any) (any, error) {
-	return a.connectGoogleService(payload, "google_calendar", "caldav.addGoogle")
+func (a *App) connectGoogleCalendar(ctx context.Context, payload map[string]any) (any, error) {
+	return a.connectGoogleService(ctx, payload, "google_calendar", "caldav.addGoogle")
 }
 
 // connectGoogleService keeps Google service credentials out of the webview.
-func (a *App) connectGoogleService(payload map[string]any, provider, method string) (any, error) {
+func (a *App) connectGoogleService(ctx context.Context, payload map[string]any, provider, method string) (any, error) {
 	if !gmailOAuthConfigured() {
 		return nil, errors.New("Google sign-in is not configured")
 	}
@@ -55,7 +55,7 @@ func (a *App) connectGoogleService(payload map[string]any, provider, method stri
 		err     error
 	}
 	done := make(chan result, 1)
-	_, err := a.startOAuth(provider, randomBase64URL(32), loginHint, scopes, func(profile *ExchangedProfile, err error) {
+	_, err := a.startOAuth(ctx, provider, randomBase64URL(32), loginHint, scopes, func(profile *ExchangedProfile, err error) {
 		done <- result{profile: profile, err: err}
 	})
 	if err != nil {

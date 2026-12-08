@@ -2175,5 +2175,11 @@
   "sync.whatToSync": "このデバイスで同期する項目",
   "web.chooseFile": "ファイルを選択…",
   "web.chooseFileMessage": "ファイル選択画面を表示するには、もう一度クリックしてください。",
+  "web.signIn.address": "アドレスバーのアドレス",
+  "web.signIn.failed": "サインインできませんでした。もう一度お試しください。",
+  "web.signIn.finish": "サインインを完了",
+  "web.signIn.message": "開いたページでサインインしてください。その後ブラウザは http://127.0.0.1 で始まるアドレスに移動し、開けません。そのアドレスをアドレスバーからコピーしてここに貼り付けてください。",
+  "web.signIn.open": "サインインページを開く",
+  "web.signIn.title": "サインインを完了する",
   "web.uploadFailed": "ファイルをアップロードできませんでした。"
 }

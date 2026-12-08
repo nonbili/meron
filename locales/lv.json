@@ -2175,5 +2175,11 @@
   "sync.whatToSync": "Ko sinhronizēt šajā ierīcē",
   "web.chooseFile": "Izvēlēties failu…",
   "web.chooseFileMessage": "Pārlūkam vajag vēl vienu klikšķi, lai parādītu failu izvēli.",
+  "web.signIn.address": "Adrese no adreses joslas",
+  "web.signIn.failed": "Pieteikties neizdevās. Mēģiniet vēlreiz.",
+  "web.signIn.finish": "Pabeigt pieteikšanos",
+  "web.signIn.message": "Piesakieties lapā, kas atveras. Pēc tam pārlūks pāriet uz adresi, kas sākas ar http://127.0.0.1, un nevar to atvērt. Nokopējiet šo adresi no adreses joslas un ielīmējiet šeit.",
+  "web.signIn.open": "Atvērt pieteikšanās lapu",
+  "web.signIn.title": "Pabeigt pieteikšanos",
   "web.uploadFailed": "Failu neizdevās augšupielādēt."
 }

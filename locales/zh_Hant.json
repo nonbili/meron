@@ -2175,5 +2175,11 @@
   "sync.whatToSync": "此裝置要同步的項目",
   "web.chooseFile": "選擇檔案…",
   "web.chooseFileMessage": "瀏覽器需要再點一下才能顯示檔案選擇器。",
+  "web.signIn.address": "網址列中的網址",
+  "web.signIn.failed": "登入失敗，請再試一次。",
+  "web.signIn.finish": "完成登入",
+  "web.signIn.message": "請在開啟的頁面中登入。之後瀏覽器會前往以 http://127.0.0.1 開頭的網址並無法開啟。請從網址列複製該網址並貼到這裡。",
+  "web.signIn.open": "開啟登入頁面",
+  "web.signIn.title": "完成登入",
   "web.uploadFailed": "無法上傳檔案。"
 }

@@ -2175,5 +2175,11 @@
   "sync.whatToSync": "Bu cihazda eşitlenecekler",
   "web.chooseFile": "Dosya seç…",
   "web.chooseFileMessage": "Tarayıcınızın dosya seçiciyi göstermesi için bir tıklama daha gerekiyor.",
+  "web.signIn.address": "Adres çubuğundaki adres",
+  "web.signIn.failed": "Giriş yapılamadı. Tekrar deneyin.",
+  "web.signIn.finish": "Girişi tamamla",
+  "web.signIn.message": "Açılan sayfada giriş yapın. Ardından tarayıcınız http://127.0.0.1 ile başlayan bir adrese gider ve bunu açamaz. Bu adresi adres çubuğundan kopyalayıp buraya yapıştırın.",
+  "web.signIn.open": "Giriş sayfasını aç",
+  "web.signIn.title": "Girişi tamamlayın",
   "web.uploadFailed": "Dosya yüklenemedi."
 }

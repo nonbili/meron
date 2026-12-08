@@ -2175,5 +2175,11 @@
   "sync.whatToSync": "Qué sincronizar en este dispositivo",
   "web.chooseFile": "Elegir archivo…",
   "web.chooseFileMessage": "Tu navegador necesita un clic más para mostrar el selector de archivos.",
+  "web.signIn.address": "Dirección de la barra de direcciones",
+  "web.signIn.failed": "No se pudo iniciar sesión. Inténtalo de nuevo.",
+  "web.signIn.finish": "Terminar inicio de sesión",
+  "web.signIn.message": "Inicia sesión en la página que se abre. Después, tu navegador irá a una dirección que empieza por http://127.0.0.1 y no podrá abrirla. Copia esa dirección de la barra de direcciones y pégala aquí.",
+  "web.signIn.open": "Abrir página de inicio de sesión",
+  "web.signIn.title": "Terminar el inicio de sesión",
   "web.uploadFailed": "No se pudo subir el archivo."
 }

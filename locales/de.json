@@ -2175,5 +2175,11 @@
   "sync.whatToSync": "Auf diesem Gerät zu synchronisieren",
   "web.chooseFile": "Datei auswählen…",
   "web.chooseFileMessage": "Dein Browser braucht noch einen Klick, um die Dateiauswahl zu zeigen.",
+  "web.signIn.address": "Adresse aus der Adresszeile",
+  "web.signIn.failed": "Die Anmeldung hat nicht geklappt. Versuchen Sie es erneut.",
+  "web.signIn.finish": "Anmeldung abschließen",
+  "web.signIn.message": "Melden Sie sich auf der Seite an, die sich öffnet. Danach springt Ihr Browser zu einer Adresse, die mit http://127.0.0.1 beginnt, und kann sie nicht öffnen. Kopieren Sie diese Adresse aus der Adresszeile und fügen Sie sie hier ein.",
+  "web.signIn.open": "Anmeldeseite öffnen",
+  "web.signIn.title": "Anmeldung abschließen",
   "web.uploadFailed": "Die Datei konnte nicht hochgeladen werden."
 }

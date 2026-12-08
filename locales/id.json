@@ -2175,5 +2175,11 @@
   "sync.whatToSync": "Yang disinkronkan di perangkat ini",
   "web.chooseFile": "Pilih file…",
   "web.chooseFileMessage": "Browser Anda memerlukan satu klik lagi untuk menampilkan pemilih file.",
+  "web.signIn.address": "Alamat dari bilah alamat",
+  "web.signIn.failed": "Gagal masuk. Coba lagi.",
+  "web.signIn.finish": "Selesaikan masuk",
+  "web.signIn.message": "Masuk di halaman yang terbuka. Setelah itu browser Anda membuka alamat yang diawali http://127.0.0.1 dan tidak dapat memuatnya. Salin alamat itu dari bilah alamat dan tempel di sini.",
+  "web.signIn.open": "Buka halaman masuk",
+  "web.signIn.title": "Selesaikan proses masuk",
   "web.uploadFailed": "File tidak dapat diunggah."
 }

@@ -2175,5 +2175,11 @@
   "sync.whatToSync": "此设备上要同步的内容",
   "web.chooseFile": "选择文件…",
   "web.chooseFileMessage": "浏览器需要再点击一次才能显示文件选择器。",
+  "web.signIn.address": "地址栏中的地址",
+  "web.signIn.failed": "登录失败，请重试。",
+  "web.signIn.finish": "完成登录",
+  "web.signIn.message": "请在打开的页面中登录。之后浏览器会跳转到以 http://127.0.0.1 开头的地址并无法打开。请从地址栏复制该地址并粘贴到这里。",
+  "web.signIn.open": "打开登录页面",
+  "web.signIn.title": "完成登录",
   "web.uploadFailed": "无法上传文件。"
 }

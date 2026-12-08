@@ -2175,5 +2175,11 @@
   "sync.whatToSync": "Éléments à synchroniser sur cet appareil",
   "web.chooseFile": "Choisir un fichier…",
   "web.chooseFileMessage": "Votre navigateur a besoin d'un clic de plus pour afficher le sélecteur de fichiers.",
+  "web.signIn.address": "Adresse de la barre d'adresse",
+  "web.signIn.failed": "La connexion n'a pas abouti. Réessayez.",
+  "web.signIn.finish": "Terminer la connexion",
+  "web.signIn.message": "Connectez-vous sur la page qui s'ouvre. Votre navigateur ira ensuite à une adresse commençant par http://127.0.0.1 qu'il ne pourra pas ouvrir. Copiez cette adresse depuis la barre d'adresse et collez-la ici.",
+  "web.signIn.open": "Ouvrir la page de connexion",
+  "web.signIn.title": "Terminer la connexion",
   "web.uploadFailed": "Le fichier n'a pas pu être envoyé."
 }

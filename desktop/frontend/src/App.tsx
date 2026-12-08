@@ -19,6 +19,7 @@ import { TasksPanel } from './components/tasks/TasksPanel'
 import { SidePanelSlide } from './components/sidepanel/SidePanelSlide'
 import { MessagePane } from './components/chat/MessagePane'
 import { AboutDialog } from './components/dialog/AboutDialog'
+import { WebSignInDialog } from './components/dialog/WebSignInDialog'
 import { ChangelogDialog } from './components/dialog/ChangelogDialog'
 import { CommandPalette } from './components/palette/CommandPalette'
 import { ErrorBoundary } from './components/ErrorBoundary'
@@ -100,6 +101,7 @@ export default function App() {
         </div>
         <QuitHotkey />
         <NewerSchemaDialog />
+        <WebSignInDialog />
       </div>
     )
   }
@@ -186,6 +188,7 @@ export default function App() {
         {settingsOpen && <SettingsDialog />}
         {setupOpen && <AccountDialog />}
         <GoogleCalendarSetupDialog />
+        <WebSignInDialog />
         <CaldavSetupDialog />
         {addFeedAccount && <AddFeedDialog />}
         {editFeed && <FeedEditDialog />}

@@ -2175,5 +2175,11 @@
   "sync.whatToSync": "What to sync on this device",
   "web.chooseFile": "Choose file…",
   "web.chooseFileMessage": "Your browser needs one more click to show its file chooser.",
+  "web.signIn.address": "Address from the address bar",
+  "web.signIn.failed": "Signing in didn't work. Try again.",
+  "web.signIn.finish": "Finish sign-in",
+  "web.signIn.message": "Sign in on the page that opens. Your browser then goes to an address starting with http://127.0.0.1 and can't open it. Copy that address from the address bar and paste it here.",
+  "web.signIn.open": "Open sign-in page",
+  "web.signIn.title": "Finish signing in",
   "web.uploadFailed": "The file couldn't be uploaded."
 }

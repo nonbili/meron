@@ -2175,5 +2175,11 @@
   "sync.whatToSync": "Co synchronizować na tym urządzeniu",
   "web.chooseFile": "Wybierz plik…",
   "web.chooseFileMessage": "Przeglądarka potrzebuje jeszcze jednego kliknięcia, aby pokazać wybór plików.",
+  "web.signIn.address": "Adres z paska adresu",
+  "web.signIn.failed": "Logowanie się nie powiodło. Spróbuj ponownie.",
+  "web.signIn.finish": "Dokończ logowanie",
+  "web.signIn.message": "Zaloguj się na stronie, która się otworzy. Potem przeglądarka przejdzie pod adres zaczynający się od http://127.0.0.1 i nie zdoła go otworzyć. Skopiuj ten adres z paska adresu i wklej go tutaj.",
+  "web.signIn.open": "Otwórz stronę logowania",
+  "web.signIn.title": "Dokończ logowanie",
   "web.uploadFailed": "Nie udało się przesłać pliku."
 }

@@ -16,8 +16,10 @@ func TestOAuthCallbackChecksStateBeforeFinishing(t *testing.T) {
 	redirect := "http://" + listener.Addr().String()
 	complete := make(chan error, 1)
 	app := &App{}
-	go app.serveOAuthRedirect(listener, "google_calendar", "expected", "verifier", redirect, func(_ *ExchangedProfile, err error) {
-		complete <- err
+	go app.serveOAuthRedirect(listener, &oauthAttempt{
+		provider: "google_calendar", state: "expected", verifier: "verifier", redirectURI: redirect,
+		complete: func(_ *ExchangedProfile, err error) { complete <- err },
+		server:   &http.Server{},
 	})
 
 	client := &http.Client{Timeout: 2 * time.Second}
