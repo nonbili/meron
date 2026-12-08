@@ -87,6 +87,7 @@ jobs:
             libdbus-1-dev \
             pkg-config \
             libfuse2 \
+            imagemagick \
             perl
           # `perl` (full, not perl-base) is required by openssl-src, which builds
           # the vendored OpenSSL pulled in via rusqlite's

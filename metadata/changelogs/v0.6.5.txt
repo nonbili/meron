@@ -1,0 +1,5 @@
+- Local address book with vCard import/export, and autocomplete from all mail, people you've written to, or address books only.
+- Link shortcut, paste-to-link, and a text field in the link dialog in the composer.
+- Linux build switched to GTK 4 and WebKitGTK 6.0.
+- Thai language support and Hungarian translation updates.
+- MCP open_message tool, per-device proxy settings, and fixes for Mailvelope encryption, quoted replies, and recipient names with commas.

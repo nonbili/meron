@@ -340,6 +340,17 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="0.6.5" date="2026-12-08">
+      <description>
+        <ul>
+          <li>Local address book with vCard import/export, and autocomplete from all mail, people you've written to, or address books only.</li>
+          <li>Link shortcut, paste-to-link, and a text field in the link dialog in the composer.</li>
+          <li>Linux build switched to GTK 4 and WebKitGTK 6.0.</li>
+          <li>Thai language support and Hungarian translation updates.</li>
+          <li>MCP open_message tool, per-device proxy settings, and fixes for Mailvelope encryption, quoted replies, and recipient names with commas.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.6.4" date="2026-12-04">
       <description>
         <ul>
