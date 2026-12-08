@@ -182,7 +182,7 @@ export function ReaderTabView({ tab }: { tab: MessageTab }) {
         // Room for the body's end to scroll clear of the floating actions.
         footer={actionBar && <div className="h-12" />}
       />
-      <div className="absolute right-5 top-3 z-10 flex items-center gap-1 rounded-full border border-border/40 bg-chats p-1 shadow-float select-none">
+      <div className="absolute right-5 top-3 z-10 glass-pill flex items-center gap-1 rounded-full border border-border/40 p-1 shadow-float select-none">
         <ReaderViewMode mode={tab.viewMode} onChange={(mode) => setTabViewMode(tab.id, mode)} />
         {tab.message && (
           <button

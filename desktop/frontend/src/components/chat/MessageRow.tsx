@@ -13,7 +13,7 @@ import { AddressRow } from './AddressList'
 import { RemoteContentButton } from './RemoteContentButton'
 import { CryptoBadge } from '../crypto/CryptoBadge'
 import { FrostedBand } from './FrostedBand'
-import { TOOLBAR_CLEARANCE_PX } from './conversationScroll'
+import { LIST_TOP_PADDING_PX, TOOLBAR_CLEARANCE_PX } from './conversationScroll'
 import { MessageContent } from './MessageContent'
 import { formatFullTimestamp, formatMessageStamp, normalizeBodyText } from './messageHelpers'
 import { useMessageView } from './useMessageView'
@@ -254,9 +254,29 @@ export function MessageRow({
       {/* Where the header rests, raised by that gap (usePinnedHeader). */}
       <div ref={pinnedRestRef} className="pointer-events-none absolute -top-1.5 left-0 h-px w-px" />
       <div ref={pinnedRef} className="group/pinned sticky -top-1.5 z-20 data-[stuck]:pointer-events-none">
-        {/* Frosted from the scroller's edge down to the middle of the resting
-            header's height, which the pinned one still covers. */}
-        <FrostedBand className="inset-x-0 -top-1.5 hidden h-[calc(50%+0.375rem)] group-data-[stuck]/pinned:block" />
+        {/* The hard scroll edge text meets while a header is pinned: from the
+            scroller's top, under the toolbar's soft one, down to the header,
+            out over the card's border and the list's side padding to the
+            scroller's edges, and no further: the list scrolls sideways
+            otherwise. The header pins the list's fixed top padding
+            less its -top-1.5 from the top, which scales with the UI text size.
+            Its last 1rem fades, so the gutters beside the header are not cut
+            off square. */}
+        <FrostedBand
+          fade="bottom"
+          className="-inset-x-[calc(0.75rem+1px)] hidden group-data-[stuck]/pinned:block"
+          style={{
+            top: `calc(0.375rem - ${LIST_TOP_PADDING_PX}px)`,
+            height: `calc(${LIST_TOP_PADDING_PX}px - 0.375rem)`,
+          }}
+        />
+        {/* Then, only as wide as the header, fading in as that one fades out
+            and down to the middle of the resting header's height, which the
+            pinned one still covers. */}
+        <FrostedBand
+          fade="top"
+          className="inset-x-0 -top-4 hidden h-[calc(50%+1rem)] group-data-[stuck]/pinned:block"
+        />
         <div
           role="button"
           tabIndex={0}

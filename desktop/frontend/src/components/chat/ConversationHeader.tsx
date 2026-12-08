@@ -49,7 +49,7 @@ const STARRED_ICON = 'fill-amber-500 text-amber-500'
 
 // A floating pill of buttons, drawn like the reader tab's.
 const PILL =
-  'pointer-events-auto flex shrink-0 items-center gap-0.5 rounded-full border border-border/40 bg-chats p-1 shadow-float'
+  'glass-pill pointer-events-auto flex shrink-0 items-center gap-0.5 rounded-full border border-border/40 p-1 shadow-float'
 
 // The conversation toolbar, two pills floating over the top of the message
 // list: back/close affordances and the actions pinned in Settings on the left;

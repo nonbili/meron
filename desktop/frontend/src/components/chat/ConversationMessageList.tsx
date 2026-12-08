@@ -418,9 +418,11 @@ export function ConversationMessageList({
       {/* Above the composer floating over the end of the list, not on it. */}
       {toolbar && (
         <>
-          {/* Frosts what scrolls on behind the toolbar, as under the composer;
-              down to where a pinned message header takes over. */}
+          {/* A soft edge under the glass toolbar, down to where a pinned
+              message header starts; a pinned header lays a hard one under it
+              (MessageRow). */}
           <FrostedBand
+            edge="soft"
             fade="bottom"
             className="left-0 right-3 top-0 z-30"
             style={{ height: TOOLBAR_CLEARANCE_PX + PINNED_HEADER_GAP_PX }}
