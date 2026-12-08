@@ -67,6 +67,10 @@ pub struct KeyInfo {
     pub algorithm: String,
     pub has_secret: bool,
     pub can_encrypt: bool,
+    /// No encryption subkey is valid, so mail to this key is encrypted to its
+    /// primary ([`encryption_key`]): an old key whose owner should add a
+    /// new encryption subkey.
+    pub encrypts_with_primary: bool,
     pub supports_seipd_v2: bool,
     pub unusable: Option<Unusable>,
 }
@@ -970,6 +974,44 @@ pub fn encryption_subkey(key: &SignedPublicKey, now: u32) -> Option<&SignedPubli
         .map(|(sub, _)| sub)
 }
 
+/// Whether the key's primary is flagged to encrypt, read like
+/// [`primary_can_sign`]: from the newest verified self-signature that carries
+/// key flags, or, for a key with no key flags at all, from its algorithm.
+pub fn primary_can_encrypt(key: &SignedPublicKey) -> bool {
+    if !key.primary_key.algorithm().can_encrypt() {
+        return false;
+    }
+    match newest(self_signatures(key).filter(|s| has_key_flags(s))) {
+        Some(sig) => {
+            let flags = sig.key_flags();
+            flags.encrypt_comms() || flags.encrypt_storage()
+        }
+        None => true,
+    }
+}
+
+/// The key a message to `key` is encrypted to.
+pub enum EncryptTo<'a> {
+    Sub(&'a SignedPublicSubKey),
+    /// No encryption subkey is valid and the primary is flagged to encrypt.
+    Primary(&'a pgp::packet::PublicKey),
+}
+
+/// The key to encrypt to now: the [`encryption_subkey`] whenever one is
+/// valid, else the primary, when its own self-signature flags it to encrypt
+/// and it hasn't expired. GnuPG, RNP (Thunderbird) and OpenPGP.js (Mailvelope)
+/// choose the same way, so older keys whose only encryption subkey has
+/// expired keep working. Revocation is [`check_with`]'s job, as for subkeys.
+pub fn encryption_key(key: &SignedPublicKey, now: u32) -> Option<EncryptTo<'_>> {
+    if let Some(sub) = encryption_subkey(key, now) {
+        return Some(EncryptTo::Sub(sub));
+    }
+    if !primary_can_encrypt(key) || primary_expiry(key).is_some_and(|e| i64::from(now) > e) {
+        return None;
+    }
+    Some(EncryptTo::Primary(&key.primary_key))
+}
+
 /// Whether the key's features advertise SEIPDv2 (RFC 9580 AEAD).
 pub fn supports_seipd_v2(key: &SignedPublicKey) -> bool {
     self_signatures(key)
@@ -993,7 +1035,7 @@ pub fn check_with(key: &SignedPublicKey, now: u32, resolve: Resolver<'_>) -> Opt
     if primary_expiry(key).is_some_and(|e| i64::from(now) > e) {
         return Some(Unusable::Expired);
     }
-    if encryption_subkey(key, now).is_none() {
+    if encryption_key(key, now).is_none() {
         return Some(Unusable::NoEncryptionKey);
     }
     None
@@ -1016,7 +1058,8 @@ pub fn info(key: &SignedPublicKey, has_secret: bool, now: u32) -> KeyInfo {
         expires: primary_expiry(key),
         algorithm: format!("{:?}", key.primary_key.algorithm()),
         has_secret,
-        can_encrypt: encryption_subkey(key, now).is_some(),
+        can_encrypt: encryption_key(key, now).is_some(),
+        encrypts_with_primary: matches!(encryption_key(key, now), Some(EncryptTo::Primary(_))),
         supports_seipd_v2: supports_seipd_v2(key),
         unusable: check(key, now),
     }
