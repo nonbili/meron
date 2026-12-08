@@ -1721,6 +1721,8 @@
   "settings.macNotifications.open": "システム設定を開く",
   "settings.macNotifications.title": "通知",
   "settings.macNotifications.undetermined": "まだ許可されていません",
+  "settings.webNotifications.denied": "ブラウザでブロック中",
+  "settings.webNotifications.hint": "Meron が新着メールやリマインダーの通知を表示できるかはブラウザが決めます。ブラウザのこのサイトの設定で変更できます。",
   "settings.language.label": "言語",
   "settings.language.system": "システム設定",
   "settings.liveMailPush": "ライブメールプッシュ",

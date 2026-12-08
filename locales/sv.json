@@ -1721,6 +1721,8 @@
   "settings.macNotifications.open": "Öppna Systeminställningar",
   "settings.macNotifications.title": "Notiser",
   "settings.macNotifications.undetermined": "Inte tillåtna än",
+  "settings.webNotifications.denied": "Blockerade av webbläsaren",
+  "settings.webNotifications.hint": "Webbläsaren avgör om Meron får visa notiser om ny e-post och påminnelser. Ändra det i webbläsarens inställningar för den här webbplatsen.",
   "settings.language.label": "Språk",
   "settings.language.system": "System",
   "settings.liveMailPush": "Live-mailpush",

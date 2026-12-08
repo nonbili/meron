@@ -1721,6 +1721,8 @@
   "settings.macNotifications.open": "打開系統設定",
   "settings.macNotifications.title": "通知",
   "settings.macNotifications.undetermined": "尚未允許",
+  "settings.webNotifications.denied": "已被瀏覽器封鎖",
+  "settings.webNotifications.hint": "Meron 能否顯示新郵件與提醒的通知由瀏覽器決定。可在瀏覽器中此網站的設定裡更改。",
   "settings.language.label": "語言",
   "settings.language.system": "系統",
   "settings.liveMailPush": "即時郵件推送",

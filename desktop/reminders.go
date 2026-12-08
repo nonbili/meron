@@ -34,6 +34,11 @@ func (a *App) deliverDueReminders(now int64) {
 	if a.sidecar == nil || !a.sidecar.Started() {
 		return
 	}
+	// In the web version a reminder is shown by a browser tab; with none open
+	// it stays due, unclaimed, until one is.
+	if serverMode && webNotifications.tab() == "" {
+		return
+	}
 	result, err := a.sidecar.Call("reminders.list", map[string]any{"due_only": true})
 	if err != nil {
 		a.logf("reminders: %v", err)
@@ -77,6 +82,6 @@ func (a *App) deliverDueReminders(now int64) {
 		if r.Body != "" {
 			body += " · " + r.Body
 		}
-		a.deliverNotification(notification{title: r.Title, body: body, account: reminderNotificationAccount, threadID: r.Kind})
+		a.showNotification(notification{title: r.Title, body: body, account: reminderNotificationAccount, threadID: r.Kind})
 	}
 }
