@@ -19,7 +19,8 @@
     "test:rust": "cargo test --manifest-path meron-core/Cargo.toml",
     "test:i18n": "bun test scripts/i18n/catalog.test.ts",
     "test:frontend": "cd desktop/frontend && bun run typecheck && bun run test",
-    "test:integration": "cargo build --manifest-path meron-core/Cargo.toml && cd desktop && go test -tags integration -v -timeout 10m ."
+    "test:integration": "cargo build --manifest-path meron-core/Cargo.toml && cd desktop && go test -tags integration -v -timeout 10m .",
+    "test:e2e": "bun run build:web && cd e2e && bun install && bun run test"
   },
   "dependencies": {}
 }
