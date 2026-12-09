@@ -1,6 +1,10 @@
 package meron
 
-import "net/http"
+import (
+	"context"
+	"net/http"
+	"time"
+)
 
 // runtimeGuard prevents email images, CSS URLs, and forms from invoking Wails
 // commands. The desktop transport accepts query-string calls, but the runtime's
@@ -12,6 +16,19 @@ func runtimeGuard(next http.Handler) http.Handler {
 			http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
 			return
 		}
+		if r.URL.Path == "/wails/runtime" {
+			r = r.WithContext(context.WithValue(r.Context(), writeDeadlineKey{}, http.NewResponseController(w)))
+		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+type writeDeadlineKey struct{}
+
+// extendWriteDeadline lets a command call that waits on the user, like a
+// sign-in in the web version, outlast the web server's write timeout.
+func extendWriteDeadline(ctx context.Context, d time.Duration) {
+	if rc, ok := ctx.Value(writeDeadlineKey{}).(*http.ResponseController); ok {
+		_ = rc.SetWriteDeadline(time.Now().Add(d))
+	}
 }

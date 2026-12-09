@@ -593,9 +593,9 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 		}
 		return a.completeWebOAuth(payload)
 	case "oauth.gmailPollProfile":
-		return a.oauthPollProfile("gmail"), nil
+		return a.oauthPollProfile("gmail", payload), nil
 	case "oauth.outlookPollProfile":
-		return a.oauthPollProfile("outlook"), nil
+		return a.oauthPollProfile("outlook", payload), nil
 	case "caldav.connectGoogle":
 		return a.connectGoogleCalendar(ctx, payload)
 	case "googleTasks.connect":

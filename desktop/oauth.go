@@ -158,13 +158,18 @@ func (a *App) outlookBegin(ctx context.Context) (any, error) {
 // beginOAuth starts a mailbox sign-in whose result the account dialog polls.
 func (a *App) beginOAuth(ctx context.Context, provider string) (any, error) {
 	state := randomBase64URL(32)
-	a.oauthMu.Lock()
-	a.oauthState = state
-	a.oauthProvider = provider
-	a.oauthProfile = nil
-	a.oauthErr = ""
-	a.oauthMu.Unlock()
-	return a.startOAuth(ctx, provider, state, "", nil, func(profile *ExchangedProfile, err error) {
+	// Recorded once the sign-in is under way, and in the web version in step
+	// with the one its dialog shows (oauth_web.go): a start that fails, or
+	// loses to another tab's, leaves the sign-in in progress alone.
+	started := func() {
+		a.oauthMu.Lock()
+		defer a.oauthMu.Unlock()
+		a.oauthState = state
+		a.oauthProvider = provider
+		a.oauthProfile = nil
+		a.oauthErr = ""
+	}
+	return a.startOAuth(ctx, provider, state, "", nil, started, func(profile *ExchangedProfile, err error) {
 		if err != nil {
 			a.logf("oauth callback failed (provider=%s): %v", provider, err)
 		}
@@ -182,10 +187,15 @@ func (a *App) beginOAuth(ctx context.Context, provider string) (any, error) {
 }
 
 // oauthPollProfile reports the mailbox sign-in in flight: its profile once
-// exchanged, or the error that ended it, each handed out once.
-func (a *App) oauthPollProfile(provider string) any {
+// exchanged, or the error that ended it, each handed out once. A poll naming
+// the state its sign-in began with learns when a newer one, maybe from
+// another tab in the web version, took its place.
+func (a *App) oauthPollProfile(provider string, payload map[string]any) any {
 	a.oauthMu.Lock()
 	defer a.oauthMu.Unlock()
+	if state, _ := payload["state"].(string); state != "" && state != a.oauthState {
+		return map[string]any{"exchanged": false, "error": errWebOAuthReplaced.Error()}
+	}
 	if a.oauthProvider != provider {
 		return map[string]any{"exchanged": false}
 	}
@@ -210,6 +220,7 @@ type oauthAttempt struct {
 	state       string
 	verifier    string
 	redirectURI string
+	started     func() // nil, or called as the sign-in gets under way
 	complete    func(*ExchangedProfile, error)
 	claimed     atomic.Bool
 	server      *http.Server
@@ -226,11 +237,13 @@ func (at *oauthAttempt) claim() bool {
 }
 
 // startOAuth opens the browser and binds PKCE state to this attempt's
-// listener. Calendar consent and mailbox sign-in can run independently.
+// listener. Calendar consent and mailbox sign-in can run independently,
+// except in the web version, where a new sign-in ends the one in progress.
 // scopes are the Google services sharing the account's grant (see
 // connectGoogleService); nil for a mailbox sign-in. ctx names the browser tab
-// that asked, in the web version.
-func (a *App) startOAuth(ctx context.Context, provider, state, loginHint string, scopes []any, complete func(*ExchangedProfile, error)) (any, error) {
+// that asked, in the web version. started, if not nil, is called once the
+// sign-in is sure to start, before it can complete.
+func (a *App) startOAuth(ctx context.Context, provider, state, loginHint string, scopes []any, started func(), complete func(*ExchangedProfile, error)) (any, error) {
 	verifier := randomBase64URL(32)
 	challengeBytes := sha256.Sum256([]byte(verifier))
 	challenge := base64.RawURLEncoding.EncodeToString(challengeBytes[:])
@@ -257,35 +270,43 @@ func (a *App) startOAuth(ctx context.Context, provider, state, loginHint string,
 	}
 	authURL, _ := res.(map[string]any)["url"].(string)
 	attempt := &oauthAttempt{
-		provider: provider, state: state, verifier: verifier, redirectURI: redirectURI, complete: complete,
+		provider: provider, state: state, verifier: verifier, redirectURI: redirectURI, started: started, complete: complete,
 		server: &http.Server{ReadHeaderTimeout: 10 * time.Second},
 	}
 	if serverMode {
 		// The browser is on another machine, most likely: its tab opens the
 		// sign-in and takes the address the provider sends it back to.
-		startWebOAuthAttempt(ctx, attempt, authURL)
+		if err := startWebOAuthAttempt(ctx, attempt, authURL); err != nil {
+			listener.Close()
+			return nil, err
+		}
+	} else if started != nil {
+		started()
 	}
 	go a.serveOAuthRedirect(listener, attempt)
 	if !serverMode && a.ctx != nil {
 		wailsRuntime.BrowserOpenURL(a.ctx, authURL)
 	}
-	return map[string]any{"url": authURL, "needs_external_browser": true}, nil
+	return map[string]any{"url": authURL, "needs_external_browser": true, "state": state}, nil
 }
 
 func (a *App) serveOAuthRedirect(listener net.Listener, at *oauthAttempt) {
 	defer listener.Close()
 
 	server := at.server
-	// The web version's sign-in ends with its dialog instead (oauth_web.go).
-	if !serverMode {
-		timer := time.AfterFunc(3*time.Minute, func() {
-			if at.claim() {
-				_ = server.Close()
-				at.complete(nil, errors.New("Sign-in timed out. Try again."))
-			}
-		})
-		defer timer.Stop()
+	// The web version's sign-in usually ends with its dialog (oauth_web.go);
+	// its longer timeout only frees a sign-in whose tab went away.
+	timeout := 3 * time.Minute
+	if serverMode {
+		timeout = webOAuthTimeout
 	}
+	timer := time.AfterFunc(timeout, func() {
+		if at.claim() {
+			_ = server.Close()
+			at.complete(nil, errors.New("Sign-in timed out. Try again."))
+		}
+	})
+	defer timer.Stop()
 
 	server.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.URL.Path != "/" || r.URL.Query().Get("state") != at.state {

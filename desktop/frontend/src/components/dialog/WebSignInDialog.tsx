@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { invoke } from '../../lib/bridge'
 import { errorMessage } from '../../lib/errors'
 import { useTranslation } from '../../lib/i18n'
-import { webSignIn$ } from '../../states/webSignIn'
+import { webSignIn$, type WebSignIn } from '../../states/webSignIn'
 import { Button } from '../button/Button'
 import { TextInput } from '../field/Field'
 import { Dialog } from './Dialog'
@@ -13,18 +13,22 @@ import { Dialog } from './Dialog'
  *  provider sends the browser to a 127.0.0.1 address it can't open, and the
  *  address, pasted here, finishes the sign-in on the server. */
 export function WebSignInDialog() {
-  const { t } = useTranslation()
   const signIn = useValue(webSignIn$)
+  // Keyed by the sign-in, so the next one starts with an empty form, also
+  // when the server ended this one (oauthEnded) while it was being typed.
+  return signIn ? <WebSignInForm key={signIn.state} signIn={signIn} /> : null
+}
+
+function WebSignInForm({ signIn }: { signIn: WebSignIn }) {
+  const { t } = useTranslation()
   const [address, setAddress] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
-  if (!signIn) return null
-
+  // Only this sign-in's: the server may have moved on to the next one while
+  // this one was being finished.
   const close = () => {
-    webSignIn$.set(null)
-    setAddress('')
-    setError('')
+    if (webSignIn$.peek()?.state === signIn.state) webSignIn$.set(null)
   }
   const cancel = () => {
     void invoke('oauth.cancelRedirect', { state: signIn.state }).catch(() => {})

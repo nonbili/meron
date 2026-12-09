@@ -214,7 +214,7 @@ export function useAccountDialog() {
     setAppPasswordHint(null)
   }
 
-  async function pollProfile(intervalId: any, provider: 'gmail' | 'outlook') {
+  async function pollProfile(intervalId: any, provider: 'gmail' | 'outlook', state?: string) {
     const addCommand = provider === 'outlook' ? 'account.addOutlookOAuth' : 'account.addGmailOAuth'
     const providerLabel = provider === 'outlook' ? 'Microsoft' : 'Google'
     try {
@@ -229,7 +229,13 @@ export function useAccountDialog() {
           refresh_token: string
           expires_in: number
         }
-      }>(`oauth.${provider}PollProfile`)
+      }>(`oauth.${provider}PollProfile`, state ? { state } : {})
+      // A newer sign-in began while this poll was on its way: its own poll
+      // reports it, and this one would only hear it was replaced.
+      if ((window as any)._oauthPollInterval !== intervalId) {
+        clearInterval(intervalId)
+        return
+      }
 
       if (res.error) {
         clearInterval(intervalId)
@@ -291,13 +297,20 @@ export function useAccountDialog() {
       setError('')
       ui$.setupMode.set(provider)
       setWaitingForGoogle(true)
-      const res = await invoke<{ url: string; needs_external_browser?: boolean }>(`oauth.${provider}Begin`)
+      // A poll left from an earlier sign-in would hear this one replaced it.
+      if ((window as any)._oauthPollInterval) {
+        clearInterval((window as any)._oauthPollInterval)
+        ;(window as any)._oauthPollInterval = null
+      }
+      const res = await invoke<{ url: string; needs_external_browser?: boolean; state?: string }>(
+        `oauth.${provider}Begin`,
+      )
       if (res.url && !res.needs_external_browser) {
         window.location.href = res.url
       }
       if (res.url) {
         const id = setInterval(() => {
-          void pollProfile(id, provider)
+          void pollProfile(id, provider, res.state)
         }, 1000)
         ;(window as any)._oauthPollInterval = id
       } else {
