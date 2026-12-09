@@ -506,7 +506,7 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
       {/* Thread List Items */}
       <div
         ref={scrollerRef}
-        className="flex-1 overflow-y-auto flex flex-col gap-0.5 p-1.5"
+        className="flex flex-1 flex-col overflow-y-auto"
         onScroll={(event) => {
           if (!canLoadMore || threadsLoadingMore) return
           const el = event.currentTarget
@@ -546,6 +546,7 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
                 <ThreadListItem
                   key={thread.id}
                   thread={thread}
+                  className="border-b border-border/40"
                   active={thread.thread_id === selectedThread}
                   badgeAccount={
                     isStarredView || selectedAccount === 'unified'

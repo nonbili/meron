@@ -349,8 +349,8 @@ export function columnSearchActive(key: string, searchQuery: string, searchScope
 export function columnSearchHighlightClass(active: boolean, overWallpaper = false): string {
   if (active) return 'border-accent/70 ring-2 ring-accent/20 bg-chats dark:bg-black/35'
   return overWallpaper
-    ? 'border-border bg-raised/95 backdrop-blur-sm dark:bg-black/45'
-    : 'border-border bg-raised dark:bg-black/20'
+    ? 'border-border bg-chats/95 backdrop-blur-sm dark:bg-black/45'
+    : 'border-border bg-chats dark:bg-black/20'
 }
 
 // A column a drag can't land in is drawn as refused rather than inviting, so the

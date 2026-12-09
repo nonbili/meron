@@ -79,11 +79,14 @@ export function ThreadListItem({
         data-active={active || undefined}
         data-bulk-selectable={bulkSelectable || undefined}
         className={clsx(
-          // Rows are inset pills, told apart by spacing rather than divider
-          // lines. Unread is told by weight: semibold against regular, with the
+          // Rows are square and run the list's full width; the lists draw a
+          // faint divider under each (not here, so the drag preview has none).
+          // Unread is told by weight: semibold against regular, with the
           // preview regular either way. No tint. In dark mode, where weight alone
           // reads weakly, read rows also step down to the muted text colour.
-          'relative w-full rounded-lg px-2.5 py-2.5 text-primary transition-colors duration-150 flex items-center gap-2.5 cursor-pointer select-none text-left',
+          'relative w-full px-3 py-2.5 text-primary transition-colors duration-150 flex items-center gap-2.5 cursor-pointer select-none text-left',
+          // Inset, as a full-width row's own outline would be clipped by the list.
+          'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent/50',
           (bulkSelectable ? bulkSelected : active)
             ? 'bg-accent/[0.13] dark:bg-accent/20'
             : contextMenuOpen

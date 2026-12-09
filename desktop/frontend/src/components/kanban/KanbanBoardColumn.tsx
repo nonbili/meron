@@ -612,7 +612,8 @@ function KanbanColumnContent({
         ref={scrollerRef}
         data-thread-list
         data-kanban-column={boardKey}
-        className="flex-1 space-y-1 overflow-y-auto p-1"
+        // Clipped to the column's inner corner, as rows run its full width.
+        className="flex-1 overflow-y-auto rounded-b-[7px]"
         onScroll={(event) => {
           if (!hasMore || loadingMore) return
           const el = event.currentTarget

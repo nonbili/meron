@@ -212,14 +212,14 @@ export function KanbanView({ boardId, aside }: { boardId: string; aside?: ReactN
 
   if (accounts.length === 0) {
     return (
-      <section className="flex flex-1 bg-chats">
+      <section className="flex flex-1 bg-raised dark:bg-chats">
         <EmptyState title={t('empty.welcomeTitle')} text={t('empty.kanbanSetupText')} />
       </section>
     )
   }
 
   return (
-    <section className="flex flex-1 min-w-0 flex-col bg-chats max-[768px]:w-full">
+    <section className="flex flex-1 min-w-0 flex-col bg-raised dark:bg-chats max-[768px]:w-full">
       <div
         // No backdrop blur: the header sits in the content frame's rounded
         // top-left corner, and WebKit (WebKitGTK, WKWebView) can fail to clip a
