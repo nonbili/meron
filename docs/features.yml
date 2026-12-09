@@ -1,0 +1,533 @@
+# Meron's user-facing features and the core commands each one needs.
+#
+# docs/features.md is generated from this file (`bun run features:generate`): a
+# front-end supports a feature when its code uses every command listed for it.
+# Where front-ends name the same command differently, list the names as
+# alternatives: "mail.markRead | messages.markRead".
+#
+# Every command a front-end uses must appear here, either in a feature or under
+# `infrastructure` (plumbing with no feature of its own), so new features show
+# up in the table instead of going unnoticed.
+#
+# A front-end that does all of a feature's work itself, without a command,
+# claims it with a `feature: <id>` comment next to the code that does it.
+
+sections:
+  - title: Accounts
+    features:
+      - id: accounts.list
+        title: Account list
+        commands: [account.list]
+      - id: accounts.password
+        title: Add a mail account with a password
+        commands: [account.addPassword]
+      - id: accounts.autodiscover
+        title: Find server settings automatically
+        commands: [account.autodiscover]
+      - id: accounts.oauth
+        title: Sign in with Google or Microsoft
+        commands: ["account.addOAuth | account.addGmailOAuth | account.addOutlookOAuth"]
+      - id: accounts.oauth-paste
+        title: Finish signing in with Google or Microsoft from another computer
+        commands: [oauth.completeRedirect, oauth.cancelRedirect]
+      - id: accounts.local
+        title: Local account without a server
+        commands: [account.addLocal]
+      - id: accounts.local-backup
+        title: Back up and restore a local account
+        commands: [account.localBackup, account.localRestore, account.localStats]
+      - id: accounts.remove
+        title: Remove an account
+        commands: [account.remove]
+      - id: accounts.reorder
+        title: Reorder accounts
+        commands: [account.reorder]
+      - id: accounts.appearance
+        title: Account name, color and picture
+        commands: [account.setName, account.setColor, account.setAvatar, account.writeAvatarFile]
+      - id: accounts.identity
+        title: Sender name, aliases and signature
+        commands: [account.setSenderName, account.setAliases, account.setSignature]
+      - id: accounts.unified
+        title: Choose which accounts the unified inbox shows
+        commands: [account.setUnified]
+      - id: accounts.pause
+        title: Pause an account
+        commands: [account.setPaused]
+      - id: accounts.mute
+        title: Mute an account
+        commands: [account.setMuted]
+      - id: accounts.proxy
+        title: Proxy per account
+        commands: [account.setProxy]
+      - id: accounts.app-proxy
+        title: Proxy for the whole app
+        commands: [app.proxyGet, app.proxySet]
+      - id: accounts.certificates
+        title: Trust a server's own certificate
+        commands: [account.probeCert, account.setCertPin]
+      - id: accounts.sent-copy
+        title: Choose whether to keep a copy of sent mail
+        commands: [account.setSaveSentCopy]
+      - id: accounts.remote-images
+        title: Load remote images per account
+        commands: [account.setImages]
+      - id: accounts.html
+        title: Show conversations as formatted mail or plain chat
+        commands: [account.setConversationHtml]
+      - id: accounts.wallpaper
+        title: Chat wallpaper per account
+        commands: [account.setChatWallpaper, account.writeChatWallpaperFile]
+      - id: accounts.invite-calendar
+        title: Calendar for accepted invitations
+        commands: [account.setInviteCalendar]
+
+  - title: Mail
+    features:
+      - id: mail.threads
+        title: Conversation list and unified inbox
+        commands: ["mail.threadList | messages.unifiedRecent"]
+      - id: mail.read
+        title: Read a conversation
+        commands: ["mail.threadRead | messages.thread"]
+      - id: mail.mark-read
+        title: Mark as read or unread
+        commands: ["mail.markRead | messages.markRead"]
+      - id: mail.mark-all-read
+        title: Mark everything as read
+        commands: ["mail.markAllRead | messages.markAllRead | messages.markAllReadUnified"]
+      - id: mail.star
+        title: Star messages
+        commands: ["mail.markStarred | messages.markStarred"]
+      - id: mail.starred
+        title: List of starred messages
+        commands: [mail.starredItems]
+      - id: mail.archive
+        title: Archive
+        commands: ["mail.archive | messages.archive"]
+      - id: mail.delete
+        title: Delete
+        commands: ["mail.delete | messages.delete"]
+      - id: mail.move
+        title: Move and copy to folders
+        commands: [mail.move, mail.copy]
+      - id: mail.folders
+        title: Folder list
+        commands: [mail.folderList]
+      - id: mail.manage-folders
+        title: Create, rename and delete folders
+        commands: ["mail.folderCreate | folders.create", mail.folderRename, mail.folderDelete]
+      - id: mail.folder-notify
+        title: Notifications per folder
+        commands: [mail.folderSetNotify]
+      - id: mail.empty-folder
+        title: Empty a folder
+        commands: [mail.emptyFolder]
+      - id: mail.sync
+        title: Check for new mail now
+        commands: [mail.sync]
+      - id: mail.tags
+        title: Tags
+        commands: [mail.tagList, mail.setTags, mail.replaceTag]
+      - id: mail.contact-threads
+        title: Conversations with a contact
+        commands: [mail.contactThreads]
+      - id: mail.open-attachment
+        title: Open attachments
+        commands: ["mail.openAttachment | mail.attachmentRead"]
+      - id: mail.save-attachment
+        title: Save attachments
+        commands: [mail.saveAttachment]
+      - id: mail.drag-attachment
+        title: Drag attachments out of the app
+        commands: [mail.dragAttachment]
+      - id: mail.source
+        title: View a message's source
+        commands: ["source.open | mail.messageSource"]
+      - id: mail.export-eml
+        title: Save messages as .eml files
+        commands: [mail.exportEml, mail.saveEml]
+      - id: mail.open-eml
+        title: Open .eml files
+        commands: [eml.open]
+      - id: mail.print
+        title: Print
+        commands: [mail.print]
+      - id: mail.copy-image
+        title: Copy images from a message
+        commands: [mail.copyImage]
+      - id: mail.thread-window
+        title: Open a conversation in its own window
+        commands: [threadWindow.open]
+      - id: mail.translate
+        title: Translate messages
+        commands: [translate.status, translate.languages, translate.text]
+      - id: mail.translate-setup
+        title: Set up the translation helper
+        commands: [translate.pair, translate.setPort, translate.launch]
+
+  - title: Writing
+    features:
+      - id: compose.send
+        title: Write and send
+        commands: [mail.send]
+      - id: compose.drafts
+        title: Drafts
+        commands: [mail.saveDraft, mail.discardDraft]
+      - id: compose.recipients
+        title: Suggest recipients
+        commands: ["mail.suggestContacts | contacts.suggest"]
+      - id: compose.attachments
+        title: Attach files
+        commands: [composer.stageAttachment]
+      - id: compose.paste-images
+        title: Paste images
+        commands: [composer.readClipboardImage]
+      - id: compose.mailto
+        title: Open mailto links
+        commands: [mailto.consumePending]
+
+  - title: Search and rules
+    features:
+      - id: search.options
+        title: Search with options
+        commands: [search.parse, search.build]
+      - id: rules.edit
+        title: Mail rules
+        commands: [mail.rules, mail.setRules, mail.parseRule, mail.ruleSource, mail.ruleMatches, mail.ruleStatus]
+      - id: rules.run
+        title: Run rules on existing mail
+        commands: ["mail.runRule | rules.run", "mail.stopRule | rules.stop"]
+      - id: rules.delete
+        title: Delete rules
+        commands: [rules.delete]
+
+  - title: Feeds
+    features:
+      - id: feeds.account
+        title: RSS account
+        commands: ["account.addRSS | account.addRss"]
+      - id: feeds.add
+        title: Add feeds
+        commands: ["rss.addFeed | feed.add"]
+      - id: feeds.manage
+        title: Rename, move and remove feeds
+        commands: ["rss.renameFeed | feed.rename", "rss.moveFeed | feed.move", "rss.removeFeed | feed.remove"]
+      - id: feeds.read
+        title: Read feed items
+        commands: ["rss.thread | mail.threadRead"]
+      - id: feeds.mark-read
+        title: Mark feed items as read
+        commands: ["rss.markRead | mail.markRead"]
+      - id: feeds.mark-all-read
+        title: Mark a whole feed as read
+        commands: ["rss.markAllRead | mail.markAllRead"]
+      - id: feeds.star
+        title: Star feed items
+        commands: ["rss.markStarred | mail.markStarred"]
+      - id: feeds.sync
+        title: Check feeds now
+        commands: ["rss.sync | mail.sync"]
+      - id: feeds.interval
+        title: How often feeds are checked
+        commands: [account.setRSSSyncInterval]
+      - id: feeds.opml
+        title: Import and export OPML
+        commands: [rss.importOpml, rss.exportOpml]
+
+  - title: Calendar
+    features:
+      - id: calendar.view
+        title: View events
+        commands: [calendar.events]
+      - id: calendar.edit
+        title: Create, change and delete events
+        commands: [calendar.create, calendar.update, calendar.delete]
+      - id: calendar.undo
+        title: Undo deleting an event
+        commands: [calendar.restore]
+      - id: calendar.ics
+        title: Import and export .ics files
+        commands: [calendar.importIcs, calendar.previewImport, calendar.exportIcs]
+      - id: calendar.invites
+        title: Answer invitations
+        commands: [invite.respond, invite.addToCalendar, invite.removeFromCalendar]
+      - id: calendar.caldav
+        title: CalDAV accounts
+        commands:
+          - caldav.accounts
+          - caldav.add
+          - caldav.discoverServer
+          - caldav.remove
+          - caldav.renameAccount
+          - caldav.setPassword
+          - caldav.setSyncInterval
+          - caldav.sync
+      - id: calendar.google
+        title: Google Calendar
+        commands: ["caldav.connectGoogle | caldav.addGoogle"]
+      - id: calendar.manage
+        title: Create, change and hide calendars
+        commands:
+          - caldav.calendars
+          - caldav.createCalendar
+          - caldav.updateCalendar
+          - caldav.deleteCalendar
+          - caldav.setCalendarEnabled
+      - id: calendar.reminders
+        title: Event reminders
+        commands: [reminders.list, reminders.acknowledge]
+
+  - title: Tasks
+    features:
+      - id: tasks.view
+        title: Task lists
+        commands: [tasks.lists, tasks.items]
+      - id: tasks.create
+        title: Add tasks
+        commands: [tasks.create]
+      - id: tasks.done
+        title: Complete tasks
+        commands: [tasks.setDone]
+      - id: tasks.edit
+        title: Change and delete tasks
+        commands: [tasks.update, tasks.delete, tasks.restore]
+      - id: tasks.reorder
+        title: Reorder tasks
+        commands: [tasks.reorder]
+      - id: tasks.clear
+        title: Clear completed tasks
+        commands: [tasks.clearCompleted]
+      - id: tasks.manage-lists
+        title: Create, rename and delete lists
+        commands: [tasks.listCreate, tasks.listRename, tasks.listDelete]
+      - id: tasks.thread
+        title: Tasks for a conversation
+        commands: [tasks.forThread]
+      - id: tasks.caldav
+        title: Tasks from CalDAV
+        commands: [caldav.setTasksEnabled]
+      - id: tasks.google
+        title: Google Tasks
+        commands: [googleTasks.accounts, "googleTasks.connect | googleTasks.add", googleTasks.remove, googleTasks.sync]
+
+  - title: Contacts
+    features:
+      - id: contacts.list
+        title: Address book
+        commands: [carddav.contacts]
+      - id: contacts.card
+        title: Contact card for a sender
+        commands: [carddav.cardsFor]
+      - id: contacts.edit
+        title: Create, change and delete contacts
+        commands: [carddav.createContact, carddav.updateContact, carddav.deleteContact]
+      - id: contacts.carddav
+        title: CardDAV accounts
+        commands:
+          - carddav.accounts
+          - carddav.add
+          - carddav.discoverServer
+          - carddav.remove
+          - carddav.sync
+          - carddav.setBookEnabled
+      - id: contacts.google
+        title: Google Contacts
+        commands: ["carddav.connectGoogle | carddav.addGoogle"]
+      - id: contacts.vcf
+        title: Import and export .vcf files
+        commands: ["contacts.importVcf | carddav.importLocal", "contacts.exportVcf | carddav.exportLocal"]
+      - id: contacts.notes
+        title: Notes on contacts
+        commands: [contacts.noteGet, contacts.noteSet]
+      - id: contacts.avatars
+        title: Contact pictures
+        commands: [avatar.resolve]
+
+  - title: Encryption
+    features:
+      - id: pgp.keys
+        title: Create, import and export your OpenPGP key
+        commands:
+          - pgp.account.state
+          - pgp.account.create
+          - pgp.account.importKey
+          - pgp.account.exportPublic
+          - pgp.account.exportSecret
+          - pgp.account.deleteKey
+      - id: pgp.enable
+        title: Turn encryption on or off per account
+        commands: [pgp.account.enable, pgp.account.disable]
+      - id: pgp.sign-plain
+        title: Sign unencrypted mail
+        commands: [pgp.account.setSignPlain]
+      - id: pgp.recipients
+        title: Encrypt to recipients' keys
+        commands: [pgp.keys.forRecipients]
+      - id: pgp.lookup
+        title: Look up keys online
+        commands: [pgp.lookup, pgp.lookup.add, pgp.lookup.sources, pgp.lookup.setSources]
+      - id: pgp.peers
+        title: Manage and verify others' keys
+        commands: [pgp.peers.list, pgp.peers.import, pgp.peers.importPreview, pgp.peers.remove, pgp.peers.setVerified]
+      - id: pgp.reply-encrypted
+        title: Reply encrypted to encrypted mail
+        commands: [pgp.reply.encrypted]
+
+  - title: Sync between devices
+    features:
+      - id: sync.basic
+        title: Sync settings between devices
+        commands: [sync.status, sync.enable, sync.disable, sync.now]
+      - id: sync.pair
+        title: Pair and remove devices
+        commands: [sync.invite, sync.join, sync.devices, sync.remove_device]
+      - id: sync.choices
+        title: Choose what to sync
+        commands: [sync.get_choices, sync.set_choices]
+      - id: sync.webdav
+        title: Sync through WebDAV
+        commands: [sync.set_webdav_proxy, sync.update_webdav_password]
+
+  - title: App
+    features:
+      - id: app.backup
+        title: Back up and restore everything
+        commands: [backup.export, backup.import]
+      - id: app.storage
+        title: Storage use and clearing the cache
+        commands: [storage.usage, storage.clearCache]
+      - id: app.changelog
+        title: What's new
+        commands: [changelog.fetch]
+      - id: app.updates
+        title: Update the app from within
+        commands: [update.status, update.check, update.download, update.install]
+      - id: app.logs
+        title: View and export logs
+        commands: [log.read, log.export]
+      - id: app.notifications
+        title: Desktop notifications
+        commands: [app.notificationPermission, app.requestNotificationPermission, app.openNotificationSettings]
+      - id: app.browser-notifications
+        title: Browser notifications for new mail and reminders
+        commands: [notification.webSubscribe, notification.webUnsubscribe]
+      - id: app.tray
+        title: Tray icon with unread count
+        commands: [tray.getStyle, tray.setStyle, tray.setUnread]
+      - id: app.close-to-tray
+        title: Keep running in the tray when closed
+        commands: [window.setCloseToTray]
+      - id: app.icon
+        title: Choose the app icon
+        commands: [appIcon.get, appIcon.set]
+      - id: app.titlebar
+        title: Choose the title bar style
+        commands: [window.setTitlebar]
+      - id: app.appearance
+        title: Light and dark appearance
+        commands: [system.appearance, window.setAppearance]
+      - id: app.mcp
+        title: Let AI assistants work with your mail (MCP)
+        commands: [mcp.status, mcp.enable, mcp.clientSave, mcp.pending, mcp.resolve]
+
+# Commands front-ends use that are plumbing rather than a feature of their own:
+# startup, events, windows, sign-in steps, file pickers and the like.
+infrastructure:
+  - account.exchangeOAuthCode
+  - account.updateOAuthToken
+  - app.constants
+  - app.exit
+  - app.prefsGet
+  - app.prefsSet
+  - app.quit
+  - caldav.changed
+  - calendar.changed
+  - composer.attachmentDigest
+  - composer.claimDraft
+  - composer.claimFiles
+  - composer.closeResponded
+  - composer.closeWindow
+  - composer.discardDraft
+  - composer.focusDraft
+  - composer.getDraft
+  - composer.isOpen
+  - composer.openAttachment
+  - composer.releaseFiles
+  - composer.setDraft
+  - composer.setMainDrafts
+  - composer.sweepFiles
+  - core.fatal
+  - core.migrating
+  - core.newerSchema
+  - core.status
+  - engine.background
+  - engine.foreground
+  - eml.close
+  - eml.get
+  - eml.saveAttachment
+  - googleTasks.pollState
+  - mail.allocateIdentity
+  - mail.cacheRemoteImage
+  - mail.exportEmlCancel
+  - mail.newMessages
+  - mail.stillUnread
+  - mail.syncError
+  - mail.synced
+  - mcp.clientRegenerate
+  - mcp.clientRevoke
+  - mcp.delete
+  - mcp.organize
+  - mcp.setPort
+  - notification.consumePendingClicks
+  - oauth.authorizeUrl
+  - oauth.configure
+  - oauth.exchangeCode
+  - pgp.offer.dismiss
+  - reminders.claim
+  - reminders.skipPast
+  - source.close
+  - source.get
+  - source.save
+  - store.checkNewer
+  - store.openNewer
+  - sync.accounts_directory
+  - sync.applied
+  - sync.defaultDeviceName
+  - sync.pickFolder
+  - system.check
+  - system.pickFiles
+  - system.pickImageFile
+  - system.pickImageFiles
+  - system.readDroppedFiles
+  - system.serverMode
+  - tasks.changed
+  - threadWindow.abortComposer
+  - threadWindow.activateComposer
+  - threadWindow.beginClose
+  - threadWindow.cancelClose
+  - threadWindow.close
+  - threadWindow.closeResponded
+  - threadWindow.discardDraft
+  - threadWindow.drafts
+  - threadWindow.focusDraft
+  - threadWindow.get
+  - threadWindow.isReady
+  - threadWindow.openContact
+  - threadWindow.openCorrespondent
+  - threadWindow.openDraft
+  - threadWindow.reserveDraft
+  - threadWindow.sessions
+  - threadWindow.setDrafts
+  - threadWindow.setReady
+  - threadWindow.setRemoteSender
+  - threadWindow.setSetting
+  - threadWindow.updateComposer
+  - translate.cancel
+  - translate.forgetPairing
+  - translate.pairCancel
+  - watch.start
+  - watch.stop
+  - window.chrome
+  - window.ready
+  - window.resized

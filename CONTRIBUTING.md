@@ -149,6 +149,25 @@ bun run test:i18n
 bun run test:integration   # tagged integration tests against a mail harness
 ```
 
+## Features by front-end
+
+[`docs/features.md`](docs/features.md) shows which front-end offers which
+feature. It's generated from [`docs/features.yml`](docs/features.yml), which
+lists each feature with the core commands it needs, and from what each
+front-end's code actually uses. The pre-commit hook regenerates it with every
+commit that touches a front-end; without the hook, run:
+
+```sh
+bun run features:generate
+```
+
+CI fails when the page is out of date. Commands a front-end uses that
+`docs/features.yml` doesn't name yet show up under "Not yet listed"; when you
+get to it, add them to a feature there, or under `infrastructure` when they're
+plumbing rather than a feature. A front-end that does a feature's work on its
+own, without a core command, claims it with a `// feature: <id>` comment next
+to that code.
+
 ## Localization
 
 Translation catalogs live in [`locales/`](locales/). Validate and regenerate

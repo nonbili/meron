@@ -103,6 +103,8 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - name: Test pre-commit hook
         run: bun run test:hooks
+      - name: Check that docs/features.md matches the code
+        run: bun run features:validate
       - run: bun install --frozen-lockfile
         working-directory: desktop/frontend
       - name: Generate localization catalogs
