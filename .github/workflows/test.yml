@@ -6,14 +6,18 @@ on:
   pull_request:
 
 jobs:
+  # Unit tests: no mail server or other outside service.
   go:
+    name: 'unit: go (desktop and web server)'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: desktop/go.mod
-          cache-dependency-path: desktop/go.sum
+          cache-dependency-path: |
+            desktop/go.sum
+            web/go.sum
       # Wails (package main) links against GTK/WebKitGTK via cgo.
       - name: Install GTK/WebKitGTK headers
         run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev xvfb xauth openbox x11-utils
@@ -45,30 +49,24 @@ jobs:
         env:
           MERON_TEST_NATIVE_TITLEBAR: '1'
           MERON_REQUIRE_NATIVE_DISPLAY: '1'
-
-  # The web version must build without the desktop's native libraries.
-  web:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: desktop/go.mod
-          cache-dependency-path: |
-            desktop/go.sum
-            web/go.sum
-      - name: Create desktop/frontend/dist placeholder
-        run: mkdir -p desktop/frontend/dist && touch desktop/frontend/dist/placeholder
-      - run: go test -tags server ./...
+      # The web version must build without the desktop's native libraries:
+      # with cgo off, it cannot link them even though they are installed.
+      # Run even when a desktop step failed, so that one does not hide this.
+      - name: Test the web server's build
+        if: ${{ !cancelled() }}
+        run: go test -tags server ./...
         working-directory: desktop
         env:
           CGO_ENABLED: '0'
-      - run: go build -tags server .
+      - name: Build the web server
+        if: ${{ !cancelled() }}
+        run: go build -tags server .
         working-directory: web
         env:
           CGO_ENABLED: '0'
 
   windows-update:
+    name: 'unit: go updater on Windows'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -82,6 +80,7 @@ jobs:
         working-directory: desktop
 
   rust:
+    name: 'unit: rust core'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -97,6 +96,7 @@ jobs:
       - run: cargo test --manifest-path meron-core/Cargo.toml
 
   frontend:
+    name: 'unit: frontend'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -114,6 +114,7 @@ jobs:
         working-directory: desktop/frontend
 
   mobile:
+    name: 'unit: mobile'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -129,7 +130,7 @@ jobs:
   # Browser tests: the web version in Playwright's WebKit against the same
   # Postfix/Dovecot server, in Docker.
   e2e:
-    name: browser (web app in WebKit)
+    name: 'e2e: web app in WebKit'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -171,7 +172,7 @@ jobs:
   # Full-stack suite: Rust sidecar against a Postfix/Dovecot mail server, and
   # a Stalwart CalDAV server, in Docker.
   integration:
-    name: mail servers (Go + core)
+    name: 'integration: Go + core against mail servers'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
