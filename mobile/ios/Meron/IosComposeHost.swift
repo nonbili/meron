@@ -117,7 +117,6 @@ struct IosComposeHost: UIViewControllerRepresentable {
             incomingOAuthCallbackUrl: incomingOAuthCallbackUrl,
             incomingNotificationThreadTarget: nil,
             incomingThreadEvents: incomingThreadEvents,
-            outlookClientId: Bundle.main.object(forInfoDictionaryKey: "MERON_OUTLOOK_CLIENT_ID") as? String ?? "",
             outlookRedirectUri: Bundle.main.object(forInfoDictionaryKey: "MERON_OUTLOOK_REDIRECT_URI") as? String ?? "",
             googleClientId: Bundle.main.object(forInfoDictionaryKey: "MERON_GOOGLE_CLIENT_ID") as? String ?? "",
             googleRedirectUri: Bundle.main.object(forInfoDictionaryKey: "MERON_GOOGLE_REDIRECT_URI") as? String ?? "",

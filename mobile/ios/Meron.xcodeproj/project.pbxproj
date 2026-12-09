@@ -640,7 +640,6 @@
 				MERON_GOOGLE_CLIENT_ID = "247266375404-5cdrkea888lsttjh65fjtp3504h45r2k.apps.googleusercontent.com";
 				MERON_GOOGLE_CLIENT_SECRET = "";
 				MERON_GOOGLE_REDIRECT_URI = "com.googleusercontent.apps.247266375404-5cdrkea888lsttjh65fjtp3504h45r2k:/oauth2redirect/google";
-				MERON_OUTLOOK_CLIENT_ID = "7af51167-6eda-4f66-8514-e5163e4069eb";
 				MERON_OUTLOOK_CLIENT_SECRET = "";
 				MERON_OUTLOOK_REDIRECT_URI = "msauth.jp.nonbili.meron://auth";
 				OTHER_LDFLAGS = (
@@ -690,7 +689,6 @@
 				MERON_GOOGLE_CLIENT_ID = "247266375404-5cdrkea888lsttjh65fjtp3504h45r2k.apps.googleusercontent.com";
 				MERON_GOOGLE_CLIENT_SECRET = "";
 				MERON_GOOGLE_REDIRECT_URI = "com.googleusercontent.apps.247266375404-5cdrkea888lsttjh65fjtp3504h45r2k:/oauth2redirect/google";
-				MERON_OUTLOOK_CLIENT_ID = "7af51167-6eda-4f66-8514-e5163e4069eb";
 				MERON_OUTLOOK_CLIENT_SECRET = "";
 				MERON_OUTLOOK_REDIRECT_URI = "msauth.jp.nonbili.meron://auth";
 				OTHER_LDFLAGS = (

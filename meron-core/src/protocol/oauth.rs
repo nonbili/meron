@@ -173,9 +173,10 @@ pub(crate) fn update_mobile_oauth_token(data_dir: &str, params: &Value) -> Resul
 /// the Google services sharing the account's grant, for a Calendar, Contacts
 /// or Tasks sign-in (as the `needs_sign_in` answer listed them).
 pub(crate) fn mobile_oauth_authorize_url(params: &Value) -> Result<Value, String> {
+    let provider = req_str(params, "provider")?.to_lowercase();
     let client = oauth::Client {
-        provider: req_str(params, "provider")?.to_lowercase(),
-        client_id: req_str(params, "client_id")?,
+        client_id: mobile_client_id(&provider, params)?,
+        provider,
         ..oauth::Client::default()
     };
     let url = oauth::authorize_url(
@@ -189,8 +190,8 @@ pub(crate) fn mobile_oauth_authorize_url(params: &Value) -> Result<Value, String
     Ok(json!({ "url": url }))
 }
 
-/// `oauth.configure`: the app's own OAuth clients, as the mobile build bakes
-/// them in. Google grants shared by Calendar, Contacts and Tasks refresh with
+/// `oauth.configure`: the app's own Google clients, as the mobile build bakes
+/// them in (the Microsoft one is the core's, the same for every app). Google grants shared by Calendar, Contacts and Tasks refresh with
 /// these, as desktop's do with its own; mail accounts keep their client on
 /// the account and do not need them.
 pub(crate) fn configure_mobile_oauth(params: &Value) -> Result<Value, String> {
@@ -198,7 +199,6 @@ pub(crate) fn configure_mobile_oauth(params: &Value) -> Result<Value, String> {
         google_client_id: opt_str(params, "google_client_id").trim().to_string(),
         google_client_secret: opt_str(params, "google_client_secret").trim().to_string(),
         google_token_url: opt_str(params, "google_token_url").trim().to_string(),
-        outlook_client_id: opt_str(params, "outlook_client_id").trim().to_string(),
     });
     Ok(json!({ "ok": true }))
 }
@@ -240,6 +240,15 @@ pub(crate) fn exchange_mobile_service_code(params: &Value) -> Result<Value, Stri
     }))
 }
 
+/// The client a mobile sign-in uses: the Google one the app names, or the
+/// core's Microsoft one, which every app shares.
+fn mobile_client_id(provider: &str, params: &Value) -> Result<String, String> {
+    if provider == "outlook" {
+        return Ok(crate::engine::default_oauth_client("outlook").client_id);
+    }
+    req_str(params, "client_id")
+}
+
 pub(crate) fn exchange_mobile_oauth_code(data_dir: &str, params: &Value) -> Result<Value, String> {
     let requested_email = opt_str(params, "email");
     let provider = req_str(params, "provider")?.to_lowercase();
@@ -249,7 +258,7 @@ pub(crate) fn exchange_mobile_oauth_code(data_dir: &str, params: &Value) -> Resu
     let code = req_str(params, "code")?;
     let client = oauth::Client {
         provider: provider.clone(),
-        client_id: req_str(params, "client_id")?,
+        client_id: mobile_client_id(&provider, params)?,
         client_secret: opt_str(params, "client_secret"),
         token_url: opt_str(params, "token_url"),
         userinfo_url: opt_str(params, "userinfo_url"),

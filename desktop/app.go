@@ -517,9 +517,9 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 	case "account.setCertPin":
 		return a.accountSetCertPin(payload)
 	case "account.addGmailOAuth", "oauth.gmailComplete":
-		return afterAccountAdded(a.accountAddGmailOAuth(payload))
+		return afterAccountAdded(a.accountAddOAuth("gmail", payload))
 	case "account.addOutlookOAuth", "oauth.outlookComplete":
-		return afterAccountAdded(a.accountAddOutlookOAuth(payload))
+		return afterAccountAdded(a.accountAddOAuth("outlook", payload))
 	case "account.addRSS":
 		return afterAccountAdded(a.accountAddRSS(payload))
 	case "account.addLocal":
@@ -600,9 +600,9 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 	case "account.reorder":
 		return a.accountReorder(payload)
 	case "oauth.gmailBegin":
-		return a.gmailBegin(ctx)
+		return a.beginOAuth(ctx, "gmail")
 	case "oauth.outlookBegin":
-		return a.outlookBegin(ctx)
+		return a.beginOAuth(ctx, "outlook")
 	case "oauth.completeRedirect", "oauth.cancelRedirect":
 		// The web version's sign-in dialog (oauth_web.go).
 		if !serverMode {
@@ -847,8 +847,9 @@ func (a *App) systemCheck() (any, error) {
 			"available":   fileExists(coreBinaryPath()),
 			"server_path": coreBinaryPath(),
 		},
-		"gmail_oauth_configured":   gmailOAuthConfigured(),
-		"outlook_oauth_configured": outlookOAuthConfigured(),
+		// The core carries Meron's own Google and Microsoft sign-in clients.
+		"gmail_oauth_configured":   true,
+		"outlook_oauth_configured": true,
 		"database_path":            dbPath,
 		"log_path":                 filepath.Join(appConfigDir(), "meron.log"),
 	}, nil

@@ -237,9 +237,9 @@ func TestAccountOAuthReconnectID(t *testing.T) {
 				var result any
 				var err error
 				if provider == "gmail" {
-					result, err = app.accountAddGmailOAuth(payload)
+					result, err = app.accountAddOAuth("gmail", payload)
 				} else {
-					result, err = app.accountAddOutlookOAuth(payload)
+					result, err = app.accountAddOAuth("outlook", payload)
 				}
 				if err != nil {
 					t.Fatal(err)
@@ -304,9 +304,9 @@ func TestAccountSaveRejectsAnotherExistingMailbox(t *testing.T) {
 func addAccountForTest(app *App, provider string, payload map[string]any) (any, error) {
 	switch provider {
 	case "gmail":
-		return app.accountAddGmailOAuth(payload)
+		return app.accountAddOAuth("gmail", payload)
 	case "outlook":
-		return app.accountAddOutlookOAuth(payload)
+		return app.accountAddOAuth("outlook", payload)
 	default:
 		return app.accountAddPassword(payload)
 	}

@@ -605,7 +605,6 @@ enum IosBackgroundRefresh {
         guard calendar || tasks else { return }
         _ = invoke(id: 8999, method: "oauth.configure", params: [
             "google_client_id": Bundle.main.object(forInfoDictionaryKey: "MERON_GOOGLE_CLIENT_ID") as? String ?? "",
-            "outlook_client_id": Bundle.main.object(forInfoDictionaryKey: "MERON_OUTLOOK_CLIENT_ID") as? String ?? "",
         ])
         var methods = ["caldav.sync"]
         if tasks { methods.append("googleTasks.sync") }

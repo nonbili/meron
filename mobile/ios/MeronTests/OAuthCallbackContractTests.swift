@@ -31,7 +31,6 @@ final class OAuthCallbackContractTests: XCTestCase {
         XCTAssertEqual(plist["MERON_GOOGLE_CLIENT_ID"] as? String, "$(MERON_GOOGLE_CLIENT_ID)")
         XCTAssertEqual(plist["MERON_GOOGLE_CLIENT_SECRET"] as? String, "$(MERON_GOOGLE_CLIENT_SECRET)")
         XCTAssertEqual(plist["MERON_GOOGLE_REDIRECT_URI"] as? String, "$(MERON_GOOGLE_REDIRECT_URI)")
-        XCTAssertEqual(plist["MERON_OUTLOOK_CLIENT_ID"] as? String, "$(MERON_OUTLOOK_CLIENT_ID)")
         XCTAssertEqual(plist["MERON_OUTLOOK_CLIENT_SECRET"] as? String, "$(MERON_OUTLOOK_CLIENT_SECRET)")
         XCTAssertEqual(plist["MERON_OUTLOOK_REDIRECT_URI"] as? String, "$(MERON_OUTLOOK_REDIRECT_URI)")
     }

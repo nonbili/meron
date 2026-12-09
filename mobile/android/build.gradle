@@ -15,7 +15,6 @@ def releaseProp = { String name, String envName = null, String fallback = "" ->
 
 def releaseVersionCode = 58
 def releaseVersionName = "0.6.5"
-def outlookClientId = releaseProp("outlookClientId", "MERON_OUTLOOK_CLIENT_ID", "7af51167-6eda-4f66-8514-e5163e4069eb")
 // Gmail uses native Android OAuth clients. An Android OAuth client is bound to
 // package + signing-cert SHA-1, so each signing key is a *separate* client with
 // its own id — and each client's redirect is the
@@ -97,7 +96,6 @@ android {
         testInstrumentationRunner project.findProperty("testRunner") ?: "androidx.test.runner.AndroidJUnitRunner"
         // googleOauthScheme / MERON_GOOGLE_REDIRECT_URI are set per buildType
         // below, since each build type embeds a different Google client id.
-        buildConfigField "String", "MERON_OUTLOOK_CLIENT_ID", javaString(outlookClientId)
         buildConfigField "String", "MERON_GOOGLE_TOKEN_URL", javaString(googleTokenUrl)
     }
 

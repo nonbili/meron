@@ -31,9 +31,6 @@ func (a *App) connectGoogleCalendar(ctx context.Context, payload map[string]any)
 
 // connectGoogleService keeps Google service credentials out of the webview.
 func (a *App) connectGoogleService(ctx context.Context, payload map[string]any, provider, method string) (any, error) {
-	if !gmailOAuthConfigured() {
-		return nil, errors.New("Google sign-in is not configured")
-	}
 	accountID, _ := payload["account_id"].(string)
 	loginHint, _ := payload["login_hint"].(string)
 	// A Google grant this account already holds may cover the service:

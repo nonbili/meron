@@ -40,7 +40,6 @@ pub struct OAuthDefaults {
     pub google_client_id: String,
     pub google_client_secret: String,
     pub google_token_url: String,
-    pub outlook_client_id: String,
 }
 
 static OAUTH_DEFAULTS: LazyLock<RwLock<OAuthDefaults>> =
@@ -70,7 +69,7 @@ pub fn default_oauth_client(provider: &str) -> crate::oauth::Client {
     match provider {
         "outlook" => crate::oauth::Client {
             provider: "outlook".to_string(),
-            client_id: or_env(&defaults.outlook_client_id, "MERON_OUTLOOK_CLIENT_ID"),
+            client_id: crate::app::oauth_clients::microsoft_client_id(),
             ..Default::default()
         },
         _ => crate::oauth::Client {
@@ -676,11 +675,7 @@ impl Engine {
                 let Some(client_id) = own(&creds.oauth_client_id)
                     .or_else(|| Some(app.client_id.clone()).filter(|id| !id.is_empty()))
                 else {
-                    anyhow::bail!(if outlook {
-                        "MERON_OUTLOOK_CLIENT_ID is required for Outlook OAuth refresh"
-                    } else {
-                        "MERON_GOOGLE_CLIENT_ID is required for Gmail OAuth refresh"
-                    });
+                    anyhow::bail!("MERON_GOOGLE_CLIENT_ID is required for Gmail OAuth refresh");
                 };
                 // The app's secret goes only to the app's own endpoint. No secret
                 // anywhere is valid too: mobile's native Google clients are public
