@@ -2,6 +2,7 @@ import { settings$, appIconSupported$ } from '../../states/settings'
 import { isTranslationAvailable, translation$ } from '../../states/translation'
 import { update$ } from '../../states/update'
 import { windowChrome$ } from '../../lib/windowChrome'
+import { servedToWebBrowserKnown } from '../../lib/servedToWebBrowser'
 import { isMac } from '../../lib/shortcuts'
 import { offersMonochromeTrayIcon } from '../../lib/monochromeTrayIcon'
 import { isWindowsPlatform } from '../../lib/platform'
@@ -52,6 +53,12 @@ export const SETTINGS_INDEX: SettingEntry[] = [
     titleKey: 'settings.appearance.showTaskbarUnreadBadge',
     keywords: 'taskbar unread badge count overlay icon',
     available: () => isWindowsPlatform(navigator.userAgent, navigator.platform ?? ''),
+  },
+  {
+    page: 'general',
+    titleKey: 'settings.quietHours.title',
+    keywords: 'notifications do not disturb dnd night sleep schedule silence mute',
+    available: () => !servedToWebBrowserKnown(),
   },
   { page: 'general', titleKey: 'settings.appearance.uiFont', keywords: 'typography typeface font family' },
   { page: 'general', titleKey: 'settings.appearance.textSize', keywords: 'font size scale zoom' },

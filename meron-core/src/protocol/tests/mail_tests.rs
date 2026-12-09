@@ -95,6 +95,48 @@ fn new_messages_detail_offers_a_code_only_when_detection_is_on() {
 }
 
 #[test]
+fn new_messages_detail_is_quiet_inside_quiet_hours() {
+    let data_dir = unique_data_dir("new-messages-quiet");
+    seed_mobile_account(&data_dir, "me@example.com");
+    let conn = store::open_at(data_dir.join("meron.db")).unwrap();
+    let header = MessageHeader {
+        uid: 3,
+        subject: "Hello".to_string(),
+        from_addr: "ann@example.com".to_string(),
+        date: 300,
+        thread_key: "hello".to_string(),
+        ..Default::default()
+    };
+    let detail = |conn: &rusqlite::Connection| {
+        crate::mail_model::new_messages_detail(
+            conn,
+            "me@example.com",
+            "me@example.com",
+            "INBOX",
+            false,
+            std::slice::from_ref(&header),
+        )
+        .unwrap()
+    };
+
+    assert_eq!(detail(&conn)["quiet"], false);
+
+    // A range covering every minute of the day but the one after next, so
+    // the test misses only if the clock passes two minutes while it runs.
+    let minute = crate::quiet_hours::local_minute_now();
+    let hhmm = |m: u32| format!("{:02}:{:02}", m % (24 * 60) / 60, m % 60);
+    let ranges = |enabled: bool| json!([{"enabled": enabled, "start": hhmm(minute + 3), "end": hhmm(minute + 2)}]);
+    store::setting_set(&conn, crate::quiet_hours::SETTING_KEY, &ranges(true)).unwrap();
+    assert_eq!(detail(&conn)["quiet"], true);
+
+    store::setting_set(&conn, crate::quiet_hours::SETTING_KEY, &ranges(false)).unwrap();
+    assert_eq!(detail(&conn)["quiet"], false);
+
+    drop(conn);
+    let _ = std::fs::remove_dir_all(data_dir);
+}
+
+#[test]
 fn mobile_new_messages_detail_summarizes_new_unread_inbox_mail() {
     let data_dir = unique_data_dir("new-messages-detail");
     seed_mobile_account(&data_dir, "me@example.com");

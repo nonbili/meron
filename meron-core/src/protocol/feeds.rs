@@ -76,6 +76,8 @@ pub(crate) fn sync_mobile_rss_with_conn(
     let muted = crate::store::account_muted(&conn, &account_id).unwrap_or(false);
     let db = Mutex::new(conn);
     let new_items = rss::sync_account(&db, &account_id).map_err(|err| format!("{err:#}"))?;
+    // Read after the fetch, which can take long enough to cross a range's edge.
+    let quiet = crate::quiet_hours::active(&db.lock().unwrap());
     let mut response = json!({
         "ok": true,
         "account": account_id,
@@ -86,7 +88,9 @@ pub(crate) fn sync_mobile_rss_with_conn(
     // notify for feed arrivals from the sync response alone — it has no live
     // event listener, and periodic refresh is the only thing that syncs feeds on
     // mobile (an RSS account has nothing to IDLE on).
-    if let Some(detail) = rss::new_items_detail(&account_id, &account_name, muted, &new_items) {
+    if let Some(detail) =
+        rss::new_items_detail(&account_id, &account_name, muted, quiet, &new_items)
+    {
         response["new_messages"] = detail;
     }
     Ok(response)

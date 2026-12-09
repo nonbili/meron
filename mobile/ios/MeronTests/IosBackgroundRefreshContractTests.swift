@@ -161,6 +161,22 @@ final class IosBackgroundRefreshContractTests: XCTestCase {
         )
     }
 
+    func testMailInsideQuietHoursPostsNothing() {
+        XCTAssertNil(
+            iosNewMailBatch([
+                "account": "user1@example.com",
+                "accountName": "Work",
+                "folder": "inbox",
+                "count": 1,
+                "muted": false,
+                "quiet": true,
+                "from": "Ann",
+                "subject": "Lunch",
+                "threadKey": "t-1",
+            ])
+        )
+    }
+
     func testPayloadNamingNoArrivalsPostsNothing() {
         XCTAssertNil(iosNewMailBatch(["account": "rss-8f2a", "count": 0]))
         XCTAssertNil(iosNewMailBatch(["account": "rss-8f2a"]))

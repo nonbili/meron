@@ -211,7 +211,8 @@ private suspend fun MeronMobileState.awaitBackupReloads(restoreGeneration: Int) 
         val remoteSendersJob = loadRemoteImageSenders()
         val reminderLeadJob = loadAlertDefaults()
         val detectCodesJob = loadDetectOneTimeCodes()
-        listOfNotNull(accountJob, proxyJob, signatureJob, remoteSendersJob, reminderLeadJob, detectCodesJob).joinAll()
+        val quietHoursJob = loadQuietHours()
+        listOfNotNull(accountJob, proxyJob, signatureJob, remoteSendersJob, reminderLeadJob, detectCodesJob, quietHoursJob).joinAll()
         val reloadSuperseded =
             accountGeneration != accountLoadGeneration ||
                 proxyGeneration != proxyLoadGeneration ||

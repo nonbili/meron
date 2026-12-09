@@ -1347,7 +1347,7 @@ fn sync_reports_arrivals_not_the_newest_stored_item() {
         "the arrival carries the key its stored row is identified by"
     );
 
-    let detail = new_items_detail(&account_id, "Feeds", false, &new_items).unwrap();
+    let detail = new_items_detail(&account_id, "Feeds", false, false, &new_items).unwrap();
     assert_eq!(detail["from"], "Slow Feed");
     assert_eq!(detail["subject"], "The actual arrival");
     assert_eq!(detail["count"], 1);
@@ -1374,7 +1374,7 @@ fn new_items_detail_describes_every_arrival() {
         new_item("Feed B", "Middle", 200),
         new_item("Feed A", "Oldest", 100),
     ];
-    let detail = new_items_detail("rss-1", "My Feeds", false, &items).unwrap();
+    let detail = new_items_detail("rss-1", "My Feeds", false, false, &items).unwrap();
 
     assert_eq!(detail["account"], "rss-1");
     assert_eq!(detail["accountName"], "My Feeds");
@@ -1406,7 +1406,7 @@ fn new_items_detail_identifies_same_titled_arrivals_separately() {
     first.item_key = "key-monday".to_string();
     let mut second = new_item("Feed A", "Daily digest", 100);
     second.item_key = "key-tuesday".to_string();
-    let detail = new_items_detail("rss-1", "My Feeds", false, &[first, second]).unwrap();
+    let detail = new_items_detail("rss-1", "My Feeds", false, false, &[first, second]).unwrap();
 
     let messages = detail["messages"].as_array().unwrap();
     assert_eq!(messages[0]["subject"], messages[1]["subject"]);
@@ -1418,11 +1418,11 @@ fn new_items_detail_identifies_same_titled_arrivals_separately() {
 /// A batch bigger than the per-message cap still reports its true size, and the
 /// muted flag rides along so the bridge can suppress the OS notification.
 #[test]
-fn new_items_detail_caps_listed_messages_and_carries_muted() {
+fn new_items_detail_caps_listed_messages_and_carries_muted_and_quiet() {
     let items: Vec<NewItem> = (0..crate::mail_model::NEW_MESSAGES_DETAIL_MAX + 3)
         .map(|i| new_item("Feed", &format!("Item {i}"), 1000 - i as i64))
         .collect();
-    let detail = new_items_detail("rss-1", "My Feeds", true, &items).unwrap();
+    let detail = new_items_detail("rss-1", "My Feeds", true, true, &items).unwrap();
 
     assert_eq!(detail["count"], items.len());
     assert_eq!(
@@ -1430,13 +1430,14 @@ fn new_items_detail_caps_listed_messages_and_carries_muted() {
         crate::mail_model::NEW_MESSAGES_DETAIL_MAX
     );
     assert_eq!(detail["muted"], true);
+    assert_eq!(detail["quiet"], true);
 }
 
 /// No arrivals means no notification at all — the caller falls back to a silent
 /// `mail.synced` refresh.
 #[test]
 fn new_items_detail_is_none_without_arrivals() {
-    assert!(new_items_detail("rss-1", "My Feeds", false, &[]).is_none());
+    assert!(new_items_detail("rss-1", "My Feeds", false, false, &[]).is_none());
 }
 
 /// The mobile `rss.sync` response carries the same `new_messages` detail

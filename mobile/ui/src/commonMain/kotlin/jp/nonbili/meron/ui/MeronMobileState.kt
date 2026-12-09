@@ -15,6 +15,7 @@ import jp.nonbili.meron.shared.MeronCore
 import jp.nonbili.meron.shared.MessageAttachment
 import jp.nonbili.meron.shared.MessageBody
 import jp.nonbili.meron.shared.ProxySpec
+import jp.nonbili.meron.shared.QuietRange
 import jp.nonbili.meron.shared.SignatureMark
 import jp.nonbili.meron.shared.SignatureTracking
 import jp.nonbili.meron.shared.StarredItemSummary
@@ -646,6 +647,17 @@ internal class MeronMobileState(
     // Two quick toggles must reach the core in the order they were made, or
     // the stored choice could end up the earlier one: each save takes this.
     val detectOneTimeCodesWrites = Mutex()
+
+    // The daily ranges new mail stays silent in, each switched on or off on
+    // its own, from the core `settings` row (this device only); the core marks
+    // arrivals inside an enabled range quiet.
+    var quietHours by mutableStateOf(emptyList<QuietRange>())
+    var quietHoursLoadGeneration = 0
+
+    // Until the stored ranges are read, an edit would build on the empty
+    // default and overwrite them, so the editor stays hidden.
+    var quietHoursLoaded by mutableStateOf(false)
+    val quietHoursWrites = Mutex()
 
     // `app.prefsSet` applies writes in arrival order, so two quick picks must
     // reach the core in the order they were made: each save takes this first.

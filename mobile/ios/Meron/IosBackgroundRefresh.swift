@@ -714,9 +714,10 @@ struct IosNewMailBatch: Equatable {
 
 /// Read a `new_messages` detail into a batch worth notifying about, or nil when
 /// there is nothing to post: a muted account (it still syncs, it just stays
-/// quiet) or a payload naming no arrivals.
+/// quiet), mail that arrived inside the user's quiet hours, or a payload naming
+/// no arrivals.
 func iosNewMailBatch(_ detail: [String: Any]) -> IosNewMailBatch? {
-    if detail["muted"] as? Bool == true {
+    if detail["muted"] as? Bool == true || detail["quiet"] as? Bool == true {
         return nil
     }
     let count = detail["count"] as? Int ?? 0

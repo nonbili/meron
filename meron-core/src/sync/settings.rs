@@ -110,6 +110,8 @@ const LOCAL_SETTINGS: &[&str] = &[
     "openpgp_reparse_signer_mismatches",
     // Network environments differ between devices.
     "proxy",
+    // Phone and desktop are often quiet at different times.
+    "quiet_hours",
     "send_shortcut",
     "session_account",
     "session_attachments_only",

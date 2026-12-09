@@ -408,6 +408,7 @@ pub fn new_items_detail(
     account: &str,
     account_name: &str,
     muted: bool,
+    quiet: bool,
     items: &[NewItem],
 ) -> Option<Value> {
     let latest = items.first()?;
@@ -434,6 +435,7 @@ pub fn new_items_detail(
         "folder": RSS_FOLDER_ID,
         "count": items.len(),
         "muted": muted,
+        "quiet": quiet,
         "from": latest.feed_title,
         "subject": latest.title,
         "preview": latest.preview,
