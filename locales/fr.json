@@ -936,6 +936,7 @@
   "kanban.drop.feedToMail": "Les flux ne peuvent être déplacés que vers un autre compte RSS.",
   "kanban.drop.mailToFeed": "Les fils d'e-mails ne peuvent pas être déplacés vers un compte RSS.",
   "kanban.drop.savedSearchTarget": "Une colonne de recherche enregistrée n'affiche que des résultats, il n'y a donc pas de dossier où déposer. Déposez dans la colonne du dossier lui-même.",
+  "kanban.drop.skipped": "{count, plural, one {1 fil ne peut pas aller dans cette colonne.} other {{count} fils ne peuvent pas aller dans cette colonne.}}",
   "kanban.drop.unifiedTarget": "Une colonne unifiée couvre tous les comptes, il n'y a donc pas de dossier où déposer. Choisissez une colonne de compte.",
   "kanban.drop.unknownOrigin": "Impossible de déterminer à quel compte appartient ce fil.",
   "kanban.emptyAllColumn": "Pas de cartes ici",

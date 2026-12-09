@@ -936,6 +936,7 @@
   "kanban.drop.feedToMail": "Flöden kan bara flyttas till ett annat RSS-konto.",
   "kanban.drop.mailToFeed": "E-posttrådar kan inte flyttas till ett RSS-konto.",
   "kanban.drop.savedSearchTarget": "En sparad sökkolumn visar bara träffar, så det finns ingen mapp att släppa i. Släpp i mappens egen kolumn.",
+  "kanban.drop.skipped": "{count, plural, one {1 tråd kan inte flyttas till den kolumnen.} other {{count} trådar kan inte flyttas till den kolumnen.}}",
   "kanban.drop.unifiedTarget": "En samlad kolumn omfattar alla konton, så det finns ingen mapp att släppa i. Välj en kontokolumn.",
   "kanban.drop.unknownOrigin": "Kunde inte avgöra vilket konto den här tråden tillhör.",
   "kanban.emptyAllColumn": "Inga kort här",

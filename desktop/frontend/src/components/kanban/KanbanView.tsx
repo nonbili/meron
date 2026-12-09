@@ -119,8 +119,16 @@ export function KanbanView({ boardId, aside }: { boardId: string; aside?: ReactN
     if (!dragPreview) return {}
     const rejections: Record<string, string> = {}
     for (const column of visibleColumns) {
-      const resolution = resolveKanbanMove(dragPreview.column, column, dragPreview.thread, accounts, copyDrag)
-      if (resolution.kind === 'blocked') rejections[kanbanColumnKey(column)] = t(resolution.reasonKey)
+      // Several cards are turned away only when none of them would go anywhere:
+      // the drop moves the ones that can and reports the rest.
+      const resolutions = dragPreview.threads.map((thread) =>
+        resolveKanbanMove(dragPreview.column, column, thread, accounts, copyDrag),
+      )
+      const blocked = resolutions.find((resolution) => resolution.kind === 'blocked')
+      const idle = (kind: string) => kind === 'blocked' || kind === 'noop'
+      if (blocked?.kind === 'blocked' && resolutions.every((resolution) => idle(resolution.kind))) {
+        rejections[kanbanColumnKey(column)] = t(blocked.reasonKey)
+      }
     }
     return rejections
   }, [accounts, copyDrag, dragPreview, t, visibleColumns])
@@ -355,6 +363,7 @@ export function KanbanView({ boardId, aside }: { boardId: string; aside?: ReactN
                   column={dragPreview.column}
                   // Feeds have no copies: a Ctrl/Option drag of one still moves it.
                   copy={copyDrag && !isRSSAccount(dragPreview.thread.account_id, accounts)}
+                  count={dragPreview.threads.length}
                 />
               ) : null}
             </DragOverlay>

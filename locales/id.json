@@ -936,6 +936,7 @@
   "kanban.drop.feedToMail": "Feed hanya dapat dipindahkan ke akun RSS lain.",
   "kanban.drop.mailToFeed": "Utas email tidak dapat dipindahkan ke akun RSS.",
   "kanban.drop.savedSearchTarget": "Kolom pencarian tersimpan hanya menampilkan kecocokan, sehingga tidak ada folder untuk meletakkannya. Letakkan pada kolom milik folder itu sendiri.",
+  "kanban.drop.skipped": "{count, plural, other {{count} utas tidak dapat masuk ke kolom itu.}}",
   "kanban.drop.unifiedTarget": "Kolom terpadu mencakup semua akun, sehingga tidak ada folder untuk meletakkannya. Pilih kolom akun.",
   "kanban.drop.unknownOrigin": "Tidak dapat menentukan akun pemilik utas ini.",
   "kanban.emptyAllColumn": "Tidak ada kartu di sini",

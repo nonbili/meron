@@ -936,6 +936,7 @@
   "kanban.drop.feedToMail": "Feeds lassen sich nur in ein anderes RSS-Konto verschieben.",
   "kanban.drop.mailToFeed": "E-Mail-Threads lassen sich nicht in ein RSS-Konto verschieben.",
   "kanban.drop.savedSearchTarget": "Eine gespeicherte Suchspalte zeigt nur Treffer und hat keinen Ordner zum Ablegen. Legen Sie in der Spalte des Ordners selbst ab.",
+  "kanban.drop.skipped": "{count, plural, one {1 Thread kann nicht in diese Spalte.} other {{count} Threads können nicht in diese Spalte.}}",
   "kanban.drop.unifiedTarget": "Eine gemeinsame Spalte umfasst alle Konten und hat keinen Ordner zum Ablegen. Wählen Sie eine Kontospalte.",
   "kanban.drop.unknownOrigin": "Das Konto dieses Threads konnte nicht ermittelt werden.",
   "kanban.emptyAllColumn": "Keine Karten hier",

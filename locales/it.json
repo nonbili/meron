@@ -936,6 +936,7 @@
   "kanban.drop.feedToMail": "I feed possono essere spostati solo in un altro account RSS.",
   "kanban.drop.mailToFeed": "I thread email non possono essere spostati in un account RSS.",
   "kanban.drop.savedSearchTarget": "Una colonna di ricerca salvata mostra solo i risultati, quindi non c'è una cartella in cui rilasciare. Rilascia nella colonna della cartella stessa.",
+  "kanban.drop.skipped": "{count, plural, one {1 thread non può andare in quella colonna.} other {{count} thread non possono andare in quella colonna.}}",
   "kanban.drop.unifiedTarget": "Una colonna unificata copre tutti gli account, quindi non c'è una cartella in cui rilasciare. Scegli la colonna di un account.",
   "kanban.drop.unknownOrigin": "Non è stato possibile determinare a quale account appartiene questo thread.",
   "kanban.emptyAllColumn": "Nessuna carta qui",

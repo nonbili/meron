@@ -936,6 +936,7 @@
   "kanban.drop.feedToMail": "Los feeds solo se pueden mover a otra cuenta RSS.",
   "kanban.drop.mailToFeed": "Los hilos de correo no se pueden mover a una cuenta RSS.",
   "kanban.drop.savedSearchTarget": "Una columna de búsqueda guardada solo muestra coincidencias, así que no hay carpeta donde soltar. Suelte en la columna de la propia carpeta.",
+  "kanban.drop.skipped": "{count, plural, one {1 hilo no puede ir a esa columna.} other {{count} hilos no pueden ir a esa columna.}}",
   "kanban.drop.unifiedTarget": "Una columna unificada abarca todas las cuentas, así que no hay carpeta donde soltar. Elija una columna de cuenta.",
   "kanban.drop.unknownOrigin": "No se pudo determinar a qué cuenta pertenece este hilo.",
   "kanban.emptyAllColumn": "No hay tarjetas aquí",

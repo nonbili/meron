@@ -117,7 +117,8 @@ function rssAccountFromThreadId(threadId: string) {
 
 // Move a feed subscription between RSS accounts while preserving its cached
 // items and item read/starred state.
-export async function moveFeed(threadId: string, targetAccountId: string) {
+/** `quiet` leaves both outcomes to the caller: no toast, and a failure throws. */
+export async function moveFeed(threadId: string, targetAccountId: string, { quiet = false } = {}) {
   if (!threadId || !targetAccountId) return
   const sourceAccountId = rssAccountFromThreadId(threadId)
   if (sourceAccountId && sourceAccountId === targetAccountId) return
@@ -132,8 +133,9 @@ export async function moveFeed(threadId: string, targetAccountId: string) {
       sourceAccountId ? loadFolders(sourceAccountId, false) : Promise.resolve(),
       loadFolders(targetAccountId, false),
     ])
-    showToast(t('feeds.toast.feedMoved'))
+    if (!quiet) showToast(t('feeds.toast.feedMoved'))
   } catch (error) {
+    if (quiet) throw error
     showToast(error instanceof Error ? error.message : t('feeds.toast.failedToMove'), 'error')
   }
 }

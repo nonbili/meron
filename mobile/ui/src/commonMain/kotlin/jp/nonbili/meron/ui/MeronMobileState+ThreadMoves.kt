@@ -519,6 +519,8 @@ internal fun MeronMobileState.moveThreadToColumn(
     thread: ThreadSummary,
     source: KanbanColumnSpec?,
     target: KanbanColumnSpec,
+    /** Handed the ids of the cards the drop took care of. */
+    onMoved: (Set<String>) -> Unit = {},
 ) {
     val move = resolveKanbanColumnMove(thread, source, target, coreAccounts)
     if (move == KanbanColumnMoveResolution.Noop) return
@@ -533,9 +535,10 @@ internal fun MeronMobileState.moveThreadToColumn(
     if (move is KanbanColumnMoveResolution.Tag) {
         scope.launch {
             runCatching {
-                setThreadTags(thread, add = listOfNotNull(move.add), remove = listOfNotNull(move.remove))
+                applyKanbanColumnMove(thread, move)
             }.onSuccess {
                 if (move.add != null) status = trs("tags.added", mapOf("tag" to move.add))
+                onMoved(setOf(thread.id))
             }.onFailure {
                 showTransferFailure("kanban.move.failed", it)
             }
@@ -546,66 +549,173 @@ internal fun MeronMobileState.moveThreadToColumn(
     status = trs("mobile.status.moving")
     scope.launch {
         runCatching {
-            when (move) {
-                is KanbanColumnMoveResolution.MoveRss -> {
-                    withContext(ioDispatcher) {
-                        requireCoreOk(
-                            MobileMailCommandClient(core).moveRssFeed(
-                                MoveRssFeedParams(threadId = thread.id, targetAccountId = move.targetAccountId),
-                            ),
-                        )
-                    }
-                }
-
-                is KanbanColumnMoveResolution.MoveMail -> {
-                    // First, while the thread id still names it: the move gives it a new one.
-                    if (move.removeTag != null) setThreadTags(thread, remove = listOf(move.removeTag))
-                    try {
-                        withContext(ioDispatcher) {
-                            requireTransferAffected(
-                                requireCoreOk(
-                                    MobileMailCommandClient(core).move(
-                                        MoveThreadParams(
-                                            threadId = thread.id,
-                                            targetFolderId = move.targetFolderId,
-                                            targetAccountId = move.targetAccountId,
-                                        ),
-                                    ),
-                                ),
-                                "moved",
-                            )
-                        }
-                    } catch (error: Throwable) {
-                        // A drop that failed changes nothing, tag included.
-                        if (move.removeTag != null) runCatching { setThreadTags(thread, add = listOf(move.removeTag)) }
-                        throw error
-                    }
-                }
-
-                else -> {
-                    error("unreachable")
-                }
-            }
+            applyKanbanColumnMove(thread, move)
         }.onSuccess { response ->
-            if (move is KanbanColumnMoveResolution.MoveMail) {
-                rememberThreadTransfer(
-                    RecentThreadTransfer("move", move.originAccountId, move.targetAccountId, move.targetFolderId),
-                )
-            }
-            removal.complete()
-            releaseMovedThread(response)
-            applyCoreFolderUnreadChanges(response)
-            removeThreadEverywhere(thread.id)
-            if (selectedCoreThread?.id == thread.id) {
-                selectedCoreThread = null
-                messages = emptyList()
-            }
+            finishKanbanColumnMove(thread, move, removal, response.orEmpty())
             loadKanbanColumn(target, refresh = false)
             status = trs("mobile.status.moveComplete")
+            onMoved(setOf(thread.id))
         }.onFailure {
             removal.rollback()
             reloadFailedMoveSource(thread)
             showTransferFailure("mail.toast.moveFailed", it)
         }
     }
+}
+
+/**
+ * Drop several cards of [source] onto [target] at once, one at a time as
+ * [moveThreadsToFolder] does. Each card resolves on its own, so a drop that
+ * suits only some of them moves those and reports the rest; the first failure
+ * stops it, and the cards not yet moved come back. [onMoved] is handed the
+ * ids of the cards it took care of, which on a failure may be only some.
+ */
+internal fun MeronMobileState.moveThreadsToColumn(
+    threads: List<ThreadSummary>,
+    source: KanbanColumnSpec?,
+    target: KanbanColumnSpec,
+    onMoved: (Set<String>) -> Unit = {},
+) {
+    val unique = threads.distinctBy { it.id }
+    unique.singleOrNull()?.let { thread ->
+        moveThreadToColumn(thread, source, target, onMoved)
+        return
+    }
+    val resolved =
+        unique
+            .map { thread -> thread to resolveKanbanColumnMove(thread, source, target, coreAccounts) }
+            .filterNot { (_, move) -> move == KanbanColumnMoveResolution.Noop }
+    val blocked = resolved.mapNotNull { (_, move) -> move as? KanbanColumnMoveResolution.Blocked }
+    val moves = resolved.filterNot { (_, move) -> move is KanbanColumnMoveResolution.Blocked }
+    if (moves.isEmpty()) {
+        blocked.firstOrNull()?.let { status = trs(it.reasonKey) }
+        return
+    }
+    if (!coreLoaded) {
+        status = coreUnavailableMessage
+        return
+    }
+    // A tag leaves the mail where it is; everything else leaves the lists at
+    // once, as a bulk move does, so a second drop can't pick the cards up again
+    // while this one works through them. A failure reloads them back.
+    val removals = moves.map { (thread, move) -> if (move is KanbanColumnMoveResolution.Tag) null else suppressRemovedThread(thread.id) }
+    val leaving = moves.filterNot { (_, move) -> move is KanbanColumnMoveResolution.Tag }.map { (thread, _) -> thread.id }.toSet()
+    coreThreads = coreThreads.filterNot { it.id in leaving }
+    kanbanColumns =
+        kanbanColumns.mapValues { (_, state) ->
+            state.copy(threads = state.threads.filterNot { it.id in leaving })
+        }
+    status = trs("mobile.status.moving")
+    scope.launch {
+        var completed = 0
+        runCatching {
+            for ((index, entry) in moves.withIndex()) {
+                val (thread, move) = entry
+                val response = applyKanbanColumnMove(thread, move)
+                removals[index]?.let { removal -> finishKanbanColumnMove(thread, move, removal, response.orEmpty()) }
+                completed++
+            }
+        }.onSuccess {
+            loadKanbanColumn(target, refresh = false)
+            val tagged = moves.map { (_, move) -> move }.filterIsInstance<KanbanColumnMoveResolution.Tag>()
+            val addedTag = tagged.firstNotNullOfOrNull { it.add }
+            val moved =
+                if (tagged.size == moves.size && addedTag != null) {
+                    trs("tags.added", mapOf("tag" to addedTag))
+                } else {
+                    trs("mail.toast.movedCount", mapOf("count" to moves.size))
+                }
+            status =
+                if (blocked.isEmpty()) {
+                    moved
+                } else {
+                    "$moved · ${trs("kanban.drop.skipped", mapOf("count" to blocked.size))}"
+                }
+            onMoved(moves.map { (thread, _) -> thread.id }.toSet())
+        }.onFailure {
+            if (completed > 0) {
+                loadKanbanColumn(target, refresh = false)
+                onMoved(moves.take(completed).map { (thread, _) -> thread.id }.toSet())
+            }
+            removals.drop(completed).forEach { removal -> removal?.rollback() }
+            moves
+                .drop(completed)
+                .map { (thread, _) -> thread }
+                .distinctBy { it.accountId }
+                .forEach { thread -> reloadFailedMoveSource(thread) }
+            showTransferFailure("mail.toast.moveFailed", it, completed, moves.size)
+        }
+    }
+}
+
+/**
+ * Carry out one card's [move], returning the core's answer for a move and null
+ * for a tag. A move that fails puts back the tag it took off, so a failed drop
+ * changes nothing.
+ */
+private suspend fun MeronMobileState.applyKanbanColumnMove(
+    thread: ThreadSummary,
+    move: KanbanColumnMoveResolution,
+): String? =
+    when (move) {
+        is KanbanColumnMoveResolution.Tag -> {
+            setThreadTags(thread, add = listOfNotNull(move.add), remove = listOfNotNull(move.remove))
+            null
+        }
+
+        is KanbanColumnMoveResolution.MoveRss -> {
+            withContext(ioDispatcher) {
+                requireCoreOk(
+                    MobileMailCommandClient(core).moveRssFeed(
+                        MoveRssFeedParams(threadId = thread.id, targetAccountId = move.targetAccountId),
+                    ),
+                )
+            }
+        }
+
+        is KanbanColumnMoveResolution.MoveMail -> {
+            // First, while the thread id still names it: the move gives it a new one.
+            if (move.removeTag != null) setThreadTags(thread, remove = listOf(move.removeTag))
+            try {
+                withContext(ioDispatcher) {
+                    requireTransferAffected(
+                        requireCoreOk(
+                            MobileMailCommandClient(core).move(
+                                MoveThreadParams(
+                                    threadId = thread.id,
+                                    targetFolderId = move.targetFolderId,
+                                    targetAccountId = move.targetAccountId,
+                                ),
+                            ),
+                        ),
+                        "moved",
+                    )
+                }
+            } catch (error: Throwable) {
+                if (move.removeTag != null) runCatching { setThreadTags(thread, add = listOf(move.removeTag)) }
+                throw error
+            }
+        }
+
+        KanbanColumnMoveResolution.Noop, is KanbanColumnMoveResolution.Blocked -> {
+            error("unreachable")
+        }
+    }
+
+/** Take a card that [applyKanbanColumnMove] moved out of every list. */
+private fun MeronMobileState.finishKanbanColumnMove(
+    thread: ThreadSummary,
+    move: KanbanColumnMoveResolution,
+    removal: ThreadRemoval,
+    response: String,
+) {
+    if (move is KanbanColumnMoveResolution.MoveMail) {
+        rememberThreadTransfer(
+            RecentThreadTransfer("move", move.originAccountId, move.targetAccountId, move.targetFolderId),
+        )
+    }
+    removal.complete()
+    releaseMovedThread(response)
+    applyCoreFolderUnreadChanges(response)
+    removeThreadEverywhere(thread.id)
 }

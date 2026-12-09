@@ -62,6 +62,9 @@ export const KanbanThreadCard = memo(function KanbanThreadCard({
   const folders = useValue(mail$.folders)
   const foldersByAccount = useFoldersByAccount()
   const moving = useValue(() => kanban$.movingThread.get() === thread.thread_id)
+  // Carried along with the dragged card, as part of its column's selection.
+  const carryingHere = useValue(() => kanban$.carrying.get() === ownerKey)
+  const carried = bulkSelected && carryingHere
   const selectedItemRef = useRef<HTMLDivElement | null>(null)
   const starredColumn = isUnifiedStarredColumn(column)
   const starredFeed = starredColumn && isRssAccount(account, thread.account_id)
@@ -81,7 +84,7 @@ export const KanbanThreadCard = memo(function KanbanThreadCard({
     id: draggableId,
     // A unified column's cards are draggable too: the card carries the thread's
     // real account/folder, which the drop resolves as the move's origin.
-    data: { type: 'thread', threadId: thread.thread_id, source: column },
+    data: { type: 'thread', threadId: thread.thread_id, source: column, selected: bulkSelected },
   })
   // The card selected from the keyboard (Esc, then the arrow keys) reads as
   // selected while nothing is on screen in the pane.
@@ -146,7 +149,7 @@ export const KanbanThreadCard = memo(function KanbanThreadCard({
 
   const style = {
     transform: transform && !isDragging ? CSS.Translate.toString(transform) : undefined,
-    opacity: isDragging ? 0.18 : moving ? 0.55 : undefined,
+    opacity: isDragging || carried ? 0.18 : moving ? 0.55 : undefined,
     zIndex: isDragging ? 20 : undefined,
   }
 
@@ -244,11 +247,14 @@ export function KanbanDragPreview({
   thread,
   column,
   copy = false,
+  count = 1,
 }: {
   thread: Message
   column: KanbanColumn
   /** The drag copies rather than moves (the copy modifier is held). */
   copy?: boolean
+  /** How many cards are carried; more than one reads as a stack. */
+  count?: number
 }) {
   const accounts = useValue(accounts$)
 
@@ -256,6 +262,9 @@ export function KanbanDragPreview({
     <div
       className={`relative w-[310px] max-w-[calc(100vw-32px)] opacity-95 shadow-2xl ${copy ? 'cursor-copy' : 'cursor-grabbing'}`}
     >
+      {count > 1 && (
+        <div className="absolute inset-0 translate-x-1.5 translate-y-1.5 rounded-lg border border-border bg-chats shadow-lg" />
+      )}
       {copy && (
         <span
           data-testid="kanban-drag-copy"
@@ -264,12 +273,20 @@ export function KanbanDragPreview({
           <Plus size={13} strokeWidth={2.5} />
         </span>
       )}
+      {count > 1 && (
+        <span
+          data-testid="kanban-drag-count"
+          className={`absolute -top-2 z-10 flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1.5 text-[11px] font-semibold text-white shadow-md ${copy ? 'right-5' : '-right-2'}`}
+        >
+          {count}
+        </span>
+      )}
       <ThreadListItem
         thread={thread}
         badgeAccount={
           column.accountId === 'unified' ? accounts.find((item) => item.id === thread.account_id) : undefined
         }
-        className="rounded-lg border border-border bg-chats shadow-lg overflow-hidden"
+        className="relative rounded-lg border border-border bg-chats shadow-lg overflow-hidden"
         onSelect={() => undefined}
       />
     </div>

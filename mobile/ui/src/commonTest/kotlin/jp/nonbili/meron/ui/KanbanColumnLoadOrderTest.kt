@@ -117,6 +117,42 @@ class KanbanColumnLoadOrderTest {
         }
 
     @Test
+    fun boardDropOfSeveralCardsMovesTheOnesThatCanGoAndCountsTheRest() =
+        runBlocking {
+            val core = GatedCore()
+            core.gate.complete(Unit)
+            val state = state(core, this)
+            val first = ThreadSummary(id = "a#INBOX#t1", accountId = "a", folder = "INBOX", subject = "One", sender = "Ada")
+            val there = ThreadSummary(id = "a#Work#t2", accountId = "a", folder = "Work", subject = "Two", sender = "Ada")
+            val feed = ThreadSummary(id = "a#rss#t3", accountId = "a", folder = "INBOX", subject = "Three", sender = "Ada")
+            var moved = false
+            state.moveThreadsToColumn(listOf(first, there, feed), null, KanbanColumnSpec("a", "Work")) { moved = true }
+            waitUntil { moved }
+            assertEquals(listOf(first.id), core.actionRequests.map { it.second.jsonStringValue("thread_id") })
+            assertEquals(
+                "${state.trs("mail.toast.movedCount", mapOf("count" to 1))} · ${state.trs("kanban.drop.skipped", mapOf("count" to 1))}",
+                state.status,
+            )
+        }
+
+    @Test
+    fun boardDropOfOnlyBlockedCardsSaysWhyAndMovesNothing() =
+        runBlocking {
+            val core = GatedCore()
+            core.gate.complete(Unit)
+            val state = state(core, this)
+            val feeds =
+                listOf("a#rss#t1", "a#rss#t2").map { id ->
+                    ThreadSummary(id = id, accountId = "a", folder = "INBOX", subject = "Feed", sender = "Ada")
+                }
+            var moved = false
+            state.moveThreadsToColumn(feeds, null, KanbanColumnSpec("a", "Work")) { moved = true }
+            assertEquals(state.trs("mobile.status.rssOnlyToRssAccounts"), state.status)
+            assertTrue(core.actionRequests.isEmpty())
+            assertFalse(moved)
+        }
+
+    @Test
     fun bulkMoveThatFailsPartwayStopsAndReportsProgress() =
         runBlocking {
             val core = GatedCore()

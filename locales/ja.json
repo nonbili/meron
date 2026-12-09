@@ -936,6 +936,7 @@
   "kanban.drop.feedToMail": "フィードは別の RSS アカウントにのみ移動できます。",
   "kanban.drop.mailToFeed": "メールスレッドは RSS アカウントに移動できません。",
   "kanban.drop.savedSearchTarget": "保存した検索の列には一致したものしか表示されないため、ドロップ先のフォルダーがありません。フォルダー自体の列にドロップしてください。",
+  "kanban.drop.skipped": "{count, plural, other {{count} 件のスレッドはその列に移動できません。}}",
   "kanban.drop.unifiedTarget": "統合列はすべてのアカウントにまたがるため、ドロップ先のフォルダーがありません。アカウントの列を選んでください。",
   "kanban.drop.unknownOrigin": "このスレッドがどのアカウントのものか判別できませんでした。",
   "kanban.emptyAllColumn": "ここにカードはありません",

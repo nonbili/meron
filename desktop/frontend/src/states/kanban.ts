@@ -74,6 +74,9 @@ export const kanban$ = observable({
   /** Whether a column search reads only that column's folder or the whole account. */
   searchFolderScope: 'folder' as SearchScope,
   movingThread: '',
+  // The board column key whose selection is being dragged, so its cards fade
+  // behind the drag; empty unless several cards are carried.
+  carrying: '',
   // The card conversation in the pane, behind any tabs (see kanbanPaneThreadId).
   paneThreadId: '',
   // The column of the card last opened, as a conversation or in a tab: j/k

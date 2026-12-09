@@ -928,6 +928,7 @@
   "kanban.drop.feedToMail": "A hírfolyamok csak másik RSS-fiókba helyezhetők át.",
   "kanban.drop.mailToFeed": "A levélszálak nem helyezhetők át RSS-fiókba.",
   "kanban.drop.savedSearchTarget": "A mentett keresési oszlop csak a találatokat listázza, ezért nincs olyan mappa, amelybe ejteni lehetne. Ejtse a mappa saját oszlopára.",
+  "kanban.drop.skipped": "{count, plural, one {1 szál nem kerülhet abba az oszlopba.} other {{count} szál nem kerülhet abba az oszlopba.}}",
   "kanban.drop.unifiedTarget": "Az egyesített oszlop minden fiókra kiterjed, ezért nincs olyan mappa, amelybe ejteni lehetne. Válasszon egy fiókoszlopot.",
   "kanban.drop.unknownOrigin": "Nem sikerült megállapítani, hogy ez a szál melyik fiókhoz tartozik.",
   "kanban.emptyAllColumn": "Nincsenek kártyák",

@@ -936,6 +936,7 @@
   "kanban.drop.feedToMail": "Beslemeler yalnızca başka bir RSS hesabına taşınabilir.",
   "kanban.drop.mailToFeed": "E-posta konu dizileri bir RSS hesabına taşınamaz.",
   "kanban.drop.savedSearchTarget": "Kayıtlı arama sütunu yalnızca eşleşmeleri gösterir, bu yüzden bırakılacak bir klasör yok. Klasörün kendi sütununa bırakın.",
+  "kanban.drop.skipped": "{count, plural, one {1 ileti dizisi o sütuna taşınamaz.} other {{count} ileti dizisi o sütuna taşınamaz.}}",
   "kanban.drop.unifiedTarget": "Birleşik sütun tüm hesapları kapsar, bu yüzden bırakılacak bir klasör yok. Bir hesap sütunu seçin.",
   "kanban.drop.unknownOrigin": "Bu konu dizisinin hangi hesaba ait olduğu belirlenemedi.",
   "kanban.emptyAllColumn": "Burada kart yok",

@@ -936,6 +936,7 @@
   "kanban.drop.feedToMail": "Plūsmas var pārvietot tikai uz citu RSS kontu.",
   "kanban.drop.mailToFeed": "Pasta pavedienus nevar pārvietot uz RSS kontu.",
   "kanban.drop.savedSearchTarget": "Saglabātās meklēšanas kolonna rāda tikai atbilstības, tāpēc nav mapes, kurā nomest. Nometiet pašas mapes kolonnā.",
+  "kanban.drop.skipped": "{count, plural, zero {{count} pavedienus nevar pārvietot uz šo kolonnu.} one {{count} pavedienu nevar pārvietot uz šo kolonnu.} other {{count} pavedienus nevar pārvietot uz šo kolonnu.}}",
   "kanban.drop.unifiedTarget": "Apvienotā kolonna aptver visus kontus, tāpēc nav mapes, kurā nomest. Izvēlieties konta kolonnu.",
   "kanban.drop.unknownOrigin": "Neizdevās noteikt, kuram kontam pieder šis pavediens.",
   "kanban.emptyAllColumn": "Šeit nav karšu",

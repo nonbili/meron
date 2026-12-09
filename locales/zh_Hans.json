@@ -936,6 +936,7 @@
   "kanban.drop.feedToMail": "订阅源只能移动到其他 RSS 账户。",
   "kanban.drop.mailToFeed": "邮件会话无法移动到 RSS 账户。",
   "kanban.drop.savedSearchTarget": "已保存的搜索列只显示匹配结果，没有可放入的文件夹。请放到该文件夹自己的列中。",
+  "kanban.drop.skipped": "{count, plural, other {有 {count} 个会话无法放入该列。}}",
   "kanban.drop.unifiedTarget": "统一列涵盖所有账户，没有可放入的文件夹。请选择某个账户的列。",
   "kanban.drop.unknownOrigin": "无法确定此邮件会话属于哪个账户。",
   "kanban.emptyAllColumn": "这里没有卡",

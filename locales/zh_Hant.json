@@ -936,6 +936,7 @@
   "kanban.drop.feedToMail": "訂閱源只能移動到其他 RSS 帳戶。",
   "kanban.drop.mailToFeed": "郵件對話無法移動到 RSS 帳戶。",
   "kanban.drop.savedSearchTarget": "已儲存的搜尋欄位只顯示符合的結果，沒有可放入的資料夾。請放到該資料夾本身的欄位中。",
+  "kanban.drop.skipped": "{count, plural, other {有 {count} 個對話無法放入該欄。}}",
   "kanban.drop.unifiedTarget": "統一欄位涵蓋所有帳戶，沒有可放入的資料夾。請選擇某個帳戶的欄位。",
   "kanban.drop.unknownOrigin": "無法判斷此郵件對話屬於哪個帳戶。",
   "kanban.emptyAllColumn": "這裡沒有卡片",

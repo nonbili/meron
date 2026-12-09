@@ -936,6 +936,7 @@
   "kanban.drop.feedToMail": "Os feeds só podem ser movidos para outra conta RSS.",
   "kanban.drop.mailToFeed": "Os tópicos de e-mail não podem ser movidos para uma conta RSS.",
   "kanban.drop.savedSearchTarget": "Uma coluna de pesquisa guardada mostra apenas resultados, por isso não há pasta onde largar. Largue na coluna da própria pasta.",
+  "kanban.drop.skipped": "{count, plural, one {1 tópico não pode ir para essa coluna.} other {{count} tópicos não podem ir para essa coluna.}}",
   "kanban.drop.unifiedTarget": "Uma coluna unificada abrange todas as contas, por isso não há pasta onde largar. Escolha uma coluna de conta.",
   "kanban.drop.unknownOrigin": "Não foi possível determinar a que conta pertence este tópico.",
   "kanban.emptyAllColumn": "Não há cartões aqui",

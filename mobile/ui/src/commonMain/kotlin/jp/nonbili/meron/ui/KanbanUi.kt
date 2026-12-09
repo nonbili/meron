@@ -78,6 +78,7 @@ import androidx.compose.material.icons.filled.ViewKanban
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.Drafts
+import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -410,8 +411,9 @@ internal fun KanbanScreen(
     selectionColumnKey: String?,
     onToggleSelected: (ThreadSummary, KanbanColumnSpec) -> Unit,
     onLongPress: (ThreadSummary, KanbanColumnSpec) -> Unit,
-    /** A card was dragged from one column and dropped on another. */
-    onDropThread: (thread: ThreadSummary, source: KanbanColumnSpec, target: KanbanColumnSpec) -> Unit,
+    /** Cards were dragged from one column and dropped on another: the held
+     *  card, with the rest of its column's selection. */
+    onDropThreads: (threads: List<ThreadSummary>, source: KanbanColumnSpec, target: KanbanColumnSpec) -> Unit,
     onToggleStar: (ThreadSummary) -> Unit,
     onRefreshColumn: (KanbanColumnSpec) -> Unit,
     onLoadMoreColumn: (KanbanColumnSpec) -> Unit,
@@ -451,12 +453,38 @@ internal fun KanbanScreen(
     var minimizedColumns by remember(board?.id) { mutableStateOf(emptySet<String>()) }
     val holdSlop = with(LocalDensity.current) { 12.dp.toPx() }
     val currentOnLongPress by rememberUpdatedState(onLongPress)
-    val currentOnDropThread by rememberUpdatedState(onDropThread)
+    val currentOnDropThreads by rememberUpdatedState(onDropThreads)
+    val currentColumns by rememberUpdatedState(columns)
+    val currentSelectedIds by rememberUpdatedState(selectedThreadIds)
+    val currentSelectionKey by rememberUpdatedState(selectionColumnKey)
+    val currentFilter by rememberUpdatedState(filter)
+    val currentSearch by rememberUpdatedState(search to searchScope)
+    val currentAttachmentsOnly by rememberUpdatedState(attachmentsOnly)
     val cardDrag =
         remember(holdSlop) {
             KanbanCardDragState(
-                onDrop = { thread, source, target -> currentOnDropThread(thread, source, target) },
-                onHold = { thread, source -> currentOnLongPress(thread, source) },
+                onDrop = { threads, source, target -> currentOnDropThreads(threads, source, target) },
+                onHold = { thread, source ->
+                    // Read before the hold joins the card to the selection: a hold in
+                    // another column starts a new selection there, of this card alone.
+                    val key = kanbanColumnKey(source)
+                    val selected = if (key == currentSelectionKey) currentSelectedIds else emptySet()
+                    currentOnLongPress(thread, source)
+                    // Only the cards on screen: a selected card the filter has since
+                    // hidden isn't seen going.
+                    val (query, scope) = currentSearch
+                    val others =
+                        kanbanColumnVisibleThreads(
+                            source,
+                            currentColumns[key]?.threads.orEmpty(),
+                            currentFilter,
+                            query,
+                            scope,
+                            currentAttachmentsOnly,
+                        ).filter { it.id != thread.id && it.id in selected }
+                            .distinctBy { it.id }
+                    listOf(thread) + others
+                },
                 holdSlop = holdSlop,
             )
         }
@@ -616,28 +644,48 @@ internal fun KanbanScreen(
         }
         val carried = cardDrag.thread
         if (carried != null && cardDrag.lifted) {
-            // The card under the finger, held where it was picked up.
-            Surface(
-                modifier =
-                    Modifier
-                        .offset {
-                            val at = cardDrag.pointer - boardOrigin - cardDrag.grab
-                            IntOffset(at.x.roundToInt(), at.y.roundToInt())
-                        }.width(kanbanColumnWidth)
-                        .alpha(0.92f),
-                shape = RoundedCornerShape(8.dp),
-                shadowElevation = 8.dp,
+            val count = cardDrag.threads.size
+            // The card under the finger, held where it was picked up; several
+            // read as a stack, with how many on its corner.
+            Box(
+                Modifier
+                    .offset {
+                        val at = cardDrag.pointer - boardOrigin - cardDrag.grab
+                        IntOffset(at.x.roundToInt(), at.y.roundToInt())
+                    }.width(kanbanColumnWidth),
             ) {
-                MailRow(
-                    thread = carried,
-                    account = null,
-                    showSenderImages = showSenderImages,
-                    selected = false,
-                    selectionActive = false,
-                    onOpen = {},
-                    onLongPress = null,
-                    onToggleStar = {},
-                )
+                if (count > 1) {
+                    Surface(
+                        modifier = Modifier.matchParentSize().offset(6.dp, 6.dp).alpha(0.7f),
+                        shape = RoundedCornerShape(8.dp),
+                        shadowElevation = 4.dp,
+                    ) {}
+                }
+                Surface(
+                    modifier = Modifier.alpha(0.92f),
+                    shape = RoundedCornerShape(8.dp),
+                    shadowElevation = 8.dp,
+                ) {
+                    MailRow(
+                        thread = carried,
+                        account = null,
+                        showSenderImages = showSenderImages,
+                        selected = false,
+                        selectionActive = false,
+                        onOpen = {},
+                        onLongPress = null,
+                        onToggleStar = {},
+                    )
+                }
+                if (count > 1) {
+                    Badge(
+                        modifier = Modifier.align(Alignment.TopEnd).offset(6.dp, (-6).dp),
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ) {
+                        Text(count.toString())
+                    }
+                }
             }
             // Over the carried card, so the chip under the finger stays in sight.
             KanbanDropBar(
@@ -827,6 +875,8 @@ internal fun KanbanColumn(
     // column has one starts a new selection here instead (onToggleSelected).
     val selectionHere = selectionActive && selectionColumnKey == columnKey
     val dropTarget = cardDrag.target?.let(::kanbanColumnKey) == columnKey
+    // Cards carried out of this column are left behind faintly.
+    val carriedFromHere = cardDrag.lifted && cardDrag.source?.let(::kanbanColumnKey) == columnKey
     val haptics = LocalHapticFeedback.current
     DisposableEffect(columnKey) {
         onDispose { cardDrag.columnZones.remove(columnKey) }
@@ -980,7 +1030,7 @@ internal fun KanbanColumn(
                                 Modifier
                                     .onGloballyPositioned { rowCoordinates = it }
                                     // Left behind faintly while it is carried elsewhere.
-                                    .alpha(if (cardDrag.lifted && cardDrag.thread?.id == thread.id) 0.35f else 1f)
+                                    .alpha(if (carriedFromHere && thread.id in cardDrag.threadIds) 0.35f else 1f)
                                     .pointerInput(cardDrag) {
                                         detectDragGesturesAfterLongPress(
                                             onDragStart = { offset ->

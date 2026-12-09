@@ -596,10 +596,20 @@ internal fun KanbanRouteContent(
                             }
                         kanbanSelectionColumnKey = key
                     },
-                    // The long press that picked the card up selected it; a card that
-                    // does leave its column drops out of the selection with it (the
-                    // selection keeps only its column's cards), a rejected drop stays.
-                    onDropThread = { thread, source, target -> moveThreadToColumn(thread, source, target) },
+                    // The long press that picked the card up selected it, and the drop
+                    // carries the whole selection. The cards it took care of leave the
+                    // selection; cards turned away, or a rejected drop, stay selected
+                    // (cards a failed batch brings back return unselected, as a bulk move's do).
+                    onDropThreads = { threads, source, target ->
+                        val sourceKey = kanbanColumnKey(source)
+                        moveThreadsToColumn(threads, source, target) { done ->
+                            // A selection begun elsewhere since is a new one.
+                            if (kanbanSelectionColumnKey == sourceKey) {
+                                selectedMailThreadIds = selectedMailThreadIds - done
+                                if (selectedMailThreadIds.isEmpty()) mailSelectionMenuOpen = false
+                            }
+                        }
+                    },
                     onToggleStar = ::toggleStar,
                     onRefreshColumn = { loadKanbanColumn(it, refresh = true) },
                     onLoadMoreColumn = ::loadMoreKanbanColumn,

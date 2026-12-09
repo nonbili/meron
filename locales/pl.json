@@ -936,6 +936,7 @@
   "kanban.drop.feedToMail": "Kanały można przenosić tylko do innego konta RSS.",
   "kanban.drop.mailToFeed": "Wątków poczty nie można przenieść do konta RSS.",
   "kanban.drop.savedSearchTarget": "Kolumna zapisanego wyszukiwania pokazuje tylko wyniki, więc nie ma folderu, do którego można upuścić. Upuść w kolumnie samego folderu.",
+  "kanban.drop.skipped": "{count, plural, one {1 wątku nie można przenieść do tej kolumny.} few {{count} wątków nie można przenieść do tej kolumny.} many {{count} wątków nie można przenieść do tej kolumny.} other {{count} wątku nie można przenieść do tej kolumny.}}",
   "kanban.drop.unifiedTarget": "Wspólna kolumna obejmuje wszystkie konta, więc nie ma folderu, do którego można upuścić. Wybierz kolumnę konta.",
   "kanban.drop.unknownOrigin": "Nie udało się ustalić, do którego konta należy ten wątek.",
   "kanban.emptyAllColumn": "Nie ma tu żadnych kart",

@@ -928,6 +928,7 @@
   "kanban.drop.feedToMail": "Feeds can only be moved to another RSS account.",
   "kanban.drop.mailToFeed": "Mail threads can't be moved into an RSS account.",
   "kanban.drop.savedSearchTarget": "A saved search column only lists matches, so there's no folder to drop into. Drop on the folder's own column.",
+  "kanban.drop.skipped": "{count, plural, one {1 thread can't go in that column.} other {{count} threads can't go in that column.}}",
   "kanban.drop.unifiedTarget": "A unified column spans every account, so there's no folder to drop into. Pick an account column.",
   "kanban.drop.unknownOrigin": "Couldn't tell which account this thread belongs to.",
   "kanban.emptyAllColumn": "No cards here",

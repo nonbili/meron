@@ -936,6 +936,7 @@
   "kanban.drop.feedToMail": "Vooge saab teisaldada ainult teise RSS-kontosse.",
   "kanban.drop.mailToFeed": "E-kirjade lõime ei saa RSS-kontosse teisaldada.",
   "kanban.drop.savedSearchTarget": "Salvestatud otsingu veerg näitab ainult vasteid, seega pole kausta, kuhu kukutada. Kukuta kausta enda veergu.",
+  "kanban.drop.skipped": "{count, plural, one {1 lõime ei saa sellesse veergu viia.} other {{count} lõime ei saa sellesse veergu viia.}}",
   "kanban.drop.unifiedTarget": "Ühendatud veerg hõlmab kõiki kontosid, seega pole kausta, kuhu kukutada. Vali konto veerg.",
   "kanban.drop.unknownOrigin": "Ei õnnestunud tuvastada, millisesse kontosse see lõim kuulub.",
   "kanban.emptyAllColumn": "Siin pole kaarte",

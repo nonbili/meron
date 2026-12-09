@@ -936,6 +936,7 @@
   "kanban.drop.feedToMail": "Nguồn cấp chỉ có thể chuyển sang tài khoản RSS khác.",
   "kanban.drop.mailToFeed": "Không thể chuyển chuỗi thư vào tài khoản RSS.",
   "kanban.drop.savedSearchTarget": "Cột tìm kiếm đã lưu chỉ hiển thị kết quả khớp nên không có thư mục để thả vào. Hãy thả vào cột của chính thư mục đó.",
+  "kanban.drop.skipped": "{count, plural, other {Không thể chuyển {count} chuỗi thư vào cột đó.}}",
   "kanban.drop.unifiedTarget": "Cột chung bao gồm mọi tài khoản nên không có thư mục để thả vào. Hãy chọn một cột tài khoản.",
   "kanban.drop.unknownOrigin": "Không xác định được chuỗi thư này thuộc tài khoản nào.",
   "kanban.emptyAllColumn": "Không có thẻ ở đây",

@@ -936,6 +936,7 @@
   "kanban.drop.feedToMail": "Feeds kunnen alleen naar een ander RSS-account worden verplaatst.",
   "kanban.drop.mailToFeed": "Berichtreeksen kunnen niet naar een RSS-account worden verplaatst.",
   "kanban.drop.savedSearchTarget": "Een kolom voor een opgeslagen zoekopdracht toont alleen resultaten, dus er is geen map om naartoe te slepen. Sleep naar de kolom van de map zelf.",
+  "kanban.drop.skipped": "{count, plural, one {1 thread kan niet in die kolom.} other {{count} threads kunnen niet in die kolom.}}",
   "kanban.drop.unifiedTarget": "Een gezamenlijke kolom omvat alle accounts, dus er is geen map om naartoe te slepen. Kies een accountkolom.",
   "kanban.drop.unknownOrigin": "Kon niet bepalen bij welk account deze berichtreeks hoort.",
   "kanban.emptyAllColumn": "Geen kaarten hier",

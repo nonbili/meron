@@ -936,6 +936,7 @@
   "kanban.drop.feedToMail": "لا يمكن نقل الخلاصات إلا إلى حساب RSS آخر.",
   "kanban.drop.mailToFeed": "لا يمكن نقل سلاسل البريد إلى حساب RSS.",
   "kanban.drop.savedSearchTarget": "عمود البحث المحفوظ يعرض النتائج المطابقة فقط، لذا لا يوجد مجلد للإفلات فيه. أفلِت في عمود المجلد نفسه.",
+  "kanban.drop.skipped": "{count, plural, one {لا يمكن نقل موضوع واحد إلى هذا العمود.} other {لا يمكن نقل {count} من المواضيع إلى هذا العمود.}}",
   "kanban.drop.unifiedTarget": "العمود الموحد يشمل جميع الحسابات، لذا لا يوجد مجلد للإفلات فيه. اختر عمود حساب.",
   "kanban.drop.unknownOrigin": "تعذّر تحديد الحساب الذي تنتمي إليه هذه السلسلة.",
   "kanban.emptyAllColumn": "لا توجد بطاقات هنا",
