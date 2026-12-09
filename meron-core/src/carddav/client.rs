@@ -565,7 +565,7 @@ mod tests {
             .port();
         let client = Client::basic(
             server_url(&format!("http://127.0.0.1:{port}/dav/")).unwrap(),
-            "user1@mail.localhost",
+            "ada@example.com",
             "fictional-password",
         )
         .unwrap();

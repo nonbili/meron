@@ -69,7 +69,7 @@ class MailViewModelTest {
                     accountId = "user1",
                     folder = "INBOX",
                     subject = "Hello",
-                    sender = "user1@mail.localhost",
+                    sender = "ada@example.com",
                 ),
             ),
         )

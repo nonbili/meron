@@ -224,6 +224,23 @@ impl MovedCopies {
         store::set_folder_state(conn, account, target, batch.uidvalidity, batch.uid_next)?;
         Ok(())
     }
+
+    /// Record a finished move of `uids` from `source` in the cache: the
+    /// re-read target window, and the source rows gone. The copies have new
+    /// UIDs, so the source rows are dropped rather than relabeled: in `target`
+    /// a source UID names another message, or nothing.
+    pub fn settle(
+        &self,
+        conn: &rusqlite::Connection,
+        account: &str,
+        source: &str,
+        target: &str,
+        uids: &[u32],
+    ) -> anyhow::Result<()> {
+        self.store(conn, account, target)?;
+        store::delete_messages_by_uid(conn, account, source, uids)?;
+        Ok(())
+    }
 }
 
 /// Move `uids` to `target` on the server and cache where they went.
@@ -254,8 +271,7 @@ pub async fn move_within_account(
     )
     .await;
     let db = engine.db.lock().unwrap();
-    copies.store(&db, account, target)?;
-    store::delete_messages_by_uid(&db, account, folder, uids)?;
+    copies.settle(&db, account, folder, target, uids)?;
     drop(db);
     Ok(copies)
 }
@@ -1725,5 +1741,94 @@ mod removal_guard_tests {
             })
             .unwrap();
         assert_eq!(count, 0);
+    }
+}
+
+#[cfg(test)]
+mod moved_copies_tests {
+    use super::*;
+
+    fn header(uid: u32, subject: &str, from: &str) -> imap::MessageHeader {
+        imap::MessageHeader {
+            uid,
+            subject: subject.to_string(),
+            from_name: from.to_string(),
+            thread_key: subject.to_lowercase(),
+            ..Default::default()
+        }
+    }
+
+    /// `(uid, subject, from)` of every cached message in `folder`, by UID.
+    fn cached(conn: &rusqlite::Connection, folder: &str) -> Vec<(u32, String, String)> {
+        let mut stmt = conn
+            .prepare(
+                "SELECT uid, subject, from_name FROM messages
+                 WHERE account = 'acct' AND folder = ?1 ORDER BY uid",
+            )
+            .unwrap();
+        stmt.query_map([folder], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
+    fn moved(batch: Option<Vec<imap::MessageHeader>>) -> MovedCopies {
+        MovedCopies {
+            batch: batch.map(|messages| imap::RecentBatch {
+                uidvalidity: 1,
+                uid_next: 10,
+                messages,
+            }),
+            uids: vec![9],
+            _snapshot_guard: None,
+        }
+    }
+
+    // UIDs are per folder: the moved message's old UID 3 names another message
+    // in the target. Relabeling the source row used to overwrite that one.
+    #[test]
+    fn settling_a_move_keeps_the_target_message_sharing_the_source_uid() {
+        let conn = store::open_at(":memory:").unwrap();
+        for folder in ["Work", "INBOX"] {
+            store::ensure_folder(&conn, "acct", folder).unwrap();
+        }
+        store::upsert_messages(&conn, "acct", "Work", &[header(3, "Lunch", "Noah")]).unwrap();
+        let q4 = header(3, "Q4 sync", "Sophia");
+        store::upsert_messages(&conn, "acct", "INBOX", std::slice::from_ref(&q4)).unwrap();
+
+        moved(Some(vec![q4, header(9, "Lunch", "Noah")]))
+            .settle(&conn, "acct", "Work", "INBOX", &[3])
+            .unwrap();
+
+        assert_eq!(cached(&conn, "Work"), vec![]);
+        assert_eq!(
+            cached(&conn, "INBOX"),
+            vec![
+                (3, "Q4 sync".to_string(), "Sophia".to_string()),
+                (9, "Lunch".to_string(), "Noah".to_string()),
+            ]
+        );
+    }
+
+    // Without a re-read the copy is left for the next sync to find, under the
+    // UID the server gave it; the source row must not stand in for it.
+    #[test]
+    fn settling_a_move_without_a_reread_leaves_the_target_alone() {
+        let conn = store::open_at(":memory:").unwrap();
+        for folder in ["Work", "INBOX"] {
+            store::ensure_folder(&conn, "acct", folder).unwrap();
+        }
+        store::upsert_messages(&conn, "acct", "Work", &[header(3, "Lunch", "Noah")]).unwrap();
+        store::upsert_messages(&conn, "acct", "INBOX", &[header(3, "Q4 sync", "Sophia")]).unwrap();
+
+        moved(None)
+            .settle(&conn, "acct", "Work", "INBOX", &[3])
+            .unwrap();
+
+        assert_eq!(cached(&conn, "Work"), vec![]);
+        assert_eq!(
+            cached(&conn, "INBOX"),
+            vec![(3, "Q4 sync".to_string(), "Sophia".to_string())]
+        );
     }
 }

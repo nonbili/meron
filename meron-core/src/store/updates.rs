@@ -406,43 +406,6 @@ pub fn delete_folder_messages(conn: &Connection, account: &str, folder: &str) ->
     Ok(deleted)
 }
 
-#[allow(dead_code)]
-pub fn move_messages_by_uid(
-    conn: &Connection,
-    account: &str,
-    source_folder: &str,
-    target_folder: &str,
-    uids: &[u32],
-) -> Result<usize> {
-    if source_folder == target_folder || uids.is_empty() {
-        return Ok(0);
-    }
-    let tx = conn.unchecked_transaction()?;
-    let mut moved = 0usize;
-    for uid in uids {
-        let msg_id = tx
-            .query_row(
-                "SELECT msg_id FROM messages WHERE account = ?1 AND folder = ?2 AND uid = ?3",
-                params![account, source_folder, *uid],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()?;
-        let Some(msg_id) = msg_id else {
-            continue;
-        };
-        tx.execute(
-            "DELETE FROM messages WHERE account = ?1 AND folder = ?2 AND msg_id = ?3",
-            params![account, target_folder, msg_id],
-        )?;
-        moved += tx.execute(
-            "UPDATE messages SET folder = ?4 WHERE account = ?1 AND folder = ?2 AND uid = ?3",
-            params![account, source_folder, *uid, target_folder],
-        )?;
-    }
-    tx.commit()?;
-    Ok(moved)
-}
-
 /// UIDs of every unseen message in a folder, cached or not. Used by "mark all
 /// as read" to set `\Seen` on the server for exactly the messages counted unread.
 pub fn get_unseen_uids(conn: &Connection, account: &str, folder: &str) -> Result<Vec<u32>> {

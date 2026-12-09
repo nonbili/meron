@@ -50,20 +50,20 @@ func TestAccountSetSaveSentCopyMapsNullableValue(t *testing.T) {
 func TestAccountAddPasswordReconnectKeepsExistingID(t *testing.T) {
 	app, writer := newMailHandlerTestApp(t,
 		sidecarResponsePlan{Result: map[string]any{"accounts": []any{map[string]any{
-			"id": "legacy-user1-mail-localhost", "email": "user1@mail.localhost",
+			"id": "legacy-ada-example-com", "email": "ada@example.com",
 		}}}},
 		sidecarResponsePlan{Result: map[string]any{"ok": true}},
 		sidecarResponsePlan{Result: map[string]any{"ok": true}},
 	)
 	result, err := app.accountAddPassword(map[string]any{
-		"id": "legacy-user1-mail-localhost", "email": "user1@mail.localhost",
+		"id": "legacy-ada-example-com", "email": "ada@example.com",
 		"imap_host": "127.0.0.1", "smtp_host": "127.0.0.1",
-		"username": "user1@mail.localhost", "password": "secret",
+		"username": "ada@example.com", "password": "secret",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	const want = "legacy-user1-mail-localhost"
+	const want = "legacy-ada-example-com"
 	if got := writer.calls[1].Params["id"]; got != want {
 		t.Fatalf("account.connect id = %#v, want %q", got, want)
 	}

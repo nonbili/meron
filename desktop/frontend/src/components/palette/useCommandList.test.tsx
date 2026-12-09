@@ -53,7 +53,7 @@ it('finds an individual setting and opens Settings at its row', () => {
 
 it('lists per-account settings after the app-wide one, only for accounts that have them', () => {
   accounts$.set([
-    { id: 'a1', email: 'user1@mail.localhost', display_name: 'Personal', provider: 'custom', auth_type: 'password' },
+    { id: 'a1', email: 'ada@example.com', display_name: 'Personal', provider: 'custom', auth_type: 'password' },
     { id: 'rss-1', email: '', display_name: 'Feeds', provider: 'rss', auth_type: 'rss' },
   ] as Account[])
   const { result } = renderHook(() => useCommandList())

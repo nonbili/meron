@@ -650,7 +650,7 @@ mod tests {
             "carddav.add",
             &json!({
                 "server_url": format!("http://127.0.0.1:{port}/"),
-                "username": "user1@mail.localhost",
+                "username": "ada@example.com",
                 "password": "fictional-password",
             }),
         )

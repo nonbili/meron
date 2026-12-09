@@ -112,15 +112,6 @@ fn removing_a_paged_in_message_does_not_revive_its_uncached_unread() {
 }
 
 #[test]
-fn moving_a_cached_message_onto_an_uncached_unseen_uid_counts_it_once() {
-    let conn = test_conn();
-    insert_message(&conn, 4, "Moved", "Bea", "bea@example.com", None);
-    set_uncached_unseen(&conn, "acct", "Archive", &[4].into_iter().collect()).unwrap();
-    move_messages_by_uid(&conn, "acct", "INBOX", "Archive", &[4]).unwrap();
-    assert_eq!(get_folder_unread(&conn, "acct", "Archive").unwrap(), 1);
-}
-
-#[test]
 fn emptying_a_folder_clears_its_uncached_unread() {
     let conn = test_conn();
     set_uncached_unseen(&conn, "acct", "INBOX", &[3, 5].into_iter().collect()).unwrap();

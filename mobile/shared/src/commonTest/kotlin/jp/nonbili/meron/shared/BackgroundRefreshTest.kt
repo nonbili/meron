@@ -10,7 +10,7 @@ class BackgroundRefreshTest {
     fun accountEligibilityRequiresActiveConnectedAccount() {
         assertTrue(
             shouldBackgroundRefreshAccount(
-                accountId = "user1@mail.localhost",
+                accountId = "ada@example.com",
                 paused = false,
                 needsReconnect = false,
             ),

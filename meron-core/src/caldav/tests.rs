@@ -69,7 +69,7 @@ fn an_unreachable_server_fails_once_with_the_reason() {
         .port();
     let client = Client::new(
         &format!("http://127.0.0.1:{port}/dav/"),
-        "user1@mail.localhost",
+        "ada@example.com",
         "fictional-password",
         None,
     )
@@ -1023,11 +1023,11 @@ fn google_create_retry_recovers_an_event_at_another_url() {
     assert_eq!(received.into_iter().count(), 2);
 }
 
-/// Round trip against a live server, such as the Stalwart in `~/repo/mservers`:
+/// Round trip against a live server, such as a local Stalwart:
 ///
 /// ```sh
 /// MERON_TEST_CALDAV_URL=http://127.0.0.1:4080 \
-/// MERON_TEST_CALDAV_USER=user1@mail.localhost MERON_TEST_CALDAV_PASSWORD=user1password \
+/// MERON_TEST_CALDAV_USER=<user> MERON_TEST_CALDAV_PASSWORD=<password> \
 /// cargo test caldav::tests::live -- --nocapture
 /// ```
 #[test]

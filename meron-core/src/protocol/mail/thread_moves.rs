@@ -209,16 +209,14 @@ pub(crate) fn archive_mobile_thread(data_dir: &str, params: &Value) -> Result<Va
             )
         })?;
         copies
-            .store(&conn, &parsed.account, &target_folder)
+            .settle(
+                &conn,
+                &parsed.account,
+                &parsed.folder,
+                &target_folder,
+                &uids,
+            )
             .map_err(|err| err.to_string())?;
-        store::move_messages_by_uid(
-            &conn,
-            &parsed.account,
-            &parsed.folder,
-            &target_folder,
-            &uids,
-        )
-        .map_err(|err| err.to_string())?;
         // The server MOVE succeeded for all resolved UIDs. A concurrent sync
         // can remove a source cache row before this local reconciliation runs.
         let moved = uids.len();
@@ -338,16 +336,14 @@ pub(crate) fn move_mobile_thread(data_dir: &str, params: &Value) -> Result<Value
             )
         })?;
         copies
-            .store(&conn, &parsed.account, &target_folder)
+            .settle(
+                &conn,
+                &parsed.account,
+                &parsed.folder,
+                &target_folder,
+                &uids,
+            )
             .map_err(|err| err.to_string())?;
-        store::move_messages_by_uid(
-            &conn,
-            &parsed.account,
-            &parsed.folder,
-            &target_folder,
-            &uids,
-        )
-        .map_err(|err| err.to_string())?;
         // Report the successful server operation, not the racy local row count.
         let moved = uids.len();
         let moved_thread_id = format_thread_id(&parsed.account, &target_folder, &parsed.thread_key);

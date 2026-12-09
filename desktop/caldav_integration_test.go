@@ -156,12 +156,13 @@ func TestCalDAVSync(t *testing.T) {
 	}
 }
 
-// MERON_TEST_MSERVERS=1 uses the fictional account on the local mservers
-// Stalwart instance. The test owns a unique collection on either server.
+// MERON_TEST_CALDAV_URL, MERON_TEST_CALDAV_USER and MERON_TEST_CALDAV_PASSWORD
+// point it at a live server, such as a local Stalwart; otherwise it starts its
+// own. The test owns a unique collection on either server.
 func TestCalDAVTasksSync(t *testing.T) {
 	var server *calendarServer
-	if os.Getenv("MERON_TEST_MSERVERS") == "1" {
-		server = &calendarServer{url: "http://127.0.0.1:4080", username: "user1@mail.localhost", password: "user1password"}
+	if url := os.Getenv("MERON_TEST_CALDAV_URL"); url != "" {
+		server = &calendarServer{url: url, username: os.Getenv("MERON_TEST_CALDAV_USER"), password: os.Getenv("MERON_TEST_CALDAV_PASSWORD")}
 	} else {
 		server = startStalwart(t)
 	}

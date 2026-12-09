@@ -13,8 +13,8 @@ import { GoogleCalendarSetupDialog } from './GoogleCalendarSetupDialog'
 import { useAccountDialog } from './useAccountDialog'
 
 const account: Account = {
-  id: 'legacy-user1-mail-localhost',
-  email: 'user1@mail.localhost',
+  id: 'legacy-ada-example-com',
+  email: 'ada@example.com',
   display_name: 'Elena Rostova',
   provider: 'custom',
   auth_type: 'password',
