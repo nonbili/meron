@@ -2,7 +2,7 @@ name: meron
 title: Meron
 base: core24
 adopt-info: meron
-summary: Fast, secure mail client with kanban and chat views
+summary: Chat-style email with boards
 description: |
   The one-in-a-melon email client: unified inbox, kanban boards and chat view,
   open source on every platform.

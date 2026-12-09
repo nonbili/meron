@@ -3,29 +3,29 @@
   <id>jp.nonbili.meron</id>
 
   <name>Meron</name>
-  <summary>Fast/secure mail client with kanban and chat views</summary>
-  <summary xml:lang="ar">عميل بريد سريع وآمن بكانبان ودردشة</summary>
-  <summary xml:lang="de">Sicherer Mail-Client: Kanban &amp; Chat</summary>
-  <summary xml:lang="el">Ασφαλές email με Kanban &amp; συνομιλία</summary>
-  <summary xml:lang="es">Correo seguro con Kanban y chat</summary>
-  <summary xml:lang="et">Kiire, turvaline e-post ja kanban</summary>
-  <summary xml:lang="fr">Client mail rapide, Kanban et chat</summary>
-  <summary xml:lang="id">Klien email cepat, kanban &amp; obrolan</summary>
-  <summary xml:lang="it">Client email rapido: kanban e chat</summary>
-  <summary xml:lang="ja">カンバンとチャット表示を備えた高速・安全なメールクライアント</summary>
-  <summary xml:lang="ko">칸반과 채팅 보기를 갖춘 빠르고 안전한 메일 클라이언트</summary>
-  <summary xml:lang="lv">Ātrs e-pasts ar Kanban un tērzēšanu</summary>
-  <summary xml:lang="nl">Mailclient: veilig, kanban en chat</summary>
-  <summary xml:lang="pl">Bezpieczna poczta: Kanban i czat</summary>
-  <summary xml:lang="pt">E-mail seguro com kanban e chat</summary>
-  <summary xml:lang="pt-BR">E-mail seguro com kanban e chat</summary>
-  <summary xml:lang="ru">Почтовый клиент с канбаном и чатом</summary>
-  <summary xml:lang="sv">Säker e-post med kanban och chatt</summary>
-  <summary xml:lang="tr">Kanban ve sohbetli hızlı e-posta</summary>
-  <summary xml:lang="uk">Поштовий клієнт із канбаном і чатом</summary>
-  <summary xml:lang="vi">Mail nhanh, bảo mật có kanban, chat</summary>
-  <summary xml:lang="zh-CN">支持看板与聊天视图的高速安全邮件客户端</summary>
-  <summary xml:lang="zh-TW">具備看板與聊天檢視的高速安全郵件用戶端</summary>
+  <summary>Chat-style email with boards</summary>
+  <summary xml:lang="ar">بريد بأسلوب الدردشة مع لوحات</summary>
+  <summary xml:lang="de">E-Mail im Chat-Stil mit Boards</summary>
+  <summary xml:lang="el">Email σαν συνομιλία, με πίνακες</summary>
+  <summary xml:lang="es">Correo estilo chat con tableros</summary>
+  <summary xml:lang="et">Vestlusstiilis e-post tahvlitega</summary>
+  <summary xml:lang="fr">E-mail façon chat, avec tableaux</summary>
+  <summary xml:lang="id">Email gaya obrolan dengan papan</summary>
+  <summary xml:lang="it">Email in stile chat con bacheche</summary>
+  <summary xml:lang="ja">ボード付きのチャット風メール</summary>
+  <summary xml:lang="ko">보드를 갖춘 채팅형 메일</summary>
+  <summary xml:lang="lv">Tērzēšanas stila e-pasts ar dēļiem</summary>
+  <summary xml:lang="nl">Chatachtige e-mail met borden</summary>
+  <summary xml:lang="pl">Poczta jak czat, z tablicami</summary>
+  <summary xml:lang="pt">E-mail estilo chat com quadros</summary>
+  <summary xml:lang="pt-BR">E-mail estilo chat com quadros</summary>
+  <summary xml:lang="ru">Почта в стиле чата с досками</summary>
+  <summary xml:lang="sv">Chattliknande e-post med tavlor</summary>
+  <summary xml:lang="tr">Panolu, sohbet tarzı e-posta</summary>
+  <summary xml:lang="uk">Пошта в стилі чату з дошками</summary>
+  <summary xml:lang="vi">Email kiểu trò chuyện có bảng</summary>
+  <summary xml:lang="zh-CN">带看板的聊天式邮件</summary>
+  <summary xml:lang="zh-TW">具看板的聊天式郵件</summary>
 
   <developer id="jp.nonbili">
     <name>Nonbili Inc.</name>
@@ -303,32 +303,32 @@
 
   <launchable type="desktop-id">jp.nonbili.meron.desktop</launchable>
   <screenshots>
-    <screenshot>
-      <image>https://raw.githubusercontent.com/nonbili/meron/a71abb2958e5f96dd89915ec0e40ae73a7df2fd2/screenshots/kanban-board.png</image>
-      <caption>Kanban board</caption>
-    </screenshot>
     <screenshot type="default">
-      <image>https://raw.githubusercontent.com/nonbili/meron/a71abb2958e5f96dd89915ec0e40ae73a7df2fd2/screenshots/unified-inbox.png</image>
+      <image>https://raw.githubusercontent.com/nonbili/meron/5dc12fd41a166f6db9dfc004d65cf79d2ce820f2/screenshots/unified-inbox.png</image>
       <caption>Unified inbox</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/nonbili/meron/a71abb2958e5f96dd89915ec0e40ae73a7df2fd2/screenshots/chat-view.png</image>
+      <image>https://raw.githubusercontent.com/nonbili/meron/5dc12fd41a166f6db9dfc004d65cf79d2ce820f2/screenshots/kanban-board.png</image>
+      <caption>Kanban board</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/nonbili/meron/5dc12fd41a166f6db9dfc004d65cf79d2ce820f2/screenshots/chat-view.png</image>
       <caption>Chat view</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/nonbili/meron/a71abb2958e5f96dd89915ec0e40ae73a7df2fd2/screenshots/compose.png</image>
+      <image>https://raw.githubusercontent.com/nonbili/meron/5dc12fd41a166f6db9dfc004d65cf79d2ce820f2/screenshots/compose.png</image>
       <caption>Compose</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/nonbili/meron/a71abb2958e5f96dd89915ec0e40ae73a7df2fd2/screenshots/themes.png</image>
+      <image>https://raw.githubusercontent.com/nonbili/meron/5dc12fd41a166f6db9dfc004d65cf79d2ce820f2/screenshots/themes.png</image>
       <caption>Themes</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/nonbili/meron/a71abb2958e5f96dd89915ec0e40ae73a7df2fd2/screenshots/openpgp.png</image>
+      <image>https://raw.githubusercontent.com/nonbili/meron/5dc12fd41a166f6db9dfc004d65cf79d2ce820f2/screenshots/openpgp.png</image>
       <caption>OpenPGP</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/nonbili/meron/a71abb2958e5f96dd89915ec0e40ae73a7df2fd2/screenshots/calendar.png</image>
+      <image>https://raw.githubusercontent.com/nonbili/meron/5dc12fd41a166f6db9dfc004d65cf79d2ce820f2/screenshots/calendar.png</image>
       <caption>Calendar</caption>
     </screenshot>
   </screenshots>
@@ -336,6 +336,11 @@
   <url type="homepage">https://meron.im</url>
   <url type="vcs-browser">https://github.com/nonbili/meron</url>
   <url type="bugtracker">https://github.com/nonbili/meron/issues</url>
+
+  <branding>
+    <color type="primary" scheme_preference="light">#ffc59e</color>
+    <color type="primary" scheme_preference="dark">#8a4325</color>
+  </branding>
 
   <content_rating type="oars-1.1" />
 
