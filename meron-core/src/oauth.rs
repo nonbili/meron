@@ -32,6 +32,42 @@ pub const OUTLOOK_PHOTO_URL: &str = "https://graph.microsoft.com/v1.0/me/photo/$
 
 const PHOTO_MAX_BYTES: u64 = 5 * 1024 * 1024;
 
+/// Where a provider's mail is, for an account that signs in with it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Mailbox {
+    pub auth_type: &'static str,
+    pub imap_host: &'static str,
+    pub imap_port: u16,
+    pub smtp_host: &'static str,
+    pub smtp_port: u16,
+    /// Sends over TLS from the start (Gmail), else upgrades with STARTTLS.
+    pub smtp_tls: bool,
+}
+
+/// The mailbox of a sign-in provider ("gmail" or "outlook"), as the desktop
+/// apps set accounts up.
+pub fn mailbox(provider: &str) -> Option<Mailbox> {
+    match provider {
+        "gmail" => Some(Mailbox {
+            auth_type: "gmail_oauth",
+            imap_host: "imap.gmail.com",
+            imap_port: 993,
+            smtp_host: "smtp.gmail.com",
+            smtp_port: 465,
+            smtp_tls: true,
+        }),
+        "outlook" => Some(Mailbox {
+            auth_type: "outlook_oauth",
+            imap_host: "outlook.office365.com",
+            imap_port: 993,
+            smtp_host: "smtp-mail.outlook.com",
+            smtp_port: 587,
+            smtp_tls: false,
+        }),
+        _ => None,
+    }
+}
+
 #[derive(Debug, Default, Deserialize)]
 pub struct Tokens {
     pub access_token: String,
@@ -420,6 +456,21 @@ fn download_photo(url: &str, bearer: Option<&str>) -> Result<Photo, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sign_in_providers_have_mailboxes() {
+        let gmail = mailbox("gmail").unwrap();
+        assert_eq!(
+            (gmail.imap_host, gmail.smtp_port, gmail.smtp_tls),
+            ("imap.gmail.com", 465, true)
+        );
+        let outlook = mailbox("outlook").unwrap();
+        assert_eq!(
+            (outlook.auth_type, outlook.smtp_tls),
+            ("outlook_oauth", false)
+        );
+        assert_eq!(mailbox("yahoo"), None);
+    }
     use std::io::Write;
     use std::net::TcpListener;
 

@@ -230,6 +230,7 @@ func TestAccountOAuthReconnectID(t *testing.T) {
 			t.Run(provider+"/"+email, func(t *testing.T) {
 				app, writer := newMailHandlerTestApp(t,
 					sidecarResponsePlan{Result: map[string]any{"accounts": []any{map[string]any{"id": "legacy", "email": "user@example.com"}}}},
+					oauthMailboxPlan(provider),
 					sidecarResponsePlan{Result: map[string]any{"ok": true}},
 					sidecarResponsePlan{Result: map[string]any{"ok": true}},
 				)
@@ -248,10 +249,13 @@ func TestAccountOAuthReconnectID(t *testing.T) {
 				if accountID(email) != "user@example.com" {
 					want = accountID(email)
 				}
-				if got := writer.calls[1].Params["id"]; got != want {
+				if got := writer.calls[1]; got.Method != "oauth.mailbox" || got.Params["provider"] != provider {
+					t.Fatalf("mailbox call = %#v", got)
+				}
+				if got := writer.calls[2].Params["id"]; got != want {
 					t.Fatalf("connect id = %v, want %v", got, want)
 				}
-				if got := writer.calls[2].Params["account"]; got != want {
+				if got := writer.calls[3].Params["account"]; got != want {
 					t.Fatalf("watch account = %v, want %v", got, want)
 				}
 				if got := result.(map[string]any)["account"].(Account).ID; got != want {

@@ -63,6 +63,7 @@ func TestAccountAddOAuthSavesProviderPhoto(t *testing.T) {
 			app, writer := newMailHandlerTestApp(t,
 				sidecarResponsePlan{Result: map[string]any{"accounts": []any{}}},
 				sidecarResponsePlan{Result: map[string]any{"data": base64.StdEncoding.EncodeToString(photo), "ext": "jpg"}},
+				oauthMailboxPlan(provider),
 				sidecarResponsePlan{Result: map[string]any{"ok": true}},
 				sidecarResponsePlan{Result: map[string]any{"ok": true}},
 			)
@@ -74,7 +75,7 @@ func TestAccountAddOAuthSavesProviderPhoto(t *testing.T) {
 			if fetch.Method != "oauth.fetchPhoto" || fetch.Params["provider"] != provider || fetch.Params["refresh_token"] != "refresh" {
 				t.Fatalf("photo call = %#v", fetch)
 			}
-			avatar, _ := writer.calls[2].Params["avatar_url"].(string)
+			avatar, _ := writer.calls[3].Params["avatar_url"].(string)
 			if !strings.HasPrefix(avatar, "/media/avatars/me-example-com/") || !strings.HasSuffix(avatar, ".jpg") {
 				t.Fatalf("connect avatar_url = %q", avatar)
 			}
@@ -92,6 +93,7 @@ func TestAccountReconnectOAuthKeepsAvatar(t *testing.T) {
 			// No oauth.fetchPhoto: the stored avatar may be one the user chose.
 			app, writer := newMailHandlerTestApp(t,
 				sidecarResponsePlan{Result: map[string]any{"accounts": []any{map[string]any{"id": "me@example.com", "email": "me@example.com", "avatar_url": "/media/avatars/me/custom.png"}}}},
+				oauthMailboxPlan(provider),
 				sidecarResponsePlan{Result: map[string]any{"ok": true}},
 				sidecarResponsePlan{Result: map[string]any{"ok": true}},
 			)
@@ -99,7 +101,7 @@ func TestAccountReconnectOAuthKeepsAvatar(t *testing.T) {
 			if _, err := addAccountForTest(app, provider, payload); err != nil {
 				t.Fatal(err)
 			}
-			if connect := writer.calls[1]; connect.Method != "account.connect" || connect.Params["avatar_url"] != "/media/avatars/me/custom.png" {
+			if connect := writer.calls[2]; connect.Method != "account.connect" || connect.Params["avatar_url"] != "/media/avatars/me/custom.png" {
 				t.Fatalf("connect = %#v", connect)
 			}
 		})

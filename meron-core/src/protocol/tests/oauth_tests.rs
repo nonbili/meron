@@ -19,7 +19,7 @@ fn mobile_protocol_persists_oauth_account_metadata() {
     assert_eq!(added["result"]["account"]["imap_host"], "imap.gmail.com");
     assert_eq!(added["result"]["account"]["imap_port"], 993);
     assert_eq!(added["result"]["account"]["smtp_host"], "smtp.gmail.com");
-    assert_eq!(added["result"]["account"]["smtp_port"], 587);
+    assert_eq!(added["result"]["account"]["smtp_port"], 465);
     assert_eq!(added["result"]["account"]["needs_reconnect"], false);
 
     let listed = invoke_mobile_protocol_json(

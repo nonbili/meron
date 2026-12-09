@@ -16,10 +16,28 @@ pub(crate) async fn dispatch(req: &Request) -> anyhow::Result<Value> {
         "oauth.authorizeUrl" => authorize_url(&p),
         "oauth.exchangeCode" => exchange_code(&p),
         "oauth.fetchPhoto" => fetch_photo(&p),
+        "oauth.mailbox" => mailbox(&p),
         _ => Err(format!("unknown method: {method}")),
     })
     .await?
     .map_err(anyhow::Error::msg)
+}
+
+/// `{provider}` → where its mail is: what `account.connect` takes for it.
+fn mailbox(p: &Value) -> Result<Value, String> {
+    let provider = str_param(p, "provider");
+    let mailbox = oauth::mailbox(&provider).ok_or("unsupported oauth provider")?;
+    Ok(json!({
+        "auth_type": mailbox.auth_type,
+        "host": mailbox.imap_host,
+        "port": mailbox.imap_port,
+        "tls": true,
+        "starttls": false,
+        "smtp_host": mailbox.smtp_host,
+        "smtp_port": mailbox.smtp_port,
+        "smtp_tls": mailbox.smtp_tls,
+        "smtp_starttls": !mailbox.smtp_tls,
+    }))
 }
 
 fn str_param(p: &Value, key: &str) -> String {

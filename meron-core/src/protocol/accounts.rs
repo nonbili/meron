@@ -144,15 +144,20 @@ pub fn autodiscover_account(params: &Value) -> Result<Value, String> {
 }
 
 fn provider_mail_settings(email: &str, domain: &str) -> Option<DiscoveredMailSettings> {
+    // The same servers accounts signing in with these providers use.
+    let sign_in = |name, provider| {
+        let mailbox = crate::oauth::mailbox(provider).expect("a sign-in provider");
+        (
+            name,
+            mailbox.imap_host,
+            mailbox.imap_port,
+            mailbox.smtp_host,
+            mailbox.smtp_port,
+        )
+    };
     let settings = match domain {
-        "gmail.com" | "googlemail.com" => ("Gmail", "imap.gmail.com", 993, "smtp.gmail.com", 465),
-        "outlook.com" | "hotmail.com" | "live.com" | "msn.com" => (
-            "Outlook",
-            "outlook.office365.com",
-            993,
-            "smtp.office365.com",
-            587,
-        ),
+        "gmail.com" | "googlemail.com" => sign_in("Gmail", "gmail"),
+        "outlook.com" | "hotmail.com" | "live.com" | "msn.com" => sign_in("Outlook", "outlook"),
         "icloud.com" | "me.com" | "mac.com" => {
             ("iCloud", "imap.mail.me.com", 993, "smtp.mail.me.com", 587)
         }

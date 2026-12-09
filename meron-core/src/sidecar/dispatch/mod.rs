@@ -114,7 +114,7 @@ pub(crate) async fn dispatch(
             Ok(serde_json::json!({ "ok": true }))
         }
 
-        "oauth.authorizeUrl" | "oauth.exchangeCode" | "oauth.fetchPhoto" => {
+        "oauth.authorizeUrl" | "oauth.exchangeCode" | "oauth.fetchPhoto" | "oauth.mailbox" => {
             oauth::dispatch(req).await
         }
 
