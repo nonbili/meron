@@ -8,7 +8,7 @@ import { ui$, showToast, type BulkSelectionItem, type SearchScope } from './ui'
 import { accounts$, unifiedAccounts } from './accounts'
 import { kanban$, getKanbanColumns, kanbanColumnKey } from './kanban'
 import { columnSearchActive, loadKanbanColumn } from '../lib/kanbanData'
-import { filterThreads, isRssAccount } from '../lib/threadActions'
+import { filterThreads, isRssAccount, labelThreads, newestThreadFirst } from '../lib/threadActions'
 import { isUnifiedStarred, unifiedFolderRole } from '../lib/unifiedFolders'
 import { isLocalSendId } from './pendingSends'
 import { releaseComposerFiles } from '../lib/composerMedia'
@@ -516,7 +516,7 @@ export function mergeRefreshedThreadPage(
   })
   const updated = kept.map((thread) => fetchedById.get(thread.thread_id) ?? thread)
   const merged = brandNew.length > 0 ? [...brandNew, ...updated] : updated
-  return merged.length < 2 ? merged : merged.sort((a, b) => b.date - a.date)
+  return merged.length < 2 ? merged : merged.sort(newestThreadFirst)
 }
 
 // The open conversation left the list this refresh just wrote. Follow it to the
@@ -726,7 +726,7 @@ async function loadThreadsWithRead(refresh: boolean, searchStage: ThreadSearchSt
         refresh,
       })
       if (superseded()) return
-      allThreads = result.threads || []
+      allThreads = labelThreads(result.threads)
       // Only the Inbox totals feed the side-nav badges; the other unified
       // folders have no badge to keep in sync.
       if (role === 'inbox') {
@@ -780,7 +780,7 @@ async function loadThreadsWithRead(refresh: boolean, searchStage: ThreadSearchSt
       if (typeof result.folder_unread === 'number') {
         updateCachedFolderUnread(selectedAcc, selectedFol, result.folder_unread)
       }
-      allThreads = result.threads || []
+      allThreads = labelThreads(result.threads)
       mail$.threadsCursor.set(result.next_cursor ?? '')
       mail$.threadAccountCursors.set({})
       // The server half of the search failed; say the list is only what this
@@ -1012,7 +1012,7 @@ export async function loadMoreThreads() {
           updateCachedFolderUnread(accountId, 'inbox', unread)
         }
       }
-      moreThreads = res.threads || []
+      moreThreads = labelThreads(res.threads)
       mail$.threadAccountCursors.set({})
       mail$.threadsCursor.set(res.next_cursor ?? '')
       if (res.search_incomplete) showToast(t('threads.searchServerUnavailable'))
@@ -1036,7 +1036,7 @@ export async function loadMoreThreads() {
       })
       if (!stillCurrent(cursor)) return
       if (typeof res.folder_unread === 'number') updateCachedFolderUnread(selectedAcc, selectedFol, res.folder_unread)
-      moreThreads = res.threads || []
+      moreThreads = labelThreads(res.threads)
       mail$.threadsCursor.set(res.next_cursor ?? '')
       // Older server matches could not be fetched; the list ends at what is cached.
       if (res.search_incomplete) showToast(t('threads.searchServerUnavailable'))

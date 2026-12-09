@@ -804,6 +804,7 @@
   "feeds.actions.syncingFeeds": "Voogude sünkroonimine...",
   "feeds.addFailed": "Voo lisamine ebaõnnestus",
   "feeds.added": "Voog lisatud",
+  "feeds.allFeeds": "Kõik vood",
   "feeds.copyUrl": "Kopeeri URL",
   "feeds.deleteHint": "Tühista selle voo tellimus ja eemalda selle puhverdatud üksused. Seda tegevust ei saa tagasi võtta.",
   "feeds.fallbackName": "RSS-voog",

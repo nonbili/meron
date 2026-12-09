@@ -606,6 +606,7 @@
   "feeds.actions.syncingFeeds": "Синхронизация лент…",
   "feeds.addFailed": "Не удалось добавить ленту",
   "feeds.added": "Лента добавлена",
+  "feeds.allFeeds": "Все ленты",
   "feeds.copyUrl": "Копировать URL",
   "feeds.deleteHint": "Отписаться от этой ленты и удалить её записи из кэша. Это действие нельзя отменить.",
   "feeds.fallbackName": "RSS-лента",

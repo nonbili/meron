@@ -804,6 +804,7 @@
   "feeds.actions.syncingFeeds": "جاري مزامنة الخلاصات...",
   "feeds.addFailed": "تعذر إضافة الخلاصة",
   "feeds.added": "تمت إضافة الخلاصة",
+  "feeds.allFeeds": "كل الخلاصات",
   "feeds.copyUrl": "نسخ الرابط",
   "feeds.deleteHint": "إلغاء الاشتراك من هذه الخلاصة وإزالة عناصرها المخزنة مؤقتًا. لا يمكن التراجع عن هذا الإجراء.",
   "feeds.fallbackName": "خلاصة RSS",

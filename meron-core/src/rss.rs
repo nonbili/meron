@@ -37,6 +37,15 @@ use media::{cache_feed_icon, cache_feed_images, key_is_image, prune_feed_media};
 
 const RSS_FOLDER_ID: &str = "inbox";
 const DEFAULT_RSS_ACCOUNT_TITLE: &str = "RSS";
+/// The subscription id of an account's "All" thread: one timeline of every
+/// feed's items, listed above the feeds. Real subscription ids are
+/// `feed-<hash>`, so this never names a feed.
+const ALL_FEEDS_SUB_ID: &str = "all";
+/// The rows of an account's (`?1`) "All" thread: items of its enabled feeds.
+/// The join leaves out any account that is not RSS, as it has no feeds.
+const ALL_FEEDS_ITEMS_SQL: &str = "SELECT m.rowid FROM messages m
+     JOIN subscriptions s ON s.account = m.account AND s.id = m.folder
+    WHERE m.account = ?1 AND s.enabled = 1";
 
 /// A subscription as needed for sync and presentation.
 struct Subscription {
@@ -148,8 +157,7 @@ pub fn add_feed(db: &Mutex<Connection>, account: &str, feed_url: &str) -> Result
 /// Takes the subscription's thread id ("<account>#rss#<sub>"), the same id the
 /// UI carries for the feed's thread row. The account itself is left in place.
 pub fn remove_feed(conn: &Connection, thread_id: &str) -> Result<Value> {
-    let (account, sub_id) =
-        parse_thread_id(thread_id).ok_or_else(|| anyhow!("invalid RSS thread id: {thread_id}"))?;
+    let (account, sub_id) = parse_feed_thread_id(thread_id)?;
     let tx = conn.unchecked_transaction()?;
     // RSS items are stored with the subscription id as their `folder`.
     tx.execute(
@@ -168,8 +176,7 @@ pub fn remove_feed(conn: &Connection, thread_id: &str) -> Result<Value> {
 /// a metadata reassignment, not a delete/re-add, so read/starred item state and
 /// sync metadata stay intact.
 pub fn move_feed(conn: &Connection, thread_id: &str, target_account: &str) -> Result<Value> {
-    let (source_account, sub_id) =
-        parse_thread_id(thread_id).ok_or_else(|| anyhow!("invalid RSS thread id: {thread_id}"))?;
+    let (source_account, sub_id) = parse_feed_thread_id(thread_id)?;
     let target_account = target_account.trim();
     if target_account.is_empty() {
         return Err(anyhow!("target account required"));
@@ -232,8 +239,7 @@ pub fn move_feed(conn: &Connection, thread_id: &str, target_account: &str) -> Re
 /// name back to the feed's own. A sync only fills in a missing title, so the
 /// name set here stays until it is changed again.
 pub fn rename_feed(conn: &Connection, thread_id: &str, title: &str) -> Result<Value> {
-    let (account, sub_id) =
-        parse_thread_id(thread_id).ok_or_else(|| anyhow!("invalid RSS thread id: {thread_id}"))?;
+    let (account, sub_id) = parse_feed_thread_id(thread_id)?;
     // One line: the name is a list label, and a pasted line break would
     // otherwise end up in notifications and OPML exports.
     let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -574,6 +580,13 @@ pub fn recent(
     limit: i64,
 ) -> Result<Vec<Value>> {
     let limit = if limit <= 0 { 50 } else { limit };
+    // The "All" card leads the list, but not search results: those are the
+    // feeds that match.
+    let all_feeds = if query.trim().is_empty() {
+        all_feeds_thread(conn, account, filter)?
+    } else {
+        None
+    };
     let query = SearchQuery::parse(query);
     let mut sql = String::from(
         "SELECT s.id, s.account, s.url, s.title,
@@ -659,8 +672,15 @@ pub fn recent(
         "starred" => sql.push_str(" HAVING has_starred_items"),
         _ => {}
     }
+    // The "All" card is one of the `limit` rows, so a page that fills up still
+    // reads as one that may have more.
+    let feed_limit = if all_feeds.is_some() {
+        limit - 1
+    } else {
+        limit
+    };
     sql.push_str(" ORDER BY latest_at DESC, s.title COLLATE NOCASE LIMIT ");
-    sql.push_str(&limit.to_string());
+    sql.push_str(&feed_limit.to_string());
 
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map(params_from_iter(args.iter().map(|b| b.as_ref())), |row| {
@@ -678,7 +698,7 @@ pub fn recent(
         ))
     })?;
 
-    let mut out = Vec::new();
+    let mut out: Vec<Value> = all_feeds.into_iter().collect();
     for row in rows {
         let (
             sub_id,
@@ -712,6 +732,72 @@ pub fn recent(
     Ok(out)
 }
 
+/// The account's "All" card: every feed's items as one thread, listed only
+/// when the account has more than one feed (with one, it would repeat that
+/// feed's card). `filter` drops it like a feed: "unread" without an unread
+/// item, "starred" without a starred one.
+fn all_feeds_thread(conn: &Connection, account: &str, filter: &str) -> Result<Option<Value>> {
+    let feeds: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM subscriptions WHERE account = ?1 AND enabled = 1",
+        params![account],
+        |r| r.get(0),
+    )?;
+    if feeds < 2 {
+        return Ok(None);
+    }
+    let (unread, has_starred): (i64, bool) = conn.query_row(
+        "SELECT COALESCE(SUM(m.seen = 0), 0), COALESCE(MAX(m.starred <> 0), 0)
+           FROM messages m
+           JOIN subscriptions s ON s.account = m.account AND s.id = m.folder
+          WHERE m.account = ?1 AND s.enabled = 1",
+        params![account],
+        |r| Ok((r.get(0)?, r.get::<_, i64>(1)? != 0)),
+    )?;
+    match filter {
+        "unread" if unread == 0 => return Ok(None),
+        "starred" if !has_starred => return Ok(None),
+        _ => {}
+    }
+    let (latest_at, latest_title, latest_summary) = conn
+        .query_row(
+            "SELECT COALESCE(NULLIF(json_extract(m.json,'$.published_at'),0),
+                             NULLIF(json_extract(m.json,'$.updated_at'),0),
+                             json_extract(m.json,'$.fetched_at'), 0) AS sort_ts,
+                    m.subject, COALESCE(json_extract(m.json,'$.summary'), '')
+               FROM messages m
+               JOIN subscriptions s ON s.account = m.account AND s.id = m.folder
+              WHERE m.account = ?1 AND s.enabled = 1
+              ORDER BY sort_ts DESC, m.folder DESC, m.msg_id DESC
+              LIMIT 1",
+            params![account],
+            |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            },
+        )
+        .optional()?
+        .unwrap_or_default();
+    let mut thread = thread_message(
+        account,
+        ALL_FEEDS_SUB_ID,
+        "All",
+        "",
+        latest_at,
+        unread,
+        has_starred,
+        &latest_title,
+        &latest_summary,
+        "",
+    );
+    // Clients show their own localized name for it, and keep feed-only actions
+    // (edit, rename, move, delete) off it.
+    thread["all_feeds"] = Value::Bool(true);
+    Ok(Some(thread))
+}
+
 /// Paginated newest-first slice of an RSS thread, returned ascending by
 /// (sort_ts, item_key). `before_cursor` is `Some((ts, item_key))` to fetch the
 /// next older page; `None` returns the most recent page. When `limit` is
@@ -724,52 +810,40 @@ pub fn read_thread_page(
 ) -> Result<(Vec<Value>, Option<String>)> {
     let (account, sub_id) =
         parse_thread_id(thread_id).ok_or_else(|| anyhow!("invalid RSS thread id: {thread_id}"))?;
-    let sub_title: String = conn
-        .query_row(
-            "SELECT title FROM subscriptions WHERE id = ?1 AND account = ?2",
-            params![sub_id, account],
-            |r| r.get(0),
-        )
-        .optional()?
-        .unwrap_or_default();
-
     let load_remote_images = store::load_remote_images(conn, &account).unwrap_or(false);
 
+    // The "All" thread reads every enabled feed of the account. Item keys are
+    // only unique within a feed, so its cursor key carries the feed id too.
+    let (scope, cursor_key_sql) = if sub_id == ALL_FEEDS_SUB_ID {
+        (
+            "m.account = ?1 AND ?2 <> '' AND s.enabled = 1",
+            "m.folder || '#' || m.msg_id",
+        )
+    } else {
+        ("m.account = ?1 AND m.folder = ?2", "m.msg_id")
+    };
     // Newest-first when paginating so the cursor walks backwards in time;
     // unpaginated callers still want oldest-first to preserve old behavior.
-    let (sql, ascending) = match limit {
-        Some(_) => (
-            "SELECT msg_id, subject, seen, json,
-                    COALESCE(NULLIF(json_extract(json,'$.published_at'),0),
-                             NULLIF(json_extract(json,'$.updated_at'),0),
-                             json_extract(json,'$.fetched_at')) AS sort_ts,
-                    starred
-               FROM messages
-              WHERE account = ?1 AND folder = ?2
-                AND (?3 IS NULL
-                     OR sort_ts < ?3
-                     OR (sort_ts = ?3 AND msg_id < ?4))
-              ORDER BY sort_ts DESC, msg_id DESC
-              LIMIT ?5",
-            false,
-        ),
-        None => (
-            "SELECT msg_id, subject, seen, json,
-                    COALESCE(NULLIF(json_extract(json,'$.published_at'),0),
-                             NULLIF(json_extract(json,'$.updated_at'),0),
-                             json_extract(json,'$.fetched_at')) AS sort_ts,
-                    starred
-               FROM messages
-              WHERE account = ?1 AND folder = ?2
-                AND (?3 IS NULL
-                     OR sort_ts < ?3
-                     OR (sort_ts = ?3 AND msg_id < ?4))
-              ORDER BY sort_ts ASC, msg_id ASC",
-            true,
-        ),
+    let (order, ascending) = match limit {
+        Some(_) => ("DESC LIMIT ?5", false),
+        None => ("ASC", true),
     };
+    let sql = format!(
+        "SELECT * FROM (
+           SELECT m.msg_id, m.subject, m.seen, m.json,
+                  COALESCE(NULLIF(json_extract(m.json,'$.published_at'),0),
+                           NULLIF(json_extract(m.json,'$.updated_at'),0),
+                           json_extract(m.json,'$.fetched_at')) AS sort_ts,
+                  m.starred, m.folder, COALESCE(s.title, ''), {cursor_key_sql} AS cursor_key
+             FROM messages m
+             LEFT JOIN subscriptions s ON s.account = m.account AND s.id = m.folder
+            WHERE {scope})
+          WHERE ?3 IS NULL OR sort_ts < ?3 OR (sort_ts = ?3 AND cursor_key < ?4)
+          ORDER BY sort_ts {dir}, cursor_key {order}",
+        dir = if ascending { "ASC" } else { "DESC" },
+    );
 
-    let mut stmt = conn.prepare(sql)?;
+    let mut stmt = conn.prepare(&sql)?;
     let cursor_ts = before_cursor.as_ref().map(|(t, _)| *t);
     let cursor_key = before_cursor
         .as_ref()
@@ -780,14 +854,17 @@ pub fn read_thread_page(
         .unwrap_or(i64::MAX);
 
     let mut map_row = |row: &rusqlite::Row<'_>| {
-        Ok((
-            row.get::<_, String>(0)?,                   // item key
-            row.get::<_, String>(1)?,                   // subject
-            row.get::<_, i64>(2)?,                      // seen
-            row.get::<_, String>(3)?,                   // json
-            row.get::<_, Option<i64>>(4)?.unwrap_or(0), // sort_ts
-            row.get::<_, i64>(5)? != 0,                 // starred
-        ))
+        Ok(ThreadRow {
+            item_key: row.get(0)?,
+            subject: row.get(1)?,
+            seen: row.get::<_, i64>(2)? != 0,
+            json: row.get(3)?,
+            sort_ts: row.get::<_, Option<i64>>(4)?.unwrap_or(0),
+            starred: row.get::<_, i64>(5)? != 0,
+            sub_id: row.get(6)?,
+            sub_title: row.get(7)?,
+            cursor_key: row.get(8)?,
+        })
     };
     let rows = match limit {
         Some(_) => stmt.query_map(
@@ -813,7 +890,7 @@ pub fn read_thread_page(
     // cursor for the next (older) page.
     let next_cursor = if has_more {
         rows.last()
-            .map(|(item_key, _, _, _, ts, _)| format!("ts:{}:{}", ts, item_key))
+            .map(|row| format!("ts:{}:{}", row.sort_ts, row.cursor_key))
     } else {
         None
     };
@@ -823,24 +900,38 @@ pub fn read_thread_page(
     }
 
     let mut out = Vec::with_capacity(rows.len());
-    for (item_key, subject, seen, json, _ts, starred) in rows {
-        let body_html = serde_json::from_str::<Value>(&json)
+    for row in rows {
+        let body_html = serde_json::from_str::<Value>(&row.json)
             .ok()
             .and_then(|value| value["body_html"].as_str().map(str::to_string));
         out.push(item_message(
             &account,
             &sub_id,
-            &sub_title,
-            &item_key,
-            &subject,
-            seen == 0,
-            starred,
-            &json,
+            &row.sub_id,
+            &row.sub_title,
+            &row.item_key,
+            &row.subject,
+            !row.seen,
+            row.starred,
+            &row.json,
             body_html.as_deref(),
             load_remote_images,
         ));
     }
     Ok((out, next_cursor))
+}
+
+/// One item row of [`read_thread_page`].
+struct ThreadRow {
+    item_key: String,
+    subject: String,
+    seen: bool,
+    json: String,
+    sort_ts: i64,
+    starred: bool,
+    sub_id: String,
+    sub_title: String,
+    cursor_key: String,
 }
 
 /// Final bridge-shaped `Message` for every starred RSS item across all
@@ -883,6 +974,7 @@ pub fn starred_items(conn: &Connection, limit: i64) -> Result<Vec<Value>> {
         out.push(item_message(
             &account,
             &sub_id,
+            &sub_id,
             &sub_title,
             &item_key,
             &subject,
@@ -899,6 +991,25 @@ pub fn starred_items(conn: &Connection, limit: i64) -> Result<Vec<Value>> {
 pub fn mark_thread_read(conn: &Connection, thread_id: &str, seen: bool) -> Result<()> {
     let (account, sub_id) =
         parse_thread_id(thread_id).ok_or_else(|| anyhow!("invalid RSS thread id: {thread_id}"))?;
+    if sub_id == ALL_FEEDS_SUB_ID {
+        let sql = if seen {
+            format!("UPDATE messages SET seen = 1 WHERE rowid IN ({ALL_FEEDS_ITEMS_SQL})")
+        } else {
+            // As for a feed: bring back the newest item, of any feed, the one
+            // the timeline shows last.
+            format!(
+                "UPDATE messages SET seen = 0 WHERE rowid = (
+                   {ALL_FEEDS_ITEMS_SQL}
+                   ORDER BY COALESCE(NULLIF(json_extract(m.json,'$.published_at'),0),
+                                     NULLIF(json_extract(m.json,'$.updated_at'),0),
+                                     json_extract(m.json,'$.fetched_at')) DESC,
+                            m.folder || '#' || m.msg_id DESC
+                   LIMIT 1)"
+            )
+        };
+        conn.execute(&sql, params![account])?;
+        return Ok(());
+    }
     if !seen {
         // Marking a feed unread flags its newest item only — see
         // store::update_rss_newest_item_seen.
@@ -913,10 +1024,8 @@ pub fn mark_items_read(
     item_keys: &[String],
     seen: bool,
 ) -> Result<()> {
-    let (account, sub_id) =
-        parse_thread_id(thread_id).ok_or_else(|| anyhow!("invalid RSS thread id: {thread_id}"))?;
-    for item_key in item_keys {
-        store::update_rss_item_seen(conn, &account, &sub_id, item_key, seen)?;
+    for (account, sub_id, item_key) in resolve_item_keys(conn, thread_id, item_keys)? {
+        store::update_rss_item_seen(conn, &account, &sub_id, &item_key, seen)?;
     }
     Ok(())
 }
@@ -934,6 +1043,11 @@ pub fn mark_account_read(conn: &Connection, account: &str) -> Result<usize> {
 pub fn mark_thread_starred(conn: &Connection, thread_id: &str, starred: bool) -> Result<()> {
     let (account, sub_id) =
         parse_thread_id(thread_id).ok_or_else(|| anyhow!("invalid RSS thread id: {thread_id}"))?;
+    if sub_id == ALL_FEEDS_SUB_ID {
+        // Starring every item of every feed at once is no gesture anyone makes,
+        // and its undo could not tell the stars it set from those already there.
+        return Err(anyhow!("not a feed: {thread_id}"));
+    }
     store::update_rss_thread_starred(conn, &account, &sub_id, starred)
 }
 
@@ -943,12 +1057,53 @@ pub fn mark_items_starred(
     item_keys: &[String],
     starred: bool,
 ) -> Result<()> {
-    let (account, sub_id) =
-        parse_thread_id(thread_id).ok_or_else(|| anyhow!("invalid RSS thread id: {thread_id}"))?;
-    for item_key in item_keys {
-        store::update_rss_item_starred(conn, &account, &sub_id, item_key, starred)?;
+    for (account, sub_id, item_key) in resolve_item_keys(conn, thread_id, item_keys)? {
+        store::update_rss_item_starred(conn, &account, &sub_id, &item_key, starred)?;
     }
     Ok(())
+}
+
+/// The (account, subscription, item key) each of `item_keys` names within
+/// `thread_id`: an item key of the thread's feed, or in the "All" thread, which
+/// holds every feed's items, `<sub>#<item>`, of one of the account's enabled
+/// feeds as the timeline lists them. A key that names no item of the thread is
+/// skipped.
+fn resolve_item_keys(
+    conn: &Connection,
+    thread_id: &str,
+    item_keys: &[String],
+) -> Result<Vec<(String, String, String)>> {
+    let (account, sub_id) =
+        parse_thread_id(thread_id).ok_or_else(|| anyhow!("invalid RSS thread id: {thread_id}"))?;
+    let mut out = Vec::with_capacity(item_keys.len());
+    for key in item_keys {
+        let (item_sub, item) = if sub_id == ALL_FEEDS_SUB_ID {
+            match key.split_once('#') {
+                Some((sub, item)) => (sub, item),
+                None => continue,
+            }
+        } else {
+            (sub_id.as_str(), key.as_str())
+        };
+        if item_sub.is_empty() || item_sub == ALL_FEEDS_SUB_ID || item.is_empty() {
+            continue;
+        }
+        if sub_id == ALL_FEEDS_SUB_ID {
+            let listed = conn
+                .query_row(
+                    "SELECT 1 FROM subscriptions WHERE account = ?1 AND id = ?2 AND enabled = 1",
+                    params![account, item_sub],
+                    |_| Ok(()),
+                )
+                .optional()?
+                .is_some();
+            if !listed {
+                continue;
+            }
+        }
+        out.push((account.clone(), item_sub.to_string(), item.to_string()));
+    }
+    Ok(out)
 }
 
 /// The single synthetic Inbox folder for an RSS account, with its unread count.
@@ -1051,8 +1206,12 @@ fn thread_message(
     })
 }
 
+/// An item as a bridge `Message` of the thread `thread_sub_id` names: its own
+/// feed's, or the account's "All" thread, which holds every feed's items.
+#[allow(clippy::too_many_arguments)]
 fn item_message(
     account: &str,
+    thread_sub_id: &str,
     sub_id: &str,
     sub_title: &str,
     item_key: &str,
@@ -1136,12 +1295,21 @@ fn item_message(
         .filter(|html| !html.trim().is_empty())
         .map(|html| crate::parse::prepare_html(html, load_remote_images));
 
-    let thread_id = format_thread_id(account, sub_id);
+    // An item's key within its thread: in the "All" thread, item keys of two
+    // feeds can be the same, so it is `<sub>#<item>` there.
+    let thread_id = format_thread_id(account, thread_sub_id);
+    let key = if thread_sub_id == sub_id {
+        item_key.to_string()
+    } else {
+        format!("{sub_id}#{item_key}")
+    };
     json!({
-        "id": format!("{thread_id}#{item_key}"),
+        "id": format!("{thread_id}#{key}"),
         "account_id": account,
         "folder_id": RSS_FOLDER_ID,
         "thread_id": thread_id,
+        // The item's own feed, whose card counts it too.
+        "feed_thread_id": format_thread_id(account, sub_id),
         "from_name": sub_title,
         "from_addr": feed_host_label(link),
         // The item's original page; the reader offers to open or copy it.
@@ -1207,6 +1375,16 @@ fn parse_thread_id(thread_id: &str) -> Option<(String, String)> {
         return None;
     }
     Some((account.to_string(), sub_id.to_string()))
+}
+
+/// A feed's own thread id: one that names a subscription, not the account's
+/// "All" thread, which edit, rename, move and delete do not apply to.
+fn parse_feed_thread_id(thread_id: &str) -> Result<(String, String)> {
+    match parse_thread_id(thread_id) {
+        Some((_, sub_id)) if sub_id == ALL_FEEDS_SUB_ID => Err(anyhow!("not a feed: {thread_id}")),
+        Some(ids) => Ok(ids),
+        None => Err(anyhow!("invalid RSS thread id: {thread_id}")),
+    }
 }
 
 fn stable_hash(value: &str) -> String {

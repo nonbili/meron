@@ -804,6 +804,7 @@
   "feeds.actions.syncingFeeds": "Menyinkronkan feed...",
   "feeds.addFailed": "Tidak dapat menambahkan feed",
   "feeds.added": "Feed ditambahkan",
+  "feeds.allFeeds": "Semua feed",
   "feeds.copyUrl": "Salin URL",
   "feeds.deleteHint": "Berhenti berlangganan feed ini dan hapus item yang di-cache. Tindakan ini tidak dapat dibatalkan.",
   "feeds.fallbackName": "Feed RSS",

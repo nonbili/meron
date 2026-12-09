@@ -804,6 +804,7 @@
   "feeds.actions.syncingFeeds": "Feeds werden synchronisiert...",
   "feeds.addFailed": "Feed konnte nicht hinzugefügt werden",
   "feeds.added": "Feed hinzugefügt",
+  "feeds.allFeeds": "Alle Feeds",
   "feeds.copyUrl": "URL kopieren",
   "feeds.deleteHint": "Dieses Feed-Abonnement kündigen und seine zwischengespeicherten Elemente entfernen. Dies kann nicht rückgängig gemacht werden.",
   "feeds.fallbackName": "RSS-Feed",

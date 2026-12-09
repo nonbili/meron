@@ -271,6 +271,8 @@ export type Message = {
   link?: string
   /** Source feed URL; present on RSS feed threads only. */
   feed_url?: string
+  /** True on an RSS account's "All" card: every feed's items as one thread. */
+  all_feeds?: boolean
   /** Cached feed-icon media key (served at `/media/<key>`); present on RSS feed
    * threads only, empty when the feed declared no icon or it isn't cached yet. */
   feed_icon?: string

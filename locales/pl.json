@@ -804,6 +804,7 @@
   "feeds.actions.syncingFeeds": "Synchronizowanie kanałów...",
   "feeds.addFailed": "Nie udało się dodać kanału",
   "feeds.added": "Dodano kanał",
+  "feeds.allFeeds": "Wszystkie kanały",
   "feeds.copyUrl": "Kopiuj URL",
   "feeds.deleteHint": "Anuluj subskrypcję tego kanału i usuń jego elementy z pamięci podręcznej. Tego kroku nie można cofnąć.",
   "feeds.fallbackName": "Kanał RSS",

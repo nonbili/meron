@@ -796,6 +796,7 @@
   "feeds.actions.syncingFeeds": "Syncing feeds...",
   "feeds.addFailed": "Could not add feed",
   "feeds.added": "Feed added",
+  "feeds.allFeeds": "All feeds",
   "feeds.copyUrl": "Copy URL",
   "feeds.deleteHint": "Unsubscribe from this feed and remove its cached items. This action cannot be undone.",
   "feeds.fallbackName": "RSS feed",

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 import type { Account, Message } from '../types'
-import { filterThreads, isRssAccount } from './threadActions'
+import { filterThreads, isAllFeedsThreadId, isRssAccount, labelThreads, newestThreadFirst } from './threadActions'
 
 const thread = (overrides: Partial<Message>): Message =>
   ({ thread_id: 't', unread: false, starred: false, ...overrides }) as Message
@@ -72,5 +72,36 @@ describe('isRssAccount', () => {
 
   it('is false for a plain mail account', () => {
     expect(isRssAccount(account({ provider: 'gmail', auth_type: 'gmail_oauth' }), 'acc1')).toBe(false)
+  })
+})
+
+describe('the RSS "All" card', () => {
+  it('is told apart from feeds by its thread id', () => {
+    expect(isAllFeedsThreadId('rss-a#rss#all')).toBe(true)
+    expect(isAllFeedsThreadId('rss-a#rss#feed-1')).toBe(false)
+  })
+
+  it('stays first among cards as new as it', () => {
+    const all = thread({ thread_id: 'rss-a#rss#all', all_feeds: true, date: 200 })
+    const rows = [
+      thread({ thread_id: 'rss-a#rss#feed-1', date: 100 }),
+      thread({ thread_id: 'rss-a#rss#feed-2', date: 200 }),
+      all,
+    ]
+    expect(rows.sort(newestThreadFirst).map((row) => row.thread_id)).toEqual([
+      'rss-a#rss#all',
+      'rss-a#rss#feed-2',
+      'rss-a#rss#feed-1',
+    ])
+  })
+
+  it('takes the app’s name for it and leaves feeds alone', () => {
+    const feed = thread({ thread_id: 'rss-a#rss#feed-1', from_name: 'Feed', subject: 'Feed' })
+    const rows = [thread({ thread_id: 'rss-a#rss#all', all_feeds: true, from_name: 'All', subject: 'All' }), feed]
+    const labelled = labelThreads(rows)
+    expect(labelled[0]).toMatchObject({ from_name: 'All feeds', subject: 'All feeds' })
+    expect(labelled[1]).toBe(feed)
+    expect(labelThreads([feed])[0]).toBe(feed)
+    expect(labelThreads(undefined)).toEqual([])
   })
 })

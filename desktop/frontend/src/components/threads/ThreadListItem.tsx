@@ -1,5 +1,5 @@
 import type { DragEvent, MouseEvent, Ref } from 'react'
-import { Check, Lock, Star } from 'lucide-react'
+import { Check, Lock, Rss, Star } from 'lucide-react'
 import { TONE_CLASS } from '../../lib/crypto'
 import type { Account, Message } from '../../types'
 import { Avatar } from '../avatar/Avatar'
@@ -55,7 +55,8 @@ export function ThreadListItem({
   const threadTitle = thread.subject || '(no subject)'
   // RSS feed rows carry a feed_url (and, once cached, a feed_icon). For those,
   // skip the email-based gravatar/favicon resolution and use the feed's icon.
-  const isRSS = !!thread.feed_url
+  const allFeeds = !!thread.all_feeds
+  const isRSS = !!thread.feed_url || allFeeds
   const unread = thread.unread
   const hasDraft = !isRSS && (thread.has_draft || isDraftFolder(thread.folder_id, thread.account_id))
   const showAvatar = useValue(settings$.showThreadAvatars)
@@ -125,6 +126,7 @@ export function ThreadListItem({
               name={thread.from_name || thread.from_addr}
               email={isRSS ? undefined : thread.from_addr}
               src={isRSS && thread.feed_icon ? `/media/${thread.feed_icon}` : undefined}
+              fallback={allFeeds ? <Rss size={18} /> : undefined}
             />
             {accountBadge && (
               <div className="absolute -bottom-1 -left-1 rounded-full ring-2 ring-chats overflow-hidden">

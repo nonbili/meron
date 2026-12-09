@@ -804,6 +804,7 @@
   "feeds.actions.syncingFeeds": "Sinhronizē plūsmas...",
   "feeds.addFailed": "Neizdevās pievienot plūsmu",
   "feeds.added": "Plūsma pievienota",
+  "feeds.allFeeds": "Visas plūsmas",
   "feeds.copyUrl": "Kopēt URL",
   "feeds.deleteHint": "Atteikties no šīs plūsmas abonēšanas un noņemt tās kešatmiņā saglabātos vienumus. Šo darbību nevar atsaukt.",
   "feeds.fallbackName": "RSS plūsma",

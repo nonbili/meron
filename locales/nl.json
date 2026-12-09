@@ -804,6 +804,7 @@
   "feeds.actions.syncingFeeds": "Feeds synchroniseren...",
   "feeds.addFailed": "Kon feed niet toevoegen",
   "feeds.added": "Feed toegevoegd",
+  "feeds.allFeeds": "Alle feeds",
   "feeds.copyUrl": "URL kopiëren",
   "feeds.deleteHint": "Zeg het abonnement op deze feed op en verwijder de gecashte items. Deze actie kan niet ongedaan worden gemaakt.",
   "feeds.fallbackName": "RSS-feed",

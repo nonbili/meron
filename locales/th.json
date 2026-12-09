@@ -796,6 +796,7 @@
   "feeds.actions.syncingFeeds": "กำลังซิงค์ฟีด...",
   "feeds.addFailed": "เพิ่มฟีดไม่ได้",
   "feeds.added": "เพิ่มฟีดแล้ว",
+  "feeds.allFeeds": "ฟีดทั้งหมด",
   "feeds.copyUrl": "คัดลอก URL",
   "feeds.deleteHint": "ยกเลิกการสมัครรับฟีดนี้และลบรายการที่แคชไว้ การดำเนินการนี้ไม่สามารถเลิกทำได้",
   "feeds.fallbackName": "ฟีด RSS",

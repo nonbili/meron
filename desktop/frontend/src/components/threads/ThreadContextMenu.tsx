@@ -29,7 +29,7 @@ import { deletesForever, isDraftFolder } from '../../states/mailFolders'
 import { archiveThread, deleteThread, moveThreadToFolder } from '../../states/mailMoves'
 import { exportThreadsAsEml } from '../../states/emlExport'
 import { accounts$, isLocalAccountId } from '../../states/accounts'
-import { isRssAccount } from '../../lib/threadActions'
+import { isAllFeedsThreadId, isRssAccount } from '../../lib/threadActions'
 import type { Account, Message } from '../../types'
 import { targetWithin, useDismissOnOutside } from '../menu/useDismissOnOutside'
 import { MessageContextMenu } from '../chat/MessageContextMenu'
@@ -220,7 +220,9 @@ export function ThreadContextMenu({
     if (menu.message.id !== menu.threadId) {
       return <MessageContextMenu state={{ x: menu.x, y: menu.y, message: menu.message }} isRSS onClose={close} />
     }
-    const targetAccounts = rssAccounts.filter((account) => account.id !== menu.accountId)
+    // The "All" card is no feed of its own: nothing to edit or move.
+    const allFeeds = isAllFeedsThreadId(menu.threadId)
+    const targetAccounts = allFeeds ? [] : rssAccounts.filter((account) => account.id !== menu.accountId)
     return (
       <FloatingContextMenu
         x={menu.x}
@@ -267,20 +269,22 @@ export function ThreadContextMenu({
             void work.then(() => after(action, threadId))
           }}
         />
-        <MenuItem
-          icon={<Pencil size={13} className="text-secondary" />}
-          label={t('buttons.edit')}
-          onClick={() => {
-            openFeedEdit({
-              threadId: menu.threadId,
-              name: menu.name,
-              title: menu.message.from_name ?? '',
-              url: menu.url,
-            })
-            close()
-            void after('edit-feed', menu.threadId)
-          }}
-        />
+        {!allFeeds && (
+          <MenuItem
+            icon={<Pencil size={13} className="text-secondary" />}
+            label={t('buttons.edit')}
+            onClick={() => {
+              openFeedEdit({
+                threadId: menu.threadId,
+                name: menu.name,
+                title: menu.message.from_name ?? '',
+                url: menu.url,
+              })
+              close()
+              void after('edit-feed', menu.threadId)
+            }}
+          />
+        )}
         {targetAccounts.length > 0 && (
           <div ref={moveAnchorRef} onMouseEnter={() => setMoveOpen(true)} onMouseLeave={() => setMoveOpen(false)}>
             <MenuItem

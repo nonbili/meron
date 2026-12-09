@@ -1055,4 +1055,26 @@ class MobileResponseParsersTest {
         assertTrue(params.toJson().contains(""""alerts":null"""))
         assertTrue(params.copy(alerts = listOf(30)).toJson().contains(""""alerts":[30]"""))
     }
+
+    @Test
+    fun theRssAllFeedsCardTakesTheAppsName() {
+        val threads =
+            parseThreadListPage(
+                """{"threads":[
+                    {"id":"rss-a#rss#all","thread_id":"rss-a#rss#all","account_id":"rss-a","from_name":"All","subject":"All","all_feeds":true},
+                    {"id":"rss-a#rss#feed-1","thread_id":"rss-a#rss#feed-1","account_id":"rss-a","from_name":"Feed","subject":"Feed","feed_url":"https://example.com/feed"}
+                ]}""",
+            ).threads
+        assertTrue(threads[0].allFeeds)
+        assertFalse(threads[1].allFeeds)
+        assertTrue(threadIdIsAllFeeds(threads[0].id))
+        assertFalse(threadIdIsAllFeeds(threads[1].id))
+
+        val labelled = threads.withAllFeedsLabel("All feeds")
+        assertEquals("All feeds", labelled[0].sender)
+        assertEquals("All feeds", labelled[0].subject)
+        assertEquals(threads[1], labelled[1])
+        val feeds = threads.drop(1)
+        assertTrue(feeds.withAllFeedsLabel("All feeds") === feeds)
+    }
 }

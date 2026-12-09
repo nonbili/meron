@@ -564,7 +564,7 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
                   )}
                   contextMenuOpen={threadMenu.isOpen(thread)}
                   rootRef={thread.thread_id === selectedThread ? selectedItemRef : undefined}
-                  draggable={feedRowsDraggable}
+                  draggable={feedRowsDraggable && !thread.all_feeds}
                   onDragStart={(event) => startFeedDrag(event, thread)}
                   bulkSelectable={desktopBulk && bulkInThisList}
                   bulkSelected={!!bulkSelection[bulkItem.key]}

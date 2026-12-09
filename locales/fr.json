@@ -804,6 +804,7 @@
   "feeds.actions.syncingFeeds": "Synchronisation des flux...",
   "feeds.addFailed": "Impossible d'ajouter le flux",
   "feeds.added": "Flux ajouté",
+  "feeds.allFeeds": "Tous les flux",
   "feeds.copyUrl": "Copier l'URL",
   "feeds.deleteHint": "Se désabonner de ce flux et supprimer ses éléments mis en cache. Cette action est irréversible.",
   "feeds.fallbackName": "Flux RSS",

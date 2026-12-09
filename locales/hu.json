@@ -796,6 +796,7 @@
   "feeds.actions.syncingFeeds": "Hírfolyamok szinkronizálása…",
   "feeds.addFailed": "Nem sikerült hozzáadni a hírfolyamot",
   "feeds.added": "Hírfolyam hozzáadva",
+  "feeds.allFeeds": "Összes hírfolyam",
   "feeds.copyUrl": "Webcím másolása",
   "feeds.deleteHint": "Leiratkozik erről a hírfolyamról, és eltávolítja a gyorsítótárazott elemeit. Ez a művelet nem vonható vissza.",
   "feeds.fallbackName": "RSS-hírfolyam",

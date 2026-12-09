@@ -1,9 +1,30 @@
 import { invoke } from './bridge'
 import type { Account, Message } from '../types'
 import type { FilterMode } from '../states/ui'
+import { t } from './i18n'
 
 export function isRssAccount(account: Account | undefined, accountId: string): boolean {
   return account?.provider === 'rss' || account?.auth_type === 'rss' || accountId.startsWith('rss-')
+}
+
+// An RSS account's "All" card (`<account>#rss#all`): every feed's items as one
+// timeline. It is no feed, so feed actions (edit, move, delete) stay off it.
+export function isAllFeedsThreadId(threadId: string): boolean {
+  return threadId.endsWith('#rss#all')
+}
+
+// Newest first, with an RSS account's "All" card leading: it is as new as its
+// newest feed, and above it, as the core lists it.
+export function newestThreadFirst(a: Message, b: Message): number {
+  return Number(!!b.all_feeds) - Number(!!a.all_feeds) || b.date - a.date
+}
+
+// The core names the "All" card in English; show it in the app's language.
+export function labelThreads(threads: Message[] | undefined): Message[] {
+  if (!threads) return []
+  if (!threads.some((thread) => thread.all_feeds)) return threads
+  const label = t('feeds.allFeeds')
+  return threads.map((thread) => (thread.all_feeds ? { ...thread, from_name: label, subject: label } : thread))
 }
 
 // Pure thread filter shared by the chat thread list and kanban columns. `keepId`

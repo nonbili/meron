@@ -696,12 +696,22 @@ fn recent_filters_feeds_by_unread_and_starred() {
             .map(|thread| thread["subject"].as_str().unwrap().to_string())
             .collect::<Vec<_>>()
     };
-    assert_eq!(titles("").len(), 2, "no filter keeps every feed");
-    assert_eq!(titles("unread"), vec!["Example Feed".to_string()]);
-    assert_eq!(titles("starred"), vec!["Second Feed".to_string()]);
+    // The "All" card leads each list, and filters like a feed.
+    assert_eq!(
+        titles(""),
+        ["All", "Second Feed", "Example Feed"],
+        "no filter keeps every feed"
+    );
+    assert_eq!(titles("unread"), ["All", "Example Feed"]);
+    assert_eq!(titles("starred"), ["All", "Second Feed"]);
     let starred = recent(&conn, "rss-acct", "", "starred", 10).unwrap();
-    assert_eq!(starred[0]["starred"], Value::Null);
-    assert_eq!(starred[0]["has_starred_items"], true);
+    assert_eq!(starred[1]["starred"], Value::Null);
+    assert_eq!(starred[1]["has_starred_items"], true);
+
+    mark_account_read(&conn, "rss-acct").unwrap();
+    mark_items_starred(&conn, "rss-acct#rss#feed-2", &["item-2".into()], false).unwrap();
+    assert!(titles("unread").is_empty());
+    assert!(titles("starred").is_empty());
 }
 
 #[test]
@@ -1523,6 +1533,7 @@ fn item_message_carries_the_plain_body_links() {
     let message = item_message(
         "acct",
         "sub",
+        "sub",
         "Feed",
         "item",
         "Title",
@@ -1534,4 +1545,223 @@ fn item_message_carries_the_plain_body_links() {
     );
     assert_eq!(message["body"], "see https://x.example/a.");
     assert_eq!(message["body_links"], json!([{ "start": 4, "end": 23 }]));
+}
+
+// ---- the "All" thread ----------------------------------------------------
+
+fn add_feed_row(conn: &Connection, account: &str, sub: &str, title: &str) {
+    conn.execute(
+        "INSERT INTO subscriptions(id, account, url, title, feed_title, enabled)
+             VALUES(?1, ?2, ?3, ?4, ?4, 1)",
+        params![sub, account, format!("https://example.com/{sub}"), title],
+    )
+    .unwrap();
+}
+
+#[test]
+fn all_feeds_card_needs_two_feeds_and_stays_out_of_search() {
+    let conn = rss_conn_with_feed("rss-acct", "feed-1");
+    insert_item(&conn, "rss-acct", "feed-1", "item-1", 100);
+    let threads = recent(&conn, "rss-acct", "", "", 10).unwrap();
+    assert_eq!(threads.len(), 1, "one feed lists no All card");
+
+    add_feed_row(&conn, "rss-acct", "feed-2", "Second Feed");
+    insert_item(&conn, "rss-acct", "feed-2", "item-2", 200);
+    store::update_rss_item_starred(&conn, "rss-acct", "feed-1", "item-1", true).unwrap();
+    let threads = recent(&conn, "rss-acct", "", "", 10).unwrap();
+    assert_eq!(threads.len(), 3);
+    let all = &threads[0];
+    assert_eq!(all["thread_id"], "rss-acct#rss#all");
+    assert_eq!(all["all_feeds"], true);
+    assert_eq!(all["unread_count"], 2);
+    assert_eq!(all["has_starred_items"], true);
+    assert_eq!(all["date"], 200);
+    assert_eq!(all["preview"], "item-2 - Caption");
+    assert_eq!(threads[1]["all_feeds"], Value::Null);
+
+    // It is one of the rows the limit allows.
+    let limited = recent(&conn, "rss-acct", "", "", 2).unwrap();
+    assert_eq!(limited.len(), 2);
+    assert_eq!(limited[0]["all_feeds"], true);
+
+    let searched = recent(&conn, "rss-acct", "item", "", 10).unwrap();
+    assert!(searched.iter().all(|thread| thread["all_feeds"].is_null()));
+}
+
+#[test]
+fn all_feeds_thread_pages_through_every_feed() {
+    let conn = rss_conn_with_feed("rss-acct", "feed-1");
+    add_feed_row(&conn, "rss-acct", "feed-2", "Second Feed");
+    insert_item(&conn, "rss-acct", "feed-1", "a", 100);
+    insert_item(&conn, "rss-acct", "feed-2", "b", 300);
+    // Same date and the same item key in both feeds: the cursor still tells
+    // them apart.
+    insert_item(&conn, "rss-acct", "feed-1", "same", 200);
+    insert_item(&conn, "rss-acct", "feed-2", "same", 200);
+    // Another account's items stay out.
+    add_feed_row(&conn, "rss-other", "feed-3", "Other");
+    insert_item(&conn, "rss-other", "feed-3", "c", 250);
+
+    let ids = |items: &[Value]| {
+        items
+            .iter()
+            .map(|m| m["id"].as_str().unwrap().to_string())
+            .collect::<Vec<_>>()
+    };
+    let (page1, cursor1) = read_thread_page(&conn, "rss-acct#rss#all", None, Some(2)).unwrap();
+    assert_eq!(
+        ids(&page1),
+        ["rss-acct#rss#all#feed-2#same", "rss-acct#rss#all#feed-2#b"]
+    );
+    // Items belong to the "All" thread, and name the feed whose card counts
+    // them too.
+    assert_eq!(page1[1]["thread_id"], "rss-acct#rss#all");
+    assert_eq!(page1[1]["feed_thread_id"], "rss-acct#rss#feed-2");
+    assert_eq!(page1[1]["from_name"], "Second Feed");
+    let cursor1 = cursor1.unwrap();
+    assert_eq!(cursor1, "ts:200:feed-2#same");
+
+    let cursor = Some((200, "feed-2#same".to_string()));
+    let (page2, cursor2) = read_thread_page(&conn, "rss-acct#rss#all", cursor, Some(2)).unwrap();
+    assert_eq!(
+        ids(&page2),
+        ["rss-acct#rss#all#feed-1#a", "rss-acct#rss#all#feed-1#same"]
+    );
+    assert_eq!(page2[1]["from_name"], "Example Feed");
+    assert!(cursor2.is_none());
+
+    let all = read_thread(&conn, "rss-acct#rss#all").unwrap();
+    assert_eq!(all.len(), 4);
+}
+
+#[test]
+fn all_feeds_thread_marks_items_by_feed_and_key() {
+    let conn = rss_conn_with_feed("rss-acct", "feed-1");
+    add_feed_row(&conn, "rss-acct", "feed-2", "Second Feed");
+    insert_item(&conn, "rss-acct", "feed-1", "item-1", 100);
+    insert_item(&conn, "rss-acct", "feed-2", "item-2", 200);
+    insert_item(&conn, "rss-acct", "feed-2", "item-1", 300);
+
+    mark_items_read(
+        &conn,
+        "rss-acct#rss#all",
+        &[
+            "feed-2#item-2".into(),
+            // A bare key names no feed of the "All" thread: skipped.
+            "item-1".into(),
+        ],
+        true,
+    )
+    .unwrap();
+    assert_eq!(seen_starred(&conn, "feed-2", "item-2").0, 1);
+    assert_eq!(seen_starred(&conn, "feed-1", "item-1").0, 0);
+    assert_eq!(seen_starred(&conn, "feed-2", "item-1").0, 0);
+
+    // A feed of another account, or no feed at all, is not in the timeline.
+    conn.execute(
+        "INSERT INTO messages(account, folder, msg_id, uid, subject, seen, json)
+             VALUES('rss-acct', 'INBOX', 'mail', 1, 'Hi', 0, '{}')",
+        [],
+    )
+    .unwrap();
+    mark_items_read(&conn, "rss-acct#rss#all", &["INBOX#mail".into()], true).unwrap();
+    assert_eq!(seen_starred(&conn, "INBOX", "mail").0, 0);
+    conn.execute("DELETE FROM messages WHERE folder = 'INBOX'", [])
+        .unwrap();
+
+    mark_items_starred(&conn, "rss-acct#rss#all", &["feed-1#item-1".into()], true).unwrap();
+    assert_eq!(seen_starred(&conn, "feed-1", "item-1").1, 1);
+    assert_eq!(seen_starred(&conn, "feed-2", "item-1").1, 0);
+
+    // The keys the bridges hand over: the item ids with the thread id cut off.
+    let (items, _) = read_thread_page(&conn, "rss-acct#rss#all", None, None).unwrap();
+    let keys = items
+        .iter()
+        .map(|m| {
+            m["id"]
+                .as_str()
+                .unwrap()
+                .strip_prefix("rss-acct#rss#all#")
+                .unwrap()
+                .to_string()
+        })
+        .collect::<Vec<_>>();
+    mark_items_read(&conn, "rss-acct#rss#all", &keys, true).unwrap();
+    assert_eq!(unread_count(&conn, "rss-acct").unwrap(), 0);
+}
+
+#[test]
+fn all_feeds_thread_marks_the_whole_account() {
+    let conn = rss_conn_with_feed("rss-acct", "feed-1");
+    add_feed_row(&conn, "rss-acct", "feed-2", "Second Feed");
+    insert_item(&conn, "rss-acct", "feed-1", "item-1", 100);
+    insert_item(&conn, "rss-acct", "feed-2", "item-2", 200);
+    add_feed_row(&conn, "rss-other", "feed-3", "Other");
+    insert_item(&conn, "rss-other", "feed-3", "item-3", 300);
+
+    mark_thread_read(&conn, "rss-acct#rss#all", true).unwrap();
+    assert_eq!(unread_count(&conn, "rss-acct").unwrap(), 0);
+    assert_eq!(unread_count(&conn, "rss-other").unwrap(), 1);
+
+    // Unread brings back the newest item of any feed.
+    mark_thread_read(&conn, "rss-acct#rss#all", false).unwrap();
+    assert_eq!(seen_starred(&conn, "feed-1", "item-1").0, 1);
+    assert_eq!(seen_starred(&conn, "feed-2", "item-2").0, 0);
+
+    // Of two items as new as each other, the one the timeline shows last.
+    mark_thread_read(&conn, "rss-acct#rss#all", true).unwrap();
+    insert_item(&conn, "rss-acct", "feed-1", "tie-z", 400);
+    insert_item(&conn, "rss-acct", "feed-2", "tie-a", 400);
+    mark_thread_read(&conn, "rss-acct#rss#all", true).unwrap();
+    mark_thread_read(&conn, "rss-acct#rss#all", false).unwrap();
+    let (items, _) = read_thread_page(&conn, "rss-acct#rss#all", None, None).unwrap();
+    let last = items.last().unwrap();
+    assert_eq!(last["id"], "rss-acct#rss#all#feed-2#tie-a");
+    assert_eq!(last["unread"], true);
+    assert_eq!(unread_count(&conn, "rss-acct").unwrap(), 1);
+
+    // A disabled feed is not in the timeline, so marking it leaves its items be.
+    conn.execute(
+        "UPDATE subscriptions SET enabled = 0 WHERE id = 'feed-1'",
+        [],
+    )
+    .unwrap();
+    store::update_rss_item_seen(&conn, "rss-acct", "feed-1", "item-1", false).unwrap();
+    mark_thread_read(&conn, "rss-acct#rss#all", true).unwrap();
+    assert_eq!(seen_starred(&conn, "feed-1", "item-1").0, 0);
+    assert_eq!(seen_starred(&conn, "feed-2", "tie-a").0, 1);
+
+    // Starring every item at once is refused.
+    assert!(mark_thread_starred(&conn, "rss-acct#rss#all", true).is_err());
+    assert_eq!(seen_starred(&conn, "feed-2", "item-2").1, 0);
+    assert_eq!(seen_starred(&conn, "feed-3", "item-3").1, 0);
+}
+
+#[test]
+fn all_feeds_thread_of_a_mail_account_changes_nothing() {
+    let conn = rss_conn_with_feed("rss-acct", "feed-1");
+    conn.execute(
+        "INSERT INTO messages(account, folder, msg_id, uid, subject, seen, json)
+             VALUES('mail-acct', 'INBOX', '<a@x>', 1, 'Hi', 0, '{}')",
+        [],
+    )
+    .unwrap();
+    mark_thread_read(&conn, "mail-acct#rss#all", true).unwrap();
+    let seen: i64 = conn
+        .query_row(
+            "SELECT seen FROM messages WHERE account = 'mail-acct'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(seen, 0);
+}
+
+#[test]
+fn feed_actions_reject_the_all_feeds_thread() {
+    let conn = rss_conn_with_feed("rss-acct", "feed-1");
+    add_feed_row(&conn, "rss-acct", "feed-2", "Second Feed");
+    assert!(remove_feed(&conn, "rss-acct#rss#all").is_err());
+    assert!(rename_feed(&conn, "rss-acct#rss#all", "Renamed").is_err());
+    assert!(move_feed(&conn, "rss-acct#rss#all", "rss-acct").is_err());
 }

@@ -804,6 +804,7 @@
   "feeds.actions.syncingFeeds": "Synkroniserar flöden...",
   "feeds.addFailed": "Kunde inte lägga till flöde",
   "feeds.added": "Flöde tillagt",
+  "feeds.allFeeds": "Alla flöden",
   "feeds.copyUrl": "Kopiera URL",
   "feeds.deleteHint": "Avsluta prenumerationen på detta flöde och ta bort dess cachade objekt. Detta kan inte ångras.",
   "feeds.fallbackName": "RSS-flöde",

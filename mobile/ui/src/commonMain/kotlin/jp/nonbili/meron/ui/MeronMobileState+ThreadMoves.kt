@@ -12,6 +12,7 @@ import jp.nonbili.meron.shared.SyncMailParams
 import jp.nonbili.meron.shared.ThreadSummary
 import jp.nonbili.meron.shared.accountSummaryIsRss
 import jp.nonbili.meron.shared.requireCoreOk
+import jp.nonbili.meron.shared.threadIdIsAllFeeds
 import jp.nonbili.meron.shared.threadIdIsRss
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -490,6 +491,8 @@ internal fun resolveKanbanColumnMove(
         accounts.firstOrNull { it.id == target.accountId }
             ?: return KanbanColumnMoveResolution.Blocked("mobile.status.targetAccountNotFound")
     if (threadIdIsRss(thread.id)) {
+        // An RSS account's "All" card is no feed to move.
+        if (threadIdIsAllFeeds(thread.id)) return KanbanColumnMoveResolution.Noop
         if (!accountSummaryIsRss(targetAccount)) {
             return KanbanColumnMoveResolution.Blocked("mobile.status.rssOnlyToRssAccounts")
         }

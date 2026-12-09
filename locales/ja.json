@@ -804,6 +804,7 @@
   "feeds.actions.syncingFeeds": "フィードを同期中...",
   "feeds.addFailed": "フィードを追加できませんでした",
   "feeds.added": "フィードを追加しました",
+  "feeds.allFeeds": "すべてのフィード",
   "feeds.copyUrl": "URLをコピー",
   "feeds.deleteHint": "このフィードの購読を解除し、キャッシュされたアイテムを削除します。この操作は取り消せません。",
   "feeds.fallbackName": "RSSフィード",

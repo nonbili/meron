@@ -2,6 +2,7 @@ import { useRef } from 'react'
 import { useValue } from '@legendapp/state/react'
 import { invoke } from './bridge'
 import { folderLeafName } from './folderTree'
+import { labelThreads, newestThreadFirst } from './threadActions'
 import { accounts$, isLocalAccountId, unifiedAccounts } from '../states/accounts'
 import {
   getAllKanbanColumns,
@@ -661,7 +662,7 @@ async function fetchColumnThreads(
       before_cursor: before?.single,
     })
     return {
-      threads: result.threads || [],
+      threads: labelThreads(result.threads),
       folderUnread: result.folder_unread,
       folderUnreadByAccount: result.folder_unreads,
       folderSynced: undefined,
@@ -687,7 +688,7 @@ async function fetchColumnThreads(
     before_cursor: before?.single,
   })
   return {
-    threads: result.threads || [],
+    threads: labelThreads(result.threads),
     folderUnread: result.folder_unread,
     folderUnreadByAccount:
       typeof result.folder_unread === 'number' ? { [column.accountId]: result.folder_unread } : undefined,
@@ -718,7 +719,7 @@ function keepReadThreads(column: KanbanColumn, key: string, fetched: Message[]):
       (!tag || thread.tags?.includes(tag)),
   )
   if (kept.length === 0) return fetched
-  return [...fetched, ...kept].sort((a, b) => b.date - a.date)
+  return [...fetched, ...kept].sort(newestThreadFirst)
 }
 
 function oldestThreadDate(threads: Message[]): number | undefined {

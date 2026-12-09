@@ -85,6 +85,8 @@ export const KanbanThreadCard = memo(function KanbanThreadCard({
     // A unified column's cards are draggable too: the card carries the thread's
     // real account/folder, which the drop resolves as the move's origin.
     data: { type: 'thread', threadId: thread.thread_id, source: column, selected: bulkSelected },
+    // An RSS account's "All" card is no feed to move.
+    disabled: !!thread.all_feeds,
   })
   // The card selected from the keyboard (Esc, then the arrow keys) reads as
   // selected while nothing is on screen in the pane.

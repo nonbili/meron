@@ -408,6 +408,7 @@ fun parseThreadListPage(responseJson: String): ThreadListPage {
                         }.orEmpty(),
                 dateEpochSeconds = item.findJsonLongProperty("date") ?: item.findJsonLongProperty("date_epoch_seconds") ?: 0,
                 feedUrl = item.findJsonStringProperty("feed_url").orEmpty(),
+                allFeeds = item.findJsonBooleanProperty("all_feeds") == true,
             )
         }
     return ThreadListPage(

@@ -804,6 +804,7 @@
   "feeds.actions.syncingFeeds": "Оновлення стрічок…",
   "feeds.addFailed": "Не вдалося додати стрічку",
   "feeds.added": "Стрічку успішно додано",
+  "feeds.allFeeds": "Усі стрічки",
   "feeds.copyUrl": "Копіювати URL стрічки",
   "feeds.deleteHint": "Ви дійсно бажаєте відписатися від цієї стрічки?",
   "feeds.fallbackName": "Стрічка новин",

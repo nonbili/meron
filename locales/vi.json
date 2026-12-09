@@ -804,6 +804,7 @@
   "feeds.actions.syncingFeeds": "Đang đồng bộ nguồn tin...",
   "feeds.addFailed": "Không thể thêm nguồn tin",
   "feeds.added": "Đã thêm nguồn tin",
+  "feeds.allFeeds": "Tất cả nguồn tin",
   "feeds.copyUrl": "Sao chép URL",
   "feeds.deleteHint": "Hủy đăng ký nguồn tin này và xóa các mục đã lưu trong bộ nhớ tạm. Hành động này không thể hoàn tác.",
   "feeds.fallbackName": "Nguồn tin RSS",

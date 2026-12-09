@@ -15,6 +15,7 @@ import jp.nonbili.meron.shared.parseFolderListResponse
 import jp.nonbili.meron.shared.parseMediaFileUrlResponse
 import jp.nonbili.meron.shared.parseOpmlImportCountResponse
 import jp.nonbili.meron.shared.parseThreadListResponse
+import jp.nonbili.meron.shared.withAllFeedsLabel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.io.encoding.Base64
@@ -56,7 +57,10 @@ internal fun MeronMobileState.importOpmlFile(picked: PickedFile?) {
                     }.onSuccess { (importJson, foldersJson, threadsJson) ->
                         val imported = parseOpmlImportCountResponse(importJson)
                         coreFolders = parseFolderListResponse(foldersJson)
-                        coreThreads = withLocalDraftFlags(read.filter(parseThreadListResponse(threadsJson)))
+                        coreThreads =
+                            withLocalDraftFlags(
+                                read.filter(parseThreadListResponse(threadsJson).withAllFeedsLabel(trs("feeds.allFeeds"))),
+                            )
                         selectedCoreFolder = INBOX_FOLDER
                         visibleMailboxKey =
                             mailboxCacheKey(accountId, INBOX_FOLDER, mailSearch, mailFilter, mailAttachmentsOnly, mailSearchScope)

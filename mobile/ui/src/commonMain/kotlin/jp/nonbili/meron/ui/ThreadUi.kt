@@ -139,6 +139,8 @@ internal fun ThreadScreen(
     onRenameFeed: ((String) -> Unit)? = null,
     /** A feed's article opened on its own (a starred one), not the feed's page. */
     isRssArticle: Boolean = false,
+    /** False for an RSS account's "All" thread, whose items are starred one by one. */
+    starrable: Boolean = true,
     onDelete: () -> Unit,
     onToggleStar: () -> Unit,
     /** Null when Tasks is switched off, which hides the action entirely. */
@@ -273,7 +275,9 @@ internal fun ThreadScreen(
             // A feed's archive deletes the feed, which a single article can't.
             ConversationToolbarAction.Archive -> !isRssArticle
 
-            ConversationToolbarAction.Star, ConversationToolbarAction.Search -> true
+            ConversationToolbarAction.Star -> starrable
+
+            ConversationToolbarAction.Search -> true
 
             ConversationToolbarAction.Spam -> onMarkAsSpam != null
 

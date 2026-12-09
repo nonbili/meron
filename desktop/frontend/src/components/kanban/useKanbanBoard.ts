@@ -28,7 +28,7 @@ import {
 } from '../../lib/kanbanData'
 import { accountFolderForRole, unifiedFolderRole } from '../../lib/unifiedFolders'
 import { isMac } from '../../lib/shortcuts'
-import { filterThreads } from '../../lib/threadActions'
+import { filterThreads, isAllFeedsThreadId } from '../../lib/threadActions'
 import { mail$ } from '../../states/mailState'
 
 /** The modifier that turns a card drag into a copy: Option on macOS, where
@@ -243,6 +243,9 @@ export function useKanbanDnd(boardId: string, accounts: Account[]) {
     copy: boolean,
     card?: Message,
   ): Promise<KanbanTransfer> {
+    // Carried along with a selection, an RSS account's "All" card stays put:
+    // it is no feed to move.
+    if (isAllFeedsThreadId(threadId)) return { kind: 'noop' }
     const sourceKey = kanbanColumnKey(source)
     const targetKey = kanbanColumnKey(target)
     const sourceBefore = kanban$.threads[sourceKey].peek() ?? []

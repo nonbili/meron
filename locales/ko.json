@@ -804,6 +804,7 @@
   "feeds.actions.syncingFeeds": "피드 동기화 중...",
   "feeds.addFailed": "피드를 추가할 수 없습니다",
   "feeds.added": "피드가 추가되었습니다",
+  "feeds.allFeeds": "모든 피드",
   "feeds.copyUrl": "URL 복사",
   "feeds.deleteHint": "이 피드 구독을 취소하고 캐시된 항목을 제거합니다. 이 작업은 되돌릴 수 없습니다.",
   "feeds.fallbackName": "RSS 피드",

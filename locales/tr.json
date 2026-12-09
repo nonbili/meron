@@ -804,6 +804,7 @@
   "feeds.actions.syncingFeeds": "Beslemeler senkronize ediliyor...",
   "feeds.addFailed": "Besleme eklenemedi",
   "feeds.added": "Besleme eklendi",
+  "feeds.allFeeds": "Tüm beslemeler",
   "feeds.copyUrl": "URL'yi kopyala",
   "feeds.deleteHint": "Bu besleme aboneliğini iptal edin ve önbelleğe alınmış ögelerini kaldırın. Bu işlem geri alınamaz.",
   "feeds.fallbackName": "RSS beslemesi",

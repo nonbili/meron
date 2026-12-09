@@ -804,6 +804,7 @@
   "feeds.actions.syncingFeeds": "正在同步订阅源...",
   "feeds.addFailed": "无法添加订阅源",
   "feeds.added": "订阅源已添加",
+  "feeds.allFeeds": "全部订阅源",
   "feeds.copyUrl": "复制 URL",
   "feeds.deleteHint": "取消订阅此订阅源并删除其缓存项目。此操作无法撤销。",
   "feeds.fallbackName": "RSS 订阅源",

@@ -804,6 +804,7 @@
   "feeds.actions.syncingFeeds": "Συγχρονισμός ροών...",
   "feeds.addFailed": "Αδυναμία προσθήκης ροής",
   "feeds.added": "Η ροή προστέθηκε",
+  "feeds.allFeeds": "Όλες οι ροές",
   "feeds.copyUrl": "Αντιγραφή URL",
   "feeds.deleteHint": "Κατάργηση εγγραφής από αυτήν τη ροή και αφαίρεση των προσωρινά αποθηκευμένων στοιχείων της. Αυτή η ενέργεια δεν μπορεί να αναιρεθεί.",
   "feeds.fallbackName": "Ροή RSS",

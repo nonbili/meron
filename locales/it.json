@@ -804,6 +804,7 @@
   "feeds.actions.syncingFeeds": "Sincronizzazione feed in corso...",
   "feeds.addFailed": "Impossibile aggiungere il feed",
   "feeds.added": "Feed aggiunto",
+  "feeds.allFeeds": "Tutti i feed",
   "feeds.copyUrl": "Copia URL",
   "feeds.deleteHint": "Annulla l'iscrizione a questo feed e rimuovi i suoi elementi memorizzati nella cache. Questa azione non può essere annullata.",
   "feeds.fallbackName": "Feed RSS",
