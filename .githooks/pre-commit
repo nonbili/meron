@@ -44,7 +44,7 @@ format_staged() {
 }
 
 format_staged Go gofmt '*.go'
-format_staged Rust rustfmt 'meron-core/*.rs'
+format_staged Rust rustfmt 'meron-core/*.rs' 'gnome/*.rs'
 format_staged Frontend bun \
     'desktop/frontend/src/*.ts' 'desktop/frontend/src/*.tsx' \
     'desktop/frontend/src/*.css' 'desktop/frontend/src/*.json'

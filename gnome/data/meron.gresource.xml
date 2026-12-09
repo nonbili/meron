@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Meron's AppStream metadata, which the About dialog is built from. -->
+<gresources>
+  <gresource prefix="/jp/nonbili/meron">
+    <file alias="metainfo.xml">../../metadata/flatpak/jp.nonbili.meron.metainfo.xml</file>
+  </gresource>
+</gresources>
