@@ -65,6 +65,17 @@ func (s *webNotificationState) subscribe(client string, latest bool) {
 	}
 }
 
+// webNotificationClient is the tab signing up or off. A call names its tab
+// only once the tab's event connection is open, and a tab signs up as it
+// loads, often before that: so the tab also sends its own id.
+func webNotificationClient(ctx context.Context, payload map[string]any) string {
+	if client := webClientOf(ctx); client != "" {
+		return client
+	}
+	client, _ := payload["client"].(string)
+	return client
+}
+
 // unsubscribe forgets a tab, such as one whose browser no longer lets it show
 // notifications.
 func (s *webNotificationState) unsubscribe(client string) {

@@ -129,6 +129,7 @@ jobs:
   # Browser tests: the web version in Playwright's WebKit against the same
   # Postfix/Dovecot server, in Docker.
   e2e:
+    name: browser (web app in WebKit)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -170,6 +171,7 @@ jobs:
   # Full-stack suite: Rust sidecar against a Postfix/Dovecot mail server, and
   # a Stalwart CalDAV server, in Docker.
   integration:
+    name: mail servers (Go + core)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

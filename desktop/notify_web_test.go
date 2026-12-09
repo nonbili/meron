@@ -1,6 +1,11 @@
 package meron
 
-import "testing"
+import (
+	"context"
+	"testing"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+)
 
 func TestWebNotificationsGoToTheLatestOpenTab(t *testing.T) {
 	open := map[string]bool{"a": true, "b": true}
@@ -64,5 +69,21 @@ func TestWebNotificationTabsAreBounded(t *testing.T) {
 	}
 	if len(s.tabs) != maxWebNotificationTabs || s.tabs[0] != string(rune('A'+5)) {
 		t.Fatalf("tabs = %v", s.tabs)
+	}
+}
+
+// A tab signs up as it loads, before its event connection opens and its calls
+// name it: its own id stands in until they do.
+func TestWebNotificationClientFallsBackToTheTabsOwnID(t *testing.T) {
+	payload := map[string]any{"client": "loading"}
+	if got := webNotificationClient(context.Background(), payload); got != "loading" {
+		t.Fatalf("before the connection opens: got %q, want the tab's own id", got)
+	}
+	connected := context.WithValue(context.Background(), application.WindowKey, browserTab("tab-1"))
+	if got := webNotificationClient(connected, payload); got != "tab-1" {
+		t.Fatalf("once connected: got %q, want the connection's id", got)
+	}
+	if got := webNotificationClient(context.Background(), map[string]any{}); got != "" {
+		t.Fatalf("with neither: got %q", got)
 	}
 }

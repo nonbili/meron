@@ -47,9 +47,9 @@ const RENEW_MS = 60_000
  *  default), this tab becomes the one notified; without, it only renews. */
 export function subscribeWebNotifications(latest = true) {
   if (browserNotificationsSupported() && Notification.permission === 'granted') {
-    void invoke('notification.webSubscribe', { latest }).catch(() => {})
+    void invoke('notification.webSubscribe', { latest, client: clientId }).catch(() => {})
   } else {
-    void invoke('notification.webUnsubscribe').catch(() => {})
+    void invoke('notification.webUnsubscribe', { client: clientId }).catch(() => {})
   }
 }
 
@@ -85,7 +85,7 @@ export function showWebNotification(n: WebNotification, openThread: (threadId: s
     try {
       localStorage.setItem(CONSTRUCTOR_REFUSED_KEY, '1')
     } catch {}
-    void invoke('notification.webUnsubscribe').catch(() => {})
+    void invoke('notification.webUnsubscribe', { client: clientId }).catch(() => {})
     return
   }
   shown.set(n.tag, notification)
