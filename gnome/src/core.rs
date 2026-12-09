@@ -127,7 +127,14 @@ pub struct Profile {
     db: PathBuf,
     media: PathBuf,
     secure_media: PathBuf,
+    /// What the user picked rather than received (account photos, chat
+    /// wallpapers, files attached to mail being written): kept beside the
+    /// database, out of the cache, as the desktop app keeps them.
+    user_media: PathBuf,
 }
+
+/// The `/media/<kind>/…` files kept in `user_media`.
+const USER_MEDIA_KINDS: [&str; 3] = ["avatars", "wallpapers", "outgoing"];
 
 impl Profile {
     pub fn named(name: &str) -> Profile {
@@ -142,6 +149,7 @@ impl Profile {
             .map(PathBuf::from)
             .unwrap_or(cache.clone());
         Profile {
+            user_media: config.join(name).join("media"),
             db: config.join(name).join("meron.db"),
             media: cache.join(name).join("attachments"),
             secure_media: runtime.join(name).join("secure-media"),
@@ -153,8 +161,10 @@ impl Profile {
     /// the media folders are taken: nothing absolute, nothing with "..".
     pub fn media_file(&self, key: &str) -> Option<PathBuf> {
         // Decrypted mail's files live in the secure folder, which is wiped.
+        let kind = key.split('/').next().unwrap_or_default();
         let (root, rest) = match key.strip_prefix("e2ee/") {
             Some(rest) => (&self.secure_media, rest),
+            None if USER_MEDIA_KINDS.contains(&kind) => (&self.user_media, key),
             None => (&self.media, key),
         };
         let rest = Path::new(rest);
@@ -162,6 +172,28 @@ impl Profile {
             .components()
             .all(|part| matches!(part, Component::Normal(_)));
         (plain && !rest.as_os_str().is_empty()).then(|| root.join(rest))
+    }
+}
+
+impl Profile {
+    /// Keeps an account's photo as the desktop app does, and returns the
+    /// address the account refers to it by.
+    pub fn keep_avatar(&self, account: &str, bytes: &[u8], ext: &str) -> std::io::Result<String> {
+        let folder: String = account
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                    c
+                } else {
+                    '-'
+                }
+            })
+            .collect();
+        let name = format!("{}.{ext}", gtk::glib::uuid_string_random());
+        let dir = self.user_media.join("avatars").join(&folder);
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(dir.join(&name), bytes)?;
+        Ok(format!("/media/avatars/{folder}/{name}"))
     }
 }
 
@@ -175,7 +207,12 @@ mod tests {
             db: "/config/meron.db".into(),
             media: "/cache/attachments".into(),
             secure_media: "/run/secure-media".into(),
+            user_media: "/config/media".into(),
         };
+        assert_eq!(
+            profile.media_file("avatars/ann-x-com/a.png"),
+            Some("/config/media/avatars/ann-x-com/a.png".into())
+        );
         assert_eq!(
             profile.media_file("acc/INBOX/1/0.txt"),
             Some("/cache/attachments/acc/INBOX/1/0.txt".into())

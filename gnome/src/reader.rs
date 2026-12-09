@@ -3,13 +3,14 @@
 //! keeps above a conversation, and a quick reply at the bottom.
 
 use super::{READABLE_WIDTH, Target, Window, label, scrolled, str_of};
+use crate::compose::Draft;
 use crate::core::Core;
 use adw::prelude::*;
 use base64::Engine;
 use chrono::{Local, NaiveDate, TimeZone};
 use gtk::{gio, glib};
 use serde_json::{Value, json};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 use webkit::prelude::*;
@@ -118,22 +119,15 @@ impl Window {
         starred: bool,
         place: Place,
     ) -> gtk::Box {
-        // Whom a reply goes to: the last message's reply address.
-        let reply_to = messages
-            .last()
-            .map(|last| str_of(&last["reply"], "to"))
-            .unwrap_or_default();
-        let reply_subject = if subject.to_lowercase().starts_with("re:") {
-            subject.to_string()
-        } else {
-            format!("Re: {subject}")
-        };
+        let reply = Draft::reply(&ids.account, messages, subject);
+        let forward = Draft::forward(&ids.account, messages, subject);
         let other = messages
             .iter()
             .find(|message| !message["outgoing"].as_bool().unwrap_or(false))
             .map(sender_name)
             .unwrap_or_else(|| {
-                reply_to
+                reply
+                    .to
                     .split('<')
                     .next()
                     .unwrap_or_default()
@@ -142,14 +136,20 @@ impl Window {
             });
 
         let bubbles = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        // Grows by the replies sent from here, shown before the server has
+        // the Sent copy.
+        let messages = Rc::new(RefCell::new(messages.to_vec()));
+        let shows_formatted = Rc::new(Cell::new(false));
         let fill: ShowFormatted = {
-            let (w, bubbles, messages) = (self.clone(), bubbles.clone(), messages.to_vec());
+            let (w, bubbles, messages) = (self.clone(), bubbles.clone(), messages.clone());
+            let shows_formatted = shows_formatted.clone();
             Rc::new(move |formatted| {
+                shows_formatted.set(formatted);
                 while let Some(child) = bubbles.first_child() {
                     bubbles.remove(&child);
                 }
                 let mut day: Option<NaiveDate> = None;
-                for message in &messages {
+                for message in messages.borrow().iter() {
                     let date = message["date"].as_i64().unwrap_or(0);
                     let this_day = Local
                         .timestamp_opt(date, 0)
@@ -174,6 +174,7 @@ impl Window {
         fill(false);
         // Only offered when a message has formatting of its own.
         let formatting = messages
+            .borrow()
             .iter()
             .any(|message| !str_of(message, "body_html").is_empty())
             .then(|| fill.clone());
@@ -181,11 +182,11 @@ impl Window {
             ids,
             thread_id,
             subject,
-            messages,
+            &messages.borrow(),
             starred,
             &other,
-            &reply_to,
-            &reply_subject,
+            &reply,
+            &forward,
             place,
             formatting,
         );
@@ -200,7 +201,14 @@ impl Window {
         });
 
         // The quick reply is as wide as the conversation above it.
-        let reply = self.quick_reply(&other, &reply_to, &reply_subject);
+        let sent = {
+            let (fill, messages) = (fill.clone(), messages.clone());
+            Rc::new(move |message: Value| {
+                messages.borrow_mut().push(message);
+                fill(shows_formatted.get());
+            })
+        };
+        let reply = self.quick_reply(&other, &reply, sent);
         let width = gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal);
         width.add_widget(&column);
         width.add_widget(&reply);
@@ -221,8 +229,8 @@ impl Window {
         messages: &[Value],
         starred: bool,
         other: &str,
-        reply_to: &str,
-        reply_subject: &str,
+        reply: &Draft,
+        forward: &Draft,
         place: Place,
         formatting: Option<ShowFormatted>,
     ) -> gtk::Box {
@@ -394,21 +402,19 @@ impl Window {
             more_box.append(&button);
             button
         };
-        let reply = item("mail-reply-sender-symbolic", "Reply");
-        let w = self.clone();
-        let (to, re) = (reply_to.to_string(), reply_subject.to_string());
+        let reply_button = item("mail-reply-sender-symbolic", "Reply");
+        let (w, draft) = (self.clone(), reply.clone());
         let menu = more.clone();
-        reply.connect_clicked(move |_| {
+        reply_button.connect_clicked(move |_| {
             menu.popdown();
-            w.compose(&to, &re, "");
+            w.compose(draft.clone());
         });
-        let forward = item("mail-forward-symbolic", "Forward");
-        let w = self.clone();
-        let fwd = format!("Fwd: {}", subject.trim_start_matches("Re: "));
+        let forward_button = item("mail-forward-symbolic", "Forward");
+        let (w, draft) = (self.clone(), forward.clone());
         let menu = more.clone();
-        forward.connect_clicked(move |_| {
+        forward_button.connect_clicked(move |_| {
             menu.popdown();
-            w.compose("", &fwd, "");
+            w.compose(draft.clone());
         });
         more_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
         if let Some(show) = formatting {
@@ -467,7 +473,12 @@ impl Window {
 
     /// Meron's quick reply: write below the conversation and send, with the
     /// full editor a click away.
-    fn quick_reply(self: &Rc<Self>, other: &str, reply_to: &str, reply_subject: &str) -> gtk::Box {
+    fn quick_reply(
+        self: &Rc<Self>,
+        other: &str,
+        reply: &Draft,
+        sent: Rc<dyn Fn(Value)>,
+    ) -> gtk::Box {
         let text = gtk::TextView::builder()
             .wrap_mode(gtk::WrapMode::WordChar)
             .top_margin(9)
@@ -517,33 +528,88 @@ impl Window {
         });
 
         // The draft moves to a tab of its own, as Meron's full editor does.
-        let w = self.clone();
-        let (to, re) = (reply_to.to_string(), reply_subject.to_string());
+        let (w, draft) = (self.clone(), reply.clone());
         let moving = buffer.clone();
         full.connect_clicked(move |_| {
             let body = moving
                 .text(&moving.start_iter(), &moving.end_iter(), false)
                 .to_string();
             moving.set_text("");
-            w.compose(&to, &re, &body);
+            w.compose(Draft {
+                body,
+                ..draft.clone()
+            });
         });
 
-        let toasts = self.toasts.clone();
-        let sending = buffer.clone();
+        // feature: compose.send
+        let (w, draft) = (self.clone(), reply.clone());
+        let (sending, button) = (buffer.clone(), send.clone());
+        let (writing, to_full) = (text.clone(), full.clone());
+        let busy = Rc::new(Cell::new(false));
         let do_send = move || {
-            if sending
+            let body = sending
                 .text(&sending.start_iter(), &sending.end_iter(), false)
-                .trim()
-                .is_empty()
-            {
+                .to_string();
+            if body.trim().is_empty() || busy.get() {
                 return;
             }
-            sending.set_text("");
-            toasts.add_toast(adw::Toast::new("Sending isn't available yet"));
+            // Nobody to answer, as in a thread of only one's own mail: the
+            // full editor takes the reply, where someone can be added.
+            if draft.to.trim().is_empty() {
+                w.toasts
+                    .add_toast(adw::Toast::new("Add someone to send it to"));
+                to_full.emit_clicked();
+                return;
+            }
+            // While it goes out, the reply can't be changed or moved.
+            busy.set(true);
+            button.set_sensitive(false);
+            writing.set_sensitive(false);
+            to_full.set_sensitive(false);
+            let draft = Draft {
+                body,
+                ..draft.clone()
+            };
+            let (w, sending, button, writing, to_full, busy, sent) = (
+                w.clone(),
+                sending.clone(),
+                button.clone(),
+                writing.clone(),
+                to_full.clone(),
+                busy.clone(),
+                sent.clone(),
+            );
+            glib::spawn_future_local(async move {
+                let result = w.core.call("send", draft.send_params()).await;
+                busy.set(false);
+                writing.set_sensitive(true);
+                to_full.set_sensitive(true);
+                match result {
+                    Ok(result) => {
+                        sending.set_text("");
+                        sent(json!({
+                            "outgoing": true,
+                            "to": draft.to,
+                            "body": draft.body,
+                            "date": Local::now().timestamp(),
+                        }));
+                        w.warn_undelivered(&result);
+                        w.reload_quiet();
+                    }
+                    Err(err) => {
+                        // The reply stays in the box, to send again.
+                        button.set_sensitive(true);
+                        w.toasts
+                            .add_toast(adw::Toast::new(&format!("Couldn't send: {err}")));
+                    }
+                }
+            });
         };
         let on_click = do_send.clone();
         send.connect_clicked(move |_| on_click());
         let keys = gtk::ShortcutController::new();
+        // Ahead of the text view, which takes Return for a new line.
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
         keys.add_shortcut(gtk::Shortcut::new(
             gtk::ShortcutTrigger::parse_string("<Control>Return"),
             Some(gtk::CallbackAction::new(move |_, _| {

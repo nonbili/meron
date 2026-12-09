@@ -15,9 +15,9 @@ than the core, so other frontends can't use it as it is
 | Feature | Desktop & Web | GNOME | Mobile |
 |---|:---:|:---:|:---:|
 | Account list | ✓ | ✓ | ✓ |
-| Add a mail account with a password | ✓ | – | ✓ |
-| Find server settings automatically | ✓ | – | ✓ |
-| Sign in with Google or Microsoft | ✓ | – | ✓ |
+| Add a mail account with a password | ✓ | ✓ | ✓ |
+| Find server settings automatically | ✓ | ✓ | ✓ |
+| Sign in with Google or Microsoft | ✓ | ✓ | ✓ |
 | Finish signing in with Google or Microsoft from another computer ⚙ | ✓ | – | – |
 | Local account without a server | ✓ | – | – |
 | Back up and restore a local account | ✓ | – | – |
@@ -73,7 +73,7 @@ than the core, so other frontends can't use it as it is
 
 | Feature | Desktop & Web | GNOME | Mobile |
 |---|:---:|:---:|:---:|
-| Write and send | ✓ | – | ✓ |
+| Write and send | ✓ | ✓ | ✓ |
 | Drafts | ✓ | – | ✓ |
 | Suggest recipients | ✓ | ✓ | ✓ |
 | Attach files ⚙ | ✓ | – | – |
@@ -190,4 +190,4 @@ than the core, so other frontends can't use it as it is
 
 | | Desktop & Web | GNOME | Mobile |
 |---|:---:|:---:|:---:|
-| Features supported | 118 of 121 | 19 of 121 | 91 of 121 |
+| Features supported | 118 of 121 | 23 of 121 | 91 of 121 |

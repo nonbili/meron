@@ -236,7 +236,7 @@ impl Window {
                 .get(row.index() as usize)
                 .cloned();
             if let Some(contact) = contact {
-                w.compose(&address_line(&contact), "", "");
+                w.compose(crate::compose::Draft::to(&address_line(&contact)));
             }
         });
 
