@@ -29,6 +29,8 @@ mkShell {
       export GIO_MODULE_DIR="${pkgs.glib-networking}/lib/gio/modules"
       export XDG_DATA_DIRS="${pkgs.gtk4}/share:${pkgs.gsettings-desktop-schemas}/share:''${XDG_DATA_DIRS:-}"
     ''}
+    # Where `go install` puts the Wails CLI, so `bun run dev` finds it.
+    export PATH="$(go env GOPATH)/bin:$PATH"
     echo "Meron dev shell: bun, Go, Rust, and sqlite are available."
     echo "Install the Wails CLI with: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0"
   '';

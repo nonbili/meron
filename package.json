@@ -9,6 +9,8 @@
     "generate": "cd desktop && wails3 generate bindings -ts",
     "generate:ios-icons": "cd desktop && go run ./cmd/iosicons",
     "generate:glyph-icons": "python3 scripts/icons/glyph.py",
+    "features:validate": "bun scripts/features/features.ts validate",
+    "features:generate": "bun scripts/features/features.ts generate",
     "hooks": "bash .githooks/pre-commit",
     "hooks:install": "git config core.hooksPath .githooks",
     "i18n:validate": "bun scripts/i18n/catalog.ts validate",
