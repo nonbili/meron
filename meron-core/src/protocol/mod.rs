@@ -22,6 +22,7 @@ mod prefs;
 mod services;
 mod tasks;
 
+pub use accounts::autodiscover_account;
 pub(crate) use accounts::*;
 pub(crate) use backup::*;
 pub(crate) use calendar::*;
@@ -67,7 +68,7 @@ pub fn dispatch_protocol_request(req: &Request) -> Result<Value, String> {
         "ping" => Ok(ping_response()),
         "app.constants" => Ok(crate::app::constants().clone()),
         "account.list" => Ok(json!({ "accounts": [] })),
-        "account.autodiscover" => autodiscover_mobile_account(&req.params),
+        "account.autodiscover" => autodiscover_account(&req.params),
         "oauth.authorizeUrl" => mobile_oauth_authorize_url(&req.params),
         "oauth.configure" => configure_mobile_oauth(&req.params),
         "oauth.exchangeCode" => exchange_mobile_service_code(&req.params),
@@ -203,7 +204,7 @@ pub fn dispatch_mobile_protocol_request(req: &Request, data_dir: &str) -> Result
         "account.addPassword" => add_mobile_password_account(data_dir, &req.params),
         "account.probeCert" => probe_mobile_cert(&req.params),
         "account.setCertPin" => set_mobile_account_cert_pin(data_dir, &req.params),
-        "account.autodiscover" => autodiscover_mobile_account(&req.params),
+        "account.autodiscover" => autodiscover_account(&req.params),
         "oauth.authorizeUrl" => mobile_oauth_authorize_url(&req.params),
         "oauth.configure" => configure_mobile_oauth(&req.params),
         "oauth.exchangeCode" => exchange_mobile_service_code(&req.params),

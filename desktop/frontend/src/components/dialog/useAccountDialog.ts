@@ -331,6 +331,8 @@ export function useAccountDialog() {
         smtp_port: number
         username: string
         provider_name?: string
+        imap_security?: MailSecurity
+        smtp_security?: MailSecurity
         source: string
         app_password_hint?: { provider: string; url: string }
       }>('account.autodiscover', { email })
@@ -348,6 +350,7 @@ export function useAccountDialog() {
           f.imap_host_touched,
           f.imap_port_touched,
           cfg.imap_host ? cfg.imap_port : 0,
+          cfg.imap_security,
         )
         const smtp = serverSelectionAfterDiscovery(
           f.smtp_port,
@@ -356,6 +359,7 @@ export function useAccountDialog() {
           f.smtp_host_touched,
           f.smtp_port_touched,
           cfg.smtp_host ? cfg.smtp_port : 0,
+          cfg.smtp_security,
         )
         return {
           ...f,

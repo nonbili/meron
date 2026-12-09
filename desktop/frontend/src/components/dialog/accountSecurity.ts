@@ -19,12 +19,13 @@ export function serverSelectionAfterDiscovery(
   hostTouched: boolean,
   portTouched: boolean,
   discoveredPort: number,
+  discoveredSecurity?: MailSecurity,
 ): { port: string; security: MailSecurity } {
   if (hostTouched || portTouched || discoveredPort <= 0) {
     return { port: currentPort, security: currentSecurity }
   }
   return {
     port: String(discoveredPort),
-    security: securityTouched ? currentSecurity : securityForPort(discoveredPort),
+    security: securityTouched ? currentSecurity : (discoveredSecurity ?? securityForPort(discoveredPort)),
   }
 }
