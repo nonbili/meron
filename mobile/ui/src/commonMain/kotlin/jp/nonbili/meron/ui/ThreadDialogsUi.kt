@@ -35,7 +35,7 @@ import jp.nonbili.meron.shared.ThreadSummary
 
 @Composable
 internal fun MoveThreadDialog(
-    thread: ThreadSummary,
+    threads: List<ThreadSummary>,
     folders: List<FolderSummary>,
     accounts: List<AccountSummary> = emptyList(),
     recentTransfers: List<RecentThreadTransferItem> = emptyList(),
@@ -44,7 +44,7 @@ internal fun MoveThreadDialog(
     onDismiss: () -> Unit,
 ) {
     ThreadDestinationDialog(
-        thread,
+        threads,
         folders,
         accounts,
         recentTransfers.forAction("move"),
@@ -57,7 +57,7 @@ internal fun MoveThreadDialog(
 
 @Composable
 internal fun CopyThreadDialog(
-    thread: ThreadSummary,
+    threads: List<ThreadSummary>,
     folders: List<FolderSummary>,
     accounts: List<AccountSummary> = emptyList(),
     recentTransfers: List<RecentThreadTransferItem> = emptyList(),
@@ -65,7 +65,7 @@ internal fun CopyThreadDialog(
     onDismiss: () -> Unit,
 ) {
     ThreadDestinationDialog(
-        thread,
+        threads,
         folders,
         accounts,
         recentTransfers.forAction("copy"),
@@ -83,13 +83,14 @@ private data class DestinationAccount(
 )
 
 /**
- * Recent targets of this action first, then one row per account (the thread's
- * own first) that expands to that account's folders. A lone account's folders
- * are listed directly.
+ * Recent targets of this action first, then one row per account (the first
+ * thread's own first) that expands to that account's folders. A lone account's
+ * folders are listed directly. A folder is left out only when every thread is
+ * already in it.
  */
 @Composable
 private fun ThreadDestinationDialog(
-    thread: ThreadSummary,
+    threads: List<ThreadSummary>,
     folders: List<FolderSummary>,
     accounts: List<AccountSummary>,
     recents: List<RecentThreadTransferItem>,
@@ -98,6 +99,7 @@ private fun ThreadDestinationDialog(
     onPick: (FolderSummary) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val thread = threads.first()
     val foldersByAccount = folders.groupBy { it.accountId.ifBlank { thread.accountId } }
     val accountGroups =
         if (accounts.isNotEmpty()) {
@@ -112,8 +114,7 @@ private fun ThreadDestinationDialog(
         foldersByAccount[accountId]
             .orEmpty()
             .filterNot { folder ->
-                accountId == thread.accountId &&
-                    folder.name.equals(thread.folder, ignoreCase = true)
+                threads.all { accountId == it.accountId && folder.name.equals(it.folder, ignoreCase = true) }
             }
     val inlineAccount = accountGroups.singleOrNull()
     val targetCount = accountGroups.sumOf { targetFolders(it.id).size }
@@ -130,7 +131,8 @@ private fun ThreadDestinationDialog(
             ) {
                 item {
                     Text(
-                        thread.subject.ifBlank { tr("threads.noSubject") },
+                        threads.singleOrNull()?.let { it.subject.ifBlank { tr("threads.noSubject") } }
+                            ?: tr("mobile.mail.selectedCount", mapOf("count" to threads.size)),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall,
                         maxLines = 2,

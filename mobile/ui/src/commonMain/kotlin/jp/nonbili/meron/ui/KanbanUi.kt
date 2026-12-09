@@ -7,10 +7,13 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -108,6 +111,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -119,12 +123,15 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -134,8 +141,15 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -149,6 +163,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import jp.nonbili.meron.shared.AccountAliasParams
@@ -244,6 +259,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @Composable
 internal fun MailSearchFilterBar(
@@ -386,6 +402,8 @@ internal fun KanbanScreen(
     selectionActive: Boolean,
     onToggleSelected: (ThreadSummary) -> Unit,
     onLongPress: (ThreadSummary) -> Unit,
+    /** A card was dragged from one column and dropped on another. */
+    onDropThread: (thread: ThreadSummary, source: KanbanColumnSpec, target: KanbanColumnSpec) -> Unit,
     onToggleStar: (ThreadSummary) -> Unit,
     onRefreshColumn: (KanbanColumnSpec) -> Unit,
     onLoadMoreColumn: (KanbanColumnSpec) -> Unit,
@@ -423,7 +441,23 @@ internal fun KanbanScreen(
     }
     val boardColumns = board?.columns.orEmpty()
     var minimizedColumns by remember(board?.id) { mutableStateOf(emptySet<String>()) }
-    Box(modifier.background(MaterialTheme.colorScheme.background)) {
+    val holdSlop = with(LocalDensity.current) { 12.dp.toPx() }
+    val currentOnLongPress by rememberUpdatedState(onLongPress)
+    val currentOnDropThread by rememberUpdatedState(onDropThread)
+    val cardDrag =
+        remember(holdSlop) {
+            KanbanCardDragState(
+                onDrop = { thread, source, target -> currentOnDropThread(thread, source, target) },
+                onHold = { thread -> currentOnLongPress(thread) },
+                holdSlop = holdSlop,
+            )
+        }
+    var boardOrigin by remember { mutableStateOf(Offset.Zero) }
+    Box(
+        modifier
+            .background(MaterialTheme.colorScheme.background)
+            .onGloballyPositioned { boardOrigin = it.positionInRoot() },
+    ) {
         // The picked board background, drawn as the thread view draws an
         // account's chat wallpaper; the columns are opaque cards on top of it.
         if (board != null && (board.wallpaperPresetId.isNotBlank() || board.wallpaperUrl.isNotBlank())) {
@@ -480,7 +514,7 @@ internal fun KanbanScreen(
                                 selectedThreadIds = selectedThreadIds,
                                 selectionActive = selectionActive,
                                 onToggleSelected = onToggleSelected,
-                                onLongPress = onLongPress,
+                                cardDrag = cardDrag,
                                 onToggleStar = onToggleStar,
                                 onRefresh = { onRefreshColumn(column) },
                                 onLoadMore = { onLoadMoreColumn(column) },
@@ -514,6 +548,106 @@ internal fun KanbanScreen(
                         KanbanAddColumnRail(onClick = onAddColumn)
                     }
                 }
+            }
+        }
+        val carried = cardDrag.thread
+        if (carried != null && cardDrag.lifted) {
+            // The card under the finger, held where it was picked up.
+            Surface(
+                modifier =
+                    Modifier
+                        .offset {
+                            val at = cardDrag.pointer - boardOrigin - cardDrag.grab
+                            IntOffset(at.x.roundToInt(), at.y.roundToInt())
+                        }.width(kanbanColumnWidth)
+                        .alpha(0.92f),
+                shape = RoundedCornerShape(8.dp),
+                shadowElevation = 8.dp,
+            ) {
+                MailRow(
+                    thread = carried,
+                    account = null,
+                    showSenderImages = showSenderImages,
+                    selected = false,
+                    selectionActive = false,
+                    onOpen = {},
+                    onLongPress = null,
+                    onToggleStar = {},
+                )
+            }
+            // Over the carried card, so the chip under the finger stays in sight.
+            KanbanDropBar(
+                drag = cardDrag,
+                columns = boardColumns,
+                accounts = accounts,
+                foldersByAccount = foldersByAccount,
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
+        }
+    }
+}
+
+/**
+ * Every other column of the board as a chip, shown while a card is carried: a
+ * phone shows about one column at a time, so the one to drop on is usually off
+ * screen.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun KanbanDropBar(
+    drag: KanbanCardDragState,
+    columns: List<KanbanColumnSpec>,
+    accounts: List<AccountSummary>,
+    foldersByAccount: Map<String, List<FolderSummary>>,
+    modifier: Modifier = Modifier,
+) {
+    val sourceKey = drag.source?.let(::kanbanColumnKey)
+    val targetKey = drag.target?.let(::kanbanColumnKey)
+    // Two accounts' Inbox columns would read alike without the account.
+    val manyAccounts =
+        columns
+            .map { it.accountId }
+            .filter { it != UNIFIED_ACCOUNT_ID }
+            .distinct()
+            .size > 1
+    Surface(
+        modifier =
+            modifier
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .fillMaxWidth()
+                .onGloballyPositioned { drag.barBounds = it.boundsInRoot() },
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shadowElevation = 6.dp,
+    ) {
+        FlowRow(
+            Modifier.padding(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            columns.filter { kanbanColumnKey(it) != sourceKey }.forEach { column ->
+                val key = kanbanColumnKey(column)
+                val hovered = key == targetKey
+                val title = searchScopeTitle(column, accounts, foldersByAccount)
+                val account = accounts.firstOrNull { it.id == column.accountId }.takeIf { manyAccounts }
+                val label = account?.let { "${it.displayName.ifBlank { it.email }} / $title" } ?: title
+                DisposableEffect(key) {
+                    onDispose { drag.chipZones.remove(key) }
+                }
+                Text(
+                    label,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (hovered) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier =
+                        Modifier
+                            .onGloballyPositioned { drag.chipZones[key] = KanbanDropZone(column, it.boundsInRoot()) }
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (hovered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                )
             }
         }
     }
@@ -593,7 +727,7 @@ internal fun KanbanColumn(
     selectedThreadIds: Set<String>,
     selectionActive: Boolean,
     onToggleSelected: (ThreadSummary) -> Unit,
-    onLongPress: (ThreadSummary) -> Unit,
+    cardDrag: KanbanCardDragState,
     onToggleStar: (ThreadSummary) -> Unit,
     onRefresh: () -> Unit,
     onLoadMore: () -> Unit,
@@ -620,12 +754,23 @@ internal fun KanbanColumn(
     val canLoadMore = state.nextCursor.isNotBlank() || state.accountCursors.isNotEmpty()
     val accountsById = remember(accounts) { accounts.associateBy { it.id } }
     val showAccountBadge = column.accountId == UNIFIED_ACCOUNT_ID
+    val columnKey = kanbanColumnKey(column)
+    val dropTarget = cardDrag.target?.let(::kanbanColumnKey) == columnKey
+    val haptics = LocalHapticFeedback.current
+    DisposableEffect(columnKey) {
+        onDispose { cardDrag.columnZones.remove(columnKey) }
+    }
     Card(
         modifier =
             Modifier
                 .width(kanbanColumnWidth)
                 .fillMaxSize()
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, KanbanColumnShape),
+                .onGloballyPositioned { cardDrag.columnZones[columnKey] = KanbanDropZone(column, it.boundsInRoot()) }
+                .border(
+                    if (dropTarget) 2.dp else 1.dp,
+                    if (dropTarget) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                    KanbanColumnShape,
+                ),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         shape = KanbanColumnShape,
     ) {
@@ -727,6 +872,9 @@ internal fun KanbanColumn(
                     contentPadding = PaddingValues(bottom = 88.dp + navigationBarInset()),
                 ) {
                     items(visibleThreads, key = { it.id }) { thread ->
+                        var rowCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+                        val currentThread by rememberUpdatedState(thread)
+                        val currentColumn by rememberUpdatedState(column)
                         MailRow(
                             thread = thread,
                             account = accountsById[thread.accountId].takeIf { showAccountBadge },
@@ -744,14 +892,37 @@ internal fun KanbanColumn(
                             selected = thread.id in selectedThreadIds,
                             selectionActive = selectionActive,
                             onOpen = {
-                                if (selectionActive) {
+                                if (cardDrag.releaseHeld()) {
+                                    // The release of a long press, taken by the drag.
+                                } else if (selectionActive) {
                                     onToggleSelected(thread)
                                 } else {
                                     onOpen(thread, column)
                                 }
                             },
-                            onLongPress = { onLongPress(thread) },
+                            // A long press picks the card up to drop on another
+                            // column; let go in place, it selects the card.
+                            onLongPress = null,
                             onToggleStar = { onToggleStar(thread) },
+                            modifier =
+                                Modifier
+                                    .onGloballyPositioned { rowCoordinates = it }
+                                    // Left behind faintly while it is carried elsewhere.
+                                    .alpha(if (cardDrag.lifted && cardDrag.thread?.id == thread.id) 0.35f else 1f)
+                                    .pointerInput(cardDrag) {
+                                        detectDragGesturesAfterLongPress(
+                                            onDragStart = { offset ->
+                                                val origin = rowCoordinates?.positionInRoot() ?: Offset.Zero
+                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                cardDrag.start(currentThread, currentColumn, origin + offset, offset)
+                                            },
+                                            onDragEnd = { cardDrag.drop() },
+                                            onDragCancel = { cardDrag.cancel() },
+                                        ) { change, amount ->
+                                            change.consume()
+                                            cardDrag.moveBy(amount)
+                                        }
+                                    },
                         )
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                     }
@@ -1324,109 +1495,6 @@ internal fun AccountHeaderDialogRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-    }
-}
-
-@Composable
-internal fun KanbanThreadActionDialog(
-    thread: ThreadSummary,
-    board: KanbanBoardSpec?,
-    accounts: List<AccountSummary>,
-    onDismiss: () -> Unit,
-    onOpen: () -> Unit,
-    onToggleStar: () -> Unit,
-    onToggleRead: () -> Unit,
-    onArchive: () -> Unit,
-    onDelete: () -> Unit,
-    onTags: () -> Unit,
-    onAddTag: (String) -> Unit,
-    onCopyFeedUrl: () -> Unit,
-    onMove: (KanbanColumnSpec) -> Unit,
-) {
-    val deleteLabel = tr(threadDeleteActionKey(thread.folderRole))
-    MeronAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(thread.subject.ifBlank { tr("threads.noSubject") }, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-        text = {
-            val listState = rememberLazyListState()
-            LazyColumn(
-                Modifier.heightIn(max = 430.dp).appScrollbar(listState),
-                state = listState,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                item { DialogAction(tr("kanban.actions.openThread"), onOpen) }
-                item { DialogAction(if (thread.starred) tr("chat.unstar") else tr("chat.star"), onToggleStar) }
-                item { DialogAction(if (thread.unread) tr("threads.actions.markAsRead") else tr("threads.actions.markAsUnread"), onToggleRead) }
-                if (!threadIdIsRss(thread.id)) {
-                    item { DialogAction(tr("tags.title"), onTags) }
-                }
-                if (threadIdIsRss(thread.id) && thread.feedUrl.isNotBlank()) {
-                    item { DialogAction(tr("feeds.copyUrl"), onCopyFeedUrl) }
-                }
-                item { DialogAction(if (threadIdIsRss(thread.id)) tr("feeds.actions.deleteFeed") else tr("threads.actions.archiveThread"), onArchive) }
-                if (!threadIdIsRss(thread.id)) {
-                    item { DialogAction(deleteLabel, onDelete) }
-                }
-                val moveTargets =
-                    board
-                        ?.columns
-                        .orEmpty()
-                        // A saved search only lists matches; the thread might not be one.
-                        .filter { it.accountId != UNIFIED_ACCOUNT_ID && it.query.isBlank() }
-                        .filter { target ->
-                            val targetAccount = accounts.firstOrNull { it.id == target.accountId }
-                            targetAccount != null && (threadIdIsRss(thread.id) == accountSummaryIsRss(targetAccount))
-                        }.filterNot { it.accountId == thread.accountId && kanbanFolderIdsEqual(it.folderId, thread.folder) }
-                // A tag column is a state: joining it tags the thread where it lies.
-                val tagTargets =
-                    // Tag searches skip the trash, so that mail could not join one.
-                    if (threadIdIsRss(thread.id) || thread.folderRole == "trash" || thread.folderRole == "junk") {
-                        emptyList()
-                    } else {
-                        board
-                            ?.columns
-                            .orEmpty()
-                            .filter { column ->
-                                column.accountId == thread.accountId ||
-                                    (column.accountId == UNIFIED_ACCOUNT_ID && accounts.firstOrNull { it.id == thread.accountId }?.includedInUnified == true)
-                            }.mapNotNull(::kanbanColumnTag)
-                            .distinct()
-                            .filterNot { it in thread.tags }
-                    }
-                items(tagTargets, key = { "tag:$it" }) { tag -> DialogAction(tag) { onAddTag(tag) } }
-                if (moveTargets.isNotEmpty()) {
-                    item {
-                        Text(
-                            tr("threads.actions.moveTo"),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 10.dp),
-                        )
-                    }
-                    items(moveTargets, key = { kanbanColumnKey(it) }) { target ->
-                        val account = accounts.firstOrNull { it.id == target.accountId }
-                        val targetLabel = listOf(account?.displayName?.ifBlank { account.email } ?: target.accountId, target.folderId).joinToString(" / ")
-                        DialogAction(targetLabel) {
-                            onMove(target)
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text(tr("buttons.close")) }
-        },
-    )
-}
-
-@Composable
-internal fun DialogAction(
-    label: String,
-    onClick: () -> Unit,
-) {
-    TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-        Text(label, modifier = Modifier.weight(1f))
     }
 }
 

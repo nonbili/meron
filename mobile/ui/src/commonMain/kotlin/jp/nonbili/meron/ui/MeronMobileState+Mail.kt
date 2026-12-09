@@ -318,27 +318,32 @@ internal fun MeronMobileState.changeThreadTags(
     remove: List<String> = emptyList(),
     onDone: (List<String>?) -> Unit,
 ) {
+    scope.launch {
+        onDone(runCatching { setThreadTags(thread, add, remove) }.getOrNull())
+    }
+}
+
+/** Change [thread]'s tags now, returning its tags after; throws if the core refuses. */
+internal suspend fun MeronMobileState.setThreadTags(
+    thread: ThreadSummary,
+    add: List<String> = emptyList(),
+    remove: List<String> = emptyList(),
+): List<String> {
     val backendThreadId = thread.backendThreadId()
     val itemIds = listOf(thread.id).takeIf { backendThreadId != thread.id }.orEmpty()
-    scope.launch {
-        val tags =
-            runCatching {
-                parseSetTagsResponse(
-                    requireCoreOk(
-                        withContext(ioDispatcher) {
-                            MobileMailCommandClient(core).setTags(
-                                SetTagsParams(threadId = backendThreadId, add = add, remove = remove, messageIds = itemIds),
-                            )
-                        },
-                    ),
-                )
-            }.getOrNull()
-        if (tags != null) {
-            updateThreadEverywhere(thread) { it.copy(tags = tags) }
-            reloadTagColumns()
-        }
-        onDone(tags)
-    }
+    val tags =
+        parseSetTagsResponse(
+            requireCoreOk(
+                withContext(ioDispatcher) {
+                    MobileMailCommandClient(core).setTags(
+                        SetTagsParams(threadId = backendThreadId, add = add, remove = remove, messageIds = itemIds),
+                    )
+                },
+            ),
+        )
+    updateThreadEverywhere(thread) { it.copy(tags = tags) }
+    reloadTagColumns()
+    return tags
 }
 
 /** A tag column may gain or lose threads, which no sync announces. */

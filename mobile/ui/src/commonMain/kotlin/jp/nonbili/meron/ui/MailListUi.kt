@@ -646,8 +646,10 @@ internal fun MailRow(
     selected: Boolean,
     selectionActive: Boolean,
     onOpen: () -> Unit,
-    onLongPress: () -> Unit,
+    /** Null leaves the long press to [modifier], as a Kanban card's drag does. */
+    onLongPress: (() -> Unit)?,
     onToggleStar: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val unread = thread.unread
     val chat = LocalChatColors.current
@@ -688,6 +690,7 @@ internal fun MailRow(
             .fillMaxWidth()
             .background(rowBackground)
             .accountColorEdge(accountColor)
+            .then(modifier)
             .combinedClickable(onClick = onOpen, onLongClick = onLongPress)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

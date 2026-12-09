@@ -184,7 +184,7 @@ internal class MeronMobileState(
     // instead of surfacing a timeout error for a slow-but-healthy first sync.
     var blockingMailboxLoadSlow by mutableStateOf(false)
     var selectedMailThreadIds by mutableStateOf(emptySet<String>())
-    var selectedMailMoveThread by mutableStateOf<ThreadSummary?>(null)
+    var selectedMailMoveThreads by mutableStateOf(emptyList<ThreadSummary>())
     var selectedTagThread by mutableStateOf<ThreadSummary?>(null)
     var showTagsDialog by mutableStateOf(false)
 
@@ -192,7 +192,7 @@ internal class MeronMobileState(
     // runs if the user confirms.
     var pendingEmptyFolder by mutableStateOf<EmptyFolderTarget?>(null)
     var pendingDeleteFolder by mutableStateOf<DeleteFolderTarget?>(null)
-    var selectedMailCopyThread by mutableStateOf<ThreadSummary?>(null)
+    var selectedMailCopyThreads by mutableStateOf(emptyList<ThreadSummary>())
 
     // False until the first inbox load (cache or server) settles, so the list can
     // show a loading indicator instead of an empty state on cold start.
@@ -256,7 +256,6 @@ internal class MeronMobileState(
     var kanbanSearch by mutableStateOf(loadKanbanSearch(kanbanPrefs))
     var kanbanSearchScope by mutableStateOf(loadKanbanSearchScope(kanbanPrefs))
     var kanbanSearchFolderScope by mutableStateOf(loadKanbanSearchFolderScope(kanbanPrefs))
-    var kanbanActionThread by mutableStateOf<ThreadSummary?>(null)
     var kanbanSettingsTargetId by mutableStateOf<String?>(null)
     var kanbanMenuOpen by mutableStateOf(false)
     var kanbanMarkingRead by mutableStateOf(false)
@@ -405,12 +404,21 @@ internal class MeronMobileState(
             statusMessage = value
         }
 
+    /** [completed] of [total] is the progress of a bulk transfer that failed partway. */
     internal fun showTransferFailure(
         key: String,
         error: Throwable,
+        completed: Int = 0,
+        total: Int = 0,
     ) {
         Log.w("Mail", "Mail transfer failed", error)
-        status = mailTransferError(error, trs(key)) { template, fields -> trs(template, fields) }
+        val message = mailTransferError(error, trs(key)) { template, fields -> trs(template, fields) }
+        status =
+            if (completed > 0) {
+                "$message ${trs("mail.transferError.bulkProgress", mapOf("completed" to completed, "total" to total))}"
+            } else {
+                message
+            }
         statusIsError = true
     }
 

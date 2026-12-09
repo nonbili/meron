@@ -23,6 +23,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 /**
  * Two reloads of one Kanban column can be out at once — the Sent copy event's
@@ -72,7 +73,7 @@ class KanbanColumnLoadOrderTest {
                 val thread = ThreadSummary(id = "a#INBOX#t1", accountId = "a", folder = "INBOX", subject = "Subject", sender = "Sender")
                 state.coreAccounts = state.coreAccounts + AccountSummary(id = "b", email = "b@example.com")
                 if (boardMove) {
-                    state.moveThreadToColumn(thread, KanbanColumnSpec("b", "INBOX"))
+                    state.moveThreadToColumn(thread, KanbanColumnSpec("a", "INBOX"), KanbanColumnSpec("b", "INBOX"))
                 } else {
                     state.moveThreadToFolder(thread, "INBOX", "b")
                 }
@@ -86,6 +87,53 @@ class KanbanColumnLoadOrderTest {
                 )
                 assertEquals(RecentThreadTransfer("move", "a", "b", "INBOX"), state.recentThreadTransfers.single())
             }
+        }
+
+    @Test
+    fun bulkMoveSendsOneMovePerThreadNotAlreadyInTheTarget() =
+        runBlocking {
+            val core = GatedCore()
+            core.gate.complete(Unit)
+            val state = state(core, this)
+            val first = ThreadSummary(id = "a#INBOX#t1", accountId = "a", folder = "INBOX", subject = "One", sender = "Ada")
+            val second = ThreadSummary(id = "a#INBOX#t2", accountId = "a", folder = "INBOX", subject = "Two", sender = "Ada")
+            val there = ThreadSummary(id = "a#Work#t3", accountId = "a", folder = "Work", subject = "Three", sender = "Ada")
+            state.coreThreads = listOf(first, second, there)
+            var moved = false
+            state.moveThreadsToFolder(listOf(first, second, there), "Work") { moved = true }
+            assertEquals(listOf(there.id), state.coreThreads.map { it.id })
+            waitUntil { moved }
+            assertEquals(
+                listOf(first.id, second.id),
+                core.actionRequests.map { it.second.jsonStringValue("thread_id") },
+            )
+            assertEquals(state.trs("mail.toast.movedCount", mapOf("count" to 2)), state.status)
+            assertEquals(listOf(RecentThreadTransfer("move", "a", "a", "Work")), state.recentThreadTransfers)
+            // A recent target is left out only when every thread is already in it.
+            state.foldersByAccount = mapOf("a" to listOf(FolderSummary("a", "INBOX"), FolderSummary("a", "Work")))
+            assertEquals(listOf("Work"), state.recentTransferItems(listOf(first, there)).map { it.folder.name })
+            assertEquals(emptyList(), state.recentTransferItems(listOf(there, there.copy(id = "a#Work#t4"))))
+            assertEquals(emptyList(), state.recentTransferItems(listOf(first, there.copy(accountId = "b"))))
+        }
+
+    @Test
+    fun bulkMoveThatFailsPartwayStopsAndReportsProgress() =
+        runBlocking {
+            val core = GatedCore()
+            core.gate.complete(Unit)
+            val state = state(core, this)
+            val first = ThreadSummary(id = "a#INBOX#t1", accountId = "a", folder = "INBOX", subject = "One", sender = "Ada")
+            val second = ThreadSummary(id = "a#INBOX#t2", accountId = "a", folder = "INBOX", subject = "Two", sender = "Ada")
+            val third = ThreadSummary(id = "a#INBOX#t3", accountId = "a", folder = "INBOX", subject = "Three", sender = "Ada")
+            core.zeroMoveThreadId = second.id
+            state.moveThreadsToFolder(listOf(first, second, third), "Work")
+            waitUntil { state.statusIsError }
+            assertEquals(listOf(first.id, second.id), core.actionRequests.map { it.second.jsonStringValue("thread_id") })
+            assertEquals(
+                listOf(RecentThreadTransfer("move", "a", "a", "Work")),
+                state.recentThreadTransfers,
+            )
+            assertTrue(state.status.endsWith(state.trs("mail.transferError.bulkProgress", mapOf("completed" to 1, "total" to 3))), state.status)
         }
 
     @Test
@@ -146,7 +194,7 @@ class KanbanColumnLoadOrderTest {
                 core.gate.complete(Unit)
                 val state = state(core, this)
                 val thread = ThreadSummary(id = "a#INBOX#t1", accountId = "a", folder = "INBOX", subject = "Subject", sender = "Sender")
-                state.moveThreadToColumn(thread, KanbanColumnSpec("a", "Work"))
+                state.moveThreadToColumn(thread, null, KanbanColumnSpec("a", "Work"))
                 waitUntil { core.actionCalls > 0 }
                 delay(50)
                 assertEquals(if (zero) emptyList() else listOf(RecentThreadTransfer("move", "a", "a", "Work")), state.recentThreadTransfers)
@@ -245,7 +293,7 @@ class KanbanColumnLoadOrderTest {
                 state.kanbanColumns = mapOf(key to KanbanColumnState(threads = listOf(thread)))
                 state.loadKanbanColumn(column)
                 waitUntil { core.threadListCalls == 1 }
-                state.moveThreadToColumn(thread, KanbanColumnSpec(accountId = "a", folderId = "Archive"))
+                state.moveThreadToColumn(thread, null, KanbanColumnSpec(accountId = "a", folderId = "Archive"))
                 waitUntil { core.actionCalls == 1 }
                 core.gate.complete(Unit)
                 waitUntil { state.kanbanColumns[key]?.loading == false }
@@ -285,7 +333,7 @@ class KanbanColumnLoadOrderTest {
                 val state = state(core, childScope)
                 val thread = ThreadSummary(id = "a:INBOX:t1", accountId = "a", folder = "INBOX", subject = "Hello", sender = "Ada")
                 state.coreThreads = listOf(thread)
-                state.moveThreadToColumn(thread, KanbanColumnSpec(accountId = "a", folderId = "Archive"))
+                state.moveThreadToColumn(thread, null, KanbanColumnSpec(accountId = "a", folderId = "Archive"))
                 state.archiveOrRemove(thread)
                 waitUntil { core.actionCalls == 2 }
                 moveGate.complete(Unit)
@@ -642,6 +690,9 @@ class KanbanColumnLoadOrderTest {
     ) : MeronCore {
         var zeroMove = false
 
+        /** Answers a move of only this thread with nothing moved. */
+        var zeroMoveThreadId: String? = null
+
         /** Answers Archive with this instead of the usual move into "Archive". */
         var archiveReply: String? = null
         var moveReply: String? = null
@@ -703,7 +754,8 @@ class KanbanColumnLoadOrderTest {
                     }
                     actionsCompleted = true
                     when {
-                        zeroMove && command == MobileCommand.Move -> {
+                        command == MobileCommand.Move &&
+                            (zeroMove || payloadJson.jsonStringValue("thread_id") == zeroMoveThreadId) -> {
                             """{"ok":true,"moved":0}"""
                         }
 

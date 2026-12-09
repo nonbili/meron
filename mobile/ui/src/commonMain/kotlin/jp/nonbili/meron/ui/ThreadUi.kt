@@ -1206,7 +1206,7 @@ internal fun ThreadScreen(
                 )
             if (moveDialogOpen && thread != null) {
                 MoveThreadDialog(
-                    thread = thread,
+                    threads = listOf(thread),
                     folders = targetMoveFolders,
                     accounts = transferAccounts,
                     recentTransfers = recentTransfers,
@@ -1223,7 +1223,7 @@ internal fun ThreadScreen(
             }
             if (copyDialogOpen && thread != null) {
                 CopyThreadDialog(
-                    thread = thread,
+                    threads = listOf(thread),
                     folders = targetCopyFolders,
                     accounts = transferAccounts,
                     recentTransfers = recentTransfers,

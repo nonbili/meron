@@ -82,12 +82,16 @@ internal data class RecentThreadTransferItem(
     val destination: String,
 )
 
-internal fun MeronMobileState.recentTransferItems(thread: ThreadSummary?): List<RecentThreadTransferItem> {
-    if (thread == null || threadIdIsRss(thread.id)) return emptyList()
+internal fun MeronMobileState.recentTransferItems(thread: ThreadSummary?): List<RecentThreadTransferItem> = recentTransferItems(listOfNotNull(thread))
+
+/** Recent targets for threads of one account; a target every thread is already in is left out. */
+internal fun MeronMobileState.recentTransferItems(threads: List<ThreadSummary>): List<RecentThreadTransferItem> {
+    val thread = threads.firstOrNull() ?: return emptyList()
+    if (threads.any { threadIdIsRss(it.id) || it.accountId != thread.accountId }) return emptyList()
     return recentThreadTransfers
         .mapNotNull { entry ->
             if (entry.sourceAccountId != thread.accountId ||
-                (entry.targetAccountId == thread.accountId && kanbanFolderIdsEqual(entry.targetFolderId, thread.folder))
+                (entry.targetAccountId == thread.accountId && threads.all { kanbanFolderIdsEqual(entry.targetFolderId, it.folder) })
             ) {
                 return@mapNotNull null
             }

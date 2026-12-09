@@ -414,26 +414,33 @@ internal fun KanbanRouteContent(
                                         if (singleSelectedMailThread != null) {
                                             HorizontalDivider(Modifier.padding(vertical = 4.dp))
                                             SelectedThreadSpamMenuItem(singleSelectedMailThread)
-                                            if (!threadIdIsRss(singleSelectedMailThread.id)) {
-                                                DropdownMenuItem(
-                                                    text = { Text(tr("tags.title")) },
-                                                    leadingIcon = { Icon(Icons.Filled.Sell, contentDescription = null) },
-                                                    onClick = {
-                                                        mailSelectionMenuOpen = false
-                                                        selectedTagThread = singleSelectedMailThread
-                                                    },
-                                                )
+                                            DropdownMenuItem(
+                                                text = { Text(tr("tags.title")) },
+                                                leadingIcon = { Icon(Icons.Filled.Sell, contentDescription = null) },
+                                                onClick = {
+                                                    mailSelectionMenuOpen = false
+                                                    selectedTagThread = singleSelectedMailThread
+                                                },
+                                            )
+                                        }
+                                        // Feeds move only between feed accounts, so a
+                                        // selection with any feed in it offers neither.
+                                        val transferableMailThreads =
+                                            selectedMailThreads.takeIf { threads ->
+                                                threads.isNotEmpty() && threads.none { threadIdIsRss(it.id) }
                                             }
+                                        if (transferableMailThreads != null) {
+                                            if (singleSelectedMailThread == null) HorizontalDivider(Modifier.padding(vertical = 4.dp))
                                             DropdownMenuItem(
                                                 text = { Text(tr("threads.actions.moveTo")) },
                                                 leadingIcon = { Icon(Icons.Outlined.FolderOpen, contentDescription = null) },
                                                 onClick = {
                                                     mailSelectionMenuOpen = false
                                                     ensureThreadActionFolders(
-                                                        thread = singleSelectedMailThread,
+                                                        thread = transferableMailThreads.first(),
                                                         includeAllMailAccounts = true,
                                                     ) {
-                                                        selectedMailMoveThread = singleSelectedMailThread
+                                                        selectedMailMoveThreads = transferableMailThreads
                                                     }
                                                 },
                                             )
@@ -443,10 +450,10 @@ internal fun KanbanRouteContent(
                                                 onClick = {
                                                     mailSelectionMenuOpen = false
                                                     ensureThreadActionFolders(
-                                                        thread = singleSelectedMailThread,
+                                                        thread = transferableMailThreads.first(),
                                                         includeAllMailAccounts = true,
                                                     ) {
-                                                        selectedMailCopyThread = singleSelectedMailThread
+                                                        selectedMailCopyThreads = transferableMailThreads
                                                     }
                                                 },
                                             )
@@ -588,6 +595,7 @@ internal fun KanbanRouteContent(
                                 selectedMailThreadIds + thread.id
                             }
                     },
+                    onDropThread = { thread, source, target -> moveThreadToColumn(thread, source, target) },
                     onToggleStar = ::toggleStar,
                     onRefreshColumn = { loadKanbanColumn(it, refresh = true) },
                     onLoadMoreColumn = ::loadMoreKanbanColumn,
@@ -979,26 +987,33 @@ internal fun MailRouteContent(
                                         if (singleSelectedMailThread != null) {
                                             HorizontalDivider(Modifier.padding(vertical = 4.dp))
                                             SelectedThreadSpamMenuItem(singleSelectedMailThread)
-                                            if (!threadIdIsRss(singleSelectedMailThread.id)) {
-                                                DropdownMenuItem(
-                                                    text = { Text(tr("tags.title")) },
-                                                    leadingIcon = { Icon(Icons.Filled.Sell, contentDescription = null) },
-                                                    onClick = {
-                                                        mailSelectionMenuOpen = false
-                                                        selectedTagThread = singleSelectedMailThread
-                                                    },
-                                                )
+                                            DropdownMenuItem(
+                                                text = { Text(tr("tags.title")) },
+                                                leadingIcon = { Icon(Icons.Filled.Sell, contentDescription = null) },
+                                                onClick = {
+                                                    mailSelectionMenuOpen = false
+                                                    selectedTagThread = singleSelectedMailThread
+                                                },
+                                            )
+                                        }
+                                        // Feeds move only between feed accounts, so a
+                                        // selection with any feed in it offers neither.
+                                        val transferableMailThreads =
+                                            selectedMailThreads.takeIf { threads ->
+                                                threads.isNotEmpty() && threads.none { threadIdIsRss(it.id) }
                                             }
+                                        if (transferableMailThreads != null) {
+                                            if (singleSelectedMailThread == null) HorizontalDivider(Modifier.padding(vertical = 4.dp))
                                             DropdownMenuItem(
                                                 text = { Text(tr("threads.actions.moveTo")) },
                                                 leadingIcon = { Icon(Icons.Outlined.FolderOpen, contentDescription = null) },
                                                 onClick = {
                                                     mailSelectionMenuOpen = false
                                                     ensureThreadActionFolders(
-                                                        thread = singleSelectedMailThread,
+                                                        thread = transferableMailThreads.first(),
                                                         includeAllMailAccounts = true,
                                                     ) {
-                                                        selectedMailMoveThread = singleSelectedMailThread
+                                                        selectedMailMoveThreads = transferableMailThreads
                                                     }
                                                 },
                                             )
@@ -1008,10 +1023,10 @@ internal fun MailRouteContent(
                                                 onClick = {
                                                     mailSelectionMenuOpen = false
                                                     ensureThreadActionFolders(
-                                                        thread = singleSelectedMailThread,
+                                                        thread = transferableMailThreads.first(),
                                                         includeAllMailAccounts = true,
                                                     ) {
-                                                        selectedMailCopyThread = singleSelectedMailThread
+                                                        selectedMailCopyThreads = transferableMailThreads
                                                     }
                                                 },
                                             )

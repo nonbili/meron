@@ -41,46 +41,48 @@ internal fun MeronAppDialogs(
             TagsDialog(onDismiss = { showTagsDialog = false })
         }
 
-        selectedMailMoveThread?.let { thread ->
+        selectedMailMoveThreads.takeIf { it.isNotEmpty() }?.let { threads ->
             MoveThreadDialog(
-                thread = thread,
+                threads = threads,
                 accounts = coreAccounts.filterNot { accountSummaryIsRss(it) },
                 folders =
                     coreAccounts
                         .filterNot { accountSummaryIsRss(it) }
                         .flatMap { account -> foldersByAccount[account.id].orEmpty() },
-                recentTransfers = recentTransferItems(thread),
+                recentTransfers = recentTransferItems(threads),
                 onMove = { folder ->
-                    selectedMailMoveThread = null
-                    moveThreadToFolder(thread, folder.name, folder.accountId.ifBlank { thread.accountId }) {
+                    selectedMailMoveThreads = emptyList()
+                    moveThreadsToFolder(threads, folder.name, folder.accountId.ifBlank { null }) {
                         selectedMailThreadIds = emptySet()
                     }
                 },
                 onCreateAndMove = { name ->
-                    selectedMailMoveThread = null
-                    createFolderAndMoveThread(thread, name) {
-                        selectedMailThreadIds = emptySet()
+                    selectedMailMoveThreads = emptyList()
+                    threads.singleOrNull()?.let { thread ->
+                        createFolderAndMoveThread(thread, name) {
+                            selectedMailThreadIds = emptySet()
+                        }
                     }
                 },
-                onDismiss = { selectedMailMoveThread = null },
+                onDismiss = { selectedMailMoveThreads = emptyList() },
             )
         }
 
-        selectedMailCopyThread?.let { thread ->
+        selectedMailCopyThreads.takeIf { it.isNotEmpty() }?.let { threads ->
             CopyThreadDialog(
-                thread = thread,
+                threads = threads,
                 accounts = coreAccounts.filterNot { accountSummaryIsRss(it) },
                 folders =
                     coreAccounts
                         .filterNot { accountSummaryIsRss(it) }
                         .flatMap { account -> foldersByAccount[account.id].orEmpty() },
-                recentTransfers = recentTransferItems(thread),
+                recentTransfers = recentTransferItems(threads),
                 onCopy = { folder ->
-                    selectedMailCopyThread = null
-                    copyThreadToFolder(thread, folder)
+                    selectedMailCopyThreads = emptyList()
+                    copyThreadsToFolder(threads, folder)
                     selectedMailThreadIds = emptySet()
                 },
-                onDismiss = { selectedMailCopyThread = null },
+                onDismiss = { selectedMailCopyThreads = emptyList() },
             )
         }
 
@@ -219,54 +221,6 @@ internal fun MeronAppDialogs(
                 onNameChange = { folderNameInput = it },
                 onConfirm = { renameMailFolder(target, folderNameInput) },
                 onDismiss = { pendingRenameFolder = null },
-            )
-        }
-
-        kanbanActionThread?.let { thread ->
-            KanbanThreadActionDialog(
-                thread = thread,
-                board = activeKanbanBoard,
-                accounts = coreAccounts,
-                onDismiss = { kanbanActionThread = null },
-                onOpen = {
-                    kanbanActionThread = null
-                    readCoreThread(thread)
-                },
-                onToggleStar = {
-                    kanbanActionThread = null
-                    toggleStar(thread)
-                },
-                onToggleRead = {
-                    kanbanActionThread = null
-                    toggleRead(thread)
-                },
-                onArchive = {
-                    kanbanActionThread = null
-                    archiveOrRemove(thread)
-                },
-                onDelete = {
-                    kanbanActionThread = null
-                    deleteThread(thread)
-                },
-                onTags = {
-                    kanbanActionThread = null
-                    selectedTagThread = thread
-                },
-                onAddTag = { tag ->
-                    kanbanActionThread = null
-                    changeThreadTags(thread, add = listOf(tag)) { tags ->
-                        status = trs(if (tags == null) "tags.invalid" else "tags.added", mapOf("tag" to tag))
-                    }
-                },
-                onCopyFeedUrl = {
-                    kanbanActionThread = null
-                    services.copyText(trs("chat.feedUrl"), thread.feedUrl)
-                    status = trs("common.copied")
-                },
-                onMove = { target ->
-                    kanbanActionThread = null
-                    moveThreadToColumn(thread, target)
-                },
             )
         }
     }

@@ -153,37 +153,73 @@ class SearchScopeTest {
         val archiveCard = ThreadSummary(id = "a#Archive#1", accountId = "a", folder = "Archive", subject = "Doc", sender = "Ada")
         assertEquals(
             KanbanColumnMoveResolution.Noop,
-            resolveKanbanColumnMove(archiveCard, KanbanColumnSpec("a", "Archive"), accounts),
+            resolveKanbanColumnMove(archiveCard, null, KanbanColumnSpec("a", "Archive"), accounts),
         )
         assertEquals(
             KanbanColumnMoveResolution.MoveMail("a", "Archive", "a", "INBOX"),
-            resolveKanbanColumnMove(archiveCard, KanbanColumnSpec("a", "INBOX"), accounts),
+            resolveKanbanColumnMove(archiveCard, null, KanbanColumnSpec("a", "INBOX"), accounts),
         )
         assertEquals(
             KanbanColumnMoveResolution.MoveMail("a", "Archive", "b", "Archive"),
-            resolveKanbanColumnMove(archiveCard, KanbanColumnSpec("b", "Archive"), accounts),
+            resolveKanbanColumnMove(archiveCard, null, KanbanColumnSpec("b", "Archive"), accounts),
         )
 
         // Case-insensitive INBOX match is also a no-op.
         val inboxCard = ThreadSummary(id = "a#INBOX#2", accountId = "a", folder = "INBOX", subject = "Hi", sender = "Bob")
         assertEquals(
             KanbanColumnMoveResolution.Noop,
-            resolveKanbanColumnMove(inboxCard, KanbanColumnSpec("a", "inbox"), accounts),
+            resolveKanbanColumnMove(inboxCard, null, KanbanColumnSpec("a", "inbox"), accounts),
         )
 
         // Unified target is blocked; RSS same-account is no-op; cross-account RSS moves.
         assertEquals(
             KanbanColumnMoveResolution.Blocked("mobile.status.moveToFolderColumn"),
-            resolveKanbanColumnMove(archiveCard, KanbanColumnSpec(UNIFIED_ACCOUNT_ID, INBOX_FOLDER), accounts),
+            resolveKanbanColumnMove(archiveCard, null, KanbanColumnSpec(UNIFIED_ACCOUNT_ID, INBOX_FOLDER), accounts),
         )
         val rssCard = ThreadSummary(id = "r1#rss#1", accountId = "r1", folder = "INBOX", subject = "Post", sender = "Blog")
         assertEquals(
             KanbanColumnMoveResolution.Noop,
-            resolveKanbanColumnMove(rssCard, KanbanColumnSpec("r1", INBOX_FOLDER), accounts),
+            resolveKanbanColumnMove(rssCard, null, KanbanColumnSpec("r1", INBOX_FOLDER), accounts),
         )
         assertEquals(
             KanbanColumnMoveResolution.MoveRss("r1", "r2"),
-            resolveKanbanColumnMove(rssCard, KanbanColumnSpec("r2", INBOX_FOLDER), accounts),
+            resolveKanbanColumnMove(rssCard, null, KanbanColumnSpec("r2", INBOX_FOLDER), accounts),
+        )
+    }
+
+    @Test
+    fun resolveKanbanColumnMoveTagsOnTagColumnsAndRefusesSavedSearches() {
+        val accounts =
+            listOf(
+                AccountSummary(id = "a", email = "user1@example.com"),
+                AccountSummary(id = "b", email = "user2@example.com", includedInUnified = false),
+            )
+        val card = ThreadSummary(id = "a#INBOX#1", accountId = "a", folder = "INBOX", subject = "Doc", sender = "Ada")
+        val inbox = KanbanColumnSpec("a", "INBOX")
+        val urgent = KanbanColumnSpec(UNIFIED_ACCOUNT_ID, INBOX_FOLDER, query = "tag:urgent")
+        val later = KanbanColumnSpec("a", "INBOX", query = "tag:later")
+
+        assertEquals(KanbanColumnMoveResolution.Tag(add = "urgent", remove = null), resolveKanbanColumnMove(card, inbox, urgent, accounts))
+        assertEquals(KanbanColumnMoveResolution.Tag(add = "urgent", remove = "later"), resolveKanbanColumnMove(card, later, urgent, accounts))
+        assertEquals(KanbanColumnMoveResolution.Noop, resolveKanbanColumnMove(card, urgent, urgent, accounts))
+        // Out of a tag column onto the card's own folder only drops the tag.
+        assertEquals(KanbanColumnMoveResolution.Tag(add = null, remove = "later"), resolveKanbanColumnMove(card, later, inbox, accounts))
+        assertEquals(
+            KanbanColumnMoveResolution.MoveMail("a", "INBOX", "a", "Archive", removeTag = "later"),
+            resolveKanbanColumnMove(card, later, KanbanColumnSpec("a", "Archive"), accounts),
+        )
+        // Tag searches skip the trash, and a unified column skips accounts kept out of it.
+        assertEquals(
+            KanbanColumnMoveResolution.Blocked("kanban.drop.savedSearchTarget"),
+            resolveKanbanColumnMove(card.copy(folder = "Trash", folderRole = "trash"), inbox, urgent, accounts),
+        )
+        assertEquals(
+            KanbanColumnMoveResolution.Blocked("kanban.drop.savedSearchTarget"),
+            resolveKanbanColumnMove(card.copy(id = "b#INBOX#1", accountId = "b"), null, urgent, accounts),
+        )
+        assertEquals(
+            KanbanColumnMoveResolution.Blocked("kanban.drop.savedSearchTarget"),
+            resolveKanbanColumnMove(card, inbox, KanbanColumnSpec("a", "Archive", query = "from:ada"), accounts),
         )
     }
 
