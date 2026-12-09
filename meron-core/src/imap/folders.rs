@@ -1,55 +1,94 @@
 use super::*;
 
+/// The account's full mailbox list. Read off the wire rather than through
+/// `Session::list`, whose stream ends at the tagged completion without checking
+/// it: a LIST that sends some names and then fails with NO or BAD would pass
+/// for the whole list, and folder sync forgets every folder missing from it.
 pub async fn list_folders(session: &mut Session) -> Result<Vec<Folder>> {
+    use async_imap::imap_proto::{MailboxDatum, Response, Status};
+
+    let id = session
+        .run_command("LIST \"\" \"*\"")
+        .await
+        .context("LIST")?;
     let mut out = Vec::new();
-    let mut stream = session.list(Some(""), Some("*")).await.context("LIST")?;
-    while let Some(item) = stream.next().await {
-        let name = item.context("LIST item")?;
-        // One role is stored per mailbox. \Flagged (a virtual "starred" view)
-        // yields to a real role listed beside it, so a `(\Flagged \Trash)`
-        // Trash is still the Trash `find_trash_folder` resolves.
-        let noselect = name
-            .attributes()
-            .iter()
-            .any(|attr| matches!(attr, async_imap::imap_proto::NameAttribute::NoSelect));
-        let special_use = noselect
-            .then_some("noselect")
-            .or_else(|| {
-                name.attributes()
-                    .iter()
-                    .find_map(|attr| {
-                        use async_imap::imap_proto::NameAttribute;
-                        match attr {
-                            NameAttribute::Drafts => Some("drafts"),
-                            NameAttribute::Sent => Some("sent"),
-                            NameAttribute::Trash => Some("trash"),
-                            NameAttribute::Junk => Some("junk"),
-                            NameAttribute::Archive => Some("archive"),
-                            NameAttribute::All => Some("all"),
-                            _ => None,
-                        }
-                    })
-                    .or_else(|| {
-                        name.attributes()
-                            .iter()
-                            .any(|attr| {
-                                matches!(attr, async_imap::imap_proto::NameAttribute::Flagged)
-                            })
-                            .then_some("flagged")
-                    })
-            })
-            .map(str::to_string);
-        out.push(Folder {
-            display_name: crate::utf7::decode(name.name()),
-            name: name.name().to_string(),
-            delimiter: name.delimiter().map(|d| d.to_string()),
-            unread: 0,
-            special_use,
-            role: String::new(),
-            notify: false,
-        });
+    loop {
+        let response = session
+            .read_response()
+            .await
+            .context("LIST item")?
+            .ok_or(async_imap::error::Error::ConnectionLost)?;
+        match response.parsed() {
+            Response::MailboxData(MailboxDatum::List {
+                name_attributes,
+                delimiter,
+                name,
+            }) => out.push(listed_folder(name, delimiter.as_deref(), name_attributes)),
+            Response::Done {
+                tag,
+                status,
+                code,
+                information,
+            } if tag == &id => {
+                anyhow::ensure!(
+                    matches!(status, Status::Ok),
+                    "LIST failed: {status:?}, code: {code:?}, info: {information:?}"
+                );
+                return Ok(out);
+            }
+            Response::Data {
+                status: Status::Bye,
+                ..
+            } => return Err(async_imap::error::Error::ConnectionLost.into()),
+            _ => {}
+        }
     }
-    Ok(out)
+}
+
+fn listed_folder(
+    name: &str,
+    delimiter: Option<&str>,
+    attributes: &[async_imap::imap_proto::NameAttribute<'_>],
+) -> Folder {
+    use async_imap::imap_proto::NameAttribute;
+
+    // One role is stored per mailbox. \Flagged (a virtual "starred" view)
+    // yields to a real role listed beside it, so a `(\Flagged \Trash)`
+    // Trash is still the Trash `find_trash_folder` resolves.
+    let noselect = attributes
+        .iter()
+        .any(|attr| matches!(attr, NameAttribute::NoSelect));
+    let special_use = noselect
+        .then_some("noselect")
+        .or_else(|| {
+            attributes
+                .iter()
+                .find_map(|attr| match attr {
+                    NameAttribute::Drafts => Some("drafts"),
+                    NameAttribute::Sent => Some("sent"),
+                    NameAttribute::Trash => Some("trash"),
+                    NameAttribute::Junk => Some("junk"),
+                    NameAttribute::Archive => Some("archive"),
+                    NameAttribute::All => Some("all"),
+                    _ => None,
+                })
+                .or_else(|| {
+                    attributes
+                        .iter()
+                        .any(|attr| matches!(attr, NameAttribute::Flagged))
+                        .then_some("flagged")
+                })
+        })
+        .map(str::to_string);
+    Folder {
+        display_name: crate::utf7::decode(name),
+        name: name.to_string(),
+        delimiter: delimiter.map(str::to_string),
+        unread: 0,
+        special_use,
+        role: String::new(),
+        notify: false,
+    }
 }
 
 pub async fn create_folder(session: &mut Session, name: &str) -> Result<()> {

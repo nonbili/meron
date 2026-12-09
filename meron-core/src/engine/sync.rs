@@ -13,6 +13,8 @@ pub async fn sync_folders(
     engine: &Arc<Engine>,
     account: &str,
 ) -> anyhow::Result<Vec<imap::Folder>> {
+    // Before the LIST goes out: only these may be forgotten for missing from it.
+    let known_before = store::folder_names(&engine.db.lock().unwrap(), account)?;
     let folders = engine
         .with_read_session(account, |session| {
             Box::pin(async move { imap::list_folders(session).await })
@@ -31,6 +33,15 @@ pub async fn sync_folders(
     );
     let db = engine.db.lock().unwrap();
     store::upsert_folders(&db, account, &folders)?;
+    let pruned = store::prune_unlisted_folders(&db, account, &known_before, &folders)?;
+    if !pruned.is_empty() {
+        crate::mlog!(
+            crate::log::Level::Info,
+            "mail.sync",
+            "folders account={account}: forgot {} no longer listed",
+            pruned.len()
+        );
+    }
     Ok(folders)
 }
 

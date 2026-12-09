@@ -20,6 +20,56 @@ pub fn upsert_folders(conn: &Connection, account: &str, folders: &[Folder]) -> R
     Ok(())
 }
 
+/// The names of the account's cached folders.
+pub fn folder_names(conn: &Connection, account: &str) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare("SELECT name FROM folders WHERE account = ?1")?;
+    let names = stmt
+        .query_map(params![account], |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(names)
+}
+
+/// Forget the account's folders that a full LIST no longer returns: they were
+/// deleted or renamed on the server or from another client, and a row left
+/// behind would keep offering a folder that only fails to SELECT.
+///
+/// Only folders in `known_before`, the account's folders read before the LIST
+/// was sent, are candidates: one created or renamed here while it was in flight
+/// is missing from that LIST without being gone. INBOX always exists, and an
+/// empty listing is taken as a server hiccup rather than every folder gone.
+/// Returns the names forgotten.
+pub fn prune_unlisted_folders(
+    conn: &Connection,
+    account: &str,
+    known_before: &[String],
+    listed: &[Folder],
+) -> Result<Vec<String>> {
+    if listed.is_empty() {
+        return Ok(Vec::new());
+    }
+    let listed: std::collections::HashSet<&str> =
+        listed.iter().map(|folder| folder.name.as_str()).collect();
+    let known_before: std::collections::HashSet<&str> =
+        known_before.iter().map(String::as_str).collect();
+    let stale: Vec<String> = folder_names(conn, account)?
+        .into_iter()
+        .filter(|name| {
+            !name.eq_ignore_ascii_case("INBOX")
+                && known_before.contains(name.as_str())
+                && !listed.contains(name.as_str())
+        })
+        .collect();
+    if stale.is_empty() {
+        return Ok(stale);
+    }
+    let tx = conn.unchecked_transaction()?;
+    for name in &stale {
+        delete_folder_rows(&tx, account, name)?;
+    }
+    tx.commit()?;
+    Ok(stale)
+}
+
 /// Guarantee a folder row exists for a folder we have messages in, without
 /// touching its delimiter. The full folder LIST sync (`upsert_folders`) only
 /// runs when an account is opened directly, so in the unified view a freshly

@@ -43,3 +43,6 @@ mod append_tests;
 
 #[cfg(test)]
 mod mcp_mutation_tests;
+
+#[cfg(test)]
+mod folder_list_tests;
