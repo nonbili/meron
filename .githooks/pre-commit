@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Auto-formats fully staged files per-language, then checks the staged changes.
-# Installed via: git config core.hooksPath .githooks (see package.json predev/prebuild)
+# Turned on with `bun run hooks:install`; `bun run hooks` runs it by hand.
 
 set -euo pipefail
 

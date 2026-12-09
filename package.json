@@ -1,10 +1,8 @@
 {
   "scripts": {
-    "predev": "git config core.hooksPath .githooks",
     "dev": "cd desktop && wails3 dev -port 5178",
     "dev:core": "cargo watch -w meron-core/src -x \"build --manifest-path meron-core/Cargo.toml\" -s \"bun scripts/sign-dev-core.ts\"",
     "build:core": "cargo build --manifest-path meron-core/Cargo.toml && bun scripts/sign-dev-core.ts",
-    "prebuild": "git config core.hooksPath .githooks",
     "build": "bun scripts/build-desktop.ts",
     "build:release": "./scripts/build.sh",
     "build:web": "cd desktop/frontend && bun install && bun run build && cd ../../web && CGO_ENABLED=0 go build -tags server -o build/bin/meron-web .",
@@ -13,6 +11,8 @@
     "generate:glyph-icons": "python3 scripts/icons/glyph.py",
     "features:validate": "bun scripts/features/features.ts validate",
     "features:generate": "bun scripts/features/features.ts generate",
+    "hooks": "bash .githooks/pre-commit",
+    "hooks:install": "git config core.hooksPath .githooks",
     "i18n:validate": "bun scripts/i18n/catalog.ts validate",
     "i18n:generate": "bun scripts/i18n/catalog.ts generate",
     "test": "bun run test:hooks && bun run test:go && bun run test:rust && bun run test:i18n && bun run test:frontend",
