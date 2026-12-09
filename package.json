@@ -11,6 +11,8 @@
     "generate": "cd desktop && wails3 generate bindings -ts",
     "generate:ios-icons": "cd desktop && go run ./cmd/iosicons",
     "generate:glyph-icons": "python3 scripts/icons/glyph.py",
+    "features:validate": "bun scripts/features/features.ts validate",
+    "features:generate": "bun scripts/features/features.ts generate",
     "i18n:validate": "bun scripts/i18n/catalog.ts validate",
     "i18n:generate": "bun scripts/i18n/catalog.ts generate",
     "test": "bun run test:hooks && bun run test:go && bun run test:rust && bun run test:i18n && bun run test:frontend",

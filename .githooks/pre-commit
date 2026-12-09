@@ -44,12 +44,38 @@ format_staged() {
 }
 
 format_staged Go gofmt '*.go'
-format_staged Rust rustfmt 'meron-core/*.rs'
+format_staged Rust rustfmt 'meron-core/*.rs' 'gnome/*.rs'
 format_staged Frontend bun \
     'desktop/frontend/src/*.ts' 'desktop/frontend/src/*.tsx' \
     'desktop/frontend/src/*.css' 'desktop/frontend/src/*.json'
 format_staged Kotlin ktlint 'mobile/*.kt' 'mobile/*.kts'
 format_staged Swift swiftformat 'mobile/ios/*.swift'
+
+# Keep the feature table in step with the code being committed: regenerate it
+# from the index whenever anything it is built from changes.
+feature_sources=(
+    docs/features.yml scripts/features meron-core/src 'desktop/*.go'
+    desktop/frontend/src gnome/src mobile/ui/src mobile/shared/src
+    mobile/android/src/main mobile/ios/Meron
+)
+if git cat-file -e :scripts/features/features.ts 2>/dev/null &&
+    ! git diff --cached --quiet --no-renames -- "${feature_sources[@]}"; then
+    if ! command -v bun >/dev/null 2>&1; then
+        echo 'pre-commit: skipping docs/features.md (bun unavailable)' >&2
+    elif ! git diff --quiet -- docs/features.md; then
+        echo 'pre-commit: not regenerating docs/features.md (it has unstaged changes)' >&2
+    else
+        features_dir=$(mktemp -d)
+        trap 'rm -rf -- "$features_dir"' EXIT
+        git ls-files -z -- "${feature_sources[@]}" |
+            git checkout-index -z --stdin --prefix="$features_dir/"
+        mkdir -p "$features_dir/docs"
+        bun "$features_dir/scripts/features/features.ts" generate >/dev/null
+        cp -- "$features_dir/docs/features.md" docs/features.md
+        git add -- docs/features.md
+        rm -rf -- "$features_dir"
+    fi
+fi
 
 git diff --cached --check
 
