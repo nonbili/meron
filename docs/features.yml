@@ -1,15 +1,15 @@
 # Meron's user-facing features and the core commands each one needs.
 #
 # docs/features.md is generated from this file (`bun run features:generate`): a
-# front-end supports a feature when its code uses every command listed for it.
-# Where front-ends name the same command differently, list the names as
+# frontend supports a feature when its code uses every command listed for it.
+# Where frontends name the same command differently, list the names as
 # alternatives: "mail.markRead | messages.markRead".
 #
-# Every command a front-end uses must appear here, either in a feature or under
+# Every command a frontend uses must appear here, either in a feature or under
 # `infrastructure` (plumbing with no feature of its own), so new features show
 # up in the table instead of going unnoticed.
 #
-# A front-end that does all of a feature's work itself, without a command,
+# A frontend that does all of a feature's work itself, without a command,
 # claims it with a `feature: <id>` comment next to the code that does it.
 
 sections:
@@ -431,7 +431,7 @@ sections:
         title: Let AI assistants work with your mail (MCP)
         commands: [mcp.status, mcp.enable, mcp.clientSave, mcp.pending, mcp.resolve]
 
-# Commands front-ends use that are plumbing rather than a feature of their own:
+# Commands frontends use that are plumbing rather than a feature of their own:
 # startup, events, windows, sign-in steps, file pickers and the like.
 infrastructure:
   - account.exchangeOAuthCode

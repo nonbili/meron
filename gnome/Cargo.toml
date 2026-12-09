@@ -2,7 +2,7 @@
 name = "meron-gnome"
 version = "0.1.0"
 edition = "2024"
-description = "Native GNOME front-end for Meron (GTK 4 + libadwaita)"
+description = "Native GNOME frontend for Meron (GTK 4 + libadwaita)"
 publish = false
 
 [dependencies]

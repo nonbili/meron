@@ -79,7 +79,7 @@ updater works as well and always fetches the full image.
 - Themes and 20+ languages
 - A [web version](docs/web.md) for hosted webmail, in the works
 
-See [which front-end supports which feature](docs/features.md).
+See [which frontend supports which feature](docs/features.md).
 
 ## Architecture
 
