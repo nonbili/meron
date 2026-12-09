@@ -439,6 +439,7 @@ internal fun AboutDialog(
     onShowChangelog: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val constants = LocalAppConstants.current
     MeronAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr("about.title")) },
@@ -454,7 +455,7 @@ internal fun AboutDialog(
                     AboutLinkButton(
                         icon = Icons.Filled.Code,
                         label = tr("about.sourceCode"),
-                        onClick = { onOpenUrl("https://github.com/nonbili/meron") },
+                        onClick = { if (constants.sourceUrl.isNotEmpty()) onOpenUrl(constants.sourceUrl) },
                     )
                     AboutLinkButton(
                         icon = Icons.Filled.History,
@@ -468,26 +469,14 @@ internal fun AboutDialog(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AboutLinkButton(
-                            icon = Icons.Filled.Favorite,
-                            label = tr("about.githubSponsors"),
-                            onClick = { onOpenUrl("https://github.com/sponsors/rnons") },
-                        )
-                        AboutLinkButton(
-                            icon = Icons.Filled.Favorite,
-                            label = tr("about.liberapay"),
-                            onClick = { onOpenUrl("https://liberapay.com/rnons") },
-                        )
-                        AboutLinkButton(
-                            icon = Icons.Filled.CreditCard,
-                            label = tr("about.paypal"),
-                            onClick = { onOpenUrl("https://www.paypal.com/paypalme/nonbili") },
-                        )
-                        AboutLinkButton(
-                            icon = Icons.Filled.CreditCard,
-                            label = tr("about.stripe"),
-                            onClick = { onOpenUrl("https://donate.stripe.com/dRm8wP0PJ94K4F9a9P48003") },
-                        )
+                        constants.donate.forEach { link ->
+                            AboutLinkButton(
+                                // Payment services get a card; sponsoring platforms a heart.
+                                icon = if (link.id == "paypal" || link.id == "stripe") Icons.Filled.CreditCard else Icons.Filled.Favorite,
+                                label = tr("about.${link.id}"),
+                                onClick = { onOpenUrl(link.url) },
+                            )
+                        }
                     }
                 }
             }

@@ -432,6 +432,9 @@ internal class MeronMobileState(
     /** Synced calendars shown, for colours, the filter and the editor's picker. */
     var syncedCalendars by mutableStateOf(emptyList<SyncedCalendar>())
 
+    /** The project's links and color presets, from the core. */
+    var appConstants by mutableStateOf(AppConstants())
+
     /** Calendars left out of the views ([LOCAL_CALENDAR] for this device's
      *  events). Only what is drawn: hidden events stay synced and alert. */
     var hiddenCalendars by mutableStateOf(loadAppStringSet(prefs, HIDDEN_CALENDARS_PREF))

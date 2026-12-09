@@ -191,6 +191,7 @@ internal fun CoreSyncEffects(
             readOrKeep(Unit) { deviceSync.refreshStatus() }
             configureCoreOAuth()
             loadSyncedCalendars()
+            loadAppConstants()
         }
         // The core's Tasks switch pauses task-list sync: kept in step with
         // the app's however it changes, a restored backup included.

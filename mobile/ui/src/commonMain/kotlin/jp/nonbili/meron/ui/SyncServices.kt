@@ -253,26 +253,9 @@ internal fun visibleCalendarItems(
         items.filter { item -> calendarKey(item)?.let { it !in hidden } ?: true }
     }
 
-/** The colour a synced calendar's events are drawn in: its own, or for a
- *  calendar without one a preset picked by its id, so it stays the same from
- *  one session to the next and differs from its neighbours'. The same pick as
- *  desktop's `calendarColor`. */
-internal fun calendarColorHex(
-    id: String,
-    color: String,
-): String {
-    val own = color.trim().lowercase()
-    if (Regex("^#[0-9a-f]{6}$").matches(own)) return own
-    var hash = 0
-    for (ch in id) hash = hash * 31 + ch.code
-    val index = (kotlin.math.abs(hash.toLong()) % ACCOUNT_COLORS.size).toInt()
-    return ACCOUNT_COLORS[index].second
-}
-
-internal fun calendarColor(
-    id: String,
-    color: String,
-): Color = accountColorOrNull(calendarColorHex(id, color)) ?: Color.Gray
+/** The color a synced calendar's events are drawn in. The core always sends
+ *  one: the calendar's own, or a preset it picks by the calendar's id. */
+internal fun calendarColor(color: String): Color = accountColorOrNull(color) ?: Color.Gray
 
 // ---- Task lists -------------------------------------------------------------
 

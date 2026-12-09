@@ -7,17 +7,9 @@ import { openExternal } from '../../lib/native'
 import { Button } from '../button/Button'
 import { IconButton } from '../button/IconButton'
 import { UpdateSection } from './UpdateSection'
+import { APP_CONSTANTS } from '../../lib/appConstants'
 import logo from '../../assets/logo.png'
 import wailsConfig from '../../../../wails.json'
-
-const DONATE_LINKS = [
-  { label: 'GitHub', url: 'https://github.com/sponsors/rnons' },
-  { label: 'Liberapay', url: 'https://liberapay.com/rnons' },
-  { label: 'PayPal', url: 'https://paypal.me/nonbili' },
-  { label: 'Stripe', url: 'https://donate.stripe.com/dRm8wP0PJ94K4F9a9P48003' },
-]
-
-const SOURCE_URL = 'https://github.com/nonbili/meron'
 
 export function AboutDialog() {
   const { t } = useTranslation()
@@ -50,7 +42,12 @@ export function AboutDialog() {
         <p className="mt-4 max-w-[18rem] text-sm leading-6 text-secondary">{comments}</p>
 
         <div className="mt-5 flex items-center gap-2">
-          <Button variant="secondary" size="sm" rightIcon={ExternalLink} onClick={() => openExternal(SOURCE_URL)}>
+          <Button
+            variant="secondary"
+            size="sm"
+            rightIcon={ExternalLink}
+            onClick={() => openExternal(APP_CONSTANTS.source_url)}
+          >
             {t('about.sourceCode')}
           </Button>
           <Button
@@ -74,7 +71,7 @@ export function AboutDialog() {
             <span>{t('about.supportDevelopment')}</span>
           </div>
           <div className="mt-3 grid grid-cols-2 gap-2">
-            {DONATE_LINKS.map((link) => (
+            {APP_CONSTANTS.donate.map((link) => (
               <Button
                 key={link.url}
                 variant="secondary"
@@ -83,7 +80,7 @@ export function AboutDialog() {
                 className="px-2 text-[0.625rem]"
                 onClick={() => openExternal(link.url)}
               >
-                {link.label}
+                {t(`about.${link.id}`)}
               </Button>
             ))}
           </div>

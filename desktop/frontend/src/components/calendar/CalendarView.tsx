@@ -22,7 +22,6 @@ import { clsx } from '../../lib/utils'
 import { withAlpha } from '../../lib/color'
 import {
   calendar$,
-  calendarColor,
   calendarOf,
   askOccurrenceScope,
   canRescheduleEvent,
@@ -717,7 +716,7 @@ export function useCalendarFeed() {
 export function useCalendarColor(item: CalendarItem): string | undefined {
   const calendars = useValue(calendar$.calendars)
   const calendar = calendarOf(item, calendars)
-  return calendar ? calendarColor(calendar) : undefined
+  return calendar?.color
 }
 
 /** The loaded items of the calendars shown. */

@@ -12,16 +12,6 @@ import kotlin.test.assertTrue
 
 class SyncServicesTest {
     @Test
-    fun calendarColorsMatchDesktopsPicks() {
-        assertEquals("#0082c9", calendarColorHex("cal-1", "#0082C9"))
-        // The same presets desktop's calendarColor picks for a calendar
-        // without a colour of its own, so a calendar looks the same on both.
-        assertEquals("#f59e0b", calendarColorHex("cal-1", ""))
-        assertEquals("#ef4444", calendarColorHex("https://dav.example.test/cal/work/", ""))
-        assertEquals("#14b8a6", calendarColorHex("Ωmega-calendar-identifier-that-is-long-enough-to-overflow", ""))
-    }
-
-    @Test
     fun hiddenCalendarsLeaveTasksAndOtherCalendarsShown() {
         fun item(
             key: String,

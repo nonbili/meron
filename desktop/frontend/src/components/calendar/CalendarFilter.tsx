@@ -2,13 +2,7 @@ import { useValue } from '@legendapp/state/react'
 import { Layers } from 'lucide-react'
 import { useId, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from '../../lib/i18n'
-import {
-  calendar$,
-  calendarColor,
-  LOCAL_CALENDAR,
-  toggleCalendarShown,
-  type SyncedCalendar,
-} from '../../states/calendar'
+import { calendar$, LOCAL_CALENDAR, toggleCalendarShown, type SyncedCalendar } from '../../states/calendar'
 import { IconButton } from '../button/IconButton'
 import { Checkbox } from '../field/Checkbox'
 import { CalendarColorEditor } from './CalendarColorEditor'
@@ -99,7 +93,7 @@ export function CalendarList() {
             <CalendarRow
               key={calendar.id}
               name={calendar.name}
-              color={calendarColor(calendar)}
+              color={calendar.color}
               calendarId={calendar.id}
               shown={!hidden.includes(calendar.id)}
               onToggle={() => toggleCalendarShown(calendar.id)}
