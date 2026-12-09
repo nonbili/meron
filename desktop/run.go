@@ -62,6 +62,7 @@ func Run() {
 		Linux:                       linuxOptions(os.Getenv, fileExists),
 		Mac:                         application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: false},
 		Services:                    []application.Service{application.NewService(&desktopService{app: app})},
+		Server:                      webServerOptions(os.Getenv),
 		DisableDefaultSignalHandler: true,
 		ShouldQuit:                  app.shouldQuit,
 		Assets: application.AssetOptions{
@@ -183,4 +184,18 @@ func cspMiddleware(next http.Handler) http.Handler {
 		w.Header().Set("Content-Security-Policy", contentSecurityPolicy)
 		next.ServeHTTP(w, r)
 	})
+}
+
+// webServerOptions lets the web version be served under the public addresses
+// a reverse proxy in front of it uses, such as https://mail.example.com, given
+// comma-separated in MERON_WEB_ORIGINS. Without them, it answers only to
+// localhost and IP addresses.
+func webServerOptions(getenv func(string) string) application.ServerOptions {
+	var origins []string
+	for _, origin := range strings.Split(getenv("MERON_WEB_ORIGINS"), ",") {
+		if origin = strings.TrimSpace(origin); origin != "" {
+			origins = append(origins, origin)
+		}
+	}
+	return application.ServerOptions{WebSocketOriginPatterns: origins}
 }
