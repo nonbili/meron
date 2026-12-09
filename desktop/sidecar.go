@@ -222,11 +222,11 @@ func (s *Sidecar) finishStarting(ctx context.Context, gen uint64) {
 // showing an unlock prompt and which the core bounds itself, and the user's
 // choice about a store a newer Meron last used, which is what that choice
 // itself (`store.openNewer`) goes through to, and another Meron app closing
-// that has the store open. Any other stall still fails
-// after the call's own timeout, with the same error a late response would
-// give.
+// that has the store open, which asking it to quit (`store.askOtherToQuit`)
+// goes through to. Any other stall still fails after the call's own timeout,
+// with the same error a late response would give.
 func (s *Sidecar) awaitCore(method string, timeout time.Duration) error {
-	if method == "store.openNewer" {
+	if method == "store.openNewer" || method == "store.askOtherToQuit" {
 		return nil
 	}
 	s.mu.Lock()

@@ -425,6 +425,12 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 			}
 		}
 		return status, nil
+	// From the dialog shown while another Meron app has the accounts open.
+	case "store.askOtherToQuit":
+		if a.sidecar == nil || !a.sidecar.Started() {
+			return nil, a.engineUnavailable()
+		}
+		return a.sidecar.Call("store.askOtherToQuit", map[string]any{})
 	case "store.openNewer":
 		if a.sidecar == nil || !a.sidecar.Started() {
 			return nil, a.engineUnavailable()

@@ -441,6 +441,7 @@ infrastructure:
   - app.prefsGet
   - app.prefsSet
   - app.quit
+  - app.quitRequested
   - caldav.changed
   - calendar.changed
   - composer.attachmentDigest
@@ -490,6 +491,7 @@ infrastructure:
   - source.close
   - source.get
   - source.save
+  - store.askOtherToQuit
   - store.checkNewer
   - store.openNewer
   - sync.accounts_directory

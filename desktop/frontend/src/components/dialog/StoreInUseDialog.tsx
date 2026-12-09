@@ -1,4 +1,5 @@
-import { AppWindow } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { AppWindow, Loader2 } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
 import { Dialog } from './Dialog'
 import { Button } from '../button/Button'
@@ -6,15 +7,34 @@ import { invoke } from '../../lib/bridge'
 import { useTranslation } from '../../lib/i18n'
 import { storeInUse$ } from '../../states/storeInUse'
 
-// Shown while another Meron app has the mail open. Nothing to decide: Meron
-// carries on by itself as soon as that app closes, or quits from here.
+// Shown while another Meron app has the accounts open. Meron carries on by
+// itself as soon as that app quits; quitting it from here saves looking for
+// it, which may be running in the background with no window.
 export function StoreInUseDialog() {
   const { t } = useTranslation()
   const inUse = useValue(storeInUse$)
+  const [asking, setAsking] = useState(false)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    setAsking(false)
+    setFailed(false)
+  }, [inUse])
   if (!inUse) return null
   const app = inUse.app
 
-  // A calm notice rather than an error: centered, with one plain way out.
+  // Stays busy on success: the other app quits, and `ready` closes this.
+  const quitOther = async () => {
+    setAsking(true)
+    setFailed(false)
+    try {
+      await invoke('store.askOtherToQuit')
+    } catch {
+      setFailed(true)
+      setAsking(false)
+    }
+  }
+
+  // A calm notice rather than an error: centered, with a way forward.
   return (
     <Dialog
       onClose={() => {}}
@@ -36,9 +56,20 @@ export function StoreInUseDialog() {
         <p id="store-in-use-message" className="mt-1.5 text-sm leading-relaxed text-secondary">
           {app ? t('store.inUse.message', { app }) : t('store.inUse.messageUnnamed')}
         </p>
-        <Button variant="secondary" className="mt-6 min-w-28" onClick={() => void invoke('app.exit').catch(() => {})}>
-          {t('store.inUse.quit')}
-        </Button>
+        {failed && (
+          <p role="alert" className="mt-3 text-sm text-rose-600 dark:text-rose-400">
+            {t('store.inUse.quitOtherFailed')}
+          </p>
+        )}
+        <div className="mt-6 flex flex-wrap justify-center gap-2">
+          <Button variant="secondary" disabled={asking} onClick={() => void invoke('app.exit').catch(() => {})}>
+            {t('buttons.cancel')}
+          </Button>
+          <Button autoFocus variant="primary" disabled={asking} onClick={() => void quitOther()}>
+            {asking && <Loader2 size={14} className="animate-spin" />}
+            {app ? t('store.inUse.quitOther', { app }) : t('store.inUse.quitOtherUnnamed')}
+          </Button>
+        </div>
       </div>
     </Dialog>
   )

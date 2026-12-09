@@ -100,10 +100,20 @@ fn claim(mut file: File) -> Result<StoreLock> {
     Ok(StoreLock { _file: file })
 }
 
+/// Where the app holding the store listens for another Meron app asking it
+/// to quit, so that one can go ahead.
+pub fn quit_socket_path() -> PathBuf {
+    beside(&super::open::db_path(), ".sock")
+}
+
 /// Next to the store, like SQLite's own `-wal` and `-shm` files.
 fn lock_path(db: &Path) -> PathBuf {
+    beside(db, ".lock")
+}
+
+fn beside(db: &Path, suffix: &str) -> PathBuf {
     let mut name = db.as_os_str().to_owned();
-    name.push(".lock");
+    name.push(suffix);
     PathBuf::from(name)
 }
 
