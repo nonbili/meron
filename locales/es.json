@@ -1941,6 +1941,7 @@
   "threads.emptyFolder.failed": "No se pudo vaciar {folder}",
   "threads.me": "yo",
   "threads.moveConversation": "Mover conversación",
+  "threads.recentDestinations": "Recientes",
   "threads.noSubject": "(sin tema)",
   "threads.searchFeeds": "Buscar feeds...",
   "threads.searchMessages": "Buscar mensajes...",

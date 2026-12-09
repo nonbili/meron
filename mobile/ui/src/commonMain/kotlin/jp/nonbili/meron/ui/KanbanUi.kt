@@ -370,7 +370,7 @@ private fun KanbanSearchScopeChip(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         // Whose folder it is, since a board can hold the same folder of several accounts.
-        Avatar(columnAvatarLabel(column, accounts), 16.dp, columnAvatarFallbackIcon(column, accounts))
+        AccountBadgeAvatar(columnAvatarLabel(column, accounts), columnAvatarUrl(column, accounts), 16.dp, columnAvatarFallbackIcon(column, accounts))
         if (showName) {
             Text(
                 searchScopeTitle(column, accounts, foldersByAccount),
@@ -400,8 +400,10 @@ internal fun KanbanScreen(
     onOpen: (ThreadSummary, KanbanColumnSpec) -> Unit,
     selectedThreadIds: Set<String>,
     selectionActive: Boolean,
-    onToggleSelected: (ThreadSummary) -> Unit,
-    onLongPress: (ThreadSummary) -> Unit,
+    /** The column the selection belongs to; cards elsewhere aren't selected. */
+    selectionColumnKey: String?,
+    onToggleSelected: (ThreadSummary, KanbanColumnSpec) -> Unit,
+    onLongPress: (ThreadSummary, KanbanColumnSpec) -> Unit,
     /** A card was dragged from one column and dropped on another. */
     onDropThread: (thread: ThreadSummary, source: KanbanColumnSpec, target: KanbanColumnSpec) -> Unit,
     onToggleStar: (ThreadSummary) -> Unit,
@@ -448,7 +450,7 @@ internal fun KanbanScreen(
         remember(holdSlop) {
             KanbanCardDragState(
                 onDrop = { thread, source, target -> currentOnDropThread(thread, source, target) },
-                onHold = { thread -> currentOnLongPress(thread) },
+                onHold = { thread, source -> currentOnLongPress(thread, source) },
                 holdSlop = holdSlop,
             )
         }
@@ -513,7 +515,8 @@ internal fun KanbanScreen(
                                 onOpen = onOpen,
                                 selectedThreadIds = selectedThreadIds,
                                 selectionActive = selectionActive,
-                                onToggleSelected = onToggleSelected,
+                                selectionColumnKey = selectionColumnKey,
+                                onToggleSelected = { onToggleSelected(it, column) },
                                 cardDrag = cardDrag,
                                 onToggleStar = onToggleStar,
                                 onRefresh = { onRefreshColumn(column) },
@@ -726,6 +729,7 @@ internal fun KanbanColumn(
     onOpen: (ThreadSummary, KanbanColumnSpec) -> Unit,
     selectedThreadIds: Set<String>,
     selectionActive: Boolean,
+    selectionColumnKey: String?,
     onToggleSelected: (ThreadSummary) -> Unit,
     cardDrag: KanbanCardDragState,
     onToggleStar: (ThreadSummary) -> Unit,
@@ -755,6 +759,9 @@ internal fun KanbanColumn(
     val accountsById = remember(accounts) { accounts.associateBy { it.id } }
     val showAccountBadge = column.accountId == UNIFIED_ACCOUNT_ID
     val columnKey = kanbanColumnKey(column)
+    // A selection stays in the column it was made in; a tap here while another
+    // column has one starts a new selection here instead (onToggleSelected).
+    val selectionHere = selectionActive && selectionColumnKey == columnKey
     val dropTarget = cardDrag.target?.let(::kanbanColumnKey) == columnKey
     val haptics = LocalHapticFeedback.current
     DisposableEffect(columnKey) {
@@ -889,8 +896,8 @@ internal fun KanbanColumn(
                                     inboxLabel = inboxLabel,
                                 ),
                             showSenderImages = showSenderImages,
-                            selected = thread.id in selectedThreadIds,
-                            selectionActive = selectionActive,
+                            selected = selectionHere && thread.id in selectedThreadIds,
+                            selectionActive = selectionHere,
                             onOpen = {
                                 if (cardDrag.releaseHeld()) {
                                     // The release of a long press, taken by the drag.
@@ -1165,7 +1172,7 @@ private fun KanbanColumnAvatar(
     accounts: List<AccountSummary>,
 ) {
     Box {
-        Avatar(columnAvatarLabel(column, accounts), 26.dp, columnAvatarFallbackIcon(column, accounts))
+        AccountBadgeAvatar(columnAvatarLabel(column, accounts), columnAvatarUrl(column, accounts), 26.dp, columnAvatarFallbackIcon(column, accounts))
         if (column.query.isNotBlank()) {
             Box(
                 Modifier
@@ -1307,6 +1314,16 @@ internal fun KanbanUnreadBadge(
     }
 }
 
+// The column account's photo, so a column matches its account in the sidebar
+// and the column picker; the unified inbox has none.
+internal fun columnAvatarUrl(
+    column: KanbanColumnSpec,
+    accounts: List<AccountSummary>,
+): String {
+    if (column.accountId == UNIFIED_ACCOUNT_ID) return ""
+    return accounts.firstOrNull { it.id == column.accountId }?.avatarUrl.orEmpty()
+}
+
 internal fun columnAvatarFallbackIcon(
     column: KanbanColumnSpec,
     accounts: List<AccountSummary>,
@@ -1324,6 +1341,13 @@ internal fun columnAvatarLabel(
     val account = accounts.firstOrNull { it.id == column.accountId }
     return account?.displayName?.ifBlank { account.email } ?: column.accountId
 }
+
+/**
+ * Whether [folders] is an account's listed folders rather than the bootstrap
+ * INBOX alone (as [ensureAccountFolders] tells them apart): only a listing can
+ * say a column's folder is gone.
+ */
+private fun folderListLoaded(folders: List<FolderSummary>): Boolean = folders.size > 1
 
 @Composable
 internal fun KanbanColumnDialog(
@@ -1379,22 +1403,24 @@ internal fun KanbanColumnDialog(
                 }
                 accounts.forEach { account ->
                     val folders = foldersByAccount[account.id].orEmpty()
-                    // Always surface folders that are already board columns, even if
-                    // they haven't been fetched into foldersByAccount yet — otherwise
-                    // existing columns can't be shown as selected or removed.
+                    val known = folders.associateBy { it.name.lowercase() }
+                    // Surface folders that are already board columns so they show as
+                    // selected. Before the folder list is fetched, keep them all so
+                    // existing columns can still be removed; once it is fetched, drop
+                    // the ones the server no longer has (deleted or renamed folders).
                     val boardFolders =
                         board
                             ?.columns
                             .orEmpty()
                             .filter { it.accountId == account.id }
                             .map { it.folderId }
+                            .filter { !folderListLoaded(folders) || it.lowercase() in known }
                     // Board folders first so existing columns keep their stored folderId
                     // (folder name casing may differ from the fetched list, and the
                     // selection key is case-sensitive).
                     val visibleFolders =
                         buildList {
                             val seen = mutableSetOf<String>()
-                            val known = folders.associateBy { it.name.lowercase() }
                             (boardFolders + folders.map { it.name }).forEach { name ->
                                 if (seen.add(name.lowercase())) {
                                     add(known[name.lowercase()] ?: FolderSummary(account.id, name, 0))
@@ -1451,6 +1477,9 @@ internal fun KanbanColumnDialog(
             }
         },
         confirmButton = {
+            // A column hidden above for its folder seeming gone stays on the board:
+            // a cached folder list can't prove a folder gone, and its column menu
+            // still removes it.
             TextButton(onClick = { onApply(selected.values.toList()) }) { Text(tr("buttons.done")) }
         },
         dismissButton = {

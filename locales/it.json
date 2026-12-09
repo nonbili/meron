@@ -1941,6 +1941,7 @@
   "threads.emptyFolder.failed": "Impossibile svuotare {folder}",
   "threads.me": "io",
   "threads.moveConversation": "Sposta la conversazione",
+  "threads.recentDestinations": "Recenti",
   "threads.noSubject": "(nessun argomento)",
   "threads.searchFeeds": "Cerca feed...",
   "threads.searchMessages": "Cerca messaggi...",

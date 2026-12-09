@@ -1941,6 +1941,7 @@
   "threads.emptyFolder.failed": "{folder} を空にできませんでした",
   "threads.me": "自分",
   "threads.moveConversation": "会話を移動",
+  "threads.recentDestinations": "最近使用",
   "threads.noSubject": "(件名なし)",
   "threads.searchFeeds": "フィードを検索...",
   "threads.searchMessages": "メッセージを検索...",

@@ -1941,6 +1941,7 @@
   "threads.emptyFolder.failed": "Δεν ήταν δυνατό το άδειασμα του {folder}",
   "threads.me": "εγώ",
   "threads.moveConversation": "Μετακίνηση συνομιλίας",
+  "threads.recentDestinations": "Πρόσφατα",
   "threads.noSubject": "(χωρίς θέμα)",
   "threads.searchFeeds": "Αναζήτηση ροών...",
   "threads.searchMessages": "Αναζήτηση μηνυμάτων...",

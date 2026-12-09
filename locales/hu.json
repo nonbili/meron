@@ -1941,6 +1941,7 @@
   "threads.emptyFolder.failed": "Nem sikerült kiüríteni a(z) {folder} mappát",
   "threads.me": "én",
   "threads.moveConversation": "Beszélgetés áthelyezése",
+  "threads.recentDestinations": "Legutóbbiak",
   "threads.noSubject": "(nincs tárgy)",
   "threads.searchFeeds": "Keresés a hírfolyamokban…",
   "threads.searchMessages": "Keresés az üzenetekben…",

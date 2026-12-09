@@ -1941,6 +1941,7 @@
   "threads.emptyFolder.failed": "Nie udało się opróżnić {folder}",
   "threads.me": "ja",
   "threads.moveConversation": "Przenieś rozmowę",
+  "threads.recentDestinations": "Ostatnie",
   "threads.noSubject": "(bez tematu)",
   "threads.searchFeeds": "Szukaj kanałów...",
   "threads.searchMessages": "Szukaj wiadomości...",

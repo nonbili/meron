@@ -1941,6 +1941,7 @@
   "threads.emptyFolder.failed": "تعذر إفراغ {folder}",
   "threads.me": "أنا",
   "threads.moveConversation": "نقل المحادثة",
+  "threads.recentDestinations": "الأخيرة",
   "threads.noSubject": "(لا يوجد موضوع)",
   "threads.searchFeeds": "البحث في الخلاصات...",
   "threads.searchMessages": "البحث في الرسائل...",

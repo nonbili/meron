@@ -1941,6 +1941,7 @@
   "threads.emptyFolder.failed": "Tidak dapat mengosongkan {folder}",
   "threads.me": "saya",
   "threads.moveConversation": "Pindahkan percakapan",
+  "threads.recentDestinations": "Terbaru",
   "threads.noSubject": "(tanpa subjek)",
   "threads.searchFeeds": "Cari feed...",
   "threads.searchMessages": "Cari pesan...",

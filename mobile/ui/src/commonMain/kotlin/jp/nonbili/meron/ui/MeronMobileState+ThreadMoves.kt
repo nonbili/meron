@@ -157,6 +157,7 @@ internal fun MeronMobileState.moveThreadToFolder(
             }
             status = trs("mobile.status.moveComplete")
             rememberThreadTransfer(RecentThreadTransfer("move", thread.accountId, targetAccountId, targetFolderId))
+            refreshKanbanColumnsForMailEvent(targetAccountId, targetFolderId)
             onMoved()
         }.onFailure {
             removal.rollback()
@@ -208,6 +209,7 @@ internal fun MeronMobileState.copyThreadToFolder(
         }.onSuccess {
             rememberThreadTransfer(RecentThreadTransfer("copy", thread.accountId, targetAccountId, target.name))
             status = trs("mobile.status.copyComplete")
+            refreshKanbanColumnsForMailEvent(targetAccountId, target.name, refresh = true)
         }.onFailure {
             showTransferFailure("mail.toast.copyFailed", it)
         }
@@ -253,6 +255,13 @@ internal fun MeronMobileState.moveThreadsToFolder(
             state.copy(threads = state.threads.filterNot { it.id in targetIds })
         }
     status = trs("mobile.status.moving")
+
+    fun reloadMoveTargets(moved: List<ThreadSummary>) {
+        moved
+            .map { thread -> targetAccountId ?: thread.accountId }
+            .distinct()
+            .forEach { accountId -> refreshKanbanColumnsForMailEvent(accountId, targetFolderId) }
+    }
     scope.launch {
         var completed = 0
         runCatching {
@@ -280,8 +289,11 @@ internal fun MeronMobileState.moveThreadsToFolder(
             }
         }.onSuccess {
             status = trs("mail.toast.movedCount", mapOf("count" to targets.size))
+            reloadMoveTargets(targets)
             onMoved()
         }.onFailure {
+            // The ones moved before the failure stay moved: show them where they went.
+            reloadMoveTargets(targets.take(completed))
             removals.drop(completed).forEach { removal -> removal.rollback() }
             targets.distinctBy { thread -> thread.accountId }.forEach { thread -> reloadFailedMoveSource(thread) }
             showTransferFailure("mail.toast.moveFailed", it, completed, targets.size)
@@ -335,7 +347,9 @@ internal fun MeronMobileState.copyThreadsToFolder(
             }
         }.onSuccess {
             status = trs("mail.toast.copiedCount", mapOf("count" to targets.size))
+            refreshKanbanColumnsForMailEvent(targetAccountId, target.name, refresh = true)
         }.onFailure {
+            if (completed > 0) refreshKanbanColumnsForMailEvent(targetAccountId, target.name, refresh = true)
             showTransferFailure("mail.toast.copyFailed", it, completed, targets.size)
         }
     }

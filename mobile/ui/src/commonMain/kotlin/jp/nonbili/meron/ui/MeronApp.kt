@@ -397,19 +397,19 @@ private fun MeronMobileScreenContent(
                 } else {
                     selectedAccount?.email?.ifBlank { selectedAccount.displayName }.orEmpty()
                 }
+            // On the board a selection lives in one column (kanbanSelectionColumnKey);
+            // the same thread shown in another column isn't part of it.
+            val kanbanSelectionThreads = kanbanColumns[kanbanSelectionColumnKey]?.threads.orEmpty()
             val selectedMailThreads =
-                (coreThreads + kanbanColumns.values.flatMap { it.threads })
+                (if (screen == Screen.Kanban) kanbanSelectionThreads else coreThreads)
                     .distinctBy { it.id }
                     .filter { it.id in selectedMailThreadIds }
             val mailSelectionActive = selectedMailThreadIds.isNotEmpty()
 
-            LaunchedEffect(screen, coreThreads, kanbanColumns) {
+            LaunchedEffect(screen, coreThreads, kanbanColumns, kanbanSelectionColumnKey) {
                 val visibleThreadIds =
                     if (screen == Screen.Kanban) {
-                        kanbanColumns.values
-                            .flatMap { it.threads }
-                            .map { it.id }
-                            .toSet()
+                        kanbanSelectionThreads.map { it.id }.toSet()
                     } else {
                         coreThreads.map { it.id }.toSet()
                     }

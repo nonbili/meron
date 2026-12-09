@@ -1941,6 +1941,7 @@
   "threads.emptyFolder.failed": "Impossible de vider {folder}",
   "threads.me": "moi",
   "threads.moveConversation": "Déplacer la conversation",
+  "threads.recentDestinations": "Récents",
   "threads.noSubject": "(pas de sujet)",
   "threads.searchFeeds": "Rechercher des flux...",
   "threads.searchMessages": "Rechercher des messages...",

@@ -223,7 +223,7 @@ internal fun SearchOptionsSheet(
                     ListItem(
                         // Whose folder it is, since a board can hold the same folder of several accounts.
                         leadingContent = {
-                            Avatar(columnAvatarLabel(column, state.coreAccounts), 32.dp, columnAvatarFallbackIcon(column, state.coreAccounts))
+                            AccountBadgeAvatar(columnAvatarLabel(column, state.coreAccounts), columnAvatarUrl(column, state.coreAccounts), 32.dp, columnAvatarFallbackIcon(column, state.coreAccounts))
                         },
                         headlineContent = { Text(folder) },
                         supportingContent = if (account.isBlank()) null else ({ Text(account) }),
@@ -312,7 +312,7 @@ private fun SearchOptionsScopeField(
                 if (selected == null) {
                     Icon(Icons.Filled.ViewKanban, contentDescription = null)
                 } else {
-                    Avatar(columnAvatarLabel(selected, accounts), 24.dp, columnAvatarFallbackIcon(selected, accounts))
+                    AccountBadgeAvatar(columnAvatarLabel(selected, accounts), columnAvatarUrl(selected, accounts), 24.dp, columnAvatarFallbackIcon(selected, accounts))
                 }
             },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
@@ -346,7 +346,7 @@ private fun SearchOptionsScopeField(
                                 }
                             }
                         },
-                        leadingIcon = { Avatar(columnAvatarLabel(column, accounts), 24.dp, columnAvatarFallbackIcon(column, accounts)) },
+                        leadingIcon = { AccountBadgeAvatar(columnAvatarLabel(column, accounts), columnAvatarUrl(column, accounts), 24.dp, columnAvatarFallbackIcon(column, accounts)) },
                         onClick = {
                             expanded = false
                             onPick(column)

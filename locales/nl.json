@@ -1941,6 +1941,7 @@
   "threads.emptyFolder.failed": "Kon {folder} niet leegmaken",
   "threads.me": "ik",
   "threads.moveConversation": "Gesprek verplaatsen",
+  "threads.recentDestinations": "Recent",
   "threads.noSubject": "(geen onderwerp)",
   "threads.searchFeeds": "Feeds doorzoeken…",
   "threads.searchMessages": "Berichten doorzoeken…",

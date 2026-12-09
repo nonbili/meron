@@ -1941,6 +1941,7 @@
   "threads.emptyFolder.failed": "{folder} boşaltılamadı",
   "threads.me": "ben",
   "threads.moveConversation": "Konuşmayı taşı",
+  "threads.recentDestinations": "Son kullanılanlar",
   "threads.noSubject": "(konu yok)",
   "threads.searchFeeds": "Beslemelerde ara...",
   "threads.searchMessages": "Mesajlarda ara...",

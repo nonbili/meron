@@ -127,7 +127,8 @@ private fun ThreadDestinationDialog(
             LazyColumn(
                 Modifier.heightIn(max = 420.dp).appScrollbar(listState),
                 state = listState,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                // Each row is already a 48dp touch target; no gap is needed between them.
+                verticalArrangement = Arrangement.spacedBy(0.dp),
             ) {
                 item {
                     Text(
@@ -150,13 +151,25 @@ private fun ThreadDestinationDialog(
                     }
                     return@LazyColumn
                 }
+                // Named, so a recent folder isn't taken for a duplicate of the same
+                // folder in the full list below the divider.
+                if (recents.isNotEmpty()) {
+                    item(key = "recent-heading") {
+                        Text(
+                            tr("threads.recentDestinations"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
+                        )
+                    }
+                }
                 items(recents, key = { "recent:${it.transfer.targetAccountId}\n${it.folder.name}" }) { recent ->
                     DestinationAction({ DestinationIcon(Icons.Filled.History) }, recent.destination) {
                         onPick(recent.folder.copy(accountId = recent.transfer.targetAccountId))
                     }
                 }
                 if (recents.isNotEmpty() && accountGroups.isNotEmpty()) {
-                    item(key = "recent-divider") { HorizontalDivider(Modifier.padding(vertical = 4.dp)) }
+                    item(key = "recent-divider") { HorizontalDivider(Modifier.padding(vertical = 8.dp), thickness = 1.dp, color = MaterialTheme.colorScheme.outline) }
                 }
                 if (inlineAccount != null) {
                     val accountFolders = targetFolders(inlineAccount.id)

@@ -1941,6 +1941,7 @@
   "threads.emptyFolder.failed": "ล้าง {folder} ไม่ได้",
   "threads.me": "ฉัน",
   "threads.moveConversation": "ย้ายการสนทนา",
+  "threads.recentDestinations": "ล่าสุด",
   "threads.noSubject": "(ไม่มีหัวเรื่อง)",
   "threads.searchFeeds": "ค้นหาฟีด...",
   "threads.searchMessages": "ค้นหาข้อความ...",

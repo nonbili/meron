@@ -1941,6 +1941,7 @@
   "threads.emptyFolder.failed": "{folder}을(를) 비우지 못했습니다",
   "threads.me": "나",
   "threads.moveConversation": "대화 이동",
+  "threads.recentDestinations": "최근 항목",
   "threads.noSubject": "(제목 없음)",
   "threads.searchFeeds": "피드 검색...",
   "threads.searchMessages": "메시지 검색...",

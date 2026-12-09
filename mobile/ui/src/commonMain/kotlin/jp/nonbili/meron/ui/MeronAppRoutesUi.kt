@@ -363,9 +363,12 @@ internal fun KanbanRouteContent(
                                         expanded = mailSelectionMenuOpen,
                                         onDismissRequest = { mailSelectionMenuOpen = false },
                                     ) {
+                                        // Only the selection's own column, as on desktop.
                                         val selectableThreadIds =
-                                            kanbanColumns.values
-                                                .flatMap { column -> column.threads.map { it.id } }
+                                            kanbanColumns[kanbanSelectionColumnKey]
+                                                ?.threads
+                                                .orEmpty()
+                                                .map { it.id }
                                                 .toSet()
                                         if (!selectedMailThreadIds.containsAll(selectableThreadIds)) {
                                             DropdownMenuItem(
@@ -516,17 +519,7 @@ internal fun KanbanRouteContent(
                                             leadingIcon = { Icon(Icons.Filled.Add, contentDescription = null) },
                                             onClick = {
                                                 kanbanMenuOpen = false
-                                                coreAccounts.forEach { account ->
-                                                    scope.launch {
-                                                        runCatching {
-                                                            withContext(ioDispatcher) {
-                                                                val client = MobileMailCommandClient(core)
-                                                                loadAccountFolders(client, account)
-                                                            }
-                                                        }.onSuccess { foldersByAccount = foldersByAccount + (account.id to it) }
-                                                    }
-                                                }
-                                                showKanbanColumnDialog = true
+                                                openKanbanColumnDialog()
                                             },
                                         )
                                         DropdownMenuItem(
@@ -576,25 +569,36 @@ internal fun KanbanRouteContent(
                     },
                     selectedThreadIds = selectedMailThreadIds,
                     selectionActive = mailSelectionActive,
-                    onToggleSelected = { thread ->
+                    selectionColumnKey = kanbanSelectionColumnKey,
+                    onToggleSelected = { thread, column ->
+                        val key = kanbanColumnKey(column)
                         selectedMailThreadIds =
-                            if (thread.id in selectedMailThreadIds) {
-                                selectedMailThreadIds - thread.id
-                            } else {
-                                selectedMailThreadIds + thread.id
+                            when {
+                                // A card of another column starts a new selection there.
+                                key != kanbanSelectionColumnKey -> setOf(thread.id)
+
+                                thread.id in selectedMailThreadIds -> selectedMailThreadIds - thread.id
+
+                                else -> selectedMailThreadIds + thread.id
                             }
+                        kanbanSelectionColumnKey = key
                         if (selectedMailThreadIds.isEmpty()) {
                             mailSelectionMenuOpen = false
                         }
                     },
-                    onLongPress = { thread ->
+                    onLongPress = { thread, column ->
+                        val key = kanbanColumnKey(column)
                         selectedMailThreadIds =
-                            if (thread.id in selectedMailThreadIds) {
-                                selectedMailThreadIds
+                            if (key != kanbanSelectionColumnKey) {
+                                setOf(thread.id)
                             } else {
                                 selectedMailThreadIds + thread.id
                             }
+                        kanbanSelectionColumnKey = key
                     },
+                    // The long press that picked the card up selected it; a card that
+                    // does leave its column drops out of the selection with it (the
+                    // selection keeps only its column's cards), a rejected drop stays.
                     onDropThread = { thread, source, target -> moveThreadToColumn(thread, source, target) },
                     onToggleStar = ::toggleStar,
                     onRefreshColumn = { loadKanbanColumn(it, refresh = true) },
@@ -641,7 +645,7 @@ internal fun KanbanRouteContent(
                     onEditSearchColumn = { column -> editingSearchColumn = column },
                     onRequestColumnFolders = { column -> ensureAccountFolders(column.accountId) },
                     onSwitchColumnFolder = ::switchKanbanColumnFolder,
-                    onAddColumn = { showKanbanColumnDialog = true },
+                    onAddColumn = { openKanbanColumnDialog() },
                     showSenderImages = showSenderImages,
                     kanbanColumnWidth = kanbanColumnWidth.dp,
                 )

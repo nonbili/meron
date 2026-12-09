@@ -184,6 +184,10 @@ internal class MeronMobileState(
     // instead of surfacing a timeout error for a slow-but-healthy first sync.
     var blockingMailboxLoadSlow by mutableStateOf(false)
     var selectedMailThreadIds by mutableStateOf(emptySet<String>())
+
+    // The kanban column the selection was made in: like desktop, a selection
+    // stays within one column.
+    var kanbanSelectionColumnKey by mutableStateOf<String?>(null)
     var selectedMailMoveThreads by mutableStateOf(emptyList<ThreadSummary>())
     var selectedTagThread by mutableStateOf<ThreadSummary?>(null)
     var showTagsDialog by mutableStateOf(false)

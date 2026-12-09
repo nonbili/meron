@@ -1742,6 +1742,7 @@
   "threads.emptyFolder.failed": "Не удалось очистить папку «{folder}»",
   "threads.me": "я",
   "threads.moveConversation": "Переместить переписку",
+  "threads.recentDestinations": "Недавние",
   "threads.noSubject": "(без темы)",
   "threads.searchFeeds": "Поиск лент…",
   "threads.searchMessages": "Поиск писем…",

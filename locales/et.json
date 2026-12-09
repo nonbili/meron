@@ -1941,6 +1941,7 @@
   "threads.emptyFolder.failed": "Kausta {folder} ei õnnestunud tühjendada",
   "threads.me": "mina",
   "threads.moveConversation": "Teisalda vestlus",
+  "threads.recentDestinations": "Hiljutised",
   "threads.noSubject": "(teemat pole)",
   "threads.searchFeeds": "Otsi vooge...",
   "threads.searchMessages": "Otsi sõnumeid...",

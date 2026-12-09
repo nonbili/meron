@@ -17,14 +17,14 @@ internal data class KanbanDropZone(
 /**
  * A Kanban card carried from one column to another. A long press picks the
  * card up; let go over a column, or over its chip in the drop bar (a phone
- * shows about one column at a time), and the card goes there. Let go without
- * moving and it was a plain long press, which selects the card.
+ * shows about one column at a time), and the card goes there. The long press
+ * selects the card at once, as a list's does, so it shows while still held.
  */
 internal class KanbanCardDragState(
     /** The card was put down on another column. */
     val onDrop: (thread: ThreadSummary, source: KanbanColumnSpec, target: KanbanColumnSpec) -> Unit,
-    /** The card was held and let go where it was picked up. */
-    val onHold: (thread: ThreadSummary) -> Unit,
+    /** A long press picked the card up, before any drag. */
+    val onHold: (thread: ThreadSummary, source: KanbanColumnSpec) -> Unit,
     /** How far the finger may stray and still count as a hold, in pixels. */
     private val holdSlop: Float,
 ) {
@@ -58,15 +58,12 @@ internal class KanbanCardDragState(
 
     /**
      * For the card's click handler, which sees the release before the drag
-     * does: whether it ends a long press rather than a tap. A hold let go in
-     * place is taken here, as the clickable consumes that release and the drag
-     * only hears of a cancel.
+     * does: whether it ends a long press rather than a tap, so the release
+     * doesn't also toggle the card the press just selected.
      */
     fun releaseHeld(): Boolean {
         if (!pressTaken) return false
         pressTaken = false
-        val card = thread
-        if (card != null && !lifted) onHold(card)
         return true
     }
 
@@ -102,6 +99,7 @@ internal class KanbanCardDragState(
         startedAt = at
         grab = grabbedAt
         lifted = false
+        onHold(card, from)
     }
 
     fun moveBy(amount: Offset) {
@@ -113,13 +111,9 @@ internal class KanbanCardDragState(
         val card = thread
         val from = source
         val into = target
-        val held = !lifted
         clear()
         if (card == null || from == null) return
-        when {
-            into != null -> onDrop(card, from, into)
-            held -> onHold(card)
-        }
+        if (into != null) onDrop(card, from, into)
     }
 
     fun cancel() = clear()

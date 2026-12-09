@@ -1941,6 +1941,7 @@
   "threads.emptyFolder.failed": "Det gick inte att tömma {folder}",
   "threads.me": "jag",
   "threads.moveConversation": "Flytta konversation",
+  "threads.recentDestinations": "Senaste",
   "threads.noSubject": "(inget ämne)",
   "threads.searchFeeds": "Sök flöden...",
   "threads.searchMessages": "Sök meddelanden...",

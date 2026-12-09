@@ -1941,6 +1941,7 @@
   "threads.emptyFolder.failed": "Neizdevās iztukšot {folder}",
   "threads.me": "es",
   "threads.moveConversation": "Pārvietot sarunu",
+  "threads.recentDestinations": "Nesenie",
   "threads.noSubject": "(bez tēmas)",
   "threads.searchFeeds": "Meklēt plūsmas...",
   "threads.searchMessages": "Meklēt ziņojumus...",

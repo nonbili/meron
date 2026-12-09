@@ -1941,6 +1941,7 @@
   "threads.emptyFolder.failed": "Could not empty {folder}",
   "threads.me": "me",
   "threads.moveConversation": "Move conversation",
+  "threads.recentDestinations": "Recent",
   "threads.noSubject": "(no subject)",
   "threads.searchFeeds": "Search feeds...",
   "threads.searchMessages": "Search messages...",

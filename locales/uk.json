@@ -1941,6 +1941,7 @@
   "threads.emptyFolder.failed": "Не вдалося очистити папку «{folder}»",
   "threads.me": "Я",
   "threads.moveConversation": "Перемістити розмову",
+  "threads.recentDestinations": "Нещодавні",
   "threads.noSubject": "(без теми)",
   "threads.searchFeeds": "Пошук по стрічках",
   "threads.searchMessages": "Пошук по листах",

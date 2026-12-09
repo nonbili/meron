@@ -1941,6 +1941,7 @@
   "threads.emptyFolder.failed": "Không thể dọn {folder}",
   "threads.me": "tôi",
   "threads.moveConversation": "Di chuyển cuộc trò chuyện",
+  "threads.recentDestinations": "Gần đây",
   "threads.noSubject": "(không có chủ đề)",
   "threads.searchFeeds": "Tìm kiếm nguồn tin...",
   "threads.searchMessages": "Tìm kiếm tin nhắn...",
