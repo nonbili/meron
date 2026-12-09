@@ -18,7 +18,10 @@ import { isServedToWebBrowser } from './lib/servedToWebBrowser'
 
 installDesktopRuntime()
 void isServedToWebBrowser().then(async (web) => {
-  if (web) (await import('./lib/webTransfer')).installWebTransfer()
+  if (!web) return
+  ;(await import('./lib/webTransfer')).installWebTransfer()
+  const { openThreadTabById } = await import('./states/messageTabs')
+  ;(await import('./lib/webNotifications')).installWebNotifications((threadId) => void openThreadTabById(threadId))
 })
 
 document.documentElement.classList.toggle('native-scrollbars', usesNativeScrollbars(navigator.userAgent))

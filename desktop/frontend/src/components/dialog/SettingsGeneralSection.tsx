@@ -43,6 +43,8 @@ import { isWindowsPlatform } from '../../lib/platform'
 import { appIconHintKey, parseAppIconColour } from '../../lib/appIconStyle'
 import { setIntegratedTitlebar, windowChrome$ } from '../../lib/windowChrome'
 import { SettingsBackupRow, SettingsStorageRows, SettingsLogsRow } from './SettingsMaintenanceRows'
+import { isServedToWebBrowser } from '../../lib/servedToWebBrowser'
+import { browserNotificationsSupported, subscribeWebNotifications } from '../../lib/webNotifications'
 
 export function SettingsGeneralSection() {
   const { t } = useTranslation()
@@ -102,6 +104,7 @@ export function SettingsGeneralSection() {
         <TrayIconRow />
         <TaskbarUnreadBadgeRow />
         <MacNotificationsRow />
+        <BrowserNotificationsRow />
       </SettingsGroup>
 
       <SettingsGroup title={t('settings.sections.typography')}>
@@ -322,6 +325,65 @@ function MacNotificationsRow() {
           >
             {undetermined ? t('settings.macNotifications.allow') : t('settings.macNotifications.open')}
           </button>
+        </div>
+      }
+    />
+  )
+}
+
+// The web version: whether the browser lets this page show notifications,
+// asked with a click, as browsers ignore a request no click led to. Once
+// blocked, only the browser's site settings can change it.
+function BrowserNotificationsRow() {
+  const { t } = useTranslation()
+  const [status, setStatus] = useState<NotificationPermission | null>(null)
+
+  useEffect(() => {
+    let live = true
+    // Re-read on focus: the user may come back from the browser's site settings.
+    const refresh = () => setStatus(Notification.permission === 'default' ? 'undetermined' : Notification.permission)
+    void isServedToWebBrowser().then((web) => {
+      if (!live || !web || !browserNotificationsSupported()) return
+      refresh()
+      window.addEventListener('focus', refresh)
+    })
+    return () => {
+      live = false
+      window.removeEventListener('focus', refresh)
+    }
+  }, [])
+
+  if (status === null) return null
+
+  const allow = () =>
+    void Notification.requestPermission().then((answer) => {
+      setStatus(answer === 'default' ? 'undetermined' : answer)
+      if (answer === 'granted') subscribeWebNotifications()
+    })
+
+  return (
+    <SettingRow
+      icon={<Bell size={15} />}
+      title={t('settings.macNotifications.title')}
+      hint={t('settings.webNotifications.hint')}
+      control={
+        <div className="flex items-center gap-2">
+          <span className={status === 'granted' ? 'text-xs text-secondary' : 'text-xs text-rose-500'}>
+            {status === 'granted'
+              ? t('settings.macNotifications.granted')
+              : status === 'denied'
+                ? t('settings.webNotifications.denied')
+                : t('settings.macNotifications.undetermined')}
+          </span>
+          {status === 'undetermined' && (
+            <button
+              type="button"
+              onClick={allow}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-hover hover:bg-active text-primary font-bold text-[0.625rem] cursor-pointer transition-colors"
+            >
+              {t('settings.macNotifications.allow')}
+            </button>
+          )}
         </div>
       }
     />

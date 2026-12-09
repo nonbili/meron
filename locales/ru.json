@@ -1522,6 +1522,8 @@
   "settings.macNotifications.open": "Открыть Системные настройки",
   "settings.macNotifications.title": "Уведомления",
   "settings.macNotifications.undetermined": "Ещё не разрешены",
+  "settings.webNotifications.denied": "Заблокированы браузером",
+  "settings.webNotifications.hint": "Браузер решает, может ли Meron показывать уведомления о новых письмах и напоминания. Измените это в настройках браузера для этого сайта.",
   "settings.language.label": "Язык",
   "settings.language.system": "Системный",
   "settings.liveMailPush": "Мгновенная доставка почты",

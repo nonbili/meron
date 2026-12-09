@@ -1721,6 +1721,8 @@
   "settings.macNotifications.open": "Відкрити Системні параметри",
   "settings.macNotifications.title": "Сповіщення",
   "settings.macNotifications.undetermined": "Ще не дозволено",
+  "settings.webNotifications.denied": "Заблоковано браузером",
+  "settings.webNotifications.hint": "Браузер вирішує, чи може Meron показувати сповіщення про нові листи й нагадування. Змініть це в налаштуваннях браузера для цього сайту.",
   "settings.language.label": "Мова",
   "settings.language.system": "Як у системі",
   "settings.liveMailPush": "Миттєві push-сповіщення (Live Mail Push)",

@@ -1721,6 +1721,8 @@
   "settings.macNotifications.open": "Άνοιγμα Ρυθμίσεων συστήματος",
   "settings.macNotifications.title": "Ειδοποιήσεις",
   "settings.macNotifications.undetermined": "Δεν επιτρέπεται ακόμη",
+  "settings.webNotifications.denied": "Αποκλεισμένο από το πρόγραμμα περιήγησης",
+  "settings.webNotifications.hint": "Το πρόγραμμα περιήγησης αποφασίζει αν το Meron μπορεί να εμφανίζει ειδοποιήσεις νέων μηνυμάτων και υπενθυμίσεις. Αλλάξτε το στις ρυθμίσεις του προγράμματος περιήγησης για αυτόν τον ιστότοπο.",
   "settings.language.label": "Γλώσσα",
   "settings.language.system": "Σύστημα",
   "settings.liveMailPush": "Ζωντανή προώθηση αλληλογραφίας",

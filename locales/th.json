@@ -1721,6 +1721,8 @@
   "settings.macNotifications.open": "เปิดการตั้งค่าระบบ",
   "settings.macNotifications.title": "การแจ้งเตือน",
   "settings.macNotifications.undetermined": "ยังไม่ได้อนุญาต",
+  "settings.webNotifications.denied": "ถูกบล็อกโดยเบราว์เซอร์",
+  "settings.webNotifications.hint": "เบราว์เซอร์เป็นผู้กำหนดว่า Meron จะแสดงการแจ้งเตือนอีเมลใหม่และการเตือนความจำได้หรือไม่ เปลี่ยนได้ในการตั้งค่าเบราว์เซอร์สำหรับเว็บไซต์นี้",
   "settings.language.label": "ภาษา",
   "settings.language.system": "ตามภาษาของระบบ",
   "settings.liveMailPush": "รับอีเมลแบบทันที",

@@ -1721,6 +1721,8 @@
   "settings.macNotifications.open": "Atvērt sistēmas iestatījumus",
   "settings.macNotifications.title": "Paziņojumi",
   "settings.macNotifications.undetermined": "Vēl nav atļauti",
+  "settings.webNotifications.denied": "Pārlūks bloķējis",
+  "settings.webNotifications.hint": "Pārlūks nosaka, vai Meron drīkst rādīt jaunu e-pastu un atgādinājumu paziņojumus. Mainiet to pārlūka iestatījumos šai vietnei.",
   "settings.language.label": "Valoda",
   "settings.language.system": "Sistēmas",
   "settings.liveMailPush": "Tiešā pasta push paziņojumi",
