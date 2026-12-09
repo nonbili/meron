@@ -2177,5 +2177,11 @@
   "sync.whatToSync": "이 기기에서 동기화할 항목",
   "web.chooseFile": "파일 선택…",
   "web.chooseFileMessage": "파일 선택 창을 표시하려면 한 번 더 클릭해야 합니다.",
+  "web.signIn.address": "주소 표시줄의 주소",
+  "web.signIn.failed": "로그인하지 못했습니다. 다시 시도하세요.",
+  "web.signIn.finish": "로그인 완료",
+  "web.signIn.message": "열리는 페이지에서 로그인하세요. 그러면 브라우저가 http://127.0.0.1로 시작하는 주소로 이동하지만 열지 못합니다. 주소 표시줄에서 그 주소를 복사해 여기에 붙여넣으세요.",
+  "web.signIn.open": "로그인 페이지 열기",
+  "web.signIn.title": "로그인 마치기",
   "web.uploadFailed": "파일을 업로드할 수 없습니다."
 }

@@ -231,6 +231,43 @@ describe('account setup, reconnect and edit', () => {
     expect(saved).toBeNull()
   })
 
+  it('ignores a poll from an earlier sign-in that answers after the next one began', async () => {
+    jest.useFakeTimers()
+    ui$.setupMode.set('gmail')
+    const invoke = (window as any).go.main.App.Invoke
+    const polls: { payload: any; answer: (value: unknown) => void }[] = []
+    let begins = 0
+    ;(window as any).go.main.App.Invoke = (command: string, payload: any) => {
+      if (command === 'oauth.gmailBegin')
+        return Promise.resolve({
+          url: 'https://example.com/oauth',
+          needs_external_browser: true,
+          state: `s${++begins}`,
+        })
+      if (command === 'oauth.gmailPollProfile') return new Promise((answer) => polls.push({ payload, answer }))
+      return invoke(command, payload)
+    }
+    const hook = renderHook(() => useAccountDialog())
+    await act(async () => {
+      await hook.result.current.beginOAuth('gmail')
+    })
+    await act(async () => {
+      jest.advanceTimersByTime(1000)
+    })
+    expect(polls.map((poll) => poll.payload)).toEqual([{ state: 's1' }])
+
+    await act(async () => {
+      await hook.result.current.beginOAuth('gmail')
+    })
+    await act(async () => polls[0].answer({ exchanged: false, error: "A newer sign-in took this one's place." }))
+    expect(hook.result.current.waitingForGoogle).toBe(true)
+    expect(hook.result.current.error).toBe('')
+    await act(async () => {
+      jest.advanceTimersByTime(1000)
+    })
+    expect(polls.slice(1).map((poll) => poll.payload)).toEqual([{ state: 's2' }])
+  })
+
   function prepareGmailSetup() {
     jest.useFakeTimers()
     accounts$.set([])

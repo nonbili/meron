@@ -2177,5 +2177,11 @@
   "sync.whatToSync": "Vad som ska synkroniseras på den här enheten",
   "web.chooseFile": "Välj fil…",
   "web.chooseFileMessage": "Webbläsaren behöver ett klick till för att visa filväljaren.",
+  "web.signIn.address": "Adress från adressfältet",
+  "web.signIn.failed": "Inloggningen misslyckades. Försök igen.",
+  "web.signIn.finish": "Slutför inloggning",
+  "web.signIn.message": "Logga in på sidan som öppnas. Sedan går webbläsaren till en adress som börjar med http://127.0.0.1 och kan inte öppna den. Kopiera adressen från adressfältet och klistra in den här.",
+  "web.signIn.open": "Öppna inloggningssidan",
+  "web.signIn.title": "Slutför inloggningen",
   "web.uploadFailed": "Filen kunde inte laddas upp."
 }

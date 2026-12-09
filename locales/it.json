@@ -2177,5 +2177,11 @@
   "sync.whatToSync": "Cosa sincronizzare su questo dispositivo",
   "web.chooseFile": "Scegli file…",
   "web.chooseFileMessage": "Il browser ha bisogno di un altro clic per mostrare la selezione dei file.",
+  "web.signIn.address": "Indirizzo dalla barra degli indirizzi",
+  "web.signIn.failed": "L'accesso non è riuscito. Riprova.",
+  "web.signIn.finish": "Completa l'accesso",
+  "web.signIn.message": "Accedi nella pagina che si apre. Poi il browser andrà a un indirizzo che inizia con http://127.0.0.1 e non riuscirà ad aprirlo. Copia quell'indirizzo dalla barra degli indirizzi e incollalo qui.",
+  "web.signIn.open": "Apri la pagina di accesso",
+  "web.signIn.title": "Completa l'accesso",
   "web.uploadFailed": "Impossibile caricare il file."
 }

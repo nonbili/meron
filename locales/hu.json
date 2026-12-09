@@ -2177,5 +2177,11 @@
   "sync.whatToSync": "Mit szinkronizáljon ezen az eszközön",
   "web.chooseFile": "Fájl kiválasztása…",
   "web.chooseFileMessage": "A böngészőnek még egy kattintásra van szüksége a fájlválasztó megjelenítéséhez.",
+  "web.signIn.address": "Cím a címsorból",
+  "web.signIn.failed": "A bejelentkezés nem sikerült. Próbálja újra.",
+  "web.signIn.finish": "Bejelentkezés befejezése",
+  "web.signIn.message": "Jelentkezzen be a megnyíló oldalon. Ezután a böngésző egy http://127.0.0.1 kezdetű címre ugrik, amelyet nem tud megnyitni. Másolja ki ezt a címet a címsorból, és illessze be ide.",
+  "web.signIn.open": "Bejelentkezési oldal megnyitása",
+  "web.signIn.title": "Bejelentkezés befejezése",
   "web.uploadFailed": "Nem sikerült feltölteni a fájlt."
 }

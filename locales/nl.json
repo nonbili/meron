@@ -2177,5 +2177,11 @@
   "sync.whatToSync": "Wat op dit apparaat gesynchroniseerd wordt",
   "web.chooseFile": "Bestand kiezen…",
   "web.chooseFileMessage": "Je browser heeft nog één klik nodig om de bestandskiezer te tonen.",
+  "web.signIn.address": "Adres uit de adresbalk",
+  "web.signIn.failed": "Inloggen is niet gelukt. Probeer het opnieuw.",
+  "web.signIn.finish": "Inloggen afronden",
+  "web.signIn.message": "Log in op de pagina die opent. Daarna gaat je browser naar een adres dat begint met http://127.0.0.1 en kan het niet openen. Kopieer dat adres uit de adresbalk en plak het hier.",
+  "web.signIn.open": "Inlogpagina openen",
+  "web.signIn.title": "Inloggen afronden",
   "web.uploadFailed": "Het bestand kon niet worden geüpload."
 }

@@ -2177,5 +2177,11 @@
   "sync.whatToSync": "Mida selles seadmes sünkroonida",
   "web.chooseFile": "Vali fail…",
   "web.chooseFileMessage": "Sinu brauser vajab failivalija näitamiseks veel ühte klõpsu.",
+  "web.signIn.address": "Aadress aadressiribalt",
+  "web.signIn.failed": "Sisselogimine ebaõnnestus. Proovi uuesti.",
+  "web.signIn.finish": "Lõpeta sisselogimine",
+  "web.signIn.message": "Logi sisse avanevas aknas. Seejärel suunatakse brauser aadressile, mis algab http://127.0.0.1, ja seda ei saa avada. Kopeeri see aadress aadressiribalt ja kleebi siia.",
+  "web.signIn.open": "Ava sisselogimisleht",
+  "web.signIn.title": "Lõpeta sisselogimine",
   "web.uploadFailed": "Faili ei õnnestunud üles laadida."
 }

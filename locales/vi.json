@@ -2177,5 +2177,11 @@
   "sync.whatToSync": "Nội dung cần đồng bộ trên thiết bị này",
   "web.chooseFile": "Chọn tệp…",
   "web.chooseFileMessage": "Trình duyệt cần thêm một lần nhấp để hiển thị hộp chọn tệp.",
+  "web.signIn.address": "Địa chỉ từ thanh địa chỉ",
+  "web.signIn.failed": "Không đăng nhập được. Hãy thử lại.",
+  "web.signIn.finish": "Hoàn tất đăng nhập",
+  "web.signIn.message": "Đăng nhập trên trang vừa mở. Sau đó trình duyệt sẽ chuyển tới một địa chỉ bắt đầu bằng http://127.0.0.1 và không mở được. Hãy sao chép địa chỉ đó từ thanh địa chỉ và dán vào đây.",
+  "web.signIn.open": "Mở trang đăng nhập",
+  "web.signIn.title": "Hoàn tất đăng nhập",
   "web.uploadFailed": "Không thể tải tệp lên."
 }

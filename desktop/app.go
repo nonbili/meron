@@ -600,21 +600,30 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 	case "account.reorder":
 		return a.accountReorder(payload)
 	case "oauth.gmailBegin":
-		return a.gmailBegin()
+		return a.gmailBegin(ctx)
 	case "oauth.outlookBegin":
-		return a.outlookBegin()
+		return a.outlookBegin(ctx)
+	case "oauth.completeRedirect", "oauth.cancelRedirect":
+		// The web version's sign-in dialog (oauth_web.go).
+		if !serverMode {
+			return nil, fmt.Errorf("unknown command: %s", command)
+		}
+		if command == "oauth.cancelRedirect" {
+			return cancelWebOAuth(payload)
+		}
+		return a.completeWebOAuth(payload)
 	case "oauth.gmailPollProfile":
-		return a.oauthPollProfile("gmail"), nil
+		return a.oauthPollProfile("gmail", payload), nil
 	case "oauth.outlookPollProfile":
-		return a.oauthPollProfile("outlook"), nil
+		return a.oauthPollProfile("outlook", payload), nil
 	case "caldav.connectGoogle":
-		return a.connectGoogleCalendar(payload)
+		return a.connectGoogleCalendar(ctx, payload)
 	case "googleTasks.connect":
-		return a.connectGoogleService(payload, "google_tasks", "googleTasks.add")
+		return a.connectGoogleService(ctx, payload, "google_tasks", "googleTasks.add")
 	case "googleTasks.accounts", "googleTasks.sync", "googleTasks.remove":
 		return a.calendarInvoke(command, payload)
 	case "carddav.connectGoogle":
-		return a.connectGoogleService(payload, "google_contacts", "carddav.addGoogle")
+		return a.connectGoogleService(ctx, payload, "google_contacts", "carddav.addGoogle")
 	case "mail.sync":
 		return a.mailSync(payload)
 	case "watch.start", "watch.stop":
