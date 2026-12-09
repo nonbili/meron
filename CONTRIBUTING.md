@@ -18,6 +18,14 @@ A [Nix shell](shell.nix) is provided with these dependencies:
 nix-shell
 ```
 
+The pre-commit hook formats staged files and checks translations. Turn it on
+once, or run it by hand on what's staged:
+
+```sh
+bun run hooks:install
+bun run hooks
+```
+
 ## Develop
 
 Build the Rust core (rebuilds automatically on change):
