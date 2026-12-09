@@ -532,6 +532,10 @@ func sidecarCallTimeout(method string) time.Duration {
 	// A full-folder STORE + EXPUNGE on a large Trash can take a while.
 	case "messages.emptyFolder", "mcp.prepareDelete", "mcp.delete", "mcp.organize":
 		return 60 * time.Second
+	// Autodiscover tries three autoconfig URLs (6s each) and up to four SRV
+	// lookups (5s each) before falling back to a guess: about 38s at worst.
+	case "account.autodiscover":
+		return 60 * time.Second
 	// A key lookup asks each source in turn, up to 10s each (WKD tries two hosts).
 	case "pgp.lookup":
 		return 60 * time.Second
