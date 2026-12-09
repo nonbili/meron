@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, expect, it } from 'bun:test'
 import { clientId } from '@wailsio/runtime'
-import { closeWebNotification, showWebNotification, type WebNotification } from './webNotifications'
+import {
+  browserNotificationsSupported,
+  closeWebNotification,
+  showWebNotification,
+  type WebNotification,
+} from './webNotifications'
 
 class FakeNotification {
   static permission = 'granted'
@@ -38,6 +43,7 @@ beforeEach(() => {
   FakeNotification.all = []
   FakeNotification.permission = 'granted'
   opened = []
+  localStorage.clear()
   ;(globalThis as any).Notification = FakeNotification
   Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true })
 })
@@ -75,4 +81,16 @@ it('closes a notification once its mail is read', () => {
   closeWebNotification('web-7')
   expect(FakeNotification.all[0].closed).toBe(true)
   closeWebNotification('web-7')
+})
+
+it('gives up on a browser that refuses to construct notifications', () => {
+  ;(globalThis as any).Notification = class extends FakeNotification {
+    constructor(title: string, options: NotificationOptions) {
+      super(title, options)
+      throw new TypeError('Illegal constructor')
+    }
+  }
+  expect(browserNotificationsSupported()).toBe(true)
+  expect(() => showWebNotification(notice(), open)).not.toThrow()
+  expect(browserNotificationsSupported()).toBe(false)
 })

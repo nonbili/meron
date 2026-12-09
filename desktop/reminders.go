@@ -58,6 +58,10 @@ func (a *App) deliverDueReminders(now int64) {
 		if r.At > now {
 			break
 		}
+		// Checked again for each, so a tab gone mid-batch leaves the rest due.
+		if serverMode && webNotifications.tab() == "" {
+			return
+		}
 		result, err := a.sidecar.Call("reminders.claim", map[string]any{"key": r.Key})
 		if err != nil {
 			a.logf("claim reminder: %v", err)
@@ -82,6 +86,10 @@ func (a *App) deliverDueReminders(now int64) {
 		if r.Body != "" {
 			body += " · " + r.Body
 		}
-		a.showNotification(notification{title: r.Title, body: body, account: reminderNotificationAccount, threadID: r.Kind})
+		handle := a.showNotification(notification{title: r.Title, body: body, account: reminderNotificationAccount, threadID: r.Kind})
+		// The tab found before claiming may have gone since; the claim stands.
+		if serverMode && handle == "" {
+			a.logf("reminder %s claimed with no browser tab to show it", r.Key)
+		}
 	}
 }

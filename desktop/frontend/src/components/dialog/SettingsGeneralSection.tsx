@@ -340,12 +340,16 @@ function BrowserNotificationsRow() {
 
   useEffect(() => {
     let live = true
+    // Re-read on focus: the user may come back from the browser's site settings.
+    const refresh = () => setStatus(Notification.permission === 'default' ? 'undetermined' : Notification.permission)
     void isServedToWebBrowser().then((web) => {
       if (!live || !web || !browserNotificationsSupported()) return
-      setStatus(Notification.permission === 'default' ? 'undetermined' : Notification.permission)
+      refresh()
+      window.addEventListener('focus', refresh)
     })
     return () => {
       live = false
+      window.removeEventListener('focus', refresh)
     }
   }, [])
 

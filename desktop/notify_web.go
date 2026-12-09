@@ -2,8 +2,10 @@ package meron
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -31,42 +33,60 @@ type webNotificationState struct {
 	next uint64
 }
 
+// webNotificationRun tells this server run's notification tags from the last
+// run's, which a tab open across a restart may still show.
+var webNotificationRun = strconv.FormatInt(time.Now().UnixNano(), 36)
+
 var webNotifications = &webNotificationState{
 	emit:      func(name string, data any) { wailsRuntime.EventsEmit(context.Background(), name, data) },
 	connected: func(client string) bool { return application.GetBrowserWindow(client) != nil },
 }
 
-// subscribe signs a tab up; a tab signing up again moves to the end.
-func (s *webNotificationState) subscribe(client string) {
+// maxWebNotificationTabs bounds the tabs remembered: a tab that closed is
+// only passed over, as it may be one reconnecting, so the list is cut instead.
+const maxWebNotificationTabs = 32
+
+// subscribe signs a tab up. With latest, the tab becomes the one notified (a
+// tab the user turned to); without, a tab already signed up keeps its place,
+// for a tab that only renews its sign-up.
+func (s *webNotificationState) subscribe(client string, latest bool) {
 	if client == "" {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if !latest && slices.Contains(s.tabs, client) {
+		return
+	}
 	s.dropLocked(client)
 	s.tabs = append(s.tabs, client)
-}
-
-func (s *webNotificationState) dropLocked(client string) {
-	for i, tab := range s.tabs {
-		if tab == client {
-			s.tabs = append(s.tabs[:i], s.tabs[i+1:]...)
-			return
-		}
+	if over := len(s.tabs) - maxWebNotificationTabs; over > 0 {
+		s.tabs = s.tabs[over:]
 	}
 }
 
-// tab is the most recently signed-up tab that is still open, or "" for none.
-// Closed tabs are forgotten on the way.
+// unsubscribe forgets a tab, such as one whose browser no longer lets it show
+// notifications.
+func (s *webNotificationState) unsubscribe(client string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.dropLocked(client)
+}
+
+func (s *webNotificationState) dropLocked(client string) {
+	s.tabs = slices.DeleteFunc(s.tabs, func(tab string) bool { return tab == client })
+}
+
+// tab is the most recently signed-up tab that is connected, or "" for none.
+// A tab that is not is kept: its event connection may be coming back (after
+// sleep, a network change or a server restart), under the same client id.
 func (s *webNotificationState) tab() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for len(s.tabs) > 0 {
-		last := s.tabs[len(s.tabs)-1]
-		if s.connected(last) {
-			return last
+	for i := len(s.tabs) - 1; i >= 0; i-- {
+		if s.connected(s.tabs[i]) {
+			return s.tabs[i]
 		}
-		s.tabs = s.tabs[:len(s.tabs)-1]
 	}
 	return ""
 }
@@ -80,7 +100,7 @@ func (s *webNotificationState) deliver(n notification) string {
 	}
 	s.mu.Lock()
 	s.next++
-	handle := "web-" + strconv.FormatUint(s.next, 10)
+	handle := "web-" + webNotificationRun + "-" + strconv.FormatUint(s.next, 10)
 	s.mu.Unlock()
 	s.emit(webNotifyEvent, map[string]any{
 		"client":   client,

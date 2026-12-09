@@ -382,7 +382,14 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 		if !serverMode {
 			return nil, fmt.Errorf("unknown command: %s", command)
 		}
-		webNotifications.subscribe(webClientOf(ctx))
+		latest, _ := payload["latest"].(bool)
+		webNotifications.subscribe(webClientOf(ctx), latest)
+		return map[string]any{"ok": true}, nil
+	case "notification.webUnsubscribe":
+		if !serverMode {
+			return nil, fmt.Errorf("unknown command: %s", command)
+		}
+		webNotifications.unsubscribe(webClientOf(ctx))
 		return map[string]any{"ok": true}, nil
 	case "system.appearance":
 		return a.systemAppearance()
