@@ -1721,6 +1721,8 @@
   "settings.macNotifications.open": "Rendszerbeállítások megnyitása",
   "settings.macNotifications.title": "Értesítések",
   "settings.macNotifications.undetermined": "Még nincs engedélyezve",
+  "settings.webNotifications.denied": "A böngésző letiltotta",
+  "settings.webNotifications.hint": "A böngésző dönti el, hogy a Meron megjeleníthet-e értesítéseket az új levelekről és az emlékeztetőkről. Ezt a böngésző webhelybeállításaiban módosíthatja.",
   "settings.language.label": "Nyelv",
   "settings.language.system": "Rendszer",
   "settings.liveMailPush": "Élő „mail push” értesítés",

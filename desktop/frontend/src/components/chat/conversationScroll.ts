@@ -88,15 +88,21 @@ export function visibleBounds(container: VerticalBounds, composerOverlap: number
 }
 
 /**
- * Whether a message counts as read from where the view sits. Two ways to have
- * read it: its bottom came into view, so all of it has been on screen, or its
- * top has passed above the container's edge, so the reader scrolled through it
- * — the case for a message taller than the viewport, which would otherwise
- * never show its bottom. Merely peeking in from below is not reading: that is
- * the next message waiting its turn.
+ * Whether a message counts as read from where the view sits. Three ways to have
+ * read it: its bottom came into view, so all of it has been on screen; its top
+ * has passed above the container's edge, so the reader scrolled through it; or
+ * it fills at least half of the view, so it is what the reader is looking at —
+ * the case for a message taller than the viewport opened at its top, which
+ * would otherwise wait for the reader to scroll to its end. Merely peeking in
+ * from below is not reading: that is the next message waiting its turn.
  */
 export function isMessageRead(message: VerticalBounds, container: VerticalBounds): boolean {
-  return message.top < container.top || message.bottom <= container.bottom
+  if (message.top < container.top || message.bottom <= container.bottom) return true
+  const height = container.bottom - container.top
+  // A view covered entirely (by the composer) shows nothing to fill.
+  if (height <= 0) return false
+  const shown = Math.min(message.bottom, container.bottom) - Math.max(message.top, container.top)
+  return shown * 2 >= height
 }
 
 export type ScrollMetrics = {

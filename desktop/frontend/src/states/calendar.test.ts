@@ -12,7 +12,6 @@ import {
   selectDay,
   shiftMonth,
   toggleCalendarPanel,
-  calendarColor,
   defaultEventCalendar,
   visibleItems,
   LOCAL_CALENDAR,
@@ -197,13 +196,6 @@ describe('calendar visibility', () => {
     expect(visibleItems(items, []).length).toBe(4)
     expect(visibleItems(items, [LOCAL_CALENDAR]).map((i) => i.id)).toEqual(['event-cal-work', 'task-'])
     expect(visibleItems(items, ['cal-work']).map((i) => i.id)).toEqual(['event-', 'invite-', 'task-'])
-  })
-
-  it('a calendar without a colour gets a steady preset', () => {
-    expect(calendarColor({ id: 'cal-1', color: '#0082C9' })).toBe('#0082c9')
-    const picked = calendarColor({ id: 'cal-1', color: '' })
-    expect(picked).toMatch(/^#[0-9a-f]{6}$/)
-    expect(calendarColor({ id: 'cal-1', color: '' })).toBe(picked)
   })
 })
 

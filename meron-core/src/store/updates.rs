@@ -9,6 +9,22 @@ use crate::imap::MessageHeader;
 
 use super::*;
 
+/// A cached message's (seen, starred), or None when it is not cached.
+pub fn stored_flags(
+    conn: &Connection,
+    account: &str,
+    folder: &str,
+    uid: u32,
+) -> Result<Option<(bool, bool)>> {
+    conn.query_row(
+        "SELECT seen, starred FROM messages WHERE account = ?1 AND folder = ?2 AND uid = ?3",
+        params![account, folder, uid],
+        |row| Ok((row.get::<_, i64>(0)? != 0, row.get::<_, i64>(1)? != 0)),
+    )
+    .optional()
+    .map_err(Into::into)
+}
+
 pub fn update_message_seen(
     conn: &Connection,
     account: &str,

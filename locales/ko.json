@@ -1721,6 +1721,8 @@
   "settings.macNotifications.open": "시스템 설정 열기",
   "settings.macNotifications.title": "알림",
   "settings.macNotifications.undetermined": "아직 허용되지 않음",
+  "settings.webNotifications.denied": "브라우저에서 차단됨",
+  "settings.webNotifications.hint": "Meron이 새 메일과 리마인더 알림을 표시할 수 있는지는 브라우저가 결정합니다. 브라우저의 이 사이트 설정에서 변경하세요.",
   "settings.language.label": "언어",
   "settings.language.system": "시스템 설정",
   "settings.liveMailPush": "실시간 메일 푸시",

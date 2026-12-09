@@ -1721,6 +1721,8 @@
   "settings.macNotifications.open": "Ava Süsteemiseaded",
   "settings.macNotifications.title": "Teavitused",
   "settings.macNotifications.undetermined": "Pole veel lubatud",
+  "settings.webNotifications.denied": "Brauseri poolt blokeeritud",
+  "settings.webNotifications.hint": "Brauser otsustab, kas Meron tohib näidata uue kirja ja meeldetuletuste teavitusi. Muuda seda brauseri selle saidi seadetes.",
   "settings.language.label": "Keel",
   "settings.language.system": "Süsteem",
   "settings.liveMailPush": "Reaalajas kirjade push",

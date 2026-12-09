@@ -1721,6 +1721,8 @@
   "settings.macNotifications.open": "Buka Pengaturan Sistem",
   "settings.macNotifications.title": "Notifikasi",
   "settings.macNotifications.undetermined": "Belum diizinkan",
+  "settings.webNotifications.denied": "Diblokir oleh browser",
+  "settings.webNotifications.hint": "Browser Anda menentukan apakah Meron boleh menampilkan notifikasi email baru dan pengingat. Ubah di pengaturan browser untuk situs ini.",
   "settings.language.label": "Bahasa",
   "settings.language.system": "Sistem",
   "settings.liveMailPush": "Push email langsung",

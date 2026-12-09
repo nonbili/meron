@@ -440,10 +440,12 @@ pub(crate) fn encrypt_to(
 ) -> anyhow::Result<String> {
     use anyhow::Context as _;
     let now = keys::now();
-    let subkeys: Vec<_> = recipients
+    // A valid encryption subkey, or the primary when it is flagged to encrypt
+    // and no subkey is valid (an older key; see `keys::encryption_key`).
+    let to_keys: Vec<_> = recipients
         .iter()
         .map(|k| {
-            keys::encryption_subkey(k, now).with_context(|| {
+            keys::encryption_key(k, now).with_context(|| {
                 format!(
                     "no usable encryption key in {}",
                     fingerprint_hex(&k.primary_key)
@@ -451,7 +453,7 @@ pub(crate) fn encrypt_to(
             })
         })
         .collect::<anyhow::Result<_>>()?;
-    if subkeys.is_empty() {
+    if to_keys.is_empty() {
         anyhow::bail!("no recipients");
     }
     let v2 = recipients.iter().all(|k| keys::supports_seipd_v2(k));
@@ -467,8 +469,11 @@ pub(crate) fn encrypt_to(
             AeadAlgorithm::Ocb,
             ChunkSize::C8KiB,
         );
-        for sub in &subkeys {
-            msg.encrypt_to_key(&mut rng, sub)?;
+        for key in &to_keys {
+            match key {
+                keys::EncryptTo::Sub(sub) => msg.encrypt_to_key(&mut rng, sub)?,
+                keys::EncryptTo::Primary(primary) => msg.encrypt_to_key(&mut rng, primary)?,
+            };
         }
         msg.sign_with_subpackets(
             signer.as_dyn(),
@@ -480,8 +485,11 @@ pub(crate) fn encrypt_to(
         msg.to_armored_string(&mut rng, Default::default())?
     } else {
         let mut msg = builder.seipd_v1(&mut rng, SymmetricKeyAlgorithm::AES256);
-        for sub in &subkeys {
-            msg.encrypt_to_key(&mut rng, sub)?;
+        for key in &to_keys {
+            match key {
+                keys::EncryptTo::Sub(sub) => msg.encrypt_to_key(&mut rng, sub)?,
+                keys::EncryptTo::Primary(primary) => msg.encrypt_to_key(&mut rng, primary)?,
+            };
         }
         msg.sign_with_subpackets(
             signer.as_dyn(),
@@ -946,6 +954,26 @@ pub(crate) mod tests {
             assert_eq!(out.plaintext, b"hello peer");
             assert!(out.signatures[0].valid);
         }
+    }
+
+    // An older key whose only encryption subkey has expired but whose primary
+    // is flagged to encrypt still gets mail, encrypted to that primary.
+    #[test]
+    fn an_old_key_whose_subkey_expired_is_encrypted_to_its_primary() {
+        use keys::tests::{expire_first_subkey, key_with_encrypting_primary};
+        let old = key_with_encrypting_primary("old@example.org");
+        let mut old_public = old.to_public_key();
+        expire_first_subkey(&old, &mut old_public, 10);
+        assert!(matches!(
+            keys::encryption_key(&old_public, keys::now()),
+            Some(keys::EncryptTo::Primary(_))
+        ));
+        let me = keys::generate(&["me@example.org".into()]).unwrap();
+        let me_public = me.to_public_key();
+        let armored = encrypt(b"hello", &[&old_public, &me_public], &me).unwrap();
+        let out = decrypt(armored.as_bytes(), &[&old], &[&me_public]).unwrap();
+        assert_eq!(out.plaintext, b"hello");
+        assert!(out.signatures.iter().any(|s| s.valid));
     }
 
     #[test]

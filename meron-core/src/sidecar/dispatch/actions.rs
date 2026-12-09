@@ -474,6 +474,7 @@ pub(crate) async fn dispatch(
                 store::get_unseen_uids(&db, &account, &folder)?
             };
 
+            let _noted = engine.local_flag_writes.writing(&account, &folder, &uids);
             if !uids.is_empty() {
                 engine
                     .with_flag_write_session(

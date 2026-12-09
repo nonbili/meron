@@ -98,6 +98,7 @@ func TestSidecarCallTimeouts(t *testing.T) {
 		"backup.export":           30 * time.Second,
 		"unknown.sidecarCall":     30 * time.Second,
 		"messages.emptyFolder":    time.Minute,
+		"account.autodiscover":    time.Minute,
 		"messages.move":           2 * time.Minute,
 		"eml.read":                2 * time.Minute,
 		"send":                    30 * time.Second,

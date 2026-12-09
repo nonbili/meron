@@ -45,26 +45,46 @@ class ScrollReadMarkingTest {
     }
 
     @Test
-    fun tallBubbleCountsOnlyOnceItsTopPasses() {
-        // Taller than the viewport: its bottom never comes into view, so passing
-        // the top edge is the only thing that can mark it read.
-        val started = ListItemGeometry(index = 0, offset = 0, size = 2000)
-        val scrolledThrough = ListItemGeometry(index = 0, offset = -200, size = 2000)
+    fun tallBubbleFillingTheViewportCountsFromItsTop() {
+        // Taller than the viewport and opened at its top: it is what the reader
+        // is looking at, so the mark-as-read delay runs without scrolling to its
+        // end. Opening scrolls it flush to the top edge, a pixel of rounding
+        // included.
+        for (geometry in listOf(
+            ListItemGeometry(index = 0, offset = 0, size = 2000),
+            ListItemGeometry(index = 0, offset = -1, size = 2000),
+            ListItemGeometry(index = 0, offset = 400, size = 2000),
+            ListItemGeometry(index = 0, offset = -200, size = 2000),
+        )) {
+            assertEquals(
+                listOf(0),
+                readMessageIndices(listOf(geometry), 0, headerItemCount = 0, messageCount = 2, topSlackPx = 24, viewportEndOffset = 800),
+            )
+        }
+    }
+
+    @Test
+    fun tallBubbleStartingInTheLowerHalfIsNotRead() {
+        val visible =
+            listOf(
+                ListItemGeometry(index = 0, offset = 0, size = 300),
+                ListItemGeometry(index = 1, offset = 401, size = 2000),
+            )
+
+        assertEquals(
+            listOf(0),
+            readMessageIndices(visible, 0, headerItemCount = 0, messageCount = 2, topSlackPx = 24, viewportEndOffset = 800),
+        )
+    }
+
+    @Test
+    fun tallBubbleInACoveredViewportIsNotRead() {
+        // The reply card covers the whole viewport: nothing is on screen to fill.
+        val visible = listOf(ListItemGeometry(index = 0, offset = 0, size = 2000))
 
         assertEquals(
             emptyList(),
-            readMessageIndices(listOf(started), 0, headerItemCount = 0, messageCount = 2, topSlackPx = 24, viewportEndOffset = 800),
-        )
-        assertEquals(
-            listOf(0),
-            readMessageIndices(
-                listOf(scrolledThrough),
-                0,
-                headerItemCount = 0,
-                messageCount = 2,
-                topSlackPx = 24,
-                viewportEndOffset = 800,
-            ),
+            readMessageIndices(visible, 0, headerItemCount = 0, messageCount = 2, topSlackPx = 24, viewportEndOffset = 0),
         )
     }
 
@@ -83,27 +103,19 @@ class ScrollReadMarkingTest {
     }
 
     @Test
-    fun anchoredBubbleAtTheTopEdgeIsNotReadYet() {
-        // Opening on the first unread scrolls it flush to the top edge; a pixel
-        // of rounding must not count as having scrolled through it.
-        val visible = listOf(ListItemGeometry(index = 0, offset = -1, size = 2000))
-
-        assertEquals(
-            emptyList(),
-            readMessageIndices(visible, 0, headerItemCount = 0, messageCount = 2, topSlackPx = 24, viewportEndOffset = 800),
-        )
-    }
-
-    @Test
     fun headerRowDoesNotCountAsAReadMessage() {
-        // The load-older row (item 0) scrolled off; message 0 (item 1) is a tall
-        // bubble the reader has only started.
-        val visible = listOf(ListItemGeometry(index = 1, offset = 10, size = 3000))
+        // The load-older row (item 0) is on screen above message 0 (item 1), a
+        // tall bubble starting in the lower half of the viewport.
+        val visible =
+            listOf(
+                ListItemGeometry(index = 0, offset = 0, size = 500),
+                ListItemGeometry(index = 1, offset = 500, size = 3000),
+            )
 
         val read =
             readMessageIndices(
                 visible = visible,
-                firstVisibleIndex = 1,
+                firstVisibleIndex = 0,
                 headerItemCount = 1,
                 messageCount = 2,
                 topSlackPx = 24,
@@ -114,7 +126,7 @@ class ScrollReadMarkingTest {
     }
 
     @Test
-    fun nothingReadAtTheTopOfALongThread() {
+    fun onlyTheFirstMessageIsReadAtTheTopOfALongThread() {
         val visible =
             listOf(
                 ListItemGeometry(index = 0, offset = 0, size = 900),
@@ -122,7 +134,7 @@ class ScrollReadMarkingTest {
             )
 
         assertEquals(
-            emptyList(),
+            listOf(0),
             readMessageIndices(visible, 0, headerItemCount = 0, messageCount = 2, topSlackPx = 24, viewportEndOffset = 800),
         )
     }

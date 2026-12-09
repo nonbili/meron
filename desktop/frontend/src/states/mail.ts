@@ -18,6 +18,7 @@ import { decrementFolderUnread, isDraftFolder, updateCachedFolderUnread } from '
 import { mail$ } from './mailState'
 import { compose$ } from './composeState'
 import { beginQuickReplyDraftRead } from './quickReply'
+import { readStamp, withLocalReadChanges } from './localReadChanges'
 
 export function threadFromTab(tab: MessageTab, fallback: Message | null): Message {
   if (fallback?.thread_id === tab.threadId) return fallback
@@ -1071,6 +1072,7 @@ export async function loadThread(threadId: string) {
     mail$.messagesLoadingMore.set(data.loadingMore.peek())
   }
   const validateDraft = beginQuickReplyDraftRead(threadId)
+  const stamp = readStamp()
   try {
     const result = await invoke<{ messages: Message[]; next_cursor?: string }>('mail.threadRead', {
       thread_id: threadId,
@@ -1081,7 +1083,9 @@ export async function loadThread(threadId: string) {
       await validateDraft(result.messages)
       if (threadRequests.get(threadId) !== request) return
     }
-    const refreshed = result.messages.filter((message) => !message.body_missing)
+    // A read change made while this was on its way stays on screen.
+    const read = withLocalReadChanges(result.messages, stamp)
+    const refreshed = read.filter((message) => !message.body_missing)
     const current = data.messages.peek()
     // A refresh reads the newest page. Keep history already paged in, including
     // its cursor, so activating a tab never removes the reader's scroll anchor.
@@ -1110,7 +1114,7 @@ export async function loadThread(threadId: string) {
       mail$.messagesCursorThread.set(threadId)
       mail$.messagesLoadingMore.set(data.loadingMore.peek())
     }
-    reconcileThreadUnreadFromLoadedMessages(threadId, result.messages, result.next_cursor)
+    reconcileThreadUnreadFromLoadedMessages(threadId, read, result.next_cursor)
     if (threadWindowSession && !result.messages.length && ui$.selectedThread.peek() === threadId) {
       mail$.threads.set(mail$.threads.peek().filter((thread) => thread.thread_id !== threadId))
       ui$.selectedThread.set('')
@@ -1268,6 +1272,7 @@ export async function loadMoreMessages(threadId: string) {
   if (!cursor || data.loadingMore.peek() || ui$.selectedThread.peek() !== threadId) return
   data.loadingMore.set(true)
   mail$.messagesLoadingMore.set(true)
+  const stamp = readStamp()
   try {
     const result = await invoke<{ messages: Message[]; next_cursor?: string }>('mail.threadRead', {
       thread_id: threadId,
@@ -1277,7 +1282,8 @@ export async function loadMoreMessages(threadId: string) {
     if (data.peek() !== instance) return
     const existing = data.messages.peek()
     const seen = new Set(existing.map((m) => m.id))
-    const messages = [...result.messages.filter((m) => !seen.has(m.id) && !m.body_missing), ...existing]
+    const older = withLocalReadChanges(result.messages, stamp, { olderPage: true })
+    const messages = [...older.filter((m) => !seen.has(m.id) && !m.body_missing), ...existing]
     data.assign({ messages, cursor: result.next_cursor ?? '' })
     if (ui$.selectedThread.peek() === threadId) {
       mail$.messages.set(messages)

@@ -200,7 +200,9 @@ func (a *App) Startup(ctx context.Context) {
 		a.logf("core started")
 	}
 	_ = os.RemoveAll(filepath.Join(mediaDir(), "_eml"))
-	if !serverMode {
+	if serverMode {
+		go a.runReminders()
+	} else {
 		a.startDesktopIntegration(ctx)
 	}
 }
@@ -375,6 +377,20 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 		return a.systemCheck()
 	case "system.serverMode":
 		return serverMode, nil
+	case "notification.webSubscribe":
+		// A browser tab that may show notifications (notify_web.go).
+		if !serverMode {
+			return nil, fmt.Errorf("unknown command: %s", command)
+		}
+		latest, _ := payload["latest"].(bool)
+		webNotifications.subscribe(webClientOf(ctx), latest)
+		return map[string]any{"ok": true}, nil
+	case "notification.webUnsubscribe":
+		if !serverMode {
+			return nil, fmt.Errorf("unknown command: %s", command)
+		}
+		webNotifications.unsubscribe(webClientOf(ctx))
+		return map[string]any{"ok": true}, nil
 	case "system.appearance":
 		return a.systemAppearance()
 	case "system.pickImageFile":
@@ -491,7 +507,11 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 	case "account.addPassword":
 		return afterAccountAdded(a.accountAddPassword(payload))
 	case "account.autodiscover":
-		return a.autodiscover(payload)
+		// Server settings for an address; the core looks them up for every app.
+		if a.sidecar == nil || !a.sidecar.Started() {
+			return nil, a.engineUnavailable()
+		}
+		return a.sidecar.Call(command, payload)
 	case "account.probeCert":
 		return a.accountProbeCert(payload)
 	case "account.setCertPin":

@@ -358,6 +358,10 @@ pub(crate) fn mark_mobile_folder_all_read(data_dir: &str, params: &Value) -> Res
         let uids =
             store::get_unseen_uids(&conn, &account_id, &folder).map_err(|err| err.to_string())?;
         let updated = uids.len();
+        let noted_uids = uids.clone();
+        let _noted = engine
+            .local_flag_writes
+            .writing(&account_id, &folder, &noted_uids);
         if !uids.is_empty() {
             let creds = load_mobile_account_creds(&conn, &account_id)?;
             if account_needs_reconnect(&creds) {

@@ -126,8 +126,9 @@ internal fun manualUnreadIds(
 
 // Indices (into the message list) of the messages that count as read from where
 // the list sits: their top has passed above the viewport, so the reader scrolled
-// through them — the only way a message taller than the screen ever counts — or
-// their bottom came into view, so all of them has been on screen. A bubble
+// through them; their bottom came into view, so all of them has been on screen;
+// or they fill at least half of the viewport, so they are what the reader is
+// looking at — a message taller than the screen opened at its top. A bubble
 // merely peeking in from the bottom is the next message waiting its turn, not
 // one that was read. Mirrors isMessageRead on desktop.
 //
@@ -149,7 +150,12 @@ internal fun readMessageIndices(
         val geometry = visible.firstOrNull { it.index == itemIndex }
         val isRead =
             if (geometry != null) {
-                geometry.offset < -topSlackPx || geometry.offset + geometry.size <= viewportEndOffset
+                val end = geometry.offset + geometry.size
+                val shown = minOf(end, viewportEndOffset) - maxOf(geometry.offset, 0)
+                geometry.offset < -topSlackPx ||
+                    end <= viewportEndOffset ||
+                    // A viewport covered entirely (by the reply card) shows nothing to fill.
+                    (viewportEndOffset > 0 && shown * 2 >= viewportEndOffset)
             } else {
                 // Not in the visible window: above it means read, below it means
                 // the reader has not reached it yet.

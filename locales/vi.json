@@ -1721,6 +1721,8 @@
   "settings.macNotifications.open": "Mở Cài đặt hệ thống",
   "settings.macNotifications.title": "Thông báo",
   "settings.macNotifications.undetermined": "Chưa được cho phép",
+  "settings.webNotifications.denied": "Bị trình duyệt chặn",
+  "settings.webNotifications.hint": "Trình duyệt quyết định Meron có được hiển thị thông báo thư mới và lời nhắc hay không. Thay đổi trong cài đặt trình duyệt cho trang này.",
   "settings.language.label": "Ngôn ngữ",
   "settings.language.system": "Hệ thống",
   "settings.liveMailPush": "Đẩy thư trực tiếp",

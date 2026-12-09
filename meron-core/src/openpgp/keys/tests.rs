@@ -284,7 +284,7 @@ pub(crate) fn self_sig(
                 &public.details.users[0].id,
             )
             .unwrap(),
-        SignatureType::SubkeyRevocation => config
+        SignatureType::SubkeyRevocation | SignatureType::SubkeyBinding => config
             .sign_subkey_binding(
                 &key.primary_key,
                 &public.primary_key,
@@ -872,4 +872,128 @@ fn the_signer_is_the_primary_or_else_a_valid_signing_subkey() {
     none.secret_subkeys.remove(0);
     assert!(signer(&none, None).is_none());
     assert!(self_test(&none).is_err());
+}
+
+/// An older-style key: an RSA primary flagged to certify, sign and encrypt,
+/// with one encryption subkey, as GnuPG and PGP made them years ago. Made
+/// in the past, so a subkey expiry set by [`expire_first_subkey`] has passed.
+pub(crate) fn key_with_encrypting_primary(addr: &str) -> SignedSecretKey {
+    use pgp::composed::SubkeyParamsBuilder;
+    let made = pgp::types::Timestamp::from_secs(now() - 2000);
+    SecretKeyParamsBuilder::default()
+        .key_type(KeyType::Rsa(2048))
+        .created_at(made)
+        .can_certify(true)
+        .can_sign(true)
+        .can_encrypt(EncryptionCaps::All)
+        .primary_user_id(format!("<{addr}>"))
+        .passphrase(None)
+        .subkey(
+            SubkeyParamsBuilder::default()
+                .key_type(KeyType::ECDH(ECCCurve::Curve25519Legacy))
+                .can_encrypt(EncryptionCaps::All)
+                .created_at(made)
+                .passphrase(None)
+                .build()
+                .unwrap(),
+        )
+        .build()
+        .unwrap()
+        .generate(rand::thread_rng())
+        .unwrap()
+}
+
+/// Replaces the first subkey's binding with one still flagged to encrypt but
+/// expiring `secs` after the subkey was made.
+pub(crate) fn expire_first_subkey(key: &SignedSecretKey, public: &mut SignedPublicKey, secs: u32) {
+    use pgp::packet::{KeyFlags, SignatureType, SubpacketData};
+    let created = public.public_subkeys[0].key.created_at().as_secs();
+    let mut flags = KeyFlags::default();
+    flags.set_encrypt_comms(true);
+    flags.set_encrypt_storage(true);
+    public.public_subkeys[0].signatures = vec![self_sig(
+        key,
+        SignatureType::SubkeyBinding,
+        created + 5,
+        vec![
+            SubpacketData::KeyFlags(flags),
+            SubpacketData::KeyExpirationTime(pgp::types::Duration::from_secs(secs)),
+        ],
+    )];
+}
+
+// The subkey is preferred whenever one is valid, even if the primary may
+// encrypt too: the fallback changes nothing for keys Meron accepts today.
+#[test]
+fn a_valid_encryption_subkey_is_preferred_to_an_encrypting_primary() {
+    let key = key_with_encrypting_primary("old@example.org");
+    let public = key.to_public_key();
+    assert!(primary_can_encrypt(&public));
+    assert!(matches!(
+        encryption_key(&public, now()),
+        Some(EncryptTo::Sub(_))
+    ));
+    let info = info(&public, false, now());
+    assert!(info.can_encrypt);
+    assert!(!info.encrypts_with_primary);
+}
+
+// Once the only encryption subkey has expired, a primary that its own
+// self-signature flags for encryption is used, as GnuPG, RNP and OpenPGP.js do.
+#[test]
+fn an_encrypting_primary_is_used_when_the_only_subkey_has_expired() {
+    let key = key_with_encrypting_primary("old@example.org");
+    let mut public = key.to_public_key();
+    expire_first_subkey(&key, &mut public, 10);
+    let later = public.public_subkeys[0].key.created_at().as_secs() + 100;
+    assert!(encryption_subkey(&public, later).is_none());
+    assert!(matches!(
+        encryption_key(&public, later),
+        Some(EncryptTo::Primary(_))
+    ));
+    assert_eq!(check(&public, later), None);
+    let info = info(&public, false, later);
+    assert!(info.can_encrypt);
+    assert!(info.encrypts_with_primary);
+}
+
+// A primary not flagged to encrypt (Meron's own Ed25519 keys) never stands
+// in for a missing subkey.
+#[test]
+fn a_primary_not_flagged_to_encrypt_is_never_used() {
+    let key = generate(&["new@example.org".into()]).unwrap();
+    let mut public = key.to_public_key();
+    public.public_subkeys.clear();
+    assert!(!primary_can_encrypt(&public));
+    assert!(encryption_key(&public, now()).is_none());
+    assert_eq!(check(&public, now()), Some(Unusable::NoEncryptionKey));
+    assert!(!info(&public, false, now()).encrypts_with_primary);
+}
+
+// An expired primary is never encrypted to, flags or not: the fallback must
+// not revive a key its owner retired.
+#[test]
+fn an_expired_encrypting_primary_is_not_used() {
+    use pgp::packet::{KeyFlags, SignatureType, SubpacketData};
+    let key = key_with_encrypting_primary("old@example.org");
+    let mut public = key.to_public_key();
+    expire_first_subkey(&key, &mut public, 10);
+    let created = public.primary_key.created_at().as_secs();
+    let mut flags = KeyFlags::default();
+    flags.set_certify(true);
+    flags.set_sign(true);
+    flags.set_encrypt_comms(true);
+    flags.set_encrypt_storage(true);
+    public.details.users[0].signatures = vec![self_sig(
+        &key,
+        SignatureType::CertPositive,
+        created + 5,
+        vec![
+            SubpacketData::KeyFlags(flags),
+            SubpacketData::KeyExpirationTime(pgp::types::Duration::from_secs(20)),
+        ],
+    )];
+    let later = created + 100;
+    assert!(encryption_key(&public, later).is_none());
+    assert!(check(&public, later).is_some());
 }

@@ -15,6 +15,9 @@ struct DiscoveredMailSettings {
     username: String,
     provider_name: String,
     source: String,
+    /// Both servers use STARTTLS on ports the client would otherwise take for
+    /// implicit TLS (Proton Mail Bridge's 1143 and 1025).
+    starttls: bool,
 }
 
 #[derive(Default)]
@@ -92,7 +95,10 @@ pub(crate) fn remove_mobile_account(data_dir: &str, params: &Value) -> Result<Va
     Ok(result)
 }
 
-pub(crate) fn autodiscover_mobile_account(params: &Value) -> Result<Value, String> {
+/// Server settings for an email address: a provider Meron knows, else the
+/// provider's or Thunderbird's autoconfig, else DNS SRV records, else a guess.
+/// Blocks on the network.
+pub fn autodiscover_account(params: &Value) -> Result<Value, String> {
     let email = req_str(params, "email")?.trim().to_string();
     let Some((_, domain)) = email.rsplit_once('@') else {
         return Err("invalid email".to_string());
@@ -102,9 +108,9 @@ pub(crate) fn autodiscover_mobile_account(params: &Value) -> Result<Value, Strin
         return Err("invalid email".to_string());
     }
 
-    let discovered = mobile_provider_mail_settings(&email, &domain)
-        .or_else(|| discover_mobile_autoconfig(&email, &domain))
-        .or_else(|| discover_mobile_srv(&email, &domain))
+    let discovered = provider_mail_settings(&email, &domain)
+        .or_else(|| discover_autoconfig(&email, &domain))
+        .or_else(|| discover_srv(&email, &domain))
         .unwrap_or_else(|| DiscoveredMailSettings {
             imap_host: format!("imap.{domain}"),
             imap_port: 993,
@@ -125,15 +131,19 @@ pub(crate) fn autodiscover_mobile_account(params: &Value) -> Result<Value, Strin
     if !discovered.provider_name.is_empty() {
         result["provider_name"] = json!(discovered.provider_name);
     }
+    if discovered.starttls {
+        result["imap_security"] = json!("starttls");
+        result["smtp_security"] = json!("starttls");
+    }
     if let Some((provider, url)) =
-        mobile_app_password_hint(&domain, result["imap_host"].as_str().unwrap_or_default())
+        app_password_hint(&domain, result["imap_host"].as_str().unwrap_or_default())
     {
         result["app_password_hint"] = json!({ "provider": provider, "url": url });
     }
     Ok(result)
 }
 
-fn mobile_provider_mail_settings(email: &str, domain: &str) -> Option<DiscoveredMailSettings> {
+fn provider_mail_settings(email: &str, domain: &str) -> Option<DiscoveredMailSettings> {
     let settings = match domain {
         "gmail.com" | "googlemail.com" => ("Gmail", "imap.gmail.com", 993, "smtp.gmail.com", 465),
         "outlook.com" | "hotmail.com" | "live.com" | "msn.com" => (
@@ -174,10 +184,11 @@ fn mobile_provider_mail_settings(email: &str, domain: &str) -> Option<Discovered
         smtp_port: settings.4,
         username: email.to_string(),
         source: "known".to_string(),
+        starttls: settings.0 == "Proton Mail Bridge",
     })
 }
 
-fn discover_mobile_autoconfig(email: &str, domain: &str) -> Option<DiscoveredMailSettings> {
+fn discover_autoconfig(email: &str, domain: &str) -> Option<DiscoveredMailSettings> {
     let encoded_email: String = form_urlencoded::byte_serialize(email.as_bytes()).collect();
     let urls = [
         (
@@ -198,10 +209,10 @@ fn discover_mobile_autoconfig(email: &str, domain: &str) -> Option<DiscoveredMai
         ),
     ];
     for (url, source) in urls {
-        let Some(xml) = fetch_mobile_autoconfig(&url) else {
+        let Some(xml) = fetch_autoconfig(&url) else {
             continue;
         };
-        let Some(mut settings) = parse_mobile_autoconfig(&xml, email) else {
+        let Some(mut settings) = parse_autoconfig(&xml, email) else {
             continue;
         };
         settings.source = source.to_string();
@@ -210,7 +221,7 @@ fn discover_mobile_autoconfig(email: &str, domain: &str) -> Option<DiscoveredMai
     None
 }
 
-fn fetch_mobile_autoconfig(url: &str) -> Option<String> {
+fn fetch_autoconfig(url: &str) -> Option<String> {
     let mut resp = crate::proxy::agent()
         .ok()?
         .get(url)
@@ -231,7 +242,7 @@ fn fetch_mobile_autoconfig(url: &str) -> Option<String> {
         .ok()
 }
 
-fn parse_mobile_autoconfig(xml: &str, email: &str) -> Option<DiscoveredMailSettings> {
+fn parse_autoconfig(xml: &str, email: &str) -> Option<DiscoveredMailSettings> {
     let mut reader = Reader::from_str(xml);
     let mut buf = Vec::new();
     let mut path: Vec<String> = Vec::new();
@@ -245,10 +256,14 @@ fn parse_mobile_autoconfig(xml: &str, email: &str) -> Option<DiscoveredMailSetti
 
     loop {
         match reader.read_event_into(&mut buf) {
+            // A truncated document is not a config: try the next source.
+            Ok(Event::Eof) if !path.is_empty() => return None,
             Ok(Event::Eof) => break,
             Ok(Event::Start(e)) => {
                 let name = e.name().as_ref().to_string();
-                if name == "incomingServer" || name == "outgoingServer" {
+                if (name == "incomingServer" || name == "outgoingServer")
+                    && path == ["clientConfig", "emailProvider"]
+                {
                     let mut server = AutoconfigServer::default();
                     for attr in e.attributes().flatten() {
                         if attr.key.as_ref() == "type" {
@@ -264,12 +279,16 @@ fn parse_mobile_autoconfig(xml: &str, email: &str) -> Option<DiscoveredMailSetti
                 text.clear();
             }
             Ok(Event::Text(e)) => text.push_str(&e.into_inner()),
+            Ok(Event::CData(e)) => text.push_str(&e.into_inner()),
             Ok(Event::GeneralRef(r)) => text.push_str(&crate::xml_ref::resolve(&r).ok()?),
             Ok(Event::End(e)) => {
                 let value = std::mem::take(&mut text).trim().to_string();
-                if !value.is_empty() {
+                // Only direct children count: clientConfig/emailProvider/
+                // displayName, and clientConfig/emailProvider/<server>/<field>.
+                let depth = path.len();
+                if !value.is_empty() && (depth == 3 || (depth == 4 && current.is_some())) {
                     match path.last().map(String::as_str) {
-                        Some("displayName") if current.is_none() => display_name = value,
+                        Some("displayName") if depth == 3 => display_name = value,
                         Some("hostname") => {
                             if let Some(server) = current.as_mut() {
                                 server.hostname = value;
@@ -277,7 +296,8 @@ fn parse_mobile_autoconfig(xml: &str, email: &str) -> Option<DiscoveredMailSetti
                         }
                         Some("port") => {
                             if let Some(server) = current.as_mut() {
-                                server.port = value.parse::<u16>().unwrap_or(0);
+                                // A bad port is a bad config: try the next source.
+                                server.port = value.parse::<u16>().ok()?;
                             }
                         }
                         Some("socketType") => {
@@ -293,14 +313,11 @@ fn parse_mobile_autoconfig(xml: &str, email: &str) -> Option<DiscoveredMailSetti
                         _ => {}
                     }
                 }
-                let name = e.name();
-                if name.as_ref() == "incomingServer" {
-                    if let Some(server) = current.take() {
-                        incoming.push(server);
-                    }
-                } else if name.as_ref() == "outgoingServer" {
-                    if let Some(server) = current.take() {
-                        outgoing.push(server);
+                if depth == 3 {
+                    match e.name().as_ref() {
+                        "incomingServer" => incoming.extend(current.take()),
+                        "outgoingServer" => outgoing.extend(current.take()),
+                        _ => {}
                     }
                 }
                 path.pop();
@@ -319,26 +336,26 @@ fn parse_mobile_autoconfig(xml: &str, email: &str) -> Option<DiscoveredMailSetti
     })?;
     Some(DiscoveredMailSettings {
         imap_host: imap.hostname,
-        imap_port: port_for_mobile_autoconfig(imap.port, &imap.socket_type, true),
+        imap_port: port_for_autoconfig(imap.port, &imap.socket_type, true),
         smtp_host: smtp.hostname,
-        smtp_port: port_for_mobile_autoconfig(smtp.port, &smtp.socket_type, false),
-        username: expand_mobile_autoconfig_username(&imap.username, email)
+        smtp_port: port_for_autoconfig(smtp.port, &smtp.socket_type, false),
+        username: expand_autoconfig_username(&imap.username, email)
             .unwrap_or_else(|| email.to_string()),
         provider_name: display_name,
-        source: String::new(),
+        ..Default::default()
     })
 }
 
-fn discover_mobile_srv(email: &str, domain: &str) -> Option<DiscoveredMailSettings> {
+fn discover_srv(email: &str, domain: &str) -> Option<DiscoveredMailSettings> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_io()
         .enable_time()
         .build()
         .ok()?;
-    let (imap_host, imap_port) = lookup_mobile_srv(&runtime, "imaps", domain)
-        .or_else(|| lookup_mobile_srv(&runtime, "imap", domain))?;
-    let (smtp_host, smtp_port) = lookup_mobile_srv(&runtime, "submissions", domain)
-        .or_else(|| lookup_mobile_srv(&runtime, "submission", domain))?;
+    let (imap_host, imap_port) =
+        lookup_srv(&runtime, "imaps", domain).or_else(|| lookup_srv(&runtime, "imap", domain))?;
+    let (smtp_host, smtp_port) = lookup_srv(&runtime, "submissions", domain)
+        .or_else(|| lookup_srv(&runtime, "submission", domain))?;
     Some(DiscoveredMailSettings {
         imap_host,
         imap_port,
@@ -350,7 +367,7 @@ fn discover_mobile_srv(email: &str, domain: &str) -> Option<DiscoveredMailSettin
     })
 }
 
-fn lookup_mobile_srv(
+fn lookup_srv(
     runtime: &tokio::runtime::Runtime,
     service: &str,
     domain: &str,
@@ -384,7 +401,7 @@ fn lookup_mobile_srv(
     })
 }
 
-fn port_for_mobile_autoconfig(port: u16, socket_type: &str, imap: bool) -> u16 {
+fn port_for_autoconfig(port: u16, socket_type: &str, imap: bool) -> u16 {
     if port != 0 {
         return port;
     }
@@ -413,7 +430,7 @@ fn port_for_mobile_autoconfig(port: u16, socket_type: &str, imap: bool) -> u16 {
     }
 }
 
-fn expand_mobile_autoconfig_username(template: &str, email: &str) -> Option<String> {
+fn expand_autoconfig_username(template: &str, email: &str) -> Option<String> {
     if template.is_empty() {
         return None;
     }
@@ -428,17 +445,22 @@ fn expand_mobile_autoconfig_username(template: &str, email: &str) -> Option<Stri
     )
 }
 
-pub(crate) fn mobile_app_password_hint(
+pub(crate) fn app_password_hint(
     domain: &str,
     imap_host: &str,
 ) -> Option<(&'static str, &'static str)> {
-    let host = imap_host.to_ascii_lowercase();
+    // An absolute name (imap.mail.me.com.) is the same host.
+    let host = imap_host.trim_end_matches('.').to_ascii_lowercase();
     let contains = |needle: &str| host.contains(needle) || domain.contains(needle);
-    if contains("mail.me.com")
-        || contains("icloud.com")
-        || contains("me.com")
-        || contains("mac.com")
-    {
+    // Match whole domains, so acme.com or home.com isn't taken for me.com.
+    let within = |name: &str, suffix: &str| {
+        name == suffix
+            || name
+                .strip_suffix(suffix)
+                .is_some_and(|rest| rest.ends_with('.'))
+    };
+    let on = |suffix: &str| within(&host, suffix) || within(domain, suffix);
+    if on("icloud.com") || on("me.com") || on("mac.com") {
         Some(("iCloud", "https://account.apple.com/account/manage"))
     } else if contains("fastmail") {
         Some((
@@ -450,7 +472,7 @@ pub(crate) fn mobile_app_password_hint(
             "Yahoo",
             "https://login.yahoo.com/account/security/app-passwords",
         ))
-    } else if contains("aol.com") {
+    } else if on("aol.com") {
         Some((
             "AOL",
             "https://login.aol.com/account/security/app-passwords",
@@ -473,7 +495,33 @@ mod tests {
     use super::*;
 
     #[test]
-    fn mobile_autoconfig_parser_expands_username_and_socket_defaults() {
+    fn app_password_hints_recognize_known_providers() {
+        for (host, domain, provider) in [
+            ("mail.me.com", "example.com", "iCloud"),
+            ("imap.example.com", "icloud.com", "iCloud"),
+            ("imap.fastmail.com", "example.com", "Fastmail"),
+            ("imap.mail.yahoo.com", "example.com", "Yahoo"),
+            ("imap.example.com", "ymail.com", "Yahoo"),
+            ("imap.mail.me.com.", "example.com", "iCloud"),
+            ("imap.aol.com", "example.com", "AOL"),
+        ] {
+            let (found, url) = app_password_hint(domain, host).unwrap();
+            assert_eq!(found, provider, "{host} / {domain}");
+            assert!(url.starts_with("https://"));
+        }
+        assert_eq!(app_password_hint("example.com", "imap.example.com"), None);
+        for (host, domain) in [
+            ("imap.acme.com", "acme.com"),
+            ("imap.home.com", "home.com"),
+            ("imap.tarmac.com", "tarmac.com"),
+            ("imap.paol.com", "paol.com"),
+        ] {
+            assert_eq!(app_password_hint(domain, host), None, "{host} / {domain}");
+        }
+    }
+
+    #[test]
+    fn autoconfig_parser_expands_username_and_socket_defaults() {
         let xml = r#"<?xml version="1.0"?>
 <clientConfig version="1.1">
   <emailProvider id="example.com">
@@ -491,7 +539,7 @@ mod tests {
   </emailProvider>
 </clientConfig>"#;
 
-        let settings = parse_mobile_autoconfig(xml, "alice@example.com").unwrap();
+        let settings = parse_autoconfig(xml, "alice@example.com").unwrap();
         assert_eq!(settings.provider_name, "Example Mail");
         assert_eq!(settings.imap_host, "mail.example.com");
         assert_eq!(settings.imap_port, 143);
@@ -501,22 +549,82 @@ mod tests {
     }
 
     #[test]
-    fn mobile_autoconfig_parser_resolves_entities() {
+    fn autoconfig_parser_resolves_entities() {
         let xml = r#"<clientConfig><emailProvider>
 <displayName>Fish &amp; Chips &#x2709;</displayName>
 <incomingServer type="imap"><hostname>imap.example.com</hostname><port>99&#51;</port><socketType>SSL</socketType><username>a&amp;b</username></incomingServer>
 <outgoingServer type="smtp"><hostname>smtp.example.com</hostname><socketType>SSL</socketType></outgoingServer>
 </emailProvider></clientConfig>"#;
-        let settings = parse_mobile_autoconfig(xml, "alice@example.com").unwrap();
+        let settings = parse_autoconfig(xml, "alice@example.com").unwrap();
         assert_eq!(settings.provider_name, "Fish & Chips \u{2709}");
         assert_eq!(settings.imap_port, 993);
         assert_eq!(settings.username, "a&b");
     }
 
     #[test]
-    fn mobile_autoconfig_parser_requires_imap_and_smtp() {
+    fn autoconfig_parser_reads_cdata() {
+        let xml = r#"<clientConfig><emailProvider>
+<incomingServer type="imap"><hostname><![CDATA[imap.example.com]]></hostname><socketType>SSL</socketType><username><![CDATA[a&b]]></username></incomingServer>
+<outgoingServer type="smtp"><hostname><![CDATA[smtp.example.com]]></hostname><socketType>SSL</socketType></outgoingServer>
+</emailProvider></clientConfig>"#;
+        let settings = parse_autoconfig(xml, "alice@example.com").unwrap();
+        assert_eq!(settings.imap_host, "imap.example.com");
+        assert_eq!(settings.smtp_host, "smtp.example.com");
+        assert_eq!(settings.username, "a&b");
+    }
+
+    #[test]
+    fn autoconfig_parser_rejects_truncated_or_misplaced_servers() {
+        let servers = r#"<incomingServer type="imap"><hostname>imap.example.com</hostname></incomingServer><outgoingServer type="smtp"><hostname>smtp.example.com</hostname></outgoingServer>"#;
+        let truncated = format!("<clientConfig><emailProvider>{servers}");
+        assert!(parse_autoconfig(&truncated, "alice@example.com").is_none());
+        let misplaced = format!("<clientConfig>{servers}</clientConfig>");
+        assert!(parse_autoconfig(&misplaced, "alice@example.com").is_none());
+        let other_root = format!("<html><emailProvider>{servers}</emailProvider></html>");
+        assert!(parse_autoconfig(&other_root, "alice@example.com").is_none());
+    }
+
+    #[test]
+    fn autoconfig_parser_ignores_nested_fields_and_rejects_bad_ports() {
+        let nested = r#"<clientConfig><emailProvider>
+<incomingServer type="imap"><hostname>imap.example.com</hostname><x-vendor><hostname>evil.example.net</hostname></x-vendor></incomingServer>
+<outgoingServer type="smtp"><hostname>smtp.example.com</hostname></outgoingServer>
+</emailProvider></clientConfig>"#;
+        let settings = parse_autoconfig(nested, "alice@example.com").unwrap();
+        assert_eq!(settings.imap_host, "imap.example.com");
+
+        let bad_port = r#"<clientConfig><emailProvider>
+<incomingServer type="imap"><hostname>imap.example.com</hostname><port>143x</port></incomingServer>
+<outgoingServer type="smtp"><hostname>smtp.example.com</hostname></outgoingServer>
+</emailProvider></clientConfig>"#;
+        assert!(parse_autoconfig(bad_port, "alice@example.com").is_none());
+    }
+
+    #[test]
+    fn autoconfig_parser_treats_zero_port_as_unset() {
+        let xml = r#"<clientConfig><emailProvider>
+<incomingServer type="imap"><hostname>imap.example.com</hostname><port>0</port><socketType>SSL</socketType></incomingServer>
+<outgoingServer type="smtp"><hostname>smtp.example.com</hostname><port>0</port><socketType>STARTTLS</socketType></outgoingServer>
+</emailProvider></clientConfig>"#;
+        let settings = parse_autoconfig(xml, "alice@example.com").unwrap();
+        assert_eq!(settings.imap_port, 993);
+        assert_eq!(settings.smtp_port, 587);
+    }
+
+    #[test]
+    fn autodiscover_reports_starttls_only_for_proton_bridge() {
+        let bridge = autodiscover_account(&json!({ "email": "alice@proton.me" })).unwrap();
+        assert_eq!(bridge["imap_security"], "starttls");
+        assert_eq!(bridge["smtp_security"], "starttls");
+        let gmail = autodiscover_account(&json!({ "email": "alice@gmail.com" })).unwrap();
+        assert!(gmail.get("imap_security").is_none());
+        assert!(gmail.get("smtp_security").is_none());
+    }
+
+    #[test]
+    fn autoconfig_parser_requires_imap_and_smtp() {
         let xml = r#"<clientConfig><emailProvider><incomingServer type="imap"><hostname>imap.example.com</hostname></incomingServer></emailProvider></clientConfig>"#;
-        assert!(parse_mobile_autoconfig(xml, "alice@example.com").is_none());
+        assert!(parse_autoconfig(xml, "alice@example.com").is_none());
     }
 }
 

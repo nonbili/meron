@@ -351,8 +351,19 @@ describe('isMessageRead', () => {
     expect(isMessageRead({ top: 795, bottom: 1600 }, container)).toBe(false)
   })
 
-  it('does not count a long message the reader has only started', () => {
-    expect(isMessageRead({ top: 24, bottom: 3000 }, container)).toBe(false)
+  it('counts a long message filling the view from its top', () => {
+    // Opened at its top, its end is far below: it is what the reader is
+    // looking at, so the mark-as-read delay runs without scrolling to its end.
+    expect(isMessageRead({ top: 24, bottom: 3000 }, container)).toBe(true)
+    expect(isMessageRead({ top: 400, bottom: 3000 }, container)).toBe(true)
+  })
+
+  it('does not count a long message starting in the lower half of the view', () => {
+    expect(isMessageRead({ top: 401, bottom: 3000 }, container)).toBe(false)
+  })
+
+  it('does not count a long message in a view the composer covers entirely', () => {
+    expect(isMessageRead({ top: 0, bottom: 3000 }, { top: 0, bottom: 0 })).toBe(false)
   })
 
   it('counts a message that scrolled fully above the viewport', () => {

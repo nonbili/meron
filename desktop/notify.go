@@ -450,7 +450,7 @@ func (a *App) notifyNewMail(detail any) {
 	// Off the sidecar read loop: the platform notify call can block briefly and
 	// must not stall event processing.
 	go func() {
-		if handle := a.deliverNotification(n); handle != "" && len(n.storeMessages) > 0 {
+		if handle := a.showNotification(n); handle != "" && len(n.storeMessages) > 0 {
 			trackNotification(trackedNotification{handle: handle, account: account, messages: n.storeMessages})
 			// The mail may have been read while delivery was under way, after
 			// the event's own reconcile found nothing yet to compare.
@@ -561,7 +561,7 @@ func (a *App) reconcileNotifications() {
 		return
 	}
 	for _, handle := range staleNotifications(tracked, stillUnreadRows(result)) {
-		a.withdrawNotification(handle)
+		a.hideNotification(handle)
 		forgetNotification(handle)
 	}
 }

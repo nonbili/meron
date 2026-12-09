@@ -191,6 +191,8 @@ export type KeyInfo = {
   algorithm: string
   has_secret: boolean
   can_encrypt: boolean
+  /** No encryption subkey is valid; mail is encrypted to the primary key (an old key). */
+  encrypts_with_primary?: boolean
   supports_seipd_v2: boolean
   unusable?: 'revoked' | 'expired' | 'invalid_bindings' | 'no_encryption_key' | 'secret_on_card' | null
 }

@@ -259,7 +259,7 @@ internal fun CalendarEventEditor(
             }
         PickerRow(
             icon = Icons.Filled.Event,
-            iconTint = picked?.let { calendarColor(it.id, it.color) },
+            iconTint = picked?.let { calendarColor(it.color) },
             value = calendarOptions.firstOrNull { it.first == calendar }?.second ?: tr("calendar.onThisDevice"),
             options = if (readOnly) emptyList() else calendarOptions,
             optionLabel = { it.second },

@@ -1721,6 +1721,8 @@
   "settings.macNotifications.open": "Abrir Ajustes del Sistema",
   "settings.macNotifications.title": "Notificaciones",
   "settings.macNotifications.undetermined": "Aún no permitidas",
+  "settings.webNotifications.denied": "Bloqueadas por el navegador",
+  "settings.webNotifications.hint": "Tu navegador decide si Meron puede mostrar notificaciones de correo nuevo y recordatorios. Cámbialo en los ajustes del navegador para este sitio.",
   "settings.language.label": "Idioma",
   "settings.language.system": "Sistema",
   "settings.liveMailPush": "Push de correo en vivo",

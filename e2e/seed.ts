@@ -1,0 +1,94 @@
+// Everything in the mailbox when the app first syncs. A test finds its own
+// thread by subject, so each one owns a subject nobody else uses. Message-IDs
+// are fixed, so a test can add a reply to a seeded thread.
+import { ALICE, message, paragraphs, tallNewsletter } from './support/messages'
+
+export const SUBJECTS = {
+  tallNewsletterFull: 'Tall newsletter read in full messages',
+  tallNewsletterCapped: 'Tall newsletter read in capped bubbles',
+  firstUnread: 'Trip planning for the spring',
+  heldUnread: 'Quarterly figures for review',
+  newMail: 'Garden project updates',
+  remoteContent: 'Photos from the workshop',
+  quickReply: 'Lunch on Friday?',
+}
+
+/** The garden thread, oldest first: a test replies to it while it is open. */
+export const NEW_MAIL_THREAD = Array.from({ length: 6 }, (_, index) => `<garden-${index + 1}@mail.test>`)
+
+export interface SeedMessage {
+  user: string
+  mailbox: string
+  raw: string
+  flags?: string[]
+}
+
+const READ = ['\\Seen']
+
+function hoursAgo(hours: number) {
+  return new Date(Date.now() - hours * 3600_000)
+}
+
+export function buildSeed({ imageBase }: { imageBase: string }): SeedMessage[] {
+  const inbox = (raw: string, flags?: string[]) => ({ user: ALICE, mailbox: 'INBOX', raw, flags })
+  const trip = ['<trip-1@mail.test>', '<trip-2@mail.test>', '<trip-3@mail.test>']
+  return [
+    inbox(tallNewsletter(SUBJECTS.tallNewsletterFull)),
+    inbox(tallNewsletter(SUBJECTS.tallNewsletterCapped)),
+
+    // Read, then a tall unread message, then a short unread one below it.
+    inbox(
+      message({ subject: SUBJECTS.firstUnread, messageId: trip[0], date: hoursAgo(30), text: 'Where shall we go?' }),
+      READ,
+    ),
+    inbox(
+      message({
+        subject: `Re: ${SUBJECTS.firstUnread}`,
+        messageId: trip[1],
+        replyTo: trip.slice(0, 1),
+        date: hoursAgo(29),
+        text: paragraphs('A long list of places', 60),
+      }),
+    ),
+    inbox(
+      message({
+        subject: `Re: ${SUBJECTS.firstUnread}`,
+        messageId: trip[2],
+        replyTo: trip.slice(0, 2),
+        date: hoursAgo(28),
+        text: 'Also, the trains run late on Sundays.',
+      }),
+    ),
+
+    inbox(message({ subject: SUBJECTS.heldUnread, date: hoursAgo(27), text: 'The figures are attached in spirit.' })),
+
+    // Several screens of read mail, for a reply to arrive while the reader
+    // is partway up.
+    ...NEW_MAIL_THREAD.map((messageId, index) =>
+      inbox(
+        message({
+          subject: index === 0 ? SUBJECTS.newMail : `Re: ${SUBJECTS.newMail}`,
+          messageId,
+          replyTo: NEW_MAIL_THREAD.slice(0, index),
+          date: hoursAgo(26 - index * 0.1),
+          text: paragraphs(`Garden note ${index + 1}`, 12),
+        }),
+        READ,
+      ),
+    ),
+
+    // Pictures without a size: showing them changes the message's height.
+    inbox(
+      message({
+        subject: SUBJECTS.remoteContent,
+        date: hoursAgo(25),
+        html: `<html><body>${Array.from(
+          { length: 4 },
+          (_, index) => `<p>Photo ${index + 1} from the workshop.</p><img src="${imageBase}/560x${200 + index * 20}.png" alt="Photo ${index + 1}">`,
+        ).join('\n')}</body></html>`,
+      }),
+    ),
+
+    inbox(message({ subject: SUBJECTS.quickReply, date: hoursAgo(24), text: 'Shall we try the new place by the river?' })),
+  ]
+}

@@ -1721,6 +1721,8 @@
   "settings.macNotifications.open": "Sistem Ayarları'nı aç",
   "settings.macNotifications.title": "Bildirimler",
   "settings.macNotifications.undetermined": "Henüz izin verilmedi",
+  "settings.webNotifications.denied": "Tarayıcı tarafından engellendi",
+  "settings.webNotifications.hint": "Meron'un yeni posta ve hatırlatıcı bildirimleri gösterip gösteremeyeceğine tarayıcınız karar verir. Tarayıcının bu site ayarlarından değiştirin.",
   "settings.language.label": "Dil",
   "settings.language.system": "Sistem",
   "settings.liveMailPush": "Canlı e-posta anında iletimi",

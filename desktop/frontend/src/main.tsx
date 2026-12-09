@@ -21,6 +21,8 @@ void isServedToWebBrowser().then(async (web) => {
   if (!web) return
   ;(await import('./lib/webTransfer')).installWebTransfer()
   ;(await import('./lib/webSignIn')).installWebSignIn()
+  const { openThreadTabById } = await import('./states/messageTabs')
+  ;(await import('./lib/webNotifications')).installWebNotifications((threadId) => void openThreadTabById(threadId))
 })
 
 document.documentElement.classList.toggle('native-scrollbars', usesNativeScrollbars(navigator.userAgent))

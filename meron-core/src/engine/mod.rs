@@ -12,6 +12,7 @@ use crate::{imap, secrets, store};
 
 mod append;
 mod background_sync;
+mod flag_writes;
 mod folders;
 mod prefetch;
 #[cfg(test)]
@@ -191,6 +192,9 @@ pub struct Engine {
     /// CalDAV accounts with a sync in flight, so overlapping triggers (a
     /// timer, an edit, a manual refresh) run one at a time.
     pub dav_syncing: std::sync::Mutex<HashSet<String>>,
+    /// Flag changes made here, so a sync that read the server before one of
+    /// them landed keeps it (see [`flag_writes`]).
+    pub local_flag_writes: flag_writes::LocalFlagWrites,
     pub(crate) carddav_operation: std::sync::Mutex<()>,
     pub(crate) carddav_secrets: std::sync::Mutex<HashMap<String, secrets::Secrets>>,
     pub(crate) google_tasks_operation: std::sync::Mutex<()>,
@@ -527,6 +531,7 @@ impl Engine {
             host: Arc::from(host),
             dav_credentials: std::sync::Mutex::new(HashMap::new()),
             dav_syncing: std::sync::Mutex::new(HashSet::new()),
+            local_flag_writes: Default::default(),
             carddav_operation: std::sync::Mutex::new(()),
             carddav_secrets: std::sync::Mutex::new(HashMap::new()),
             google_grants: std::sync::Mutex::new(HashMap::new()),
@@ -1272,6 +1277,7 @@ impl Engine {
             if uids.is_empty() {
                 continue;
             }
+            let _noted = self.local_flag_writes.writing(account, folder, uids);
             self.with_flag_write_session(
                 account,
                 |session| {

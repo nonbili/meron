@@ -223,6 +223,20 @@ export function useConversationScroll(
     [pinMessage],
   )
 
+  /** Keeps one message where it sits on screen until the reader scrolls: for
+   *  a change the reader makes to that message, like showing its remote
+   *  pictures. Otherwise a thread that fit the view counts as parked at its
+   *  end, and the message growing carries the reader off to its bottom. */
+  const holdMessage = useCallback(
+    (messageId: string) => {
+      const container = scrollRef.current
+      const element = container?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(messageId)}"]`)
+      if (!container || !element) return
+      pinMessage(messageId, container.scrollTop - (element.offsetTop - container.offsetTop), true)
+    },
+    [pinMessage],
+  )
+
   /** Brings a message's header to the top of the viewport, pinned so a body
    *  still growing from its placeholder height doesn't push it back out of
    *  view. Used when the reader expands a collapsed message: expanding in place
@@ -580,6 +594,7 @@ export function useConversationScroll(
       setScrollTop,
       scrollMessageToTop,
       holdTopMessage,
+      holdMessage,
       releasePinForUserScroll,
     }),
     [
@@ -588,6 +603,7 @@ export function useConversationScroll(
       setScrollTop,
       scrollMessageToTop,
       holdTopMessage,
+      holdMessage,
       releasePinForUserScroll,
     ],
   )
@@ -604,3 +620,7 @@ export const ConversationScrollContext = createContext<ConversationScroll | null
 // identity, whereas the controller above is rebuilt as messages change — bodies
 // subscribed to that would re-render with every one.
 export const ConversationScrollIntentContext = createContext<(() => void) | undefined>(undefined)
+
+// Just holdMessage, for controls inside a message (the remote content menu).
+// Stable for the same reason.
+export const ConversationHoldContext = createContext<((messageId: string) => void) | undefined>(undefined)

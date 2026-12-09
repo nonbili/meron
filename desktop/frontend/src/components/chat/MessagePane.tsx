@@ -35,6 +35,7 @@ import { FrostedBand } from './FrostedBand'
 import {
   ConversationScrollContext,
   ConversationScrollIntentContext,
+  ConversationHoldContext,
   useConversationScroll,
 } from './useConversationScroll'
 import { COMPOSER_OVERLAP_VAR } from './conversationScroll'
@@ -437,40 +438,42 @@ function ConversationPane({
 
       <ConversationScrollContext value={conversationScroll}>
         <ConversationScrollIntentContext value={conversationScroll.releasePinForUserScroll}>
-          <ConversationMessageList
-            messages={displayMessages}
-            showThreadLoading={showThreadLoading}
-            showThreadError={showThreadError}
-            onRetryThreadLoad={retryThreadLoad}
-            messagesCursor={messagesCursor}
-            messagesLoadingMore={messagesLoadingMore}
-            activeThreadId={activeThreadId}
-            searchMatches={searchMatches}
-            activeSearchId={activeSearchId}
-            jumpMessageId={flashMessageId}
-            galleryOffsets={galleryOffsets}
-            wallpaperClassName={conversationWallpaper.className}
-            wallpaperStyle={conversationWallpaper.style}
-            title={
-              <ConversationSubject
-                subject={activeThread.subject}
-                // RSS subject == from_name (both the feed title), so the feed
-                // host sits under it rather than the name again.
-                subtitle={isRSS ? activeThread.from_addr : undefined}
-                copyLabel={t('chat.copySubject')}
-                copiedLabel="Subject copied"
-              />
-            }
-            toolbar={
-              <ConversationHeader
-                activeThread={activeThread}
-                desktopSearchInputRef={desktopThreadSearchInputRef}
-                participants={participants}
-                // The thread's own total: older pages may not be loaded yet.
-                messageCount={Math.max(activeThread.message_count ?? 0, displayMessages.length)}
-              />
-            }
-          />
+          <ConversationHoldContext value={conversationScroll.holdMessage}>
+            <ConversationMessageList
+              messages={displayMessages}
+              showThreadLoading={showThreadLoading}
+              showThreadError={showThreadError}
+              onRetryThreadLoad={retryThreadLoad}
+              messagesCursor={messagesCursor}
+              messagesLoadingMore={messagesLoadingMore}
+              activeThreadId={activeThreadId}
+              searchMatches={searchMatches}
+              activeSearchId={activeSearchId}
+              jumpMessageId={flashMessageId}
+              galleryOffsets={galleryOffsets}
+              wallpaperClassName={conversationWallpaper.className}
+              wallpaperStyle={conversationWallpaper.style}
+              title={
+                <ConversationSubject
+                  subject={activeThread.subject}
+                  // RSS subject == from_name (both the feed title), so the feed
+                  // host sits under it rather than the name again.
+                  subtitle={isRSS ? activeThread.from_addr : undefined}
+                  copyLabel={t('chat.copySubject')}
+                  copiedLabel="Subject copied"
+                />
+              }
+              toolbar={
+                <ConversationHeader
+                  activeThread={activeThread}
+                  desktopSearchInputRef={desktopThreadSearchInputRef}
+                  participants={participants}
+                  // The thread's own total: older pages may not be loaded yet.
+                  messageCount={Math.max(activeThread.message_count ?? 0, displayMessages.length)}
+                />
+              }
+            />
+          </ConversationHoldContext>
         </ConversationScrollIntentContext>
       </ConversationScrollContext>
     </>
