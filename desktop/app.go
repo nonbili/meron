@@ -172,11 +172,6 @@ func (a *App) Startup(ctx context.Context) {
 	// way it is re-downloadable, so start clean.
 	sweepReplacedExecutable()
 	cleanupUpdateCache()
-	// Decrypted attachments a crash or kill left behind; the dir comes back
-	// owner-only.
-	if err := prepareSecureMedia(); err != nil {
-		a.logf("startup: secure media dir: %v", err)
-	}
 	if err := migrateUserMedia(); err != nil {
 		a.logf("startup: move avatars and wallpapers out of the cache: %v", err)
 	}
@@ -279,17 +274,23 @@ func (a *App) HandleSecondInstanceLaunch(args []string) {
 
 func (a *App) Shutdown(ctx context.Context) {
 	a.logf("shutdown")
+	// The core first: calls still waiting for it then fail at once instead
+	// of holding up whatever below waits on them (the core may never have
+	// started, waiting for another Meron app or for a choice).
+	if a.sidecar != nil {
+		a.sidecar.Close()
+	}
 	if a.mcp != nil {
 		a.mcp.close()
 	}
 	a.closeTranslate()
 	a.stopTray()
-	if a.sidecar != nil {
-		a.sidecar.Close()
-	}
 	a.releaseSyncFolderBookmark()
-	// Decrypted attachments exist only while Meron runs.
-	wipeSecureMedia()
+	// Decrypted attachments exist only while Meron runs. They are this app's
+	// only if its core had the store: otherwise another Meron app shows them.
+	if a.sidecar != nil && a.sidecar.HoldsStore() {
+		wipeSecureMedia()
+	}
 	_ = os.RemoveAll(filepath.Join(mediaDir(), "_eml"))
 	a.closeNotificationListener()
 	a.closeResumeListener()
@@ -418,6 +419,9 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 		if a.sidecar != nil {
 			if newer := a.sidecar.NewerSchema(); newer != nil {
 				status["newerSchema"] = newer
+			}
+			if inUse := a.sidecar.InUse(); inUse != nil {
+				status["inUse"] = inUse
 			}
 		}
 		return status, nil

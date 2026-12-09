@@ -42,7 +42,8 @@ func TestSidecarGetsTheSecureMediaDir(t *testing.T) {
 // Without XDG_RUNTIME_DIR (no logind session on Linux; macOS; Windows)
 // decrypted attachments go to a fixed directory in the per-user cache: private
 // (no other local user can write there, unlike the shared temp dir) and the same
-// in every run, so the next start can clear what a crash left.
+// in every run, so the next start can clear what a crash left (the core
+// does, meron-core parse::reset_secure_media).
 func TestSecureMediaDirFallbackIsStableAndPrivate(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", "")
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
@@ -57,64 +58,6 @@ func TestSecureMediaDirFallbackIsStableAndPrivate(t *testing.T) {
 	}
 	if again := secureMediaDir(); again != dir {
 		t.Fatalf("secure media dir moved between calls: %s, then %s", dir, again)
-	}
-	if err := prepareSecureMedia(); err != nil {
-		t.Fatal(err)
-	}
-	info, err := os.Stat(dir)
-	if err != nil {
-		t.Fatalf("secure media dir not created: %v", err)
-	}
-	if perm := info.Mode().Perm(); perm != 0o700 {
-		t.Fatalf("secure media dir is %o, want 0700", perm)
-	}
-}
-
-// Something other than a directory where the secure dir belongs is refused.
-func TestPrepareSecureMediaRefusesASymlink(t *testing.T) {
-	t.Setenv("XDG_RUNTIME_DIR", "")
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	target := t.TempDir()
-	if err := os.MkdirAll(filepath.Dir(secureMediaDir()), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(target, secureMediaDir()); err != nil {
-		t.Skip("no symlinks here")
-	}
-	// The wipe removes the link itself (never what it points to), so the dir is
-	// recreated as a real, private directory.
-	if err := prepareSecureMedia(); err != nil {
-		t.Fatal(err)
-	}
-	info, err := os.Lstat(secureMediaDir())
-	if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-		t.Fatalf("secure media dir is not a real directory: %v %v", info, err)
-	}
-	if _, err := os.Stat(target); err != nil {
-		t.Fatalf("the link's target was touched: %v", err)
-	}
-}
-
-// A run that crashes or is killed never wipes at quit. The next start must
-// still clear what it left: the secure dir has to be the same path in every run.
-func TestStartupClearsWhatACrashedRunLeft(t *testing.T) {
-	t.Setenv("XDG_RUNTIME_DIR", "")
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	t.Setenv("TMPDIR", t.TempDir())
-	// Run 1 writes a decrypted attachment and is killed.
-	left := filepath.Join(secureMediaDir(), "acc", "INBOX", "7", "0.pdf")
-	if err := os.MkdirAll(filepath.Dir(left), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(left, []byte("plaintext"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	// Run 2 starts.
-	if err := prepareSecureMedia(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(left); !os.IsNotExist(err) {
-		t.Fatalf("a crashed run's decrypted file survived the next start: %v", err)
 	}
 }
 
@@ -156,14 +99,31 @@ func TestDecryptedAttachmentsAreOpenedFromTheSecureDir(t *testing.T) {
 	}
 }
 
-// Quitting wipes the secure dir.
+// Quitting wipes the secure dir, once this app's core has had the store.
 func TestShutdownWipesSecureMedia(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 	if err := os.MkdirAll(secureMediaDir(), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	(&App{}).Shutdown(context.Background())
+	(&App{sidecar: &Sidecar{holdsStore: true}}).Shutdown(context.Background())
 	if _, err := os.Stat(secureMediaDir()); !os.IsNotExist(err) {
 		t.Fatalf("secure media dir survived shutdown: %v", err)
+	}
+}
+
+// An app that quits while still waiting for another one to close leaves that
+// app's decrypted attachments alone.
+func TestShutdownWhileWaitingKeepsTheOtherAppsSecureMedia(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	shown := filepath.Join(secureMediaDir(), "acc", "INBOX", "7", "0.txt")
+	if err := os.MkdirAll(filepath.Dir(shown), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(shown, []byte("plaintext"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	(&App{sidecar: &Sidecar{inUse: map[string]any{"app": "Meron for GNOME"}}}).Shutdown(context.Background())
+	if _, err := os.Stat(shown); err != nil {
+		t.Fatalf("quitting while waiting deleted the other app's file: %v", err)
 	}
 }

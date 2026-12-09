@@ -139,6 +139,25 @@ async fn main() {
     let out: Writer = Arc::new(Mutex::new(tokio::io::stdout()));
     secrets::on_keychain_wait(announce_keychain_wait);
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
+    // Before anything opens the store: another Meron app may have it open
+    // already, in which case this one says so and waits for it to close.
+    // Held until the process ends.
+    let (_store_lock, mut early) = match store_lock(&out, &mut lines).await {
+        Ok(locked) => {
+            // Only now: an app still waiting would delete the decrypted
+            // attachments the app holding the store shows.
+            if let Err(e) = meron_core::parse::reset_secure_media() {
+                eprintln!("meron-core: can't clear decrypted attachments: {e}");
+            }
+            locked
+        }
+        Err(e) => {
+            let message = format!("store lock: {e:#}");
+            emit(&out, "core.fatal", json!({ "message": message })).await;
+            run_degraded(&out, &mut lines, &message).await;
+            return;
+        }
+    };
     let engine = loop {
         // The store and the local-folder archive, which opens only later, on
         // demand: ask about both before anything opens either.
@@ -236,9 +255,12 @@ async fn main() {
     sidecar::dispatch::sync::start(&engine, &out);
 
     loop {
-        let line = match lines.next_line().await {
-            Ok(Some(line)) => line,
-            Ok(None) | Err(_) => break, // stdin closed: bridge is gone, exit.
+        let line = match early.pop_front() {
+            Some(line) => line,
+            None => match lines.next_line().await {
+                Ok(Some(line)) => line,
+                Ok(None) | Err(_) => break, // stdin closed: bridge is gone, exit.
+            },
         };
         let line = line.trim();
         if line.is_empty() {
@@ -273,6 +295,34 @@ async fn main() {
                 )
                 .await
             }
+        }
+    }
+}
+
+/// Lock the profile's store, waiting while another Meron app has it open. The
+/// app learns whom it waits for from `core.inUse`, and `ready` follows once
+/// the store is free. Requests that come in meanwhile are kept, in order, for
+/// the main loop; if the app goes away instead, so does this core, rather
+/// than take the store later for no one.
+async fn store_lock(
+    out: &Writer,
+    lines: &mut StdinLines,
+) -> anyhow::Result<(store::StoreLock, std::collections::VecDeque<String>)> {
+    let mut early = std::collections::VecDeque::new();
+    let in_use = match store::lock_store()? {
+        store::LockAttempt::Locked(lock) => return Ok((lock, early)),
+        store::LockAttempt::InUse(in_use) => in_use,
+    };
+    emit(out, "core.inUse", json!({ "app": in_use.by() })).await;
+    let mut waiting = tokio::task::spawn_blocking(move || in_use.wait());
+    loop {
+        tokio::select! {
+            locked = &mut waiting => return Ok((locked??, early)),
+            line = lines.next_line() => match line {
+                Ok(Some(line)) => early.push_back(line),
+                // The blocked wait can't be called off, so leave outright.
+                Ok(None) | Err(_) => std::process::exit(0),
+            },
         }
     }
 }

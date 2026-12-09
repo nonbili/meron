@@ -86,11 +86,11 @@ func loadDotEnvLocal() {
 const secureMediaPrefix = "e2ee/"
 
 // secureMediaDir holds attachments of decrypted mail. It is private to this
-// user and the same path in every run, so the wipe before the sidecar starts
-// (prepareSecureMedia) also clears what a crash or kill left behind. Meron
-// empties it at start and at quit, so decrypted files exist only while it runs
-// (after a crash, until the next start); a missing file makes the sidecar fetch
-// and decrypt the message again.
+// user and the same path in every run, so the core, once it has the store,
+// also clears what a crash or kill left behind (meron-core
+// parse::reset_secure_media). Meron empties it at start and at quit, so
+// decrypted files exist only while it runs (after a crash, until the next
+// start); a missing file makes the sidecar fetch and decrypt the message again.
 //   - Linux desktop session: $XDG_RUNTIME_DIR (tmpfs, owner-only, per-user).
 //   - Otherwise (no logind session on Linux; macOS; Windows): the per-user
 //     cache dir, which no other local user can write. Not the shared temp dir:
@@ -103,19 +103,9 @@ func secureMediaDir() string {
 	return filepath.Join(appCacheDir(), "secure-media")
 }
 
-// prepareSecureMedia empties the secure dir (what an earlier run left) and
-// recreates it owner-only (0700). The wipe removes whatever stood there, a
-// planted symlink included (never what it points to), so the dir is always
-// created fresh. Called before the sidecar starts.
-func prepareSecureMedia() error {
-	wipeSecureMedia()
-	return os.MkdirAll(secureMediaDir(), 0o700)
-}
-
 // wipeSecureMedia removes every decrypted attachment, and the copies opened
-// from them. Called before the sidecar starts and after it stops. Errors are
-// ignored (on Windows a file another app holds open can't go): the next start
-// tries again.
+// from them. Called after the sidecar stops. Errors are ignored (on Windows a
+// file another app holds open can't go): the next start tries again.
 func wipeSecureMedia() {
 	_ = os.RemoveAll(secureMediaDir())
 }
