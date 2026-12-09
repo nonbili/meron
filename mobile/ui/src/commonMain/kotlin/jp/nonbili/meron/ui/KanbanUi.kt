@@ -1,5 +1,6 @@
 package jp.nonbili.meron.ui
 
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -61,7 +62,6 @@ import androidx.compose.material.icons.filled.FolderDelete
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.MarkEmailUnread
 import androidx.compose.material.icons.filled.Menu
@@ -130,6 +130,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
@@ -150,8 +151,11 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -164,8 +168,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import jp.nonbili.meron.shared.AccountAliasParams
 import jp.nonbili.meron.shared.AccountAliasesParams
 import jp.nonbili.meron.shared.AccountAvatarParams
@@ -483,6 +489,41 @@ internal fun KanbanScreen(
                 }
             } else {
                 val boardRowState = rememberLazyListState()
+                val scope = rememberCoroutineScope()
+                val density = LocalDensity.current
+                val haptics = LocalHapticFeedback.current
+                val currentBoardColumns by rememberUpdatedState(boardColumns)
+                val currentOnMoveColumn by rememberUpdatedState(onMoveColumn)
+                val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+                val columnDrag =
+                    remember(boardRowState, density, rtl) {
+                        KanbanColumnDragState(
+                            listState = boardRowState,
+                            scope = scope,
+                            edgeZone = with(density) { 56.dp.toPx() },
+                            maxScrollStep = with(density) { 14.dp.toPx() },
+                            rtl = rtl,
+                            swapSlop = with(density) { 8.dp.toPx() },
+                            onMove = { key, delta ->
+                                currentBoardColumns.firstOrNull { kanbanColumnKey(it) == key }?.let { currentOnMoveColumn(it, delta) }
+                            },
+                        )
+                    }
+                // While a column is carried the board shows where it would land;
+                // a column that comes or goes meanwhile keeps its own place.
+                val shownColumns =
+                    columnDrag.order?.let { order ->
+                        val byKey = boardColumns.associateBy(::kanbanColumnKey)
+                        order.mapNotNull { byKey[it] } + boardColumns.filter { kanbanColumnKey(it) !in order }
+                    } ?: boardColumns
+                val pickUpColumn = { key: String ->
+                    Modifier.kanbanColumnDragHandle(
+                        drag = columnDrag,
+                        key = key,
+                        columnKeys = { currentBoardColumns.map(::kanbanColumnKey) },
+                        onPickUp = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
+                    )
+                }
                 LazyRow(
                     // The columns run off the bottom of the screen, under the
                     // navigation bar; the board's own scrollbar stays clear of it.
@@ -491,8 +532,25 @@ internal fun KanbanScreen(
                     contentPadding = PaddingValues(start = 12.dp, top = 8.dp, end = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(boardColumns, key = { kanbanColumnKey(it) }) { column ->
+                    items(shownColumns, key = { kanbanColumnKey(it) }) { column ->
                         val key = kanbanColumnKey(column)
+                        val carried = columnDrag.key == key
+                        val placement =
+                            Modifier
+                                // The carried column follows the finger, not the row.
+                                .animateItem(fadeInSpec = null, fadeOutSpec = null, placementSpec = if (carried) null else spring())
+                                .then(
+                                    if (carried) {
+                                        Modifier.zIndex(1f).graphicsLayer {
+                                            translationX = columnDrag.translationOf(key)
+                                            shadowElevation = 8.dp.toPx()
+                                            shape = KanbanColumnShape
+                                            alpha = 0.94f
+                                        }
+                                    } else {
+                                        Modifier
+                                    },
+                                )
                         if (key in minimizedColumns) {
                             val state = columns[key] ?: KanbanColumnState()
                             KanbanMinimizedColumn(
@@ -501,6 +559,7 @@ internal fun KanbanScreen(
                                 foldersByAccount = foldersByAccount,
                                 unread = kanbanColumnUnreadCount(column, state.unreadCount, state.threads),
                                 onRestore = { minimizedColumns = minimizedColumns - key },
+                                modifier = placement.then(pickUpColumn(key)),
                             )
                         } else {
                             KanbanColumn(
@@ -544,6 +603,8 @@ internal fun KanbanScreen(
                                 onSwitchFolder = { folderId -> onSwitchColumnFolder(column, folderId) },
                                 showSenderImages = showSenderImages,
                                 kanbanColumnWidth = kanbanColumnWidth,
+                                modifier = placement,
+                                headerModifier = pickUpColumn(key),
                             )
                         }
                     }
@@ -753,6 +814,9 @@ internal fun KanbanColumn(
     onSwitchFolder: (String) -> Unit,
     showSenderImages: Boolean,
     kanbanColumnWidth: Dp,
+    modifier: Modifier = Modifier,
+    /** On the header: a long press there picks the column up. */
+    headerModifier: Modifier = Modifier,
 ) {
     val visibleThreads = kanbanColumnVisibleThreads(column, state.threads, filter, search, searchScope, attachmentsOnly)
     val canLoadMore = state.nextCursor.isNotBlank() || state.accountCursors.isNotEmpty()
@@ -769,7 +833,7 @@ internal fun KanbanColumn(
     }
     Card(
         modifier =
-            Modifier
+            modifier
                 .width(kanbanColumnWidth)
                 .fillMaxSize()
                 .onGloballyPositioned { cardDrag.columnZones[columnKey] = KanbanDropZone(column, it.boundsInRoot()) }
@@ -807,6 +871,7 @@ internal fun KanbanColumn(
                 onEditSearch = onEditSearch,
                 onRequestFolders = onRequestFolders,
                 onSwitchFolder = onSwitchFolder,
+                modifier = headerModifier,
             )
             if (state.loading) {
                 Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
@@ -977,6 +1042,7 @@ internal fun KanbanColumnHeader(
     onEditSearch: () -> Unit,
     onRequestFolders: () -> Unit,
     onSwitchFolder: (String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val savedSearch = column.query.isNotBlank()
@@ -1007,9 +1073,29 @@ internal fun KanbanColumnHeader(
         if (savedSearch) null else deletableFolder(foldersByAccount[column.accountId].orEmpty(), column.accountId, column.folderId)
     // Any single mail account can gain a folder, which the column then shows.
     val newFolderAccount = account?.takeIf { column.accountId != UNIFIED_ACCOUNT_ID && !accountSummaryIsRss(it) }
+    val moveLeftLabel = tr("kanban.actions.moveColumnLeft")
+    val moveRightLabel = tr("kanban.actions.moveColumnRight")
+    // A right-to-left board puts the earlier columns on the right.
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val moveLeft = if (rtl) onMoveRight else onMoveLeft
+    val moveRight = if (rtl) onMoveLeft else onMoveRight
     Row(
-        Modifier
-            .fillMaxWidth()
+        modifier
+            // A long press on the header carries the column; a screen reader,
+            // which can't drag, moves it a place at a time instead.
+            .semantics {
+                customActions =
+                    listOf(
+                        CustomAccessibilityAction(moveLeftLabel) {
+                            moveLeft()
+                            true
+                        },
+                        CustomAccessibilityAction(moveRightLabel) {
+                            moveRight()
+                            true
+                        },
+                    )
+            }.fillMaxWidth()
             .height(48.dp)
             .padding(start = 12.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1091,19 +1177,6 @@ internal fun KanbanColumnHeader(
                         onSaveSearch(shownSearch)
                     })
                 }
-                HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                DropdownMenuItem(text = { Text(tr("kanban.actions.moveColumnLeft")) }, leadingIcon = {
-                    Icon(Icons.Filled.KeyboardArrowLeft, contentDescription = null)
-                }, onClick = {
-                    menuOpen = false
-                    onMoveLeft()
-                })
-                DropdownMenuItem(text = { Text(tr("kanban.actions.moveColumnRight")) }, leadingIcon = {
-                    Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null)
-                }, onClick = {
-                    menuOpen = false
-                    onMoveRight()
-                })
                 HorizontalDivider(Modifier.padding(vertical = 4.dp))
                 DropdownMenuItem(text = { Text(tr("mobile.actions.refresh")) }, leadingIcon = {
                     Icon(Icons.Filled.Refresh, contentDescription = null)
@@ -1224,10 +1297,11 @@ internal fun KanbanMinimizedColumn(
     foldersByAccount: Map<String, List<FolderSummary>>,
     unread: Int,
     onRestore: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Card(
         modifier =
-            Modifier
+            modifier
                 .width(58.dp)
                 .fillMaxSize()
                 .clickable(onClick = onRestore)
