@@ -86,8 +86,8 @@ internal fun OpenThreadPager(
                         val pageAccount = pageThread?.accountId?.let { accountId -> coreAccounts.firstOrNull { it.id == accountId } }
                         val pagePreferHtml = pageThread?.let { conversationHtmlOverrides[it.id] } ?: pageAccount?.conversationHtml ?: true
                         val preview = pageThread?.let { threadPreviews[it.id]?.page }
-                        // Worked out here: more safe calls in ThreadUi's long
-                        // argument list exhaust the compiler's flow analysis.
+                        // A feed's Feed name and "Move to", whose dialog is open
+                        // while feedMoveOpen is.
                         val feedTitle = tr("mobile.feedTitle")
                         val pageFeedInboxName = feedInboxTitle(pageThread?.let { foldersByAccount[it.accountId] }, feedTitle)
                         var feedMoveOpen by remember(pageThread?.id) { mutableStateOf(false) }
