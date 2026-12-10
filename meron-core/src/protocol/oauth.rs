@@ -311,6 +311,12 @@ pub(crate) fn exchange_mobile_oauth_code(data_dir: &str, params: &Value) -> Resu
         .ok_or_else(|| "params must be an object".to_string())?;
     obj.insert("email".to_string(), Value::String(email.clone()));
     obj.insert("provider".to_string(), Value::String(provider.clone()));
+    // Save the client the code was exchanged with: the refresh token belongs
+    // to it, whatever `client_id` the caller sent (Outlook ignores it).
+    obj.insert(
+        "client_id".to_string(),
+        Value::String(client.client_id.clone()),
+    );
     if opt_str(params, "display_name").is_empty() {
         let display_name = if name.is_empty() {
             email.clone()

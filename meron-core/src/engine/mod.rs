@@ -59,7 +59,9 @@ fn oauth_defaults() -> OAuthDefaults {
 }
 
 /// The app's own OAuth client for a provider ("gmail" or "outlook"), for
-/// signing in: the configured defaults, else the `MERON_*` environment.
+/// signing in. Outlook always uses Meron's built-in Microsoft client. Google
+/// uses the configured defaults (which `meron-core`'s binary always sets),
+/// falling back to `MERON_GOOGLE_*` only for library users that set none.
 pub fn default_oauth_client(provider: &str) -> crate::oauth::Client {
     let defaults = oauth_defaults();
     let or_env = |value: &str, name: &str| match value.trim() {
@@ -675,6 +677,11 @@ impl Engine {
                 let Some(client_id) = own(&creds.oauth_client_id)
                     .or_else(|| Some(app.client_id.clone()).filter(|id| !id.is_empty()))
                 else {
+                    if outlook {
+                        anyhow::bail!(
+                            "Microsoft sign-in client is missing for Outlook OAuth refresh"
+                        );
+                    }
                     anyhow::bail!("MERON_GOOGLE_CLIENT_ID is required for Gmail OAuth refresh");
                 };
                 // The app's secret goes only to the app's own endpoint. No secret
