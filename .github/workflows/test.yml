@@ -127,6 +127,8 @@ jobs:
       # Gradle preBuild/generate tasks run the localization scripts through Bun.
       - uses: oven-sh/setup-bun@v2
       - uses: gradle/actions/setup-gradle@v4
+      # Function size and complexity: past them, :ui's compile runs out of memory.
+      - run: ./mobile/gradlew -p mobile detekt
       - run: ./mobile/gradlew -p mobile :shared:allTests :ui:allTests
 
   # Browser tests: the web version in Playwright's WebKit against the same

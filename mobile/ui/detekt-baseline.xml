@@ -1,0 +1,54 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>CyclomaticComplexMethod:AccountSettingsUi.kt:@Composable internal fun SettingsAccountDetailPage</ID>
+    <ID>CyclomaticComplexMethod:AddressBooksUi.kt:@OptIn(ExperimentalLayoutApi::class) @Composable internal fun AddressBooksPage</ID>
+    <ID>CyclomaticComplexMethod:CalendarAccountsUi.kt:@Composable private fun CalendarAccountCard</ID>
+    <ID>CyclomaticComplexMethod:CalendarAccountsUi.kt:@OptIn(ExperimentalLayoutApi::class) @Composable internal fun CalendarsTasksPage</ID>
+    <ID>CyclomaticComplexMethod:CalendarEventEditor.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun CalendarEventEditor</ID>
+    <ID>CyclomaticComplexMethod:ComposeUi.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun ComposeScreen</ID>
+    <ID>CyclomaticComplexMethod:ContactsUi.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class, ExperimentalLayoutApi::class) @Composable internal fun ContactsScreen</ID>
+    <ID>CyclomaticComplexMethod:CustomRepeatDialog.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun CustomRepeatDialog</ID>
+    <ID>CyclomaticComplexMethod:DeviceSyncUi.kt:@Composable internal fun DeviceSyncPage</ID>
+    <ID>CyclomaticComplexMethod:MeronApp.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalEncodingApi::class, ExperimentalComposeUiApi::class) @Composable private fun MeronMobileScreenContent</ID>
+    <ID>CyclomaticComplexMethod:MeronAppRoutesUi.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class) @Composable internal fun KanbanRouteContent</ID>
+    <ID>CyclomaticComplexMethod:MeronAppRoutesUi.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class) @Composable internal fun MailRouteContent</ID>
+    <ID>CyclomaticComplexMethod:MeronMobileState+Backup.kt:internal fun MeronMobileState.applyHydratedSettings</ID>
+    <ID>CyclomaticComplexMethod:MeronMobileState+Mail.kt:private fun MeronMobileState.markKanbanColumnsAllRead</ID>
+    <ID>CyclomaticComplexMethod:MeronMobileState+Mailbox.kt:internal fun MeronMobileState.syncCoreThreads</ID>
+    <ID>CyclomaticComplexMethod:OpenPgpUi.kt:@Composable internal fun ComposeEncryptionControl</ID>
+    <ID>CyclomaticComplexMethod:RulesUi.kt:@Composable internal fun MeronMobileState.RulesPage</ID>
+    <ID>CyclomaticComplexMethod:SettingsUi.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class) @Composable internal fun SettingsScreen</ID>
+    <ID>CyclomaticComplexMethod:ThreadOverlayUi.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalEncodingApi::class, ExperimentalComposeUiApi::class) @Composable internal fun OpenThreadPager</ID>
+    <ID>CyclomaticComplexMethod:ThreadUi.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class) @Composable internal fun ThreadScreen</ID>
+    <ID>CyclomaticComplexMethod:WallpaperUi.kt:private fun Modifier.chatWallpaper: Modifier</ID>
+    <ID>LongMethod:AccountSettingsUi.kt:@Composable internal fun SettingsAccountDetailPage</ID>
+    <ID>LongMethod:AddressBooksUi.kt:@OptIn(ExperimentalLayoutApi::class) @Composable internal fun AddressBooksPage</ID>
+    <ID>LongMethod:CalendarAccountsUi.kt:@OptIn(ExperimentalLayoutApi::class) @Composable internal fun CalendarsTasksPage</ID>
+    <ID>LongMethod:CalendarEventEditor.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun CalendarEventEditor</ID>
+    <ID>LongMethod:ComposeUi.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun ComposeScreen</ID>
+    <ID>LongMethod:ContactDetails.kt:@OptIn(ExperimentalLayoutApi::class) @Composable internal fun ContactDetails</ID>
+    <ID>LongMethod:ContactNotes.kt:@Composable internal fun ContactNotes</ID>
+    <ID>LongMethod:ContactsUi.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class, ExperimentalLayoutApi::class) @Composable internal fun ContactsScreen</ID>
+    <ID>LongMethod:ConversationDetailsUi.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class) @Composable internal fun ConversationDetailsScreen</ID>
+    <ID>LongMethod:DeviceSyncUi.kt:@Composable internal fun DeviceSyncPage</ID>
+    <ID>LongMethod:EncryptionSettingsUi.kt:@Composable internal fun EncryptionSettingsPage</ID>
+    <ID>LongMethod:HtmlMessageBodyUi.kt:@Composable internal fun HtmlMessageBody</ID>
+    <ID>LongMethod:KanbanUi.kt:@Composable internal fun KanbanScreen</ID>
+    <ID>LongMethod:MeronApp.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalEncodingApi::class, ExperimentalComposeUiApi::class) @Composable private fun MeronMobileScreenContent</ID>
+    <ID>LongMethod:MeronAppRoutesUi.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class) @Composable internal fun KanbanRouteContent</ID>
+    <ID>LongMethod:MeronAppRoutesUi.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class) @Composable internal fun MailRouteContent</ID>
+    <ID>LongMethod:MeronMobileState+Mail.kt:private fun MeronMobileState.markKanbanColumnsAllRead</ID>
+    <ID>LongMethod:MessageBubbleUi.kt:@Composable internal fun MessageBubble</ID>
+    <ID>LongMethod:MessageReaderUi.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class) @Composable internal fun MessageReaderScreen</ID>
+    <ID>LongMethod:RulesUi.kt:@Composable internal fun MeronMobileState.RulesPage</ID>
+    <ID>LongMethod:SettingsRouteUi.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalEncodingApi::class, ExperimentalComposeUiApi::class) @Composable internal fun SettingsRouteContent</ID>
+    <ID>LongMethod:SettingsUi.kt:@Composable internal fun SettingsGeneralPage</ID>
+    <ID>LongMethod:SettingsUi.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class) @Composable internal fun SettingsScreen</ID>
+    <ID>LongMethod:TasksRouteUi.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun TasksRouteContent</ID>
+    <ID>LongMethod:ThreadMediaViewerUi.kt:@OptIn(ExperimentalComposeUiApi::class) @Composable internal fun ThreadImageGallery</ID>
+    <ID>LongMethod:ThreadOverlayUi.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalEncodingApi::class, ExperimentalComposeUiApi::class) @Composable internal fun OpenThreadPager</ID>
+    <ID>LongMethod:ThreadUi.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class) @Composable internal fun ThreadScreen</ID>
+  </CurrentIssues>
+</SmellBaseline>

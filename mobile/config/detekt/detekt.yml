@@ -1,0 +1,23 @@
+# Only size and complexity checks: formatting is ktlint's job. These keep
+# functions small enough for the Kotlin compiler, whose flow analysis of one
+# function grows faster than the function: ThreadScreen at 1,600 lines took
+# :ui's compile to 15 minutes, and a few more lines ran it out of memory.
+# Functions already past a limit are listed in each module's
+# detekt-baseline.xml: split one, then take it off that list.
+#
+# LongParameterList is left out: in detekt 2 it needs type resolution, which
+# runs the compiler's analysis over the module again, the very cost this
+# guards against.
+config:
+  validation: true
+
+complexity:
+  active: true
+  LongMethod:
+    active: true
+    allowedLines: 200
+    excludes: ['**/commonTest/**', '**/androidHostTest/**', '**/iosTest/**']
+  CyclomaticComplexMethod:
+    active: true
+    allowedComplexity: 40
+    excludes: ['**/commonTest/**', '**/androidHostTest/**', '**/iosTest/**']
