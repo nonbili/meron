@@ -747,78 +747,7 @@ internal fun MailRouteContent(
         ModalNavigationDrawer(
             drawerState = drawerState,
             drawerContent = {
-                MailDrawer(
-                    accounts = coreAccounts.filterNot { it.id in hiddenNavigationAccountIds },
-                    selectedAccountId = selectedCoreAccountId,
-                    folders = drawerFolders,
-                    currentScreen = screen,
-                    showUnreadBadges = showUnreadBadges,
-                    showUnifiedInboxNav = showUnifiedInboxNav,
-                    kanbanBoards = kanbanBoards,
-                    activeKanbanBoardId = activeKanbanBoardId,
-                    tasksEnabled = tasksEnabled,
-                    calendarEnabled = calendarEnabled,
-                    onSelectUnified = {
-                        if (screen != Screen.Mail || selectedCoreAccountId != UNIFIED_ACCOUNT_ID) {
-                            openCoreMailbox(UNIFIED_ACCOUNT_ID)
-                        }
-                        screen = Screen.Mail
-                        scope.launch { drawerState.close() }
-                    },
-                    onSelectAccount = { account ->
-                        if (screen != Screen.Mail || selectedCoreAccountId != account.id) {
-                            openCoreMailbox(account.id)
-                        }
-                        screen = Screen.Mail
-                        scope.launch { drawerState.close() }
-                    },
-                    onSelectKanbanBoard = { board ->
-                        activeKanbanBoardId = board.id
-                        saveActiveKanbanBoardId(kanbanPrefs, board.id)
-                        screen = Screen.Kanban
-                        previousTopScreen = Screen.Kanban
-                        loadKanbanBoard(refresh = false)
-                        scope.launch { drawerState.close() }
-                    },
-                    onSelectTasks = {
-                        scope.launch {
-                            openTasks()
-                            drawerState.close()
-                        }
-                    },
-                    onSelectCalendar = {
-                        scope.launch {
-                            openCalendar()
-                            drawerState.close()
-                        }
-                    },
-                    onAddAccount = {
-                        resetPasswordAccountForm()
-                        addSection = 0
-                        previousTopScreen = screen
-                        screen = Screen.AddAccount
-                        scope.launch { drawerState.close() }
-                    },
-                    onOpenSettings = {
-                        previousTopScreen = screen
-                        screen = Screen.Settings
-                        scope.launch { drawerState.close() }
-                    },
-                    onOpenContacts = {
-                        previousTopScreen = screen
-                        screen = Screen.Contacts
-                        scope.launch { drawerState.close() }
-                    },
-                    onShowAbout = {
-                        showAboutDialog = true
-                        scope.launch { drawerState.close() }
-                    },
-                    googleReauthAccountId = googleReauthAccountId,
-                    onReconnectGoogle = {
-                        connectGoogleDeviceAccount()
-                        scope.launch { drawerState.close() }
-                    },
-                )
+                MailRouteDrawer(drawerState, drawerFolders)
             },
         ) {
             Scaffold(
@@ -826,857 +755,1065 @@ internal fun MailRouteContent(
                     TopAppBar(
                         colors = appBarColors.copy(containerColor = appBarColor),
                         title = {
-                            if (mailSelectionActive) {
-                                MailSelectionTitle(selectedMailThreads.size, height = 44.dp)
-                            } else if (showMailSearch) {
-                                HeaderSearchField(
-                                    search = mailSearch,
-                                    placeholder = if (selectedAccountIsRss) tr("threads.searchFeeds") else tr("mobile.mail.searchMail"),
-                                    onSearchChange = { mailSearch = it },
-                                    onSearchSubmit = { syncCoreThreads(syncFirst = false) },
-                                    // Feed search is plain text; the operators are mail's.
-                                    onOpenOptions = if (selectedAccountIsRss) null else ({ searchOptionsOpen = true }),
-                                    focusRequester = mailSearchFocus,
-                                )
-                            } else {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    // An RSS account has folders to choose between only
-                                    // once it has any besides its Inbox. The unified view
-                                    // picks by role instead of by mailbox name — each
-                                    // entry means "every account's own Sent/Archive/…".
-                                    val unifiedMailbox = selectedCoreAccountId == UNIFIED_ACCOUNT_ID
-                                    val feedFolders =
-                                        selectedAccountIsRss &&
-                                            feedFoldersOffered(foldersByAccount[selectedCoreAccountId].orEmpty(), selectedCoreFolder)
-                                    if (!selectedAccountIsRss || feedFolders) {
-                                        FolderSwitcher(
-                                            label =
-                                                folderTitle(
-                                                    selectedCoreAccountId,
-                                                    selectedCoreFolder,
-                                                    coreAccounts,
-                                                    foldersByAccount,
-                                                ),
-                                            folders =
-                                                if (unifiedMailbox) {
-                                                    unifiedFolders()
-                                                } else {
-                                                    foldersByAccount[selectedCoreAccountId].orEmpty()
-                                                },
-                                            currentFolderId = selectedCoreFolder,
-                                            // The bar's title, at a title's weight.
-                                            fontWeight = FontWeight.Normal,
-                                            onRequestFolders = {
-                                                if (!unifiedMailbox) ensureAccountFolders(selectedCoreAccountId)
-                                            },
-                                            onSelectFolder = { folder ->
-                                                openCoreMailbox(selectedCoreAccountId, folder)
-                                            },
-                                            fontSize = 18.sp,
-                                            // Names the account in a single-account view, where
-                                            // the folder alone ('Inbox') doesn't say whose it is.
-                                            leading =
-                                                selectedAccount?.takeIf { !unifiedMailbox }?.let { account ->
-                                                    {
-                                                        AccountBadgeAvatar(
-                                                            label = account.displayName.ifBlank { account.email.ifBlank { account.id } },
-                                                            avatarUrl = account.avatarUrl,
-                                                            size = 24.dp,
-                                                            fallbackIcon = accountAvatarFallbackIcon(account),
-                                                        )
-                                                    }
-                                                },
-                                            onSetFolderNotify =
-                                                if (unifiedMailbox || selectedAccountIsRss) {
-                                                    null
-                                                } else {
-                                                    { folder, enabled ->
-                                                        setMailFolderNotify(
-                                                            accountId = folder.accountId,
-                                                            folderId = folder.name,
-                                                            folderName = folder.displayName,
-                                                            enabled = enabled,
-                                                        )
-                                                    }
-                                                },
-                                        )
-                                    }
-                                    if (selectedAccountIsRss && !feedFolders) {
-                                        Text(
-                                            selectedAccount?.let { it.displayName.ifBlank { it.email } }.orEmpty(),
-                                            fontSize = 18.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
-                            }
+                            MailRouteTitle(
+                                selectedAccount = selectedAccount,
+                                selectedAccountIsRss = selectedAccountIsRss,
+                                mailSelectionActive = mailSelectionActive,
+                                selectedMailThreads = selectedMailThreads,
+                                showMailSearch = showMailSearch,
+                                onOpenSearchOptions = { searchOptionsOpen = true },
+                                mailSearchFocus = mailSearchFocus,
+                            )
                         },
                         navigationIcon = {
-                            if (mailSelectionActive) {
-                                IconButton(onClick = {
-                                    selectedMailThreadIds = emptySet()
-                                    mailSelectionMenuOpen = false
-                                }) {
-                                    Icon(Icons.Filled.Close, contentDescription = tr("mobile.actions.clearSelection"))
-                                }
-                            } else if (showMailSearch) {
-                                IconButton(onClick = closeMailSearch) {
-                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("buttons.back"))
-                                }
-                            } else {
-                                IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                                    Icon(Icons.Filled.Menu, contentDescription = tr("mobile.actions.openNavigation"))
-                                }
-                            }
+                            MailRouteNavigation(drawerState, mailSelectionActive, showMailSearch, closeMailSearch)
                         },
                         actions = {
                             if (mailSelectionActive) {
-                                IconButton(onClick = {
-                                    selectedMailThreads.forEach(::archiveOrRemove)
-                                    selectedMailThreadIds = emptySet()
-                                }) {
-                                    Icon(Icons.Filled.Archive, contentDescription = tr("threads.actions.archiveThread"))
-                                }
-                                val deleteActionKey = threadsDeleteActionKey(selectedMailThreads)
-                                IconButton(
-                                    enabled = deleteActionKey != null,
-                                    onClick = {
-                                        selectedMailThreads.forEach(::deleteThread)
-                                        selectedMailThreadIds = emptySet()
-                                    },
-                                ) {
-                                    Icon(Icons.Filled.Delete, contentDescription = tr(deleteActionKey ?: "buttons.delete"))
-                                }
-                                Box {
-                                    IconButton(onClick = { mailSelectionMenuOpen = true }) {
-                                        Icon(Icons.Filled.MoreVert, contentDescription = tr("chat.moreActions"))
-                                    }
-                                    MeronDropdownMenu(
-                                        expanded = mailSelectionMenuOpen,
-                                        onDismissRequest = { mailSelectionMenuOpen = false },
-                                    ) {
-                                        val selectableThreadIds = coreThreads.map { it.id }.toSet()
-                                        if (!selectedMailThreadIds.containsAll(selectableThreadIds)) {
-                                            DropdownMenuItem(
-                                                text = { Text(tr("threads.actions.selectAll")) },
-                                                leadingIcon = { Icon(Icons.Filled.SelectAll, contentDescription = null) },
-                                                onClick = {
-                                                    mailSelectionMenuOpen = false
-                                                    selectedMailThreadIds = selectableThreadIds
-                                                },
-                                            )
-                                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                                        }
-                                        val markRead = selectedMailThreads.any { it.unread }
-                                        DropdownMenuItem(
-                                            text = { Text(if (markRead) tr("threads.actions.markAsRead") else tr("threads.actions.markAsUnread")) },
-                                            leadingIcon = { Icon(Icons.Filled.MarkEmailUnread, contentDescription = null) },
-                                            onClick = {
-                                                mailSelectionMenuOpen = false
-                                                selectedMailThreads
-                                                    .filter { it.unread == markRead }
-                                                    .forEach(::toggleRead)
-                                                selectedMailThreadIds = emptySet()
-                                            },
-                                        )
-                                        val star = selectedMailThreads.any { !it.starred }
-                                        DropdownMenuItem(
-                                            text = { Text(if (star) tr("chat.star") else tr("chat.unstar")) },
-                                            leadingIcon = {
-                                                Icon(
-                                                    if (star) Icons.Filled.StarBorder else Icons.Filled.Star,
-                                                    contentDescription = null,
-                                                )
-                                            },
-                                            onClick = {
-                                                mailSelectionMenuOpen = false
-                                                selectedMailThreads
-                                                    .filter { it.starred != star }
-                                                    .forEach(::toggleStar)
-                                                selectedMailThreadIds = emptySet()
-                                            },
-                                        )
-                                        val singleSelectedMailThread =
-                                            selectedMailThreads
-                                                .singleOrNull()
-                                                ?.takeUnless { threadIdIsRss(it.id) }
-                                        if (singleSelectedMailThread != null) {
-                                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                                            SelectedThreadSpamMenuItem(singleSelectedMailThread)
-                                            DropdownMenuItem(
-                                                text = { Text(tr("tags.title")) },
-                                                leadingIcon = { Icon(Icons.Filled.Sell, contentDescription = null) },
-                                                onClick = {
-                                                    mailSelectionMenuOpen = false
-                                                    selectedTagThread = singleSelectedMailThread
-                                                },
-                                            )
-                                        }
-                                        // Feeds move only between feed accounts, so a
-                                        // selection with any feed in it offers neither.
-                                        val transferableMailThreads =
-                                            selectedMailThreads.takeIf { threads ->
-                                                threads.isNotEmpty() && threads.none { threadIdIsRss(it.id) }
-                                            }
-                                        if (transferableMailThreads != null) {
-                                            if (singleSelectedMailThread == null) HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                                            DropdownMenuItem(
-                                                text = { Text(tr("threads.actions.moveTo")) },
-                                                leadingIcon = { Icon(Icons.Outlined.FolderOpen, contentDescription = null) },
-                                                onClick = {
-                                                    mailSelectionMenuOpen = false
-                                                    ensureThreadActionFolders(
-                                                        thread = transferableMailThreads.first(),
-                                                        includeAllMailAccounts = true,
-                                                    ) {
-                                                        selectedMailMoveThreads = transferableMailThreads
-                                                    }
-                                                },
-                                            )
-                                            DropdownMenuItem(
-                                                text = { Text(tr("threads.actions.copyTo")) },
-                                                leadingIcon = { Icon(Icons.Filled.ContentCopy, contentDescription = null) },
-                                                onClick = {
-                                                    mailSelectionMenuOpen = false
-                                                    ensureThreadActionFolders(
-                                                        thread = transferableMailThreads.first(),
-                                                        includeAllMailAccounts = true,
-                                                    ) {
-                                                        selectedMailCopyThreads = transferableMailThreads
-                                                    }
-                                                },
-                                            )
-                                        }
-                                    }
-                                }
+                                MailSelectionActions(selectedMailThreads)
                             } else if (!showMailSearch) {
                                 // An open search takes the whole bar, the folder's menu included.
-                                val loadedUnread = coreThreads.any { it.unread }
-                                val folderUnreadTotal =
-                                    if (selectedCoreAccountId == UNIFIED_ACCOUNT_ID) {
-                                        val includedAccountIds =
-                                            coreAccounts.filter { it.includedInUnified }.map { it.id }.toSet()
-                                        coreFolders
-                                            .filter { it.accountId in includedAccountIds }
-                                            .groupBy { it.accountId }
-                                            .values
-                                            .sumOf { accountFolders -> folderUnread(accountFolders, INBOX_FOLDER) }
-                                    } else {
-                                        folderUnread(
-                                            coreFolders.filter { it.accountId == selectedCoreAccountId },
-                                            selectedCoreFolder,
-                                        )
-                                    }
-                                val showMarkAllRead = folderUnreadTotal > 0 || loadedUnread
-                                val showAccountActions = selectedAccount != null
-                                // Emptying is offered only in a per-account Trash or Junk
-                                // folder — never the unified inbox, which spans accounts.
-                                val emptiableFolder =
-                                    if (selectedAccountIsRss || selectedCoreAccountId == UNIFIED_ACCOUNT_ID) {
-                                        null
-                                    } else {
-                                        coreFolders.firstOrNull { folder ->
-                                            folder.accountId == selectedCoreAccountId &&
-                                                folder.name == selectedCoreFolder &&
-                                                (folder.role == "trash" || folder.role == "junk")
-                                        }
-                                    }
-                                // Deleting the folder itself is offered only for an
-                                // ordinary folder (a feed folder too, whose feeds
-                                // stay); anything nested under it goes too.
-                                val deletableMailboxFolder =
-                                    deletableFolder(coreFolders, selectedCoreAccountId, selectedCoreFolder)
-                                // Renaming follows the delete rule, and takes a feed
-                                // account's Inbox too.
-                                val renamableMailboxFolder =
-                                    renamableFolder(coreFolders, selectedCoreAccountId, selectedCoreFolder)
-                                val notifiableMailboxFolder =
-                                    if (selectedAccountIsRss) {
-                                        null
-                                    } else {
-                                        notifiableFolder(coreFolders, selectedCoreAccountId, selectedCoreFolder)
-                                    }
-                                // Any single mail or feed account can gain a folder;
-                                // the unified inbox cannot.
-                                val newFolderAccount =
-                                    selectedAccount?.takeIf { selectedCoreAccountId != UNIFIED_ACCOUNT_ID }
-                                val showFolderActions = newFolderAccount != null || renamableMailboxFolder != null
-                                IconButton(onClick = {
-                                    mailSearchOpen = true
-                                    mailSearchFocusRequests++
-                                }) {
-                                    Icon(
-                                        Icons.Filled.Search,
-                                        contentDescription = if (selectedAccountIsRss) tr("threads.searchFeeds") else tr("mobile.mail.searchMail"),
-                                    )
-                                }
-                                Box {
-                                    IconButton(onClick = { mailboxMenuOpen = true }) {
-                                        Icon(
-                                            Icons.Filled.MoreVert,
-                                            contentDescription =
-                                                if (selectedAccountIsRss) {
-                                                    tr("feeds.manageSubscription")
-                                                } else {
-                                                    tr("threads.actions.title")
-                                                },
-                                        )
-                                    }
-                                    MeronDropdownMenu(
-                                        expanded = mailboxMenuOpen,
-                                        onDismissRequest = { mailboxMenuOpen = false },
-                                        modifier = Modifier.width(260.dp),
-                                    ) {
-                                        FilterModeSegmentedControl(
-                                            filter = mailFilter,
-                                            onFilterChange = { mode ->
-                                                mailFilter = mode
-                                                syncCoreThreads(syncFirst = false)
-                                            },
-                                            modifier =
-                                                Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                        )
-                                        AttachmentsOnlyMenuItem(
-                                            checked = mailAttachmentsOnly,
-                                            onCheckedChange = { on ->
-                                                mailAttachmentsOnly = on
-                                                syncCoreThreads(syncFirst = false)
-                                            },
-                                        )
-                                        if (showMarkAllRead || showAccountActions) {
-                                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                                        }
-                                        if (showMarkAllRead) {
-                                            DropdownMenuItem(
-                                                text = { Text(tr("threads.actions.markAllAsRead")) },
-                                                leadingIcon = {
-                                                    Icon(Icons.Filled.MarkEmailUnread, contentDescription = null)
-                                                },
-                                                onClick = {
-                                                    mailboxMenuOpen = false
-                                                    markVisibleMailboxAllRead()
-                                                },
-                                            )
-                                        }
-                                        emptiableFolder?.let { folder ->
-                                            DropdownMenuItem(
-                                                text = {
-                                                    Text(
-                                                        if (folder.role == "junk") {
-                                                            tr("threads.actions.emptyJunk")
-                                                        } else {
-                                                            tr("threads.actions.emptyTrash")
-                                                        },
-                                                        color = MaterialTheme.colorScheme.error,
-                                                    )
-                                                },
-                                                leadingIcon = {
-                                                    Icon(
-                                                        Icons.Filled.DeleteForever,
-                                                        contentDescription = null,
-                                                        tint = MaterialTheme.colorScheme.error,
-                                                    )
-                                                },
-                                                onClick = {
-                                                    mailboxMenuOpen = false
-                                                    pendingEmptyFolder =
-                                                        EmptyFolderTarget(
-                                                            accountId = folder.accountId,
-                                                            folderId = folder.name,
-                                                            folderName = folder.displayName,
-                                                            role = folder.role,
-                                                        )
-                                                },
-                                            )
-                                        }
-                                        notifiableMailboxFolder?.let { folder ->
-                                            DropdownMenuItem(
-                                                text = {
-                                                    Text(
-                                                        tr(
-                                                            if (folder.notify) {
-                                                                "folders.notify.disable"
-                                                            } else {
-                                                                "folders.notify.enable"
-                                                            },
-                                                        ),
-                                                    )
-                                                },
-                                                leadingIcon = {
-                                                    Icon(
-                                                        if (folder.notify) {
-                                                            Icons.Filled.NotificationsOff
-                                                        } else {
-                                                            Icons.Outlined.NotificationsNone
-                                                        },
-                                                        contentDescription = null,
-                                                    )
-                                                },
-                                                onClick = {
-                                                    mailboxMenuOpen = false
-                                                    setMailFolderNotify(
-                                                        accountId = folder.accountId,
-                                                        folderId = folder.name,
-                                                        folderName = folder.displayName,
-                                                        enabled = !folder.notify,
-                                                    )
-                                                },
-                                            )
-                                        }
-                                        // Changes to the folder itself, the one destructive item last.
-                                        if (showFolderActions) {
-                                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                                        }
-                                        newFolderAccount?.let { account ->
-                                            DropdownMenuItem(
-                                                text = { Text(tr("folders.newFolderOrLabel")) },
-                                                leadingIcon = {
-                                                    Icon(Icons.Filled.CreateNewFolder, contentDescription = null)
-                                                },
-                                                onClick = {
-                                                    mailboxMenuOpen = false
-                                                    promptNewFolder(
-                                                        account,
-                                                        NewFolderPlacement.OpenMailbox(selectedCoreFolder),
-                                                    )
-                                                },
-                                            )
-                                        }
-                                        renamableMailboxFolder?.let { folder ->
-                                            DropdownMenuItem(
-                                                text = { Text(tr("folders.rename.action")) },
-                                                leadingIcon = {
-                                                    Icon(Icons.Filled.DriveFileRenameOutline, contentDescription = null)
-                                                },
-                                                onClick = {
-                                                    mailboxMenuOpen = false
-                                                    promptRenameFolder(folder)
-                                                },
-                                            )
-                                        }
-                                        deletableMailboxFolder?.let { folder ->
-                                            DropdownMenuItem(
-                                                text = {
-                                                    Text(
-                                                        tr("folders.delete.action"),
-                                                        color = MaterialTheme.colorScheme.error,
-                                                    )
-                                                },
-                                                leadingIcon = {
-                                                    Icon(
-                                                        Icons.Filled.FolderDelete,
-                                                        contentDescription = null,
-                                                        tint = MaterialTheme.colorScheme.error,
-                                                    )
-                                                },
-                                                onClick = {
-                                                    mailboxMenuOpen = false
-                                                    pendingDeleteFolder =
-                                                        DeleteFolderTarget(
-                                                            accountId = folder.accountId,
-                                                            folderId = folder.name,
-                                                            folderName = folder.displayName,
-                                                            nested =
-                                                                nestedFolders(
-                                                                    coreFolders,
-                                                                    folder.accountId,
-                                                                    folder.name,
-                                                                ).size,
-                                                        )
-                                                },
-                                            )
-                                        }
-                                        if (showAccountActions) {
-                                            if (showMarkAllRead || showFolderActions) {
-                                                HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                                            }
-                                            DropdownMenuItem(
-                                                text = { Text(tr("settings.account.accountSettings")) },
-                                                leadingIcon = {
-                                                    Icon(Icons.Filled.Settings, contentDescription = null)
-                                                },
-                                                onClick = {
-                                                    mailboxMenuOpen = false
-                                                    accountSettingsTargetId = selectedAccount.id
-                                                    previousTopScreen = Screen.Mail
-                                                    screen = Screen.Settings
-                                                },
-                                            )
-                                            if (selectedAccount.let(::accountSummaryIsRss)) {
-                                                HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                                                DropdownMenuItem(
-                                                    text = { Text(tr("feeds.actions.addFeed")) },
-                                                    onClick = {
-                                                        mailboxMenuOpen = false
-                                                        addFeedUrl = ""
-                                                        addFeedError = ""
-                                                        showAddFeedDialog = true
-                                                    },
-                                                )
-                                                DropdownMenuItem(
-                                                    text = { Text(tr("common.import")) },
-                                                    onClick = {
-                                                        mailboxMenuOpen = false
-                                                        services.pickFile(
-                                                            listOf("text/xml", "application/xml", "text/*", "*/*"),
-                                                            importOpml,
-                                                        )
-                                                    },
-                                                )
-                                                DropdownMenuItem(
-                                                    text = { Text(tr("common.export")) },
-                                                    onClick = {
-                                                        mailboxMenuOpen = false
-                                                        exportOpmlForSelectedAccount()
-                                                    },
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
+                                MailboxActions(
+                                    selectedAccount = selectedAccount,
+                                    selectedAccountIsRss = selectedAccountIsRss,
+                                    onOpenSearch = {
+                                        mailSearchOpen = true
+                                        mailSearchFocusRequests++
+                                    },
+                                    importOpml = importOpml,
+                                )
                             }
                         },
                     )
                 },
                 floatingActionButton = {
-                    when {
-                        selectedAccountIsRss -> {
-                            ExtendedFloatingActionButton(
-                                onClick = {
-                                    addFeedUrl = ""
-                                    addFeedError = ""
-                                    showAddFeedDialog = true
-                                },
-                                icon = { Icon(Icons.Filled.Add, contentDescription = tr("feeds.actions.addFeed")) },
-                                text = { Text(tr("feeds.actions.addFeed")) },
-                            )
-                        }
-
-                        coreAccounts.any { !accountSummaryIsRss(it) } -> {
-                            ExtendedFloatingActionButton(
-                                onClick = ::openCompose,
-                                icon = { Icon(Icons.Filled.Edit, contentDescription = tr("mobile.tabs.compose")) },
-                                text = { Text(tr("mobile.tabs.compose")) },
-                            )
-                        }
-                    }
+                    MailRouteFab(selectedAccountIsRss)
                 },
                 snackbarHost = { SnackbarHost(snackbarHost) },
             ) { innerPadding ->
                 Column(Modifier.fillMaxSize().padding(innerPadding.withoutBottom())) {
-                    val reconnectAccount2 = selectedAccount?.takeIf { it.needsReconnect }
-                    when {
-                        reconnectAccount2 != null -> {
-                            StatusBanner(
-                                message =
-                                    tr(
-                                        "mobile.status.cantSignIn",
-                                        mapOf("account" to reconnectAccount2.email.ifBlank { reconnectAccount2.displayName }),
-                                    ),
-                                isError = true,
-                                actionLabel = tr("settings.account.reconnectButton"),
-                                onAction = { reconnectAccount(reconnectAccount2) },
-                                onDismiss = null,
-                            )
-                        }
-
-                        syncError != null -> {
-                            val failure = syncError!!
-                            val failedAccount = failure.accountId?.let { id -> coreAccounts.firstOrNull { it.id == id } }
-                            val accountLabel = mobileConnectivityAccountLabel(failure.accountId, coreAccounts)
-                            val proxyEndpoint = mobileProxyEndpointFromSyncError(failure.message)
-                            val authLike = isAuthError(failure.message)
-                            // A certificate we cannot validate is not a retryable
-                            // failure: nothing changes until the user looks at the
-                            // certificate and decides to trust it.
-                            val untrustedCert =
-                                failedAccount != null && untrustedCertificateProtocol(failure.message) != null
-                            StatusBanner(
-                                message =
-                                    when {
-                                        untrustedCert -> {
-                                            tr("accounts.certificate.title")
-                                        }
-
-                                        proxyEndpoint != null && accountLabel != null -> {
-                                            tr(
-                                                "connectivity.proxyFailedAccount",
-                                                mapOf("proxy" to proxyEndpoint, "account" to accountLabel),
-                                            )
-                                        }
-
-                                        accountLabel != null -> {
-                                            tr("connectivity.syncFailedAccount", mapOf("account" to accountLabel))
-                                        }
-
-                                        else -> {
-                                            tr("connectivity.syncFailed")
-                                        }
-                                    },
-                                isError = true,
-                                actionLabel =
-                                    when {
-                                        untrustedCert -> tr("accounts.certificate.show")
-                                        proxyEndpoint != null -> tr("settings.network.proxy")
-                                        authLike && failedAccount != null -> tr("settings.account.reconnectButton")
-                                        else -> tr("connectivity.retry")
-                                    },
-                                onAction = {
-                                    when {
-                                        untrustedCert -> {
-                                            showServerCertificate(failedAccount!!.id, failure.message)
-                                        }
-
-                                        proxyEndpoint != null -> {
-                                            previousTopScreen = Screen.Mail
-                                            val customAccountProxy =
-                                                failedAccount?.proxy?.mode == "http" ||
-                                                    failedAccount?.proxy?.mode == "socks5"
-                                            accountSettingsTargetId = failedAccount?.id?.takeIf { customAccountProxy }
-                                            accountSettingsProxyTargetId = accountSettingsTargetId
-                                            settingsGeneralTarget = !customAccountProxy
-                                            screen = Screen.Settings
-                                        }
-
-                                        authLike && failedAccount != null -> {
-                                            reconnectAccount(failedAccount)
-                                        }
-
-                                        else -> {
-                                            syncCoreThreads()
-                                        }
-                                    }
-                                },
-                                onDismiss = { syncError = null },
-                            )
-                        }
-
-                        errorBanner != null -> {
-                            val authLike = isAuthError(errorBanner!!)
-                            val certificateAccountId = certificateErrorAccountId(selectedAccount?.id, pendingCertificateRetry)
-                            val certificateAccount = coreAccounts.firstOrNull { it.id == certificateAccountId }
-                            // Send failures land here too, so this is where an
-                            // untrusted submission-server certificate shows up.
-                            val untrustedCert =
-                                certificateAccount != null && untrustedCertificateProtocol(errorBanner!!) != null
-                            StatusBanner(
-                                message = if (untrustedCert) tr("accounts.certificate.title") else errorBanner!!,
-                                isError = true,
-                                actionLabel =
-                                    when {
-                                        untrustedCert -> tr("accounts.certificate.show")
-                                        authLike && selectedAccount != null -> tr("settings.account.reconnectButton")
-                                        else -> tr("connectivity.retry")
-                                    },
-                                onAction = {
-                                    when {
-                                        untrustedCert -> {
-                                            showServerCertificate(
-                                                certificateAccount.id,
-                                                errorBanner!!,
-                                                pendingCertificateRetry,
-                                            )
-                                        }
-
-                                        authLike && selectedAccount != null -> {
-                                            reconnectAccount(selectedAccount)
-                                        }
-
-                                        else -> {
-                                            syncCoreThreads()
-                                        }
-                                    }
-                                },
-                                onDismiss = { errorBanner = null },
-                            )
-                        }
-
-                        !notificationPermissionGranted &&
-                            !notificationBannerDismissed &&
-                            coreAccounts.isNotEmpty() &&
-                            initialThreadsLoaded &&
-                            !syncing -> {
-                            StatusBanner(
-                                message = tr("mobile.mail.notificationsBannerText"),
-                                isError = false,
-                                icon = Icons.Outlined.NotificationsNone,
-                                actionLabel = tr("mobile.mail.notificationsBannerEnable"),
-                                onAction = {
-                                    mobileHost.requestNotificationPermission()
-                                    notificationPermissionGranted = mobileHost.notificationsEnabled()
-                                },
-                                onDismiss = {
-                                    notificationBannerDismissed = true
-                                    saveAppBoolean(prefs, NOTIFICATION_BANNER_DISMISSED_PREF, true)
-                                },
-                            )
-                        }
-                    }
+                    MailStatusBanners(selectedAccount)
                     val showingBlockingInboxLoad =
                         !initialAccountsLoaded ||
                             accountsLoading ||
                             (coreThreads.isEmpty() && (syncing || !initialThreadsLoaded))
-                    LaunchedEffect(
-                        screen,
-                        initialAccountsLoaded,
-                        accountsLoading,
-                        coreAccounts.size,
-                        coreThreads.size,
-                        syncing,
-                        initialThreadsLoaded,
-                        selectedCoreAccountId,
-                        selectedCoreFolder,
-                    ) {
-                        if (screen == Screen.Mail) {
-                            Log.i(
-                                "MailLoad",
-                                "render mail blocking=$showingBlockingInboxLoad initialAccountsLoaded=$initialAccountsLoaded accountsLoading=$accountsLoading accounts=${coreAccounts.size} threads=${coreThreads.size} syncing=$syncing initialThreadsLoaded=$initialThreadsLoaded selectedAccount=$selectedCoreAccountId folder=$selectedCoreFolder",
-                            )
-                        }
-                    }
-                    LaunchedEffect(
-                        screen,
-                        showingBlockingInboxLoad,
-                        activeMailboxLoadKey,
-                        activeMailboxLoadStartedAtMillis,
-                    ) {
-                        if (screen != Screen.Mail || !showingBlockingInboxLoad) return@LaunchedEffect
-                        delay(MAILBOX_BLOCKING_WARN_AFTER_MS)
-                        val stillBlocking =
-                            screen == Screen.Mail &&
-                                (
-                                    !initialAccountsLoaded ||
-                                        accountsLoading ||
-                                        (coreThreads.isEmpty() && (syncing || !initialThreadsLoaded))
-                                )
-                        if (stillBlocking && !blockingMailboxLoadWarned) {
-                            blockingMailboxLoadWarned = true
-                            Log.w(
-                                "MailLoad",
-                                "mail UI still blocking after ${MAILBOX_BLOCKING_WARN_AFTER_MS}ms accountsLoaded=$initialAccountsLoaded accountsLoading=$accountsLoading accounts=${coreAccounts.size} threads=${coreThreads.size} syncing=$syncing initialThreadsLoaded=$initialThreadsLoaded activeLoad=$activeMailboxLoadKey selectedAccount=$selectedCoreAccountId folder=$selectedCoreFolder",
-                            )
-                        }
-                        delay(MAILBOX_BLOCKING_TIMEOUT_MS - MAILBOX_BLOCKING_WARN_AFTER_MS)
-                        val stillBlocked = {
-                            screen == Screen.Mail &&
-                                coreAccounts.isNotEmpty() &&
-                                coreThreads.isEmpty() &&
-                                (syncing || !initialThreadsLoaded)
-                        }
-                        if (stillBlocked() && syncing) {
-                            // The sync request is still in flight — a slow
-                            // first sync, not a failure. Switch the loader
-                            // copy and give it until the hard cap before
-                            // treating it as an error.
-                            Log.w(
-                                "MailLoad",
-                                "mail sync still running after ${MAILBOX_BLOCKING_TIMEOUT_MS}ms accounts=${coreAccounts.size} activeLoad=$activeMailboxLoadKey selectedAccount=$selectedCoreAccountId folder=$selectedCoreFolder",
-                            )
-                            blockingMailboxLoadSlow = true
-                            delay(MAILBOX_BLOCKING_HARD_TIMEOUT_MS - MAILBOX_BLOCKING_TIMEOUT_MS)
-                        }
-                        if (stillBlocked()) expireBlockingMailboxLoad()
-                    }
-                    PullToRefreshBox(
-                        isRefreshing = syncing && !showingBlockingInboxLoad,
-                        onRefresh = { syncCoreThreads(scrollToTopOnSuccess = true) },
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        when {
-                            !initialAccountsLoaded || accountsLoading -> {
-                                LoadingState(
-                                    tr(if (coreMigrating) "connectivity.upgradingStore" else "mobile.status.loadingInbox"),
-                                )
-                            }
-
-                            coreAccounts.isEmpty() -> {
-                                EmptyState(
-                                    icon = Icons.Filled.PersonAdd,
-                                    title = tr("empty.welcomeTitle"),
-                                    text = tr("empty.mailOrRssSetupText"),
-                                    actionLabel = tr("accounts.actions.addAccount"),
-                                    onAction = {
-                                        resetPasswordAccountForm()
-                                        addSection = 0
-                                        screen = Screen.AddAccount
-                                    },
-                                )
-                            }
-
-                            coreThreads.isEmpty() && (syncing || !initialThreadsLoaded) -> {
-                                LoadingState(
-                                    if (selectedAccountIsRss) {
-                                        if (blockingMailboxLoadSlow) {
-                                            tr("mobile.status.stillSyncingFeeds")
-                                        } else {
-                                            tr("mobile.status.loadingFeeds")
-                                        }
-                                    } else if (syncingUnfetchedMailbox) {
-                                        tr("threads.actions.syncing")
-                                    } else if (blockingMailboxLoadSlow) {
-                                        tr("mobile.status.stillSyncingInbox")
-                                    } else {
-                                        tr("mobile.status.loadingInbox")
-                                    },
-                                )
-                            }
-
-                            coreThreads.isEmpty() -> {
-                                EmptyMailbox(selectedAccountIsRss)
-                            }
-
-                            else -> {
-                                MailList(
-                                    threads = coreThreads,
-                                    accounts = coreAccounts,
-                                    position = mailListPosition,
-                                    scrollToTopRequest = mailListScrollToTopRequest,
-                                    canLoadMore = pageableCoreAccounts().isNotEmpty(),
-                                    loadingMore = loadingMoreThreads,
-                                    onOpen = { readCoreThread(it, browseSource = ThreadBrowseSource.MailList) },
-                                    onToggleStar = ::toggleStar,
-                                    onArchive = ::archiveOrRemove,
-                                    onDelete = ::deleteThread,
-                                    swipeStartToEndAction = swipeStartToEndAction,
-                                    swipeEndToStartAction = swipeEndToStartAction,
-                                    selectedThreadIds = selectedMailThreadIds,
-                                    selectionActive = mailSelectionActive,
-                                    onToggleSelected = { thread ->
-                                        selectedMailThreadIds =
-                                            if (thread.id in selectedMailThreadIds) {
-                                                selectedMailThreadIds - thread.id
-                                            } else {
-                                                selectedMailThreadIds + thread.id
-                                            }
-                                        if (selectedMailThreadIds.isEmpty()) {
-                                            mailSelectionMenuOpen = false
-                                        }
-                                    },
-                                    onLongPress = { thread ->
-                                        selectedMailThreadIds =
-                                            if (thread.id in selectedMailThreadIds) {
-                                                selectedMailThreadIds
-                                            } else {
-                                                selectedMailThreadIds + thread.id
-                                            }
-                                    },
-                                    onLoadMore = { userInitiated ->
-                                        loadMoreCoreThreads(quiet = !userInitiated)
-                                    },
-                                    showSenderImages = showSenderImages,
-                                    showAccountBadge = selectedCoreAccountId == UNIFIED_ACCOUNT_ID,
-                                    viewedAccountId = selectedCoreAccountId,
-                                    viewedFolderId = selectedCoreFolder,
-                                    folders = coreFolders,
-                                    foldersByAccount = foldersByAccount,
-                                )
-                            }
-                        }
-                    }
+                    MailLoadWatchdog(showingBlockingInboxLoad)
+                    MailRouteList(selectedAccountIsRss, mailSelectionActive, mailListPosition, showingBlockingInboxLoad)
                 }
+            }
+        }
+    }
+}
+
+/** The navigation drawer: accounts, boards, and the app's other screens. */
+@Composable
+private fun MeronMobileState.MailRouteDrawer(
+    drawerState: DrawerState,
+    drawerFolders: List<FolderSummary>,
+) {
+    MailDrawer(
+        accounts = coreAccounts.filterNot { it.id in hiddenNavigationAccountIds },
+        selectedAccountId = selectedCoreAccountId,
+        folders = drawerFolders,
+        currentScreen = screen,
+        showUnreadBadges = showUnreadBadges,
+        showUnifiedInboxNav = showUnifiedInboxNav,
+        kanbanBoards = kanbanBoards,
+        activeKanbanBoardId = activeKanbanBoardId,
+        tasksEnabled = tasksEnabled,
+        calendarEnabled = calendarEnabled,
+        onSelectUnified = {
+            if (screen != Screen.Mail || selectedCoreAccountId != UNIFIED_ACCOUNT_ID) {
+                openCoreMailbox(UNIFIED_ACCOUNT_ID)
+            }
+            screen = Screen.Mail
+            scope.launch { drawerState.close() }
+        },
+        onSelectAccount = { account ->
+            if (screen != Screen.Mail || selectedCoreAccountId != account.id) {
+                openCoreMailbox(account.id)
+            }
+            screen = Screen.Mail
+            scope.launch { drawerState.close() }
+        },
+        onSelectKanbanBoard = { board ->
+            activeKanbanBoardId = board.id
+            saveActiveKanbanBoardId(kanbanPrefs, board.id)
+            screen = Screen.Kanban
+            previousTopScreen = Screen.Kanban
+            loadKanbanBoard(refresh = false)
+            scope.launch { drawerState.close() }
+        },
+        onSelectTasks = {
+            scope.launch {
+                openTasks()
+                drawerState.close()
+            }
+        },
+        onSelectCalendar = {
+            scope.launch {
+                openCalendar()
+                drawerState.close()
+            }
+        },
+        onAddAccount = {
+            resetPasswordAccountForm()
+            addSection = 0
+            previousTopScreen = screen
+            screen = Screen.AddAccount
+            scope.launch { drawerState.close() }
+        },
+        onOpenSettings = {
+            previousTopScreen = screen
+            screen = Screen.Settings
+            scope.launch { drawerState.close() }
+        },
+        onOpenContacts = {
+            previousTopScreen = screen
+            screen = Screen.Contacts
+            scope.launch { drawerState.close() }
+        },
+        onShowAbout = {
+            showAboutDialog = true
+            scope.launch { drawerState.close() }
+        },
+        googleReauthAccountId = googleReauthAccountId,
+        onReconnectGoogle = {
+            connectGoogleDeviceAccount()
+            scope.launch { drawerState.close() }
+        },
+    )
+}
+
+/** The mail list's bar title: the selection count, the search, or the folder. */
+@Composable
+private fun MeronMobileState.MailRouteTitle(
+    selectedAccount: AccountSummary?,
+    selectedAccountIsRss: Boolean,
+    mailSelectionActive: Boolean,
+    selectedMailThreads: List<ThreadSummary>,
+    showMailSearch: Boolean,
+    onOpenSearchOptions: () -> Unit,
+    mailSearchFocus: FocusRequester,
+) {
+    if (mailSelectionActive) {
+        MailSelectionTitle(selectedMailThreads.size, height = 44.dp)
+    } else if (showMailSearch) {
+        HeaderSearchField(
+            search = mailSearch,
+            placeholder = if (selectedAccountIsRss) tr("threads.searchFeeds") else tr("mobile.mail.searchMail"),
+            onSearchChange = { mailSearch = it },
+            onSearchSubmit = { syncCoreThreads(syncFirst = false) },
+            // Feed search is plain text; the operators are mail's.
+            onOpenOptions = if (selectedAccountIsRss) null else onOpenSearchOptions,
+            focusRequester = mailSearchFocus,
+        )
+    } else {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // An RSS account has folders to choose between only
+            // once it has any besides its Inbox. The unified view
+            // picks by role instead of by mailbox name — each
+            // entry means "every account's own Sent/Archive/…".
+            val unifiedMailbox = selectedCoreAccountId == UNIFIED_ACCOUNT_ID
+            val feedFolders =
+                selectedAccountIsRss &&
+                    feedFoldersOffered(foldersByAccount[selectedCoreAccountId].orEmpty(), selectedCoreFolder)
+            if (!selectedAccountIsRss || feedFolders) {
+                FolderSwitcher(
+                    label =
+                        folderTitle(
+                            selectedCoreAccountId,
+                            selectedCoreFolder,
+                            coreAccounts,
+                            foldersByAccount,
+                        ),
+                    folders =
+                        if (unifiedMailbox) {
+                            unifiedFolders()
+                        } else {
+                            foldersByAccount[selectedCoreAccountId].orEmpty()
+                        },
+                    currentFolderId = selectedCoreFolder,
+                    // The bar's title, at a title's weight.
+                    fontWeight = FontWeight.Normal,
+                    onRequestFolders = {
+                        if (!unifiedMailbox) ensureAccountFolders(selectedCoreAccountId)
+                    },
+                    onSelectFolder = { folder ->
+                        openCoreMailbox(selectedCoreAccountId, folder)
+                    },
+                    fontSize = 18.sp,
+                    // Names the account in a single-account view, where
+                    // the folder alone ('Inbox') doesn't say whose it is.
+                    leading =
+                        selectedAccount?.takeIf { !unifiedMailbox }?.let { account ->
+                            {
+                                AccountBadgeAvatar(
+                                    label = account.displayName.ifBlank { account.email.ifBlank { account.id } },
+                                    avatarUrl = account.avatarUrl,
+                                    size = 24.dp,
+                                    fallbackIcon = accountAvatarFallbackIcon(account),
+                                )
+                            }
+                        },
+                    onSetFolderNotify =
+                        if (unifiedMailbox || selectedAccountIsRss) {
+                            null
+                        } else {
+                            { folder, enabled ->
+                                setMailFolderNotify(
+                                    accountId = folder.accountId,
+                                    folderId = folder.name,
+                                    folderName = folder.displayName,
+                                    enabled = enabled,
+                                )
+                            }
+                        },
+                )
+            }
+            if (selectedAccountIsRss && !feedFolders) {
+                Text(
+                    selectedAccount?.let { it.displayName.ifBlank { it.email } }.orEmpty(),
+                    fontSize = 18.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/** The bar's leading button: clear the selection, leave the search, or open the drawer. */
+@Composable
+private fun MeronMobileState.MailRouteNavigation(
+    drawerState: DrawerState,
+    mailSelectionActive: Boolean,
+    showMailSearch: Boolean,
+    closeMailSearch: () -> Unit,
+) {
+    if (mailSelectionActive) {
+        IconButton(onClick = {
+            selectedMailThreadIds = emptySet()
+            mailSelectionMenuOpen = false
+        }) {
+            Icon(Icons.Filled.Close, contentDescription = tr("mobile.actions.clearSelection"))
+        }
+    } else if (showMailSearch) {
+        IconButton(onClick = closeMailSearch) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("buttons.back"))
+        }
+    } else {
+        IconButton(onClick = { scope.launch { drawerState.open() } }) {
+            Icon(Icons.Filled.Menu, contentDescription = tr("mobile.actions.openNavigation"))
+        }
+    }
+}
+
+/** What the bar offers for the selected conversations. */
+@Composable
+private fun MeronMobileState.MailSelectionActions(selectedMailThreads: List<ThreadSummary>) {
+    IconButton(onClick = {
+        selectedMailThreads.forEach(::archiveOrRemove)
+        selectedMailThreadIds = emptySet()
+    }) {
+        Icon(Icons.Filled.Archive, contentDescription = tr("threads.actions.archiveThread"))
+    }
+    val deleteActionKey = threadsDeleteActionKey(selectedMailThreads)
+    IconButton(
+        enabled = deleteActionKey != null,
+        onClick = {
+            selectedMailThreads.forEach(::deleteThread)
+            selectedMailThreadIds = emptySet()
+        },
+    ) {
+        Icon(Icons.Filled.Delete, contentDescription = tr(deleteActionKey ?: "buttons.delete"))
+    }
+    Box {
+        IconButton(onClick = { mailSelectionMenuOpen = true }) {
+            Icon(Icons.Filled.MoreVert, contentDescription = tr("chat.moreActions"))
+        }
+        MeronDropdownMenu(
+            expanded = mailSelectionMenuOpen,
+            onDismissRequest = { mailSelectionMenuOpen = false },
+        ) {
+            val selectableThreadIds = coreThreads.map { it.id }.toSet()
+            if (!selectedMailThreadIds.containsAll(selectableThreadIds)) {
+                DropdownMenuItem(
+                    text = { Text(tr("threads.actions.selectAll")) },
+                    leadingIcon = { Icon(Icons.Filled.SelectAll, contentDescription = null) },
+                    onClick = {
+                        mailSelectionMenuOpen = false
+                        selectedMailThreadIds = selectableThreadIds
+                    },
+                )
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+            }
+            val markRead = selectedMailThreads.any { it.unread }
+            DropdownMenuItem(
+                text = { Text(if (markRead) tr("threads.actions.markAsRead") else tr("threads.actions.markAsUnread")) },
+                leadingIcon = { Icon(Icons.Filled.MarkEmailUnread, contentDescription = null) },
+                onClick = {
+                    mailSelectionMenuOpen = false
+                    selectedMailThreads
+                        .filter { it.unread == markRead }
+                        .forEach(::toggleRead)
+                    selectedMailThreadIds = emptySet()
+                },
+            )
+            val star = selectedMailThreads.any { !it.starred }
+            DropdownMenuItem(
+                text = { Text(if (star) tr("chat.star") else tr("chat.unstar")) },
+                leadingIcon = {
+                    Icon(
+                        if (star) Icons.Filled.StarBorder else Icons.Filled.Star,
+                        contentDescription = null,
+                    )
+                },
+                onClick = {
+                    mailSelectionMenuOpen = false
+                    selectedMailThreads
+                        .filter { it.starred != star }
+                        .forEach(::toggleStar)
+                    selectedMailThreadIds = emptySet()
+                },
+            )
+            val singleSelectedMailThread =
+                selectedMailThreads
+                    .singleOrNull()
+                    ?.takeUnless { threadIdIsRss(it.id) }
+            if (singleSelectedMailThread != null) {
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                SelectedThreadSpamMenuItem(singleSelectedMailThread)
+                DropdownMenuItem(
+                    text = { Text(tr("tags.title")) },
+                    leadingIcon = { Icon(Icons.Filled.Sell, contentDescription = null) },
+                    onClick = {
+                        mailSelectionMenuOpen = false
+                        selectedTagThread = singleSelectedMailThread
+                    },
+                )
+            }
+            // Feeds move only between feed accounts, so a
+            // selection with any feed in it offers neither.
+            val transferableMailThreads =
+                selectedMailThreads.takeIf { threads ->
+                    threads.isNotEmpty() && threads.none { threadIdIsRss(it.id) }
+                }
+            if (transferableMailThreads != null) {
+                if (singleSelectedMailThread == null) HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                DropdownMenuItem(
+                    text = { Text(tr("threads.actions.moveTo")) },
+                    leadingIcon = { Icon(Icons.Outlined.FolderOpen, contentDescription = null) },
+                    onClick = {
+                        mailSelectionMenuOpen = false
+                        ensureThreadActionFolders(
+                            thread = transferableMailThreads.first(),
+                            includeAllMailAccounts = true,
+                        ) {
+                            selectedMailMoveThreads = transferableMailThreads
+                        }
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text(tr("threads.actions.copyTo")) },
+                    leadingIcon = { Icon(Icons.Filled.ContentCopy, contentDescription = null) },
+                    onClick = {
+                        mailSelectionMenuOpen = false
+                        ensureThreadActionFolders(
+                            thread = transferableMailThreads.first(),
+                            includeAllMailAccounts = true,
+                        ) {
+                            selectedMailCopyThreads = transferableMailThreads
+                        }
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** Search, and the open folder's ⋯ menu. */
+@Composable
+private fun MeronMobileState.MailboxActions(
+    selectedAccount: AccountSummary?,
+    selectedAccountIsRss: Boolean,
+    onOpenSearch: () -> Unit,
+    importOpml: (PickedFile?) -> Unit,
+) {
+    IconButton(onClick = onOpenSearch) {
+        Icon(
+            Icons.Filled.Search,
+            contentDescription = if (selectedAccountIsRss) tr("threads.searchFeeds") else tr("mobile.mail.searchMail"),
+        )
+    }
+    Box {
+        IconButton(onClick = { mailboxMenuOpen = true }) {
+            Icon(
+                Icons.Filled.MoreVert,
+                contentDescription =
+                    if (selectedAccountIsRss) {
+                        tr("feeds.manageSubscription")
+                    } else {
+                        tr("threads.actions.title")
+                    },
+            )
+        }
+        MeronDropdownMenu(
+            expanded = mailboxMenuOpen,
+            onDismissRequest = { mailboxMenuOpen = false },
+            modifier = Modifier.width(260.dp),
+        ) {
+            MailboxMenuItems(selectedAccount, selectedAccountIsRss, importOpml)
+        }
+    }
+}
+
+/** The open folder's ⋯ menu: filters, then the folder, then the account. */
+@Composable
+private fun MeronMobileState.MailboxMenuItems(
+    selectedAccount: AccountSummary?,
+    selectedAccountIsRss: Boolean,
+    importOpml: (PickedFile?) -> Unit,
+) {
+    val loadedUnread = coreThreads.any { it.unread }
+    val folderUnreadTotal =
+        if (selectedCoreAccountId == UNIFIED_ACCOUNT_ID) {
+            val includedAccountIds =
+                coreAccounts.filter { it.includedInUnified }.map { it.id }.toSet()
+            coreFolders
+                .filter { it.accountId in includedAccountIds }
+                .groupBy { it.accountId }
+                .values
+                .sumOf { accountFolders -> folderUnread(accountFolders, INBOX_FOLDER) }
+        } else {
+            folderUnread(
+                coreFolders.filter { it.accountId == selectedCoreAccountId },
+                selectedCoreFolder,
+            )
+        }
+    val showMarkAllRead = folderUnreadTotal > 0 || loadedUnread
+    val showAccountActions = selectedAccount != null
+    // Emptying is offered only in a per-account Trash or Junk
+    // folder — never the unified inbox, which spans accounts.
+    val emptiableFolder =
+        if (selectedAccountIsRss || selectedCoreAccountId == UNIFIED_ACCOUNT_ID) {
+            null
+        } else {
+            coreFolders.firstOrNull { folder ->
+                folder.accountId == selectedCoreAccountId &&
+                    folder.name == selectedCoreFolder &&
+                    (folder.role == "trash" || folder.role == "junk")
+            }
+        }
+    // Deleting the folder itself is offered only for an
+    // ordinary folder (a feed folder too, whose feeds
+    // stay); anything nested under it goes too.
+    val deletableMailboxFolder =
+        deletableFolder(coreFolders, selectedCoreAccountId, selectedCoreFolder)
+    // Renaming follows the delete rule, and takes a feed
+    // account's Inbox too.
+    val renamableMailboxFolder =
+        renamableFolder(coreFolders, selectedCoreAccountId, selectedCoreFolder)
+    val notifiableMailboxFolder =
+        if (selectedAccountIsRss) {
+            null
+        } else {
+            notifiableFolder(coreFolders, selectedCoreAccountId, selectedCoreFolder)
+        }
+    // Any single mail or feed account can gain a folder;
+    // the unified inbox cannot.
+    val newFolderAccount =
+        selectedAccount?.takeIf { selectedCoreAccountId != UNIFIED_ACCOUNT_ID }
+    val showFolderActions = newFolderAccount != null || renamableMailboxFolder != null
+    FilterModeSegmentedControl(
+        filter = mailFilter,
+        onFilterChange = { mode ->
+            mailFilter = mode
+            syncCoreThreads(syncFirst = false)
+        },
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+    )
+    AttachmentsOnlyMenuItem(
+        checked = mailAttachmentsOnly,
+        onCheckedChange = { on ->
+            mailAttachmentsOnly = on
+            syncCoreThreads(syncFirst = false)
+        },
+    )
+    if (showMarkAllRead || showAccountActions) {
+        HorizontalDivider(Modifier.padding(vertical = 4.dp))
+    }
+    if (showMarkAllRead) {
+        DropdownMenuItem(
+            text = { Text(tr("threads.actions.markAllAsRead")) },
+            leadingIcon = {
+                Icon(Icons.Filled.MarkEmailUnread, contentDescription = null)
+            },
+            onClick = {
+                mailboxMenuOpen = false
+                markVisibleMailboxAllRead()
+            },
+        )
+    }
+    emptiableFolder?.let { folder ->
+        DropdownMenuItem(
+            text = {
+                Text(
+                    if (folder.role == "junk") {
+                        tr("threads.actions.emptyJunk")
+                    } else {
+                        tr("threads.actions.emptyTrash")
+                    },
+                    color = MaterialTheme.colorScheme.error,
+                )
+            },
+            leadingIcon = {
+                Icon(
+                    Icons.Filled.DeleteForever,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                )
+            },
+            onClick = {
+                mailboxMenuOpen = false
+                pendingEmptyFolder =
+                    EmptyFolderTarget(
+                        accountId = folder.accountId,
+                        folderId = folder.name,
+                        folderName = folder.displayName,
+                        role = folder.role,
+                    )
+            },
+        )
+    }
+    notifiableMailboxFolder?.let { folder ->
+        DropdownMenuItem(
+            text = {
+                Text(
+                    tr(
+                        if (folder.notify) {
+                            "folders.notify.disable"
+                        } else {
+                            "folders.notify.enable"
+                        },
+                    ),
+                )
+            },
+            leadingIcon = {
+                Icon(
+                    if (folder.notify) {
+                        Icons.Filled.NotificationsOff
+                    } else {
+                        Icons.Outlined.NotificationsNone
+                    },
+                    contentDescription = null,
+                )
+            },
+            onClick = {
+                mailboxMenuOpen = false
+                setMailFolderNotify(
+                    accountId = folder.accountId,
+                    folderId = folder.name,
+                    folderName = folder.displayName,
+                    enabled = !folder.notify,
+                )
+            },
+        )
+    }
+    // Changes to the folder itself, the one destructive item last.
+    MailboxFolderChangeItems(newFolderAccount, renamableMailboxFolder, deletableMailboxFolder)
+    if (showAccountActions) {
+        MailboxAccountMenuItems(selectedAccount, divider = showMarkAllRead || showFolderActions, importOpml = importOpml)
+    }
+}
+
+/** The ⋯ menu's items that change the folder: a new one, and renaming or deleting this one. */
+@Composable
+private fun MeronMobileState.MailboxFolderChangeItems(
+    newFolderAccount: AccountSummary?,
+    renamableMailboxFolder: FolderSummary?,
+    deletableMailboxFolder: FolderSummary?,
+) {
+    if (newFolderAccount != null || renamableMailboxFolder != null) {
+        HorizontalDivider(Modifier.padding(vertical = 4.dp))
+    }
+    newFolderAccount?.let { account ->
+        DropdownMenuItem(
+            text = { Text(tr("folders.newFolderOrLabel")) },
+            leadingIcon = {
+                Icon(Icons.Filled.CreateNewFolder, contentDescription = null)
+            },
+            onClick = {
+                mailboxMenuOpen = false
+                promptNewFolder(
+                    account,
+                    NewFolderPlacement.OpenMailbox(selectedCoreFolder),
+                )
+            },
+        )
+    }
+    renamableMailboxFolder?.let { folder ->
+        DropdownMenuItem(
+            text = { Text(tr("folders.rename.action")) },
+            leadingIcon = {
+                Icon(Icons.Filled.DriveFileRenameOutline, contentDescription = null)
+            },
+            onClick = {
+                mailboxMenuOpen = false
+                promptRenameFolder(folder)
+            },
+        )
+    }
+    deletableMailboxFolder?.let { folder ->
+        DropdownMenuItem(
+            text = {
+                Text(
+                    tr("folders.delete.action"),
+                    color = MaterialTheme.colorScheme.error,
+                )
+            },
+            leadingIcon = {
+                Icon(
+                    Icons.Filled.FolderDelete,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                )
+            },
+            onClick = {
+                mailboxMenuOpen = false
+                pendingDeleteFolder =
+                    DeleteFolderTarget(
+                        accountId = folder.accountId,
+                        folderId = folder.name,
+                        folderName = folder.displayName,
+                        nested =
+                            nestedFolders(
+                                coreFolders,
+                                folder.accountId,
+                                folder.name,
+                            ).size,
+                    )
+            },
+        )
+    }
+}
+
+/** The ⋯ menu's account items: its settings, and a feed account's feeds. */
+@Composable
+private fun MeronMobileState.MailboxAccountMenuItems(
+    selectedAccount: AccountSummary,
+    divider: Boolean,
+    importOpml: (PickedFile?) -> Unit,
+) {
+    if (divider) {
+        HorizontalDivider(Modifier.padding(vertical = 4.dp))
+    }
+    DropdownMenuItem(
+        text = { Text(tr("settings.account.accountSettings")) },
+        leadingIcon = {
+            Icon(Icons.Filled.Settings, contentDescription = null)
+        },
+        onClick = {
+            mailboxMenuOpen = false
+            accountSettingsTargetId = selectedAccount.id
+            previousTopScreen = Screen.Mail
+            screen = Screen.Settings
+        },
+    )
+    if (selectedAccount.let(::accountSummaryIsRss)) {
+        HorizontalDivider(Modifier.padding(vertical = 4.dp))
+        DropdownMenuItem(
+            text = { Text(tr("feeds.actions.addFeed")) },
+            onClick = {
+                mailboxMenuOpen = false
+                addFeedUrl = ""
+                addFeedError = ""
+                showAddFeedDialog = true
+            },
+        )
+        DropdownMenuItem(
+            text = { Text(tr("common.import")) },
+            onClick = {
+                mailboxMenuOpen = false
+                services.pickFile(
+                    listOf("text/xml", "application/xml", "text/*", "*/*"),
+                    importOpml,
+                )
+            },
+        )
+        DropdownMenuItem(
+            text = { Text(tr("common.export")) },
+            onClick = {
+                mailboxMenuOpen = false
+                exportOpmlForSelectedAccount()
+            },
+        )
+    }
+}
+
+/** Add a feed in a feed account, or write mail where there is a mail account. */
+@Composable
+private fun MeronMobileState.MailRouteFab(selectedAccountIsRss: Boolean) {
+    when {
+        selectedAccountIsRss -> {
+            ExtendedFloatingActionButton(
+                onClick = {
+                    addFeedUrl = ""
+                    addFeedError = ""
+                    showAddFeedDialog = true
+                },
+                icon = { Icon(Icons.Filled.Add, contentDescription = tr("feeds.actions.addFeed")) },
+                text = { Text(tr("feeds.actions.addFeed")) },
+            )
+        }
+
+        coreAccounts.any { !accountSummaryIsRss(it) } -> {
+            ExtendedFloatingActionButton(
+                onClick = ::openCompose,
+                icon = { Icon(Icons.Filled.Edit, contentDescription = tr("mobile.tabs.compose")) },
+                text = { Text(tr("mobile.tabs.compose")) },
+            )
+        }
+    }
+}
+
+/** The banner over the list: an account to reconnect, a failed sync or action, or notifications to allow. */
+@Composable
+private fun MeronMobileState.MailStatusBanners(selectedAccount: AccountSummary?) {
+    val reconnectAccount2 = selectedAccount?.takeIf { it.needsReconnect }
+    when {
+        reconnectAccount2 != null -> {
+            StatusBanner(
+                message =
+                    tr(
+                        "mobile.status.cantSignIn",
+                        mapOf("account" to reconnectAccount2.email.ifBlank { reconnectAccount2.displayName }),
+                    ),
+                isError = true,
+                actionLabel = tr("settings.account.reconnectButton"),
+                onAction = { reconnectAccount(reconnectAccount2) },
+                onDismiss = null,
+            )
+        }
+
+        syncError != null -> {
+            SyncErrorBanner(syncError!!)
+        }
+
+        errorBanner != null -> {
+            ErrorBanner(errorBanner!!, selectedAccount)
+        }
+
+        !notificationPermissionGranted &&
+            !notificationBannerDismissed &&
+            coreAccounts.isNotEmpty() &&
+            initialThreadsLoaded &&
+            !syncing -> {
+            StatusBanner(
+                message = tr("mobile.mail.notificationsBannerText"),
+                isError = false,
+                icon = Icons.Outlined.NotificationsNone,
+                actionLabel = tr("mobile.mail.notificationsBannerEnable"),
+                onAction = {
+                    mobileHost.requestNotificationPermission()
+                    notificationPermissionGranted = mobileHost.notificationsEnabled()
+                },
+                onDismiss = {
+                    notificationBannerDismissed = true
+                    saveAppBoolean(prefs, NOTIFICATION_BANNER_DISMISSED_PREF, true)
+                },
+            )
+        }
+    }
+}
+
+/** A sync that failed, with what would fix it. */
+@Composable
+private fun MeronMobileState.SyncErrorBanner(failure: MobileSyncError) {
+    val failedAccount = failure.accountId?.let { id -> coreAccounts.firstOrNull { it.id == id } }
+    val accountLabel = mobileConnectivityAccountLabel(failure.accountId, coreAccounts)
+    val proxyEndpoint = mobileProxyEndpointFromSyncError(failure.message)
+    val authLike = isAuthError(failure.message)
+    // A certificate we cannot validate is not a retryable
+    // failure: nothing changes until the user looks at the
+    // certificate and decides to trust it.
+    val untrustedCert =
+        failedAccount != null && untrustedCertificateProtocol(failure.message) != null
+    StatusBanner(
+        message =
+            when {
+                untrustedCert -> {
+                    tr("accounts.certificate.title")
+                }
+
+                proxyEndpoint != null && accountLabel != null -> {
+                    tr(
+                        "connectivity.proxyFailedAccount",
+                        mapOf("proxy" to proxyEndpoint, "account" to accountLabel),
+                    )
+                }
+
+                accountLabel != null -> {
+                    tr("connectivity.syncFailedAccount", mapOf("account" to accountLabel))
+                }
+
+                else -> {
+                    tr("connectivity.syncFailed")
+                }
+            },
+        isError = true,
+        actionLabel =
+            when {
+                untrustedCert -> tr("accounts.certificate.show")
+                proxyEndpoint != null -> tr("settings.network.proxy")
+                authLike && failedAccount != null -> tr("settings.account.reconnectButton")
+                else -> tr("connectivity.retry")
+            },
+        onAction = {
+            when {
+                untrustedCert -> {
+                    showServerCertificate(failedAccount!!.id, failure.message)
+                }
+
+                proxyEndpoint != null -> {
+                    previousTopScreen = Screen.Mail
+                    val customAccountProxy =
+                        failedAccount?.proxy?.mode == "http" ||
+                            failedAccount?.proxy?.mode == "socks5"
+                    accountSettingsTargetId = failedAccount?.id?.takeIf { customAccountProxy }
+                    accountSettingsProxyTargetId = accountSettingsTargetId
+                    settingsGeneralTarget = !customAccountProxy
+                    screen = Screen.Settings
+                }
+
+                authLike && failedAccount != null -> {
+                    reconnectAccount(failedAccount)
+                }
+
+                else -> {
+                    syncCoreThreads()
+                }
+            }
+        },
+        onDismiss = { syncError = null },
+    )
+}
+
+/** An action that failed, with what would fix it. */
+@Composable
+private fun MeronMobileState.ErrorBanner(
+    message: String,
+    selectedAccount: AccountSummary?,
+) {
+    val authLike = isAuthError(message)
+    val certificateAccountId = certificateErrorAccountId(selectedAccount?.id, pendingCertificateRetry)
+    val certificateAccount = coreAccounts.firstOrNull { it.id == certificateAccountId }
+    // Send failures land here too, so this is where an
+    // untrusted submission-server certificate shows up.
+    val untrustedCert =
+        certificateAccount != null && untrustedCertificateProtocol(message) != null
+    StatusBanner(
+        message = if (untrustedCert) tr("accounts.certificate.title") else message,
+        isError = true,
+        actionLabel =
+            when {
+                untrustedCert -> tr("accounts.certificate.show")
+                authLike && selectedAccount != null -> tr("settings.account.reconnectButton")
+                else -> tr("connectivity.retry")
+            },
+        onAction = {
+            when {
+                untrustedCert -> {
+                    showServerCertificate(
+                        certificateAccount.id,
+                        message,
+                        pendingCertificateRetry,
+                    )
+                }
+
+                authLike && selectedAccount != null -> {
+                    reconnectAccount(selectedAccount)
+                }
+
+                else -> {
+                    syncCoreThreads()
+                }
+            }
+        },
+        onDismiss = { errorBanner = null },
+    )
+}
+
+/** Logs a mail list stuck on its loader, and gives up on the load in the end. */
+@Composable
+private fun MeronMobileState.MailLoadWatchdog(showingBlockingInboxLoad: Boolean) {
+    LaunchedEffect(
+        screen,
+        initialAccountsLoaded,
+        accountsLoading,
+        coreAccounts.size,
+        coreThreads.size,
+        syncing,
+        initialThreadsLoaded,
+        selectedCoreAccountId,
+        selectedCoreFolder,
+    ) {
+        if (screen == Screen.Mail) {
+            Log.i(
+                "MailLoad",
+                "render mail blocking=$showingBlockingInboxLoad initialAccountsLoaded=$initialAccountsLoaded accountsLoading=$accountsLoading accounts=${coreAccounts.size} threads=${coreThreads.size} syncing=$syncing initialThreadsLoaded=$initialThreadsLoaded selectedAccount=$selectedCoreAccountId folder=$selectedCoreFolder",
+            )
+        }
+    }
+    LaunchedEffect(
+        screen,
+        showingBlockingInboxLoad,
+        activeMailboxLoadKey,
+        activeMailboxLoadStartedAtMillis,
+    ) {
+        if (screen != Screen.Mail || !showingBlockingInboxLoad) return@LaunchedEffect
+        delay(MAILBOX_BLOCKING_WARN_AFTER_MS)
+        val stillBlocking =
+            screen == Screen.Mail &&
+                (
+                    !initialAccountsLoaded ||
+                        accountsLoading ||
+                        (coreThreads.isEmpty() && (syncing || !initialThreadsLoaded))
+                )
+        if (stillBlocking && !blockingMailboxLoadWarned) {
+            blockingMailboxLoadWarned = true
+            Log.w(
+                "MailLoad",
+                "mail UI still blocking after ${MAILBOX_BLOCKING_WARN_AFTER_MS}ms accountsLoaded=$initialAccountsLoaded accountsLoading=$accountsLoading accounts=${coreAccounts.size} threads=${coreThreads.size} syncing=$syncing initialThreadsLoaded=$initialThreadsLoaded activeLoad=$activeMailboxLoadKey selectedAccount=$selectedCoreAccountId folder=$selectedCoreFolder",
+            )
+        }
+        delay(MAILBOX_BLOCKING_TIMEOUT_MS - MAILBOX_BLOCKING_WARN_AFTER_MS)
+        val stillBlocked = {
+            screen == Screen.Mail &&
+                coreAccounts.isNotEmpty() &&
+                coreThreads.isEmpty() &&
+                (syncing || !initialThreadsLoaded)
+        }
+        if (stillBlocked() && syncing) {
+            // The sync request is still in flight — a slow
+            // first sync, not a failure. Switch the loader
+            // copy and give it until the hard cap before
+            // treating it as an error.
+            Log.w(
+                "MailLoad",
+                "mail sync still running after ${MAILBOX_BLOCKING_TIMEOUT_MS}ms accounts=${coreAccounts.size} activeLoad=$activeMailboxLoadKey selectedAccount=$selectedCoreAccountId folder=$selectedCoreFolder",
+            )
+            blockingMailboxLoadSlow = true
+            delay(MAILBOX_BLOCKING_HARD_TIMEOUT_MS - MAILBOX_BLOCKING_TIMEOUT_MS)
+        }
+        if (stillBlocked()) expireBlockingMailboxLoad()
+    }
+}
+
+/** The mail list, or what shows while there is none: loading, no accounts, or an empty folder. */
+@Composable
+private fun MeronMobileState.MailRouteList(
+    selectedAccountIsRss: Boolean,
+    mailSelectionActive: Boolean,
+    mailListPosition: MailListPosition,
+    showingBlockingInboxLoad: Boolean,
+) {
+    PullToRefreshBox(
+        isRefreshing = syncing && !showingBlockingInboxLoad,
+        onRefresh = { syncCoreThreads(scrollToTopOnSuccess = true) },
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        when {
+            !initialAccountsLoaded || accountsLoading -> {
+                LoadingState(
+                    tr(if (coreMigrating) "connectivity.upgradingStore" else "mobile.status.loadingInbox"),
+                )
+            }
+
+            coreAccounts.isEmpty() -> {
+                EmptyState(
+                    icon = Icons.Filled.PersonAdd,
+                    title = tr("empty.welcomeTitle"),
+                    text = tr("empty.mailOrRssSetupText"),
+                    actionLabel = tr("accounts.actions.addAccount"),
+                    onAction = {
+                        resetPasswordAccountForm()
+                        addSection = 0
+                        screen = Screen.AddAccount
+                    },
+                )
+            }
+
+            coreThreads.isEmpty() && (syncing || !initialThreadsLoaded) -> {
+                LoadingState(
+                    if (selectedAccountIsRss) {
+                        if (blockingMailboxLoadSlow) {
+                            tr("mobile.status.stillSyncingFeeds")
+                        } else {
+                            tr("mobile.status.loadingFeeds")
+                        }
+                    } else if (syncingUnfetchedMailbox) {
+                        tr("threads.actions.syncing")
+                    } else if (blockingMailboxLoadSlow) {
+                        tr("mobile.status.stillSyncingInbox")
+                    } else {
+                        tr("mobile.status.loadingInbox")
+                    },
+                )
+            }
+
+            coreThreads.isEmpty() -> {
+                EmptyMailbox(selectedAccountIsRss)
+            }
+
+            else -> {
+                MailList(
+                    threads = coreThreads,
+                    accounts = coreAccounts,
+                    position = mailListPosition,
+                    scrollToTopRequest = mailListScrollToTopRequest,
+                    canLoadMore = pageableCoreAccounts().isNotEmpty(),
+                    loadingMore = loadingMoreThreads,
+                    onOpen = { readCoreThread(it, browseSource = ThreadBrowseSource.MailList) },
+                    onToggleStar = ::toggleStar,
+                    onArchive = ::archiveOrRemove,
+                    onDelete = ::deleteThread,
+                    swipeStartToEndAction = swipeStartToEndAction,
+                    swipeEndToStartAction = swipeEndToStartAction,
+                    selectedThreadIds = selectedMailThreadIds,
+                    selectionActive = mailSelectionActive,
+                    onToggleSelected = { thread ->
+                        selectedMailThreadIds =
+                            if (thread.id in selectedMailThreadIds) {
+                                selectedMailThreadIds - thread.id
+                            } else {
+                                selectedMailThreadIds + thread.id
+                            }
+                        if (selectedMailThreadIds.isEmpty()) {
+                            mailSelectionMenuOpen = false
+                        }
+                    },
+                    onLongPress = { thread ->
+                        selectedMailThreadIds =
+                            if (thread.id in selectedMailThreadIds) {
+                                selectedMailThreadIds
+                            } else {
+                                selectedMailThreadIds + thread.id
+                            }
+                    },
+                    onLoadMore = { userInitiated ->
+                        loadMoreCoreThreads(quiet = !userInitiated)
+                    },
+                    showSenderImages = showSenderImages,
+                    showAccountBadge = selectedCoreAccountId == UNIFIED_ACCOUNT_ID,
+                    viewedAccountId = selectedCoreAccountId,
+                    viewedFolderId = selectedCoreFolder,
+                    folders = coreFolders,
+                    foldersByAccount = foldersByAccount,
+                )
             }
         }
     }

@@ -13,7 +13,6 @@
     <ID>CyclomaticComplexMethod:DeviceSyncUi.kt:@Composable internal fun DeviceSyncPage</ID>
     <ID>CyclomaticComplexMethod:MeronApp.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalEncodingApi::class, ExperimentalComposeUiApi::class) @Composable private fun MeronMobileScreenContent</ID>
     <ID>CyclomaticComplexMethod:MeronAppRoutesUi.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class) @Composable internal fun KanbanRouteContent</ID>
-    <ID>CyclomaticComplexMethod:MeronAppRoutesUi.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class) @Composable internal fun MailRouteContent</ID>
     <ID>CyclomaticComplexMethod:MeronMobileState+Backup.kt:internal fun MeronMobileState.applyHydratedSettings</ID>
     <ID>CyclomaticComplexMethod:MeronMobileState+Mail.kt:private fun MeronMobileState.markKanbanColumnsAllRead</ID>
     <ID>CyclomaticComplexMethod:MeronMobileState+Mailbox.kt:internal fun MeronMobileState.syncCoreThreads</ID>
@@ -36,7 +35,6 @@
     <ID>LongMethod:KanbanUi.kt:@Composable internal fun KanbanScreen</ID>
     <ID>LongMethod:MeronApp.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalEncodingApi::class, ExperimentalComposeUiApi::class) @Composable private fun MeronMobileScreenContent</ID>
     <ID>LongMethod:MeronAppRoutesUi.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class) @Composable internal fun KanbanRouteContent</ID>
-    <ID>LongMethod:MeronAppRoutesUi.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class) @Composable internal fun MailRouteContent</ID>
     <ID>LongMethod:MeronMobileState+Mail.kt:private fun MeronMobileState.markKanbanColumnsAllRead</ID>
     <ID>LongMethod:MessageBubbleUi.kt:@Composable internal fun MessageBubble</ID>
     <ID>LongMethod:MessageReaderUi.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class) @Composable internal fun MessageReaderScreen</ID>
