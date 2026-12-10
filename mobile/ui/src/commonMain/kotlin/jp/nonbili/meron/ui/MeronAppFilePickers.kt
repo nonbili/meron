@@ -57,6 +57,8 @@ internal fun MeronMobileState.importOpmlFile(picked: PickedFile?) {
                     }.onSuccess { (importJson, foldersJson, threadsJson) ->
                         val imported = parseOpmlImportCountResponse(importJson)
                         coreFolders = parseFolderListResponse(foldersJson)
+                        // The folders the import filed feeds in, for the folder switcher.
+                        foldersByAccount = foldersByAccount + (accountId to coreFolders)
                         coreThreads =
                             withLocalDraftFlags(
                                 read.filter(parseThreadListResponse(threadsJson).withAllFeedsLabel(trs("feeds.allFeeds"))),

@@ -105,6 +105,9 @@ pub(crate) fn create_mobile_folder(data_dir: &str, params: &Value) -> Result<Val
 // trusted from the caller: the delete takes the folders' mail with it.
 pub(crate) fn delete_mobile_folder(data_dir: &str, params: &Value) -> Result<Value, String> {
     let account_id = req_account_id(params)?;
+    if let Some(response) = delete_rss_folder(data_dir, &account_id, params)? {
+        return Ok(response);
+    }
     let folder = params
         .get("folder_id")
         .or_else(|| params.get("folder"))
@@ -178,6 +181,9 @@ pub(crate) fn delete_mobile_folder(data_dir: &str, params: &Value) -> Result<Val
 // here rather than trusted from the caller, like a delete.
 pub(crate) fn rename_mobile_folder(data_dir: &str, params: &Value) -> Result<Value, String> {
     let account_id = req_account_id(params)?;
+    if let Some(response) = rename_rss_folder(data_dir, &account_id, params)? {
+        return Ok(response);
+    }
     let folder = params
         .get("folder_id")
         .or_else(|| params.get("folder"))
@@ -458,4 +464,66 @@ pub(crate) fn empty_mobile_folder(data_dir: &str, params: &Value) -> Result<Valu
         )
         .map_err(|err| err.to_string())
     })
+}
+
+/// The folder a folder call names, as given: a feed folder's id is its name.
+fn raw_folder_param(params: &Value) -> Result<String, String> {
+    params
+        .get("folder_id")
+        .or_else(|| params.get("folder"))
+        .and_then(Value::as_str)
+        .filter(|value| !value.trim().is_empty())
+        .map(str::to_string)
+        .ok_or_else(|| "folder_id is required".to_string())
+}
+
+/// Remove a feed folder, leaving its feeds in no folder, when `account_id` is
+/// an RSS account; `None` for any other.
+fn delete_rss_folder(
+    data_dir: &str,
+    account_id: &str,
+    params: &Value,
+) -> Result<Option<Value>, String> {
+    let is_rss = with_mobile_db(data_dir, |conn| {
+        Ok(json!(is_rss_account(&conn, account_id)?))
+    })?;
+    if is_rss != json!(true) {
+        return Ok(None);
+    }
+    let folder = raw_folder_param(params)?;
+    with_mobile_db(data_dir, |conn| {
+        rss::delete_feed_folder(&conn, account_id, &folder).map_err(|err| format!("{err:#}"))
+    })?;
+    let mut response = list_mobile_folders(data_dir, params)?;
+    response["ok"] = json!(true);
+    response["folder"] = json!(folder);
+    response["removed"] = json!([folder]);
+    response["deleted"] = json!(1);
+    response["warning"] = Value::Null;
+    Ok(Some(response))
+}
+
+/// Rename a feed folder when `account_id` is an RSS account; `None` for any
+/// other.
+fn rename_rss_folder(
+    data_dir: &str,
+    account_id: &str,
+    params: &Value,
+) -> Result<Option<Value>, String> {
+    let is_rss = with_mobile_db(data_dir, |conn| {
+        Ok(json!(is_rss_account(&conn, account_id)?))
+    })?;
+    if is_rss != json!(true) {
+        return Ok(None);
+    }
+    let folder = raw_folder_param(params)?;
+    let name = opt_str(params, "name");
+    let renamed = with_mobile_db(data_dir, |conn| {
+        rss::rename_feed_folder(&conn, account_id, &folder, &name).map_err(|err| format!("{err:#}"))
+    })?;
+    let mut response = list_mobile_folders(data_dir, params)?;
+    response["ok"] = json!(true);
+    response["folder"] = json!(folder);
+    response["renamed"] = renamed["renamed"].clone();
+    Ok(Some(response))
 }

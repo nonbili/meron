@@ -138,6 +138,16 @@ internal fun OpenThreadPager(
                                     pageThread
                                         ?.takeIf { active && threadIdIsRss(it.id) && it.rssItemKeys().isEmpty() && !threadIdIsAllFeeds(it.id) }
                                         ?.let { feed -> { name -> renameFeed(feed, name) } },
+                                onSetFeedFolder =
+                                    pageThread
+                                        ?.takeIf { active && threadIdIsRss(it.id) && it.rssItemKeys().isEmpty() && !threadIdIsAllFeeds(it.id) }
+                                        ?.let { feed -> { folder -> setFeedFolder(feed, folder) } },
+                                feedFolders =
+                                    pageThread
+                                        ?.let { foldersByAccount[it.accountId].orEmpty() }
+                                        .orEmpty()
+                                        .filter { it.role == "folder" }
+                                        .map { it.name },
                                 onDelete = {
                                     selectedCoreThread?.let {
                                         deleteThread(it)

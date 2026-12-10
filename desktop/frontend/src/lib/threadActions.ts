@@ -7,10 +7,11 @@ export function isRssAccount(account: Account | undefined, accountId: string): b
   return account?.provider === 'rss' || account?.auth_type === 'rss' || accountId.startsWith('rss-')
 }
 
-// An RSS account's "All" card (`<account>#rss#all`): every feed's items as one
+// An RSS account's "All" card (`<account>#rss#all`), or one of its folders'
+// (`<account>#rss#all.<folder, base64url>`): every feed's items as one
 // timeline. It is no feed, so feed actions (edit, move, delete) stay off it.
 export function isAllFeedsThreadId(threadId: string): boolean {
-  return threadId.endsWith('#rss#all')
+  return /#rss#all(\.[A-Za-z0-9_-]+)?$/.test(threadId)
 }
 
 // Newest first, with an RSS account's "All" card leading: it is as new as its

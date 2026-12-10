@@ -279,6 +279,7 @@ export function ThreadContextMenu({
                 name: menu.name,
                 title: menu.message.from_name ?? '',
                 url: menu.url,
+                folder: menu.message.folder_id === 'inbox' ? '' : (menu.message.folder_id ?? ''),
               })
               close()
               void after('edit-feed', menu.threadId)

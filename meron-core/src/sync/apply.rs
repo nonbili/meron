@@ -331,6 +331,19 @@ fn feed(conn: &Connection, record: &Record, ids: &Identities, changes: &mut Appl
         let mut p = record.value().clone();
         p["account"] = json!(owner);
         p["url"] = json!(record.id);
+        // Devices from before feed folders send none: a feed new here starts
+        // in no folder, and one already here keeps its own.
+        if !p["folder"].is_string() {
+            p["folder"] = json!(
+                conn.query_row(
+                    "SELECT folder FROM subscriptions WHERE id = ?1",
+                    [&id],
+                    |row| row.get::<_, String>(0),
+                )
+                .optional()?
+                .unwrap_or_default()
+            );
+        }
         upsert(conn, "subscriptions", "id", &id, project::FEED, &p)?;
         changes.accounts.insert(owner.into());
     }

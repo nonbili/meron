@@ -2,10 +2,13 @@ package jp.nonbili.meron.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -98,6 +101,56 @@ internal fun RenameFeedDialog(
     )
 }
 
+/** Files a feed under a folder of its account, typed or picked from the
+ *  account's [folders]. A blank one leaves the feed in no folder. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun FeedFolderDialog(
+    folder: String,
+    folders: List<String>,
+    onFolderChange: (String) -> Unit,
+    onSave: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    MeronAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(tr("feeds.folder")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = folder,
+                    onValueChange = onFolderChange,
+                    label = { Text(tr("feeds.folder")) },
+                    placeholder = { Text(tr("feeds.folderPlaceholder")) },
+                    supportingText = { Text(tr("feeds.folderHint")) },
+                    singleLine = true,
+                    colors =
+                        OutlinedTextFieldDefaults.colors(
+                            unfocusedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                        ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (folders.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        folders.forEach { name ->
+                            FilterChip(
+                                selected = folder.trim() == name,
+                                onClick = { onFolderChange(if (folder.trim() == name) "" else name) },
+                                label = { Text(name) },
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onSave) { Text(tr("buttons.save")) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("buttons.cancel")) } },
+    )
+}
+
 /**
  * Confirms emptying a Trash or Junk folder. The delete is permanent — there is no
  * Trash left to restore from — so the action always goes through this dialog.
@@ -138,13 +191,17 @@ internal fun DeleteFolderDialog(
     nested: Int,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
+    /** A feed folder, which takes no feeds with it. */
+    feeds: Boolean = false,
 ) {
     MeronAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr("folders.delete.confirmTitle", mapOf("folder" to folderName))) },
         text = {
             Text(
-                if (nested > 0) {
+                if (feeds) {
+                    tr("folders.delete.feedsConfirmMessage", mapOf("folder" to folderName))
+                } else if (nested > 0) {
                     tr("folders.delete.confirmMessageNested", mapOf("folder" to folderName, "count" to nested))
                 } else {
                     tr("folders.delete.confirmMessage", mapOf("folder" to folderName))

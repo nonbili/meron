@@ -13,6 +13,17 @@ class MailEventScopeTest {
         )
     }
 
+    // A feed account syncs as one "inbox"; an open feed folder lists its feeds too.
+    @Test
+    fun feedSyncReloadsAnOpenFeedFolder() {
+        assertTrue(
+            affects(eventAccount = "rss-a", eventFolder = "inbox", selectedAccountId = "rss-a", selectedFolder = "News"),
+        )
+        assertFalse(
+            affects(eventAccount = "rss-a", eventFolder = "inbox", selectedAccountId = "rss-b", selectedFolder = "News"),
+        )
+    }
+
     @Test
     fun eventForAnotherAccountIsIgnored() {
         assertFalse(

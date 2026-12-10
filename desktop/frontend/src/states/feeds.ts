@@ -109,6 +109,45 @@ function showFeedName(threadId: string, title: string) {
   }
 }
 
+// File a feed under a folder of its account; an empty one leaves it in none.
+// The feed leaves the folder lists it was in and joins the new one's, in the
+// mail view and on the open board. `quiet` leaves both outcomes to the caller:
+// no toast, and a failure throws.
+export async function setFeedFolder(threadId: string, folder: string, { quiet = false } = {}) {
+  if (!threadId) return
+  const accountId = rssAccountFromThreadId(threadId)
+  try {
+    await invoke('rss.setFeedFolder', { thread_id: threadId, folder: folder.trim() })
+    ui$.editFeed.set(null)
+    const columns = getKanbanColumns(kanban$.activeBoardId.peek()).filter((column) => column.accountId === accountId)
+    await Promise.all([
+      // Replaced, not merged: a feed filed elsewhere leaves the folder's list.
+      loadThreads(true),
+      accountId ? loadFolders(accountId, false) : Promise.resolve(),
+      ...columns.map((column) => loadKanbanColumn(column, false, activeKanbanColumnQuery(column))),
+    ])
+    leaveEmptiedFolder(accountId)
+    if (!quiet) showToast(t('feeds.toast.folderChanged'))
+  } catch (error) {
+    if (quiet) throw error
+    showToast(error instanceof Error ? error.message : t('feeds.toast.failedToChangeFolder'), 'error')
+  }
+}
+
+// A folder lasts while a feed is filed in it: once the last one leaves, the
+// mail view showing it goes back to the Inbox. Call after the folder list of
+// `accountId` is read again.
+function leaveEmptiedFolder(accountId: string) {
+  const folders = mail$.foldersByAccount[accountId].peek() ?? []
+  if (
+    ui$.selectedAccount.peek() === accountId &&
+    folders.length > 0 &&
+    !folders.some((row) => row.id === ui$.selectedFolder.peek())
+  ) {
+    ui$.selectedFolder.set('inbox')
+  }
+}
+
 function rssAccountFromThreadId(threadId: string) {
   const marker = '#rss#'
   const index = threadId.indexOf(marker)
@@ -117,13 +156,23 @@ function rssAccountFromThreadId(threadId: string) {
 
 // Move a feed subscription between RSS accounts while preserving its cached
 // items and item read/starred state.
-/** `quiet` leaves both outcomes to the caller: no toast, and a failure throws. */
-export async function moveFeed(threadId: string, targetAccountId: string, { quiet = false } = {}) {
+/** `quiet` leaves both outcomes to the caller: no toast, and a failure throws.
+ *  `folder` files the feed there in the same write (empty: in none); without
+ *  it, the feed arrives in another account in no folder. */
+export async function moveFeed(
+  threadId: string,
+  targetAccountId: string,
+  { quiet = false, folder }: { quiet?: boolean; folder?: string } = {},
+) {
   if (!threadId || !targetAccountId) return
   const sourceAccountId = rssAccountFromThreadId(threadId)
-  if (sourceAccountId && sourceAccountId === targetAccountId) return
+  if (sourceAccountId && sourceAccountId === targetAccountId && folder === undefined) return
   try {
-    await invoke('rss.moveFeed', { thread_id: threadId, target_account_id: targetAccountId })
+    await invoke('rss.moveFeed', {
+      thread_id: threadId,
+      target_account_id: targetAccountId,
+      ...(folder === undefined ? {} : { folder }),
+    })
     if (ui$.selectedThread.get() === threadId) {
       ui$.selectedThread.set('')
     }
@@ -133,6 +182,7 @@ export async function moveFeed(threadId: string, targetAccountId: string, { quie
       sourceAccountId ? loadFolders(sourceAccountId, false) : Promise.resolve(),
       loadFolders(targetAccountId, false),
     ])
+    if (sourceAccountId) leaveEmptiedFolder(sourceAccountId)
     if (!quiet) showToast(t('feeds.toast.feedMoved'))
   } catch (error) {
     if (quiet) throw error

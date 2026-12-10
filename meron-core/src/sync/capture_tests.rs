@@ -438,3 +438,15 @@ fn desktop_secret_markers_skip_local_accounts_and_remote_apply() {
         ],
     );
 }
+
+#[test]
+fn filing_a_feed_in_a_folder_is_captured() {
+    let conn = db();
+    conn.execute_batch(SEED).unwrap();
+    conn.execute("DELETE FROM sync_changes", []).unwrap();
+    crate::rss::set_feed_folder(&conn, "rss#rss#feed", "News").unwrap();
+    expect(&conn, &[("subscriptions", "feed", false)]);
+    // Filing it where it already is changes nothing to send.
+    crate::rss::set_feed_folder(&conn, "rss#rss#feed", "News").unwrap();
+    expect(&conn, &[]);
+}

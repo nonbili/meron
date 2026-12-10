@@ -435,9 +435,11 @@ internal sealed interface KanbanColumnMoveResolution {
         val remove: String?,
     ) : KanbanColumnMoveResolution
 
+    /** A feed to [targetAccountId], filed in [targetFolder] there (blank: none). */
     data class MoveRss(
         val originAccountId: String,
         val targetAccountId: String,
+        val targetFolder: String = "",
     ) : KanbanColumnMoveResolution
 
     data class MoveMail(
@@ -496,10 +498,17 @@ internal fun resolveKanbanColumnMove(
         if (!accountSummaryIsRss(targetAccount)) {
             return KanbanColumnMoveResolution.Blocked("mobile.status.rssOnlyToRssAccounts")
         }
-        if (thread.accountId == target.accountId) return KanbanColumnMoveResolution.Noop
+        // Onto a folder's column, the feed is filed in that folder; onto the
+        // Inbox's, in none. The Inbox lists filed feeds too, so a card dropped
+        // back on the column it came from stays where it is filed.
+        val sameColumn = source != null && kanbanColumnKey(source) == kanbanColumnKey(target)
+        if (sameColumn || (thread.accountId == target.accountId && kanbanFolderIdsEqual(thread.folder, target.folderId))) {
+            return KanbanColumnMoveResolution.Noop
+        }
         return KanbanColumnMoveResolution.MoveRss(
             originAccountId = thread.accountId,
             targetAccountId = target.accountId,
+            targetFolder = target.folderId.takeUnless { it.equals(INBOX_FOLDER, ignoreCase = true) }.orEmpty(),
         )
     }
     if (accountSummaryIsRss(targetAccount)) {
@@ -667,10 +676,12 @@ private suspend fun MeronMobileState.applyKanbanColumnMove(
         }
 
         is KanbanColumnMoveResolution.MoveRss -> {
+            // Filed in the column's folder, in its own account or the one it
+            // moves to, in one write.
             withContext(ioDispatcher) {
                 requireCoreOk(
                     MobileMailCommandClient(core).moveRssFeed(
-                        MoveRssFeedParams(threadId = thread.id, targetAccountId = move.targetAccountId),
+                        MoveRssFeedParams(threadId = thread.id, targetAccountId = move.targetAccountId, folder = move.targetFolder),
                     ),
                 )
             }
@@ -721,4 +732,14 @@ private fun MeronMobileState.finishKanbanColumnMove(
     releaseMovedThread(response)
     applyCoreFolderUnreadChanges(response)
     removeThreadEverywhere(thread.id)
+    // A feed's card is in its account's Inbox as well as its folder's: those
+    // lists, and both accounts' folders, are read again.
+    if (move is KanbanColumnMoveResolution.MoveRss) {
+        refreshFeedCards(thread.id, move.originAccountId)
+        if (move.targetAccountId != move.originAccountId) refreshFeedCards(thread.id, move.targetAccountId)
+        scope.launch {
+            refreshFolderCountsFor(move.originAccountId)
+            if (move.targetAccountId != move.originAccountId) refreshFolderCountsFor(move.targetAccountId)
+        }
+    }
 }

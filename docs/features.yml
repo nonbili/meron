@@ -213,6 +213,9 @@ sections:
       - id: feeds.manage
         title: Rename, move and remove feeds
         commands: ["rss.renameFeed | feed.rename", "rss.moveFeed | feed.move", "rss.removeFeed | feed.remove"]
+      - id: feeds.folders
+        title: File feeds in folders
+        commands: ["rss.setFeedFolder | feed.setFolder"]
       - id: feeds.read
         title: Read feed items
         commands: ["rss.thread | mail.threadRead"]

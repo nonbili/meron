@@ -1159,6 +1159,21 @@ describe('subscribeKanbanMailReloads', () => {
     }
   })
 
+  it("reloads a feed account's folder columns for its sync, which names its inbox", async () => {
+    const { calls, cleanup, handlers } = setup()
+    try {
+      settings$.kanbanBoards.set([{ id: 'board-a', name: 'A', columns: [{ accountId: 'rss-a', folderId: 'News' }] }])
+      handlers.get('mail.newMessages')?.({ account: 'rss-a', folder: 'inbox' })
+      await Bun.sleep(275)
+
+      expect(calls.filter((call) => call.command === 'mail.threadList').map((call) => call.payload.folder_id)).toEqual([
+        'News',
+      ])
+    } finally {
+      cleanup()
+    }
+  })
+
   it("reloads the account's columns for a sent copy, which names no folder", async () => {
     const { calls, cleanup, handlers } = setup()
     try {

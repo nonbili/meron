@@ -265,11 +265,12 @@ pub fn rss_page(conn: &Connection, account: &str, query: &ThreadListQuery) -> Re
     let threads = rss::recent(
         conn,
         account,
+        &query.folder,
         &query.query,
         &query.filter,
         query.limit as i64,
     )?;
-    let folder_unread = rss::unread_count(conn, account)?;
+    let folder_unread = rss::list_unread_count(conn, account, &query.folder)?;
     let mut page = json!({ "threads": threads, "folder_unread": folder_unread });
     query.retain_attachment_threads(&mut page);
     Ok(page)

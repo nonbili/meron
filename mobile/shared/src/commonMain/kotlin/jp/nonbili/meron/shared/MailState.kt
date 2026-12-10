@@ -440,9 +440,12 @@ fun accountSummaryIsRss(account: AccountSummary): Boolean = account.engine == "r
 
 fun threadIdIsRss(threadId: String): Boolean = threadId.contains("#rss#")
 
-/** An RSS account's "All" card (`<account>#rss#all`), every feed's items as one
+private val allFeedsThreadId = Regex("#rss#all(\\.[A-Za-z0-9_-]+)?$")
+
+/** An RSS account's "All" card (`<account>#rss#all`), or one of its folders'
+ *  (`<account>#rss#all.<folder, base64url>`): every feed's items as one
  *  timeline. It is no feed, so feed actions (rename, move, remove) stay off it. */
-fun threadIdIsAllFeeds(threadId: String): Boolean = threadId.endsWith("#rss#all")
+fun threadIdIsAllFeeds(threadId: String): Boolean = allFeedsThreadId.containsMatchIn(threadId)
 
 /** The core names the "All" card in English; give it the app's [label]. */
 fun List<ThreadSummary>.withAllFeedsLabel(label: String): List<ThreadSummary> = if (none { it.allFeeds }) this else map { if (it.allFeeds) it.copy(subject = label, sender = label) else it }

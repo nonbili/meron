@@ -392,9 +392,10 @@ internal fun MeronMobileState.refreshKanbanColumnsForMailEvent(
         coreAccounts.firstOrNull { it.id == accountId }?.includedInUnified == true
     board.columns
         .filter { column ->
+            // A feed account syncs as one "inbox", but its folders list feeds too.
             val directFolderMatch =
                 column.accountId == accountId &&
-                    column.folderId.equals(folder, ignoreCase = true)
+                    (column.folderId.equals(folder, ignoreCase = true) || accountId.startsWith("rss-"))
             val unifiedFolderMatch =
                 column.accountId == UNIFIED_ACCOUNT_ID &&
                     accountIncludedInUnified &&
@@ -707,7 +708,11 @@ internal fun MeronMobileState.openKanbanColumnDialog() {
 internal fun MeronMobileState.ensureAccountFolders(accountId: String) {
     if (!coreLoaded || accountId == UNIFIED_ACCOUNT_ID) return
     val account = coreAccounts.firstOrNull { it.id == accountId } ?: return
-    if (accountSummaryIsRss(account)) return
+    // A feed account's folders are read from the store, with nothing to sync.
+    if (accountSummaryIsRss(account)) {
+        scope.launch { refreshFolderCountsFor(accountId) }
+        return
+    }
     if (foldersByAccount[accountId].orEmpty().size > 1) return
     scope.launch {
         val folderReadVersion = folderReadGuard.version

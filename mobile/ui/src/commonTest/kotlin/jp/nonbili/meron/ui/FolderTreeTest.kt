@@ -146,4 +146,12 @@ class FolderTreeTest {
         // Folders not loaded yet: the bare id rather than nothing.
         assertEquals("Archive", threadFolderLabel("Archive", folders, "Inbox"))
     }
+
+    @Test
+    fun feedFoldersDoNotNest() {
+        val feeds = listOf("Inbox", "News", "/News", "Tech/AI").map { FolderSummary(accountId = "rss-a", name = it) }
+        val tree = buildFolderTree(feeds)
+        assertEquals(listOf("Inbox", "News", "/News", "Tech/AI"), tree.map { it.name })
+        assertTrue(tree.all { it.children.isEmpty() && it.folder != null })
+    }
 }

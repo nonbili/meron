@@ -26,7 +26,14 @@ export type ToastTone = 'success' | 'error'
 export type ToastPlacement = 'app' | 'tasks'
 // `name` labels the dialog and may be a placeholder; `title` is the name the
 // feed is actually listed under, which the rename field edits.
-export type EditFeed = { threadId: string; name: string; title?: string; url?: string }
+export type EditFeed = {
+  threadId: string
+  name: string
+  title?: string
+  url?: string
+  /** The folder the feed is filed in; empty for none. */
+  folder?: string
+}
 export type ConfirmTone = 'default' | 'danger'
 export type ConfirmState = {
   id: string

@@ -133,6 +133,8 @@ internal fun nestedFolders(
     accountId: String,
     folderId: String,
 ): List<FolderSummary> {
+    // A feed folder holds no other: its name's "/" nests nothing.
+    if (accountId.startsWith("rss-")) return emptyList()
     val prefix = folderId + folderTreeDelimiter(folders)
     return folders.filter { it.accountId == accountId && it.name != folderId && it.name.startsWith(prefix) }
 }
@@ -148,22 +150,32 @@ private class MutableFolderTreeNode(
 /** Group folders into a tree by splitting their names on the hierarchy delimiter. */
 internal fun buildFolderTree(folders: List<FolderSummary>): List<FolderTreeNode> {
     val delimiter = folderTreeDelimiter(folders)
+    // A feed account's folders do not nest: a "/" in one's name is just a "/".
+    val flat = folders.any { it.accountId.startsWith("rss-") }
     val roots = mutableListOf<MutableFolderTreeNode>()
     val byPath = mutableMapOf<String, MutableFolderTreeNode>()
     folders.forEach { folder ->
         val segments =
-            folder.name
-                .split(delimiter)
-                .filter { it.isNotEmpty() }
-                .ifEmpty { listOf(folder.name) }
+            if (flat) {
+                listOf(folder.name)
+            } else {
+                folder.name
+                    .split(delimiter)
+                    .filter { it.isNotEmpty() }
+                    .ifEmpty { listOf(folder.name) }
+            }
         // Paths stay on the wire name (folder identity); labels come from the
         // decoded one. A decoded segment can itself contain the delimiter, so
         // only use the decoded split when it lines up segment for segment.
         val displaySegments =
-            folder.displayName
-                .split(delimiter)
-                .filter { it.isNotEmpty() }
-                .takeIf { it.size == segments.size }
+            if (flat) {
+                listOf(folder.displayName)
+            } else {
+                folder.displayName
+                    .split(delimiter)
+                    .filter { it.isNotEmpty() }
+                    .takeIf { it.size == segments.size }
+            }
         var siblings = roots
         var path = ""
         segments.forEachIndexed { index, segment ->

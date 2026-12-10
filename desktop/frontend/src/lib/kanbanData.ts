@@ -316,9 +316,11 @@ export function subscribeKanbanMailReloads(eventsOn: EventsOn): () => void {
     for (const column of getKanbanColumns(kanban$.activeBoardId.peek())) {
       const key = kanbanColumnKey(column)
       const columnQuery = query && (scope === 'all' || scope === key) ? query : ''
-      const matches = accountWide
-        ? kanbanColumnCoversAccount(column, account)
-        : kanbanColumnMatchesMailEvent(column, account, detail?.folder, folders)
+      // A feed account syncs as one "inbox", but its folders list feeds too.
+      const matches =
+        accountWide || account.startsWith('rss-')
+          ? kanbanColumnCoversAccount(column, account)
+          : kanbanColumnMatchesMailEvent(column, account, detail?.folder, folders)
       if (matches) {
         pending.set(key, { column, query: columnQuery })
       }

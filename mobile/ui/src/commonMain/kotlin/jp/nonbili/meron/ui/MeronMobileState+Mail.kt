@@ -28,6 +28,7 @@ import jp.nonbili.meron.shared.RssMarkStarredParams
 import jp.nonbili.meron.shared.Rule
 import jp.nonbili.meron.shared.RuleMatches
 import jp.nonbili.meron.shared.RuleStatus
+import jp.nonbili.meron.shared.SetRssFeedFolderParams
 import jp.nonbili.meron.shared.SetTagsParams
 import jp.nonbili.meron.shared.SyncMailParams
 import jp.nonbili.meron.shared.TagCount
@@ -1319,7 +1320,8 @@ internal fun MeronMobileState.deleteMailFolder(
         return
     }
     val account = coreAccounts.firstOrNull { it.id == accountId }
-    if (accountId == UNIFIED_ACCOUNT_ID || account == null || accountSummaryIsRss(account)) return
+    // A feed folder goes too: the core leaves its feeds in no folder.
+    if (accountId == UNIFIED_ACCOUNT_ID || account == null) return
 
     // The delete takes the subtree with it, so the local cleanup below has to
     // cover every folder under it, not just the one the menu named.
@@ -1357,6 +1359,8 @@ internal fun MeronMobileState.deleteMailFolder(
             if (selectedCoreAccountId == accountId && selectedCoreFolder in removed) {
                 openCoreMailbox(accountId, INBOX_FOLDER)
             }
+            // Each feed card names its folder, and the Inbox lists them all.
+            if (accountSummaryIsRss(account)) refreshFeedCards("$accountId#rss#", accountId)
             status = result.warning ?: trs("mobile.status.folderDeleted")
         }.onFailure {
             Log.w("Mail", "delete folder failed", it)
@@ -1471,7 +1475,8 @@ internal fun MeronMobileState.renameMailFolder(
     }
     val accountId = target.accountId
     val account = coreAccounts.firstOrNull { it.id == accountId }
-    if (accountId == UNIFIED_ACCOUNT_ID || account == null || accountSummaryIsRss(account)) return
+    // A feed folder is renamed too, by moving its feeds.
+    if (accountId == UNIFIED_ACCOUNT_ID || account == null) return
 
     scope.launch {
         val folderReadVersion = folderReadGuard.version
@@ -1528,7 +1533,13 @@ internal fun MeronMobileState.renameMailFolder(
                 // Supersedes any read in flight, which would show the old names.
                 syncCoreThreads(syncFirst = false)
             }
-            resyncRenamedFolders(account, renames.values - setOfNotNull(renamedSelected))
+            if (accountSummaryIsRss(account)) {
+                // Nothing to fetch: the feeds kept their items. Each card names
+                // its folder, and the Inbox lists them all.
+                refreshFeedCards("$accountId#rss#", accountId)
+            } else {
+                resyncRenamedFolders(account, renames.values - setOfNotNull(renamedSelected))
+            }
             if (pendingRenameFolder == target) pendingRenameFolder = null
             folderNameInput = ""
             status = trs("folders.rename.done", mapOf("folder" to trimmed))
@@ -1669,6 +1680,42 @@ internal fun MeronMobileState.renameFeed(
             }
         },
     )
+}
+
+/** Files a feed under [folder] of its account; a blank one leaves it in none.
+ *  The feed leaves the lists of the folder it was in and joins the new one's. */
+internal fun MeronMobileState.setFeedFolder(
+    thread: ThreadSummary,
+    folder: String,
+) {
+    val feedId = thread.backendThreadId()
+    if (!threadIdIsRss(feedId) || threadIdIsAllFeeds(feedId)) return
+    if (!coreLoaded) {
+        status = coreUnavailableMessage
+        return
+    }
+    val accountId = thread.accountId
+    scope.launch {
+        runCatching {
+            withContext(ioDispatcher) {
+                requireCoreOk(MobileMailCommandClient(core).setRssFeedFolder(SetRssFeedFolderParams(feedId, folder.trim())))
+            }
+        }.onSuccess {
+            refreshFolderCountsFor(accountId)
+            // A folder lasts while a feed is filed in it: a list left showing
+            // one emptied goes back to the Inbox.
+            val emptied =
+                selectedCoreAccountId == accountId &&
+                    !selectedCoreFolder.equals(INBOX_FOLDER, ignoreCase = true) &&
+                    foldersByAccount[accountId].orEmpty().none { it.name == selectedCoreFolder }
+            if (emptied) openCoreMailbox(accountId, INBOX_FOLDER)
+            refreshFeedCards(feedId, accountId)
+            status = trs("feeds.toast.folderChanged")
+        }.onFailure {
+            Log.w("Mail", "set feed folder failed", it)
+            status = trsError("feeds.toast.failedToChangeFolder", it)
+        }
+    }
 }
 
 internal fun MeronMobileState.archiveOrRemove(thread: ThreadSummary) {

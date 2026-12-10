@@ -7,14 +7,23 @@ use std::sync::Mutex;
 use crate::store;
 
 use super::{
-    DEFAULT_RSS_ACCOUNT_TITLE, feed_host_label, normalize_feed_url, now_unix, rss_subscription_id,
+    DEFAULT_RSS_ACCOUNT_TITLE, feed_host_label, filed_folder, normalize_feed_url, now_unix,
+    rss_subscription_id,
 };
 
 // ---- OPML import / export ---------------------------------------------------
 
-/// Serialize a single RSS account's feeds to an OPML 2.0 document. The account
-/// becomes one folder `<outline>`, with a child `<outline type="rss">` per
-/// enabled subscription. Round-trips with [`import_opml`].
+/// The `<head><title>` exports before feed folders carried, over a single
+/// outline named after the account that held every feed.
+const LEGACY_EXPORT_TITLE: &str = "Meron Feeds";
+/// The `<opml>` attribute exports with feed folders carry, so one titled like
+/// a legacy export is not read as one.
+const FOLDERS_MARKER: &str = "meron:folders";
+
+/// Serialize a single RSS account's feeds to an OPML 2.0 document titled after
+/// the account: a folder `<outline>` per feed folder, holding an
+/// `<outline type="rss">` per enabled subscription filed in it, then the
+/// feeds in no folder. Round-trips with [`import_opml`].
 pub fn export_opml(conn: &Connection, account: &str) -> Result<String> {
     let display_name: String = match conn
         .query_row(
@@ -28,15 +37,17 @@ pub fn export_opml(conn: &Connection, account: &str) -> Result<String> {
         None => return Err(anyhow!("unknown RSS account: {account}")),
     };
 
-    let group_title = if display_name.trim().is_empty() {
+    let title = if display_name.trim().is_empty() {
         DEFAULT_RSS_ACCOUNT_TITLE
     } else {
         display_name.trim()
     };
 
+    // Folders first, by name, then the feeds in none.
     let mut sub_stmt = conn.prepare(
-        "SELECT title, feed_title, url, site_url FROM subscriptions
-         WHERE account = ?1 AND enabled = 1 ORDER BY title COLLATE NOCASE, url",
+        "SELECT folder, title, feed_title, url, site_url FROM subscriptions
+         WHERE account = ?1 AND enabled = 1
+         ORDER BY folder = '', folder COLLATE NOCASE, folder, title COLLATE NOCASE, url",
     )?;
     let feeds = sub_stmt
         .query_map(params![account], |row| {
@@ -45,23 +56,34 @@ pub fn export_opml(conn: &Connection, account: &str) -> Result<String> {
                 row.get::<_, String>(1)?,
                 row.get::<_, String>(2)?,
                 row.get::<_, String>(3)?,
+                row.get::<_, String>(4)?,
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
 
     let mut body = String::new();
-    body.push_str(&format!(
-        "    <outline text=\"{0}\" title=\"{0}\">\n",
-        xml_escape(group_title)
-    ));
-    for (title, feed_title, url, site_url) in feeds {
+    let mut open_folder: Option<String> = None;
+    for (folder, title, feed_title, url, site_url) in feeds {
+        if open_folder.as_deref() != Some(folder.as_str()) {
+            if open_folder.take().is_some_and(|open| !open.is_empty()) {
+                body.push_str("    </outline>\n");
+            }
+            if !folder.is_empty() {
+                body.push_str(&format!(
+                    "    <outline text=\"{0}\" title=\"{0}\">\n",
+                    xml_escape(&folder)
+                ));
+            }
+            open_folder = Some(folder.clone());
+        }
+        let indent = if folder.is_empty() { "    " } else { "      " };
         let label = [title.trim(), feed_title.trim()]
             .into_iter()
             .find(|s| !s.is_empty())
             .map(str::to_string)
             .unwrap_or_else(|| feed_host_label(&url));
         body.push_str(&format!(
-            "      <outline type=\"rss\" text=\"{0}\" title=\"{0}\" xmlUrl=\"{1}\"",
+            "{indent}<outline type=\"rss\" text=\"{0}\" title=\"{0}\" xmlUrl=\"{1}\"",
             xml_escape(&label),
             xml_escape(url.trim()),
         ));
@@ -70,23 +92,29 @@ pub fn export_opml(conn: &Connection, account: &str) -> Result<String> {
         }
         body.push_str("/>\n");
     }
-    body.push_str("    </outline>\n");
+    if open_folder.is_some_and(|open| !open.is_empty()) {
+        body.push_str("    </outline>\n");
+    }
 
     Ok(format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
-         <opml version=\"2.0\">\n  \
-         <head>\n    <title>Meron Feeds</title>\n  </head>\n  \
-         <body>\n{body}  </body>\n</opml>\n"
+         <opml version=\"2.0\" xmlns:meron=\"https://meron.nonbili.jp/opml\" {FOLDERS_MARKER}=\"1\">\n  \
+         <head>\n    <title>{}</title>\n  </head>\n  \
+         <body>\n{body}  </body>\n</opml>\n",
+        xml_escape(title)
     ))
 }
 
 /// Import an OPML document into an existing RSS account. Every feed in the
-/// document (flattened across any folder `<outline>`s) is added to `account`.
-/// Subscriptions are inserted without fetching (deduped by URL across all
-/// accounts) — the next sync pulls their items. Returns the number of feeds
-/// actually added (existing feeds are skipped).
+/// document is added to `account`, filed in the folder `<outline>` that holds
+/// it (the innermost, as Meron's folders do not nest), or in none. An export
+/// from before feed folders, all of whose feeds sit in one outline named after
+/// the account, comes back with them in no folder. Subscriptions are inserted
+/// without fetching (deduped by URL across all accounts) — the next sync pulls
+/// their items. Returns the number of feeds actually added (existing feeds are
+/// skipped and keep their folder).
 pub fn import_opml(db: &Mutex<Connection>, opml: &str, account: &str) -> Result<u32> {
-    let groups = parse_opml(opml)?;
+    let feeds = parse_opml(opml)?;
     let conn = db.lock().unwrap();
 
     // The target account must exist and be RSS.
@@ -100,19 +128,29 @@ pub fn import_opml(db: &Mutex<Connection>, opml: &str, account: &str) -> Result<
     let mut imported = 0u32;
     let now = now_unix();
 
-    for feed in groups.into_iter().flat_map(|group| group.feeds) {
+    for feed in feeds {
         let Ok(url) = normalize_feed_url(&feed.xml_url) else {
             continue;
         };
         let sub_id = rss_subscription_id(&url);
         let title = feed.title.trim();
+        let folder = filed_folder(&tx, account, &feed.folder)?;
         // INSERT OR IGNORE: the `url` column is UNIQUE, so a feed already
         // subscribed (in this or any account) is skipped, not duplicated.
         let added = tx.execute(
             "INSERT OR IGNORE INTO subscriptions
-               (id, account, url, title, site_url, feed_title, enabled, created_at, updated_at)
-             VALUES(?1, ?2, ?3, ?4, ?5, ?4, 1, ?6, ?6)",
-            params![sub_id, account, url, title, feed.html_url.trim(), now],
+               (id, account, url, title, site_url, feed_title, enabled, created_at, updated_at,
+                folder)
+             VALUES(?1, ?2, ?3, ?4, ?5, ?4, 1, ?6, ?6, ?7)",
+            params![
+                sub_id,
+                account,
+                url,
+                title,
+                feed.html_url.trim(),
+                now,
+                folder
+            ],
         )?;
         imported += added as u32;
     }
@@ -121,69 +159,62 @@ pub fn import_opml(db: &Mutex<Connection>, opml: &str, account: &str) -> Result<
     Ok(imported)
 }
 
-/// One OPML folder's feeds. Import flattens groups into the target account, so
-/// only the feeds matter (folder titles are ignored).
-struct OpmlGroup {
-    feeds: Vec<OpmlFeed>,
-}
-
 struct OpmlFeed {
+    /// The title of the innermost folder outline holding the feed, or empty.
+    folder: String,
     title: String,
     xml_url: String,
     html_url: String,
 }
 
-/// A frame on the outline-nesting stack: a folder carries the index of the
-/// account group its descendant feeds belong to; a feed carries nothing.
-#[derive(Clone, Copy)]
+/// A frame on the outline-nesting stack: a folder carries its title; a feed
+/// carries nothing.
 enum OpmlFrame {
-    Folder(usize),
+    Folder(String),
     Feed,
 }
 
-/// Parse an OPML document into flat folder groups. Feeds nested under a folder
-/// (at any depth) join that top-level folder's group; subfolders are flattened
-/// since Meron has no nested feed folders. Feeds outside any folder share a
-/// lazily-created default group.
-fn parse_opml(xml: &str) -> Result<Vec<OpmlGroup>> {
+/// Parse an OPML document into its feeds, each with the folder holding it.
+fn parse_opml(xml: &str) -> Result<Vec<OpmlFeed>> {
     let mut reader = Reader::from_str(xml);
     let mut buf = Vec::new();
-    let mut groups: Vec<OpmlGroup> = Vec::new();
-    let mut default_group: Option<usize> = None;
+    let mut feeds: Vec<OpmlFeed> = Vec::new();
     let mut stack: Vec<OpmlFrame> = Vec::new();
+    // For recognizing an export from before feed folders.
+    let mut head_title: Option<String> = None;
+    let mut in_head_title = false;
+    let mut top_level: Vec<bool> = Vec::new();
+    let mut has_folders = false;
 
     loop {
         match reader.read_event_into(&mut buf) {
             Ok(Event::Eof) => break,
             Ok(Event::Start(e)) if e.name().as_ref() == "outline" => {
                 let (label, xml_url, html_url) = parse_outline_attrs(&e)?;
+                if stack.is_empty() {
+                    top_level.push(xml_url.is_empty());
+                }
                 if !xml_url.is_empty() {
-                    let gi = feed_group(&stack, &mut groups, &mut default_group);
-                    groups[gi].feeds.push(OpmlFeed {
+                    feeds.push(OpmlFeed {
+                        folder: enclosing_folder(&stack),
                         title: label,
                         xml_url,
                         html_url,
                     });
                     stack.push(OpmlFrame::Feed);
                 } else {
-                    // A folder: reuse the enclosing top-level group if nested,
-                    // else start a fresh group named after this folder.
-                    let gi = match stack.last() {
-                        Some(OpmlFrame::Folder(i)) => *i,
-                        _ => {
-                            groups.push(OpmlGroup { feeds: Vec::new() });
-                            groups.len() - 1
-                        }
-                    };
-                    stack.push(OpmlFrame::Folder(gi));
+                    stack.push(OpmlFrame::Folder(label));
                 }
             }
             Ok(Event::Empty(e)) if e.name().as_ref() == "outline" => {
                 let (label, xml_url, html_url) = parse_outline_attrs(&e)?;
+                if stack.is_empty() {
+                    top_level.push(false);
+                }
                 // Self-closing outlines are feeds; an empty folder has no feeds.
                 if !xml_url.is_empty() {
-                    let gi = feed_group(&stack, &mut groups, &mut default_group);
-                    groups[gi].feeds.push(OpmlFeed {
+                    feeds.push(OpmlFeed {
+                        folder: enclosing_folder(&stack),
                         title: label,
                         xml_url,
                         html_url,
@@ -193,31 +224,61 @@ fn parse_opml(xml: &str) -> Result<Vec<OpmlGroup>> {
             Ok(Event::End(e)) if e.name().as_ref() == "outline" => {
                 stack.pop();
             }
+            Ok(Event::Start(e)) if e.name().as_ref() == "opml" => {
+                has_folders = e
+                    .attributes()
+                    .flatten()
+                    .any(|attr| attr.key.as_ref() == FOLDERS_MARKER);
+            }
+            Ok(Event::Start(e)) if e.name().as_ref() == "title" && stack.is_empty() => {
+                in_head_title = head_title.is_none();
+                if in_head_title {
+                    head_title = Some(String::new());
+                }
+            }
+            Ok(Event::Text(text)) if in_head_title => {
+                if let Some(title) = &mut head_title {
+                    title.push_str(&text.into_inner());
+                }
+            }
+            Ok(Event::GeneralRef(r)) if in_head_title => {
+                if let Some(title) = &mut head_title {
+                    title.push_str(
+                        &crate::xml_ref::resolve(&r).map_err(|e| anyhow!("invalid OPML: {e}"))?,
+                    );
+                }
+            }
+            Ok(Event::End(e)) if e.name().as_ref() == "title" => {
+                in_head_title = false;
+            }
             Ok(_) => {}
             Err(e) => return Err(anyhow!("invalid OPML: {e}")),
         }
         buf.clear();
     }
-    Ok(groups)
+    // Before feed folders, an export held one folder outline named after the
+    // account, which is no folder of the feeds in it.
+    if !has_folders
+        && head_title.as_deref().map(str::trim) == Some(LEGACY_EXPORT_TITLE)
+        && top_level == [true]
+    {
+        for feed in &mut feeds {
+            feed.folder.clear();
+        }
+    }
+    Ok(feeds)
 }
 
-/// The group index a feed at the current nesting belongs to: its enclosing
-/// top-level folder, or a lazily-created shared default group.
-fn feed_group(
-    stack: &[OpmlFrame],
-    groups: &mut Vec<OpmlGroup>,
-    default_group: &mut Option<usize>,
-) -> usize {
-    if let Some(OpmlFrame::Folder(i)) = stack.last() {
-        return *i;
-    }
-    if let Some(i) = *default_group {
-        return i;
-    }
-    groups.push(OpmlGroup { feeds: Vec::new() });
-    let i = groups.len() - 1;
-    *default_group = Some(i);
-    i
+/// The title of the innermost folder outline on `stack`.
+fn enclosing_folder(stack: &[OpmlFrame]) -> String {
+    stack
+        .iter()
+        .rev()
+        .find_map(|frame| match frame {
+            OpmlFrame::Folder(title) => Some(title.clone()),
+            OpmlFrame::Feed => None,
+        })
+        .unwrap_or_default()
 }
 
 /// Pull the display label (`text`, falling back to `title`) and feed/site URLs

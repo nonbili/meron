@@ -9,6 +9,7 @@ import { setThreadTags } from '../../states/mailTags'
 import { deselectBulkThreads, selectedBulkItems, showToast } from '../../states/ui'
 import { rememberThreadTransfer } from '../../states/recentThreadTransfers'
 import {
+  getKanbanColumns,
   kanbanBoardColumnKey,
   kanbanColumnKey,
   kanban$,
@@ -320,8 +321,16 @@ export function useKanbanDnd(boardId: string, accounts: Account[]) {
       kanban$.movingThread.set(threadId)
       try {
         showMoved()
-        await moveFeed(threadId, target.accountId, { quiet: true })
-        return { kind: 'moved', reload: reloadAll }
+        // The drop files the feed in the column's folder (the Inbox column's,
+        // none), in its own account or the one it moves to, in one write.
+        const folder = target.folderId.toLowerCase() === 'inbox' ? '' : target.folderId
+        await moveFeed(threadId, target.accountId, { quiet: true, folder })
+        // Each account's Inbox lists its filed feeds too, and an All card
+        // counts them: every column of both accounts is read again.
+        const accountColumns = getKanbanColumns(kanban$.activeBoardId.peek()).filter(
+          (column) => column.accountId === origin.accountId || column.accountId === target.accountId,
+        )
+        return { kind: 'moved', reload: [...reloadAll, ...accountColumns] }
       } catch (error) {
         rollback()
         // Reloaded: a starred column shows a feed as one card per item.

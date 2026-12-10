@@ -79,6 +79,8 @@ describe('the RSS "All" card', () => {
   it('is told apart from feeds by its thread id', () => {
     expect(isAllFeedsThreadId('rss-a#rss#all')).toBe(true)
     expect(isAllFeedsThreadId('rss-a#rss#feed-1')).toBe(false)
+    expect(isAllFeedsThreadId('rss-a#rss#all.TmV3cw')).toBe(true)
+    expect(isAllFeedsThreadId('rss-a#rss#all.TmV3cw#feed-1#item')).toBe(false)
   })
 
   it('stays first among cards as new as it', () => {

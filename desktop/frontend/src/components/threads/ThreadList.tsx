@@ -166,9 +166,10 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
   }
   const selectedFolderRow = folders.find((folder) => folder.id === selectedFolder)
   // Non-null only in an ordinary folder of a single account, the only kind the
-  // server lets us delete. The same rule gates renaming it.
+  // server lets us delete. The same rule gates renaming it. A feed folder is
+  // one too: deleting it leaves its feeds in no folder.
   const deletableTarget =
-    isStarredView || isRSSAccount || selectedAccount === 'unified' ? null : deletableFolder(selectedFolderRow, folders)
+    isStarredView || selectedAccount === 'unified' ? null : deletableFolder(selectedFolderRow, folders)
   // A whole-folder export needs one real mailbox to list on the server. The
   // folder row only supplies a name: the inbox is selected as "inbox" whatever
   // the server calls it, and the list may not have loaded yet.
@@ -204,9 +205,13 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
   const feedRowsDraggable = !isStarredView && isRSSAccount
   // The folder switcher needs a folder list to offer. That is an account's real
   // folders, or — in the unified view — the synthetic per-role list, where each
-  // entry means "every account's own Sent/Archive/…". An RSS account has no
-  // folders at all: its "inbox" is the whole feed set.
-  const showFolderSwitcher = !isRSSAccount && !!selectedFolder && (selectedAccount === 'unified' || !!activeAccount)
+  // entry means "every account's own Sent/Archive/…". An RSS account's "inbox"
+  // is the whole feed set, so it is offered only once feeds are filed in
+  // folders.
+  const showFolderSwitcher =
+    !!selectedFolder &&
+    (selectedAccount === 'unified' || !!activeAccount) &&
+    (!isRSSAccount || folders.length > 1 || selectedFolder !== 'inbox')
   // Empty-state copy, which the folder switcher made it possible to land on for
   // any folder: "your inbox is empty" only holds in the inbox, and neither
   // wording holds while a search or filter is hiding the threads that are there.

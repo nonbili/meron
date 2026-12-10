@@ -185,6 +185,33 @@ class SearchScopeTest {
             KanbanColumnMoveResolution.MoveRss("r1", "r2"),
             resolveKanbanColumnMove(rssCard, null, KanbanColumnSpec("r2", INBOX_FOLDER), accounts),
         )
+        // Onto a folder's column, the feed is filed there; onto its own folder's, nothing.
+        assertEquals(
+            KanbanColumnMoveResolution.MoveRss("r1", "r1", "News"),
+            resolveKanbanColumnMove(rssCard, null, KanbanColumnSpec("r1", "News"), accounts),
+        )
+        assertEquals(
+            KanbanColumnMoveResolution.MoveRss("r1", "r2", "News"),
+            resolveKanbanColumnMove(rssCard, null, KanbanColumnSpec("r2", "News"), accounts),
+        )
+        val filedCard = rssCard.copy(folder = "News")
+        assertEquals(
+            KanbanColumnMoveResolution.Noop,
+            resolveKanbanColumnMove(filedCard, null, KanbanColumnSpec("r1", "News"), accounts),
+        )
+        assertEquals(
+            KanbanColumnMoveResolution.MoveRss("r1", "r1", ""),
+            resolveKanbanColumnMove(filedCard, null, KanbanColumnSpec("r1", INBOX_FOLDER), accounts),
+        )
+        assertEquals(
+            KanbanColumnMoveResolution.Noop,
+            resolveKanbanColumnMove(
+                filedCard,
+                KanbanColumnSpec("r1", INBOX_FOLDER),
+                KanbanColumnSpec("r1", INBOX_FOLDER),
+                accounts,
+            ),
+        )
     }
 
     @Test

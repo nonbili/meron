@@ -53,7 +53,7 @@ pub(super) const DAV_ACCOUNT: &[&str] = &["server_url", "username", "display_nam
 pub(super) const DAV_CALENDAR: &[&str] = &["account", "url", "enabled", "json"];
 pub(super) const CARDDAV_ACCOUNT: &[&str] = &["server", "username"];
 pub(super) const CARDDAV_BOOK: &[&str] = &["account", "url", "enabled"];
-pub(super) const FEED: &[&str] = &["account", "url", "title", "enabled"];
+pub(super) const FEED: &[&str] = &["account", "url", "title", "enabled", "folder"];
 pub(super) const TASK_LIST: &[&str] = &["title", "sort_order", "created_at"];
 pub(super) const TASK: &[&str] = &[
     "list_id",

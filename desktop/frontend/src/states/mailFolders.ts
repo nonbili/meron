@@ -17,6 +17,7 @@ import { unifiedFolders } from '../lib/unifiedFolders'
 import { findLocalThread, mail$ } from './mail'
 import { closeMessageTabs } from './compose'
 import { compose$ } from './composeState'
+import { refreshFeedCards } from './mailFlags'
 
 // Folder lists, unread counts, and folder-level operations (empty, delete).
 
@@ -212,6 +213,8 @@ export function deletableFolder(
 ): { name: string; nested: number } | null {
   if (!folder || !folder.id || folder.account_id === 'unified') return null
   if (folder.role && folder.role !== 'folder') return null
+  // A feed folder holds no other: its name's "/" nests nothing.
+  if (folder.account_id?.startsWith('rss-')) return { name: folder.name || folder.id, nested: 0 }
   const prefix = `${folder.id}${folder.delimiter || '/'}`
   const nested = folders.filter((item) => item.id !== folder.id && item.id.startsWith(prefix))
   if (nested.some((item) => item.role && item.role !== 'folder')) return null
@@ -222,6 +225,8 @@ export function deletableFolder(
 // and notifications, for mail a server-side rule files straight into them.
 // Local folders get no new mail, so none of them can.
 export function isNotifiableFolder(folder: Pick<Folder, 'role'> & { account_id?: string }): boolean {
+  // A feed folder only groups feeds: every feed of the account notifies.
+  if (folder.account_id?.startsWith('rss-')) return false
   return !isLocalAccountId(folder.account_id) && !['inbox', 'drafts', 'sent', 'trash', 'junk'].includes(folder.role)
 }
 
@@ -258,12 +263,16 @@ export async function deleteFolder(accountId: string, folderId: string, name?: s
   if (!accountId || !folderId || accountId === 'unified') return false
   const label = name || folderId
 
+  // A feed folder takes no feeds with it: they stay, in no folder.
+  const feedFolder = accountId.startsWith('rss-')
   if (
     !(await confirmAction({
       title: t('folders.delete.confirmTitle', { folder: label }),
-      message: nested
-        ? t('folders.delete.confirmMessageNested', { folder: label, count: nested })
-        : t('folders.delete.confirmMessage', { folder: label }),
+      message: feedFolder
+        ? t('folders.delete.feedsConfirmMessage', { folder: label })
+        : nested
+          ? t('folders.delete.confirmMessageNested', { folder: label, count: nested })
+          : t('folders.delete.confirmMessage', { folder: label }),
       confirmLabel: t('folders.delete.confirmButton'),
       tone: 'danger',
     }))
@@ -306,6 +315,9 @@ export async function deleteFolder(accountId: string, folderId: string, name?: s
       showToast(res.warning, 'error')
       return false
     }
+    // Each feed card names its folder: those of the folder's feeds, wherever
+    // they are listed (the Inbox lists them all), are read again.
+    if (accountId.startsWith('rss-')) refreshFeedCards(accountId)
     showToast(t('folders.delete.done', { folder: label }))
     return true
   } catch (error) {
@@ -370,6 +382,9 @@ export async function renameFolder(accountId: string, folder: Folder): Promise<b
       renameMailViewFolder(renames)
     }
     renameRecentTransferTargets(accountId, renames)
+    // Each feed card names its folder: those of the folder's feeds, wherever
+    // they are listed (the Inbox lists them all), are read again.
+    if (accountId.startsWith('rss-')) refreshFeedCards(accountId)
     showToast(t('folders.rename.done', { folder: name }))
     return true
   } catch (error) {

@@ -1069,6 +1069,9 @@ class MobileResponseParsersTest {
         assertFalse(threads[1].allFeeds)
         assertTrue(threadIdIsAllFeeds(threads[0].id))
         assertFalse(threadIdIsAllFeeds(threads[1].id))
+        // A folder's "All" card, but not an item of it.
+        assertTrue(threadIdIsAllFeeds("rss-a#rss#all.TmV3cw"))
+        assertFalse(threadIdIsAllFeeds("rss-a#rss#all.TmV3cw#feed-1#item"))
 
         val labelled = threads.withAllFeedsLabel("All feeds")
         assertEquals("All feeds", labelled[0].sender)

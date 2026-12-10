@@ -4,7 +4,8 @@ import { useValue } from '@legendapp/state/react'
 import { useTranslation } from '../../lib/i18n'
 import { Dialog } from './Dialog'
 import { copyText } from '../../lib/native'
-import { removeFeed, renameFeed } from '../../states/feeds'
+import { removeFeed, renameFeed, setFeedFolder } from '../../states/feeds'
+import { mail$ } from '../../states/mail'
 import { ui$ } from '../../states/ui'
 import { Button } from '../button/Button'
 import { IconButton } from '../button/IconButton'
@@ -20,6 +21,13 @@ export function FeedEditDialog() {
   const listed = feed?.title ?? feed?.name ?? ''
   const [name, setName] = useState(listed)
   const [saving, setSaving] = useState(false)
+  const filed = feed?.folder ?? ''
+  const [folder, setFolder] = useState(filed)
+  // The account's folders, offered as the field's suggestions.
+  const accountId = feed?.threadId.slice(0, Math.max(0, feed.threadId.indexOf('#rss#'))) ?? ''
+  const folderNames = (useValue(mail$.foldersByAccount[accountId]) ?? [])
+    .filter((row) => row.role === 'folder')
+    .map((row) => row.name)
 
   const onClose = () => {
     if (deleting || saving) return
@@ -40,6 +48,14 @@ export function FeedEditDialog() {
     if (saving || !renamed) return
     setSaving(true)
     await renameFeed(feed.threadId, name.trim())
+    setSaving(false)
+  }
+
+  const refiled = folder.trim() !== filed.trim()
+  const onFile = async () => {
+    if (saving || !refiled) return
+    setSaving(true)
+    await setFeedFolder(feed.threadId, folder.trim())
     setSaving(false)
   }
 
@@ -100,6 +116,36 @@ export function FeedEditDialog() {
           </Button>
         </div>
         <p className="text-[0.65625rem] text-secondary px-1 leading-relaxed font-medium">{t('feeds.nameHint')}</p>
+      </div>
+
+      {/* Folder */}
+      <div className="flex flex-col gap-2">
+        <label className="text-[0.6875rem] font-semibold text-secondary px-1">{t('feeds.folder')}</label>
+        <div className="flex items-center gap-2">
+          <TextInput
+            fieldSize="lg"
+            surface="hover"
+            value={folder}
+            list="feed-edit-folders"
+            placeholder={t('feeds.folderPlaceholder')}
+            onChange={(event) => setFolder(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing || event.keyCode === 229) return
+              if (event.key === 'Enter') void onFile()
+            }}
+            disabled={saving}
+            className="flex-1"
+          />
+          <datalist id="feed-edit-folders">
+            {folderNames.map((name) => (
+              <option key={name} value={name} />
+            ))}
+          </datalist>
+          <Button onClick={onFile} disabled={saving || !refiled}>
+            {t('buttons.save')}
+          </Button>
+        </div>
+        <p className="text-[0.65625rem] text-secondary px-1 leading-relaxed font-medium">{t('feeds.folderHint')}</p>
       </div>
 
       {/* Feed URL */}

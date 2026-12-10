@@ -133,8 +133,8 @@
 
 [settings] key, value
 
-[subscriptions] id, account, url, title, site_url, feed_title, enabled, last_sync_at, last_error, etag, last_modified, created_at, updated_at, json
-"sub" | "feeds" | "https://feeds.example.test/a.xml" | "A feed" | "" | "" | 1 | 0 | "" | "" | "" | 0 | 0 | "{}"
+[subscriptions] id, account, url, title, site_url, feed_title, enabled, last_sync_at, last_error, etag, last_modified, created_at, updated_at, json, folder
+"sub" | "feeds" | "https://feeds.example.test/a.xml" | "A feed" | "" | "" | 1 | 0 | "" | "" | "" | 0 | 0 | "{}" | ""
 
 [sync_changes] seq, source, row_key, deleted
 

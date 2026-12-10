@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Print
@@ -137,6 +138,10 @@ internal fun ThreadScreen(
     onMarkAsSpam: (() -> Unit)? = null,
     /** Names the feed in the list; null where the thread is not a feed. */
     onRenameFeed: ((String) -> Unit)? = null,
+    /** Files the feed under a folder (blank for none); null where the thread is not a feed. */
+    onSetFeedFolder: ((String) -> Unit)? = null,
+    /** The feed account's folders, offered when filing the feed. */
+    feedFolders: List<String> = emptyList(),
     /** A feed's article opened on its own (a starred one), not the feed's page. */
     isRssArticle: Boolean = false,
     /** False for an RSS account's "All" thread, whose items are starred one by one. */
@@ -255,6 +260,21 @@ internal fun ThreadScreen(
     var overflowOpen by remember(thread?.id) { mutableStateOf(false) }
     // The feed's name while it is being edited; null while the dialog is closed.
     var feedName by remember(thread?.id) { mutableStateOf<String?>(null) }
+    // The feed's folder while it is being picked; null while the dialog is closed.
+    var feedFolder by remember(thread?.id) { mutableStateOf<String?>(null) }
+    val filedIn = thread?.folder?.takeUnless { it.equals(INBOX_FOLDER, ignoreCase = true) }.orEmpty()
+    feedFolder?.let { folder ->
+        FeedFolderDialog(
+            folder = folder,
+            folders = feedFolders,
+            onFolderChange = { feedFolder = it },
+            onSave = {
+                feedFolder = null
+                if (folder.trim() != filedIn) onSetFeedFolder?.invoke(folder.trim())
+            },
+            onDismiss = { feedFolder = null },
+        )
+    }
     feedName?.let { name ->
         RenameFeedDialog(
             name = name,
@@ -1087,6 +1107,16 @@ internal fun ThreadScreen(
                                                 onClick = {
                                                     overflowOpen = false
                                                     feedName = thread.subject
+                                                },
+                                            )
+                                        }
+                                        if (isRss && onSetFeedFolder != null && thread != null) {
+                                            DropdownMenuItem(
+                                                text = { Text(tr("feeds.folder")) },
+                                                leadingIcon = { Icon(Icons.Filled.Folder, contentDescription = null) },
+                                                onClick = {
+                                                    overflowOpen = false
+                                                    feedFolder = filedIn
                                                 },
                                             )
                                         }

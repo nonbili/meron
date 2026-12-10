@@ -96,6 +96,7 @@ than the core, so other frontends can't use it as it is
 | RSS account | ✓ | – | ✓ |
 | Add feeds | ✓ | – | ✓ |
 | Rename, move and remove feeds | ✓ | – | ✓ |
+| File feeds in folders | ✓ | – | ✓ |
 | Read feed items | ✓ | ✓ | ✓ |
 | Mark feed items as read | ✓ | ✓ | ✓ |
 | Mark a whole feed as read | ✓ | ✓ | ✓ |
@@ -189,4 +190,4 @@ than the core, so other frontends can't use it as it is
 
 | | Desktop & Web | GNOME | Mobile |
 |---|:---:|:---:|:---:|
-| Features supported | 117 of 120 | 19 of 120 | 90 of 120 |
+| Features supported | 118 of 121 | 19 of 121 | 91 of 121 |

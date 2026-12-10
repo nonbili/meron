@@ -107,6 +107,10 @@ fn protocol_invoke_wraps_noop_mail_mutations() {
             json!({ "ok": true, "title": "" }),
         ),
         (
+            r#"{"id":177,"method":"rss.setFeedFolder","params":{"thread_id":"rss#rss#feed","folder":"News"}}"#,
+            json!({ "ok": true, "folder": "" }),
+        ),
+        (
             r#"{"id":77,"method":"mail.readAttachment","params":{"key":"acc/INBOX/1/note.txt"}}"#,
             json!({ "data": "" }),
         ),
