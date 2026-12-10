@@ -133,6 +133,7 @@
   "accounts.certificate.title": "Det går inte att verifiera serverns certifikat",
   "accounts.certificate.trust": "Lita på och fortsätt",
   "accounts.discovery.lookingUp": "Söker efter serverinställningar...",
+  "accounts.discovery.signInInstead": "Den här adressen finns hos {provider}. Logga in med {provider} istället för att använda ett lösenord.",
   "accounts.fields.accountName": "Kontonamn",
   "accounts.fields.displayNameMeronOnly": "Visningsnamn (endast Meron)",
   "accounts.fields.emailAddress": "E-postadress",

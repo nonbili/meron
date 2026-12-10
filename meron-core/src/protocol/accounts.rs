@@ -18,6 +18,9 @@ struct DiscoveredMailSettings {
     /// Both servers use STARTTLS on ports the client would otherwise take for
     /// implicit TLS (Proton Mail Bridge's 1143 and 1025).
     starttls: bool,
+    /// The provider's sign-in (gmail, outlook) to offer instead of a password,
+    /// which these providers mostly refuse.
+    sign_in: &'static str,
 }
 
 #[derive(Default)]
@@ -96,8 +99,9 @@ pub(crate) fn remove_mobile_account(data_dir: &str, params: &Value) -> Result<Va
 }
 
 /// Server settings for an email address: a provider Meron knows, else the
-/// provider's or Thunderbird's autoconfig, else DNS SRV records, else a guess.
-/// Blocks on the network.
+/// provider's or Thunderbird's autoconfig, else DNS SRV records, else what Meron
+/// or Thunderbird know about whoever receives the domain's mail (its MX), else
+/// a guess. Blocks on the network.
 pub fn autodiscover_account(params: &Value) -> Result<Value, String> {
     let email = req_str(params, "email")?.trim().to_string();
     let Some((_, domain)) = email.rsplit_once('@') else {
@@ -109,8 +113,17 @@ pub fn autodiscover_account(params: &Value) -> Result<Value, String> {
     }
 
     let discovered = provider_mail_settings(&email, &domain)
-        .or_else(|| discover_autoconfig(&email, &domain))
-        .or_else(|| discover_srv(&email, &domain))
+        .or_else(|| {
+            // The MX lookup runs alongside the others, so asking about the
+            // mail provider at the end adds only that one request.
+            let mx_provider = {
+                let domain = domain.clone();
+                std::thread::spawn(move || lookup_mx_provider(&domain))
+            };
+            discover_autoconfig(&email, &domain)
+                .or_else(|| discover_srv(&email, &domain))
+                .or_else(|| discover_by_mx(&email, &mx_provider.join().ok()??))
+        })
         .unwrap_or_else(|| DiscoveredMailSettings {
             imap_host: format!("imap.{domain}"),
             imap_port: 993,
@@ -135,6 +148,9 @@ pub fn autodiscover_account(params: &Value) -> Result<Value, String> {
         result["imap_security"] = json!("starttls");
         result["smtp_security"] = json!("starttls");
     }
+    if !discovered.sign_in.is_empty() {
+        result["sign_in"] = json!(discovered.sign_in);
+    }
     if let Some((provider, url)) =
         app_password_hint(&domain, result["imap_host"].as_str().unwrap_or_default())
     {
@@ -156,7 +172,10 @@ fn provider_mail_settings(email: &str, domain: &str) -> Option<DiscoveredMailSet
         )
     };
     let settings = match domain {
-        "gmail.com" | "googlemail.com" => sign_in("Gmail", "gmail"),
+        // google.com, protonmail.ch and messagingengine.com also stand for
+        // their providers' MX hosts, which own domains hosted there lead to:
+        // Google Workspace and Microsoft 365 then offer their sign-in too.
+        "gmail.com" | "googlemail.com" | "google.com" => sign_in("Gmail", "gmail"),
         "outlook.com" | "hotmail.com" | "live.com" | "msn.com" => sign_in("Outlook", "outlook"),
         "icloud.com" | "me.com" | "mac.com" => {
             ("iCloud", "imap.mail.me.com", 993, "smtp.mail.me.com", 587)
@@ -169,14 +188,14 @@ fn provider_mail_settings(email: &str, domain: &str) -> Option<DiscoveredMailSet
             465,
         ),
         "aol.com" => ("AOL", "imap.aol.com", 993, "smtp.aol.com", 465),
-        "fastmail.com" | "fastmail.fm" => (
+        "fastmail.com" | "fastmail.fm" | "messagingengine.com" => (
             "Fastmail",
             "imap.fastmail.com",
             993,
             "smtp.fastmail.com",
             465,
         ),
-        "proton.me" | "protonmail.com" => {
+        "proton.me" | "protonmail.com" | "protonmail.ch" => {
             ("Proton Mail Bridge", "127.0.0.1", 1143, "127.0.0.1", 1025)
         }
         _ => return None,
@@ -190,40 +209,42 @@ fn provider_mail_settings(email: &str, domain: &str) -> Option<DiscoveredMailSet
         username: email.to_string(),
         source: "known".to_string(),
         starttls: settings.0 == "Proton Mail Bridge",
+        sign_in: match settings.0 {
+            "Gmail" => "gmail",
+            "Outlook" => "outlook",
+            _ => "",
+        },
     })
 }
 
 fn discover_autoconfig(email: &str, domain: &str) -> Option<DiscoveredMailSettings> {
     let encoded_email: String = form_urlencoded::byte_serialize(email.as_bytes()).collect();
-    let urls = [
-        (
-            format!(
-                "https://autoconfig.{domain}/mail/config-v1.1.xml?emailaddress={encoded_email}"
-            ),
-            "autoconfig",
+    [
+        format!("https://autoconfig.{domain}/mail/config-v1.1.xml?emailaddress={encoded_email}"),
+        format!(
+            "https://{domain}/.well-known/autoconfig/mail/config-v1.1.xml?emailaddress={encoded_email}"
         ),
-        (
-            format!(
-                "https://{domain}/.well-known/autoconfig/mail/config-v1.1.xml?emailaddress={encoded_email}"
-            ),
-            "autoconfig",
-        ),
-        (
-            format!("https://autoconfig.thunderbird.net/v1.1/{domain}"),
-            "thunderbird",
-        ),
-    ];
-    for (url, source) in urls {
-        let Some(xml) = fetch_autoconfig(&url) else {
-            continue;
-        };
-        let Some(mut settings) = parse_autoconfig(&xml, email) else {
-            continue;
-        };
-        settings.source = source.to_string();
-        return Some(settings);
-    }
-    None
+    ]
+    .iter()
+    .find_map(|url| settings_from_autoconfig(url, email, "autoconfig"))
+    .or_else(|| discover_ispdb(email, domain))
+}
+
+/// Thunderbird's database of providers, which is asked only about the domain,
+/// never the email address.
+fn discover_ispdb(email: &str, domain: &str) -> Option<DiscoveredMailSettings> {
+    let url = format!("https://autoconfig.thunderbird.net/v1.1/{domain}");
+    settings_from_autoconfig(&url, email, "thunderbird")
+}
+
+fn settings_from_autoconfig(
+    url: &str,
+    email: &str,
+    source: &str,
+) -> Option<DiscoveredMailSettings> {
+    let mut settings = parse_autoconfig(&fetch_autoconfig(url)?, email)?;
+    settings.source = source.to_string();
+    Some(settings)
 }
 
 fn fetch_autoconfig(url: &str) -> Option<String> {
@@ -370,6 +391,65 @@ fn discover_srv(email: &str, domain: &str) -> Option<DiscoveredMailSettings> {
         source: "srv".to_string(),
         ..Default::default()
     })
+}
+
+/// Settings for a domain whose mail a provider receives for it, such as one's
+/// own domain at a hosting company: what Meron or Thunderbird know about the
+/// provider. The provider's own servers aren't asked, as they would learn the
+/// email address, and the MX host is often only a spam filter or forwarder in
+/// front of the real mailbox.
+fn discover_by_mx(email: &str, provider: &str) -> Option<DiscoveredMailSettings> {
+    provider_mail_settings(email, provider).or_else(|| discover_ispdb(email, provider))
+}
+
+/// The domain of the provider receiving a domain's mail, from its MX record.
+fn lookup_mx_provider(domain: &str) -> Option<String> {
+    let domain = ascii_domain(domain)?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_io()
+        .enable_time()
+        .build()
+        .ok()?;
+    let hosts = runtime.block_on(async {
+        let resolver = Resolver::builder_tokio().ok()?.build().ok()?;
+        let response = tokio::time::timeout(
+            Duration::from_secs(5),
+            resolver.mx_lookup(format!("{domain}.")),
+        )
+        .await
+        .ok()?
+        .ok()?;
+        Some(
+            response
+                .answers()
+                .iter()
+                .filter_map(|record| match &record.data {
+                    RData::MX(mx) => Some((mx.preference, mx.exchange.to_ascii())),
+                    _ => None,
+                })
+                .collect::<Vec<_>>(),
+        )
+    })?;
+    mx_provider_domain(&domain, hosts)
+}
+
+/// A domain as DNS spells it, so bücher.de and xn--bcher-kva.de compare equal.
+fn ascii_domain(domain: &str) -> Option<String> {
+    match url::Host::parse(domain).ok()? {
+        url::Host::Domain(domain) => Some(domain),
+        _ => None,
+    }
+}
+
+/// The provider's domain behind a domain's MX hosts: that of the preferred
+/// host (mail.example.net gives example.net), or None when it is the domain
+/// itself, which was asked already.
+fn mx_provider_domain(domain: &str, mut hosts: Vec<(u16, String)>) -> Option<String> {
+    hosts.sort_by_key(|(preference, _)| *preference);
+    let (_, host) = hosts.into_iter().next()?;
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    let provider = psl::domain_str(&host)?.to_string();
+    (provider != domain).then_some(provider)
 }
 
 fn lookup_srv(
@@ -522,6 +602,71 @@ mod tests {
             ("imap.paol.com", "paol.com"),
         ] {
             assert_eq!(app_password_hint(domain, host), None, "{host} / {domain}");
+        }
+    }
+
+    #[test]
+    fn mx_leads_to_the_providers_domain() {
+        let hosts = |list: &[(u16, &str)]| {
+            list.iter()
+                .map(|(preference, host)| (*preference, host.to_string()))
+                .collect::<Vec<_>>()
+        };
+        for (domain, mx, provider) in [
+            (
+                "example.org",
+                hosts(&[(20, "mail2.host.ch."), (10, "mail.host.ch.")]),
+                "host.ch",
+            ),
+            (
+                "example.org",
+                hosts(&[(1, "ASPMX.L.GOOGLE.COM.")]),
+                "google.com",
+            ),
+            (
+                "example.co.uk",
+                hosts(&[(0, "example-co-uk.mail.protection.outlook.com.")]),
+                "outlook.com",
+            ),
+            (
+                "example.org",
+                hosts(&[(10, "mx.provider.co.uk.")]),
+                "provider.co.uk",
+            ),
+        ] {
+            assert_eq!(mx_provider_domain(domain, mx).as_deref(), Some(provider));
+        }
+        // Its own mail server: nothing new to ask.
+        assert_eq!(
+            mx_provider_domain("example.org", hosts(&[(10, "mail.example.org.")])),
+            None
+        );
+        assert_eq!(mx_provider_domain("example.org", vec![]), None);
+        // A null MX (RFC 7505): the domain takes no mail.
+        assert_eq!(mx_provider_domain("example.org", hosts(&[(0, ".")])), None);
+        // An international domain, as typed and as DNS answers for it.
+        let domain = ascii_domain("Bücher.de").unwrap();
+        assert_eq!(domain, "xn--bcher-kva.de");
+        assert_eq!(
+            mx_provider_domain(&domain, hosts(&[(10, "mail.xn--bcher-kva.de.")])),
+            None
+        );
+        assert_eq!(ascii_domain("192.0.2.1"), None);
+    }
+
+    #[test]
+    fn mx_providers_get_their_known_settings() {
+        for (provider, imap_host, sign_in) in [
+            ("google.com", "imap.gmail.com", "gmail"),
+            ("outlook.com", "outlook.office365.com", "outlook"),
+            ("icloud.com", "imap.mail.me.com", ""),
+            ("messagingengine.com", "imap.fastmail.com", ""),
+            ("protonmail.ch", "127.0.0.1", ""),
+        ] {
+            let settings = provider_mail_settings("alice@example.org", provider).unwrap();
+            assert_eq!(settings.imap_host, imap_host);
+            assert_eq!(settings.username, "alice@example.org");
+            assert_eq!(settings.sign_in, sign_in);
         }
     }
 

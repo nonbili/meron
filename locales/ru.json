@@ -133,6 +133,7 @@
   "accounts.certificate.title": "Не удалось проверить сертификат сервера",
   "accounts.certificate.trust": "Доверять и продолжить",
   "accounts.discovery.lookingUp": "Поиск настроек серверов…",
+  "accounts.discovery.signInInstead": "Этот адрес обслуживает {provider}. Войдите через {provider} вместо ввода пароля.",
   "accounts.fields.accountName": "Название аккаунта",
   "accounts.fields.displayNameMeronOnly": "Отображаемое имя (только в Meron)",
   "accounts.fields.emailAddress": "Адрес электронной почты",

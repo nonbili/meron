@@ -133,6 +133,7 @@
   "accounts.certificate.title": "Nevar pārbaudīt šī servera sertifikātu",
   "accounts.certificate.trust": "Uzticēties un turpināt",
   "accounts.discovery.lookingUp": "Meklē servera iestatījumus...",
+  "accounts.discovery.signInInstead": "Šī adrese ir pakalpojumā {provider}. Paroles vietā pierakstieties ar {provider}.",
   "accounts.fields.accountName": "Konta nosaukums",
   "accounts.fields.displayNameMeronOnly": "Displeja nosaukums (tikai Meron)",
   "accounts.fields.emailAddress": "E-pasta adrese",

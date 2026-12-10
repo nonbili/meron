@@ -133,6 +133,7 @@
   "accounts.certificate.title": "Zertifikat dieses Servers kann nicht überprüft werden",
   "accounts.certificate.trust": "Vertrauen und fortfahren",
   "accounts.discovery.lookingUp": "Servereinstellungen werden gesucht...",
+  "accounts.discovery.signInInstead": "Diese Adresse liegt bei {provider}. Melden Sie sich mit {provider} an, statt ein Passwort zu verwenden.",
   "accounts.fields.accountName": "Kontoname",
   "accounts.fields.displayNameMeronOnly": "Anzeigename (nur in Meron)",
   "accounts.fields.emailAddress": "E-Mail-Adresse",

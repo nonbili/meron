@@ -133,6 +133,7 @@
   "accounts.certificate.title": "Selle serveri sertifikaati ei saa kontrollida",
   "accounts.certificate.trust": "Usalda ja jätka",
   "accounts.discovery.lookingUp": "Serveri seadete otsimine...",
+  "accounts.discovery.signInInstead": "See aadress on teenuses {provider}. Logi sisse {provider} kaudu, mitte parooliga.",
   "accounts.fields.accountName": "Konto nimi",
   "accounts.fields.displayNameMeronOnly": "Kuvatav nimi (ainult Meronis)",
   "accounts.fields.emailAddress": "E-posti aadress",

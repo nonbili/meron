@@ -133,6 +133,7 @@
   "accounts.certificate.title": "Перевірте сертифікат сервера",
   "accounts.certificate.trust": "Довіряти й продовжити",
   "accounts.discovery.lookingUp": "Пошук налаштувань серверів…",
+  "accounts.discovery.signInInstead": "Цю адресу обслуговує {provider}. Увійдіть через {provider} замість пароля.",
   "accounts.fields.accountName": "Назва облікового запису",
   "accounts.fields.displayNameMeronOnly": "Відображуване ім'я (лише в Meron)",
   "accounts.fields.emailAddress": "Адреса електронної пошти",

@@ -133,6 +133,7 @@
   "accounts.certificate.title": "Nie można zweryfikować certyfikatu tego serwera",
   "accounts.certificate.trust": "Zaufaj i kontynuuj",
   "accounts.discovery.lookingUp": "Wyszukiwanie ustawień serwera...",
+  "accounts.discovery.signInInstead": "Ten adres jest w usłudze {provider}. Zamiast hasła zaloguj się przez {provider}.",
   "accounts.fields.accountName": "Nazwa konta",
   "accounts.fields.displayNameMeronOnly": "Nazwa wyświetlana (tylko Meron)",
   "accounts.fields.emailAddress": "Adres e-mail",

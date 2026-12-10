@@ -125,6 +125,7 @@
   "accounts.certificate.title": "Can't verify this server's certificate",
   "accounts.certificate.trust": "Trust and continue",
   "accounts.discovery.lookingUp": "Looking up server settings...",
+  "accounts.discovery.signInInstead": "This address is with {provider}. Sign in with {provider} instead of using a password.",
   "accounts.fields.accountName": "Account Name",
   "accounts.fields.displayNameMeronOnly": "Display Name (Meron only)",
   "accounts.fields.emailAddress": "Email Address",

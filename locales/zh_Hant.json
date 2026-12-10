@@ -133,6 +133,7 @@
   "accounts.certificate.title": "無法驗證此伺服器的憑證",
   "accounts.certificate.trust": "信任並繼續",
   "accounts.discovery.lookingUp": "正在查詢伺服器設定...",
+  "accounts.discovery.signInInstead": "此地址由 {provider} 提供。請使用 {provider} 登入，而不是輸入密碼。",
   "accounts.fields.accountName": "帳戶名稱",
   "accounts.fields.displayNameMeronOnly": "顯示名稱 (僅限 Meron)",
   "accounts.fields.emailAddress": "電子郵件地址",

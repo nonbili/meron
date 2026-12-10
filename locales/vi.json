@@ -133,6 +133,7 @@
   "accounts.certificate.title": "Không thể xác minh chứng chỉ của máy chủ này",
   "accounts.certificate.trust": "Tin cậy và tiếp tục",
   "accounts.discovery.lookingUp": "Đang tìm cài đặt máy chủ...",
+  "accounts.discovery.signInInstead": "Địa chỉ này thuộc {provider}. Hãy đăng nhập bằng {provider} thay vì dùng mật khẩu.",
   "accounts.fields.accountName": "Tên tài khoản",
   "accounts.fields.displayNameMeronOnly": "Tên hiển thị (chỉ trên Meron)",
   "accounts.fields.emailAddress": "Địa chỉ email",

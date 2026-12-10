@@ -133,6 +133,7 @@
   "accounts.certificate.title": "Impossible de vérifier le certificat de ce serveur",
   "accounts.certificate.trust": "Faire confiance et continuer",
   "accounts.discovery.lookingUp": "Recherche des paramètres du serveur...",
+  "accounts.discovery.signInInstead": "Cette adresse est chez {provider}. Connectez-vous avec {provider} au lieu d'utiliser un mot de passe.",
   "accounts.fields.accountName": "Nom du compte",
   "accounts.fields.displayNameMeronOnly": "Nom d'affichage (Meron uniquement)",
   "accounts.fields.emailAddress": "Adresse e-mail",

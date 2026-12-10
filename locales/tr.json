@@ -133,6 +133,7 @@
   "accounts.certificate.title": "Bu sunucunun sertifikası doğrulanamıyor",
   "accounts.certificate.trust": "Güven ve devam et",
   "accounts.discovery.lookingUp": "Sunucu ayarları aranıyor...",
+  "accounts.discovery.signInInstead": "Bu adres {provider} üzerinde. Şifre kullanmak yerine {provider} ile oturum açın.",
   "accounts.fields.accountName": "Hesap Adı",
   "accounts.fields.displayNameMeronOnly": "Görünen Ad (yalnızca Meron)",
   "accounts.fields.emailAddress": "E-posta Adresi",
