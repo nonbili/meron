@@ -288,6 +288,9 @@ data class DiscoveredAccountSettings(
     val appPasswordUrl: String,
     /** The provider's sign-in ("gmail", "outlook") to use instead of a password. */
     val signIn: String = "",
+    /** How each server is spoken to ("tls", "starttls"), when the core knows it. */
+    val imapSecurity: String = "",
+    val smtpSecurity: String = "",
 )
 
 fun parseAutodiscoverResponse(responseJson: String): DiscoveredAccountSettings {
@@ -303,6 +306,8 @@ fun parseAutodiscoverResponse(responseJson: String): DiscoveredAccountSettings {
         appPasswordProvider = hintJson.findJsonStringProperty("provider").orEmpty(),
         appPasswordUrl = hintJson.findJsonStringProperty("url").orEmpty(),
         signIn = responseJson.findJsonStringProperty("sign_in").orEmpty(),
+        imapSecurity = responseJson.findJsonStringProperty("imap_security").orEmpty(),
+        smtpSecurity = responseJson.findJsonStringProperty("smtp_security").orEmpty(),
     )
 }
 

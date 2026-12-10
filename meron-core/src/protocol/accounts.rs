@@ -1,6 +1,9 @@
+use super::mail_check::{self, Checks, Protocol, Security};
 use super::*;
-use hickory_resolver::Resolver;
+use futures::FutureExt;
+use futures::future::BoxFuture;
 use hickory_resolver::proto::rr::RData;
+use hickory_resolver::{Resolver, TokioResolver};
 use quick_xml::events::Event;
 use quick_xml::{Reader, XmlVersion};
 use std::time::Duration;
@@ -15,9 +18,11 @@ struct DiscoveredMailSettings {
     username: String,
     provider_name: String,
     source: String,
-    /// Both servers use STARTTLS on ports the client would otherwise take for
-    /// implicit TLS (Proton Mail Bridge's 1143 and 1025).
-    starttls: bool,
+    /// How each server is spoken to, when known: from a check, or for ports
+    /// the client would otherwise take for implicit TLS (Proton Mail
+    /// Bridge's 1143 and 1025 use STARTTLS).
+    imap_security: Option<Security>,
+    smtp_security: Option<Security>,
     /// The provider's sign-in (gmail, outlook) to offer instead of a password,
     /// which these providers mostly refuse.
     sign_in: &'static str,
@@ -98,10 +103,8 @@ pub(crate) fn remove_mobile_account(data_dir: &str, params: &Value) -> Result<Va
     Ok(result)
 }
 
-/// Server settings for an email address: a provider Meron knows, else the
-/// provider's or Thunderbird's autoconfig, else DNS SRV records, else what Meron
-/// or Thunderbird know about whoever receives the domain's mail (its MX), else
-/// a guess. Blocks on the network.
+/// Server settings for an email address: a provider Meron knows, else what
+/// [`discover`] finds, else a guess. Blocks on the network.
 pub fn autodiscover_account(params: &Value) -> Result<Value, String> {
     let email = req_str(params, "email")?.trim().to_string();
     let Some((_, domain)) = email.rsplit_once('@') else {
@@ -113,17 +116,7 @@ pub fn autodiscover_account(params: &Value) -> Result<Value, String> {
     }
 
     let discovered = provider_mail_settings(&email, &domain)
-        .or_else(|| {
-            // The MX lookup runs alongside the others, so asking about the
-            // mail provider at the end adds only that one request.
-            let mx_provider = {
-                let domain = domain.clone();
-                std::thread::spawn(move || lookup_mx_provider(&domain))
-            };
-            discover_autoconfig(&email, &domain)
-                .or_else(|| discover_srv(&email, &domain))
-                .or_else(|| discover_by_mx(&email, &mx_provider.join().ok()??))
-        })
+        .or_else(|| discover(&email, &domain))
         .unwrap_or_else(|| DiscoveredMailSettings {
             imap_host: format!("imap.{domain}"),
             imap_port: 993,
@@ -144,9 +137,11 @@ pub fn autodiscover_account(params: &Value) -> Result<Value, String> {
     if !discovered.provider_name.is_empty() {
         result["provider_name"] = json!(discovered.provider_name);
     }
-    if discovered.starttls {
-        result["imap_security"] = json!("starttls");
-        result["smtp_security"] = json!("starttls");
+    if let Some(security) = discovered.imap_security {
+        result["imap_security"] = json!(security.as_str());
+    }
+    if let Some(security) = discovered.smtp_security {
+        result["smtp_security"] = json!(security.as_str());
     }
     if !discovered.sign_in.is_empty() {
         result["sign_in"] = json!(discovered.sign_in);
@@ -208,7 +203,8 @@ fn provider_mail_settings(email: &str, domain: &str) -> Option<DiscoveredMailSet
         smtp_port: settings.4,
         username: email.to_string(),
         source: "known".to_string(),
-        starttls: settings.0 == "Proton Mail Bridge",
+        imap_security: (settings.0 == "Proton Mail Bridge").then_some(Security::Starttls),
+        smtp_security: (settings.0 == "Proton Mail Bridge").then_some(Security::Starttls),
         sign_in: match settings.0 {
             "Gmail" => "gmail",
             "Outlook" => "outlook",
@@ -217,24 +213,235 @@ fn provider_mail_settings(email: &str, domain: &str) -> Option<DiscoveredMailSet
     })
 }
 
-fn discover_autoconfig(email: &str, domain: &str) -> Option<DiscoveredMailSettings> {
+/// Settings for a domain Meron doesn't know, from the first of these sources
+/// that has some:
+///
+/// 1. the domain's own autoconfig, at its subdomain or its well-known URL
+/// 2. Thunderbird's database for the domain
+/// 3. the domain's SRV records
+/// 4. what Meron or Thunderbird know about the provider receiving the
+///    domain's mail (its MX)
+/// 5. that MX host itself, if it answers as a mail server
+/// 6. the usual host names that answer: `imap.`, `mail.` and the bare domain
+///
+/// All are asked at once, and one is taken as soon as all before it have
+/// failed. What is published (1 to 4) is checked only to correct its ports
+/// and security (see [`mail_check`]), and never replaced by a server that
+/// merely answers (5 and 6). The provider's own servers learn nothing but a
+/// connection: as they're often only a spam filter in front of the real
+/// mailbox, they get no address, and a filter doesn't answer as an IMAP
+/// server.
+fn discover(email: &str, domain: &str) -> Option<DiscoveredMailSettings> {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .ok()?;
+    let found = runtime.block_on(discover_checked(email, domain));
+    // Lookups that lost may still be waiting on the network.
+    runtime.shutdown_background();
+    found
+}
+
+async fn discover_checked(email: &str, domain: &str) -> Option<DiscoveredMailSettings> {
+    let dns_name = ascii_domain(domain).unwrap_or_else(|| domain.to_string());
+    let dns_name = dns_name.as_str();
+    let resolver = Resolver::builder_tokio()
+        .ok()
+        .and_then(|builder| builder.build().ok());
+    let resolver = resolver.as_ref();
+    let mx = async {
+        match resolver {
+            Some(resolver) => lookup_mx(resolver, dns_name).await,
+            None => Vec::new(),
+        }
+    }
+    .boxed()
+    .shared();
+    let checks = Checks::default();
+    let published = |lookup| published_settings(&checks, lookup).boxed();
+
     let encoded_email: String = form_urlencoded::byte_serialize(email.as_bytes()).collect();
-    [
-        format!("https://autoconfig.{domain}/mail/config-v1.1.xml?emailaddress={encoded_email}"),
-        format!(
-            "https://{domain}/.well-known/autoconfig/mail/config-v1.1.xml?emailaddress={encoded_email}"
-        ),
-    ]
-    .iter()
-    .find_map(|url| settings_from_autoconfig(url, email, "autoconfig"))
-    .or_else(|| discover_ispdb(email, domain))
+    mail_check::first_ranked(vec![
+        published(autoconfig_at(
+            format!("https://autoconfig.{domain}/mail/config-v1.1.xml?emailaddress={encoded_email}"),
+            email,
+            "autoconfig",
+        )),
+        published(autoconfig_at(
+            format!(
+                "https://{domain}/.well-known/autoconfig/mail/config-v1.1.xml?emailaddress={encoded_email}"
+            ),
+            email,
+            "autoconfig",
+        )),
+        published(ispdb(email, domain)),
+        published(async { discover_srv(resolver?, email, dns_name).await }.boxed()),
+        {
+            let mx = mx.clone();
+            let published = &published;
+            async move {
+                let provider = mx_provider_domain(dns_name, mx.await)?;
+                match provider_mail_settings(email, &provider) {
+                    Some(known) => Some(known),
+                    None => published(ispdb(email, &provider)).await,
+                }
+            }
+            .boxed()
+        },
+        {
+            let (mx, checks) = (mx.clone(), &checks);
+            async move {
+                let host = preferred_mx_host(mx.await)?;
+                let found = DiscoveredMailSettings {
+                    imap_host: host.clone(),
+                    imap_port: 993,
+                    smtp_host: host,
+                    smtp_port: 465,
+                    username: email.to_string(),
+                    source: "mx".to_string(),
+                    ..Default::default()
+                };
+                checked(checks, found).await.map(unsure_without_smtp)
+            }
+            .boxed()
+        },
+        probe_usual_hosts(&checks, email, dns_name).boxed(),
+    ])
+    .await
+}
+
+/// What `lookup` finds, on the ports and security its servers answer on.
+/// Settings a domain or its provider publishes are kept as they are when
+/// their servers don't answer the check: a server with a self-signed
+/// certificate doesn't, nor does any on a network that blocks mail ports.
+async fn published_settings(
+    checks: &Checks,
+    lookup: BoxFuture<'_, Option<DiscoveredMailSettings>>,
+) -> Option<DiscoveredMailSettings> {
+    let settings = lookup.await?;
+    Some(checked(checks, settings.clone()).await.unwrap_or(settings))
+}
+
+/// Settings that weren't published are a guess when their SMTP server
+/// didn't answer, so the form shows the servers to correct.
+fn unsure_without_smtp(mut settings: DiscoveredMailSettings) -> DiscoveredMailSettings {
+    if settings.smtp_security.is_none() {
+        settings.source = "guess".to_string();
+    }
+    settings
+}
+
+/// `settings` with the ports and security its servers answer on, or None when
+/// its IMAP server doesn't answer. An SMTP server that doesn't answer is left
+/// as found: some networks block mail submission but not IMAP.
+async fn checked(
+    checks: &Checks,
+    mut settings: DiscoveredMailSettings,
+) -> Option<DiscoveredMailSettings> {
+    let imap_ports = mail_check::ports_to_try(
+        Protocol::Imap,
+        settings.imap_port,
+        settings
+            .imap_security
+            .unwrap_or_else(|| Security::for_port(settings.imap_port)),
+    );
+    let smtp_ports = mail_check::ports_to_try(
+        Protocol::Smtp,
+        settings.smtp_port,
+        settings
+            .smtp_security
+            .unwrap_or_else(|| Security::for_port(settings.smtp_port)),
+    );
+    let (imap, smtp) = futures::join!(
+        checks.first_answering(&settings.imap_host, Protocol::Imap, &imap_ports),
+        checks.first_answering(&settings.smtp_host, Protocol::Smtp, &smtp_ports),
+    );
+    let (port, security) = imap?;
+    settings.imap_port = port;
+    settings.imap_security = Some(security);
+    if let Some((port, security)) = smtp {
+        settings.smtp_port = port;
+        settings.smtp_security = Some(security);
+    }
+    Some(settings)
+}
+
+/// The usual host names that answer as mail servers, in the order
+/// Thunderbird tries them, or None when no IMAP server answers.
+async fn probe_usual_hosts(
+    checks: &Checks,
+    email: &str,
+    domain: &str,
+) -> Option<DiscoveredMailSettings> {
+    let first_answering = |protocol: Protocol, prefix: &str| {
+        let hosts = [
+            format!("{prefix}.{domain}"),
+            format!("mail.{domain}"),
+            domain.to_string(),
+        ];
+        let ports = mail_check::standard_ports(protocol);
+        async move {
+            mail_check::first_ranked(
+                hosts
+                    .iter()
+                    .map(|host| {
+                        async move {
+                            let (port, security) =
+                                checks.first_answering(host, protocol, &ports).await?;
+                            Some((host.clone(), port, security))
+                        }
+                        .boxed()
+                    })
+                    .collect(),
+            )
+            .await
+        }
+    };
+    let (imap, smtp) = futures::join!(
+        first_answering(Protocol::Imap, "imap"),
+        first_answering(Protocol::Smtp, "smtp"),
+    );
+    let (imap_host, imap_port, imap_security) = imap?;
+    let (smtp_host, smtp_port, smtp_security) = match smtp {
+        Some((host, port, security)) => (host, port, Some(security)),
+        None => (imap_host.clone(), 465, None),
+    };
+    Some(unsure_without_smtp(DiscoveredMailSettings {
+        imap_host,
+        imap_port,
+        imap_security: Some(imap_security),
+        smtp_host,
+        smtp_port,
+        smtp_security,
+        username: email.to_string(),
+        source: "probe".to_string(),
+        ..Default::default()
+    }))
+}
+
+fn autoconfig_at<'a>(
+    url: String,
+    email: &'a str,
+    source: &'static str,
+) -> BoxFuture<'a, Option<DiscoveredMailSettings>> {
+    let email = email.to_string();
+    async move {
+        tokio::task::spawn_blocking(move || settings_from_autoconfig(&url, &email, source))
+            .await
+            .ok()?
+    }
+    .boxed()
 }
 
 /// Thunderbird's database of providers, which is asked only about the domain,
 /// never the email address.
-fn discover_ispdb(email: &str, domain: &str) -> Option<DiscoveredMailSettings> {
-    let url = format!("https://autoconfig.thunderbird.net/v1.1/{domain}");
-    settings_from_autoconfig(&url, email, "thunderbird")
+fn ispdb<'a>(email: &'a str, domain: &str) -> BoxFuture<'a, Option<DiscoveredMailSettings>> {
+    autoconfig_at(
+        format!("https://autoconfig.thunderbird.net/v1.1/{domain}"),
+        email,
+        "thunderbird",
+    )
 }
 
 fn settings_from_autoconfig(
@@ -361,6 +568,8 @@ fn parse_autoconfig(xml: &str, email: &str) -> Option<DiscoveredMailSettings> {
         server.server_type.eq_ignore_ascii_case("smtp") && !server.hostname.is_empty()
     })?;
     Some(DiscoveredMailSettings {
+        imap_security: security_for_socket_type(&imap.socket_type),
+        smtp_security: security_for_socket_type(&smtp.socket_type),
         imap_host: imap.hostname,
         imap_port: port_for_autoconfig(imap.port, &imap.socket_type, true),
         smtp_host: smtp.hostname,
@@ -372,16 +581,19 @@ fn parse_autoconfig(xml: &str, email: &str) -> Option<DiscoveredMailSettings> {
     })
 }
 
-fn discover_srv(email: &str, domain: &str) -> Option<DiscoveredMailSettings> {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_io()
-        .enable_time()
-        .build()
-        .ok()?;
-    let (imap_host, imap_port) =
-        lookup_srv(&runtime, "imaps", domain).or_else(|| lookup_srv(&runtime, "imap", domain))?;
-    let (smtp_host, smtp_port) = lookup_srv(&runtime, "submissions", domain)
-        .or_else(|| lookup_srv(&runtime, "submission", domain))?;
+async fn discover_srv(
+    resolver: &TokioResolver,
+    email: &str,
+    domain: &str,
+) -> Option<DiscoveredMailSettings> {
+    let (imaps, imap, submissions, submission) = futures::join!(
+        lookup_srv(resolver, "imaps", domain),
+        lookup_srv(resolver, "imap", domain),
+        lookup_srv(resolver, "submissions", domain),
+        lookup_srv(resolver, "submission", domain),
+    );
+    let (imap_host, imap_port) = imaps.or(imap)?;
+    let (smtp_host, smtp_port) = submissions.or(submission)?;
     Some(DiscoveredMailSettings {
         imap_host,
         imap_port,
@@ -393,44 +605,24 @@ fn discover_srv(email: &str, domain: &str) -> Option<DiscoveredMailSettings> {
     })
 }
 
-/// Settings for a domain whose mail a provider receives for it, such as one's
-/// own domain at a hosting company: what Meron or Thunderbird know about the
-/// provider. The provider's own servers aren't asked, as they would learn the
-/// email address, and the MX host is often only a spam filter or forwarder in
-/// front of the real mailbox.
-fn discover_by_mx(email: &str, provider: &str) -> Option<DiscoveredMailSettings> {
-    provider_mail_settings(email, provider).or_else(|| discover_ispdb(email, provider))
-}
-
-/// The domain of the provider receiving a domain's mail, from its MX record.
-fn lookup_mx_provider(domain: &str) -> Option<String> {
-    let domain = ascii_domain(domain)?;
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_io()
-        .enable_time()
-        .build()
-        .ok()?;
-    let hosts = runtime.block_on(async {
-        let resolver = Resolver::builder_tokio().ok()?.build().ok()?;
-        let response = tokio::time::timeout(
-            Duration::from_secs(5),
-            resolver.mx_lookup(format!("{domain}.")),
-        )
-        .await
-        .ok()?
-        .ok()?;
-        Some(
-            response
-                .answers()
-                .iter()
-                .filter_map(|record| match &record.data {
-                    RData::MX(mx) => Some((mx.preference, mx.exchange.to_ascii())),
-                    _ => None,
-                })
-                .collect::<Vec<_>>(),
-        )
-    })?;
-    mx_provider_domain(&domain, hosts)
+/// A domain's MX hosts with their preference.
+async fn lookup_mx(resolver: &TokioResolver, domain: &str) -> Vec<(u16, String)> {
+    let lookup = tokio::time::timeout(
+        Duration::from_secs(5),
+        resolver.mx_lookup(format!("{domain}.")),
+    )
+    .await;
+    let Ok(Ok(response)) = lookup else {
+        return Vec::new();
+    };
+    response
+        .answers()
+        .iter()
+        .filter_map(|record| match &record.data {
+            RData::MX(mx) => Some((mx.preference, mx.exchange.to_ascii())),
+            _ => None,
+        })
+        .collect()
 }
 
 /// A domain as DNS spells it, so bücher.de and xn--bcher-kva.de compare equal.
@@ -441,49 +633,62 @@ fn ascii_domain(domain: &str) -> Option<String> {
     }
 }
 
-/// The provider's domain behind a domain's MX hosts: that of the preferred
-/// host (mail.example.net gives example.net), or None when it is the domain
-/// itself, which was asked already.
-fn mx_provider_domain(domain: &str, mut hosts: Vec<(u16, String)>) -> Option<String> {
+/// The MX host a domain prefers, or None for a domain that takes no mail
+/// (a null MX, RFC 7505).
+fn preferred_mx_host(mut hosts: Vec<(u16, String)>) -> Option<String> {
     hosts.sort_by_key(|(preference, _)| *preference);
     let (_, host) = hosts.into_iter().next()?;
     let host = host.trim_end_matches('.').to_ascii_lowercase();
+    (!host.is_empty()).then_some(host)
+}
+
+/// The provider's domain behind a domain's MX hosts: that of the preferred
+/// host (mail.example.net gives example.net), or None when it is the domain
+/// itself, which was asked already.
+fn mx_provider_domain(domain: &str, hosts: Vec<(u16, String)>) -> Option<String> {
+    let host = preferred_mx_host(hosts)?;
     let provider = psl::domain_str(&host)?.to_string();
     (provider != domain).then_some(provider)
 }
 
-fn lookup_srv(
-    runtime: &tokio::runtime::Runtime,
+async fn lookup_srv(
+    resolver: &TokioResolver,
     service: &str,
     domain: &str,
 ) -> Option<(String, u16)> {
-    runtime.block_on(async {
-        let resolver = Resolver::builder_tokio().ok()?.build().ok()?;
-        let name = format!("_{service}._tcp.{domain}.");
-        let response = tokio::time::timeout(Duration::from_secs(5), resolver.srv_lookup(name))
-            .await
-            .ok()?
-            .ok()?;
-        let mut records = response
-            .answers()
-            .iter()
-            .filter_map(|record| match &record.data {
-                RData::SRV(srv) => Some(srv),
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-        records.sort_by(|a, b| {
-            a.priority
-                .cmp(&b.priority)
-                .then_with(|| b.weight.cmp(&a.weight))
-        });
-        let best = records.first()?;
-        let target = best.target.to_utf8().trim_end_matches('.').to_string();
-        if target.is_empty() || target == "." {
-            return None;
-        }
-        Some((target, best.port))
-    })
+    let name = format!("_{service}._tcp.{domain}.");
+    let response = tokio::time::timeout(Duration::from_secs(5), resolver.srv_lookup(name))
+        .await
+        .ok()?
+        .ok()?;
+    let mut records = response
+        .answers()
+        .iter()
+        .filter_map(|record| match &record.data {
+            RData::SRV(srv) => Some(srv),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    records.sort_by(|a, b| {
+        a.priority
+            .cmp(&b.priority)
+            .then_with(|| b.weight.cmp(&a.weight))
+    });
+    let best = records.first()?;
+    let target = best.target.to_utf8().trim_end_matches('.').to_string();
+    if target.is_empty() || target == "." {
+        return None;
+    }
+    Some((target, best.port))
+}
+
+/// The security an autoconfig `socketType` names, if it names one.
+fn security_for_socket_type(socket_type: &str) -> Option<Security> {
+    match socket_type.to_ascii_uppercase().as_str() {
+        "SSL" | "TLS" => Some(Security::Tls),
+        "STARTTLS" => Some(Security::Starttls),
+        _ => None,
+    }
 }
 
 fn port_for_autoconfig(port: u16, socket_type: &str, imap: bool) -> u16 {
@@ -696,6 +901,8 @@ mod tests {
         assert_eq!(settings.smtp_host, "smtp.example.com");
         assert_eq!(settings.smtp_port, 587);
         assert_eq!(settings.username, "alice");
+        assert_eq!(settings.imap_security, Some(Security::Starttls));
+        assert_eq!(settings.smtp_security, Some(Security::Starttls));
     }
 
     #[test]
@@ -769,6 +976,56 @@ mod tests {
         let gmail = autodiscover_account(&json!({ "email": "alice@gmail.com" })).unwrap();
         assert!(gmail.get("imap_security").is_none());
         assert!(gmail.get("smtp_security").is_none());
+    }
+
+    #[tokio::test]
+    async fn published_settings_stay_when_their_servers_dont_answer() {
+        // A port nothing listens on, standing in for a server whose
+        // certificate isn't trusted or a network that blocks mail ports.
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let published = DiscoveredMailSettings {
+            imap_host: "127.0.0.1".to_string(),
+            imap_port: port,
+            imap_security: Some(Security::Starttls),
+            smtp_host: "127.0.0.1".to_string(),
+            smtp_port: port,
+            source: "autoconfig".to_string(),
+            ..Default::default()
+        };
+        let lookup = {
+            let published = published.clone();
+            async move { Some(published) }.boxed()
+        };
+        let found = published_settings(&Checks::default(), lookup)
+            .await
+            .unwrap();
+        assert_eq!(found.imap_port, port);
+        assert_eq!(found.imap_security, Some(Security::Starttls));
+        assert_eq!(found.source, "autoconfig");
+        assert!(
+            published_settings(&Checks::default(), async { None }.boxed())
+                .await
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn servers_found_without_an_answering_smtp_server_are_a_guess() {
+        let found = DiscoveredMailSettings {
+            imap_security: Some(Security::Tls),
+            source: "mx".to_string(),
+            ..Default::default()
+        };
+        assert_eq!(unsure_without_smtp(found.clone()).source, "guess");
+        let answered = DiscoveredMailSettings {
+            smtp_security: Some(Security::Tls),
+            ..found
+        };
+        assert_eq!(unsure_without_smtp(answered).source, "mx");
     }
 
     #[test]
