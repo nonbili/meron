@@ -20,8 +20,6 @@
     <ID>CyclomaticComplexMethod:OpenPgpUi.kt:@Composable internal fun ComposeEncryptionControl</ID>
     <ID>CyclomaticComplexMethod:RulesUi.kt:@Composable internal fun MeronMobileState.RulesPage</ID>
     <ID>CyclomaticComplexMethod:SettingsUi.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class) @Composable internal fun SettingsScreen</ID>
-    <ID>CyclomaticComplexMethod:ThreadOverlayUi.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalEncodingApi::class, ExperimentalComposeUiApi::class) @Composable internal fun OpenThreadPager</ID>
-    <ID>CyclomaticComplexMethod:ThreadUi.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class) @Composable internal fun ThreadScreen</ID>
     <ID>CyclomaticComplexMethod:WallpaperUi.kt:private fun Modifier.chatWallpaper: Modifier</ID>
     <ID>LongMethod:AccountSettingsUi.kt:@Composable internal fun SettingsAccountDetailPage</ID>
     <ID>LongMethod:AddressBooksUi.kt:@OptIn(ExperimentalLayoutApi::class) @Composable internal fun AddressBooksPage</ID>
@@ -48,7 +46,5 @@
     <ID>LongMethod:SettingsUi.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class) @Composable internal fun SettingsScreen</ID>
     <ID>LongMethod:TasksRouteUi.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun TasksRouteContent</ID>
     <ID>LongMethod:ThreadMediaViewerUi.kt:@OptIn(ExperimentalComposeUiApi::class) @Composable internal fun ThreadImageGallery</ID>
-    <ID>LongMethod:ThreadOverlayUi.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalEncodingApi::class, ExperimentalComposeUiApi::class) @Composable internal fun OpenThreadPager</ID>
-    <ID>LongMethod:ThreadUi.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class) @Composable internal fun ThreadScreen</ID>
   </CurrentIssues>
 </SmellBaseline>

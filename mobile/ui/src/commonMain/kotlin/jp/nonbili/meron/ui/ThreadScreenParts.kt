@@ -9,16 +9,25 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.ReplyAll
@@ -37,6 +46,7 @@ import androidx.compose.material.icons.filled.UnfoldLess
 import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
@@ -45,6 +55,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -52,6 +64,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -59,9 +72,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -70,12 +85,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import dev.chrisbanes.haze.HazeState
-import jp.nonbili.meron.shared.DraftAttachment
-import jp.nonbili.meron.shared.FolderSummary
-import jp.nonbili.meron.shared.MessageAttachment
 import jp.nonbili.meron.shared.MessageBody
-import jp.nonbili.meron.shared.ReplyRecipients
-import jp.nonbili.meron.shared.SendIdentity
 import jp.nonbili.meron.shared.ThreadSummary
 import jp.nonbili.meron.shared.folderIsDrafts
 import kotlinx.coroutines.coroutineScope
@@ -161,6 +171,91 @@ internal class ThreadScreenUi {
     var openScrollPositioned by mutableStateOf(false)
     var autoLoadOlderArmed by mutableStateOf(false)
 
+    // The quick reply floats over the end of the list, whose viewport runs on
+    // underneath it. What the reader can see ends at the card's top, so
+    // everything that asks where the viewport ends — read marking, the
+    // keyboard anchor — takes the card's height off first.
+    var replyBarHeightPx by mutableIntStateOf(0)
+
+    // The header pinned over a long message, its top gap included; zero while
+    // nothing is pinned.
+    var pinnedHeaderHeightPx by mutableIntStateOf(0)
+
+    // Which messages were unread when they first appeared. Scroll-driven read
+    // marking clears `unread` while the user reads, so a default derived from
+    // the live flag would collapse an open message out from under them — and
+    // reaching the bottom, which marks the whole thread read, would collapse
+    // every one of them at once.
+    private val unreadOnArrival = mutableSetOf<String>()
+
+    // Messages that have been the newest while the thread was showing. A reply
+    // arriving must not collapse the one it displaced, which the reader may be
+    // in the middle of. Emptied by an expand-all or collapse-all, which starts
+    // over from the newest.
+    private val wasNewest = mutableSetOf<String>()
+
+    /** Notes which of [messages] arrived unread, and which is the newest. */
+    fun noteMessages(messages: List<MessageBody>) {
+        messages.forEach { if (it.unread) unreadOnArrival += it.id }
+        val lastMessageId = messages.lastOrNull()?.id.orEmpty()
+        if (lastMessageId.isNotEmpty()) wasNewest += lastMessageId
+    }
+
+    // Mail-client default: the newest message is open, along with anything
+    // unread or matched by the in-thread search; everything older collapses to
+    // a summary line until the user taps it.
+    fun isExpanded(
+        message: MessageBody,
+        activeSearchId: String,
+        searchMatches: List<String>,
+    ): Boolean {
+        // The match the user navigated to always shows its body: landing on a
+        // collapsed summary would hide the very text that was searched for.
+        if (message.id == activeSearchId) return true
+        return expandOverrides[message.id]
+            // Collapsing all still leaves the newest open: a thread of nothing
+            // but summary lines has nothing to read, and it is the one a reply
+            // answers.
+            ?: expandAll?.let { it || message.id in wasNewest }
+            ?: (message.id in wasNewest || message.id in unreadOnArrival || searchMatches.contains(message.id))
+    }
+
+    /** Expands or collapses every message; [atEnd] when the reader is at the end of the list. */
+    fun expandAllMessages(
+        expand: Boolean,
+        atEnd: Boolean,
+    ) {
+        // The list keeps the message at the top of the screen where it is as
+        // the rows around it change height — or, for a reader at the end, the
+        // end.
+        if (atEnd) endHoldRequest += 1
+        expandOverrides = emptyMap()
+        wasNewest.clear()
+        expandAll = expand
+    }
+
+    fun toggleExpanded(
+        message: MessageBody,
+        expanded: Boolean,
+    ) {
+        expandOverrides = expandOverrides + (message.id to !expanded)
+        if (!expanded) scrollToExpandedId = message.id
+    }
+
+    fun goToSearchMatch(
+        delta: Int,
+        matchCount: Int,
+    ) {
+        if (matchCount == 0) return
+        val next = activeSearchIndex + delta
+        activeSearchIndex =
+            when {
+                next < 0 -> matchCount - 1
+                next > matchCount - 1 -> 0
+                else -> next
+            }
+    }
+
     fun closeSearch() {
         threadSearch = ""
         searchOpen = false
@@ -175,35 +270,6 @@ internal class ThreadScreenUi {
     }
 }
 
-/** What a message in the conversation can do, the same for its row, bubble,
- *  pinned header and reader. */
-internal class ThreadMessageActions(
-    val onForward: (MessageBody) -> Unit,
-    val onReplyToMessage: (MessageBody) -> Unit,
-    val onReplyAllToMessage: (MessageBody) -> Unit,
-    val canReplyAllToMessage: (MessageBody) -> Boolean,
-    val onEditAsNew: (MessageBody) -> Unit,
-    val onOpenDraft: (MessageBody) -> Unit,
-    val onToggleRead: (MessageBody) -> Unit,
-    val onToggleStarred: (MessageBody) -> Unit,
-    val onDelete: (MessageBody) -> Unit,
-    val onOpenAttachment: (MessageAttachment) -> Unit,
-    val onSaveAttachment: (MessageAttachment) -> Unit,
-    val onShareImageAttachment: (MessageAttachment) -> Unit,
-    val onCopyImageAttachment: (MessageAttachment) -> Unit,
-    val loadImageAttachment: suspend (MessageAttachment) -> ImageBitmap?,
-    val onCopyMessageText: (String, String) -> Unit,
-    val onComposeTo: (String) -> Unit,
-    val onRetryLoad: () -> Unit,
-    val onRespondToInvite: (MessageBody, String) -> Unit,
-    val onRemoveInviteEvent: (MessageBody) -> Unit,
-    val onAddInviteToCalendar: (MessageBody) -> Unit,
-    /** How a message's remote content may load, and how to let it. */
-    val remoteContentFor: (MessageBody) -> MessageRemoteContent,
-    val onOpenImageAttachment: (MessageAttachment) -> Unit,
-    val onOpenHtmlImage: (src: String, message: MessageBody) -> Unit,
-)
-
 /** The conversation's dialogs: a feed's name, folder and move, the delete
  *  confirmations, and moving or copying the thread. */
 @Composable
@@ -211,32 +277,21 @@ internal fun ThreadDialogs(
     ui: ThreadScreenUi,
     thread: ThreadSummary?,
     deleteLabel: String,
-    feedInboxName: String,
-    feedFolders: List<String>,
     filedIn: String,
-    feedMove: FeedMove?,
-    onRenameFeed: ((String) -> Unit)?,
-    onSetFeedFolder: ((String) -> Unit)?,
-    onDelete: () -> Unit,
-    onArchive: () -> Unit,
-    moveFolders: List<FolderSummary>,
-    copyFolders: List<FolderSummary>,
-    transferAccounts: List<jp.nonbili.meron.shared.AccountSummary>,
-    recentTransfers: List<RecentThreadTransferItem>,
-    onMoveToFolder: (FolderSummary) -> Unit,
-    onCreateFolderAndMove: (String) -> Unit,
-    onCopyToFolder: (FolderSummary) -> Unit,
+    feed: ThreadFeedActions?,
+    toolbarCallbacks: ThreadToolbarCallbacks,
+    transfers: ThreadTransfers,
 ) {
-    FeedMoveDialog(feedMove)
+    FeedMoveDialog(feed?.move)
     ui.feedFolder?.let { folder ->
         FeedFolderDialog(
             folder = folder,
-            inboxName = feedInboxName,
-            folders = feedFolderChoices(filedIn, feedFolders),
+            inboxName = feed?.inboxName.orEmpty(),
+            folders = feedFolderChoices(filedIn, feed?.folders.orEmpty()),
             onFolderChange = { ui.feedFolder = it },
             onSave = {
                 ui.feedFolder = null
-                if (folder.trim() != filedIn) onSetFeedFolder?.invoke(folder.trim())
+                if (folder.trim() != filedIn) feed?.onSetFolder?.invoke(folder.trim())
             },
             onDismiss = { ui.feedFolder = null },
         )
@@ -248,7 +303,7 @@ internal fun ThreadDialogs(
             onSave = {
                 ui.feedName = null
                 // Saving the name it already has is a no-op, not a rename.
-                if (name.trim() != thread?.subject?.trim()) onRenameFeed?.invoke(name.trim())
+                if (name.trim() != thread?.subject?.trim()) feed?.onRename?.invoke(name.trim())
             },
             onDismiss = { ui.feedName = null },
         )
@@ -262,7 +317,7 @@ internal fun ThreadDialogs(
                 TextButton(
                     onClick = {
                         ui.confirmDelete = false
-                        onDelete()
+                        toolbarCallbacks.onDelete()
                     },
                 ) {
                     Text(deleteLabel, color = MaterialTheme.colorScheme.error)
@@ -282,7 +337,7 @@ internal fun ThreadDialogs(
                 TextButton(
                     onClick = {
                         ui.confirmFeedDelete = false
-                        onArchive()
+                        toolbarCallbacks.onArchive()
                     },
                 ) {
                     Text(tr("buttons.delete"), color = MaterialTheme.colorScheme.error)
@@ -296,14 +351,14 @@ internal fun ThreadDialogs(
     val currentThreadAccountId = thread?.accountId.orEmpty()
     val currentThreadFolder = thread?.folder.orEmpty()
     val targetMoveFolders =
-        remember(currentThreadAccountId, currentThreadFolder, moveFolders) {
-            moveFolders.filterNot { folder ->
+        remember(currentThreadAccountId, currentThreadFolder, transfers.moveFolders) {
+            transfers.moveFolders.filterNot { folder ->
                 folder.accountId.ifBlank { currentThreadAccountId } == currentThreadAccountId && folder.name.equals(currentThreadFolder, ignoreCase = true)
             }
         }
     val targetCopyFolders =
-        remember(currentThreadAccountId, currentThreadFolder, copyFolders) {
-            copyFolders.filterNot { folder ->
+        remember(currentThreadAccountId, currentThreadFolder, transfers.copyFolders) {
+            transfers.copyFolders.filterNot { folder ->
                 folder.accountId == currentThreadAccountId && folder.name.equals(currentThreadFolder, ignoreCase = true)
             }
         }
@@ -311,15 +366,15 @@ internal fun ThreadDialogs(
         MoveThreadDialog(
             threads = listOf(thread),
             folders = targetMoveFolders,
-            accounts = transferAccounts,
-            recentTransfers = recentTransfers,
+            accounts = transfers.accounts,
+            recentTransfers = transfers.recent,
             onMove = { folder ->
                 ui.moveDialogOpen = false
-                onMoveToFolder(folder)
+                transfers.onMove(folder)
             },
             onCreateAndMove = { name ->
                 ui.moveDialogOpen = false
-                onCreateFolderAndMove(name)
+                transfers.onCreateFolderAndMove(name)
             },
             onDismiss = { ui.moveDialogOpen = false },
         )
@@ -328,11 +383,11 @@ internal fun ThreadDialogs(
         CopyThreadDialog(
             threads = listOf(thread),
             folders = targetCopyFolders,
-            accounts = transferAccounts,
-            recentTransfers = recentTransfers,
+            accounts = transfers.accounts,
+            recentTransfers = transfers.recent,
             onCopy = { folder ->
                 ui.copyDialogOpen = false
-                onCopyToFolder(folder)
+                transfers.onCopy(folder)
             },
             onDismiss = { ui.copyDialogOpen = false },
         )
@@ -344,34 +399,50 @@ internal fun ThreadDialogs(
 internal fun ThreadBarActions(
     ui: ThreadScreenUi,
     thread: ThreadSummary?,
-    isRss: Boolean,
-    deleteLabel: String,
-    pinnedActions: List<ConversationToolbarAction>,
-    inMenu: (ConversationToolbarAction) -> Boolean,
-    runToolbarAction: (ConversationToolbarAction) -> Unit,
-    canRenameFeed: Boolean,
-    canSetFeedFolder: Boolean,
-    feedMove: FeedMove?,
-    onRequestFeedMoveTargets: () -> Unit,
+    toolbar: ThreadToolbar,
+    feed: ThreadFeedActions?,
     filedIn: String,
     expandAllAction: Boolean?,
     onExpandAll: (Boolean) -> Unit,
     conversationFooter: ConversationFooter,
     conversationReplyTarget: MessageBody?,
     onReplyToMessage: (MessageBody) -> Unit,
-    canReplyAllToThread: Boolean,
-    onReplyAll: () -> Unit,
+    quickReply: QuickReplyBar,
     preferHtml: Boolean,
     onPreferHtmlChange: (Boolean) -> Unit,
 ) {
     val chat = LocalChatColors.current
+    val isRss = toolbar.isRss
+    val deleteLabel = toolbar.deleteLabel
+    // As many of the pinned actions as the bar has room for beside back and ⋯
+    // (each chip with its bar and chip margins, and a gap between them, plus the
+    // print spinner while it spins); the rest join the menu, so ⋯ and what it
+    // holds stay in reach however many are pinned.
+    // The bar lays out inside its own window insets (a side navigation bar or a
+    // cutout in landscape), so those come off the window's width first.
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    val barInsets = TopAppBarDefaults.windowInsets
+    val barWidth =
+        with(density) {
+            (
+                LocalWindowInfo.current.containerSize.width -
+                    barInsets.getLeft(this, layoutDirection) -
+                    barInsets.getRight(this, layoutDirection)
+            ).toDp()
+        }
+    val barReserved = (4 + 4 + 48) * 2 + 8 + (if (ui.printing) 32 else 0)
+    val barActionRoom = ((barWidth - barReserved.dp) / 48.dp).toInt().coerceAtLeast(0)
+    val pinnedActions = toolbar.pinned.filter(toolbar::available).take(barActionRoom)
+
+    fun inMenu(action: ConversationToolbarAction) = action !in pinnedActions && toolbar.available(action)
 
     FloatingBarChip(RoundedCornerShape(50), Modifier.padding(end = 4.dp)) {
         if (ui.printing) CircularProgressIndicator(Modifier.padding(start = 12.dp).size(20.dp))
         // The actions pinned in Settings, in their order.
         pinnedActions.forEach { action ->
             IconButton(
-                onClick = { runToolbarAction(action) },
+                onClick = { toolbar.run(action) },
                 enabled = action != ConversationToolbarAction.Print || (!ui.printing && thread != null),
             ) {
                 when (action) {
@@ -410,20 +481,17 @@ internal fun ThreadBarActions(
                     thread = thread,
                     isRss = isRss,
                     deleteLabel = deleteLabel,
-                    inMenu = inMenu,
-                    runToolbarAction = runToolbarAction,
-                    canRenameFeed = canRenameFeed,
-                    canSetFeedFolder = canSetFeedFolder,
-                    feedMove = feedMove,
-                    onRequestFeedMoveTargets = onRequestFeedMoveTargets,
+                    inMenu = ::inMenu,
+                    runToolbarAction = toolbar::run,
+                    feed = feed,
                     filedIn = filedIn,
                     expandAllAction = expandAllAction,
                     onExpandAll = onExpandAll,
                     conversationFooter = conversationFooter,
                     conversationReplyTarget = conversationReplyTarget,
                     onReplyToMessage = onReplyToMessage,
-                    canReplyAllToThread = canReplyAllToThread,
-                    onReplyAll = onReplyAll,
+                    canReplyAllToThread = quickReply.canReplyAll,
+                    onReplyAll = quickReply.onReplyAll,
                     preferHtml = preferHtml,
                     onPreferHtmlChange = onPreferHtmlChange,
                 )
@@ -442,10 +510,7 @@ private fun ThreadOverflowMenuItems(
     deleteLabel: String,
     inMenu: (ConversationToolbarAction) -> Boolean,
     runToolbarAction: (ConversationToolbarAction) -> Unit,
-    canRenameFeed: Boolean,
-    canSetFeedFolder: Boolean,
-    feedMove: FeedMove?,
-    onRequestFeedMoveTargets: () -> Unit,
+    feed: ThreadFeedActions?,
     filedIn: String,
     expandAllAction: Boolean?,
     onExpandAll: (Boolean) -> Unit,
@@ -503,7 +568,7 @@ private fun ThreadOverflowMenuItems(
     if (inMenu(ConversationToolbarAction.Spam)) {
         MarkAsSpamMenuItem { menuAction(ConversationToolbarAction.Spam) }
     }
-    if (isRss && canRenameFeed && thread != null) {
+    if (isRss && feed != null && thread != null) {
         DropdownMenuItem(
             text = { Text(tr("mobile.actions.renameFeed")) },
             leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
@@ -513,24 +578,25 @@ private fun ThreadOverflowMenuItems(
             },
         )
     }
-    if (feedMove != null && feedMove.targets.isNotEmpty()) {
+    val feedMove = feed?.move
+    if (feed != null && feedMove != null && feedMove.targets.isNotEmpty()) {
         DropdownMenuItem(
             text = { Text(tr("threads.actions.moveTo")) },
             leadingIcon = { Icon(Icons.AutoMirrored.Filled.DriveFileMove, contentDescription = null) },
             onClick = {
                 ui.overflowOpen = false
-                onRequestFeedMoveTargets()
+                feed.onLoadFolders()
                 feedMove.setOpen(true)
             },
         )
     }
-    if (isRss && canSetFeedFolder && thread != null) {
+    if (isRss && feed != null && thread != null) {
         DropdownMenuItem(
             text = { Text(tr("feeds.folder")) },
             leadingIcon = { Icon(Icons.Filled.Folder, contentDescription = null) },
             onClick = {
                 ui.overflowOpen = false
-                onRequestFeedMoveTargets()
+                feed.onLoadFolders()
                 ui.feedFolder = filedIn
             },
         )
@@ -1293,22 +1359,7 @@ internal fun BoxScope.ThreadFooter(
     headerItemCount: Int,
     underBarPx: Int,
     replyOverlayPx: Int,
-    quickReplyBody: String,
-    onQuickReplyChange: (String) -> Unit,
-    quickReplyAttachments: List<DraftAttachment>,
-    quickReplyFailure: String,
-    sendShortcutMode: SendShortcutMode,
-    onQuickReplyAttach: () -> Unit,
-    onRemoveQuickReplyAttachment: (DraftAttachment) -> Unit,
-    onOpenFullReply: () -> Unit,
-    onSendReply: () -> Unit,
-    onRetryReply: () -> Unit,
-    quickReplyHasContent: Boolean,
-    quickReplySending: Boolean,
-    quickReplyFromIdentities: List<SendIdentity>,
-    quickReplyRecipients: ReplyRecipients,
-    quickReplySelectedFrom: SendIdentity?,
-    onSelectQuickReplyFrom: (SendIdentity) -> Unit,
+    quickReply: QuickReplyBar,
 ) {
     // Over the list rather than under it: messages scroll on
     // behind the card, like desktop's composer.
@@ -1349,14 +1400,14 @@ internal fun BoxScope.ThreadFooter(
             )
         } else {
             ReplyBar(
-                value = quickReplyBody,
-                onChange = onQuickReplyChange,
-                attachments = quickReplyAttachments,
-                failureMessage = quickReplyFailure,
-                sendShortcutMode = sendShortcutMode,
-                onAttach = onQuickReplyAttach,
-                onRemoveAttachment = onRemoveQuickReplyAttachment,
-                onOpenFullEditor = onOpenFullReply,
+                value = quickReply.body,
+                onChange = quickReply.onChange,
+                attachments = quickReply.attachments,
+                failureMessage = quickReply.failure,
+                sendShortcutMode = quickReply.sendShortcutMode,
+                onAttach = quickReply.onAttach,
+                onRemoveAttachment = quickReply.onRemoveAttachment,
+                onOpenFullEditor = quickReply.onOpenFullEditor,
                 onFocusChange = { focused ->
                     ui.keyboardAnchor =
                         if (focused) {
@@ -1377,16 +1428,214 @@ internal fun BoxScope.ThreadFooter(
                     // The reader's own reply is followed from wherever
                     // they had scrolled to, unlike mail that arrives.
                     ui.followNextLocalSend = true
-                    onSendReply()
+                    quickReply.onSend()
                 },
-                onRetry = onRetryReply,
-                hasContent = quickReplyHasContent,
-                sending = quickReplySending,
-                fromIdentities = quickReplyFromIdentities,
-                recipients = quickReplyRecipients,
-                selectedFrom = quickReplySelectedFrom,
-                onSelectFrom = onSelectQuickReplyFrom,
+                onRetry = quickReply.onRetry,
+                hasContent = quickReply.hasContent,
+                sending = quickReply.sending,
+                fromIdentities = quickReply.fromIdentities,
+                recipients = quickReply.recipients,
+                selectedFrom = quickReply.selectedFrom,
+                onSelectFrom = quickReply.onSelectFrom,
             )
+        }
+    }
+}
+
+/** The top bar: back, and the actions or, searching, the search in their place. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ThreadTopBar(
+    ui: ThreadScreenUi,
+    normalizedSearch: String,
+    searchMatchCount: Int,
+    onBack: () -> Unit,
+    actions: @Composable () -> Unit,
+) {
+    TopAppBar(
+        // The subject is at the top of the list instead, in full;
+        // the bar keeps only its floating buttons. Searching, the
+        // search takes the actions' place as one long chip.
+        title = {
+            if (ui.searchOpen) {
+                ConversationSearchChip(
+                    query = ui.threadSearch,
+                    onQueryChange = { ui.threadSearch = it },
+                    matchLabel = if (normalizedSearch.isBlank()) "" else "${if (searchMatchCount == 0) 0 else ui.activeSearchIndex + 1}/$searchMatchCount",
+                    canNavigate = searchMatchCount > 0,
+                    onPrevious = { ui.goToSearchMatch(-1, searchMatchCount) },
+                    onNext = { ui.goToSearchMatch(1, searchMatchCount) },
+                    modifier = Modifier.padding(end = 4.dp),
+                )
+            }
+        },
+        navigationIcon = {
+            FloatingBarChip(CircleShape, Modifier.padding(start = 4.dp).width(FLOATING_BAR_CHIP_HEIGHT)) {
+                // Searching, back leaves the search, as the system back does.
+                if (ui.searchOpen) {
+                    IconButton(onClick = ui::closeSearch) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("chat.closeThreadSearch"))
+                    }
+                } else {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("buttons.back"))
+                    }
+                }
+            }
+        },
+        actions = {
+            if (!ui.searchOpen) actions()
+        },
+        // See-through: the conversation scrolls on under the bar,
+        // between its floating chips, and under the status bar.
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent),
+    )
+}
+
+/** The conversation under the top bar: the wallpaper, the messages, and the
+ *  reply card over their end, paged and pulled away as one. */
+@Composable
+internal fun ThreadConversation(
+    ui: ThreadScreenUi,
+    thread: ThreadSummary?,
+    innerPadding: PaddingValues,
+    wallpaperPresetId: String,
+    wallpaperCustomUrl: String,
+    hazeState: HazeState,
+    listState: LazyListState,
+    active: Boolean,
+    swipe: ThreadSwipeState,
+    pull: PullToDismissState,
+    onSwipeToPrevious: (() -> Unit)?,
+    onSwipeToNext: (() -> Unit)?,
+    onBack: () -> Unit,
+    messages: List<MessageBody>,
+    accountEmail: String,
+    preferHtml: Boolean,
+    isRss: Boolean,
+    conversationLayout: ConversationLayout,
+    canLoadOlder: Boolean,
+    loadingOlder: Boolean,
+    onLoadOlder: () -> Unit,
+    replyOverlayPx: Int,
+    normalizedSearch: String,
+    activeSearchId: String,
+    isMessageExpanded: (MessageBody) -> Boolean,
+    onToggleExpanded: (message: MessageBody, expanded: Boolean) -> Unit,
+    actions: ThreadMessageActions,
+    showFooter: Boolean,
+    showReplyBar: Boolean,
+    deleteLabel: String,
+    conversationReplyTarget: MessageBody?,
+    onDeleteThread: () -> Unit,
+    quickReply: QuickReplyBar,
+) {
+    val layoutDirection = LocalLayoutDirection.current
+    val barHeight = innerPadding.calculateTopPadding()
+    // The list runs up under the app bar, search and all.
+    val underBar = barHeight
+    val underBarPx = with(LocalDensity.current) { underBar.roundToPx() }
+    // And down under the navigation bar, below the reply card, which
+    // itself stays above it.
+    val navBarHeight = innerPadding.calculateBottomPadding()
+    val contentPadding =
+        PaddingValues(
+            start = innerPadding.calculateStartPadding(layoutDirection),
+            top = barHeight - underBar,
+            end = innerPadding.calculateEndPadding(layoutDirection),
+        )
+    // Behind the reply card as well as the messages, so the card floats
+    // on the conversation. Not inside the keyboard's padding: the
+    // picture keeps its crop while the keyboard comes and goes.
+    ChatWallpaperBackground(
+        presetId = wallpaperPresetId,
+        customUrl = wallpaperCustomUrl,
+        modifier = Modifier.fillMaxSize().padding(contentPadding).readerHazeSource(hazeState, zIndex = 0f),
+    )
+    Column(
+        Modifier
+            .fillMaxSize()
+            .padding(contentPadding)
+            .consumeWindowInsets(innerPadding)
+            .imePadding(),
+    ) {
+        // Only the conversation itself pages: not while searching it,
+        // and not under the reader, gallery or details over it.
+        val swipeOpen = !ui.searchOpen && !ui.detailsOpen && ui.readerMessage == null && ui.galleryIndex == null
+        Box(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .then(
+                    if (active) {
+                        Modifier.threadSwipe(
+                            state = swipe,
+                            onPrevious = onSwipeToPrevious?.takeIf { swipeOpen },
+                            onNext = onSwipeToNext?.takeIf { swipeOpen },
+                        )
+                    } else {
+                        Modifier
+                    },
+                )
+                // Not while typing a reply, whose field scrolls too.
+                .pullToDismiss(
+                    pull,
+                    enabled = LocalPullToClose.current && active && swipeOpen && WindowInsets.ime.getBottom(LocalDensity.current) == 0,
+                    isAtTop = { !listState.canScrollBackward },
+                    isAtBottom = { !listState.canScrollForward },
+                    onDismiss = onBack,
+                ),
+        ) {
+            if (messages.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            } else {
+                ThreadMessageList(
+                    ui = ui,
+                    subject = (thread?.subject ?: "").ifBlank { tr("threads.noSubject") },
+                    messages = messages,
+                    accountEmail = accountEmail,
+                    preferHtml = preferHtml,
+                    isRss = isRss,
+                    conversationLayout = conversationLayout,
+                    canLoadOlder = canLoadOlder,
+                    loadingOlder = loadingOlder,
+                    onLoadOlder = onLoadOlder,
+                    listState = listState,
+                    hazeState = hazeState,
+                    underBar = underBar,
+                    underBarPx = underBarPx,
+                    navBarHeight = navBarHeight,
+                    replyOverlayPx = replyOverlayPx,
+                    pinnedHeaderHeightPx = ui.pinnedHeaderHeightPx,
+                    onPinnedHeaderHeightChange = { ui.pinnedHeaderHeightPx = it },
+                    normalizedSearch = normalizedSearch,
+                    activeSearchId = activeSearchId,
+                    isMessageExpanded = isMessageExpanded,
+                    onToggleExpanded = onToggleExpanded,
+                    actions = actions,
+                )
+            }
+            if (showFooter) {
+                ThreadFooter(
+                    ui = ui,
+                    thread = thread,
+                    showReplyBar = showReplyBar,
+                    deleteLabel = deleteLabel,
+                    navBarHeight = navBarHeight,
+                    onHeightChange = { ui.replyBarHeightPx = it },
+                    conversationReplyTarget = conversationReplyTarget,
+                    actions = actions,
+                    onDelete = onDeleteThread,
+                    messages = messages,
+                    listState = listState,
+                    headerItemCount = threadHeaderItemCount(canLoadOlder || loadingOlder),
+                    underBarPx = underBarPx,
+                    replyOverlayPx = replyOverlayPx,
+                    quickReply = quickReply,
+                )
+            }
         }
     }
 }
