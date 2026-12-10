@@ -647,7 +647,6 @@ pub extern "system" fn Java_jp_nonbili_meron_MeronCoreNative_meronCoreConfigureO
     _class: JClass,
     google_client_id: JString,
     google_token_url: JString,
-    outlook_client_id: JString,
 ) {
     let google_client_id = env
         .get_string(&google_client_id)
@@ -657,14 +656,9 @@ pub extern "system" fn Java_jp_nonbili_meron_MeronCoreNative_meronCoreConfigureO
         .get_string(&google_token_url)
         .map(|value| value.to_string_lossy().trim().to_string())
         .unwrap_or_default();
-    let outlook_client_id = env
-        .get_string(&outlook_client_id)
-        .map(|value| value.to_string_lossy().trim().to_string())
-        .unwrap_or_default();
     set_oauth_defaults(OAuthDefaults {
         google_client_id,
         google_token_url,
-        outlook_client_id,
         ..OAuthDefaults::default()
     });
 }

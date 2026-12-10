@@ -605,7 +605,6 @@ enum IosBackgroundRefresh {
         guard calendar || tasks else { return }
         _ = invoke(id: 8999, method: "oauth.configure", params: [
             "google_client_id": Bundle.main.object(forInfoDictionaryKey: "MERON_GOOGLE_CLIENT_ID") as? String ?? "",
-            "outlook_client_id": Bundle.main.object(forInfoDictionaryKey: "MERON_OUTLOOK_CLIENT_ID") as? String ?? "",
         ])
         var methods = ["caldav.sync"]
         if tasks { methods.append("googleTasks.sync") }
@@ -715,9 +714,10 @@ struct IosNewMailBatch: Equatable {
 
 /// Read a `new_messages` detail into a batch worth notifying about, or nil when
 /// there is nothing to post: a muted account (it still syncs, it just stays
-/// quiet) or a payload naming no arrivals.
+/// quiet), mail that arrived inside the user's quiet hours, or a payload naming
+/// no arrivals.
 func iosNewMailBatch(_ detail: [String: Any]) -> IosNewMailBatch? {
-    if detail["muted"] as? Bool == true {
+    if detail["muted"] as? Bool == true || detail["quiet"] as? Bool == true {
         return nil
     }
     let count = detail["count"] as? Int ?? 0

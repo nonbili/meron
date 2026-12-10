@@ -399,8 +399,8 @@ internal val MeronMobileState.googleSignInConfigured: Boolean
 /** Whether an account is a Google mailbox, whose services sign in with Google. */
 internal fun isGoogleMailbox(account: jp.nonbili.meron.shared.AccountSummary): Boolean = account.provider == "gmail" || account.authType == "gmail_oauth" || account.imapHost.equals("imap.gmail.com", ignoreCase = true)
 
-/** Tell the core the app's own OAuth clients, which Google grants refresh
- *  with. Called once the core is up, before anything syncs. */
+/** Tell the core the app's own Google clients, which Google grants refresh
+ *  with (Microsoft's is the core's own, the same for every app). Called once the core is up, before anything syncs. */
 internal suspend fun MeronMobileState.configureCoreOAuth() {
     if (!coreLoaded) return
     runCatching {
@@ -409,7 +409,6 @@ internal suspend fun MeronMobileState.configureCoreOAuth() {
             buildJsonObject {
                 put("google_client_id", mobileHost.googleClientId)
                 put("google_token_url", mobileHost.googleTokenUrl)
-                put("outlook_client_id", mobileHost.outlookClientId)
             },
         )
     }.onFailure { if (it is CancellationException) throw it }

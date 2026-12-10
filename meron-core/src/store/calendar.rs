@@ -315,21 +315,59 @@ pub fn invite_mails(conn: &Connection, uid: &str) -> Result<Vec<InviteMail>> {
     Ok(mails)
 }
 
-/// The whole invitations filed in the calendar, in any account, by UID: the
-/// newest organizer revision (SEQUENCE) of each.
-pub fn filed_invite_uids(conn: &Connection) -> Result<std::collections::HashMap<String, i64>> {
+#[derive(Default)]
+pub(crate) struct FiledInviteCopies {
+    pub suppress_through: Option<i64>,
+    pub hidden: Vec<HiddenFiledInvite>,
+}
+
+pub(crate) struct HiddenFiledInvite {
+    pub revision: i64,
+    pub account: String,
+    pub id: String,
+}
+
+/// Whole invitations by UID. A visible filed invitation supersedes a synced
+/// copy at the same or an older revision. A hidden one can still provide its
+/// RSVP when a copy at the same or an older revision is visible in another calendar.
+pub(crate) fn filed_invite_uids(
+    conn: &Connection,
+    hidden_calendars: &[&str],
+) -> Result<std::collections::HashMap<String, FiledInviteCopies>> {
     let mut stmt = conn.prepare(
-        "SELECT invite_uid, ics FROM events WHERE invite_uid <> '' AND recurrence_id = 0",
+        "SELECT invite_uid, ics, calendar, response, account, id FROM events
+         WHERE invite_uid <> '' AND recurrence_id = 0 ORDER BY updated_at, id",
     )?;
     let rows = stmt.query_map([], |row| {
-        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, String>(3)?,
+            row.get::<_, String>(4)?,
+            row.get::<_, String>(5)?,
+        ))
     })?;
-    let mut filed = std::collections::HashMap::new();
+    let mut filed = std::collections::HashMap::<_, FiledInviteCopies>::new();
     for row in rows {
-        let (uid, ics) = row?;
+        let (uid, ics, calendar, response, account, id) = row?;
         let revision = crate::calendar::parse_invite(&ics).map_or(0, |invite| invite.sequence);
-        let newest = filed.entry(uid).or_insert(revision);
-        *newest = (*newest).max(revision);
+        let copies = filed.entry(uid).or_default();
+        // A recorded decline suppresses older copies even when the calendar
+        // holding that record is hidden.
+        if !hidden_calendars.contains(&calendar.as_str()) || response == "declined" {
+            copies.suppress_through = Some(
+                copies
+                    .suppress_through
+                    .map_or(revision, |r| r.max(revision)),
+            );
+        } else if matches!(response.as_str(), "accepted" | "tentative" | "needs-action") {
+            copies.hidden.push(HiddenFiledInvite {
+                revision,
+                account,
+                id,
+            });
+        }
     }
     Ok(filed)
 }

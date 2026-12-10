@@ -114,7 +114,7 @@ pub(crate) async fn dispatch(
             Ok(serde_json::json!({ "ok": true }))
         }
 
-        "oauth.authorizeUrl" | "oauth.exchangeCode" | "oauth.fetchPhoto" => {
+        "oauth.authorizeUrl" | "oauth.exchangeCode" | "oauth.fetchPhoto" | "oauth.mailbox" => {
             oauth::dispatch(req).await
         }
 
@@ -169,8 +169,10 @@ pub(crate) async fn dispatch(
         | "account.reorder" => accounts::dispatch(engine, req, out).await,
 
         "account.addRss" | "feed.add" | "feed.remove" | "feed.move" | "feed.rename"
-        | "rss.exportOpml" | "rss.importOpml" | "rss.thread" | "rss.markRead"
-        | "rss.markAllRead" | "rss.markStarred" => feeds::dispatch(engine, req, out).await,
+        | "feed.setFolder" | "rss.exportOpml" | "rss.importOpml" | "rss.thread"
+        | "rss.markRead" | "rss.markAllRead" | "rss.markStarred" => {
+            feeds::dispatch(engine, req, out).await
+        }
 
         "tasks.lists"
         | "tasks.listCreate"

@@ -118,8 +118,19 @@ pub(crate) async fn dispatch(
         // gate is re-checked here rather than trusted from the caller.
         "folders.delete" => {
             let account = req_str(p, "account")?;
+            // A feed folder goes by leaving its feeds in no folder.
             if is_rss(engine, &account)? {
-                return Err(anyhow::anyhow!("RSS accounts do not support folders"));
+                let folder = req_str(p, "folder").or_else(|_| req_str(p, "name"))?;
+                let db = engine.db.lock().unwrap();
+                rss::delete_feed_folder(&db, &account, &folder)?;
+                return Ok(json!({
+                    "ok": true,
+                    "folder": folder,
+                    "removed": [folder],
+                    "deleted": 1,
+                    "folders": rss::folders(&db, &account)?,
+                    "warning": null,
+                }));
             }
             let folder = canon_folder(&req_str(p, "folder").or_else(|_| req_str(p, "name"))?);
             let targets = {
@@ -187,8 +198,18 @@ pub(crate) async fn dispatch(
         // folders are refused here rather than trusted from the caller.
         "folders.rename" => {
             let account = req_str(p, "account")?;
+            // A feed folder is renamed by moving its feeds to the new name.
             if is_rss(engine, &account)? {
-                return Err(anyhow::anyhow!("RSS accounts do not support folders"));
+                let folder = req_str(p, "folder")?;
+                let name = p.get("name").and_then(Value::as_str).unwrap_or_default();
+                let db = engine.db.lock().unwrap();
+                let renamed = rss::rename_feed_folder(&db, &account, &folder, name)?;
+                return Ok(json!({
+                    "ok": true,
+                    "folder": folder,
+                    "renamed": renamed["renamed"],
+                    "folders": rss::folders(&db, &account)?,
+                }));
             }
             let folder = canon_folder(&req_str(p, "folder")?);
             let display_name = req_str(p, "name")?.trim().to_string();

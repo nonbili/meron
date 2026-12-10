@@ -862,6 +862,166 @@ fn an_invitation_another_calendar_also_has_shows_once() {
 }
 
 #[test]
+fn a_hidden_local_invitation_leaves_the_synced_copy_visible_with_its_answer() {
+    let conn = conn();
+    conn.execute(
+        "INSERT INTO accounts (id, email) VALUES ('acct', 'sam@example.org')",
+        [],
+    )
+    .unwrap();
+    let dav_account = caldav::store::DavAccount {
+        id: "dav-1".into(),
+        username: "sam@example.org".into(),
+        ..Default::default()
+    };
+    caldav::store::save_account(&conn, &dav_account).unwrap();
+    let request = INVITE
+        .replace("UID:inv-cal", "UID:review_R20261008T170000@google.com")
+        .replace("END:VEVENT", "RRULE:FREQ=WEEKLY;COUNT=3\r\nEND:VEVENT");
+    let remote = synced_event(&conn, &request.replace("METHOD:REQUEST\r\n", ""));
+    let remote = store::event(&conn, &remote).unwrap().unwrap();
+    let invite = crate::calendar::parse_invite(&request).unwrap();
+    record_invite_event(&conn, "acct", "", "inv@x", &invite, Response::Tentative).unwrap();
+    let filed = store::invite_event(&conn, "acct", &invite.uid)
+        .unwrap()
+        .unwrap();
+    assert!(filed.calendar.is_empty());
+
+    let feed = |hidden: &[&str]| {
+        events_view_payload(&conn, OCT_1, OCT_1 + 30 * DAY, false, hidden).unwrap()
+    };
+    for (hidden, expected) in [
+        (&[][..], &filed),
+        (&[""][..], &remote),
+        (&[remote.calendar.as_str()][..], &filed),
+    ] {
+        let payload = feed(hidden);
+        let items = payload["events"].as_array().unwrap();
+        assert_eq!(items.len(), 3, "{payload}");
+        for (index, item) in items.iter().enumerate() {
+            assert_eq!(item["start"], invite.start + index as i64 * 7 * DAY);
+            assert_eq!(item["id"], expected.id);
+            assert_eq!(item["calendar"], expected.calendar);
+            assert_eq!(item["response"], "tentative");
+        }
+    }
+    assert_eq!(feed(&["", &remote.calendar])["events"], json!([]));
+
+    let answers = || {
+        feed(&[""])["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["response"].as_str().unwrap().to_string())
+            .collect::<Vec<_>>()
+    };
+    let hidden = CalendarEvent {
+        ics: filed.ics.replace("END:VEVENT", "SEQUENCE:1\r\nEND:VEVENT"),
+        ..filed
+    };
+    store::save_event(&conn, &hidden).unwrap();
+    assert_eq!(answers(), ["tentative"; 3], "older synced copy");
+
+    let unanswered = CalendarEvent {
+        response: "needs-action".into(),
+        ..hidden.clone()
+    };
+    store::save_event(&conn, &unanswered).unwrap();
+    assert_eq!(answers(), ["needs-action"; 3]);
+    store::save_event(&conn, &hidden).unwrap();
+
+    let mut updated = remote.clone();
+    updated.ics = remote
+        .ics
+        .replace("PARTSTAT=NEEDS-ACTION", "PARTSTAT=ACCEPTED");
+    store::save_event(&conn, &updated).unwrap();
+    assert_eq!(answers(), ["accepted"; 3], "new answer on the server");
+    store::save_event(&conn, &remote).unwrap();
+
+    // A Google collection outside the user's primary calendar is someone else's.
+    caldav::store::save_account(
+        &conn,
+        &caldav::store::DavAccount {
+            google: true,
+            ..dav_account.clone()
+        },
+    )
+    .unwrap();
+    assert_eq!(answers(), [""; 3]);
+    caldav::store::save_account(&conn, &dav_account).unwrap();
+
+    let override_ics = format!(
+        "BEGIN:VEVENT\r\nUID:{}\r\nRECURRENCE-ID:20261015T170000Z\r\n\
+         DTSTART:20261015T170000Z\r\nDTEND:20261015T180000Z\r\n\
+         ATTENDEE;PARTSTAT=ACCEPTED:mailto:sam@example.org\r\nEND:VEVENT\r\n",
+        invite.uid,
+    );
+    updated.ics = remote
+        .ics
+        .replace("END:VCALENDAR", &format!("{override_ics}END:VCALENDAR"));
+    store::save_event(&conn, &updated).unwrap();
+    assert_eq!(
+        answers(),
+        ["tentative", "accepted", "tentative"],
+        "server occurrence answer"
+    );
+
+    store::save_event(
+        &conn,
+        &CalendarEvent {
+            response: "accepted".into(),
+            ..hidden.clone()
+        },
+    )
+    .unwrap();
+    let mut date = occurrence_at("20261015T170000Z", "DTSTART:20261015T170000Z\r\n");
+    date.uid.clone_from(&invite.uid);
+    record_invite_event(&conn, "acct", "", "inv@x", &date, Response::Tentative).unwrap();
+    let unanswered_override = override_ics.replace("PARTSTAT=ACCEPTED", "PARTSTAT=NEEDS-ACTION");
+    for (series_answer, expected) in [
+        ("ACCEPTED", vec!["accepted", "tentative", "accepted"]),
+        ("DECLINED", vec!["tentative"]),
+    ] {
+        updated.ics = remote
+            .ics
+            .replace(
+                "PARTSTAT=NEEDS-ACTION",
+                &format!("PARTSTAT={series_answer}"),
+            )
+            .replace(
+                "END:VCALENDAR",
+                &format!("{unanswered_override}END:VCALENDAR"),
+            );
+        store::save_event(&conn, &updated).unwrap();
+        assert_eq!(
+            answers(),
+            expected,
+            "an unanswered override keeps its own RSVP"
+        );
+    }
+    store::save_event(&conn, &hidden).unwrap();
+    store::save_event(&conn, &remote).unwrap();
+
+    record_invite_event(&conn, "acct", "", "inv@x", &date, Response::Declined).unwrap();
+    assert_eq!(
+        answers(),
+        ["tentative"; 2],
+        "a locally declined occurrence stays out"
+    );
+
+    // Hiding the filed calendar must not bring a declined invitation back.
+    store::save_event(
+        &conn,
+        &CalendarEvent {
+            response: "declined".into(),
+            ..hidden
+        },
+    )
+    .unwrap();
+    assert_eq!(feed(&[""])["events"], json!([]));
+}
+
+#[test]
 fn linking_applies_a_newer_revision_already_downloaded() {
     let conn = conn();
     conn.execute(

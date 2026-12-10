@@ -44,6 +44,7 @@ object MobileCommand {
     const val FeedRemove = "feed.remove"
     const val FeedMove = "feed.move"
     const val FeedRename = "feed.rename"
+    const val FeedSetFolder = "feed.setFolder"
     const val FeedExportOpml = "rss.exportOpml"
     const val FeedImportOpml = "rss.importOpml"
     const val BackupExport = "backup.export"

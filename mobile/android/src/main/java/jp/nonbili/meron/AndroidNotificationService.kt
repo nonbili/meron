@@ -159,12 +159,13 @@ object AndroidNotificationService {
     }
 
     /** Posts new-mail notifications from a `mail.newMessages`-shaped detail
-     *  object; no-op when the account is muted. */
+     *  object; no-op when the account is muted or the mail arrived inside the
+     *  user's quiet hours (the core resolves both onto the detail). */
     fun notifyNewMail(
         context: Context,
         detail: JSONObject,
     ) {
-        if (detail.optBoolean("muted")) return
+        if (detail.optBoolean("muted") || detail.optBoolean("quiet")) return
         notifyNewMail(context, parseNewMailBatch(detail))
     }
 

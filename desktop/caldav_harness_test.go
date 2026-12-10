@@ -11,8 +11,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/smtp"
 	"os/exec"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -21,8 +24,9 @@ import (
 const (
 	stalwartImage = "stalwartlabs/stalwart:v1.0.3"
 	// Stalwart's default password policy rejects common passwords.
-	calendarPassword = "Quartz-Lantern-42"
-	calendarUser     = "alice@" + mailHostname
+	calendarPassword  = "Quartz-Lantern-42"
+	calendarUser      = "alice@" + mailHostname
+	calendarOrganizer = "organizer@" + mailHostname
 )
 
 type calendarServer struct {
@@ -30,20 +34,30 @@ type calendarServer struct {
 	url       string
 	username  string
 	password  string
+	imapPort  int
+	smtpPort  int
 }
 
 // startStalwart launches a Stalwart container, completes its first-run setup
 // through the admin API, and creates calendarUser.
 func startStalwart(t *testing.T) *calendarServer {
 	t.Helper()
+	return startStalwartFixture(t, false)
+}
+
+func startStalwartFixture(t *testing.T, withMail bool) *calendarServer {
+	t.Helper()
 	docker := dockerBin(t)
 	port := freePort(t)
 	admin := "admin:" + calendarPassword
 	server := &calendarServer{url: fmt.Sprintf("http://127.0.0.1:%d", port), username: calendarUser, password: calendarPassword}
-	server.container = runCmd(t, docker, "run", "-d", "--rm",
-		"-e", "STALWART_RECOVERY_ADMIN="+admin,
-		"-p", fmt.Sprintf("127.0.0.1:%d:8080", port),
-		stalwartImage)
+	args := []string{"run", "-d", "--rm",
+		"-e", "STALWART_RECOVERY_ADMIN=" + admin,
+		"-p", fmt.Sprintf("127.0.0.1:%d:8080", port)}
+	if withMail {
+		args = append(args, "-p", "127.0.0.1::143", "-p", "127.0.0.1::587")
+	}
+	server.container = runCmd(t, docker, append(args, stalwartImage)...)
 	t.Cleanup(func() {
 		if t.Failed() {
 			logs, _ := exec.Command(docker, "logs", server.container).CombinedOutput()
@@ -69,16 +83,103 @@ func startStalwart(t *testing.T) *calendarServer {
 	if len(ids) != 1 {
 		t.Fatalf("expected one domain after setup, got %v", domains)
 	}
-	created := server.admin(t, admin, []any{"x:Account/set", map[string]any{"create": map[string]any{"a": map[string]any{
-		"@type":       "User",
-		"name":        strings.Split(calendarUser, "@")[0],
-		"domainId":    ids[0],
-		"credentials": map[string]any{"0": map[string]any{"@type": "Password", "secret": calendarPassword}},
-	}}}})
-	if _, ok := created["created"]; !ok || created["notCreated"] != nil {
-		t.Fatalf("create calendar user: %v", created)
+	users := []string{calendarUser}
+	if withMail {
+		users = append(users, calendarOrganizer)
+		server.enableMail(t, docker, admin)
+	}
+	for _, user := range users {
+		created := server.admin(t, admin, []any{"x:Account/set", map[string]any{"create": map[string]any{"a": map[string]any{
+			"@type":       "User",
+			"name":        strings.Split(user, "@")[0],
+			"domainId":    ids[0],
+			"credentials": map[string]any{"0": map[string]any{"@type": "Password", "secret": calendarPassword}},
+		}}}})
+		if _, ok := created["created"]; !ok || created["notCreated"] != nil {
+			t.Fatalf("create calendar user %s: %v", user, created)
+		}
 	}
 	return server
+}
+
+func (s *calendarServer) enableMail(t *testing.T, docker, admin string) {
+	t.Helper()
+	// Allow plaintext auth on the disposable loopback fixture, as mservers does.
+	settings := []struct {
+		method string
+		values map[string]any
+	}{
+		{"x:Imap/set", map[string]any{"allowPlainTextAuth": true}},
+		{"x:MtaStageAuth/set", map[string]any{"saslMechanisms": map[string]any{
+			"else":  "false",
+			"match": map[string]any{"0": map[string]any{"if": "local_port != 25", "then": "[plain, login]"}},
+		}}},
+	}
+	for _, setting := range settings {
+		result := s.admin(t, admin, []any{setting.method, map[string]any{"update": map[string]any{"singleton": setting.values}}})
+		if result["notUpdated"] != nil {
+			t.Fatalf("configure %s: %v", setting.method, result)
+		}
+	}
+	listeners := s.admin(t, admin, []any{"x:NetworkListener/set", map[string]any{"create": map[string]any{
+		"imap":       map[string]any{"name": "imap", "bind": map[string]bool{"[::]:143": true}, "protocol": "imap", "useTls": false},
+		"submission": map[string]any{"name": "submission", "bind": map[string]bool{"[::]:587": true}, "protocol": "smtp", "useTls": false},
+	}}})
+	if listeners["notCreated"] != nil {
+		t.Fatalf("create plaintext mail listeners: %v", listeners)
+	}
+	runCmd(t, docker, "restart", "-t", "2", s.container)
+	s.waitForHTTP(t, docker)
+	port := func(containerPort string) int {
+		t.Helper()
+		binding := runCmd(t, docker, "port", s.container, containerPort)
+		_, value, err := net.SplitHostPort(binding)
+		if err != nil {
+			t.Fatalf("parse mapped port %q: %v", binding, err)
+		}
+		port, err := strconv.Atoi(value)
+		if err != nil {
+			t.Fatalf("parse mapped port %q: %v", value, err)
+		}
+		return port
+	}
+	s.imapPort = port("143/tcp")
+	s.smtpPort = port("587/tcp")
+	waitForIMAPGreeting(t, s.imapPort, docker, s.container)
+	waitForSMTPGreeting(t, s.smtpPort, docker, s.container)
+}
+
+func (s *calendarServer) sendInvitation(t *testing.T, message []byte) {
+	t.Helper()
+	conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", s.smtpPort), 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	conn.SetDeadline(time.Now().Add(10 * time.Second))
+	client, err := smtp.NewClient(conn, "127.0.0.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Auth(smtp.PlainAuth("", calendarOrganizer, s.password, "127.0.0.1")); err != nil {
+		t.Fatalf("authenticate invitation organizer: %v", err)
+	}
+	if err := client.Mail(calendarOrganizer); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Rcpt(s.username); err != nil {
+		t.Fatal(err)
+	}
+	data, err := client.Data()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := data.Write(message); err != nil {
+		t.Fatal(err)
+	}
+	if err := data.Close(); err != nil {
+		t.Fatalf("send invitation: %v", err)
+	}
 }
 
 func (s *calendarServer) waitForHTTP(t *testing.T, docker string) {

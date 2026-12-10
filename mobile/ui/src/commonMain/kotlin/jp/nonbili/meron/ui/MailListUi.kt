@@ -442,13 +442,15 @@ internal fun MailList(
                     )
                 } else {
                     val isRss = threadIdIsRss(thread.id)
-                    val isRssItem = isRss && thread.threadId.isNotBlank() && thread.threadId != thread.id
+                    // An item, or the "All" card: neither is a feed to remove.
+                    val isRssItem = isRss && ((thread.threadId.isNotBlank() && thread.threadId != thread.id) || thread.allFeeds)
                     val dismissState = rememberSwipeToDismissBoxState()
                     val rowScope = rememberCoroutineScope()
                     SwipeToDismissBox(
                         state = dismissState,
                         // A feed is only ever removed, by a Delete swipe, and
-                        // after asking; a feed's item is not swiped at all.
+                        // after asking; a feed's item (or the "All" card) is not
+                        // swiped at all.
                         enableDismissFromStartToEnd =
                             if (isRss) !isRssItem && swipeStartToEndAction == SwipeAction.Delete else swipeStartToEndAction != SwipeAction.None,
                         enableDismissFromEndToStart =
@@ -711,6 +713,7 @@ internal fun MailRow(
                 showSenderImages = showSenderImages,
                 account = badgeAccount,
                 senderAddr = thread.senderAddr,
+                icon = Icons.Filled.RssFeed.takeIf { thread.allFeeds },
             )
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
@@ -827,7 +830,8 @@ internal fun MailRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                if (selectionActive) {
+                // An RSS account's "All" card has no star: its items are starred one by one.
+                if (selectionActive || thread.allFeeds) {
                     Spacer(Modifier.size(30.dp))
                 } else {
                     IconButton(onClick = onToggleStar, modifier = Modifier.size(30.dp)) {
@@ -940,9 +944,16 @@ internal fun ThreadAvatarWithAccountBadge(
     showSenderImages: Boolean,
     account: AccountSummary?,
     senderAddr: String = "",
+    // Drawn in place of a sender image or initials, as for an RSS account's
+    // "All" card, which has no sender of its own.
+    icon: ImageVector? = null,
 ) {
     Box(Modifier.size(38.dp)) {
-        SenderAvatar(label = senderLabel, enabled = showSenderImages, size = 38.dp, email = senderAddr)
+        if (icon != null) {
+            Avatar(senderLabel, 38.dp, icon)
+        } else {
+            SenderAvatar(label = senderLabel, enabled = showSenderImages, size = 38.dp, email = senderAddr)
+        }
         if (account != null) {
             val label = account.displayName.ifBlank { account.email.ifBlank { account.id } }
             Box(

@@ -15,20 +15,34 @@ internal data class KanbanDropZone(
 )
 
 /**
- * A Kanban card carried from one column to another. A long press picks the
+ * Kanban cards carried from one column to another. A long press picks the
  * card up; let go over a column, or over its chip in the drop bar (a phone
- * shows about one column at a time), and the card goes there. The long press
- * selects the card at once, as a list's does, so it shows while still held.
+ * shows about one column at a time), and the cards go there. The long press
+ * selects the card at once, as a list's does, so it shows while still held,
+ * and what is carried is the column's selection with it: what reads as
+ * selected is what moves.
  */
 internal class KanbanCardDragState(
-    /** The card was put down on another column. */
-    val onDrop: (thread: ThreadSummary, source: KanbanColumnSpec, target: KanbanColumnSpec) -> Unit,
-    /** A long press picked the card up, before any drag. */
-    val onHold: (thread: ThreadSummary, source: KanbanColumnSpec) -> Unit,
+    /** The cards were put down on another column. */
+    val onDrop: (threads: List<ThreadSummary>, source: KanbanColumnSpec, target: KanbanColumnSpec) -> Unit,
+    /**
+     * A long press picked the card up, before any drag. Returns the cards it
+     * carries: the card with the rest of its column's selection, card first.
+     */
+    val onHold: (thread: ThreadSummary, source: KanbanColumnSpec) -> List<ThreadSummary>,
     /** How far the finger may stray and still count as a hold, in pixels. */
     private val holdSlop: Float,
 ) {
+    /** The card under the finger. */
     var thread by mutableStateOf<ThreadSummary?>(null)
+        private set
+
+    /** Every card carried, [thread] first. */
+    var threads by mutableStateOf<List<ThreadSummary>>(emptyList())
+        private set
+
+    /** The ids of [threads], for the cards left behind to fade. */
+    var threadIds by mutableStateOf<Set<String>>(emptySet())
         private set
     var source by mutableStateOf<KanbanColumnSpec?>(null)
         private set
@@ -99,7 +113,9 @@ internal class KanbanCardDragState(
         startedAt = at
         grab = grabbedAt
         lifted = false
-        onHold(card, from)
+        val carried = onHold(card, from).ifEmpty { listOf(card) }
+        threads = carried
+        threadIds = carried.map { it.id }.toSet()
     }
 
     fun moveBy(amount: Offset) {
@@ -108,12 +124,12 @@ internal class KanbanCardDragState(
     }
 
     fun drop() {
-        val card = thread
+        val carried = threads
         val from = source
         val into = target
         clear()
-        if (card == null || from == null) return
-        if (into != null) onDrop(card, from, into)
+        if (carried.isEmpty() || from == null) return
+        if (into != null) onDrop(carried, from, into)
     }
 
     fun cancel() = clear()
@@ -121,6 +137,8 @@ internal class KanbanCardDragState(
     private fun clear() {
         pressTaken = false
         thread = null
+        threads = emptyList()
+        threadIds = emptySet()
         source = null
         lifted = false
         chipZones.clear()

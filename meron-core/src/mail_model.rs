@@ -81,6 +81,9 @@ pub fn new_messages_detail(
         "folderName": if is_inbox { String::new() } else { crate::utf7::decode(folder) },
         "count": headers.len(),
         "muted": muted,
+        // Inside the user's quiet hours: the clients sync and refresh as
+        // usual but raise no OS notification. See [`crate::quiet_hours`].
+        "quiet": crate::quiet_hours::active(conn),
         "from": display_from(latest),
         "subject": latest.subject,
         "preview": messages

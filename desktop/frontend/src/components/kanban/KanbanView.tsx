@@ -119,8 +119,16 @@ export function KanbanView({ boardId, aside }: { boardId: string; aside?: ReactN
     if (!dragPreview) return {}
     const rejections: Record<string, string> = {}
     for (const column of visibleColumns) {
-      const resolution = resolveKanbanMove(dragPreview.column, column, dragPreview.thread, accounts, copyDrag)
-      if (resolution.kind === 'blocked') rejections[kanbanColumnKey(column)] = t(resolution.reasonKey)
+      // Several cards are turned away only when none of them would go anywhere:
+      // the drop moves the ones that can and reports the rest.
+      const resolutions = dragPreview.threads.map((thread) =>
+        resolveKanbanMove(dragPreview.column, column, thread, accounts, copyDrag),
+      )
+      const blocked = resolutions.find((resolution) => resolution.kind === 'blocked')
+      const idle = (kind: string) => kind === 'blocked' || kind === 'noop'
+      if (blocked?.kind === 'blocked' && resolutions.every((resolution) => idle(resolution.kind))) {
+        rejections[kanbanColumnKey(column)] = t(blocked.reasonKey)
+      }
     }
     return rejections
   }, [accounts, copyDrag, dragPreview, t, visibleColumns])
@@ -204,14 +212,14 @@ export function KanbanView({ boardId, aside }: { boardId: string; aside?: ReactN
 
   if (accounts.length === 0) {
     return (
-      <section className="flex flex-1 bg-chats">
+      <section className="flex flex-1 bg-raised dark:bg-chats">
         <EmptyState title={t('empty.welcomeTitle')} text={t('empty.kanbanSetupText')} />
       </section>
     )
   }
 
   return (
-    <section className="flex flex-1 min-w-0 flex-col bg-chats max-[768px]:w-full">
+    <section className="flex flex-1 min-w-0 flex-col bg-raised dark:bg-chats max-[768px]:w-full">
       <div
         // No backdrop blur: the header sits in the content frame's rounded
         // top-left corner, and WebKit (WebKitGTK, WKWebView) can fail to clip a
@@ -355,6 +363,7 @@ export function KanbanView({ boardId, aside }: { boardId: string; aside?: ReactN
                   column={dragPreview.column}
                   // Feeds have no copies: a Ctrl/Option drag of one still moves it.
                   copy={copyDrag && !isRSSAccount(dragPreview.thread.account_id, accounts)}
+                  count={dragPreview.threads.length}
                 />
               ) : null}
             </DragOverlay>

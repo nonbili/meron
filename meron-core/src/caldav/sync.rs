@@ -1160,6 +1160,83 @@ ORGANIZER:mailto:maya@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
     }
 
     #[test]
+    fn a_tentative_split_series_shows_before_and_after_caldav_sync() {
+        use crate::calendar::{Response, events, filed_event_id, parse_invite};
+
+        let conn = memory();
+        let calendar = calendar(&conn);
+        conn.execute(
+            "INSERT INTO accounts (id, email) VALUES ('acct', 'sam@example.org')",
+            [],
+        )
+        .unwrap();
+        db::setting_set(
+            &conn,
+            events::INVITE_CALENDAR_SETTING_KEY,
+            &serde_json::json!(calendar.id),
+        )
+        .unwrap();
+        let request = SERVER
+            .replace("VERSION:2.0", "VERSION:2.0\r\nMETHOD:REQUEST")
+            .replace("inv-cal", "review_R20261008T180000@google.com")
+            .replace(
+                "END:VEVENT",
+                "RRULE:FREQ=WEEKLY;WKST=SU;COUNT=3;BYDAY=TH\r\n\
+                 ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:sam@example.org\r\nEND:VEVENT",
+            );
+        let invite = parse_invite(&request).unwrap();
+        db::record_invite_response(&conn, "acct", &invite.uid, 0, "tentative", invite.sequence)
+            .unwrap();
+        events::record_invite_event(
+            &conn,
+            "acct",
+            "acct#INBOX#t.1",
+            "inv@x",
+            &invite,
+            Response::Tentative,
+        )
+        .unwrap();
+        let id = filed_event_id(&conn, "acct", &invite);
+        let assert_visible = || {
+            let week = 7 * 86_400;
+            let payload =
+                events::events_payload(&conn, invite.start, invite.start + 3 * week, false)
+                    .unwrap();
+            let dates = payload["events"].as_array().unwrap();
+            assert_eq!(dates.len(), 3, "{payload}");
+            for (index, date) in dates.iter().enumerate() {
+                assert_eq!(date["id"], id);
+                assert_eq!(date["start"], invite.start + index as i64 * week);
+                assert_eq!(date["response"], "tentative");
+            }
+        };
+        assert_visible();
+
+        let row = store::object_for_event(&conn, &id).unwrap().unwrap();
+        assert_eq!(row.state, CREATED);
+        let sent = outgoing(&conn, &id).unwrap().unwrap();
+        assert!(sent.contains("PARTSTAT=TENTATIVE"));
+        let written = Written {
+            url: "https://dav.example.com/cal/google-split.ics".into(),
+            etag: "\"1\"".into(),
+            found: false,
+        };
+        let url = written.url.clone();
+        complete_write(&conn, &row, &sent, written).unwrap();
+        apply_remote(
+            &conn,
+            &calendar,
+            &super::super::Object {
+                url,
+                etag: "\"2\"".into(),
+                ics: sent,
+            },
+        )
+        .unwrap();
+        assert_visible();
+    }
+
+    #[test]
     fn a_server_copy_under_another_name_takes_the_unsent_invitation_in() {
         let conn = memory();
         let calendar = calendar(&conn);

@@ -21,7 +21,7 @@ import {
   updateCachedFolderUnread,
 } from './mailFolders'
 import { accounts$, unifiedAccounts } from './accounts'
-import { afterPendingInboxReads } from './mailFlags'
+import { afterPendingInboxReads, refreshFeedCards } from './mailFlags'
 import { filterThreads, isRssAccount } from '../lib/threadActions'
 import { isUnifiedStarredColumn, loadKanbanColumn } from '../lib/kanbanData'
 import { accountFolderForRole, unifiedFolderRole } from '../lib/unifiedFolders'
@@ -74,6 +74,9 @@ export const kanban$ = observable({
   /** Whether a column search reads only that column's folder or the whole account. */
   searchFolderScope: 'folder' as SearchScope,
   movingThread: '',
+  // The board column key whose selection is being dragged, so its cards fade
+  // behind the drag; empty unless several cards are carried.
+  carrying: '',
   // The card conversation in the pane, behind any tabs (see kanbanPaneThreadId).
   paneThreadId: '',
   // The column of the card last opened, as a conversation or in a tab: j/k
@@ -811,8 +814,21 @@ export function markColumnAllRead(column: KanbanColumn) {
       await markColumnRead(column, requestRead)
     } catch {
       showToast(t('notification.markReadFailed'), 'error')
+    } finally {
+      refreshBoardFeedCards()
     }
   })
+}
+
+// A feed item a column marked read also counts on cards other columns show:
+// its feed's and its account's "All" card. Re-read the board's RSS accounts.
+function refreshBoardFeedCards() {
+  const accountIds = new Set(
+    getKanbanColumns(kanban$.activeBoardId.peek())
+      .map((column) => column.accountId)
+      .filter((accountId) => isRssAccount(undefined, accountId)),
+  )
+  for (const accountId of accountIds) refreshFeedCards(accountId)
 }
 
 export function markBoardAllRead(boardId: string) {
@@ -855,6 +871,7 @@ async function writeBoardAllRead(columns: KanbanColumn[]) {
   if (results.some((result) => result.status === 'rejected')) {
     showToast(t('notification.markReadFailed'), 'error')
   }
+  refreshBoardFeedCards()
 }
 
 // A feed item in the unified starred column: items of one feed share a

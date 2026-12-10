@@ -110,8 +110,7 @@ final class MeronCoreNative {
     private static void configureOAuthDefaults() {
         meronCoreConfigureOAuthDefaults(
                 BuildConfig.MERON_GOOGLE_CLIENT_ID,
-                BuildConfig.MERON_GOOGLE_TOKEN_URL,
-                BuildConfig.MERON_OUTLOOK_CLIENT_ID);
+                BuildConfig.MERON_GOOGLE_TOKEN_URL);
     }
 
     @SuppressWarnings("unused")
@@ -146,7 +145,7 @@ final class MeronCoreNative {
     private static native String meronCoreInitJsonKeyed(String dataDir, String dbKey);
     private static native String meronCoreInvokeJson(String requestJson);
     private static native void meronCoreConfigureOAuthDefaults(
-            String googleClientId, String googleTokenUrl, String outlookClientId);
+            String googleClientId, String googleTokenUrl);
     private static native void meronCoreRegisterEventCallback();
     private static native void meronCoreUnregisterEventCallback();
     private static native boolean meronCoreEmitReadyEvent();

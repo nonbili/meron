@@ -596,10 +596,20 @@ internal fun KanbanRouteContent(
                             }
                         kanbanSelectionColumnKey = key
                     },
-                    // The long press that picked the card up selected it; a card that
-                    // does leave its column drops out of the selection with it (the
-                    // selection keeps only its column's cards), a rejected drop stays.
-                    onDropThread = { thread, source, target -> moveThreadToColumn(thread, source, target) },
+                    // The long press that picked the card up selected it, and the drop
+                    // carries the whole selection. The cards it took care of leave the
+                    // selection; cards turned away, or a rejected drop, stay selected
+                    // (cards a failed batch brings back return unselected, as a bulk move's do).
+                    onDropThreads = { threads, source, target ->
+                        val sourceKey = kanbanColumnKey(source)
+                        moveThreadsToColumn(threads, source, target) { done ->
+                            // A selection begun elsewhere since is a new one.
+                            if (kanbanSelectionColumnKey == sourceKey) {
+                                selectedMailThreadIds = selectedMailThreadIds - done
+                                if (selectedMailThreadIds.isEmpty()) mailSelectionMenuOpen = false
+                            }
+                        }
+                    },
                     onToggleStar = ::toggleStar,
                     onRefreshColumn = { loadKanbanColumn(it, refresh = true) },
                     onLoadMoreColumn = ::loadMoreKanbanColumn,
@@ -830,12 +840,19 @@ internal fun MailRouteContent(
                                 )
                             } else {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    // An RSS account has no folders to choose between.
-                                    // The unified view picks by role instead of by
-                                    // mailbox name — each entry means "every account's
-                                    // own Sent/Archive/…".
+                                    // An RSS account's feeds are all in its Inbox, so it
+                                    // has folders to choose between only once feeds are
+                                    // filed in some. The unified view picks by role
+                                    // instead of by mailbox name — each entry means
+                                    // "every account's own Sent/Archive/…".
                                     val unifiedMailbox = selectedCoreAccountId == UNIFIED_ACCOUNT_ID
-                                    if (!selectedAccountIsRss) {
+                                    val feedFolders =
+                                        selectedAccountIsRss &&
+                                            (
+                                                foldersByAccount[selectedCoreAccountId].orEmpty().size > 1 ||
+                                                    !selectedCoreFolder.equals(INBOX_FOLDER, ignoreCase = true)
+                                            )
+                                    if (!selectedAccountIsRss || feedFolders) {
                                         FolderSwitcher(
                                             label =
                                                 folderTitle(
@@ -874,7 +891,7 @@ internal fun MailRouteContent(
                                                     }
                                                 },
                                             onSetFolderNotify =
-                                                if (unifiedMailbox) {
+                                                if (unifiedMailbox || selectedAccountIsRss) {
                                                     null
                                                 } else {
                                                     { folder, enabled ->
@@ -888,7 +905,7 @@ internal fun MailRouteContent(
                                                 },
                                         )
                                     }
-                                    if (selectedAccountIsRss) {
+                                    if (selectedAccountIsRss && !feedFolders) {
                                         Text(
                                             selectedAccount?.let { it.displayName.ifBlank { it.email } }.orEmpty(),
                                             fontSize = 18.sp,

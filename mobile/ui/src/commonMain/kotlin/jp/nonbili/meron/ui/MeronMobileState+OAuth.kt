@@ -228,7 +228,7 @@ internal fun MeronMobileState.exchangeOAuthCode() {
         return
     }
     val clientId = bakedOAuthClientId()
-    if (clientId.isBlank()) {
+    if (missingOAuthClientId()) {
         status = trs("mobile.status.oauthClientIdRequired")
         return
     }
@@ -299,7 +299,7 @@ internal fun MeronMobileState.launchOAuthFlow() {
         return
     }
     val clientId = bakedOAuthClientId()
-    if (clientId.isBlank()) {
+    if (missingOAuthClientId()) {
         status = trs("mobile.status.oauthClientIdRequired")
         return
     }
@@ -416,12 +416,16 @@ internal fun MeronMobileState.handleOAuthCallback(rawUrl: String) {
     }
 }
 
+/** The build's own Google client. Microsoft's is the core's, the same for
+ *  every Meron app, so a Microsoft sign-in names none. */
 private fun MeronMobileState.bakedOAuthClientId(): String =
     when (oauthProvider) {
-        "outlook" -> mobileHost.outlookClientId
         "gmail" -> mobileHost.googleClientId
         else -> ""
     }.trim()
+
+private fun MeronMobileState.missingOAuthClientId(): Boolean =
+    oauthProvider != "outlook" && bakedOAuthClientId().isBlank()
 
 private fun MeronMobileState.resolvedOAuthRedirectUri(): String =
     when (oauthProvider) {

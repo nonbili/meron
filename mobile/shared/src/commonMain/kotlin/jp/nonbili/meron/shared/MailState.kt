@@ -149,6 +149,8 @@ data class ThreadSummary(
     val dateEpochSeconds: Long = 0,
     val feedUrl: String = "",
     val threadId: String = "",
+    /** An RSS account's "All" card: every feed's items as one thread. */
+    val allFeeds: Boolean = false,
 )
 
 data class StarredItemSummary(
@@ -437,6 +439,16 @@ data class MailUiState(
 fun accountSummaryIsRss(account: AccountSummary): Boolean = account.engine == "rss" || account.provider == "rss" || account.authType == "rss"
 
 fun threadIdIsRss(threadId: String): Boolean = threadId.contains("#rss#")
+
+private val allFeedsThreadId = Regex("#rss#all(\\.[A-Za-z0-9_-]+)?$")
+
+/** An RSS account's "All" card (`<account>#rss#all`), or one of its folders'
+ *  (`<account>#rss#all.<folder, base64url>`): every feed's items as one
+ *  timeline. It is no feed, so feed actions (rename, move, remove) stay off it. */
+fun threadIdIsAllFeeds(threadId: String): Boolean = allFeedsThreadId.containsMatchIn(threadId)
+
+/** The core names the "All" card in English; give it the app's [label]. */
+fun List<ThreadSummary>.withAllFeedsLabel(label: String): List<ThreadSummary> = if (none { it.allFeeds }) this else map { if (it.allFeeds) it.copy(subject = label, sender = label) else it }
 
 /** Whether an account id names an RSS account. Core mints them as "rss-<uuid>"
  *  and the desktop bridge routes on the same prefix. Unlike

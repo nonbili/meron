@@ -36,7 +36,8 @@ export function folderLeafName(folder: Folder): string {
 }
 
 export function buildFolderTree(folders: Folder[]): TreeNode[] {
-  const delimiter = pickDelimiter(folders)
+  // A feed account's folders do not nest: a "/" in one's name is just a "/".
+  const delimiter = folders.some((folder) => folder.account_id?.startsWith('rss-')) ? '' : pickDelimiter(folders)
   const roots: TreeNode[] = []
   const byPath = new Map<string, TreeNode>()
 

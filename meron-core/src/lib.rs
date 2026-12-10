@@ -28,6 +28,7 @@ pub mod openpgp;
 pub mod parse;
 pub mod protocol;
 pub mod proxy;
+pub mod quiet_hours;
 pub mod quote;
 pub mod reminders;
 pub mod reply;

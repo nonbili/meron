@@ -105,6 +105,7 @@ internal fun MeronAppDialogs(
             DeleteFolderDialog(
                 folderName = target.folderName,
                 nested = target.nested,
+                feeds = target.accountId.startsWith("rss-"),
                 onConfirm = {
                     pendingDeleteFolder = null
                     deleteMailFolder(

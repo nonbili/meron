@@ -21,6 +21,7 @@ import jp.nonbili.meron.shared.parseSyncNewMessages
 import jp.nonbili.meron.shared.parseThreadListPage
 import jp.nonbili.meron.shared.requireCoreOk
 import jp.nonbili.meron.shared.shouldBackgroundRefreshAccount
+import jp.nonbili.meron.shared.withAllFeedsLabel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -180,6 +181,8 @@ internal fun mailEventAffectsVisibleMailbox(
             eventAccount == visibleAccount
         }
     if (!accountMatches) return false
+    // A feed account syncs as one "inbox", but its folders list feeds too.
+    if (eventAccount.startsWith("rss-") && visibleAccount == eventAccount) return true
     // A starred item can live in any folder, so any event from an account the
     // listing covers can change it.
     if (visibleAccount == UNIFIED_ACCOUNT_ID && isUnifiedStarredFolder(selectedFolder)) return true
@@ -1113,7 +1116,7 @@ internal suspend fun MeronMobileState.loadAccountInbox(
                 limit = if (beforeCursor == null) listLimit else MAILBOX_PAGE_SIZE,
             ),
         )
-    val page = parseThreadListPage(threadsJson)
+    val page = parseThreadListPage(threadsJson).let { it.copy(threads = it.threads.withAllFeedsLabel(trs("feeds.allFeeds"))) }
     val foldersWithPageUnread =
         page.folderUnread?.let { unread ->
             folders.map { item ->

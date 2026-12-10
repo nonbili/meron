@@ -1,4 +1,4 @@
-PRAGMA user_version = 40;
+PRAGMA user_version = 41;
 
 -- table account_secrets
 CREATE TABLE account_secrets (
@@ -448,7 +448,7 @@ CREATE TABLE subscriptions (
   last_modified TEXT NOT NULL DEFAULT '',
   created_at    INTEGER NOT NULL DEFAULT 0,
   updated_at    INTEGER NOT NULL DEFAULT 0
-, json TEXT NOT NULL DEFAULT '{}');
+, json TEXT NOT NULL DEFAULT '{}', folder TEXT NOT NULL DEFAULT '');
 
 -- table sync_changes
 CREATE TABLE sync_changes (
@@ -1369,23 +1369,25 @@ CREATE TRIGGER sync_subscriptions_insert AFTER INSERT ON subscriptions
              END;
 
 -- trigger sync_subscriptions_update
-CREATE TRIGGER sync_subscriptions_update AFTER UPDATE OF id, account, url, title, enabled ON subscriptions
-             WHEN (SELECT applying FROM sync_state) = 0 AND (
-                 ((1) AND (NOT (1) OR OLD.id IS NOT NEW.id))
-                 OR ((1) AND (NOT (1) OR OLD.id IS NOT NEW.id OR OLD.account IS NOT NEW.account
-                     OR OLD.url IS NOT NEW.url
-                     OR OLD.title IS NOT NEW.title
-                     OR OLD.enabled IS NOT NEW.enabled))
-             )
-             BEGIN
-                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'subscriptions', OLD.id, 1
-                 WHERE (1) AND (NOT (1) OR OLD.id IS NOT NEW.id);
-                 INSERT INTO sync_changes (source, row_key, deleted) SELECT 'subscriptions', NEW.id, 0
-                 WHERE (1) AND (NOT (1) OR OLD.id IS NOT NEW.id OR OLD.account IS NOT NEW.account
-                     OR OLD.url IS NOT NEW.url
-                     OR OLD.title IS NOT NEW.title
-                     OR OLD.enabled IS NOT NEW.enabled);
-             END;
+CREATE TRIGGER sync_subscriptions_update AFTER UPDATE OF id, account, url, title, enabled, folder ON subscriptions
+WHEN (SELECT applying FROM sync_state) = 0 AND (
+    ((1) AND (NOT (1) OR OLD.id IS NOT NEW.id))
+    OR ((1) AND (NOT (1) OR OLD.id IS NOT NEW.id OR OLD.account IS NOT NEW.account
+                 OR OLD.url IS NOT NEW.url
+                 OR OLD.title IS NOT NEW.title
+                 OR OLD.enabled IS NOT NEW.enabled
+                 OR OLD.folder IS NOT NEW.folder))
+)
+BEGIN
+    INSERT INTO sync_changes (source, row_key, deleted) SELECT 'subscriptions', OLD.id, 1
+    WHERE (1) AND (NOT (1) OR OLD.id IS NOT NEW.id);
+    INSERT INTO sync_changes (source, row_key, deleted) SELECT 'subscriptions', NEW.id, 0
+    WHERE (1) AND (NOT (1) OR OLD.id IS NOT NEW.id OR OLD.account IS NOT NEW.account
+                   OR OLD.url IS NOT NEW.url
+                   OR OLD.title IS NOT NEW.title
+                   OR OLD.enabled IS NOT NEW.enabled
+                   OR OLD.folder IS NOT NEW.folder);
+END;
 
 -- trigger sync_task_lists_delete
 CREATE TRIGGER sync_task_lists_delete AFTER DELETE ON task_lists

@@ -2,6 +2,7 @@ import { ChevronDown, ChevronLeft, ChevronRight, Minus, Plus } from 'lucide-reac
 import { useId, useRef, useState } from 'react'
 import { useValue } from '@legendapp/state/react'
 import { occursOn, rowWeekNumber, sameDay, sameMonth } from '../../lib/calendarGrid'
+import { isTentative, isUnanswered } from '../../lib/eventResponse'
 import { useTranslation } from '../../lib/i18n'
 import { clsx } from '../../lib/utils'
 import { settings$ } from '../../states/settings'
@@ -96,7 +97,12 @@ export function MiniCalendar({
                   </span>,
                 ]
               : []
-          const busy = items.some((item) => occursOn(item, day))
+          const onDay = items.filter((item) => occursOn(item, day))
+          const busy = onDay.some((item) => !isTentative(item.response) && !isUnanswered(item.response))
+          const tentative = onDay.some((item) => isTentative(item.response))
+          const unanswered = onDay.some((item) => isUnanswered(item.response))
+          const dateLabel = DATE.format(day)
+          const maybe = tentative ? t('invite.youTentative') : undefined
           const isSelected = sameDay(day, selected)
           const isToday = sameDay(day, today)
           return [
@@ -105,7 +111,8 @@ export function MiniCalendar({
               key={day.getTime()}
               type="button"
               onClick={navigate(() => selectDay(day))}
-              aria-label={DATE.format(day)}
+              aria-label={maybe ? `${dateLabel} · ${maybe}` : dateLabel}
+              title={maybe}
               aria-current={isToday ? 'date' : undefined}
               aria-pressed={isSelected}
               className="flex h-8 flex-col items-center justify-center gap-px rounded-lg cursor-pointer hover:bg-hover"
@@ -124,7 +131,11 @@ export function MiniCalendar({
               >
                 {day.getDate()}
               </span>
-              <span className={clsx('h-1 w-1 rounded-full', busy ? 'bg-accent/70' : 'bg-transparent')} />
+              <span aria-hidden className="flex h-1.5 items-center gap-0.5">
+                {busy && <span className="size-1 rounded-full bg-accent/70" />}
+                {tentative && <span className="size-1.5 rounded-full border border-accent" />}
+                {unanswered && <span className="size-1.5 rounded-full border border-dashed border-accent" />}
+              </span>
             </button>,
           ]
         })}

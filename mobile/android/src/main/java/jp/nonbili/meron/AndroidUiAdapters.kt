@@ -412,7 +412,6 @@ class AndroidMobileHost(
             }
         }
 
-    override val outlookClientId: String = BuildConfig.MERON_OUTLOOK_CLIENT_ID
     override val outlookRedirectUri: String = BuildConfig.MERON_OUTLOOK_REDIRECT_URI
     override val googleClientId: String = BuildConfig.MERON_GOOGLE_CLIENT_ID
     override val googleRedirectUri: String = BuildConfig.MERON_GOOGLE_REDIRECT_URI

@@ -857,6 +857,18 @@ pub fn event_json(event: &CalendarEvent) -> Value {
 /// there and, with `include_tasks`, the open tasks due in it, soonest first.
 /// Each item has a `key` unique within the answer, for list identity.
 pub fn events_payload(conn: &Connection, from: i64, to: i64, include_tasks: bool) -> Result<Value> {
+    events_view_payload(conn, from, to, include_tasks, &[])
+}
+
+/// Calendar feed with the view's calendar selection applied before hiding
+/// duplicate invitations. An empty calendar ID names this device's calendar.
+pub fn events_view_payload(
+    conn: &Connection,
+    from: i64,
+    to: i64,
+    include_tasks: bool,
+    hidden_calendars: &[&str],
+) -> Result<Value> {
     if to <= from {
         return Ok(json!({ "events": [] }));
     }
@@ -871,18 +883,41 @@ pub fn events_payload(conn: &Connection, from: i64, to: i64, include_tasks: bool
     // copy of too (Google puts invitations in the primary calendar itself) is
     // shown once, as the invitation, and alerts once. The other copy is left
     // alone on its server.
-    let filed = store::filed_invite_uids(conn)?;
+    let filed = store::filed_invite_uids(conn, hidden_calendars)?;
     for event in store::events_between(conn, from, to)? {
-        // A copy as new as the invitation filed, that is; a newer revision
-        // the server had before its mail came shows.
+        if hidden_calendars.contains(&event.calendar.as_str()) {
+            continue;
+        }
+        let mine = if event.invite_uid.is_empty() {
+            own.get(&event.calendar).unwrap_or(&nobody)
+        } else {
+            &nobody
+        };
+        let mut hidden_invite = None;
         if event.invite_uid.is_empty()
             && !event.calendar.is_empty()
             && !filed.is_empty()
-            && caldav::ics::uid_of(&event.ics)
-                .and_then(|uid| filed.get(&uid))
-                .is_some_and(|&revision| invite_revision(&event.ics) <= revision)
+            && let Some(copies) = caldav::ics::uid_of(&event.ics).and_then(|uid| filed.get(&uid))
         {
-            continue;
+            let revision = invite_revision(&event.ics);
+            // A newer revision on the server still shows and asks for its
+            // own answer.
+            if copies
+                .suppress_through
+                .is_some_and(|filed| revision <= filed)
+            {
+                continue;
+            }
+            if !mine.is_empty()
+                && let Some(filed) = copies
+                    .hidden
+                    .iter()
+                    .filter(|filed| revision <= filed.revision)
+                    .filter(|filed| !store::self_addrs(conn, &filed.account).is_disjoint(mine))
+                    .max_by_key(|filed| filed.revision)
+            {
+                hidden_invite = store::event(conn, &filed.id)?;
+            }
         }
         // Declined since, on another of the user's calendar apps.
         if !event.invite_uid.is_empty() && event.response == super::Response::Declined.as_str() {
@@ -891,15 +926,35 @@ pub fn events_payload(conn: &Connection, from: i64, to: i64, include_tasks: bool
         // A filed invitation shows as answered here, whatever its attendee
         // lines say (a re-invitation can still carry an earlier decline);
         // dates declined on their own are already out of it.
-        let mine = if event.invite_uid.is_empty() {
-            own.get(&event.calendar).unwrap_or(&nobody)
-        } else {
-            &nobody
-        };
+        let fallback = hidden_invite.as_ref().and_then(|filed| {
+            let ical = super::parse_ical(&event.ics)?;
+            let answers: std::collections::HashMap<_, _> = occurrences(filed, from, to, &nobody)
+                .into_iter()
+                .map(|occurrence| (occurrence.recurrence_id, occurrence.response))
+                .collect();
+            Some((filed, ical, answers))
+        });
         // The same for every occurrence: worked out once, the series' first
         // date included, which may mean reading its whole object.
         let series = event_json(&event);
         for occurrence in occurrences(&event, from, to, mine) {
+            let mut response = occurrence.response.as_deref();
+            if let Some((filed, ical, answers)) = &fallback {
+                let original = occurrence.recurrence_id;
+                let local = answers.get(&original);
+                if local.is_none() && filed.recurring && excludes_occurrence(filed, original) {
+                    continue;
+                }
+                let remote = occurrence.attendee_answer(ical, mine);
+                if remote == Some(super::Response::Declined) {
+                    continue;
+                }
+                response = remote
+                    .map(super::Response::as_str)
+                    .or(response)
+                    .or_else(|| local.and_then(Option::as_deref))
+                    .or(Some(filed.response.as_str()));
+            }
             let start = occurrence.start;
             let mut item = series.clone();
             // Two occurrences can start together (one moved onto another), and
@@ -937,7 +992,7 @@ pub fn events_payload(conn: &Connection, from: i64, to: i64, include_tasks: bool
                 // Changed on its own, as a later change to it must know.
                 item["occurrence_changed"] = json!(occurrence.overridden);
             }
-            if let Some(response) = occurrence.response {
+            if let Some(response) = response {
                 item["response"] = json!(response);
             }
             items.push((start, item));

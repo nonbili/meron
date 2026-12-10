@@ -26,6 +26,8 @@ import jp.nonbili.meron.shared.ExportOpmlParams
 import jp.nonbili.meron.shared.MobileMailCommandClient
 import jp.nonbili.meron.shared.ProxyParams
 import jp.nonbili.meron.shared.ProxySpec
+import jp.nonbili.meron.shared.QUIET_HOURS_SETTING_KEY
+import jp.nonbili.meron.shared.QuietRange
 import jp.nonbili.meron.shared.SignatureSpec
 import jp.nonbili.meron.shared.accountSummaryIsRss
 import jp.nonbili.meron.shared.encodeAppPrefValue
@@ -34,7 +36,9 @@ import jp.nonbili.meron.shared.parseAppPrefsResponse
 import jp.nonbili.meron.shared.parseAutodiscoverResponse
 import jp.nonbili.meron.shared.parseOpmlExportResponse
 import jp.nonbili.meron.shared.parseProxyResponse
+import jp.nonbili.meron.shared.parseQuietHoursPref
 import jp.nonbili.meron.shared.parseStorageUsageResponse
+import jp.nonbili.meron.shared.quietHoursJson
 import jp.nonbili.meron.shared.requireCoreOk
 import jp.nonbili.meron.shared.sanitizeRemoteSenders
 import jp.nonbili.meron.shared.untrustedCertificateProtocol
@@ -351,6 +355,56 @@ internal fun MeronMobileState.saveDetectOneTimeCodes(enabled: Boolean) {
     }
 }
 
+/** Read the quiet-hour ranges from the core store. */
+internal fun MeronMobileState.loadQuietHours(): Job? {
+    if (!coreLoaded) return null
+    val generation = ++quietHoursLoadGeneration
+    return scope.launch {
+        runCatching {
+            withContext(ioDispatcher) {
+                val response =
+                    requireCoreOk(
+                        MobileMailCommandClient(core).getPrefs(AppPrefsGetParams(listOf(QUIET_HOURS_SETTING_KEY))),
+                    )
+                parseQuietHoursPref(response)
+            }
+        }.onSuccess { stored ->
+            if (generation != quietHoursLoadGeneration) return@onSuccess
+            quietHours = stored
+            quietHoursLoaded = true
+        }
+    }
+}
+
+/** Persist the quiet-hour ranges. The core reads the row on every arrival, so
+ *  the next notification follows it. */
+internal fun MeronMobileState.saveQuietHours(next: List<QuietRange>) {
+    if (!quietHoursLoaded) return
+    if (!coreLoaded) {
+        status = coreUnavailableMessage
+        return
+    }
+    // Retire any read still in flight so it cannot take the edit back.
+    ++quietHoursLoadGeneration
+    quietHours = next
+    scope.launch {
+        quietHoursWrites.withLock {
+            runCatching {
+                withContext(ioDispatcher) {
+                    requireCoreOk(
+                        MobileMailCommandClient(core).setPref(AppPrefsSetParams(QUIET_HOURS_SETTING_KEY, next.quietHoursJson())),
+                    )
+                }
+            }.onFailure {
+                // Show what the core holds, not an earlier edit that may
+                // have failed too; a later edit still in flight wins.
+                if (quietHours == next) loadQuietHours()
+                status = trsError("mobile.status.quietHoursUpdateFailed", it)
+            }
+        }
+    }
+}
+
 /** Persist a default event alert; the core then has hosts reschedule. */
 internal fun MeronMobileState.saveAlertDefault(
     allDay: Boolean,
@@ -513,6 +567,8 @@ internal fun MeronMobileState.invalidateBackupReloads() {
     ++remoteImageSendersLoadGeneration
     ++reminderLeadLoadGeneration
     ++detectOneTimeCodesLoadGeneration
+    ++quietHoursLoadGeneration
+    quietHoursLoaded = false
     accountsLoading = false
     appSignatureLoaded = false
     appSignatureLoadCompletion.complete(Unit)

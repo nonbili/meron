@@ -191,6 +191,7 @@ pub(crate) fn spawn_rss_sync(engine: Arc<Engine>, out: Writer, account: String) 
         engine.syncing.lock().unwrap().remove(&key);
         match result {
             Ok(Ok(Ok(new_items))) => {
+                let quiet = meron_core::quiet_hours::active(&engine.db.lock().unwrap());
                 // New feed entries: notify like fresh mail (toast + reload + OS
                 // notification) instead of a silent refresh. The detail names the
                 // entries that actually arrived — not the account's newest-dated
@@ -200,6 +201,7 @@ pub(crate) fn spawn_rss_sync(engine: Arc<Engine>, out: Writer, account: String) 
                     &account,
                     &account_label(&engine, &account),
                     engine.is_muted(&account),
+                    quiet,
                     &new_items,
                 ) {
                     emit(&out, "mail.newMessages", detail).await

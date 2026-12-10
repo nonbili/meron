@@ -106,6 +106,8 @@ class MobileMailCommandClient(
 
     suspend fun renameRssFeed(params: RenameRssFeedParams): String = core.invoke(MobileCommand.FeedRename, params.toJson())
 
+    suspend fun setRssFeedFolder(params: SetRssFeedFolderParams): String = core.invoke(MobileCommand.FeedSetFolder, params.toJson())
+
     suspend fun exportOpml(params: ExportOpmlParams): String = core.invoke(MobileCommand.FeedExportOpml, params.toJson())
 
     suspend fun importOpml(params: ImportOpmlParams): String = core.invoke(MobileCommand.FeedImportOpml, params.toJson())

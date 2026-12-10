@@ -19,7 +19,6 @@ import { FloatingContextMenu } from './FloatingContextMenu'
 import { MenuItem } from './MenuItem'
 import { menuItemBase } from './menuStyles'
 import { buildFolderTree, type TreeNode } from '../../lib/folderTree'
-import { isRssAccount } from '../../lib/threadActions'
 
 const FILTER_THRESHOLD = 8
 
@@ -140,10 +139,10 @@ export function FolderSwitcher({
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const [folderMenu, setFolderMenu] = useState<{ x: number; y: number; folderId: string } | null>(null)
   const isUnified = accountId === UNIFIED_ACCOUNT
-  // A mail account's (or local folders') folders can be renamed here; feeds
-  // and the unified view's fixed roles cannot.
+  // A mail account's (or local folders', or feed) folders can be renamed here;
+  // the unified view's fixed roles cannot.
   const account = useValue(accounts$).find((item) => item.id === accountId)
-  const canManage = !isUnified && !!account && !isRssAccount(account, accountId)
+  const canManage = !isUnified && !!account
   // Keep observing the shared cache: when it contains only the bootstrap Inbox,
   // ensureAccountFolders refreshes it in the background.
   const cachedFolders = useValue(mail$.foldersByAccount[accountId]) ?? []

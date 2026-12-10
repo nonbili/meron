@@ -51,7 +51,15 @@ pub(crate) async fn dispatch(
         "feed.move" => {
             let thread_id = req_str(p, "thread_id")?;
             let target_account = req_str(p, "target_account")?;
-            let res = rss::move_feed(&engine.db.lock().unwrap(), &thread_id, &target_account)?;
+            // Absent: the feed keeps its folder within the account, and has
+            // none in another.
+            let folder = p.get("folder").and_then(Value::as_str);
+            let res = rss::move_feed(
+                &engine.db.lock().unwrap(),
+                &thread_id,
+                &target_account,
+                folder,
+            )?;
             Ok(res)
         }
 
@@ -64,6 +72,18 @@ pub(crate) async fn dispatch(
                 .unwrap_or_default()
                 .to_string();
             let res = rss::rename_feed(&engine.db.lock().unwrap(), &thread_id, &title)?;
+            Ok(res)
+        }
+
+        // File a feed under a folder of its account; an empty one for none.
+        "feed.setFolder" => {
+            let thread_id = req_str(p, "thread_id")?;
+            let folder = p
+                .get("folder")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let res = rss::set_feed_folder(&engine.db.lock().unwrap(), &thread_id, &folder)?;
             Ok(res)
         }
 

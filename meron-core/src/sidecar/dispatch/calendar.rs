@@ -23,7 +23,20 @@ pub(crate) async fn dispatch(
                 .get("include_tasks")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
-            return events::events_payload(&engine.db.lock().unwrap(), from, to, include_tasks);
+            let hidden_calendars = p
+                .get("hidden_calendars")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>();
+            return events::events_view_payload(
+                &engine.db.lock().unwrap(),
+                from,
+                to,
+                include_tasks,
+                &hidden_calendars,
+            );
         }
 
         "calendar.get" => {

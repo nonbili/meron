@@ -8,17 +8,8 @@ pub(crate) fn add_mobile_oauth_account(data_dir: &str, params: &Value) -> Result
         return Err("invalid email".to_string());
     }
     let provider = req_str(params, "provider")?.to_lowercase();
-    let (auth_type, default_imap_host, default_smtp_host, default_smtp_port) =
-        match provider.as_str() {
-            "gmail" => ("gmail_oauth", "imap.gmail.com", "smtp.gmail.com", 587),
-            "outlook" => (
-                "outlook_oauth",
-                "outlook.office365.com",
-                "smtp.office365.com",
-                587,
-            ),
-            _ => return Err("unsupported oauth provider".to_string()),
-        };
+    let mailbox =
+        oauth::mailbox(&provider).ok_or_else(|| "unsupported oauth provider".to_string())?;
     let username = opt_str(params, "username");
     let access_token = opt_str(params, "access_token");
     // `refresh_token` is optional: platform-managed accounts (e.g. Android
@@ -34,17 +25,28 @@ pub(crate) fn add_mobile_oauth_account(data_dir: &str, params: &Value) -> Result
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|value| !value.is_empty())
-        .unwrap_or(default_imap_host)
+        .unwrap_or(mailbox.imap_host)
         .to_string();
     let smtp_host = params
         .get("smtp_host")
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|value| !value.is_empty())
-        .unwrap_or(default_smtp_host)
+        .unwrap_or(mailbox.smtp_host)
         .to_string();
-    let imap_port = req_u16(params, "imap_port").unwrap_or(993);
-    let smtp_port = req_u16(params, "smtp_port").unwrap_or(default_smtp_port);
+    let imap_port = req_u16(params, "imap_port").unwrap_or(mailbox.imap_port);
+    let smtp_port = req_u16(params, "smtp_port").unwrap_or(mailbox.smtp_port);
+    // The provider's own security goes with its own port. A caller choosing
+    // another port gets the mode that port implies (465 TLS, 587 STARTTLS),
+    // unless it names one with `smtp_tls`/`smtp_starttls`.
+    let (smtp_tls, smtp_starttls) = if smtp_port == mailbox.smtp_port
+        && params.get("smtp_tls").is_none()
+        && params.get("smtp_starttls").is_none()
+    {
+        (mailbox.smtp_tls, !mailbox.smtp_tls)
+    } else {
+        explicit_or_inferred_tls_mode(params, "smtp_tls", "smtp_starttls", None, true, smtp_port)
+    };
     let token_expires_at = params
         .get("token_expires_at")
         .and_then(Value::as_i64)
@@ -62,9 +64,9 @@ pub(crate) fn add_mobile_oauth_account(data_dir: &str, params: &Value) -> Result
         starttls: false,
         smtp_host,
         smtp_port,
-        smtp_tls: false,
-        smtp_starttls: true,
-        auth_type: auth_type.to_string(),
+        smtp_tls,
+        smtp_starttls,
+        auth_type: mailbox.auth_type.to_string(),
         access_token: if access_token.is_empty() {
             None
         } else {
@@ -173,9 +175,10 @@ pub(crate) fn update_mobile_oauth_token(data_dir: &str, params: &Value) -> Resul
 /// the Google services sharing the account's grant, for a Calendar, Contacts
 /// or Tasks sign-in (as the `needs_sign_in` answer listed them).
 pub(crate) fn mobile_oauth_authorize_url(params: &Value) -> Result<Value, String> {
+    let provider = req_str(params, "provider")?.to_lowercase();
     let client = oauth::Client {
-        provider: req_str(params, "provider")?.to_lowercase(),
-        client_id: req_str(params, "client_id")?,
+        client_id: mobile_client_id(&provider, params)?,
+        provider,
         ..oauth::Client::default()
     };
     let url = oauth::authorize_url(
@@ -189,8 +192,8 @@ pub(crate) fn mobile_oauth_authorize_url(params: &Value) -> Result<Value, String
     Ok(json!({ "url": url }))
 }
 
-/// `oauth.configure`: the app's own OAuth clients, as the mobile build bakes
-/// them in. Google grants shared by Calendar, Contacts and Tasks refresh with
+/// `oauth.configure`: the app's own Google clients, as the mobile build bakes
+/// them in (the Microsoft one is the core's, the same for every app). Google grants shared by Calendar, Contacts and Tasks refresh with
 /// these, as desktop's do with its own; mail accounts keep their client on
 /// the account and do not need them.
 pub(crate) fn configure_mobile_oauth(params: &Value) -> Result<Value, String> {
@@ -198,7 +201,6 @@ pub(crate) fn configure_mobile_oauth(params: &Value) -> Result<Value, String> {
         google_client_id: opt_str(params, "google_client_id").trim().to_string(),
         google_client_secret: opt_str(params, "google_client_secret").trim().to_string(),
         google_token_url: opt_str(params, "google_token_url").trim().to_string(),
-        outlook_client_id: opt_str(params, "outlook_client_id").trim().to_string(),
     });
     Ok(json!({ "ok": true }))
 }
@@ -240,6 +242,15 @@ pub(crate) fn exchange_mobile_service_code(params: &Value) -> Result<Value, Stri
     }))
 }
 
+/// The client a mobile sign-in uses: the Google one the app names, or the
+/// core's Microsoft one, which every app shares.
+fn mobile_client_id(provider: &str, params: &Value) -> Result<String, String> {
+    if provider == "outlook" {
+        return Ok(crate::engine::default_oauth_client("outlook").client_id);
+    }
+    req_str(params, "client_id")
+}
+
 pub(crate) fn exchange_mobile_oauth_code(data_dir: &str, params: &Value) -> Result<Value, String> {
     let requested_email = opt_str(params, "email");
     let provider = req_str(params, "provider")?.to_lowercase();
@@ -249,7 +260,7 @@ pub(crate) fn exchange_mobile_oauth_code(data_dir: &str, params: &Value) -> Resu
     let code = req_str(params, "code")?;
     let client = oauth::Client {
         provider: provider.clone(),
-        client_id: req_str(params, "client_id")?,
+        client_id: mobile_client_id(&provider, params)?,
         client_secret: opt_str(params, "client_secret"),
         token_url: opt_str(params, "token_url"),
         userinfo_url: opt_str(params, "userinfo_url"),
@@ -302,6 +313,12 @@ pub(crate) fn exchange_mobile_oauth_code(data_dir: &str, params: &Value) -> Resu
         .ok_or_else(|| "params must be an object".to_string())?;
     obj.insert("email".to_string(), Value::String(email.clone()));
     obj.insert("provider".to_string(), Value::String(provider.clone()));
+    // Save the client the code was exchanged with: the refresh token belongs
+    // to it, whatever `client_id` the caller sent (Outlook ignores it).
+    obj.insert(
+        "client_id".to_string(),
+        Value::String(client.client_id.clone()),
+    );
     if opt_str(params, "display_name").is_empty() {
         let display_name = if name.is_empty() {
             email.clone()

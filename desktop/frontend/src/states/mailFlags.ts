@@ -4,8 +4,9 @@ import { invoke } from '../lib/bridge'
 import { t } from '../lib/i18n'
 import { clearBulkSelection, ui$, showToast, showUndoToast, type BulkSelectionItem } from './ui'
 import { accounts$, isLocalAccountId, unifiedAccounts } from './accounts'
-import { kanban$ } from './kanban'
-import { isRssAccount } from '../lib/threadActions'
+import { getKanbanColumns, kanban$, kanbanColumnKey } from './kanban'
+import { isUnifiedStarredColumn, loadKanbanColumn } from '../lib/kanbanData'
+import { isAllFeedsThreadId, isRssAccount } from '../lib/threadActions'
 import {
   accountFolderForRole,
   isUnifiedStarred,
@@ -56,6 +57,29 @@ function refreshFoldersAfterFlagChange(accountId: string | undefined) {
   if (selectedAcc) void loadFolders(selectedAcc, false)
   if (accountId && accountId !== selectedAcc) {
     void refreshAccountFoldersCache(accountId, false)
+  }
+  if (accountId && isRssAccount(undefined, accountId)) refreshFeedCards(accountId)
+}
+
+// The RSS account a feed thread id (`<account>#rss#<sub>`) belongs to; '' for mail.
+function rssAccountOfThread(threadId: string): string {
+  const index = threadId.indexOf('#rss#')
+  return index > 0 ? threadId.slice(0, index) : ''
+}
+
+// An RSS item counts on two cards: its feed's and its account's "All" card. A
+// read or star change made in one of them is re-read from the store for both,
+// as the list holds no items to count from. Reading the store is cheap: no server.
+export function refreshFeedCards(accountId: string) {
+  if (ui$.selectedAccount.peek() === accountId) void loadThreads(false)
+  const query = kanban$.searchQuery.peek().trim()
+  const scope = kanban$.searchScope.peek()
+  for (const column of getKanbanColumns(kanban$.activeBoardId.peek())) {
+    // The Starred column lists starred items under their own feed's id, which a
+    // change made in the "All" card does not name.
+    if (column.accountId !== accountId && !isUnifiedStarredColumn(column)) continue
+    const key = kanbanColumnKey(column)
+    void loadKanbanColumn(column, false, query && (scope === 'all' || scope === key) ? query : '')
   }
 }
 
@@ -173,6 +197,8 @@ async function writeThreadUnread(threadId: string) {
 }
 
 export async function starThread(threadId: string, starred: boolean, options: { refresh?: boolean } = {}) {
+  // Starring every item of every feed at once is not offered (the core refuses it).
+  if (isAllFeedsThreadId(threadId)) return false
   try {
     await setThreadStar(threadId, starred, options)
     return true
@@ -242,6 +268,8 @@ async function setThreadStar(threadId: string, starred: boolean, options: { refr
   if (options.refresh !== false && isUnifiedStarred(ui$.selectedAccount.peek(), ui$.selectedFolder.peek())) {
     await loadThreads(false)
   }
+  const accountId = rssAccountOfThread(threadId)
+  if (accountId) refreshFeedCards(accountId)
 }
 
 // Flip a thread's star and show an undo toast — used by the keyboard shortcut,
@@ -282,8 +310,11 @@ export async function bulkMarkSelectedUnread(items: BulkSelectionItem[]) {
 }
 
 export async function bulkStarSelected(items: BulkSelectionItem[], starred: boolean) {
-  const targets = uniqueThreadItems(items)
-  if (targets.length === 0) return
+  const targets = uniqueThreadItems(items).filter((item) => !isAllFeedsThreadId(item.threadId))
+  if (targets.length === 0) {
+    clearBulkSelection()
+    return
+  }
   try {
     const results = await Promise.allSettled(
       targets.map((item) => setThreadStar(item.threadId, starred, { refresh: false })),
@@ -881,4 +912,5 @@ export async function starMessage(message: Message, starred: boolean) {
     message_ids: [message.id],
     starred,
   })
+  if (rssAccountOfThread(message.thread_id)) refreshFeedCards(message.account_id)
 }

@@ -87,3 +87,54 @@ func TestAwaitCoreHoldsCallsWhileANewerStoreAwaitsTheUser(t *testing.T) {
 		t.Fatal("still waiting on the user after finishStarting")
 	}
 }
+
+func TestAwaitCoreHoldsCallsWhileAnotherAppHasTheStore(t *testing.T) {
+	s := startingSidecar()
+	s.inUse = map[string]any{"app": "Meron for GNOME"}
+	done := make(chan error, 1)
+	go func() { done <- s.awaitCore("account.list", 10*time.Millisecond) }()
+	select {
+	case err := <-done:
+		t.Fatalf("awaitCore returned while the other app had the store: %v", err)
+	case <-time.After(60 * time.Millisecond):
+	}
+	s.finishStarting(nil, 0)
+	if err := <-done; err != nil {
+		t.Fatalf("awaitCore after the store came free: %v", err)
+	}
+	if s.InUse() != nil {
+		t.Fatal("still waiting on the other app after finishStarting")
+	}
+}
+
+func TestCloseReleasesCallsHeldForAWaitingCore(t *testing.T) {
+	s := startingSidecar()
+	s.inUse = map[string]any{"app": "Meron for GNOME"}
+	done := make(chan error, 1)
+	go func() { done <- s.awaitCore("account.list", 10*time.Millisecond) }()
+	select {
+	case err := <-done:
+		t.Fatalf("awaitCore returned while the other app had the store: %v", err)
+	case <-time.After(60 * time.Millisecond):
+	}
+	s.Close()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("a call was still held after Close")
+	}
+}
+
+// The secure media dir is this app's to wipe only while its core has the
+// store, not while it waits for another Meron app.
+func TestHoldsStoreOnlyOnceTheCoreIsReady(t *testing.T) {
+	s := startingSidecar()
+	s.readLoop(nil, strings.NewReader(`{"event":"core.inUse","detail":{"app":"Meron for GNOME"}}`+"\n"), 0)
+	if s.HoldsStore() {
+		t.Fatal("holds the store while waiting for another app")
+	}
+	s.readLoop(nil, strings.NewReader(`{"event":"ready","detail":{}}`+"\n"), 0)
+	if !s.HoldsStore() {
+		t.Fatal("doesn't hold the store once ready")
+	}
+}

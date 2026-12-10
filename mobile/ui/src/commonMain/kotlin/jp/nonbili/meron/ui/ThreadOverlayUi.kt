@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import jp.nonbili.meron.shared.DraftAttachment
 import jp.nonbili.meron.shared.RemoteContentPolicy
 import jp.nonbili.meron.shared.accountSummaryIsRss
+import jp.nonbili.meron.shared.threadIdIsAllFeeds
 import jp.nonbili.meron.shared.threadIdIsRss
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -128,12 +129,25 @@ internal fun OpenThreadPager(
                                     pageThread
                                         ?.takeIf { active && spamFolderForThread(it) != null }
                                         ?.let { thread -> { markThreadAsSpam(thread, onMoved = popAppBack) } },
-                                isRssArticle = pageThread?.let { threadIdIsRss(it.id) && it.rssItemKeys().isNotEmpty() } == true,
+                                // The "All" card is no feed either: its archive would remove nothing.
+                                isRssArticle =
+                                    pageThread?.let { threadIdIsRss(it.id) && (it.rssItemKeys().isNotEmpty() || threadIdIsAllFeeds(it.id)) } == true,
+                                starrable = pageThread?.let { threadIdIsAllFeeds(it.id) } != true,
                                 // A feed's own page, not one of its entries opened on its own.
                                 onRenameFeed =
                                     pageThread
-                                        ?.takeIf { active && threadIdIsRss(it.id) && it.rssItemKeys().isEmpty() }
+                                        ?.takeIf { active && threadIdIsRss(it.id) && it.rssItemKeys().isEmpty() && !threadIdIsAllFeeds(it.id) }
                                         ?.let { feed -> { name -> renameFeed(feed, name) } },
+                                onSetFeedFolder =
+                                    pageThread
+                                        ?.takeIf { active && threadIdIsRss(it.id) && it.rssItemKeys().isEmpty() && !threadIdIsAllFeeds(it.id) }
+                                        ?.let { feed -> { folder -> setFeedFolder(feed, folder) } },
+                                feedFolders =
+                                    pageThread
+                                        ?.let { foldersByAccount[it.accountId].orEmpty() }
+                                        .orEmpty()
+                                        .filter { it.role == "folder" }
+                                        .map { it.name },
                                 onDelete = {
                                     selectedCoreThread?.let {
                                         deleteThread(it)

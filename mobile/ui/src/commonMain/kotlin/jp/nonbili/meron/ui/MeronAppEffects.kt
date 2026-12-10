@@ -341,6 +341,7 @@ internal fun AppStartupEffects(
             loadRemoteImageSenders()
             loadAlertDefaults()
             loadDetectOneTimeCodes()
+            loadQuietHours()
         }
 
         // Restore the persisted mailbox from the local store. If it was never

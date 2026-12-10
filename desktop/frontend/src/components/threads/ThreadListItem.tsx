@@ -1,5 +1,5 @@
 import type { DragEvent, MouseEvent, Ref } from 'react'
-import { Check, Lock, Star } from 'lucide-react'
+import { Check, Lock, Rss, Star } from 'lucide-react'
 import { TONE_CLASS } from '../../lib/crypto'
 import type { Account, Message } from '../../types'
 import { Avatar } from '../avatar/Avatar'
@@ -55,7 +55,8 @@ export function ThreadListItem({
   const threadTitle = thread.subject || '(no subject)'
   // RSS feed rows carry a feed_url (and, once cached, a feed_icon). For those,
   // skip the email-based gravatar/favicon resolution and use the feed's icon.
-  const isRSS = !!thread.feed_url
+  const allFeeds = !!thread.all_feeds
+  const isRSS = !!thread.feed_url || allFeeds
   const unread = thread.unread
   const hasDraft = !isRSS && (thread.has_draft || isDraftFolder(thread.folder_id, thread.account_id))
   const showAvatar = useValue(settings$.showThreadAvatars)
@@ -79,11 +80,14 @@ export function ThreadListItem({
         data-active={active || undefined}
         data-bulk-selectable={bulkSelectable || undefined}
         className={clsx(
-          // Rows are inset pills, told apart by spacing rather than divider
-          // lines. Unread is told by weight: semibold against regular, with the
+          // Rows are square and run the list's full width; the lists draw a
+          // faint divider under each (not here, so the drag preview has none).
+          // Unread is told by weight: semibold against regular, with the
           // preview regular either way. No tint. In dark mode, where weight alone
           // reads weakly, read rows also step down to the muted text colour.
-          'relative w-full rounded-lg px-2.5 py-2.5 text-primary transition-colors duration-150 flex items-center gap-2.5 cursor-pointer select-none text-left',
+          'relative w-full px-3 py-2.5 text-primary transition-colors duration-150 flex items-center gap-2.5 cursor-pointer select-none text-left',
+          // Inset, as a full-width row's own outline would be clipped by the list.
+          'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent/50',
           (bulkSelectable ? bulkSelected : active)
             ? 'bg-accent/[0.13] dark:bg-accent/20'
             : contextMenuOpen
@@ -122,6 +126,7 @@ export function ThreadListItem({
               name={thread.from_name || thread.from_addr}
               email={isRSS ? undefined : thread.from_addr}
               src={isRSS && thread.feed_icon ? `/media/${thread.feed_icon}` : undefined}
+              fallback={allFeeds ? <Rss size={18} /> : undefined}
             />
             {accountBadge && (
               <div className="absolute -bottom-1 -left-1 rounded-full ring-2 ring-chats overflow-hidden">

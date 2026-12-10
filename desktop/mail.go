@@ -152,9 +152,6 @@ func (a *App) folderDelete(payload map[string]any) (any, error) {
 	if strings.TrimSpace(req.FolderID) == "" {
 		return nil, errors.New("folder_id is required")
 	}
-	if isRSSAccountID(req.AccountID) {
-		return nil, errors.New("RSS accounts do not support folders")
-	}
 	if req.AccountID == "unified" {
 		return nil, errors.New("Pick a single account to delete a folder")
 	}
@@ -164,6 +161,11 @@ func (a *App) folderDelete(payload map[string]any) (any, error) {
 	res, err := a.sidecar.Call("folders.delete", map[string]any{"account": req.AccountID, "folder": req.FolderID})
 	if err != nil {
 		return nil, err
+	}
+	// A feed folder goes by leaving its feeds in no folder; the folders it
+	// returns are already in final bridge shape.
+	if isRSSAccountID(req.AccountID) {
+		return res, nil
 	}
 	out := map[string]any{"ok": true, "folder": req.FolderID}
 	if m, isMap := res.(map[string]any); isMap {
@@ -204,9 +206,6 @@ func (a *App) folderRename(payload map[string]any) (any, error) {
 	if strings.TrimSpace(req.Name) == "" {
 		return nil, errors.New("Folder name is required")
 	}
-	if isRSSAccountID(req.AccountID) {
-		return nil, errors.New("RSS accounts do not support folders")
-	}
 	if req.AccountID == "unified" {
 		return nil, errors.New("Pick a single account to rename a folder")
 	}
@@ -216,6 +215,11 @@ func (a *App) folderRename(payload map[string]any) (any, error) {
 	res, err := a.sidecar.Call("folders.rename", map[string]any{"account": req.AccountID, "folder": req.FolderID, "name": req.Name})
 	if err != nil {
 		return nil, err
+	}
+	// A feed folder is renamed by moving its feeds; the folders it returns are
+	// already in final bridge shape.
+	if isRSSAccountID(req.AccountID) {
+		return res, nil
 	}
 	out := map[string]any{"ok": true, "folder": req.FolderID}
 	if m, isMap := res.(map[string]any); isMap {

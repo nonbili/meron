@@ -68,7 +68,6 @@ fun MainViewController(
     incomingOAuthCallbackUrl: String? = null,
     incomingNotificationThreadTarget: NotificationThreadTarget? = null,
     incomingThreadEvents: IncomingThreadEvents? = null,
-    outlookClientId: String = "",
     outlookRedirectUri: String = "",
     googleClientId: String = "",
     googleRedirectUri: String = "",
@@ -82,7 +81,6 @@ fun MainViewController(
     val locale = IosLocaleController()
     val host =
         DefaultMobileHost(
-            outlookClientId = outlookClientId,
             outlookRedirectUri = outlookRedirectUri,
             googleClientId = googleClientId,
             googleRedirectUri = googleRedirectUri,

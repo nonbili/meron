@@ -136,9 +136,31 @@ async fn main() {
     // Tag panics consistently on stderr, which the desktop bridge copies into
     // meron.log; a panic in a worker task would otherwise be easy to miss.
     meron_core::log::install_panic_hook();
+    // Sign-in with Google and Microsoft uses Meron's own clients.
+    meron_core::engine::set_oauth_defaults(meron_core::app::oauth_clients::defaults());
     let out: Writer = Arc::new(Mutex::new(tokio::io::stdout()));
     secrets::on_keychain_wait(announce_keychain_wait);
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
+    // Before anything opens the store: another Meron app may have it open
+    // already, in which case this one says so and waits for it to close.
+    // Held until the process ends.
+    let (_store_lock, mut early) = match store_lock(&out, &mut lines).await {
+        Ok(locked) => {
+            serve_quit_requests(out.clone());
+            // Only now: an app still waiting would delete the decrypted
+            // attachments the app holding the store shows.
+            if let Err(e) = meron_core::parse::reset_secure_media() {
+                eprintln!("meron-core: can't clear decrypted attachments: {e}");
+            }
+            locked
+        }
+        Err(e) => {
+            let message = format!("store lock: {e:#}");
+            emit(&out, "core.fatal", json!({ "message": message })).await;
+            run_degraded(&out, &mut lines, &message).await;
+            return;
+        }
+    };
     let engine = loop {
         // The store and the local-folder archive, which opens only later, on
         // demand: ask about both before anything opens either.
@@ -236,9 +258,12 @@ async fn main() {
     sidecar::dispatch::sync::start(&engine, &out);
 
     loop {
-        let line = match lines.next_line().await {
-            Ok(Some(line)) => line,
-            Ok(None) | Err(_) => break, // stdin closed: bridge is gone, exit.
+        let line = match early.pop_front() {
+            Some(line) => line,
+            None => match lines.next_line().await {
+                Ok(Some(line)) => line,
+                Ok(None) | Err(_) => break, // stdin closed: bridge is gone, exit.
+            },
         };
         let line = line.trim();
         if line.is_empty() {
@@ -275,6 +300,105 @@ async fn main() {
             }
         }
     }
+}
+
+/// Lock the profile's store, waiting while another Meron app has it open. The
+/// app learns whom it waits for from `core.inUse`, and `ready` follows once
+/// the store is free. Requests that come in meanwhile are kept, in order, for
+/// the main loop; if the app goes away instead, so does this core, rather
+/// than take the store later for no one.
+async fn store_lock(
+    out: &Writer,
+    lines: &mut StdinLines,
+) -> anyhow::Result<(store::StoreLock, std::collections::VecDeque<String>)> {
+    let mut early = std::collections::VecDeque::new();
+    let in_use = match store::lock_store()? {
+        store::LockAttempt::Locked(lock) => return Ok((lock, early)),
+        store::LockAttempt::InUse(in_use) => in_use,
+    };
+    emit(out, "core.inUse", json!({ "app": in_use.by() })).await;
+    let mut waiting = tokio::task::spawn_blocking(move || in_use.wait());
+    loop {
+        tokio::select! {
+            locked = &mut waiting => return Ok((locked??, early)),
+            line = lines.next_line() => match line {
+                // The one request answered right away: asking the other app
+                // to quit, which is what ends the wait.
+                Ok(Some(line)) => match serde_json::from_str::<Request>(&line) {
+                    Ok(req) if req.method == "store.askOtherToQuit" => {
+                        let out = out.clone();
+                        tokio::spawn(async move {
+                            match ask_other_to_quit().await {
+                                Ok(()) => respond(&out, req.id, json!({ "ok": true })).await,
+                                Err(e) => respond_error(&out, req.id, &format!("{e:#}")).await,
+                            }
+                        });
+                    }
+                    _ => early.push_back(line),
+                },
+                // The blocked wait can't be called off, so leave outright.
+                Ok(None) | Err(_) => std::process::exit(0),
+            },
+        }
+    }
+}
+
+/// Listen for another Meron app asking this one to quit, on a socket beside
+/// the store that only this user can reach. The app decides what to do with
+/// `app.quitRequested`.
+#[cfg(unix)]
+fn serve_quit_requests(out: Writer) {
+    let path = store::quit_socket_path();
+    // This core holds the store, so a socket left there is from an app that
+    // has ended.
+    let _ = std::fs::remove_file(&path);
+    let listener = match tokio::net::UnixListener::bind(&path) {
+        Ok(listener) => listener,
+        Err(e) => {
+            eprintln!("meron-core: can't listen at {}: {e}", path.display());
+            return;
+        }
+    };
+    use std::os::unix::fs::PermissionsExt;
+    let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            let out = out.clone();
+            tokio::spawn(async move {
+                let (read, mut write) = stream.into_split();
+                if let Ok(Some(line)) = BufReader::new(read).lines().next_line().await
+                    && line.trim() == "quit"
+                {
+                    emit(&out, "app.quitRequested", json!({})).await;
+                    let _ = write.write_all(b"ok\n").await;
+                }
+            });
+        }
+    });
+}
+
+#[cfg(not(unix))]
+fn serve_quit_requests(_out: Writer) {}
+
+/// Ask the app holding the store to quit. It answers once it has been told.
+#[cfg(unix)]
+async fn ask_other_to_quit() -> anyhow::Result<()> {
+    let stream = tokio::net::UnixStream::connect(store::quit_socket_path())
+        .await
+        .map_err(|_| anyhow::anyhow!("The other app can't be asked to quit"))?;
+    let (read, mut write) = stream.into_split();
+    write.write_all(b"quit\n").await?;
+    let reply = BufReader::new(read).lines().next_line().await?;
+    anyhow::ensure!(
+        reply.as_deref() == Some("ok"),
+        "The other app didn't answer"
+    );
+    Ok(())
+}
+
+#[cfg(not(unix))]
+async fn ask_other_to_quit() -> anyhow::Result<()> {
+    anyhow::bail!("The other app can't be asked to quit")
 }
 
 /// Serve stdin without an engine: answer `ping` (so the bridge can still tell a

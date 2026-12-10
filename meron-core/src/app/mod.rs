@@ -3,6 +3,8 @@
 //! and reach the apps through the `app.constants` command, so no app keeps a
 //! copy of its own.
 
+pub mod oauth_clients;
+
 use serde_json::Value;
 use std::sync::OnceLock;
 

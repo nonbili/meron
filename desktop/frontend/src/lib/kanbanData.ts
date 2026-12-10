@@ -2,6 +2,7 @@ import { useRef } from 'react'
 import { useValue } from '@legendapp/state/react'
 import { invoke } from './bridge'
 import { folderLeafName } from './folderTree'
+import { labelThreads, newestThreadFirst } from './threadActions'
 import { accounts$, isLocalAccountId, unifiedAccounts } from '../states/accounts'
 import {
   getAllKanbanColumns,
@@ -315,9 +316,11 @@ export function subscribeKanbanMailReloads(eventsOn: EventsOn): () => void {
     for (const column of getKanbanColumns(kanban$.activeBoardId.peek())) {
       const key = kanbanColumnKey(column)
       const columnQuery = query && (scope === 'all' || scope === key) ? query : ''
-      const matches = accountWide
-        ? kanbanColumnCoversAccount(column, account)
-        : kanbanColumnMatchesMailEvent(column, account, detail?.folder, folders)
+      // A feed account syncs as one "inbox", but its folders list feeds too.
+      const matches =
+        accountWide || account.startsWith('rss-')
+          ? kanbanColumnCoversAccount(column, account)
+          : kanbanColumnMatchesMailEvent(column, account, detail?.folder, folders)
       if (matches) {
         pending.set(key, { column, query: columnQuery })
       }
@@ -349,8 +352,8 @@ export function columnSearchActive(key: string, searchQuery: string, searchScope
 export function columnSearchHighlightClass(active: boolean, overWallpaper = false): string {
   if (active) return 'border-accent/70 ring-2 ring-accent/20 bg-chats dark:bg-black/35'
   return overWallpaper
-    ? 'border-border bg-raised/95 backdrop-blur-sm dark:bg-black/45'
-    : 'border-border bg-raised dark:bg-black/20'
+    ? 'border-border bg-chats/95 backdrop-blur-sm dark:bg-black/45'
+    : 'border-border bg-chats dark:bg-black/20'
 }
 
 // A column a drag can't land in is drawn as refused rather than inviting, so the
@@ -661,7 +664,7 @@ async function fetchColumnThreads(
       before_cursor: before?.single,
     })
     return {
-      threads: result.threads || [],
+      threads: labelThreads(result.threads),
       folderUnread: result.folder_unread,
       folderUnreadByAccount: result.folder_unreads,
       folderSynced: undefined,
@@ -687,7 +690,7 @@ async function fetchColumnThreads(
     before_cursor: before?.single,
   })
   return {
-    threads: result.threads || [],
+    threads: labelThreads(result.threads),
     folderUnread: result.folder_unread,
     folderUnreadByAccount:
       typeof result.folder_unread === 'number' ? { [column.accountId]: result.folder_unread } : undefined,
@@ -718,7 +721,7 @@ function keepReadThreads(column: KanbanColumn, key: string, fetched: Message[]):
       (!tag || thread.tags?.includes(tag)),
   )
   if (kept.length === 0) return fetched
-  return [...fetched, ...kept].sort((a, b) => b.date - a.date)
+  return [...fetched, ...kept].sort(newestThreadFirst)
 }
 
 function oldestThreadDate(threads: Message[]): number | undefined {

@@ -1002,6 +1002,8 @@ export function ContactsView() {
                   <ThreadListItem
                     key={thread.thread_id}
                     thread={thread}
+                    // Full width across the panel's padding, as in the thread list.
+                    className="-mx-2 border-b border-border/40"
                     badgeAccount={accounts.find((account) => account.id === thread.account_id)}
                     // History spans folders, so each row names where it lives.
                     folderLabel={folderLabel(

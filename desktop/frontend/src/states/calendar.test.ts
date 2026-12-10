@@ -12,6 +12,7 @@ import {
   selectDay,
   shiftMonth,
   toggleCalendarPanel,
+  toggleCalendarShown,
   defaultEventCalendar,
   visibleItems,
   LOCAL_CALENDAR,
@@ -137,6 +138,25 @@ describe('the agenda day', () => {
     shiftMonth(1)
     expect(calendar$.day.get()).toBe(new Date(2026, 1, 1).getTime())
   })
+})
+
+it('reloads the feed with the new calendar selection', () => {
+  const previous = calendar$.hiddenCalendars.peek()
+  calendar$.hiddenCalendars.set([])
+  openCalendarPanel()
+  const requested = () => calls.filter((call) => call.command === 'calendar.events').at(-1)?.payload.hidden_calendars
+  try {
+    expect(requested()).toEqual([])
+    toggleCalendarShown(LOCAL_CALENDAR)
+    expect(requested()).toEqual([''])
+    toggleCalendarShown('work')
+    expect(requested()).toEqual(['', 'work'])
+    toggleCalendarShown(LOCAL_CALENDAR)
+    expect(requested()).toEqual(['work'])
+  } finally {
+    calendar$.hiddenCalendars.set(previous)
+    closeCalendarPanel()
+  }
 })
 
 describe('restoreCalendarSession', () => {

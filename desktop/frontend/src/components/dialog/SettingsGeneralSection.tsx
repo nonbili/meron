@@ -15,6 +15,9 @@ import {
   Contrast,
   AppWindow,
   Rows3,
+  BellOff,
+  Plus,
+  Trash2,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useValue } from '@legendapp/state/react'
@@ -31,7 +34,7 @@ import {
   setCalendarSideNavVisible,
 } from '../../states/settings'
 import { update$ } from '../../states/update'
-import { NumberRow, SettingRow, SettingsGroup, ToggleRow, SelectRow } from './AccountSettingsRows'
+import { NumberRow, SettingRow, SettingsGroup, Switch, ToggleRow, SelectRow } from './AccountSettingsRows'
 import { supportedI18nLanguages, languageNativeNames, type SupportedI18nLanguage } from '../../lib/i18n'
 import { ThemeSettingsSection } from './ThemeSettingsSection'
 import { FontSettingsSection } from './FontSettingsSection'
@@ -45,6 +48,8 @@ import { setIntegratedTitlebar, windowChrome$ } from '../../lib/windowChrome'
 import { SettingsBackupRow, SettingsStorageRows, SettingsLogsRow } from './SettingsMaintenanceRows'
 import { isServedToWebBrowser } from '../../lib/servedToWebBrowser'
 import { browserNotificationsSupported, subscribeWebNotifications } from '../../lib/webNotifications'
+import { isQuietHoursTime, NEW_QUIET_RANGE, type QuietRange } from '../../lib/quietHours'
+import { TimeInput } from '../field/TimeInput'
 
 export function SettingsGeneralSection() {
   const { t } = useTranslation()
@@ -103,8 +108,12 @@ export function SettingsGeneralSection() {
         <AppIconRows />
         <TrayIconRow />
         <TaskbarUnreadBadgeRow />
+      </SettingsGroup>
+
+      <SettingsGroup title={t('settings.sections.notifications')}>
         <MacNotificationsRow />
         <BrowserNotificationsRow />
+        <QuietHoursRows />
       </SettingsGroup>
 
       <SettingsGroup title={t('settings.sections.typography')}>
@@ -260,6 +269,103 @@ function TaskbarUnreadBadgeRow() {
       hint={t('settings.appearance.showTaskbarUnreadBadgeHint')}
       checked={showTaskbarUnreadBadge}
       onChange={() => settings$.showTaskbarUnreadBadge.set(!showTaskbarUnreadBadge)}
+    />
+  )
+}
+
+// Daily ranges in which new mail raises no notification, each switched on or
+// off on its own. The core reads the setting and marks arrivals inside an
+// enabled range quiet. This device only, so not offered in the web version:
+// there the server, in its own time zone, would decide for every browser.
+function QuietHoursRows() {
+  const { t } = useTranslation()
+  const ranges = useValue(settings$.quietHours)
+  const [web, setWeb] = useState<boolean | null>(null)
+  useEffect(() => {
+    let live = true
+    void isServedToWebBrowser().then((value) => live && setWeb(value))
+    return () => {
+      live = false
+    }
+  }, [])
+  const update = (next: QuietRange[]) => settings$.quietHours.set(next)
+  const patch = (index: number, change: Partial<QuietRange>) =>
+    update(settings$.quietHours.peek().map((range, i) => (i === index ? { ...range, ...change } : range)))
+  if (web !== false) return null
+  return (
+    <>
+      <SettingRow
+        icon={<BellOff size={15} />}
+        title={t('settings.quietHours.title')}
+        hint={t('settings.quietHours.hint')}
+        control={
+          <button
+            type="button"
+            onClick={() => update([...ranges, NEW_QUIET_RANGE])}
+            className="flex items-center gap-1 text-xs font-semibold text-accent hover:underline cursor-pointer"
+          >
+            <Plus size={12} /> {t('settings.quietHours.add')}
+          </button>
+        }
+      />
+      {ranges.map((range, index) => (
+        <div key={index} className="flex items-center gap-2 px-3.5 py-2">
+          <Switch
+            checked={range.enabled}
+            onChange={() => patch(index, { enabled: !range.enabled })}
+            label={t('settings.quietHours.title')}
+          />
+          <div className={`flex flex-1 items-center justify-end gap-2 ${range.enabled ? '' : 'opacity-50'}`}>
+            <QuietHoursTimeInput
+              label={t('settings.quietHours.from')}
+              value={range.start}
+              onChange={(start) => patch(index, { start })}
+            />
+            <span className="text-xs text-secondary">–</span>
+            <QuietHoursTimeInput
+              label={t('settings.quietHours.until')}
+              value={range.end}
+              onChange={(end) => patch(index, { end })}
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => update(settings$.quietHours.peek().filter((_, i) => i !== index))}
+            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full hover:bg-active text-secondary transition-colors cursor-pointer"
+            aria-label={t('settings.quietHours.remove')}
+            title={t('settings.quietHours.remove')}
+          >
+            <Trash2 size={13} />
+          </button>
+        </div>
+      ))}
+    </>
+  )
+}
+
+function QuietHoursTimeInput({
+  label,
+  value,
+  onChange,
+}: {
+  label: string
+  value: string
+  onChange: (value: string) => void
+}) {
+  // Held while typing: the input reports '' until a time is complete.
+  const [draft, setDraft] = useState(value)
+  useEffect(() => setDraft(value), [value])
+  return (
+    <TimeInput
+      aria-label={label}
+      title={label}
+      value={draft}
+      onChange={(next) => {
+        setDraft(next)
+        if (isQuietHoursTime(next) && next !== value) onChange(next)
+      }}
+      onBlur={() => setDraft(value)}
+      className="w-28 font-semibold"
     />
   )
 }

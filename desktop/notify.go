@@ -213,6 +213,12 @@ func (a *App) handleSidecarEvent(name string, detail any) {
 	case "core.fatal":
 		a.recordCoreError(detail)
 		return
+	// Another Meron app is waiting for the accounts and the user asked there
+	// for this one to quit: quit for real, as the tray's Quit does.
+	case "app.quitRequested":
+		a.logf("another Meron app asked this one to quit")
+		a.quit()
+		return
 	case "mail.syncError", "error":
 		a.logSidecarError(name, detail)
 		return
@@ -371,8 +377,15 @@ func (a *App) notifyNewMail(detail any) {
 	var storeMessages []storeMessage
 	if m, ok := detail.(map[string]any); ok {
 		// Muted accounts still sync (the UI refreshes), they just don't raise an
-		// OS notification. The sidecar resolves the mute pref onto each event.
+		// OS notification. The sidecar resolves the mute pref onto each event,
+		// and likewise whether it arrived inside the user's quiet hours. Those
+		// belong to one device, so the web version, which hides the setting and
+		// would apply it on the server's clock to every browser, ignores them
+		// (a restored desktop backup can still carry a schedule).
 		if muted, _ := m["muted"].(bool); muted {
+			return
+		}
+		if quiet, _ := m["quiet"].(bool); quiet && !serverMode {
 			return
 		}
 		if c, ok := m["count"].(float64); ok && c > 0 {

@@ -119,7 +119,7 @@ fn mobile_protocol_exports_and_imports_opml() {
     );
     assert_eq!(exported["id"], 91);
     let opml = exported["result"]["opml"].as_str().unwrap();
-    assert!(opml.contains("<opml version=\"2.0\">"));
+    assert!(opml.contains("<opml version=\"2.0\" "));
     assert!(opml.contains("Feed A"));
 
     let request = serde_json::json!({

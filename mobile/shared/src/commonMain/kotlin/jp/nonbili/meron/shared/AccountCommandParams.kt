@@ -185,14 +185,30 @@ data class RenameRssFeedParams(
         )
 }
 
+/** [folder] empty files the feed in no folder. */
+data class SetRssFeedFolderParams(
+    val threadId: String,
+    val folder: String,
+) {
+    fun toJson(): String =
+        jsonObject(
+            "thread_id" to threadId.jsonString(),
+            "folder" to folder.jsonString(),
+        )
+}
+
+/** [folder] files the feed there in the same write (blank: in none); null
+ *  keeps it in its folder within the account, and in none in another. */
 data class MoveRssFeedParams(
     val threadId: String,
     val targetAccountId: String,
+    val folder: String? = null,
 ) {
     fun toJson(): String =
         jsonObject(
             "thread_id" to threadId.jsonString(),
             "target_account" to targetAccountId.jsonString(),
+            "folder" to folder?.jsonString(),
         )
 }
 

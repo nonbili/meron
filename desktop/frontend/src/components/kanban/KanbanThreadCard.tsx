@@ -62,6 +62,9 @@ export const KanbanThreadCard = memo(function KanbanThreadCard({
   const folders = useValue(mail$.folders)
   const foldersByAccount = useFoldersByAccount()
   const moving = useValue(() => kanban$.movingThread.get() === thread.thread_id)
+  // Carried along with the dragged card, as part of its column's selection.
+  const carryingHere = useValue(() => kanban$.carrying.get() === ownerKey)
+  const carried = bulkSelected && carryingHere
   const selectedItemRef = useRef<HTMLDivElement | null>(null)
   const starredColumn = isUnifiedStarredColumn(column)
   const starredFeed = starredColumn && isRssAccount(account, thread.account_id)
@@ -81,7 +84,9 @@ export const KanbanThreadCard = memo(function KanbanThreadCard({
     id: draggableId,
     // A unified column's cards are draggable too: the card carries the thread's
     // real account/folder, which the drop resolves as the move's origin.
-    data: { type: 'thread', threadId: thread.thread_id, source: column },
+    data: { type: 'thread', threadId: thread.thread_id, source: column, selected: bulkSelected },
+    // An RSS account's "All" card is no feed to move.
+    disabled: !!thread.all_feeds,
   })
   // The card selected from the keyboard (Esc, then the arrow keys) reads as
   // selected while nothing is on screen in the pane.
@@ -146,7 +151,7 @@ export const KanbanThreadCard = memo(function KanbanThreadCard({
 
   const style = {
     transform: transform && !isDragging ? CSS.Translate.toString(transform) : undefined,
-    opacity: isDragging ? 0.18 : moving ? 0.55 : undefined,
+    opacity: isDragging || carried ? 0.18 : moving ? 0.55 : undefined,
     zIndex: isDragging ? 20 : undefined,
   }
 
@@ -173,14 +178,15 @@ export const KanbanThreadCard = memo(function KanbanThreadCard({
         rootRef={active ? selectedItemRef : undefined}
         badgeAccount={column.accountId === 'unified' ? account : undefined}
         folderLabel={sourceFolderLabel}
-        // The margin reaches past the column's own padding and border to the
-        // board's gutter, so scrolling to a card shows its whole column.
+        // Rows run the column's full width, split by faint dividers. The margin
+        // reaches past the column's border to the board's gutter, so scrolling
+        // to a card shows its whole column.
         // Off-screen cards skip style and layout: every layout read (opening a
         // conversation, positioning a menu) otherwise lays out the whole board,
         // ~170ms at 300 cards in WebKitGTK. Containment clips nothing extra, as
-        // the card already hides its overflow; `auto` keeps a card's real height
-        // once it has rendered.
-        className="scroll-mx-[13px] rounded-lg border border-border bg-chats shadow-sm overflow-hidden [content-visibility:auto] [contain-intrinsic-size:auto_68px]"
+        // the row paints nothing outside its box; `auto` keeps a card's real
+        // height once it has rendered.
+        className="scroll-mx-[9px] border-b border-border/40 [content-visibility:auto] [contain-intrinsic-size:auto_67px]"
         bulkSelectable={bulkSelectable}
         bulkSelected={bulkSelected}
         onSelect={(event) => {
@@ -244,11 +250,14 @@ export function KanbanDragPreview({
   thread,
   column,
   copy = false,
+  count = 1,
 }: {
   thread: Message
   column: KanbanColumn
   /** The drag copies rather than moves (the copy modifier is held). */
   copy?: boolean
+  /** How many cards are carried; more than one reads as a stack. */
+  count?: number
 }) {
   const accounts = useValue(accounts$)
 
@@ -256,6 +265,9 @@ export function KanbanDragPreview({
     <div
       className={`relative w-[310px] max-w-[calc(100vw-32px)] opacity-95 shadow-2xl ${copy ? 'cursor-copy' : 'cursor-grabbing'}`}
     >
+      {count > 1 && (
+        <div className="absolute inset-0 translate-x-1.5 translate-y-1.5 rounded-lg border border-border bg-chats shadow-lg" />
+      )}
       {copy && (
         <span
           data-testid="kanban-drag-copy"
@@ -264,12 +276,20 @@ export function KanbanDragPreview({
           <Plus size={13} strokeWidth={2.5} />
         </span>
       )}
+      {count > 1 && (
+        <span
+          data-testid="kanban-drag-count"
+          className={`absolute -top-2 z-10 flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1.5 text-[11px] font-semibold text-white shadow-md ${copy ? 'right-5' : '-right-2'}`}
+        >
+          {count}
+        </span>
+      )}
       <ThreadListItem
         thread={thread}
         badgeAccount={
           column.accountId === 'unified' ? accounts.find((item) => item.id === thread.account_id) : undefined
         }
-        className="rounded-lg border border-border bg-chats shadow-lg overflow-hidden"
+        className="relative rounded-lg border border-border bg-chats shadow-lg overflow-hidden"
         onSelect={() => undefined}
       />
     </div>

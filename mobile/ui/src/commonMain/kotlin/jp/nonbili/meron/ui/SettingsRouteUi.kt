@@ -288,6 +288,8 @@ internal fun SettingsRouteContent(
                 notificationActions = next
                 prefs.putStringSet(NOTIFICATION_ACTIONS_PREF, next)
             },
+            quietHours = quietHours.takeIf { quietHoursLoaded },
+            onSaveQuietHours = ::saveQuietHours,
             backgroundSyncEnabled = backgroundSyncEnabled,
             onToggleBackgroundSync = {
                 val next = !backgroundSyncEnabled

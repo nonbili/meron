@@ -6,9 +6,16 @@ import { t } from '../../lib/i18n'
 import { mailTransferError } from '../../lib/mailTransferErrors'
 import { moveFeed } from '../../states/feeds'
 import { setThreadTags } from '../../states/mailTags'
-import { showToast } from '../../states/ui'
+import { deselectBulkThreads, selectedBulkItems, showToast } from '../../states/ui'
 import { rememberThreadTransfer } from '../../states/recentThreadTransfers'
-import { kanbanColumnKey, kanban$, reorderKanbanColumn, type KanbanColumn } from '../../states/kanban'
+import {
+  getKanbanColumns,
+  kanbanBoardColumnKey,
+  kanbanColumnKey,
+  kanban$,
+  reorderKanbanColumn,
+  type KanbanColumn,
+} from '../../states/kanban'
 import type { Account, Message } from '../../types'
 import {
   KANBAN_MOVE_MESSAGES,
@@ -22,6 +29,8 @@ import {
 } from '../../lib/kanbanData'
 import { accountFolderForRole, unifiedFolderRole } from '../../lib/unifiedFolders'
 import { isMac } from '../../lib/shortcuts'
+import { filterThreads, isAllFeedsThreadId } from '../../lib/threadActions'
+import { mail$ } from '../../states/mailState'
 
 /** The modifier that turns a card drag into a copy: Option on macOS, where
  *  Ctrl+click is a right-click, and Ctrl elsewhere — each platform's own
@@ -159,13 +168,28 @@ export function useKanbanBoardSync(boardId: string, visibleColumns: KanbanColumn
   }, [])
 }
 
+// What one card's drop did; see transferThread.
+type KanbanTransfer =
+  | { kind: 'noop' }
+  | { kind: 'blocked'; reasonKey: string }
+  | { kind: 'moved' | 'copied' | 'tagged'; reload: KanbanColumn[] }
+  | { kind: 'failed'; error: unknown; messageKey: string; reload: KanbanColumn[] }
+
 // Thread/column drag-and-drop: the optimistic cross-column move plus the dnd-kit
 // drag start/end handlers and the drag-overlay preview state.
 export function useKanbanDnd(boardId: string, accounts: Account[]) {
   const [dragPreview, setDragPreview] = useState<{
     thread: Message
     column: KanbanColumn
+    /** Every card carried, the dragged one first: its column's selection when
+     *  the card is part of it, otherwise the card alone. */
+    threads: Message[]
   } | null>(null)
+  // The carried cards, for the drop.
+  const carriedRef = useRef<Message[]>([])
+  // Threads a drop is still working through: a batch takes a while, and its
+  // cards stay on the board meanwhile, so a second drop could copy them twice.
+  const inFlightRef = useRef(new Set<string>())
   // Whether the copy modifier is held, followed for the length of a card drag
   // so pressing or releasing it mid-drag switches between move and copy.
   const [copyDrag, setCopyDrag] = useState(false)
@@ -196,45 +220,57 @@ export function useKanbanDnd(boardId: string, accounts: Account[]) {
     }
   }, [dragging])
 
-  async function moveThread(threadId: string, source: KanbanColumn, target: KanbanColumn, copy = false) {
-    const queryForColumn = (column: KanbanColumn) => {
-      const query = kanban$.searchQuery.peek().trim()
-      const scope = kanban$.searchScope.peek()
-      const key = kanbanColumnKey(column)
-      return query && (scope === 'all' || scope === key) ? query : ''
-    }
+  const queryForColumn = (column: KanbanColumn) => {
+    const query = kanban$.searchQuery.peek().trim()
+    const scope = kanban$.searchScope.peek()
+    const key = kanbanColumnKey(column)
+    return query && (scope === 'all' || scope === key) ? query : ''
+  }
+  const reloadColumns = (columns: KanbanColumn[]) => {
+    const unique = new Map(columns.map((column) => [kanbanColumnKey(column), column]))
+    return Promise.all([...unique.values()].map((column) => loadKanbanColumn(column, false, queryForColumn(column))))
+  }
+
+  // One card's move, copy or tag, with its optimistic update and the rollback
+  // of a failure, but no toast and no reload: the caller says what happened
+  // once, for one card or for several, and reloads the columns it touched.
+  // A batch hands in the card as it was when picked up: the column can reload
+  // under a batch (a search or filter change) and drop it, and the card is what
+  // says where the thread really lives.
+  async function transferThread(
+    threadId: string,
+    source: KanbanColumn,
+    target: KanbanColumn,
+    copy: boolean,
+    card?: Message,
+  ): Promise<KanbanTransfer> {
+    // Carried along with a selection, an RSS account's "All" card stays put:
+    // it is no feed to move.
+    if (isAllFeedsThreadId(threadId)) return { kind: 'noop' }
     const sourceKey = kanbanColumnKey(source)
     const targetKey = kanbanColumnKey(target)
     const sourceBefore = kanban$.threads[sourceKey].peek() ?? []
     const targetBefore = kanban$.threads[targetKey].peek() ?? []
-    const movedThread = sourceBefore.find((thread) => thread.thread_id === threadId)
+    const movedThread = card ?? sourceBefore.find((thread) => thread.thread_id === threadId)
     const resolution = resolveKanbanMove(source, target, movedThread, accounts, copy)
-    if (resolution.kind === 'noop') return
-    if (resolution.kind === 'blocked') {
-      showToast(t(resolution.reasonKey), 'error')
-      return
-    }
+    if (resolution.kind === 'noop') return { kind: 'noop' }
+    if (resolution.kind === 'blocked') return { kind: 'blocked', reasonKey: resolution.reasonKey }
     if (resolution.kind === 'tag') {
       const { add, remove } = resolution
       kanban$.movingThread.set(threadId)
       try {
         await setThreadTags(threadId, add ? [add] : [], remove ? [remove] : [])
+        return { kind: 'tagged', reload: [source, target] }
       } catch (error) {
-        showToast(mailTransferError(error, t(KANBAN_MOVE_MESSAGES.failed)), 'error')
+        return { kind: 'failed', error, messageKey: KANBAN_MOVE_MESSAGES.failed, reload: [source, target] }
       } finally {
         kanban$.movingThread.set('')
       }
-      await Promise.all([source, target].map((column) => loadKanbanColumn(column, false, queryForColumn(column))))
-      return
     }
     const origin = resolution.origin
     // The account's own column may also be on the board; it shows the same
     // mailbox the thread just left, so it needs the reload too.
-    const originKey = kanbanColumnKey(origin)
-    const reloadColumns =
-      originKey === sourceKey || originKey === targetKey ? [source, target] : [source, target, origin]
-    const reloadAll = () =>
-      Promise.all(reloadColumns.map((column) => loadKanbanColumn(column, false, queryForColumn(column))))
+    const reloadAll = [source, target, origin]
     if (resolution.kind === 'copy') {
       // Nothing optimistic: the copy is a new thread the target column only
       // learns the id of from its reload, and the source keeps its card.
@@ -254,57 +290,61 @@ export function useKanbanDnd(boardId: string, accounts: Account[]) {
           targetAccountId: target.accountId,
           targetFolderId: target.folderId,
         })
-        showToast(t('mail.toast.threadCopied'))
+        return { kind: 'copied', reload: [target] }
       } catch (error) {
-        showToast(mailTransferError(error, t('mail.toast.copyFailed')), 'error')
+        return { kind: 'failed', error, messageKey: 'mail.toast.copyFailed', reload: [target] }
       } finally {
         kanban$.movingThread.set('')
       }
-      await loadKanbanColumn(target, false, queryForColumn(target))
-      return
+    }
+    const showMoved = () => {
+      if (!movedThread) return
+      kanban$.threads[sourceKey].set(
+        (kanban$.threads[sourceKey].peek() ?? []).filter((thread) => thread.thread_id !== threadId),
+      )
+      kanban$.threads[targetKey].set([
+        {
+          ...movedThread,
+          account_id: target.accountId,
+          folder_id: target.folderId,
+        },
+        ...(kanban$.threads[targetKey].peek() ?? []).filter((thread) => thread.thread_id !== threadId),
+      ])
+    }
+    const rollback = () => {
+      kanban$.threads[sourceKey].set(sourceBefore)
+      kanban$.threads[targetKey].set(targetBefore)
     }
     // Feed↔mail mismatches were already refused above, so both flags agreeing is
     // the only way either is true here.
     if (isRSSAccount(origin.accountId, accounts) && isRSSAccount(target.accountId, accounts)) {
       kanban$.movingThread.set(threadId)
       try {
-        if (movedThread) {
-          kanban$.threads[sourceKey].set(sourceBefore.filter((thread) => thread.thread_id !== threadId))
-          kanban$.threads[targetKey].set([
-            {
-              ...movedThread,
-              account_id: target.accountId,
-              folder_id: target.folderId,
-            },
-            ...targetBefore.filter((thread) => thread.thread_id !== threadId),
-          ])
-        }
-        await moveFeed(threadId, target.accountId)
-        await reloadAll()
-      } catch {
-        kanban$.threads[sourceKey].set(sourceBefore)
-        kanban$.threads[targetKey].set(targetBefore)
+        showMoved()
+        // The drop files the feed in the column's folder (the Inbox column's,
+        // none), in its own account or the one it moves to, in one write.
+        const folder = target.folderId.toLowerCase() === 'inbox' ? '' : target.folderId
+        await moveFeed(threadId, target.accountId, { quiet: true, folder })
+        // Each account's Inbox lists its filed feeds too, and an All card
+        // counts them: every column of both accounts is read again.
+        const accountColumns = getKanbanColumns(kanban$.activeBoardId.peek()).filter(
+          (column) => column.accountId === origin.accountId || column.accountId === target.accountId,
+        )
+        return { kind: 'moved', reload: [...reloadAll, ...accountColumns] }
+      } catch (error) {
+        rollback()
+        // Reloaded: a starred column shows a feed as one card per item.
+        return { kind: 'failed', error, messageKey: 'feeds.toast.failedToMove', reload: [source, target] }
       } finally {
         kanban$.movingThread.set('')
       }
-      return
     }
 
     kanban$.movingThread.set(threadId)
     try {
       // First, while the thread id still names it: the move gives it a new one.
       if (resolution.removeTag) await setThreadTags(threadId, [], [resolution.removeTag])
-      if (movedThread) {
-        kanban$.threads[sourceKey].set(sourceBefore.filter((thread) => thread.thread_id !== threadId))
-        kanban$.threads[targetKey].set([
-          {
-            ...movedThread,
-            account_id: target.accountId,
-            folder_id: target.folderId,
-          },
-          ...targetBefore.filter((thread) => thread.thread_id !== threadId),
-        ])
-      }
+      showMoved()
       const result = await invoke<{ moved?: number }>('mail.move', {
         thread_id: threadId,
         target_account_id: target.accountId,
@@ -319,18 +359,138 @@ export function useKanbanDnd(boardId: string, accounts: Account[]) {
         targetAccountId: target.accountId,
         targetFolderId: target.folderId,
       })
-      showToast(t(KANBAN_MOVE_MESSAGES.moved))
-      await reloadAll()
+      return { kind: 'moved', reload: reloadAll }
     } catch (error) {
       // A drop that failed changes nothing, tag included.
       if (resolution.removeTag) await setThreadTags(threadId, [resolution.removeTag], []).catch(() => undefined)
-      kanban$.threads[sourceKey].set(sourceBefore)
-      kanban$.threads[targetKey].set(targetBefore)
-      showToast(mailTransferError(error, t(KANBAN_MOVE_MESSAGES.failed)), 'error')
-      await reloadAll()
+      rollback()
+      return { kind: 'failed', error, messageKey: KANBAN_MOVE_MESSAGES.failed, reload: reloadAll }
     } finally {
       kanban$.movingThread.set('')
     }
+  }
+
+  async function moveThread(threadId: string, source: KanbanColumn, target: KanbanColumn, copy = false) {
+    const outcome = await transferThread(threadId, source, target, copy)
+    if (outcome.kind === 'noop') return
+    if (outcome.kind === 'blocked') {
+      showToast(t(outcome.reasonKey), 'error')
+      return
+    }
+    if (outcome.kind === 'failed') {
+      showToast(mailTransferError(outcome.error, t(outcome.messageKey)), 'error')
+    } else if (outcome.kind === 'copied') {
+      showToast(t('mail.toast.threadCopied'))
+    } else if (outcome.kind === 'moved') {
+      showToast(t(isRSSAccount(target.accountId, accounts) ? 'feeds.toast.feedMoved' : KANBAN_MOVE_MESSAGES.moved))
+    }
+    await reloadColumns(outcome.reload)
+  }
+
+  // Several cards of one column dropped at once, one at a time as the bulk
+  // bar's move does. Each card resolves on its own, so a drop that suits only
+  // some of them moves those and reports the rest; the first failure stops it.
+  async function moveThreads(cards: Message[], source: KanbanColumn, target: KanbanColumn, copy = false) {
+    const inFlight = inFlightRef.current
+    const unique = [...new Map(cards.map((card) => [card.thread_id, card])).values()].filter(
+      (card) => !inFlight.has(card.thread_id),
+    )
+    unique.forEach((card) => inFlight.add(card.thread_id))
+    try {
+      if (unique.length === 1) await moveThread(unique[0].thread_id, source, target, copy)
+      else if (unique.length > 1) await transferThreads(unique, source, target, copy)
+    } finally {
+      unique.forEach((card) => inFlight.delete(card.thread_id))
+    }
+  }
+
+  async function transferThreads(unique: Message[], source: KanbanColumn, target: KanbanColumn, copy: boolean) {
+    const sourceKey = kanbanColumnKey(source)
+    const targetKey = kanbanColumnKey(target)
+    const kinds = new Map(
+      unique.map((card) => [card.thread_id, resolveKanbanMove(source, target, card, accounts, copy).kind]),
+    )
+    const acting = new Set(
+      unique.map((card) => card.thread_id).filter((id) => kinds.get(id) !== 'noop' && kinds.get(id) !== 'blocked'),
+    )
+    // Every card the drop moves goes over at once, rather than each as its turn
+    // in the batch comes; transferThread's own optimistic step then finds it
+    // already there.
+    const leaving = unique.filter((card) => kinds.get(card.thread_id) === 'move')
+    const leavingIds = new Set(leaving.map((card) => card.thread_id))
+    if (leaving.length) {
+      const notLeaving = (thread: Message) => !leavingIds.has(thread.thread_id)
+      kanban$.threads[sourceKey].set((kanban$.threads[sourceKey].peek() ?? []).filter(notLeaving))
+      kanban$.threads[targetKey].set([
+        ...leaving.map((card) => ({ ...card, account_id: target.accountId, folder_id: target.folderId })),
+        ...(kanban$.threads[targetKey].peek() ?? []).filter(notLeaving),
+      ])
+    }
+    // The cards the drop acts on leave the selection now, so the column is out
+    // of selection mode as they go; cards turned away stay selected. A failure
+    // brings its cards back unselected, as the bulk bar's move does.
+    const groupKey = `kanban:${kanbanBoardColumnKey(boardId, source)}`
+    const taken = selectedBulkItems().filter((item) => item.groupKey === groupKey && acting.has(item.threadId))
+    if (taken.length) deselectBulkThreads(taken)
+
+    const reload: KanbanColumn[] = []
+    const done: string[] = []
+    const blocked: string[] = []
+    let copied = 0
+    let tagged = 0
+    let failure: Extract<KanbanTransfer, { kind: 'failed' }> | undefined
+    for (const card of unique) {
+      const id = card.thread_id
+      const outcome = await transferThread(id, source, target, copy, card)
+      if (outcome.kind === 'noop') continue
+      if (outcome.kind === 'blocked') {
+        blocked.push(outcome.reasonKey)
+        continue
+      }
+      reload.push(...outcome.reload)
+      if (outcome.kind === 'failed') {
+        failure = outcome
+        break
+      }
+      // Feeds have no copies: a copy drag still moves them.
+      if (outcome.kind === 'copied') copied++
+      if (outcome.kind === 'tagged') tagged++
+      done.push(id)
+    }
+    if (failure) {
+      // The cards not yet moved go back; the reload below settles the rest.
+      const undone = (id: string) => !done.includes(id)
+      const back = leaving.filter((card) => undone(card.thread_id))
+      if (back.length) {
+        const backIds = new Set(back.map((card) => card.thread_id))
+        kanban$.threads[targetKey].set(
+          (kanban$.threads[targetKey].peek() ?? []).filter((thread) => !backIds.has(thread.thread_id)),
+        )
+        kanban$.threads[sourceKey].set([
+          ...back,
+          ...(kanban$.threads[sourceKey].peek() ?? []).filter((thread) => !backIds.has(thread.thread_id)),
+        ])
+      }
+      const message = mailTransferError(failure.error, t(failure.messageKey))
+      showToast(
+        done.length
+          ? `${message} ${t('mail.transferError.bulkProgress', { completed: done.length, total: acting.size })}`
+          : message,
+        'error',
+      )
+    } else if (done.length) {
+      // A tag drop says nothing, as one card's doesn't: the card shows the tag.
+      const moved = done.length - copied - tagged
+      const summary = [
+        copied ? t('mail.toast.copiedCount', { count: copied }) : '',
+        moved ? t('mail.toast.movedCount', { count: moved }) : '',
+        blocked.length ? t('kanban.drop.skipped', { count: blocked.length }) : '',
+      ].filter(Boolean)
+      if (summary.length) showToast(summary.join(' · '))
+    } else if (blocked.length) {
+      showToast(t(blocked[0]), 'error')
+    }
+    await reloadColumns(reload)
   }
 
   function handleDragStart(event: DragStartEvent) {
@@ -345,8 +505,37 @@ export function useKanbanDnd(boardId: string, accounts: Account[]) {
       setDragPreview(null)
       return
     }
-    const thread = kanban$.threads[kanbanColumnKey(source)].peek()?.find((item) => item.thread_id === threadId)
-    setDragPreview(thread ? { thread, column: source } : null)
+    const sourceKey = kanbanColumnKey(source)
+    const columnThreads = kanban$.threads[sourceKey].peek() ?? []
+    const thread = columnThreads.find((item) => item.thread_id === threadId)
+    // Only the cards the column shows, as KanbanBoardColumn filters them: a
+    // selected card a filter has since hidden isn't seen going.
+    const shown = filterThreads(
+      columnThreads,
+      kanban$.filters[sourceKey].peek() ?? kanban$.globalFilter.peek(),
+      undefined,
+      mail$.readThreads.peek(),
+      kanban$.attachmentsOnly[sourceKey].peek() ?? kanban$.globalAttachmentsOnly.peek(),
+    )
+    // A selected card carries the selection with it, which lives in one column;
+    // an unselected one goes alone and leaves the selection as it is.
+    const groupKey = `kanban:${kanbanBoardColumnKey(boardId, source)}`
+    const selectedIds = new Set(
+      data.selected
+        ? selectedBulkItems()
+            .filter((item) => item.groupKey === groupKey)
+            .map((item) => item.threadId)
+        : [],
+    )
+    selectedIds.delete(threadId)
+    // A thread can show as several cards (starred feed items): carry it once.
+    const others = new Map(
+      shown.filter((item) => selectedIds.has(item.thread_id)).map((item) => [item.thread_id, item] as const),
+    )
+    const threads = thread ? [thread, ...others.values()] : []
+    carriedRef.current = threads
+    kanban$.carrying.set(threads.length > 1 ? kanbanBoardColumnKey(boardId, source) : '')
+    setDragPreview(thread ? { thread, column: source, threads } : null)
     const activator = event.activatorEvent as Partial<MouseEvent> | null
     setCopy(
       isKanbanCopyModifier({
@@ -359,10 +548,13 @@ export function useKanbanDnd(boardId: string, accounts: Account[]) {
   function cancelDrag() {
     setDragPreview(null)
     setCopy(false)
+    kanban$.carrying.set('')
+    carriedRef.current = []
   }
 
   function handleDragEnd(event: DragEndEvent) {
     const copy = copyDragRef.current
+    const carried = carriedRef.current
     cancelDrag()
     const activeData = event.active.data.current
     const overData = event.over?.data.current
@@ -383,7 +575,8 @@ export function useKanbanDnd(boardId: string, accounts: Account[]) {
     if (!source || !target) return
     // Starred feed cards drag under their message id, so take the thread id from
     // the payload the card set rather than from the draggable's id.
-    void moveThread(String(activeData?.threadId ?? event.active.id), source, target, copy)
+    if (carried.length) void moveThreads(carried, source, target, copy)
+    else void moveThread(String(activeData?.threadId ?? event.active.id), source, target, copy)
   }
 
   return {
@@ -391,6 +584,7 @@ export function useKanbanDnd(boardId: string, accounts: Account[]) {
     copyDrag,
     cancelDrag,
     moveThread,
+    moveThreads,
     handleDragStart,
     handleDragEnd,
   }

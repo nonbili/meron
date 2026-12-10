@@ -408,6 +408,7 @@ fun parseThreadListPage(responseJson: String): ThreadListPage {
                         }.orEmpty(),
                 dateEpochSeconds = item.findJsonLongProperty("date") ?: item.findJsonLongProperty("date_epoch_seconds") ?: 0,
                 feedUrl = item.findJsonStringProperty("feed_url").orEmpty(),
+                allFeeds = item.findJsonBooleanProperty("all_feeds") == true,
             )
         }
     return ThreadListPage(
@@ -743,6 +744,24 @@ fun parseAppPrefsResponse(responseJson: String): Map<String, Any> {
         out[key] = value
     }
     return out
+}
+
+/** The quiet-hour ranges an `app.prefsGet` response carries: empty when the
+ *  row is unset, with malformed ranges dropped. */
+fun parseQuietHoursPref(responseJson: String): List<QuietRange> {
+    val arrayJson = responseJson.findJsonPropertyValue(QUIET_HOURS_SETTING_KEY) ?: return emptyList()
+    if (!arrayJson.startsWith('[')) return emptyList()
+    return arrayJson.jsonArrayElements().mapNotNull { element ->
+        if (!element.startsWith('{')) return@mapNotNull null
+        val enabled = element.findJsonBooleanProperty("enabled", topLevelOnly = true) ?: return@mapNotNull null
+        val start =
+            element.findJsonStringProperty("start", topLevelOnly = true)?.let(::parseQuietHoursTime)
+                ?: return@mapNotNull null
+        val end =
+            element.findJsonStringProperty("end", topLevelOnly = true)?.let(::parseQuietHoursTime)
+                ?: return@mapNotNull null
+        QuietRange(enabled = enabled, start = start, end = end)
+    }
 }
 
 /** Encode one setting value for `AppPrefsSetParams`. */

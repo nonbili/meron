@@ -5,7 +5,7 @@ import { useValue } from '@legendapp/state/react'
 import { printThread } from '../../lib/printMail'
 import { openThreadWindow } from '../../lib/threadWindow'
 import { threadWindowSession } from '../../lib/windowSession'
-import { isRssAccount } from '../../lib/threadActions'
+import { isAllFeedsThreadId, isRssAccount } from '../../lib/threadActions'
 import { useTranslation } from '../../lib/i18n'
 import { accounts$, isLocalAccountId } from '../../states/accounts'
 import { exportThreadsAsEml } from '../../states/emlExport'
@@ -106,7 +106,8 @@ export function useConversationActions(
     star: {
       icon: Star,
       label: thread.starred ? t('chat.unstar') : t('chat.star'),
-      available: true,
+      // The "All" card's items are starred one by one, not all at once.
+      available: !isAllFeedsThreadId(thread.thread_id),
       active: !!thread.starred,
       run: () => void starThread(thread.thread_id, !thread.starred),
     },

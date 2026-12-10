@@ -68,6 +68,14 @@ func (w *recordingSidecarWriter) Close() error {
 
 var _ io.WriteCloser = (*recordingSidecarWriter)(nil)
 
+// oauthMailboxPlan answers `oauth.mailbox` for a provider as the core does.
+func oauthMailboxPlan(provider string) sidecarResponsePlan {
+	if provider == "outlook" {
+		return sidecarResponsePlan{Result: map[string]any{"auth_type": "outlook_oauth", "host": "outlook.office365.com", "port": 993, "smtp_host": "smtp-mail.outlook.com", "smtp_port": 587, "smtp_tls": false, "smtp_starttls": true}}
+	}
+	return sidecarResponsePlan{Result: map[string]any{"auth_type": "gmail_oauth", "host": "imap.gmail.com", "port": 993, "smtp_host": "smtp.gmail.com", "smtp_port": 465, "smtp_tls": true, "smtp_starttls": false}}
+}
+
 func assertCall(t *testing.T, got sidecarCallRecord, method string, params map[string]any) {
 	t.Helper()
 	if got.Method != method {
@@ -209,9 +217,6 @@ func TestFolderRenamePassesTheNewNameAndRefusesBadTargets(t *testing.T) {
 	if _, err := app.folderRename(map[string]any{"account_id": "unified", "folder_id": "Work", "name": "Jobs"}); err == nil {
 		t.Fatal("folderRename on the unified view succeeded, want an error")
 	}
-	if _, err := app.folderRename(map[string]any{"account_id": "rss-feeds", "folder_id": "Work", "name": "Jobs"}); err == nil {
-		t.Fatal("folderRename on an RSS account succeeded, want an error")
-	}
 	if len(writer.calls) != 0 {
 		t.Fatalf("sidecar calls = %d, want the bad payloads refused locally", len(writer.calls))
 	}
@@ -269,9 +274,6 @@ func TestFolderDeleteReshapesFoldersAndRefusesBadTargets(t *testing.T) {
 	}
 	if _, err := app.folderDelete(map[string]any{"account_id": "unified", "folder_id": "Work"}); err == nil {
 		t.Fatal("folderDelete on the unified view succeeded, want an error")
-	}
-	if _, err := app.folderDelete(map[string]any{"account_id": "rss-feeds", "folder_id": "Work"}); err == nil {
-		t.Fatal("folderDelete on an RSS account succeeded, want an error")
 	}
 	if len(writer.calls) != 0 {
 		t.Fatalf("sidecar calls = %d, want the bad payloads refused locally", len(writer.calls))
@@ -621,4 +623,28 @@ func TestMailArchiveAsksTheCoreWithTheUID(t *testing.T) {
 		"folder":  "INBOX",
 		"uid":     float64(7),
 	})
+}
+
+// A feed folder is renamed or deleted in the core, and the folders it returns
+// are already in bridge shape: the RSS Inbox keeps its "inbox" id.
+func TestFeedFolderRenameAndDeletePassTheCoreResultThrough(t *testing.T) {
+	folders := []any{map[string]any{"id": "inbox", "name": "Inbox", "role": "inbox"}}
+	app, writer := newMailHandlerTestApp(t,
+		sidecarResponsePlan{Result: map[string]any{"ok": true, "renamed": []any{[]any{"Work", "Jobs"}}, "folders": folders}},
+		sidecarResponsePlan{Result: map[string]any{"ok": true, "removed": []any{"Jobs"}, "folders": folders}},
+	)
+	out, err := app.folderRename(map[string]any{"account_id": "rss-feeds", "folder_id": "Work", "name": "Jobs"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertCall(t, writer.calls[0], "folders.rename", map[string]any{"account": "rss-feeds", "folder": "Work", "name": "Jobs"})
+	result, _ := out.(map[string]any)
+	listed, _ := result["folders"].([]any)
+	if first, _ := listed[0].(map[string]any); first["id"] != "inbox" {
+		t.Fatalf("folders = %#v, want the core's own", result["folders"])
+	}
+	if _, err := app.folderDelete(map[string]any{"account_id": "rss-feeds", "folder_id": "Jobs"}); err != nil {
+		t.Fatal(err)
+	}
+	assertCall(t, writer.calls[1], "folders.delete", map[string]any{"account": "rss-feeds", "folder": "Jobs"})
 }
