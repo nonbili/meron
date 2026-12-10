@@ -36,12 +36,13 @@ web/build/bin/meron-web
 
 It listens on http://localhost:8080.
 
-- `WAILS_SERVER_PORT=8081` listens on another port.
-- `MERON_KEYRING=off` is needed on a server without a keyring. Passwords and
-  mail are then stored unencrypted.
+`WAILS_SERVER_PORT=8081` listens on another port.
 
 Its accounts and mail live in `~/.config/meron-web`, apart from the desktop
-app's.
+app's. Passwords and the key to the mail are kept in an encrypted file in
+there, as a server has no keychain to unlock. Its key sits next to it, readable
+only by the user it runs as: a copy of the mail or a backup alone can't be
+read, but anyone who can read that whole folder can.
 
 ## Reach it from another computer
 

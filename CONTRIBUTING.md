@@ -79,9 +79,10 @@ without touching its data or its launcher entry.
 
 It is for one person and has no sign-in of its own, so keep it on localhost or
 behind a proxy that asks for one; `MERON_WEB_ORIGINS` names the addresses such
-a proxy serves it under. Where no keychain is available, `MERON_KEYRING=off`
-keeps the mail database unencrypted. [docs/web.md](docs/web.md) describes where
-it's headed and how to try it.
+a proxy serves it under. As a server has no keychain to unlock, it keeps its
+secrets in the core's encrypted file keyring (`MERON_KEYRING=file`), unless
+`MERON_KEYRING` says otherwise. [docs/web.md](docs/web.md) describes where it's
+headed and how to try it.
 
 Files go through the browser: where the app would show a file dialog, the
 browser offers its file chooser or downloads the file instead. Choosing a

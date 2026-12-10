@@ -266,6 +266,11 @@ func sidecarEnv() []string {
 		// How another Meron app names this one while it has the store open.
 		"MERON_APP_NAME=Meron",
 	)
+	// A server has no keychain to unlock, so the web version keeps secrets in
+	// the core's own encrypted file inside its profile, unless told otherwise.
+	if serverMode && os.Getenv("MERON_KEYRING") == "" {
+		env = append(env, "MERON_KEYRING=file")
+	}
 	return env
 }
 
