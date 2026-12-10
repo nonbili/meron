@@ -40,7 +40,6 @@ pub struct OAuthDefaults {
     pub google_client_id: String,
     pub google_client_secret: String,
     pub google_token_url: String,
-    pub outlook_client_id: String,
 }
 
 static OAUTH_DEFAULTS: LazyLock<RwLock<OAuthDefaults>> =
@@ -60,7 +59,9 @@ fn oauth_defaults() -> OAuthDefaults {
 }
 
 /// The app's own OAuth client for a provider ("gmail" or "outlook"), for
-/// signing in: the configured defaults, else the `MERON_*` environment.
+/// signing in. Outlook always uses Meron's built-in Microsoft client. Google
+/// uses the configured defaults (which `meron-core`'s binary always sets),
+/// falling back to `MERON_GOOGLE_*` only for library users that set none.
 pub fn default_oauth_client(provider: &str) -> crate::oauth::Client {
     let defaults = oauth_defaults();
     let or_env = |value: &str, name: &str| match value.trim() {
@@ -70,7 +71,7 @@ pub fn default_oauth_client(provider: &str) -> crate::oauth::Client {
     match provider {
         "outlook" => crate::oauth::Client {
             provider: "outlook".to_string(),
-            client_id: or_env(&defaults.outlook_client_id, "MERON_OUTLOOK_CLIENT_ID"),
+            client_id: crate::app::oauth_clients::microsoft_client_id(),
             ..Default::default()
         },
         _ => crate::oauth::Client {
@@ -676,11 +677,12 @@ impl Engine {
                 let Some(client_id) = own(&creds.oauth_client_id)
                     .or_else(|| Some(app.client_id.clone()).filter(|id| !id.is_empty()))
                 else {
-                    anyhow::bail!(if outlook {
-                        "MERON_OUTLOOK_CLIENT_ID is required for Outlook OAuth refresh"
-                    } else {
-                        "MERON_GOOGLE_CLIENT_ID is required for Gmail OAuth refresh"
-                    });
+                    if outlook {
+                        anyhow::bail!(
+                            "Microsoft sign-in client is missing for Outlook OAuth refresh"
+                        );
+                    }
+                    anyhow::bail!("MERON_GOOGLE_CLIENT_ID is required for Gmail OAuth refresh");
                 };
                 // The app's secret goes only to the app's own endpoint. No secret
                 // anywhere is valid too: mobile's native Google clients are public

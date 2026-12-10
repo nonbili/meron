@@ -240,17 +240,6 @@ func sidecarEnv() []string {
 		"MERON_MEDIA_DIR="+mediaDir(),
 		"MERON_SECURE_MEDIA_DIR="+secureMediaDir(),
 	)
-	// Pass the baked OAuth credentials down so the sidecar's refresh path can
-	// read them from the environment without its own deobfuscation.
-	if id := googleClientID(); id != "" {
-		env = append(env, "MERON_GOOGLE_CLIENT_ID="+id)
-	}
-	if secret := googleClientSecret(); secret != "" {
-		env = append(env, "MERON_GOOGLE_CLIENT_SECRET="+secret)
-	}
-	if id := outlookClientID(); id != "" {
-		env = append(env, "MERON_OUTLOOK_CLIENT_ID="+id)
-	}
 	return env
 }
 

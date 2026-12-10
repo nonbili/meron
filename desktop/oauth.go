@@ -33,23 +33,6 @@ var oauthMailboxes = map[string]oauthMailbox{
 	"outlook": {label: "Outlook", authType: "outlook_oauth", imapHost: "outlook.office365.com", smtpHost: "smtp-mail.outlook.com", smtpPort: 587},
 }
 
-func (a *App) accountAddGmailOAuth(payload map[string]any) (any, error) {
-	if googleClientID() == "" {
-		return nil, errors.New("Google client ID missing")
-	}
-	if googleClientSecret() == "" {
-		return nil, errors.New("Google client secret missing")
-	}
-	return a.accountAddOAuth("gmail", payload)
-}
-
-func (a *App) accountAddOutlookOAuth(payload map[string]any) (any, error) {
-	if outlookClientID() == "" {
-		return nil, errors.New("Outlook client ID missing")
-	}
-	return a.accountAddOAuth("outlook", payload)
-}
-
 // accountAddOAuth saves an OAuth account from the tokens the redirect
 // exchanged. A new account, or one without an avatar, takes the provider's
 // profile photo; an avatar already set, possibly chosen by the user, stays.
@@ -136,23 +119,6 @@ func (a *App) accountAddOAuth(provider string, payload map[string]any) (any, err
 	}
 	a.logf("account.add%sOAuth: saved account=%s", box.label, id)
 	return map[string]any{"account": account}, nil
-}
-
-func (a *App) gmailBegin(ctx context.Context) (any, error) {
-	if googleClientID() == "" {
-		return nil, errors.New("Google client ID missing")
-	}
-	if googleClientSecret() == "" {
-		return nil, errors.New("Google client secret missing")
-	}
-	return a.beginOAuth(ctx, "gmail")
-}
-
-func (a *App) outlookBegin(ctx context.Context) (any, error) {
-	if outlookClientID() == "" {
-		return nil, errors.New("Outlook client ID missing")
-	}
-	return a.beginOAuth(ctx, "outlook")
 }
 
 // beginOAuth starts a mailbox sign-in whose result the account dialog polls.

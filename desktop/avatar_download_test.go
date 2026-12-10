@@ -108,7 +108,7 @@ func TestAccountReconnectOAuthKeepsAvatar(t *testing.T) {
 
 func TestAccountAddOAuthRequiresTokens(t *testing.T) {
 	app, writer := newMailHandlerTestApp(t)
-	_, err := app.accountAddOutlookOAuth(map[string]any{"email": "me@example.com", "access_token": "access"})
+	_, err := app.accountAddOAuth("outlook", map[string]any{"email": "me@example.com", "access_token": "access"})
 	if err == nil || len(writer.calls) != 0 {
 		t.Fatalf("err = %v, calls = %#v", err, writer.calls)
 	}

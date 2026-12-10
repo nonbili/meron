@@ -270,7 +270,12 @@ fn mobile_protocol_exchanges_oauth_code_uses_id_token_claims() {
         )
         .unwrap();
     let config: serde_json::Value = serde_json::from_str(&config).unwrap();
-    assert_eq!(config["oauth_client_id"], "client", "{config}");
+    // The core's Microsoft client, not the `client_id` the caller sent.
+    assert_eq!(
+        config["oauth_client_id"],
+        crate::app::oauth_clients::microsoft_client_id().as_str(),
+        "{config}"
+    );
     assert_eq!(config["oauth_token_url"], token_url.as_str(), "{config}");
 
     let _ = std::fs::remove_dir_all(data_dir);

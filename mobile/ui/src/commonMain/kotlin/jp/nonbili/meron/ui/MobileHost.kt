@@ -124,9 +124,6 @@ interface MobileHost {
      *  `messages`, so flattening to the newest one here would lose the rest. */
     fun notifyNewMail(detailJson: String)
 
-    /** Outlook OAuth client id baked into the build (empty when unset). */
-    val outlookClientId: String
-
     /** Outlook OAuth redirect URI baked into the build (empty when unset). */
     val outlookRedirectUri: String
 
@@ -178,7 +175,6 @@ interface MobileHost {
  *  permission-gated UI stays hidden unless the platform host overrides it (the
  *  iOS host layers real UNUserNotificationCenter wiring on top of this). */
 open class DefaultMobileHost(
-    override val outlookClientId: String = "",
     override val outlookRedirectUri: String = "",
     override val googleClientId: String = "",
     override val googleRedirectUri: String = "",

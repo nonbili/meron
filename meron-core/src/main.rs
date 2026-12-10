@@ -136,6 +136,8 @@ async fn main() {
     // Tag panics consistently on stderr, which the desktop bridge copies into
     // meron.log; a panic in a worker task would otherwise be easy to miss.
     meron_core::log::install_panic_hook();
+    // Sign-in with Google and Microsoft uses Meron's own clients.
+    meron_core::engine::set_oauth_defaults(meron_core::app::oauth_clients::defaults());
     let out: Writer = Arc::new(Mutex::new(tokio::io::stdout()));
     secrets::on_keychain_wait(announce_keychain_wait);
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
