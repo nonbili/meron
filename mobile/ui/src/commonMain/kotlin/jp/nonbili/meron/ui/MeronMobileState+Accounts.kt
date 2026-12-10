@@ -1028,6 +1028,13 @@ internal fun MeronMobileState.autodiscoverPasswordAccount(auto: Boolean = false)
             if (discovered.username.isNotBlank()) username = discovered.username
             status =
                 when {
+                    // Google and Microsoft mostly refuse passwords: point to
+                    // their sign-in buttons above the form.
+                    discovered.signIn.isNotBlank() -> {
+                        val provider = if (discovered.signIn == "outlook") "accounts.providers.outlookName" else "accounts.providers.googleName"
+                        trs("accounts.discovery.signInInstead", mapOf("provider" to trs(provider)))
+                    }
+
                     discovered.appPasswordProvider.isNotBlank() -> {
                         trs(
                             "mobile.ios.settingsFoundUseAppPassword",

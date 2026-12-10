@@ -285,6 +285,8 @@ data class DiscoveredAccountSettings(
     val source: String,
     val appPasswordProvider: String,
     val appPasswordUrl: String,
+    /** The provider's sign-in ("gmail", "outlook") to use instead of a password. */
+    val signIn: String = "",
 )
 
 fun parseAutodiscoverResponse(responseJson: String): DiscoveredAccountSettings {
@@ -299,6 +301,7 @@ fun parseAutodiscoverResponse(responseJson: String): DiscoveredAccountSettings {
         source = responseJson.findJsonStringProperty("source").orEmpty(),
         appPasswordProvider = hintJson.findJsonStringProperty("provider").orEmpty(),
         appPasswordUrl = hintJson.findJsonStringProperty("url").orEmpty(),
+        signIn = responseJson.findJsonStringProperty("sign_in").orEmpty(),
     )
 }
 

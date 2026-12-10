@@ -133,6 +133,7 @@
   "accounts.certificate.title": "تعذّر التحقق من شهادة هذا الخادم",
   "accounts.certificate.trust": "الوثوق والمتابعة",
   "accounts.discovery.lookingUp": "جاري البحث عن إعدادات الخادم...",
+  "accounts.discovery.signInInstead": "هذا العنوان لدى {provider}. سجّل الدخول باستخدام {provider} بدلاً من كلمة المرور.",
   "accounts.fields.accountName": "اسم الحساب",
   "accounts.fields.displayNameMeronOnly": "الاسم المعروض (في Meron فقط)",
   "accounts.fields.emailAddress": "عنوان البريد الإلكتروني",

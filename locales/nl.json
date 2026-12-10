@@ -133,6 +133,7 @@
   "accounts.certificate.title": "Kan het certificaat van deze server niet verifiëren",
   "accounts.certificate.trust": "Vertrouwen en doorgaan",
   "accounts.discovery.lookingUp": "Serverinstellingen opzoeken...",
+  "accounts.discovery.signInInstead": "Dit adres zit bij {provider}. Log in met {provider} in plaats van een wachtwoord te gebruiken.",
   "accounts.fields.accountName": "Accountnaam",
   "accounts.fields.displayNameMeronOnly": "Weergavenaam (alleen Meron)",
   "accounts.fields.emailAddress": "E-mailadres",

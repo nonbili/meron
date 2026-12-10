@@ -133,6 +133,7 @@
   "accounts.certificate.title": "このサーバーの証明書を検証できません",
   "accounts.certificate.trust": "信頼して続行",
   "accounts.discovery.lookingUp": "サーバー設定を検索中...",
+  "accounts.discovery.signInInstead": "このアドレスは {provider} のものです。パスワードの代わりに {provider} でサインインしてください。",
   "accounts.fields.accountName": "アカウント名",
   "accounts.fields.displayNameMeronOnly": "表示名 (Meron内のみ)",
   "accounts.fields.emailAddress": "メールアドレス",

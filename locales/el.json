@@ -133,6 +133,7 @@
   "accounts.certificate.title": "Δεν είναι δυνατή η επαλήθευση του πιστοποιητικού αυτού του διακομιστή",
   "accounts.certificate.trust": "Εμπιστοσύνη και συνέχεια",
   "accounts.discovery.lookingUp": "Αναζήτηση ρυθμίσεων διακομιστή...",
+  "accounts.discovery.signInInstead": "Αυτή η διεύθυνση είναι στο {provider}. Συνδεθείτε με {provider} αντί για κωδικό πρόσβασης.",
   "accounts.fields.accountName": "Όνομα λογαριασμού",
   "accounts.fields.displayNameMeronOnly": "Όνομα εμφάνισης (μόνο στο Meron)",
   "accounts.fields.emailAddress": "Διεύθυνση email",

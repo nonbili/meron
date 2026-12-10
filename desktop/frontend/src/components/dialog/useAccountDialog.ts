@@ -93,6 +93,8 @@ export function useAccountDialog() {
   const [discovering, setDiscovering] = useState(false)
   const [discoverNote, setDiscoverNote] = useState('')
   const [appPasswordHint, setAppPasswordHint] = useState<{ provider: string; url: string } | null>(null)
+  // Google and Microsoft mostly refuse passwords: their sign-in, offered instead.
+  const [signInHint, setSignInHint] = useState<'gmail' | 'outlook' | null>(null)
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [waitingForGoogle, setWaitingForGoogle] = useState(false)
   const [certPrompt, setCertPrompt] = useState<CertificatePrompt | null>(null)
@@ -184,6 +186,7 @@ export function useAccountDialog() {
     setError('')
     setExchangedTokens(null)
     setAppPasswordHint(null)
+    setSignInHint(null)
     setDiscoverNote('')
     setAdvancedOpen(reconnectAccount.auth_type === 'password')
   }, [reconnectAccount])
@@ -212,6 +215,7 @@ export function useAccountDialog() {
     ui$.setupMode.set(newMode)
     setAdvancedOpen(false)
     setAppPasswordHint(null)
+    setSignInHint(null)
   }
 
   async function pollProfile(intervalId: any, provider: 'gmail' | 'outlook', state?: string) {
@@ -335,6 +339,7 @@ export function useAccountDialog() {
     const requestGeneration = ++discoveryGenerationRef.current
     setDiscoverNote('')
     setAppPasswordHint(null)
+    setSignInHint(null)
     setDiscovering(true)
     try {
       const cfg = await invoke<{
@@ -348,6 +353,7 @@ export function useAccountDialog() {
         smtp_security?: MailSecurity
         source: string
         app_password_hint?: { provider: string; url: string }
+        sign_in?: 'gmail' | 'outlook'
       }>('account.autodiscover', { email })
       if (
         requestGeneration !== discoveryGenerationRef.current ||
@@ -386,6 +392,7 @@ export function useAccountDialog() {
         }
       })
       setAppPasswordHint(cfg.app_password_hint ?? null)
+      setSignInHint(cfg.sign_in ?? null)
       if (cfg.source === 'guess') {
         setAdvancedOpen(true)
         setDiscoverNote("Couldn't find settings automatically — please verify the servers below.")
@@ -571,6 +578,7 @@ export function useAccountDialog() {
     discovering,
     discoverNote,
     appPasswordHint,
+    signInHint,
     advancedOpen,
     setAdvancedOpen,
     waitingForGoogle,

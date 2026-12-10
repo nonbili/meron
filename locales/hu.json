@@ -125,6 +125,7 @@
   "accounts.certificate.title": "Nem sikerült ellenőrizni a kiszolgáló tanúsítványát",
   "accounts.certificate.trust": "Megbízom benne és folytatom",
   "accounts.discovery.lookingUp": "Kiszolgálóbeállítások keresése…",
+  "accounts.discovery.signInInstead": "Ez a cím a(z) {provider} szolgáltatásnál van. Jelszó helyett jelentkezzen be a(z) {provider} fiókjával.",
   "accounts.fields.accountName": "Fióknév",
   "accounts.fields.displayNameMeronOnly": "Megjelenítendő név (csak a Meronban)",
   "accounts.fields.emailAddress": "E-mail-cím",

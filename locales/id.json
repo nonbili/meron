@@ -133,6 +133,7 @@
   "accounts.certificate.title": "Tidak dapat memverifikasi sertifikat server ini",
   "accounts.certificate.trust": "Percayai dan lanjutkan",
   "accounts.discovery.lookingUp": "Mencari pengaturan server...",
+  "accounts.discovery.signInInstead": "Alamat ini ada di {provider}. Masuk dengan {provider} alih-alih menggunakan kata sandi.",
   "accounts.fields.accountName": "Nama Akun",
   "accounts.fields.displayNameMeronOnly": "Nama Tampilan (hanya Meron)",
   "accounts.fields.emailAddress": "Alamat Email",

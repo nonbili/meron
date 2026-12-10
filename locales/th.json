@@ -125,6 +125,7 @@
   "accounts.certificate.title": "ยืนยันใบรับรองของเซิร์ฟเวอร์นี้ไม่ได้",
   "accounts.certificate.trust": "เชื่อถือและดำเนินการต่อ",
   "accounts.discovery.lookingUp": "กำลังค้นหาการตั้งค่าเซิร์ฟเวอร์...",
+  "accounts.discovery.signInInstead": "ที่อยู่นี้อยู่กับ {provider} ลงชื่อเข้าใช้ด้วย {provider} แทนการใช้รหัสผ่าน",
   "accounts.fields.accountName": "ชื่อบัญชี",
   "accounts.fields.displayNameMeronOnly": "ชื่อที่แสดง (เฉพาะใน Meron)",
   "accounts.fields.emailAddress": "ที่อยู่อีเมล",
