@@ -2,6 +2,7 @@ import { useValue } from '@legendapp/state/react'
 import { CalendarDays, Check, Maximize2, Plus, Repeat, X } from 'lucide-react'
 import { useMemo } from 'react'
 import { firstDayOfWeek, monthGrid, occursOn, sameDay } from '../../lib/calendarGrid'
+import { isTentative, isUnanswered } from '../../lib/eventResponse'
 import { useTranslation } from '../../lib/i18n'
 import { clsx } from '../../lib/utils'
 import {
@@ -19,7 +20,6 @@ import { CalendarFilter } from './CalendarFilter'
 import { CalendarSyncButton } from './CalendarSyncButton'
 import { EventEditorDialog } from './EventEditorDialog'
 import { MiniCalendar } from './MiniCalendar'
-import { looksTentative } from '../../lib/eventResponse'
 
 /**
  * The calendar as a right-hand panel, in the slot Tasks also uses: a small
@@ -126,19 +126,27 @@ function AgendaRow({ item, day }: { item: CalendarItem; day: Date }) {
   const color = useCalendarColor(item)
   const title = item.title || t('invite.untitled')
   const when = item.all_day ? t('invite.allDay') : timeSpan(item, day)
+  const tentative = isTentative(item.response)
+  const unanswered = isUnanswered(item.response)
+  const maybe = tentative ? t('invite.youTentative') : undefined
   return (
     <button
       type="button"
-      title={title}
+      title={maybe ? `${title} · ${maybe}` : title}
+      aria-label={maybe ? [title, when, item.location, maybe].filter(Boolean).join(' · ') : undefined}
       onClick={() => openCalendarItem(item)}
       className="flex w-full min-w-0 items-start gap-2.5 px-4 py-1.5 text-left cursor-pointer hover:bg-hover"
     >
       <span
         className={clsx(
-          'mt-1 flex h-3 w-1 shrink-0 rounded-full',
-          task ? 'bg-emerald-500' : looksTentative(item.response) ? 'border border-dashed border-accent' : 'bg-accent',
+          'shrink-0 rounded-full',
+          tentative ? 'mt-1.5 size-2 border border-accent' : 'mt-1 h-3 w-1',
+          task ? 'bg-emerald-500' : unanswered ? 'border border-dashed border-accent' : !tentative && 'bg-accent',
         )}
-        style={color && !task && !looksTentative(item.response) ? { backgroundColor: color } : undefined}
+        style={
+          color && !task ? (tentative || unanswered ? { borderColor: color } : { backgroundColor: color }) : undefined
+        }
+        aria-hidden
       />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex min-w-0 items-center gap-1 text-[0.8125rem] text-primary">

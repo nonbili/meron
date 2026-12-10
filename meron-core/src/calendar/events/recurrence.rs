@@ -39,6 +39,25 @@ pub(super) struct Occurrence {
     pub(super) response: Option<String>,
 }
 
+impl Occurrence {
+    /// The server attendee's answer. An override without the user's attendee
+    /// line follows the series. An unanswered attendee line belongs to the date.
+    pub(super) fn attendee_answer(
+        &self,
+        ical: &calcard::icalendar::ICalendar,
+        mine: &std::collections::HashSet<String>,
+    ) -> Option<Response> {
+        ical.components
+            .get(self.component as usize)
+            .and_then(|component| calendar::own_partstat(component, mine))
+            .or_else(|| {
+                calendar::own_partstat(&ical.components[calendar::primary_event(ical)?], mine)
+            })
+            .as_deref()
+            .and_then(Response::parse)
+    }
+}
+
 /// Where an occurrence's own answer is kept in a stored invitation: a private
 /// property on its override VEVENT. Never sent to the organizer; an invitation
 /// filed in a synced calendar keeps it on the server's copy, as servers keep

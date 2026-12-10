@@ -1,5 +1,16 @@
 import { useValue } from '@legendapp/state/react'
-import { CalendarDays, Check, ChevronLeft, ChevronRight, Minimize2, Plus, Repeat, Settings2, X } from 'lucide-react'
+import {
+  CalendarDays,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  HelpCircle,
+  Minimize2,
+  Plus,
+  Repeat,
+  Settings2,
+  X,
+} from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import {
   dateValue,
@@ -15,6 +26,7 @@ import {
   weekGrid,
 } from '../../lib/calendarGrid'
 import { formatEventRange, formatRange } from '../../lib/date'
+import { isTentative, isUnanswered } from '../../lib/eventResponse'
 import { useEscapeKey } from '../../lib/useEscapeKey'
 import { settings$ } from '../../states/settings'
 import { useTranslation } from '../../lib/i18n'
@@ -51,7 +63,6 @@ import { confirmAction, openSettingsAt } from '../../states/ui'
 import { CalendarFileMenu } from './CalendarFileMenu'
 import { CalendarSyncButton } from './CalendarSyncButton'
 import { MiniCalendar } from './MiniCalendar'
-import { looksTentative } from '../../lib/eventResponse'
 
 /** How many items a day cell lists before folding the rest into "+N more". */
 const VISIBLE_PER_DAY = 3
@@ -747,12 +758,32 @@ function CalendarChip({
   const calendars = useValue(calendar$.calendars)
   const draggable = canRescheduleEvent(item, calendars)
   const title = item.title || t('invite.untitled')
+  const tentative = isTentative(item.response)
+  const unanswered = isUnanswered(item.response)
+  const maybe = tentative ? t('invite.youTentative') : undefined
+  const tooltip = task
+    ? title
+    : [title, formatEventRange(item.start, item.end, item.all_day), maybe].filter(Boolean).join(' · ')
+  const filled = !task && !tentative && !unanswered
+  const stripe = `color-mix(in srgb, ${color || 'var(--color-accent)'} 16%, transparent)`
+  const style = task
+    ? undefined
+    : {
+        borderColor: color,
+        backgroundColor: color && filled && (block || item.all_day) ? withAlpha(color, 0.18) : undefined,
+        backgroundImage: tentative
+          ? `repeating-linear-gradient(135deg, transparent 0 4px, ${stripe} 4px 7px)`
+          : undefined,
+      }
+  const maybeIcon = tentative && <HelpCircle size={11} className="shrink-0" aria-hidden />
   const common = {
     type: 'button' as const,
     draggable,
     onDragStart: draggable ? onDragStart : undefined,
     onDragEnd,
-    title: task ? title : `${title} · ${formatEventRange(item.start, item.end, item.all_day)}`,
+    title: tooltip,
+    'aria-label': maybe ? tooltip : undefined,
+    style,
     onClick: (event: React.MouseEvent) => {
       event.stopPropagation()
       openCalendarItem(item)
@@ -766,21 +797,16 @@ function CalendarChip({
           'flex min-h-0 min-w-0 flex-1 flex-col items-start overflow-hidden rounded border-l-[3px] px-1 py-px text-left text-[0.6875rem] leading-4 cursor-pointer',
           task
             ? 'border-emerald-500 bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/25 dark:text-emerald-400'
-            : 'border-accent bg-accent/15 text-primary hover:bg-accent/25',
+            : 'border-accent text-primary hover:bg-accent/25',
+          filled && 'bg-accent/15',
           draggable && 'active:cursor-grabbing',
-          looksTentative(item.response) && 'border-y border-r border-dashed bg-transparent',
+          (tentative || unanswered) && 'border-y border-r',
+          unanswered && 'border-dashed',
         )}
-        style={
-          color && !task
-            ? {
-                borderColor: color,
-                ...(looksTentative(item.response) ? {} : { backgroundColor: withAlpha(color, 0.18) }),
-              }
-            : undefined
-        }
       >
         <span className="flex w-full min-w-0 items-center gap-1 font-medium">
           {task && <Check size={11} className="shrink-0" />}
+          {maybeIcon}
           <span className="truncate">{title}</span>
           {item.recurring && <Repeat size={10} className="shrink-0 text-secondary" />}
         </span>
@@ -800,17 +826,19 @@ function CalendarChip({
         task
           ? 'text-emerald-700 hover:bg-emerald-500/15 dark:text-emerald-400'
           : item.all_day
-            ? 'bg-accent/15 font-medium text-primary hover:bg-accent/25'
+            ? 'font-medium text-primary hover:bg-accent/25'
             : 'text-primary hover:bg-hover',
+        filled && item.all_day && 'bg-accent/15',
         draggable && 'active:cursor-grabbing',
-        looksTentative(item.response) && 'border border-dashed border-accent/60 bg-transparent',
+        tentative && 'border border-accent',
+        unanswered && 'border border-dashed border-accent/60',
       )}
-      style={color && item.all_day && !task ? { backgroundColor: withAlpha(color, 0.18) } : undefined}
     >
       {task ? (
         <Check size={11} className="shrink-0" />
       ) : (
-        !item.all_day && (
+        !item.all_day &&
+        !tentative && (
           <span
             className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent"
             style={color ? { backgroundColor: color } : undefined}
@@ -818,6 +846,7 @@ function CalendarChip({
         )
       )}
       {time && <span className="shrink-0 text-secondary tabular-nums">{time}</span>}
+      {maybeIcon}
       <span className="truncate">{title}</span>
       {item.recurring && <Repeat size={10} className="shrink-0 text-secondary" />}
     </button>

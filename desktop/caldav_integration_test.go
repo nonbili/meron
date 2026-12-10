@@ -156,6 +156,106 @@ func TestCalDAVSync(t *testing.T) {
 	}
 }
 
+func TestCalDAVTentativeInvitationWithLocalCalendarHidden(t *testing.T) {
+	server := startStalwartFixture(t, true)
+	sidecar, _ := startSidecar(t)
+	const mailAccount = "rsvp"
+	callMap(t, sidecar, "account.connect", map[string]any{
+		"account": mailAccount, "email": calendarUser, "user": calendarUser, "password": calendarPassword,
+		"host": "127.0.0.1", "port": server.imapPort, "tls": false,
+		"smtp_host": "127.0.0.1", "smtp_port": server.smtpPort, "smtp_tls": false, "validate": true,
+	})
+	account := callMap(t, sidecar, "caldav.add", map[string]any{
+		"server_url": server.url, "username": calendarUser, "password": calendarPassword,
+	})["account_id"]
+	calendars := callMap(t, sidecar, "caldav.calendars", nil)["calendars"].([]any)
+	if len(calendars) != 1 {
+		t.Fatalf("expected one synced calendar, got %v", calendars)
+	}
+	calendarID := calendars[0].(map[string]any)["id"].(string)
+	callMap(t, sidecar, "account.setInviteCalendar", map[string]any{"account": mailAccount, "value": ""})
+
+	now := time.Now().UTC()
+	start := now.Truncate(24 * time.Hour).Add(7*24*time.Hour + 15*time.Hour)
+	const stamp = "20060102T150405Z"
+	const title = "Weekly review"
+	uid := "weekly-review_R" + strings.TrimSuffix(start.Format(stamp), "Z") + "@google.com"
+	request := strings.Join([]string{
+		"BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Meron integration//EN", "METHOD:REQUEST",
+		"BEGIN:VEVENT", "UID:" + uid, "DTSTAMP:" + now.Format(stamp),
+		"DTSTART:" + start.Format(stamp), "DTEND:" + start.Add(time.Hour).Format(stamp),
+		"RRULE:FREQ=WEEKLY;COUNT=3", "SUMMARY:" + title,
+		"ORGANIZER:mailto:" + calendarOrganizer,
+		"ATTENDEE;RSVP=TRUE;PARTSTAT=NEEDS-ACTION:mailto:" + calendarUser,
+		"END:VEVENT", "END:VCALENDAR",
+	}, "\n")
+	server.sendInvitation(t, rawMessage([]string{
+		"From: " + calendarOrganizer, "To: " + calendarUser, "Subject: " + title,
+		"Message-ID: <weekly-review@" + mailHostname + ">", "Date: " + now.Format(time.RFC1123Z),
+		"MIME-Version: 1.0", "Content-Type: text/calendar; method=REQUEST; charset=utf-8",
+	}, request))
+	row := pollInbox(t, sidecar, mailAccount, func(row map[string]any) bool { return str(row, "subject") == title })
+	thread := callMap(t, sidecar, "messages.thread", map[string]any{
+		"account": mailAccount, "folder": "INBOX", "thread_key": row["thread_key"],
+	})
+	message := firstThreadMessage(t, thread)
+
+	sync := func() {
+		t.Helper()
+		if result := callMap(t, sidecar, "caldav.sync", map[string]any{"account_id": account}); result["error"] != "" {
+			t.Fatalf("CalDAV sync: %v", result)
+		}
+	}
+	feed := func(hidden ...string) []any {
+		t.Helper()
+		return callMap(t, sidecar, "calendar.events", map[string]any{
+			"from": start.Unix(), "to": start.Add(21 * 24 * time.Hour).Unix(), "hidden_calendars": hidden,
+		})["events"].([]any)
+	}
+	checkOccurrences := func(events []any, calendar, response string) string {
+		t.Helper()
+		if len(events) != 3 {
+			t.Fatalf("expected three occurrences in calendar %q with response %q, got %v", calendar, response, events)
+		}
+		id := str(events[0].(map[string]any), "id")
+		for i, raw := range events {
+			item := raw.(map[string]any)
+			want := start.AddDate(0, 0, 7*i).Unix()
+			if id == "" || item["id"] != id || item["title"] != title || item["start"] != float64(want) ||
+				item["calendar"] != calendar || item["response"] != response {
+				t.Fatalf("occurrence %d: expected %s at %d in %q with response %q, got %v", i+1, title, want, calendar, response, item)
+			}
+		}
+		return id
+	}
+
+	// Mail delivery and creation of its calendar copy can complete separately.
+	deadline := time.Now().Add(15 * time.Second)
+	var pending []any
+	for {
+		sync()
+		pending = feed("")
+		if len(pending) != 0 || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+	syncedID := checkOccurrences(pending, calendarID, "")
+	reply := callMap(t, sidecar, "invite.respond", map[string]any{
+		"message": message["id"], "response": "tentative",
+	})
+	sync()
+	if filedID := checkOccurrences(feed(), "", "tentative"); reply["event_id"] != filedID || filedID == syncedID {
+		t.Fatalf("expected Maybe to file a local copy, got reply %v and local event %q", reply, filedID)
+	}
+	if got := checkOccurrences(feed(""), calendarID, "tentative"); got != syncedID {
+		t.Fatalf("expected the original synced copy %q after hiding Local, got %q", syncedID, got)
+	}
+	if events := feed("", calendarID); len(events) != 0 {
+		t.Fatalf("hiding both calendars left occurrences visible: %v", events)
+	}
+}
+
 // MERON_TEST_CALDAV_URL, MERON_TEST_CALDAV_USER and MERON_TEST_CALDAV_PASSWORD
 // point it at a live server, such as a local Stalwart; otherwise it starts its
 // own. The test owns a unique collection on either server.

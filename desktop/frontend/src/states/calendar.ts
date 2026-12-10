@@ -175,6 +175,7 @@ export function defaultEventCalendar(last: string, calendars: SyncedCalendar[], 
 export function toggleCalendarShown(key: string) {
   const hidden = calendar$.hiddenCalendars.peek()
   calendar$.hiddenCalendars.set(hidden.includes(key) ? hidden.filter((k) => k !== key) : [...hidden, key])
+  if (calendarShowing()) void loadCalendar()
 }
 
 let loadSeq = 0
@@ -308,6 +309,7 @@ export async function loadCalendar() {
       from,
       to,
       include_tasks: settings$.tasksEnabled.peek(),
+      hidden_calendars: calendar$.hiddenCalendars.peek().map((key) => (key === LOCAL_CALENDAR ? '' : key)),
     })
     if (seq === loadSeq) calendar$.items.set(res?.events ?? [])
   } catch (error) {
