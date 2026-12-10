@@ -77,9 +77,11 @@ and `WAILS_SERVER_PORT` change that. It keeps its accounts and mail in a
 profile of its own (`meron-web`), so it can run next to the desktop app
 without touching its data or its launcher entry.
 
-It is for one person and has no sign-in of its own, so keep it on localhost or
-behind a proxy that asks for one; `MERON_WEB_ORIGINS` names the addresses such
-a proxy serves it under. As a server has no keychain to unlock, it keeps its
+It is for one person, who signs in with the password set by
+`meron-web --set-password`. Wails's server lets its WebSockets skip the asset
+middleware, so `web_sign_in.go` listens on the public address itself and passes
+signed-in requests on to Wails on a private port. `MERON_WEB_ORIGINS` names the
+addresses it's reached by. As a server has no keychain to unlock, it keeps its
 secrets in the core's encrypted file keyring (`MERON_KEYRING=file`), unless
 `MERON_KEYRING` says otherwise. [docs/web.md](docs/web.md) describes where it's
 headed and how to try it.

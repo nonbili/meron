@@ -9,7 +9,8 @@ import { startImageServer } from './support/imageServer'
 import { TEST_PASSWORD, startMailServer } from './support/mailServer'
 import { ALICE } from './support/messages'
 import { buildSeed } from './seed'
-import { startMeronWeb } from './support/meronWeb'
+import path from 'node:path'
+import { WEB_PASSWORD, startMeronWeb } from './support/meronWeb'
 
 export default async function globalSetup(_config: FullConfig) {
   // An interrupted run cleans up synchronously, here: on Ctrl-C Playwright
@@ -43,8 +44,15 @@ export default async function globalSetup(_config: FullConfig) {
     const endpoint = process.env.PW_TEST_CONNECT_WS_ENDPOINT
     const browser = endpoint ? await webkit.connect(endpoint) : await webkit.launch()
     try {
-      const page = await browser.newPage()
-      await page.goto(web.baseURL)
+      const context = await browser.newContext({ baseURL: web.baseURL })
+      const page = await context.newPage()
+      await page.goto('/')
+      await page.getByLabel('Password').fill(WEB_PASSWORD)
+      await page.getByRole('button', { name: 'Sign in' }).click()
+      await page.waitForURL(`${web.baseURL}/`)
+      // Tests start signed in, with this cookie.
+      process.env.MERON_E2E_STORAGE_STATE = path.join(web.profile, 'signed-in.json')
+      await context.storageState({ path: process.env.MERON_E2E_STORAGE_STATE })
       await invoke(page, 'account.addPassword', {
         email: ALICE,
         display_name: 'Alice',

@@ -11,6 +11,15 @@ Options:
 Open the window from the tray icon or launch Meron without --background.
 `
 
+const webCommandLineHelp = `Usage: meron-web [options]
+
+Options:
+  -h, --help        Show this help and exit.
+  --set-password    Set the password for signing in, then exit.
+
+It serves Meron on http://localhost:8080 once a password is set.
+`
+
 func cliOptionRequested(args []string, options ...string) bool {
 	for _, arg := range args {
 		if arg == "--" {
