@@ -114,7 +114,7 @@
   "accounts.actions.reconnectAccountTitle": "Újrakapcsolódás a fiókhoz",
   "accounts.actions.saveAccount": "Fiók mentése",
   "accounts.actions.showPassword": "Jelszó megjelenítése",
-  "accounts.advancedServerSettings": "Speciális ",
+  "accounts.advancedServerSettings": "Speciális kiszolgálóbeállítások",
   "accounts.appPasswordHint": "A(z) {provider} szolgáltatáshoz a normál jelszó helyett alkalmazásspecifikus jelszó használata szükséges.",
   "accounts.certificate.body": "Ellenőrizze az alábbi ujjlenyomatot a(z) {server} várt ujjlenyomatával szemben. Csak akkor folytassa, ha egyeznek.",
   "accounts.certificate.expires": "Lejár",
