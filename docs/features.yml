@@ -20,7 +20,7 @@ sections:
         commands: [account.list]
       - id: accounts.password
         title: Add a mail account with a password
-        commands: [account.addPassword]
+        commands: ["account.addPassword | account.connect"]
       - id: accounts.autodiscover
         title: Find server settings automatically
         commands: [account.autodiscover]
@@ -488,6 +488,8 @@ infrastructure:
   - oauth.authorizeUrl
   - oauth.configure
   - oauth.exchangeCode
+  - oauth.fetchPhoto
+  - oauth.mailbox
   - pgp.offer.dismiss
   - reminders.claim
   - reminders.skipPast

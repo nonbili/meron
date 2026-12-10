@@ -8,12 +8,15 @@
 //! avatars, and the conversation as cards you read in place. Every widget is a
 //! stock GTK or libadwaita one; a little CSS only adjusts spacing and tints.
 
+mod accounts;
 mod board;
+mod compose;
 mod core;
 mod panels;
 mod readable;
 mod reader;
 mod search;
+mod sign_in;
 mod style;
 
 use adw::prelude::*;
@@ -745,6 +748,15 @@ impl Window {
         for account in self.accounts.borrow().iter() {
             let name = str_of(account, "display_name");
             let avatar = adw::Avatar::new(36, Some(&name), true);
+            // The account's photo, where it has one.
+            let photo = str_of(account, "avatar_url");
+            if let Some(texture) = photo
+                .strip_prefix("/media/")
+                .and_then(|key| self.core.profile.media_file(key))
+                .and_then(|file| gtk::gdk::Texture::from_filename(file).ok())
+            {
+                avatar.set_custom_image(Some(&texture));
+            }
             self.mailboxes.append(&mailbox_row(
                 &avatar,
                 &name,
@@ -880,6 +892,22 @@ impl Window {
             }));
             self.thread_empty.set_title(title);
             self.thread_empty.set_description(description);
+            self.thread_empty.set_child(None::<&gtk::Widget>);
+            // Without accounts, the first thing to do is add one.
+            if self.accounts.borrow().is_empty() && query.is_empty() {
+                self.thread_empty
+                    .set_icon_name(Some("mail-unread-symbolic"));
+                self.thread_empty.set_title("Welcome to Meron");
+                self.thread_empty
+                    .set_description(Some("Add a mail account to get started"));
+                let add = gtk::Button::builder()
+                    .label("Add Account…")
+                    .action_name("win.add-account")
+                    .halign(gtk::Align::Center)
+                    .css_classes(["pill", "suggested-action"])
+                    .build();
+                self.thread_empty.set_child(Some(&add));
+            }
             self.thread_stack
                 .set_visible_child_name(if threads.is_empty() { "empty" } else { "list" });
             *self.threads.borrow_mut() = threads;
@@ -1151,10 +1179,15 @@ impl Window {
         back.connect_activate(move |_, _| w.set_panel("calendar"));
         self.window.add_action(&back);
 
+        let w = self.clone();
+        let add_account = gio::SimpleAction::new("add-account", None);
+        add_account.connect_activate(move |_, _| w.clone().add_account());
+        self.window.add_action(&add_account);
+
         // A new message, from the Compose button or Ctrl+N anywhere.
         let w = self.clone();
         let compose = gio::SimpleAction::new("compose", None);
-        compose.connect_activate(move |_, _| w.compose("", "", ""));
+        compose.connect_activate(move |_, _| w.compose(compose::Draft::default()));
         self.window.add_action(&compose);
         if let Some(app) = self.window.application() {
             app.set_accels_for_action("win.compose", &["<Control>n"]);
@@ -1502,95 +1535,6 @@ impl Window {
         card.append(&footer);
         card
     }
-
-    /// A new message, in a tab of its own as in Meron, so reading and switching
-    /// threads go on while it is open.
-    /// `to`, `subject` and `body` fill it in, for a reply or a contact.
-    fn compose(&self, recipient: &str, subject_text: &str, body_text: &str) {
-        let to = adw::EntryRow::builder().title("To").text(recipient).build();
-        let subject = adw::EntryRow::builder().title("Subject").build();
-        let fields = gtk::ListBox::new();
-        fields.add_css_class("boxed-list");
-        fields.set_selection_mode(gtk::SelectionMode::None);
-        fields.append(&to);
-        fields.append(&subject);
-        let body = gtk::TextView::builder()
-            .wrap_mode(gtk::WrapMode::WordChar)
-            .top_margin(14)
-            .bottom_margin(14)
-            .left_margin(14)
-            .right_margin(14)
-            .build();
-        body.add_css_class("compose-body");
-        let body_scroll = gtk::ScrolledWindow::builder()
-            .hscrollbar_policy(gtk::PolicyType::Never)
-            .vexpand(true)
-            .child(&body)
-            .build();
-        body_scroll.add_css_class("card");
-        let form = gtk::Box::new(gtk::Orientation::Vertical, 12);
-        form.add_css_class("compose-form");
-        form.append(&fields);
-        form.append(&body_scroll);
-
-        let attach = gtk::Button::from_icon_name("mail-attachment-symbolic");
-        attach.set_tooltip_text(Some("Attach Files"));
-        attach.add_css_class("flat");
-        let discard = gtk::Button::with_label("Discard");
-        discard.add_css_class("flat");
-        let send = gtk::Button::builder()
-            .child(
-                &adw::ButtonContent::builder()
-                    .icon_name("mail-send-symbolic")
-                    .label("Send")
-                    .build(),
-            )
-            .build();
-        send.add_css_class("suggested-action");
-        send.add_css_class("pill");
-        let actions = gtk::ActionBar::new();
-        actions.pack_start(&attach);
-        actions.pack_end(&send);
-        actions.pack_end(&discard);
-
-        body.buffer().set_text(body_text);
-
-        let view = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        view.append(&form);
-        view.append(&actions);
-        let page = self.open_tab(&view, "New message", "document-edit-symbolic");
-
-        // The tab is named after the subject as it is typed, as in Meron.
-        let named = page.clone();
-        subject.connect_changed(move |entry| {
-            let text = entry.text();
-            let title = if text.is_empty() {
-                "New message".to_string()
-            } else {
-                text.to_string()
-            };
-            named.set_title(&title);
-            named.set_tooltip(&glib::markup_escape_text(&title));
-        });
-        let tabs = self.tabs.clone();
-        let closing = page.clone();
-        discard.connect_clicked(move |_| tabs.close_page(&closing));
-        let tabs = self.tabs.clone();
-        let toasts = self.toasts.clone();
-        send.connect_clicked(move |_| {
-            tabs.close_page(&page);
-            toasts.add_toast(adw::Toast::new("Sending isn't available yet"));
-        });
-        // Set after the tab exists, so it takes the subject's name.
-        subject.set_text(subject_text);
-        if recipient.is_empty() {
-            to.grab_focus();
-        } else if subject_text.is_empty() {
-            subject.grab_focus();
-        } else {
-            body.grab_focus();
-        }
-    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -1796,10 +1740,7 @@ fn about_dialog() -> adw::AboutDialog {
 fn main_menu() -> gio::Menu {
     use panels::notice_item;
     let add = gio::Menu::new();
-    add.append_item(&notice_item(
-        "Add Account…",
-        "Adding accounts isn't available yet",
-    ));
+    add.append(Some("Add Account…"), Some("win.add-account"));
     add.append_item(&notice_item(
         "New Board…",
         "New boards aren't available yet",
