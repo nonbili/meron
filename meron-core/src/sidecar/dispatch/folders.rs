@@ -49,8 +49,12 @@ pub(crate) async fn dispatch(
 
         "folders.create" => {
             let account = req_str(p, "account")?;
+            // A feed folder is kept by name, empty until feeds are filed in it.
             if is_rss(engine, &account)? {
-                return Err(anyhow::anyhow!("RSS accounts do not support folders"));
+                let name = req_str(p, "name")?;
+                let db = engine.db.lock().unwrap();
+                let folder = rss::create_feed_folder(&db, &account, &name)?;
+                return Ok(json!({ "folders": [folder] }));
             }
             let display_name = req_str(p, "name")?.trim().to_string();
             if display_name.is_empty() {

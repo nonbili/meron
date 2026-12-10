@@ -34,7 +34,12 @@ func (a *App) feedAdd(payload map[string]any) (any, error) {
 	if a.sidecar == nil || !a.sidecar.Started() {
 		return nil, a.engineUnavailable()
 	}
-	res, err := a.sidecar.Call("feed.add", map[string]any{"account": accountID, "feed_url": feedURL})
+	params := map[string]any{"account": accountID, "feed_url": feedURL}
+	// The folder to file it in, when given; absent keeps a re-added feed's own.
+	if folder, ok := payload["folder"].(string); ok {
+		params["folder"] = folder
+	}
+	res, err := a.sidecar.Call("feed.add", params)
 	if err != nil {
 		return nil, err
 	}

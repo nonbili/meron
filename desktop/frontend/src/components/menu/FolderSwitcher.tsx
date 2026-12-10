@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { useValue } from '@legendapp/state/react'
-import { Bell, BellOff, Check, ChevronDown, ChevronRight, FolderPen } from 'lucide-react'
+import { Bell, BellOff, Check, ChevronDown, ChevronRight, FolderPen, Rss } from 'lucide-react'
 import { folderIcon } from '../../lib/folderIcon'
 import { useTranslation } from '../../lib/i18n'
 import { clsx } from '../../lib/utils'
 import { accounts$ } from '../../states/accounts'
 import { mail$ } from '../../states/mail'
 import {
-  deletableFolder,
   ensureAccountFolders,
   isNotifiableFolder,
+  renamableFolder,
   renameFolder,
   setFolderNotify,
 } from '../../states/mailFolders'
@@ -19,6 +19,7 @@ import { FloatingContextMenu } from './FloatingContextMenu'
 import { MenuItem } from './MenuItem'
 import { menuItemBase } from './menuStyles'
 import { buildFolderTree, type TreeNode } from '../../lib/folderTree'
+import { feedInboxName, isRssAccount } from '../../lib/threadActions'
 
 const FILTER_THRESHOLD = 8
 
@@ -31,6 +32,7 @@ function FolderNodeRow({
   currentFolderId,
   takenFolderIds,
   nested,
+  rss,
   onPick,
   onFolderMenu,
 }: {
@@ -40,6 +42,8 @@ function FolderNodeRow({
   takenFolderIds?: string[]
   /** Whether any row in the tree has children; a flat list drops the expander gutter. */
   nested: boolean
+  /** A feed account's: its Inbox is the "Feed" of feeds in no folder. */
+  rss?: boolean
   onPick: (folderId: string) => void
   /** Right-click on a folder that has actions of its own; absent when none do. */
   onFolderMenu?: (event: ReactMouseEvent<HTMLElement>, folder: Folder) => void
@@ -49,7 +53,8 @@ function FolderNodeRow({
   const current = !!node.folder && node.folder.id === currentFolderId
   const taken = !!node.folder && !current && !!takenFolderIds?.includes(node.folder.id)
   const selectable = !!node.folder && !current && !taken
-  const Icon = folderIcon(node.folder)
+  const feedInbox = !!rss && node.folder?.role === 'inbox'
+  const Icon = feedInbox ? Rss : folderIcon(node.folder)
 
   return (
     <div>
@@ -88,7 +93,7 @@ function FolderNodeRow({
           ) : (
             <Icon size={13} className="shrink-0 text-secondary" />
           )}
-          <span className="min-w-0 truncate">{node.name}</span>
+          <span className="min-w-0 truncate">{feedInbox ? feedInboxName(node.folder) : node.name}</span>
         </button>
       </div>
       {hasChildren && expanded && (
@@ -101,6 +106,7 @@ function FolderNodeRow({
               currentFolderId={currentFolderId}
               takenFolderIds={takenFolderIds}
               nested={nested}
+              rss={rss}
               onPick={onPick}
               onFolderMenu={onFolderMenu}
             />
@@ -143,6 +149,7 @@ export function FolderSwitcher({
   // the unified view's fixed roles cannot.
   const account = useValue(accounts$).find((item) => item.id === accountId)
   const canManage = !isUnified && !!account
+  const rss = !isUnified && isRssAccount(account, accountId)
   // Keep observing the shared cache: when it contains only the bootstrap Inbox,
   // ensureAccountFolders refreshes it in the background.
   const cachedFolders = useValue(mail$.foldersByAccount[accountId]) ?? []
@@ -195,8 +202,16 @@ export function FolderSwitcher({
   // Filtering narrows the folder set, then the tree is rebuilt from what's left,
   // so matches keep the hierarchy they sit in.
   const tree = useMemo(
-    () => buildFolderTree(folders.filter((folder) => !needle || folder.name.toLowerCase().includes(needle))),
-    [folders, needle],
+    () =>
+      buildFolderTree(
+        folders.filter((folder) => {
+          if (!needle) return true
+          // A feed account's Inbox is listed as "Feed".
+          const name = rss && folder.role === 'inbox' ? feedInboxName(folder) : folder.name
+          return name.toLowerCase().includes(needle)
+        }),
+      ),
+    [folders, needle, rss],
   )
   const nested = tree.some((node) => node.children.length > 0)
   const showFilter = folders.length > FILTER_THRESHOLD
@@ -204,7 +219,7 @@ export function FolderSwitcher({
   const menuFolder = folderMenu && folders.find((folder) => folder.id === folderMenu.folderId)
   // Renaming follows the delete rule: ordinary folders with no special-use
   // folder nested under them.
-  const canRename = (folder: Folder) => canManage && !!deletableFolder(folder, folders)
+  const canRename = (folder: Folder) => canManage && renamableFolder(folder, folders)
 
   return (
     <>
@@ -266,6 +281,7 @@ export function FolderSwitcher({
                   currentFolderId={folderId}
                   takenFolderIds={takenFolderIds}
                   nested={nested}
+                  rss={rss}
                   onPick={(picked) => {
                     close()
                     onSelect(picked)

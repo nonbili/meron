@@ -90,15 +90,16 @@ func (a *App) folderCreate(payload map[string]any) (any, error) {
 	if strings.TrimSpace(req.Name) == "" {
 		return nil, errors.New("Folder name is required")
 	}
-	if isRSSAccountID(req.AccountID) {
-		return nil, errors.New("RSS accounts do not support folders")
-	}
 	if a.sidecar == nil || !a.sidecar.Started() {
 		return nil, a.engineUnavailable()
 	}
 	res, err := a.sidecar.Call("folders.create", map[string]any{"account": req.AccountID, "name": req.Name})
 	if err != nil {
 		return nil, err
+	}
+	// A feed folder comes back already in final bridge shape.
+	if isRSSAccountID(req.AccountID) {
+		return res, nil
 	}
 	return foldersJSON(req.AccountID, res), nil
 }

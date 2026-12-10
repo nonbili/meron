@@ -32,10 +32,13 @@ pub(crate) async fn dispatch(
         "feed.add" => {
             let account = req_str(p, "account")?;
             let feed_url = req_str(p, "feed_url")?;
+            // The folder to file it in; absent keeps a re-added feed's own.
+            let folder = p.get("folder").and_then(Value::as_str).map(str::to_string);
             let engine = engine.clone();
-            let res =
-                tokio::task::spawn_blocking(move || rss::add_feed(&engine.db, &account, &feed_url))
-                    .await??;
+            let res = tokio::task::spawn_blocking(move || {
+                rss::add_feed(&engine.db, &account, &feed_url, folder.as_deref())
+            })
+            .await??;
             Ok(res)
         }
 

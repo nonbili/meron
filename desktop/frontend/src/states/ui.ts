@@ -96,6 +96,8 @@ export const ui$ = observable({
   // dialog clears it after revealing the row.
   settingsReveal: '',
   addFeedAccount: '',
+  /** The folder a feed added in that dialog is filed in; empty for none. */
+  addFeedFolder: '',
   editFeed: null as EditFeed | null,
   tagThreadId: '',
   // The optional Tasks panel: whether the right-hand panel is showing, and

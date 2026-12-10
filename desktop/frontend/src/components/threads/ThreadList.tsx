@@ -36,6 +36,7 @@ import {
   deletableFolder,
   deleteFolder,
   promptNewFolder,
+  renamableFolder,
   renameFolder,
   setFolderNotify,
   isNotifiableFolder,
@@ -153,8 +154,8 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
     isStarredView || isRSSAccount || selectedAccount === 'unified'
       ? null
       : emptiableFolder(folders.find((folder) => folder.id === selectedFolder))
-  // Any single mail account (or local folders) can gain a folder.
-  const canCreateFolder = !isStarredView && !isRSSAccount && selectedAccount !== 'unified' && !!activeAccount
+  // Any single mail or feed account (or local folders) can gain a folder.
+  const canCreateFolder = !isStarredView && selectedAccount !== 'unified' && !!activeAccount
   // Opens the new folder, unless the view moved on while a slow server made
   // it: its id means nothing in another account, and the user went elsewhere.
   const createAndOpenFolder = async () => {
@@ -412,7 +413,7 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
                     label={t('feeds.actions.addToAccount')}
                     size="md"
                     radius="lg"
-                    onClick={() => openAddFeed(selectedAccount)}
+                    onClick={() => openAddFeed(selectedAccount, selectedFolder)}
                   />
                 )}
                 {/* Filter + mark-all-read overflow menu (shared with kanban columns).
@@ -451,7 +452,7 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
                     }
                     onNewFolder={canCreateFolder ? () => void createAndOpenFolder() : undefined}
                     onRenameFolder={
-                      deletableTarget && selectedFolderRow
+                      selectedFolderRow && !isStarredView && renamableFolder(selectedFolderRow, folders)
                         ? () => void renameFolder(selectedAccount, selectedFolderRow)
                         : undefined
                     }

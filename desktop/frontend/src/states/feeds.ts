@@ -28,8 +28,11 @@ export function nextRssAccountDisplayName(accounts: Account[]): string {
 }
 
 // Open the in-app "Add feed" dialog for an RSS account.
-export function openAddFeed(accountId: string) {
+/** `folderId` is the list it is added from: the feed is filed in that folder
+ *  (in none from the Inbox). */
+export function openAddFeed(accountId: string, folderId = '') {
   if (!accountId || accountId === 'unified') return
+  ui$.addFeedFolder.set(folderId.toLowerCase() === 'inbox' ? '' : folderId)
   ui$.addFeedAccount.set(accountId)
 }
 
@@ -38,8 +41,8 @@ export function openAddFeed(accountId: string) {
 // so the dialog can surface the error inline. Adding a feed sends no sync
 // event, and the mail list doesn't load under a board, so the open board's
 // columns for the account are reloaded here too.
-export async function submitFeed(accountId: string, url: string) {
-  await invoke('rss.addFeed', { account_id: accountId, feed_url: url.trim() })
+export async function submitFeed(accountId: string, url: string, folder = '') {
+  await invoke('rss.addFeed', { account_id: accountId, feed_url: url.trim(), folder })
   const columns = getKanbanColumns(kanban$.activeBoardId.peek()).filter((column) => column.accountId === accountId)
   await Promise.all([
     loadThreads(false),
@@ -118,7 +121,8 @@ export async function setFeedFolder(threadId: string, folder: string, { quiet = 
   const accountId = rssAccountFromThreadId(threadId)
   try {
     await invoke('rss.setFeedFolder', { thread_id: threadId, folder: folder.trim() })
-    ui$.editFeed.set(null)
+    // A quiet caller closes its own dialog once all its saving is done.
+    if (!quiet) ui$.editFeed.set(null)
     const columns = getKanbanColumns(kanban$.activeBoardId.peek()).filter((column) => column.accountId === accountId)
     await Promise.all([
       // Replaced, not merged: a feed filed elsewhere leaves the folder's list.
@@ -134,9 +138,9 @@ export async function setFeedFolder(threadId: string, folder: string, { quiet = 
   }
 }
 
-// A folder lasts while a feed is filed in it: once the last one leaves, the
-// mail view showing it goes back to the Inbox. Call after the folder list of
-// `accountId` is read again.
+// A folder lasts until it is deleted, but one gone from the account's list
+// (deleted on another device) sends the mail view showing it back to the
+// Inbox. Call after the folder list of `accountId` is read again.
 function leaveEmptiedFolder(accountId: string) {
   const folders = mail$.foldersByAccount[accountId].peek() ?? []
   if (

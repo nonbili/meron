@@ -12,8 +12,9 @@ pub(crate) fn add_mobile_rss_account(data_dir: &str, params: &Value) -> Result<V
 pub(crate) fn add_mobile_rss_feed(data_dir: &str, params: &Value) -> Result<Value, String> {
     let account = req_account_id(params)?;
     let feed_url = req_str(params, "feed_url")?;
+    let folder = params.get("folder").and_then(Value::as_str);
     with_mobile_db_mutex(data_dir, |db| {
-        rss::add_feed(&db, &account, &feed_url).map_err(|err| format!("{err:#}"))
+        rss::add_feed(&db, &account, &feed_url, folder).map_err(|err| format!("{err:#}"))
     })
 }
 

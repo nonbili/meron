@@ -1232,11 +1232,26 @@ fn a_renamed_feed_keeps_its_name_through_sync_and_adding_it_again() {
     rename_feed(&db.lock().unwrap(), &thread_id, "Mine").unwrap();
     sync_account(&db, &account_id).unwrap();
     assert_eq!(listed(&db), "Mine");
-    add_feed(&db, &account_id, &url).unwrap();
+    add_feed(&db, &account_id, &url, None).unwrap();
     assert_eq!(listed(&db), "Mine");
 
     rename_feed(&db.lock().unwrap(), &thread_id, "").unwrap();
     assert_eq!(listed(&db), "Sample Feed");
+
+    // Added from a folder's column, it is filed there; added again without one,
+    // it stays; added from the Inbox's, it leaves the folder.
+    let filed = |db: &Mutex<Connection>| -> String {
+        db.lock()
+            .unwrap()
+            .query_row("SELECT folder FROM subscriptions", [], |r| r.get(0))
+            .unwrap()
+    };
+    add_feed(&db, &account_id, &url, Some("News")).unwrap();
+    assert_eq!(filed(&db), "News");
+    add_feed(&db, &account_id, &url, None).unwrap();
+    assert_eq!(filed(&db), "News");
+    add_feed(&db, &account_id, &url, Some("inbox")).unwrap();
+    assert_eq!(filed(&db), "");
 }
 
 const UNTITLED_RSS: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -1383,7 +1398,7 @@ fn sync_reports_arrivals_not_the_newest_stored_item() {
 
     let account = add(&db, &late_url, "Feeds").unwrap();
     let account_id = account["id"].as_str().unwrap().to_string();
-    add_feed(&db, &account_id, &slow_url).unwrap();
+    add_feed(&db, &account_id, &slow_url, None).unwrap();
 
     // Both feeds are re-fetched; only the slow feed gained an entry, and its
     // date sorts below the late feed's already-stored (and read) entry.
@@ -1870,7 +1885,7 @@ fn folders_list_the_inbox_then_each_folder_with_its_unread() {
     assert_eq!(
         summary,
         [
-            ("inbox".into(), "inbox".into(), 3),
+            ("inbox".into(), "inbox".into(), 1),
             ("art".into(), "folder".into(), 1),
             ("Tech News".into(), "folder".into(), 1),
         ]
@@ -1879,7 +1894,8 @@ fn folders_list_the_inbox_then_each_folder_with_its_unread() {
         list_unread_count(&conn, "rss-acct", "Tech News").unwrap(),
         1
     );
-    assert_eq!(list_unread_count(&conn, "rss-acct", "inbox").unwrap(), 3);
+    // The Inbox counts the feeds in no folder only.
+    assert_eq!(list_unread_count(&conn, "rss-acct", "inbox").unwrap(), 1);
 
     // A name in another case files it in the folder already there.
     set_folder(&conn, "rss-acct", "feed-1", "tech news");
@@ -1890,12 +1906,43 @@ fn folders_list_the_inbox_then_each_folder_with_its_unread() {
     );
     set_folder(&conn, "rss-acct", "feed-1", "");
 
-    // "Inbox" (any case) and a blank name file a feed in no folder.
+    // "Inbox" (any case) and a blank name file a feed in no folder. The
+    // folders it leaves stay until they are deleted.
     set_folder(&conn, "rss-acct", "feed-3", "INBOX");
     set_folder(&conn, "rss-acct", "feed-2", "  ");
-    assert_eq!(folders(&conn, "rss-acct").unwrap().len(), 1);
+    assert_eq!(list_unread_count(&conn, "rss-acct", "inbox").unwrap(), 3);
+    assert_eq!(folders(&conn, "rss-acct").unwrap().len(), 3);
     assert!(set_feed_folder(&conn, "rss-acct#rss#nope", "x").is_err());
     assert!(set_feed_folder(&conn, "rss-acct#rss#all", "x").is_err());
+}
+
+#[test]
+fn the_inbox_lists_only_the_feeds_in_no_folder() {
+    let conn = rss_conn_with_feed("rss-acct", "feed-1");
+    add_feed_row(&conn, "rss-acct", "feed-2", "Second Feed");
+    add_feed_row(&conn, "rss-acct", "feed-3", "Third Feed");
+    insert_item(&conn, "rss-acct", "feed-1", "a", 100);
+    insert_item(&conn, "rss-acct", "feed-2", "b", 200);
+    insert_item(&conn, "rss-acct", "feed-3", "c", 300);
+    set_folder(&conn, "rss-acct", "feed-3", "Art");
+
+    let inbox = recent(&conn, "rss-acct", "inbox", "", "", 10).unwrap();
+    assert_eq!(
+        thread_ids(&inbox),
+        [
+            "rss-acct#rss#all",
+            "rss-acct#rss#feed-2",
+            "rss-acct#rss#feed-1"
+        ]
+    );
+    assert_eq!(inbox[0]["unread_count"], 2);
+    assert_eq!(inbox[0]["folder_id"], "inbox");
+
+    // Its All thread holds the items of those feeds only.
+    let items = read_thread(&conn, "rss-acct#rss#all").unwrap();
+    assert_eq!(items.len(), 2);
+    mark_thread_read(&conn, "rss-acct#rss#all", true).unwrap();
+    assert_eq!(seen_starred(&conn, "feed-3", "c").0, 0);
 }
 
 #[test]
@@ -1910,12 +1957,17 @@ fn a_folder_lists_its_feeds_under_its_own_all_card() {
     set_folder(&conn, "rss-acct", "feed-2", "News");
     set_folder(&conn, "rss-acct", "feed-3", "Art");
 
-    // The Inbox still lists every feed, after the account's All card.
-    let inbox = recent(&conn, "rss-acct", "inbox", "", "", 10).unwrap();
-    assert_eq!(inbox.len(), 4);
-    assert_eq!(inbox[0]["thread_id"], "rss-acct#rss#all");
-    assert_eq!(inbox[0]["folder_id"], "inbox");
-    assert_eq!(recent(&conn, "rss-acct", "", "", "", 10).unwrap().len(), 4);
+    // With every feed filed, the Inbox lists none.
+    assert!(
+        recent(&conn, "rss-acct", "inbox", "", "", 10)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        recent(&conn, "rss-acct", "", "", "", 10)
+            .unwrap()
+            .is_empty()
+    );
 
     let news = recent(&conn, "rss-acct", "News", "", "", 10).unwrap();
     let all_id = "rss-acct#rss#all.TmV3cw";
@@ -1928,7 +1980,6 @@ fn a_folder_lists_its_feeds_under_its_own_all_card() {
     assert_eq!(news[0]["folder_id"], "News");
     // Each card says where its feed is filed.
     assert_eq!(news[1]["folder_id"], "News");
-    assert_eq!(inbox[1]["folder_id"], "Art");
 
     // One feed in a folder lists no All card.
     let art = recent(&conn, "rss-acct", "Art", "", "", 10).unwrap();
@@ -2025,7 +2076,6 @@ fn renaming_and_deleting_a_folder_moves_its_feeds() {
     rename_feed_folder(&conn, "rss-acct", "DAILY", "Daily").unwrap();
     assert!(rename_feed_folder(&conn, "rss-acct", "Daily", " ").is_err());
     assert!(rename_feed_folder(&conn, "rss-acct", "Nope", "New").is_err());
-    assert!(rename_feed_folder(&conn, "rss-acct", "inbox", "New").is_err());
     assert_eq!(
         rename_feed_folder(&conn, "rss-acct", "Daily", "Daily").unwrap()["renamed"],
         json!([])
@@ -2038,6 +2088,63 @@ fn renaming_and_deleting_a_folder_moves_its_feeds() {
     assert_eq!(folder_of("feed-1"), "");
     assert_eq!(folder_of("feed-3"), "Art");
     assert!(delete_feed_folder(&conn, "rss-acct", "inbox").is_err());
+}
+
+#[test]
+fn a_folder_made_empty_lasts_until_deleted_and_the_inbox_takes_a_name() {
+    let conn = rss_conn_with_feed("rss-acct", "feed-1");
+    let names = |conn: &Connection| -> Vec<String> {
+        folders(conn, "rss-acct")
+            .unwrap()
+            .iter()
+            .map(|f| f["name"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(names(&conn), ["Feed"]);
+
+    let made = create_feed_folder(&conn, "rss-acct", "  Later  Reading ").unwrap();
+    assert_eq!(made["id"], "Later Reading");
+    assert_eq!(names(&conn), ["Feed", "Later Reading"]);
+    assert!(create_feed_folder(&conn, "rss-acct", "later reading").is_err());
+    assert!(create_feed_folder(&conn, "rss-acct", "Inbox").is_err());
+    assert!(create_feed_folder(&conn, "rss-acct", " ").is_err());
+
+    // Filing a feed in it in another case joins it; the empty one renames.
+    set_folder(&conn, "rss-acct", "feed-1", "LATER READING");
+    assert_eq!(names(&conn), ["Feed", "Later Reading"]);
+    set_folder(&conn, "rss-acct", "feed-1", "");
+    rename_feed_folder(&conn, "rss-acct", "Later Reading", "Queue").unwrap();
+    assert_eq!(names(&conn), ["Feed", "Queue"]);
+    delete_feed_folder(&conn, "rss-acct", "Queue").unwrap();
+    assert_eq!(names(&conn), ["Feed"]);
+
+    // The Inbox keeps its id under any name, and a blank one is refused.
+    let res = rename_feed_folder(&conn, "rss-acct", "inbox", " Reading  List ").unwrap();
+    assert_eq!(res["renamed"], json!([]));
+    assert_eq!(names(&conn), ["Reading List"]);
+    assert_eq!(folders(&conn, "rss-acct").unwrap()[0]["id"], "inbox");
+    assert!(rename_feed_folder(&conn, "rss-acct", "inbox", " ").is_err());
+    rename_feed_folder(&conn, "rss-acct", "inbox", "Feed").unwrap();
+    assert_eq!(names(&conn), ["Feed"]);
+
+    // No two folders listed under one name: not a folder named like the
+    // Inbox, nor the Inbox named like a folder; and never "Inbox", which is
+    // the name clients fall back from.
+    assert!(create_feed_folder(&conn, "rss-acct", "feed").is_err());
+    create_feed_folder(&conn, "rss-acct", "News").unwrap();
+    assert!(rename_feed_folder(&conn, "rss-acct", "News", "FEED").is_err());
+    assert!(rename_feed_folder(&conn, "rss-acct", "inbox", "news").is_err());
+    assert!(rename_feed_folder(&conn, "rss-acct", "inbox", "INBOX").is_err());
+    // Filing a feed under the Inbox's shown name files it in the Inbox.
+    assert_eq!(
+        set_feed_folder(&conn, "rss-acct#rss#feed-1", "FEED").unwrap()["folder"],
+        ""
+    );
+
+    // Filing an unknown feed keeps no folder for it.
+    assert!(set_feed_folder(&conn, "rss-acct#rss#nope", "Ghost").is_err());
+    assert!(move_feed(&conn, "rss-acct#rss#nope", "rss-acct", Some("Ghost")).is_err());
+    assert_eq!(names(&conn), ["Feed", "News"]);
 }
 
 #[test]

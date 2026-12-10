@@ -308,6 +308,7 @@ export function AccountFolderItem({
   loading,
   open,
   setOpen,
+  feeds,
   onPick,
 }: {
   account: Account
@@ -315,6 +316,8 @@ export function AccountFolderItem({
   folders: Folder[]
   excludedFolderIds: string[]
   loading: boolean
+  /** A feed account's folders, whose Inbox reads "Feed". */
+  feeds?: boolean
   open: boolean
   setOpen: (open: boolean) => void
   onPick: (folder: Folder) => void
@@ -347,7 +350,7 @@ export function AccountFolderItem({
           dataAttribute="data-thread-context-menu"
         >
           {folders.length === 0 && <FolderListStatus loading={loading} />}
-          <FolderMenuTree folders={folders} excludedFolderIds={excludedFolderIds} onPick={onPick} />
+          <FolderMenuTree folders={folders} excludedFolderIds={excludedFolderIds} feeds={feeds} onPick={onPick} />
         </FloatingContextMenu>
       )}
     </div>

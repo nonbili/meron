@@ -13,6 +13,7 @@ import { IconButton } from '../button/IconButton'
 export function AddFeedDialog() {
   const { t } = useTranslation()
   const accountId = useValue(ui$.addFeedAccount)
+  const folder = useValue(ui$.addFeedFolder)
   const accounts = useValue(accounts$)
   const [url, setUrl] = useState('')
   const [loading, setLoading] = useState(false)
@@ -32,7 +33,7 @@ export function AddFeedDialog() {
     setLoading(true)
     setError('')
     try {
-      await submitFeed(accountId, trimmed)
+      await submitFeed(accountId, trimmed, folder)
       showToast(t('feeds.added'))
       ui$.addFeedAccount.set('')
     } catch (err) {

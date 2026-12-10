@@ -7,8 +7,8 @@ use std::sync::Mutex;
 use crate::store;
 
 use super::{
-    DEFAULT_RSS_ACCOUNT_TITLE, feed_host_label, filed_folder, normalize_feed_url, now_unix,
-    rss_subscription_id,
+    DEFAULT_RSS_ACCOUNT_TITLE, feed_host_label, filed_folder, keep_feed_folder, normalize_feed_url,
+    now_unix, rss_subscription_id,
 };
 
 // ---- OPML import / export ---------------------------------------------------
@@ -152,6 +152,9 @@ pub fn import_opml(db: &Mutex<Connection>, opml: &str, account: &str) -> Result<
                 folder
             ],
         )?;
+        if added > 0 {
+            keep_feed_folder(&tx, account, &folder)?;
+        }
         imported += added as u32;
     }
 

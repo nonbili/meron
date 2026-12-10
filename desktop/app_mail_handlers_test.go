@@ -648,3 +648,19 @@ func TestFeedFolderRenameAndDeletePassTheCoreResultThrough(t *testing.T) {
 	}
 	assertCall(t, writer.calls[1], "folders.delete", map[string]any{"account": "rss-feeds", "folder": "Jobs"})
 }
+
+// A feed folder is made in the core, which returns it already in bridge shape.
+func TestFeedFolderCreatePassesTheCoreResultThrough(t *testing.T) {
+	created := map[string]any{"id": "News", "name": "News", "role": "folder", "account_id": "rss-feeds"}
+	app, writer := newMailHandlerTestApp(t, sidecarResponsePlan{Result: map[string]any{"folders": []any{created}}})
+	out, err := app.folderCreate(map[string]any{"account_id": "rss-feeds", "name": "News"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertCall(t, writer.calls[0], "folders.create", map[string]any{"account": "rss-feeds", "name": "News"})
+	result, _ := out.(map[string]any)
+	listed, _ := result["folders"].([]any)
+	if len(listed) != 1 || listed[0].(map[string]any)["id"] != "News" {
+		t.Fatalf("folders = %#v, want the core's own", result["folders"])
+	}
+}
