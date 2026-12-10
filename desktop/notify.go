@@ -213,6 +213,12 @@ func (a *App) handleSidecarEvent(name string, detail any) {
 	case "core.fatal":
 		a.recordCoreError(detail)
 		return
+	// Another Meron app is waiting for the accounts and the user asked there
+	// for this one to quit: quit for real, as the tray's Quit does.
+	case "app.quitRequested":
+		a.logf("another Meron app asked this one to quit")
+		a.quit()
+		return
 	case "mail.syncError", "error":
 		a.logSidecarError(name, detail)
 		return

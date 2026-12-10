@@ -42,15 +42,36 @@ pub(super) static MOBILE_SECURE_MEDIA: std::sync::OnceLock<PathBuf> = std::sync:
 pub(crate) fn configure_mobile_secure_media(data_dir: &Path) {
     MOBILE_SECURE_MEDIA.get_or_init(|| {
         let root = data_dir.join("secure-media");
-        let _ = std::fs::remove_dir_all(&root);
-        let _ = std::fs::create_dir_all(&root);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700));
-        }
+        let _ = empty_private_dir(&root);
         root
     });
+}
+
+/// Clear the decrypted attachments an earlier run left (crash included) and
+/// recreate their folder private to this user. Only the app holding the store
+/// does this: another one would delete files the running one still shows.
+pub fn reset_secure_media() -> std::io::Result<()> {
+    empty_private_dir(&secure_media_root())
+}
+
+/// Remove whatever stands at `root`, a planted symlink included (never what it
+/// points to), and create it again as an empty directory only this user can
+/// open.
+fn empty_private_dir(root: &Path) -> std::io::Result<()> {
+    let removed = match std::fs::symlink_metadata(root) {
+        Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(root),
+        Ok(_) => std::fs::remove_file(root),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    };
+    removed?;
+    std::fs::create_dir_all(root)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(root, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
 }
 
 /// Where decrypted attachments go. The bridge sets `MERON_SECURE_MEDIA_DIR`
@@ -274,4 +295,53 @@ pub fn remove_message_media(root: &Path, account: &str, folder: &str, uid: u32) 
         return;
     }
     let _ = std::fs::remove_dir_all(root.join(account).join(folder).join(uid.to_string()));
+}
+
+#[cfg(test)]
+mod secure_dir_tests {
+    use super::empty_private_dir;
+
+    fn scratch() -> std::path::PathBuf {
+        let base = std::env::temp_dir().join(format!("meron-secure-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&base).unwrap();
+        base
+    }
+
+    // A run that crashed never cleared up; the next one does, and leaves an
+    // empty folder only this user can open.
+    #[test]
+    fn clears_what_an_earlier_run_left() {
+        let base = scratch();
+        let root = base.join("secure-media");
+        let left = root.join("acc/INBOX/7/0.txt");
+        std::fs::create_dir_all(left.parent().unwrap()).unwrap();
+        std::fs::write(&left, b"plaintext").unwrap();
+        empty_private_dir(&root).unwrap();
+        assert!(!left.exists());
+        assert!(root.is_dir());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&root).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o700);
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    // A symlink planted where the folder belongs goes, never what it points to.
+    #[cfg(unix)]
+    #[test]
+    fn replaces_a_symlink_without_touching_its_target() {
+        let base = scratch();
+        let target = base.join("target");
+        std::fs::create_dir(&target).unwrap();
+        std::fs::write(target.join("keep"), b"keep").unwrap();
+        let root = base.join("secure-media");
+        std::os::unix::fs::symlink(&target, &root).unwrap();
+        empty_private_dir(&root).unwrap();
+        let meta = std::fs::symlink_metadata(&root).unwrap();
+        assert!(meta.is_dir() && !meta.file_type().is_symlink());
+        assert!(target.join("keep").exists());
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }

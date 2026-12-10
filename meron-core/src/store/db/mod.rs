@@ -4,6 +4,7 @@
 
 mod backup;
 mod data_upgrades;
+mod lock;
 mod migrations;
 mod open;
 mod retry;
@@ -17,6 +18,7 @@ use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, params};
 
 pub use backup::{backup_archive_to, backup_database_files};
+pub use lock::{LockAttempt, StoreInUse, StoreLock, lock_store, quit_socket_path};
 pub use migrations::NewerSchema;
 pub use open::{
     accept_newer_schema_at, accept_newer_schemas, app_dir, check_newer_schema_at, newer_schemas,

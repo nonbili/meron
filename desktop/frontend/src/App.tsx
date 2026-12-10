@@ -32,6 +32,7 @@ import { McpApprovalDialog } from './components/dialog/McpApprovalDialog'
 import { TranslationOptInDialog } from './components/chat/MessageTranslationControls'
 import { AppConfirm } from './components/dialog/AppConfirm'
 import { NewerSchemaDialog } from './components/dialog/NewerSchemaDialog'
+import { StoreInUseDialog } from './components/dialog/StoreInUseDialog'
 import { EnableEncryptionDialog } from './components/crypto/EnableEncryptionDialog'
 import { VerifyKeyDialog } from './components/crypto/VerifyKeyDialog'
 import { KeyLookupDialog } from './components/crypto/KeyLookupDialog'
@@ -101,6 +102,7 @@ export default function App() {
         </div>
         <QuitHotkey />
         <NewerSchemaDialog />
+        <StoreInUseDialog />
         <WebSignInDialog />
       </div>
     )
@@ -205,6 +207,7 @@ export default function App() {
         <TranslationOptInDialog />
         <CertificateTrustDialog />
         <NewerSchemaDialog />
+        <StoreInUseDialog />
       </main>
     </div>
   )

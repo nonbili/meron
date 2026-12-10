@@ -50,6 +50,12 @@ type Sidecar struct {
 	// for the user to choose whether to open it (`core.newerSchema`); nil
 	// otherwise.
 	newerSchema map[string]any
+	// inUse names the other Meron app that has the store open while the core
+	// waits for it to close (`core.inUse`); nil otherwise.
+	inUse map[string]any
+	// holdsStore is true while this app's core has the store open, so the
+	// decrypted attachments in the secure media dir are this app's own.
+	holdsStore bool
 }
 
 type sidecarResponse struct {
@@ -166,6 +172,22 @@ func (s *Sidecar) NewerSchema() map[string]any {
 	return s.newerSchema
 }
 
+// HoldsStore reports whether this app's core has the store open. Until it
+// has, the secure media dir may belong to another Meron app.
+func (s *Sidecar) HoldsStore() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.holdsStore
+}
+
+// InUse reports the other Meron app the core waits for while that app has
+// the store open, or nil.
+func (s *Sidecar) InUse() map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.inUse
+}
+
 // finishStarting lets waiting calls through: the core is ready, has reported it
 // cannot start (and now answers every call with the reason), or has exited.
 func (s *Sidecar) finishStarting(ctx context.Context, gen uint64) {
@@ -186,6 +208,7 @@ func (s *Sidecar) finishStarting(ctx context.Context, gen uint64) {
 	s.migrating = false
 	s.awaitingKeychain = false
 	s.newerSchema = nil
+	s.inUse = nil
 	s.mu.Unlock()
 	if wasMigrating && ctx != nil {
 		wailsRuntime.EventsEmit(ctx, "core.migrationDone")
@@ -198,11 +221,12 @@ func (s *Sidecar) finishStarting(ctx context.Context, gen uint64) {
 // happening; so is a store key read waiting on the keychain, which may be
 // showing an unlock prompt and which the core bounds itself, and the user's
 // choice about a store a newer Meron last used, which is what that choice
-// itself (`store.openNewer`) goes through to. Any other stall still fails
-// after the call's own timeout, with the same error a late response would
-// give.
+// itself (`store.openNewer`) goes through to, and another Meron app closing
+// that has the store open, which asking it to quit (`store.askOtherToQuit`)
+// goes through to. Any other stall still fails after the call's own timeout,
+// with the same error a late response would give.
 func (s *Sidecar) awaitCore(method string, timeout time.Duration) error {
-	if method == "store.openNewer" {
+	if method == "store.openNewer" || method == "store.askOtherToQuit" {
 		return nil
 	}
 	s.mu.Lock()
@@ -219,7 +243,7 @@ func (s *Sidecar) awaitCore(method string, timeout time.Duration) error {
 		case <-coreUp:
 			return nil
 		case <-ticker.C:
-			if s.Migrating() || s.awaitingKeychainUnlock() || s.NewerSchema() != nil {
+			if s.Migrating() || s.awaitingKeychainUnlock() || s.NewerSchema() != nil || s.InUse() != nil {
 				continue
 			}
 			select {
@@ -239,6 +263,8 @@ func sidecarEnv() []string {
 		"MERON_CORE_DB="+filepath.Join(appConfigDir(), "meron.db"),
 		"MERON_MEDIA_DIR="+mediaDir(),
 		"MERON_SECURE_MEDIA_DIR="+secureMediaDir(),
+		// How another Meron app names this one while it has the store open.
+		"MERON_APP_NAME=Meron",
 	)
 	return env
 }
@@ -247,6 +273,7 @@ func (s *Sidecar) Close() {
 	s.mu.Lock()
 	cancel := s.cancel
 	cmd := s.cmd
+	gen := s.gen
 	s.started = false
 	s.mu.Unlock()
 	if cancel != nil {
@@ -255,6 +282,9 @@ func (s *Sidecar) Close() {
 	if cmd != nil && cmd.Process != nil {
 		_ = cmd.Process.Kill()
 	}
+	// Calls held until the core is up give up now, rather than wait for an
+	// exit to be noticed, or forever for a core that was still waiting.
+	s.finishStarting(nil, gen)
 }
 
 func (s *Sidecar) Call(method string, params any) (any, error) {
@@ -330,7 +360,21 @@ func (s *Sidecar) readLoop(ctx context.Context, stdout io.Reader, gen uint64) {
 				s.awaitingKeychain = false
 				s.newerSchema = detail
 				s.mu.Unlock()
-			case "ready", "core.fatal":
+			case "core.inUse":
+				detail, _ := object["detail"].(map[string]any)
+				if detail == nil {
+					detail = map[string]any{}
+				}
+				s.mu.Lock()
+				s.inUse = detail
+				s.holdsStore = false
+				s.mu.Unlock()
+			case "ready":
+				s.mu.Lock()
+				s.holdsStore = true
+				s.mu.Unlock()
+				s.finishStarting(ctx, gen)
+			case "core.fatal":
 				s.finishStarting(ctx, gen)
 			}
 			if ctx != nil {
