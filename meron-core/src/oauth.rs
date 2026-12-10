@@ -456,6 +456,8 @@ fn download_photo(url: &str, bearer: Option<&str>) -> Result<Photo, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write;
+    use std::net::TcpListener;
 
     #[test]
     fn sign_in_providers_have_mailboxes() {
@@ -471,8 +473,6 @@ mod tests {
         );
         assert_eq!(mailbox("yahoo"), None);
     }
-    use std::io::Write;
-    use std::net::TcpListener;
 
     /// Answer each request in turn with `(content type, body)`, handing the
     /// complete requests back for inspection.

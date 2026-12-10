@@ -1058,7 +1058,7 @@ pub(crate) fn add_mobile_password_account(data_dir: &str, params: &Value) -> Res
     Ok(result)
 }
 
-fn explicit_or_inferred_tls_mode(
+pub(crate) fn explicit_or_inferred_tls_mode(
     params: &Value,
     tls_key: &str,
     starttls_key: &str,

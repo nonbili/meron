@@ -38,7 +38,13 @@ func (a *App) oauthMailbox(provider string) (oauthMailbox, error) {
 		return box, err
 	}
 	obj, _ := res.(map[string]any)
-	return box, decode(obj, &box)
+	if err := decode(obj, &box); err != nil {
+		return box, err
+	}
+	if box.AuthType == "" || box.IMAPHost == "" || box.IMAPPort == 0 || box.SMTPHost == "" || box.SMTPPort == 0 {
+		return box, fmt.Errorf("no mail servers known for %s", provider)
+	}
+	return box, nil
 }
 
 func (a *App) accountAddGmailOAuth(payload map[string]any) (any, error) {
@@ -81,6 +87,11 @@ func (a *App) accountAddOAuth(provider string, payload map[string]any) (any, err
 	if err != nil {
 		return nil, err
 	}
+	// Before any avatar is saved, so a failed lookup leaves nothing behind.
+	box, err := a.oauthMailbox(provider)
+	if err != nil {
+		return nil, err
+	}
 	switch {
 	case existing != nil && existing.AvatarURL != "":
 		// The connect below keeps the stored avatar when it's sent none.
@@ -93,10 +104,6 @@ func (a *App) accountAddOAuth(provider string, payload map[string]any) (any, err
 		} else {
 			req.AvatarURL = a.saveAvatar(id, photo)
 		}
-	}
-	box, err := a.oauthMailbox(provider)
-	if err != nil {
-		return nil, err
 	}
 	expiresAt := time.Now().Unix() + req.ExpiresIn
 	a.logf("account.add%sOAuth: connecting account=%s email=%s token_present=%t refresh_present=%t", label, id, req.Email, req.AccessToken != "", req.RefreshToken != "")

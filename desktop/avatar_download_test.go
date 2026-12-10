@@ -62,8 +62,8 @@ func TestAccountAddOAuthSavesProviderPhoto(t *testing.T) {
 		t.Run(provider, func(t *testing.T) {
 			app, writer := newMailHandlerTestApp(t,
 				sidecarResponsePlan{Result: map[string]any{"accounts": []any{}}},
-				sidecarResponsePlan{Result: map[string]any{"data": base64.StdEncoding.EncodeToString(photo), "ext": "jpg"}},
 				oauthMailboxPlan(provider),
+				sidecarResponsePlan{Result: map[string]any{"data": base64.StdEncoding.EncodeToString(photo), "ext": "jpg"}},
 				sidecarResponsePlan{Result: map[string]any{"ok": true}},
 				sidecarResponsePlan{Result: map[string]any{"ok": true}},
 			)
@@ -71,7 +71,7 @@ func TestAccountAddOAuthSavesProviderPhoto(t *testing.T) {
 			if _, err := addAccountForTest(app, provider, payload); err != nil {
 				t.Fatal(err)
 			}
-			fetch := writer.calls[1]
+			fetch := writer.calls[2]
 			if fetch.Method != "oauth.fetchPhoto" || fetch.Params["provider"] != provider || fetch.Params["refresh_token"] != "refresh" {
 				t.Fatalf("photo call = %#v", fetch)
 			}
@@ -113,5 +113,28 @@ func TestAccountAddOAuthRequiresTokens(t *testing.T) {
 	_, err := app.accountAddOutlookOAuth(map[string]any{"email": "me@example.com", "access_token": "access"})
 	if err == nil || len(writer.calls) != 0 {
 		t.Fatalf("err = %v, calls = %#v", err, writer.calls)
+	}
+}
+
+func TestAccountAddOAuthStopsWithoutMailbox(t *testing.T) {
+	setupMediaTestEnv(t)
+	for _, provider := range []string{"gmail", "outlook"} {
+		t.Run(provider, func(t *testing.T) {
+			// An empty answer, as a core without `oauth.mailbox` might give.
+			app, writer := newMailHandlerTestApp(t,
+				sidecarResponsePlan{Result: map[string]any{"accounts": []any{}}},
+				sidecarResponsePlan{Result: map[string]any{}},
+			)
+			payload := map[string]any{"email": "me@example.com", "access_token": "access", "refresh_token": "refresh"}
+			if _, err := addAccountForTest(app, provider, payload); err == nil {
+				t.Fatal("added an account with no mail servers")
+			}
+			if len(writer.calls) != 2 || writer.calls[1].Method != "oauth.mailbox" {
+				t.Fatalf("calls = %#v, want account.list then oauth.mailbox only", writer.calls)
+			}
+			if entries, _ := os.ReadDir(filepath.Join(userMediaDir(), "avatars")); len(entries) != 0 {
+				t.Fatalf("avatars left behind: %v", entries)
+			}
+		})
 	}
 }

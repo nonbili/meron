@@ -36,6 +36,17 @@ pub(crate) fn add_mobile_oauth_account(data_dir: &str, params: &Value) -> Result
         .to_string();
     let imap_port = req_u16(params, "imap_port").unwrap_or(mailbox.imap_port);
     let smtp_port = req_u16(params, "smtp_port").unwrap_or(mailbox.smtp_port);
+    // The provider's own security goes with its own port. A caller choosing
+    // another port gets the mode that port implies (465 TLS, 587 STARTTLS),
+    // unless it names one with `smtp_tls`/`smtp_starttls`.
+    let (smtp_tls, smtp_starttls) = if smtp_port == mailbox.smtp_port
+        && params.get("smtp_tls").is_none()
+        && params.get("smtp_starttls").is_none()
+    {
+        (mailbox.smtp_tls, !mailbox.smtp_tls)
+    } else {
+        explicit_or_inferred_tls_mode(params, "smtp_tls", "smtp_starttls", None, true, smtp_port)
+    };
     let token_expires_at = params
         .get("token_expires_at")
         .and_then(Value::as_i64)
@@ -53,8 +64,8 @@ pub(crate) fn add_mobile_oauth_account(data_dir: &str, params: &Value) -> Result
         starttls: false,
         smtp_host,
         smtp_port,
-        smtp_tls: mailbox.smtp_tls,
-        smtp_starttls: !mailbox.smtp_tls,
+        smtp_tls,
+        smtp_starttls,
         auth_type: mailbox.auth_type.to_string(),
         access_token: if access_token.is_empty() {
             None
