@@ -14,13 +14,20 @@
 
 use anyhow::{Result, anyhow};
 use base64::Engine as _;
-use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
+use rusqlite::{
+    Connection, OptionalExtension, Transaction, TransactionBehavior, params, params_from_iter,
+};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::sync::Mutex;
 
 use crate::search_query::{SearchQuery, local_midnight};
 use crate::store::{self, RssItemExtra};
+
+mod article;
+mod settings;
+pub use settings::{FeedSettings, feed_settings};
+use settings::{read_metadata, retain_feed_items, skip_pruned_items, write_settings};
 
 mod fetch;
 #[cfg(test)]
@@ -97,7 +104,12 @@ pub struct NewItem {
 /// add it as the account's first feed. Returns the bridge `Account` JSON. Each
 /// call creates a *distinct* account — no name-based grouping — so users can have
 /// multiple RSS accounts (even same-named) and rename them later.
-pub fn add(db: &Mutex<Connection>, feed_url: &str, display_name: &str) -> Result<Value> {
+pub fn add(
+    db: &Mutex<Connection>,
+    feed_url: &str,
+    display_name: &str,
+    settings: Option<FeedSettings>,
+) -> Result<Value> {
     let account_title = {
         let t = display_name.trim();
         if t.is_empty() {
@@ -128,7 +140,7 @@ pub fn add(db: &Mutex<Connection>, feed_url: &str, display_name: &str) -> Result
         params![account_id, account_title, now],
     )?;
     if let Some(parsed) = parsed {
-        store_parsed_feed(&tx, &account_id, &parsed)?;
+        store_parsed_feed(&tx, &account_id, parsed, settings)?;
     }
     tx.commit()?;
     Ok(account_json(&account_id, &account_title))
@@ -144,6 +156,7 @@ pub fn add_feed(
     account: &str,
     feed_url: &str,
     folder: Option<&str>,
+    settings: Option<FeedSettings>,
 ) -> Result<Value> {
     {
         let conn = db.lock().unwrap();
@@ -159,12 +172,13 @@ pub fn add_feed(
     // and doesn't block/timeout.
     let conn = db.lock().unwrap();
     let tx = conn.unchecked_transaction()?;
-    store_parsed_feed(&tx, account, &parsed)?;
+    let sub_id = rss_subscription_id(&parsed.resolved_url);
+    store_parsed_feed(&tx, account, parsed, settings)?;
     if let Some(folder) = folder {
         let folder = filed_folder(&tx, account, folder)?;
         tx.execute(
             "UPDATE subscriptions SET folder = ?3 WHERE id = ?1 AND account = ?2",
-            params![rss_subscription_id(&parsed.resolved_url), account, folder],
+            params![sub_id, account, folder],
         )?;
         keep_feed_folder(&tx, account, &folder)?;
     }
@@ -379,7 +393,12 @@ fn fetch_parsed(feed_url: &str) -> Result<FetchedParsed> {
     })
 }
 
-fn store_parsed_feed(tx: &Connection, account: &str, parsed: &FetchedParsed) -> Result<()> {
+fn store_parsed_feed(
+    tx: &Connection,
+    account: &str,
+    mut parsed: FetchedParsed,
+    settings: Option<FeedSettings>,
+) -> Result<()> {
     let sub_id = rss_subscription_id(&parsed.resolved_url);
     let now = now_unix();
     tx.execute(
@@ -394,7 +413,7 @@ fn store_parsed_feed(tx: &Connection, account: &str, parsed: &FetchedParsed) -> 
                         THEN excluded.title ELSE subscriptions.title END,
            site_url = excluded.site_url,
            feed_title = excluded.feed_title,
-           json = excluded.json,
+           json = json_set(subscriptions.json, '$.icon_url', ?9),
            enabled = 1,
            updated_at = excluded.updated_at",
         params![
@@ -405,8 +424,21 @@ fn store_parsed_feed(tx: &Connection, account: &str, parsed: &FetchedParsed) -> 
             parsed.site_url,
             parsed.feed_title,
             subscription_json(&parsed.icon_url, ""),
-            now
+            now,
+            parsed.icon_url,
         ],
+    )?;
+    let previous =
+        FeedSettings::from_metadata(&read_metadata(tx, account, &sub_id)?.unwrap_or_default());
+    let settings = settings.unwrap_or_else(|| previous.clone());
+    write_settings(tx, account, &sub_id, &settings, &previous, None)?;
+    settings.filter(&mut parsed.items);
+    let keys = skip_pruned_items(
+        tx,
+        account,
+        &sub_id,
+        &mut parsed.items,
+        settings.retention_limit,
     )?;
     for item in &parsed.items {
         // Initial feed load: store items, but don't treat them as "new" arrivals.
@@ -421,6 +453,13 @@ fn store_parsed_feed(tx: &Connection, account: &str, parsed: &FetchedParsed) -> 
             &item.extra,
         )?;
     }
+    retain_feed_items(
+        tx,
+        account,
+        &sub_id,
+        settings.retention_limit,
+        keys.as_ref(),
+    )?;
     Ok(())
 }
 
@@ -441,8 +480,8 @@ pub fn sync_account(db: &Mutex<Connection>, account: &str) -> Result<Vec<NewItem
             Err(e) => {
                 let conn = crate::log::timed_db_lock(db, "rss.sync.save_error");
                 let _ = conn.execute(
-                    "UPDATE subscriptions SET last_error = ?2, updated_at = ?3 WHERE id = ?1",
-                    params![sub.id, format!("{e:#}"), now_unix()],
+                    "UPDATE subscriptions SET last_error = ?2, updated_at = ?3 WHERE id = ?1 AND account = ?4",
+                    params![sub.id, format!("{e:#}"), now_unix(), sub.account],
                 );
             }
         }
@@ -519,10 +558,11 @@ fn sync_subscription(db: &Mutex<Connection>, sub: &Subscription) -> Result<Vec<N
     let now = now_unix();
     let fetched = fetch_feed(&sub.url, &sub.etag, &sub.last_modified)?;
     if fetched.not_modified {
+        article::cache_articles(db, &sub.account, &sub.id, &sub.url);
         let conn = crate::log::timed_db_lock(db, "rss.sync.not_modified");
         conn.execute(
-            "UPDATE subscriptions SET last_sync_at = ?2, last_error = '', updated_at = ?2 WHERE id = ?1",
-            params![sub.id, now],
+            "UPDATE subscriptions SET last_sync_at = ?2, last_error = '', updated_at = ?2 WHERE id = ?1 AND account = ?3",
+            params![sub.id, now, sub.account],
         )?;
         return Ok(Vec::new());
     }
@@ -530,6 +570,14 @@ fn sync_subscription(db: &Mutex<Connection>, sub: &Subscription) -> Result<Vec<N
         .feed
         .ok_or_else(|| anyhow!("feed returned no content"))?;
     let mut items = parse_items(&feed, now);
+    let settings = {
+        let conn = db.lock().unwrap();
+        let Some(metadata) = read_metadata(&conn, &sub.account, &sub.id)? else {
+            return Ok(Vec::new());
+        };
+        FeedSettings::from_metadata(&metadata)
+    };
+    settings.filter(&mut items);
     // Download inline images (off the DB lock) for image-enabled accounts so they
     // render from disk and never re-fetch from the origin on each open.
     if db_load_remote_images(db, &sub.account) {
@@ -552,7 +600,23 @@ fn sync_subscription(db: &Mutex<Connection>, sub: &Subscription) -> Result<Vec<N
     // not the third-party content the remote-images gate is meant to hold back.
     let icon_key = cache_feed_icon(&sub.account, &sub.id, &icon_url).unwrap_or_default();
     let conn = crate::log::timed_db_lock(db, "rss.sync.persist_items");
-    let tx = conn.unchecked_transaction()?;
+    let tx = Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)?;
+    // A concurrent settings edit clears validators. Leave them cleared and
+    // let the next sync apply the new settings to an unconditional response.
+    let Some(metadata) = read_metadata(&tx, &sub.account, &sub.id)? else {
+        return Ok(Vec::new());
+    };
+    if FeedSettings::from_metadata(&metadata) != settings {
+        return Ok(Vec::new());
+    }
+    let backfill_at = serde_json::from_str::<Value>(&metadata)?["settings_backfill_at"].as_i64();
+    let keys = skip_pruned_items(
+        &tx,
+        &sub.account,
+        &sub.id,
+        &mut items,
+        settings.retention_limit,
+    )?;
     // Only a missing title is filled in. The row's current title is kept as it
     // is, not the copy read before the fetch, so a rename made while this sync
     // was fetching is not written over.
@@ -560,19 +624,23 @@ fn sync_subscription(db: &Mutex<Connection>, sub: &Subscription) -> Result<Vec<N
         .query_row(
             "UPDATE subscriptions
          SET title = CASE WHEN title = '' THEN ?2 ELSE title END, url = ?3, site_url = ?4,
-             feed_title = ?2, json = ?5, etag = ?6, last_modified = ?7, last_sync_at = ?8,
+             feed_title = ?2, json = json_set(json_remove(json, '$.settings_backfill_at'),
+                                             '$.icon_url', ?5, '$.icon_key', ?9),
+             etag = ?6, last_modified = ?7, last_sync_at = ?8,
              last_error = '', updated_at = ?8
-         WHERE id = ?1
+         WHERE id = ?1 AND account = ?10
          RETURNING title",
             params![
                 sub.id,
                 feed_title,
                 fetched.resolved_url,
                 site_url,
-                subscription_json(&icon_url, &icon_key),
+                icon_url,
                 fetched.etag,
                 fetched.last_modified,
-                now
+                now,
+                icon_key,
+                sub.account,
             ],
             |row| row.get(0),
         )
@@ -583,16 +651,23 @@ fn sync_subscription(db: &Mutex<Connection>, sub: &Subscription) -> Result<Vec<N
     };
     let mut new_items = Vec::new();
     for item in &items {
+        // A settings change can expose older entries still in the feed. Treat
+        // those as backfill, while reporting items dated after the edit normally.
+        let unread = item.unread
+            && backfill_at.is_none_or(|cutoff| {
+                store::item_date_epoch(item.extra.published_at, item.extra.updated_at, 0) > cutoff
+            });
         if store::upsert_rss_item(
             &tx,
             &sub.account,
             &sub.id,
             &item.item_key,
             &item.title,
-            item.unread,
+            unread,
             item.content_html.as_deref(),
             &item.extra,
-        )? {
+        )? && unread
+        {
             new_items.push(NewItem {
                 subscription_id: sub.id.clone(),
                 item_key: item.item_key.clone(),
@@ -609,7 +684,17 @@ fn sync_subscription(db: &Mutex<Connection>, sub: &Subscription) -> Result<Vec<N
             });
         }
     }
+    let pruned = retain_feed_items(
+        &tx,
+        &sub.account,
+        &sub.id,
+        settings.retention_limit,
+        keys.as_ref(),
+    )?;
+    new_items.retain(|item| !pruned.contains(&item.item_key));
     tx.commit()?;
+    drop(conn);
+    article::cache_articles(db, &sub.account, &sub.id, &fetched.resolved_url);
     Ok(new_items)
 }
 
@@ -1613,10 +1698,9 @@ fn item_message(
     let updated = json["updated_at"].as_i64().unwrap_or(0);
     let fetched = json["fetched_at"].as_i64().unwrap_or(0);
 
-    let mut body = String::new();
-    if let Some(html) = body_html {
-        body = crate::parse::html_to_text(html);
-    }
+    let mut body = body_html
+        .map(crate::parse::html_to_text)
+        .unwrap_or_default();
     if body.trim().is_empty() {
         body = summary.trim().to_string();
         if !content.trim().is_empty() {
@@ -1630,11 +1714,33 @@ fn item_message(
     } else {
         fetched
     };
-    // Iframe-ready original HTML for the reader's HTML mode (remote images gated on
-    // the account setting, like mail). Omitted when the feed gave no HTML.
-    let body_html = body_html
-        .filter(|html| !html.trim().is_empty())
-        .map(|html| crate::parse::prepare_html(html, load_remote_images));
+    // Both reader modes show the cached article when it adds content.
+    // Extraction produces text, so escape it before placing it in HTML.
+    let article = json["offline_article"].as_str().filter(|article| {
+        let feed_length = body.chars().count();
+        // Keep the richer feed HTML when the page adds only a byline,
+        // caption or other small amount of text to an already long post.
+        let extra = if body_html.is_some() {
+            feed_length / 4
+        } else {
+            0
+        };
+        article.chars().count() > feed_length + extra
+    });
+    let body_html = if let Some(article) = article {
+        body = article.to_string();
+        let escaped = article
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;");
+        let html =
+            format!(r#"<div style="white-space:pre-wrap;overflow-wrap:anywhere">{escaped}</div>"#);
+        Some(crate::parse::prepare_html(&html, load_remote_images))
+    } else {
+        body_html
+            .filter(|html| !html.trim().is_empty())
+            .map(|html| crate::parse::prepare_html(html, load_remote_images))
+    };
 
     // An item's key within its thread: in the "All" thread, item keys of two
     // feeds can be the same, so it is `<sub>#<item>` there.

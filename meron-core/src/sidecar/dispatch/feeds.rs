@@ -21,10 +21,12 @@ pub(crate) async fn dispatch(
         "account.addRss" => {
             let feed_url = req_str(p, "feed_url")?;
             let display_name = req_str(p, "display_name").unwrap_or_default();
+            let settings = rss::FeedSettings::from_params(p)?;
             let engine = engine.clone();
-            let account =
-                tokio::task::spawn_blocking(move || rss::add(&engine.db, &feed_url, &display_name))
-                    .await??;
+            let account = tokio::task::spawn_blocking(move || {
+                rss::add(&engine.db, &feed_url, &display_name, settings)
+            })
+            .await??;
             Ok(json!({ "account": account }))
         }
 
@@ -34,13 +36,16 @@ pub(crate) async fn dispatch(
             let feed_url = req_str(p, "feed_url")?;
             // The folder to file it in; absent keeps a re-added feed's own.
             let folder = p.get("folder").and_then(Value::as_str).map(str::to_string);
+            let settings = rss::FeedSettings::from_params(p)?;
             let engine = engine.clone();
             let res = tokio::task::spawn_blocking(move || {
-                rss::add_feed(&engine.db, &account, &feed_url, folder.as_deref())
+                rss::add_feed(&engine.db, &account, &feed_url, folder.as_deref(), settings)
             })
             .await??;
             Ok(res)
         }
+
+        "feed.settings" => rss::feed_settings(&engine.db.lock().unwrap(), p),
 
         // Remove a single feed (subscription) and its items from an RSS account.
         "feed.remove" => {

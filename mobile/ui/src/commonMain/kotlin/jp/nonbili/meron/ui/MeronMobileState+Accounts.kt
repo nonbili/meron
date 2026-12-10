@@ -28,6 +28,7 @@ import jp.nonbili.meron.shared.ProxyParams
 import jp.nonbili.meron.shared.ProxySpec
 import jp.nonbili.meron.shared.QUIET_HOURS_SETTING_KEY
 import jp.nonbili.meron.shared.QuietRange
+import jp.nonbili.meron.shared.RssFeedSettings
 import jp.nonbili.meron.shared.SignatureSpec
 import jp.nonbili.meron.shared.accountSummaryIsRss
 import jp.nonbili.meron.shared.encodeAppPrefValue
@@ -1110,7 +1111,7 @@ internal fun mailServerSelectionAfterDiscovery(
         )
     }
 
-internal fun MeronMobileState.addRssAccount() {
+internal fun MeronMobileState.addRssAccount(settings: RssFeedSettings? = null) {
     if (rssAccountAdding) return
     if (!coreLoaded) {
         status = coreUnavailableMessage
@@ -1122,7 +1123,9 @@ internal fun MeronMobileState.addRssAccount() {
         runCatching {
             withContext(ioDispatcher) {
                 val client = MobileMailCommandClient(core)
-                client.addRssAccount(AddRssAccountParams(feedUrl = rssFeedUrl.trim(), displayName = rssDisplayName.trim()))
+                client.addRssAccount(
+                    AddRssAccountParams(feedUrl = rssFeedUrl.trim(), displayName = rssDisplayName.trim(), settings = settings),
+                )
                 client.listAccounts()
             }
         }.onSuccess { json ->
@@ -1140,12 +1143,10 @@ internal fun MeronMobileState.addRssAccount() {
             rssFeedUrl = ""
             screen = Screen.Mail
             status = trs("mobile.status.rssAccountAdded")
-            // account.addRss already fetched and stored the starter feed's items,
-            // so re-fetching here would be a redundant (and slow) network round-trip.
             syncCoreThreads(
                 accountOverride = selectedCoreAccountId,
                 folderOverride = INBOX_FOLDER,
-                syncFirst = false,
+                syncFirst = settings?.fetchFullArticle == true,
                 successStatus = trs("mobile.status.rssAccountAdded"),
             )
         }.onFailure {

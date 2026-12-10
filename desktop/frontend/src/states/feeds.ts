@@ -6,7 +6,7 @@ import type { Account, Message } from '../types'
 import { ui$, showToast, type EditFeed } from './ui'
 import { getKanbanColumns, kanban$ } from './kanban'
 import { activeKanbanColumnQuery, loadKanbanColumn } from '../lib/kanbanData'
-import { loadThreads, mail$ } from './mail'
+import { loadThread, loadThreads, mail$ } from './mail'
 import { loadFolders } from './mailFolders'
 
 // RSS/feed management. RSS accounts hold feeds; each feed surfaces as a thread.
@@ -36,13 +36,21 @@ export function openAddFeed(accountId: string, folderId = '') {
   ui$.addFeedAccount.set(accountId)
 }
 
+export type FeedSettings = {
+  title_allowlist: string
+  title_blocklist: string
+  fetch_full_article: boolean
+  retention_limit: number
+}
+
 // Add a feed to an existing RSS account, then refresh the account's threads
 // (each feed shows as a thread) and its folder unread count. Throws on failure
 // so the dialog can surface the error inline. Adding a feed sends no sync
 // event, and the mail list doesn't load under a board, so the open board's
 // columns for the account are reloaded here too.
-export async function submitFeed(accountId: string, url: string, folder = '') {
-  await invoke('rss.addFeed', { account_id: accountId, feed_url: url.trim(), folder })
+export async function submitFeed(accountId: string, url: string, folder = '', settings?: FeedSettings) {
+  await invoke('rss.addFeed', { account_id: accountId, feed_url: url.trim(), folder, settings })
+  if (settings?.fetch_full_article) void invoke('mail.sync', { account_id: accountId }).catch(() => {})
   const columns = getKanbanColumns(kanban$.activeBoardId.peek()).filter((column) => column.accountId === accountId)
   await Promise.all([
     loadThreads(false),
@@ -55,6 +63,30 @@ export async function submitFeed(accountId: string, url: string, folder = '') {
 export function openFeedEdit(feed: EditFeed) {
   if (!feed.threadId) return
   ui$.editFeed.set(feed)
+}
+
+export function getFeedSettings(threadId: string) {
+  return invoke<FeedSettings>('rss.feedSettings', { thread_id: threadId })
+}
+
+// The open thread, when it is one of the account's feeds or its "All" views:
+// new settings can filter or prune the articles any of them shows.
+function reloadOpenFeedThread(accountId: string) {
+  const open = ui$.selectedThread.peek()
+  return open && open.startsWith(`${accountId}#rss#`) ? loadThread(open) : Promise.resolve()
+}
+
+export async function saveFeedSettings(threadId: string, settings: FeedSettings) {
+  await invoke('rss.feedSettings', { thread_id: threadId, settings })
+  const accountId = rssAccountFromThreadId(threadId)
+  const columns = getKanbanColumns(kanban$.activeBoardId.peek()).filter((column) => column.accountId === accountId)
+  await Promise.all([
+    loadThreads(true),
+    reloadOpenFeedThread(accountId),
+    loadFolders(accountId, false),
+    ...columns.map((column) => loadKanbanColumn(column, false, activeKanbanColumnQuery(column))),
+  ])
+  void invoke('mail.sync', { account_id: accountId }).catch(() => {})
 }
 
 // Remove a single feed (RSS subscription) by its thread id, then refresh the

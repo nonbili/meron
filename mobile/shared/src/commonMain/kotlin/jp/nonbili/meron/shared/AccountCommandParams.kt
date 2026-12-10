@@ -3,11 +3,13 @@ package jp.nonbili.meron.shared
 data class AddRssAccountParams(
     val feedUrl: String,
     val displayName: String = "",
+    val settings: RssFeedSettings? = null,
 ) {
     fun toJson(): String =
         jsonObject(
             "feed_url" to feedUrl.jsonString(),
             "display_name" to displayName.jsonString(),
+            "settings" to settings?.toJson(),
         )
 }
 
@@ -156,17 +158,34 @@ data class OAuthAuthorizeUrlParams(
         )
 }
 
+data class RssFeedSettings(
+    val titleAllowlist: String = "",
+    val titleBlocklist: String = "",
+    val fetchFullArticle: Boolean = false,
+    val retentionLimit: Long = 0,
+) {
+    internal fun toJson(): String =
+        jsonObject(
+            "title_allowlist" to titleAllowlist.jsonString(),
+            "title_blocklist" to titleBlocklist.jsonString(),
+            "fetch_full_article" to fetchFullArticle.toString(),
+            "retention_limit" to retentionLimit.toString(),
+        )
+}
+
 data class AddRssFeedParams(
     val accountId: String,
     val feedUrl: String,
     /** The folder to file the feed in (empty for none); null keeps a re-added feed's own. */
     val folder: String? = null,
+    val settings: RssFeedSettings? = null,
 ) {
     fun toJson(): String =
         jsonObject(
             "account" to accountId.jsonString(),
             "feed_url" to feedUrl.jsonString(),
             "folder" to folder?.jsonString(),
+            "settings" to settings?.toJson(),
         )
 }
 

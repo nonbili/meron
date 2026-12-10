@@ -41,6 +41,7 @@ object MobileCommand {
     const val AppProxySet = "app.proxySet"
     const val AccountReorder = "account.reorder"
     const val FeedAdd = "feed.add"
+    const val FeedSettings = "feed.settings"
     const val FeedRemove = "feed.remove"
     const val FeedMove = "feed.move"
     const val FeedRename = "feed.rename"

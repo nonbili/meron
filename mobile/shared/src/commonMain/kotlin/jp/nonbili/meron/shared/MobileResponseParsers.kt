@@ -667,6 +667,14 @@ fun parseOpmlExportResponse(responseJson: String): String = responseJson.findJso
 
 fun parseOpmlImportCountResponse(responseJson: String): Int = responseJson.findJsonLongProperty("imported")?.toInt() ?: 0
 
+internal fun parseRssFeedSettingsResponse(response: String): RssFeedSettings =
+    RssFeedSettings(
+        titleAllowlist = response.findJsonStringProperty("title_allowlist").orEmpty(),
+        titleBlocklist = response.findJsonStringProperty("title_blocklist").orEmpty(),
+        fetchFullArticle = response.findJsonBooleanProperty("fetch_full_article") == true,
+        retentionLimit = response.findJsonLongProperty("retention_limit") ?: 0,
+    )
+
 /** The name a feed is now listed under: the new name, or its own title once restored. */
 fun parseFeedRenameResponse(responseJson: String): String = responseJson.findJsonStringProperty("title").orEmpty()
 

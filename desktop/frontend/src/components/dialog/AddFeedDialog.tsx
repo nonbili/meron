@@ -3,6 +3,7 @@ import { X, Rss, RefreshCw } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
 import { useTranslation } from '../../lib/i18n'
 import { Dialog } from './Dialog'
+import { defaultFeedSettings, FeedSettingsFields } from './FeedSettingsFields'
 import { showToast } from '../../states/ui'
 import { submitFeed } from '../../states/feeds'
 import { ui$ } from '../../states/ui'
@@ -16,6 +17,7 @@ export function AddFeedDialog() {
   const folder = useValue(ui$.addFeedFolder)
   const accounts = useValue(accounts$)
   const [url, setUrl] = useState('')
+  const [settings, setSettings] = useState(defaultFeedSettings)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
@@ -33,7 +35,7 @@ export function AddFeedDialog() {
     setLoading(true)
     setError('')
     try {
-      await submitFeed(accountId, trimmed, folder)
+      await submitFeed(accountId, trimmed, folder, settings === defaultFeedSettings ? undefined : settings)
       showToast(t('feeds.added'))
       ui$.addFeedAccount.set('')
     } catch (err) {
@@ -49,7 +51,7 @@ export function AddFeedDialog() {
       dismissible={!loading}
       closeOnBackdrop={false}
       aria-label={t('feeds.actions.addFeed')}
-      className="max-w-md p-6 flex flex-col gap-5"
+      className="max-w-md max-h-[90vh] overflow-y-auto p-6 flex flex-col gap-5"
     >
       {/* Header */}
       <div className="flex items-start justify-between gap-4">
@@ -83,6 +85,8 @@ export function AddFeedDialog() {
         <p className="text-[0.65625rem] text-secondary px-1 leading-relaxed font-medium">{t('feeds.urlHint')}</p>
         {error && <p className="text-[0.6875rem] text-rose-500 px-1 font-medium">{error}</p>}
       </div>
+
+      <FeedSettingsFields settings={settings} onChange={setSettings} disabled={loading} collapsible />
 
       {/* Footer */}
       <div className="flex justify-end gap-2 select-none">

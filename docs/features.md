@@ -97,6 +97,7 @@ than the core, so other frontends can't use it as it is
 | Add feeds | ✓ | – | ✓ |
 | Rename, move and remove feeds | ✓ | – | ✓ |
 | File feeds in folders | ✓ | – | ✓ |
+| Set title filters, offline downloads and article retention per feed | ✓ | – | ✓ |
 | Read feed items | ✓ | ✓ | ✓ |
 | Mark feed items as read | ✓ | ✓ | ✓ |
 | Mark a whole feed as read | ✓ | ✓ | ✓ |
@@ -190,4 +191,4 @@ than the core, so other frontends can't use it as it is
 
 | | Desktop & Web | GNOME | Mobile |
 |---|:---:|:---:|:---:|
-| Features supported | 118 of 121 | 23 of 121 | 91 of 121 |
+| Features supported | 119 of 122 | 23 of 122 | 92 of 122 |

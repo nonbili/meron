@@ -548,6 +548,11 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 		return a.feedMove(payload)
 	case "rss.renameFeed":
 		return a.feedRename(payload)
+	case "rss.feedSettings":
+		if a.sidecar == nil || !a.sidecar.Started() {
+			return nil, a.engineUnavailable()
+		}
+		return a.sidecar.Call("feed.settings", payload)
 	case "rss.setFeedFolder":
 		return a.feedSetFolder(payload)
 	case "rss.exportOpml":

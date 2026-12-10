@@ -1,6 +1,7 @@
 import { X, RefreshCw } from 'lucide-react'
 import { useTranslation } from '../../lib/i18n'
 import { Dialog } from './Dialog'
+import { FeedSettingsFields } from './FeedSettingsFields'
 import { ui$ } from '../../states/ui'
 import { Field } from '../field/Field'
 import { Button } from '../button/Button'
@@ -167,6 +168,16 @@ function AccountDialogForm({
           labelClassName={classes.fieldLabelClass}
         />
         <p className="text-[0.6875rem] text-secondary px-1 -mt-1">{t('accounts.setup.feedAccountHint')}</p>
+        {form.feed_url.trim() && (
+          <FeedSettingsFields
+            settings={form.feedSettings}
+            onChange={(feedSettings) => setForm((value) => ({ ...value, feedSettings }))}
+            disabled={ctl.loading}
+            collapsible
+            inputClassName={classes.inputClass}
+            labelClassName={classes.fieldLabelClass}
+          />
+        )}
       </>
     )
   }

@@ -147,8 +147,16 @@ pub fn upsert_rss_item(
          VALUES(?1, ?2, ?3, 0, ?4, ?5, '', ?6, ?7, ?2, ?8)
          ON CONFLICT(account, folder, msg_id) DO UPDATE SET
            subject = excluded.subject,
-           date    = excluded.date,
-           json   = excluded.json",
+           date = CASE WHEN ?9 THEN COALESCE(json_extract(messages.json, '$.fetched_at'), excluded.date)
+                       ELSE excluded.date END,
+           json = json_set(excluded.json,
+               '$.fetched_at', COALESCE(json_extract(messages.json, '$.fetched_at'), ?10),
+               '$.offline_article', CASE WHEN json_extract(messages.json, '$.link') = ?11
+                   THEN json_extract(messages.json, '$.offline_article') END,
+               '$.article_attempt', CASE WHEN json_extract(messages.json, '$.link') = ?11
+                   THEN json_extract(messages.json, '$.article_attempt') END,
+               '$.article_attempt_count', CASE WHEN json_extract(messages.json, '$.link') = ?11
+                   THEN json_extract(messages.json, '$.article_attempt_count') END)",
         params![
             account,
             subscription_id,
@@ -158,6 +166,9 @@ pub fn upsert_rss_item(
             item_date_epoch(extra.published_at, extra.updated_at, extra.fetched_at),
             (!unread) as i64,
             extra_json,
+            extra.published_at == 0 && extra.updated_at == 0,
+            extra.fetched_at,
+            extra.link,
         ],
     )?;
     Ok(is_new)

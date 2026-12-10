@@ -160,3 +160,46 @@ fn mobile_protocol_syncs_empty_rss_account_without_mail_credentials() {
 
     let _ = std::fs::remove_dir_all(data_dir);
 }
+
+#[test]
+fn mobile_protocol_persists_per_feed_settings_and_prunes_only_that_feed() {
+    let data_dir = unique_data_dir("rss-settings-mobile");
+    seed_rss_account(&data_dir, "rss-account", "News");
+    let conn = store::open_at(data_dir.join("meron.db")).unwrap();
+    seed_rss_feed(&conn, "rss-account", "feed-a", "Feed A");
+    seed_rss_feed(&conn, "rss-account", "feed-b", "Feed B");
+    for feed in ["feed-a", "feed-b"] {
+        seed_rss_item(&conn, "rss-account", feed, "old", "Old item", 100, true);
+        seed_rss_item(&conn, "rss-account", feed, "new", "New item", 200, true);
+    }
+    drop(conn);
+    let settings = json!({"title_allowlist": "news", "title_blocklist": "politics", "fetch_full_article": true, "retention_limit": 1});
+    let invoke = |method: &str, params: Value| {
+        invoke_mobile_protocol_json(
+            &json!({"id": 1, "method": method, "params": params}).to_string(),
+            data_dir.to_str(),
+        )
+    };
+    let saved = invoke(
+        "feed.settings",
+        json!({"thread_id": "rss-account#rss#feed-a", "settings": settings}),
+    );
+    assert_eq!(saved["result"], settings);
+    let read = invoke(
+        "feed.settings",
+        json!({"thread_id": "rss-account#rss#feed-a"}),
+    );
+    assert_eq!(read["result"], settings);
+    let a = invoke(
+        "mail.threadRead",
+        json!({"thread_id": "rss-account#rss#feed-a"}),
+    );
+    assert_eq!(a["result"]["messages"].as_array().unwrap().len(), 1);
+    assert_eq!(a["result"]["messages"][0]["subject"], "New item");
+    let b = invoke(
+        "mail.threadRead",
+        json!({"thread_id": "rss-account#rss#feed-b"}),
+    );
+    assert_eq!(b["result"]["messages"].as_array().unwrap().len(), 2);
+    let _ = std::fs::remove_dir_all(data_dir);
+}

@@ -140,3 +140,26 @@ fn is_feed_link_type(value: &str) -> bool {
             | "text/xml"
     )
 }
+
+pub(super) fn http_get_article(url: &str) -> Result<String> {
+    let mut response = crate::proxy::agent()?
+        .get(url)
+        .config()
+        .timeout_global(Some(Duration::from_secs(5)))
+        .build()
+        .call()?;
+    let content_type = header_str(&response, "content-type");
+    let mime = content_type.split(';').next().unwrap_or_default().trim();
+    if !response.status().is_success()
+        || !(mime.eq_ignore_ascii_case("text/html")
+            || mime.eq_ignore_ascii_case("application/xhtml+xml"))
+    {
+        return Err(anyhow!("article response is not HTML"));
+    }
+    let bytes = response
+        .body_mut()
+        .with_config()
+        .limit(2 * 1024 * 1024)
+        .read_to_vec()?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}

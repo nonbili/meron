@@ -216,6 +216,9 @@ sections:
       - id: feeds.folders
         title: File feeds in folders
         commands: ["rss.setFeedFolder | feed.setFolder"]
+      - id: feeds.settings
+        title: Set title filters, offline downloads and article retention per feed
+        commands: ["rss.feedSettings | feed.settings"]
       - id: feeds.read
         title: Read feed items
         commands: ["rss.thread | mail.threadRead"]

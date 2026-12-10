@@ -98,6 +98,18 @@ class MobileMailCommandClient(
 
     suspend fun reorderAccounts(params: AccountReorderParams): String = core.invoke(MobileCommand.AccountReorder, params.toJson())
 
+    suspend fun rssFeedSettings(
+        threadId: String,
+        settings: RssFeedSettings? = null,
+    ): RssFeedSettings {
+        val response =
+            core.invoke(
+                MobileCommand.FeedSettings,
+                jsonObject("thread_id" to threadId.jsonString(), "settings" to settings?.toJson()),
+            )
+        return parseRssFeedSettingsResponse(response)
+    }
+
     suspend fun addRssFeed(params: AddRssFeedParams): String = core.invoke(MobileCommand.FeedAdd, params.toJson())
 
     suspend fun removeRssFeed(params: RemoveRssFeedParams): String = core.invoke(MobileCommand.FeedRemove, params.toJson())

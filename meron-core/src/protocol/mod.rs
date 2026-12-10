@@ -103,6 +103,7 @@ pub fn dispatch_protocol_request(req: &Request) -> Result<Value, String> {
         "contacts.threads" | "mail.contactThreads" => {
             Ok(json!({ "threads": [], "next_cursor": null }))
         }
+        "feed.settings" => Ok(json!(rss::FeedSettings::default())),
         "feed.add" | "rss.addFeed" => Ok(json!({ "ok": true })),
         "feed.remove" | "rss.removeFeed" => Ok(json!({ "ok": true })),
         "feed.move" | "rss.moveFeed" => Ok(json!({ "ok": true, "moved": 0 })),
@@ -251,6 +252,9 @@ pub fn dispatch_mobile_protocol_request(req: &Request, data_dir: &str) -> Result
         "contacts.threads" | "mail.contactThreads" => {
             list_mobile_contact_threads(data_dir, &req.params)
         }
+        "feed.settings" => with_mobile_db(data_dir, |conn| {
+            rss::feed_settings(&conn, &req.params).map_err(|err| format!("{err:#}"))
+        }),
         "feed.add" | "rss.addFeed" => add_mobile_rss_feed(data_dir, &req.params),
         "feed.remove" | "rss.removeFeed" => remove_mobile_rss_feed(data_dir, &req.params),
         "feed.move" | "rss.moveFeed" => move_mobile_rss_feed(data_dir, &req.params),

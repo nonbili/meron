@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.UnfoldLess
 import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material3.CircularProgressIndicator
@@ -125,6 +126,7 @@ internal class ThreadScreenUi {
 
     // The feed's name while it is being edited; null while the dialog is closed.
     var feedName by mutableStateOf<String?>(null)
+    var feedSettingsOpen by mutableStateOf(false)
 
     // The feed's folder while it is being picked; null while the dialog is closed.
     var feedFolder by mutableStateOf<String?>(null)
@@ -283,6 +285,14 @@ internal fun ThreadDialogs(
     transfers: ThreadTransfers,
 ) {
     FeedMoveDialog(feed?.move)
+    if (ui.feedSettingsOpen && thread != null && feed != null) {
+        EditFeedSettingsDialog(
+            threadId = thread.id,
+            load = feed.loadSettings,
+            save = feed.saveSettings,
+            onDismiss = { ui.feedSettingsOpen = false },
+        )
+    }
     ui.feedFolder?.let { folder ->
         FeedFolderDialog(
             folder = folder,
@@ -569,37 +579,7 @@ private fun ThreadOverflowMenuItems(
         MarkAsSpamMenuItem { menuAction(ConversationToolbarAction.Spam) }
     }
     if (isRss && feed != null && thread != null) {
-        DropdownMenuItem(
-            text = { Text(tr("mobile.actions.renameFeed")) },
-            leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
-            onClick = {
-                ui.overflowOpen = false
-                ui.feedName = thread.subject
-            },
-        )
-    }
-    val feedMove = feed?.move
-    if (feed != null && feedMove != null && feedMove.targets.isNotEmpty()) {
-        DropdownMenuItem(
-            text = { Text(tr("threads.actions.moveTo")) },
-            leadingIcon = { Icon(Icons.AutoMirrored.Filled.DriveFileMove, contentDescription = null) },
-            onClick = {
-                ui.overflowOpen = false
-                feed.onLoadFolders()
-                feedMove.setOpen(true)
-            },
-        )
-    }
-    if (isRss && feed != null && thread != null) {
-        DropdownMenuItem(
-            text = { Text(tr("feeds.folder")) },
-            leadingIcon = { Icon(Icons.Filled.Folder, contentDescription = null) },
-            onClick = {
-                ui.overflowOpen = false
-                feed.onLoadFolders()
-                ui.feedFolder = filedIn
-            },
-        )
+        FeedMenuItems(ui, thread, feed, filedIn)
     }
     if (inMenu(ConversationToolbarAction.Search)) {
         menuItem(ConversationToolbarAction.Search)
@@ -1766,3 +1746,50 @@ private fun feedFolderChoices(
     filedIn: String,
     folders: List<String>,
 ): List<String> = if (filedIn.isNotEmpty() && filedIn !in folders) listOf(filedIn) + folders else folders
+
+/** The ⋯ menu's rows for managing a feed: its name, settings, and folder. */
+@Composable
+private fun FeedMenuItems(
+    ui: ThreadScreenUi,
+    thread: ThreadSummary,
+    feed: ThreadFeedActions,
+    filedIn: String,
+) {
+    DropdownMenuItem(
+        text = { Text(tr("mobile.actions.renameFeed")) },
+        leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+        onClick = {
+            ui.overflowOpen = false
+            ui.feedName = thread.subject
+        },
+    )
+    DropdownMenuItem(
+        text = { Text(tr("feeds.settings.title")) },
+        leadingIcon = { Icon(Icons.Filled.Tune, contentDescription = null) },
+        onClick = {
+            ui.overflowOpen = false
+            ui.feedSettingsOpen = true
+        },
+    )
+    val feedMove = feed.move
+    if (feedMove != null && feedMove.targets.isNotEmpty()) {
+        DropdownMenuItem(
+            text = { Text(tr("threads.actions.moveTo")) },
+            leadingIcon = { Icon(Icons.AutoMirrored.Filled.DriveFileMove, contentDescription = null) },
+            onClick = {
+                ui.overflowOpen = false
+                feed.onLoadFolders()
+                feedMove.setOpen(true)
+            },
+        )
+    }
+    DropdownMenuItem(
+        text = { Text(tr("feeds.folder")) },
+        leadingIcon = { Icon(Icons.Filled.Folder, contentDescription = null) },
+        onClick = {
+            ui.overflowOpen = false
+            feed.onLoadFolders()
+            ui.feedFolder = filedIn
+        },
+    )
+}

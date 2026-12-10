@@ -1,12 +1,21 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { X, Rss, Trash2, Copy, Check } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
 import { useTranslation } from '../../lib/i18n'
 import { feedInboxName } from '../../lib/threadActions'
 import { clsx } from '../../lib/utils'
 import { Dialog } from './Dialog'
+import { FeedSettingsFields } from './FeedSettingsFields'
 import { copyText } from '../../lib/native'
-import { removeFeed, renameFeed, setFeedFolder } from '../../states/feeds'
+import { errorMessage } from '../../lib/errors'
+import {
+  getFeedSettings,
+  removeFeed,
+  renameFeed,
+  saveFeedSettings,
+  setFeedFolder,
+  type FeedSettings,
+} from '../../states/feeds'
 import { mail$ } from '../../states/mail'
 import { showToast, ui$ } from '../../states/ui'
 import { Button } from '../button/Button'
@@ -23,6 +32,29 @@ export function FeedEditDialog() {
   const listed = feed?.title ?? feed?.name ?? ''
   const [name, setName] = useState(listed)
   const [saving, setSaving] = useState(false)
+  const [initialSettings, setInitialSettings] = useState<FeedSettings>()
+  const [settings, setSettings] = useState<FeedSettings>()
+  const [settingsError, setSettingsError] = useState('')
+  const threadId = feed?.threadId
+  useEffect(() => {
+    if (!threadId) return
+    let active = true
+    setSettings(undefined)
+    setInitialSettings(undefined)
+    setSettingsError('')
+    void getFeedSettings(threadId)
+      .then((value) => {
+        if (!active) return
+        setSettings(value)
+        setInitialSettings(value)
+      })
+      .catch((error) => {
+        if (active) setSettingsError(String(error))
+      })
+    return () => {
+      active = false
+    }
+  }, [threadId])
   const filed = feed?.folder ?? ''
   const [folder, setFolder] = useState(filed)
   // The account's folders to pick from, its Inbox ("Feed") first: no folder.
@@ -49,12 +81,19 @@ export function FeedEditDialog() {
 
   const renamed = name.trim() !== listed.trim()
   const refiled = folder !== filed
-  // One save for both: the folder first, quietly, then the name, whose own
-  // toast says it is saved.
+  const settingsChanged =
+    !!settings &&
+    !!initialSettings &&
+    (Object.keys(settings) as (keyof FeedSettings)[]).some((key) => settings[key] !== initialSettings[key])
+  const changed = renamed || refiled || settingsChanged
   const onSave = async () => {
-    if (saving || (!renamed && !refiled)) return
+    if (saving || !changed) return
     setSaving(true)
     try {
+      if (settingsChanged) {
+        await saveFeedSettings(feed.threadId, settings)
+        setInitialSettings(settings)
+      }
       if (refiled) {
         await setFeedFolder(feed.threadId, folder, { quiet: true })
         // Saved: should the rename fail, the dialog stays open on the folder
@@ -67,10 +106,11 @@ export function FeedEditDialog() {
         await renameFeed(feed.threadId, name.trim())
       } else {
         ui$.editFeed.set(null)
-        showToast(t('feeds.toast.folderChanged'))
+        showToast(t(settingsChanged ? 'feeds.settings.saved' : 'feeds.toast.folderChanged'))
       }
     } catch (error) {
-      showToast(error instanceof Error ? error.message : t('feeds.toast.failedToChangeFolder'), 'error')
+      const fallback = settingsChanged ? t('feeds.settings.saveFailed') : t('feeds.toast.failedToChangeFolder')
+      showToast(errorMessage(error, fallback), 'error')
     } finally {
       setSaving(false)
     }
@@ -93,7 +133,7 @@ export function FeedEditDialog() {
       dismissible={!deleting && !saving}
       closeOnBackdrop={false}
       aria-label={feed.name}
-      className="max-w-md p-6 flex flex-col gap-5"
+      className="max-w-md max-h-[90vh] overflow-y-auto p-6 flex flex-col gap-5"
     >
       {/* Header */}
       <div className="flex items-start justify-between gap-4">
@@ -168,6 +208,14 @@ export function FeedEditDialog() {
         </div>
       )}
 
+      {settings ? (
+        <FeedSettingsFields settings={settings} onChange={setSettings} disabled={saving || deleting} />
+      ) : (
+        <p className="text-[0.6875rem] text-secondary px-1 font-medium" role="status">
+          {settingsError || t('feeds.settings.loading')}
+        </p>
+      )}
+
       {/* Footer: deleting is there, but quiet; saving leads. */}
       <div className="flex items-center justify-between gap-2 select-none">
         <button
@@ -186,7 +234,7 @@ export function FeedEditDialog() {
           <Button variant="ghost" onClick={onClose} disabled={deleting || saving}>
             {t('buttons.cancel')}
           </Button>
-          <Button onClick={onSave} disabled={saving || deleting || (!renamed && !refiled)}>
+          <Button onClick={onSave} disabled={saving || deleting || !changed}>
             {t('buttons.save')}
           </Button>
         </div>

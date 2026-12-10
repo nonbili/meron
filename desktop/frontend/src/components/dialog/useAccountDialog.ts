@@ -11,6 +11,7 @@ import { openMailAccount } from '../../states/kanban'
 import { nextRssAccountDisplayName } from '../../states/feeds'
 import { errorMessage } from '../../lib/errors'
 import { isGoogleMailbox } from '../../lib/googleMailbox'
+import { defaultFeedSettings } from './FeedSettingsFields'
 import { securityForPort, serverSelectionAfterDiscovery, type MailSecurity } from './accountSecurity'
 import {
   certificateProbePayload,
@@ -87,6 +88,7 @@ export function useAccountDialog() {
     username_touched: false,
     password: '',
     feed_url: '',
+    feedSettings: defaultFeedSettings,
   })
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
@@ -182,6 +184,7 @@ export function useAccountDialog() {
       username_touched: true,
       password: '',
       feed_url: reconnectAccount.feed_url || '',
+      feedSettings: defaultFeedSettings,
     })
     setError('')
     setExchangedTokens(null)
@@ -489,8 +492,12 @@ export function useAccountDialog() {
         const added = await invoke<AddAccountResult>('account.addRSS', {
           feed_url: form.feed_url,
           display_name: form.display_name,
+          ...(form.feed_url.trim() ? { settings: form.feedSettings } : {}),
         })
         createdId = added.account?.id ?? ''
+        if (createdId && form.feed_url.trim() && form.feedSettings.fetch_full_article) {
+          void invoke('mail.sync', { account_id: createdId }).catch(() => {})
+        }
       } else {
         const added = await invoke<AddAccountResult>('account.addPassword', {
           ...(reconnectId ? { id: reconnectId } : {}),

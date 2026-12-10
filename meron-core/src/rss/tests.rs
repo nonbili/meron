@@ -1162,7 +1162,7 @@ fn add_fetches_parses_and_syncs_over_http() {
     let db = Mutex::new(conn);
 
     // add() fetches the feed, creates the account, and stores both items.
-    let account = add(&db, &url, "Sample Feed").unwrap();
+    let account = add(&db, &url, "Sample Feed", None).unwrap();
     let account_id = account["id"].as_str().unwrap().to_string();
     assert!(account_id.starts_with("rss-"));
 
@@ -1212,7 +1212,7 @@ fn a_renamed_feed_keeps_its_name_through_sync_and_adding_it_again() {
     let conn = Connection::open_in_memory().unwrap();
     crate::store::run_migrations(&conn).unwrap();
     let db = Mutex::new(conn);
-    let account = add(&db, &url, "Sample Feed").unwrap();
+    let account = add(&db, &url, "Sample Feed", None).unwrap();
     let account_id = account["id"].as_str().unwrap().to_string();
     let thread_id = {
         let conn = db.lock().unwrap();
@@ -1232,7 +1232,7 @@ fn a_renamed_feed_keeps_its_name_through_sync_and_adding_it_again() {
     rename_feed(&db.lock().unwrap(), &thread_id, "Mine").unwrap();
     sync_account(&db, &account_id).unwrap();
     assert_eq!(listed(&db), "Mine");
-    add_feed(&db, &account_id, &url, None).unwrap();
+    add_feed(&db, &account_id, &url, None, None).unwrap();
     assert_eq!(listed(&db), "Mine");
 
     rename_feed(&db.lock().unwrap(), &thread_id, "").unwrap();
@@ -1246,11 +1246,11 @@ fn a_renamed_feed_keeps_its_name_through_sync_and_adding_it_again() {
             .query_row("SELECT folder FROM subscriptions", [], |r| r.get(0))
             .unwrap()
     };
-    add_feed(&db, &account_id, &url, Some("News")).unwrap();
+    add_feed(&db, &account_id, &url, Some("News"), None).unwrap();
     assert_eq!(filed(&db), "News");
-    add_feed(&db, &account_id, &url, None).unwrap();
+    add_feed(&db, &account_id, &url, None, None).unwrap();
     assert_eq!(filed(&db), "News");
-    add_feed(&db, &account_id, &url, Some("inbox")).unwrap();
+    add_feed(&db, &account_id, &url, Some("inbox"), None).unwrap();
     assert_eq!(filed(&db), "");
 }
 
@@ -1275,7 +1275,7 @@ fn restoring_an_untitled_feeds_name_falls_back_to_its_host() {
     let conn = Connection::open_in_memory().unwrap();
     crate::store::run_migrations(&conn).unwrap();
     let db = Mutex::new(conn);
-    let account = add(&db, &url, "").unwrap();
+    let account = add(&db, &url, "", None).unwrap();
     let account_id = account["id"].as_str().unwrap().to_string();
     sync_account(&db, &account_id).unwrap();
     let thread_id = {
@@ -1396,9 +1396,9 @@ fn sync_reports_arrivals_not_the_newest_stored_item() {
     crate::store::run_migrations(&conn).unwrap();
     let db = Mutex::new(conn);
 
-    let account = add(&db, &late_url, "Feeds").unwrap();
+    let account = add(&db, &late_url, "Feeds", None).unwrap();
     let account_id = account["id"].as_str().unwrap().to_string();
-    add_feed(&db, &account_id, &slow_url, None).unwrap();
+    add_feed(&db, &account_id, &slow_url, None, None).unwrap();
 
     // Both feeds are re-fetched; only the slow feed gained an entry, and its
     // date sorts below the late feed's already-stored (and read) entry.
@@ -1547,7 +1547,7 @@ fn mobile_rss_sync_response_carries_new_arrivals() {
     let conn = Connection::open_in_memory().unwrap();
     crate::store::run_migrations(&conn).unwrap();
     let db = Mutex::new(conn);
-    let account = add(&db, &url, "My Feeds").unwrap();
+    let account = add(&db, &url, "My Feeds", None).unwrap();
     let account_id = account["id"].as_str().unwrap().to_string();
 
     let conn = db.into_inner().unwrap();
@@ -1576,7 +1576,7 @@ fn mobile_rss_sync_marks_a_muted_account() {
     let conn = Connection::open_in_memory().unwrap();
     crate::store::run_migrations(&conn).unwrap();
     let db = Mutex::new(conn);
-    let account = add(&db, &url, "My Feeds").unwrap();
+    let account = add(&db, &url, "My Feeds", None).unwrap();
     let account_id = account["id"].as_str().unwrap().to_string();
 
     let conn = db.into_inner().unwrap();
@@ -1598,7 +1598,7 @@ fn mobile_rss_sync_omits_new_messages_without_arrivals() {
     let conn = Connection::open_in_memory().unwrap();
     crate::store::run_migrations(&conn).unwrap();
     let db = Mutex::new(conn);
-    let account = add(&db, &url, "My Feeds").unwrap();
+    let account = add(&db, &url, "My Feeds", None).unwrap();
     let account_id = account["id"].as_str().unwrap().to_string();
 
     let conn = db.into_inner().unwrap();
@@ -2179,4 +2179,202 @@ fn an_export_titled_like_one_from_before_folders_keeps_its_folder() {
         feed_folders(&db.lock().unwrap(), "rss-dst"),
         [("https://a.example/feed.xml".into(), "News".into())]
     );
+}
+
+#[test]
+fn feed_settings_filter_initial_add_and_survive_readding_and_sync() {
+    let url = serve_feed(SAMPLE_RSS);
+    let conn = Connection::open_in_memory().unwrap();
+    store::run_migrations(&conn).unwrap();
+    let db = Mutex::new(conn);
+    let account = add(&db, "", "News", None).unwrap();
+    let account = account["id"].as_str().unwrap();
+    let thread = format_thread_id(account, &rss_subscription_id(&url));
+    let settings = FeedSettings {
+        title_allowlist: " Unrelated, POST ".into(),
+        title_blocklist: "second POST".into(),
+        ..FeedSettings::default()
+    };
+    add_feed(&db, account, &url, Some("News"), Some(settings.clone())).unwrap();
+    add_feed(&db, account, &url, None, None).unwrap();
+    assert!(sync_account(&db, account).unwrap().is_empty());
+    let conn = db.lock().unwrap();
+    assert_eq!(
+        feed_settings(&conn, &json!({"thread_id": thread})).unwrap(),
+        json!(settings)
+    );
+    let (messages, _) = read_thread_page(&conn, &thread, None, None).unwrap();
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0]["subject"], "First post");
+    assert!(
+        folders(&conn, account)
+            .unwrap()
+            .iter()
+            .any(|folder| folder["name"] == "News")
+    );
+}
+
+#[test]
+fn retention_prunes_immediately_and_does_not_reintroduce_undated_entries_on_sync() {
+    let url = serve_feed(SAMPLE_RSS);
+    let conn = Connection::open_in_memory().unwrap();
+    store::run_migrations(&conn).unwrap();
+    let db = Mutex::new(conn);
+    let account = add(&db, &url, "News", None).unwrap();
+    let account = account["id"].as_str().unwrap();
+    let thread = format_thread_id(account, &rss_subscription_id(&url));
+    let remaining_key = {
+        let conn = db.lock().unwrap();
+        let (initial, _) = read_thread_page(&conn, &thread, None, None).unwrap();
+        assert_eq!(initial.len(), 2);
+        feed_settings(
+            &conn,
+            &json!({"thread_id": thread, "settings": {"retention_limit": 1}}),
+        )
+        .unwrap();
+        let (remaining, _) = read_thread_page(&conn, &thread, None, None).unwrap();
+        assert_eq!(remaining.len(), 1);
+        remaining[0]["id"].clone()
+    };
+    assert!(sync_account(&db, account).unwrap().is_empty());
+    let conn = db.lock().unwrap();
+    let (remaining, _) = read_thread_page(&conn, &thread, None, None).unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0]["id"], remaining_key);
+    feed_settings(
+        &conn,
+        &json!({"thread_id": thread, "settings": {"retention_limit": 0}}),
+    )
+    .unwrap();
+    drop(conn);
+    assert!(sync_account(&db, account).unwrap().is_empty());
+    let (messages, _) = read_thread_page(&db.lock().unwrap(), &thread, None, None).unwrap();
+    assert_eq!(messages.len(), 2);
+    let restored = messages
+        .iter()
+        .find(|message| message["id"] != remaining_key)
+        .unwrap();
+    assert_eq!(restored["unread"], false);
+}
+
+#[test]
+fn opted_in_articles_are_cached_on_not_modified_and_survive_feed_refresh() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let article_requests = Arc::new(AtomicUsize::new(0));
+    let requests = article_requests.clone();
+    let offline = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stopped = offline.clone();
+    let feed = SAMPLE_RSS.replace("https://example.com/", &format!("http://{addr}/"));
+    let server = std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            if stopped.load(Ordering::Relaxed) {
+                break;
+            }
+            let mut stream = stream.unwrap();
+            let headers: Vec<_> = BufReader::new(&stream)
+                .lines()
+                .map_while(Result::ok)
+                .take_while(|line| !line.is_empty())
+                .collect();
+            let (status, mime, body) = if headers[0].starts_with("GET /feed.xml ") {
+                if headers
+                    .iter()
+                    .any(|line| line.to_ascii_lowercase().starts_with("if-none-match:"))
+                {
+                    ("304 Not Modified", "application/rss+xml", "")
+                } else {
+                    ("200 OK", "application/rss+xml", feed.as_str())
+                }
+            } else {
+                requests.fetch_add(1, Ordering::Relaxed);
+                if headers[0].starts_with("GET /1 ") {
+                    (
+                        "200 OK",
+                        "text/html",
+                        "<nav>Navigation</nav><article><p>The complete article.</p><p>More reporting &amp; &lt;details&gt;.</p><pre>fn main() {\n    run();\n}</pre><script>ignore this</script></article>",
+                    )
+                } else {
+                    ("503 Service Unavailable", "text/html", "Try later")
+                }
+            };
+            write!(stream, "HTTP/1.1 {status}\r\nContent-Type: {mime}\r\nETag: \"v1\"\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+        }
+    });
+
+    let url = format!("http://{addr}/feed.xml");
+    let conn = Connection::open_in_memory().unwrap();
+    store::run_migrations(&conn).unwrap();
+    let db = Mutex::new(conn);
+    let account = add(&db, &url, "News", None).unwrap();
+    let account = account["id"].as_str().unwrap();
+    let thread = format_thread_id(account, &rss_subscription_id(&url));
+    sync_account(&db, account).unwrap();
+    assert_eq!(article_requests.load(Ordering::Relaxed), 0);
+    feed_settings(
+        &db.lock().unwrap(),
+        &json!({"thread_id": thread, "settings": {"fetch_full_article": true}}),
+    )
+    .unwrap();
+    sync_account(&db, account).unwrap();
+    assert_eq!(article_requests.load(Ordering::Relaxed), 2);
+
+    // A changed filter clears the validators and causes a full feed refresh.
+    // It preserves both the downloaded text and the failed-download backoff.
+    feed_settings(
+        &db.lock().unwrap(),
+        &json!({"thread_id": thread, "settings": {
+            "fetch_full_article": true, "title_allowlist": "post"
+        }}),
+    )
+    .unwrap();
+    sync_account(&db, account).unwrap();
+    assert_eq!(article_requests.load(Ordering::Relaxed), 2);
+    for expected_requests in [3, 4, 4] {
+        db.lock()
+            .unwrap()
+            .execute(
+                "UPDATE messages SET json = json_set(json, '$.article_attempt', 1)
+             WHERE account = ?1 AND subject = 'Second post'",
+                [account],
+            )
+            .unwrap();
+        sync_account(&db, account).unwrap();
+        assert_eq!(article_requests.load(Ordering::Relaxed), expected_requests);
+    }
+    offline.store(true, Ordering::Relaxed);
+    std::net::TcpStream::connect(addr).unwrap();
+    server.join().unwrap();
+
+    let (messages, _) = read_thread_page(&db.lock().unwrap(), &thread, None, None).unwrap();
+    let full = messages
+        .iter()
+        .find(|message| message["subject"] == "First post")
+        .unwrap();
+    assert_eq!(
+        full["body"],
+        "The complete article.\n\nMore reporting & <details>.\n\nfn main() {\n    run();\n}"
+    );
+    let html = full["body_html"].as_str().unwrap();
+    assert!(html.contains("white-space:pre-wrap"));
+    assert!(html.contains("More reporting &amp; &lt;details&gt;."));
+    assert!(html.contains("fn main() {\n    run();\n}"));
+    let fallback = messages
+        .iter()
+        .find(|message| message["subject"] == "Second post")
+        .unwrap();
+    assert_eq!(fallback["body"], "And the second.");
+
+    let conn = db.lock().unwrap();
+    feed_settings(&conn, &json!({"thread_id": thread, "settings": {}})).unwrap();
+    let (messages, _) = read_thread_page(&conn, &thread, None, None).unwrap();
+    let first = messages
+        .iter()
+        .find(|message| message["subject"] == "First post")
+        .unwrap();
+    assert_ne!(first["body"], full["body"]);
 }

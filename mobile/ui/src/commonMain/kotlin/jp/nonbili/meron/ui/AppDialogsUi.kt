@@ -11,28 +11,44 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import jp.nonbili.meron.shared.FolderSummary
+import jp.nonbili.meron.shared.RssFeedSettings
 import jp.nonbili.meron.shared.ServerCertificate
 import jp.nonbili.meron.shared.certificateCommonName
 import jp.nonbili.meron.shared.formatCertificateFingerprint
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun AddFeedDialog(
@@ -40,31 +56,38 @@ internal fun AddFeedDialog(
     onUrlChange: (String) -> Unit,
     error: String,
     submitting: Boolean,
-    onAdd: () -> Unit,
+    onAdd: (RssFeedSettings?) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var settings by remember { mutableStateOf<RssFeedSettings?>(null) }
     MeronAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr("feeds.actions.addFeed")) },
         text = {
-            OutlinedTextField(
-                value = url,
-                onValueChange = onUrlChange,
-                label = { Text(tr("feeds.url")) },
-                supportingText = error.takeIf { it.isNotBlank() }?.let { message -> { Text(message) } },
-                isError = error.isNotBlank(),
-                singleLine = true,
-                enabled = !submitting,
-                colors =
-                    OutlinedTextFieldDefaults.colors(
-                        unfocusedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
-                    ),
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = url,
+                    onValueChange = onUrlChange,
+                    label = { Text(tr("feeds.url")) },
+                    supportingText = error.takeIf { it.isNotBlank() }?.let { message -> { Text(message) } },
+                    isError = error.isNotBlank(),
+                    singleLine = true,
+                    enabled = !submitting,
+                    colors =
+                        OutlinedTextFieldDefaults.colors(
+                            unfocusedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                        ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                FeedSettingsFields(settings ?: RssFeedSettings(), !submitting, collapsible = true) { settings = it }
+            }
         },
         confirmButton = {
             TextButton(
-                onClick = onAdd,
+                onClick = { onAdd(settings) },
                 enabled = url.isNotBlank() && !submitting,
             ) {
                 if (submitting) {
@@ -79,6 +102,178 @@ internal fun AddFeedDialog(
                 Text(tr("buttons.cancel"))
             }
         },
+    )
+}
+
+/**
+ * A feed's title filters, offline copies and retention. Adding a feed tucks
+ * them behind a "Feed settings" disclosure, since most feeds never need them;
+ * editing one shows them open.
+ */
+@Composable
+internal fun FeedSettingsFields(
+    settings: RssFeedSettings,
+    enabled: Boolean,
+    collapsible: Boolean = false,
+    onChange: (RssFeedSettings) -> Unit,
+) {
+    var open by remember { mutableStateOf(!collapsible) }
+    if (collapsible) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier =
+                Modifier
+                    .clickable(role = Role.Button) { open = !open }
+                    .padding(vertical = 8.dp),
+        ) {
+            Icon(
+                if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                tr("feeds.settings.title"),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+    if (!open) return
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            value = settings.titleAllowlist,
+            onValueChange = { onChange(settings.copy(titleAllowlist = it)) },
+            label = { Text(tr("feeds.settings.allowlist")) },
+            singleLine = true,
+            enabled = enabled,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = settings.titleBlocklist,
+            onValueChange = { onChange(settings.copy(titleBlocklist = it)) },
+            label = { Text(tr("feeds.settings.blocklist")) },
+            singleLine = true,
+            enabled = enabled,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        // The hint covers both fields, so it sits under them, not in one's supporting text.
+        Text(
+            tr("feeds.settings.filterHint"),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
+
+        Text(
+            tr("feeds.settings.articles"),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = 4.dp, top = 12.dp),
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .toggleable(
+                        value = settings.fetchFullArticle,
+                        enabled = enabled,
+                        role = Role.Switch,
+                        onValueChange = { onChange(settings.copy(fetchFullArticle = it)) },
+                    ).padding(start = 4.dp, top = 4.dp, bottom = 4.dp),
+        ) {
+            Text(tr("feeds.settings.offline"), modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(12.dp))
+            Switch(
+                checked = settings.fetchFullArticle,
+                onCheckedChange = null,
+                enabled = enabled,
+                colors = settingsSwitchColors(),
+            )
+        }
+        OutlinedTextField(
+            value =
+                settings.retentionLimit
+                    .takeIf { it > 0 }
+                    ?.toString()
+                    .orEmpty(),
+            onValueChange = { value ->
+                val limit = if (value.isEmpty()) 0L else value.toLongOrNull()
+                if (limit != null && limit in 0..UInt.MAX_VALUE.toLong()) {
+                    onChange(settings.copy(retentionLimit = limit))
+                }
+            },
+            label = { Text(tr("feeds.settings.retention")) },
+            placeholder = { Text(tr("feeds.settings.all")) },
+            supportingText = { Text(tr("feeds.settings.retentionHint")) },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            singleLine = true,
+            enabled = enabled,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+internal fun EditFeedSettingsDialog(
+    threadId: String,
+    load: suspend () -> RssFeedSettings,
+    save: suspend (RssFeedSettings) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var settings by remember(threadId) { mutableStateOf<RssFeedSettings?>(null) }
+    var original by remember(threadId) { mutableStateOf<RssFeedSettings?>(null) }
+    var error by remember(threadId) { mutableStateOf<String?>(null) }
+    var saving by remember(threadId) { mutableStateOf(false) }
+    LaunchedEffect(threadId) {
+        try {
+            settings = load().also { original = it }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            error = failure.message ?: failure.toString()
+        }
+    }
+    MeronAlertDialog(
+        onDismissRequest = { if (!saving) onDismiss() },
+        title = { Text(tr("feeds.settings.title")) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                settings?.let { FeedSettingsFields(it, !saving) { next -> settings = next } }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                if (settings == null && error == null) Text(tr("feeds.settings.loading"))
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = settings != null && settings != original && !saving,
+                onClick = {
+                    val next = settings ?: return@TextButton
+                    saving = true
+                    error = null
+                    scope.launch {
+                        try {
+                            save(next)
+                            onDismiss()
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            error = failure.message ?: failure.toString()
+                        } finally {
+                            saving = false
+                        }
+                    }
+                },
+            ) { Text(tr("buttons.save")) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !saving) { Text(tr("buttons.cancel")) } },
     )
 }
 

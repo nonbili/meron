@@ -9,8 +9,10 @@ import jp.nonbili.meron.shared.DraftAttachment
 import jp.nonbili.meron.shared.FolderSummary
 import jp.nonbili.meron.shared.MessageAttachment
 import jp.nonbili.meron.shared.MessageBody
+import jp.nonbili.meron.shared.MobileMailCommandClient
 import jp.nonbili.meron.shared.RemoteContentPolicy
 import jp.nonbili.meron.shared.ReplyRecipients
+import jp.nonbili.meron.shared.RssFeedSettings
 import jp.nonbili.meron.shared.SendIdentity
 import jp.nonbili.meron.shared.ThreadGalleryImage
 import jp.nonbili.meron.shared.ThreadMediaItem
@@ -104,6 +106,8 @@ internal class ThreadTransfers(
 internal class ThreadFeedActions(
     /** Names the feed in the list. */
     val onRename: (String) -> Unit,
+    val loadSettings: suspend () -> RssFeedSettings,
+    val saveSettings: suspend (RssFeedSettings) -> Unit,
     /** Files the feed under a folder (blank for none). */
     val onSetFolder: (String) -> Unit,
     /** The feed account's folders, offered when filing the feed. */
@@ -517,6 +521,13 @@ internal fun MeronMobileState.threadFeedActions(
     val folders = foldersByAccount[feed.accountId]
     return ThreadFeedActions(
         onRename = { name -> renameFeed(feed, name) },
+        loadSettings = {
+            withContext(ioDispatcher) { MobileMailCommandClient(core).rssFeedSettings(feed.id) }
+        },
+        saveSettings = { settings ->
+            withContext(ioDispatcher) { MobileMailCommandClient(core).rssFeedSettings(feed.id, settings) }
+            refreshAfterFeedSettings(feed.id, feed.accountId)
+        },
         onSetFolder = { folder -> setFeedFolder(feed, folder) },
         folders = folders.orEmpty().filter { it.role == "folder" }.map { it.name },
         inboxName = feedInboxTitle(folders, feedTitle),
