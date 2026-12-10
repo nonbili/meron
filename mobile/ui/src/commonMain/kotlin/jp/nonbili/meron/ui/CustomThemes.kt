@@ -272,7 +272,12 @@ private fun readableOnSide(
 
 /** The full spec for an imported theme: desktop's deriveThemeTokens, mapped onto mobile's roles. */
 internal fun customThemeSpec(source: CustomThemeSource): MobileThemeSpec {
-    val (dark, bgApp, surface, sideNav, accentIn, text) = source
+    val dark = source.dark
+    val bgApp = source.bgApp
+    val surface = source.surface
+    val sideNav = source.sideNav
+    val accentIn = source.accent
+    val text = source.text
     val light = !dark
     val ladder = if (light) LightLadder else DarkLadder
     val list = lightnessOf(surface)

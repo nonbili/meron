@@ -1,18 +1,20 @@
-# Only size and complexity checks: formatting is ktlint's job. These keep
-# functions small enough for the Kotlin compiler, whose flow analysis of one
-# function grows faster than the function: ThreadScreen at 1,600 lines took
-# :ui's compile to 15 minutes, and a few more lines ran it out of memory.
-# Functions already past a limit are listed in each module's
-# detekt-baseline.xml: split one, then take it off that list.
+# detekt's default rules, less the ones that only restate a style choice
+# or flag what this code does on purpose. Formatting is ktlint's job.
+# Findings that predate a rule are listed in each module's
+# detekt-baseline.xml: fix one, then take it off that list.
 #
-# LongParameterList is left out: in detekt 2 it needs type resolution, which
-# runs the compiler's analysis over the module again, the very cost this
-# guards against.
+# LongMethod and CyclomaticComplexMethod matter most: they keep functions
+# small enough for the Kotlin compiler, whose flow analysis of one function
+# grows faster than the function. ThreadScreen at 1,600 lines took :ui's
+# compile to 15 minutes, and a few more lines ran it out of memory.
+#
+# Rules that need type resolution (LongParameterList among them) stay off:
+# they run the compiler's analysis over each module again, the very cost
+# the size limits guard against.
 config:
   validation: true
 
 complexity:
-  active: true
   LongMethod:
     active: true
     allowedLines: 200
@@ -21,3 +23,47 @@ complexity:
     active: true
     allowedComplexity: 40
     excludes: ['**/commonTest/**', '**/androidHostTest/**', '**/iosTest/**']
+  # A long condition reads better spelled out than hidden in a helper.
+  ComplexCondition:
+    active: false
+  # Test classes, and files of MeronMobileState extensions, grow by design.
+  LargeClass:
+    active: false
+  TooManyFunctions:
+    active: false
+
+empty-blocks:
+  # Mostly `{}` for a callback that has nothing to do.
+  EmptyFunctionBlock:
+    active: false
+
+exceptions:
+  # The core and the network fail in ways no narrower type names.
+  TooGenericExceptionCaught:
+    active: false
+  TooGenericExceptionThrown:
+    active: false
+
+naming:
+  # Composables are named LikeThis.
+  FunctionNaming:
+    active: false
+  # A file is named for what it is about, not its first declaration.
+  MatchingDeclarationName:
+    active: false
+
+style:
+  # ktlint checks line length.
+  MaxLineLength:
+    active: false
+  # Every dp and sp would be one.
+  MagicNumber:
+    active: false
+  LoopWithTooManyJumpStatements:
+    active: false
+  ReturnCount:
+    active: false
+  StringShouldBeRawString:
+    active: false
+  ThrowsCount:
+    active: false

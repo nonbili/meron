@@ -44,5 +44,6 @@
     <ID>LongMethod:SettingsUi.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class) @Composable internal fun SettingsScreen</ID>
     <ID>LongMethod:TasksRouteUi.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun TasksRouteContent</ID>
     <ID>LongMethod:ThreadMediaViewerUi.kt:@OptIn(ExperimentalComposeUiApi::class) @Composable internal fun ThreadImageGallery</ID>
+    <ID>NestedBlockDepth:ContactMarkdownUi.kt:private fun parseContactMarkdownInline: ContactMarkdownInline</ID>
   </CurrentIssues>
 </SmellBaseline>

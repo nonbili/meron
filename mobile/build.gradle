@@ -27,8 +27,8 @@ subprojects {
     apply plugin: "dev.detekt"
 
     detekt {
-        // Only the rules config/detekt/detekt.yml turns on.
-        buildUponDefaultConfig = false
+        // The default rules, as config/detekt/detekt.yml changes them.
+        buildUponDefaultConfig = true
         config.setFrom(rootProject.file("config/detekt/detekt.yml"))
         baseline = file("detekt-baseline.xml")
         parallel = true
