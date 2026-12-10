@@ -211,8 +211,9 @@ fun parseFolderListResponse(responseJson: String): List<FolderSummary> {
             name = name,
             unread = item.findJsonLongProperty("unread")?.toInt() ?: 0,
             role = item.findJsonStringProperty("role") ?: "folder",
-            // Absent for RSS folders and older cores; the wire name is then the
-            // best label available.
+            // Absent from older cores; the wire name is then the best label
+            // available. A feed account's Inbox is "inbox" by name, and is
+            // shown by the name the user gave it.
             displayName = item.findJsonStringProperty("display_name")?.takeIf { it.isNotBlank() } ?: name,
             delimiter = item.findJsonStringProperty("delimiter").orEmpty(),
             notify = item.findJsonBooleanProperty("notify") ?: false,

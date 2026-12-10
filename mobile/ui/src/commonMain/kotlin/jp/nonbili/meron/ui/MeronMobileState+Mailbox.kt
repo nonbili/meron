@@ -923,6 +923,8 @@ internal fun MeronMobileState.addFeedToSelectedRssAccount() {
         addFeedError = coreUnavailableMessage
         return
     }
+    // Added from a folder's list, the feed is filed in that folder.
+    val folder = selectedCoreFolder.takeUnless { it.equals(INBOX_FOLDER, ignoreCase = true) }.orEmpty()
     addFeedError = ""
     addFeedSubmitting = true
     status = trs("mobile.status.addingFeed")
@@ -930,7 +932,7 @@ internal fun MeronMobileState.addFeedToSelectedRssAccount() {
         runCatching {
             withContext(ioDispatcher) {
                 MobileMailCommandClient(core).addRssFeed(
-                    AddRssFeedParams(accountId = account.id, feedUrl = feedUrl),
+                    AddRssFeedParams(accountId = account.id, feedUrl = feedUrl, folder = folder),
                 )
             }
         }.onSuccess {

@@ -9,8 +9,11 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
@@ -83,6 +86,13 @@ internal fun OpenThreadPager(
                         val pageAccount = pageThread?.accountId?.let { accountId -> coreAccounts.firstOrNull { it.id == accountId } }
                         val pagePreferHtml = pageThread?.let { conversationHtmlOverrides[it.id] } ?: pageAccount?.conversationHtml ?: true
                         val preview = pageThread?.let { threadPreviews[it.id]?.page }
+                        // Worked out here: more safe calls in ThreadUi's long
+                        // argument list exhaust the compiler's flow analysis.
+                        val feedTitle = tr("mobile.feedTitle")
+                        val pageFeedInboxName = feedInboxTitle(pageThread?.let { foldersByAccount[it.accountId] }, feedTitle)
+                        var feedMoveOpen by remember(pageThread?.id) { mutableStateOf(false) }
+                        val pageFeedMove =
+                            feedMove(pageThread.takeIf { active }, feedTitle, feedMoveOpen, { feedMoveOpen = it }, popAppBack)
                         val pageMessages = if (active) visibleThreadMessages() else preview?.messages.orEmpty()
                         val pageCursor = if (active) messageCursor else preview?.nextCursor.orEmpty()
                         // Only the open conversation quotes into a reply; the pages beside
@@ -148,6 +158,9 @@ internal fun OpenThreadPager(
                                         .orEmpty()
                                         .filter { it.role == "folder" }
                                         .map { it.name },
+                                feedInboxName = pageFeedInboxName,
+                                feedMove = pageFeedMove,
+                                onRequestFeedMoveTargets = { loadFeedMoveTargets() },
                                 onDelete = {
                                     selectedCoreThread?.let {
                                         deleteThread(it)

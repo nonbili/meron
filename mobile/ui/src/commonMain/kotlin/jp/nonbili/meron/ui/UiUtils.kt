@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Outbox
 import androidx.compose.material.icons.filled.Report
+import androidx.compose.material.icons.filled.RssFeed
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.ViewKanban
 import androidx.compose.material.icons.outlined.Drafts
@@ -124,7 +125,8 @@ internal fun isOutgoing(
  */
 internal fun folderIcon(folder: FolderSummary): ImageVector =
     when (folder.role.lowercase()) {
-        "inbox" -> Icons.Filled.Inbox
+        // A feed account's Inbox is its feed list.
+        "inbox" -> if (folder.accountId.startsWith("rss-")) Icons.Filled.RssFeed else Icons.Filled.Inbox
 
         "sent" -> Icons.AutoMirrored.Filled.Send
 
@@ -352,7 +354,7 @@ internal fun folderTitle(
     val account = accounts.firstOrNull { it.id == accountId }
     val isRss = account?.let(::accountSummaryIsRss) == true
     if (folderId.equals(INBOX_FOLDER, ignoreCase = true)) {
-        return tr(if (isRss) "mobile.feedTitle" else "folders.roles.inbox")
+        return if (isRss) feedInboxTitle(foldersByAccount[accountId], tr("mobile.feedTitle")) else tr("folders.roles.inbox")
     }
     val folder =
         foldersByAccount[accountId]

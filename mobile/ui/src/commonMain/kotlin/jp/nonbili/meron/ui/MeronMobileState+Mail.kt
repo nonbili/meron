@@ -20,6 +20,7 @@ import jp.nonbili.meron.shared.MarkReadParams
 import jp.nonbili.meron.shared.MarkStarredParams
 import jp.nonbili.meron.shared.MessageBody
 import jp.nonbili.meron.shared.MobileMailCommandClient
+import jp.nonbili.meron.shared.MoveRssFeedParams
 import jp.nonbili.meron.shared.MoveThreadParams
 import jp.nonbili.meron.shared.RemoveRssFeedParams
 import jp.nonbili.meron.shared.RenameRssFeedParams
@@ -1359,7 +1360,8 @@ internal fun MeronMobileState.deleteMailFolder(
             if (selectedCoreAccountId == accountId && selectedCoreFolder in removed) {
                 openCoreMailbox(accountId, INBOX_FOLDER)
             }
-            // Each feed card names its folder, and the Inbox lists them all.
+            // Each feed card names its folder, and the deleted folder's feeds
+            // join the Inbox.
             if (accountSummaryIsRss(account)) refreshFeedCards("$accountId#rss#", accountId)
             status = result.warning ?: trs("mobile.status.folderDeleted")
         }.onFailure {
@@ -1702,8 +1704,12 @@ internal fun MeronMobileState.setFeedFolder(
             }
         }.onSuccess {
             refreshFolderCountsFor(accountId)
-            // A folder lasts while a feed is filed in it: a list left showing
-            // one emptied goes back to the Inbox.
+            // The open feed now shows, and offers to move from, its new folder.
+            val filed = folder.trim().takeUnless { it.isEmpty() || it.equals(INBOX_FOLDER, ignoreCase = true) } ?: INBOX_FOLDER
+            selectedCoreThread?.takeIf { it.id == thread.id }?.let { selectedCoreThread = it.copy(folder = filed) }
+            // A folder lasts until it is deleted, but a list left showing one
+            // gone from the account (deleted on another device) goes back to
+            // the Inbox.
             val emptied =
                 selectedCoreAccountId == accountId &&
                     !selectedCoreFolder.equals(INBOX_FOLDER, ignoreCase = true) &&
@@ -1716,6 +1722,114 @@ internal fun MeronMobileState.setFeedFolder(
             status = trsError("feeds.toast.failedToChangeFolder", it)
         }
     }
+}
+
+/**
+ * Move a feed to [folder] (an id: "inbox" for no folder) of [targetAccountId],
+ * like desktop's "Move to". Within its own account it is filed there; into
+ * another, the feed takes a new thread id, so [onMovedAway] closes what showed
+ * it.
+ */
+internal fun MeronMobileState.moveFeed(
+    thread: ThreadSummary,
+    targetAccountId: String,
+    folder: String,
+    onMovedAway: () -> Unit = {},
+) {
+    val filed = if (folder.equals(INBOX_FOLDER, ignoreCase = true)) "" else folder
+    if (targetAccountId == thread.accountId) {
+        setFeedFolder(thread, filed)
+        return
+    }
+    val feedId = thread.backendThreadId()
+    if (!threadIdIsRss(feedId) || threadIdIsAllFeeds(feedId)) return
+    if (!coreLoaded) {
+        status = coreUnavailableMessage
+        return
+    }
+    val sourceAccountId = thread.accountId
+    scope.launch {
+        runCatching {
+            withContext(ioDispatcher) {
+                requireCoreOk(
+                    MobileMailCommandClient(core).moveRssFeed(
+                        MoveRssFeedParams(threadId = feedId, targetAccountId = targetAccountId, folder = filed),
+                    ),
+                )
+            }
+        }.onSuccess {
+            refreshFolderCountsFor(sourceAccountId)
+            refreshFolderCountsFor(targetAccountId)
+            refreshFeedCards(feedId, sourceAccountId)
+            refreshFeedCards(feedId, targetAccountId)
+            status = trs("feeds.toast.feedMoved")
+            onMovedAway()
+        }.onFailure {
+            Log.w("Mail", "move feed failed", it)
+            status = trsError("feeds.toast.failedToMove", it)
+        }
+    }
+}
+
+/** Where [feed] can move: every RSS account (its own first) with its folders,
+ *  its Inbox first and named [feedTitle] until the folders load; none for a
+ *  thread that is not a feed of its own. */
+internal fun MeronMobileState.feedMoveTargets(
+    feed: ThreadSummary?,
+    feedTitle: String,
+): List<FeedMoveTarget> {
+    if (feed == null || !threadIdIsRss(feed.id) || feed.rssItemKeys().isNotEmpty() || threadIdIsAllFeeds(feed.id)) {
+        return emptyList()
+    }
+    return coreAccounts
+        .filter { accountSummaryIsRss(it) }
+        .sortedBy { it.id != feed.accountId }
+        .map { account ->
+            val folders =
+                foldersByAccount[account.id]
+                    .orEmpty()
+                    .ifEmpty { listOf(FolderSummary(account.id, INBOX_FOLDER, role = INBOX_FOLDER)) }
+            FeedMoveTarget(
+                accountId = account.id,
+                accountLabel = account.displayName.ifBlank { account.email.ifBlank { account.id } },
+                inboxName = feedInboxTitle(folders, feedTitle),
+                folders = folders.sortedBy { it.role != INBOX_FOLDER },
+            )
+        }
+}
+
+/** The "Move to" of [feed]'s page, or null where it is no feed of its own;
+ *  moving it to another account runs [onMovedAway]. */
+internal fun MeronMobileState.feedMove(
+    feed: ThreadSummary?,
+    feedTitle: String,
+    open: Boolean,
+    setOpen: (Boolean) -> Unit,
+    onMovedAway: () -> Unit,
+): FeedMove? {
+    val targets = feedMoveTargets(feed, feedTitle)
+    if (feed == null || targets.isEmpty()) return null
+    val currentFolderId = feed.folder.ifBlank { INBOX_FOLDER }
+    // Nowhere else to go, once its account's folders are known: no "Move to".
+    val elsewhere =
+        targets.any { target ->
+            target.accountId != feed.accountId ||
+                target.folders.any { !it.name.equals(currentFolderId, ignoreCase = true) }
+        }
+    if (!elsewhere && !foldersByAccount[feed.accountId].isNullOrEmpty()) return null
+    return FeedMove(
+        targets = targets,
+        currentAccountId = feed.accountId,
+        currentFolderId = currentFolderId,
+        open = open,
+        setOpen = setOpen,
+        onMove = { accountId, folderId -> moveFeed(feed, accountId, folderId, onMovedAway) },
+    )
+}
+
+/** Read every RSS account's folders, for a feed's "Move to". */
+internal fun MeronMobileState.loadFeedMoveTargets() {
+    coreAccounts.filter { accountSummaryIsRss(it) }.forEach { ensureAccountFolders(it.id) }
 }
 
 internal fun MeronMobileState.archiveOrRemove(thread: ThreadSummary) {

@@ -840,18 +840,14 @@ internal fun MailRouteContent(
                                 )
                             } else {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    // An RSS account's feeds are all in its Inbox, so it
-                                    // has folders to choose between only once feeds are
-                                    // filed in some. The unified view picks by role
-                                    // instead of by mailbox name — each entry means
-                                    // "every account's own Sent/Archive/…".
+                                    // An RSS account has folders to choose between only
+                                    // once it has any besides its Inbox. The unified view
+                                    // picks by role instead of by mailbox name — each
+                                    // entry means "every account's own Sent/Archive/…".
                                     val unifiedMailbox = selectedCoreAccountId == UNIFIED_ACCOUNT_ID
                                     val feedFolders =
                                         selectedAccountIsRss &&
-                                            (
-                                                foldersByAccount[selectedCoreAccountId].orEmpty().size > 1 ||
-                                                    !selectedCoreFolder.equals(INBOX_FOLDER, ignoreCase = true)
-                                            )
+                                            feedFoldersOffered(foldersByAccount[selectedCoreAccountId].orEmpty(), selectedCoreFolder)
                                     if (!selectedAccountIsRss || feedFolders) {
                                         FolderSwitcher(
                                             label =
@@ -1087,28 +1083,25 @@ internal fun MailRouteContent(
                                         }
                                     }
                                 // Deleting the folder itself is offered only for an
-                                // ordinary folder; anything nested under it goes too.
+                                // ordinary folder (a feed folder too, whose feeds
+                                // stay); anything nested under it goes too.
                                 val deletableMailboxFolder =
-                                    if (selectedAccountIsRss) {
-                                        null
-                                    } else {
-                                        deletableFolder(coreFolders, selectedCoreAccountId, selectedCoreFolder)
-                                    }
+                                    deletableFolder(coreFolders, selectedCoreAccountId, selectedCoreFolder)
+                                // Renaming follows the delete rule, and takes a feed
+                                // account's Inbox too.
+                                val renamableMailboxFolder =
+                                    renamableFolder(coreFolders, selectedCoreAccountId, selectedCoreFolder)
                                 val notifiableMailboxFolder =
                                     if (selectedAccountIsRss) {
                                         null
                                     } else {
                                         notifiableFolder(coreFolders, selectedCoreAccountId, selectedCoreFolder)
                                     }
-                                // Any single mail account can gain a folder; feeds and
+                                // Any single mail or feed account can gain a folder;
                                 // the unified inbox cannot.
                                 val newFolderAccount =
-                                    selectedAccount?.takeIf {
-                                        !selectedAccountIsRss && selectedCoreAccountId != UNIFIED_ACCOUNT_ID
-                                    }
-                                // Renaming follows the delete rule, and moves the
-                                // subfolders along too.
-                                val showFolderActions = newFolderAccount != null || deletableMailboxFolder != null
+                                    selectedAccount?.takeIf { selectedCoreAccountId != UNIFIED_ACCOUNT_ID }
+                                val showFolderActions = newFolderAccount != null || renamableMailboxFolder != null
                                 IconButton(onClick = {
                                     mailSearchOpen = true
                                     mailSearchFocusRequests++
@@ -1252,7 +1245,7 @@ internal fun MailRouteContent(
                                                 },
                                             )
                                         }
-                                        deletableMailboxFolder?.let { folder ->
+                                        renamableMailboxFolder?.let { folder ->
                                             DropdownMenuItem(
                                                 text = { Text(tr("folders.rename.action")) },
                                                 leadingIcon = {

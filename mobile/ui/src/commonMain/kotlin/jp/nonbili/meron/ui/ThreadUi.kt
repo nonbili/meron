@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.ReplyAll
 import androidx.compose.material.icons.filled.Archive
@@ -142,6 +143,12 @@ internal fun ThreadScreen(
     onSetFeedFolder: ((String) -> Unit)? = null,
     /** The feed account's folders, offered when filing the feed. */
     feedFolders: List<String> = emptyList(),
+    /** What the feed account's Inbox (no folder) is called. */
+    feedInboxName: String = "",
+    /** The feed's "Move to"; null where the thread is not a feed. */
+    feedMove: FeedMove? = null,
+    /** Reads the RSS accounts' folders, for [feedMove] and the folder picker. */
+    onRequestFeedMoveTargets: () -> Unit = {},
     /** A feed's article opened on its own (a starred one), not the feed's page. */
     isRssArticle: Boolean = false,
     /** False for an RSS account's "All" thread, whose items are starred one by one. */
@@ -262,11 +269,15 @@ internal fun ThreadScreen(
     var feedName by remember(thread?.id) { mutableStateOf<String?>(null) }
     // The feed's folder while it is being picked; null while the dialog is closed.
     var feedFolder by remember(thread?.id) { mutableStateOf<String?>(null) }
+    // Its state is kept by the caller: ThreadScreen is at the compiler's
+    // limit for flow analysis, and one more local tips it over.
+    FeedMoveDialog(feedMove)
     val filedIn = thread?.folder?.takeUnless { it.equals(INBOX_FOLDER, ignoreCase = true) }.orEmpty()
     feedFolder?.let { folder ->
         FeedFolderDialog(
             folder = folder,
-            folders = feedFolders,
+            inboxName = feedInboxName,
+            folders = feedFolderChoices(filedIn, feedFolders),
             onFolderChange = { feedFolder = it },
             onSave = {
                 feedFolder = null
@@ -1110,12 +1121,17 @@ internal fun ThreadScreen(
                                                 },
                                             )
                                         }
+                                        FeedMoveMenuItem(feedMove) {
+                                            overflowOpen = false
+                                            onRequestFeedMoveTargets()
+                                        }
                                         if (isRss && onSetFeedFolder != null && thread != null) {
                                             DropdownMenuItem(
                                                 text = { Text(tr("feeds.folder")) },
                                                 leadingIcon = { Icon(Icons.Filled.Folder, contentDescription = null) },
                                                 onClick = {
                                                     overflowOpen = false
+                                                    onRequestFeedMoveTargets()
                                                     feedFolder = filedIn
                                                 },
                                             )
@@ -1753,4 +1769,28 @@ internal fun ThreadScreen(
             }
         }
     }
+}
+
+/** The folders a feed can be filed in: the one it is in shows even before
+ *  the account's list loads. */
+private fun feedFolderChoices(
+    filedIn: String,
+    folders: List<String>,
+): List<String> = if (filedIn.isNotEmpty() && filedIn !in folders) listOf(filedIn) + folders else folders
+
+/** A feed's "Move to" item, where it has anywhere to go; [onClick] closes the menu. */
+@Composable
+private fun FeedMoveMenuItem(
+    move: FeedMove?,
+    onClick: () -> Unit,
+) {
+    if (move == null || move.targets.isEmpty()) return
+    DropdownMenuItem(
+        text = { Text(tr("threads.actions.moveTo")) },
+        leadingIcon = { Icon(Icons.AutoMirrored.Filled.DriveFileMove, contentDescription = null) },
+        onClick = {
+            onClick()
+            move.setOpen(true)
+        },
+    )
 }

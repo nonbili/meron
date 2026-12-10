@@ -159,11 +159,14 @@ data class OAuthAuthorizeUrlParams(
 data class AddRssFeedParams(
     val accountId: String,
     val feedUrl: String,
+    /** The folder to file the feed in (empty for none); null keeps a re-added feed's own. */
+    val folder: String? = null,
 ) {
     fun toJson(): String =
         jsonObject(
             "account" to accountId.jsonString(),
             "feed_url" to feedUrl.jsonString(),
+            "folder" to folder?.jsonString(),
         )
 }
 

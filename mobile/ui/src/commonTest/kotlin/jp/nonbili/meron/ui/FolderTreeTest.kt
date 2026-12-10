@@ -154,4 +154,33 @@ class FolderTreeTest {
         assertEquals(listOf("Inbox", "News", "/News", "Tech/AI"), tree.map { it.name })
         assertTrue(tree.all { it.children.isEmpty() && it.folder != null })
     }
+
+    @Test
+    fun aFeedAccountsInboxRenamesButOnlyItsFoldersDelete() {
+        val feeds =
+            listOf(
+                FolderSummary(accountId = "rss-a", name = "inbox", role = "inbox", displayName = "Reading"),
+                FolderSummary(accountId = "rss-a", name = "News"),
+            )
+        assertEquals("inbox", renamableFolder(feeds, "rss-a", "inbox")?.name)
+        assertNull(deletableFolder(feeds, "rss-a", "inbox"))
+        assertEquals("News", renamableFolder(feeds, "rss-a", "News")?.name)
+        // A mail account's Inbox does neither.
+        val mail = listOf(FolderSummary(accountId = "acc1", name = "INBOX", role = "inbox"))
+        assertNull(renamableFolder(mail, "acc1", "INBOX"))
+    }
+
+    @Test
+    fun aFeedAccountOffersFoldersOnceItHasAnyAndNamesItsInbox() {
+        val inbox = FolderSummary(accountId = "rss-a", name = "inbox", role = "inbox", displayName = "Reading")
+        assertTrue(!feedFoldersOffered(listOf(inbox), "inbox"))
+        assertTrue(feedFoldersOffered(listOf(inbox, FolderSummary(accountId = "rss-a", name = "News")), "inbox"))
+        // A folder shown before the list loads still offers the way back.
+        assertTrue(feedFoldersOffered(emptyList(), "News"))
+
+        assertEquals("Reading", feedInboxTitle(listOf(inbox), "Feed"))
+        // Before the folders load, or under the core's bare id, it is the default.
+        assertEquals("Feed", feedInboxTitle(null, "Feed"))
+        assertEquals("Feed", feedInboxTitle(listOf(inbox.copy(displayName = "inbox")), "Feed"))
+    }
 }
