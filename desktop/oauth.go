@@ -17,33 +17,47 @@ import (
 	wailsRuntime "meron/internal/desktopruntime"
 )
 
-// oauthMailbox is where a provider's OAuth account connects.
+// oauthMailbox is where a provider's OAuth account connects, as the core
+// knows it (`oauth.mailbox`), shared by every app that adds such accounts.
 type oauthMailbox struct {
-	label    string
-	authType string
-	imapHost string
-	smtpHost string
-	smtpPort uint16
-	// SMTP over implicit TLS (Gmail) or STARTTLS (Outlook).
-	smtpTLS bool
+	AuthType     string `json:"auth_type"`
+	IMAPHost     string `json:"host"`
+	IMAPPort     uint16 `json:"port"`
+	SMTPHost     string `json:"smtp_host"`
+	SMTPPort     uint16 `json:"smtp_port"`
+	SMTPTLS      bool   `json:"smtp_tls"`
+	SMTPStartTLS bool   `json:"smtp_starttls"`
 }
 
-var oauthMailboxes = map[string]oauthMailbox{
-	"gmail":   {label: "Google", authType: "gmail_oauth", imapHost: "imap.gmail.com", smtpHost: "smtp.gmail.com", smtpPort: 465, smtpTLS: true},
-	"outlook": {label: "Outlook", authType: "outlook_oauth", imapHost: "outlook.office365.com", smtpHost: "smtp-mail.outlook.com", smtpPort: 587},
+var oauthLabels = map[string]string{"gmail": "Google", "outlook": "Outlook"}
+
+func (a *App) oauthMailbox(provider string) (oauthMailbox, error) {
+	var box oauthMailbox
+	res, err := a.sidecar.Call("oauth.mailbox", map[string]any{"provider": provider})
+	if err != nil {
+		return box, err
+	}
+	obj, _ := res.(map[string]any)
+	if err := decode(obj, &box); err != nil {
+		return box, err
+	}
+	if box.AuthType == "" || box.IMAPHost == "" || box.IMAPPort == 0 || box.SMTPHost == "" || box.SMTPPort == 0 {
+		return box, fmt.Errorf("no mail servers known for %s", provider)
+	}
+	return box, nil
 }
 
 // accountAddOAuth saves an OAuth account from the tokens the redirect
 // exchanged. A new account, or one without an avatar, takes the provider's
 // profile photo; an avatar already set, possibly chosen by the user, stays.
 func (a *App) accountAddOAuth(provider string, payload map[string]any) (any, error) {
-	box := oauthMailboxes[provider]
+	label := oauthLabels[provider]
 	var req AddOAuthRequest
 	if err := decode(payload, &req); err != nil {
 		return nil, err
 	}
 	if req.AccessToken == "" || req.RefreshToken == "" {
-		return nil, fmt.Errorf("%s sign-in returned no tokens; sign in again", box.label)
+		return nil, fmt.Errorf("%s sign-in returned no tokens; sign in again", label)
 	}
 	if !strings.Contains(req.Email, "@") {
 		return nil, errors.New("invalid email")
@@ -56,6 +70,11 @@ func (a *App) accountAddOAuth(provider string, payload map[string]any) (any, err
 	if err != nil {
 		return nil, err
 	}
+	// Before any avatar is saved, so a failed lookup leaves nothing behind.
+	box, err := a.oauthMailbox(provider)
+	if err != nil {
+		return nil, err
+	}
 	switch {
 	case existing != nil && existing.AvatarURL != "":
 		// The connect below keeps the stored avatar when it's sent none.
@@ -64,25 +83,25 @@ func (a *App) accountAddOAuth(provider string, payload map[string]any) (any, err
 		req.AvatarURL = a.downloadAndSaveAvatar(id, req.AvatarURL)
 	default:
 		if photo, err := a.fetchOAuthPhoto(provider, req.AccessToken, req.RefreshToken); err != nil {
-			a.logf("account.add%sOAuth: profile photo unavailable: %v", box.label, err)
+			a.logf("account.add%sOAuth: profile photo unavailable: %v", label, err)
 		} else {
 			req.AvatarURL = a.saveAvatar(id, photo)
 		}
 	}
 	expiresAt := time.Now().Unix() + req.ExpiresIn
-	a.logf("account.add%sOAuth: connecting account=%s email=%s token_present=%t refresh_present=%t", box.label, id, req.Email, req.AccessToken != "", req.RefreshToken != "")
+	a.logf("account.add%sOAuth: connecting account=%s email=%s token_present=%t refresh_present=%t", label, id, req.Email, req.AccessToken != "", req.RefreshToken != "")
 	if _, err := a.sidecar.Call("account.connect", map[string]any{
 		"id":               id,
-		"host":             box.imapHost,
-		"port":             993,
+		"host":             box.IMAPHost,
+		"port":             box.IMAPPort,
 		"user":             req.Email,
 		"password":         "",
 		"tls":              true,
-		"smtp_host":        box.smtpHost,
-		"smtp_port":        box.smtpPort,
-		"smtp_tls":         box.smtpTLS,
-		"smtp_starttls":    !box.smtpTLS,
-		"auth_type":        box.authType,
+		"smtp_host":        box.SMTPHost,
+		"smtp_port":        box.SMTPPort,
+		"smtp_tls":         box.SMTPTLS,
+		"smtp_starttls":    box.SMTPStartTLS,
+		"auth_type":        box.AuthType,
 		"access_token":     req.AccessToken,
 		"refresh_token":    req.RefreshToken,
 		"token_expires_at": expiresAt,
@@ -104,20 +123,20 @@ func (a *App) accountAddOAuth(provider string, payload map[string]any) (any, err
 		SenderName:        req.SenderName,
 		AvatarURL:         req.AvatarURL,
 		Provider:          provider,
-		AuthType:          box.authType,
+		AuthType:          box.AuthType,
 		IncludedInUnified: true,
-		IMAPHost:          box.imapHost,
-		IMAPPort:          993,
-		SMTPHost:          box.smtpHost,
-		SMTPPort:          box.smtpPort,
+		IMAPHost:          box.IMAPHost,
+		IMAPPort:          box.IMAPPort,
+		SMTPHost:          box.SMTPHost,
+		SMTPPort:          box.SMTPPort,
 		TLS:               true,
-		SMTPTLS:           box.smtpTLS,
-		SMTPStartTLS:      !box.smtpTLS,
+		SMTPTLS:           box.SMTPTLS,
+		SMTPStartTLS:      box.SMTPStartTLS,
 		AccessToken:       req.AccessToken,
 		RefreshToken:      req.RefreshToken,
 		TokenExpiresAt:    expiresAt,
 	}
-	a.logf("account.add%sOAuth: saved account=%s", box.label, id)
+	a.logf("account.add%sOAuth: saved account=%s", label, id)
 	return map[string]any{"account": account}, nil
 }
 

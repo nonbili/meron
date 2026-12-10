@@ -68,6 +68,14 @@ func (w *recordingSidecarWriter) Close() error {
 
 var _ io.WriteCloser = (*recordingSidecarWriter)(nil)
 
+// oauthMailboxPlan answers `oauth.mailbox` for a provider as the core does.
+func oauthMailboxPlan(provider string) sidecarResponsePlan {
+	if provider == "outlook" {
+		return sidecarResponsePlan{Result: map[string]any{"auth_type": "outlook_oauth", "host": "outlook.office365.com", "port": 993, "smtp_host": "smtp-mail.outlook.com", "smtp_port": 587, "smtp_tls": false, "smtp_starttls": true}}
+	}
+	return sidecarResponsePlan{Result: map[string]any{"auth_type": "gmail_oauth", "host": "imap.gmail.com", "port": 993, "smtp_host": "smtp.gmail.com", "smtp_port": 465, "smtp_tls": true, "smtp_starttls": false}}
+}
+
 func assertCall(t *testing.T, got sidecarCallRecord, method string, params map[string]any) {
 	t.Helper()
 	if got.Method != method {

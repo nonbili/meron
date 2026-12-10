@@ -16,10 +16,28 @@ pub(crate) async fn dispatch(req: &Request) -> anyhow::Result<Value> {
         "oauth.authorizeUrl" => authorize_url(&p),
         "oauth.exchangeCode" => exchange_code(&p),
         "oauth.fetchPhoto" => fetch_photo(&p),
+        "oauth.mailbox" => mailbox(&p),
         _ => Err(format!("unknown method: {method}")),
     })
     .await?
     .map_err(anyhow::Error::msg)
+}
+
+/// `{provider}` → where its mail is: what `account.connect` takes for it.
+fn mailbox(p: &Value) -> Result<Value, String> {
+    let provider = str_param(p, "provider");
+    let mailbox = oauth::mailbox(&provider).ok_or("unsupported oauth provider")?;
+    Ok(json!({
+        "auth_type": mailbox.auth_type,
+        "host": mailbox.imap_host,
+        "port": mailbox.imap_port,
+        "tls": true,
+        "starttls": false,
+        "smtp_host": mailbox.smtp_host,
+        "smtp_port": mailbox.smtp_port,
+        "smtp_tls": mailbox.smtp_tls,
+        "smtp_starttls": !mailbox.smtp_tls,
+    }))
 }
 
 fn str_param(p: &Value, key: &str) -> String {
@@ -93,4 +111,61 @@ fn fetch_photo(p: &Value) -> Result<Value, String> {
         "data": base64::engine::general_purpose::STANDARD.encode(photo.bytes),
         "ext": photo.ext,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn call(method: &str, params: Value) -> anyhow::Result<Value> {
+        dispatch(&Request {
+            id: 1,
+            method: method.into(),
+            params,
+        })
+        .await
+    }
+
+    #[tokio::test]
+    async fn mailbox_answers_what_account_connect_takes() {
+        assert_eq!(
+            call("oauth.mailbox", json!({"provider": "gmail"}))
+                .await
+                .unwrap(),
+            json!({
+                "auth_type": "gmail_oauth",
+                "host": "imap.gmail.com",
+                "port": 993,
+                "tls": true,
+                "starttls": false,
+                "smtp_host": "smtp.gmail.com",
+                "smtp_port": 465,
+                "smtp_tls": true,
+                "smtp_starttls": false,
+            })
+        );
+        let outlook = call("oauth.mailbox", json!({"provider": "outlook"}))
+            .await
+            .unwrap();
+        assert_eq!(
+            (
+                &outlook["auth_type"],
+                &outlook["host"],
+                &outlook["smtp_port"],
+                &outlook["smtp_tls"],
+                &outlook["smtp_starttls"]
+            ),
+            (
+                &json!("outlook_oauth"),
+                &json!("outlook.office365.com"),
+                &json!(587),
+                &json!(false),
+                &json!(true)
+            )
+        );
+        let err = call("oauth.mailbox", json!({"provider": "yahoo"}))
+            .await
+            .unwrap_err();
+        assert_eq!(err.to_string(), "unsupported oauth provider");
+    }
 }

@@ -19,7 +19,7 @@ fn mobile_protocol_persists_oauth_account_metadata() {
     assert_eq!(added["result"]["account"]["imap_host"], "imap.gmail.com");
     assert_eq!(added["result"]["account"]["imap_port"], 993);
     assert_eq!(added["result"]["account"]["smtp_host"], "smtp.gmail.com");
-    assert_eq!(added["result"]["account"]["smtp_port"], 587);
+    assert_eq!(added["result"]["account"]["smtp_port"], 465);
     assert_eq!(added["result"]["account"]["needs_reconnect"], false);
 
     let listed = invoke_mobile_protocol_json(
@@ -29,6 +29,54 @@ fn mobile_protocol_persists_oauth_account_metadata() {
     assert_eq!(listed["id"], 64);
     assert_eq!(listed["result"]["accounts"][0]["id"], email.as_str());
     assert_eq!(listed["result"]["accounts"][0]["needs_reconnect"], false);
+
+    let _ = std::fs::remove_dir_all(data_dir);
+}
+
+#[test]
+fn mobile_protocol_oauth_smtp_port_override_brings_its_security() {
+    let data_dir = unique_data_dir("oauth-smtp-port");
+    let unique = unique_test_suffix();
+    let add = |id: u32, email: &str, extra: &str| {
+        let request = format!(
+            r#"{{"id":{id},"method":"account.addOAuth","params":{{"email":"{email}","provider":"gmail","access_token":"access","refresh_token":"refresh"{extra}}}}}"#
+        );
+        invoke_mobile_protocol_json(&request, Some(data_dir.to_str().unwrap()))
+    };
+
+    let account = &add(80, &format!("a+{unique}@gmail.com"), "")["result"]["account"];
+    assert_eq!(
+        (
+            &account["smtp_port"],
+            &account["smtp_tls"],
+            &account["smtp_starttls"]
+        ),
+        (&json!(465), &json!(true), &json!(false)),
+        "{account}"
+    );
+
+    let starttls =
+        &add(81, &format!("b+{unique}@gmail.com"), r#","smtp_port":587"#)["result"]["account"];
+    assert_eq!(
+        (
+            &starttls["smtp_port"],
+            &starttls["smtp_tls"],
+            &starttls["smtp_starttls"]
+        ),
+        (&json!(587), &json!(false), &json!(true)),
+        "{starttls}"
+    );
+
+    let explicit = &add(
+        82,
+        &format!("c+{unique}@gmail.com"),
+        r#","smtp_port":2525,"smtp_tls":false,"smtp_starttls":true"#,
+    )["result"]["account"];
+    assert_eq!(
+        (&explicit["smtp_tls"], &explicit["smtp_starttls"]),
+        (&json!(false), &json!(true)),
+        "{explicit}"
+    );
 
     let _ = std::fs::remove_dir_all(data_dir);
 }
