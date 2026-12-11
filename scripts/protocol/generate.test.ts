@@ -40,12 +40,13 @@ export type FolderKind = 'inbox' | 'sent_mail'
 `)
   })
 
-  it('writes Kotlin classes with camelCase names and the defaults a missing field takes', () => {
+  it('writes Kotlin classes with camelCase names, and zero values for fields the core left out', () => {
     const out = kotlin(schemas)
-    expect(out).toContain('    val unread: Long,\n')
-    expect(out).toContain('    val depth: Int,\n')
+    expect(out).toContain('    val unread: Long = 0L,\n')
+    expect(out).toContain('    val depth: Int = 0,\n')
+    expect(out).toContain('    val kind: FolderKind,\n')
     expect(out).toContain('    val parent: String? = null,\n')
-    expect(out).toContain('    val tags: List<String>,\n')
+    expect(out).toContain('    val tags: List<String> = emptyList(),\n')
     expect(out).toContain('    val muted: Boolean = true,\n')
     expect(out).toContain('    INBOX,\n\n    @SerialName("sent_mail")\n    SENT_MAIL,\n')
     expect(out.endsWith('}\n')).toBe(true)
@@ -68,7 +69,7 @@ export type FolderKind = 'inbox' | 'sent_mail'
     expect(ts).toContain('  labels: (string | null)[]\n')
     expect(ts).toContain('  label?: string\n')
     const kt = kotlin(shapes)
-    expect(kt).toContain('    val labels: List<String?>,\n')
+    expect(kt).toContain('    val labels: List<String?> = emptyList(),\n')
     expect(kt).toContain('    val scale: Double = 1.0,\n')
     expect(kt).toContain('    val label: String? = null,\n')
     expect(kt).toContain('    val count: Long? = null,\n')
@@ -136,8 +137,8 @@ sealed class Proxy {
     @Serializable
     @SerialName("socks5")
     data class Socks5(
-        val host: String,
-        val port: Int,
+        val host: String = "",
+        val port: Int = 0,
     ) : Proxy()
 }
 `)

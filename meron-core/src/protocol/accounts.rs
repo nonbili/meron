@@ -44,33 +44,26 @@ struct AutoconfigServer {
 
 pub(crate) fn list_mobile_accounts(data_dir: &str) -> Result<Value, String> {
     with_mobile_db(data_dir, |conn| {
-        let mut accounts = store::list_accounts(&conn).map_err(|err| err.to_string())?;
+        let mut accounts = store::list_account_records(&conn).map_err(|err| err.to_string())?;
         let creds_by_id = store::load_accounts(&conn)
             .map_err(|err| err.to_string())?
             .into_iter()
             .collect::<std::collections::HashMap<_, _>>();
         for account in &mut accounts {
-            if account
-                .get("auth_type")
-                .and_then(Value::as_str)
-                .is_some_and(|auth_type| auth_type == "rss")
-            {
+            if account.auth_type == "rss" {
                 continue;
             }
-            let needs_reconnect = account
-                .get("id")
-                .and_then(Value::as_str)
-                .and_then(|id| {
-                    let mut creds = creds_by_id.get(id)?.clone();
-                    load_mobile_secret(&conn, id).apply_to(&mut creds);
-                    Some(account_needs_reconnect(&creds))
+            let needs_reconnect = creds_by_id
+                .get(&account.id)
+                .map(|creds| {
+                    let mut creds = creds.clone();
+                    load_mobile_secret(&conn, &account.id).apply_to(&mut creds);
+                    account_needs_reconnect(&creds)
                 })
                 .unwrap_or(true);
-            if let Some(obj) = account.as_object_mut() {
-                obj.insert("needs_reconnect".to_string(), json!(needs_reconnect));
-            }
+            account.needs_reconnect = Some(needs_reconnect);
         }
-        Ok(json!({ "accounts": accounts }))
+        serde_json::to_value(store::AccountList { accounts }).map_err(|err| err.to_string())
     })
 }
 

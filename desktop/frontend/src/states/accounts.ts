@@ -440,7 +440,7 @@ export async function setAccountSignature(accountId: string, signature: AccountS
   const outstanding = signatureWrites.get(accountId)
   const entry: SignatureWrites = outstanding ?? {
     chain: Promise.resolve(),
-    persisted: accounts$.peek().find((acc) => acc.id === accountId)?.signature,
+    persisted: accounts$.peek().find((acc) => acc.id === accountId)?.signature ?? null,
   }
   applyAccountSignature(accountId, signature)
 

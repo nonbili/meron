@@ -126,7 +126,11 @@ describe('quick reply send-as identity', () => {
       {
         ...accounts$.get()[0],
         email: 'alex@personal.example',
-        aliases: [{ email: 'alex@other.example' }, { email: 'dev@personal.example' }, { email: 'alex@work.example' }],
+        aliases: [
+          { email: 'alex@other.example', name: '' },
+          { email: 'dev@personal.example', name: '' },
+          { email: 'alex@work.example', name: '' },
+        ],
       },
     ])
     const inbound = setUpThread({ to, cc })
@@ -170,7 +174,7 @@ describe('quick reply send-as identity', () => {
   it('replies to forwarded mail from an alias linked to the account that sends it', () => {
     const archive = accounts$.get()[0]
     accounts$.set([
-      { ...archive, aliases: [{ email: 'contact@example.com', send_via: 'acc-contact' }] },
+      { ...archive, aliases: [{ email: 'contact@example.com', name: '', send_via: 'acc-contact' }] },
       { ...archive, id: 'acc-contact', email: 'contact@example.com', display_name: 'Contact', aliases: [] },
     ])
     const inbound = setUpThread({ to: 'contact@example.com' })
@@ -190,8 +194,9 @@ describe('quick reply send-as identity', () => {
         aliases: [
           {
             email: 'sales@example.com',
+            name: '',
             send_via: 'acc-1',
-            smtp: { host: 'smtp.relay.example', port: 587, security: 'starttls' },
+            smtp: { host: 'smtp.relay.example', port: 587, security: 'starttls', user: '' },
           },
         ],
       },
@@ -202,7 +207,9 @@ describe('quick reply send-as identity', () => {
   })
 
   it('names no sending account for an alias linked to one that is gone', () => {
-    accounts$.set([{ ...accounts$.get()[0], aliases: [{ email: 'sales@example.com', send_via: 'acc-gone' }] }])
+    accounts$.set([
+      { ...accounts$.get()[0], aliases: [{ email: 'sales@example.com', name: '', send_via: 'acc-gone' }] },
+    ])
     setUpThread()
 
     expect(quickReplyFromState().selected?.via).toBeUndefined()

@@ -296,9 +296,6 @@ func (s *mcpService) configurationAccounts() ([]Account, error) {
 	}
 	accounts := res.(map[string]any)["accounts"].([]Account)
 	for i := range accounts {
-		accounts[i].AccessToken = ""
-		accounts[i].RefreshToken = ""
-		accounts[i].TokenExpiresAt = 0
 		// Proxy configuration may contain a password.
 		accounts[i].Proxy = nil
 	}
@@ -379,8 +376,8 @@ func (s *mcpService) registerConfigurationTools(server *mcp.Server, c mcpClient)
 					if args.Key == "signature" {
 						if incoming, ok := args.Value.(map[string]any); ok && incoming["mode"] != "custom" {
 							if _, supplied := incoming["html"]; !supplied {
-								if previous, ok := account.Signature.(map[string]any); ok {
-									incoming["html"] = previous["html"]
+								if previous := account.Signature; previous != nil {
+									incoming["html"] = previous.HTML
 								}
 							}
 						}
@@ -456,7 +453,7 @@ func (s *mcpService) registerConfigurationTools(server *mcp.Server, c mcpClient)
 func mcpCheckAliasLinks(client mcpClient, account Account, value any) error {
 	existing := map[string]string{}
 	for _, alias := range account.Aliases {
-		existing[strings.ToLower(strings.TrimSpace(alias.Email))] = strings.TrimSpace(alias.SendVia)
+		existing[strings.ToLower(strings.TrimSpace(alias.Email))] = strings.TrimSpace(deref(alias.SendVia))
 	}
 	list, _ := value.([]any)
 	for _, item := range list {

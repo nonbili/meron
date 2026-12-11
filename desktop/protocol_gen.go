@@ -2,6 +2,165 @@
 
 package meron
 
+// An account as every frontend receives it from `account.list`. Mail, RSS
+// and Local Folders accounts share it; the fields one kind has no use for are
+// left out (or null, for the ones mail accounts may leave unset). Its
+// TypeScript, Kotlin and Go twins are generated from it
+// (scripts/protocol/generate.ts).
+type Account struct {
+	ID          string `json:"id"`
+	Email       string `json:"email"`
+	DisplayName string `json:"display_name"`
+	// The From name; empty uses `display_name`.
+	SenderName string `json:"sender_name"`
+	AvatarURL  string `json:"avatar_url"`
+	Provider   string `json:"provider"`
+	// `meron_mail` for a mail account.
+	Engine *string `json:"engine,omitempty"`
+	// `password`, `gmail_oauth`, `outlook_oauth`, `rss` or `local`.
+	AuthType string `json:"auth_type"`
+	// The IMAP/SMTP login, which is not always the address: editors that
+	// resend the account must keep it rather than assume the address.
+	Username     *string `json:"username,omitempty"`
+	IMAPHost     string  `json:"imap_host"`
+	IMAPPort     uint16  `json:"imap_port"`
+	SMTPHost     string  `json:"smtp_host"`
+	SMTPPort     uint16  `json:"smtp_port"`
+	TLS          bool    `json:"tls"`
+	StartTLS     *bool   `json:"starttls,omitempty"`
+	SMTPTLS      *bool   `json:"smtp_tls,omitempty"`
+	SMTPStartTLS *bool   `json:"smtp_starttls,omitempty"`
+	// Whether remote (URL-based) images in its messages load.
+	LoadRemoteImages bool `json:"load_remote_images"`
+	// Whether its inbox folds into the unified inbox.
+	IncludedInUnified bool `json:"included_in_unified"`
+	// Whether its new-mail notifications are suppressed.
+	Muted bool `json:"muted"`
+	// Whether automatic checking for new messages is paused.
+	Paused bool `json:"paused"`
+	// Whether conversations prefer a message's original HTML.
+	ConversationHTML bool `json:"conversation_html"`
+	// Whether Meron uploads a Sent copy after sending; null uses the
+	// provider's default.
+	SaveSentCopy *bool `json:"save_sent_copy"`
+	// Its conversation background; null uses Meron's default pattern.
+	ChatWallpaper *ChatWallpaper `json:"chat_wallpaper"`
+	// Its colour (`#rrggbb`), marking its rows in lists that mix accounts.
+	Color *string `json:"color"`
+	// Whether it was received from another device through device sync.
+	FromSync  bool  `json:"from_sync"`
+	SortOrder int64 `json:"sort_order"`
+	// How often an RSS account syncs, in minutes.
+	RSSSyncIntervalMinutes *uint32 `json:"rss_sync_interval_minutes,omitempty"`
+	// How many articles each feed of an RSS account keeps unless it sets its
+	// own limit; 0 keeps all.
+	RSSRetentionLimit *uint32 `json:"rss_retention_limit,omitempty"`
+	// The synced calendar its accepted invitations go in: empty for this
+	// device, null to follow the app-wide choice.
+	InviteCalendar *string `json:"invite_calendar"`
+	// Send-as addresses besides `email`.
+	Aliases []Alias `json:"aliases,omitempty"`
+	// Its signature override; null follows the app-wide signature.
+	Signature *AccountSignature `json:"signature"`
+	// How it proxies its connections.
+	Proxy *AccountProxy `json:"proxy,omitempty"`
+	// The server certificates it accepted, when they cannot be validated
+	// normally.
+	CertPin     *string `json:"cert_pin"`
+	SMTPCertPin *string `json:"smtp_cert_pin"`
+	// Whether its stored password or token is missing, so it has to sign in
+	// again. Set by `account.list`, for mail accounts.
+	NeedsReconnect *bool `json:"needs_reconnect,omitempty"`
+}
+
+// The answer to `account.list`.
+type AccountList struct {
+	Accounts []Account `json:"accounts"`
+}
+
+// How an account proxies its connections, as the frontends receive it (see
+// `ProxyChoice`). An empty `username` means the proxy needs no
+// authentication.
+type AccountProxy struct {
+	Mode     string  `json:"mode"`
+	Host     *string `json:"host,omitempty"`
+	Port     *uint16 `json:"port,omitempty"`
+	Username *string `json:"username,omitempty"`
+	Password *string `json:"password,omitempty"`
+}
+
+const (
+	AccountProxyGlobal = "global"
+	AccountProxyDirect = "direct"
+	AccountProxyHTTP   = "http"
+	AccountProxySocks5 = "socks5"
+)
+
+// How an account picks the signature appended to its outgoing mail: follow the
+// app-wide signature (the default when the pref is absent), send nothing, or
+// use one of this account's own signatures.
+//
+// An account can keep several named `signatures`, one of them the default
+// (`defaultId`) that a new message or reply starts with; the composer offers
+// the rest. `html` mirrors the default's HTML, so a build that only knows a
+// single signature (an older desktop, the mobile app, a synced device) still
+// sends the right one, and its edits land on the default (see
+// `AccountSignature::merged`).
+type AccountSignature struct {
+	Mode       SignatureMode    `json:"mode"`
+	HTML       string           `json:"html"`
+	Signatures []NamedSignature `json:"signatures,omitempty"`
+	DefaultID  *string          `json:"defaultId,omitempty"`
+}
+
+// A send-as identity for an account: an address the user owns and an optional
+// From display name. A blank `name` falls back to the account's `sender_name`
+// when composing. Purely local — meron cannot check whether the provider will
+// accept the address, and providers that authorize senders themselves (Gmail's
+// "Send mail as") rewrite the `From` of anything they haven't verified.
+//
+// `send_via` links the alias to another of the user's accounts: mail from the
+// alias goes out through that account's SMTP server and credentials, while
+// drafts, threading and the Sent copy stay with the account the alias belongs
+// to. It is for a mailbox that receives forwarded mail for an address it
+// cannot send as itself (an archive Gmail collecting `contact@` of a custom
+// domain). Empty sends through the alias's own account.
+//
+// `smtp` is the other way to do the same: a submission server of the alias's
+// own, for an address that has no mailbox to add as an account (a forwarding
+// service plus an SMTP relay). It takes precedence over `send_via`, and only
+// `set_alias_smtp` changes it: its password sits in the secret store, and a
+// list saved over the aliases must not be able to point it at another server.
+type Alias struct {
+	Email   string     `json:"email"`
+	Name    string     `json:"name"`
+	SendVia *string    `json:"send_via,omitempty"`
+	SMTP    *AliasSMTP `json:"smtp,omitempty"`
+}
+
+// An alias's own submission server. The password is not here: it is stored
+// under `alias_smtp_secret_key`.
+type AliasSMTP struct {
+	Host string `json:"host"`
+	Port uint16 `json:"port"`
+	// `tls` (implicit), `starttls`, or `none`.
+	Security string `json:"security"`
+	// The login; empty submits without authenticating.
+	User string `json:"user"`
+}
+
+// An account's conversation background.
+type ChatWallpaper struct {
+	Kind     string  `json:"kind"`
+	PresetID *string `json:"presetId,omitempty"`
+	URL      *string `json:"url,omitempty"`
+}
+
+const (
+	ChatWallpaperPreset = "preset"
+	ChatWallpaperCustom = "custom"
+)
+
 // Both reply forms of one message, as the frontends receive them: `to`/`cc`
 // for a plain reply, `all_to`/`all_cc` for reply-all, whether reply-all is
 // worth offering at all, and whether the message takes replies at all (see
@@ -19,3 +178,18 @@ type MessageReply struct {
 	// quick replies then answer an earlier message.
 	AcceptsReplies bool `json:"accepts_replies"`
 }
+
+// One of an account's signatures.
+type NamedSignature struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	HTML string `json:"html"`
+}
+
+type SignatureMode string
+
+const (
+	SignatureModeGlobal SignatureMode = "global"
+	SignatureModeNone   SignatureMode = "none"
+	SignatureModeCustom SignatureMode = "custom"
+)

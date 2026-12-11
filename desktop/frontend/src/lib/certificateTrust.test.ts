@@ -12,7 +12,7 @@ describe('certificateProbePayload', () => {
   const target = { host: '127.0.0.1', port: 1025, protocol: 'smtp' as const, starttls: true }
 
   it('keeps a reconnect probe on the account proxy', () => {
-    const proxy = { mode: 'socks5' as const, host: '127.0.0.1', port: 9050 }
+    const proxy = { mode: 'socks5' as const, host: '127.0.0.1', port: 9050, username: '', password: '' }
     expect(certificateProbePayload(target, proxy)).toEqual({ ...target, proxy })
   })
 

@@ -46,7 +46,7 @@ describe('certificate trust on the send path', () => {
         tls: false,
         starttls: true,
         smtp_starttls: true,
-        proxy: { mode: 'socks5', host: '127.0.0.1', port: 9050 },
+        proxy: { mode: 'socks5', host: '127.0.0.1', port: 9050, username: '', password: '' },
       }),
     ] as any)
     setPendingSend('sent-1', pending())
@@ -90,7 +90,7 @@ describe('certificate trust on the send path', () => {
       protocol: 'smtp',
       starttls: true,
       // Same route as the send that failed, not the app-wide proxy.
-      proxy: { mode: 'socks5', host: '127.0.0.1', port: 9050 },
+      proxy: { mode: 'socks5', host: '127.0.0.1', port: 9050, username: '', password: '' },
     })
     const prompt = certTrust$.prompt.get()
     expect(prompt?.protocol).toBe('smtp')

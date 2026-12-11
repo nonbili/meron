@@ -183,7 +183,7 @@ export function useAccountDialog() {
       username: reconnectAccount.username || reconnectAccount.email,
       username_touched: true,
       password: '',
-      feed_url: reconnectAccount.feed_url || '',
+      feed_url: '',
       feedSettings: defaultFeedSettings,
     })
     setError('')
@@ -548,8 +548,8 @@ export function useAccountDialog() {
       if (protocol) {
         const attemptedPin =
           protocol === 'smtp'
-            ? (smtpCertPin ?? reconnectAccount?.smtp_cert_pin)
-            : (certPin ?? reconnectAccount?.cert_pin)
+            ? (smtpCertPin ?? reconnectAccount?.smtp_cert_pin ?? undefined)
+            : (certPin ?? reconnectAccount?.cert_pin ?? undefined)
         const prompt = await probeCertificate(protocol)
         if (prompt && shouldPromptForCertificate(prompt.certificate.fingerprint, attemptedPin)) {
           setCertPrompt(prompt)

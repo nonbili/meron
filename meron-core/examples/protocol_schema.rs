@@ -14,6 +14,7 @@ fn main() {
     // Every type the frontends read. A type one of these refers to joins it on
     // its own, as a definition of its own.
     generator.subschema_for::<meron_core::reply::MessageReply>();
+    generator.subschema_for::<meron_core::store::AccountList>();
     let schemas = generator.definitions();
     println!(
         "{}",

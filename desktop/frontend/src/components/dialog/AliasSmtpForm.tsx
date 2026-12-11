@@ -28,7 +28,7 @@ export function AliasSmtpForm({
   const saved = alias.smtp ?? null
   const [host, setHost] = useState(saved?.host ?? '')
   const [port, setPort] = useState(saved ? String(saved.port) : '587')
-  const [security, setSecurity] = useState<MailSecurity>(saved?.security ?? 'starttls')
+  const [security, setSecurity] = useState<MailSecurity>((saved?.security as MailSecurity | undefined) ?? 'starttls')
   const [securityTouched, setSecurityTouched] = useState(!!saved)
   // A saved server without a login stays without one; a new one starts from
   // the address, the usual login.

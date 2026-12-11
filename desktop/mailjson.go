@@ -83,6 +83,22 @@ func decodeProtocol[T any](value any) *T {
 	return &out
 }
 
+// ptr points at a copy of value, for a pointer field of a generated protocol
+// type.
+func ptr[T any](value T) *T {
+	return &value
+}
+
+// deref is the value a pointer field of a generated protocol type holds, or
+// its zero value when the core left the field out.
+func deref[T any](value *T) T {
+	if value == nil {
+		var zero T
+		return zero
+	}
+	return *value
+}
+
 func jsonStrings(value any) []string {
 	items, _ := value.([]any)
 	out := make([]string, 0, len(items))

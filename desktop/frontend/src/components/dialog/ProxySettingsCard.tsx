@@ -94,12 +94,8 @@ export function ProxySettingsSection() {
 const EMPTY_ENDPOINT: Endpoint = { host: '', port: 0, username: '', password: '' }
 
 function toEndpoint(proxy: AccountProxy | undefined): Endpoint {
-  return {
-    host: proxy?.host ?? '',
-    port: proxy?.port ?? 0,
-    username: proxy?.username ?? '',
-    password: proxy?.password ?? '',
-  }
+  if (proxy?.mode !== 'http' && proxy?.mode !== 'socks5') return EMPTY_ENDPOINT
+  return { host: proxy.host, port: proxy.port, username: proxy.username, password: proxy.password }
 }
 
 /**

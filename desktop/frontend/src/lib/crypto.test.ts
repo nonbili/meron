@@ -19,10 +19,10 @@ describe('account key addresses', () => {
       encryptionAddresses({
         email: 'me@example.org',
         aliases: [
-          { email: 'ali' },
-          { email: 'bad alias@example.org' },
-          { email: '<alias@example.org>' },
-          { email: 'alias@example.org' },
+          { email: 'ali', name: '' },
+          { email: 'bad alias@example.org', name: '' },
+          { email: '<alias@example.org>', name: '' },
+          { email: 'alias@example.org', name: '' },
         ],
       }),
     ).toEqual(['me@example.org', 'alias@example.org'])
@@ -32,13 +32,20 @@ describe('account key addresses', () => {
     expect(
       encryptionAddresses({
         email: ' Me@Example.org ',
-        aliases: [{ email: 'me@example.org' }, { email: ' Alias@Example.org ' }, { email: '' }],
+        aliases: [
+          { email: 'me@example.org', name: '' },
+          { email: ' Alias@Example.org ', name: '' },
+          { email: '', name: '' },
+        ],
       }),
     ).toEqual(['me@example.org', 'alias@example.org'])
   })
 
   test('preserves non-ASCII case when checking the addresses on a generated key', () => {
-    const addresses = encryptionAddresses({ email: 'Ünal@Example.org', aliases: [{ email: 'alias@example.org' }] })
+    const addresses = encryptionAddresses({
+      email: 'Ünal@Example.org',
+      aliases: [{ email: 'alias@example.org', name: '' }],
+    })
     expect(addresses).toEqual(['Ünal@example.org', 'alias@example.org'])
     expect(missingKeyAddresses({ emails: ['Ünal@example.org'] }, addresses)).toEqual(['alias@example.org'])
     expect(missingKeyAddresses({ emails: addresses }, addresses)).toEqual([])

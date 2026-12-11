@@ -398,7 +398,7 @@ func TestMCPAliasesTakeAnOptionalSendingAccount(t *testing.T) {
 		map[string]any{"email": "contact@example.com", "send_via": "acc2"},
 		map[string]any{"email": "news@example.com", "smtp": map[string]any{"host": "smtp.relay.example", "port": 587, "security": "starttls", "user": "news"}},
 	}})
-	if len(acc.Aliases) != 2 || acc.Aliases[0].SendVia != "acc2" {
+	if len(acc.Aliases) != 2 || deref(acc.Aliases[0].SendVia) != "acc2" {
 		t.Fatalf("aliases = %+v", acc.Aliases)
 	}
 	if smtp := acc.Aliases[1].SMTP; smtp == nil || smtp.Host != "smtp.relay.example" || smtp.Port != 587 || smtp.User != "news" {
@@ -408,7 +408,7 @@ func TestMCPAliasesTakeAnOptionalSendingAccount(t *testing.T) {
 
 func TestMCPCannotLinkAnAliasToAnAccountItCannotUse(t *testing.T) {
 	client := mcpClient{ManageAccounts: true, Accounts: []string{"a", "b"}}
-	account := Account{ID: "a", Aliases: []Alias{{Email: "kept@example.com", SendVia: "secret"}}}
+	account := Account{ID: "a", Aliases: []Alias{{Email: "kept@example.com", SendVia: ptr("secret")}}}
 	link := func(email, via string) any {
 		return []any{map[string]any{"email": email, "send_via": via}}
 	}

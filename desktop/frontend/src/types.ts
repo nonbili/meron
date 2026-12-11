@@ -5,123 +5,19 @@ import type { MessageCrypto, Trust } from './lib/crypto'
 import type { SignatureMark } from './lib/signature'
 import type { MessageReply } from './generated/protocol'
 
+// The account and the shapes it carries are generated from meron-core.
+export type {
+  Account,
+  AccountProxy,
+  AccountSignature,
+  Alias,
+  AliasSmtp,
+  ChatWallpaper,
+  NamedSignature,
+  SignatureMode,
+} from './generated/protocol'
+
 export type AuthType = 'password' | 'gmail_oauth' | 'outlook_oauth' | 'rss' | 'local'
-
-/** A send-as identity for an account: an owned address and an optional From
- * display name (blank falls back to the account's `sender_name`). */
-export type Alias = {
-  email: string
-  name?: string
-  /** Another account whose SMTP server sends mail from this alias (its id);
-   * drafts, threading and the Sent copy stay with the alias's own account. */
-  send_via?: string
-  /** The alias's own submission server, which takes precedence over
-   * `send_via`. Its password is in the secret store; only `setAliasSmtp`
-   * changes it. */
-  smtp?: AliasSmtp | null
-}
-
-export type AliasSmtp = {
-  host: string
-  port: number
-  security: 'tls' | 'starttls' | 'none'
-  user?: string
-}
-
-export type Account = {
-  id: string
-  email: string
-  display_name: string
-  avatar_url?: string
-  provider: string
-  auth_type: AuthType
-  /** The IMAP/SMTP login, which is not always the address. */
-  username?: string
-  imap_host: string
-  imap_port: number
-  smtp_host: string
-  smtp_port: number
-  tls: boolean
-  starttls?: boolean
-  smtp_tls?: boolean
-  smtp_starttls?: boolean
-  /** Server certificates this account accepted, when they cannot be validated normally. */
-  cert_pin?: string
-  smtp_cert_pin?: string
-  /** Whether remote (URL-based) inline images render for this account. */
-  load_remote_images?: boolean
-  /** Whether message views prefer original HTML when available (default true). */
-  conversation_html?: boolean
-  /** Whether Meron uploads a Sent copy after SMTP send. null/absent uses provider default. */
-  save_sent_copy?: boolean | null
-  /** The synced calendar this account's accepted invitations go in; '' for
-   * this device, null/absent to follow the app-wide choice. */
-  invite_calendar?: string | null
-  /** Per-account conversation background; absent uses Meron's default pattern. */
-  chat_wallpaper?: ChatWallpaper | null
-  /** Account colour (`#rrggbb`), marking its rows in lists that mix accounts. */
-  color?: string | null
-  /** Whether this account's inbox folds into the unified inbox (default true). */
-  included_in_unified?: boolean
-  /** Whether new-mail desktop notifications are suppressed (default false). */
-  muted?: boolean
-  /** Whether automatic checking for new messages is paused (default false). */
-  paused?: boolean
-  /** True when account metadata was restored but the OS keychain secret is missing. */
-  needs_reconnect?: boolean
-  /** True when this account was received from another device via device sync. */
-  from_sync?: boolean
-  /** RSS automatic sync interval in minutes (default 60). */
-  rss_sync_interval_minutes?: number
-  /** How many articles each feed keeps unless it sets its own; 0 keeps all. */
-  rss_retention_limit?: number
-  feed_url?: string
-  sender_name?: string
-  /** Additional send-as addresses (besides the primary `email`). */
-  aliases?: Alias[]
-  /** Signature override; absent means "follow the app-wide signature". */
-  signature?: AccountSignature | null
-  /** How this account proxies its connections; absent means "follow the app proxy". */
-  proxy?: AccountProxy
-}
-
-/**
- * Per-account signature choice: follow the app-wide signature, send none, or
- * use one of this account's own `signatures`, `defaultId`. New messages and
- * replies start with that choice; the composer offers the rest.
- *
- * `html` mirrors the default signature (the core keeps it so), for builds that
- * know a single signature per account. An account saved by one of those has
- * no `signatures` yet, just the `html`, kept across mode changes so flipping
- * to 'global'/'none' and back doesn't lose the text (see `accountSignatures`).
- */
-export type AccountSignature = {
-  mode: 'global' | 'none' | 'custom'
-  html: string
-  signatures?: NamedSignature[]
-  defaultId?: string
-}
-
-/** One of an account's signatures. A blank name is shown numbered. */
-export type NamedSignature = {
-  id: string
-  name: string
-  html: string
-}
-
-/**
- * Per-account proxy choice: follow the app-wide proxy, always connect directly,
- * or override it with this account's own HTTP/SOCKS5 proxy.
- */
-export type AccountProxy = {
-  mode: 'global' | 'direct' | 'http' | 'socks5'
-  host?: string
-  port?: number
-  username?: string
-  password?: string
-}
-
-export type ChatWallpaper = { kind: 'preset'; presetId: string } | { kind: 'custom'; url: string }
 
 export type Folder = {
   id: string

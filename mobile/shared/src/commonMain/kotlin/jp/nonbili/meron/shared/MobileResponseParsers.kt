@@ -1,7 +1,11 @@
 package jp.nonbili.meron.shared
 
+import jp.nonbili.meron.shared.protocol.Account
+import jp.nonbili.meron.shared.protocol.AccountProxy
+import jp.nonbili.meron.shared.protocol.ChatWallpaper
 import jp.nonbili.meron.shared.protocol.MessageReply
 import jp.nonbili.meron.shared.protocol.decodeProtocol
+import jp.nonbili.meron.shared.protocol.decodeProtocolList
 
 // The core reports failures as a {"error":{"message":...}} JSON payload rather
 // than throwing, so a raw invoke "succeeds" even when the action failed.
@@ -101,83 +105,69 @@ fun parseFolderUnreadChanges(responseJson: String): List<FolderUnreadChange> =
             if (accountId.isBlank() || folderId.isBlank()) null else FolderUnreadChange(accountId, folderId, unread)
         }.orEmpty()
 
-fun parseAccountListResponse(responseJson: String): List<AccountSummary> {
-    val accountsJson = responseJson.findJsonArrayProperty("accounts") ?: return emptyList()
-    return accountsJson.jsonArrayElements().mapNotNull { accountJson ->
-        // Only the account's own properties: nested aliases and proxy carry
-        // `email` and `username` too (#214). Indexed once so a large signature
-        // is not rescanned for every field.
-        val item = accountJson.topLevelJsonProperties()
-        val id = item.jsonString("id").orEmpty()
-        if (id.isBlank()) return@mapNotNull null
-        val wallpaperJson = item["chat_wallpaper"].orEmpty()
-        AccountSummary(
-            id = id,
-            email = item.jsonString("email").orEmpty(),
-            displayName = item.jsonString("display_name").orEmpty(),
-            senderName = item.jsonString("sender_name").orEmpty(),
-            avatarUrl = item.jsonString("avatar_url").orEmpty(),
-            needsReconnect = item.jsonBoolean("needs_reconnect") ?: false,
-            fromSync = item.jsonBoolean("from_sync") ?: false,
-            engine = item.jsonString("engine").orEmpty(),
-            provider = item.jsonString("provider").orEmpty(),
-            authType = item.jsonString("auth_type").orEmpty(),
-            username = item.jsonString("username").orEmpty(),
-            imapHost = item.jsonString("imap_host").orEmpty(),
-            imapPort = item.jsonLong("imap_port")?.toInt() ?: 0,
-            smtpHost = item.jsonString("smtp_host").orEmpty(),
-            smtpPort = item.jsonLong("smtp_port")?.toInt() ?: 0,
-            tls = item.jsonBoolean("tls") ?: true,
-            starttls = item.jsonBoolean("starttls") ?: false,
-            smtpTls = item.jsonBoolean("smtp_tls") ?: true,
-            smtpStarttls = item.jsonBoolean("smtp_starttls") ?: false,
-            loadRemoteImages = item.jsonBoolean("load_remote_images") ?: false,
-            includedInUnified = item.jsonBoolean("included_in_unified") ?: true,
-            muted = item.jsonBoolean("muted") ?: false,
-            paused = item.jsonBoolean("paused") ?: false,
-            conversationHtml = item.jsonBoolean("conversation_html") ?: true,
-            saveSentCopy = item.jsonBoolean("save_sent_copy"),
-            inviteCalendar = item.jsonString("invite_calendar"),
-            rssSyncIntervalMinutes = item.jsonLong("rss_sync_interval_minutes")?.toInt() ?: 60,
-            rssRetentionLimit = item.jsonLong("rss_retention_limit") ?: 0,
-            aliases =
-                item["aliases"]
-                    ?.takeIf { it.startsWith('[') }
-                    ?.jsonArrayElements()
-                    ?.mapNotNull { aliasJson ->
-                        val email = aliasJson.findJsonStringProperty("email").orEmpty()
-                        if (email.isBlank()) {
-                            null
-                        } else {
-                            AccountAlias(
-                                email = email,
-                                name = aliasJson.findJsonStringProperty("name").orEmpty(),
-                                sendVia = aliasJson.findJsonStringProperty("send_via").orEmpty(),
-                            )
-                        }
-                    }.orEmpty(),
-            proxy = parseProxySpec(item["proxy"], ProxySpec.followApp),
-            signature = parseSignatureSpec(item["signature"]),
-            chatWallpaperKind = wallpaperJson.findJsonStringProperty("kind").orEmpty(),
-            chatWallpaperPresetId = wallpaperJson.findJsonStringProperty("presetId").orEmpty(),
-            chatWallpaperUrl = wallpaperJson.findJsonStringProperty("url").orEmpty(),
-            color = item.jsonString("color").orEmpty(),
-        )
-    }
-}
+fun parseAccountListResponse(responseJson: String): List<AccountSummary> =
+    decodeProtocolList<Account>(responseJson, "accounts")
+        .filter { it.id.isNotBlank() }
+        .map(Account::toSummary)
 
-/**
- * Read an account's signature override. Absent (or a mode this build does not
- * know) means the account follows the app-wide signature. An account with
- * several signatures carries them in a nested list, each with its own `html`;
- * the top-level `html` is its default one, which is all this build edits.
- */
-private fun parseSignatureSpec(signatureJson: String?): SignatureSpec {
-    val json = signatureJson?.takeIf { it.isNotBlank() && it != "null" } ?: return SignatureSpec.followApp
-    val mode = json.findJsonStringProperty("mode", topLevelOnly = true).orEmpty()
-    if (mode != "global" && mode != "none" && mode != "custom") return SignatureSpec.followApp
-    return SignatureSpec(mode = mode, html = json.findJsonStringProperty("html", topLevelOnly = true).orEmpty())
-}
+/** An account as the core lists it, in the shape the mobile screens use. */
+private fun Account.toSummary(): AccountSummary =
+    AccountSummary(
+        id = id,
+        email = email,
+        displayName = displayName,
+        senderName = senderName,
+        avatarUrl = avatarUrl,
+        needsReconnect = needsReconnect ?: false,
+        fromSync = fromSync,
+        engine = engine.orEmpty(),
+        provider = provider,
+        authType = authType,
+        username = username.orEmpty(),
+        imapHost = imapHost,
+        imapPort = imapPort,
+        smtpHost = smtpHost,
+        smtpPort = smtpPort,
+        tls = tls,
+        starttls = starttls ?: false,
+        smtpTls = smtpTls ?: true,
+        smtpStarttls = smtpStarttls ?: false,
+        loadRemoteImages = loadRemoteImages,
+        includedInUnified = includedInUnified,
+        muted = muted,
+        paused = paused,
+        conversationHtml = conversationHtml,
+        saveSentCopy = saveSentCopy,
+        inviteCalendar = inviteCalendar,
+        rssSyncIntervalMinutes = rssSyncIntervalMinutes?.toInt() ?: 60,
+        rssRetentionLimit = rssRetentionLimit ?: 0,
+        aliases =
+            aliases
+                .filter { it.email.isNotBlank() }
+                .map { AccountAlias(email = it.email, name = it.name, sendVia = it.sendVia.orEmpty()) },
+        proxy = proxy?.toSpec() ?: ProxySpec.followApp,
+        // An account with several signatures carries them in a list, each with
+        // its own html; the top-level html is its default one, which is all this
+        // build edits.
+        signature = signature?.let { SignatureSpec(mode = it.mode.name.lowercase(), html = it.html) } ?: SignatureSpec.followApp,
+        chatWallpaperKind =
+            when (chatWallpaper) {
+                is ChatWallpaper.Preset -> "preset"
+                is ChatWallpaper.Custom -> "custom"
+                null -> ""
+            },
+        chatWallpaperPresetId = (chatWallpaper as? ChatWallpaper.Preset)?.presetId.orEmpty(),
+        chatWallpaperUrl = (chatWallpaper as? ChatWallpaper.Custom)?.url.orEmpty(),
+        color = color.orEmpty(),
+    )
+
+private fun AccountProxy.toSpec(): ProxySpec =
+    when (this) {
+        AccountProxy.Global -> ProxySpec.followApp
+        AccountProxy.Direct -> ProxySpec(mode = "direct")
+        is AccountProxy.Http -> ProxySpec("http", host, port, username, password)
+        is AccountProxy.Socks5 -> ProxySpec("socks5", host, port, username, password)
+    }
 
 /** The app-wide proxy from an `app.proxyGet` response; missing means none. */
 fun parseProxyResponse(responseJson: String): ProxySpec = parseProxySpec(responseJson.findJsonPropertyValue("proxy"), ProxySpec.off)

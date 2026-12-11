@@ -92,9 +92,9 @@ func (a *App) accountAddPassword(payload map[string]any) (any, error) {
 		SMTPHost:          req.SMTPHost,
 		SMTPPort:          req.SMTPPort,
 		TLS:               imapTLS,
-		StartTLS:          imapStartTLS,
-		SMTPTLS:           smtpTLS,
-		SMTPStartTLS:      smtpStartTLS,
+		StartTLS:          &imapStartTLS,
+		SMTPTLS:           &smtpTLS,
+		SMTPStartTLS:      &smtpStartTLS,
 	}
 	return map[string]any{"account": account}, nil
 }

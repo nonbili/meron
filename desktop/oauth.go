@@ -130,11 +130,8 @@ func (a *App) accountAddOAuth(provider string, payload map[string]any) (any, err
 		SMTPHost:          box.SMTPHost,
 		SMTPPort:          box.SMTPPort,
 		TLS:               true,
-		SMTPTLS:           box.SMTPTLS,
-		SMTPStartTLS:      box.SMTPStartTLS,
-		AccessToken:       req.AccessToken,
-		RefreshToken:      req.RefreshToken,
-		TokenExpiresAt:    expiresAt,
+		SMTPTLS:           &box.SMTPTLS,
+		SMTPStartTLS:      &box.SMTPStartTLS,
 	}
 	a.logf("account.add%sOAuth: saved account=%s", label, id)
 	return map[string]any{"account": account}, nil

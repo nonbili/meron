@@ -15,7 +15,7 @@
 //! routing the traffic through it at all.
 
 use anyhow::{Context, Result, anyhow};
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::sync::RwLock;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -78,20 +78,37 @@ impl ProxyConfig {
         })
     }
 
-    fn to_json(&self) -> Value {
-        json!({
-            "mode": self.kind.as_str(),
-            "host": self.host,
-            "port": self.port,
-            "username": self.username,
-            "password": self.password,
-        })
-    }
-
     /// `host:port`, for logs and CONNECT targets.
     fn endpoint(&self) -> String {
         format!("{}:{}", self.host, self.port)
     }
+}
+
+/// How an account proxies its connections, as the frontends receive it (see
+/// [`ProxyChoice`]). An empty `username` means the proxy needs no
+/// authentication.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(tag = "mode", rename_all = "lowercase")]
+pub enum AccountProxy {
+    /// Follow the app-wide proxy.
+    Global,
+    /// Never proxy.
+    Direct,
+    /// Its own HTTP CONNECT proxy.
+    Http {
+        host: String,
+        port: u16,
+        username: String,
+        password: String,
+    },
+    /// Its own SOCKS5 proxy.
+    Socks5 {
+        host: String,
+        port: u16,
+        username: String,
+        password: String,
+    },
 }
 
 /// What an individual account does about proxying.
@@ -119,10 +136,32 @@ impl ProxyChoice {
     }
 
     pub fn to_json(&self) -> Value {
+        serde_json::to_value(self.to_wire()).unwrap_or(Value::Null)
+    }
+
+    /// The choice as the frontends receive it on an account.
+    pub fn to_wire(&self) -> AccountProxy {
         match self {
-            ProxyChoice::Global => json!({ "mode": "global" }),
-            ProxyChoice::Direct => json!({ "mode": "direct" }),
-            ProxyChoice::Custom(cfg) => cfg.to_json(),
+            ProxyChoice::Global => AccountProxy::Global,
+            ProxyChoice::Direct => AccountProxy::Direct,
+            ProxyChoice::Custom(cfg) => {
+                let (host, port) = (cfg.host.clone(), cfg.port);
+                let (username, password) = (cfg.username.clone(), cfg.password.clone());
+                match cfg.kind {
+                    ProxyKind::Http => AccountProxy::Http {
+                        host,
+                        port,
+                        username,
+                        password,
+                    },
+                    ProxyKind::Socks5 => AccountProxy::Socks5 {
+                        host,
+                        port,
+                        username,
+                        password,
+                    },
+                }
+            }
         }
     }
 
@@ -449,6 +488,7 @@ pub fn agent_for(cfg: Option<&ProxyConfig>) -> Result<ureq::Agent> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
     use tokio::net::TcpListener;
 
     fn socks5(host: &str, port: u16) -> ProxyConfig {

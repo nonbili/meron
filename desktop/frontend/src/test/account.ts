@@ -14,6 +14,7 @@ export function testAccount(overrides: Partial<Account> = {}): Account {
     sender_name: '',
     avatar_url: '',
     provider: 'custom',
+    engine: 'meron_mail',
     auth_type: 'password',
     // The login, which the core reports and is usually the address.
     username: email,
@@ -34,10 +35,13 @@ export function testAccount(overrides: Partial<Account> = {}): Account {
     chat_wallpaper: null,
     color: null,
     from_sync: false,
+    sort_order: 0,
     invite_calendar: null,
     aliases: [],
     signature: null,
     proxy: { mode: 'global' },
+    cert_pin: null,
+    smtp_cert_pin: null,
     ...overrides,
   }
 }

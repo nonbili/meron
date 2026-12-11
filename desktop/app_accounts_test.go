@@ -24,8 +24,8 @@ func TestAccountListKeepsSignatureOverride(t *testing.T) {
 	if len(accounts) != 1 {
 		t.Fatalf("accounts = %#v, want one", accounts)
 	}
-	signature, _ := accounts[0].Signature.(map[string]any)
-	if signature["mode"] != "custom" || signature["html"] != "<p>Ping</p>" {
+	signature := accounts[0].Signature
+	if signature == nil || signature.Mode != SignatureModeCustom || signature.HTML != "<p>Ping</p>" {
 		t.Fatalf("signature = %#v, want the stored override", accounts[0].Signature)
 	}
 }
@@ -271,7 +271,7 @@ func TestAccountOAuthReconnectID(t *testing.T) {
 				if account.ID != want {
 					t.Fatalf("returned id = %v, want %v", account.ID, want)
 				}
-				gotBox := map[string]any{"auth_type": account.AuthType, "host": account.IMAPHost, "port": account.IMAPPort, "smtp_host": account.SMTPHost, "smtp_port": account.SMTPPort, "smtp_tls": account.SMTPTLS, "smtp_starttls": account.SMTPStartTLS}
+				gotBox := map[string]any{"auth_type": account.AuthType, "host": account.IMAPHost, "port": account.IMAPPort, "smtp_host": account.SMTPHost, "smtp_port": account.SMTPPort, "smtp_tls": deref(account.SMTPTLS), "smtp_starttls": deref(account.SMTPStartTLS)}
 				if fmt.Sprint(gotBox) != fmt.Sprint(box) {
 					t.Fatalf("returned servers = %v, want %v", gotBox, box)
 				}

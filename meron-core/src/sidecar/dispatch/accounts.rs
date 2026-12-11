@@ -21,33 +21,22 @@ pub(crate) async fn dispatch(
     match req.method.as_str() {
         // All accounts (mail + rss) as bridge-shaped JSON, from the one DB.
         "account.list" => {
-            let mut accounts =
-                crate::sidecar::db::run(&engine.db, "account.list", |db| store::list_accounts(db))
-                    .await?;
+            let mut accounts = crate::sidecar::db::run(&engine.db, "account.list", |db| {
+                store::list_account_records(db)
+            })
+            .await?;
             let live_accounts = engine.accounts.lock().await;
             for account in &mut accounts {
-                if account
-                    .get("auth_type")
-                    .and_then(Value::as_str)
-                    .is_some_and(|auth_type| auth_type == "rss" || auth_type == "local")
-                {
+                if account.auth_type == "rss" || account.auth_type == "local" {
                     continue;
                 }
-                let Some(id) = account
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .map(str::to_string)
-                else {
-                    continue;
-                };
-                if let Some(obj) = account.as_object_mut() {
-                    let needs_reconnect = live_accounts
-                        .get(&id)
-                        .is_none_or(|creds| !creds_have_required_secret(creds));
-                    obj.insert("needs_reconnect".to_string(), json!(needs_reconnect));
-                }
+                account.needs_reconnect = Some(
+                    live_accounts
+                        .get(&account.id)
+                        .is_none_or(|creds| !creds_have_required_secret(creds)),
+                );
             }
-            Ok(json!({ "accounts": accounts }))
+            Ok(serde_json::to_value(store::AccountList { accounts })?)
         }
 
         // Store (and validate) IMAP credentials for an account.

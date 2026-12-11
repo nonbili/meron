@@ -17,7 +17,8 @@ crate-type = ["rlib", "staticlib", "cdylib"]
 # Derives JSON Schemas for the protocol types, for the TypeScript and Kotlin
 # types generated from them (scripts/protocol/generate.ts). Shipped builds
 # leave it off.
-schema = ["dep:schemars"]
+# preserve_order keeps fields in the order Rust declares them.
+schema = ["dep:schemars", "schemars/preserve_order", "serde_json/preserve_order"]
 
 [[example]]
 name = "protocol_schema"

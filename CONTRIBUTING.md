@@ -198,7 +198,9 @@ bun run protocol:generate
 
 A field is either always sent (null when it has no value) or skipped when it
 has none (`skip_serializing_if`), never both: protocol types don't use
-`Option<Option<T>>`. CI fails when the generated files are out of date. The generator knows only
+`Option<Option<T>>`. Mobile reads leniently: a field the core always sends but
+left out takes its type's zero value in Kotlin, rather than losing the object.
+CI fails when the generated files are out of date. The generator knows only
 the shapes the protocol uses so far, and stops with an error on any other; teach
 [`scripts/protocol/generate.ts`](scripts/protocol/generate.ts) the new shape
 then.

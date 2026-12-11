@@ -1,3 +1,4 @@
+import { testAccount } from '../test/account'
 import { beforeEach, describe, expect, it } from 'bun:test'
 import type { Message } from '../types'
 import { accounts$ } from './accounts'
@@ -32,7 +33,7 @@ describe('markAllRead', () => {
   beforeEach(() => {
     calls.length = 0
     accounts$.set([
-      {
+      testAccount({
         id: 'acc',
         email: 'me@example.com',
         display_name: 'Me',
@@ -43,7 +44,7 @@ describe('markAllRead', () => {
         smtp_host: '',
         smtp_port: 465,
         tls: true,
-      },
+      }),
     ])
     mail$.threads.set([])
     mail$.messages.set([])

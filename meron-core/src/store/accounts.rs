@@ -8,7 +8,9 @@ use crate::imap::{Creds, MessageHeader};
 use super::DEFAULT_RSS_SYNC_INTERVAL_MINUTES;
 use super::db::now_unix;
 
+/// An account's conversation background.
 #[derive(Clone, Debug, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "kind")]
 pub enum ChatWallpaper {
     #[serde(rename = "preset")]
@@ -30,6 +32,7 @@ pub enum ChatWallpaper {
 /// sends the right one, and its edits land on the default (see
 /// [`AccountSignature::merged`]).
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct AccountSignature {
     pub mode: SignatureMode,
     #[serde(default)]
@@ -42,6 +45,7 @@ pub struct AccountSignature {
 
 /// One of an account's signatures.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct NamedSignature {
     pub id: String,
     #[serde(default)]
@@ -51,6 +55,7 @@ pub struct NamedSignature {
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum SignatureMode {
     #[default]
@@ -264,6 +269,7 @@ fn parse_named_signatures(value: &Value) -> Result<Vec<NamedSignature>, String> 
 /// [`set_alias_smtp`] changes it: its password sits in the secret store, and a
 /// list saved over the aliases must not be able to point it at another server.
 #[derive(Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Alias {
     pub email: String,
     #[serde(default)]
@@ -281,6 +287,7 @@ pub struct Alias {
 /// An alias's own submission server. The password is not here: it is stored
 /// under [`alias_smtp_secret_key`].
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct AliasSmtp {
     pub host: String,
     pub port: u16,
@@ -456,26 +463,6 @@ impl AccountPrefs {
     /// Configured send-as aliases (never the primary address).
     fn aliases(&self) -> Vec<Alias> {
         self.aliases.clone().unwrap_or_default()
-    }
-
-    /// Aliases as a JSON array for the bridge `Account.aliases` field.
-    fn aliases_json(&self) -> serde_json::Value {
-        json!(self.aliases())
-    }
-
-    fn chat_wallpaper_json(&self) -> serde_json::Value {
-        json!(self.chat_wallpaper)
-    }
-
-    /// The signature override as JSON for the bridge; null means "follow the
-    /// app-wide signature".
-    fn signature_json(&self) -> serde_json::Value {
-        json!(self.signature)
-    }
-
-    /// The account colour for the bridge; null when unset or unreadable.
-    fn color_json(&self) -> serde_json::Value {
-        json!(self.color.as_deref().and_then(normalize_account_color))
     }
 }
 
@@ -1379,10 +1366,99 @@ pub fn load_account(conn: &Connection, id: &str) -> Result<Option<Creds>> {
     Ok(config.as_deref().map(config_to_creds))
 }
 
-/// All accounts (mail + rss) as bridge-shaped JSON for `account.list`. Field
-/// names match the desktop bridge's `Account` struct so the UI consumes them
-/// directly.
-pub fn list_accounts(conn: &Connection) -> Result<Vec<serde_json::Value>> {
+/// An account as every frontend receives it from `account.list`. Mail, RSS
+/// and Local Folders accounts share it; the fields one kind has no use for are
+/// left out (or null, for the ones mail accounts may leave unset). Its
+/// TypeScript, Kotlin and Go twins are generated from it
+/// (scripts/protocol/generate.ts).
+#[derive(Clone, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Account {
+    pub id: String,
+    pub email: String,
+    pub display_name: String,
+    /// The From name; empty uses `display_name`.
+    pub sender_name: String,
+    pub avatar_url: String,
+    pub provider: String,
+    /// `meron_mail` for a mail account.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub engine: Option<String>,
+    /// `password`, `gmail_oauth`, `outlook_oauth`, `rss` or `local`.
+    pub auth_type: String,
+    /// The IMAP/SMTP login, which is not always the address: editors that
+    /// resend the account must keep it rather than assume the address.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+    pub imap_host: String,
+    pub imap_port: u16,
+    pub smtp_host: String,
+    pub smtp_port: u16,
+    pub tls: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub starttls: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub smtp_tls: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub smtp_starttls: Option<bool>,
+    /// Whether remote (URL-based) images in its messages load.
+    pub load_remote_images: bool,
+    /// Whether its inbox folds into the unified inbox.
+    pub included_in_unified: bool,
+    /// Whether its new-mail notifications are suppressed.
+    pub muted: bool,
+    /// Whether automatic checking for new messages is paused.
+    pub paused: bool,
+    /// Whether conversations prefer a message's original HTML.
+    pub conversation_html: bool,
+    /// Whether Meron uploads a Sent copy after sending; null uses the
+    /// provider's default.
+    pub save_sent_copy: Option<bool>,
+    /// Its conversation background; null uses Meron's default pattern.
+    pub chat_wallpaper: Option<ChatWallpaper>,
+    /// Its colour (`#rrggbb`), marking its rows in lists that mix accounts.
+    pub color: Option<String>,
+    /// Whether it was received from another device through device sync.
+    pub from_sync: bool,
+    pub sort_order: i64,
+    /// How often an RSS account syncs, in minutes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rss_sync_interval_minutes: Option<u32>,
+    /// How many articles each feed of an RSS account keeps unless it sets its
+    /// own limit; 0 keeps all.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rss_retention_limit: Option<u32>,
+    /// The synced calendar its accepted invitations go in: empty for this
+    /// device, null to follow the app-wide choice.
+    pub invite_calendar: Option<String>,
+    /// Send-as addresses besides `email`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<Alias>,
+    /// Its signature override; null follows the app-wide signature.
+    pub signature: Option<AccountSignature>,
+    /// How it proxies its connections.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub proxy: Option<crate::proxy::AccountProxy>,
+    /// The server certificates it accepted, when they cannot be validated
+    /// normally.
+    pub cert_pin: Option<String>,
+    pub smtp_cert_pin: Option<String>,
+    /// Whether its stored password or token is missing, so it has to sign in
+    /// again. Set by `account.list`, for mail accounts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub needs_reconnect: Option<bool>,
+}
+
+/// The answer to `account.list`.
+#[derive(Clone, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct AccountList {
+    pub accounts: Vec<Account>,
+}
+
+/// All accounts (mail, RSS and Local Folders) for `account.list`, in their
+/// sort order.
+pub fn list_account_records(conn: &Connection) -> Result<Vec<Account>> {
     let mut stmt = conn.prepare(
         "SELECT a.id, a.engine, a.provider, a.email, a.display_name, a.avatar_url, a.config, a.prefs, a.sort_order, a.sender_name,
                 sra.account IS NOT NULL AS from_sync
@@ -1434,112 +1510,111 @@ pub fn list_accounts(conn: &Connection) -> Result<Vec<serde_json::Value>> {
         // Defaults resolved here (by engine) until the user sets an explicit value:
         // RSS images are content (on), email images are a tracking vector (off).
         let p = AccountPrefs::parse(&prefs);
-        let load_remote_images = p.images_enabled(&engine);
-        let included_in_unified = p.in_unified();
-        let muted = p.is_muted();
-        let paused = p.is_paused();
-        let conversation_html = p.conversation_html();
-        let save_sent_copy = p.save_sent_copy();
-        let rss_sync_interval_minutes = p.rss_sync_interval_minutes();
-        let rss_retention_limit = p.rss_retention_limit.unwrap_or(0);
-        let chat_wallpaper = p.chat_wallpaper_json();
-        let color = p.color_json();
-        if engine == "local" {
-            out.push(json!({
-                "id": id,
-                "email": "",
-                "display_name": display_name,
-                "sender_name": "",
-                "avatar_url": avatar_url,
-                "provider": "local",
-                "auth_type": "local",
-                "imap_host": "",
-                "imap_port": 0,
-                "smtp_host": "",
-                "smtp_port": 0,
-                "tls": false,
-                "load_remote_images": load_remote_images,
+        let common = Account {
+            id: id.clone(),
+            email: String::new(),
+            display_name,
+            sender_name: String::new(),
+            avatar_url,
+            provider: String::new(),
+            engine: None,
+            auth_type: String::new(),
+            username: None,
+            imap_host: String::new(),
+            imap_port: 0,
+            smtp_host: String::new(),
+            smtp_port: 0,
+            tls: false,
+            starttls: None,
+            smtp_tls: None,
+            smtp_starttls: None,
+            load_remote_images: p.images_enabled(&engine),
+            included_in_unified: p.in_unified(),
+            muted: p.is_muted(),
+            paused: p.is_paused(),
+            conversation_html: p.conversation_html(),
+            save_sent_copy: p.save_sent_copy(),
+            chat_wallpaper: p.chat_wallpaper.clone(),
+            color: p.color.as_deref().and_then(normalize_account_color),
+            from_sync,
+            sort_order,
+            rss_sync_interval_minutes: None,
+            rss_retention_limit: None,
+            invite_calendar: None,
+            aliases: Vec::new(),
+            signature: None,
+            proxy: None,
+            cert_pin: None,
+            smtp_cert_pin: None,
+            needs_reconnect: None,
+        };
+        out.push(match engine.as_str() {
+            "local" => Account {
+                provider: "local".to_string(),
+                auth_type: "local".to_string(),
                 // Local folders have no inbox to merge into the unified view.
-                "included_in_unified": false,
-                "muted": false,
-                "paused": false,
-                "conversation_html": conversation_html,
-                "save_sent_copy": false,
-                "chat_wallpaper": chat_wallpaper,
-                "color": color,
-                "from_sync": false,
-                "sort_order": sort_order,
-            }));
-        } else if engine == "rss" {
-            out.push(json!({
-                "id": id,
-                "email": format!("{id}.local"),
-                "display_name": display_name,
-                "sender_name": sender_name,
-                "avatar_url": avatar_url,
-                "provider": "rss",
-                "auth_type": "rss",
-                "imap_host": "",
-                "imap_port": 0,
-                "smtp_host": "",
-                "smtp_port": 0,
-                "tls": false,
-                "load_remote_images": load_remote_images,
-                "included_in_unified": included_in_unified,
-                "muted": muted,
-                "paused": paused,
-                "conversation_html": conversation_html,
-                "save_sent_copy": save_sent_copy,
-                "chat_wallpaper": chat_wallpaper,
-                "color": color,
-                "from_sync": from_sync,
-                "rss_sync_interval_minutes": rss_sync_interval_minutes,
-                "rss_retention_limit": rss_retention_limit,
-                "sort_order": sort_order,
-            }));
-        } else {
-            let c = config_to_creds(&config);
-            out.push(json!({
-                "id": id,
-                "email": if email.is_empty() { c.user.clone() } else { email },
-                "display_name": display_name,
-                "sender_name": sender_name,
-                "avatar_url": avatar_url,
-                "provider": provider,
-                "engine": "meron_mail",
-                "auth_type": c.auth_type,
-                // The login name, which is not always the address: editors that
-                // resend the account must preserve it rather than assume email.
-                "username": c.user,
-                "imap_host": c.host,
-                "imap_port": c.port,
-                "smtp_host": c.smtp_host,
-                "smtp_port": c.smtp_port,
-                "tls": c.tls,
-                "starttls": c.starttls,
-                "smtp_tls": c.smtp_tls,
-                "smtp_starttls": c.smtp_starttls,
-                "load_remote_images": load_remote_images,
-                "included_in_unified": included_in_unified,
-                "muted": muted,
-                "paused": paused,
-                "conversation_html": conversation_html,
-                "save_sent_copy": save_sent_copy,
-                "chat_wallpaper": chat_wallpaper,
-                "color": color,
-                "from_sync": from_sync,
-                "sort_order": sort_order,
-                // Null follows the app-wide calendar for invitations.
-                "invite_calendar": p.invite_calendar,
-                "aliases": p.aliases_json(),
-                "signature": p.signature_json(),
-                "proxy": c.proxy.to_json(),
-                "cert_pin": c.cert_pin,
-                "smtp_cert_pin": c.smtp_cert_pin,
-            }));
-        }
+                included_in_unified: false,
+                muted: false,
+                paused: false,
+                save_sent_copy: Some(false),
+                from_sync: false,
+                ..common
+            },
+            "rss" => Account {
+                email: format!("{id}.local"),
+                sender_name,
+                provider: "rss".to_string(),
+                auth_type: "rss".to_string(),
+                // The setters keep both within u32.
+                rss_sync_interval_minutes: Some(
+                    u32::try_from(p.rss_sync_interval_minutes()).unwrap_or(u32::MAX),
+                ),
+                rss_retention_limit: Some(
+                    u32::try_from(p.rss_retention_limit.unwrap_or(0)).unwrap_or(u32::MAX),
+                ),
+                ..common
+            },
+            _ => {
+                let c = config_to_creds(&config);
+                Account {
+                    email: if email.is_empty() {
+                        c.user.clone()
+                    } else {
+                        email
+                    },
+                    sender_name,
+                    provider,
+                    engine: Some("meron_mail".to_string()),
+                    auth_type: c.auth_type,
+                    username: Some(c.user),
+                    imap_host: c.host,
+                    imap_port: c.port,
+                    smtp_host: c.smtp_host,
+                    smtp_port: c.smtp_port,
+                    tls: c.tls,
+                    starttls: Some(c.starttls),
+                    smtp_tls: Some(c.smtp_tls),
+                    smtp_starttls: Some(c.smtp_starttls),
+                    invite_calendar: p.invite_calendar.clone(),
+                    aliases: p.aliases(),
+                    signature: p.signature.clone(),
+                    proxy: Some(c.proxy.to_wire()),
+                    cert_pin: c.cert_pin,
+                    smtp_cert_pin: c.smtp_cert_pin,
+                    ..common
+                }
+            }
+        });
     }
     Ok(out)
+}
+
+/// [`list_account_records`] as JSON, for the callers that read a field or two.
+pub fn list_accounts(conn: &Connection) -> Result<Vec<serde_json::Value>> {
+    Ok(list_account_records(conn)?
+        .into_iter()
+        .map(|account| serde_json::to_value(account).unwrap_or_default())
+        .collect())
 }
 
 pub fn reorder_accounts(conn: &Connection, ids: &[String]) -> Result<()> {
