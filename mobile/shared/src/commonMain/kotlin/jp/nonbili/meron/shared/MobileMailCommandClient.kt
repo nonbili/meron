@@ -205,6 +205,44 @@ class MobileMailCommandClient(
 
     suspend fun send(params: SendMailParams): String = core.invoke(MobileCommand.Send, params.toJson())
 
+    suspend fun schedule(
+        params: SendMailParams,
+        sendAt: Long,
+        sourceDraftId: String,
+    ): String = core.invoke(MobileCommand.ScheduledCreate, params.scheduledJson(sendAt, sourceDraftId))
+
+    suspend fun scheduledMessages(): List<ScheduledMessage> = parseScheduledMessages(core.invoke(MobileCommand.ScheduledList))
+
+    suspend fun readScheduled(id: String): ScheduledContent = parseScheduledContent(core.invoke(MobileCommand.ScheduledRead, jsonObject("id" to id.jsonString())))
+
+    /** [confirmUncertain]: the user accepts a possible duplicate of a message whose delivery is unconfirmed. */
+    suspend fun reschedule(
+        id: String,
+        sendAt: Long,
+        confirmUncertain: Boolean = false,
+    ): String =
+        core.invoke(
+            MobileCommand.ScheduledReschedule,
+            jsonObject(
+                "id" to id.jsonString(),
+                "send_at" to sendAt.toString(),
+                "confirm_uncertain" to confirmUncertain.toString(),
+            ),
+        )
+
+    suspend fun sendScheduledNow(
+        id: String,
+        confirmUncertain: Boolean,
+    ): String =
+        core.invoke(
+            MobileCommand.ScheduledSendNow,
+            jsonObject("id" to id.jsonString(), "confirm_uncertain" to confirmUncertain.toString()),
+        )
+
+    suspend fun cancelScheduled(id: String): String = core.invoke(MobileCommand.ScheduledCancel, jsonObject("id" to id.jsonString()))
+
+    suspend fun dismissScheduled(id: String): String = core.invoke(MobileCommand.ScheduledDismiss, jsonObject("id" to id.jsonString()))
+
     suspend fun respondToInvite(params: InviteRespondParams): String = core.invoke(MobileCommand.InviteRespond, params.toJson())
 
     suspend fun calendarEvents(params: CalendarRangeParams): String = core.invoke(MobileCommand.CalendarEvents, params.toJson())

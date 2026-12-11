@@ -580,6 +580,13 @@ internal class MeronMobileState(
     var addFeedSubmitting by mutableStateOf(false)
     var rssAccountAdding by mutableStateOf(false)
     var showAboutDialog by mutableStateOf(false)
+    var showScheduledMail by mutableStateOf(false)
+    var scheduledMailRevision by mutableStateOf(0)
+
+    // The queue, read again on each scheduled.changed: the drawer shows its row
+    // only while this holds something, and the Scheduled screen lists it.
+    var scheduledMessages by mutableStateOf<List<jp.nonbili.meron.shared.ScheduledMessage>?>(null)
+    var scheduledLoadError by mutableStateOf<String?>(null)
     var showChangelogDialog by mutableStateOf(false)
 
     // Summary of a crash from the previous run, read once at startup; blank

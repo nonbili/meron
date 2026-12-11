@@ -273,6 +273,8 @@ internal fun KanbanRouteContent(
                         screen = Screen.Settings
                         scope.launch { drawerState.close() }
                     },
+                    onOpenScheduled = scheduledMailDrawerAction(drawerState),
+                    scheduledBadge = scheduledMailBadge(),
                     onOpenContacts = {
                         previousTopScreen = screen
                         screen = Screen.Contacts
@@ -868,6 +870,8 @@ private fun MeronMobileState.MailRouteDrawer(
             screen = Screen.Settings
             scope.launch { drawerState.close() }
         },
+        onOpenScheduled = scheduledMailDrawerAction(drawerState),
+        scheduledBadge = scheduledMailBadge(),
         onOpenContacts = {
             previousTopScreen = screen
             screen = Screen.Contacts

@@ -204,6 +204,67 @@ private fun parseProxySpec(
  *  `mail.newMessages` event's detail; null when it found none. */
 fun parseSyncNewMessages(responseJson: String): String? = responseJson.findJsonObjectProperty("new_messages")
 
+data class ScheduledMessage(
+    val id: String,
+    val accountId: String,
+    val subject: String,
+    val to: String,
+    val sendAt: Long,
+    val retryAt: Long,
+    val status: String,
+    val detail: String,
+)
+
+internal fun parseScheduledMessages(response: String): List<ScheduledMessage> =
+    response.findJsonArrayProperty("items")?.jsonArrayElements().orEmpty().mapNotNull { item ->
+        ScheduledMessage(
+            id = item.findJsonStringProperty("id") ?: return@mapNotNull null,
+            accountId = item.findJsonStringProperty("account").orEmpty(),
+            subject = item.findJsonStringProperty("subject").orEmpty(),
+            to = item.findJsonStringProperty("to").orEmpty(),
+            sendAt = item.findJsonLongProperty("send_at") ?: return@mapNotNull null,
+            retryAt = item.findJsonLongProperty("retry_at") ?: 0,
+            status = item.findJsonStringProperty("status").orEmpty(),
+            detail = item.findJsonStringProperty("detail").orEmpty(),
+        )
+    }
+
+/** A scheduled message as the reader shows it: see `scheduled::readable` in the core. */
+data class ScheduledContent(
+    val from: String,
+    val to: String,
+    val cc: String,
+    val bcc: String,
+    val subject: String,
+    val body: String,
+    /** Ready for the HTML body view, or blank for a plain-text message. */
+    val html: String,
+    val attachments: List<ScheduledAttachment>,
+)
+
+data class ScheduledAttachment(
+    val filename: String,
+    val size: Long,
+)
+
+fun parseScheduledContent(response: String): ScheduledContent =
+    ScheduledContent(
+        from = response.findJsonStringProperty("from").orEmpty(),
+        to = response.findJsonStringProperty("to").orEmpty(),
+        cc = response.findJsonStringProperty("cc").orEmpty(),
+        bcc = response.findJsonStringProperty("bcc").orEmpty(),
+        subject = response.findJsonStringProperty("subject").orEmpty(),
+        body = response.findJsonStringProperty("body").orEmpty(),
+        html = response.findJsonStringProperty("html").orEmpty(),
+        attachments =
+            response.findJsonArrayProperty("attachments")?.jsonArrayElements().orEmpty().map { item ->
+                ScheduledAttachment(
+                    filename = item.findJsonStringProperty("filename").orEmpty(),
+                    size = item.findJsonLongProperty("size") ?: 0,
+                )
+            },
+    )
+
 fun parseFolderListResponse(responseJson: String): List<FolderSummary> {
     val foldersJson = responseJson.findJsonArrayProperty("folders") ?: return emptyList()
     return foldersJson.jsonArrayElements().mapNotNull { item ->

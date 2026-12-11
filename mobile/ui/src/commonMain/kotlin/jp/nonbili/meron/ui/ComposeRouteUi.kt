@@ -3,7 +3,11 @@ package jp.nonbili.meron.ui
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.input.key.key
@@ -17,6 +21,16 @@ internal fun ComposeRouteContent(
     pickAttachmentInto: ((DraftAttachment) -> Unit) -> Unit,
 ) {
     with(state) {
+        var choosingSendTime by remember(composeSessionGeneration) { mutableStateOf(false) }
+        if (choosingSendTime) {
+            ScheduledTimeDialog(
+                onDismiss = { choosingSendTime = false },
+                onConfirm = { time ->
+                    choosingSendTime = false
+                    sendMail(time)
+                },
+            )
+        }
         BackHandler(
             onBack = { closeCompose() },
         )
@@ -75,7 +89,8 @@ internal fun ComposeRouteContent(
             onSaveDraft = ::saveComposeDraft,
             onAutoSaveDraft = ::autoSaveComposeDraft,
             onDiscardDraft = ::discardComposeDraft,
-            onSend = ::sendMail,
+            onSend = { sendMail() },
+            onSchedule = if (platformName == "android" && coreLoaded) ({ choosingSendTime = true }) else null,
             onBack = ::closeCompose,
             sending = composeSendInFlight,
             snackbarHost = { SnackbarHost(snackbarHost) },

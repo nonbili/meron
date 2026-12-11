@@ -408,6 +408,7 @@ class ComposeMainActivity : ComponentActivity() {
     // isn't. Off the main thread since foreground opens the DB and spawns IDLE.
     override fun onStart() {
         super.onStart()
+        AndroidScheduledMail.refresh(this)
         // System settings may have changed permission or muted the channel.
         AndroidReminders.refresh(this)
         activityStarted = true

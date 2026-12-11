@@ -9,6 +9,22 @@ import kotlin.test.assertTrue
 
 class MobileResponseParsersTest {
     @Test
+    fun parsesAScheduledMessageForTheReader() {
+        val content =
+            parseScheduledContent(
+                """{"id":1,"result":{"attachments":[{"filename":"plan.pdf","mime":"application/pdf","size":2048}],"bcc":"","body":"See you","cc":"carol@example.com","from":"alice@example.com","html":"<p>See you</p>","subject":"Plan","to":"bob@example.com"}}""",
+            )
+        assertEquals("alice@example.com", content.from)
+        assertEquals("bob@example.com", content.to)
+        assertEquals("carol@example.com", content.cc)
+        assertEquals("Plan", content.subject)
+        assertEquals("See you", content.body)
+        assertEquals("<p>See you</p>", content.html)
+        assertEquals(listOf(ScheduledAttachment("plan.pdf", 2048)), content.attachments)
+        assertEquals("", parseScheduledContent("""{"id":1,"result":{"body":"plain","html":null,"attachments":[]}}""").html)
+    }
+
+    @Test
     fun parsesSearchFieldsAndBuiltQuery() {
         val fields =
             parseSearchFieldsResponse(

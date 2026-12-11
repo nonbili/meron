@@ -72,6 +72,15 @@ object MobileCommand {
     const val StorageClearCache = "storage.clearCache"
     const val Sync = "mail.sync"
     const val Send = "mail.send"
+    const val ScheduledCreate = "scheduled.create"
+    const val ScheduledList = "scheduled.list"
+    const val ScheduledRead = "scheduled.read"
+    const val ScheduledReschedule = "scheduled.reschedule"
+    const val ScheduledSendNow = "scheduled.sendNow"
+    const val ScheduledCancel = "scheduled.cancel"
+    const val ScheduledDismiss = "scheduled.dismiss"
+    const val ScheduledNext = "scheduled.next"
+    const val ScheduledRun = "scheduled.run"
 
     // Answer a calendar invitation; the desktop sidecar serves the same name.
     const val InviteRespond = "invite.respond"

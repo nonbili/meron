@@ -58,6 +58,7 @@ import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RssFeed
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
@@ -256,6 +257,8 @@ internal fun MailDrawer(
     onOpenContacts: () -> Unit,
     googleReauthAccountId: String? = null,
     onReconnectGoogle: (AccountSummary) -> Unit = {},
+    onOpenScheduled: (() -> Unit)? = null,
+    scheduledBadge: ScheduledBadge? = null,
 ) {
     val chat = LocalChatColors.current
     // M3's fixed 360dp sheet nearly covers a narrow phone; keep 56dp of the screen behind visible.
@@ -353,6 +356,19 @@ internal fun MailDrawer(
                             },
                             title = board.name,
                             trailing = null,
+                        )
+                    }
+                }
+                onOpenScheduled?.let { open ->
+                    item {
+                        SidebarRow(
+                            selected = false,
+                            chat = chat,
+                            onClick = open,
+                            leading = { Icon(Icons.Filled.Schedule, contentDescription = null, modifier = Modifier.size(20.dp)) },
+                            title = scheduledText("title"),
+                            trailing = scheduledBadge?.label,
+                            trailingAlert = scheduledBadge?.attention == true,
                         )
                     }
                 }
@@ -518,6 +534,8 @@ internal fun SidebarRow(
     leading: @Composable () -> Unit,
     title: String,
     trailing: String?,
+    // Red: something waits on the user, not just a count.
+    trailingAlert: Boolean = false,
 ) {
     val tint = if (selected) chat.sidebarAccent else chat.onSidebarMuted
     Row(
@@ -552,13 +570,13 @@ internal fun SidebarRow(
                     .height(28.dp)
                     .widthIn(min = 28.dp)
                     .clip(CircleShape)
-                    .background(chat.sidebarUnreadBackground)
+                    .background(if (trailingAlert) MaterialTheme.colorScheme.error else chat.sidebarUnreadBackground)
                     .padding(horizontal = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     trailing,
-                    color = chat.sidebarUnreadText,
+                    color = if (trailingAlert) MaterialTheme.colorScheme.onError else chat.sidebarUnreadText,
                     fontSize = 12.sp,
                     lineHeight = 12.sp,
                     fontWeight = FontWeight.Bold,

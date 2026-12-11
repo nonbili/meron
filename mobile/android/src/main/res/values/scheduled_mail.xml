@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="scheduled_mail_attention_title">Scheduled messages need attention</string>
+    <string name="scheduled_mail_attention_body">Open Scheduled in Meron to review them.</string>
+    <string name="scheduled_mail_sent_title">Scheduled message sent</string>
+    <!-- One sent message: its recipients, then its subject. -->
+    <string name="scheduled_mail_sent_body">To %1$s · %2$s</string>
+    <string name="scheduled_mail_sent_to">To %1$s</string>
+</resources>

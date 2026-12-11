@@ -14,6 +14,8 @@ internal fun MeronAppDialogs(
     activeKanbanBoard: KanbanBoardSpec?,
 ) {
     with(state) {
+        if (showScheduledMail) ScheduledMailDialog(state)
+
         if (showAddFeedDialog) {
             AddFeedDialog(
                 url = addFeedUrl,

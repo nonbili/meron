@@ -31,6 +31,7 @@ internal data class PendingComposeSend(
     val params: SendMailParams,
     val composeSessionGeneration: Int,
     val draftOwners: List<ComposeDraftOwner>,
+    val sendAt: Long? = null,
 )
 
 /** An immutable quick reply, including the optimistic bubble it owns. */
