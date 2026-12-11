@@ -134,7 +134,7 @@ impl Message {
 }
 
 /// A file a message carries, as the reader shows it.
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Attachment {
     pub filename: String,

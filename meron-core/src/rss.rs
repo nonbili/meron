@@ -23,6 +23,7 @@ use std::sync::Mutex;
 
 use crate::search_query::{SearchQuery, local_midnight};
 use crate::store::{self, RssItemExtra};
+use crate::thread_read::ThreadMessage;
 
 mod article;
 mod settings;
@@ -956,7 +957,7 @@ pub fn read_thread_page(
     thread_id: &str,
     before_cursor: Option<(i64, String)>,
     limit: Option<u32>,
-) -> Result<(Vec<Value>, Option<String>)> {
+) -> Result<(Vec<ThreadMessage>, Option<String>)> {
     let (account, sub_id) =
         parse_thread_id(thread_id).ok_or_else(|| anyhow!("invalid RSS thread id: {thread_id}"))?;
     let load_remote_images = store::load_remote_images(conn, &account).unwrap_or(false);
@@ -1126,7 +1127,7 @@ pub fn starred_items(conn: &Connection, limit: i64) -> Result<Vec<Value>> {
         let body_html = serde_json::from_str::<Value>(&json)
             .ok()
             .and_then(|value| value["body_html"].as_str().map(str::to_string));
-        out.push(item_message(
+        out.push(serde_json::to_value(item_message(
             &account,
             &sub_id,
             &sub_id,
@@ -1138,7 +1139,7 @@ pub fn starred_items(conn: &Connection, limit: i64) -> Result<Vec<Value>> {
             &json,
             body_html.as_deref(),
             load_remote_images,
-        ));
+        ))?);
     }
     Ok(out)
 }
@@ -1638,7 +1639,7 @@ fn item_message(
     extra_json: &str,
     body_html: Option<&str>,
     load_remote_images: bool,
-) -> Value {
+) -> ThreadMessage {
     let json: Value = serde_json::from_str(extra_json).unwrap_or_else(|_| json!({}));
     let summary = json["summary"].as_str().unwrap_or_default();
     let content = json["content"].as_str().unwrap_or_default();
@@ -1743,28 +1744,27 @@ fn item_message(
     } else {
         format!("{sub_id}#{item_key}")
     };
-    json!({
-        "id": format!("{thread_id}#{key}"),
-        "account_id": account,
-        "folder_id": RSS_FOLDER_ID,
-        "thread_id": thread_id,
-        // The item's own feed, whose card counts it too.
-        "feed_thread_id": format_thread_id(account, sub_id),
-        "from_name": sub_title,
-        "from_addr": feed_host_label(link),
-        // The item's original page; the reader offers to open or copy it.
-        "link": link,
-        "subject": subject,
-        "preview": first_line(summary),
-        "body_links": crate::linkify::plain_body_links(&body),
-        "body": body,
-        "body_html": body_html,
-        "date": ts,
-        "unread": unread,
-        "starred": starred,
-        "has_attachments": !attachments.is_empty(),
-        "attachments": attachments,
-    })
+    ThreadMessage {
+        id: format!("{thread_id}#{key}"),
+        account_id: account.to_string(),
+        folder_id: RSS_FOLDER_ID.to_string(),
+        feed_thread_id: Some(format_thread_id(account, sub_id)),
+        thread_id,
+        from_name: sub_title.to_string(),
+        from_addr: feed_host_label(link),
+        link: Some(link.to_string()),
+        subject: subject.to_string(),
+        preview: first_line(summary),
+        body_links: crate::linkify::plain_body_links(&body),
+        body,
+        body_html: body_html.unwrap_or_default(),
+        date: ts,
+        unread,
+        starred,
+        has_attachments: !attachments.is_empty(),
+        attachments,
+        ..Default::default()
+    }
 }
 
 // ---- URL + text helpers (match Go RSSStore) ---------------------------------

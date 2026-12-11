@@ -177,6 +177,20 @@ type Attendee struct {
 	Partstat string `json:"partstat"`
 }
 
+// A link in a plain body: a bare URL, or a Markdown `[label](url)` (what
+// `crate::parse::html_to_text` writes for an HTML link). `start` and `end`
+// are UTF-16 offsets into the body, the unit JavaScript and Kotlin index
+// strings by, so clients draw links without matching URLs themselves. A
+// `label` replaces the source range `start..end` when drawn. `href` is left
+// out when it is the linked text itself, which keeps a link-heavy page from
+// sending every URL twice.
+type BodyLink struct {
+	Start int64   `json:"start"`
+	End   int64   `json:"end"`
+	Href  *string `json:"href,omitempty"`
+	Label *string `json:"label,omitempty"`
+}
+
 // An account's conversation background.
 type ChatWallpaper struct {
 	Kind     string  `json:"kind"`
@@ -315,6 +329,88 @@ const (
 	SignatureModeNone   SignatureMode = "none"
 	SignatureModeCustom SignatureMode = "custom"
 )
+
+// One message of a thread page, as every frontend reads it: a mail message
+// (`thread_message`) or a feed item (`rss::item_message`), which leaves the
+// mail-only fields empty.
+type ThreadMessage struct {
+	ID        string `json:"id"`
+	AccountID string `json:"account_id"`
+	FolderID  string `json:"folder_id"`
+	ThreadID  string `json:"thread_id"`
+	// A feed item's own feed, whose card counts it too; feed items only.
+	FeedThreadID *string `json:"feed_thread_id,omitempty"`
+	// The role of the folder the message is in, as thread cards carry it: a
+	// client that opens the thread by link has no card, and labels its
+	// delete by this. Mail only.
+	FolderRole *string `json:"folder_role,omitempty"`
+	// Sent by this account: classified in the core (own address *or*
+	// Sent-folder provenance) so every frontend renders alias-sent mail as
+	// outgoing without knowing the account's aliases.
+	Outgoing bool   `json:"outgoing"`
+	FromName string `json:"from_name"`
+	FromAddr string `json:"from_addr"`
+	// A feed item's original page, which the reader offers to open or copy;
+	// empty when the feed gave none. Feed items only.
+	Link       *string `json:"link,omitempty"`
+	To         string  `json:"to"`
+	ReplyTo    string  `json:"reply_to"`
+	Cc         string  `json:"cc"`
+	Bcc        string  `json:"bcc"`
+	MessageID  string  `json:"message_id"`
+	InReplyTo  string  `json:"in_reply_to"`
+	References string  `json:"references"`
+	Subject    string  `json:"subject"`
+	Preview    string  `json:"preview"`
+	Body       string  `json:"body"`
+	BodyHTML   string  `json:"body_html"`
+	// Where the plain body's quoted tail starts (UTF-16 offset), so clients
+	// can fold it; null when there is none. HTML bodies mark theirs inline.
+	BodyQuoteStart *int64 `json:"body_quote_start"`
+	// The plain body's links (bare URLs and Markdown `[label](url)`), at
+	// UTF-16 offsets, so clients draw them without matching URLs themselves.
+	BodyLinks []BodyLink `json:"body_links"`
+	// No cached body: the on-demand download failed (auth/network) or is
+	// still filling in the background, not an empty message. Clients offer a
+	// retry or re-read for these.
+	BodyMissing bool `json:"body_missing"`
+	// With `body_missing`: the body is downloading in the background right
+	// now, rather than having failed, so it is not worth a retry button.
+	BodyLoading *bool `json:"body_loading,omitempty"`
+	// How many attachment files this message refers to are not on disk yet.
+	// A paged read answers before pruned files are back; the body and its
+	// `/media` URLs are the same before and after, so this is what tells a
+	// client its pictures are worth asking for again.
+	MediaMissing *uint32 `json:"media_missing,omitempty"`
+	// The one-time code of a received verification mail, which clients
+	// offer for copying. Looked for only when the user switched it on.
+	VerificationCode *string `json:"verification_code,omitempty"`
+	// Unix seconds.
+	Date           int64        `json:"date"`
+	Unread         bool         `json:"unread"`
+	Starred        bool         `json:"starred"`
+	Tags           []string     `json:"tags"`
+	HasAttachments bool         `json:"has_attachments"`
+	Attachments    []Attachment `json:"attachments"`
+	// Who a reply addresses and who it copies (see `crate::reply`). Mail
+	// only.
+	Reply *MessageReply `json:"reply,omitempty"`
+	// The calendar event the message carries, when it is an invitation or an
+	// answer to one.
+	Invite *MessageInvite `json:"invite,omitempty"`
+	// On a draft: the composer's sign switch as it was saved.
+	DraftSign *bool `json:"draft_sign"`
+	// End-to-end encryption status; null on ordinary mail.
+	Crypto *MessageCrypto `json:"crypto"`
+}
+
+// A page of a thread, oldest message first.
+type ThreadPage struct {
+	Messages []ThreadMessage `json:"messages"`
+	// Pass back as `before_cursor` for the page of older messages; absent on
+	// the oldest page.
+	NextCursor *string `json:"next_cursor,omitempty"`
+}
 
 // How far a signer's key is trusted, for the message indicator colour.
 type Trust string

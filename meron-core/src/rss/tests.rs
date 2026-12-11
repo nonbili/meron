@@ -2,8 +2,23 @@ use super::*;
 use crate::store::RssMedia;
 
 fn read_thread(conn: &Connection, thread_id: &str) -> Result<Vec<Value>> {
-    let (items, _) = read_thread_page(conn, thread_id, None, None)?;
+    let (items, _) = read_page_json(conn, thread_id, None, None)?;
     Ok(items)
+}
+
+/// [`read_thread_page`] with its items as the JSON the frontends get.
+fn read_page_json(
+    conn: &Connection,
+    thread_id: &str,
+    before_cursor: Option<(i64, String)>,
+    limit: Option<u32>,
+) -> Result<(Vec<Value>, Option<String>)> {
+    let (items, cursor) = read_thread_page(conn, thread_id, before_cursor, limit)?;
+    let items = items
+        .into_iter()
+        .map(|item| serde_json::to_value(item).unwrap())
+        .collect();
+    Ok((items, cursor))
 }
 
 fn entry(id: &str, link: &str, title: &str, published: i64) -> feed_rs::model::Entry {
@@ -793,7 +808,7 @@ fn read_thread_page_walks_backwards_with_cursor() {
 
     // First page (limit 2): the two newest items, ascending within the page,
     // plus a cursor pointing at the oldest item on the page.
-    let (page1, cursor1) = read_thread_page(&conn, "rss-acct#rss#feed-1", None, Some(2)).unwrap();
+    let (page1, cursor1) = read_page_json(&conn, "rss-acct#rss#feed-1", None, Some(2)).unwrap();
     assert_eq!(
         page1
             .iter()
@@ -805,7 +820,7 @@ fn read_thread_page_walks_backwards_with_cursor() {
     assert_eq!(cursor1, "ts:200:item-2");
 
     // Second page from that cursor: the remaining older item, no further cursor.
-    let (page2, cursor2) = read_thread_page(
+    let (page2, cursor2) = read_page_json(
         &conn,
         "rss-acct#rss#feed-1",
         Some((200, "item-2".into())),
@@ -829,7 +844,7 @@ fn read_thread_page_unpaginated_returns_all_ascending() {
     insert_item(&conn, "rss-acct", "feed-1", "item-2", 300);
     insert_item(&conn, "rss-acct", "feed-1", "item-3", 200);
 
-    let (items, cursor) = read_thread_page(&conn, "rss-acct#rss#feed-1", None, None).unwrap();
+    let (items, cursor) = read_page_json(&conn, "rss-acct#rss#feed-1", None, None).unwrap();
     assert!(cursor.is_none());
     assert_eq!(
         items
@@ -1613,7 +1628,7 @@ fn mobile_rss_sync_omits_new_messages_without_arrivals() {
 
 #[test]
 fn item_message_carries_the_plain_body_links() {
-    let message = item_message(
+    let message = item_json(
         "acct",
         "sub",
         "sub",
@@ -1691,7 +1706,7 @@ fn all_feeds_thread_pages_through_every_feed() {
             .map(|m| m["id"].as_str().unwrap().to_string())
             .collect::<Vec<_>>()
     };
-    let (page1, cursor1) = read_thread_page(&conn, "rss-acct#rss#all", None, Some(2)).unwrap();
+    let (page1, cursor1) = read_page_json(&conn, "rss-acct#rss#all", None, Some(2)).unwrap();
     assert_eq!(
         ids(&page1),
         ["rss-acct#rss#all#feed-2#same", "rss-acct#rss#all#feed-2#b"]
@@ -1705,7 +1720,7 @@ fn all_feeds_thread_pages_through_every_feed() {
     assert_eq!(cursor1, "ts:200:feed-2#same");
 
     let cursor = Some((200, "feed-2#same".to_string()));
-    let (page2, cursor2) = read_thread_page(&conn, "rss-acct#rss#all", cursor, Some(2)).unwrap();
+    let (page2, cursor2) = read_page_json(&conn, "rss-acct#rss#all", cursor, Some(2)).unwrap();
     assert_eq!(
         ids(&page2),
         ["rss-acct#rss#all#feed-1#a", "rss-acct#rss#all#feed-1#same"]
@@ -1757,7 +1772,7 @@ fn all_feeds_thread_marks_items_by_feed_and_key() {
     assert_eq!(seen_starred(&conn, "feed-2", "item-1").1, 0);
 
     // The keys the bridges hand over: the item ids with the thread id cut off.
-    let (items, _) = read_thread_page(&conn, "rss-acct#rss#all", None, None).unwrap();
+    let (items, _) = read_page_json(&conn, "rss-acct#rss#all", None, None).unwrap();
     let keys = items
         .iter()
         .map(|m| {
@@ -1797,7 +1812,7 @@ fn all_feeds_thread_marks_the_whole_account() {
     insert_item(&conn, "rss-acct", "feed-2", "tie-a", 400);
     mark_thread_read(&conn, "rss-acct#rss#all", true).unwrap();
     mark_thread_read(&conn, "rss-acct#rss#all", false).unwrap();
-    let (items, _) = read_thread_page(&conn, "rss-acct#rss#all", None, None).unwrap();
+    let (items, _) = read_page_json(&conn, "rss-acct#rss#all", None, None).unwrap();
     let last = items.last().unwrap();
     assert_eq!(last["id"], "rss-acct#rss#all#feed-2#tie-a");
     assert_eq!(last["unread"], true);
@@ -1992,11 +2007,11 @@ fn a_folder_lists_its_feeds_under_its_own_all_card() {
         ids,
         [format!("{all_id}#feed-1#a"), format!("{all_id}#feed-2#b")]
     );
-    let (page, cursor) = read_thread_page(&conn, all_id, None, Some(1)).unwrap();
+    let (page, cursor) = read_page_json(&conn, all_id, None, Some(1)).unwrap();
     assert_eq!(page[0]["id"], format!("{all_id}#feed-2#b"));
     let cursor = cursor.unwrap();
     let (ts, key) = cursor.strip_prefix("ts:").unwrap().split_once(':').unwrap();
-    let (page, cursor) = read_thread_page(
+    let (page, cursor) = read_page_json(
         &conn,
         all_id,
         Some((ts.parse().unwrap(), key.into())),
@@ -2203,7 +2218,7 @@ fn feed_settings_filter_initial_add_and_survive_readding_and_sync() {
         feed_settings(&conn, &json!({"thread_id": thread})).unwrap(),
         json!(settings)
     );
-    let (messages, _) = read_thread_page(&conn, &thread, None, None).unwrap();
+    let (messages, _) = read_page_json(&conn, &thread, None, None).unwrap();
     assert_eq!(messages.len(), 1);
     assert_eq!(messages[0]["subject"], "First post");
     assert!(
@@ -2225,20 +2240,20 @@ fn retention_prunes_immediately_and_does_not_reintroduce_undated_entries_on_sync
     let thread = format_thread_id(account, &rss_subscription_id(&url));
     let remaining_key = {
         let conn = db.lock().unwrap();
-        let (initial, _) = read_thread_page(&conn, &thread, None, None).unwrap();
+        let (initial, _) = read_page_json(&conn, &thread, None, None).unwrap();
         assert_eq!(initial.len(), 2);
         feed_settings(
             &conn,
             &json!({"thread_id": thread, "settings": {"retention_limit": 1}}),
         )
         .unwrap();
-        let (remaining, _) = read_thread_page(&conn, &thread, None, None).unwrap();
+        let (remaining, _) = read_page_json(&conn, &thread, None, None).unwrap();
         assert_eq!(remaining.len(), 1);
         remaining[0]["id"].clone()
     };
     assert!(sync_account(&db, account).unwrap().is_empty());
     let conn = db.lock().unwrap();
-    let (remaining, _) = read_thread_page(&conn, &thread, None, None).unwrap();
+    let (remaining, _) = read_page_json(&conn, &thread, None, None).unwrap();
     assert_eq!(remaining.len(), 1);
     assert_eq!(remaining[0]["id"], remaining_key);
     feed_settings(
@@ -2248,7 +2263,7 @@ fn retention_prunes_immediately_and_does_not_reintroduce_undated_entries_on_sync
     .unwrap();
     drop(conn);
     assert!(sync_account(&db, account).unwrap().is_empty());
-    let (messages, _) = read_thread_page(&db.lock().unwrap(), &thread, None, None).unwrap();
+    let (messages, _) = read_page_json(&db.lock().unwrap(), &thread, None, None).unwrap();
     assert_eq!(messages.len(), 2);
     let restored = messages
         .iter()
@@ -2416,7 +2431,7 @@ fn opted_in_articles_are_cached_on_not_modified_and_survive_feed_refresh() {
     std::net::TcpStream::connect(addr).unwrap();
     server.join().unwrap();
 
-    let (messages, _) = read_thread_page(&db.lock().unwrap(), &thread, None, None).unwrap();
+    let (messages, _) = read_page_json(&db.lock().unwrap(), &thread, None, None).unwrap();
     let full = messages
         .iter()
         .find(|message| message["subject"] == "First post")
@@ -2437,10 +2452,41 @@ fn opted_in_articles_are_cached_on_not_modified_and_survive_feed_refresh() {
 
     let conn = db.lock().unwrap();
     feed_settings(&conn, &json!({"thread_id": thread, "settings": {}})).unwrap();
-    let (messages, _) = read_thread_page(&conn, &thread, None, None).unwrap();
+    let (messages, _) = read_page_json(&conn, &thread, None, None).unwrap();
     let first = messages
         .iter()
         .find(|message| message["subject"] == "First post")
         .unwrap();
     assert_ne!(first["body"], full["body"]);
+}
+
+/// [`item_message`] as the JSON the frontends get.
+#[allow(clippy::too_many_arguments)]
+fn item_json(
+    account: &str,
+    thread_sub_id: &str,
+    sub_id: &str,
+    sub_title: &str,
+    item_key: &str,
+    subject: &str,
+    unread: bool,
+    starred: bool,
+    extra_json: &str,
+    body_html: Option<&str>,
+    load_remote_images: bool,
+) -> Value {
+    serde_json::to_value(item_message(
+        account,
+        thread_sub_id,
+        sub_id,
+        sub_title,
+        item_key,
+        subject,
+        unread,
+        starred,
+        extra_json,
+        body_html,
+        load_remote_images,
+    ))
+    .unwrap()
 }

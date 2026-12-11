@@ -264,6 +264,23 @@ data class Attendee(
     val partstat: String = "",
 )
 
+/**
+ * A link in a plain body: a bare URL, or a Markdown `[label](url)` (what
+ * `crate::parse::html_to_text` writes for an HTML link). `start` and `end`
+ * are UTF-16 offsets into the body, the unit JavaScript and Kotlin index
+ * strings by, so clients draw links without matching URLs themselves. A
+ * `label` replaces the source range `start..end` when drawn. `href` is left
+ * out when it is the linked text itself, which keeps a link-heavy page from
+ * sending every URL twice.
+ */
+@Serializable
+data class BodyLink(
+    val start: Long = 0L,
+    val end: Long = 0L,
+    val href: String? = null,
+    val label: String? = null,
+)
+
 /** An account's conversation background. */
 @Serializable
 @JsonClassDiscriminator("kind")
@@ -471,6 +488,136 @@ enum class SignatureMode {
     @SerialName("custom")
     CUSTOM,
 }
+
+/**
+ * One message of a thread page, as every frontend reads it: a mail message
+ * (`thread_message`) or a feed item (`rss::item_message`), which leaves the
+ * mail-only fields empty.
+ */
+@Serializable
+data class ThreadMessage(
+    val id: String = "",
+    @SerialName("account_id")
+    val accountId: String = "",
+    @SerialName("folder_id")
+    val folderId: String = "",
+    @SerialName("thread_id")
+    val threadId: String = "",
+    /** A feed item's own feed, whose card counts it too; feed items only. */
+    @SerialName("feed_thread_id")
+    val feedThreadId: String? = null,
+    /**
+     * The role of the folder the message is in, as thread cards carry it: a
+     * client that opens the thread by link has no card, and labels its
+     * delete by this. Mail only.
+     */
+    @SerialName("folder_role")
+    val folderRole: String? = null,
+    /**
+     * Sent by this account: classified in the core (own address *or*
+     * Sent-folder provenance) so every frontend renders alias-sent mail as
+     * outgoing without knowing the account's aliases.
+     */
+    val outgoing: Boolean = false,
+    @SerialName("from_name")
+    val fromName: String = "",
+    @SerialName("from_addr")
+    val fromAddr: String = "",
+    /**
+     * A feed item's original page, which the reader offers to open or copy;
+     * empty when the feed gave none. Feed items only.
+     */
+    val link: String? = null,
+    val to: String = "",
+    @SerialName("reply_to")
+    val replyTo: String = "",
+    val cc: String = "",
+    val bcc: String = "",
+    @SerialName("message_id")
+    val messageId: String = "",
+    @SerialName("in_reply_to")
+    val inReplyTo: String = "",
+    val references: String = "",
+    val subject: String = "",
+    val preview: String = "",
+    val body: String = "",
+    @SerialName("body_html")
+    val bodyHtml: String = "",
+    /**
+     * Where the plain body's quoted tail starts (UTF-16 offset), so clients
+     * can fold it; null when there is none. HTML bodies mark theirs inline.
+     */
+    @SerialName("body_quote_start")
+    val bodyQuoteStart: Long? = null,
+    /**
+     * The plain body's links (bare URLs and Markdown `[label](url)`), at
+     * UTF-16 offsets, so clients draw them without matching URLs themselves.
+     */
+    @SerialName("body_links")
+    val bodyLinks: List<BodyLink> = emptyList(),
+    /**
+     * No cached body: the on-demand download failed (auth/network) or is
+     * still filling in the background, not an empty message. Clients offer a
+     * retry or re-read for these.
+     */
+    @SerialName("body_missing")
+    val bodyMissing: Boolean = false,
+    /**
+     * With `body_missing`: the body is downloading in the background right
+     * now, rather than having failed, so it is not worth a retry button.
+     */
+    @SerialName("body_loading")
+    val bodyLoading: Boolean? = null,
+    /**
+     * How many attachment files this message refers to are not on disk yet.
+     * A paged read answers before pruned files are back; the body and its
+     * `/media` URLs are the same before and after, so this is what tells a
+     * client its pictures are worth asking for again.
+     */
+    @SerialName("media_missing")
+    val mediaMissing: Long? = null,
+    /**
+     * The one-time code of a received verification mail, which clients
+     * offer for copying. Looked for only when the user switched it on.
+     */
+    @SerialName("verification_code")
+    val verificationCode: String? = null,
+    /** Unix seconds. */
+    val date: Long = 0L,
+    val unread: Boolean = false,
+    val starred: Boolean = false,
+    val tags: List<String> = emptyList(),
+    @SerialName("has_attachments")
+    val hasAttachments: Boolean = false,
+    val attachments: List<Attachment> = emptyList(),
+    /**
+     * Who a reply addresses and who it copies (see `crate::reply`). Mail
+     * only.
+     */
+    val reply: MessageReply? = null,
+    /**
+     * The calendar event the message carries, when it is an invitation or an
+     * answer to one.
+     */
+    val invite: MessageInvite? = null,
+    /** On a draft: the composer's sign switch as it was saved. */
+    @SerialName("draft_sign")
+    val draftSign: Boolean? = null,
+    /** End-to-end encryption status; null on ordinary mail. */
+    val crypto: MessageCrypto? = null,
+)
+
+/** A page of a thread, oldest message first. */
+@Serializable
+data class ThreadPage(
+    val messages: List<ThreadMessage> = emptyList(),
+    /**
+     * Pass back as `before_cursor` for the page of older messages; absent on
+     * the oldest page.
+     */
+    @SerialName("next_cursor")
+    val nextCursor: String? = null,
+)
 
 /** How far a signer's key is trusted, for the message indicator colour. */
 @Serializable

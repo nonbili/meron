@@ -3,7 +3,13 @@
 
 import type { MessageCrypto, Trust } from './lib/crypto'
 import type { SignatureMark } from './lib/signature'
-import type { Attachment, MessageInvite, MessageReply } from './generated/protocol'
+import type {
+  Attachment,
+  BodyLink as GeneratedBodyLink,
+  MessageInvite,
+  MessageReply,
+  ThreadMessage,
+} from './generated/protocol'
 
 // The account, attachments, invite and the shapes they carry are generated
 // from meron-core.
@@ -70,7 +76,7 @@ export type BodyLink = {
 }
 
 /** A [BodyLink] as the core sends it: no `href` when it is the linked text. */
-export type CoreBodyLink = Omit<BodyLink, 'href'> & { href?: string }
+export type CoreBodyLink = GeneratedBodyLink
 
 export type Message = {
   id: string
@@ -180,6 +186,12 @@ export type Message = {
    * its signature (null when not encrypted). */
   encrypted?: Trust | null
 }
+
+// The bridge's Message also carries thread-card and local-only fields, so it is
+// not the core's ThreadMessage itself; a message the core reads into a thread
+// has to fit it, though, which this checks at compile time.
+type Fits<T extends true> = T
+export type ThreadMessageFitsMessage = Fits<ThreadMessage extends Message ? true : false>
 
 // Editable state for a compose/reply draft living inside a compose tab.
 export type ComposeDraft = {

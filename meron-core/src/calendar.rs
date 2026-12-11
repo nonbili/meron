@@ -595,24 +595,34 @@ pub fn invite_json(
     serde_json::to_value(message_invite(invite, mine, recorded, event_id)).unwrap_or_default()
 }
 
-/// [`invite_json`] for a message of `account`, with what the store knows of
-/// the user's answer and of the event it filed.
+/// [`message_invite`] for a message of `account`, with what the store knows
+/// of the user's answer and of the event it filed.
+pub fn message_invite_for(
+    conn: &rusqlite::Connection,
+    account: &str,
+    invite: &Invite,
+    mine: &HashSet<String>,
+) -> MessageInvite {
+    let recorded = crate::store::invite_response(conn, account, &invite.uid, invite.recurrence_id)
+        .ok()
+        .flatten();
+    let event_id = filed_event_id(conn, account, invite);
+    message_invite(
+        invite,
+        mine,
+        recorded.as_ref(),
+        (!event_id.is_empty()).then_some(event_id.as_str()),
+    )
+}
+
+/// [`message_invite_for`] as JSON.
 pub fn invite_json_for(
     conn: &rusqlite::Connection,
     account: &str,
     invite: &Invite,
     mine: &HashSet<String>,
 ) -> Value {
-    let recorded = crate::store::invite_response(conn, account, &invite.uid, invite.recurrence_id)
-        .ok()
-        .flatten();
-    let event_id = filed_event_id(conn, account, invite);
-    invite_json(
-        invite,
-        mine,
-        recorded.as_ref(),
-        (!event_id.is_empty()).then_some(event_id.as_str()),
-    )
+    serde_json::to_value(message_invite_for(conn, account, invite, mine)).unwrap_or_default()
 }
 
 /// The calendar event `invite` is filed as, or empty: an occurrence filed

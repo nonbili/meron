@@ -440,7 +440,9 @@ class MobileResponseParsersTest {
                     BodyLink(0, 17, "https://x.example", "docs \"href\":\"https://evil.example\""),
                     BodyLink(18, 35, "https://y.example"),
                 ),
-                null,
+                // The core sends every message's links; a body's own text is
+                // never read as them.
+                emptyList(),
             ),
             page.messages.map { it.bodyLinks },
         )

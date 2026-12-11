@@ -216,6 +216,22 @@ export type Attendee = {
   partstat: string
 }
 
+/**
+ * A link in a plain body: a bare URL, or a Markdown `[label](url)` (what
+ * `crate::parse::html_to_text` writes for an HTML link). `start` and `end`
+ * are UTF-16 offsets into the body, the unit JavaScript and Kotlin index
+ * strings by, so clients draw links without matching URLs themselves. A
+ * `label` replaces the source range `start..end` when drawn. `href` is left
+ * out when it is the linked text itself, which keeps a link-heavy page from
+ * sending every URL twice.
+ */
+export type BodyLink = {
+  start: number
+  end: number
+  href?: string
+  label?: string
+}
+
 /** An account's conversation background. */
 export type ChatWallpaper =
   | {
@@ -364,6 +380,114 @@ export type Person = {
 }
 
 export type SignatureMode = 'global' | 'none' | 'custom'
+
+/**
+ * One message of a thread page, as every frontend reads it: a mail message
+ * (`thread_message`) or a feed item (`rss::item_message`), which leaves the
+ * mail-only fields empty.
+ */
+export type ThreadMessage = {
+  id: string
+  account_id: string
+  folder_id: string
+  thread_id: string
+  /** A feed item's own feed, whose card counts it too; feed items only. */
+  feed_thread_id?: string
+  /**
+   * The role of the folder the message is in, as thread cards carry it: a
+   * client that opens the thread by link has no card, and labels its
+   * delete by this. Mail only.
+   */
+  folder_role?: string
+  /**
+   * Sent by this account: classified in the core (own address *or*
+   * Sent-folder provenance) so every frontend renders alias-sent mail as
+   * outgoing without knowing the account's aliases.
+   */
+  outgoing: boolean
+  from_name: string
+  from_addr: string
+  /**
+   * A feed item's original page, which the reader offers to open or copy;
+   * empty when the feed gave none. Feed items only.
+   */
+  link?: string
+  to: string
+  reply_to: string
+  cc: string
+  bcc: string
+  message_id: string
+  in_reply_to: string
+  references: string
+  subject: string
+  preview: string
+  body: string
+  body_html: string
+  /**
+   * Where the plain body's quoted tail starts (UTF-16 offset), so clients
+   * can fold it; null when there is none. HTML bodies mark theirs inline.
+   */
+  body_quote_start: number | null
+  /**
+   * The plain body's links (bare URLs and Markdown `[label](url)`), at
+   * UTF-16 offsets, so clients draw them without matching URLs themselves.
+   */
+  body_links: BodyLink[]
+  /**
+   * No cached body: the on-demand download failed (auth/network) or is
+   * still filling in the background, not an empty message. Clients offer a
+   * retry or re-read for these.
+   */
+  body_missing: boolean
+  /**
+   * With `body_missing`: the body is downloading in the background right
+   * now, rather than having failed, so it is not worth a retry button.
+   */
+  body_loading?: boolean
+  /**
+   * How many attachment files this message refers to are not on disk yet.
+   * A paged read answers before pruned files are back; the body and its
+   * `/media` URLs are the same before and after, so this is what tells a
+   * client its pictures are worth asking for again.
+   */
+  media_missing?: number
+  /**
+   * The one-time code of a received verification mail, which clients
+   * offer for copying. Looked for only when the user switched it on.
+   */
+  verification_code?: string
+  /** Unix seconds. */
+  date: number
+  unread: boolean
+  starred: boolean
+  tags: string[]
+  has_attachments: boolean
+  attachments: Attachment[]
+  /**
+   * Who a reply addresses and who it copies (see `crate::reply`). Mail
+   * only.
+   */
+  reply?: MessageReply
+  /**
+   * The calendar event the message carries, when it is an invitation or an
+   * answer to one.
+   */
+  invite?: MessageInvite
+  /** On a draft: the composer's sign switch as it was saved. */
+  draft_sign: boolean | null
+  /** End-to-end encryption status; null on ordinary mail. */
+  crypto: MessageCrypto | null
+}
+
+/** A page of a thread, oldest message first. */
+export type ThreadPage = {
+  messages: ThreadMessage[]
+  /**
+   * Pass back as `before_cursor` for the page of older messages; absent on
+   * the oldest page.
+   */
+  next_cursor?: string
+}
 
 /** How far a signer's key is trusted, for the message indicator colour. */
 export type Trust =

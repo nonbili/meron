@@ -488,7 +488,7 @@ pub async fn read_thread_page(
             })
             .clone();
         let in_sent = store::is_sent_mailbox_role(account, &folder_role);
-        let mut message = thread_message_json(
+        let mut message = thread_message(
             account,
             thread_id,
             &slot.folder,
@@ -501,31 +501,23 @@ pub async fn read_thread_page(
             },
             in_sent,
         );
-        message["folder_role"] = json!(folder_role);
-        // The one-time code of a received verification mail, which clients
-        // offer for copying. Only looked for when the user switched it on.
-        if detect_codes && message["outgoing"] != json!(true) {
-            if let Some(cached) = cached.as_ref() {
-                message["verification_code"] = json!(crate::verification_code::detect(
-                    &cached.subject,
-                    &cached.body
-                ));
-            }
+        message.folder_role = Some(folder_role);
+        if detect_codes
+            && !message.outgoing
+            && let Some(cached) = cached.as_ref()
+        {
+            message.verification_code =
+                crate::verification_code::detect(&cached.subject, &cached.body);
         }
-        message["tags"] = json!(store::message_tags(
+        message.tags = store::message_tags(
             &engine.db.lock().unwrap(),
             account,
             &slot.folder,
             header.uid,
-        )?);
-        // A paged read answers before pruned attachment files are back. The
-        // body and its `/media` URLs are the same before and after, so this is
-        // what tells a client its pictures are worth asking for again. A count,
-        // not a flag: a recovery that restores one file and not another still
-        // has to show.
-        if slot.media_missing > 0 {
-            message["media_missing"] = json!(slot.media_missing);
-        }
+        )?;
+        // A count, not a flag: a recovery that restores one file and not
+        // another still has to show.
+        message.media_missing = u32::try_from(slot.media_missing).unwrap_or(u32::MAX);
         if let Some(cached) = cached.as_mut() {
             if cached.invite.is_none() {
                 cached.invite =
@@ -544,24 +536,23 @@ pub async fn read_thread_page(
                 );
                 // Mail downloaded before its synced event could be linked.
                 let _ = crate::calendar::events::link_synced_invite(&db, &invite.uid);
-                message["invite"] = crate::calendar::invite_json_for(&db, account, invite, &mine);
+                message.invite = Some(crate::calendar::message_invite_for(
+                    &db, account, invite, &mine,
+                ));
             }
         }
         // Tells a body still downloading in the background from one that
         // could not be downloaded: only the second is worth a retry button.
-        if cached.is_none() && filling.contains(&message_key(account, &slot.folder, header.uid)) {
-            message["body_loading"] = json!(true);
-        }
+        message.body_loading =
+            cached.is_none() && filling.contains(&message_key(account, &slot.folder, header.uid));
         messages.push(message);
     }
 
-    let mut out = json!({ "messages": messages });
-    if let Some(cursor) = next_cursor {
-        out.as_object_mut()
-            .unwrap()
-            .insert("next_cursor".into(), Value::String(cursor));
+    Ok(ThreadPage {
+        messages,
+        next_cursor,
     }
-    Ok(out)
+    .to_json())
 }
 
 // Attachment holds never block a first body download or its longer background
@@ -910,10 +901,112 @@ pub(crate) fn spawn_fill_thread_bodies(
     });
 }
 
-/// Final bridge-shaped message JSON, rendered from the header row plus the
-/// cached body when one exists. A missing body (on-demand fetch failed or
-/// still in flight) sets `body_missing` so clients can show a placeholder
-/// with a retry instead of dropping the message.
+/// One message of a thread page, as every frontend reads it: a mail message
+/// ([`thread_message`]) or a feed item (`rss::item_message`), which leaves the
+/// mail-only fields empty.
+#[derive(Debug, Default, serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ThreadMessage {
+    pub id: String,
+    pub account_id: String,
+    pub folder_id: String,
+    pub thread_id: String,
+    /// A feed item's own feed, whose card counts it too; feed items only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub feed_thread_id: Option<String>,
+    /// The role of the folder the message is in, as thread cards carry it: a
+    /// client that opens the thread by link has no card, and labels its
+    /// delete by this. Mail only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder_role: Option<String>,
+    /// Sent by this account: classified in the core (own address *or*
+    /// Sent-folder provenance) so every frontend renders alias-sent mail as
+    /// outgoing without knowing the account's aliases.
+    pub outgoing: bool,
+    pub from_name: String,
+    pub from_addr: String,
+    /// A feed item's original page, which the reader offers to open or copy;
+    /// empty when the feed gave none. Feed items only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
+    pub to: String,
+    pub reply_to: String,
+    pub cc: String,
+    pub bcc: String,
+    pub message_id: String,
+    pub in_reply_to: String,
+    pub references: String,
+    pub subject: String,
+    pub preview: String,
+    pub body: String,
+    pub body_html: String,
+    /// Where the plain body's quoted tail starts (UTF-16 offset), so clients
+    /// can fold it; null when there is none. HTML bodies mark theirs inline.
+    pub body_quote_start: Option<usize>,
+    /// The plain body's links (bare URLs and Markdown `[label](url)`), at
+    /// UTF-16 offsets, so clients draw them without matching URLs themselves.
+    pub body_links: Vec<crate::linkify::BodyLink>,
+    /// No cached body: the on-demand download failed (auth/network) or is
+    /// still filling in the background, not an empty message. Clients offer a
+    /// retry or re-read for these.
+    pub body_missing: bool,
+    /// With `body_missing`: the body is downloading in the background right
+    /// now, rather than having failed, so it is not worth a retry button.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub body_loading: bool,
+    /// How many attachment files this message refers to are not on disk yet.
+    /// A paged read answers before pruned files are back; the body and its
+    /// `/media` URLs are the same before and after, so this is what tells a
+    /// client its pictures are worth asking for again.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub media_missing: u32,
+    /// The one-time code of a received verification mail, which clients
+    /// offer for copying. Looked for only when the user switched it on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub verification_code: Option<String>,
+    /// Unix seconds.
+    pub date: i64,
+    pub unread: bool,
+    pub starred: bool,
+    pub tags: Vec<String>,
+    pub has_attachments: bool,
+    pub attachments: Vec<parse::Attachment>,
+    /// Who a reply addresses and who it copies (see [`crate::reply`]). Mail
+    /// only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reply: Option<reply::MessageReply>,
+    /// The calendar event the message carries, when it is an invitation or an
+    /// answer to one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub invite: Option<crate::calendar::MessageInvite>,
+    /// On a draft: the composer's sign switch as it was saved.
+    pub draft_sign: Option<bool>,
+    /// End-to-end encryption status; null on ordinary mail.
+    pub crypto: Option<crate::openpgp::mime::MessageCrypto>,
+}
+
+fn is_zero(count: &u32) -> bool {
+    *count == 0
+}
+
+/// A page of a thread, oldest message first.
+#[derive(Debug, Default, serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ThreadPage {
+    pub messages: Vec<ThreadMessage>,
+    /// Pass back as `before_cursor` for the page of older messages; absent on
+    /// the oldest page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+}
+
+impl ThreadPage {
+    pub fn to_json(&self) -> Value {
+        serde_json::to_value(self).unwrap_or_else(|_| json!({ "messages": [] }))
+    }
+}
+
+/// [`thread_message`] as JSON.
 pub fn thread_message_json(
     account_id: &str,
     thread_id: &str,
@@ -923,6 +1016,25 @@ pub fn thread_message_json(
     own: &OwnAddrs,
     in_sent: bool,
 ) -> Value {
+    serde_json::to_value(thread_message(
+        account_id, thread_id, folder, header, cached, own, in_sent,
+    ))
+    .unwrap_or_default()
+}
+
+/// Final bridge-shaped message, rendered from the header row plus the
+/// cached body when one exists. A missing body (on-demand fetch failed or
+/// still in flight) sets `body_missing` so clients can show a placeholder
+/// with a retry instead of dropping the message.
+pub fn thread_message(
+    account_id: &str,
+    thread_id: &str,
+    folder: &str,
+    header: &imap::MessageHeader,
+    cached: Option<&parse::Message>,
+    own: &OwnAddrs,
+    in_sent: bool,
+) -> ThreadMessage {
     // A conversation spans folders, but IMAP UIDs do not: INBOX/42 and
     // Sent/42 are two different messages. Key the message by its own mailbox
     // location rather than by the conversation's nominal folder so clients
@@ -963,50 +1075,59 @@ pub fn thread_message_json(
         },
         own,
     );
-    json!({
-        "id": id,
-        "account_id": account_id,
-        "folder_id": folder,
-        "thread_id": thread_id,
-        "outgoing": outgoing,
-        "from_name": cached.map(|message| message.from_name.as_str()).unwrap_or(header.from_name.as_str()),
-        "from_addr": cached.map(|message| message.from_addr.as_str()).unwrap_or(header.from_addr.as_str()),
-        "to": cached.map(|message| message.to.as_str()).unwrap_or(""),
-        "reply_to": cached.map(|message| message.reply_to.as_str()).unwrap_or(""),
-        "cc": cached.map(|message| message.cc.as_str()).unwrap_or(""),
-        "bcc": cached.map(|message| message.bcc.as_str()).unwrap_or(""),
-        "message_id": cached.map(|message| message.message_id.as_str()).unwrap_or(""),
-        "in_reply_to": header.in_reply_to,
-        "references": cached.map(|message| message.references.as_str()).unwrap_or(""),
-        "subject": cached.map(|message| message.subject.as_str()).unwrap_or(header.subject.as_str()),
-        "preview": cached.map(|message| message.preview.as_str()).unwrap_or(""),
-        "body": cached.map(|message| message.body.as_str()).unwrap_or(""),
-        "body_html": cached.and_then(|message| message.body_html.as_deref()).unwrap_or(""),
-        // Where the plain body's quoted tail starts (UTF-16 offset), so clients
-        // can fold it; null when there is none. HTML bodies mark theirs inline.
-        "body_quote_start": cached.and_then(|message| quote::plain_quote_start(&message.body)),
-        // The plain body's links (bare URLs and Markdown `[label](url)`), at
-        // UTF-16 offsets, so clients draw them without matching URLs themselves.
-        "body_links": cached
+    let text = |field: fn(&parse::Message) -> &str| cached.map(field).unwrap_or("").to_string();
+    ThreadMessage {
+        id,
+        account_id: account_id.to_string(),
+        folder_id: folder.to_string(),
+        thread_id: thread_id.to_string(),
+        outgoing,
+        from_name: cached
+            .map(|message| message.from_name.as_str())
+            .unwrap_or(header.from_name.as_str())
+            .to_string(),
+        from_addr: from_addr.to_string(),
+        to: text(|message| &message.to),
+        reply_to: text(|message| &message.reply_to),
+        cc: text(|message| &message.cc),
+        bcc: text(|message| &message.bcc),
+        message_id: text(|message| &message.message_id),
+        in_reply_to: header.in_reply_to.clone(),
+        references: text(|message| &message.references),
+        subject: cached
+            .map(|message| message.subject.as_str())
+            .unwrap_or(header.subject.as_str())
+            .to_string(),
+        preview: text(|message| &message.preview),
+        body: text(|message| &message.body),
+        body_html: text(|message| message.body_html.as_deref().unwrap_or("")),
+        body_quote_start: cached.and_then(|message| quote::plain_quote_start(&message.body)),
+        body_links: cached
             .map(|message| crate::linkify::plain_body_links(&message.body))
             .unwrap_or_default(),
-        // No cached body means the on-demand IMAP fetch failed (auth/network)
-        // or is still filling in the background — not that the message is
-        // empty. Clients offer a retry / re-read for these.
-        "body_missing": cached.is_none(),
-        "date": cached.map(|message| message.date).unwrap_or(header.date),
-        "unread": !header.seen,
-        "starred": header.starred,
-        "has_attachments": cached.is_some_and(|message| message.has_attachments()),
-        "attachments": cached
-            .map(|message| serde_json::to_value(&message.attachments).unwrap_or_else(|_| json!([])))
-            .unwrap_or_else(|| json!([])),
-        "reply": reply,
-        "draft_sign": cached.and_then(|message| message.draft_sign),
-        "crypto": cached.and_then(|message| message.crypto.as_ref()).map(|status| {
-            crate::openpgp::mime::view_json(status, &crate::openpgp::keyring::current(), account_id, from_addr, outgoing)
-        }),
-    })
+        body_missing: cached.is_none(),
+        date: cached.map(|message| message.date).unwrap_or(header.date),
+        unread: !header.seen,
+        starred: header.starred,
+        has_attachments: cached.is_some_and(|message| message.has_attachments()),
+        attachments: cached
+            .map(|message| message.attachments.clone())
+            .unwrap_or_default(),
+        reply: Some(reply),
+        draft_sign: cached.and_then(|message| message.draft_sign),
+        crypto: cached
+            .and_then(|message| message.crypto.as_ref())
+            .map(|status| {
+                crate::openpgp::mime::view(
+                    status,
+                    &crate::openpgp::keyring::current(),
+                    account_id,
+                    from_addr,
+                    outgoing,
+                )
+            }),
+        ..Default::default()
+    }
 }
 
 #[cfg(test)]

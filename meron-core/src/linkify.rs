@@ -20,6 +20,7 @@ pub const URL_LINK_ATTR: &str = "data-meron-url";
 /// out when it is the linked text itself, which keeps a link-heavy page from
 /// sending every URL twice.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct BodyLink {
     pub start: usize,
     pub end: usize,

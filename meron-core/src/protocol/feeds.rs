@@ -120,13 +120,11 @@ pub(crate) fn read_mobile_rss_thread(data_dir: &str, params: &Value) -> Result<V
         let (messages, next_cursor) =
             rss::read_thread_page(&conn, &thread_id, before_cursor, limit)
                 .map_err(|err| format!("{err:#}"))?;
-        let mut out = json!({ "messages": messages });
-        if let Some(cursor) = next_cursor {
-            out.as_object_mut()
-                .unwrap()
-                .insert("next_cursor".to_string(), Value::String(cursor));
+        Ok(crate::thread_read::ThreadPage {
+            messages,
+            next_cursor,
         }
-        Ok(out)
+        .to_json())
     })
 }
 

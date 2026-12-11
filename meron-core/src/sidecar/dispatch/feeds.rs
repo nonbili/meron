@@ -129,13 +129,11 @@ pub(crate) async fn dispatch(
                 before_cursor,
                 limit,
             )?;
-            let mut out = json!({ "messages": messages });
-            if let Some(cursor) = next_cursor {
-                out.as_object_mut()
-                    .unwrap()
-                    .insert("next_cursor".into(), Value::String(cursor));
+            Ok(meron_core::thread_read::ThreadPage {
+                messages,
+                next_cursor,
             }
-            Ok(out)
+            .to_json())
         }
 
         "rss.markRead" => {

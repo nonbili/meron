@@ -2,12 +2,16 @@ package jp.nonbili.meron.shared
 
 import jp.nonbili.meron.shared.protocol.Account
 import jp.nonbili.meron.shared.protocol.AccountProxy
-import jp.nonbili.meron.shared.protocol.Attachment
 import jp.nonbili.meron.shared.protocol.ChatWallpaper
 import jp.nonbili.meron.shared.protocol.MessageReply
+import jp.nonbili.meron.shared.protocol.ThreadMessage
+import jp.nonbili.meron.shared.protocol.decodeItems
 import jp.nonbili.meron.shared.protocol.decodeProtocol
 import jp.nonbili.meron.shared.protocol.decodeProtocolList
+import jp.nonbili.meron.shared.protocol.protocolResponse
+import jp.nonbili.meron.shared.protocol.stringField
 import jp.nonbili.meron.shared.protocol.wireName
+import jp.nonbili.meron.shared.protocol.BodyLink as ProtocolBodyLink
 import jp.nonbili.meron.shared.protocol.MessageCrypto as ProtocolCrypto
 import jp.nonbili.meron.shared.protocol.MessageInvite as ProtocolInvite
 
@@ -557,140 +561,107 @@ fun parseStarredItemsResponse(responseJson: String): List<StarredItemSummary> {
 }
 
 fun parseThreadReadPage(responseJson: String): ThreadReadPage {
-    val messagesJson =
-        responseJson.findJsonArrayProperty("messages")
+    val response =
+        protocolResponse(responseJson)
             ?: return ThreadReadPage(messages = emptyList(), nextCursor = "")
     val messages =
-        messagesJson.jsonArrayElements().mapNotNull { item ->
-            val id = item.findJsonStringProperty("id").orEmpty()
-            if (id.isBlank()) return@mapNotNull null
-            val fromName = item.findJsonStringProperty("from_name").orEmpty()
-            val fromAddr = item.findJsonStringProperty("from_addr").orEmpty()
-            // Read the reply recipients out of the message's *top-level* keys.
-            // The scanning helpers below match the first occurrence anywhere in
-            // the object, and the body — attacker-written text — is serialized
-            // ahead of this key, so a mail whose body contains its own
-            // "reply": {...} would otherwise choose who the user replies to.
-            val entries = item.jsonObjectEntries()
-            val replyObject = entries.firstOrNull { it.first == "reply" }?.second
-            // Top-level for the same reason: a forged offset in the body would
-            // fold away text of the sender's choosing.
-            val bodyQuoteStart = entries.firstOrNull { it.first == "body_quote_start" }?.second?.toIntOrNull()
-            val body = item.findJsonStringProperty("body").orEmpty()
-            val bodyLinks =
-                entries
-                    .firstOrNull { it.first == "body_links" }
-                    ?.second
-                    ?.takeIf { it.startsWith('[') }
-                    ?.let { parseBodyLinks(it, body) }
-
-            // The core's keys arrive sorted, so "reply" (whose own "to"/"cc"
-            // address the sender) precedes the top-level recipients; a scan
-            // would show the sender as the message's To.
-            fun recipients(name: String): String =
-                entries
-                    .firstOrNull { it.first == name }
-                    ?.second
-                    ?.takeIf { it.startsWith('"') }
-                    ?.readJsonString(0)
-                    ?.value
-                    .orEmpty()
-            MessageBody(
-                id = id,
-                folderId = item.findJsonStringProperty("folder_id") ?: item.findJsonStringProperty("folder").orEmpty(),
-                folderRole = item.findJsonStringProperty("folder_role").orEmpty(),
-                from = fromName.ifBlank { fromAddr },
-                to = recipients("to"),
-                cc = recipients("cc"),
-                bcc = recipients("bcc"),
-                subject = item.findJsonStringProperty("subject").orEmpty(),
-                body = body,
-                bodyHtml = item.findJsonStringProperty("body_html").orEmpty(),
-                draftSign = item.findJsonBooleanProperty("draft_sign"),
-                crypto =
-                    entries
-                        .firstOrNull { it.first == "crypto" }
-                        ?.second
-                        ?.takeIf { it.startsWith("{") }
-                        ?.let { decodeProtocol<ProtocolCrypto>(it) }
-                        ?.let { crypto ->
-                            MessageCrypto(
-                                encrypted = crypto.encrypted,
-                                signed = crypto.signed,
-                                trust = wireName(crypto.trust),
-                                signer = crypto.signer.orEmpty(),
-                                problem = crypto.problem?.let { wireName(it) }.orEmpty(),
-                                partial = crypto.partial,
-                                weakHash = crypto.weakHash,
-                                keyChanged = crypto.keyChanged,
-                                verifiedConflict = crypto.verifiedConflict,
-                            )
-                        },
-                mediaMissing = item.findJsonLongProperty("media_missing")?.toInt()?.coerceAtLeast(0) ?: 0,
-                bodyQuoteStart = bodyQuoteStart,
-                bodyLinks = bodyLinks,
-                dateEpochSeconds = item.findJsonLongProperty("date") ?: item.findJsonLongProperty("date_epoch_seconds") ?: 0,
-                fromAddr = fromAddr,
-                replyTo = item.findJsonStringProperty("reply_to").orEmpty(),
-                messageId = item.findJsonStringProperty("message_id").orEmpty(),
-                inReplyTo = item.findJsonStringProperty("in_reply_to").orEmpty(),
-                references = item.findJsonStringProperty("references").orEmpty(),
-                unread = item.findJsonBooleanProperty("unread") ?: false,
-                outgoing = item.findJsonBooleanProperty("outgoing") ?: false,
-                starred = item.findJsonBooleanProperty("starred") ?: false,
-                hasAttachments = item.findJsonBooleanProperty("has_attachments") ?: false,
-                verificationCode = item.findJsonStringProperty("verification_code").orEmpty(),
-                bodyMissing = item.findJsonBooleanProperty("body_missing") ?: false,
-                bodyLoading = item.findJsonBooleanProperty("body_loading") ?: false,
-                link = recipients("link"),
-                reply =
-                    replyObject?.takeIf { it.startsWith("{") }?.let { decodeProtocol<MessageReply>(it) },
-                invite = entries.firstOrNull { it.first == "invite" }?.second?.let(::parseMessageInvite),
-                attachments =
-                    item
-                        .findJsonArrayProperty("attachments")
-                        ?.jsonArrayElements()
-                        ?.mapNotNull { decodeProtocol<Attachment>(it)?.takeIf { attachment -> attachment.filename.isNotBlank() } }
-                        ?.map { attachment ->
-                            MessageAttachment(
-                                filename = attachment.filename,
-                                mimeType = attachment.mime,
-                                sizeBytes = attachment.size,
-                                key = attachment.key.orEmpty(),
-                                url = attachment.url.orEmpty(),
-                            )
-                        }.orEmpty(),
-            )
-        }
+        response
+            .decodeItems<ThreadMessage>("messages")
+            .filter { it.id.isNotBlank() }
+            .map(ThreadMessage::toBody)
     return ThreadReadPage(
         // Message ids key the conversation LazyColumn items; duplicates crash.
         messages = messages.distinctBy { it.id },
-        nextCursor = responseJson.findJsonStringProperty("next_cursor").orEmpty(),
+        nextCursor = response.stringField("next_cursor").orEmpty(),
     )
 }
 
+private fun ThreadMessage.toBody(): MessageBody =
+    MessageBody(
+        id = id,
+        folderId = folderId,
+        folderRole = folderRole.orEmpty(),
+        from = fromName.ifBlank { fromAddr },
+        to = to,
+        cc = cc,
+        bcc = bcc,
+        subject = subject,
+        body = body,
+        bodyHtml = bodyHtml,
+        draftSign = draftSign,
+        crypto = crypto?.toMessageCrypto(),
+        mediaMissing = (mediaMissing ?: 0L).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+        bodyQuoteStart = bodyQuoteStart?.takeIf { it in 0..Int.MAX_VALUE }?.toInt(),
+        bodyLinks = bodyLinks.mapNotNull { it.toBodyLink(body) },
+        dateEpochSeconds = date,
+        fromAddr = fromAddr,
+        replyTo = replyTo,
+        messageId = messageId,
+        inReplyTo = inReplyTo,
+        references = references,
+        unread = unread,
+        outgoing = outgoing,
+        starred = starred,
+        hasAttachments = hasAttachments,
+        verificationCode = verificationCode.orEmpty(),
+        bodyMissing = bodyMissing,
+        bodyLoading = bodyLoading == true,
+        link = link.orEmpty(),
+        reply = reply,
+        invite = invite?.toMessageInvite(),
+        attachments =
+            attachments.filter { it.filename.isNotBlank() }.map { attachment ->
+                MessageAttachment(
+                    filename = attachment.filename,
+                    mimeType = attachment.mime,
+                    sizeBytes = attachment.size,
+                    key = attachment.key.orEmpty(),
+                    url = attachment.url.orEmpty(),
+                )
+            },
+    )
+
+private fun ProtocolCrypto.toMessageCrypto(): MessageCrypto =
+    MessageCrypto(
+        encrypted = encrypted,
+        signed = signed,
+        trust = wireName(trust),
+        signer = signer.orEmpty(),
+        problem = problem?.let { wireName(it) }.orEmpty(),
+        partial = partial,
+        weakHash = weakHash,
+        keyChanged = keyChanged,
+        verifiedConflict = verifiedConflict,
+    )
+
+/** A link the core found, or null when its offsets do not fit [body]. */
+private fun ProtocolBodyLink.toBodyLink(body: String): BodyLink? {
+    if (start < 0 || start >= end || end > body.length) return null
+    val start = start.toInt()
+    val end = end.toInt()
+    return BodyLink(start = start, end = end, href = href ?: body.substring(start, end), label = label)
+}
+
 /** A thread message's `invite` object, as the conversation's card reads it. */
-private fun parseMessageInvite(json: String): MessageInvite? =
-    decodeProtocol<ProtocolInvite>(json)?.let { invite ->
-        MessageInvite(
-            method = invite.method,
-            uid = invite.uid,
-            summary = invite.summary,
-            location = invite.location,
-            start = invite.start,
-            end = invite.end,
-            allDay = invite.allDay,
-            recurring = invite.recurring,
-            cancelled = invite.cancelled,
-            organizerName = invite.organizer.name,
-            organizerAddr = invite.organizer.addr,
-            attendees = invite.attendees.map { InviteAttendee(name = it.name, addr = it.addr, partstat = it.partstat) },
-            canRespond = invite.canRespond,
-            response = invite.response,
-            eventId = invite.eventId,
-            recurrenceId = invite.recurrenceId,
-        )
-    }
+private fun ProtocolInvite.toMessageInvite(): MessageInvite =
+    MessageInvite(
+        method = method,
+        uid = uid,
+        summary = summary,
+        location = location,
+        start = start,
+        end = end,
+        allDay = allDay,
+        recurring = recurring,
+        cancelled = cancelled,
+        organizerName = organizer.name,
+        organizerAddr = organizer.addr,
+        attendees = attendees.map { InviteAttendee(name = it.name, addr = it.addr, partstat = it.partstat) },
+        canRespond = canRespond,
+        response = response,
+        eventId = eventId,
+        recurrenceId = recurrenceId,
+    )
 
 fun parseThreadReadResponse(responseJson: String): List<MessageBody> = parseThreadReadPage(responseJson).messages
 
@@ -1152,25 +1123,6 @@ private fun String.findJsonObjectProperty(name: String): String? {
     }
     return null
 }
-
-/** The core's `body_links`, each read from its own top-level keys so a label
- *  can't pass for an href. The core leaves out an href that is the linked
- *  text itself. */
-private fun parseBodyLinks(
-    json: String,
-    body: String,
-): List<BodyLink> =
-    json.jsonArrayElements().mapNotNull { element ->
-        if (!element.startsWith('{')) return@mapNotNull null
-        val entries = element.jsonObjectEntries().toMap()
-
-        fun string(name: String): String? = entries[name]?.takeIf { it.startsWith('"') }?.readJsonString(0)?.value
-        val start = entries["start"]?.toIntOrNull() ?: return@mapNotNull null
-        val end = entries["end"]?.toIntOrNull() ?: return@mapNotNull null
-        if (start < 0 || start >= end || end > body.length) return@mapNotNull null
-        val href = string("href") ?: body.substring(start, end)
-        BodyLink(start = start, end = end, href = href, label = string("label"))
-    }
 
 /** Top-level `"key": value` pairs of a JSON object, values left unparsed. */
 private fun String.jsonObjectEntries(): List<Pair<String, String>> {
