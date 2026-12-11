@@ -586,15 +586,17 @@ it('turns a rule into one for sent mail, dropping what sent mail cannot have don
   expect(view.getByRole('button', { name: 'Move to' })).toBeTruthy()
 
   fireEvent.click(view.getByRole('button', { name: 'Mail I send' }))
-  expect(view.getByText(/stays in Sent/)).toBeTruthy()
+  expect(view.getByText(/can only be moved to another account/)).toBeTruthy()
   expect(view.queryByLabelText('When to run')).toBeNull()
+  // A move to Archive is within the account.
   expect(view.queryByRole('button', { name: 'Move to' })).toBeNull()
   expect(view.queryByText('Mark as read')).toBeNull()
   expect(view.queryByText('Forward to')).toBeNull()
   // Nor can it be asked for again.
   fireEvent.click(view.getByRole('button', { name: 'Add action' }))
   expect(view.getByRole('button', { name: 'Copy to' })).toBeTruthy()
-  for (const name of ['Mark as read', 'Forward to', 'Move to']) expect(view.queryByRole('button', { name })).toBeNull()
+  expect(view.getByRole('button', { name: 'Move to' })).toBeTruthy()
+  for (const name of ['Mark as read', 'Forward to']) expect(view.queryByRole('button', { name })).toBeNull()
   fireEvent.click(view.getByRole('button', { name: 'Add action' }))
   fireEvent.click(view.getByRole('button', { name: 'Save' }))
 
@@ -609,6 +611,47 @@ it('turns a rule into one for sent mail, dropping what sent mail cannot have don
     tags: ['finance'],
   })
   await waitFor(() => expect(view.getByText('Sent mail · Tag finance')).toBeTruthy())
+})
+
+it('moves sent mail only to another account, from the accounts chosen', async () => {
+  accounts$.set([
+    { id: 'a', email: 'a@x.test', provider: 'imap' },
+    { id: 'b', email: 'b@x.test', provider: 'imap' },
+  ] as Account[])
+  mail$.foldersByAccount.b.set([{ id: 'Sent', name: 'Sent', account_id: 'b', role: 'sent', unread: 0 }])
+  const saved = stubCore([{ ...bills, mark_read: false, move_to: '', sent: true }])
+  try {
+    const view = render(<RulesPanel />)
+    await view.findByText('From: billing')
+    fireEvent.click(view.getByRole('button', { name: 'Edit rule' }))
+    addAction(view, 'Move to')
+    expect(view.queryByText('Archive')).toBeNull()
+    expect(view.queryByText('Trash')).toBeNull()
+    fireEvent.click(view.getByText('b@x.test'))
+    fireEvent.click(await view.findByText('Sent'))
+    expect(view.getByRole('alert').textContent).toMatch(/leaving out the one it moves to/)
+    expect((view.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true)
+
+    fireEvent.click(view.getByRole('button', { name: 'Selected accounts' }))
+    fireEvent.click(view.getByLabelText(/b@x\.test/))
+    expect((view.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(view.getByLabelText(/b@x\.test/))
+    fireEvent.click(view.getByLabelText(/a@x\.test/))
+    expect(view.queryByRole('alert')).toBeNull()
+    expect(view.getByText(/checks the copy is there before moving the original to Trash/)).toBeTruthy()
+    fireEvent.click(view.getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(saved[0]?.[0]).toMatchObject({
+        sent: true,
+        accounts: ['a'],
+        move_to: 'folder',
+        folder_account: 'b',
+        folder: 'Sent',
+      }),
+    )
+  } finally {
+    mail$.foldersByAccount.b.delete()
+  }
 })
 
 it('asks about Sent, not the Inbox, before running a rule for sent mail on existing mail', async () => {

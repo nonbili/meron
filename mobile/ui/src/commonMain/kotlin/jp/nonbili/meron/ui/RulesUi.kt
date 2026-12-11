@@ -894,6 +894,14 @@ internal fun MeronMobileState.RulesPage(
 
     val editing = draft.id.isNotEmpty()
     val chosenAccounts = draft.accounts.filter { id -> coreAccounts.any { it.id == id } }
+    // Sent mail moved to another mail account comes only from the accounts
+    // chosen, and never from that one: see `sent_move_allowed` in the core.
+    // Local Folders, from a rule made on desktop, takes it from any account.
+    val sentMoveProblem =
+        draft.sent &&
+            draft.moveTo == "folder" &&
+            draft.folderAccount != LOCAL_FOLDERS_ACCOUNT &&
+            (!scoped || chosenAccounts.isEmpty() || draft.folderAccount in chosenAccounts)
     confirmDelete?.let { rule ->
         MeronAlertDialog(
             onDismissRequest = { confirmDelete = null },
@@ -1327,18 +1335,18 @@ internal fun MeronMobileState.RulesPage(
                     title = tr("rules.direction.sent"),
                     checked = draft.sent,
                     onToggle = {
-                        // Sent mail stays in Sent and is acted on at once: what such a
-                        // rule can't do is dropped, not just hidden, or the save is refused.
+                        // Sent mail only leaves its account, and is acted on at once: what
+                        // such a rule can't do is dropped, not just hidden, or the save is refused.
                         if (draft.sent) {
                             change(draft.copy(sent = false))
                         } else {
                             pickTiming("now")
                             // Sent mail is always in Sent, and acted on before its body is here.
                             conditionRows = conditionRows.filterNot { it.condition.readsBody || it.condition.field == "folder" }
-                            shownActions = shownActions - NOT_FOR_SENT.toSet()
-                            change(
-                                draft.copy(sent = true, markRead = false, moveTo = "", folder = "", folderAccount = "", forwardTo = ""),
-                            )
+                            val keepMove = sentMoveKept(draft)
+                            shownActions = shownActions - NOT_FOR_SENT.toSet() - setOfNotNull("move".takeUnless { keepMove })
+                            val moved = if (keepMove) draft else draft.copy(moveTo = "", folder = "", folderAccount = "")
+                            change(moved.copy(sent = true, markRead = false, forwardTo = ""))
                         }
                     },
                 )
@@ -1441,6 +1449,14 @@ internal fun MeronMobileState.RulesPage(
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
             }
+            if (draft.sent && draft.moveTo == "folder" && draft.folderAccount != LOCAL_FOLDERS_ACCOUNT) {
+                Text(
+                    tr(if (sentMoveProblem) "rules.sentMoveScope" else "rules.sentMoveHint"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (sentMoveProblem) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+            }
             if (draft.moveTo == "trash") {
                 Text(
                     tr(if (conditionRows.any { it.condition.isSet() }) "rules.trashHint" else "rules.trashAllHint"),
@@ -1470,7 +1486,8 @@ internal fun MeronMobileState.RulesPage(
                     Text(tr("buttons.cancel"))
                 }
                 Button(
-                    enabled = !saving && rules != null && !(scoped && chosenAccounts.isEmpty()) && delay != null,
+                    enabled =
+                        !saving && rules != null && !(scoped && chosenAccounts.isEmpty()) && delay != null && !sentMoveProblem,
                     onClick = {
                         // As it stands now: Cancel stays available during the save.
                         val submitted =

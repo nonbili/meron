@@ -657,7 +657,7 @@ async fn copy_batch<'a>(
             }
         }
         // Each on its own: a bad destination mustn't cost the good ones the mail.
-        match copy_rule_mail(engine, account, folder, copy, &uids).await {
+        match copy_rule_mail(engine, account, folder, copy, &uids, run).await {
             Ok(missing) => gone.extend(missing),
             Err(err) => failure = Some(err),
         }
@@ -865,13 +865,21 @@ async fn move_batch(
 /// why the queue keeps a copy until all of its action is done. Like a move, this
 /// leaves the target for its own sync to read. Another client may have taken a
 /// message away meanwhile: it is answered with, not failed on, so the rest go on.
+/// The copy a move to another account leaves ([`RuleCopy::verify`]) is read
+/// back from the target before the source can go, so an APPEND the server
+/// answered but didn't keep as sent fails here, with the source still in place.
+/// One the target took once isn't saved again while it holds anything with
+/// that Message-ID, so a server that changes what it keeps fails the move on
+/// every try rather than gain a copy each time.
 async fn copy_rule_mail(
     engine: &Arc<Engine>,
     account: &str,
     folder: &str,
     copy: &RuleCopy,
     uids: &[u32],
+    run: i64,
 ) -> anyhow::Result<BTreeSet<u32>> {
+    let (verify, taken_before) = (copy.verify, copy.appended);
     let mut gone = BTreeSet::new();
     for chunk in uids.chunks(RULE_MOVE_CHUNK) {
         let messages = engine
@@ -922,21 +930,61 @@ async fn copy_rule_mail(
         for message in &messages {
             let id = ids.get(&message.uid).cloned().unwrap_or_default();
             let _turn = turn.lock().await;
-            engine
+            let appended = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let outcome = engine
                 .with_write_session(&copy.account, |session| {
                     let target = copy.folder.clone();
                     let message = message.clone();
                     let id = id.clone();
+                    let appended = appended.clone();
                     Box::pin(async move {
+                        // Without a Message-ID the copy can't be found again: rules
+                        // never move such mail, but should one come here, keep it,
+                        // before a copy each try leaves behind.
+                        anyhow::ensure!(
+                            !verify || !id.is_empty(),
+                            "this message has no Message-ID, so its copy in {target} can't be \
+                             checked, and the original was kept"
+                        );
                         if !id.is_empty()
                             && imap::folder_holds_message(session, &target, &id, &message).await?
                         {
                             return Ok(());
                         }
-                        imap::append_copied_message(session, &target, &message).await
+                        anyhow::ensure!(
+                            !(verify
+                                && taken_before
+                                && imap::folder_has_message_id(session, &target, &id).await?),
+                            "the copy in {target} is not the message as sent, so the original \
+                             was kept"
+                        );
+                        // Noted before the APPEND, whose answer can be lost after the
+                        // target has kept it.
+                        appended.store(true, std::sync::atomic::Ordering::Relaxed);
+                        imap::append_copied_message(session, &target, &message).await?;
+                        anyhow::ensure!(
+                            !verify
+                                || imap::folder_holds_message(session, &target, &id, &message)
+                                    .await?,
+                            "the copy in {target} could not be found after saving it, so the \
+                             original was kept"
+                        );
+                        Ok(())
                     })
                 })
-                .await?;
+                .await;
+            // Kept even when the APPEND or read-back fails, so a retry looks first.
+            if verify && appended.load(std::sync::atomic::Ordering::Relaxed) {
+                store::note_rule_copy_appended(
+                    &engine.db.lock().unwrap(),
+                    account,
+                    folder,
+                    &[message.uid],
+                    run,
+                    copy,
+                )?;
+            }
+            outcome?;
         }
     }
     Ok(gone)
@@ -1260,6 +1308,7 @@ mod tests {
             copies: vec![RuleCopy {
                 account: "b".into(),
                 folder: folder.into(),
+                ..RuleCopy::default()
             }],
             ..RuleAction::default()
         };

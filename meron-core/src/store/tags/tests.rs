@@ -1060,6 +1060,7 @@ fn a_copy_is_queued_unless_the_mail_is_already_there() {
     let copy = RuleCopy {
         account: "b".into(),
         folder: "Saved".into(),
+        ..RuleCopy::default()
     };
     assert_eq!(queued[0].copies, [copy.clone()]);
     assert!(!queued[0].trash && queued[0].target.is_empty());

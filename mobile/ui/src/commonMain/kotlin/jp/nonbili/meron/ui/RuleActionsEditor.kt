@@ -35,8 +35,14 @@ import jp.nonbili.meron.shared.Rule
 /** Every action, in the order a rule's rows show them. */
 internal val RULE_ACTIONS = listOf("tags", "markRead", "star", "copy", "forward", "move")
 
-/** What a rule for sent mail can't do: it leaves the copy in Sent, read, and sends nothing. */
-internal val NOT_FOR_SENT = listOf("markRead", "forward", "move")
+/** What a rule for sent mail can't do: it leaves the copy read, and sends nothing. */
+internal val NOT_FOR_SENT = listOf("markRead", "forward")
+
+/** The core's Local Folders account, which rules made on desktop can name. */
+internal const val LOCAL_FOLDERS_ACCOUNT = "local"
+
+/** Whether a rule for sent mail can keep this move: only to another account. */
+internal fun sentMoveKept(rule: Rule): Boolean = rule.moveTo == "folder" && rule.folderAccount.isNotEmpty()
 
 /** The actions a rule takes, which are the rows its editor opens with. */
 internal fun ruleActions(
@@ -187,8 +193,9 @@ internal fun MeronMobileState.RuleActionsEditor(
                                     title = actionLabel(action),
                                     value = moveLabel(accounts, draft),
                                     accounts = accounts,
+                                    // Sent mail only leaves its account, to a folder picked below.
                                     options =
-                                        listOf("archive", "trash").map { option ->
+                                        listOf("archive", "trash").filterNot { draft.sent }.map { option ->
                                             moveLabel(accounts, Rule(moveTo = option)) to {
                                                 onChange(draft.copy(moveTo = option, folder = "", folderAccount = ""), tags, shown)
                                             }
