@@ -75,6 +75,38 @@ export type FolderKind = 'inbox' | 'sent_mail'
     expect(kt).toContain('    val count: Long? = null,\n')
   })
 
+  it('writes string-keyed maps in every language, nesting and nullable values included', () => {
+    const maps: Record<string, Schema> = {
+      Counts: {
+        type: 'object',
+        properties: {
+          by_account: { type: 'object', additionalProperties: { type: 'integer', format: 'uint32' } },
+          by_folder: {
+            type: 'object',
+            additionalProperties: { type: 'object', additionalProperties: { type: 'integer', format: 'uint32' } },
+          },
+          notes: { type: 'object', additionalProperties: { type: ['string', 'null'] } },
+        },
+        required: ['by_account', 'by_folder'],
+      },
+    }
+    const ts = typescript(maps)
+    expect(ts).toContain('  by_account: Record<string, number>\n')
+    expect(ts).toContain('  by_folder: Record<string, Record<string, number>>\n')
+    expect(ts).toContain('  notes?: Record<string, string | null>\n')
+    const kt = kotlin(maps)
+    expect(kt).toContain('    val byAccount: Map<String, Long> = emptyMap(),\n')
+    expect(kt).toContain('    val byFolder: Map<String, Map<String, Long>> = emptyMap(),\n')
+    expect(kt).toContain('    val notes: Map<String, String?> = emptyMap(),\n')
+    expect(go(maps)).toContain(`type Counts struct {
+\tByAccount map[string]uint32            \`json:"by_account"\`
+\tByFolder  map[string]map[string]uint32 \`json:"by_folder"\`
+\tNotes     map[string]*string           \`json:"notes,omitempty"\`
+}
+`)
+    expect(() => typescript({ Loose: { type: 'object', additionalProperties: true } as Schema })).toThrow()
+  })
+
   it('writes optional references and enum defaults as schemars gives them', () => {
     const shapes: Record<string, Schema> = {
       Mode: { type: 'string', enum: ['global', 'own_mail'] },

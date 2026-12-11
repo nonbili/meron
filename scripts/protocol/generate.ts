@@ -30,6 +30,7 @@ export type Schema = {
   properties?: Record<string, Schema>
   required?: string[]
   items?: Schema
+  additionalProperties?: Schema | boolean
   enum?: unknown[]
   const?: unknown
   default?: unknown
@@ -51,6 +52,8 @@ export type Type =
   | { kind: Scalar; nullable: boolean }
   | { kind: 'integer'; format: string; nullable: boolean }
   | { kind: 'list'; item: Type; nullable: boolean }
+  /** A map keyed by strings, as serde writes a `HashMap<String, T>`. */
+  | { kind: 'map'; value: Type; nullable: boolean }
   | { kind: 'ref'; name: string; nullable: boolean }
 
 type Field = { name: string; doc?: string; type: Type; required: boolean; default?: unknown; hasDefault: boolean }
@@ -103,6 +106,11 @@ function typeOf(where: string, schema: Schema): Type {
     case 'array':
       if (!schema.items) throw new Unsupported(where, schema)
       return { kind: 'list', item: typeOf(`${where}[]`, schema.items), nullable }
+    case 'object': {
+      const value = schema.additionalProperties
+      if (schema.properties || typeof value !== 'object') throw new Unsupported(where, schema)
+      return { kind: 'map', value: typeOf(`${where}{}`, value), nullable }
+    }
     default:
       throw new Unsupported(where, schema)
   }
@@ -190,6 +198,7 @@ export function model(schemas: Record<string, Schema>): Decl[] {
   const check = (where: string, type: Type) => {
     if (type.kind === 'ref' && !names.has(type.name)) throw new Error(`${where}: no type ${type.name}`)
     if (type.kind === 'list') check(where, type.item)
+    if (type.kind === 'map') check(where, type.value)
   }
   for (const decl of decls) {
     const fields = decl.kind === 'struct' ? decl.fields : decl.kind === 'union' ? decl.variants.flatMap((v) => v.fields) : []
@@ -246,6 +255,9 @@ function tsType(type: Type): string {
       base = item.includes(' | ') ? `(${item})[]` : `${item}[]`
       break
     }
+    case 'map':
+      base = `Record<string, ${tsType(type.value)}>`
+      break
     case 'ref':
       base = type.name
       break
@@ -319,11 +331,18 @@ function kotlinType(type: Type): string {
     case 'list':
       base = `List<${kotlinType(type.item)}>`
       break
+    case 'map':
+      base = `Map<String, ${kotlinType(type.value)}>`
+      break
     case 'ref':
       base = type.name
       break
   }
   return type.nullable ? `${base}?` : base
+}
+
+function isEmptyObject(value: unknown): boolean {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) && Object.keys(value).length === 0
 }
 
 /** The value Kotlin falls back to when the core leaves the field out. */
@@ -344,10 +363,12 @@ function kotlinDefault(where: string, field: Field, decls: Map<string, Decl>): s
     if (typeof value === 'number' && type.kind === 'integer') return kotlinType(type).startsWith('Long') ? `${value}L` : String(value)
     if (typeof value === 'number' && type.kind === 'number') return Number.isInteger(value) ? `${value}.0` : String(value)
     if (Array.isArray(value) && value.length === 0 && type.kind === 'list') return 'emptyList()'
+    if (isEmptyObject(value) && type.kind === 'map') return 'emptyMap()'
     throw new Error(`${where}: Kotlin has no default for ${JSON.stringify(value)}`)
   }
   if (type.nullable) return 'null'
   if (type.kind === 'list') return 'emptyList()'
+  if (type.kind === 'map') return 'emptyMap()'
   // A field the core may leave out stays nullable, so absent is not mistaken
   // for a zero value.
   if (!field.required) return undefined
@@ -473,7 +494,9 @@ function goType(type: Type): string {
     case 'integer':
       return ['int8', 'int16', 'int32', 'int64', 'uint8', 'uint16', 'uint32'].includes(type.format) ? type.format : 'int64'
     case 'list':
-      return `[]${goType(type.item)}`
+      return `[]${goInner(type.item)}`
+    case 'map':
+      return `map[string]${goInner(type.value)}`
     case 'ref':
       return goName(type.name)
   }
@@ -487,10 +510,20 @@ function goComment(description: string | undefined, indent: string): string[] {
  * A Go field that writes back exactly what the core sent: a pointer for a value
  * that may be null or absent, `omitempty` for one that may be absent.
  */
+/** Slices and maps hold nil themselves; anything else is a pointer to. */
+function goNilable(type: Type): boolean {
+  return type.kind === 'list' || type.kind === 'map'
+}
+
+/** A list item or map value, a pointer when it may be null. */
+function goInner(type: Type): string {
+  return type.nullable && !goNilable(type) ? `*${goType(type)}` : goType(type)
+}
+
 function goField(field: Field, optional = !field.required): string[] {
   const { type } = field
   let goT = goType(type)
-  if (type.kind !== 'list' && (type.nullable || optional)) goT = `*${goT}`
+  if (!goNilable(type) && (type.nullable || optional)) goT = `*${goT}`
   const tag = `json:"${field.name}${optional ? ',omitempty' : ''}"`
   return [...goComment(field.doc, '\t'), `\t${goName(field.name)} ${goT} \`${tag}\``]
 }
