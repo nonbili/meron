@@ -97,8 +97,10 @@ test('leaves the generated protocol types as their generator wrote them', () => 
   const generated = [
     'desktop/frontend/src/generated/protocol.ts',
     'mobile/shared/src/commonMain/kotlin/jp/nonbili/meron/shared/protocol/Protocol.kt',
+    'desktop/protocol_gen.go',
   ]
   const handWritten = [
+    'desktop/types.go',
     'desktop/frontend/src/types.ts',
     'mobile/shared/src/commonMain/kotlin/jp/nonbili/meron/shared/protocol/ProtocolJson.kt',
   ]

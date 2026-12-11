@@ -128,6 +128,11 @@ jobs:
       # Report existing core warnings while keeping Clippy errors blocking.
       - run: cargo clippy --locked --manifest-path meron-core/Cargo.toml --all-targets
       - uses: oven-sh/setup-bun@v2
+      # The generator formats the Go it writes with gofmt.
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: desktop/go.mod
+          cache: false
       - name: Test the protocol type generator
         run: bun run test:protocol
       - name: Check that the generated protocol types match meron-core

@@ -181,11 +181,12 @@ to that code.
 
 ## Protocol types
 
-The shapes meron-core sends are Rust structs. Their TypeScript and Kotlin twins
-are generated, not written by hand:
-[`desktop/frontend/src/generated/protocol.ts`](desktop/frontend/src/generated/protocol.ts)
-and
-[`mobile/shared/.../protocol/Protocol.kt`](mobile/shared/src/commonMain/kotlin/jp/nonbili/meron/shared/protocol/Protocol.kt).
+The shapes meron-core sends are Rust structs. Their TypeScript, Kotlin and Go
+twins are generated, not written by hand:
+[`desktop/frontend/src/generated/protocol.ts`](desktop/frontend/src/generated/protocol.ts),
+[`mobile/shared/.../protocol/Protocol.kt`](mobile/shared/src/commonMain/kotlin/jp/nonbili/meron/shared/protocol/Protocol.kt)
+and [`desktop/protocol_gen.go`](desktop/protocol_gen.go). Generating them takes
+Cargo, Bun and gofmt.
 To share a type, derive `schemars::JsonSchema` on it behind the `schema`
 feature (see `MessageReply` in `meron-core/src/reply.rs`), list it in
 [`meron-core/examples/protocol_schema.rs`](meron-core/examples/protocol_schema.rs),
@@ -195,7 +196,9 @@ and after any change to a listed type run:
 bun run protocol:generate
 ```
 
-CI fails when the generated files are out of date. The generator knows only
+A field is either always sent (null when it has no value) or skipped when it
+has none (`skip_serializing_if`), never both: protocol types don't use
+`Option<Option<T>>`. CI fails when the generated files are out of date. The generator knows only
 the shapes the protocol uses so far, and stops with an error on any other; teach
 [`scripts/protocol/generate.ts`](scripts/protocol/generate.ts) the new shape
 then.

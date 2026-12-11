@@ -65,6 +65,24 @@ func looksLikeArchiveFolder(name string) bool {
 // root titles, and unread counts all live in the sidecar, shared with mobile)
 // into bridge Messages; only thread-id minting happens here.
 // jsonStrings reads a JSON array of strings, skipping anything else.
+// decodeProtocol reads a value the core sent, already decoded into maps, as
+// one of the protocol types generated from meron-core (protocol_gen.go); nil
+// when it is absent or not one.
+func decodeProtocol[T any](value any) *T {
+	if value == nil {
+		return nil
+	}
+	data, err := json.Marshal(value)
+	if err != nil {
+		return nil
+	}
+	var out T
+	if err := json.Unmarshal(data, &out); err != nil {
+		return nil
+	}
+	return &out
+}
+
 func jsonStrings(value any) []string {
 	items, _ := value.([]any)
 	out := make([]string, 0, len(items))
@@ -200,7 +218,7 @@ func messageJSON(accountID, threadID, folder string, raw any) any {
 		Date:           jsonNumber(msg["date"]),
 		HasAttachments: len(attachmentList) > 0,
 		Attachments:    attachmentList,
-		Reply:          object["reply"],
+		Reply:          decodeProtocol[MessageReply](object["reply"]),
 		Invite:         object["invite"],
 		Crypto:         object["crypto"],
 	}}}

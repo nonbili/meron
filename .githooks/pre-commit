@@ -43,14 +43,15 @@ format_staged() {
     return "$status"
 }
 
-format_staged Go gofmt '*.go'
-format_staged Rust rustfmt 'meron-core/*.rs' 'gnome/*.rs'
 # Generated protocol types are left as their generator wrote them: CI compares
 # them byte for byte with a fresh run (scripts/protocol/generate.ts --check).
 generated_protocol=(
     ':(exclude)desktop/frontend/src/generated/protocol.ts'
     ':(exclude)mobile/shared/src/commonMain/kotlin/jp/nonbili/meron/shared/protocol/Protocol.kt'
+    ':(exclude)desktop/protocol_gen.go'
 )
+format_staged Go gofmt '*.go' "${generated_protocol[@]}"
+format_staged Rust rustfmt 'meron-core/*.rs' 'gnome/*.rs'
 format_staged Frontend bun \
     'desktop/frontend/src/*.ts' 'desktop/frontend/src/*.tsx' \
     'desktop/frontend/src/*.css' 'desktop/frontend/src/*.json' \
