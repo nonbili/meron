@@ -41,11 +41,15 @@ export async function sendComposed(args: {
   /** The id its preview in the conversation will have, which keeps showing
    * the message's files until the server's copy replaces it. */
   sentPreview?: string
+  schedule?: { id: string; sendAt: number; sourceDraftId?: string }
 }) {
   const html = args.rich ? args.content : ''
   const body = args.rich ? htmlToText(args.content) : args.content
   const encrypt = args.decryptedInBody ? true : args.encrypt
-  const result = await invoke('mail.send', {
+  const result = await invoke(args.schedule ? 'scheduled.create' : 'mail.send', {
+    ...(args.schedule
+      ? { id: args.schedule.id, send_at: args.schedule.sendAt, draft_id: args.schedule.sourceDraftId }
+      : {}),
     ...(args.sentPreview ? { sent_preview: args.sentPreview } : {}),
     ...(args.sign === undefined || encrypt ? {} : { sign: args.sign }),
     encrypt: !!encrypt,

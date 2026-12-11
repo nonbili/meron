@@ -222,6 +222,7 @@ export function restoreCalendarSession(prefs: Record<string, unknown>) {
  * to them. */
 export function openCalendar() {
   if (isNarrowWindow()) ui$.contactsOpen.set(false)
+  ui$.scheduledOpen.set(false)
   ui$.calendarOpen.set(true)
   void loadCalendar()
 }

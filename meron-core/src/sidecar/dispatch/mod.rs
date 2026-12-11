@@ -12,6 +12,7 @@ pub(crate) mod google_tasks;
 pub(crate) mod messages;
 mod oauth;
 mod openpgp;
+pub(crate) mod scheduled;
 pub(crate) mod sync;
 mod tasks;
 mod watch;
@@ -228,6 +229,14 @@ pub(crate) async fn dispatch(
         | "messages.saveRaw"
         | "messages.exportUids"
         | "messages.saveRawBatch" => compose::dispatch(engine, req, out).await,
+
+        "scheduled.create"
+        | "scheduled.list"
+        | "scheduled.reschedule"
+        | "scheduled.sendNow"
+        | "scheduled.cancel"
+        | "scheduled.read"
+        | "scheduled.dismiss" => scheduled::dispatch(engine, req, out).await,
 
         "messages.markRead"
         | "messages.markStarred"

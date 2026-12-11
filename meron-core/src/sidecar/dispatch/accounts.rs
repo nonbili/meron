@@ -7,9 +7,9 @@ use meron_core::engine::*;
 use meron_core::protocol::Request;
 use meron_core::{imap, parse, proxy, secrets, smtp, store};
 
-use crate::Writer;
 use crate::sidecar::idle::*;
 use crate::sidecar::params::*;
+use crate::{Writer, emit};
 
 /// Handle `account.*`: listing, connecting, and per-account settings.
 pub(crate) async fn dispatch(
@@ -263,6 +263,7 @@ pub(crate) async fn dispatch(
             if secrets::delete(&id).is_ok() && !was_local {
                 meron_core::sync::mark_secret_change(&engine.db.lock().unwrap(), &id, true)?;
             }
+            emit(out, "scheduled.changed", json!({})).await;
             Ok(json!({ "ok": true }))
         }
 

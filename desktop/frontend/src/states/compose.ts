@@ -4,7 +4,7 @@ import { threadWindowSession } from '../lib/windowSession'
 import type { Account, Attachment, ComposeDraft, ComposerAttachment, Message } from '../types'
 import { invoke } from '../lib/bridge'
 import { claimComposerFiles, composerFileKeys, stageReceivedAttachment, stagedAttachment } from '../lib/composerMedia'
-import { focusQuickReply, ui$, showToast } from './ui'
+import { focusQuickReply, leaveMainViews, ui$, showToast } from './ui'
 import { accounts$, isLocalAccountId, isSendableAccount } from './accounts'
 import { getActiveThread } from './mail'
 import { parseMailto } from '../lib/mailto'
@@ -154,7 +154,7 @@ export function openComposeTab(seed?: ComposeSeed): string | undefined {
   const sendable = accounts$.get().filter(isSendableAccount)
   if (sendable.length === 0) return undefined
   // The composer opens in the mail pane, which the calendar replaces.
-  ui$.calendarOpen.set(false)
+  leaveMainViews()
   const selected = ui$.selectedAccount.get()
   // A seed from a thread in local folders names an account that cannot send;
   // the reply then goes out from the selected or first sendable account.

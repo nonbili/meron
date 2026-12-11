@@ -310,6 +310,7 @@ var quietCommands = map[string]bool{
 	"mail.folderList":             true,
 	"mail.threadList":             true,
 	"mail.threadRead":             true,
+	"scheduled.list":              true,
 	"avatar.resolve":              true,
 	"tray.setUnread":              true,
 	"pgp.keys.forRecipients":      true,
@@ -675,6 +676,13 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 		return a.threadRead(payload)
 	case "mail.send":
 		return a.mailSend(payload)
+	case "scheduled.create":
+		return a.mailSubmit(payload, true)
+	case "scheduled.list", "scheduled.reschedule", "scheduled.sendNow", "scheduled.cancel", "scheduled.read", "scheduled.dismiss":
+		if a.sidecar == nil || !a.sidecar.Started() {
+			return nil, a.engineUnavailable()
+		}
+		return a.sidecar.Call(command, payload)
 	case "mail.saveDraft":
 		return a.mailSaveDraft(payload)
 	case "mail.discardDraft":

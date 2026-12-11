@@ -20,6 +20,7 @@ mod mail_check;
 mod media;
 mod oauth;
 mod prefs;
+mod scheduled;
 mod services;
 mod tasks;
 
@@ -297,6 +298,15 @@ pub fn dispatch_mobile_protocol_request(req: &Request, data_dir: &str) -> Result
         }
         "mail.sync" | "messages.sync" => sync_mobile_mail(data_dir, &req.params),
         "mail.send" => send_mobile_message(data_dir, &req.params),
+        "scheduled.create"
+        | "scheduled.list"
+        | "scheduled.read"
+        | "scheduled.reschedule"
+        | "scheduled.sendNow"
+        | "scheduled.cancel"
+        | "scheduled.dismiss"
+        | "scheduled.next"
+        | "scheduled.run" => scheduled::dispatch(data_dir, &req.method, &req.params),
         "invite.respond" => respond_mobile_invite(data_dir, &req.params),
         "mail.saveDraft" => save_mobile_draft(data_dir, &req.params),
         "mail.discardDraft" => discard_mobile_draft(data_dir, &req.params),

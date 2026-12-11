@@ -1070,6 +1070,10 @@ func imapUIDsFromPayload(threadID string, payload map[string]any) []uint32 {
 }
 
 func (a *App) mailSend(payload map[string]any) (any, error) {
+	return a.mailSubmit(payload, false)
+}
+
+func (a *App) mailSubmit(payload map[string]any, scheduled bool) (any, error) {
 	var req SendMailRequest
 	if err := decode(payload, &req); err != nil {
 		return nil, err
@@ -1103,6 +1107,12 @@ func (a *App) mailSend(payload map[string]any) (any, error) {
 	}
 	if req.Sign != nil {
 		params["sign"] = *req.Sign
+	}
+	if scheduled {
+		params["id"] = payload["id"]
+		params["send_at"] = payload["send_at"]
+		params["source_draft_id"] = req.DraftID
+		return a.sidecar.Call("scheduled.create", params)
 	}
 	res, err := a.sidecar.Call("send", params)
 	if err != nil {

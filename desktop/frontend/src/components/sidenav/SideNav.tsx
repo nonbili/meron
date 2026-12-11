@@ -40,6 +40,8 @@ import { AccountContextMenu } from './AccountContextMenu'
 import { BoardContextMenu } from './BoardContextMenu'
 import { BoardDialog, type BoardDialogState } from './BoardDialog'
 import { useTitleBar } from '../titlebar/TitleBar'
+import { ScheduledMailButton } from '../scheduled/ScheduledMail'
+import { useScheduledSummary } from '../../states/scheduled'
 import type { Account } from '../../types'
 
 // Every rail divider sits 9px from its neighbours, except the compose button's,
@@ -58,8 +60,13 @@ export function SideNav() {
   const tasksPanelOpen = useValue(ui$.tasksPanelOpen)
   const calendarEnabled = useValue(settings$.calendarEnabled)
   const calendarOpen = useValue(ui$.calendarOpen)
+  // The full calendar and Scheduled each take the main pane over whatever the rail had selected.
+  const scheduledOpen = useValue(ui$.scheduledOpen)
+  const mainViewOpen = calendarOpen || scheduledOpen
   const contactsOpen = useValue(ui$.contactsOpen)
   const showCalendar = useValue(settings$.showCalendarInSideNav) && calendarEnabled
+  // The tile shows while anything is scheduled, and stays while its view is open (see ScheduledMailButton).
+  const hasScheduled = useScheduledSummary().count > 0 || scheduledOpen
   const calendarPanelOpen = useValue(ui$.calendarPanelOpen)
   const narrow = useNarrowWindow()
   // The utility button toggles the panel, or the full view on a narrow window
@@ -90,7 +97,7 @@ export function SideNav() {
 
   // Starred is a folder of the unified view, reachable from the column's folder
   // switcher, so the rail button covers it too.
-  const isUnifiedActive = !calendarOpen && !activeBoardId && selectedAccount === 'unified'
+  const isUnifiedActive = !mainViewOpen && !activeBoardId && selectedAccount === 'unified'
   const unifiedUnread = accounts.reduce(
     (sum, account) => (account.included_in_unified !== false ? sum + inboxUnread(foldersByAccount[account.id]) : sum),
     0,
@@ -246,7 +253,7 @@ export function SideNav() {
                     key={board.id}
                     board={board}
                     shortcut={railShortcut(Number(showUnifiedInbox) + index)}
-                    active={!calendarOpen && board.id === activeBoardId}
+                    active={!mainViewOpen && board.id === activeBoardId}
                     onSelect={() => selectKanbanBoard(board.id)}
                     onContextMenu={(e) => {
                       e.preventDefault()
@@ -277,7 +284,7 @@ export function SideNav() {
                     key={account.id}
                     account={account}
                     shortcut={railShortcut(Number(showUnifiedInbox) + boards.length + index)}
-                    active={!calendarOpen && !activeBoardId && account.id === selectedAccount}
+                    active={!mainViewOpen && !activeBoardId && account.id === selectedAccount}
                     onSelect={() => selectAccount(account.id)}
                     onContextMenu={(e) => {
                       e.preventDefault()
@@ -299,9 +306,14 @@ export function SideNav() {
         list rather than in it — always in the same place, never scrolled away.
         It has no number shortcut; those count the items above. The panel
         toggle among the utilities (or in the title bar) has its own icon. */}
+      {(showCalendar || hasScheduled) && (showUnifiedInbox || hasBoards || hasAccounts) && (
+        <div className={`mb-[9px] ${railDivider}`} />
+      )}
+      {/* Mail waiting to go out sits above the calendar, pinned with it so the
+        reminder never scrolls away, and only while there is some. */}
+      <ScheduledMailButton variant="rail" className={showCalendar ? 'mb-3' : undefined} />
       {showCalendar && (
         <>
-          {(showUnifiedInbox || hasBoards || hasAccounts) && <div className={`mb-[9px] ${railDivider}`} />}
           <div className="relative flex w-full justify-center group">
             {railIndicator(calendarOpen)}
             <button
@@ -327,8 +339,8 @@ export function SideNav() {
         </>
       )}
 
-      {utilities && (showUnifiedInbox || hasBoards || hasAccounts || showCalendar) && (
-        <div className={`${showCalendar ? 'my-[9px]' : 'mb-[9px]'} ${railDivider}`} />
+      {utilities && (showUnifiedInbox || hasBoards || hasAccounts || showCalendar || hasScheduled) && (
+        <div className={`${showCalendar || hasScheduled ? 'my-[9px]' : 'mb-[9px]'} ${railDivider}`} />
       )}
 
       {/* Utilities */}

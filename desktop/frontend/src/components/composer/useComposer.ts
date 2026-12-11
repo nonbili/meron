@@ -11,6 +11,7 @@ import { liftTarget } from '@tiptap/pm/transform'
 import { StarterKit } from '@tiptap/starter-kit'
 import { useValue } from '@legendapp/state/react'
 import { useTranslation } from '../../lib/i18n'
+import { useScheduledTranslation } from '../scheduled/labels'
 import { confirmAction, showToast } from '../../states/ui'
 import { settings$ } from '../../states/settings'
 import type { ComposeDraft, ComposerAttachment } from '../../types'
@@ -252,6 +253,7 @@ const ComposerBlockquote = Extension.create({
 // left as mostly markup.
 export function useComposer(tabId: string) {
   const { t } = useTranslation()
+  const scheduled = useScheduledTranslation()
   const tabs = useValue(compose$.tabs)
   const spellCheck = useValue(settings$.spellCheck)
   const tab = tabs.find((t) => t.id === tabId)
@@ -1013,7 +1015,7 @@ export function useComposer(tabId: string) {
   const encryptionBlocked = encryptionBlocksSend(!!draft?.encrypt, encryptionKeys)
   const canSend = !sending && !!draft?.accountId && !!draft?.to.trim() && !encryptionBlocked
 
-  const submit = async () => {
+  const submit = async (sendAt?: number) => {
     if (!canSend || !draft) return
     setSending(true)
     setError('')
@@ -1051,8 +1053,8 @@ export function useComposer(tabId: string) {
       !subject &&
       !(await confirmAction({
         title: 'No subject',
-        message: 'Send this message without a subject?',
-        confirmLabel: 'Send',
+        message: sendAt === undefined ? 'Send this message without a subject?' : scheduled('noSubject'),
+        confirmLabel: sendAt === undefined ? 'Send' : scheduled('sendLater'),
       }))
     ) {
       session.savesStopped = false
@@ -1084,7 +1086,11 @@ export function useComposer(tabId: string) {
       }
       const sentPreview = `${LOCAL_SEND_PREFIX}${Date.now()}`
       const undelivered = await sendComposed({
-        sentPreview,
+        ...(sendAt === undefined
+          ? { sentPreview }
+          : {
+              schedule: { id: current.draftMessageId, sendAt, sourceDraftId: remoteDraftOf(current)?.draftMessageId },
+            }),
         accountId: current.accountId,
         from: current.fromEmail,
         to: current.to.trim(),
@@ -1101,6 +1107,20 @@ export function useComposer(tabId: string) {
         decryptedInBody: current.decryptedInBody,
         sign: current.sign,
       })
+      if (sendAt !== undefined) {
+        releaseComposerFiles({ draft: current.draftMessageId })
+        const remote = remoteDraftOf(current)
+        if (remote) {
+          if (standaloneCompose || threadWindowSession)
+            await invoke(threadWindowSession ? 'threadWindow.discardDraft' : 'composer.discardDraft', {
+              draft: remote,
+            }).catch(console.error)
+          else void discardSentDraft(remote)
+        }
+        showToast(scheduled('saved'))
+        finishClosingMessageTab(tabId)
+        return
+      }
       // When this tab is a reply to the open conversation, drop the sent message
       // into the thread immediately so it shows without waiting for the next sync.
       const shown =

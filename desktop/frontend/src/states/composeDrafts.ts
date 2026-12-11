@@ -9,7 +9,7 @@ import { t } from '../lib/i18n'
 import type { Attachment, ComposeDraft, Message } from '../types'
 import { invoke } from '../lib/bridge'
 import { CONVERSATION_PAGE_SIZE } from '../lib/pagination'
-import { ui$, showToast } from './ui'
+import { leaveMainViews, ui$, showToast } from './ui'
 import { withoutInlineRichStyles } from '../components/composer/composerHelpers'
 import { accounts$, isSendableAccount } from './accounts'
 import { normalizeMessageId } from './mail'
@@ -255,7 +255,7 @@ export async function openDraftFromThreadWindow(draft: Message) {
   const heldId = normalizeMessageId(compose$.quickReplyDraftId.peek())
   const owner = compose$.quickReplyDraftThreadId.peek()
   if (draftId && heldId === draftId && owner) {
-    ui$.calendarOpen.set(false)
+    leaveMainViews()
     ui$.contactsOpen.set(false)
     compose$.conversationThread.set(owner)
     compose$.activeTab.set('')

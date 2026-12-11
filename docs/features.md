@@ -74,6 +74,7 @@ than the core, so other frontends can't use it as it is
 | Feature | Desktop & Web | GNOME | Mobile |
 |---|:---:|:---:|:---:|
 | Write and send | ✓ | ✓ | ✓ |
+| Schedule mail to send (Android, desktop and web) | ✓ | – | ✓ |
 | Drafts | ✓ | – | ✓ |
 | Suggest recipients | ✓ | ✓ | ✓ |
 | Attach files ⚙ | ✓ | – | – |
@@ -200,4 +201,4 @@ belongs to a feature there, or under `infrastructure`.
 
 | | Desktop & Web | GNOME | Mobile |
 |---|:---:|:---:|:---:|
-| Features supported | 119 of 122 | 23 of 122 | 92 of 122 |
+| Features supported | 120 of 123 | 23 of 123 | 93 of 123 |

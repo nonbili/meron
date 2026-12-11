@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, DragEvent, PointerEventHandler } from 'react'
 import { Plus, SquarePen, MoreHorizontal, Loader2 } from 'lucide-react'
+import { ScheduledMailButton } from '../scheduled/ScheduledMail'
 import { useValue } from '@legendapp/state/react'
 import { useTranslation } from '../../lib/i18n'
 import { openAddFeed, RSS_FEED_DRAG_TYPE } from '../../states/feeds'
@@ -395,6 +396,7 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
                   onClick={() => ui$.setupOpen.set(true)}
                 />
                 {/* Compose remains in the header when the side navigation is hidden. */}
+                <ScheduledMailButton className="min-[769px]:hidden" />
                 {hasSendableAccount && !isStarredView && !isRSSAccount && (
                   <IconButton
                     icon={SquarePen}

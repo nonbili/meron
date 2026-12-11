@@ -20,6 +20,27 @@ const SMTP_COMMAND_TIMEOUT: Duration = Duration::from_secs(60);
 /// Cap on the DATA phase, sized for large attachments on slow uplinks.
 const SMTP_DATA_TIMEOUT: Duration = Duration::from_secs(300);
 
+/// The server may already have accepted the message. Automatic retries
+/// after this error can send a duplicate.
+#[derive(Debug)]
+pub struct UnconfirmedDelivery;
+
+impl std::fmt::Display for UnconfirmedDelivery {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SMTP delivery could not be confirmed")
+    }
+}
+
+/// A connection failure or explicit temporary rejection that is safe to retry.
+#[derive(Debug)]
+pub struct RetryableConnection;
+
+impl std::fmt::Display for RetryableConnection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SMTP server temporarily unavailable")
+    }
+}
+
 async fn with_timeout<T>(
     limit: Duration,
     what: &str,
@@ -27,7 +48,7 @@ async fn with_timeout<T>(
 ) -> Result<T> {
     tokio::time::timeout(limit, fut)
         .await
-        .map_err(|_| anyhow::anyhow!("{what} timed out after {}s", limit.as_secs()))
+        .with_context(|| format!("{what} timed out after {}s", limit.as_secs()))
 }
 
 /// Verify that the submission server presents a certificate we accept, without
@@ -93,11 +114,14 @@ fn is_cert_failure(err: &anyhow::Error) -> bool {
 /// probe and which pin to write.
 fn as_smtp_cert_error(err: anyhow::Error) -> anyhow::Error {
     match err.downcast_ref::<crate::tls::UntrustedCertificate>() {
-        Some(untrusted) => anyhow::anyhow!(
-            "{}: {}",
-            crate::tls::UNTRUSTED_SMTP_CERT_MARKER,
-            untrusted.detail()
-        ),
+        Some(untrusted) => {
+            let detail = format!(
+                "{}: {}",
+                crate::tls::UNTRUSTED_SMTP_CERT_MARKER,
+                untrusted.detail()
+            );
+            err.context(detail)
+        }
         None => err,
     }
 }
@@ -127,7 +151,7 @@ pub(crate) async fn starttls_socket(tcp: tokio::net::TcpStream) -> Result<tokio:
     }
 }
 
-#[derive(serde::Deserialize, Debug, Default)]
+#[derive(serde::Deserialize, serde::Serialize, Debug, Default)]
 pub struct AttachmentInput {
     pub filename: String,
     pub mime: String,
@@ -143,6 +167,16 @@ pub struct AttachmentInput {
 }
 
 impl AttachmentInput {
+    /// Keep a scheduled attachment independent of the composer and media cache.
+    pub fn snapshot(mut self) -> Result<Self> {
+        let content = self.content()?;
+        if !self.path.is_empty() {
+            self.data = base64::engine::general_purpose::STANDARD.encode(content);
+            self.path.clear();
+        }
+        Ok(self)
+    }
+
     fn content(&self) -> Result<Vec<u8>> {
         if !self.path.is_empty() {
             return std::fs::read(&self.path)
@@ -604,7 +638,10 @@ pub async fn send_encrypted(
     let mut delivered_any = false;
     for (at, (to, cc, bcc, raw)) in copies.iter().enumerate() {
         if session.is_none() {
-            match open_submission(creds).await {
+            match open_submission(creds)
+                .await
+                .map_err(classify_connection_error)
+            {
                 Ok(transport) => session = Some(transport),
                 Err(err) if !delivered_any => return Err(err),
                 Err(err) => {
@@ -666,13 +703,33 @@ async fn submit(
     bcc_list: &[String],
     raw: &[u8],
 ) -> Result<()> {
-    let mut transport = open_submission(creds).await?;
+    let mut transport = open_submission(creds)
+        .await
+        .map_err(classify_connection_error)?;
     deliver(&mut transport, from, to_list, cc_list, bcc_list, raw).await?;
     close_submission(transport).await;
     Ok(())
 }
 
 type Submission = SmtpTransport<BufReader<crate::imap::Stream>>;
+
+fn classify_connection_error(err: anyhow::Error) -> anyhow::Error {
+    if err.chain().any(|cause| {
+        cause.is::<tokio::time::error::Elapsed>()
+            || cause
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(crate::imap::retryable_connection_io)
+            || match cause.downcast_ref::<SmtpError>() {
+                Some(SmtpError::Io(err)) => crate::imap::retryable_connection_io(err),
+                Some(SmtpError::Transient(_)) => true,
+                _ => false,
+            }
+    }) && !is_cert_failure(&err)
+    {
+        return err.context(RetryableConnection);
+    }
+    err
+}
 
 /// Connect to the account's SMTP server, upgrade and authenticate: a session
 /// that can carry several messages.
@@ -824,14 +881,21 @@ async fn deliver(
         recipients,
     )
     .context("envelope")?;
-    with_timeout(
+    let reply = with_timeout(
         SMTP_DATA_TIMEOUT,
         "smtp send",
         transport.send(SendableEmail::new(envelope, raw.to_vec())),
     )
-    .await?
-    .context("smtp send")?;
-    Ok(())
+    .await
+    .context(UnconfirmedDelivery)?;
+    match reply {
+        Ok(_) => Ok(()),
+        Err(err @ SmtpError::Transient(_)) => {
+            Err(anyhow::Error::new(err).context(RetryableConnection))
+        }
+        Err(err @ SmtpError::Permanent(_)) => Err(anyhow::Error::new(err).context("smtp send")),
+        Err(err) => Err(anyhow::Error::new(err).context(UnconfirmedDelivery)),
+    }
 }
 
 async fn close_submission(mut transport: Submission) {
@@ -1196,7 +1260,9 @@ mod tests {
                 std::sync::Arc::new(std::io::Error::other("CaUsedAsEndEntity")),
             ))),
         ));
-        let tagged = as_smtp_cert_error(refused).to_string();
+        let tagged = as_smtp_cert_error(refused);
+        assert!(super::is_cert_failure(&tagged));
+        let tagged = tagged.to_string();
         assert!(
             tagged.starts_with(crate::tls::UNTRUSTED_SMTP_CERT_MARKER),
             "{tagged}"
@@ -1209,6 +1275,14 @@ mod tests {
             as_smtp_cert_error(offline).to_string(),
             "tcp connect: connection refused"
         );
+    }
+
+    #[test]
+    fn retries_transport_interruptions_but_not_tls_protocol_errors() {
+        use std::io::{Error, ErrorKind};
+        let classify = |kind| super::classify_connection_error(Error::from(kind).into());
+        assert!(classify(ErrorKind::ConnectionReset).is::<super::RetryableConnection>());
+        assert!(!classify(ErrorKind::InvalidData).is::<super::RetryableConnection>());
     }
 
     #[test]
@@ -1592,7 +1666,7 @@ mod tests {
 }
 
 #[cfg(test)]
-mod encrypted_send_tests {
+pub(crate) mod encrypted_send_tests {
     use super::send_encrypted;
     use crate::openpgp::keys;
     use crate::openpgp::outgoing::SendKeys;
@@ -1603,13 +1677,20 @@ mod encrypted_send_tests {
     /// What the fake submission server saw: connections opened and, per
     /// accepted message, the RCPT TO addresses it went to.
     #[derive(Default)]
-    struct Seen {
+    pub(crate) struct Seen {
         connections: usize,
-        delivered: Vec<Vec<String>>,
+        pub(crate) delivered: Vec<Vec<String>>,
     }
 
     /// A plaintext SMTP server without AUTH that refuses RCPT for `refuse`.
-    async fn fake_smtp(refuse: &'static str) -> (u16, Arc<Mutex<Seen>>) {
+    pub(crate) async fn fake_smtp(refuse: &'static str) -> (u16, Arc<Mutex<Seen>>) {
+        fake_smtp_with_data_reply(refuse, Some(b"250 queued\r\n")).await
+    }
+
+    async fn fake_smtp_with_data_reply(
+        refuse: &'static str,
+        data_reply: Option<&'static [u8]>,
+    ) -> (u16, Arc<Mutex<Seen>>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let seen = Arc::new(Mutex::new(Seen::default()));
@@ -1662,7 +1743,8 @@ mod encrypted_send_tests {
                                 .unwrap()
                                 .delivered
                                 .push(std::mem::take(&mut rcpts));
-                            b"250 queued\r\n"
+                            let Some(reply) = data_reply else { return };
+                            reply
                         } else if upper == "RSET" {
                             in_mail = false;
                             b"250 ok\r\n"
@@ -1743,6 +1825,21 @@ mod encrypted_send_tests {
             &send_keys(bcc),
         )
         .await
+    }
+
+    #[tokio::test]
+    async fn lost_smtp_result_after_data_is_unconfirmed() {
+        let (port, seen) = fake_smtp_with_data_reply("", None).await;
+        let err = send(port, "to@example.org", &[]).await.err().unwrap();
+        assert!(err.is::<super::UnconfirmedDelivery>(), "{err:#}");
+        assert_eq!(seen.lock().unwrap().delivered.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn temporary_smtp_rejection_after_data_is_retryable() {
+        let (port, _) = fake_smtp_with_data_reply("", Some(b"451 temporary failure\r\n")).await;
+        let err = send(port, "to@example.org", &[]).await.err().unwrap();
+        assert!(err.is::<super::RetryableConnection>(), "{err:#}");
     }
 
     #[tokio::test]

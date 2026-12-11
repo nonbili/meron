@@ -1,6 +1,84 @@
 use super::*;
 
 #[test]
+fn mobile_protocol_scheduled_mail_runs_only_when_due_and_sends_once() {
+    let data_dir = unique_data_dir("scheduled-send");
+    let account = "sender@example.com";
+    seed_mobile_account(&data_dir, account);
+    let (port, seen) =
+        crate::ffi::engine_block_on(async { Ok(smtp::encrypted_send_tests::fake_smtp("").await) })
+            .unwrap();
+    {
+        let conn = store::open_at(data_dir.join("meron.db")).unwrap();
+        let mut creds = store::load_account(&conn, account).unwrap().unwrap();
+        creds.smtp_host = "127.0.0.1".into();
+        creds.smtp_port = port;
+        creds.smtp_tls = false;
+        creds.host = "127.0.0.1".into();
+        creds.port = 0;
+        creds.proxy = crate::proxy::ProxyChoice::Direct;
+        store::save_account_config(&conn, account, &creds).unwrap();
+    }
+    let invoke = |method: &str, params: Value| {
+        let result = invoke_mobile_protocol_json(
+            &json!({ "id": 1, "method": method, "params": params }).to_string(),
+            data_dir.to_str(),
+        );
+        assert!(result.get("error").is_none(), "{method}: {result}");
+        result["result"].clone()
+    };
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    invoke(
+        "scheduled.create",
+        json!({
+            "id": "example-queue-item",
+            "account_id": account,
+            "to": "recipient@example.com",
+            "subject": "Scheduled message",
+            "body": "A message for the test mailbox",
+            "send_at": now + 3600,
+        }),
+    );
+    let run = || invoke("scheduled.run", json!({ "accounts": [account] }));
+    assert_eq!(run()["next_at"], now + 3600);
+    assert!(seen.lock().unwrap().delivered.is_empty());
+    let id = json!({ "id": "example-queue-item" });
+    assert_eq!(
+        invoke("scheduled.read", id.clone())["body"],
+        "A message for the test mailbox"
+    );
+    invoke("scheduled.sendNow", id);
+    assert_eq!(
+        invoke("scheduled.next", json!({}))["due_accounts"],
+        json!([account])
+    );
+    assert!(invoke("scheduled.run", json!({ "accounts": [] }))["next_at"].is_number());
+    let first = run();
+    assert!(first["next_at"].is_null());
+    assert_eq!(first["sent"][0]["to"], "recipient@example.com");
+    assert_eq!(first["sent"][0]["subject"], "Scheduled message");
+    let second = run();
+    assert!(second["next_at"].is_null());
+    assert_eq!(second["sent"], json!([]));
+    // No IMAP server here, so the copy can't reach Sent: the message stays,
+    // flagged, rather than leaving no trace of having gone out.
+    let items = invoke("scheduled.list", json!({}))["items"].clone();
+    assert_eq!(items.as_array().unwrap().len(), 1);
+    assert_eq!(items[0]["status"], "unsaved");
+    assert_eq!(invoke("scheduled.next", json!({}))["needs_attention"], true);
+    invoke("scheduled.dismiss", json!({ "id": "example-queue-item" }));
+    assert_eq!(invoke("scheduled.list", json!({}))["items"], json!([]));
+    assert_eq!(
+        seen.lock().unwrap().delivered.as_slice(),
+        &[[String::from("recipient@example.com")]]
+    );
+    std::fs::remove_dir_all(data_dir).unwrap();
+}
+
+#[test]
 fn mobile_protocol_send_requires_usable_account_secret() {
     let data_dir = unique_data_dir("send-needs-secret");
     seed_mobile_account(&data_dir, "me@example.com");

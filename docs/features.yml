@@ -171,6 +171,9 @@ sections:
       - id: compose.send
         title: Write and send
         commands: [mail.send]
+      - id: compose.scheduled
+        title: Schedule mail to send (Android, desktop and web)
+        commands: [scheduled.create, scheduled.list, scheduled.reschedule, scheduled.sendNow, scheduled.cancel, scheduled.read, scheduled.dismiss]
       - id: compose.drafts
         title: Drafts
         commands: [mail.saveDraft, mail.discardDraft]
@@ -496,6 +499,8 @@ infrastructure:
   - pgp.offer.dismiss
   - reminders.claim
   - reminders.skipPast
+  - scheduled.next
+  - scheduled.run
   - source.close
   - source.get
   - source.save

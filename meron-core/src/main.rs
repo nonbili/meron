@@ -254,8 +254,15 @@ async fn main() {
         out.clone(),
     ));
 
+    if let Err(err) = scheduled::recover_interrupted(&engine) {
+        eprintln!("scheduled mail recovery: {err:#}");
+    }
     emit(&out, "ready", ready_event()).await;
     sidecar::dispatch::sync::start(&engine, &out);
+    tokio::spawn(sidecar::dispatch::scheduled::run(
+        engine.clone(),
+        out.clone(),
+    ));
 
     loop {
         let line = match early.pop_front() {

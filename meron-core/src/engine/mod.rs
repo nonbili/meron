@@ -14,11 +14,13 @@ mod append;
 mod background_sync;
 mod flag_writes;
 mod folders;
+mod outgoing;
 mod prefetch;
 #[cfg(test)]
 pub(crate) use prefetch::transfer_clock_tests::slow_fetch_engine;
 mod read;
 mod rules;
+pub mod scheduled;
 mod search;
 mod sync;
 mod transfers;
@@ -26,6 +28,7 @@ mod transfers;
 pub use append::*;
 pub use background_sync::{BackgroundSyncCancelled, BackgroundSyncTimedOut, retry_background_sync};
 pub use folders::*;
+pub use outgoing::{SentMessage, discard_draft, save_draft, send_message};
 pub use prefetch::*;
 pub use read::*;
 pub use rules::*;
@@ -98,6 +101,7 @@ pub fn default_oauth_client(provider: &str) -> crate::oauth::Client {
 pub struct Engine {
     pub accounts: Arc<Mutex<HashMap<String, imap::Creds>>>,
     pub db: Arc<std::sync::Mutex<rusqlite::Connection>>,
+    scheduled_draft_cleanup: Mutex<()>,
     /// Accounts with a live IDLE task, to avoid spawning duplicates.
     /// Keyed by `account\nfolder` because IMAP IDLE watches one selected mailbox
     /// per connection.
@@ -508,6 +512,7 @@ impl Engine {
         Self {
             accounts: Arc::new(Mutex::new(accounts)),
             db: Arc::new(std::sync::Mutex::new(conn)),
+            scheduled_draft_cleanup: Mutex::new(()),
             watched: std::sync::Mutex::new(HashSet::new()),
             syncing: std::sync::Mutex::new(HashSet::new()),
             gap_attempts: std::sync::Mutex::new(HashMap::new()),
