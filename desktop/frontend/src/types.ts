@@ -3,6 +3,7 @@
 
 import type { MessageCrypto, Trust } from './lib/crypto'
 import type { SignatureMark } from './lib/signature'
+import type { MessageReply } from './generated/protocol'
 
 export type AuthType = 'password' | 'gmail_oauth' | 'outlook_oauth' | 'rss' | 'local'
 
@@ -198,20 +199,6 @@ export type ComposerAttachment = {
   inlineId?: string
 }
 
-/** Both reply forms of one message, as address-list strings: `to`/`cc` for a
- * plain reply, `all_to`/`all_cc` for reply-all, and whether reply-all reaches
- * anyone the plain reply does not — false hides the reply-all actions.
- * `accepts_replies` is false when the reply would go only to a no-reply or
- * bounce address; quick replies then answer an earlier message. */
-export type ReplyRecipients = {
-  to: string
-  cc: string
-  all_to: string
-  all_cc: string
-  all_adds_recipients: boolean
-  accepts_replies?: boolean
-}
-
 /** A link in a plain body: `start..end` (UTF-16) in the body, drawn as `label`
  *  when it has one (a Markdown link), else as the URL. */
 export type BodyLink = {
@@ -295,7 +282,7 @@ export type Message = {
    * meron-core/src/reply.rs) so desktop, mobile and the MCP tools all address a
    * reply the same way. Absent on thread cards, which carry no recipient
    * headers, and on RSS items. */
-  reply?: ReplyRecipients
+  reply?: MessageReply
   /** The item's original page; present on RSS items only (empty when the
    * feed gave none). */
   link?: string

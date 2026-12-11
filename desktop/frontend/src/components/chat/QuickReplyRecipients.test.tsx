@@ -31,6 +31,7 @@ const thread = (allCc: string, adds = true): Message => ({
     all_to: 'Them <them@example.com>',
     all_cc: allCc,
     all_adds_recipients: adds,
+    accepts_replies: true,
   },
 })
 

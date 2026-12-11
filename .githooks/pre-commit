@@ -45,10 +45,17 @@ format_staged() {
 
 format_staged Go gofmt '*.go'
 format_staged Rust rustfmt 'meron-core/*.rs' 'gnome/*.rs'
+# Generated protocol types are left as their generator wrote them: CI compares
+# them byte for byte with a fresh run (scripts/protocol/generate.ts --check).
+generated_protocol=(
+    ':(exclude)desktop/frontend/src/generated/protocol.ts'
+    ':(exclude)mobile/shared/src/commonMain/kotlin/jp/nonbili/meron/shared/protocol/Protocol.kt'
+)
 format_staged Frontend bun \
     'desktop/frontend/src/*.ts' 'desktop/frontend/src/*.tsx' \
-    'desktop/frontend/src/*.css' 'desktop/frontend/src/*.json'
-format_staged Kotlin ktlint 'mobile/*.kt' 'mobile/*.kts'
+    'desktop/frontend/src/*.css' 'desktop/frontend/src/*.json' \
+    "${generated_protocol[@]}"
+format_staged Kotlin ktlint 'mobile/*.kt' 'mobile/*.kts' "${generated_protocol[@]}"
 format_staged Swift swiftformat 'mobile/ios/*.swift'
 
 # Keep the feature table in step with the code being committed: regenerate it

@@ -1,5 +1,8 @@
 package jp.nonbili.meron.shared
 
+import jp.nonbili.meron.shared.protocol.MessageReply
+import jp.nonbili.meron.shared.protocol.decodeProtocol
+
 // The core reports failures as a {"error":{"message":...}} JSON payload rather
 // than throwing, so a raw invoke "succeeds" even when the action failed.
 
@@ -642,16 +645,7 @@ fun parseThreadReadPage(responseJson: String): ThreadReadPage {
                 bodyLoading = item.findJsonBooleanProperty("body_loading") ?: false,
                 link = recipients("link"),
                 reply =
-                    replyObject?.takeIf { it.startsWith("{") }?.let { reply ->
-                        MessageReply(
-                            to = reply.findJsonStringProperty("to").orEmpty(),
-                            cc = reply.findJsonStringProperty("cc").orEmpty(),
-                            allTo = reply.findJsonStringProperty("all_to").orEmpty(),
-                            allCc = reply.findJsonStringProperty("all_cc").orEmpty(),
-                            allAddsRecipients = reply.findJsonBooleanProperty("all_adds_recipients") ?: false,
-                            acceptsReplies = reply.findJsonBooleanProperty("accepts_replies") ?: true,
-                        )
-                    },
+                    replyObject?.takeIf { it.startsWith("{") }?.let { decodeProtocol<MessageReply>(it) },
                 invite = entries.firstOrNull { it.first == "invite" }?.second?.let(::parseMessageInvite),
                 attachments =
                     item

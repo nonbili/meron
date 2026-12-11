@@ -38,6 +38,7 @@ describe('reply-all recipients', () => {
     all_to: 'Them <them@example.com>',
     all_cc: 'Alice <alice@example.com>, bob@example.com',
     all_adds_recipients: true,
+    accepts_replies: true,
     ...overrides,
   })
 
@@ -156,6 +157,7 @@ describe('quick reply recipient line', () => {
         all_to: 'Them <them@example.com>',
         all_cc: 'alice@example.com, bob@example.com',
         all_adds_recipients: true,
+        accepts_replies: true,
       },
     })
     mail$.threads.set([thread])
@@ -181,6 +183,7 @@ describe('adding people to the quick reply', () => {
     all_to: 'Them <them@example.com>',
     all_cc: 'Alice <alice@example.com>, Bob <bob@example.com>',
     all_adds_recipients: true,
+    accepts_replies: true,
   }
   const setUpThread = (overrides: Partial<Message> = {}) => {
     const thread = message({

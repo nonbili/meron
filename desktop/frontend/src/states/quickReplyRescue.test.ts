@@ -93,7 +93,14 @@ describe('quick reply draft sharing', () => {
       outgoing: true,
       date: 1000,
       // Our own message: the core answers a follow-up to its recipients.
-      reply: { to: 'them@example.com', cc: '', all_to: 'them@example.com', all_cc: '', all_adds_recipients: false },
+      reply: {
+        to: 'them@example.com',
+        cc: '',
+        all_to: 'them@example.com',
+        all_cc: '',
+        all_adds_recipients: false,
+        accepts_replies: true,
+      },
     })
     const loaded = message({
       ...headerOnly,

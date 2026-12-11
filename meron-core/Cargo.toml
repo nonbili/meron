@@ -13,6 +13,16 @@ name = "meron_core"
 path = "src/lib.rs"
 crate-type = ["rlib", "staticlib", "cdylib"]
 
+[features]
+# Derives JSON Schemas for the protocol types, for the TypeScript and Kotlin
+# types generated from them (scripts/protocol/generate.ts). Shipped builds
+# leave it off.
+schema = ["dep:schemars"]
+
+[[example]]
+name = "protocol_schema"
+required-features = ["schema"]
+
 [dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "io-std", "sync", "time"] }
 serde = { version = "1", features = ["derive"] }
@@ -65,6 +75,7 @@ smallvec = "1"
 zeroize = "1"
 regex = "1"
 unicode-normalization = "0.1"
+schemars = { version = "1", optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 oo7 = { version = "0.6.0", default-features = false, features = ["tokio", "native_crypto"] }

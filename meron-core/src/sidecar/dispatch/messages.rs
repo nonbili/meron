@@ -390,7 +390,7 @@ pub(crate) async fn dispatch(
                 );
             // The same reply rule the thread read ships with every message, so a
             // single-message read seeds a reply identically.
-            let reply = meron_core::reply::reply_json(
+            let reply = meron_core::reply::message_reply(
                 &meron_core::reply::ReplyTarget {
                     from_name: &message.from_name,
                     from_addr: &message.from_addr,

@@ -92,6 +92,23 @@ test('formats and stages paths containing spaces, quotes, and newlines', () => {
   expect(git('diff', '--', path)).toBe('')
 })
 
+test('leaves the generated protocol types as their generator wrote them', () => {
+  executable(join(bin, 'bun'), `#!/bin/sh\nshift\nfor file do printf '// formatted\\n' >> "$file"; done\n`)
+  const generated = [
+    'desktop/frontend/src/generated/protocol.ts',
+    'mobile/shared/src/commonMain/kotlin/jp/nonbili/meron/shared/protocol/Protocol.kt',
+  ]
+  const handWritten = [
+    'desktop/frontend/src/types.ts',
+    'mobile/shared/src/commonMain/kotlin/jp/nonbili/meron/shared/protocol/ProtocolJson.kt',
+  ]
+  for (const path of [...generated, ...handWritten]) write(path, '// original\n')
+  git('add', '.')
+  expect(checkHook().exitCode).toBe(0)
+  for (const path of generated) expect(git('show', `:${path}`)).toBe('// original\n')
+  for (const path of handWritten) expect(git('show', `:${path}`)).toBe('// original\n// formatted\n')
+})
+
 test('preserves both versions of a partially staged file', () => {
   const path = 'desktop/main.go'
   write(path, 'package main\n')

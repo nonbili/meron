@@ -947,7 +947,7 @@ pub fn thread_message_json(
     // Who a reply addresses and who it copies is settled here, from the same
     // headers, so every frontend and the MCP tools agree on it (see
     // [`crate::reply`]).
-    let reply = reply::reply_json(
+    let reply = reply::message_reply(
         &ReplyTarget {
             from_name: cached
                 .map(|message| message.from_name.as_str())

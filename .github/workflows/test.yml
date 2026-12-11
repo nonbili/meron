@@ -127,6 +127,11 @@ jobs:
       - run: cargo test --manifest-path meron-core/Cargo.toml
       # Report existing core warnings while keeping Clippy errors blocking.
       - run: cargo clippy --locked --manifest-path meron-core/Cargo.toml --all-targets
+      - uses: oven-sh/setup-bun@v2
+      - name: Test the protocol type generator
+        run: bun run test:protocol
+      - name: Check that the generated protocol types match meron-core
+        run: bun run protocol:check
 
   gnome:
     name: 'unit: gnome'

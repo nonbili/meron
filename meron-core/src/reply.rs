@@ -8,7 +8,7 @@
 
 use std::collections::HashSet;
 
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
 
 /// The recipients of one reply, as address-list strings with display names
 /// intact — exactly what a composer's To and Cc fields hold.
@@ -166,18 +166,51 @@ pub fn reply_all_adds_recipients(target: &ReplyTarget, own: &OwnAddrs) -> bool {
 /// Both reply forms of one message, as the frontends receive them: `to`/`cc`
 /// for a plain reply, `all_to`/`all_cc` for reply-all, whether reply-all is
 /// worth offering at all, and whether the message takes replies at all (see
-/// [`accepts_replies`]).
-pub fn reply_json(target: &ReplyTarget, own: &OwnAddrs) -> Value {
+/// [`accepts_replies`]). Its TypeScript and Kotlin twins are generated from
+/// this struct (scripts/protocol/generate.ts).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(default)]
+pub struct MessageReply {
+    pub to: String,
+    pub cc: String,
+    pub all_to: String,
+    pub all_cc: String,
+    /// Whether reply-all reaches anyone the plain reply does not; false hides
+    /// the reply-all actions.
+    pub all_adds_recipients: bool,
+    /// False when the reply would go only to a no-reply or bounce address;
+    /// quick replies then answer an earlier message.
+    pub accepts_replies: bool,
+}
+
+impl Default for MessageReply {
+    /// What a frontend assumes of a reply the core sent no word on: nobody to
+    /// address yet, but nothing that refuses replies either.
+    fn default() -> Self {
+        MessageReply {
+            to: String::new(),
+            cc: String::new(),
+            all_to: String::new(),
+            all_cc: String::new(),
+            all_adds_recipients: false,
+            accepts_replies: true,
+        }
+    }
+}
+
+/// Both reply forms of one message, decided from its headers.
+pub fn message_reply(target: &ReplyTarget, own: &OwnAddrs) -> MessageReply {
     let reply = reply_recipients(target, own, false);
     let all = reply_recipients(target, own, true);
-    json!({
-        "to": reply.to,
-        "cc": reply.cc,
-        "all_to": all.to,
-        "all_cc": all.cc,
-        "all_adds_recipients": adds_recipients(&reply, &all),
-        "accepts_replies": accepts_replies(&reply),
-    })
+    MessageReply {
+        all_adds_recipients: adds_recipients(&reply, &all),
+        accepts_replies: accepts_replies(&reply),
+        to: reply.to,
+        cc: reply.cc,
+        all_to: all.to,
+        all_cc: all.cc,
+    }
 }
 
 /// Whether a plain reply reaches anyone who reads it. False when every address
@@ -775,12 +808,12 @@ mod tests {
             in_sent: false,
             delivered: None,
         };
-        assert_eq!(reply_json(&target, &own(&ours()))["accepts_replies"], true);
+        assert!(message_reply(&target, &own(&ours())).accepts_replies);
     }
 
     #[test]
     fn the_bridge_field_carries_both_reply_forms() {
-        let value = reply_json(&incoming(), &own(&ours()));
+        let value = serde_json::to_value(message_reply(&incoming(), &own(&ours()))).unwrap();
         assert_eq!(value["to"], "Them <them@example.com>");
         assert_eq!(value["cc"], "bob@example.com");
         assert_eq!(value["all_to"], "Them <them@example.com>");

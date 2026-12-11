@@ -1,0 +1,22 @@
+//! Prints the JSON Schemas of the protocol types the frontends share, keyed by
+//! type name, for scripts/protocol/generate.ts to turn into TypeScript and
+//! Kotlin. Run through that script:
+//! `cargo run --features schema --example protocol_schema`.
+
+use schemars::generate::SchemaSettings;
+
+fn main() {
+    // The core always writes every field it serializes, so describe what it
+    // sends rather than what it would accept back.
+    let mut generator = SchemaSettings::draft2020_12()
+        .for_serialize()
+        .into_generator();
+    // Every type the frontends read. A type one of these refers to joins it on
+    // its own, as a definition of its own.
+    generator.subschema_for::<meron_core::reply::MessageReply>();
+    let schemas = generator.definitions();
+    println!(
+        "{}",
+        serde_json::to_string_pretty(schemas).expect("schemas serialize")
+    );
+}
