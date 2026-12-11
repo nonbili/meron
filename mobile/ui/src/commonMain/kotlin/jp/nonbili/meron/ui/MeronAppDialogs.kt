@@ -201,6 +201,13 @@ internal fun MeronAppDialogs(
             )
         }
 
+        FolderNameDialogs(state)
+    }
+}
+
+@Composable
+private fun FolderNameDialogs(state: MeronMobileState) {
+    with(state) {
         pendingNewFolder?.let { target ->
             FolderNameDialog(
                 title = tr("folders.newFolderOrLabel"),

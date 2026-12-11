@@ -105,7 +105,7 @@ func mcpValidateSignatureHTML(key string, value any) error {
 	}
 	for _, html := range mcpSignatureHTMLs(value) {
 		if mcpSignaturePolicy.Sanitize(html) != html {
-			return errors.New("Signature HTML would be changed by Meron's MCP allowlist; nothing was saved. Inline styles, embedded data: images, active content, unsupported attributes and unsafe URLs are not supported. Submit simplified HTML with HTTPS image URLs, or recreate the signature in Meron's editor. HTML must also use normalized markup (double-quoted attributes and escaped entities)")
+			return errors.New("signature HTML would be changed by Meron's MCP allowlist; nothing was saved. Inline styles, embedded data: images, active content, unsupported attributes and unsafe URLs are not supported. Submit simplified HTML with HTTPS image URLs, or recreate the signature in Meron's editor. HTML must also use normalized markup (double-quoted attributes and escaped entities)")
 		}
 	}
 	return nil
@@ -215,7 +215,7 @@ func mcpValidateSetting(specs map[string]mcpSettingSpec, key string, value any) 
 	if key == "signature" {
 		for _, html := range mcpSignatureHTMLs(value) {
 			if len(html) > 256*1024 {
-				return errors.New("Signature HTML must not exceed 256 KiB")
+				return errors.New("signature HTML must not exceed 256 KiB")
 			}
 		}
 	}
