@@ -265,6 +265,48 @@ describe('ConversationMessageList expand all', () => {
     expect(collapsed(view.container)).toEqual([])
   })
 
+  it('collapses unread messages that arrive with an older page', () => {
+    settings$.conversationLayout.set('traditional')
+    const messages = [
+      { ...message('read', 'Read'), date: 20 },
+      { ...message('unread', 'Unread'), date: 30, unread: true },
+      { ...message('newest', 'Newest'), date: 40 },
+    ]
+    const view = render(withScroll({}, list(messages)))
+    expect(collapsed(view.container)).toEqual(['read'])
+
+    // Scrolling up loads history: unread or not, it is older than what showed.
+    const older = [
+      { ...message('old-1', 'Old 1'), date: 5, unread: true },
+      { ...message('old-2', 'Old 2'), date: 10, unread: true },
+    ]
+    view.rerender(withScroll({}, list([...older, ...messages])))
+    expect(collapsed(view.container)).toEqual(['old-1', 'old-2', 'read'])
+
+    // New mail arriving unread still opens, not only the newest of it.
+    const replies = [
+      { ...message('reply-1', 'Reply 1'), date: 50, unread: true },
+      { ...message('reply-2', 'Reply 2'), date: 60, unread: true },
+    ]
+    view.rerender(withScroll({}, list([...older, ...messages, ...replies])))
+    expect(collapsed(view.container)).toEqual(['old-1', 'old-2', 'read'])
+  })
+
+  it('collapses an older page that shares the oldest shown message’s date', () => {
+    settings$.conversationLayout.set('traditional')
+    // A feed batch stamped the same second, split across pages.
+    const messages = [
+      { ...message('shown', 'Shown'), date: 10, unread: true },
+      { ...message('newest', 'Newest'), date: 10, unread: true },
+    ]
+    const view = render(withScroll({}, list(messages)))
+    expect(collapsed(view.container)).toEqual([])
+
+    const older = [{ ...message('older', 'Older'), date: 10, unread: true }]
+    view.rerender(withScroll({}, list([...older, ...messages])))
+    expect(collapsed(view.container)).toEqual(['older'])
+  })
+
   it('keeps them when the conversation pane mounts again', () => {
     settings$.conversationLayout.set('traditional')
     const messages = [message('first', 'First'), message('second', 'Second'), message('newest', 'Newest')]

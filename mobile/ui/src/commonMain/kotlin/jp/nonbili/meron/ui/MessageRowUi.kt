@@ -115,6 +115,7 @@ internal fun MessageRow(
                 remoteContent = remoteContent,
                 preferHtml = preferHtml,
                 searchQuery = searchQuery,
+                isRss = isRss,
                 onClick = onToggleExpanded,
             )
         } else {
@@ -191,6 +192,7 @@ private fun CollapsedMessageRow(
     remoteContent: MessageRemoteContent,
     preferHtml: Boolean,
     searchQuery: String,
+    isRss: Boolean,
     onClick: () -> Unit,
 ) {
     val translatedBody =
@@ -234,10 +236,13 @@ private fun CollapsedMessageRow(
             )
             MessageRowBadges(message = message, isDraft = isDraft, mutedColor = mutedColor)
         }
+        // Every item in a feed thread comes from the same feed, so the title is
+        // what tells the collapsed rows apart.
+        val title = message.subject.takeIf { isRss && it.isNotBlank() }
         Text(
-            preview,
+            title ?: preview,
             fontSize = 12.5.sp,
-            color = mutedColor,
+            color = if (title != null) textColor else mutedColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

@@ -161,10 +161,20 @@ export function ConversationMessageList({
   // marking clears the flag while the user reads, so a default derived from the
   // live one would collapse an open message out from under them — and reaching
   // the bottom, which marks the whole thread read, would collapse every one of
-  // them at once. Messages still showing from the previous thread don't count.
-  for (const message of messages) {
-    if (message.unread && message.thread_id === activeThreadId) expansion.unreadOnArrival.add(message.id)
-  }
+  // them at once. Messages still showing from the previous thread don't count,
+  // nor do older pages loaded by scrolling up (see `oldestShown`).
+  // Messages are oldest first, so the first of the thread's ever shown sets it.
+  // Placed by position, not date: a page can end inside a run of messages that
+  // share one timestamp.
+  const firstOwn = messages.find((message) => message.thread_id === activeThreadId)
+  if (firstOwn) expansion.oldestShown ??= { id: firstOwn.id, date: firstOwn.date }
+  const oldestShown = expansion.oldestShown
+  const oldestIndex = oldestShown ? messages.findIndex((message) => message.id === oldestShown.id) : -1
+  messages.forEach((message, index) => {
+    if (!message.unread || message.thread_id !== activeThreadId || !oldestShown) return
+    const olderPage = oldestIndex >= 0 ? index < oldestIndex : message.date < oldestShown.date
+    if (!olderPage) expansion.unreadOnArrival.add(message.id)
+  })
 
   // Mail-client default: the newest message is open, along with anything unread
   // or matched by the in-thread search; everything older collapses to a summary

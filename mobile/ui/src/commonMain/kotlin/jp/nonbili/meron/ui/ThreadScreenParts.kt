@@ -190,6 +190,12 @@ internal class ThreadScreenUi {
     // every one of them at once.
     private val unreadOnArrival = mutableSetOf<String>()
 
+    // The oldest message when the thread first showed. Unread messages before
+    // it came with a page loaded by scrolling up: history the reader is
+    // skimming, so they arrive collapsed like the rest of it. Its date stands
+    // in should the message itself leave the thread.
+    private var oldestShown: MessageBody? = null
+
     // Messages that have been the newest while the thread was showing. A reply
     // arriving must not collapse the one it displaced, which the reader may be
     // in the middle of. Emptied by an expand-all or collapse-all, which starts
@@ -198,7 +204,15 @@ internal class ThreadScreenUi {
 
     /** Notes which of [messages] arrived unread, and which is the newest. */
     fun noteMessages(messages: List<MessageBody>) {
-        messages.forEach { if (it.unread) unreadOnArrival += it.id }
+        // Oldest first: the first messages ever shown set it. Placed by
+        // position, not date: a page can end inside a run of messages that
+        // share one timestamp.
+        val oldest = oldestShown ?: messages.firstOrNull()?.also { oldestShown = it } ?: return
+        val oldestIndex = messages.indexOfFirst { it.id == oldest.id }
+        messages.forEachIndexed { index, message ->
+            val olderPage = if (oldestIndex >= 0) index < oldestIndex else message.dateEpochSeconds < oldest.dateEpochSeconds
+            if (message.unread && !olderPage) unreadOnArrival += message.id
+        }
         val lastMessageId = messages.lastOrNull()?.id.orEmpty()
         if (lastMessageId.isNotEmpty()) wasNewest += lastMessageId
     }

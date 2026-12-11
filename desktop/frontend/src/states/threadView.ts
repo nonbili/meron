@@ -26,6 +26,11 @@ export interface ThreadView {
    *  marking clears the live flag while the reader reads, so a default derived
    *  from it would collapse open messages out from under them. */
   unreadOnArrival: Set<string>
+  /** The oldest message when the thread first showed. Unread messages before
+   *  it came with a page loaded by scrolling up: history the reader is
+   *  skimming, so they arrive collapsed like the rest of it. Its date stands in
+   *  should the message itself leave the thread. */
+  oldestShown: OldestShown | null
   /** Messages that have been the newest one while the thread was showing, and
    *  so open by default. A reply arriving must not collapse the message it
    *  displaced, which the reader may be in the middle of. Emptied by an
@@ -39,10 +44,13 @@ export interface ThreadView {
   restoreScroll: boolean
 }
 
+export type OldestShown = { id: string; date: number }
+
 export interface ThreadViewSnapshot {
   overrides: Record<string, boolean>
   expandAll: { expanded: boolean } | null
   unreadOnArrival: string[]
+  oldestShown?: OldestShown | null
   wasNewest: string[]
   scroll: SavedScrollAnchor | null
   /** Messages whose blocked remote content the reader revealed. */
@@ -106,6 +114,7 @@ function emptyView(): ThreadView {
     overrides: {},
     expandAll: null,
     unreadOnArrival: new Set(),
+    oldestShown: null,
     wasNewest: new Set(),
     scroll: null,
     restoreScroll: false,
@@ -131,6 +140,7 @@ export function snapshotThreadView(threadId: string, messageIds: readonly string
     overrides: { ...view.overrides },
     expandAll: view.expandAll ? { ...view.expandAll } : null,
     unreadOnArrival: [...view.unreadOnArrival],
+    oldestShown: view.oldestShown ? { ...view.oldestShown } : null,
     wasNewest: [...view.wasNewest],
     scroll: view.scroll ? { ...view.scroll } : null,
     revealedRemote: messageIds.filter((id) => revealed[id]),
@@ -143,6 +153,7 @@ export function restoreThreadView(threadId: string, snapshot: ThreadViewSnapshot
   view.overrides = { ...snapshot.overrides }
   view.expandAll = snapshot.expandAll ? { ...snapshot.expandAll } : null
   view.unreadOnArrival = new Set(snapshot.unreadOnArrival)
+  view.oldestShown = snapshot.oldestShown ? { ...snapshot.oldestShown } : null
   view.wasNewest = new Set(snapshot.wasNewest)
   view.scroll = snapshot.scroll ? { ...snapshot.scroll } : null
   view.restoreScroll = !!snapshot.scroll
