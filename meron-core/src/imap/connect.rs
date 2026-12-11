@@ -442,8 +442,8 @@ pub(super) fn interleave_address_families(
 pub(crate) async fn connect_tcp(host: &str, port: u16) -> Result<TcpStream> {
     tokio::time::timeout(TCP_CONNECT_TIMEOUT, connect_tcp_inner(host, port))
         .await
-        .map_err(|_| {
-            anyhow!(
+        .with_context(|| {
+            format!(
                 "TCP connect timed out after {}s",
                 TCP_CONNECT_TIMEOUT.as_secs()
             )
@@ -512,14 +512,14 @@ pub(super) async fn connect_tcp_inner(host: &str, port: u16) -> Result<TcpStream
                 return Ok(tcp);
             }
             Ok(Err(err)) => last_err = anyhow::Error::new(err).context(format!("connect {addr}")),
-            Err(_) => {
+            Err(err) => {
                 crate::mlog!(
                     crate::log::Level::Warn,
                     "net",
                     "connect to {addr} timed out after {}ms",
                     elapsed.as_millis()
                 );
-                last_err = anyhow!("connect {addr}: timed out");
+                last_err = anyhow::Error::new(err).context(format!("connect {addr}: timed out"));
             }
         }
         if let Some(addr) = pending.next() {
@@ -586,8 +586,7 @@ pub async fn upgrade_to_tls(
     let handshake_started = std::time::Instant::now();
     let result = tokio::time::timeout(TLS_HANDSHAKE_TIMEOUT, connector.connect(server_name, tcp))
         .await
-        .map_err(|_| anyhow::anyhow!("timed out"))
-        .context("tls handshake")?;
+        .context("tls handshake timed out")?;
     let handshake_ms = handshake_started.elapsed().as_millis();
     if handshake_ms > 1_000 {
         crate::mlog!(
@@ -600,6 +599,31 @@ pub async fn upgrade_to_tls(
     // to show the certificate and pin it rather than dead-ending on a rustls
     // error. See [`crate::tls::UntrustedCertificate`].
     result.map_err(crate::tls::UntrustedCertificate::from_io)
+}
+
+/// Transport I/O that may clear when the connection is retried.
+pub fn retryable_connection_io(error: &std::io::Error) -> bool {
+    use std::io::ErrorKind::*;
+    matches!(
+        error.kind(),
+        TimedOut
+            | ConnectionRefused
+            | ConnectionReset
+            | ConnectionAborted
+            | NotConnected
+            | BrokenPipe
+            | UnexpectedEof
+            | Interrupted
+            | WouldBlock
+            | HostUnreachable
+            | NetworkUnreachable
+            | NetworkDown
+            | AddrNotAvailable
+            | Other
+    ) || error.raw_os_error().is_some_and(|_| {
+        // DNS lookup failures can carry platform-specific error codes.
+        !matches!(error.kind(), InvalidInput | InvalidData | PermissionDenied)
+    })
 }
 
 pub struct XOAuth2Simple {
@@ -834,6 +858,17 @@ impl std::fmt::Display for OAuthGrantRejected {
 
 impl std::error::Error for OAuthGrantRejected {}
 
+#[derive(Debug)]
+pub struct OAuthRefreshUnavailable(String);
+
+impl std::fmt::Display for OAuthRefreshUnavailable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for OAuthRefreshUnavailable {}
+
 /// Whether a failed [`refresh_oauth_token`] means the grant itself is dead
 /// rather than the request having failed in transit or on the server's side.
 pub fn oauth_grant_rejected(err: &anyhow::Error) -> bool {
@@ -853,7 +888,16 @@ pub(super) fn oauth_refresh_error(status: &str, body: &str) -> anyhow::Error {
             body: body.to_string(),
         });
     }
-    anyhow!("oauth refresh failed ({status}): {body}")
+    let message = format!("oauth refresh failed ({status}): {body}");
+    if status
+        .split_whitespace()
+        .next()
+        .and_then(|code| code.parse::<u16>().ok())
+        .is_some_and(|code| code == 429 || (500..600).contains(&code))
+    {
+        return anyhow::Error::new(OAuthRefreshUnavailable(message));
+    }
+    anyhow!(message)
 }
 
 /// Exchange a refresh token for a fresh access token via an OAuth token

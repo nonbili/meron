@@ -75,6 +75,7 @@ pub(crate) fn send_mobile_message(data_dir: &str, params: &Value) -> Result<Valu
     };
     let ring = crate::openpgp::keyring::current();
     let mut undelivered = Vec::new();
+    let mut unconfirmed = Vec::new();
     let raw = if encrypt {
         let keys = crate::openpgp::outgoing::resolve(
             &ring,
@@ -116,6 +117,7 @@ pub(crate) fn send_mobile_message(data_dir: &str, params: &Value) -> Result<Valu
         // Delivery already succeeded: a bookkeeping error must not invite a resend.
         let _ = crate::openpgp::store::record_used(&engine.db.lock().unwrap(), &used);
         undelivered = sent.undelivered;
+        unconfirmed = sent.unconfirmed;
         sent.raw
     } else {
         let extra = crate::openpgp::outgoing::autocrypt_for(&ring, &account_id, &from_addr)
@@ -144,17 +146,22 @@ pub(crate) fn send_mobile_message(data_dir: &str, params: &Value) -> Result<Valu
         ))?
     };
     let sent_bytes = raw.len();
-    finish_mobile_sent(&engine, &account_id, &raw);
-    Ok(json!({ "ok": true, "sent_bytes": sent_bytes, "undelivered": undelivered }))
+    let _ = finish_mobile_sent(&engine, &account_id, &raw);
+    Ok(json!({
+        "ok": true,
+        "sent_bytes": sent_bytes,
+        "undelivered": undelivered,
+        "unconfirmed": unconfirmed,
+    }))
 }
 
 /// File the Sent copy of a message that just went out, shared by every
-/// mobile send path.
-fn finish_mobile_sent(
+/// mobile send path. Says whether the copy reached Sent.
+pub(crate) fn finish_mobile_sent(
     engine: &std::sync::Arc<crate::engine::Engine>,
     account_id: &str,
     raw: &[u8],
-) {
+) -> Result<(), String> {
     match crate::ffi::engine_block_on(crate::engine::append_to_sent(engine, account_id, raw)) {
         // Announced either way. The reload the send itself runs covers the
         // mailbox and the open thread, but not the Kanban board's columns, so a
@@ -170,6 +177,7 @@ fn finish_mobile_sent(
                     crate::engine::sent_copy_cached_detail(account_id),
                 );
             }
+            Ok(())
         }
         Err(err) => {
             crate::mlog!(
@@ -177,6 +185,7 @@ fn finish_mobile_sent(
                 "mail.send",
                 "APPEND to Sent failed for {account_id}: {err}"
             );
+            Err(format!("{err:#}"))
         }
     }
 }
@@ -196,7 +205,7 @@ pub(crate) fn respond_mobile_invite(data_dir: &str, params: &Value) -> Result<Va
         response,
         &std::path::PathBuf::from(data_dir).join("attachments"),
     ))?;
-    finish_mobile_sent(&engine, &responded.account, &responded.raw);
+    let _ = finish_mobile_sent(&engine, &responded.account, &responded.raw);
     crate::ffi::emit_event("calendar.changed", json!({ "method": "invite.respond" }));
     Ok(json!({
         "ok": true,

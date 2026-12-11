@@ -292,8 +292,22 @@ data class SendMailParams(
     /** OpenPGP-sign a message that isn't encrypted; null leaves it to the account's default. */
     val sign: Boolean? = null,
 ) {
-    fun toJson(): String =
+    fun toJson(): String = composeJson()
+
+    fun scheduledJson(
+        sendAt: Long,
+        sourceDraftId: String,
+    ): String = composeJson(messageId, sendAt, sourceDraftId)
+
+    private fun composeJson(
+        queueId: String? = null,
+        sendAt: Long? = null,
+        sourceDraftId: String? = null,
+    ): String =
         jsonObject(
+            "id" to queueId?.jsonString(),
+            "send_at" to sendAt?.toString(),
+            "source_draft_id" to sourceDraftId?.jsonString(),
             "account_id" to accountId.jsonString(),
             "encrypt" to encrypt?.toString(),
             "plain" to encrypt?.not()?.toString(),

@@ -1,0 +1,607 @@
+package jp.nonbili.meron.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.ImageBitmap
+import jp.nonbili.meron.shared.AccountSummary
+import jp.nonbili.meron.shared.DraftAttachment
+import jp.nonbili.meron.shared.FolderSummary
+import jp.nonbili.meron.shared.MessageAttachment
+import jp.nonbili.meron.shared.MessageBody
+import jp.nonbili.meron.shared.MobileMailCommandClient
+import jp.nonbili.meron.shared.RemoteContentPolicy
+import jp.nonbili.meron.shared.ReplyRecipients
+import jp.nonbili.meron.shared.RssFeedSettings
+import jp.nonbili.meron.shared.SendIdentity
+import jp.nonbili.meron.shared.ThreadGalleryImage
+import jp.nonbili.meron.shared.ThreadMediaItem
+import jp.nonbili.meron.shared.ThreadSummary
+import jp.nonbili.meron.shared.accountSummaryIsRss
+import jp.nonbili.meron.shared.attachmentMediaRef
+import jp.nonbili.meron.shared.buildThreadGalleryImages
+import jp.nonbili.meron.shared.buildThreadMediaItems
+import jp.nonbili.meron.shared.folderIsDrafts
+import jp.nonbili.meron.shared.normalizeSenderAddr
+import jp.nonbili.meron.shared.threadIdIsAllFeeds
+import jp.nonbili.meron.shared.threadIdIsRss
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+// What the conversation screen is given, gathered by what it is for: its
+// parameters once ran to ninety, and the function past what the Kotlin
+// compiler could analyse in memory.
+
+/**
+ * What a message in the conversation can do, the same for its row, bubble,
+ * pinned header and reader. The last three are ThreadScreen's own, which it
+ * fills in: they depend on what the reader revealed and the gallery holds.
+ */
+internal data class ThreadMessageActions(
+    val onForward: (MessageBody) -> Unit,
+    val onReplyToMessage: (MessageBody) -> Unit,
+    val onReplyAllToMessage: (MessageBody) -> Unit,
+    val canReplyAllToMessage: (MessageBody) -> Boolean,
+    val onEditAsNew: (MessageBody) -> Unit,
+    val onOpenDraft: (MessageBody) -> Unit,
+    val onToggleRead: (MessageBody) -> Unit,
+    val onToggleStarred: (MessageBody) -> Unit,
+    val onDelete: (MessageBody) -> Unit,
+    val onOpenAttachment: (MessageAttachment) -> Unit,
+    val onSaveAttachment: (MessageAttachment) -> Unit,
+    val onShareImageAttachment: (MessageAttachment) -> Unit,
+    val onCopyImageAttachment: (MessageAttachment) -> Unit,
+    val loadImageAttachment: suspend (MessageAttachment) -> ImageBitmap?,
+    val onCopyMessageText: (String, String) -> Unit,
+    val onComposeTo: (String) -> Unit,
+    val onRetryLoad: () -> Unit,
+    val onRespondToInvite: (MessageBody, String) -> Unit,
+    val onRemoveInviteEvent: (MessageBody) -> Unit,
+    val onAddInviteToCalendar: (MessageBody) -> Unit,
+    /** How a message's remote content may load, and how to let it. */
+    val remoteContentFor: (MessageBody) -> MessageRemoteContent = { MessageRemoteContent(allowRemote = false) },
+    val onOpenImageAttachment: (MessageAttachment) -> Unit = {},
+    val onOpenHtmlImage: (src: String, message: MessageBody) -> Unit = { _, _ -> },
+)
+
+/** The quick reply at the foot of the conversation, and its reply-all. */
+internal class QuickReplyBar(
+    val body: String,
+    val onChange: (String) -> Unit,
+    val attachments: List<DraftAttachment>,
+    val failure: String,
+    // See ReplyBar's `hasContent`: a bar holding only its seeded signature has
+    // nothing to send.
+    val hasContent: Boolean,
+    val sending: Boolean,
+    val sendShortcutMode: SendShortcutMode,
+    val onAttach: () -> Unit,
+    val onRemoveAttachment: (DraftAttachment) -> Unit,
+    val onOpenFullEditor: () -> Unit,
+    val onSend: () -> Unit,
+    val onRetry: () -> Unit,
+    val fromIdentities: List<SendIdentity>,
+    val recipients: ReplyRecipients,
+    val selectedFrom: SendIdentity?,
+    val onSelectFrom: (SendIdentity) -> Unit,
+    /** Hidden when the reply target has no other recipients. */
+    val canReplyAll: Boolean,
+    val onReplyAll: () -> Unit,
+)
+
+/** Where the thread can be moved or copied, and doing it. */
+internal class ThreadTransfers(
+    val moveFolders: List<FolderSummary>,
+    val copyFolders: List<FolderSummary>,
+    val accounts: List<AccountSummary>,
+    val recent: List<RecentThreadTransferItem>,
+    val loadFolders: () -> Unit,
+    val loadRecent: suspend () -> Unit,
+    val onMove: (FolderSummary) -> Unit,
+    val onCreateFolderAndMove: (String) -> Unit,
+    val onCopy: (FolderSummary) -> Unit,
+)
+
+/** A feed's own actions: naming it, filing it, and moving it. */
+internal class ThreadFeedActions(
+    /** Names the feed in the list. */
+    val onRename: (String) -> Unit,
+    val loadSettings: suspend () -> RssFeedSettings,
+    val saveSettings: suspend (RssFeedSettings) -> Unit,
+    /** The account's article limit, which the feed follows unless it sets its own. */
+    val accountRetention: Long,
+    /** Files the feed under a folder (blank for none). */
+    val onSetFolder: (String) -> Unit,
+    /** The feed account's folders, offered when filing the feed. */
+    val folders: List<String>,
+    /** What the feed account's Inbox (no folder) is called. */
+    val inboxName: String,
+    /** "Move to"; null where it has nowhere to go. */
+    val move: FeedMove?,
+    /** Reads the RSS accounts' folders, for [move] and the folder picker. */
+    val onLoadFolders: () -> Unit,
+)
+
+/** What the top bar's actions do. */
+internal class ThreadToolbarCallbacks(
+    val onArchive: () -> Unit,
+    val onDelete: () -> Unit,
+    val onToggleStar: () -> Unit,
+    val onMarkAsSpam: (() -> Unit)?,
+    /** Null for a feed, which has no tags. */
+    val onTags: (() -> Unit)?,
+    /** Null when Tasks is switched off, which hides the action entirely. */
+    val onAddToTasks: (() -> Unit)?,
+    val loadPrintMessages: suspend () -> List<MessageBody>,
+    val onPrintError: (String) -> Unit,
+)
+
+/** The bar's actions: which ones the open conversation offers, and what each
+ *  does, whether it is pinned to the bar or left in the ⋯ menu. */
+internal class ThreadToolbar(
+    private val ui: ThreadScreenUi,
+    private val thread: ThreadSummary?,
+    val isRss: Boolean,
+    private val isRssArticle: Boolean,
+    private val starrable: Boolean,
+    val deleteLabel: String,
+    /** The actions pinned to the top bar, in order; the rest are in its ⋯ menu. */
+    val pinned: List<ConversationToolbarAction>,
+    private val callbacks: ThreadToolbarCallbacks,
+    private val loadTransferFolders: () -> Unit,
+    private val print: (subject: String) -> Unit,
+) {
+    private val deletesForever = thread?.folderRole == "trash" || thread?.folderRole == "drafts"
+
+    fun available(action: ConversationToolbarAction): Boolean =
+        when (action) {
+            // A feed's archive deletes the feed, which a single article can't.
+            ConversationToolbarAction.Archive -> !isRssArticle
+
+            ConversationToolbarAction.Star -> starrable
+
+            ConversationToolbarAction.Search -> true
+
+            ConversationToolbarAction.Spam -> callbacks.onMarkAsSpam != null
+
+            ConversationToolbarAction.Tags -> callbacks.onTags != null
+
+            ConversationToolbarAction.Tasks -> callbacks.onAddToTasks != null
+
+            // A feed's delete is its archive action.
+            ConversationToolbarAction.Delete,
+            ConversationToolbarAction.MoveTo,
+            ConversationToolbarAction.CopyTo,
+            ConversationToolbarAction.Print,
+            -> !isRss
+        }
+
+    fun run(action: ConversationToolbarAction) {
+        when (action) {
+            // Deleting from Trash or Drafts, or deleting a feed (a feed's
+            // archive), can't be undone: those ask first. Archive and move to
+            // Trash stay one tap.
+            ConversationToolbarAction.Archive -> {
+                if (isRss) ui.confirmFeedDelete = true else callbacks.onArchive()
+            }
+
+            ConversationToolbarAction.Spam -> {
+                callbacks.onMarkAsSpam?.invoke()
+            }
+
+            ConversationToolbarAction.Delete -> {
+                if (deletesForever) ui.confirmDelete = true else callbacks.onDelete()
+            }
+
+            ConversationToolbarAction.Tags -> {
+                callbacks.onTags?.invoke()
+            }
+
+            ConversationToolbarAction.Tasks -> {
+                callbacks.onAddToTasks?.invoke()
+            }
+
+            ConversationToolbarAction.Star -> {
+                callbacks.onToggleStar()
+            }
+
+            ConversationToolbarAction.Search -> {
+                ui.searchOpen = !ui.searchOpen
+            }
+
+            ConversationToolbarAction.MoveTo -> {
+                loadTransferFolders()
+                ui.moveDialogOpen = true
+            }
+
+            ConversationToolbarAction.CopyTo -> {
+                loadTransferFolders()
+                ui.copyDialogOpen = true
+            }
+
+            ConversationToolbarAction.Print -> {
+                if (ui.printing || thread == null) return
+                print(thread.subject)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun rememberThreadToolbar(
+    ui: ThreadScreenUi,
+    thread: ThreadSummary?,
+    isRss: Boolean,
+    isRssArticle: Boolean,
+    starrable: Boolean,
+    preferHtml: Boolean,
+    pinned: List<ConversationToolbarAction>,
+    callbacks: ThreadToolbarCallbacks,
+    loadTransferFolders: () -> Unit,
+): ThreadToolbar {
+    val printThread = rememberPrintThread(preferHtml)
+    val printError = tr("chat.couldNotPrintThread")
+    val printScope = rememberCoroutineScope()
+    return ThreadToolbar(
+        ui = ui,
+        thread = thread,
+        isRss = isRss,
+        isRssArticle = isRssArticle,
+        starrable = starrable,
+        deleteLabel = tr(thread?.let { threadDeleteActionKey(it.folderRole) } ?: "threads.actions.moveToTrash"),
+        pinned = pinned,
+        callbacks = callbacks,
+        loadTransferFolders = loadTransferFolders,
+        print = { subject ->
+            ui.printing = true
+            printScope.launch {
+                try {
+                    printThread(subject, callbacks.loadPrintMessages())
+                } catch (error: kotlinx.coroutines.CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    callbacks.onPrintError(printError)
+                } finally {
+                    ui.printing = false
+                }
+            }
+        },
+    )
+}
+
+/** The conversation's pictures and media, and whose remote content may load. */
+internal class ThreadMedia(
+    /** The gallery's images, the one an HTML body opened included. */
+    val galleryImages: List<ThreadGalleryImage>,
+    val mediaItems: List<ThreadMediaItem>,
+    val remoteContentFor: (MessageBody) -> MessageRemoteContent,
+    val openAttachment: (MessageAttachment) -> Unit,
+    val openHtmlImage: (src: String, message: MessageBody) -> Unit,
+)
+
+@Composable
+internal fun rememberThreadMedia(
+    ui: ThreadScreenUi,
+    messages: List<MessageBody>,
+    isRss: Boolean,
+    // Whose remote content may load in this conversation: the account's own
+    // toggle plus the app-wide sender allowlist. A reveal made here is kept in
+    // [ui], for as long as the thread is open.
+    remoteContentPolicy: RemoteContentPolicy,
+    onAllowRemoteSender: (String) -> Unit,
+    onOpenAttachment: (MessageAttachment) -> Unit,
+): ThreadMedia {
+    val services = LocalPlatformServices.current
+    // The gallery and the shared-media panel follow the same policy the bodies
+    // do, so a blocked image has no tile to open and no slide to land on.
+    val remoteAllowed: (MessageBody) -> Boolean = { message ->
+        message.crypto?.encrypted != true &&
+            (remoteContentPolicy.allows(message.fromAddr.ifBlank { message.from }) || message.id in ui.revealedRemote)
+    }
+    val galleryImages =
+        remember(messages, remoteContentPolicy, ui.revealedRemote) { buildThreadGalleryImages(messages, remoteAllowed) }
+    val mediaItems =
+        remember(messages, remoteContentPolicy, ui.revealedRemote) { buildThreadMediaItems(messages, remoteAllowed) }
+
+    fun remoteContentFor(message: MessageBody): MessageRemoteContent {
+        if (message.crypto?.encrypted == true) return MessageRemoteContent(allowRemote = false)
+        val sender =
+            if (isRss || folderIsDrafts(message.folderId)) {
+                ""
+            } else {
+                normalizeSenderAddr(message.fromAddr.ifBlank { message.from }).takeIf { '@' in it }.orEmpty()
+            }
+        return MessageRemoteContent(
+            allowRemote = remoteAllowed(message),
+            senderAddress = sender,
+            senderAllowed = sender in remoteContentPolicy.allowedSenders,
+            onReveal = { ui.revealedRemote = ui.revealedRemote + message.id },
+            onAllowSender = { onAllowRemoteSender(sender) },
+        )
+    }
+
+    fun openAttachment(attachment: MessageAttachment) {
+        val ref = attachmentMediaRef(attachment)
+        galleryImages
+            .indexOfFirst { image ->
+                (image.attachment.key.isNotBlank() && image.attachment.key == attachment.key) ||
+                    (image.ref == ref && ref.isNotBlank())
+            }.takeIf { it >= 0 }
+            ?.let { ui.galleryIndex = it } ?: onOpenAttachment(attachment)
+    }
+
+    fun openHtmlImage(
+        src: String,
+        message: MessageBody,
+    ) {
+        val normalized = src.trim()
+        if (normalized.isBlank()) return
+        if (!normalized.startsWith("/media/") && !remoteAllowed(message)) return
+        val idx =
+            galleryImages.indexOfFirst { image ->
+                image.ref == normalized ||
+                    normalized.endsWith(image.ref) ||
+                    (image.attachment.key.isNotBlank() && normalized.contains("/media/${image.attachment.key}"))
+            }
+        if (idx >= 0) {
+            ui.galleryIndex = idx
+        } else if (boundedRemoteImageActions && (normalized.startsWith("https://") || normalized.startsWith("http://"))) {
+            // HTML-only feed pictures need not appear in the attachment list.
+            val attachment = remoteHtmlImageAttachment(normalized)
+            ui.htmlGalleryImage = ThreadGalleryImage(attachment, normalized, attachment.filename, "")
+            ui.galleryIndex = galleryImages.size
+        } else {
+            services.openUrl(normalized)
+        }
+    }
+    return ThreadMedia(
+        galleryImages = galleryImages + listOfNotNull(ui.htmlGalleryImage),
+        mediaItems = mediaItems,
+        remoteContentFor = ::remoteContentFor,
+        openAttachment = ::openAttachment,
+        openHtmlImage = ::openHtmlImage,
+    )
+}
+
+/** The messages of the thread [ThreadScreen] shows that match its search. */
+internal fun threadSearchMatches(
+    messages: List<MessageBody>,
+    normalizedSearch: String,
+): List<String> =
+    if (normalizedSearch.isBlank()) {
+        emptyList()
+    } else {
+        messages.filter { threadMessageSearchText(it).contains(normalizedSearch) }.map { it.id }
+    }
+
+/** The open conversation's message actions. */
+internal fun MeronMobileState.threadMessageActions(popAppBack: () -> Unit): ThreadMessageActions =
+    ThreadMessageActions(
+        onForward = { openMessageCompose(it, forward = true) },
+        onReplyToMessage = { replyToMessage(it, replyAll = false) },
+        onReplyAllToMessage = ::replyAllToMessage,
+        canReplyAllToMessage = ::canReplyAllToMessage,
+        onEditAsNew = { openMessageCompose(it, forward = false) },
+        onOpenDraft = { message ->
+            selectedCoreThread?.let { thread ->
+                openDraftCompose(message, thread, returnScreen = Screen.Thread)
+            }
+        },
+        onToggleRead = ::toggleMessageRead,
+        onToggleStarred = ::toggleMessageStarred,
+        onDelete = { message -> deleteMessage(message, onThreadEmptied = popAppBack) },
+        onOpenAttachment = ::openMessageAttachment,
+        onSaveAttachment = ::saveMessageAttachment,
+        onShareImageAttachment = ::shareImageAttachment,
+        onCopyImageAttachment = ::copyImageAttachment,
+        loadImageAttachment = { attachment ->
+            val cacheKey = attachment.key.ifBlank { attachment.url }
+            loadCachedImageBitmap(cacheKey) {
+                if (attachment.key.isNotBlank()) {
+                    withContext(ioDispatcher) { decodeImageBitmap(readAttachmentBytes(attachment)) }
+                } else {
+                    loadImageBitmapRef(attachment.url)
+                }
+            }
+        },
+        onCopyMessageText = { label, value ->
+            services.copyText(label, value)
+            status = trs("common.copied")
+        },
+        onComposeTo = { email ->
+            openComposeTo(email, selectedCoreThread?.accountId ?: selectedCoreAccountId)
+        },
+        onRetryLoad = { retryOpenThreadLoad() },
+        onRespondToInvite = { message, response -> scope.launch { respondToInvite(message, response) } },
+        onRemoveInviteEvent = { message -> scope.launch { removeInviteFromCalendar(message) } },
+        onAddInviteToCalendar = { message -> scope.launch { addInviteToCalendar(message) } },
+    )
+
+/** The quick reply of [pageThread]: the open one's, or a preview's seeded body
+ *  beside it. */
+internal fun MeronMobileState.quickReplyBar(
+    pageThread: ThreadSummary?,
+    pageMessages: List<MessageBody>,
+    active: Boolean,
+    pickAttachmentInto: ((DraftAttachment) -> Unit) -> Unit,
+): QuickReplyBar =
+    QuickReplyBar(
+        body = if (active) quickReplyBody else pageThread?.let(::seededQuickReplyBody).orEmpty(),
+        onChange = ::onQuickReplyBodyChange,
+        attachments = if (active) quickReplyAttachments else emptyList(),
+        failure = if (active) quickReplyFailure else "",
+        hasContent = active && !quickReplyIsBlank(),
+        sending = active && quickReplySendInFlight,
+        sendShortcutMode = sendShortcutMode,
+        onAttach = {
+            pickAttachmentInto { picked ->
+                quickReplyAttachments = quickReplyAttachments + picked
+                ++quickReplyGeneration
+                quickReplyFailure = ""
+                autoSaveQuickReplyDraft()
+            }
+        },
+        onRemoveAttachment = { attachment ->
+            quickReplyAttachments = quickReplyAttachments.filterNot { it.id == attachment.id }
+            ++quickReplyGeneration
+            quickReplyFailure = ""
+            if (quickReplyIsBlank()) {
+                discardQuickReplyDraftIfEmpty()
+            } else {
+                autoSaveQuickReplyDraft()
+            }
+        },
+        onOpenFullEditor = { openQuickReplyInFullEditor() },
+        onSend = ::sendQuickReply,
+        onRetry = ::retryQuickReplySend,
+        fromIdentities = quickReplyIdentities(pageThread),
+        recipients = quickReplyRecipients(pageThread, pageMessages),
+        selectedFrom = selectedQuickReplyIdentity(pageThread, pageMessages),
+        onSelectFrom = { identity ->
+            quickReplyFrom = identity.email
+            ++quickReplyGeneration
+            // The saved draft carries the From header, so re-save it
+            // against the newly chosen identity instead of waiting
+            // for the next keystroke's debounce.
+            if (quickReplyDraftSaved) autoSaveQuickReplyDraft()
+        },
+        canReplyAll = canReplyAllToThread(pageThread, pageMessages),
+        onReplyAll = { openQuickReplyInFullEditor(replyAll = true) },
+    )
+
+/** Moving and copying the open conversation to the mail accounts' folders. */
+internal fun MeronMobileState.threadTransfers(
+    active: Boolean,
+    popAppBack: () -> Unit,
+): ThreadTransfers {
+    val mailAccounts = coreAccounts.filterNot { accountSummaryIsRss(it) }
+    val mailFolders = mailAccounts.flatMap { account -> foldersByAccount[account.id].orEmpty() }
+    return ThreadTransfers(
+        moveFolders = mailFolders,
+        copyFolders = mailFolders,
+        accounts = mailAccounts,
+        recent = if (active) recentTransferItems(selectedCoreThread) else emptyList(),
+        loadFolders = {
+            selectedCoreThread?.let { thread -> ensureThreadActionFolders(thread, includeAllMailAccounts = true) {} }
+        },
+        loadRecent = { loadRecentTransferFolders(selectedCoreThread) },
+        onMove = { folder ->
+            selectedCoreThread?.let { thread ->
+                moveThreadToFolder(thread, folder.name, folder.accountId.ifBlank { thread.accountId }) {
+                    popAppBack()
+                }
+            }
+        },
+        onCreateFolderAndMove = { name ->
+            selectedCoreThread?.let { thread ->
+                createFolderAndMoveThread(thread, name) {
+                    popAppBack()
+                }
+            }
+        },
+        onCopy = { folder ->
+            selectedCoreThread?.let { thread ->
+                copyThreadToFolder(thread, folder)
+            }
+        },
+    )
+}
+
+/** [feed]'s own actions, while it is the open page and a feed's own page, not
+ *  one of its entries opened on its own or the "All" card. */
+internal fun MeronMobileState.threadFeedActions(
+    feed: ThreadSummary?,
+    active: Boolean,
+    feedTitle: String,
+    moveOpen: Boolean,
+    setMoveOpen: (Boolean) -> Unit,
+    popAppBack: () -> Unit,
+): ThreadFeedActions? {
+    if (feed == null || !active || !threadIdIsRss(feed.id) || feed.rssItemKeys().isNotEmpty() || threadIdIsAllFeeds(feed.id)) {
+        return null
+    }
+    val folders = foldersByAccount[feed.accountId]
+    return ThreadFeedActions(
+        onRename = { name -> renameFeed(feed, name) },
+        loadSettings = {
+            withContext(ioDispatcher) { MobileMailCommandClient(core).rssFeedSettings(feed.id) }
+        },
+        saveSettings = { settings ->
+            withContext(ioDispatcher) { MobileMailCommandClient(core).rssFeedSettings(feed.id, settings) }
+            refreshAfterFeedSettings(feed.id, feed.accountId)
+        },
+        accountRetention = coreAccounts.firstOrNull { it.id == feed.accountId }?.rssRetentionLimit ?: 0,
+        onSetFolder = { folder -> setFeedFolder(feed, folder) },
+        folders = folders.orEmpty().filter { it.role == "folder" }.map { it.name },
+        inboxName = feedInboxTitle(folders, feedTitle),
+        move = feedMove(feed, feedTitle, moveOpen, setMoveOpen, popAppBack),
+        onLoadFolders = { loadFeedMoveTargets() },
+    )
+}
+
+/** What the open conversation's top bar does. */
+internal fun MeronMobileState.threadToolbarCallbacks(
+    pageThread: ThreadSummary?,
+    active: Boolean,
+    popAppBack: () -> Unit,
+): ThreadToolbarCallbacks =
+    ThreadToolbarCallbacks(
+        onArchive = {
+            selectedCoreThread?.let {
+                archiveOrRemove(it)
+                popAppBack()
+            }
+        },
+        onDelete = {
+            selectedCoreThread?.let {
+                deleteThread(it)
+                popAppBack()
+            }
+        },
+        onToggleStar = {
+            selectedCoreThread?.let { t ->
+                toggleStar(t)
+                selectedCoreThread = t.copy(starred = !t.starred)
+            }
+        },
+        onMarkAsSpam =
+            pageThread
+                ?.takeIf { active && spamFolderForThread(it) != null }
+                ?.let { thread -> { markThreadAsSpam(thread, onMoved = popAppBack) } },
+        onTags =
+            selectedCoreThread
+                ?.takeIf { !threadIdIsRss(it.id) }
+                ?.let { thread -> { selectedTagThread = thread } },
+        onAddToTasks =
+            selectedCoreThread
+                ?.takeIf { tasksEnabled && !threadIdIsRss(it.id) }
+                ?.let { thread ->
+                    {
+                        scope.launch {
+                            requestAddMailToTasks(thread)
+                        }
+                        Unit
+                    }
+                },
+        loadPrintMessages = { loadThreadForPrinting() },
+        onPrintError = { status = it },
+    )
+
+/** What the menu's expand-all / collapse-all item would do now: true to
+ *  expand, false to collapse, null where there is nothing to offer. */
+internal fun expandAllAction(
+    messages: List<MessageBody>,
+    conversationLayout: ConversationLayout,
+    isMessageExpanded: (MessageBody) -> Boolean,
+): Boolean? =
+    when {
+        conversationLayout != ConversationLayout.Traditional -> null
+
+        messages.any { !isMessageExpanded(it) } -> true
+
+        // Collapsing all leaves the newest open, which is all a thread of
+        // one has.
+        messages.size > 1 -> false
+
+        else -> null
+    }

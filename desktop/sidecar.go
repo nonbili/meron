@@ -266,6 +266,11 @@ func sidecarEnv() []string {
 		// How another Meron app names this one while it has the store open.
 		"MERON_APP_NAME=Meron",
 	)
+	// A server has no keychain to unlock, so the web version keeps secrets in
+	// the core's own encrypted file inside its profile, unless told otherwise.
+	if serverMode && os.Getenv("MERON_KEYRING") == "" {
+		env = append(env, "MERON_KEYRING=file")
+	}
 	return env
 }
 
@@ -565,8 +570,9 @@ func sidecarCallTimeout(method string) time.Duration {
 	// A full-folder STORE + EXPUNGE on a large Trash can take a while.
 	case "messages.emptyFolder", "mcp.prepareDelete", "mcp.delete", "mcp.organize":
 		return 60 * time.Second
-	// Autodiscover tries three autoconfig URLs (6s each) and up to four SRV
-	// lookups (5s each) before falling back to a guess: about 38s at worst.
+	// Autodiscover asks all its sources at once, then checks the servers
+	// found (4s): the slowest is the MX lookup (5s), then Thunderbird's entry
+	// for the mail provider (6s) and its check, about 15s at worst.
 	case "account.autodiscover":
 		return 60 * time.Second
 	// A key lookup asks each source in turn, up to 10s each (WKD tries two hosts).
@@ -622,7 +628,7 @@ func sidecarCallTimeout(method string) time.Duration {
 // exits fails the call, so the wait still ends.
 func sidecarAwaitsAnswer(method string) bool {
 	switch method {
-	case "send", "invite.respond":
+	case "send", "invite.respond", "scheduled.create", "scheduled.cancel":
 		return true
 	}
 	return false

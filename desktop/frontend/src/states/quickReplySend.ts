@@ -20,7 +20,7 @@ import {
 } from './pendingSends'
 import { attachmentSrc, releaseComposerFiles } from '../lib/composerMedia'
 import { offerCertificateTrust } from './certificateTrust'
-import { undeliveredOf, warnUndelivered } from './undelivered'
+import { deliveryOf, warnUndelivered } from './undelivered'
 import {
   bodyHasReplyQuote,
   draftIdOfFailedSave,
@@ -269,6 +269,7 @@ export async function sendReply() {
     added,
     signatureOff: compose$.quickReplySignatureOff.peek(),
     signatureUnmanaged: compose$.quickReplySignatureUnmanaged.peek(),
+    signatureKey: compose$.quickReplySignatureKey.peek(),
     sign: compose$.quickReplySign.peek(),
     encryptChoice: compose$.quickReplyEncrypt.peek(),
   }
@@ -371,6 +372,7 @@ export async function sendReply() {
       compose$.quickReplyAdded.set(box.added)
       compose$.quickReplySignatureOff.set(box.signatureOff)
       compose$.quickReplySignatureUnmanaged.set(box.signatureUnmanaged)
+      compose$.quickReplySignatureKey.set(box.signatureKey)
       compose$.quickReplySign.set(box.sign)
       compose$.quickReplyEncrypt.set(box.encryptChoice)
       // The box holds the claim's reply again, so releasing hands it back.
@@ -542,7 +544,7 @@ async function dispatchSend(tempId: string) {
     discardPendingSend(tempId)
     setSendStatus(tempId, 'sent')
     if (thrownAway) releaseComposerFiles({ sent: tempId })
-    warnUndelivered(undeliveredOf(result))
+    warnUndelivered(deliveryOf(result))
     void finishQuickReplySendLifecycle(tempId)
   } catch (error) {
     settleFailedQuickReplySendGuard(tempId)

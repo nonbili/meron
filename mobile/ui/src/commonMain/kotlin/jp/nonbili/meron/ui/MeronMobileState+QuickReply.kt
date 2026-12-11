@@ -47,19 +47,25 @@ internal fun MeronMobileState.quickReplyParent(
 ): MessageBody? {
     val accountId = thread?.accountId?.ifBlank { defaultSendAccountId() }.orEmpty()
     val account = coreAccounts.firstOrNull { it.id == accountId }
-    val ownAddresses =
-        account
-            ?.let(::accountSendIdentities)
-            ?.map { it.email.trim().lowercase() }
-            ?.filter { it.isNotBlank() }
-            ?.toSet()
-            .orEmpty()
+    val ownAddresses = account?.let(::addressesOnlyOf).orEmpty()
 
     val received = messages.filter { !folderIsDrafts(it.folderId) && !it.sentByUs(ownAddresses) }
     return received.lastOrNull { it.reply?.acceptsReplies != false }
         ?: received.lastOrNull()
         ?: messages.lastOrNull { !folderIsDrafts(it.folderId) }
         ?: messages.lastOrNull()
+}
+
+// The account's identities that no other account has: mail from an address
+// another account has too (an alias that is also its own account, or any
+// address in Local Folders, which take on every account's) is that account's,
+// as in the core's reply rule. The account's primary stays its own even when
+// another account can send as it.
+private fun MeronMobileState.addressesOnlyOf(account: AccountSummary): Set<String> {
+    fun addresses(of: AccountSummary) = accountSendIdentities(of).map { it.email.trim().lowercase() }.filter { it.isNotBlank() }
+    val primary = account.email.trim().lowercase()
+    val others = coreAccounts.filter { it.id != account.id }.flatMap(::addresses).toSet() - primary
+    return addresses(account).toSet() - others
 }
 
 // Whether a loaded message is one we sent, as opposed to one we received. The
@@ -77,13 +83,13 @@ private fun MessageBody.sentByUs(ownAddresses: Set<String>): Boolean {
 
 // Continue a thread with the configured identity used by its most recent
 // outgoing message. Null means there is no such message; blank means primary.
-private fun detectRecentThreadFrom(
+private fun MeronMobileState.detectRecentThreadFrom(
     account: AccountSummary,
     messages: List<MessageBody>,
 ): String? {
     val identities = accountSendIdentities(account)
     val byEmail = identities.associateBy { it.email.trim().lowercase() }
-    val ownAddresses = identities.map { it.email.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
+    val ownAddresses = addressesOnlyOf(account)
     for (message in messages.asReversed()) {
         if (folderIsDrafts(message.folderId)) continue
         if (!message.sentByUs(ownAddresses)) continue

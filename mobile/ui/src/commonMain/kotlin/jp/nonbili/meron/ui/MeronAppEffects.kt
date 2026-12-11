@@ -9,8 +9,11 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import jp.nonbili.meron.shared.ComposeDraft
+import jp.nonbili.meron.shared.MobileMailCommandClient
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.io.encoding.ExperimentalEncodingApi
 
 /** Core events: refresh whatever on screen they touch, and route core logs to the platform logger. */
@@ -20,11 +23,27 @@ internal fun CoreEventSubscription(
     state: MeronMobileState,
 ) {
     with(state) {
+        // Android only: iOS has no scheduled sending yet.
+        LaunchedEffect(core, coreLoaded, scheduledMailRevision) {
+            if (!coreLoaded || platformName != "android") return@LaunchedEffect
+            try {
+                scheduledMessages = withContext(ioDispatcher) { MobileMailCommandClient(core).scheduledMessages() }
+                scheduledLoadError = null
+            } catch (failure: Exception) {
+                if (failure is CancellationException) throw failure
+                scheduledLoadError = failure.message
+            }
+        }
+
         DisposableEffect(core, coreLoaded) {
             val handle =
                 if (coreLoaded) {
                     core.events().subscribe { event ->
                         when (event.name) {
+                            "scheduled.changed" -> {
+                                scope.launch { scheduledMailRevision++ }
+                            }
+
                             "sync.status" -> {
                                 scope.launch {
                                     deviceSync.acceptStatus(deviceSyncJson.decodeFromString<DeviceSyncStatus>(event.detailJson))

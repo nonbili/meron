@@ -96,6 +96,8 @@ export const ui$ = observable({
   // dialog clears it after revealing the row.
   settingsReveal: '',
   addFeedAccount: '',
+  /** The folder a feed added in that dialog is filed in; empty for none. */
+  addFeedFolder: '',
   editFeed: null as EditFeed | null,
   tagThreadId: '',
   // The optional Tasks panel: whether the right-hand panel is showing, and
@@ -112,6 +114,9 @@ export const ui$ = observable({
   // for it.
   calendarPanelOpen: false,
   calendarOpen: false,
+  // Scheduled mail, from the rail: like the full calendar it takes the main
+  // pane, a list and a reader in place of the thread list and conversation.
+  scheduledOpen: false,
   contactsOpen: false,
   // Command palette (⌘/Ctrl+K). Ephemeral: open flag, search query, and the
   // highlighted row index.
@@ -192,6 +197,13 @@ export function dismissToast() {
   toastTimer = undefined
   ui$.toast.set('')
   ui$.toastUndo.set(null)
+}
+
+/** Make way for mail, a board or a composer in the main pane, which the full
+ * calendar and Scheduled each stand in for while open. */
+export function leaveMainViews() {
+  ui$.calendarOpen.set(false)
+  ui$.scheduledOpen.set(false)
 }
 
 // Success confirmations last ~2.2s; errors stay until dismissed or replaced.

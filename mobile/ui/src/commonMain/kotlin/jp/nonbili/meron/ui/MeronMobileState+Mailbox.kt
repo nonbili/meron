@@ -9,6 +9,7 @@ import jp.nonbili.meron.shared.AddRssFeedParams
 import jp.nonbili.meron.shared.FolderListParams
 import jp.nonbili.meron.shared.FolderSummary
 import jp.nonbili.meron.shared.MobileMailCommandClient
+import jp.nonbili.meron.shared.RssFeedSettings
 import jp.nonbili.meron.shared.StarredItemsParams
 import jp.nonbili.meron.shared.SyncMailParams
 import jp.nonbili.meron.shared.SyncRssParams
@@ -907,7 +908,32 @@ private fun MeronMobileState.deepenMailboxSync(
     }
 }
 
-internal fun MeronMobileState.addFeedToSelectedRssAccount() {
+internal fun MeronMobileState.refreshAfterFeedSettings(
+    threadId: String,
+    accountId: String,
+) {
+    status = trs("feeds.settings.saved")
+    refreshFeedCards(threadId, accountId)
+    scope.launch {
+        refreshOpenThreadFor(accountId)
+        val response =
+            runCatching {
+                withContext(ioDispatcher) {
+                    requireCoreOk(MobileMailCommandClient(core).syncRss(SyncRssParams(accountId = accountId)))
+                }
+            }.onFailure {
+                if (it is CancellationException) throw it
+                Log.w("MailLoad", "RSS sync after settings change failed account=$accountId", it)
+            }.getOrNull() ?: return@launch
+        parseSyncNewMessages(response)?.let {
+            if (!inboxListShowsArrivals(accountId)) mobileHost.notifyNewMail(it)
+        }
+        refreshFeedCards(threadId, accountId)
+        refreshOpenThreadFor(accountId)
+    }
+}
+
+internal fun MeronMobileState.addFeedToSelectedRssAccount(settings: RssFeedSettings? = null) {
     if (addFeedSubmitting) return
     val account = coreAccounts.firstOrNull { it.id == selectedCoreAccountId }
     val feedUrl = addFeedUrl.trim()
@@ -923,6 +949,8 @@ internal fun MeronMobileState.addFeedToSelectedRssAccount() {
         addFeedError = coreUnavailableMessage
         return
     }
+    // Added from a folder's list, the feed is filed in that folder.
+    val folder = selectedCoreFolder.takeUnless { it.equals(INBOX_FOLDER, ignoreCase = true) }.orEmpty()
     addFeedError = ""
     addFeedSubmitting = true
     status = trs("mobile.status.addingFeed")
@@ -930,7 +958,7 @@ internal fun MeronMobileState.addFeedToSelectedRssAccount() {
         runCatching {
             withContext(ioDispatcher) {
                 MobileMailCommandClient(core).addRssFeed(
-                    AddRssFeedParams(accountId = account.id, feedUrl = feedUrl),
+                    AddRssFeedParams(accountId = account.id, feedUrl = feedUrl, folder = folder, settings = settings),
                 )
             }
         }.onSuccess {
@@ -939,9 +967,11 @@ internal fun MeronMobileState.addFeedToSelectedRssAccount() {
             addFeedError = ""
             showAddFeedDialog = false
             status = trs("feeds.added")
-            // feed.add already fetched and stored the new feed's items, so
-            // re-fetching here would be a redundant (and slow) network round-trip.
-            syncCoreThreads(accountOverride = account.id, syncFirst = false, successStatus = trs("feeds.added"))
+            syncCoreThreads(
+                accountOverride = account.id,
+                syncFirst = settings?.fetchFullArticle == true,
+                successStatus = trs("feeds.added"),
+            )
         }.onFailure {
             addFeedSubmitting = false
             addFeedError = trsError("mobile.status.addFeedFailed", it)

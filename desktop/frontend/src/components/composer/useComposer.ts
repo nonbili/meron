@@ -11,6 +11,7 @@ import { liftTarget } from '@tiptap/pm/transform'
 import { StarterKit } from '@tiptap/starter-kit'
 import { useValue } from '@legendapp/state/react'
 import { useTranslation } from '../../lib/i18n'
+import { useScheduledTranslation } from '../scheduled/labels'
 import { confirmAction, showToast } from '../../states/ui'
 import { settings$ } from '../../states/settings'
 import type { ComposeDraft, ComposerAttachment } from '../../types'
@@ -25,14 +26,19 @@ import {
   closeComposeTabKeepingDraft,
   announceSavedDrafts,
   resolveSignatureFor,
+  signatureOptionsFor,
 } from '../../states/compose'
 import {
+  bodyWithSwappedSignature,
+  selectedSignatureOption,
+  signatureForms,
   signatureSwitch,
   switchedSignature,
   withConvertedRestoreAnchor,
   withRestoreAnchor,
   type ComposeBody,
   type SignatureSwitch,
+  type SignatureTracking,
 } from '../../lib/signature'
 import { warnUndelivered } from '../../states/undelivered'
 import { compose$, newDraftMessageId } from '../../states/composeState'
@@ -47,6 +53,7 @@ import {
   takeWithinAttachmentLimits,
 } from '../../lib/attachFiles'
 import { contextualErrorMessage } from '../../lib/errors'
+import { draftSaveErrorMessage } from '../../lib/draftSaveErrors'
 import { discardSavedDraftCopy } from '../../states/mailMoves'
 import { discardClosedDraft, discardSentDraft } from '../../states/quickReply'
 import {
@@ -247,6 +254,7 @@ const ComposerBlockquote = Extension.create({
 // left as mostly markup.
 export function useComposer(tabId: string) {
   const { t } = useTranslation()
+  const scheduled = useScheduledTranslation()
   const tabs = useValue(compose$.tabs)
   const spellCheck = useValue(settings$.spellCheck)
   const tab = tabs.find((t) => t.id === tabId)
@@ -642,7 +650,7 @@ export function useComposer(tabId: string) {
         }
         if (!isCurrent()) return
         setSaveStatus('error')
-        setSaveError(contextualErrorMessage(err, t('composer.status.draftAutosaveFailed')))
+        setSaveError(draftSaveErrorMessage(err))
       }
     }
 
@@ -775,11 +783,8 @@ export function useComposer(tabId: string) {
   // swap relies on too.
   const body: ComposeBody | null = draft ? { rich: draft.rich, html: draft.html, text: draft.text } : null
   const signatureState: SignatureSwitch | null = body ? signatureSwitch(body, draft?.signature) : null
-  const switchSignature = (on: boolean) => {
-    if (!draft || !body) return
-    const switched = switchedSignature(body, draft.signature, accountSignature, on)
-    if (!switched) return
-    if (draft.rich && editor) {
+  const applySignature = (switched: { body: ComposeBody; tracking: SignatureTracking }) => {
+    if (draft?.rich && editor) {
       // Only the signature's part of the document, outside the undo history:
       // what was typed before stays undoable, and Undo can't bring back a
       // signature the tracking says is gone (the switch would add a second).
@@ -810,6 +815,31 @@ export function useComposer(tabId: string) {
       const signature = withRestoreAnchor(draft.signature, text.endsWith(quote.text) ? quote.text : '')
       update({ text, quote: undefined, signature, ...decrypted })
     }
+  }
+  const switchSignature = (on: boolean) => {
+    if (!draft || !body) return
+    const switched = switchedSignature(body, draft.signature, accountSignature, on)
+    if (switched) applySignature(switched)
+  }
+  // The account's other signatures, each one this body can carry (an
+  // image-only one has no plaintext form). Picking one swaps it for the one in
+  // the body, or puts it where the switched-off one went.
+  const signatureOptions = signatureOptionsFor(account).filter((option) =>
+    draft?.rich ? option.html : signatureForms(option.html).text,
+  )
+  const selectedSignatureKey =
+    signatureState === 'on' ? (selectedSignatureOption(signatureOptions, draft?.signature)?.key ?? null) : null
+  const selectSignature = (key: string | null) => {
+    if (!draft || !body) return
+    if (key === null) return switchSignature(false)
+    const option = signatureOptions.find((candidate) => candidate.key === key)
+    if (!option) return
+    const next = signatureForms(option.html)
+    const switched =
+      signatureState === 'on'
+        ? bodyWithSwappedSignature(body, draft.signature, next)
+        : switchedSignature(body, draft.signature, next, true)
+    if (switched && switched.tracking !== undefined) applySignature(switched)
   }
 
   const removeAttachment = (id: string) => {
@@ -986,7 +1016,7 @@ export function useComposer(tabId: string) {
   const encryptionBlocked = encryptionBlocksSend(!!draft?.encrypt, encryptionKeys)
   const canSend = !sending && !!draft?.accountId && !!draft?.to.trim() && !encryptionBlocked
 
-  const submit = async () => {
+  const submit = async (sendAt?: number) => {
     if (!canSend || !draft) return
     setSending(true)
     setError('')
@@ -1024,8 +1054,8 @@ export function useComposer(tabId: string) {
       !subject &&
       !(await confirmAction({
         title: 'No subject',
-        message: 'Send this message without a subject?',
-        confirmLabel: 'Send',
+        message: sendAt === undefined ? 'Send this message without a subject?' : scheduled('noSubject'),
+        confirmLabel: sendAt === undefined ? 'Send' : scheduled('sendLater'),
       }))
     ) {
       session.savesStopped = false
@@ -1056,8 +1086,12 @@ export function useComposer(tabId: string) {
         attachments = prepared.attachments
       }
       const sentPreview = `${LOCAL_SEND_PREFIX}${Date.now()}`
-      const undelivered = await sendComposed({
-        sentPreview,
+      const delivery = await sendComposed({
+        ...(sendAt === undefined
+          ? { sentPreview }
+          : {
+              schedule: { id: current.draftMessageId, sendAt, sourceDraftId: remoteDraftOf(current)?.draftMessageId },
+            }),
         accountId: current.accountId,
         from: current.fromEmail,
         to: current.to.trim(),
@@ -1074,6 +1108,20 @@ export function useComposer(tabId: string) {
         decryptedInBody: current.decryptedInBody,
         sign: current.sign,
       })
+      if (sendAt !== undefined) {
+        releaseComposerFiles({ draft: current.draftMessageId })
+        const remote = remoteDraftOf(current)
+        if (remote) {
+          if (standaloneCompose || threadWindowSession)
+            await invoke(threadWindowSession ? 'threadWindow.discardDraft' : 'composer.discardDraft', {
+              draft: remote,
+            }).catch(console.error)
+          else void discardSentDraft(remote)
+        }
+        showToast(scheduled('saved'))
+        finishClosingMessageTab(tabId)
+        return
+      }
       // When this tab is a reply to the open conversation, drop the sent message
       // into the thread immediately so it shows without waiting for the next sync.
       const shown =
@@ -1106,7 +1154,7 @@ export function useComposer(tabId: string) {
           await invoke(threadWindowSession ? 'threadWindow.discardDraft' : 'composer.discardDraft', { draft: remote })
         else void discardSentDraft(remote)
       }
-      if (!warnUndelivered(undelivered)) showToast(t('chat.messageSent'))
+      if (!warnUndelivered(delivery)) showToast(t('chat.messageSent'))
       finishClosingMessageTab(tabId)
     } catch (err) {
       // The composer stays open on failure, so autosaving resumes with it.
@@ -1136,6 +1184,9 @@ export function useComposer(tabId: string) {
     signatureState,
     accountSignature,
     switchSignature,
+    signatureOptions,
+    selectedSignatureKey,
+    selectSignature,
     expandQuote,
     removeQuote,
     removeAttachment,

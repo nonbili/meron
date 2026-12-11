@@ -325,8 +325,8 @@ export function useKanbanDnd(boardId: string, accounts: Account[]) {
         // none), in its own account or the one it moves to, in one write.
         const folder = target.folderId.toLowerCase() === 'inbox' ? '' : target.folderId
         await moveFeed(threadId, target.accountId, { quiet: true, folder })
-        // Each account's Inbox lists its filed feeds too, and an All card
-        // counts them: every column of both accounts is read again.
+        // The feed leaves one folder's list and All card for another's, which
+        // may be a column of either account: every one of both is read again.
         const accountColumns = getKanbanColumns(kanban$.activeBoardId.peek()).filter(
           (column) => column.accountId === origin.accountId || column.accountId === target.accountId,
         )

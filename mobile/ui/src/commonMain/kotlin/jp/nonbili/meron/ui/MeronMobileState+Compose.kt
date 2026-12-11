@@ -339,7 +339,7 @@ internal fun MeronMobileState.acceptRecipientSuggestion(
     recipientSuggestions = emptyList()
 }
 
-internal fun MeronMobileState.sendMail() {
+internal fun MeronMobileState.sendMail(sendAt: Long? = null) {
     if (composeSendInFlight) return
     if (composeSignaturePending || !appSignatureLoaded) {
         status = trs("mobile.status.waitingForSignatureSend")
@@ -394,7 +394,7 @@ internal fun MeronMobileState.sendMail() {
             // Remembered so a send refused by a certificate we cannot validate
             // can be sent again as the same message — including its Message-ID —
             // once the user trusts the server.
-            val pending = PendingComposeSend(accountId, params, generation, draftOwners)
+            val pending = PendingComposeSend(accountId, params, generation, draftOwners, sendAt)
             pendingComposeSend = pending
             dispatchComposeSend(pending)
         }
@@ -421,14 +421,19 @@ private suspend fun MeronMobileState.dispatchComposeSend(
         pendingComposeSend = null
         return
     }
+    val sourceDraft = pending.draftOwners.firstOrNull { it.accountId == pending.accountId && pending.sendAt != null }
     runCatching {
         withContext(ioDispatcher) {
             val client = MobileMailCommandClient(core)
-            withManagedGoogleAuth(client, pending.accountId) { client.send(pending.params) }
+            if (pending.sendAt != null) {
+                client.schedule(pending.params, pending.sendAt, sourceDraft?.draftId.orEmpty())
+            } else {
+                withManagedGoogleAuth(client, pending.accountId) { client.send(pending.params) }
+            }
         }
     }.onSuccess { response ->
-        finishComposeSend(pending)
-        warnUndelivered(response)
+        finishComposeSend(pending, sourceDraft)
+        if (pending.sendAt == null) warnUndelivered(response)
     }.onFailure {
         failComposeSend(pending, it)
     }
@@ -451,8 +456,15 @@ internal fun MeronMobileState.retryComposeSend(pending: PendingComposeSend) {
     }
 }
 
-private suspend fun MeronMobileState.finishComposeSend(pending: PendingComposeSend) {
-    val discardOutcome = discardComposeDraftOwners(pending.draftOwners)
+private suspend fun MeronMobileState.finishComposeSend(
+    pending: PendingComposeSend,
+    sourceDraft: ComposeDraftOwner?,
+) {
+    val discardOutcome = discardComposeDraftOwners(pending.draftOwners.filterNot { it == sourceDraft })
+    sourceDraft?.let {
+        composeDraftCleanupOwners = composeDraftCleanupOwners - it
+        removeDiscardedDraftFromOpenThread(it.draftId, it.threadId)
+    }
     // The message went out, so a draft that survived its discard is stale. Left
     // to the next save's cleanup it lingered for as long as no other draft was
     // saved — and, in a thread, could hydrate the reply bar with the sent text.
@@ -468,8 +480,8 @@ private suspend fun MeronMobileState.finishComposeSend(pending: PendingComposeSe
         if (screen == Screen.Compose) closeCompose()
     }
     errorBanner = null
-    status = trs("mobile.status.messageSent")
-    syncCoreThreads()
+    status = if (pending.sendAt == null) trs("mobile.status.messageSent") else scheduledLabel("saved")
+    syncCoreThreads(syncFirst = pending.sendAt == null)
 }
 
 private fun MeronMobileState.failComposeSend(

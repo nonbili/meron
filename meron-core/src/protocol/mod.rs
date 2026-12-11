@@ -16,9 +16,11 @@ mod calendar;
 mod feeds;
 mod helpers;
 mod mail;
+mod mail_check;
 mod media;
 mod oauth;
 mod prefs;
+mod scheduled;
 mod services;
 mod tasks;
 
@@ -92,6 +94,7 @@ pub fn dispatch_protocol_request(req: &Request) -> Result<Value, String> {
         "account.setSaveSentCopy" => Ok(json!({ "ok": true })),
         "account.setInviteCalendar" => Ok(json!({ "ok": true })),
         "account.setRSSSyncInterval" => Ok(json!({ "ok": true })),
+        "account.setRSSRetention" => Ok(json!({ "ok": true, "removed": 0 })),
         "account.setAliases" => Ok(json!({ "ok": true })),
         "account.setProxy" => Ok(json!({ "ok": true })),
         "app.prefsGet" => Ok(json!({ "prefs": {} })),
@@ -103,6 +106,7 @@ pub fn dispatch_protocol_request(req: &Request) -> Result<Value, String> {
         "contacts.threads" | "mail.contactThreads" => {
             Ok(json!({ "threads": [], "next_cursor": null }))
         }
+        "feed.settings" => Ok(json!(rss::FeedSettings::default())),
         "feed.add" | "rss.addFeed" => Ok(json!({ "ok": true })),
         "feed.remove" | "rss.removeFeed" => Ok(json!({ "ok": true })),
         "feed.move" | "rss.moveFeed" => Ok(json!({ "ok": true, "moved": 0 })),
@@ -238,6 +242,7 @@ pub fn dispatch_mobile_protocol_request(req: &Request, data_dir: &str) -> Result
         "account.setSaveSentCopy" => set_mobile_account_save_sent_copy(data_dir, &req.params),
         "account.setInviteCalendar" => set_mobile_account_invite_calendar(data_dir, &req.params),
         "account.setRSSSyncInterval" => set_mobile_account_rss_sync_interval(data_dir, &req.params),
+        "account.setRSSRetention" => set_mobile_account_rss_retention(data_dir, &req.params),
         "account.setAliases" => set_mobile_account_aliases(data_dir, &req.params),
         "account.setProxy" => set_mobile_account_proxy(data_dir, &req.params),
         "app.prefsGet" => get_mobile_prefs(data_dir, &req.params),
@@ -251,6 +256,9 @@ pub fn dispatch_mobile_protocol_request(req: &Request, data_dir: &str) -> Result
         "contacts.threads" | "mail.contactThreads" => {
             list_mobile_contact_threads(data_dir, &req.params)
         }
+        "feed.settings" => with_mobile_db(data_dir, |conn| {
+            rss::feed_settings(&conn, &req.params).map_err(|err| format!("{err:#}"))
+        }),
         "feed.add" | "rss.addFeed" => add_mobile_rss_feed(data_dir, &req.params),
         "feed.remove" | "rss.removeFeed" => remove_mobile_rss_feed(data_dir, &req.params),
         "feed.move" | "rss.moveFeed" => move_mobile_rss_feed(data_dir, &req.params),
@@ -290,6 +298,15 @@ pub fn dispatch_mobile_protocol_request(req: &Request, data_dir: &str) -> Result
         }
         "mail.sync" | "messages.sync" => sync_mobile_mail(data_dir, &req.params),
         "mail.send" => send_mobile_message(data_dir, &req.params),
+        "scheduled.create"
+        | "scheduled.list"
+        | "scheduled.read"
+        | "scheduled.reschedule"
+        | "scheduled.sendNow"
+        | "scheduled.cancel"
+        | "scheduled.dismiss"
+        | "scheduled.next"
+        | "scheduled.run" => scheduled::dispatch(data_dir, &req.method, &req.params),
         "invite.respond" => respond_mobile_invite(data_dir, &req.params),
         "mail.saveDraft" => save_mobile_draft(data_dir, &req.params),
         "mail.discardDraft" => discard_mobile_draft(data_dir, &req.params),

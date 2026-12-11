@@ -14,7 +14,7 @@ use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
 
 use crate::engine::{Engine, MessageSyncGuard, TransferLimits, attach_html, message_key};
-use crate::reply::ReplyTarget;
+use crate::reply::{OwnAddrs, ReplyTarget};
 use crate::{imap, mail_model, parse, quote, reply, store};
 
 /// Called when a background body fetch has something for the UI: bodies or
@@ -446,11 +446,12 @@ pub async fn read_thread_page(
         }
     }
 
-    let (mine, ours, remote_policy, detect_codes) = {
+    let (mine, ours, others, remote_policy, detect_codes) = {
         let db = engine.db.lock().unwrap();
         (
             store::self_addrs(&db, account),
             store::all_self_addrs(&db),
+            store::other_self_addrs(&db, account),
             store::remote_image_policy(&db, account).unwrap_or_default(),
             crate::verification_code::enabled(&db),
         )
@@ -479,19 +480,27 @@ pub async fn read_thread_page(
         if !message_id_key.is_empty() && !seen_message_ids.insert(message_id_key) {
             continue;
         }
+        let folder_role = folder_roles
+            .entry(slot.folder.clone())
+            .or_insert_with(|| {
+                store::folder_role(&engine.db.lock().unwrap(), account, &slot.folder)
+                    .unwrap_or_else(|_| store::classify_folder_role(&slot.folder, None).to_string())
+            })
+            .clone();
+        let in_sent = store::is_sent_mailbox_role(account, &folder_role);
         let mut message = thread_message_json(
             account,
             thread_id,
             &slot.folder,
             header,
             cached.as_ref(),
-            &mine,
-            &ours,
+            &OwnAddrs {
+                account: &mine,
+                all: &ours,
+                others: &others,
+            },
+            in_sent,
         );
-        let folder_role = folder_roles.entry(slot.folder.clone()).or_insert_with(|| {
-            store::folder_role(&engine.db.lock().unwrap(), account, &slot.folder)
-                .unwrap_or_else(|_| "folder".to_string())
-        });
         message["folder_role"] = json!(folder_role);
         // The one-time code of a received verification mail, which clients
         // offer for copying. Only looked for when the user switched it on.
@@ -911,8 +920,8 @@ pub fn thread_message_json(
     folder: &str,
     header: &imap::MessageHeader,
     cached: Option<&parse::Message>,
-    mine: &HashSet<String>,
-    ours: &HashSet<String>,
+    own: &OwnAddrs,
+    in_sent: bool,
 ) -> Value {
     // A conversation spans folders, but IMAP UIDs do not: INBOX/42 and
     // Sent/42 are two different messages. Key the message by its own mailbox
@@ -924,6 +933,17 @@ pub fn thread_message_json(
     let from_addr = cached
         .map(|message| message.from_addr.as_str())
         .unwrap_or(header.from_addr.as_str());
+    // Classified in the core (own address *or* Sent-folder provenance) so
+    // both frontends render alias-sent mail as outgoing without knowing the
+    // account's aliases, and pick reply targets as the reply rule does.
+    let outgoing = in_sent
+        || store::account_message_is_outgoing(
+            account_id,
+            own.account,
+            folder,
+            from_addr,
+            cached.is_some_and(|message| message.delivered),
+        );
     // Who a reply addresses and who it copies is settled here, from the same
     // headers, so every frontend and the MCP tools agree on it (see
     // [`crate::reply`]).
@@ -938,24 +958,17 @@ pub fn thread_message_json(
                 .unwrap_or(""),
             to: cached.map(|message| message.to.as_str()).unwrap_or(""),
             cc: cached.map(|message| message.cc.as_str()).unwrap_or(""),
+            in_sent,
+            delivered: cached.map(|message| message.delivered),
         },
-        ours,
+        own,
     );
     json!({
         "id": id,
         "account_id": account_id,
         "folder_id": folder,
         "thread_id": thread_id,
-        // Classified in the core (own address *or* Sent-folder provenance) so
-        // both frontends render alias-sent mail as outgoing without knowing
-        // the account's aliases.
-        "outgoing": store::account_message_is_outgoing(
-            account_id,
-            mine,
-            folder,
-            from_addr,
-            cached.is_some_and(|message| message.delivered),
-        ),
+        "outgoing": outgoing,
         "from_name": cached.map(|message| message.from_name.as_str()).unwrap_or(header.from_name.as_str()),
         "from_addr": cached.map(|message| message.from_addr.as_str()).unwrap_or(header.from_addr.as_str()),
         "to": cached.map(|message| message.to.as_str()).unwrap_or(""),
@@ -991,13 +1004,6 @@ pub fn thread_message_json(
         "reply": reply,
         "draft_sign": cached.and_then(|message| message.draft_sign),
         "crypto": cached.and_then(|message| message.crypto.as_ref()).map(|status| {
-            let outgoing = store::account_message_is_outgoing(
-                account_id,
-                mine,
-                folder,
-                from_addr,
-                cached.is_some_and(|message| message.delivered),
-            );
             crate::openpgp::mime::view_json(status, &crate::openpgp::keyring::current(), account_id, from_addr, outgoing)
         }),
     })
@@ -1011,7 +1017,17 @@ mod tests {
     };
     use crate::imap::MessageHeader;
     use crate::parse::{Attachment, Message, missing_media_count};
+    use crate::reply::OwnAddrs;
     use std::collections::HashSet;
+
+    fn no_addrs() -> OwnAddrs<'static> {
+        static NONE: std::sync::LazyLock<HashSet<String>> = std::sync::LazyLock::new(HashSet::new);
+        OwnAddrs {
+            account: &NONE,
+            all: &NONE,
+            others: &NONE,
+        }
+    }
 
     fn header(uid: u32, seen: bool) -> MessageHeader {
         MessageHeader {
@@ -1483,8 +1499,8 @@ mod tests {
             "INBOX",
             &header(10, false),
             None,
-            &HashSet::new(),
-            &HashSet::new(),
+            &no_addrs(),
+            false,
         );
         assert_eq!(value["id"], "acc#INBOX#10");
         assert_eq!(value["thread_id"], "tid");
@@ -1504,8 +1520,8 @@ mod tests {
             "Sent",
             &header(11, true),
             None,
-            &HashSet::new(),
-            &HashSet::new(),
+            &no_addrs(),
+            true,
         );
         assert_eq!(value["body_missing"], true);
         assert_eq!(value["body"], "");
@@ -1520,8 +1536,8 @@ mod tests {
             "INBOX",
             &header(10, false),
             None,
-            &HashSet::new(),
-            &HashSet::new(),
+            &no_addrs(),
+            false,
         );
         let sent = thread_message_json(
             "acc",
@@ -1529,14 +1545,90 @@ mod tests {
             "Sent",
             &header(10, true),
             None,
-            &HashSet::new(),
-            &HashSet::new(),
+            &no_addrs(),
+            true,
         );
 
         assert_eq!(inbox["id"], "acc#INBOX#10");
         assert_eq!(sent["id"], "acc#Sent#10");
         assert_ne!(inbox["id"], sent["id"]);
         assert_eq!(inbox["thread_id"], sent["thread_id"]);
+    }
+
+    #[test]
+    fn mail_from_another_configured_account_is_replied_to_its_sender() {
+        // Two accounts: `me@` reads the thread, `other@` is configured too.
+        let mine: HashSet<String> = ["me@example.com".to_string()].into();
+        let ours: HashSet<String> = ["me@example.com", "other@example.net"]
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        let others: HashSet<String> = ["other@example.net".to_string()].into();
+        let own = OwnAddrs {
+            account: &mine,
+            all: &ours,
+            others: &others,
+        };
+        let received = crate::parse::Message {
+            from_name: "Other".to_string(),
+            from_addr: "other@example.net".to_string(),
+            to: "me@example.com, alice@example.com".to_string(),
+            delivered: true,
+            ..Default::default()
+        };
+        let value = thread_message_json(
+            "acc",
+            "tid",
+            "INBOX",
+            &header(10, false),
+            Some(&received),
+            &own,
+            false,
+        );
+        assert_eq!(value["outgoing"], false);
+        assert_eq!(value["reply"]["to"], "Other <other@example.net>");
+        assert_eq!(value["reply"]["all_cc"], "alice@example.com");
+
+        // Before its body caches, the header alone still answers the sender.
+        let header_only = MessageHeader {
+            from_addr: "other@example.net".to_string(),
+            ..header(11, false)
+        };
+        let value = thread_message_json("acc", "tid", "INBOX", &header_only, None, &own, false);
+        assert_eq!(value["reply"]["to"], "other@example.net");
+
+        // Our own copy of a message we sent is still a follow-up to its
+        // recipients, leaving out our other account.
+        let sent = crate::parse::Message {
+            from_name: "Me".to_string(),
+            from_addr: "me@example.com".to_string(),
+            to: "other@example.net, alice@example.com".to_string(),
+            ..Default::default()
+        };
+        let value = thread_message_json(
+            "acc",
+            "tid",
+            "Sent",
+            &header(12, true),
+            Some(&sent),
+            &own,
+            true,
+        );
+        assert_eq!(value["outgoing"], true);
+        assert_eq!(value["reply"]["to"], "alice@example.com");
+
+        // `me@` can also send as `other@`: before its body caches, the other
+        // account's mail still goes back to it.
+        let aliased: HashSet<String> = ["me@example.com", "other@example.net"]
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        let own = OwnAddrs {
+            account: &aliased,
+            ..own
+        };
+        let value = thread_message_json("acc", "tid", "INBOX", &header_only, None, &own, false);
+        assert_eq!(value["reply"]["to"], "other@example.net");
     }
 
     #[test]

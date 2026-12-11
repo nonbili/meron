@@ -16,7 +16,7 @@ import { invoke } from '../../lib/bridge'
 import { accounts$, isSendableAccount } from '../../states/accounts'
 import { clearBulkSelection, focusGlobalSearch, ui$ } from '../../states/ui'
 import { mail$ } from '../../states/mail'
-import { ensureAccountFolders } from '../../states/mailFolders'
+import { ensureAccountFolders, publishCachedFolders, refreshAccountFoldersCache } from '../../states/mailFolders'
 import { openComposeTab } from '../../states/compose'
 import type { Folder } from '../../types'
 import {
@@ -195,6 +195,13 @@ export function KanbanView({ boardId, aside }: { boardId: string; aside?: ReactN
     const result = await invoke<{ folders: Folder[] }>('mail.folderCreate', { account_id: accountId, name })
     const folder = result.folders?.[0]
     if (!folder) throw new Error(t('folders.createdMissing'))
+    // A feed account's list leads with its Inbox, whatever it is named: read
+    // it again from the core rather than sort the new folder in by name.
+    if (isRSSAccount(accountId, accounts)) {
+      await refreshAccountFoldersCache(accountId, false)
+      publishCachedFolders(accountId)
+      return folder
+    }
 
     const mergeFolders = (items: Folder[]) => {
       const byId = new Map(items.map((item) => [item.id, item]))

@@ -1,9 +1,11 @@
 import { DOMParser as SchemaParser, type Schema } from '@tiptap/pm/model'
-import type { Account, AccountSignature } from '../types'
+import type { Account, AccountSignature, NamedSignature } from '../types'
 import { inertHtmlToText } from './html'
 
 // Signatures are stored as HTML: one app-wide signature in settings, plus an
-// optional per-account override (see states/settings.ts and types.ts). They are
+// optional per-account override, which may hold several named signatures and
+// say which one new messages start with (see states/settings.ts and types.ts;
+// the composer and quick reply offer the others, `signatureOptions`). They are
 // inserted into the draft body when a composer opens — the user can edit or
 // delete the text like any other content — rather than being stapled on at send
 // time, so what the composer shows is what goes out.
@@ -80,24 +82,119 @@ export function unsupportedSignatureMarkup(html: string, schema: Schema): string
 }
 
 /**
- * The signature HTML an account actually sends: its own override, nothing when
- * it opts out, or the app-wide signature. Accounts that can't send (RSS) and
- * blank signatures resolve to ''.
+ * The id a signature saved before accounts had several gets: the one it is
+ * shown under until the account is saved with a list of its own.
  */
-export function resolveSignature(account: Account | undefined | null, globalHtml: string): string {
-  const override: AccountSignature | null | undefined = account?.signature
-  const html = override?.mode === 'none' ? '' : override?.mode === 'custom' ? override.html : globalHtml
-  return isBlankSignature(html) ? '' : html
+export const LEGACY_SIGNATURE_ID = 'default'
+
+/**
+ * An account's own signatures, and which of them is the default. One saved by
+ * a build that kept a single signature per account (just `html`) reads as a
+ * list of that one, its default, so it can be picked, renamed and kept.
+ */
+export function accountSignatures(signature: AccountSignature | null | undefined): {
+  signatures: NamedSignature[]
+  defaultId?: string
+} {
+  if (!signature) return { signatures: [] }
+  if (signature.signatures?.length) {
+    const defaultId = signature.signatures.some((sig) => sig.id === signature.defaultId)
+      ? signature.defaultId
+      : undefined
+    return { signatures: signature.signatures, defaultId }
+  }
+  if (isBlankSignature(signature.html)) return { signatures: [] }
+  return {
+    signatures: [{ id: LEGACY_SIGNATURE_ID, name: '', html: signature.html }],
+    // Whatever the mode: `html` mirrors the default, and a single-signature
+    // build reads that copy, so it must stay the signature's text.
+    defaultId: LEGACY_SIGNATURE_ID,
+  }
 }
 
 /**
- * What to persist for an account's signature choice. A `global` mode with
- * nothing written is stored as "no override" (null) so the account simply
- * follows the app-wide signature; every other combination keeps the html, so
- * flipping to None and back does not lose what the user wrote.
+ * The signature HTML an account starts a message with: its default signature,
+ * nothing when it opts out, or the app-wide signature. Accounts that can't
+ * send (RSS) and blank signatures resolve to ''.
  */
-export function accountSignaturePayload(mode: AccountSignature['mode'], html: string): AccountSignature | null {
-  return mode === 'global' && !html ? null : { mode, html }
+export function resolveSignature(account: Account | undefined | null, globalHtml: string): string {
+  const override: AccountSignature | null | undefined = account?.signature
+  let html = globalHtml
+  if (override?.mode === 'none') html = ''
+  else if (override?.mode === 'custom') {
+    const { signatures, defaultId } = accountSignatures(override)
+    html = signatures.find((sig) => sig.id === defaultId)?.html ?? override.html
+  }
+  return isBlankSignature(html) ? '' : html
+}
+
+/** The key the app-wide signature is offered under, beside an account's own. */
+export const APP_SIGNATURE_KEY = 'app'
+
+/**
+ * The key an account's own signature is offered under. Its id is namespaced:
+ * the settings API takes any id, `app` included, and a bare one could be
+ * mistaken for the app-wide signature's key.
+ */
+export const ownSignatureKey = (id: string) => `own:${id}`
+
+/** A signature the composer offers for an account: one of its own, or the app's. */
+export type SignatureOption = {
+  /** `ownSignatureKey` of the signature's id, or `APP_SIGNATURE_KEY`. */
+  key: string
+  /** Its name; blank for an unnamed one (shown numbered) and the app's. */
+  name: string
+  /** Its position among the account's own, for numbering an unnamed one. */
+  index: number
+  html: string
+}
+
+/**
+ * The signatures a message from this account can carry: each of its own with
+ * something in it, and the app-wide one while the account follows it.
+ */
+export function signatureOptions(account: Account | undefined | null, globalHtml: string): SignatureOption[] {
+  if (!account) return []
+  const { signatures } = accountSignatures(account.signature)
+  const out: SignatureOption[] = signatures.flatMap((sig, index) =>
+    isBlankSignature(sig.html) ? [] : [{ key: ownSignatureKey(sig.id), name: sig.name, index, html: sig.html }],
+  )
+  if ((account.signature?.mode ?? 'global') === 'global' && !isBlankSignature(globalHtml)) {
+    out.push({ key: APP_SIGNATURE_KEY, name: '', index: -1, html: globalHtml })
+  }
+  return out
+}
+
+/** The option a tracked signature is, by what it inserted; null for none. */
+export function selectedSignatureOption(
+  options: SignatureOption[],
+  tracking: SignatureTracking,
+): SignatureOption | null {
+  if (!tracking?.html) return null
+  return options.find((option) => option.html === tracking.html) ?? null
+}
+
+/** An account's signature choice, as the settings card edits it. */
+export type AccountSignatureDraft = {
+  mode: AccountSignature['mode']
+  signatures: NamedSignature[]
+  defaultId?: string
+}
+
+/**
+ * What to persist for an account's signature choice. Always the whole list:
+ * the core takes a payload without one for a single-signature build's, and
+ * keeps the list it has. `html` mirrors the default, as the core stores it.
+ */
+export function accountSignaturePayload(draft: AccountSignatureDraft): AccountSignature {
+  const defaultId = draft.signatures.some((sig) => sig.id === draft.defaultId) ? draft.defaultId : undefined
+  const html = draft.signatures.find((sig) => sig.id === defaultId)?.html ?? ''
+  return {
+    mode: draft.mode,
+    html,
+    signatures: draft.signatures,
+    ...(defaultId ? { defaultId } : {}),
+  }
 }
 
 export type ComposeBody = { rich: boolean; html: string; text: string }
@@ -430,13 +527,25 @@ export type SignatureSwitch = 'on' | 'off' | 'unmanaged'
  * reopened forward is under it.
  */
 export function reopenedSignatureTracking(body: ComposeBody, signature: Signature): SignatureTracking {
-  if (!signature.html) return undefined
+  return reopenedSignatureTrackingAmong(body, [signature])
+}
+
+/**
+ * `reopenedSignatureTracking` for an account with several signatures: the
+ * draft is tracked when it ends in any of them, and unmanaged when it holds a
+ * trace of any.
+ */
+export function reopenedSignatureTrackingAmong(body: ComposeBody, signatures: Signature[]): SignatureTracking {
+  const candidates = signatures.filter((signature) => signature.html)
+  if (candidates.length === 0) return undefined
   // Before the trailing check: a forward of my own message ends in my
   // signature, and that one is the forwarded message's, not this draft's.
   if ((body.rich ? body.html : body.text).includes(FORWARDED_MESSAGE_MARKER)) return undefined
-  const trailing = trailingSignatureTracking(body, signature)
-  if (trailing) return trailing
-  return hasSignatureTrace(body, signature) ? undefined : optedOutMark('belowText')
+  for (const signature of candidates) {
+    const trailing = trailingSignatureTracking(body, signature)
+    if (trailing) return trailing
+  }
+  return candidates.some((signature) => hasSignatureTrace(body, signature)) ? undefined : optedOutMark('belowText')
 }
 
 /** The line that opens a forwarded message in a body this app composed. */
@@ -454,14 +563,32 @@ export function quickReplyDraftSignature(
   /** The signature's HTML, to also recognise it as the full composer writes it into a plaintext draft. */
   signatureHtml = '',
 ): { text: string; state: SignatureSwitch } {
-  // A draft switched from rich to plaintext in the full composer holds the
-  // signature with a blank line between its paragraphs (`htmlToText`). It is
-  // the same signature: taken off, and sent again in the quick reply's form.
-  for (const candidate of [signatureText, signatureText ? inertHtmlToText(signatureHtml).trim() : '']) {
-    const text = textWithoutTrailingSignature(body, candidate)
-    if (text !== null) return { text, state: 'on' }
+  const { text, state } = quickReplyDraftSignatureAmong(body, [{ html: signatureHtml, text: signatureText }])
+  return { text, state }
+}
+
+/**
+ * `quickReplyDraftSignature` for an account with several signatures: on, with
+ * the one it ends in (`index` into `signatures`) taken off; else off or
+ * unmanaged as for one.
+ */
+export function quickReplyDraftSignatureAmong(
+  body: string,
+  signatures: Signature[],
+): { text: string; state: SignatureSwitch; index?: number } {
+  for (const [index, signature] of signatures.entries()) {
+    // A draft switched from rich to plaintext in the full composer holds the
+    // signature with a blank line between its paragraphs (`htmlToText`). It is
+    // the same signature: taken off, and sent again in the quick reply's form.
+    const converted = signature.text && signature.html ? inertHtmlToText(signature.html).trim() : ''
+    for (const candidate of [signature.text, converted]) {
+      const text = textWithoutTrailingSignature(body, candidate)
+      if (text !== null) return { text, state: 'on', index }
+    }
   }
-  const traced = hasSignatureTrace({ rich: false, html: '', text: body }, { html: '', text: signatureText })
+  const traced = signatures.some((signature) =>
+    hasSignatureTrace({ rich: false, html: '', text: body }, { html: '', text: signature.text }),
+  )
   return { text: body, state: traced ? 'unmanaged' : 'off' }
 }
 

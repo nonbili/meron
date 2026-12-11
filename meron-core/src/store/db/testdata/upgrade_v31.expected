@@ -133,6 +133,10 @@
 
 [rule_log] id, at, rule_id, account, subject, count, failed, detail
 
+[scheduled_draft_cleanup] account, draft_id, retry_at
+
+[scheduled_mail] id, send_at, retry_at, status, detail, account, recipients, subject, payload, retry_count
+
 [settings] key, value
 
 [subscriptions] id, account, url, title, site_url, feed_title, enabled, last_sync_at, last_error, etag, last_modified, created_at, updated_at, json, folder

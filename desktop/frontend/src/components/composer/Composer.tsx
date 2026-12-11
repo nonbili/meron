@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { EditorContent } from '@tiptap/react'
 import { useValue } from '@legendapp/state/react'
 import { useTranslation } from '../../lib/i18n'
@@ -15,10 +15,12 @@ import { DropOverlay } from '../chat/DropOverlay'
 import { KeyChangeNote } from '../crypto/KeyChangeNote'
 import { routeComposerDrop, useFileDrop } from '../../lib/useFileDrop'
 import { isTyping } from '../../lib/shortcuts'
+import { SendTimeDialog } from '../scheduled/SendTimeDialog'
 
 export function Composer({ tabId }: { tabId: string }) {
   const { t } = useTranslation()
   const spellCheck = useValue(settings$.spellCheck)
+  const [scheduling, setScheduling] = useState(false)
   const {
     draft,
     editor,
@@ -37,6 +39,9 @@ export function Composer({ tabId }: { tabId: string }) {
     signatureState,
     accountSignature,
     switchSignature,
+    signatureOptions,
+    selectedSignatureKey,
+    selectSignature,
     expandQuote,
     removeQuote,
     removeAttachment,
@@ -95,6 +100,7 @@ export function Composer({ tabId }: { tabId: string }) {
   // isComposing. defaultPrevented is no sign of either: ProseMirror sets it on
   // every Esc in the rich-text body.
   const handleSendShortcut = (e: React.KeyboardEvent) => {
+    if (scheduling) return
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.shiftKey) {
       e.preventDefault()
       void submit()
@@ -267,16 +273,39 @@ export function Composer({ tabId }: { tabId: string }) {
           // No switch for an account without a signature this body can carry
           // (an image-only one has no plaintext form), unless the body still
           // holds one this app tracks (a From change takes that out anyway).
-          signatureState && ((draft.rich ? accountSignature.html : accountSignature.text) || signatureState === 'on')
-            ? { state: signatureState, text: accountSignature.text, onChange: switchSignature }
+          // An account with several signatures, or one it doesn't start with,
+          // picks from a menu instead.
+          signatureState &&
+          ((draft.rich ? accountSignature.html : accountSignature.text) ||
+            signatureState === 'on' ||
+            signatureOptions.length > 0)
+            ? {
+                state: signatureState,
+                text: (signatureState === 'on' && draft.signature?.text) || accountSignature.text,
+                onChange: switchSignature,
+                choices:
+                  signatureOptions.length > 1 || (signatureOptions.length === 1 && !accountSignature.html)
+                    ? { options: signatureOptions, selected: selectedSignatureKey, onSelect: selectSignature }
+                    : undefined,
+              }
             : undefined
         }
         onPickFiles={() => void pickAttachmentFiles()}
         onPickInlineImages={() => void pickInlineImages()}
         onToggleRich={toggleRich}
         onDiscard={() => void closeMessageTab(tabId)}
-        onSubmit={submit}
+        onSubmit={() => void submit()}
+        onSchedule={(time) => (time === undefined ? setScheduling(true) : void submit(time))}
       />
+      {scheduling && (
+        <SendTimeDialog
+          onClose={() => setScheduling(false)}
+          onConfirm={(time) => {
+            setScheduling(false)
+            void submit(time)
+          }}
+        />
+      )}
       {fileDragging && !showInlineDrop && <DropOverlay passThrough={mayBeLink} />}
       {link.dialog}
     </div>

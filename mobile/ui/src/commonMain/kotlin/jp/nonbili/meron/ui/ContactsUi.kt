@@ -381,7 +381,7 @@ internal fun ContactsScreen(
                     ) {
                         if (matchingPins.isNotEmpty()) {
                             item(key = "section:pinned") { ContactSectionTitle(tr("contacts.pinned")) }
-                            itemsIndexed(matchingPins, key = { _, it -> "pin:${contactAddressKey(it.addr)}" }) { index, contact ->
+                            itemsIndexed(matchingPins, key = { _, pin -> "pin:${contactAddressKey(pin.addr)}" }) { index, contact ->
                                 ContactDirectoryRow(
                                     state = state,
                                     contact = contact,
@@ -395,7 +395,7 @@ internal fun ContactsScreen(
                                 item(key = "section:other") { ContactSectionTitle(tr("contacts.other")) }
                             }
                         }
-                        itemsIndexed(others, key = { _, it -> contactAddressKey(it.addr) }) { index, contact ->
+                        itemsIndexed(others, key = { _, other -> contactAddressKey(other.addr) }) { index, contact ->
                             ContactDirectoryRow(
                                 state = state,
                                 contact = contact,
@@ -869,7 +869,7 @@ private fun BookCardList(
             }
 
             else -> {
-                itemsIndexed(state.bookCards, key = { _, it -> it.id }) { index, card ->
+                itemsIndexed(state.bookCards, key = { _, card -> card.id }) { index, card ->
                     val addr = card.emails.firstOrNull().orEmpty()
                     val displayName = card.name.ifBlank { addr }
                     // The directory's rows, so the two lists read alike.

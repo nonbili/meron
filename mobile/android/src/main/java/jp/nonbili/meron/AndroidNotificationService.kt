@@ -45,6 +45,12 @@ data class NewMailBatch(
     val items: List<NewMailItem>,
 )
 
+internal fun shouldNotifyScheduledMailAttention(
+    fingerprints: Set<String>,
+    notified: Set<String>,
+    hasPermission: Boolean,
+): Boolean = hasPermission && fingerprints.any { it !in notified }
+
 object AndroidNotificationService {
     private const val CHANNEL_ID = "meron_sync"
 
@@ -75,6 +81,8 @@ object AndroidNotificationService {
     private val reconcileExecutor = Executors.newSingleThreadExecutor()
     private val reconcileQueued = AtomicBoolean(false)
     private const val NOTIFICATION_ID = 1001
+    private const val SCHEDULED_MAIL_NOTIFICATION_ID = 1002
+    private const val SCHEDULED_MAIL_SENT_NOTIFICATION_ID = 1003
     const val EXTRA_ACCOUNT_ID = "jp.nonbili.meron.extra.ACCOUNT_ID"
     const val EXTRA_FOLDER = "jp.nonbili.meron.extra.FOLDER"
     const val EXTRA_THREAD_KEY = "jp.nonbili.meron.extra.THREAD_KEY"
@@ -111,6 +119,84 @@ object AndroidNotificationService {
         Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED
+
+    fun updateScheduledMailAttention(
+        base: Context,
+        fingerprints: Set<String>,
+    ) {
+        val context = localizedAppContext(base)
+        val manager = NotificationManagerCompat.from(context)
+        val prefs = context.getSharedPreferences("scheduled_mail", Context.MODE_PRIVATE)
+        val key = "attention_fingerprints"
+        if (fingerprints.isEmpty()) {
+            manager.cancel(SCHEDULED_MAIL_NOTIFICATION_ID)
+            prefs.edit().remove(key).apply()
+            return
+        }
+        val notified = prefs.getStringSet(key, emptySet()).orEmpty()
+        if (!shouldNotifyScheduledMailAttention(fingerprints, notified, canNotify(context))) {
+            val remaining = notified intersect fingerprints
+            if (remaining != notified) prefs.edit().putStringSet(key, remaining).apply()
+            return
+        }
+        ensureChannels(context)
+        val notification =
+            NotificationCompat
+                .Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_stat_mail)
+                .setContentTitle(context.getString(R.string.scheduled_mail_attention_title))
+                .setContentText(context.getString(R.string.scheduled_mail_attention_body))
+                .setContentIntent(openAppIntent(context))
+                .setOnlyAlertOnce(true)
+                .setAutoCancel(true)
+                .build()
+        try {
+            manager.notify(SCHEDULED_MAIL_NOTIFICATION_ID, notification)
+            prefs.edit().putStringSet(key, fingerprints).apply()
+        } catch (_: SecurityException) {
+            // Notification permission can change after canNotify() checks it.
+        }
+    }
+
+    /**
+     * Say that scheduled mail went out: a run usually happens with the app
+     * closed. One notification a message, tagged with its queue id, so a later
+     * run adds to what the user has yet to see rather than replacing it.
+     */
+    fun notifyScheduledMailSent(
+        base: Context,
+        sent: List<ScheduledMailSent>,
+    ) {
+        if (sent.isEmpty()) return
+        val context = localizedAppContext(base)
+        if (!canNotify(context)) return
+        ensureChannels(context)
+        val manager = NotificationManagerCompat.from(context)
+        for (message in sent) {
+            val text =
+                if (message.subject.isBlank()) {
+                    context.getString(R.string.scheduled_mail_sent_to, message.to)
+                } else {
+                    context.getString(R.string.scheduled_mail_sent_body, message.to, message.subject)
+                }
+            val notification =
+                NotificationCompat
+                    .Builder(context, CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_stat_mail)
+                    .setContentTitle(context.getString(R.string.scheduled_mail_sent_title))
+                    .setContentText(text)
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                    .setContentIntent(openAppIntent(context))
+                    .setAutoCancel(true)
+                    .build()
+            try {
+                manager.notify(message.id, SCHEDULED_MAIL_SENT_NOTIFICATION_ID, notification)
+            } catch (_: SecurityException) {
+                // Notification permission can change after canNotify() checks it.
+                return
+            }
+        }
+    }
 
     fun notifyRefreshComplete(
         base: Context,
@@ -897,3 +983,10 @@ private fun Context.resourceLanguageTag(): String {
         }
     return catalogLanguageTag(locale ?: Locale.ENGLISH)
 }
+
+/** A scheduled message one run sent: its queue id, recipients and subject. */
+data class ScheduledMailSent(
+    val id: String,
+    val to: String,
+    val subject: String,
+)

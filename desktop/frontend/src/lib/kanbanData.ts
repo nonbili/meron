@@ -2,7 +2,7 @@ import { useRef } from 'react'
 import { useValue } from '@legendapp/state/react'
 import { invoke } from './bridge'
 import { folderLeafName } from './folderTree'
-import { labelThreads, newestThreadFirst } from './threadActions'
+import { feedInboxName, labelThreads, newestThreadFirst } from './threadActions'
 import { accounts$, isLocalAccountId, unifiedAccounts } from '../states/accounts'
 import {
   getAllKanbanColumns,
@@ -197,7 +197,7 @@ export function folderLabel(column: KanbanColumn, folders: Folder[], accounts: A
   if (isLocalAccountId(column.accountId)) {
     return found?.name ? folderLeafName(found) : accountLabel(column.accountId, accounts)
   }
-  if (isInbox) return isRSS ? 'Feed' : t('folders.roles.inbox')
+  if (isInbox) return isRSS ? feedInboxName(found) : t('folders.roles.inbox')
   if (!found?.name) return column.folderId
   // A column names its folder without the path above it ("Now", not
   // "[Gmail]/Now"); the folder switcher's tree still shows where it sits. Feed

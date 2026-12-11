@@ -14,6 +14,8 @@ internal fun MeronAppDialogs(
     activeKanbanBoard: KanbanBoardSpec?,
 ) {
     with(state) {
+        if (showScheduledMail) ScheduledMailDialog(state)
+
         if (showAddFeedDialog) {
             AddFeedDialog(
                 url = addFeedUrl,
@@ -24,6 +26,7 @@ internal fun MeronAppDialogs(
                 error = addFeedError,
                 submitting = addFeedSubmitting,
                 onAdd = ::addFeedToSelectedRssAccount,
+                accountRetention = coreAccounts.firstOrNull { it.id == selectedCoreAccountId }?.rssRetentionLimit ?: 0,
                 onDismiss = {
                     if (!addFeedSubmitting) {
                         showAddFeedDialog = false
@@ -198,6 +201,13 @@ internal fun MeronAppDialogs(
             )
         }
 
+        FolderNameDialogs(state)
+    }
+}
+
+@Composable
+private fun FolderNameDialogs(state: MeronMobileState) {
+    with(state) {
         pendingNewFolder?.let { target ->
             FolderNameDialog(
                 title = tr("folders.newFolderOrLabel"),

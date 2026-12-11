@@ -175,12 +175,16 @@ export const compose$ = observable({
   // only what they write; the replying account's signature is added below it
   // on save and send while this is false (see quickReplyOutgoingText). A
   // quick reply cannot change sending account (its From picker only offers
-  // aliases of the one account, which share a signature), so on/off is all
-  // there is to track.
+  // aliases of the one account, which share its signatures), so on/off and
+  // which of them (quickReplySignatureKey) is all there is to track.
   quickReplySignatureOff: false,
   // The box holds a saved draft's signature that isn't the account's current
   // one as inserted (an edited or older copy). The switch is then off and
   // can't be turned on, which would put a second signature under that one
   // (see quickReplyDraftSignature). Cleared with the reply.
   quickReplySignatureUnmanaged: false,
+  // Which of the account's signatures this quick reply goes out with, as a
+  // `SignatureOption` key; null for the one the account starts with. Cleared
+  // with the reply.
+  quickReplySignatureKey: null as string | null,
 })

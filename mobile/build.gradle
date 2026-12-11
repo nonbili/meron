@@ -8,6 +8,8 @@ plugins {
     id "org.jetbrains.kotlin.plugin.serialization" version "2.4.21" apply false
     id "org.jetbrains.compose" version "1.12.1" apply false
     id "org.jlleitschuh.gradle.ktlint" version "14.2.0" apply false
+    // 2.x, still alpha, is the first detekt built for Kotlin 2.4.
+    id "dev.detekt" version "2.0.0-alpha.7" apply false
 }
 
 // Exec looks a bare command up on the PATH the Gradle daemon started with,
@@ -22,6 +24,24 @@ ext.bunExecutable = {
 
 subprojects {
     apply plugin: "org.jlleitschuh.gradle.ktlint"
+    apply plugin: "dev.detekt"
+
+    detekt {
+        // The default rules, as config/detekt/detekt.yml changes them.
+        buildUponDefaultConfig = true
+        config.setFrom(rootProject.file("config/detekt/detekt.yml"))
+        baseline = file("detekt-baseline.xml")
+        parallel = true
+        // Every source set: by default only src/main and src/test, which
+        // the multiplatform modules do not have.
+        source.setFrom(files("src"))
+    }
+    tasks.withType(dev.detekt.gradle.Detekt).configureEach {
+        exclude("**/GeneratedIcuStrings.kt")
+    }
+    tasks.withType(dev.detekt.gradle.DetektCreateBaselineTask).configureEach {
+        exclude("**/GeneratedIcuStrings.kt")
+    }
 
     ktlint {
         version.set("1.8.0")

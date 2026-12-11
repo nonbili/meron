@@ -12,6 +12,7 @@ pub(crate) mod google_tasks;
 pub(crate) mod messages;
 mod oauth;
 mod openpgp;
+pub(crate) mod scheduled;
 pub(crate) mod sync;
 mod tasks;
 mod watch;
@@ -166,11 +167,12 @@ pub(crate) async fn dispatch(
         | "account.setSaveSentCopy"
         | "account.setInviteCalendar"
         | "account.setRSSSyncInterval"
+        | "account.setRSSRetention"
         | "account.reorder" => accounts::dispatch(engine, req, out).await,
 
         "account.addRss" | "feed.add" | "feed.remove" | "feed.move" | "feed.rename"
-        | "feed.setFolder" | "rss.exportOpml" | "rss.importOpml" | "rss.thread"
-        | "rss.markRead" | "rss.markAllRead" | "rss.markStarred" => {
+        | "feed.settings" | "feed.setFolder" | "rss.exportOpml" | "rss.importOpml"
+        | "rss.thread" | "rss.markRead" | "rss.markAllRead" | "rss.markStarred" => {
             feeds::dispatch(engine, req, out).await
         }
 
@@ -227,6 +229,14 @@ pub(crate) async fn dispatch(
         | "messages.saveRaw"
         | "messages.exportUids"
         | "messages.saveRawBatch" => compose::dispatch(engine, req, out).await,
+
+        "scheduled.create"
+        | "scheduled.list"
+        | "scheduled.reschedule"
+        | "scheduled.sendNow"
+        | "scheduled.cancel"
+        | "scheduled.read"
+        | "scheduled.dismiss" => scheduled::dispatch(engine, req, out).await,
 
         "messages.markRead"
         | "messages.markStarred"

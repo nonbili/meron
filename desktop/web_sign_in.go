@@ -1,0 +1,365 @@
+package meron
+
+import (
+	"bufio"
+	"crypto/hmac"
+	"crypto/pbkdf2"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"html/template"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"golang.org/x/term"
+)
+
+// The web version asks for a password before it lets anyone in. Wails's web
+// server can't check every request itself (its WebSockets skip the asset
+// middleware), so Meron listens on the public address and passes signed-in
+// requests on to Wails, which listens on a private one.
+
+const (
+	signInPath        = "/sign-in"
+	sessionCookieName = "meron_session"
+	sessionLifetime   = 30 * 24 * time.Hour
+	// OWASP's 2023 recommendation for PBKDF2 with SHA-256.
+	passwordIterations = 600_000
+	// Checks allow a few guesses a second, so a password needs some length.
+	minPasswordLength = 12
+)
+
+var errNoWebPassword = errors.New("no password set: run meron-web --set-password first")
+
+// webSignIn is what the profile keeps for signing in: the password's hash and
+// the key that signs session cookies. A new password brings a new key, which
+// signs everyone out.
+type webSignIn struct {
+	Salt       []byte `json:"salt"`
+	Iterations int    `json:"iterations"`
+	Hash       []byte `json:"hash"`
+	SessionKey []byte `json:"session_key"`
+}
+
+func webSignInPath() string { return filepath.Join(appConfigDir(), "web-sign-in.json") }
+
+func newWebSignIn(password string) (*webSignIn, error) {
+	if len([]rune(password)) < minPasswordLength {
+		return nil, fmt.Errorf("the password needs at least %d characters", minPasswordLength)
+	}
+	s := &webSignIn{Salt: randomBytes(16), Iterations: passwordIterations, SessionKey: randomBytes(32)}
+	hash, err := pbkdf2.Key(sha256.New, password, s.Salt, s.Iterations, 32)
+	if err != nil {
+		return nil, err
+	}
+	s.Hash = hash
+	return s, nil
+}
+
+func loadWebSignIn(path string) (*webSignIn, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, errNoWebPassword
+	}
+	if err != nil {
+		return nil, err
+	}
+	var s webSignIn
+	if err := json.Unmarshal(data, &s); err != nil {
+		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+	if len(s.Hash) == 0 || len(s.SessionKey) == 0 || s.Iterations <= 0 {
+		return nil, fmt.Errorf("%s is incomplete: set the password again", path)
+	}
+	return &s, nil
+}
+
+func (s *webSignIn) save(path string) error {
+	data, err := json.Marshal(s)
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(path, data, 0o600, 0o700)
+}
+
+func (s *webSignIn) passwordMatches(password string) bool {
+	hash, err := pbkdf2.Key(sha256.New, password, s.Salt, s.Iterations, len(s.Hash))
+	return err == nil && subtle.ConstantTimeCompare(hash, s.Hash) == 1
+}
+
+// newSession returns a cookie value: a random id and when it was signed in
+// with, both signed.
+func (s *webSignIn) newSession(now time.Time) string {
+	id := base64.RawURLEncoding.EncodeToString(randomBytes(18)) + "." + strconv.FormatInt(now.Unix(), 10)
+	return id + "." + s.sign(id)
+}
+
+// sessionValid tells whether value is a session this server signed, no
+// older than sessionLifetime.
+func (s *webSignIn) sessionValid(value string, now time.Time) bool {
+	cut := strings.LastIndexByte(value, '.')
+	if cut < 0 {
+		return false
+	}
+	id, signature := value[:cut], value[cut+1:]
+	if !hmac.Equal([]byte(signature), []byte(s.sign(id))) {
+		return false
+	}
+	_, issued, _ := strings.Cut(id, ".")
+	seconds, err := strconv.ParseInt(issued, 10, 64)
+	if err != nil {
+		return false
+	}
+	age := now.Sub(time.Unix(seconds, 0))
+	return age >= -time.Minute && age < sessionLifetime
+}
+
+func (s *webSignIn) sign(id string) string {
+	mac := hmac.New(sha256.New, s.SessionKey)
+	mac.Write([]byte(id))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+func randomBytes(n int) []byte {
+	b := make([]byte, n)
+	_, _ = rand.Read(b) // never fails, per crypto/rand
+	return b
+}
+
+// setWebPassword asks for the password on the terminal, or reads it from the
+// first line of input when that isn't one, and saves it to the profile.
+func setWebPassword(in *os.File, out io.Writer) error {
+	password, err := readNewPassword(in, out)
+	if err != nil {
+		return err
+	}
+	s, err := newWebSignIn(password)
+	if err != nil {
+		return err
+	}
+	if err := s.save(webSignInPath()); err != nil {
+		return err
+	}
+	_, _ = fmt.Fprintln(out, "Password set. Restart meron-web if it's running.")
+	return nil
+}
+
+func readNewPassword(in *os.File, out io.Writer) (string, error) {
+	fd := int(in.Fd())
+	if !term.IsTerminal(fd) {
+		line, err := bufio.NewReader(in).ReadString('\n')
+		if err != nil && line == "" {
+			return "", fmt.Errorf("read password: %w", err)
+		}
+		return strings.TrimRight(line, "\r\n"), nil
+	}
+	_, _ = fmt.Fprint(out, "New password: ")
+	first, err := term.ReadPassword(fd)
+	_, _ = fmt.Fprintln(out)
+	if err != nil {
+		return "", err
+	}
+	_, _ = fmt.Fprint(out, "Once more: ")
+	second, err := term.ReadPassword(fd)
+	_, _ = fmt.Fprintln(out)
+	if err != nil {
+		return "", err
+	}
+	if string(first) != string(second) {
+		return "", errors.New("the passwords don't match")
+	}
+	return string(first), nil
+}
+
+// signInGate lets signed-in requests through to next and shows everyone else
+// the sign-in page.
+type signInGate struct {
+	signIn *webSignIn
+	next   http.Handler
+	// Checks run one at a time: each takes a noticeable moment by design,
+	// which keeps password guessing slow. One that comes in meanwhile is
+	// turned away rather than queued.
+	checking sync.Mutex
+}
+
+func (g *signInGate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	switch {
+	case r.URL.Path == "/health":
+		g.next.ServeHTTP(w, r)
+	case r.URL.Path == signInPath:
+		g.serveSignIn(w, r)
+	case g.signedIn(r):
+		g.next.ServeHTTP(w, r)
+	case r.Method == http.MethodGet && strings.Contains(r.Header.Get("Accept"), "text/html"):
+		http.Redirect(w, r, signInPath, http.StatusSeeOther)
+	default:
+		http.Error(w, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
+	}
+}
+
+func (g *signInGate) signedIn(r *http.Request) bool {
+	cookie, err := r.Cookie(sessionCookieName)
+	return err == nil && g.signIn.sessionValid(cookie.Value, time.Now())
+}
+
+func (g *signInGate) serveSignIn(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		renderSignInPage(w, http.StatusOK, false)
+	case http.MethodPost:
+		// Only this page's own form signs in, not one on another site.
+		if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" {
+			http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+			return
+		}
+		if !g.checking.TryLock() {
+			http.Error(w, http.StatusText(http.StatusTooManyRequests), http.StatusTooManyRequests)
+			return
+		}
+		matches := g.signIn.passwordMatches(r.PostFormValue("password"))
+		g.checking.Unlock()
+		if !matches {
+			renderSignInPage(w, http.StatusUnauthorized, true)
+			return
+		}
+		http.SetCookie(w, &http.Cookie{
+			Name:     sessionCookieName,
+			Value:    g.signIn.newSession(time.Now()),
+			Path:     "/",
+			MaxAge:   int(sessionLifetime / time.Second),
+			HttpOnly: true,
+			Secure:   r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https",
+			SameSite: http.SameSiteStrictMode,
+		})
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+	default:
+		w.Header().Set("Allow", "GET, POST")
+		http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+	}
+}
+
+var signInPage = template.Must(template.New("sign-in").Parse(`<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in – Meron</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+  body { display: grid; place-items: center; min-height: 100vh; margin: 0; }
+  form { display: grid; gap: 0.75rem; width: min(20rem, 90vw); }
+  h1 { font-size: 1.5rem; margin: 0 0 0.5rem; }
+  input, button { font: inherit; padding: 0.5rem 0.75rem; border-radius: 0.5rem; }
+  p { margin: 0; color: #c01c28; }
+</style>
+<form method="post" action="/sign-in">
+  <h1>Meron</h1>
+  <input type="password" name="password" placeholder="Password" aria-label="Password" autocomplete="current-password" autofocus required>
+  {{if .}}<p role="alert">Wrong password.</p>{{end}}
+  <button type="submit">Sign in</button>
+</form>
+</html>
+`))
+
+func renderSignInPage(w http.ResponseWriter, status int, wrongPassword bool) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = signInPage.Execute(w, wrongPassword)
+}
+
+// startWebFront listens where the web version is served (WAILS_SERVER_HOST and
+// WAILS_SERVER_PORT, localhost:8080 by default) and moves Wails to a private
+// port behind it.
+func startWebFront(options *application.ServerOptions) error {
+	signIn, err := loadWebSignIn(webSignInPath())
+	if err != nil {
+		return err
+	}
+	public, err := net.Listen("tcp", publicWebAddress(os.Getenv))
+	if err != nil {
+		return err
+	}
+	private, err := freeLoopbackPort()
+	if err != nil {
+		_ = public.Close()
+		return err
+	}
+	// Wails now always listens on loopback, so it checks the Host header of
+	// every request. A host name it was told to listen on is trusted too.
+	if host := os.Getenv("WAILS_SERVER_HOST"); boundToName(host) {
+		options.WebSocketOriginPatterns = append(options.WebSocketOriginPatterns, host)
+	}
+	options.Host, options.Port = "127.0.0.1", private
+	_ = os.Unsetenv("WAILS_SERVER_HOST")
+	_ = os.Unsetenv("WAILS_SERVER_PORT")
+
+	server := &http.Server{
+		Handler:           &signInGate{signIn: signIn, next: webFrontProxy(fmt.Sprintf("127.0.0.1:%d", private))},
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+	log.Printf("web version listening on http://%s", public.Addr())
+	go func() {
+		if err := server.Serve(public); err != nil {
+			log.Fatalf("web version: %v", err)
+		}
+	}()
+	return nil
+}
+
+func publicWebAddress(getenv func(string) string) string {
+	host, port := getenv("WAILS_SERVER_HOST"), getenv("WAILS_SERVER_PORT")
+	if host == "" {
+		host = "localhost"
+	}
+	if port == "" {
+		port = "8080"
+	}
+	return net.JoinHostPort(host, port)
+}
+
+// boundToName tells whether host is a name, rather than localhost or an
+// IP address, which Wails trusts anyway.
+func boundToName(host string) bool {
+	host = strings.Trim(host, "[]")
+	return host != "" && !strings.EqualFold(host, "localhost") && net.ParseIP(host) == nil
+}
+
+// freeLoopbackPort finds a port for Wails, which opens its listener itself.
+func freeLoopbackPort() (int, error) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return 0, err
+	}
+	port := l.Addr().(*net.TCPAddr).Port
+	return port, l.Close()
+}
+
+// webFrontProxy passes requests on to Wails as they came, Host header included,
+// so Wails still checks where they come from (MERON_WEB_ORIGINS).
+func webFrontProxy(address string) http.Handler {
+	target := &url.URL{Scheme: "http", Host: address}
+	return &httputil.ReverseProxy{
+		Rewrite: func(r *httputil.ProxyRequest) {
+			r.SetURL(target)
+			r.Out.Host = r.In.Host
+		},
+		FlushInterval: -1,
+	}
+}

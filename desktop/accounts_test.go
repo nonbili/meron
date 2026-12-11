@@ -30,3 +30,14 @@ func TestSelectedTLSMode(t *testing.T) {
 		})
 	}
 }
+
+func TestDecodeAccountsKeepsRSSPrefs(t *testing.T) {
+	accounts := decodeAccounts(map[string]any{"accounts": []any{map[string]any{
+		"id":                        "rss-1",
+		"rss_sync_interval_minutes": float64(30),
+		"rss_retention_limit":       float64(200),
+	}}})
+	if len(accounts) != 1 || accounts[0].RSSSyncIntervalMinutes != 30 || accounts[0].RSSRetentionLimit != 200 {
+		t.Fatalf("RSS prefs not kept: %+v", accounts)
+	}
+}

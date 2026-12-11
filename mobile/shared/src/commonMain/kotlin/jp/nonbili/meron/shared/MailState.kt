@@ -32,6 +32,8 @@ data class AccountSummary(
      *  this device, null to follow the app-wide choice. */
     val inviteCalendar: String? = null,
     val rssSyncIntervalMinutes: Int = 60,
+    /** How many articles each feed keeps unless it sets its own; 0 keeps all. */
+    val rssRetentionLimit: Long = 0,
     val aliases: List<AccountAlias> = emptyList(),
     val chatWallpaperKind: String = "",
     val chatWallpaperPresetId: String = "",

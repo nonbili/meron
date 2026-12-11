@@ -204,7 +204,7 @@ async fn connect_through_with_timeout(
         }
     })
     .await
-    .map_err(|_| anyhow!("proxy handshake timed out"))?;
+    .context("proxy handshake timed out")?;
     handshake.with_context(|| {
         format!(
             "{} proxy {} to {host}:{port}",

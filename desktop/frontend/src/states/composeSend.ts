@@ -10,14 +10,14 @@ import { outgoingAttachment } from './pendingSends'
 import { attachmentSrc } from '../lib/composerMedia'
 import { ownSentCrypto } from '../lib/crypto'
 import { htmlToText, resolveInlineCids } from '../lib/html'
-import { undeliveredOf } from './undelivered'
+import { deliveryOf } from './undelivered'
 import { thread$ } from './thread'
 import { allocateMessageIdentity } from './composeState'
 
 // Send a composed message via the same mail.send path used by replies. When
 // `rich`, the HTML is sent with a derived plaintext fallback. Throws on failure
 // so the caller can surface the error inline. Returns the addresses it didn't
-// reach (see `undeliveredOf`).
+// reach, or may have reached unconfirmed (see `deliveryOf`).
 export async function sendComposed(args: {
   accountId: string
   from?: string
@@ -41,11 +41,15 @@ export async function sendComposed(args: {
   /** The id its preview in the conversation will have, which keeps showing
    * the message's files until the server's copy replaces it. */
   sentPreview?: string
+  schedule?: { id: string; sendAt: number; sourceDraftId?: string }
 }) {
   const html = args.rich ? args.content : ''
   const body = args.rich ? htmlToText(args.content) : args.content
   const encrypt = args.decryptedInBody ? true : args.encrypt
-  const result = await invoke('mail.send', {
+  const result = await invoke(args.schedule ? 'scheduled.create' : 'mail.send', {
+    ...(args.schedule
+      ? { id: args.schedule.id, send_at: args.schedule.sendAt, draft_id: args.schedule.sourceDraftId }
+      : {}),
     ...(args.sentPreview ? { sent_preview: args.sentPreview } : {}),
     ...(args.sign === undefined || encrypt ? {} : { sign: args.sign }),
     encrypt: !!encrypt,
@@ -66,7 +70,7 @@ export async function sendComposed(args: {
     references: args.references ?? '',
     attachments: args.attachments.map(outgoingAttachment),
   })
-  return undeliveredOf(result)
+  return deliveryOf(result)
 }
 
 // Surface a just-sent compose-tab message in the open conversation so the user

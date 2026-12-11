@@ -1,28 +1,31 @@
 import { useEffect, useRef, useState } from 'react'
-import { CodeXml, PenLine } from 'lucide-react'
+import { ChevronRight, CodeXml, PenLine, Plus, Trash2 } from 'lucide-react'
 import { EditorContent, useEditor } from '@tiptap/react'
 import { StarterKit } from '@tiptap/starter-kit'
 import { useValue } from '@legendapp/state/react'
 import { useTranslation } from '../../lib/i18n'
 import { settings$ } from '../../states/settings'
 import { accounts$, setAccountSignature } from '../../states/accounts'
-import { accountSignaturePayload, savedSignatureHtml, unsupportedSignatureMarkup } from '../../lib/signature'
-import type { Account, AccountSignature } from '../../types'
+import {
+  accountSignaturePayload,
+  accountSignatures,
+  savedSignatureHtml,
+  unsupportedSignatureMarkup,
+  type AccountSignatureDraft,
+} from '../../lib/signature'
+import type { Account, AccountSignature, NamedSignature } from '../../types'
+import { showUndoToast } from '../../states/ui'
+import { TextInput } from '../field/Field'
+import { signatureOptionLabel } from '../composer/SignatureToggle'
 import { ComposerToolbar, ToolbarButton } from '../composer/ComposerToolbar'
 import { ResizableImage } from '../composer/composerImage'
 import { ComposerLink } from '../composer/composerLink'
 import { extractClipboardImages } from '../composer/composerHelpers'
-import { SelectRow, SettingsGroup } from './AccountSettingsRows'
+import { SelectRow, SettingRow, SettingsGroup } from './AccountSettingsRows'
 
 // Keystrokes shouldn't each cost a DB write (app-wide) or a bridge round trip
 // (per account), so edits settle before they persist.
 const SAVE_DEBOUNCE_MS = 600
-
-type SignatureState = { mode: AccountSignature['mode']; html: string }
-
-function signatureState(account: Account): SignatureState {
-  return { mode: account.signature?.mode ?? 'global', html: account.signature?.html ?? '' }
-}
 
 /**
  * The rich-text editor behind both signature cards.
@@ -231,74 +234,264 @@ export function SignatureSettingsSection() {
   )
 }
 
+/** Separates the account from the signature in an editor's owner. */
+const OWNER_SEPARATOR = '\u0000'
+
+function signatureDraft(account: Account): AccountSignatureDraft {
+  const { signatures, defaultId } = accountSignatures(account.signature)
+  return { mode: account.signature?.mode ?? 'global', signatures, defaultId }
+}
+
+/** The signature a new message starts with, as the select names it. */
+const SIGNATURE_VALUE_PREFIX = 'sig:'
+
+function newSignatureId(): string {
+  return crypto.randomUUID()
+}
+
 /**
- * Per-account override: follow the app-wide signature, send none, or write one
- * just for this account. The custom text is kept when the mode changes, so
- * flipping away and back doesn't lose it.
+ * Per-account signatures: any number of named ones, and what new messages and
+ * replies start with — one of them, the app-wide signature, or none. The
+ * composer offers the others. A signature's text is kept whatever the account
+ * starts with, so flipping away and back doesn't lose it.
  */
 export function AccountSignatureCard({ account }: { account: Account }) {
   const { t } = useTranslation()
-  const [state, setState] = useState(() => signatureState(account))
+  const [state, setState] = useState(() => signatureDraft(account))
+  // The signature whose editor is open.
+  const [editing, setEditing] = useState<string | undefined>(() => {
+    const seeded = signatureDraft(account)
+    return seeded.defaultId ?? seeded.signatures[0]?.id
+  })
   // Re-seed during the render that brings a new account in, not in an effect:
   // an effect leaves one render where this card still holds the previous
   // account's text, which a save landing in that window would write to the
   // account now selected.
   const [seededFor, setSeededFor] = useState(account.id)
+  const stateRef = useRef(state)
   if (seededFor !== account.id) {
+    const seeded = signatureDraft(account)
     setSeededFor(account.id)
-    setState(signatureState(account))
+    setState(seeded)
+    stateRef.current = seeded
+    setEditing(seeded.defaultId ?? seeded.signatures[0]?.id)
   }
-  const { mode, html } = state
-
-  const save = async (nextMode: AccountSignature['mode'], nextHtml: string) => {
-    setState({ mode: nextMode, html: nextHtml })
-    const stored = await setAccountSignature(account.id, accountSignaturePayload(nextMode, nextHtml))
-    // A rejected write is rolled back in accounts state; this card holds its own
-    // copy, so without this it would keep showing a choice that never persisted.
-    if (stored) return
-    const current = accounts$.peek().find((acc) => acc.id === accountRef.current)
-    if (current && current.id === accountRef.current) setState(signatureState(current))
-  }
-
-  // Text flushed by an editor is filed against the account that editor was
-  // opened for. Two cases, and they need different modes:
-  //
-  //   still this account  the mode as it stands now, so a flush arriving after
-  //                       the user picked None or App signature does not put
-  //                       Custom back (while a plain edit stays Custom).
-  //   a past account      Custom — the mode it necessarily had, since an editor
-  //                       only exists in Custom mode — because `mode` now
-  //                       describes the account that replaced it.
-  const currentRef = useRef({ id: account.id, mode })
-  currentRef.current = { id: account.id, mode }
   const accountRef = useRef(account.id)
   accountRef.current = account.id
-  const saveEditorHtml = (nextHtml: string, owner: string) => {
-    const current = currentRef.current
-    if (owner !== current.id) {
-      void setAccountSignature(owner, accountSignaturePayload('custom', nextHtml))
+  // Signatures deleted while their undo is still on offer, by owner (account
+  // and signature id): an edit the editor flushes after the delete lands here,
+  // so undoing brings the signature back as it was last typed.
+  const deleted = useRef(new Map<string, { signature: NamedSignature; index: number }>())
+
+  const save = async (next: AccountSignatureDraft) => {
+    stateRef.current = next
+    setState(next)
+    const owner = account.id
+    const stored = await setAccountSignature(owner, accountSignaturePayload(next))
+    // A rejected write is rolled back in accounts state; this card holds its own
+    // copy, so without this it would keep showing a choice that never persisted.
+    if (stored || owner !== accountRef.current) return
+    const current = accounts$.peek().find((acc) => acc.id === owner)
+    if (current) {
+      const seeded = signatureDraft(current)
+      stateRef.current = seeded
+      setState(seeded)
+    }
+  }
+
+  // Text flushed by an editor is filed against the account and signature that
+  // editor was opened for: the parent may have moved on to another account by
+  // the time it arrives (the editor flushes on unmount), so that account's
+  // stored signatures are patched instead of this card's.
+  const saveEditorHtml = (html: string, owner: string) => {
+    const [accountId, signatureId] = owner.split(OWNER_SEPARATOR)
+    const patch = (draft: AccountSignatureDraft): AccountSignatureDraft => ({
+      ...draft,
+      signatures: draft.signatures.map((sig) => (sig.id === signatureId ? { ...sig, html } : sig)),
+    })
+    const target =
+      accountId === accountRef.current
+        ? stateRef.current
+        : (() => {
+            const past = accounts$.peek().find((acc) => acc.id === accountId)
+            return past ? signatureDraft(past) : undefined
+          })()
+    if (!target) return
+    if (!target.signatures.some((sig) => sig.id === signatureId)) {
+      // Deleted while its edit was settling: kept for an undo.
+      const removed = deleted.current.get(owner)
+      if (removed) removed.signature = { ...removed.signature, html }
       return
     }
-    void save(current.mode, nextHtml)
+    if (accountId === accountRef.current) void save(patch(target))
+    else void setAccountSignature(accountId, accountSignaturePayload(patch(target)))
+  }
+
+  const { mode, signatures, defaultId } = state
+  const label = (sig: NamedSignature, index: number) => signatureOptionLabel({ key: sig.id, name: sig.name, index }, t)
+
+  const add = () => {
+    const current = stateRef.current
+    const id = newSignatureId()
+    const name = t('composer.signature.untitled', {
+      n: current.signatures.length + 1,
+    })
+    const signatures = [...current.signatures, { id, name, html: '' }]
+    // The first signature an account gets is what it starts with.
+    const first = current.signatures.length === 0 && current.mode !== 'none'
+    void save(first ? { mode: 'custom', signatures, defaultId: id } : { ...current, signatures })
+    setEditing(id)
+  }
+
+  const remove = (id: string) => {
+    const before = stateRef.current
+    const index = before.signatures.findIndex((sig) => sig.id === id)
+    if (index < 0) return
+    const signatures = before.signatures.filter((sig) => sig.id !== id)
+    let next: AccountSignatureDraft = { ...before, signatures }
+    if (before.defaultId === id) {
+      // The account started with this one: the next takes its place, and an
+      // account left without any sends none rather than the app's.
+      const fallback = signatures[0]?.id
+      next = fallback
+        ? { ...next, defaultId: fallback }
+        : { mode: before.mode === 'custom' ? 'none' : before.mode, signatures }
+    }
+    const owner = account.id
+    const key = `${owner}${OWNER_SEPARATOR}${id}`
+    deleted.current.set(key, { signature: before.signatures[index], index })
+    void save(next)
+    if (editing === id) setEditing(next.defaultId ?? signatures[0]?.id)
+    showUndoToast(t('settings.signature.deleted', { name: label(before.signatures[index], index) }), () => {
+      const removed = deleted.current.get(key)
+      if (!removed) return
+      deleted.current.delete(key)
+      // Only the deleted signature comes back, into the list as it is now:
+      // edits made since the delete stay. What the account starts with goes
+      // back too, unless it has been changed since.
+      const restore = (current: AccountSignatureDraft): AccountSignatureDraft => {
+        if (current.signatures.some((sig) => sig.id === id)) return current
+        const list = [...current.signatures]
+        list.splice(Math.min(removed.index, list.length), 0, removed.signature)
+        const untouched = current.mode === next.mode && current.defaultId === next.defaultId
+        return before.defaultId === id && untouched
+          ? { mode: before.mode, signatures: list, defaultId: id }
+          : { ...current, signatures: list }
+      }
+      if (accountRef.current !== owner) {
+        const stored = accounts$.peek().find((acc) => acc.id === owner)
+        if (stored) void setAccountSignature(owner, accountSignaturePayload(restore(signatureDraft(stored))))
+        return
+      }
+      void save(restore(stateRef.current))
+      setEditing(id)
+    })
+  }
+
+  const rename = (id: string, name: string) => {
+    const current = stateRef.current
+    void save({
+      ...current,
+      signatures: current.signatures.map((sig) => (sig.id === id ? { ...sig, name } : sig)),
+    })
+  }
+
+  // A custom account with nothing to send (a blank signature saved by an older
+  // build) sends none, so that is what it shows.
+  const startValue = mode === 'custom' ? (defaultId ? `${SIGNATURE_VALUE_PREFIX}${defaultId}` : 'none') : mode
+  const startWith = (value: string) => {
+    const current = stateRef.current
+    if (value.startsWith(SIGNATURE_VALUE_PREFIX)) {
+      void save({
+        ...current,
+        mode: 'custom',
+        defaultId: value.slice(SIGNATURE_VALUE_PREFIX.length),
+      })
+    } else {
+      void save({ ...current, mode: value as AccountSignature['mode'] })
+    }
   }
 
   return (
     <SettingsGroup title={t('settings.sections.signature')} overflowVisible>
       <SelectRow
         icon={<PenLine size={15} />}
-        title={t('settings.signature.label')}
-        hint={t('settings.signature.accountHint')}
-        value={mode}
+        title={t('settings.signature.startWith')}
+        hint={t('settings.signature.startWithHint')}
+        value={startValue}
         options={[
           { value: 'global', label: t('settings.signature.modeGlobal') },
           { value: 'none', label: t('settings.signature.modeNone') },
-          { value: 'custom', label: t('settings.signature.modeCustom') },
+          ...signatures.map((sig, index) => ({
+            value: `${SIGNATURE_VALUE_PREFIX}${sig.id}`,
+            label: label(sig, index),
+          })),
         ]}
-        onChange={(next) => void save(next as AccountSignature['mode'], html)}
+        onChange={startWith}
       />
-      {mode === 'custom' && (
-        <SignatureEditor key={account.id} owner={account.id} value={html} onChange={saveEditorHtml} />
-      )}
+      <SettingRow
+        title={t('settings.signature.accountSignatures')}
+        hint={t('settings.signature.accountSignaturesHint')}
+        control={
+          <button
+            type="button"
+            onClick={add}
+            className="flex items-center gap-1 text-xs font-semibold text-accent hover:underline cursor-pointer"
+          >
+            <Plus size={12} /> {t('settings.signature.add')}
+          </button>
+        }
+      />
+      {signatures.map((sig, index) => {
+        const open = editing === sig.id
+        return (
+          <div key={sig.id}>
+            <div className="flex items-center gap-2 px-3.5 py-2">
+              <button
+                type="button"
+                onClick={() => setEditing(open ? undefined : sig.id)}
+                aria-expanded={open}
+                aria-label={t('settings.signature.edit', {
+                  name: label(sig, index),
+                })}
+                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-secondary transition-colors hover:bg-active cursor-pointer"
+              >
+                <ChevronRight size={13} className={open ? 'rotate-90 transition-transform' : 'transition-transform'} />
+              </button>
+              <TextInput
+                type="text"
+                value={sig.name}
+                placeholder={label({ ...sig, name: '' }, index)}
+                aria-label={t('settings.signature.name')}
+                maxLength={200}
+                onChange={(event) => rename(sig.id, event.target.value)}
+                className="min-w-0 flex-1 font-semibold"
+              />
+              {mode === 'custom' && defaultId === sig.id && (
+                <span className="shrink-0 text-[0.6875rem] text-secondary">{t('settings.signature.default')}</span>
+              )}
+              <button
+                type="button"
+                onClick={() => remove(sig.id)}
+                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-secondary transition-colors hover:bg-active cursor-pointer"
+                aria-label={t('settings.signature.delete', {
+                  name: label(sig, index),
+                })}
+              >
+                <Trash2 size={13} />
+              </button>
+            </div>
+            {open && (
+              <SignatureEditor
+                key={`${account.id}${OWNER_SEPARATOR}${sig.id}`}
+                owner={`${account.id}${OWNER_SEPARATOR}${sig.id}`}
+                value={sig.html}
+                onChange={saveEditorHtml}
+              />
+            )}
+          </div>
+        )
+      })}
     </SettingsGroup>
   )
 }

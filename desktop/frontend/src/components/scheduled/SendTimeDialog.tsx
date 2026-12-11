@@ -1,0 +1,111 @@
+import { useId, useState } from 'react'
+import { toDateInputValue } from '../../lib/date'
+import { useTranslation } from '../../lib/i18n'
+import { Dialog } from '../dialog/Dialog'
+import { TextInput } from '../field/Field'
+import { TimeInput } from '../field/TimeInput'
+import { useScheduledTranslation } from './labels'
+
+const SLOT = 30 * 60_000
+
+function timeInputValue(date: Date) {
+  return `${date.getHours()}`.padStart(2, '0') + ':' + `${date.getMinutes()}`.padStart(2, '0')
+}
+
+/** A date and time input pair as a local moment, or null when either doesn't parse. */
+function localMoment(date: string, time: string): Date | null {
+  const [year, month, day] = date.split('-').map(Number)
+  const match = /^(\d{1,2}):(\d{2})$/.exec(time)
+  if (!year || !month || !day || !match) return null
+  const [hour, minute] = [Number(match[1]), Number(match[2])]
+  if (hour > 23 || minute > 59) return null
+  const moment = new Date(year, month - 1, day, hour, minute)
+  // Reject dates the calendar rolled over (Feb 30) and times a DST gap skipped.
+  if (moment.getDate() !== day || moment.getHours() !== hour) return null
+  return moment
+}
+
+export function SendTimeDialog({
+  sendAt,
+  onClose,
+  onConfirm,
+}: {
+  sendAt?: number
+  onClose: () => void
+  onConfirm: (time: number) => void
+}) {
+  const { t } = useTranslation()
+  const scheduled = useScheduledTranslation()
+  const heading = useId()
+  // A still-future time to change, or else the first half-hour slot an hour or more away.
+  const [initial] = useState(() =>
+    sendAt !== undefined && sendAt * 1000 > Date.now()
+      ? new Date(sendAt * 1000)
+      : new Date(Math.ceil((Date.now() + 3_600_000) / SLOT) * SLOT),
+  )
+  const [date, setDate] = useState(() => toDateInputValue(Math.floor(initial.getTime() / 1000)))
+  const [time, setTime] = useState(() => timeInputValue(initial))
+  const [invalid, setInvalid] = useState(false)
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  const title = scheduled(sendAt === undefined ? 'sendLater' : 'reschedule')
+
+  return (
+    <Dialog aria-labelledby={heading} onClose={onClose} className="w-96 max-w-[calc(100%-2rem)] p-5">
+      <form
+        onSubmit={(event) => {
+          event.preventDefault()
+          const local = localMoment(date, time)
+          if (!local || !(local.getTime() > Date.now())) {
+            setInvalid(true)
+            return
+          }
+          onConfirm(Math.floor(local.getTime() / 1000))
+        }}
+        className="space-y-4"
+      >
+        <h2 id={heading} className="text-lg font-semibold">
+          {title}
+        </h2>
+        <div className="space-y-1">
+          <div className="grid grid-cols-[1fr_auto] gap-2">
+            <TextInput
+              type="date"
+              required
+              aria-label={scheduled('date')}
+              value={date}
+              min={toDateInputValue(Math.floor(Date.now() / 1000))}
+              onChange={(event) => {
+                setDate(event.target.value)
+                setInvalid(false)
+              }}
+            />
+            <TimeInput
+              required
+              aria-label={scheduled('time')}
+              value={time}
+              onChange={(value) => {
+                setTime(value)
+                setInvalid(false)
+              }}
+            />
+          </div>
+          <p className="text-xs text-secondary">{timeZone}</p>
+        </div>
+        {invalid && (
+          <p role="alert" className="text-sm text-rose-500">
+            {scheduled('invalidTime')}
+          </p>
+        )}
+        <p className="text-sm text-secondary">{scheduled('timing')}</p>
+        <div className="flex justify-end gap-2">
+          <button type="button" className="rounded-lg px-3 py-2 text-sm hover:bg-hover" onClick={onClose}>
+            {t('buttons.cancel')}
+          </button>
+          <button type="submit" className="rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-accent-label">
+            {title}
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  )
+}

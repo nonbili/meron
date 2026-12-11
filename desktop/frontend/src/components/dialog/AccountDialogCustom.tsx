@@ -25,6 +25,10 @@ export function AccountDialogCustom({
     discovering,
     discoverNote,
     appPasswordHint,
+    signInHint,
+    gmailConfigured,
+    outlookConfigured,
+    beginOAuth,
     advancedOpen,
     setAdvancedOpen,
     runDiscovery,
@@ -33,6 +37,8 @@ export function AccountDialogCustom({
     editing,
   } = ctl
   const { inputClass, fieldLabelClass, serverGridClass } = classes
+  // Named as on the sign-in buttons.
+  const signInProvider = signInHint === 'outlook' ? 'Outlook' : 'Google'
 
   return (
     <>
@@ -89,6 +95,23 @@ export function AccountDialogCustom({
         </span>
       </label>
 
+      {signInHint && (signInHint === 'gmail' ? gmailConfigured : outlookConfigured) && (
+        <div
+          className={`${isSetup ? 'rounded-2xl p-4 text-sm gap-3' : 'rounded-xl p-3 text-[0.6875rem] gap-2'} flex items-start bg-accent/[0.06] border border-accent/15 leading-relaxed text-secondary -mt-1`}
+        >
+          <Info size={isSetup ? 16 : 14} className="shrink-0 mt-0.5 text-accent" />
+          <div className="flex-1 flex flex-col items-start gap-2">
+            <p className="font-medium">{t('accounts.discovery.signInInstead', { provider: signInProvider })}</p>
+            <button
+              type="button"
+              onClick={() => void beginOAuth(signInHint)}
+              className="font-semibold text-accent hover:underline cursor-pointer"
+            >
+              {t('accounts.oauth.signInWith', { provider: signInProvider })}
+            </button>
+          </div>
+        </div>
+      )}
       {appPasswordHint && (
         <div
           className={`${isSetup ? 'rounded-2xl p-4 text-sm gap-3' : 'rounded-xl p-3 text-[0.6875rem] gap-2'} flex items-start bg-accent/[0.06] border border-accent/15 leading-relaxed text-secondary -mt-1`}

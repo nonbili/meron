@@ -64,6 +64,35 @@ jobs:
         working-directory: web
         env:
           CGO_ENABLED: '0'
+      # Enforce lint on changed lines while the existing findings are still open.
+      - name: Lint desktop Go
+        if: ${{ !cancelled() }}
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.16.0
+          working-directory: desktop
+          only-new-issues: true
+      - name: Lint shared Go code with server build tags
+        if: ${{ !cancelled() }}
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.16.0
+          working-directory: desktop
+          args: --build-tags=server
+          only-new-issues: true
+          skip-save-cache: true
+        env:
+          CGO_ENABLED: '0'
+      - name: Lint web Go
+        if: ${{ !cancelled() }}
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.16.0
+          working-directory: web
+          args: --build-tags=server
+          only-new-issues: true
+        env:
+          CGO_ENABLED: '0'
 
   windows-update:
     name: 'unit: go updater on Windows'
@@ -90,10 +119,29 @@ jobs:
         # needs core modules like FindBin, IPC::Cmd and Time::Piece.
         run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config perl
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: meron-core
       - run: cargo test --manifest-path meron-core/Cargo.toml
+      # Report existing core warnings while keeping Clippy errors blocking.
+      - run: cargo clippy --locked --manifest-path meron-core/Cargo.toml --all-targets
+
+  gnome-lint:
+    name: 'lint: gnome'
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install GTK, libadwaita, and WebKitGTK headers
+        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libadwaita-1-dev libwebkitgtk-6.0-dev
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: gnome
+      - run: cargo clippy --locked --manifest-path gnome/Cargo.toml --all-targets -- -D warnings
 
   frontend:
     name: 'unit: frontend'
@@ -127,6 +175,8 @@ jobs:
       # Gradle preBuild/generate tasks run the localization scripts through Bun.
       - uses: oven-sh/setup-bun@v2
       - uses: gradle/actions/setup-gradle@v4
+      # Function size and complexity: past them, :ui's compile runs out of memory.
+      - run: ./mobile/gradlew -p mobile detekt
       - run: ./mobile/gradlew -p mobile :shared:allTests :ui:allTests
 
   # Browser tests: the web version in Playwright's WebKit against the same

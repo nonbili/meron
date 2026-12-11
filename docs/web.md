@@ -4,12 +4,10 @@ The web version serves Meron to web browsers from a server, as hosted webmail
 for many people, like Roundcube. Everyone signs in and gets their own accounts
 and mail, kept apart from everyone else's.
 
-**It's not ready for that yet.** What exists today serves a single person and
-has no sign-in of its own: anyone who can reach it can read the mail in it.
-Don't put it on a public address. The work towards hosting is tracked in
-[#252](https://github.com/nonbili/meron/issues/252): signing in, one core per
-person, secrets kept on the server, sign-in with Google and Microsoft for a
-hosted address, and a deployment guide.
+**It's not ready for that yet.** What exists today serves a single person,
+behind one password. The work towards hosting is tracked in
+[#252](https://github.com/nonbili/meron/issues/252): one core per person,
+sign-in with Google and Microsoft for a hosted address, and a deployment guide.
 
 The rest of this page is for trying the current preview and working on it.
 
@@ -30,18 +28,23 @@ This leaves two programs in `web/build/bin/`: `meron-web` and the core,
 
 ## Run it
 
+Set the password it asks for, at least 12 characters, then start it:
+
 ```sh
+web/build/bin/meron-web --set-password
 web/build/bin/meron-web
 ```
 
-It listens on http://localhost:8080.
+It listens on http://localhost:8080. Setting a new password signs everyone out
+once it restarts.
 
-- `WAILS_SERVER_PORT=8081` listens on another port.
-- `MERON_KEYRING=off` is needed on a server without a keyring. Passwords and
-  mail are then stored unencrypted.
+`WAILS_SERVER_PORT=8081` listens on another port.
 
 Its accounts and mail live in `~/.config/meron-web`, apart from the desktop
-app's.
+app's. Passwords and the key to the mail are kept in an encrypted file in
+there, as a server has no keychain to unlock. Its key sits next to it, readable
+only by the user it runs as: a copy of the mail or a backup alone can't be
+read, but anyone who can read that whole folder can.
 
 ## Reach it from another computer
 
@@ -52,8 +55,9 @@ you're at, at http://localhost:8080 there:
 ssh -N -L 8080:localhost:8080 you@your-server
 ```
 
-Behind a web server that adds HTTPS and a password, such as Caddy, tell Meron
-the address it's served under, or it turns the requests away:
+Reached by a name rather than `localhost` or an IP address, directly or behind
+a web server that adds HTTPS such as Caddy, tell Meron that address, or it
+turns the requests away:
 
 ```sh
 MERON_WEB_ORIGINS=https://mail.example.com web/build/bin/meron-web

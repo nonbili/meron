@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight, Rss } from 'lucide-react'
 import { folderIcon } from '../../lib/folderIcon'
+import { feedInboxName } from '../../lib/threadActions'
 import { useTranslation } from '../../lib/i18n'
 import { kanbanColumnKey } from '../../states/kanban'
 import { Checkbox } from '../field/Checkbox'
@@ -43,7 +44,7 @@ export function FolderTreeRow({
 
   const isInbox =
     !!node.folder && (node.folder.id.toLowerCase() === 'inbox' || node.folder.name.toLowerCase() === 'inbox')
-  const displayName = isInbox ? (isRSS ? 'Feed' : t('folders.roles.inbox')) : node.name
+  const displayName = isInbox ? (isRSS ? feedInboxName(node.folder) : t('folders.roles.inbox')) : node.name
   const Icon = isRSS && isInbox ? Rss : folderIcon(node.folder)
 
   return (

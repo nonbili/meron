@@ -4,7 +4,10 @@ import { StarterKit } from '@tiptap/starter-kit'
 import type { Account } from '../types'
 import { ResizableImage } from '../components/composer/composerImage'
 import {
+  APP_SIGNATURE_KEY,
+  LEGACY_SIGNATURE_ID,
   accountSignaturePayload,
+  accountSignatures,
   bodyWithSignature,
   bodyWithSwappedSignature,
   isBlankSignature,
@@ -13,7 +16,12 @@ import {
   signatureSwitch,
   switchedSignature,
   quickReplyDraftSignature,
+  quickReplyDraftSignatureAmong,
   reopenedSignatureTracking,
+  reopenedSignatureTrackingAmong,
+  selectedSignatureOption,
+  signatureForms,
+  signatureOptions,
   trailingSignatureTracking,
   textWithoutTrailingSignature,
   textWithTrailingSignature,
@@ -286,14 +294,135 @@ describe('bodyWithSwappedSignature', () => {
 })
 
 describe('accountSignaturePayload', () => {
-  it('clears the override only when nothing was written', () => {
-    expect(accountSignaturePayload('global', '')).toBeNull()
-    expect(accountSignaturePayload('global', '<p>Mine</p>')).toEqual({ mode: 'global', html: '<p>Mine</p>' })
+  const en = { id: 'en', name: 'English', html: '<p>Ping</p>' }
+  const es = { id: 'es', name: 'Español', html: '<p>Ping (ES)</p>' }
+
+  it('sends the whole list, with html mirroring the default', () => {
+    expect(accountSignaturePayload({ mode: 'custom', signatures: [en, es], defaultId: 'es' })).toEqual({
+      mode: 'custom',
+      html: '<p>Ping (ES)</p>',
+      signatures: [en, es],
+      defaultId: 'es',
+    })
   })
 
-  it('keeps the text when the account opts out, so switching back restores it', () => {
-    expect(accountSignaturePayload('none', '<p>Mine</p>')).toEqual({ mode: 'none', html: '<p>Mine</p>' })
-    expect(accountSignaturePayload('custom', '<p>Mine</p>')).toEqual({ mode: 'custom', html: '<p>Mine</p>' })
+  it('keeps the signatures when the account starts without one', () => {
+    expect(accountSignaturePayload({ mode: 'none', signatures: [en], defaultId: 'en' })).toEqual({
+      mode: 'none',
+      html: '<p>Ping</p>',
+      signatures: [en],
+      defaultId: 'en',
+    })
+  })
+
+  it('drops a default that is no longer in the list', () => {
+    expect(accountSignaturePayload({ mode: 'global', signatures: [], defaultId: 'en' })).toEqual({
+      mode: 'global',
+      html: '',
+      signatures: [],
+    })
+  })
+})
+
+describe('accountSignatures', () => {
+  it('reads a single signature saved by an older build as a list of one', () => {
+    expect(accountSignatures({ mode: 'custom', html: '<p>Mine</p>' })).toEqual({
+      signatures: [{ id: LEGACY_SIGNATURE_ID, name: '', html: '<p>Mine</p>' }],
+      defaultId: LEGACY_SIGNATURE_ID,
+    })
+    // Still the default while the account opted out, so the `html` copy that
+    // single-signature builds read keeps its text.
+    expect(accountSignatures({ mode: 'none', html: '<p>Mine</p>' })).toEqual({
+      signatures: [{ id: LEGACY_SIGNATURE_ID, name: '', html: '<p>Mine</p>' }],
+      defaultId: LEGACY_SIGNATURE_ID,
+    })
+    expect(accountSignatures({ mode: 'global', html: '' })).toEqual({ signatures: [] })
+    expect(accountSignatures(null)).toEqual({ signatures: [] })
+  })
+})
+
+describe('signatureOptions', () => {
+  const en = { id: 'en', name: 'English', html: '<p>Ping</p>' }
+  const es = { id: 'es', name: '', html: '<p>Ping (ES)</p>' }
+  const blank = { id: 'blank', name: 'Blank', html: '<p></p>' }
+
+  it("offers the account's own signatures, and the app's while it follows that", () => {
+    const options = signatureOptions(
+      account({ signature: { mode: 'global', html: '', signatures: [en, blank, es] } }),
+      '<p>App</p>',
+    )
+    expect(options).toEqual([
+      { key: 'own:en', name: 'English', index: 0, html: '<p>Ping</p>' },
+      { key: 'own:es', name: '', index: 2, html: '<p>Ping (ES)</p>' },
+      { key: APP_SIGNATURE_KEY, name: '', index: -1, html: '<p>App</p>' },
+    ])
+    const custom = account({ signature: { mode: 'custom', html: '<p>Ping</p>', signatures: [en], defaultId: 'en' } })
+    expect(signatureOptions(custom, '<p>App</p>').map((option) => option.key)).toEqual(['own:en'])
+    expect(signatureOptions(account(), '')).toEqual([])
+  })
+
+  // The settings API takes any id: one named "app" is still the account's own.
+  it('keeps a signature with the id "app" apart from the app-wide one', () => {
+    const own = { id: 'app', name: 'Mine', html: '<p>Mine</p>' }
+    const options = signatureOptions(
+      account({ signature: { mode: 'global', html: '', signatures: [own] } }),
+      '<p>App</p>',
+    )
+    expect(new Set(options.map((option) => option.key)).size).toBe(2)
+    expect(options.find((option) => option.key === APP_SIGNATURE_KEY)?.html).toBe('<p>App</p>')
+  })
+
+  it('finds the option a draft carries by what it inserted', () => {
+    const options = signatureOptions(account({ signature: { mode: 'none', html: '', signatures: [en, es] } }), '')
+    expect(selectedSignatureOption(options, { ...signatureForms(es.html), placement: 'belowText' })?.key).toBe('own:es')
+    expect(selectedSignatureOption(options, { html: '', text: '', placement: 'belowText' })).toBeNull()
+  })
+})
+
+describe('resolveSignature with several signatures', () => {
+  it('starts with the default one', () => {
+    const signature = {
+      mode: 'custom' as const,
+      html: '<p>stale</p>',
+      signatures: [
+        { id: 'en', name: 'English', html: '<p>Ping</p>' },
+        { id: 'es', name: 'Español', html: '<p>Ping (ES)</p>' },
+      ],
+      defaultId: 'es',
+    }
+    expect(resolveSignature(account({ signature }), '<p>App</p>')).toBe('<p>Ping (ES)</p>')
+    expect(resolveSignature(account({ signature: { ...signature, mode: 'none' } }), '<p>App</p>')).toBe('')
+  })
+})
+
+describe('signatures among several', () => {
+  const en = signatureForms('<p>Me</p><p>Phone 123</p>')
+  const es = signatureForms('<p>Yo</p><p>Teléfono 123</p>')
+  const plain = (text: string) => ({ rich: false, html: '', text })
+
+  it("tracks a reopened draft ending in any of the account's signatures", () => {
+    expect(reopenedSignatureTrackingAmong(plain('Hola\n\nYo\nTeléfono 123'), [en, es])).toEqual({
+      ...es,
+      placement: 'belowText',
+    })
+    expect(reopenedSignatureTrackingAmong(plain('Hola'), [en, es])).toEqual({
+      html: '',
+      text: '',
+      placement: 'belowText',
+      optedOut: true,
+    })
+    // An edited copy of any of them leaves the draft alone.
+    expect(reopenedSignatureTrackingAmong(plain('Hola\n\nYo\nTeléfono 456'), [en, es])).toBeUndefined()
+  })
+
+  it('takes whichever one a quick reply draft ends in off, and says which', () => {
+    expect(quickReplyDraftSignatureAmong('Hola\n\nYo\nTeléfono 123', [en, es])).toEqual({
+      text: 'Hola',
+      state: 'on',
+      index: 1,
+    })
+    expect(quickReplyDraftSignatureAmong('Hola', [en, es])).toEqual({ text: 'Hola', state: 'off' })
+    expect(quickReplyDraftSignatureAmong('Hola\n\nYo', [en, es]).state).toBe('unmanaged')
   })
 })
 

@@ -7,9 +7,9 @@ use meron_core::engine::*;
 use meron_core::protocol::Request;
 use meron_core::{imap, parse, proxy, secrets, smtp, store};
 
-use crate::Writer;
 use crate::sidecar::idle::*;
 use crate::sidecar::params::*;
+use crate::{Writer, emit};
 
 /// Handle `account.*`: listing, connecting, and per-account settings.
 pub(crate) async fn dispatch(
@@ -263,6 +263,7 @@ pub(crate) async fn dispatch(
             if secrets::delete(&id).is_ok() && !was_local {
                 meron_core::sync::mark_secret_change(&engine.db.lock().unwrap(), &id, true)?;
             }
+            emit(out, "scheduled.changed", json!({})).await;
             Ok(json!({ "ok": true }))
         }
 
@@ -453,17 +454,12 @@ pub(crate) async fn dispatch(
         }
 
         // Set or clear this account's signature override. A null `signature`
-        // drops the pref, so the account follows the app-wide signature again.
+        // makes the account follow the app-wide signature again, keeping any
+        // named signatures it has.
         "account.setSignature" => {
             let id = req_str(p, "account").or_else(|_| req_str(p, "id"))?;
-            let signature = store::AccountSignature::from_param(p.get("signature"))
+            store::set_account_signature(&engine.db.lock().unwrap(), &id, p.get("signature"))
                 .map_err(|err| anyhow::anyhow!(err))?;
-            store::set_account_pref_json(
-                &engine.db.lock().unwrap(),
-                &id,
-                "signature",
-                signature.map(|sig| json!(sig)),
-            )?;
             Ok(json!({ "ok": true }))
         }
 
@@ -552,6 +548,16 @@ pub(crate) async fn dispatch(
                 minutes,
             )?;
             Ok(json!({ "ok": true, "minutes": minutes }))
+        }
+
+        // Set how many articles an RSS account's feeds keep unless they set
+        // their own; applied at once, so it reports what that removed.
+        "account.setRSSRetention" => {
+            let id = req_str(p, "account").or_else(|_| req_str(p, "id"))?;
+            let limit = req_u32(p, "limit")?;
+            let removed =
+                meron_core::rss::set_account_retention(&engine.db.lock().unwrap(), &id, limit)?;
+            Ok(json!({ "ok": true, "limit": limit, "removed": removed }))
         }
 
         // Reorder accounts in the database.

@@ -11,6 +11,7 @@ import { openMailAccount } from '../../states/kanban'
 import { nextRssAccountDisplayName } from '../../states/feeds'
 import { errorMessage } from '../../lib/errors'
 import { isGoogleMailbox } from '../../lib/googleMailbox'
+import { defaultFeedSettings } from './FeedSettingsFields'
 import { securityForPort, serverSelectionAfterDiscovery, type MailSecurity } from './accountSecurity'
 import {
   certificateProbePayload,
@@ -87,12 +88,15 @@ export function useAccountDialog() {
     username_touched: false,
     password: '',
     feed_url: '',
+    feedSettings: defaultFeedSettings,
   })
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [discovering, setDiscovering] = useState(false)
   const [discoverNote, setDiscoverNote] = useState('')
   const [appPasswordHint, setAppPasswordHint] = useState<{ provider: string; url: string } | null>(null)
+  // Google and Microsoft mostly refuse passwords: their sign-in, offered instead.
+  const [signInHint, setSignInHint] = useState<'gmail' | 'outlook' | null>(null)
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [waitingForGoogle, setWaitingForGoogle] = useState(false)
   const [certPrompt, setCertPrompt] = useState<CertificatePrompt | null>(null)
@@ -180,10 +184,12 @@ export function useAccountDialog() {
       username_touched: true,
       password: '',
       feed_url: reconnectAccount.feed_url || '',
+      feedSettings: defaultFeedSettings,
     })
     setError('')
     setExchangedTokens(null)
     setAppPasswordHint(null)
+    setSignInHint(null)
     setDiscoverNote('')
     setAdvancedOpen(reconnectAccount.auth_type === 'password')
   }, [reconnectAccount])
@@ -212,6 +218,7 @@ export function useAccountDialog() {
     ui$.setupMode.set(newMode)
     setAdvancedOpen(false)
     setAppPasswordHint(null)
+    setSignInHint(null)
   }
 
   async function pollProfile(intervalId: any, provider: 'gmail' | 'outlook', state?: string) {
@@ -335,6 +342,7 @@ export function useAccountDialog() {
     const requestGeneration = ++discoveryGenerationRef.current
     setDiscoverNote('')
     setAppPasswordHint(null)
+    setSignInHint(null)
     setDiscovering(true)
     try {
       const cfg = await invoke<{
@@ -348,6 +356,7 @@ export function useAccountDialog() {
         smtp_security?: MailSecurity
         source: string
         app_password_hint?: { provider: string; url: string }
+        sign_in?: 'gmail' | 'outlook'
       }>('account.autodiscover', { email })
       if (
         requestGeneration !== discoveryGenerationRef.current ||
@@ -386,6 +395,7 @@ export function useAccountDialog() {
         }
       })
       setAppPasswordHint(cfg.app_password_hint ?? null)
+      setSignInHint(cfg.sign_in ?? null)
       if (cfg.source === 'guess') {
         setAdvancedOpen(true)
         setDiscoverNote("Couldn't find settings automatically — please verify the servers below.")
@@ -482,8 +492,12 @@ export function useAccountDialog() {
         const added = await invoke<AddAccountResult>('account.addRSS', {
           feed_url: form.feed_url,
           display_name: form.display_name,
+          ...(form.feed_url.trim() ? { settings: form.feedSettings } : {}),
         })
         createdId = added.account?.id ?? ''
+        if (createdId && form.feed_url.trim() && form.feedSettings.fetch_full_article) {
+          void invoke('mail.sync', { account_id: createdId }).catch(() => {})
+        }
       } else {
         const added = await invoke<AddAccountResult>('account.addPassword', {
           ...(reconnectId ? { id: reconnectId } : {}),
@@ -571,6 +585,7 @@ export function useAccountDialog() {
     discovering,
     discoverNote,
     appPasswordHint,
+    signInHint,
     advancedOpen,
     setAdvancedOpen,
     waitingForGoogle,

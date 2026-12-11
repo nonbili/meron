@@ -69,6 +69,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import jp.nonbili.meron.shared.RssFeedSettings
 import jp.nonbili.meron.ui.resources.Res
 import jp.nonbili.meron.ui.resources.ic_google_g
 import kotlinx.coroutines.launch
@@ -122,12 +123,13 @@ internal fun AddAccountScreen(
     rssDisplayName: String,
     onRssDisplayNameChange: (String) -> Unit,
     rssAccountAdding: Boolean,
-    onAddRss: () -> Unit,
+    onAddRss: (RssFeedSettings?) -> Unit,
     snackbarHost: @Composable () -> Unit = {},
 ) {
     // Mail (a provider's sign-in, or an address and password) and RSS.
     val pagerState = rememberPagerState(initialPage = initialSection) { 2 }
     val coroutineScope = rememberCoroutineScope()
+    var feedSettings by remember { mutableStateOf(RssFeedSettings()) }
     val tabs =
         listOf(
             tr("accounts.setup.mailTab"),
@@ -280,8 +282,11 @@ internal fun AddAccountScreen(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
+                                    if (rssFeedUrl.isNotBlank()) {
+                                        FeedSettingsFields(feedSettings, !rssAccountAdding, collapsible = true) { feedSettings = it }
+                                    }
                                     Button(
-                                        onClick = onAddRss,
+                                        onClick = { onAddRss(feedSettings.takeIf { rssFeedUrl.isNotBlank() }) },
                                         enabled = rssDisplayName.isNotBlank() && !rssAccountAdding,
                                         modifier = Modifier.fillMaxWidth(),
                                     ) {

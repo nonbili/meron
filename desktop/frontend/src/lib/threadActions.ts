@@ -7,6 +7,13 @@ export function isRssAccount(account: Account | undefined, accountId: string): b
   return account?.provider === 'rss' || account?.auth_type === 'rss' || accountId.startsWith('rss-')
 }
 
+// What an RSS account's Inbox is called: the name the user gave it, which the
+// core lists as its name, or "Feed" before the folder list has loaded.
+export function feedInboxName(folder: { name?: string } | undefined): string {
+  const name = folder?.name?.trim()
+  return name && name.toLowerCase() !== 'inbox' ? name : 'Feed'
+}
+
 // An RSS account's "All" card (`<account>#rss#all`), or one of its folders'
 // (`<account>#rss#all.<folder, base64url>`): every feed's items as one
 // timeline. It is no feed, so feed actions (edit, move, delete) stay off it.

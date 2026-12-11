@@ -14,7 +14,11 @@ class MeronApplication : Application() {
         // command can reach Hickory's Android system resolver.
         MeronCoreNative.initializeAndroidContext(this)
         MeronCoreNative.addCoreEventListener { json ->
-            val name = org.json.JSONObject(json).optString("event")
+            val event = org.json.JSONObject(json)
+            val name = event.optString("event")
+            if (name == "scheduled.changed" && event.optJSONObject("detail")?.optBoolean("replan") == true) {
+                AndroidScheduledMail.refresh(this)
+            }
             if (name in listOf("ready", "calendar.changed", "tasks.changed", "mail.synced")) {
                 AndroidReminders.refresh(this)
             }

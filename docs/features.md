@@ -15,9 +15,9 @@ than the core, so other frontends can't use it as it is
 | Feature | Desktop & Web | GNOME | Mobile |
 |---|:---:|:---:|:---:|
 | Account list | ✓ | ✓ | ✓ |
-| Add a mail account with a password | ✓ | – | ✓ |
-| Find server settings automatically | ✓ | – | ✓ |
-| Sign in with Google or Microsoft | ✓ | – | ✓ |
+| Add a mail account with a password | ✓ | ✓ | ✓ |
+| Find server settings automatically | ✓ | ✓ | ✓ |
+| Sign in with Google or Microsoft | ✓ | ✓ | ✓ |
 | Finish signing in with Google or Microsoft from another computer ⚙ | ✓ | – | – |
 | Local account without a server | ✓ | – | – |
 | Back up and restore a local account | ✓ | – | – |
@@ -73,7 +73,8 @@ than the core, so other frontends can't use it as it is
 
 | Feature | Desktop & Web | GNOME | Mobile |
 |---|:---:|:---:|:---:|
-| Write and send | ✓ | – | ✓ |
+| Write and send | ✓ | ✓ | ✓ |
+| Schedule mail to send (Android, desktop and web) | ✓ | – | ✓ |
 | Drafts | ✓ | – | ✓ |
 | Suggest recipients | ✓ | ✓ | ✓ |
 | Attach files ⚙ | ✓ | – | – |
@@ -97,6 +98,7 @@ than the core, so other frontends can't use it as it is
 | Add feeds | ✓ | – | ✓ |
 | Rename, move and remove feeds | ✓ | – | ✓ |
 | File feeds in folders | ✓ | – | ✓ |
+| Set title filters, offline downloads and article retention per feed | ✓ | – | ✓ |
 | Read feed items | ✓ | ✓ | ✓ |
 | Mark feed items as read | ✓ | ✓ | ✓ |
 | Mark a whole feed as read | ✓ | ✓ | ✓ |
@@ -186,8 +188,17 @@ than the core, so other frontends can't use it as it is
 | Light and dark appearance ⚙ | ✓ | – | – |
 | Let AI assistants work with your mail (MCP) ⚙ | ✓ | – | – |
 
+## Not yet listed
+
+Core commands frontends use that docs/features.yml doesn't name yet. Each
+belongs to a feature there, or under `infrastructure`.
+
+| Command | Desktop & Web | GNOME | Mobile |
+|---|:---:|:---:|:---:|
+| `account.setRSSRetention` | ✓ | – | ✓ |
+
 ## Totals
 
 | | Desktop & Web | GNOME | Mobile |
 |---|:---:|:---:|:---:|
-| Features supported | 118 of 121 | 19 of 121 | 91 of 121 |
+| Features supported | 120 of 123 | 23 of 123 | 93 of 123 |

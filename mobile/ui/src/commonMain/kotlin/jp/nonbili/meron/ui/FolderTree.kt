@@ -110,6 +110,39 @@ internal fun deletableFolder(
     return folder
 }
 
+/** The folder a "rename folder" action may target: one [deletableFolder]
+ *  allows, or a feed account's Inbox, which keeps its id under any name. */
+internal fun renamableFolder(
+    folders: List<FolderSummary>,
+    accountId: String,
+    folderId: String,
+): FolderSummary? {
+    deletableFolder(folders, accountId, folderId)?.let { return it }
+    if (!accountId.startsWith("rss-")) return null
+    return folders.firstOrNull { it.accountId == accountId && it.role == INBOX_FOLDER && it.name.equals(folderId, ignoreCase = true) }
+}
+
+/** Whether a feed account offers folders to switch between: once it has any
+ *  besides its Inbox, or while a folder of its own is shown. */
+internal fun feedFoldersOffered(
+    folders: List<FolderSummary>,
+    folderId: String,
+): Boolean = folders.any { it.role != INBOX_FOLDER } || !folderId.equals(INBOX_FOLDER, ignoreCase = true)
+
+/** What a feed account's Inbox is called: the name the user gave it, which the
+ *  core lists as its display name, or [fallback] ("Feed") before the folders
+ *  have loaded. */
+internal fun feedInboxTitle(
+    folders: List<FolderSummary>?,
+    fallback: String,
+): String =
+    folders
+        ?.firstOrNull { it.role == INBOX_FOLDER }
+        ?.displayName
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() && !it.equals(INBOX_FOLDER, ignoreCase = true) }
+        ?: fallback
+
 /** Whether mail can arrive in this folder unseen: not the inbox (always
  *  watched) and not a place mail is only ever put by the user. */
 internal fun FolderSummary.isNotifiable(): Boolean = role !in setOf("inbox", "drafts", "sent", "trash", "junk")

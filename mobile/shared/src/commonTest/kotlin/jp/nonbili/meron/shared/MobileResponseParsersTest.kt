@@ -9,6 +9,22 @@ import kotlin.test.assertTrue
 
 class MobileResponseParsersTest {
     @Test
+    fun parsesAScheduledMessageForTheReader() {
+        val content =
+            parseScheduledContent(
+                """{"id":1,"result":{"attachments":[{"filename":"plan.pdf","mime":"application/pdf","size":2048}],"bcc":"","body":"See you","cc":"carol@example.com","from":"alice@example.com","html":"<p>See you</p>","subject":"Plan","to":"bob@example.com"}}""",
+            )
+        assertEquals("alice@example.com", content.from)
+        assertEquals("bob@example.com", content.to)
+        assertEquals("carol@example.com", content.cc)
+        assertEquals("Plan", content.subject)
+        assertEquals("See you", content.body)
+        assertEquals("<p>See you</p>", content.html)
+        assertEquals(listOf(ScheduledAttachment("plan.pdf", 2048)), content.attachments)
+        assertEquals("", parseScheduledContent("""{"id":1,"result":{"body":"plain","html":null,"attachments":[]}}""").html)
+    }
+
+    @Test
     fun parsesSearchFieldsAndBuiltQuery() {
         val fields =
             parseSearchFieldsResponse(
@@ -115,13 +131,29 @@ class MobileResponseParsersTest {
         assertEquals("known", discovered.source)
         assertEquals("Gmail", discovered.appPasswordProvider)
         assertEquals("https://example.com/passwords", discovered.appPasswordUrl)
+        assertEquals("", discovered.imapSecurity)
+
+        val checked =
+            parseAutodiscoverResponse(
+                """{"imap_host":"mail.example.net","imap_port":1143,"imap_security":"starttls","smtp_host":"mail.example.net","smtp_port":465,"smtp_security":"tls","source":"srv"}""",
+            )
+        assertEquals("starttls", checked.imapSecurity)
+        assertEquals("tls", checked.smtpSecurity)
+    }
+
+    @Test
+    fun parsesFeedRetentionThatFollowsTheAccount() {
+        val follows = parseRssFeedSettingsResponse("""{"title_allowlist":"","title_blocklist":"","fetch_full_article":false,"retention_limit":null}""")
+        assertNull(follows.retentionLimit)
+        assertEquals(0L, parseRssFeedSettingsResponse("""{"retention_limit":0}""").retentionLimit)
+        assertEquals(3L, parseRetentionRemovedResponse("""{"ok":true,"limit":5,"removed":3}"""))
     }
 
     @Test
     fun parsesAccountPrefsAndAliases() {
         val accounts =
             parseAccountListResponse(
-                """{"accounts":[{"id":"acc1","email":"me@example.com","display_name":"Me","sender_name":"Sender","avatar_url":"https://example.com/avatar.png","load_remote_images":true,"included_in_unified":false,"muted":true,"paused":true,"conversation_html":false,"rss_sync_interval_minutes":30,"chat_wallpaper":{"kind":"preset","presetId":"grid"},"color":"#3b82f6","aliases":[{"email":"alias@example.com","name":"Alias"}]}]}""",
+                """{"accounts":[{"id":"acc1","email":"me@example.com","display_name":"Me","sender_name":"Sender","avatar_url":"https://example.com/avatar.png","load_remote_images":true,"included_in_unified":false,"muted":true,"paused":true,"conversation_html":false,"rss_sync_interval_minutes":30,"rss_retention_limit":200,"chat_wallpaper":{"kind":"preset","presetId":"grid"},"color":"#3b82f6","aliases":[{"email":"alias@example.com","name":"Alias"}]}]}""",
             )
 
         val account = accounts.single()
@@ -133,6 +165,7 @@ class MobileResponseParsersTest {
         assertTrue(account.paused)
         assertFalse(account.conversationHtml)
         assertEquals(30, account.rssSyncIntervalMinutes)
+        assertEquals(200, account.rssRetentionLimit)
         assertEquals("alias@example.com", account.aliases.single().email)
         assertEquals("Alias", account.aliases.single().name)
         assertEquals("preset", account.chatWallpaperKind)

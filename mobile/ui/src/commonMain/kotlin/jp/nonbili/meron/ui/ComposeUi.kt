@@ -325,6 +325,7 @@ internal fun ComposeScreen(
     onSend: () -> Unit,
     onBack: () -> Unit,
     sending: Boolean = false,
+    onSchedule: (() -> Unit)? = null,
     snackbarHost: @Composable () -> Unit = {},
 ) {
     var confirmDiscard by remember { mutableStateOf(false) }
@@ -458,6 +459,16 @@ internal fun ComposeScreen(
                             Icon(Icons.Filled.MoreVert, contentDescription = tr("common.more"))
                         }
                         MeronDropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
+                            onSchedule?.let { schedule ->
+                                DropdownMenuItem(
+                                    text = { Text(scheduledText("sendLater")) },
+                                    enabled = sendEnabled,
+                                    onClick = {
+                                        overflowOpen = false
+                                        schedule()
+                                    },
+                                )
+                            }
                             DropdownMenuItem(
                                 text = { Text(tr("composer.actions.saveDraft")) },
                                 leadingIcon = { Icon(Icons.Outlined.Drafts, contentDescription = null) },

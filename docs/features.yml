@@ -20,7 +20,7 @@ sections:
         commands: [account.list]
       - id: accounts.password
         title: Add a mail account with a password
-        commands: [account.addPassword]
+        commands: ["account.addPassword | account.connect"]
       - id: accounts.autodiscover
         title: Find server settings automatically
         commands: [account.autodiscover]
@@ -171,6 +171,9 @@ sections:
       - id: compose.send
         title: Write and send
         commands: [mail.send]
+      - id: compose.scheduled
+        title: Schedule mail to send (Android, desktop and web)
+        commands: [scheduled.create, scheduled.list, scheduled.reschedule, scheduled.sendNow, scheduled.cancel, scheduled.read, scheduled.dismiss]
       - id: compose.drafts
         title: Drafts
         commands: [mail.saveDraft, mail.discardDraft]
@@ -216,6 +219,9 @@ sections:
       - id: feeds.folders
         title: File feeds in folders
         commands: ["rss.setFeedFolder | feed.setFolder"]
+      - id: feeds.settings
+        title: Set title filters, offline downloads and article retention per feed
+        commands: ["rss.feedSettings | feed.settings"]
       - id: feeds.read
         title: Read feed items
         commands: ["rss.thread | mail.threadRead"]
@@ -488,9 +494,13 @@ infrastructure:
   - oauth.authorizeUrl
   - oauth.configure
   - oauth.exchangeCode
+  - oauth.fetchPhoto
+  - oauth.mailbox
   - pgp.offer.dismiss
   - reminders.claim
   - reminders.skipPast
+  - scheduled.next
+  - scheduled.run
   - source.close
   - source.get
   - source.save

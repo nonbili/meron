@@ -15,6 +15,7 @@ import {
   deletableFolder,
   deleteFolder,
   promptNewFolder,
+  renamableFolder,
   renameFolder,
   emptiableFolder,
   emptyFolder,
@@ -188,6 +189,11 @@ function KanbanColumnContent({
   const columnAccountLabel = columnAccount ? columnAccount.display_name || columnAccount.email || columnAccount.id : ''
   const isRss = isRssAccount(columnAccount, column.accountId)
   const isPaused = !!columnAccount?.paused
+  // A feed account's column offers its folders once feeds are filed in any.
+  const rssFolders =
+    isRss &&
+    (column.folderId.toLowerCase() !== 'inbox' ||
+      labelFolders.some((folder) => folder.account_id === column.accountId && folder.role === 'folder'))
   const emptyText = columnEmptyText(
     filterMode,
     searchActive || savedSearch,
@@ -211,9 +217,10 @@ function KanbanColumnContent({
     (folder) => folder.account_id === column.accountId && folder.id === column.folderId,
   )
   // An ordinary folder of a single account can be deleted (or renamed) on the
-  // server; the column follows it, so unified/starred/RSS columns never offer this.
+  // server, as can a feed folder; the column follows it, so unified/starred
+  // columns never offer this.
   const deletableTarget =
-    starredColumn || isRss || savedSearch || column.accountId === 'unified'
+    starredColumn || savedSearch || column.accountId === 'unified'
       ? null
       : deletableFolder(
           columnFolder,
@@ -233,14 +240,23 @@ function KanbanColumnContent({
   }
   // The column shows the new folder, as picking it in the column's folder
   // picker would.
-  const canCreateFolder = !starredColumn && !isRss && column.accountId !== 'unified' && !!columnAccount
+  const canCreateFolder = !starredColumn && column.accountId !== 'unified' && !!columnAccount
   const newColumnFolder = async () => {
     const folder = await promptNewFolder(column.accountId)
     if (!folder || !switchKanbanColumnFolder(boardId, column, folder.id)) return
     void loadKanbanColumn({ ...column, folderId: folder.id }, true)
   }
+  // A feed account's Inbox renames too, though it cannot be deleted.
+  const canRenameFolder =
+    !starredColumn &&
+    !savedSearch &&
+    column.accountId !== 'unified' &&
+    renamableFolder(
+      columnFolder,
+      labelFolders.filter((folder) => folder.account_id === column.accountId),
+    )
   const renameColumnFolder = () => {
-    if (!deletableTarget || !columnFolder) return
+    if (!canRenameFolder || !columnFolder) return
     void renameFolder(column.accountId, columnFolder)
   }
   const emptyColumnFolder = async () => {
@@ -379,7 +395,7 @@ function KanbanColumnContent({
           emptiableTarget?.role === 'junk' ? t('threads.actions.emptyJunk') : t('threads.actions.emptyTrash')
         }
         onDeleteFolder={deletableTarget ? deleteColumnFolder : undefined}
-        onRenameFolder={deletableTarget ? renameColumnFolder : undefined}
+        onRenameFolder={canRenameFolder ? renameColumnFolder : undefined}
         onNewFolder={canCreateFolder ? () => void newColumnFolder() : undefined}
         onExportFolder={canExportFolder ? exportColumnFolder : undefined}
         onSync={async () => {
@@ -488,7 +504,7 @@ function KanbanColumnContent({
           </div>
           <div className="flex min-w-0 flex-1 items-center gap-2">
             <h3 className={clsx('flex min-w-0 text-xs font-bold', isPaused ? 'text-secondary' : 'text-primary')}>
-              {isRss ? (
+              {isRss && !rssFolders ? (
                 <span className="truncate">{folderLabel(column, labelFolders, accounts, t)}</span>
               ) : (
                 <FolderSwitcher
@@ -542,7 +558,7 @@ function KanbanColumnContent({
                 label={t('feeds.actions.addToAccount')}
                 size="sm"
                 radius="lg"
-                onClick={() => openAddFeed(column.accountId)}
+                onClick={() => openAddFeed(column.accountId, column.folderId)}
               />
             )}
             <IconButton
@@ -568,7 +584,7 @@ function KanbanColumnContent({
                 emptiableTarget?.role === 'junk' ? t('threads.actions.emptyJunk') : t('threads.actions.emptyTrash')
               }
               onDeleteFolder={deletableTarget ? deleteColumnFolder : undefined}
-              onRenameFolder={deletableTarget ? renameColumnFolder : undefined}
+              onRenameFolder={canRenameFolder ? renameColumnFolder : undefined}
               onNewFolder={canCreateFolder ? () => void newColumnFolder() : undefined}
               onExportFolder={canExportFolder ? exportColumnFolder : undefined}
               onSync={async () => {

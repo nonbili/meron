@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it } from 'bun:test'
-import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
 import { StrictMode } from 'react'
 
 // Set the webview route before loading state modules: storage selection also
@@ -152,6 +152,44 @@ it('hands saved-draft cleanup to the main window before closing after send', asy
   expect(cleanup).toBeGreaterThan(-1)
   expect(cleanup).toBeLessThan(close)
   expect(calls[cleanup]?.payload.draft.draftMessageId).toBe('saved@example.com')
+})
+
+it('queues Send Later from the composer without sending immediately', async () => {
+  const { view, id } = await mount()
+  act(() => updateComposeDraft(id, { draftMessageId: 'scheduled-draft@example.com' }))
+  fireEvent.click(view.getByRole('button', { name: 'More send options' }))
+  fireEvent.click(within(view.getByRole('menu', { name: 'Send later' })).getByText('Pick date and time…'))
+  const dialog = view.getByRole('dialog', { name: 'Send later' })
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Send later' }))
+  await waitFor(() => expect(calls.some((call) => call.command === 'composer.closeWindow')).toBe(true))
+  const scheduled = calls.find((call) => call.command === 'scheduled.create')?.payload
+  expect(scheduled).toMatchObject({
+    id: 'scheduled-draft@example.com',
+    draft_id: 'scheduled-draft@example.com',
+    to: 'recipient@example.com,',
+    subject: 'Hello',
+    body: 'Latest text',
+  })
+  expect(scheduled.send_at).toBeGreaterThan(Date.now() / 1000)
+  expect(calls.some((call) => call.command === 'mail.send')).toBe(false)
+  expect(calls.find((call) => call.command === 'composer.discardDraft')?.payload.draft.draftMessageId).toBe(
+    'scheduled-draft@example.com',
+  )
+})
+
+it('schedules at a preset time from the Send menu', async () => {
+  const { view, id } = await mount()
+  act(() => updateComposeDraft(id, { draftMessageId: 'preset-draft@example.com' }))
+  fireEvent.click(view.getByRole('button', { name: 'More send options' }))
+  fireEvent.click(within(view.getByRole('menu', { name: 'Send later' })).getByText('Tomorrow morning'))
+  await waitFor(() => expect(calls.some((call) => call.command === 'scheduled.create')).toBe(true))
+  const now = new Date()
+  const tomorrowMorning = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 8)
+  expect(calls.find((call) => call.command === 'scheduled.create')?.payload.send_at).toBe(
+    tomorrowMorning.getTime() / 1000,
+  )
+  expect(view.queryByRole('dialog', { name: 'Send later' })).toBeNull()
+  expect(calls.some((call) => call.command === 'mail.send')).toBe(false)
 })
 
 it('closes an untouched message with Ctrl+W without saving an empty draft', async () => {

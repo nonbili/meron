@@ -7,6 +7,7 @@ import android.accounts.OperationCanceledException
 import android.app.Activity
 import android.content.Context
 import android.os.Bundle
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -40,6 +41,7 @@ object GoogleAccountManagerAuth {
     const val TOKEN_TYPE =
         "oauth2:https://www.googleapis.com/auth/userinfo.profile https://mail.google.com/"
 
+    private const val TAG = "GoogleAccountManagerAuth"
     private const val PREFS = "google_account_manager"
 
     /** Assumed access-token lifetime (Google access tokens last ~1h). */
@@ -181,6 +183,7 @@ object GoogleAccountManagerAuth {
             try {
                 silentToken(context, deviceAccount)
             } catch (ex: IOException) {
+                Log.w(TAG, "token refresh failed: ${ex.javaClass.simpleName}")
                 return TokenRefresh.TransientError
             } ?: return TokenRefresh.Failed
         val now = System.currentTimeMillis() / 1000L
@@ -272,8 +275,11 @@ object GoogleAccountManagerAuth {
                 }
                 am.blockingGetAuthToken(account, TOKEN_TYPE, true)
             } catch (ex: AuthenticatorException) {
+                // The class only: the message can name the account.
+                Log.w(TAG, "silent token failed: ${ex.javaClass.simpleName}")
                 null
             } catch (ex: OperationCanceledException) {
+                Log.w(TAG, "silent token canceled: ${ex.javaClass.simpleName}")
                 null
             }
         }

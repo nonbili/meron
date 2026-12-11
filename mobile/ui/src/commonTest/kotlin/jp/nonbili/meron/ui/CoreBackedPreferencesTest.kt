@@ -184,20 +184,6 @@ class CoreBackedPreferencesTest {
         override suspend fun protocolVersion(): Int = 0
     }
 
-    private class ThrowingCore : MeronCore {
-        override suspend fun invoke(
-            command: String,
-            payloadJson: String,
-        ): String = throw IllegalStateException("core is down")
-
-        override fun events(): CoreEventStream =
-            object : CoreEventStream {
-                override fun subscribe(listener: (CoreEvent) -> Unit): CloseableHandle = CloseableHandle {}
-            }
-
-        override suspend fun protocolVersion(): Int = 0
-    }
-
     private class FakePreferences : AppPreferences {
         private val strings = mutableMapOf<String, String>()
         private val booleans = mutableMapOf<String, Boolean>()

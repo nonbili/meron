@@ -1,4 +1,4 @@
-PRAGMA user_version = 41;
+PRAGMA user_version = 42;
 
 -- table account_secrets
 CREATE TABLE account_secrets (
@@ -427,6 +427,28 @@ CREATE TABLE rule_log (
             detail  TEXT NOT NULL DEFAULT ''
          );
 
+-- table scheduled_draft_cleanup
+CREATE TABLE scheduled_draft_cleanup (
+    account TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    draft_id TEXT NOT NULL,
+    retry_at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (account, draft_id)
+);
+
+-- table scheduled_mail
+CREATE TABLE scheduled_mail (
+    id TEXT PRIMARY KEY,
+    send_at INTEGER NOT NULL,
+    retry_at INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'queued',
+    detail TEXT NOT NULL DEFAULT '',
+    account TEXT NOT NULL,
+    recipients TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    retry_count INTEGER NOT NULL DEFAULT 0
+);
+
 -- table settings
 CREATE TABLE settings (
   key   TEXT PRIMARY KEY,
@@ -594,6 +616,9 @@ CREATE INDEX messages_unread_idx  ON messages(account, folder, date, uid) WHERE 
 
 -- index openpgp_own_keys_account
 CREATE INDEX openpgp_own_keys_account ON openpgp_own_keys(account_id);
+
+-- index scheduled_mail_due
+CREATE INDEX scheduled_mail_due ON scheduled_mail(status, retry_at, send_at);
 
 -- index subscriptions_account_idx
 CREATE INDEX subscriptions_account_idx ON subscriptions(account);
@@ -803,6 +828,14 @@ CREATE TRIGGER rule_tag_evaluations_au AFTER UPDATE ON message_tags
                 (SELECT id FROM messages WHERE uid <> 0 AND account = old.account AND COALESCE(NULLIF(lower(trim(COALESCE(json_extract(json, '$.message_id'), ''), ' <>')), ''), 'uid:' || folder || ':' || uid) = old.tag_key
                  UNION SELECT id FROM messages WHERE uid <> 0 AND account = new.account AND COALESCE(NULLIF(lower(trim(COALESCE(json_extract(json, '$.message_id'), ''), ' <>')), ''), 'uid:' || folder || ':' || uid) = new.tag_key);
          END;
+
+-- trigger scheduled_mail_account_deleted
+CREATE TRIGGER scheduled_mail_account_deleted AFTER DELETE ON accounts BEGIN
+    UPDATE scheduled_mail
+       SET status = CASE WHEN status = 'sending' THEN 'uncertain' ELSE 'orphaned' END,
+           retry_at = 0
+     WHERE account = OLD.id AND status NOT IN ('partial', 'filing', 'unsaved');
+END;
 
 -- trigger sync_account_secrets_delete
 CREATE TRIGGER sync_account_secrets_delete AFTER DELETE ON account_secrets

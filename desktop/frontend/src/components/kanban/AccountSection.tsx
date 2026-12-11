@@ -38,13 +38,15 @@ export function AccountSection({
   }, [createOpen])
 
   async function createFolder() {
-    if (!onCreateFolder || group.isRSS || creating || !createOpen) return
+    if (!onCreateFolder || creating || !createOpen) return
     const trimmed = name.trim()
     if (!trimmed) {
       setError(t('folders.nameRequired'))
       return
     }
-    const duplicate = group.folders.some((folder) => folder.id === trimmed || folder.name === trimmed)
+    // Feed folder names are matched in any case, as the core files them.
+    const same = (value: string) => (group.isRSS ? value.toLowerCase() === trimmed.toLowerCase() : value === trimmed)
+    const duplicate = group.folders.some((folder) => same(folder.id) || same(folder.name))
     if (duplicate) {
       setError(t('folders.alreadyExists'))
       return
@@ -90,7 +92,7 @@ export function AccountSection({
           <AccountAvatar accountId={group.accountId} name={group.label} src={group.avatarUrl} size={18} />
           <span className="truncate">{group.label}</span>
         </button>
-        {!group.isRSS && onCreateFolder && (
+        {onCreateFolder && (
           <IconButton
             icon={Plus}
             label={t('folders.newFolderOrLabel')}
@@ -104,7 +106,7 @@ export function AccountSection({
       </div>
       {expanded && (
         <div>
-          {!group.isRSS && onCreateFolder && createOpen && (
+          {onCreateFolder && createOpen && (
             <form
               className="mx-2 mb-1 flex flex-col gap-1"
               onSubmit={(event) => {
@@ -146,7 +148,8 @@ export function AccountSection({
               </div>
               {error ? (
                 <div className="mt-1.5 px-1 text-[0.6875rem] font-medium text-rose-500">{error}</div>
-              ) : (
+              ) : group.isRSS ? null : (
+                // A feed folder does not nest, so only mail gets the hint.
                 <div className="mx-1 flex items-center gap-1.5 rounded-md bg-hover/60 px-2 py-1 text-[0.625rem] font-medium leading-4 text-secondary/75">
                   <CornerDownRight size={11} strokeWidth={1.75} className="shrink-0 text-accent/70" aria-hidden />
                   <span>{t('folders.subfolderHint', { delimiter })}</span>

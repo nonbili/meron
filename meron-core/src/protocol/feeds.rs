@@ -3,8 +3,10 @@ use super::*;
 pub(crate) fn add_mobile_rss_account(data_dir: &str, params: &Value) -> Result<Value, String> {
     let feed_url = opt_str(params, "feed_url");
     let display_name = opt_str(params, "display_name");
+    let settings = rss::FeedSettings::from_params(params).map_err(|err| format!("{err:#}"))?;
     with_mobile_db_mutex(data_dir, |db| {
-        let account = rss::add(&db, &feed_url, &display_name).map_err(|err| format!("{err:#}"))?;
+        let account =
+            rss::add(&db, &feed_url, &display_name, settings).map_err(|err| format!("{err:#}"))?;
         Ok(json!({ "account": account }))
     })
 }
@@ -12,8 +14,10 @@ pub(crate) fn add_mobile_rss_account(data_dir: &str, params: &Value) -> Result<V
 pub(crate) fn add_mobile_rss_feed(data_dir: &str, params: &Value) -> Result<Value, String> {
     let account = req_account_id(params)?;
     let feed_url = req_str(params, "feed_url")?;
+    let folder = params.get("folder").and_then(Value::as_str);
+    let settings = rss::FeedSettings::from_params(params).map_err(|err| format!("{err:#}"))?;
     with_mobile_db_mutex(data_dir, |db| {
-        rss::add_feed(&db, &account, &feed_url).map_err(|err| format!("{err:#}"))
+        rss::add_feed(&db, &account, &feed_url, folder, settings).map_err(|err| format!("{err:#}"))
     })
 }
 

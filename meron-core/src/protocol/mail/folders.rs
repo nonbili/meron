@@ -6,7 +6,9 @@ pub(crate) fn list_mobile_folders(data_dir: &str, params: &Value) -> Result<Valu
     with_mobile_db(data_dir, |conn| {
         if is_rss_account(&conn, &account_id)? {
             let folders = rss::folders(&conn, &account_id).map_err(|err| format!("{err:#}"))?;
-            return Ok(json!({ "folders": folders }));
+            return Ok(
+                json!({ "folders": folders.into_iter().map(mobile_feed_folder).collect::<Vec<_>>() }),
+            );
         }
         let folders = store::get_folders(&conn, &account_id).map_err(|err| err.to_string())?;
         let live = store::notify_folder_plan(&conn, &account_id)
@@ -79,7 +81,9 @@ pub(crate) fn create_mobile_folder(data_dir: &str, params: &Value) -> Result<Val
     let engine = crate::ffi::engine_for(data_dir)?;
     with_mobile_db(data_dir, |conn| {
         if is_rss_account(&conn, &account_id)? {
-            return Err("RSS accounts do not support folders".to_string());
+            let folder = rss::create_feed_folder(&conn, &account_id, &display_name)
+                .map_err(|err| format!("{err:#}"))?;
+            return Ok(json!({ "folders": [mobile_feed_folder(folder)] }));
         }
         let creds = load_mobile_account_creds(&conn, &account_id)?;
         if account_needs_reconnect(&creds) {
@@ -464,6 +468,15 @@ pub(crate) fn empty_mobile_folder(data_dir: &str, params: &Value) -> Result<Valu
         )
         .map_err(|err| err.to_string())
     })
+}
+
+/// A feed folder as mobile reads one: addressed by `name`, which is its id
+/// (the Inbox's "inbox" under any name it goes by), and shown by `display_name`.
+fn mobile_feed_folder(mut folder: Value) -> Value {
+    let shown = folder["name"].clone();
+    folder["display_name"] = shown;
+    folder["name"] = folder["id"].clone();
+    folder
 }
 
 /// The folder a folder call names, as given: a feed folder's id is its name.

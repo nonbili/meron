@@ -1099,12 +1099,16 @@ internal fun KanbanColumnHeader(
     val account = accounts.firstOrNull { it.id == column.accountId }
     // A unified column is repointed by role — each account answers from its own
     // Sent/Archive/… — so it offers the fixed role list rather than any one
-    // account's folders. An RSS account has no folders to choose between.
+    // account's folders. An RSS account offers its own once it has any besides
+    // its Inbox.
+    val accountFolders = foldersByAccount[column.accountId].orEmpty()
+    val isRssColumn = account != null && accountSummaryIsRss(account)
     val switchableFolders =
         when {
             column.accountId == UNIFIED_ACCOUNT_ID -> unifiedFolders()
-            account == null || accountSummaryIsRss(account) -> emptyList()
-            else -> foldersByAccount[column.accountId].orEmpty()
+            account == null -> emptyList()
+            isRssColumn && !feedFoldersOffered(accountFolders, column.folderId) -> emptyList()
+            else -> accountFolders
         }
     // Emptying is offered only for a per-account Trash or Junk column; a unified
     // column spans accounts and has no single folder to empty.
@@ -1121,8 +1125,11 @@ internal fun KanbanColumnHeader(
     // folder; anything nested under it goes too — see `deletableFolder`.
     val deletableColumnFolder =
         if (savedSearch) null else deletableFolder(foldersByAccount[column.accountId].orEmpty(), column.accountId, column.folderId)
-    // Any single mail account can gain a folder, which the column then shows.
-    val newFolderAccount = account?.takeIf { column.accountId != UNIFIED_ACCOUNT_ID && !accountSummaryIsRss(it) }
+    // A feed account's Inbox renames too, though it cannot be deleted.
+    val renamableColumnFolder =
+        if (savedSearch) null else renamableFolder(accountFolders, column.accountId, column.folderId)
+    // Any single mail or feed account can gain a folder, which the column then shows.
+    val newFolderAccount = account?.takeIf { column.accountId != UNIFIED_ACCOUNT_ID }
     val moveLeftLabel = tr("kanban.actions.moveColumnLeft")
     val moveRightLabel = tr("kanban.actions.moveColumnRight")
     // A right-to-left board puts the earlier columns on the right.
@@ -1158,7 +1165,8 @@ internal fun KanbanColumnHeader(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             val canSwitchFolder =
-                column.accountId == UNIFIED_ACCOUNT_ID || (account != null && !accountSummaryIsRss(account))
+                column.accountId == UNIFIED_ACCOUNT_ID ||
+                    (account != null && (!isRssColumn || feedFoldersOffered(accountFolders, column.folderId)))
             FolderSwitcher(
                 label = columnTitle(column, accounts, foldersByAccount),
                 folders = switchableFolders,
@@ -1241,7 +1249,7 @@ internal fun KanbanColumnHeader(
                     onRemove()
                 })
                 // Changes to the folder itself, the one destructive item last.
-                if (newFolderAccount != null || deletableColumnFolder != null) {
+                if (newFolderAccount != null || renamableColumnFolder != null) {
                     HorizontalDivider(Modifier.padding(vertical = 4.dp))
                 }
                 newFolderAccount?.let { account ->
@@ -1252,8 +1260,8 @@ internal fun KanbanColumnHeader(
                         onNewFolder(account)
                     })
                 }
-                // Renaming follows the delete rule.
-                deletableColumnFolder?.let { folder ->
+                // Renaming follows the delete rule, and takes a feed account's Inbox.
+                renamableColumnFolder?.let { folder ->
                     DropdownMenuItem(text = { Text(tr("folders.rename.action")) }, leadingIcon = {
                         Icon(Icons.Filled.DriveFileRenameOutline, contentDescription = null)
                     }, onClick = {
@@ -1502,6 +1510,7 @@ internal fun KanbanColumnDialog(
         title = { Text(tr("kanban.actions.addColumn")) },
         text = {
             val listState = rememberLazyListState()
+            val defaultFeedTitle = tr("mobile.feedTitle")
             LazyColumn(
                 Modifier.heightIn(max = 460.dp).appScrollbar(listState),
                 state = listState,
@@ -1563,7 +1572,7 @@ internal fun KanbanColumnDialog(
                             onClick = { collapsedAccounts[account.id] = !collapsed },
                         )
                     }
-                    if (!accountSummaryIsRss(account) && collapsedAccounts[account.id] != true) {
+                    if (collapsedAccounts[account.id] != true) {
                         item {
                             TextButton(onClick = { onCreateFolder(account) }) {
                                 Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -1572,6 +1581,7 @@ internal fun KanbanColumnDialog(
                             }
                         }
                     }
+                    val feedTitle = feedInboxTitle(folders, defaultFeedTitle)
                     if (collapsedAccounts[account.id] != true) {
                         itemsIndexed(
                             folderRows,
@@ -1579,10 +1589,12 @@ internal fun KanbanColumnDialog(
                         ) { _, row ->
                             val folder = row.node.folder
                             val column = folder?.let { KanbanColumnSpec(account.id, it.name) }
-                            val isRss = accountSummaryIsRss(account)
+                            val feedInbox =
+                                accountSummaryIsRss(account) && folder?.name.equals(INBOX_FOLDER, ignoreCase = true)
                             SidebarLikeDialogRow(
                                 selected = column != null && selected.contains(kanbanColumnKey(column)),
-                                title = row.node.name.replaceFirstChar { it.uppercase() },
+                                // A feed account's Inbox goes by the name the user gave it.
+                                title = if (feedInbox) feedTitle else row.node.name.replaceFirstChar { it.uppercase() },
                                 subtitle = null,
                                 onClick = { column?.let(::toggle) },
                                 indent = 24.dp + (row.depth * 16).dp,
@@ -1590,7 +1602,7 @@ internal fun KanbanColumnDialog(
                                 enabled = column != null,
                                 leadingIcon =
                                     when {
-                                        isRss -> Icons.Filled.RssFeed
+                                        feedInbox -> Icons.Filled.RssFeed
                                         folder != null -> folderIcon(folder)
                                         else -> folderIcon(row.node.name)
                                     },

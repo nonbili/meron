@@ -324,3 +324,53 @@ func TestMCPDisableSignaturePreservesHTMLAndAuditsAccount(t *testing.T) {
 		t.Fatal(s.activity)
 	}
 }
+
+func TestMCPNamedSignaturesAreValidatedAndForwarded(t *testing.T) {
+	named := func(html string) map[string]any {
+		return map[string]any{
+			"mode": "custom",
+			"signatures": []any{
+				map[string]any{"id": "en", "name": "English", "html": "<p>Ping</p>"},
+				map[string]any{"id": "es", "name": "Español", "html": html},
+			},
+			"defaultId": "es",
+		}
+	}
+	for _, bad := range []any{
+		named(`<div style="color:red">Ping</div>`),
+		named(strings.Repeat("x", 256*1024+1)),
+		map[string]any{"mode": "custom", "signatures": "nope"},
+		map[string]any{"mode": "custom", "signatures": []any{map[string]any{"name": "No id"}}},
+		map[string]any{"mode": "custom", "signatures": []any{map[string]any{"id": "a"}}, "defaultId": 1},
+		map[string]any{"mode": "global"},
+	} {
+		if mcpValidateSetting(mcpAccountSettings, "signature", bad) == nil {
+			t.Fatalf("accepted %v", bad)
+		}
+	}
+	for _, good := range []any{
+		named("<p>Ping (ES)</p>"),
+		map[string]any{"mode": "global", "signatures": []any{}},
+		map[string]any{"mode": "none", "signatures": []any{map[string]any{"id": "a", "html": "<p>A</p>"}}},
+	} {
+		if err := mcpValidateSetting(mcpAccountSettings, "signature", good); err != nil {
+			t.Fatalf("%v: %v", good, err)
+		}
+	}
+
+	app, writer := newMailHandlerTestApp(t,
+		sidecarResponsePlan{Result: map[string]any{"accounts": []any{map[string]any{"id": "a"}}}},
+		sidecarResponsePlan{Result: map[string]any{"ok": true}},
+	)
+	s := testMCPService(t, app, false)
+	s.config.Clients[0].ManageAccounts = true
+	result := callMCP(t, connectTestMCP(t, s), "set_account_setting", map[string]any{"account_id": "a", "key": "signature", "value": named("<p>Ping (ES)</p>")})
+	if result.IsError {
+		t.Fatal(result)
+	}
+	signature := writer.calls[1].Params["signature"].(map[string]any)
+	list := signature["signatures"].([]any)
+	if signature["defaultId"] != "es" || len(list) != 2 || list[1].(map[string]any)["html"] != "<p>Ping (ES)</p>" || list[1].(map[string]any)["name"] != "Español" {
+		t.Fatal(signature)
+	}
+}

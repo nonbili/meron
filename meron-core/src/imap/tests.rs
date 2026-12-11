@@ -71,6 +71,9 @@ fn only_a_refused_grant_counts_as_rejected() {
     assert!(!super::oauth_grant_rejected(&mentioned));
     let gateway = super::oauth_refresh_error("502 Bad Gateway", "<html>invalid_grant</html>");
     assert!(!super::oauth_grant_rejected(&gateway));
+    assert!(gateway.is::<super::OAuthRefreshUnavailable>());
+    let throttled = super::oauth_refresh_error("429 Too Many Requests", "");
+    assert!(throttled.is::<super::OAuthRefreshUnavailable>());
     let offline = anyhow::anyhow!("oauth refresh request: connection refused");
     assert!(!super::oauth_grant_rejected(&offline));
 }

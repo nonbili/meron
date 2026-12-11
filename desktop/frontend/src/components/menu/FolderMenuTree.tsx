@@ -1,4 +1,6 @@
+import { Rss } from 'lucide-react'
 import { folderIcon } from '../../lib/folderIcon'
+import { feedInboxName } from '../../lib/threadActions'
 import { clsx } from '../../lib/utils'
 import { buildFolderTree, type TreeNode } from '../../lib/folderTree'
 import type { Folder } from '../../types'
@@ -14,16 +16,20 @@ function FolderMenuRow({
   node,
   depth,
   excluded,
+  feeds,
   onPick,
 }: {
   node: TreeNode
   depth: number
   excluded: Set<string>
+  feeds?: boolean
   onPick: (folder: Folder) => void
 }) {
   const folder = node.folder
   const pickable = !!folder && !excluded.has(folder.id)
-  const Icon = folderIcon(folder)
+  // A feed account's Inbox is its "Feed": the feeds in no folder.
+  const feedInbox = !!feeds && folder?.role === 'inbox'
+  const Icon = feedInbox ? Rss : folderIcon(folder)
 
   return (
     <div>
@@ -37,7 +43,7 @@ function FolderMenuRow({
         onClick={() => folder && onPick(folder)}
       >
         <Icon size={13} className="shrink-0 text-secondary" />
-        <span className="min-w-0 truncate">{node.name}</span>
+        <span className="min-w-0 truncate">{feedInbox ? feedInboxName(folder) : node.name}</span>
       </button>
       {node.children.map((child) =>
         hasPickable(child, excluded) ? (
@@ -46,6 +52,7 @@ function FolderMenuRow({
             node={child}
             depth={depth + 1}
             excluded={excluded}
+            feeds={feeds}
             onPick={onPick}
           />
         ) : null,
@@ -61,11 +68,14 @@ function FolderMenuRow({
 export function FolderMenuTree({
   folders,
   excludedFolderIds,
+  feeds,
   onPick,
 }: {
   folders: Folder[]
   /** Folders shown as context but not selectable (the current folder, etc.). */
   excludedFolderIds?: Iterable<string>
+  /** A feed account's folders, whose Inbox reads "Feed". */
+  feeds?: boolean
   onPick: (folder: Folder) => void
 }) {
   const excluded = new Set(excludedFolderIds ?? [])
@@ -73,7 +83,14 @@ export function FolderMenuTree({
     <>
       {buildFolderTree(folders).map((node) =>
         hasPickable(node, excluded) ? (
-          <FolderMenuRow key={node.folder?.id ?? node.name} node={node} depth={0} excluded={excluded} onPick={onPick} />
+          <FolderMenuRow
+            key={node.folder?.id ?? node.name}
+            node={node}
+            depth={0}
+            excluded={excluded}
+            feeds={feeds}
+            onPick={onPick}
+          />
         ) : null,
       )}
     </>

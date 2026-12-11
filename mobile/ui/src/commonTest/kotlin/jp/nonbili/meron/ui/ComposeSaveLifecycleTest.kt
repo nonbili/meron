@@ -67,6 +67,10 @@ class ComposeSaveLifecycleTest {
             state.warnUndelivered("""{"id":1,"result":{"ok":true,"undelivered":["native@example.com"]}}""")
             assertTrue(state.errorBanner.orEmpty().contains("native@example.com"))
             assertEquals(null, state.pendingComposeSend)
+            state.errorBanner = null
+            state.warnUndelivered("""{"ok":true,"unconfirmed":["maybe@example.com"]}""")
+            assertTrue(state.errorBanner.orEmpty().contains("maybe@example.com"))
+            assertTrue(state.errorBanner.orEmpty().contains("duplicate"))
         }
 
     @Test

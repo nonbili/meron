@@ -33,6 +33,10 @@ fn mobile_protocol_routes_rss_accounts_through_mail_shapes() {
     assert_eq!(folders["id"], 86);
     assert_eq!(folders["result"]["folders"][0]["id"], "inbox");
     assert_eq!(folders["result"]["folders"][0]["role"], "inbox");
+    // Mobile addresses a folder by `name`: the Inbox's stays "inbox" whatever
+    // it is called, which `display_name` carries.
+    assert_eq!(folders["result"]["folders"][0]["name"], "inbox");
+    assert_eq!(folders["result"]["folders"][0]["display_name"], "Feed");
     assert_eq!(folders["result"]["folders"][0]["unread"], 2);
 
     let threads = invoke_mobile_protocol_json(
@@ -154,5 +158,91 @@ fn mobile_protocol_syncs_empty_rss_account_without_mail_credentials() {
     assert_eq!(value["result"]["synced"], 0);
     assert_eq!(value["result"]["rss"], true);
 
+    let _ = std::fs::remove_dir_all(data_dir);
+}
+
+#[test]
+fn mobile_protocol_persists_per_feed_settings_and_prunes_only_that_feed() {
+    let data_dir = unique_data_dir("rss-settings-mobile");
+    seed_rss_account(&data_dir, "rss-account", "News");
+    let conn = store::open_at(data_dir.join("meron.db")).unwrap();
+    seed_rss_feed(&conn, "rss-account", "feed-a", "Feed A");
+    seed_rss_feed(&conn, "rss-account", "feed-b", "Feed B");
+    for feed in ["feed-a", "feed-b"] {
+        seed_rss_item(&conn, "rss-account", feed, "old", "Old item", 100, true);
+        seed_rss_item(&conn, "rss-account", feed, "new", "New item", 200, true);
+    }
+    drop(conn);
+    let settings = json!({"title_allowlist": "news", "title_blocklist": "politics", "fetch_full_article": true, "retention_limit": 1});
+    let invoke = |method: &str, params: Value| {
+        invoke_mobile_protocol_json(
+            &json!({"id": 1, "method": method, "params": params}).to_string(),
+            data_dir.to_str(),
+        )
+    };
+    let saved = invoke(
+        "feed.settings",
+        json!({"thread_id": "rss-account#rss#feed-a", "settings": settings}),
+    );
+    assert_eq!(saved["result"], settings);
+    let read = invoke(
+        "feed.settings",
+        json!({"thread_id": "rss-account#rss#feed-a"}),
+    );
+    assert_eq!(read["result"], settings);
+    let a = invoke(
+        "mail.threadRead",
+        json!({"thread_id": "rss-account#rss#feed-a"}),
+    );
+    assert_eq!(a["result"]["messages"].as_array().unwrap().len(), 1);
+    assert_eq!(a["result"]["messages"][0]["subject"], "New item");
+    let b = invoke(
+        "mail.threadRead",
+        json!({"thread_id": "rss-account#rss#feed-b"}),
+    );
+    assert_eq!(b["result"]["messages"].as_array().unwrap().len(), 2);
+    let _ = std::fs::remove_dir_all(data_dir);
+}
+
+#[test]
+fn mobile_protocol_sets_account_retention_for_feeds_that_follow_it() {
+    let data_dir = unique_data_dir("rss-retention-mobile");
+    seed_rss_account(&data_dir, "rss-account", "News");
+    let conn = store::open_at(data_dir.join("meron.db")).unwrap();
+    seed_rss_feed(&conn, "rss-account", "feed-a", "Feed A");
+    seed_rss_feed(&conn, "rss-account", "feed-b", "Feed B");
+    for feed in ["feed-a", "feed-b"] {
+        seed_rss_item(&conn, "rss-account", feed, "old", "Old item", 100, true);
+        seed_rss_item(&conn, "rss-account", feed, "new", "New item", 200, true);
+    }
+    drop(conn);
+    let invoke = |method: &str, params: Value| {
+        invoke_mobile_protocol_json(
+            &json!({"id": 1, "method": method, "params": params}).to_string(),
+            data_dir.to_str(),
+        )
+    };
+    // Feed B keeps everything on its own say-so.
+    invoke(
+        "feed.settings",
+        json!({"thread_id": "rss-account#rss#feed-b", "settings": {"retention_limit": 0}}),
+    );
+    let set = invoke(
+        "account.setRSSRetention",
+        json!({"id": "rss-account", "limit": 1}),
+    );
+    assert_eq!(set["result"]["removed"], 1);
+    let listed = invoke("account.list", json!({}));
+    assert_eq!(listed["result"]["accounts"][0]["rss_retention_limit"], 1);
+    let a = invoke(
+        "mail.threadRead",
+        json!({"thread_id": "rss-account#rss#feed-a"}),
+    );
+    assert_eq!(a["result"]["messages"].as_array().unwrap().len(), 1);
+    let b = invoke(
+        "mail.threadRead",
+        json!({"thread_id": "rss-account#rss#feed-b"}),
+    );
+    assert_eq!(b["result"]["messages"].as_array().unwrap().len(), 2);
     let _ = std::fs::remove_dir_all(data_dir);
 }

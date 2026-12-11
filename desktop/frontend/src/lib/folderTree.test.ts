@@ -78,4 +78,12 @@ describe('feed folders', () => {
       ['Tech/AI', 'Tech/AI', 0],
     ])
   })
+
+  it('keeps the Inbox apart from a folder of the name it is shown under', () => {
+    const feeds = [
+      { ...folder('inbox'), name: 'Feed', account_id: 'rss-a', delimiter: '' },
+      { ...folder('Feed'), account_id: 'rss-a', delimiter: '' },
+    ]
+    expect(buildFolderTree(feeds).map((node) => node.folder?.id)).toEqual(['inbox', 'Feed'])
+  })
 })

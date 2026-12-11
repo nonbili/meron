@@ -13,8 +13,9 @@ export default defineConfig({
   timeout: 60_000,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: {
-    // Set by global-setup.ts once the web app is listening.
+    // Set by global-setup.ts once the web app is listening and signed in to.
     baseURL: process.env.MERON_E2E_BASE_URL,
+    storageState: process.env.MERON_E2E_STORAGE_STATE,
     trace: 'retain-on-failure',
   },
   projects: [

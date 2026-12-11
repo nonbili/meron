@@ -19,21 +19,22 @@ import { openThreadWindow } from '../../lib/threadWindow'
 import { useTranslation } from '../../lib/i18n'
 import { accountFolderForRole } from '../../lib/unifiedFolders'
 import { moveFeed, openFeedEdit } from '../../states/feeds'
+import { FolderMenuTree } from '../menu/FolderMenuTree'
 import { settings$ } from '../../states/settings'
 import { FloatingContextMenu } from '../menu/FloatingContextMenu'
 import { MenuItem } from '../menu/MenuItem'
 import { AddMailToTasksMenu } from '../tasks/AddMailToTasksMenu'
 import { markThreadRead, markThreadUnread, starThread } from '../../states/mailFlags'
 import { mail$ } from '../../states/mail'
-import { deletesForever, isDraftFolder } from '../../states/mailFolders'
+import { deletesForever, ensureAccountFolders, isDraftFolder } from '../../states/mailFolders'
 import { archiveThread, deleteThread, moveThreadToFolder } from '../../states/mailMoves'
 import { exportThreadsAsEml } from '../../states/emlExport'
 import { accounts$, isLocalAccountId } from '../../states/accounts'
 import { isAllFeedsThreadId, isRssAccount } from '../../lib/threadActions'
-import type { Account, Message } from '../../types'
+import type { Account, Folder, Message } from '../../types'
 import { targetWithin, useDismissOnOutside } from '../menu/useDismissOnOutside'
 import { MessageContextMenu } from '../chat/MessageContextMenu'
-import { ThreadMoveCopyItems } from './ThreadMoveCopyItems'
+import { AccountFolderItem, FolderListStatus, ThreadMoveCopyItems, flyoutClass } from './ThreadMoveCopyItems'
 import { ThreadTagItem } from './ThreadTagItem'
 
 export type ThreadMenuState =
@@ -179,12 +180,25 @@ export function ThreadContextMenu({
   const [moveOpen, setMoveOpen] = useState(false)
   const moveAnchorRef = useRef<HTMLDivElement | null>(null)
   const [moveFlyoutPosition, setMoveFlyoutPosition] = useState<{ x: number; y: number } | null>(null)
+  // The RSS account whose folders the feed flyout has open, with several.
+  const [moveAccountId, setMoveAccountId] = useState<string | null>(null)
+  const foldersByAccount = useValue(mail$.foldersByAccount)
+  const feedMenu = menu?.kind === 'feed'
   const tasksEnabled = useValue(settings$.tasksEnabled)
 
   // Reset the flyout each time the menu (re)opens.
   useEffect(() => {
     setMoveOpen(false)
+    setMoveAccountId(null)
   }, [menu?.threadId])
+
+  // The feed flyout lists each RSS account's folders, and whether "Move to"
+  // shows at all depends on them: read them as soon as a feed's menu opens.
+  const feedMenuThreadId = feedMenu ? menu.threadId : ''
+  useEffect(() => {
+    if (!feedMenuThreadId) return
+    for (const account of rssAccounts) void ensureAccountFolders(account.id, { refreshIfBootstrapOnly: true })
+  }, [feedMenuThreadId])
 
   useLayoutEffect(() => {
     if (!moveOpen) {
@@ -196,7 +210,7 @@ export function ThreadContextMenu({
     if (!anchor) return
 
     const gap = 4
-    const flyoutWidth = 190
+    const flyoutWidth = 230
     const rect = anchor.getBoundingClientRect()
     const x = rect.right + gap + flyoutWidth > window.innerWidth ? rect.left - flyoutWidth - gap : rect.right + gap
     const y = rect.top
@@ -222,7 +236,35 @@ export function ThreadContextMenu({
     }
     // The "All" card is no feed of its own: nothing to edit or move.
     const allFeeds = isAllFeedsThreadId(menu.threadId)
-    const targetAccounts = allFeeds ? [] : rssAccounts.filter((account) => account.id !== menu.accountId)
+    // Like a mail thread's, its own account first, then the others.
+    // The folder the feed is in stays listed, just not pickable.
+    const currentFolder = menu.message.folder_id || 'inbox'
+    const excludedFolders = (accountId: string) => (accountId === menu.accountId ? [currentFolder] : [])
+    // Its own account is offered only while it has another folder to go to (or
+    // its folders are still to be read); every other account has its Feed.
+    const ownAccountHasTarget = () => {
+      const folders = foldersByAccount[menu.accountId] ?? []
+      return folders.length === 0 || folders.some((folder) => folder.id !== currentFolder)
+    }
+    const targetAccounts = allFeeds
+      ? []
+      : [
+          ...rssAccounts.filter((account) => account.id === menu.accountId && ownAccountHasTarget()),
+          ...rssAccounts.filter((account) => account.id !== menu.accountId),
+        ]
+    // Only the feed's own folders go without their account's name: picking one
+    // of another account's must say it moves the feed there.
+    const inlineAccount =
+      targetAccounts.length === 1 && targetAccounts[0].id === menu.accountId ? targetAccounts[0] : undefined
+    const moveFeedTo = (targetAccountId: string, folder: Folder) => {
+      const threadId = menu.threadId
+      close()
+      // The Inbox ("Feed") is no folder at all.
+      const filed = folder.role === 'inbox' ? '' : folder.id
+      void moveFeed(threadId, targetAccountId, { folder: filed }).then(() =>
+        after('move', threadId, { targetAccountId, targetFolderId: folder.id }),
+      )
+    }
     return (
       <FloatingContextMenu
         x={menu.x}
@@ -287,7 +329,14 @@ export function ThreadContextMenu({
           />
         )}
         {targetAccounts.length > 0 && (
-          <div ref={moveAnchorRef} onMouseEnter={() => setMoveOpen(true)} onMouseLeave={() => setMoveOpen(false)}>
+          <div
+            ref={moveAnchorRef}
+            onMouseEnter={() => setMoveOpen(true)}
+            onMouseLeave={() => {
+              setMoveOpen(false)
+              setMoveAccountId(null)
+            }}
+          >
             <MenuItem
               icon={<FolderInput size={13} className="text-secondary" />}
               label={t('threads.actions.moveTo')}
@@ -299,24 +348,36 @@ export function ThreadContextMenu({
               <FloatingContextMenu
                 x={moveFlyoutPosition.x}
                 y={moveFlyoutPosition.y}
-                className="fixed z-[51] max-h-[calc(100vh-1rem)] min-w-[190px] overflow-y-auto shadow-xl"
+                className={`${flyoutClass} min-w-[230px]`}
                 dataAttribute="data-thread-context-menu"
               >
-                {targetAccounts.map((account) => (
-                  <MenuItem
-                    key={account.id}
-                    icon={<FolderInput size={13} className="shrink-0 text-secondary" />}
-                    label={
-                      <span className="min-w-0 truncate">{account.display_name || account.email || account.id}</span>
-                    }
-                    onClick={() => {
-                      const threadId = menu.threadId
-                      const targetAccountId = account.id
-                      close()
-                      void moveFeed(threadId, targetAccountId).then(() => after('move', threadId, { targetAccountId }))
-                    }}
-                  />
-                ))}
+                {inlineAccount ? (
+                  <>
+                    {(foldersByAccount[inlineAccount.id] ?? []).length === 0 && <FolderListStatus loading />}
+                    <FolderMenuTree
+                      folders={foldersByAccount[inlineAccount.id] ?? []}
+                      excludedFolderIds={excludedFolders(inlineAccount.id)}
+                      feeds
+                      onPick={(folder) => moveFeedTo(inlineAccount.id, folder)}
+                    />
+                  </>
+                ) : (
+                  targetAccounts.map((account) => (
+                    <AccountFolderItem
+                      key={account.id}
+                      account={account}
+                      folders={foldersByAccount[account.id] ?? []}
+                      excludedFolderIds={excludedFolders(account.id)}
+                      loading={(foldersByAccount[account.id] ?? []).length === 0}
+                      open={moveAccountId === account.id}
+                      setOpen={(open) =>
+                        setMoveAccountId((current) => (open ? account.id : current === account.id ? null : current))
+                      }
+                      feeds
+                      onPick={(folder) => moveFeedTo(account.id, folder)}
+                    />
+                  ))
+                )}
               </FloatingContextMenu>
             )}
           </div>

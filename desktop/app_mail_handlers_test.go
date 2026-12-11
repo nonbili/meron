@@ -576,15 +576,23 @@ func TestMailMoveAcrossAccountsPassesDestinationAndExactSource(t *testing.T) {
 // An encrypted send that reached To/Cc but not every Bcc succeeds (a retry
 // would deliver it twice) and names who didn't get it.
 func TestMailSendReportsUndeliveredCopies(t *testing.T) {
-	app, _ := newMailHandlerTestApp(t, sidecarResponsePlan{Result: map[string]any{"ok": true, "undelivered": []any{"blind@example.com"}}})
+	app, _ := newMailHandlerTestApp(t, sidecarResponsePlan{Result: map[string]any{
+		"ok":          true,
+		"undelivered": []any{"blind@example.com"},
+		"unconfirmed": []any{"maybe@example.com"},
+	}})
 
-	out, err := app.mailSend(map[string]any{"account_id": "acc", "to": "bob@example.com", "bcc": "blind@example.com"})
+	out, err := app.mailSend(map[string]any{"account_id": "acc", "to": "bob@example.com", "bcc": "blind@example.com, maybe@example.com"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	got, _ := out.(map[string]any)["undelivered"].([]string)
 	if len(got) != 1 || got[0] != "blind@example.com" {
 		t.Fatalf("send result = %#v, want blind@example.com undelivered", out)
+	}
+	unconfirmed, _ := out.(map[string]any)["unconfirmed"].([]string)
+	if len(unconfirmed) != 1 || unconfirmed[0] != "maybe@example.com" {
+		t.Fatalf("send result = %#v, want maybe@example.com unconfirmed", out)
 	}
 }
 
@@ -647,4 +655,20 @@ func TestFeedFolderRenameAndDeletePassTheCoreResultThrough(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertCall(t, writer.calls[1], "folders.delete", map[string]any{"account": "rss-feeds", "folder": "Jobs"})
+}
+
+// A feed folder is made in the core, which returns it already in bridge shape.
+func TestFeedFolderCreatePassesTheCoreResultThrough(t *testing.T) {
+	created := map[string]any{"id": "News", "name": "News", "role": "folder", "account_id": "rss-feeds"}
+	app, writer := newMailHandlerTestApp(t, sidecarResponsePlan{Result: map[string]any{"folders": []any{created}}})
+	out, err := app.folderCreate(map[string]any{"account_id": "rss-feeds", "name": "News"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertCall(t, writer.calls[0], "folders.create", map[string]any{"account": "rss-feeds", "name": "News"})
+	result, _ := out.(map[string]any)
+	listed, _ := result["folders"].([]any)
+	if len(listed) != 1 || listed[0].(map[string]any)["id"] != "News" {
+		t.Fatalf("folders = %#v, want the core's own", result["folders"])
+	}
 }

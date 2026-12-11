@@ -78,6 +78,9 @@ class MobileMailCommandClient(
 
     suspend fun setAccountRssSyncInterval(params: AccountRssSyncIntervalParams): String = core.invoke(MobileCommand.AccountSetRssSyncInterval, params.toJson())
 
+    /** Sets the account's article limit; returns how many articles that removed. */
+    suspend fun setAccountRssRetention(params: AccountRssRetentionParams): Long = parseRetentionRemovedResponse(core.invoke(MobileCommand.AccountSetRssRetention, params.toJson()))
+
     suspend fun setAccountAliases(params: AccountAliasesParams): String = core.invoke(MobileCommand.AccountSetAliases, params.toJson())
 
     suspend fun setAccountProxy(params: AccountProxyParams): String = core.invoke(MobileCommand.AccountSetProxy, params.toJson())
@@ -97,6 +100,18 @@ class MobileMailCommandClient(
     suspend fun setProxy(params: ProxyParams): String = core.invoke(MobileCommand.AppProxySet, params.toJson())
 
     suspend fun reorderAccounts(params: AccountReorderParams): String = core.invoke(MobileCommand.AccountReorder, params.toJson())
+
+    suspend fun rssFeedSettings(
+        threadId: String,
+        settings: RssFeedSettings? = null,
+    ): RssFeedSettings {
+        val response =
+            core.invoke(
+                MobileCommand.FeedSettings,
+                jsonObject("thread_id" to threadId.jsonString(), "settings" to settings?.toJson()),
+            )
+        return parseRssFeedSettingsResponse(response)
+    }
 
     suspend fun addRssFeed(params: AddRssFeedParams): String = core.invoke(MobileCommand.FeedAdd, params.toJson())
 
@@ -189,6 +204,44 @@ class MobileMailCommandClient(
     suspend fun restoreTasks(params: TaskRestoreParams): String = core.invoke(MobileCommand.TaskRestore, params.toJson())
 
     suspend fun send(params: SendMailParams): String = core.invoke(MobileCommand.Send, params.toJson())
+
+    suspend fun schedule(
+        params: SendMailParams,
+        sendAt: Long,
+        sourceDraftId: String,
+    ): String = core.invoke(MobileCommand.ScheduledCreate, params.scheduledJson(sendAt, sourceDraftId))
+
+    suspend fun scheduledMessages(): List<ScheduledMessage> = parseScheduledMessages(core.invoke(MobileCommand.ScheduledList))
+
+    suspend fun readScheduled(id: String): ScheduledContent = parseScheduledContent(core.invoke(MobileCommand.ScheduledRead, jsonObject("id" to id.jsonString())))
+
+    /** [confirmUncertain]: the user accepts a possible duplicate of a message whose delivery is unconfirmed. */
+    suspend fun reschedule(
+        id: String,
+        sendAt: Long,
+        confirmUncertain: Boolean = false,
+    ): String =
+        core.invoke(
+            MobileCommand.ScheduledReschedule,
+            jsonObject(
+                "id" to id.jsonString(),
+                "send_at" to sendAt.toString(),
+                "confirm_uncertain" to confirmUncertain.toString(),
+            ),
+        )
+
+    suspend fun sendScheduledNow(
+        id: String,
+        confirmUncertain: Boolean,
+    ): String =
+        core.invoke(
+            MobileCommand.ScheduledSendNow,
+            jsonObject("id" to id.jsonString(), "confirm_uncertain" to confirmUncertain.toString()),
+        )
+
+    suspend fun cancelScheduled(id: String): String = core.invoke(MobileCommand.ScheduledCancel, jsonObject("id" to id.jsonString()))
+
+    suspend fun dismissScheduled(id: String): String = core.invoke(MobileCommand.ScheduledDismiss, jsonObject("id" to id.jsonString()))
 
     suspend fun respondToInvite(params: InviteRespondParams): String = core.invoke(MobileCommand.InviteRespond, params.toJson())
 

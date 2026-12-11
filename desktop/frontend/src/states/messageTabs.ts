@@ -9,8 +9,9 @@ import { invoke } from '../lib/bridge'
 import { persistableAttachments } from '../lib/composerMedia'
 import { composeAttachmentsLoading } from './composeSessions'
 import { CONVERSATION_PAGE_SIZE } from '../lib/pagination'
-import { ui$, showToast, showUndoToast } from './ui'
+import { leaveMainViews, ui$, showToast, showUndoToast } from './ui'
 import { contextualErrorMessage } from '../lib/errors'
+import { draftSaveErrorMessage } from '../lib/draftSaveErrors'
 import { inlineRichStyles, prepareInlineImages } from '../components/composer/composerHelpers'
 import { accounts$, accountIdentities } from './accounts'
 import { mergeRefreshedThreadMessages, normalizeMessageId } from './mail'
@@ -345,7 +346,7 @@ export function openThreadTab(thread: Message) {
   if (isNarrowWindow()) ui$.contactsOpen.set(false)
   // The conversation shows in the mail pane, which the calendar replaces —
   // even when its tab is the active one already, so no tab change says so.
-  ui$.calendarOpen.set(false)
+  leaveMainViews()
   const id = `thread-${thread.thread_id}`
   const existing = compose$.tabs.get().find((tab) => tab.id === id)
   if (!existing) {
@@ -445,7 +446,7 @@ export async function openThreadTabById(
   if (isNarrowWindow()) ui$.contactsOpen.set(false)
   // The conversation shows in the mail pane, which the calendar replaces —
   // even when its tab is the active one already, so no tab change says so.
-  ui$.calendarOpen.set(false)
+  leaveMainViews()
   const id = `thread-${threadId}`
   const existing = compose$.tabs.get().find((tab) => tab.id === id)
   if (existing && !messageId) {
@@ -523,7 +524,7 @@ export function finishClosingMessageTab(id: string) {
 export function reopenComposeTab(tab: MessageTab, compose: ComposeDraft) {
   if (isNarrowWindow()) ui$.contactsOpen.set(false)
   // The composer opens in the mail pane, which the calendar replaces.
-  ui$.calendarOpen.set(false)
+  leaveMainViews()
   const draftId = normalizeMessageId(compose.draftMessageId)
   const open = compose$.tabs
     .peek()
@@ -537,7 +538,7 @@ export function reopenComposeTab(tab: MessageTab, compose: ComposeDraft) {
 // meanwhile, that tab holds an older copy under the same id: this one becomes a
 // draft of its own, so neither can overwrite or discard the other.
 export function restoreComposeTabAfterFailedSave(tab: MessageTab, compose: ComposeDraft) {
-  ui$.calendarOpen.set(false)
+  leaveMainViews()
   const draftId = normalizeMessageId(compose.draftMessageId)
   const held = compose$.tabs.peek().some((t) => t.compose && normalizeMessageId(t.compose.draftMessageId) === draftId)
   const restored = held ? { ...compose, draftMessageId: newDraftMessageId(), sourceDraft: undefined } : compose
@@ -689,7 +690,7 @@ export function closeComposeTabKeepingDraft(
           session.savesStopped = false
           updateComposeDraft(tabId, { draftMessageId })
         } else restoreComposeTabAfterFailedSave(closed, { ...closing, draftMessageId })
-        showToast(contextualErrorMessage(err, t('composer.status.draftAutosaveFailed')), 'error')
+        showToast(draftSaveErrorMessage(err), 'error')
         return null
       }
     })

@@ -424,8 +424,7 @@ private fun MeronMobileState.bakedOAuthClientId(): String =
         else -> ""
     }.trim()
 
-private fun MeronMobileState.missingOAuthClientId(): Boolean =
-    oauthProvider != "outlook" && bakedOAuthClientId().isBlank()
+private fun MeronMobileState.missingOAuthClientId(): Boolean = oauthProvider != "outlook" && bakedOAuthClientId().isBlank()
 
 private fun MeronMobileState.resolvedOAuthRedirectUri(): String =
     when (oauthProvider) {

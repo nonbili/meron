@@ -21,10 +21,31 @@ pub enum ChatWallpaper {
 }
 /// How an account picks the signature appended to its outgoing mail: follow the
 /// app-wide signature (the default when the pref is absent), send nothing, or
-/// use this account's own `html`.
+/// use one of this account's own signatures.
+///
+/// An account can keep several named `signatures`, one of them the default
+/// (`defaultId`) that a new message or reply starts with; the composer offers
+/// the rest. `html` mirrors the default's HTML, so a build that only knows a
+/// single signature (an older desktop, the mobile app, a synced device) still
+/// sends the right one, and its edits land on the default (see
+/// [`AccountSignature::merged`]).
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct AccountSignature {
     pub mode: SignatureMode,
+    #[serde(default)]
+    pub html: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub signatures: Vec<NamedSignature>,
+    #[serde(default, rename = "defaultId", skip_serializing_if = "Option::is_none")]
+    pub default_id: Option<String>,
+}
+
+/// One of an account's signatures.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+pub struct NamedSignature {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
     #[serde(default)]
     pub html: String,
 }
@@ -54,6 +75,12 @@ impl SignatureMode {
 /// Upper bound on stored signature HTML. Generous enough for a rich signature
 /// with a logo, small enough that a runaway paste can't bloat the prefs column.
 pub const MAX_SIGNATURE_HTML: usize = 256 * 1024;
+/// Upper bound on one account's named signatures.
+pub const MAX_SIGNATURES: usize = 50;
+/// Upper bound on a signature's name, in characters.
+pub const MAX_SIGNATURE_NAME: usize = 200;
+/// Upper bound on a signature's id, in bytes.
+const MAX_SIGNATURE_ID: usize = 64;
 
 impl AccountSignature {
     /// Validate a bridge `signature` param. `None`/null clears the override so
@@ -61,8 +88,24 @@ impl AccountSignature {
     /// as-is (the `html` is kept even in `global`/`none` mode, so toggling the
     /// mode back doesn't lose what the user wrote).
     pub fn from_param(value: Option<&Value>) -> Result<Option<Self>, String> {
+        Self::merged(value, None)
+    }
+
+    /// Validate a bridge `signature` param against the account's stored one.
+    ///
+    /// A param carrying `signatures` replaces the list. One without it comes
+    /// from a writer that knows a single signature: its `html` is the default
+    /// signature's, and every other signature is kept. Clearing the override
+    /// (null) only resets the mode while there are signatures to keep.
+    pub fn merged(value: Option<&Value>, existing: Option<&Self>) -> Result<Option<Self>, String> {
+        let kept = existing.filter(|sig| !sig.signatures.is_empty());
         let value = match value {
-            None | Some(Value::Null) => return Ok(None),
+            None | Some(Value::Null) => {
+                return Ok(kept.map(|sig| Self {
+                    mode: SignatureMode::Global,
+                    ..sig.clone()
+                }));
+            }
             Some(value) => value,
         };
         let obj = value
@@ -73,15 +116,131 @@ impl AccountSignature {
             .and_then(Value::as_str)
             .and_then(SignatureMode::parse)
             .ok_or_else(|| "unknown signature mode".to_string())?;
-        let html = obj.get("html").and_then(Value::as_str).unwrap_or_default();
-        if html.len() > MAX_SIGNATURE_HTML {
-            return Err("signature is too large".to_string());
-        }
-        Ok(Some(Self {
-            mode,
-            html: html.trim().to_string(),
-        }))
+        let html = checked_signature_html(obj.get("html"))?;
+
+        let mut out = match obj.get("signatures") {
+            Some(list) => {
+                let signatures = parse_named_signatures(list)?;
+                let default_id = obj
+                    .get("defaultId")
+                    .and_then(Value::as_str)
+                    .filter(|id| signatures.iter().any(|sig| sig.id == *id))
+                    .map(str::to_string);
+                Self {
+                    mode,
+                    html,
+                    signatures,
+                    default_id,
+                }
+            }
+            None => {
+                let mut out = Self {
+                    mode,
+                    html,
+                    ..kept.cloned().unwrap_or_default()
+                };
+                out.apply_legacy_html();
+                out
+            }
+        };
+        out.normalize();
+        // Following the app-wide signature with nothing of its own to keep is
+        // no override at all.
+        let empty =
+            out.mode == SignatureMode::Global && out.html.is_empty() && out.signatures.is_empty();
+        Ok((!empty).then_some(out))
     }
+
+    /// A single-signature writer's `html` lands on the default signature; with
+    /// none chosen yet, a custom one joins the list as the new default rather
+    /// than overwriting a signature it never saw.
+    fn apply_legacy_html(&mut self) {
+        if self.signatures.is_empty() {
+            return;
+        }
+        let html = self.html.clone();
+        if let Some(sig) = self.default_signature_mut() {
+            sig.html = html;
+        } else if self.mode == SignatureMode::Custom && self.signatures.len() < MAX_SIGNATURES {
+            let id = uuid::Uuid::new_v4().to_string();
+            self.signatures.push(NamedSignature {
+                id: id.clone(),
+                name: String::new(),
+                html: self.html.clone(),
+            });
+            self.default_id = Some(id);
+        }
+    }
+
+    /// A custom mode always has a default while there are signatures, and
+    /// `html` mirrors it.
+    fn normalize(&mut self) {
+        if self.default_signature_mut().is_none() {
+            self.default_id = None;
+        }
+        if self.mode == SignatureMode::Custom && self.default_id.is_none() {
+            self.default_id = self.signatures.first().map(|sig| sig.id.clone());
+        }
+        if let Some(html) = self.default_signature_mut().map(|sig| sig.html.clone()) {
+            self.html = html;
+        }
+    }
+
+    fn default_signature_mut(&mut self) -> Option<&mut NamedSignature> {
+        let id = self.default_id.as_deref()?;
+        self.signatures.iter_mut().find(|sig| sig.id == id)
+    }
+}
+
+fn checked_signature_html(value: Option<&Value>) -> Result<String, String> {
+    let html = value.and_then(Value::as_str).unwrap_or_default();
+    if html.len() > MAX_SIGNATURE_HTML {
+        return Err("signature is too large".to_string());
+    }
+    Ok(html.trim().to_string())
+}
+
+fn parse_named_signatures(value: &Value) -> Result<Vec<NamedSignature>, String> {
+    let list = value
+        .as_array()
+        .ok_or_else(|| "signatures must be an array".to_string())?;
+    if list.len() > MAX_SIGNATURES {
+        return Err(format!(
+            "an account can keep at most {MAX_SIGNATURES} signatures"
+        ));
+    }
+    let mut seen = std::collections::HashSet::new();
+    list.iter()
+        .map(|item| {
+            let obj = item
+                .as_object()
+                .ok_or_else(|| "each signature must be an object".to_string())?;
+            let id = obj
+                .get("id")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .unwrap_or_default();
+            if id.is_empty() || id.len() > MAX_SIGNATURE_ID {
+                return Err("each signature needs an id".to_string());
+            }
+            if !seen.insert(id.to_string()) {
+                return Err("signature ids must be unique".to_string());
+            }
+            let name = obj
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .trim();
+            if name.chars().count() > MAX_SIGNATURE_NAME {
+                return Err("signature name is too long".to_string());
+            }
+            Ok(NamedSignature {
+                id: id.to_string(),
+                name: name.to_string(),
+                html: checked_signature_html(obj.get("html"))?,
+            })
+        })
+        .collect()
 }
 
 // ---- Accounts ---------------------------------------------------------------
@@ -140,6 +299,10 @@ struct AccountPrefs {
     /// RSS automatic sync interval in minutes; default 60.
     #[serde(deserialize_with = "lenient_pref")]
     rss_sync_interval_minutes: Option<u64>,
+    /// How many of the newest articles each feed keeps unless it sets its own
+    /// limit; unset or 0 keeps all. This device's alone, like the feeds' own.
+    #[serde(deserialize_with = "lenient_pref")]
+    rss_retention_limit: Option<u64>,
     /// Send-as identities (besides the primary address); default none.
     #[serde(deserialize_with = "lenient_pref")]
     aliases: Option<Vec<Alias>>,
@@ -506,6 +669,32 @@ pub fn set_account_aliases(conn: &Connection, id: &str, aliases: &[Alias]) -> Re
     Ok(())
 }
 
+/// An account's stored signature choice, `None` when it follows the app-wide one.
+pub fn account_signature(conn: &Connection, id: &str) -> Result<Option<AccountSignature>> {
+    let prefs: Option<String> = conn
+        .query_row(
+            "SELECT prefs FROM accounts WHERE id = ?1",
+            params![id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(prefs.and_then(|prefs| AccountPrefs::parse(&prefs).signature))
+}
+
+/// Set an account's signature from a bridge `signature` param, merged with the
+/// stored one (see [`AccountSignature::merged`]). Shared by every platform's
+/// `account.setSignature`.
+pub fn set_account_signature(
+    conn: &Connection,
+    id: &str,
+    value: Option<&Value>,
+) -> Result<(), String> {
+    let existing = account_signature(conn, id).map_err(|err| err.to_string())?;
+    let signature = AccountSignature::merged(value, existing.as_ref())?;
+    set_account_pref_json(conn, id, "signature", signature.map(|sig| json!(sig)))
+        .map_err(|err| err.to_string())
+}
+
 /// An account's configured send-as aliases, for validating/labelling an outgoing
 /// From against addresses the user actually owns.
 pub fn account_aliases(conn: &Connection, id: &str) -> Result<Vec<Alias>> {
@@ -624,20 +813,53 @@ pub fn self_addrs(conn: &Connection, id: &str) -> std::collections::HashSet<Stri
 /// account's: mail addressed to two of the user's own addresses should not come
 /// back to either of them.
 pub fn all_self_addrs(conn: &Connection) -> std::collections::HashSet<String> {
+    self_addrs_except(conn, None)
+}
+
+/// The addresses of every account but `id` (primary + send-as aliases),
+/// lowercased: whose mail is another account's, even when `id` can send as the
+/// same address. Every address is another account's to the local account,
+/// which takes all of them on (and is read from the archive store, where it is
+/// the only account). `id`'s own primary address stays out even when another
+/// account can send as it: mail from it is still `id`'s own.
+pub fn other_self_addrs(conn: &Connection, id: &str) -> std::collections::HashSet<String> {
+    if super::is_local_account(id) {
+        return all_self_addrs(conn);
+    }
+    let mut addrs = self_addrs_except(conn, Some(id));
+    if let Ok(Some(email)) = conn
+        .query_row(
+            "SELECT email FROM accounts WHERE id = ?1",
+            params![id],
+            |r| r.get::<_, Option<String>>(0),
+        )
+        .optional()
+        .map(Option::flatten)
+    {
+        addrs.remove(&email.trim().to_lowercase());
+    }
+    addrs
+}
+
+fn self_addrs_except(conn: &Connection, except: Option<&str>) -> std::collections::HashSet<String> {
     let mut addrs = std::collections::HashSet::new();
-    let Ok(mut stmt) = conn.prepare("SELECT email, prefs FROM accounts") else {
+    let Ok(mut stmt) = conn.prepare("SELECT id, email, prefs FROM accounts") else {
         return addrs;
     };
     let Ok(rows) = stmt.query_map([], |row| {
         Ok((
-            row.get::<_, Option<String>>(0)?,
+            row.get::<_, String>(0)?,
             row.get::<_, Option<String>>(1)?,
+            row.get::<_, Option<String>>(2)?,
         ))
     }) else {
         return addrs;
     };
     for row in rows.flatten() {
-        let (email, prefs) = row;
+        let (id, email, prefs) = row;
+        if except == Some(id.as_str()) {
+            continue;
+        }
         let mut candidates = vec![email.unwrap_or_default()];
         if let Some(prefs) = prefs {
             candidates.extend(
@@ -696,6 +918,23 @@ pub fn account_message_is_outgoing(
         return is_outgoing_by_sender(mine, from_addr, delivered);
     }
     is_outgoing(mine, folder, from_addr, delivered)
+}
+
+/// Whether `folder` is `account`'s Sent mailbox, where every message is one
+/// the account sent: by its SPECIAL-USE flag or, failing one, its name, so a
+/// localized Sent folder counts and a `Sent` the server flags as something
+/// else does not. A local folder's name is the user's own choice, never a
+/// server's Sent mailbox.
+pub fn in_sent_mailbox(conn: &Connection, account: &str, folder: &str) -> bool {
+    let role = super::folder_role(conn, account, folder)
+        .unwrap_or_else(|_| super::classify_folder_role(folder, None).to_string());
+    is_sent_mailbox_role(account, &role)
+}
+
+/// [`in_sent_mailbox`] for a folder whose role (see [`super::folder_role`]) is
+/// already known; the role already falls back to the folder's name.
+pub fn is_sent_mailbox_role(account: &str, role: &str) -> bool {
+    !super::is_local_account(account) && role == "sent"
 }
 
 fn is_outgoing_by_sender(
@@ -986,6 +1225,7 @@ pub fn list_accounts(conn: &Connection) -> Result<Vec<serde_json::Value>> {
         let conversation_html = p.conversation_html();
         let save_sent_copy = p.save_sent_copy();
         let rss_sync_interval_minutes = p.rss_sync_interval_minutes();
+        let rss_retention_limit = p.rss_retention_limit.unwrap_or(0);
         let chat_wallpaper = p.chat_wallpaper_json();
         let color = p.color_json();
         if engine == "local" {
@@ -1038,6 +1278,7 @@ pub fn list_accounts(conn: &Connection) -> Result<Vec<serde_json::Value>> {
                 "color": color,
                 "from_sync": from_sync,
                 "rss_sync_interval_minutes": rss_sync_interval_minutes,
+                "rss_retention_limit": rss_retention_limit,
                 "sort_order": sort_order,
             }));
         } else {

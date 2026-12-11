@@ -136,6 +136,7 @@ fun parseAccountListResponse(responseJson: String): List<AccountSummary> {
             saveSentCopy = item.jsonBoolean("save_sent_copy"),
             inviteCalendar = item.jsonString("invite_calendar"),
             rssSyncIntervalMinutes = item.jsonLong("rss_sync_interval_minutes")?.toInt() ?: 60,
+            rssRetentionLimit = item.jsonLong("rss_retention_limit") ?: 0,
             aliases =
                 item["aliases"]
                     ?.takeIf { it.startsWith('[') }
@@ -163,13 +164,15 @@ fun parseAccountListResponse(responseJson: String): List<AccountSummary> {
 
 /**
  * Read an account's signature override. Absent (or a mode this build does not
- * know) means the account follows the app-wide signature.
+ * know) means the account follows the app-wide signature. An account with
+ * several signatures carries them in a nested list, each with its own `html`;
+ * the top-level `html` is its default one, which is all this build edits.
  */
 private fun parseSignatureSpec(signatureJson: String?): SignatureSpec {
     val json = signatureJson?.takeIf { it.isNotBlank() && it != "null" } ?: return SignatureSpec.followApp
-    val mode = json.findJsonStringProperty("mode").orEmpty()
+    val mode = json.findJsonStringProperty("mode", topLevelOnly = true).orEmpty()
     if (mode != "global" && mode != "none" && mode != "custom") return SignatureSpec.followApp
-    return SignatureSpec(mode = mode, html = json.findJsonStringProperty("html").orEmpty())
+    return SignatureSpec(mode = mode, html = json.findJsonStringProperty("html", topLevelOnly = true).orEmpty())
 }
 
 /** The app-wide proxy from an `app.proxyGet` response; missing means none. */
@@ -201,6 +204,67 @@ private fun parseProxySpec(
  *  `mail.newMessages` event's detail; null when it found none. */
 fun parseSyncNewMessages(responseJson: String): String? = responseJson.findJsonObjectProperty("new_messages")
 
+data class ScheduledMessage(
+    val id: String,
+    val accountId: String,
+    val subject: String,
+    val to: String,
+    val sendAt: Long,
+    val retryAt: Long,
+    val status: String,
+    val detail: String,
+)
+
+internal fun parseScheduledMessages(response: String): List<ScheduledMessage> =
+    response.findJsonArrayProperty("items")?.jsonArrayElements().orEmpty().mapNotNull { item ->
+        ScheduledMessage(
+            id = item.findJsonStringProperty("id") ?: return@mapNotNull null,
+            accountId = item.findJsonStringProperty("account").orEmpty(),
+            subject = item.findJsonStringProperty("subject").orEmpty(),
+            to = item.findJsonStringProperty("to").orEmpty(),
+            sendAt = item.findJsonLongProperty("send_at") ?: return@mapNotNull null,
+            retryAt = item.findJsonLongProperty("retry_at") ?: 0,
+            status = item.findJsonStringProperty("status").orEmpty(),
+            detail = item.findJsonStringProperty("detail").orEmpty(),
+        )
+    }
+
+/** A scheduled message as the reader shows it: see `scheduled::readable` in the core. */
+data class ScheduledContent(
+    val from: String,
+    val to: String,
+    val cc: String,
+    val bcc: String,
+    val subject: String,
+    val body: String,
+    /** Ready for the HTML body view, or blank for a plain-text message. */
+    val html: String,
+    val attachments: List<ScheduledAttachment>,
+)
+
+data class ScheduledAttachment(
+    val filename: String,
+    val size: Long,
+)
+
+fun parseScheduledContent(response: String): ScheduledContent =
+    ScheduledContent(
+        from = response.findJsonStringProperty("from").orEmpty(),
+        to = response.findJsonStringProperty("to").orEmpty(),
+        cc = response.findJsonStringProperty("cc").orEmpty(),
+        bcc = response.findJsonStringProperty("bcc").orEmpty(),
+        subject = response.findJsonStringProperty("subject").orEmpty(),
+        body = response.findJsonStringProperty("body").orEmpty(),
+        html = response.findJsonStringProperty("html").orEmpty(),
+        attachments =
+            response.findJsonArrayProperty("attachments")?.jsonArrayElements().orEmpty().map { item ->
+                ScheduledAttachment(
+                    filename = item.findJsonStringProperty("filename").orEmpty(),
+                    size = item.findJsonLongProperty("size") ?: 0,
+                )
+            },
+    )
+
 fun parseFolderListResponse(responseJson: String): List<FolderSummary> {
     val foldersJson = responseJson.findJsonArrayProperty("folders") ?: return emptyList()
     return foldersJson.jsonArrayElements().mapNotNull { item ->
@@ -211,8 +275,9 @@ fun parseFolderListResponse(responseJson: String): List<FolderSummary> {
             name = name,
             unread = item.findJsonLongProperty("unread")?.toInt() ?: 0,
             role = item.findJsonStringProperty("role") ?: "folder",
-            // Absent for RSS folders and older cores; the wire name is then the
-            // best label available.
+            // Absent from older cores; the wire name is then the best label
+            // available. A feed account's Inbox is "inbox" by name, and is
+            // shown by the name the user gave it.
             displayName = item.findJsonStringProperty("display_name")?.takeIf { it.isNotBlank() } ?: name,
             delimiter = item.findJsonStringProperty("delimiter").orEmpty(),
             notify = item.findJsonBooleanProperty("notify") ?: false,
@@ -284,6 +349,11 @@ data class DiscoveredAccountSettings(
     val source: String,
     val appPasswordProvider: String,
     val appPasswordUrl: String,
+    /** The provider's sign-in ("gmail", "outlook") to use instead of a password. */
+    val signIn: String = "",
+    /** How each server is spoken to ("tls", "starttls"), when the core knows it. */
+    val imapSecurity: String = "",
+    val smtpSecurity: String = "",
 )
 
 fun parseAutodiscoverResponse(responseJson: String): DiscoveredAccountSettings {
@@ -298,6 +368,9 @@ fun parseAutodiscoverResponse(responseJson: String): DiscoveredAccountSettings {
         source = responseJson.findJsonStringProperty("source").orEmpty(),
         appPasswordProvider = hintJson.findJsonStringProperty("provider").orEmpty(),
         appPasswordUrl = hintJson.findJsonStringProperty("url").orEmpty(),
+        signIn = responseJson.findJsonStringProperty("sign_in").orEmpty(),
+        imapSecurity = responseJson.findJsonStringProperty("imap_security").orEmpty(),
+        smtpSecurity = responseJson.findJsonStringProperty("smtp_security").orEmpty(),
     )
 }
 
@@ -661,7 +734,18 @@ fun parseThreadReadResponse(responseJson: String): List<MessageBody> = parseThre
 
 fun parseOpmlExportResponse(responseJson: String): String = responseJson.findJsonStringProperty("opml").orEmpty()
 
+/** How many articles a new account article limit removed. */
+fun parseRetentionRemovedResponse(responseJson: String): Long = responseJson.findJsonLongProperty("removed") ?: 0
+
 fun parseOpmlImportCountResponse(responseJson: String): Int = responseJson.findJsonLongProperty("imported")?.toInt() ?: 0
+
+internal fun parseRssFeedSettingsResponse(response: String): RssFeedSettings =
+    RssFeedSettings(
+        titleAllowlist = response.findJsonStringProperty("title_allowlist").orEmpty(),
+        titleBlocklist = response.findJsonStringProperty("title_blocklist").orEmpty(),
+        fetchFullArticle = response.findJsonBooleanProperty("fetch_full_article") == true,
+        retentionLimit = response.findJsonLongProperty("retention_limit"),
+    )
 
 /** The name a feed is now listed under: the new name, or its own title once restored. */
 fun parseFeedRenameResponse(responseJson: String): String = responseJson.findJsonStringProperty("title").orEmpty()

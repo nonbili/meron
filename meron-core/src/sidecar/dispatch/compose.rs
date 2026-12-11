@@ -6,7 +6,7 @@ use std::sync::Arc;
 use meron_core::engine::Engine;
 use meron_core::engine::*;
 use meron_core::protocol::Request;
-use meron_core::{imap, smtp, store};
+use meron_core::{imap, store};
 
 use crate::sidecar::params::*;
 use crate::{Writer, emit};
@@ -26,36 +26,34 @@ fn opt_uids(params: &Value) -> Vec<u32> {
         .unwrap_or_default()
 }
 
-/// Whether a send or draft is encrypted (`openpgp::outgoing::protection`),
-/// and whether only because it answers encrypted mail (nothing was asked).
-fn reply_protection(
-    engine: &Arc<Engine>,
-    p: &Value,
-    account: &str,
-    in_reply_to: &str,
-) -> anyhow::Result<(bool, bool)> {
-    let encrypt = p.get("encrypt").and_then(Value::as_bool).unwrap_or(false);
-    let plain = p.get("plain").and_then(Value::as_bool).unwrap_or(false);
-    meron_core::openpgp::store::reply_protection(
-        &engine.db.lock().unwrap(),
-        account,
-        in_reply_to,
-        encrypt,
-        plain,
-    )
-}
-
 /// Finalize the Sent view after a send. For Gmail/Outlook defaults this only
 /// refreshes the provider-created copy; other accounts get Meron's best-effort
 /// APPEND plus refresh. The mail already left via SMTP, so none of this may
 /// hold up the reply: an APPEND re-uploads the whole message, and a host that
 /// times out waiting on it would report a delivered message as failed — and
 /// offer to send it again.
-fn finish_sent(engine: &Arc<Engine>, out: &Writer, account: String, raw: Vec<u8>) {
+pub(super) fn finish_sent(engine: &Arc<Engine>, out: &Writer, account: String, raw: Vec<u8>) {
+    finish_sent_then(engine, out, account, raw, |_| async {});
+}
+
+/// [`finish_sent`], then `on_filed` with whether the copy reached Sent.
+pub(super) fn finish_sent_then<F: std::future::Future<Output = ()> + Send + 'static>(
+    engine: &Arc<Engine>,
+    out: &Writer,
+    account: String,
+    raw: Vec<u8>,
+    on_filed: impl FnOnce(Result<(), String>) -> F + Send + 'static,
+) {
     let engine = engine.clone();
     let out = out.clone();
     tokio::spawn(async move {
-        match append_to_sent(&engine, &account, &raw).await {
+        let result = append_to_sent(&engine, &account, &raw).await;
+        on_filed(match &result {
+            Ok(_) => Ok(()),
+            Err(err) => Err(format!("{err:#}")),
+        })
+        .await;
+        match result {
             // The Sent copy is cached, so tell the UI to re-read the
             // store — see `sent_copy_cached_detail`. When the provider
             // has not exposed its own copy yet, wait for it rather than
@@ -89,107 +87,13 @@ pub(crate) async fn dispatch(
     let p = &req.params;
     match req.method.as_str() {
         "send" => {
-            let account = req_str(p, "account")?;
-            let to = req_str(p, "to")?;
-            let cc = req_str(p, "cc").unwrap_or_default();
-            let bcc = req_str(p, "bcc").unwrap_or_default();
-            let subject = req_str(p, "subject").unwrap_or_default();
-            let body = req_str(p, "body").unwrap_or_default();
-            let html = req_str(p, "html").unwrap_or_default();
-            let in_reply_to = req_str(p, "in_reply_to").unwrap_or_default();
-            let references = req_str(p, "references").unwrap_or_default();
-            let reply_to = req_str(p, "reply_to").unwrap_or_default();
-            // Client-generated Message-ID so the optimistic bubble and a quick
-            // follow-up reply share the id the Sent copy will carry.
-            let message_id = req_str(p, "message_id").unwrap_or_default();
-            let attachments = opt_attachments(p)?;
-            let requested_from = req_str(p, "from").unwrap_or_default();
-            // End-to-end encryption is decided in the composer; here it is
-            // enforced: an encrypted send never goes out unencrypted, and a reply
-            // to encrypted mail is encrypted unless the caller explicitly asked
-            // for plain (MCP, or a composer path that lost the flag).
-            let (encrypt, implicit) = reply_protection(engine, p, &account, &in_reply_to)?;
-            let creds = engine.ensure_valid_creds(&account).await?;
-            let (from_addr, sender_name) =
-                resolve_send_from(engine, &account, &creds, &requested_from)?;
-            let ring = meron_core::openpgp::keyring::current();
-            let mut undelivered = Vec::new();
-            let raw = if encrypt {
-                let keys = meron_core::openpgp::outgoing::resolve(&ring, &account, &from_addr, &to, &cc, &bcc)
-                    .map_err(|err| {
-                        if implicit {
-                            anyhow::anyhow!("this replies to encrypted mail, so it can only be sent encrypted: {err:#}")
-                        } else {
-                            err
-                        }
-                    })?;
-                let sent = smtp::send_encrypted(
-                    &creds,
-                    &from_addr,
-                    &sender_name,
-                    &to,
-                    &cc,
-                    &bcc,
-                    &subject,
-                    &body,
-                    &html,
-                    &attachments,
-                    &in_reply_to,
-                    &references,
-                    &reply_to,
-                    &message_id,
-                    &keys,
-                )
-                .await?;
-                // The keys it went to are now the ones the composer compares
-                // against. The mail is out: a failure here only
-                // means the next send asks again.
-                let recipients: Vec<String> = [&to, &cc, &bcc]
-                    .iter()
-                    .flat_map(|field| meron_core::openpgp::outgoing::split_recipients(field))
-                    .collect();
-                let used = meron_core::openpgp::outgoing::chosen_peer_keys(&ring, &recipients);
-                if let Err(err) =
-                    meron_core::openpgp::store::record_used(&engine.db.lock().unwrap(), &used)
-                {
-                    eprintln!("openpgp: couldn't record the keys used: {err:#}");
-                }
-                undelivered = sent.undelivered;
-                sent.raw
-            } else {
-                let extra: Vec<(&str, String)> =
-                    meron_core::openpgp::outgoing::autocrypt_for(&ring, &account, &from_addr)
-                        .map(|v| vec![("Autocrypt", v)])
-                        .unwrap_or_default();
-                let signer = meron_core::openpgp::outgoing::plain_signer(
-                    &ring,
-                    &account,
-                    p.get("sign").and_then(Value::as_bool),
-                )?;
-                smtp::send(
-                    &creds,
-                    &from_addr,
-                    &sender_name,
-                    &to,
-                    &cc,
-                    &bcc,
-                    &subject,
-                    &body,
-                    &html,
-                    &attachments,
-                    &in_reply_to,
-                    &references,
-                    &reply_to,
-                    &message_id,
-                    &extra,
-                    signer,
-                )
-                .await?
-            };
-            finish_sent(engine, out, account, raw);
-            // Delivered to someone, so not an error (a resend would duplicate
-            // it), but the composer says who didn't get it.
-            Ok(json!({ "ok": true, "undelivered": undelivered }))
+            let sent = send_message(engine, p).await?;
+            finish_sent(engine, out, sent.account, sent.raw);
+            Ok(json!({
+                "ok": true,
+                "undelivered": sent.undelivered,
+                "unconfirmed": sent.unconfirmed,
+            }))
         }
 
         "invite.respond" => {
@@ -216,74 +120,7 @@ pub(crate) async fn dispatch(
         }
 
         "save_draft" => {
-            let account = req_str(p, "account")?;
-            let to = req_str(p, "to").unwrap_or_default();
-            let cc = req_str(p, "cc").unwrap_or_default();
-            let bcc = req_str(p, "bcc").unwrap_or_default();
-            let subject = req_str(p, "subject").unwrap_or_default();
-            let body = req_str(p, "body").unwrap_or_default();
-            let html = req_str(p, "html").unwrap_or_default();
-            let in_reply_to = req_str(p, "in_reply_to").unwrap_or_default();
-            let references = req_str(p, "references").unwrap_or_default();
-            let reply_to = req_str(p, "reply_to").unwrap_or_default();
-            let attachments = opt_attachments(p)?;
-            let requested_from = req_str(p, "from").unwrap_or_default();
-            let creds = engine.ensure_valid_creds(&account).await?;
-            let (from_addr, sender_name) =
-                resolve_send_from(engine, &account, &creds, &requested_from)?;
-            // Stable per-draft Message-ID: each autosave reuses it so the IMAP
-            // layer can find and prune the prior copy instead of piling up dups.
-            let draft_id = req_str(p, "draft_id").unwrap_or_default();
-            let raw = smtp::build_message(
-                &sender_name,
-                &from_addr,
-                &to,
-                &cc,
-                &bcc,
-                true,
-                &subject,
-                &body,
-                &html,
-                &attachments,
-                &in_reply_to,
-                &references,
-                &reply_to,
-                &draft_id,
-            )?;
-            // The composer's sign switch travels with the draft, so a draft
-            // reopened later is sent the way it was set.
-            let raw = meron_core::openpgp::outgoing::with_draft_sign(
-                &raw,
-                p.get("sign").and_then(Value::as_bool),
-            );
-            // A draft of an encrypted message is itself encrypted (to us
-            // only), or its text would sit on the server in the clear. So is a
-            // draft replying to encrypted mail that didn't say "plain"; that
-            // needs only our own key, even with encryption turned off.
-            let (mut encrypt, _) = reply_protection(engine, p, &account, &in_reply_to)?;
-            // Replacing a draft that was saved encrypted keeps it encrypted
-            // unless the caller switched encryption off ("plain"): a caller
-            // that says nothing (an MCP update_draft) can't put its text, or
-            // the decrypted text it may hold, on the server in the clear.
-            let plain = p.get("plain").and_then(Value::as_bool).unwrap_or(false);
-            if !encrypt && !plain && !draft_id.trim().is_empty() {
-                let db = engine.db.lock().unwrap();
-                encrypt = meron_core::openpgp::store::answers_encrypted(&db, &account, &draft_id)?;
-            }
-            let raw = if encrypt {
-                let ring = meron_core::openpgp::keyring::current();
-                let own = ring.default_key(&account).context(
-                    "can't save this draft encrypted: this account has no encryption key",
-                )?;
-                let autocrypt = meron_core::openpgp::autocrypt::header_value(
-                    &meron_core::openpgp::outgoing::bare_addr(&from_addr),
-                    &own.public,
-                )?;
-                meron_core::openpgp::outgoing::wrap(&raw, &[&own.public], &own.secret, &autocrypt)?
-            } else {
-                raw
-            };
-            append_to_drafts(engine, &account, &raw, &draft_id).await?;
+            save_draft(engine, p).await?;
             Ok(json!({ "ok": true }))
         }
 
@@ -293,52 +130,8 @@ pub(crate) async fn dispatch(
             if draft_id.trim().is_empty() {
                 return Ok(json!({ "ok": true, "deleted": 0 }));
             }
-            // The LIST that finds the folder changes nothing and is where a dead
-            // pooled session gives out, so it preflights the delete that follows.
-            let drafts_slot: Arc<std::sync::Mutex<Option<String>>> =
-                Arc::new(std::sync::Mutex::new(None));
-            let (drafts, deleted) = engine
-                .with_preflighted_write_session(
-                    &account,
-                    |session| {
-                        let slot = Arc::clone(&drafts_slot);
-                        Box::pin(async move {
-                            let drafts = imap::find_drafts_folder(session)
-                                .await?
-                                .ok_or_else(|| anyhow::anyhow!("no Drafts folder found"))?;
-                            *slot.lock().unwrap() = Some(drafts);
-                            anyhow::Ok(())
-                        })
-                    },
-                    |session| {
-                        let draft_id = draft_id.clone();
-                        let slot = Arc::clone(&drafts_slot);
-                        Box::pin(async move {
-                            let drafts = { slot.lock().unwrap().clone() }
-                                .ok_or_else(|| anyhow::anyhow!("no Drafts folder found"))?;
-                            let deleted = imap::discard_draft(session, &drafts, &draft_id).await?;
-                            anyhow::Ok((drafts, deleted))
-                        })
-                    },
-                )
-                .await?;
-            // Drop the locally cached copies too, or the discarded draft keeps
-            // showing in the thread view until the next full Drafts sync.
-            store::delete_draft_copies(
-                &engine.db.lock().unwrap(),
-                &account,
-                &drafts,
-                &draft_id,
-                None,
-            )?;
-            if let Ok(thread_key) = req_str(p, "thread_key") {
-                store::delete_quick_reply_drafts_in_thread(
-                    &engine.db.lock().unwrap(),
-                    &account,
-                    &drafts,
-                    &thread_key,
-                )?;
-            }
+            let thread_key = p.get("thread_key").and_then(Value::as_str);
+            let deleted = discard_draft(engine, &account, &draft_id, thread_key).await?;
             Ok(json!({ "ok": true, "deleted": deleted, "permanent": true }))
         }
 

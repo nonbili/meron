@@ -90,15 +90,16 @@ func (a *App) folderCreate(payload map[string]any) (any, error) {
 	if strings.TrimSpace(req.Name) == "" {
 		return nil, errors.New("Folder name is required")
 	}
-	if isRSSAccountID(req.AccountID) {
-		return nil, errors.New("RSS accounts do not support folders")
-	}
 	if a.sidecar == nil || !a.sidecar.Started() {
 		return nil, a.engineUnavailable()
 	}
 	res, err := a.sidecar.Call("folders.create", map[string]any{"account": req.AccountID, "name": req.Name})
 	if err != nil {
 		return nil, err
+	}
+	// A feed folder comes back already in final bridge shape.
+	if isRSSAccountID(req.AccountID) {
+		return res, nil
 	}
 	return foldersJSON(req.AccountID, res), nil
 }
@@ -1069,6 +1070,10 @@ func imapUIDsFromPayload(threadID string, payload map[string]any) []uint32 {
 }
 
 func (a *App) mailSend(payload map[string]any) (any, error) {
+	return a.mailSubmit(payload, false)
+}
+
+func (a *App) mailSubmit(payload map[string]any, scheduled bool) (any, error) {
 	var req SendMailRequest
 	if err := decode(payload, &req); err != nil {
 		return nil, err
@@ -1103,24 +1108,33 @@ func (a *App) mailSend(payload map[string]any) (any, error) {
 	if req.Sign != nil {
 		params["sign"] = *req.Sign
 	}
+	if scheduled {
+		params["id"] = payload["id"]
+		params["send_at"] = payload["send_at"]
+		params["source_draft_id"] = req.DraftID
+		return a.sidecar.Call("scheduled.create", params)
+	}
 	res, err := a.sidecar.Call("send", params)
 	if err != nil {
 		return nil, err
 	}
 	composerFiles.sent(req.SentPreview, composerKeys(req.Attachments))
 	out := map[string]any{"ok": true, "queued": false}
-	// Encrypted mail goes out as one copy per Bcc: some can be refused after
-	// the rest went out. That is not a failure (a retry would duplicate it),
-	// but the caller should say who didn't get it.
+	// Encrypted mail goes out as one copy per Bcc: some can be refused, or
+	// lost unconfirmed, after the rest went out. That is not a failure (a
+	// retry would duplicate it), but the caller should say who didn't get it,
+	// and who may have it already.
 	if m, ok := res.(map[string]any); ok {
-		if list, ok := m["undelivered"].([]any); ok && len(list) > 0 {
-			undelivered := make([]string, 0, len(list))
-			for _, addr := range list {
-				if s, ok := addr.(string); ok {
-					undelivered = append(undelivered, s)
+		for _, key := range []string{"undelivered", "unconfirmed"} {
+			if list, ok := m[key].([]any); ok && len(list) > 0 {
+				addrs := make([]string, 0, len(list))
+				for _, addr := range list {
+					if s, ok := addr.(string); ok {
+						addrs = append(addrs, s)
+					}
 				}
+				out[key] = addrs
 			}
-			out["undelivered"] = undelivered
 		}
 	}
 	return out, nil

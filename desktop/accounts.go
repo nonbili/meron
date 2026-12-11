@@ -538,6 +538,32 @@ func (a *App) accountSetRSSSyncInterval(payload map[string]any) (any, error) {
 	return map[string]any{"ok": true, "minutes": minutes}, nil
 }
 
+// accountSetRSSRetention sets how many articles an RSS account's feeds keep
+// unless they set their own (0 keeps all). The core prunes at once and reports
+// how many articles that removed.
+func (a *App) accountSetRSSRetention(payload map[string]any) (any, error) {
+	id, _ := payload["id"].(string)
+	if id == "" {
+		id, _ = payload["account_id"].(string)
+	}
+	if id == "" {
+		return nil, errors.New("account id required")
+	}
+	limit, ok := numberPayload(payload["limit"])
+	if !ok || limit < 0 {
+		return nil, errors.New("limit required")
+	}
+	if a.sidecar == nil || !a.sidecar.Started() {
+		return nil, a.engineUnavailable()
+	}
+	res, err := a.sidecar.Call("account.setRSSRetention", map[string]any{"account": id, "limit": limit})
+	if err != nil {
+		return nil, err
+	}
+	a.logf("account.setRSSRetention: account=%s limit=%d", id, limit)
+	return res, nil
+}
+
 func numberPayload(v any) (int, bool) {
 	switch n := v.(type) {
 	case int:
