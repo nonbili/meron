@@ -166,6 +166,7 @@ pub(crate) async fn dispatch(
         | "account.setSaveSentCopy"
         | "account.setInviteCalendar"
         | "account.setRSSSyncInterval"
+        | "account.setRSSRetention"
         | "account.reorder" => accounts::dispatch(engine, req, out).await,
 
         "account.addRss" | "feed.add" | "feed.remove" | "feed.move" | "feed.rename"

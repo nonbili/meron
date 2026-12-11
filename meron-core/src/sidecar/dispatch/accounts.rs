@@ -554,6 +554,16 @@ pub(crate) async fn dispatch(
             Ok(json!({ "ok": true, "minutes": minutes }))
         }
 
+        // Set how many articles an RSS account's feeds keep unless they set
+        // their own; applied at once, so it reports what that removed.
+        "account.setRSSRetention" => {
+            let id = req_str(p, "account").or_else(|_| req_str(p, "id"))?;
+            let limit = req_u32(p, "limit")?;
+            let removed =
+                meron_core::rss::set_account_retention(&engine.db.lock().unwrap(), &id, limit)?;
+            Ok(json!({ "ok": true, "limit": limit, "removed": removed }))
+        }
+
         // Reorder accounts in the database.
         "account.reorder" => {
             let ids = req_str_array(p, "accounts")?;

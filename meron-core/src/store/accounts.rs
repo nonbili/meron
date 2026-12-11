@@ -140,6 +140,10 @@ struct AccountPrefs {
     /// RSS automatic sync interval in minutes; default 60.
     #[serde(deserialize_with = "lenient_pref")]
     rss_sync_interval_minutes: Option<u64>,
+    /// How many of the newest articles each feed keeps unless it sets its own
+    /// limit; unset or 0 keeps all. This device's alone, like the feeds' own.
+    #[serde(deserialize_with = "lenient_pref")]
+    rss_retention_limit: Option<u64>,
     /// Send-as identities (besides the primary address); default none.
     #[serde(deserialize_with = "lenient_pref")]
     aliases: Option<Vec<Alias>>,
@@ -986,6 +990,7 @@ pub fn list_accounts(conn: &Connection) -> Result<Vec<serde_json::Value>> {
         let conversation_html = p.conversation_html();
         let save_sent_copy = p.save_sent_copy();
         let rss_sync_interval_minutes = p.rss_sync_interval_minutes();
+        let rss_retention_limit = p.rss_retention_limit.unwrap_or(0);
         let chat_wallpaper = p.chat_wallpaper_json();
         let color = p.color_json();
         if engine == "local" {
@@ -1038,6 +1043,7 @@ pub fn list_accounts(conn: &Connection) -> Result<Vec<serde_json::Value>> {
                 "color": color,
                 "from_sync": from_sync,
                 "rss_sync_interval_minutes": rss_sync_interval_minutes,
+                "rss_retention_limit": rss_retention_limit,
                 "sort_order": sort_order,
             }));
         } else {

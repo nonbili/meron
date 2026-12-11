@@ -187,6 +187,15 @@ than the core, so other frontends can't use it as it is
 | Light and dark appearance ⚙ | ✓ | – | – |
 | Let AI assistants work with your mail (MCP) ⚙ | ✓ | – | – |
 
+## Not yet listed
+
+Core commands frontends use that docs/features.yml doesn't name yet. Each
+belongs to a feature there, or under `infrastructure`.
+
+| Command | Desktop & Web | GNOME | Mobile |
+|---|:---:|:---:|:---:|
+| `account.setRSSRetention` | ✓ | – | ✓ |
+
 ## Totals
 
 | | Desktop & Web | GNOME | Mobile |

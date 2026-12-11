@@ -58,6 +58,8 @@ export type Account = {
   from_sync?: boolean
   /** RSS automatic sync interval in minutes (default 60). */
   rss_sync_interval_minutes?: number
+  /** How many articles each feed keeps unless it sets its own; 0 keeps all. */
+  rss_retention_limit?: number
   feed_url?: string
   sender_name?: string
   /** Additional send-as addresses (besides the primary `email`). */

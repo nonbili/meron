@@ -24,6 +24,7 @@ internal fun MeronAppDialogs(
                 error = addFeedError,
                 submitting = addFeedSubmitting,
                 onAdd = ::addFeedToSelectedRssAccount,
+                accountRetention = coreAccounts.firstOrNull { it.id == selectedCoreAccountId }?.rssRetentionLimit ?: 0,
                 onDismiss = {
                     if (!addFeedSubmitting) {
                         showAddFeedDialog = false

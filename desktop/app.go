@@ -614,6 +614,8 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 		return a.accountSetInviteCalendar(payload)
 	case "account.setRSSSyncInterval":
 		return a.accountSetRSSSyncInterval(payload)
+	case "account.setRSSRetention":
+		return a.accountSetRSSRetention(payload)
 	case "account.reorder":
 		return a.accountReorder(payload)
 	case "oauth.gmailBegin":

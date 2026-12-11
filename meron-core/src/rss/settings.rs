@@ -11,10 +11,17 @@ pub struct FeedSettings {
     pub title_allowlist: String,
     pub title_blocklist: String,
     pub fetch_full_article: bool,
-    pub retention_limit: u32,
+    /// How many of the newest articles the feed keeps; 0 keeps all, and none
+    /// follows the account's default (see [`account_retention_limit`]).
+    pub retention_limit: Option<u32>,
 }
 
 impl FeedSettings {
+    /// The limit in force: the feed's own, else the account's. 0 keeps all.
+    pub(super) fn retention(&self, account_default: u32) -> u32 {
+        self.retention_limit.unwrap_or(account_default)
+    }
+
     pub fn from_params(params: &Value) -> Result<Option<Self>> {
         params
             .get("settings")
@@ -67,18 +74,79 @@ pub fn feed_settings(conn: &Connection, params: &Value) -> Result<Value> {
     let previous = FeedSettings::from_metadata(&metadata);
     let settings = settings.unwrap_or_else(|| previous.clone());
     if settings != previous {
+        let account_default = account_retention_limit(&tx, &account)?;
         write_settings(
             &tx,
             &account,
             &sub_id,
             &settings,
             &previous,
+            account_default,
             Some(now_unix()),
         )?;
-        retain_feed_items(&tx, &account, &sub_id, settings.retention_limit, None)?;
+        retain_feed_items(
+            &tx,
+            &account,
+            &sub_id,
+            settings.retention(account_default),
+            None,
+        )?;
     }
     tx.commit()?;
     Ok(serde_json::to_value(settings)?)
+}
+
+/// The account's default limit for feeds without their own; 0 keeps all.
+pub fn account_retention_limit(conn: &Connection, account: &str) -> Result<u32> {
+    let limit: Option<i64> = conn
+        .query_row(
+            "SELECT json_extract(prefs, '$.rss_retention_limit') FROM accounts WHERE id = ?1",
+            params![account],
+            |row| row.get(0),
+        )
+        .optional()?
+        .flatten();
+    Ok(limit.unwrap_or(0).clamp(0, i64::from(u32::MAX)) as u32)
+}
+
+/// Sets the account's default limit and applies it at once to the feeds that
+/// follow it. Returns how many articles that removed.
+pub fn set_account_retention(conn: &Connection, account: &str, limit: u32) -> Result<usize> {
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+    let previous = account_retention_limit(&tx, account)?;
+    crate::store::set_account_pref_u64(&tx, account, "rss_retention_limit", u64::from(limit))?;
+    let feeds = tx
+        .prepare("SELECT id, json FROM subscriptions WHERE account = ?1")?
+        .query_map(params![account], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut removed = 0;
+    for (sub_id, metadata) in feeds {
+        if FeedSettings::from_metadata(&metadata)
+            .retention_limit
+            .is_some()
+        {
+            continue;
+        }
+        if retains_more(previous, limit) {
+            // Entries pruned before may come back: refetch in full, as backfill.
+            tx.execute(
+                "UPDATE subscriptions SET
+                     json = json_set(json_remove(json, '$.pruned_items'), '$.settings_backfill_at', ?3),
+                     etag = '', last_modified = ''
+                 WHERE id = ?1 AND account = ?2",
+                params![sub_id, account, now_unix()],
+            )?;
+        }
+        removed += retain_feed_items(&tx, account, &sub_id, limit, None)?.len();
+    }
+    tx.commit()?;
+    Ok(removed)
+}
+
+fn retains_more(previous: u32, next: u32) -> bool {
+    previous > 0 && (next == 0 || next > previous)
 }
 
 pub(super) fn read_metadata(
@@ -101,13 +169,16 @@ pub(super) fn write_settings(
     sub_id: &str,
     settings: &FeedSettings,
     previous: &FeedSettings,
+    account_default: u32,
     backfill_at: Option<i64>,
 ) -> Result<()> {
     if settings == previous {
         return Ok(());
     }
-    let retain_more = previous.retention_limit > 0
-        && (settings.retention_limit == 0 || settings.retention_limit > previous.retention_limit);
+    let retain_more = retains_more(
+        previous.retention(account_default),
+        settings.retention(account_default),
+    );
     let refetch = retain_more
         || settings.title_allowlist != previous.title_allowlist
         || settings.title_blocklist != previous.title_blocklist;
@@ -187,9 +258,11 @@ pub(super) fn retain_feed_items(
     if let Some(snapshot) = snapshot {
         pruned.retain(|key| snapshot.contains(key));
     }
+    // Starred articles are the reader's to keep: never removed, and not
+    // counted against the limit.
     let mut stmt = conn.prepare(
         "DELETE FROM messages WHERE rowid IN (
-           SELECT rowid FROM messages WHERE account = ?1 AND folder = ?2
+           SELECT rowid FROM messages WHERE account = ?1 AND folder = ?2 AND starred = 0
            ORDER BY date DESC, rowid DESC LIMIT -1 OFFSET ?3
          ) RETURNING msg_id",
     )?;

@@ -305,6 +305,7 @@ internal fun ThreadDialogs(
             load = feed.loadSettings,
             save = feed.saveSettings,
             onDismiss = { ui.feedSettingsOpen = false },
+            accountRetention = feed.accountRetention,
         )
     }
     ui.feedFolder?.let { folder ->

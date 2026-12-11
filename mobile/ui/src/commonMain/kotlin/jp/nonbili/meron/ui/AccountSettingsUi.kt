@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Inbox
+import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
@@ -33,6 +35,7 @@ import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -92,6 +95,8 @@ internal fun SettingsAccountDetailPage(
     inviteCalendars: List<SyncedCalendar> = emptyList(),
     appInviteCalendar: String = "",
     onSaveInviteCalendar: (String?) -> Unit = {},
+    /** An RSS account's article limit for its feeds; 0 keeps all. */
+    onSaveRssRetention: (Long) -> Unit = {},
     onOpenWallpaper: () -> Unit,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
@@ -134,6 +139,7 @@ internal fun SettingsAccountDetailPage(
         mutableStateOf(account.aliases.map { it.email to it.name })
     }
     var confirmRemove by remember(account.id) { mutableStateOf(false) }
+    var editRetention by remember(account.id) { mutableStateOf(false) }
     val accountTitle =
         if (isRss) {
             displayName.ifBlank { tr("accounts.rssAtomFeeds") }
@@ -166,6 +172,16 @@ internal fun SettingsAccountDetailPage(
         )
     }
 
+    if (editRetention) {
+        RssRetentionDialog(
+            current = account.rssRetentionLimit,
+            onSave = { limit ->
+                editRetention = false
+                onSaveRssRetention(limit)
+            },
+            onDismiss = { editRetention = false },
+        )
+    }
     if (pickNotifyFolder) {
         NotifyFolderPickerDialog(
             folders = folders.filter { it.isNotifiable() },
@@ -414,6 +430,21 @@ internal fun SettingsAccountDetailPage(
                     onValueChange = {
                         intervalText = it.filter(Char::isDigit).take(4)
                         persist()
+                    },
+                )
+            }
+            section(tr("feeds.settings.articles"))
+            item {
+                SettingsRow(
+                    icon = Icons.Filled.Inventory2,
+                    title = tr("settings.account.rssRetention"),
+                    hint = tr("settings.account.rssRetentionHint"),
+                    onClick = { editRetention = true },
+                    trailing = {
+                        Text(
+                            account.rssRetentionLimit.takeIf { it > 0 }?.toString() ?: tr("feeds.settings.all"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     },
                 )
             }
@@ -783,5 +814,54 @@ private fun NotifyFolderPickerDialog(
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(tr("buttons.cancel")) }
         },
+    )
+}
+
+/** Edits an RSS account's article limit. Lowering it removes articles at once,
+ *  so the dialog says so and its button turns into the confirmation. */
+@Composable
+private fun RssRetentionDialog(
+    current: Long,
+    onSave: (Long) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var text by remember { mutableStateOf(current.takeIf { it > 0 }?.toString().orEmpty()) }
+    val limit = text.toLongOrNull() ?: 0
+    val narrows = limit > 0 && (current == 0L || limit < current)
+    MeronAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(tr("settings.account.rssRetention")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { value ->
+                        val digits = value.filter { it in '0'..'9' }
+                        if (parseRetentionDigits(digits) != null) text = digits
+                    },
+                    placeholder = { Text(tr("feeds.settings.all")) },
+                    supportingText = { Text(tr("settings.account.rssRetentionHint")) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (narrows) {
+                    Text(
+                        tr("settings.account.rssRetentionConfirmMessage"),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(limit) }, enabled = limit != current) {
+                Text(
+                    if (narrows) tr("settings.account.rssRetentionConfirm") else tr("buttons.save"),
+                    color = if (narrows) MaterialTheme.colorScheme.error else LocalContentColor.current,
+                )
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("buttons.cancel")) } },
     )
 }

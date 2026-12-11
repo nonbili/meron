@@ -3,7 +3,9 @@ import { t } from '../lib/i18n'
 import { isRssAccount } from '../lib/threadActions'
 import { boot } from '../boot'
 import type { Account, Message } from '../types'
-import { ui$, showToast, type EditFeed } from './ui'
+import { errorMessage } from '../lib/errors'
+import { accounts$ } from './accounts'
+import { confirmAction, ui$, showToast, type EditFeed } from './ui'
 import { getKanbanColumns, kanban$ } from './kanban'
 import { activeKanbanColumnQuery, loadKanbanColumn } from '../lib/kanbanData'
 import { loadThread, loadThreads, mail$ } from './mail'
@@ -40,7 +42,9 @@ export type FeedSettings = {
   title_allowlist: string
   title_blocklist: string
   fetch_full_article: boolean
-  retention_limit: number
+  /** How many of the newest articles to keep: 0 keeps all, null follows the
+   *  account's `rss_retention_limit`. */
+  retention_limit: number | null
 }
 
 // Add a feed to an existing RSS account, then refresh the account's threads
@@ -76,9 +80,9 @@ function reloadOpenFeedThread(accountId: string) {
   return open && open.startsWith(`${accountId}#rss#`) ? loadThread(open) : Promise.resolve()
 }
 
-export async function saveFeedSettings(threadId: string, settings: FeedSettings) {
-  await invoke('rss.feedSettings', { thread_id: threadId, settings })
-  const accountId = rssAccountFromThreadId(threadId)
+// Everything showing the account's articles, after a change that may have
+// filtered or removed some.
+async function reloadRssAccount(accountId: string) {
   const columns = getKanbanColumns(kanban$.activeBoardId.peek()).filter((column) => column.accountId === accountId)
   await Promise.all([
     loadThreads(true),
@@ -86,7 +90,54 @@ export async function saveFeedSettings(threadId: string, settings: FeedSettings)
     loadFolders(accountId, false),
     ...columns.map((column) => loadKanbanColumn(column, false, activeKanbanColumnQuery(column))),
   ])
+}
+
+export async function saveFeedSettings(threadId: string, settings: FeedSettings) {
+  await invoke('rss.feedSettings', { thread_id: threadId, settings })
+  const accountId = rssAccountFromThreadId(threadId)
+  await reloadRssAccount(accountId)
   void invoke('mail.sync', { account_id: accountId }).catch(() => {})
+}
+
+/**
+ * Sets how many articles the account's feeds keep unless they set their own (0
+ * keeps all). The core applies it at once, so lowering it asks first. Resolves
+ * to whether it was set.
+ */
+export async function setRssRetention(accountId: string, limit: number): Promise<boolean> {
+  const previous = accounts$.peek().find((account) => account.id === accountId)?.rss_retention_limit ?? 0
+  if (limit === previous) return true
+  const narrows = limit > 0 && (previous === 0 || limit < previous)
+  if (
+    narrows &&
+    !(await confirmAction({
+      title: t('settings.account.rssRetentionConfirmTitle'),
+      message: t('settings.account.rssRetentionConfirmMessage'),
+      confirmLabel: t('settings.account.rssRetentionConfirm'),
+      tone: 'danger',
+    }))
+  ) {
+    return false
+  }
+  try {
+    const result = await invoke<{ removed?: number }>('account.setRSSRetention', { id: accountId, limit })
+    accounts$.set(
+      accounts$
+        .peek()
+        .map((account) => (account.id === accountId ? { ...account, rss_retention_limit: limit } : account)),
+    )
+    const removed = result?.removed ?? 0
+    if (removed > 0) {
+      showToast(t('settings.account.rssRetentionRemoved', { count: removed }))
+      await reloadRssAccount(accountId)
+    }
+    // Entries removed under the old limit may come back: fetch them now.
+    if (!narrows) void invoke('mail.sync', { account_id: accountId }).catch(() => {})
+    return true
+  } catch (error) {
+    showToast(errorMessage(error, t('settings.account.rssRetentionFailed')), 'error')
+    return false
+  }
 }
 
 // Remove a single feed (RSS subscription) by its thread id, then refresh the

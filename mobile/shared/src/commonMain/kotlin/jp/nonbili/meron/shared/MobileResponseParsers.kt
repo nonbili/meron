@@ -136,6 +136,7 @@ fun parseAccountListResponse(responseJson: String): List<AccountSummary> {
             saveSentCopy = item.jsonBoolean("save_sent_copy"),
             inviteCalendar = item.jsonString("invite_calendar"),
             rssSyncIntervalMinutes = item.jsonLong("rss_sync_interval_minutes")?.toInt() ?: 60,
+            rssRetentionLimit = item.jsonLong("rss_retention_limit") ?: 0,
             aliases =
                 item["aliases"]
                     ?.takeIf { it.startsWith('[') }
@@ -665,6 +666,9 @@ fun parseThreadReadResponse(responseJson: String): List<MessageBody> = parseThre
 
 fun parseOpmlExportResponse(responseJson: String): String = responseJson.findJsonStringProperty("opml").orEmpty()
 
+/** How many articles a new account article limit removed. */
+fun parseRetentionRemovedResponse(responseJson: String): Long = responseJson.findJsonLongProperty("removed") ?: 0
+
 fun parseOpmlImportCountResponse(responseJson: String): Int = responseJson.findJsonLongProperty("imported")?.toInt() ?: 0
 
 internal fun parseRssFeedSettingsResponse(response: String): RssFeedSettings =
@@ -672,7 +676,7 @@ internal fun parseRssFeedSettingsResponse(response: String): RssFeedSettings =
         titleAllowlist = response.findJsonStringProperty("title_allowlist").orEmpty(),
         titleBlocklist = response.findJsonStringProperty("title_blocklist").orEmpty(),
         fetchFullArticle = response.findJsonBooleanProperty("fetch_full_article") == true,
-        retentionLimit = response.findJsonLongProperty("retention_limit") ?: 0,
+        retentionLimit = response.findJsonLongProperty("retention_limit"),
     )
 
 /** The name a feed is now listed under: the new name, or its own title once restored. */

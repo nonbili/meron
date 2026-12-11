@@ -78,6 +78,9 @@ class MobileMailCommandClient(
 
     suspend fun setAccountRssSyncInterval(params: AccountRssSyncIntervalParams): String = core.invoke(MobileCommand.AccountSetRssSyncInterval, params.toJson())
 
+    /** Sets the account's article limit; returns how many articles that removed. */
+    suspend fun setAccountRssRetention(params: AccountRssRetentionParams): Long = parseRetentionRemovedResponse(core.invoke(MobileCommand.AccountSetRssRetention, params.toJson()))
+
     suspend fun setAccountAliases(params: AccountAliasesParams): String = core.invoke(MobileCommand.AccountSetAliases, params.toJson())
 
     suspend fun setAccountProxy(params: AccountProxyParams): String = core.invoke(MobileCommand.AccountSetProxy, params.toJson())

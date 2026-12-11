@@ -30,6 +30,7 @@ object MobileCommand {
     const val AccountSetSaveSentCopy = "account.setSaveSentCopy"
     const val AccountSetInviteCalendar = "account.setInviteCalendar"
     const val AccountSetRssSyncInterval = "account.setRSSSyncInterval"
+    const val AccountSetRssRetention = "account.setRSSRetention"
     const val AccountSetAliases = "account.setAliases"
     const val AccountSetProxy = "account.setProxy"
     const val AccountProbeCert = "account.probeCert"

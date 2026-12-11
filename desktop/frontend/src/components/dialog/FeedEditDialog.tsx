@@ -16,6 +16,7 @@ import {
   setFeedFolder,
   type FeedSettings,
 } from '../../states/feeds'
+import { accounts$ } from '../../states/accounts'
 import { mail$ } from '../../states/mail'
 import { showToast, ui$ } from '../../states/ui'
 import { Button } from '../button/Button'
@@ -60,6 +61,8 @@ export function FeedEditDialog() {
   // The account's folders to pick from, its Inbox ("Feed") first: no folder.
   const accountId = feed?.threadId.slice(0, Math.max(0, feed.threadId.indexOf('#rss#'))) ?? ''
   const accountFolders = useValue(mail$.foldersByAccount[accountId]) ?? []
+  const accountRetention =
+    useValue(() => accounts$.get().find((account) => account.id === accountId)?.rss_retention_limit) ?? 0
   const inboxName = feedInboxName(accountFolders.find((row) => row.role === 'inbox'))
   const folderNames = accountFolders.filter((row) => row.role === 'folder').map((row) => row.name)
   // A folder the list has not loaded yet still shows as the one it is in.
@@ -209,7 +212,12 @@ export function FeedEditDialog() {
       )}
 
       {settings ? (
-        <FeedSettingsFields settings={settings} onChange={setSettings} disabled={saving || deleting} />
+        <FeedSettingsFields
+          settings={settings}
+          onChange={setSettings}
+          disabled={saving || deleting}
+          accountRetention={accountRetention}
+        />
       ) : (
         <p className="text-[0.6875rem] text-secondary px-1 font-medium" role="status">
           {settingsError || t('feeds.settings.loading')}

@@ -28,11 +28,15 @@ type Account struct {
 	NeedsReconnect    bool    `json:"needs_reconnect,omitempty"`
 	FromSync          bool    `json:"from_sync,omitempty"`
 	FeedURL           string  `json:"feed_url,omitempty"`
-	AccessToken       string  `json:"access_token,omitempty"`
-	RefreshToken      string  `json:"refresh_token,omitempty"`
-	TokenExpiresAt    int64   `json:"token_expires_at,omitempty"`
-	SortOrder         int     `json:"sort_order"`
-	Aliases           []Alias `json:"aliases,omitempty"`
+	// RSS accounts' sync interval and the article limit their feeds follow
+	// (0 keeps all), as the core reports them.
+	RSSSyncIntervalMinutes int     `json:"rss_sync_interval_minutes,omitempty"`
+	RSSRetentionLimit      int64   `json:"rss_retention_limit,omitempty"`
+	AccessToken            string  `json:"access_token,omitempty"`
+	RefreshToken           string  `json:"refresh_token,omitempty"`
+	TokenExpiresAt         int64   `json:"token_expires_at,omitempty"`
+	SortOrder              int     `json:"sort_order"`
+	Aliases                []Alias `json:"aliases,omitempty"`
 	// Signature is the per-account override ({mode, html}); absent means the
 	// account follows the app-wide signature. Passed through untyped, like
 	// Proxy and ChatWallpaper — the engine owns its shape and validates it.

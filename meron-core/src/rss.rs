@@ -26,7 +26,7 @@ use crate::store::{self, RssItemExtra};
 
 mod article;
 mod settings;
-pub use settings::{FeedSettings, feed_settings};
+pub use settings::{FeedSettings, account_retention_limit, feed_settings, set_account_retention};
 use settings::{read_metadata, retain_feed_items, skip_pruned_items, write_settings};
 
 mod fetch;
@@ -431,15 +431,19 @@ fn store_parsed_feed(
     let previous =
         FeedSettings::from_metadata(&read_metadata(tx, account, &sub_id)?.unwrap_or_default());
     let settings = settings.unwrap_or_else(|| previous.clone());
-    write_settings(tx, account, &sub_id, &settings, &previous, None)?;
-    settings.filter(&mut parsed.items);
-    let keys = skip_pruned_items(
+    let account_default = account_retention_limit(tx, account)?;
+    let retention = settings.retention(account_default);
+    write_settings(
         tx,
         account,
         &sub_id,
-        &mut parsed.items,
-        settings.retention_limit,
+        &settings,
+        &previous,
+        account_default,
+        None,
     )?;
+    settings.filter(&mut parsed.items);
+    let keys = skip_pruned_items(tx, account, &sub_id, &mut parsed.items, retention)?;
     for item in &parsed.items {
         // Initial feed load: store items, but don't treat them as "new" arrivals.
         store::upsert_rss_item(
@@ -453,13 +457,7 @@ fn store_parsed_feed(
             &item.extra,
         )?;
     }
-    retain_feed_items(
-        tx,
-        account,
-        &sub_id,
-        settings.retention_limit,
-        keys.as_ref(),
-    )?;
+    retain_feed_items(tx, account, &sub_id, retention, keys.as_ref())?;
     Ok(())
 }
 
@@ -570,12 +568,14 @@ fn sync_subscription(db: &Mutex<Connection>, sub: &Subscription) -> Result<Vec<N
         .feed
         .ok_or_else(|| anyhow!("feed returned no content"))?;
     let mut items = parse_items(&feed, now);
-    let settings = {
+    let (settings, retention) = {
         let conn = db.lock().unwrap();
         let Some(metadata) = read_metadata(&conn, &sub.account, &sub.id)? else {
             return Ok(Vec::new());
         };
-        FeedSettings::from_metadata(&metadata)
+        let settings = FeedSettings::from_metadata(&metadata);
+        let retention = settings.retention(account_retention_limit(&conn, &sub.account)?);
+        (settings, retention)
     };
     settings.filter(&mut items);
     // Download inline images (off the DB lock) for image-enabled accounts so they
@@ -606,17 +606,14 @@ fn sync_subscription(db: &Mutex<Connection>, sub: &Subscription) -> Result<Vec<N
     let Some(metadata) = read_metadata(&tx, &sub.account, &sub.id)? else {
         return Ok(Vec::new());
     };
-    if FeedSettings::from_metadata(&metadata) != settings {
+    // The account's default may have changed too, for a feed that follows it.
+    if FeedSettings::from_metadata(&metadata) != settings
+        || settings.retention(account_retention_limit(&tx, &sub.account)?) != retention
+    {
         return Ok(Vec::new());
     }
     let backfill_at = serde_json::from_str::<Value>(&metadata)?["settings_backfill_at"].as_i64();
-    let keys = skip_pruned_items(
-        &tx,
-        &sub.account,
-        &sub.id,
-        &mut items,
-        settings.retention_limit,
-    )?;
+    let keys = skip_pruned_items(&tx, &sub.account, &sub.id, &mut items, retention)?;
     // Only a missing title is filled in. The row's current title is kept as it
     // is, not the copy read before the fetch, so a rename made while this sync
     // was fetching is not written over.
@@ -684,13 +681,7 @@ fn sync_subscription(db: &Mutex<Connection>, sub: &Subscription) -> Result<Vec<N
             });
         }
     }
-    let pruned = retain_feed_items(
-        &tx,
-        &sub.account,
-        &sub.id,
-        settings.retention_limit,
-        keys.as_ref(),
-    )?;
+    let pruned = retain_feed_items(&tx, &sub.account, &sub.id, retention, keys.as_ref())?;
     new_items.retain(|item| !pruned.contains(&item.item_key));
     tx.commit()?;
     drop(conn);

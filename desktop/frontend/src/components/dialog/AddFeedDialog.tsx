@@ -86,7 +86,13 @@ export function AddFeedDialog() {
         {error && <p className="text-[0.6875rem] text-rose-500 px-1 font-medium">{error}</p>}
       </div>
 
-      <FeedSettingsFields settings={settings} onChange={setSettings} disabled={loading} collapsible />
+      <FeedSettingsFields
+        settings={settings}
+        onChange={setSettings}
+        disabled={loading}
+        collapsible
+        accountRetention={account?.rss_retention_limit ?? 0}
+      />
 
       {/* Footer */}
       <div className="flex justify-end gap-2 select-none">

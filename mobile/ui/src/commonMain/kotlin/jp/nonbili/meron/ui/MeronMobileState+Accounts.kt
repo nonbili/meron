@@ -13,6 +13,7 @@ import jp.nonbili.meron.shared.AccountInviteCalendarParams
 import jp.nonbili.meron.shared.AccountNameParams
 import jp.nonbili.meron.shared.AccountProxyParams
 import jp.nonbili.meron.shared.AccountReorderParams
+import jp.nonbili.meron.shared.AccountRssRetentionParams
 import jp.nonbili.meron.shared.AccountRssSyncIntervalParams
 import jp.nonbili.meron.shared.AccountSignatureParams
 import jp.nonbili.meron.shared.AccountSummary
@@ -30,6 +31,7 @@ import jp.nonbili.meron.shared.QUIET_HOURS_SETTING_KEY
 import jp.nonbili.meron.shared.QuietRange
 import jp.nonbili.meron.shared.RssFeedSettings
 import jp.nonbili.meron.shared.SignatureSpec
+import jp.nonbili.meron.shared.SyncRssParams
 import jp.nonbili.meron.shared.accountSummaryIsRss
 import jp.nonbili.meron.shared.encodeAppPrefValue
 import jp.nonbili.meron.shared.parseAccountListResponse
@@ -682,6 +684,56 @@ internal fun MeronMobileState.saveAccountInviteCalendar(
         }.onFailure {
             coreAccounts = previous
             status = trsError("mobile.status.inviteCalendarUpdateFailed", it)
+        }
+    }
+}
+
+/** Sets how many articles an RSS account's feeds keep unless they set their
+ *  own (0 keeps all). The core applies it at once and says what it removed. */
+internal fun MeronMobileState.saveAccountRssRetention(
+    account: AccountSummary,
+    limit: Long,
+) {
+    if (!coreLoaded) {
+        status = coreUnavailableMessage
+        return
+    }
+    val previous = account.rssRetentionLimit
+    if (limit == previous) return
+    val widens = previous > 0 && (limit == 0L || limit > previous)
+    scope.launch {
+        runCatching {
+            withContext(ioDispatcher) {
+                val client = MobileMailCommandClient(core)
+                val removed = client.setAccountRssRetention(AccountRssRetentionParams(account.id, limit))
+                removed to client.listAccounts()
+            }
+        }.onSuccess { (removed, accounts) ->
+            applyAccounts(accounts)
+            if (removed > 0) {
+                status = trs("settings.account.rssRetentionRemoved", mapOf("count" to removed))
+                reloadVisibleMailboxFor(account.id, "")
+                refreshKanbanColumnsForAccount(account.id)
+                refreshOpenThreadFor(account.id)
+            }
+            // Entries removed under the old limit may come back: fetch them now.
+            if (widens) {
+                runCatching {
+                    withContext(ioDispatcher) {
+                        requireCoreOk(MobileMailCommandClient(core).syncRss(SyncRssParams(accountId = account.id)))
+                    }
+                }.onFailure {
+                    if (it is CancellationException) throw it
+                    Log.w("MailLoad", "RSS sync after retention change failed account=${account.id}", it)
+                }.onSuccess {
+                    reloadVisibleMailboxFor(account.id, "")
+                    refreshKanbanColumnsForAccount(account.id)
+                    refreshOpenThreadFor(account.id)
+                }
+            }
+        }.onFailure {
+            if (it is CancellationException) throw it
+            status = trsError("settings.account.rssRetentionFailed", it)
         }
     }
 }

@@ -250,6 +250,7 @@ internal fun SettingsRouteContent(
             inviteCalendars = if (calendarEnabled) syncedCalendars.filter { it.writable } else emptyList(),
             appInviteCalendar = inviteCalendar,
             onSaveAccountInviteCalendar = ::saveAccountInviteCalendar,
+            onSaveAccountRssRetention = ::saveAccountRssRetention,
             onSaveAccountProxy = ::saveAccountProxy,
             onSaveAccountServerSettings = ::saveAccountServerSettings,
             foldersByAccount = foldersByAccount,

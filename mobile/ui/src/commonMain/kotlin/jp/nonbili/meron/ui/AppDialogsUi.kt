@@ -36,6 +36,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
@@ -58,6 +59,7 @@ internal fun AddFeedDialog(
     submitting: Boolean,
     onAdd: (RssFeedSettings?) -> Unit,
     onDismiss: () -> Unit,
+    accountRetention: Long = 0,
 ) {
     var settings by remember { mutableStateOf<RssFeedSettings?>(null) }
     MeronAlertDialog(
@@ -82,7 +84,12 @@ internal fun AddFeedDialog(
                         ),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                FeedSettingsFields(settings ?: RssFeedSettings(), !submitting, collapsible = true) { settings = it }
+                FeedSettingsFields(
+                    settings ?: RssFeedSettings(),
+                    !submitting,
+                    collapsible = true,
+                    accountRetention = accountRetention,
+                ) { settings = it }
             }
         },
         confirmButton = {
@@ -115,6 +122,8 @@ internal fun FeedSettingsFields(
     settings: RssFeedSettings,
     enabled: Boolean,
     collapsible: Boolean = false,
+    /** The account's limit, which the feed follows unless it sets its own. */
+    accountRetention: Long = 0,
     onChange: (RssFeedSettings) -> Unit,
 ) {
     var open by remember { mutableStateOf(!collapsible) }
@@ -194,27 +203,86 @@ internal fun FeedSettingsFields(
                 colors = settingsSwitchColors(),
             )
         }
+        FeedRetentionChoice(settings, enabled, accountRetention, onChange)
+    }
+}
+
+/** ASCII digits as an article limit: 0 when blank, null past what the core
+ *  takes (a u32). */
+internal fun parseRetentionDigits(digits: String): Long? = if (digits.isEmpty()) 0L else digits.toLongOrNull()?.takeIf { it <= UInt.MAX_VALUE.toLong() }
+
+/** Keep newest: the account's limit, all, or the feed's own number. */
+@Composable
+private fun FeedRetentionChoice(
+    settings: RssFeedSettings,
+    enabled: Boolean,
+    accountRetention: Long,
+    onChange: (RssFeedSettings) -> Unit,
+) {
+    val limit = settings.retentionLimit
+    // The number as typed: blank or 0 is no limit of its own, so it never
+    // replaces the last one (0 would mean "keep all"), and leaving the field
+    // puts that back.
+    var customText by remember { mutableStateOf(limit?.takeIf { it > 0 }?.toString().orEmpty()) }
+    Text(tr("feeds.settings.retention"), modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+    val choices =
+        listOf(
+            tr(
+                "feeds.settings.retentionDefault",
+                mapOf("value" to (accountRetention.takeIf { it > 0 }?.toString() ?: tr("feeds.settings.all"))),
+            ) to (limit == null),
+            tr("feeds.settings.all") to (limit == 0L),
+            tr("feeds.settings.retentionCustom") to (limit != null && limit > 0),
+        )
+    choices.forEachIndexed { index, (label, selected) ->
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .selectable(selected = selected, enabled = enabled, role = Role.RadioButton) {
+                        val next =
+                            when (index) {
+                                0 -> null
+                                1 -> 0L
+                                else -> limit?.takeIf { it > 0 } ?: accountRetention.takeIf { it > 0 } ?: 100L
+                            }
+                        if (next != null && next > 0) customText = next.toString()
+                        onChange(settings.copy(retentionLimit = next))
+                    },
+        ) {
+            RadioButton(selected = selected, onClick = null, enabled = enabled)
+            Spacer(Modifier.width(8.dp))
+            Text(label)
+        }
+    }
+    if (limit != null && limit > 0) {
         OutlinedTextField(
-            value =
-                settings.retentionLimit
-                    .takeIf { it > 0 }
-                    ?.toString()
-                    .orEmpty(),
+            value = customText,
             onValueChange = { value ->
-                val limit = if (value.isEmpty()) 0L else value.toLongOrNull()
-                if (limit != null && limit in 0..UInt.MAX_VALUE.toLong()) {
-                    onChange(settings.copy(retentionLimit = limit))
+                val digits = value.filter { it in '0'..'9' }
+                val next = parseRetentionDigits(digits)
+                if (next != null) {
+                    customText = digits
+                    if (next > 0) onChange(settings.copy(retentionLimit = next))
                 }
             },
-            label = { Text(tr("feeds.settings.retention")) },
-            placeholder = { Text(tr("feeds.settings.all")) },
-            supportingText = { Text(tr("feeds.settings.retentionHint")) },
+            label = { Text(tr("feeds.settings.retentionCustom")) },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             singleLine = true,
             enabled = enabled,
-            modifier = Modifier.fillMaxWidth(),
+            modifier =
+                Modifier.fillMaxWidth().onFocusChanged { focus ->
+                    if (!focus.isFocused) customText = limit.toString()
+                },
         )
     }
+    Text(
+        tr("feeds.settings.retentionHint"),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 4.dp),
+    )
 }
 
 @Composable
@@ -223,6 +291,7 @@ internal fun EditFeedSettingsDialog(
     load: suspend () -> RssFeedSettings,
     save: suspend (RssFeedSettings) -> Unit,
     onDismiss: () -> Unit,
+    accountRetention: Long = 0,
 ) {
     val scope = rememberCoroutineScope()
     var settings by remember(threadId) { mutableStateOf<RssFeedSettings?>(null) }
@@ -246,7 +315,9 @@ internal fun EditFeedSettingsDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                settings?.let { FeedSettingsFields(it, !saving) { next -> settings = next } }
+                settings?.let {
+                    FeedSettingsFields(it, !saving, accountRetention = accountRetention) { next -> settings = next }
+                }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 if (settings == null && error == null) Text(tr("feeds.settings.loading"))
             }

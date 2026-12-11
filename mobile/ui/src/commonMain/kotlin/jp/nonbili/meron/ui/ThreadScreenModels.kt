@@ -108,6 +108,8 @@ internal class ThreadFeedActions(
     val onRename: (String) -> Unit,
     val loadSettings: suspend () -> RssFeedSettings,
     val saveSettings: suspend (RssFeedSettings) -> Unit,
+    /** The account's article limit, which the feed follows unless it sets its own. */
+    val accountRetention: Long,
     /** Files the feed under a folder (blank for none). */
     val onSetFolder: (String) -> Unit,
     /** The feed account's folders, offered when filing the feed. */
@@ -528,6 +530,7 @@ internal fun MeronMobileState.threadFeedActions(
             withContext(ioDispatcher) { MobileMailCommandClient(core).rssFeedSettings(feed.id, settings) }
             refreshAfterFeedSettings(feed.id, feed.accountId)
         },
+        accountRetention = coreAccounts.firstOrNull { it.id == feed.accountId }?.rssRetentionLimit ?: 0,
         onSetFolder = { folder -> setFeedFolder(feed, folder) },
         folders = folders.orEmpty().filter { it.role == "folder" }.map { it.name },
         inboxName = feedInboxTitle(folders, feedTitle),

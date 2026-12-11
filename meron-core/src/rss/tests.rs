@@ -2258,6 +2258,72 @@ fn retention_prunes_immediately_and_does_not_reintroduce_undated_entries_on_sync
 }
 
 #[test]
+fn account_retention_applies_to_feeds_without_their_own_and_spares_starred() {
+    let followed = serve_feed(SAMPLE_RSS);
+    let own = serve_feed(SAMPLE_RSS);
+    let conn = Connection::open_in_memory().unwrap();
+    store::run_migrations(&conn).unwrap();
+    let db = Mutex::new(conn);
+    let account = add(&db, &followed, "News", None).unwrap();
+    let account = account["id"].as_str().unwrap();
+    let keep_all = FeedSettings {
+        retention_limit: Some(0),
+        ..FeedSettings::default()
+    };
+    add_feed(&db, account, &own, None, Some(keep_all)).unwrap();
+    let followed_sub = rss_subscription_id(&followed);
+    let own_sub = rss_subscription_id(&own);
+    let count = |conn: &Connection, sub: &str| -> i64 {
+        conn.query_row(
+            "SELECT COUNT(*) FROM messages WHERE account = ?1 AND folder = ?2",
+            params![account, sub],
+            |row| row.get(0),
+        )
+        .unwrap()
+    };
+    let star_oldest = |conn: &Connection, starred: bool| {
+        conn.execute(
+            "UPDATE messages SET starred = ?3 WHERE rowid = (
+               SELECT rowid FROM messages WHERE account = ?1 AND folder = ?2 ORDER BY date LIMIT 1)",
+            params![account, followed_sub, starred],
+        )
+        .unwrap();
+    };
+    {
+        let conn = db.lock().unwrap();
+        assert_eq!(
+            (count(&conn, &followed_sub), count(&conn, &own_sub)),
+            (2, 2)
+        );
+        // A feed added without a limit of its own follows the account.
+        let thread = format_thread_id(account, &followed_sub);
+        assert_eq!(
+            feed_settings(&conn, &json!({"thread_id": thread})).unwrap()["retention_limit"],
+            Value::Null
+        );
+
+        // Starred articles are neither removed nor counted.
+        star_oldest(&conn, true);
+        assert_eq!(set_account_retention(&conn, account, 1).unwrap(), 0);
+        assert_eq!(count(&conn, &followed_sub), 2);
+        star_oldest(&conn, false);
+        assert_eq!(set_account_retention(&conn, account, 1).unwrap(), 1);
+        assert_eq!(account_retention_limit(&conn, account).unwrap(), 1);
+        // The feed with its own "keep all" is left alone.
+        assert_eq!(
+            (count(&conn, &followed_sub), count(&conn, &own_sub)),
+            (1, 2)
+        );
+
+        // Raising the default lets the pruned entry back on the next sync.
+        assert_eq!(set_account_retention(&conn, account, 0).unwrap(), 0);
+    }
+    assert!(sync_account(&db, account).unwrap().is_empty());
+    let conn = db.lock().unwrap();
+    assert_eq!(count(&conn, &followed_sub), 2);
+}
+
+#[test]
 fn opted_in_articles_are_cached_on_not_modified_and_survive_feed_refresh() {
     use std::io::{BufRead, BufReader, Write};
     use std::sync::Arc;

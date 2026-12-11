@@ -118,10 +118,18 @@ class MobileResponseParsersTest {
     }
 
     @Test
+    fun parsesFeedRetentionThatFollowsTheAccount() {
+        val follows = parseRssFeedSettingsResponse("""{"title_allowlist":"","title_blocklist":"","fetch_full_article":false,"retention_limit":null}""")
+        assertNull(follows.retentionLimit)
+        assertEquals(0L, parseRssFeedSettingsResponse("""{"retention_limit":0}""").retentionLimit)
+        assertEquals(3L, parseRetentionRemovedResponse("""{"ok":true,"limit":5,"removed":3}"""))
+    }
+
+    @Test
     fun parsesAccountPrefsAndAliases() {
         val accounts =
             parseAccountListResponse(
-                """{"accounts":[{"id":"acc1","email":"me@example.com","display_name":"Me","sender_name":"Sender","avatar_url":"https://example.com/avatar.png","load_remote_images":true,"included_in_unified":false,"muted":true,"paused":true,"conversation_html":false,"rss_sync_interval_minutes":30,"chat_wallpaper":{"kind":"preset","presetId":"grid"},"color":"#3b82f6","aliases":[{"email":"alias@example.com","name":"Alias"}]}]}""",
+                """{"accounts":[{"id":"acc1","email":"me@example.com","display_name":"Me","sender_name":"Sender","avatar_url":"https://example.com/avatar.png","load_remote_images":true,"included_in_unified":false,"muted":true,"paused":true,"conversation_html":false,"rss_sync_interval_minutes":30,"rss_retention_limit":200,"chat_wallpaper":{"kind":"preset","presetId":"grid"},"color":"#3b82f6","aliases":[{"email":"alias@example.com","name":"Alias"}]}]}""",
             )
 
         val account = accounts.single()
@@ -133,6 +141,7 @@ class MobileResponseParsersTest {
         assertTrue(account.paused)
         assertFalse(account.conversationHtml)
         assertEquals(30, account.rssSyncIntervalMinutes)
+        assertEquals(200, account.rssRetentionLimit)
         assertEquals("alias@example.com", account.aliases.single().email)
         assertEquals("Alias", account.aliases.single().name)
         assertEquals("preset", account.chatWallpaperKind)

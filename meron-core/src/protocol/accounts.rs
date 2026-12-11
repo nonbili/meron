@@ -991,6 +991,23 @@ pub(crate) fn set_mobile_account_rss_sync_interval(
     })
 }
 
+pub(crate) fn set_mobile_account_rss_retention(
+    data_dir: &str,
+    params: &Value,
+) -> Result<Value, String> {
+    let id = req_account_pref_id(params)?;
+    let limit = params
+        .get("limit")
+        .and_then(Value::as_u64)
+        .unwrap_or(0)
+        .min(u64::from(u32::MAX)) as u32;
+    with_mobile_db(data_dir, |conn| {
+        let removed =
+            rss::set_account_retention(&conn, &id, limit).map_err(|err| format!("{err:#}"))?;
+        Ok(json!({ "ok": true, "limit": limit, "removed": removed }))
+    })
+}
+
 pub(crate) fn set_mobile_account_aliases(data_dir: &str, params: &Value) -> Result<Value, String> {
     let id = req_account_pref_id(params)?;
     let mut aliases: Vec<store::Alias> = params

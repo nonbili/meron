@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { BellOff, CalendarCheck, Clock, Code, Eye, Image as ImageIcon, Inbox, Pause, Send } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Archive, BellOff, CalendarCheck, Clock, Code, Eye, Image as ImageIcon, Inbox, Pause, Send } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
 import { useTranslation } from '../../lib/i18n'
 import {
@@ -15,8 +15,10 @@ import {
 import { calendar$, calendarLabel, loadSyncedCalendars } from '../../states/calendar'
 import { mail$ } from '../../states/mail'
 import { ensureAccountFolders, isNotifiableFolder, setFolderNotify } from '../../states/mailFolders'
+import { setRssRetention } from '../../states/feeds'
 import { settings$, setAccountSideNavHidden } from '../../states/settings'
 import type { Account } from '../../types'
+import { TextInput } from '../field/Field'
 import { FolderSwitcher } from '../menu/FolderSwitcher'
 import { NumberRow, SegmentedRow, SelectRow, SettingRow, SettingsGroup, ToggleRow } from './AccountSettingsRows'
 
@@ -121,6 +123,27 @@ export function AccountTogglesSection({
     setRssIntervalVal(String(account.rss_sync_interval_minutes ?? 60))
   }, [account.id, account.rss_sync_interval_minutes])
 
+  // Blank keeps all. Saved when editing ends, not per keystroke: lowering the
+  // limit removes articles, and typing "50" passes through "5".
+  const savedRetention = account.rss_retention_limit ? String(account.rss_retention_limit) : ''
+  const [rssRetentionVal, setRssRetentionVal] = useState(savedRetention)
+  useEffect(() => setRssRetentionVal(savedRetention), [account.id, savedRetention])
+  // The panel stays mounted from one account to the next, and the confirm can
+  // outlast that: only the account it was asked for takes its answer.
+  const accountIdRef = useRef(account.id)
+  accountIdRef.current = account.id
+  const commitRSSRetention = async () => {
+    const id = account.id
+    const limit = Number(rssRetentionVal || 0)
+    const typed = limit ? String(limit) : ''
+    if (typed === savedRetention) {
+      setRssRetentionVal(savedRetention)
+      return
+    }
+    const saved = await setRssRetention(id, limit)
+    if (accountIdRef.current === id) setRssRetentionVal(saved ? typed : savedRetention)
+  }
+
   const inUnified = account.included_in_unified !== false
   const inSideNav = !hiddenSideNavAccounts.includes(account.id)
   const muted = account.muted ?? false
@@ -204,6 +227,33 @@ export function AccountTogglesSection({
               onChange={updateRSSInterval}
             />
           )}
+        </SettingsGroup>
+      )}
+
+      {isRSS && (
+        <SettingsGroup title={t('feeds.settings.articles')}>
+          <SettingRow
+            icon={<Archive size={15} />}
+            title={t('settings.account.rssRetention')}
+            hint={t('settings.account.rssRetentionHint')}
+            control={
+              <TextInput
+                inputMode="numeric"
+                aria-label={t('settings.account.rssRetention')}
+                placeholder={t('feeds.settings.all')}
+                className="w-20 text-right font-semibold"
+                value={rssRetentionVal}
+                onChange={(event) => {
+                  const value = event.target.value
+                  if (/^\d*$/.test(value) && Number(value) <= 4294967295) setRssRetentionVal(value)
+                }}
+                onBlur={() => void commitRSSRetention()}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') event.currentTarget.blur()
+                }}
+              />
+            }
+          />
         </SettingsGroup>
       )}
 

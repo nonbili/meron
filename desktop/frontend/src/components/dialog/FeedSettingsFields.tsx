@@ -3,7 +3,7 @@ import { ChevronRight } from 'lucide-react'
 import { useTranslation } from '../../lib/i18n'
 import { clsx } from '../../lib/utils'
 import type { FeedSettings } from '../../states/feeds'
-import { TextInput } from '../field/Field'
+import { SelectInput, TextInput } from '../field/Field'
 import { InfoTip } from '../tooltip/InfoTip'
 import { SettingsGroup, Switch } from './AccountSettingsRows'
 
@@ -11,7 +11,7 @@ export const defaultFeedSettings: FeedSettings = {
   title_allowlist: '',
   title_blocklist: '',
   fetch_full_article: false,
-  retention_limit: 0,
+  retention_limit: null,
 }
 
 const labelClass = 'text-[0.6875rem] font-semibold text-secondary px-1'
@@ -27,6 +27,7 @@ export function FeedSettingsFields({
   collapsible = false,
   inputClassName,
   labelClassName,
+  accountRetention = 0,
 }: {
   settings: FeedSettings
   onChange: (settings: FeedSettings) => void
@@ -35,9 +36,17 @@ export function FeedSettingsFields({
   /** The account dialog's own field skin, so the filters match its other fields. */
   inputClassName?: string
   labelClassName?: string
+  /** The account's limit, which the feed follows unless it sets its own. */
+  accountRetention?: number
 }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(!collapsible)
+  const limit = settings.retention_limit
+  const retentionMode = limit === null ? 'default' : limit === 0 ? 'all' : 'custom'
+  // The number as typed: blank or 0 is no limit of its own, so it never
+  // replaces the last one (0 would mean "keep all"), and leaving the field
+  // puts that back.
+  const [customText, setCustomText] = useState(limit ? String(limit) : '')
 
   return (
     <div className="flex flex-col gap-5">
@@ -101,19 +110,42 @@ export function FeedSettingsFields({
               title={t('feeds.settings.retention')}
               hint={t('feeds.settings.retentionHint')}
               control={
-                <TextInput
-                  inputMode="numeric"
-                  aria-label={t('feeds.settings.retention')}
-                  placeholder={t('feeds.settings.all')}
-                  className="w-20 text-right font-semibold"
-                  value={settings.retention_limit || ''}
-                  onChange={(event) => {
-                    const value = event.target.value
-                    if (/^\d*$/.test(value) && Number(value) <= 4294967295) {
-                      onChange({ ...settings, retention_limit: Number(value) })
-                    }
-                  }}
-                />
+                <div className="flex items-center gap-2">
+                  <SelectInput
+                    aria-label={t('feeds.settings.retention')}
+                    value={retentionMode}
+                    onChange={(event) => {
+                      const mode = event.target.value
+                      const next = mode === 'default' ? null : mode === 'all' ? 0 : limit || accountRetention || 100
+                      if (next) setCustomText(String(next))
+                      onChange({ ...settings, retention_limit: next })
+                    }}
+                    className="font-semibold"
+                  >
+                    <option value="default">
+                      {t('feeds.settings.retentionDefault', {
+                        value: accountRetention ? String(accountRetention) : t('feeds.settings.all'),
+                      })}
+                    </option>
+                    <option value="all">{t('feeds.settings.all')}</option>
+                    <option value="custom">{t('feeds.settings.retentionCustom')}</option>
+                  </SelectInput>
+                  {retentionMode === 'custom' && (
+                    <TextInput
+                      inputMode="numeric"
+                      aria-label={t('feeds.settings.retentionCustom')}
+                      className="w-16 text-right font-semibold"
+                      value={customText}
+                      onChange={(event) => {
+                        const value = event.target.value
+                        if (!/^\d*$/.test(value) || Number(value) > 4294967295) return
+                        setCustomText(value)
+                        if (Number(value) > 0) onChange({ ...settings, retention_limit: Number(value) })
+                      }}
+                      onBlur={() => setCustomText(String(limit))}
+                    />
+                  )}
+                </div>
               }
             />
           </SettingsGroup>
