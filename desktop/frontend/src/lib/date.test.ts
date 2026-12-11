@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, setSystemTime } from 'bun:test'
-import { formatEventRange, formatThreadDate, taskIsOverdue, fromDateInputValue } from './date'
+import { formatEventRange, formatSendTime, formatThreadDate, taskIsOverdue, fromDateInputValue } from './date'
 
 // Fixed reference: Wednesday 2026-06-10 15:30 local time.
 const NOW = new Date(2026, 5, 10, 15, 30, 0)
@@ -99,5 +99,36 @@ describe('task due times', () => {
     expect(taskIsOverdue(due, due * 1000, true)).toBe(false)
     expect(taskIsOverdue(due, (due + 1) * 1000, true)).toBe(true)
     expect(taskIsOverdue(due, (due + 1) * 1000, false)).toBe(false)
+  })
+})
+
+describe('formatSendTime', () => {
+  const labels = { today: 'Today', tomorrow: 'Tomorrow' }
+  const at = (date: Date, compact = false) => formatSendTime(sec(date), labels, compact)
+  const time = (date: Date) => date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+
+  it('names today and tomorrow', () => {
+    const today = new Date(2026, 5, 10, 16, 30)
+    const tomorrow = new Date(2026, 5, 11, 9, 0)
+    expect(at(today)).toBe(`Today, ${time(today)}`)
+    expect(at(today, true)).toBe(time(today))
+    expect(at(tomorrow)).toBe(`Tomorrow, ${time(tomorrow)}`)
+    expect(at(tomorrow, true)).toBe(`Tomorrow, ${time(tomorrow)}`)
+  })
+
+  it('leaves out the year until it changes', () => {
+    const later = new Date(2026, 11, 14, 9, 0)
+    const day = later.toLocaleDateString([], { month: 'short', day: 'numeric' })
+    const weekday = later.toLocaleDateString([], { weekday: 'short' })
+    expect(at(later)).toBe(`${weekday}, ${day}, ${time(later)}`)
+    expect(at(later, true)).toBe(`${day}, ${time(later)}`)
+    const nextYear = new Date(2027, 0, 4, 9, 0)
+    expect(at(nextYear, true)).toBe(
+      nextYear.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }),
+    )
+  })
+
+  it('returns empty for unknown (0)', () => {
+    expect(formatSendTime(0, labels)).toBe('')
   })
 })

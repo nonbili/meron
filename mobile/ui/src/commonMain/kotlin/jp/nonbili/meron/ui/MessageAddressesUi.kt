@@ -77,7 +77,7 @@ internal fun MessageAddressDetails(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MessageAddressRow(
+internal fun MessageAddressRow(
     label: String,
     rawList: String,
     onCopy: (String, String) -> Unit,

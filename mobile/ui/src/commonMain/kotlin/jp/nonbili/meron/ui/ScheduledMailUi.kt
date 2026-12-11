@@ -1,34 +1,52 @@
 package jp.nonbili.meron.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Drafts
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DrawerState
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -36,19 +54,38 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.backhandler.BackHandler
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.unit.sp
+import jp.nonbili.meron.shared.AccountSummary
+import jp.nonbili.meron.shared.ContactSuggestion
 import jp.nonbili.meron.shared.MobileMailCommandClient
 import jp.nonbili.meron.shared.ScheduledContent
 import jp.nonbili.meron.shared.ScheduledMessage
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -63,6 +100,7 @@ private val scheduleLabels =
         "invalidTime" to "Choose a time in the future.",
         "empty" to "No scheduled messages",
         "noSubject" to "(No subject)",
+        "tomorrow" to "Tomorrow",
         "queued" to "Scheduled",
         "retrying" to "Waiting to retry",
         "sending" to "Sending…",
@@ -79,8 +117,6 @@ private val scheduleLabels =
         "discard" to "Permanently discard this message from Scheduled?",
         "dismiss" to "Dismiss",
         "unsavedHint" to "The message went out, but its copy is missing from your Sent folder. This is the only record of it in Meron.",
-        "from" to "From",
-        "to" to "To",
     )
 
 internal fun scheduledLabel(key: String): String = scheduleLabels[key] ?: key
@@ -198,20 +234,78 @@ internal fun ScheduledTimeDialog(
     }
 }
 
+/** Today's and tomorrow's noon cut the calendar cleanly, even on the day a clock change shortens or stretches. */
+private fun tomorrowNoonMillis(nowMillis: Long): Long {
+    val today = localDateParts(nowMillis)
+    return epochSecondsForLocalDateTime(today.year, today.month, today.day, 12, 0) * 1000 + 86_400_000
+}
+
+/**
+ * When a message goes out, said the way people plan: "Today, 16:30",
+ * "Tomorrow, 09:00", then the date, with the year only once it is not this
+ * one. [compact] drops what a list row can do without (the weekday, and the
+ * day itself for today).
+ */
+internal fun formatScheduledSendTime(
+    epochSeconds: Long,
+    today: String,
+    tomorrow: String,
+    compact: Boolean = false,
+    nowMillis: Long = currentTimeMillis(),
+    tomorrowMillis: Long = tomorrowNoonMillis(nowMillis),
+    sameLocalDate: (Long, Long) -> Boolean = ::isSameLocalDate,
+    sameLocalYear: (Long, Long) -> Boolean = ::isSameLocalYear,
+    dateFormatter: (Long, DateStyle) -> String = ::formatDate,
+): String {
+    val then = epochSeconds * 1000
+    val time = dateFormatter(then, DateStyle.Time)
+    return when {
+        sameLocalDate(then, nowMillis) -> if (compact) time else "$today, $time"
+        sameLocalDate(then, tomorrowMillis) -> "$tomorrow, $time"
+        !sameLocalYear(then, nowMillis) -> if (compact) dateFormatter(then, DateStyle.MonthDayYear) else dateFormatter(then, DateStyle.FullTimestamp)
+        compact -> "${dateFormatter(then, DateStyle.MonthDay)}, $time"
+        else -> "${dateFormatter(then, DateStyle.Weekday)}, ${dateFormatter(then, DateStyle.MonthDay)}, $time"
+    }
+}
+
+/** The clock the labels are read against, so "Today" and "Tomorrow" move on at midnight while Scheduled stays open. */
+private val LocalScheduledNow = compositionLocalOf { 0L }
+
+@Composable
+private fun scheduledSendTime(
+    epochSeconds: Long,
+    compact: Boolean = false,
+): String =
+    formatScheduledSendTime(
+        epochSeconds,
+        tr("calendar.today"),
+        scheduledText("tomorrow"),
+        compact,
+        nowMillis = LocalScheduledNow.current.takeIf { it > 0 } ?: currentTimeMillis(),
+    )
+
 /**
  * Scheduled, full screen: the queue as a list, then one message as it will go
- * out, under a banner that says when (or what went wrong) and what can still
- * be done about it. Back goes from the message to the list, then out.
+ * out, under a card that says when (or what went wrong) and what can still be
+ * done about it. Back goes from the message to the list, then out.
+ *
+ * Drawn over the app rather than in a dialog window, so it runs under the
+ * system bars like every other screen instead of leaving the one beneath
+ * showing behind the gesture bar.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
-internal fun ScheduledMailDialog(state: MeronMobileState) {
+internal fun ScheduledMailScreen(state: MeronMobileState) {
     val client = remember(state.core) { MobileMailCommandClient(state.core) }
     var selectedId by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val messages = state.scheduledMessages
     val selected = messages?.firstOrNull { it.id == selectedId }
+    // A message that sent, or went back to Drafts, leaves the list showing; so Back leaves in one step.
+    LaunchedEffect(messages, selectedId) {
+        if (messages != null && selectedId != null && selected == null) selectedId = null
+    }
 
     fun mutate(action: suspend () -> Unit) {
         busy = true
@@ -239,57 +333,94 @@ internal fun ScheduledMailDialog(state: MeronMobileState) {
             }
         }
     }
-    MeronDialog(onDismissRequest = back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            containerColor = MaterialTheme.colorScheme.background,
-            topBar = {
-                TopAppBar(
-                    colors = canvasAppBarColors(),
-                    title = {
-                        Text(
-                            selected?.subject?.ifBlank { scheduledText("noSubject") } ?: scheduledText("title"),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+    BackHandler(onBack = back)
+    // Nothing underneath keeps the keyboard, such as a search field focused before the drawer opened.
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(Unit) { focusManager.clearFocus(force = true) }
+    var nowMillis by remember { mutableLongStateOf(currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000)
+            nowMillis = currentTimeMillis()
+        }
+    }
+    CompositionLocalProvider(LocalScheduledNow provides nowMillis) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                // Keeps taps from reaching the screen underneath.
+                .pointerInput(Unit) { detectTapGestures { } },
+        ) {
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                containerColor = MaterialTheme.colorScheme.background,
+                topBar = {
+                    TopAppBar(
+                        colors = canvasAppBarColors(),
+                        // A message's subject heads its own page, as in the reader.
+                        title = { if (selected == null) Text(scheduledText("title")) },
+                        navigationIcon = {
+                            IconButton(onClick = back) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("buttons.back"))
+                            }
+                        },
+                    )
+                },
+            ) { innerPadding ->
+                if (selected != null) {
+                    // Contacts opens on the screen underneath, so Scheduled steps aside for it.
+                    val openContact = LocalOpenContact.current
+                    CompositionLocalProvider(
+                        LocalOpenContact provides
+                            openContact?.let { open ->
+                                { contact: ContactSuggestion ->
+                                    // Not mid-action: its outcome shows only on this screen.
+                                    if (!busy) {
+                                        state.showScheduledMail = false
+                                        open(contact)
+                                    }
+                                }
+                            },
+                    ) {
+                        ScheduledMessageScreen(
+                            item = selected,
+                            accountAvailable = state.coreAccounts.any { it.id == selected.accountId },
+                            error = error,
+                            busy = busy,
+                            read = { withContext(ioDispatcher) { client.readScheduled(selected.id) } },
+                            onOpenUrl = state.services::openUrl,
+                            onCopy = state.services::copyText,
+                            onComposeTo = { email ->
+                                if (!busy) {
+                                    state.showScheduledMail = false
+                                    state.openComposeTo(email, selected.accountId, returnScreen = Screen.Mail)
+                                }
+                            },
+                            onReschedule = { time -> mutate { client.reschedule(selected.id, time, selected.status == "uncertain") } },
+                            onSend = { mutate { client.sendScheduledNow(selected.id, selected.status == "uncertain") } },
+                            onCancel = {
+                                mutate {
+                                    state.withManagedGoogleAuth(client, selected.accountId) { client.cancelScheduled(selected.id) }
+                                }
+                            },
+                            onDiscard = { mutate { client.dismissScheduled(selected.id) } },
+                            contentPadding = innerPadding,
                         )
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = back) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("buttons.back"))
-                        }
-                    },
-                )
-            },
-        ) { innerPadding ->
-            val modifier = Modifier.fillMaxSize().padding(innerPadding)
-            if (selected != null) {
-                ScheduledMessageScreen(
-                    item = selected,
-                    accountAvailable = state.coreAccounts.any { it.id == selected.accountId },
-                    error = error,
-                    busy = busy,
-                    read = { withContext(ioDispatcher) { client.readScheduled(selected.id) } },
-                    onOpenUrl = state.services::openUrl,
-                    onReschedule = { time -> mutate { client.reschedule(selected.id, time, selected.status == "uncertain") } },
-                    onSend = { mutate { client.sendScheduledNow(selected.id, selected.status == "uncertain") } },
-                    onCancel = {
-                        mutate {
-                            state.withManagedGoogleAuth(client, selected.accountId) { client.cancelScheduled(selected.id) }
-                        }
-                    },
-                    onDiscard = { mutate { client.dismissScheduled(selected.id) } },
-                    modifier = modifier,
-                )
-            } else {
-                ScheduledMessageList(
-                    messages = messages,
-                    loadError = state.scheduledLoadError,
-                    onSelect = {
-                        error = null
-                        selectedId = it.id
-                    },
-                    modifier = modifier,
-                )
+                    }
+                } else {
+                    ScheduledMessageList(
+                        messages = messages,
+                        loadError = state.scheduledLoadError,
+                        accounts = state.coreAccounts,
+                        showSenderImages = state.showSenderImages,
+                        onSelect = {
+                            error = null
+                            selectedId = it.id
+                        },
+                        contentPadding = innerPadding,
+                    )
+                }
             }
         }
     }
@@ -298,52 +429,147 @@ internal fun ScheduledMailDialog(state: MeronMobileState) {
 @Composable
 private fun statusText(item: ScheduledMessage): String = scheduledText(if (item.status == "queued" && item.retryAt > 0) "retrying" else item.status)
 
+/** A recipient list as a row names it: the first person, then how many more. */
+private fun scheduledRecipients(to: String): Pair<String, String> {
+    val people = parseAddressList(to)
+    val first = people.firstOrNull() ?: return to to ""
+    val name = first.first.ifBlank { first.second }
+    return (if (people.size > 1) "$name +${people.size - 1}" else name) to first.second
+}
+
 @Composable
 private fun ScheduledMessageList(
     messages: List<ScheduledMessage>?,
     loadError: String?,
+    accounts: List<AccountSummary>,
+    showSenderImages: Boolean,
     onSelect: (ScheduledMessage) -> Unit,
-    modifier: Modifier,
+    contentPadding: PaddingValues,
 ) {
+    val modifier = Modifier.fillMaxSize().padding(contentPadding)
     when {
         loadError != null && messages == null -> {
-            Text(loadError, color = MaterialTheme.colorScheme.error, modifier = modifier.padding(16.dp))
+            ScheduledEmptyState(loadError, Icons.Filled.ErrorOutline, MaterialTheme.colorScheme.error, modifier)
         }
 
         messages == null -> {
-            Text(tr("common.loading"), modifier = modifier.padding(16.dp))
+            ScheduledEmptyState(tr("common.loading"), Icons.Filled.Schedule, MaterialTheme.colorScheme.onSurfaceVariant, modifier)
         }
 
         messages.isEmpty() -> {
-            Text(scheduledText("empty"), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier.padding(16.dp))
+            ScheduledEmptyState(scheduledText("empty"), Icons.Filled.Schedule, MaterialTheme.colorScheme.onSurfaceVariant, modifier)
         }
 
         else -> {
-            LazyColumn(modifier) {
-                items(messages, key = { it.id }) { item ->
-                    val attention = scheduledNeedsAttention(item)
-                    ListItem(
-                        modifier = Modifier.clickable { onSelect(item) },
-                        headlineContent = { Text(item.to, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        supportingContent = {
-                            Text(item.subject.ifBlank { scheduledText("noSubject") }, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        },
-                        trailingContent = {
-                            Text(
-                                if (item.status == "queued" && item.retryAt == 0L) {
-                                    formatDate(item.sendAt * 1000, DateStyle.FullTimestamp)
-                                } else {
-                                    statusText(item)
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (attention) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                modifier = Modifier.widthIn(max = 140.dp),
-                            )
-                        },
+            // Cards on the canvas, a hair apart, like the inbox's.
+            LazyColumn(
+                Modifier.fillMaxSize().padding(
+                    start = contentPadding.calculateStartPadding(LocalLayoutDirection.current),
+                    top = contentPadding.calculateTopPadding(),
+                    end = contentPadding.calculateEndPadding(LocalLayoutDirection.current),
+                ),
+                contentPadding =
+                    PaddingValues(start = ViewCardMargin, end = ViewCardMargin, top = 4.dp, bottom = 16.dp + navigationBarInset()),
+                verticalArrangement = Arrangement.spacedBy(GroupedRowGap),
+            ) {
+                itemsIndexed(messages, key = { _, item -> item.id }) { index, item ->
+                    Box(Modifier.clip(groupedRowShape(index, messages.size))) {
+                        ScheduledRow(
+                            item = item,
+                            // The badge tells accounts apart, so one alone needs none.
+                            account = accounts.takeIf { it.size > 1 }?.firstOrNull { it.id == item.accountId },
+                            showSenderImages = showSenderImages,
+                            onClick = { onSelect(item) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScheduledEmptyState(
+    text: String,
+    icon: ImageVector,
+    tint: Color,
+    modifier: Modifier,
+) {
+    Column(
+        modifier.padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+    ) {
+        Icon(icon, contentDescription = null, tint = tint.copy(alpha = 0.6f), modifier = Modifier.size(48.dp))
+        Text(text, color = tint, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+    }
+}
+
+/** Laid out like an inbox row, addressed to the recipient, with when it goes out where the date would be. */
+@Composable
+private fun ScheduledRow(
+    item: ScheduledMessage,
+    account: AccountSummary?,
+    showSenderImages: Boolean,
+    onClick: () -> Unit,
+) {
+    val attention = scheduledNeedsAttention(item)
+    val (recipient, address) = remember(item.to) { scheduledRecipients(item.to) }
+    val accent = if (attention) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        val showAvatar = LocalShowThreadAvatars.current
+        if (showAvatar) {
+            ThreadAvatarWithAccountBadge(
+                senderLabel = recipient,
+                showSenderImages = showSenderImages,
+                account = account,
+                senderAddr = address,
+            )
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Without the avatar to badge, the account is marked inline before the recipient.
+                if (!showAvatar && account != null) InlineAccountBadge(account)
+                Text(
+                    recipient,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Icon(
+                        if (attention) Icons.Filled.ErrorOutline else Icons.Filled.Schedule,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(12.dp),
+                    )
+                    Text(
+                        if (item.status == "queued" && item.retryAt == 0L) scheduledSendTime(item.sendAt, compact = true) else statusText(item),
+                        fontSize = 11.sp,
+                        color = accent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 160.dp),
                     )
                 }
             }
+            Text(
+                item.subject.ifBlank { scheduledText("noSubject") },
+                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -357,11 +583,13 @@ private fun ScheduledMessageScreen(
     busy: Boolean,
     read: suspend () -> ScheduledContent,
     onOpenUrl: (String) -> Unit,
+    onCopy: (String, String) -> Unit,
+    onComposeTo: (String) -> Unit,
     onReschedule: (Long) -> Unit,
     onSend: () -> Unit,
     onCancel: () -> Unit,
     onDiscard: () -> Unit,
-    modifier: Modifier,
+    contentPadding: PaddingValues,
 ) {
     var content by remember(item.id) { mutableStateOf<ScheduledContent?>(null) }
     var readError by remember(item.id) { mutableStateOf<String?>(null) }
@@ -377,91 +605,31 @@ private fun ScheduledMessageScreen(
             readError = failure.message
         }
     }
-    val attention = scheduledNeedsAttention(item)
-    val editable = accountAvailable && item.status in listOf("queued", "failed", "uncertain")
-    val recovery = item.status == "cancelled" || item.status == "orphaned"
-    // Already out: only the notice about it is left to clear.
-    val sent = item.status == "partial" || item.status == "unsaved"
-    Column(modifier.verticalScroll(rememberScrollState())) {
-        Surface(
-            color = if (attention) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    "${statusText(item)} · ${formatDate(item.sendAt * 1000, DateStyle.FullTimestamp)}",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = if (attention) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer,
-                )
-                if (item.status == "unsaved") Text(scheduledText("unsavedHint"), style = MaterialTheme.typography.bodySmall)
-                if (item.detail.isNotBlank()) Text(item.detail, style = MaterialTheme.typography.bodySmall)
-                if (!accountAvailable && item.status != "orphaned") Text(scheduledText("orphaned"), style = MaterialTheme.typography.bodySmall)
-                (error ?: readError)?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (editable) {
-                        OutlinedButton(enabled = !busy, onClick = { rescheduling = true }) { Text(scheduledText("reschedule")) }
-                        OutlinedButton(enabled = !busy, onClick = {
-                            if (item.status == "uncertain") confirmation = "confirmDuplicate" else onSend()
-                        }) { Text(scheduledText("sendNow")) }
-                    }
-                    if (editable || (recovery && accountAvailable)) {
-                        OutlinedButton(enabled = !busy, onClick = onCancel) {
-                            Text(scheduledText(if (recovery) "restoreDraft" else "cancelToDraft"))
-                        }
-                    }
-                    if (sent) {
-                        OutlinedButton(enabled = !busy, onClick = onDiscard) { Text(scheduledText("dismiss")) }
-                    } else if (recovery || item.status == "uncertain") {
-                        OutlinedButton(enabled = !busy, onClick = { confirmation = "discard" }) { Text(tr("buttons.discard")) }
-                    }
-                }
-            }
-        }
+    val layoutDirection = LocalLayoutDirection.current
+    Column(
+        Modifier
+            .fillMaxSize()
+            .padding(
+                start = contentPadding.calculateStartPadding(layoutDirection),
+                top = contentPadding.calculateTopPadding(),
+                end = contentPadding.calculateEndPadding(layoutDirection),
+            ).verticalScroll(rememberScrollState())
+            .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = contentPadding.calculateBottomPadding() + 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        ScheduledStatusCard(
+            item = item,
+            accountAvailable = accountAvailable,
+            error = error ?: readError,
+            busy = busy,
+            onReschedule = { rescheduling = true },
+            onSend = { if (item.status == "uncertain") confirmation = "confirmDuplicate" else onSend() },
+            onCancel = onCancel,
+            onDiscard = onDiscard,
+            onConfirmDiscard = { confirmation = "discard" },
+        )
         content?.let { message ->
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                SelectionContainer {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(message.subject.ifBlank { scheduledText("noSubject") }, style = MaterialTheme.typography.titleLarge)
-                        listOf(
-                            scheduledText("from") to message.from,
-                            scheduledText("to") to message.to,
-                            "Cc" to message.cc,
-                            "Bcc" to message.bcc,
-                        ).filter { it.second.isNotBlank() }.forEach { (label, value) ->
-                            Text(
-                                "$label  $value",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-                if (message.attachments.isNotEmpty()) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        message.attachments.forEach { file ->
-                            AssistChip(
-                                onClick = {},
-                                label = { Text("${file.filename} · ${formatScheduledSize(file.size)}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                leadingIcon = { Icon(Icons.Filled.AttachFile, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                            )
-                        }
-                    }
-                }
-            }
-            if (message.html.isNotBlank()) {
-                HtmlMessageBody(
-                    html = message.html,
-                    quoteKey = "scheduled:${item.id}",
-                    allowRemote = false,
-                    isRss = false,
-                    onOpenUrl = onOpenUrl,
-                    fitWideContent = true,
-                )
-            } else {
-                SelectionContainer {
-                    Text(message.body, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                }
-            }
+            ScheduledMessageContent(message, item.id, onOpenUrl, onCopy, onComposeTo)
         }
     }
     if (rescheduling) {
@@ -508,6 +676,204 @@ private fun ScheduledMessageScreen(
             },
             dismissButton = { TextButton(onClick = dismiss) { Text(tr("buttons.cancel")) } },
         )
+    }
+}
+
+/**
+ * When the message goes out, or what stopped it, and what can be done: the
+ * likely next step as the one filled button, a second as plain text, and the
+ * ways to take it out of the queue in the menu, away from a stray tap. Quiet
+ * while the message simply waits; red only once it waits on the user.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ScheduledStatusCard(
+    item: ScheduledMessage,
+    accountAvailable: Boolean,
+    error: String?,
+    busy: Boolean,
+    onReschedule: () -> Unit,
+    onSend: () -> Unit,
+    onCancel: () -> Unit,
+    onDiscard: () -> Unit,
+    onConfirmDiscard: () -> Unit,
+) {
+    val attention = scheduledNeedsAttention(item)
+    val editable = accountAvailable && item.status in listOf("queued", "failed", "uncertain")
+    val recovery = item.status == "cancelled" || item.status == "orphaned"
+    // Already out: only the notice about it is left to clear.
+    val sent = item.status == "partial" || item.status == "unsaved"
+    val restorable = recovery && accountAvailable
+    val discardable = !sent && (recovery || item.status == "uncertain")
+    var menuOpen by remember { mutableStateOf(false) }
+
+    val colors = MaterialTheme.colorScheme
+    val container = if (attention) colors.errorContainer else colors.surface
+    val onContainer = if (attention) colors.onErrorContainer else colors.onSurface
+    val accent = if (attention) colors.error else colors.primary
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .shadow(if (attention) 0.dp else 3.dp, shape, clip = false)
+            .clip(shape)
+            .background(container)
+            .padding(start = 14.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(
+                Modifier.size(40.dp).clip(CircleShape).background(accent.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    when {
+                        sent -> Icons.Filled.CheckCircle
+                        attention -> Icons.Filled.ErrorOutline
+                        else -> Icons.Filled.Schedule
+                    },
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Column(Modifier.weight(1f)) {
+                Text(statusText(item), style = MaterialTheme.typography.labelMedium, color = onContainer.copy(alpha = 0.7f))
+                Text(
+                    scheduledSendTime(item.sendAt),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = onContainer,
+                )
+            }
+            if (editable || discardable) {
+                Box {
+                    IconButton(enabled = !busy, onClick = { menuOpen = true }) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = tr("chat.moreMessageActions"), tint = onContainer)
+                    }
+                    MeronDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        if (editable) {
+                            DropdownMenuItem(
+                                text = { Text(scheduledText("cancelToDraft")) },
+                                leadingIcon = { Icon(Icons.Filled.Drafts, contentDescription = null) },
+                                onClick = {
+                                    menuOpen = false
+                                    onCancel()
+                                },
+                            )
+                        }
+                        if (discardable) {
+                            DropdownMenuItem(
+                                text = { Text(tr("buttons.discard"), color = colors.error) },
+                                leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null, tint = colors.error) },
+                                onClick = {
+                                    menuOpen = false
+                                    onConfirmDiscard()
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        val notes =
+            listOfNotNull(
+                scheduledText("unsavedHint").takeIf { item.status == "unsaved" },
+                item.detail.takeIf { it.isNotBlank() },
+                scheduledText("orphaned").takeIf { !accountAvailable && item.status != "orphaned" },
+            )
+        if (notes.isNotEmpty() || error != null) {
+            Column(Modifier.padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                notes.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = onContainer.copy(alpha = 0.85f)) }
+                error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.error) }
+            }
+        }
+        val primary: Pair<String, () -> Unit>? =
+            when {
+                editable -> scheduledText("reschedule") to onReschedule
+                restorable -> scheduledText("restoreDraft") to onCancel
+                sent -> scheduledText("dismiss") to onDiscard
+                else -> null
+            }
+        val secondary: Pair<String, () -> Unit>? = if (editable) scheduledText("sendNow") to onSend else null
+        if (primary != null) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(end = 10.dp)) {
+                Button(enabled = !busy, onClick = primary.second) { Text(primary.first) }
+                secondary?.let { (label, action) ->
+                    TextButton(enabled = !busy, onClick = action) {
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(label)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The message as it will go out, set like the reader's: subject, then one card with the addresses over the body. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ScheduledMessageContent(
+    message: ScheduledContent,
+    id: String,
+    onOpenUrl: (String) -> Unit,
+    onCopy: (String, String) -> Unit,
+    onComposeTo: (String) -> Unit,
+) {
+    val html = message.html.isNotBlank()
+    // The web view paints mail on white; a light card goes white to hold it cleanly.
+    val surface = MaterialTheme.colorScheme.surface
+    val cardColor = if (html && !LocalDarkMailBodies.current && surface.luminance() > 0.5f) Color.White else surface
+    val cardShape = RoundedCornerShape(16.dp)
+    val textColor = MaterialTheme.colorScheme.onSurfaceVariant
+    Text(
+        message.subject.ifBlank { scheduledText("noSubject") },
+        modifier = Modifier.padding(horizontal = 4.dp),
+        fontWeight = FontWeight.SemiBold,
+        style = MaterialTheme.typography.headlineSmall,
+    )
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .shadow(3.dp, cardShape, clip = false)
+            .clip(cardShape)
+            .background(cardColor)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            MessageAddressRow(tr("composer.fields.from"), message.from, onCopy, onComposeTo, textColor, 40.dp)
+            MessageAddressRow(tr("composer.fields.to"), message.to, onCopy, onComposeTo, textColor, 40.dp)
+            MessageAddressRow(tr("composer.fields.cc"), message.cc, onCopy, onComposeTo, textColor, 40.dp)
+            MessageAddressRow(tr("composer.fields.bcc"), message.bcc, onCopy, onComposeTo, textColor, 40.dp)
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        if (message.attachments.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                message.attachments.forEach { file ->
+                    AssistChip(
+                        onClick = {},
+                        label = { Text("${file.filename} · ${formatScheduledSize(file.size)}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        leadingIcon = { Icon(Icons.Filled.AttachFile, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    )
+                }
+            }
+        }
+        if (html) {
+            HtmlMessageBody(
+                html = message.html,
+                quoteKey = "scheduled:$id",
+                allowRemote = false,
+                isRss = false,
+                onOpenUrl = onOpenUrl,
+                fitWideContent = true,
+            )
+        } else {
+            SelectionContainer {
+                Text(message.body, style = messageBodyTextStyle(MaterialTheme.typography.bodyLarge))
+            }
+        }
     }
 }
 

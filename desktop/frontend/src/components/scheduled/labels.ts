@@ -43,8 +43,8 @@ const labels = {
   select: 'Select a message to see it',
   back: 'Back',
   sendsAt: 'Sends {time}',
-  from: 'From',
-  to: 'To',
+  tomorrow: 'Tomorrow',
+  moreActions: 'More actions',
   attachments: 'Attachments',
 }
 

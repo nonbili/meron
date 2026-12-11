@@ -6,6 +6,7 @@ import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -454,7 +455,16 @@ private fun MeronMobileScreenContent(
                 derivedStateOf { threadVisibility.isIdle && threadVisibility.currentState && pull.distancePx == 0f }
             }
 
-            Box(Modifier.fillMaxSize()) {
+            // Under Scheduled, which is drawn over the app rather than in a
+            // window of its own, neither focus nor a screen reader reaches in.
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .focusProperties { onEnter = { if (showScheduledMail) cancelFocusChange() } }
+                    // A group of its own, so the guard above has an entry to stop.
+                    .focusGroup()
+                    .then(if (showScheduledMail) Modifier.clearAndSetSemantics {} else Modifier),
+            ) {
                 NavHost(
                     navController = navController,
                     startDestination = startRoute,
