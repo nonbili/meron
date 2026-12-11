@@ -77,7 +77,7 @@ than the core, so other frontends can't use it as it is
 | Schedule mail to send (Android, desktop and web) | ✓ | – | ✓ |
 | Drafts | ✓ | – | ✓ |
 | Suggest recipients | ✓ | ✓ | ✓ |
-| Attach files ⚙ | ✓ | – | – |
+| Attach files ⚙ | ✓ | ✓ | – |
 | Paste images ⚙ | ✓ | – | – |
 | Open mailto links ⚙ | ✓ | – | – |
 
@@ -201,4 +201,4 @@ belongs to a feature there, or under `infrastructure`.
 
 | | Desktop & Web | GNOME | Mobile |
 |---|:---:|:---:|:---:|
-| Features supported | 120 of 123 | 25 of 123 | 93 of 123 |
+| Features supported | 120 of 123 | 26 of 123 | 93 of 123 |

@@ -10,6 +10,7 @@
 
 mod accounts;
 mod arrival;
+mod attachments;
 mod board;
 mod compose;
 mod core;
@@ -1694,7 +1695,9 @@ impl Window {
         // A new message, from the Compose button or Ctrl+N anywhere.
         let w = self.clone();
         let compose = gio::SimpleAction::new("compose", None);
-        compose.connect_activate(move |_, _| w.compose(compose::Draft::default()));
+        compose.connect_activate(move |_, _| {
+            w.compose(compose::Draft::default());
+        });
         self.window.add_action(&compose);
         if let Some(app) = self.window.application() {
             app.set_accels_for_action("win.compose", &["<Control>n"]);

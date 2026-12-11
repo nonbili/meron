@@ -6,7 +6,7 @@ description = "Native GNOME frontend for Meron (GTK 4 + libadwaita)"
 publish = false
 
 [dependencies]
-adw = { package = "libadwaita", version = "0.9", features = ["v1_6"] }
+adw = { package = "libadwaita", version = "0.9", features = ["v1_7"] }
 gtk = { package = "gtk4", version = "0.11", features = ["v4_14"] }
 webkit = { package = "webkit6", version = "0.6" }
 async-channel = "2.5"
