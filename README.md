@@ -69,8 +69,8 @@ updater works as well and always fetches the full image.
 
 - Unified Inbox, kanban and chat views
 - Tags that sync as IMAP keywords, with tag columns
-- [Rules](docs/rules.md) that tag, mark read, star, archive, move or trash matching mail after arrival, reading, or a chosen message age
-- IMAP/SMTP email and RSS/Atom feeds ([Exchange via DavMail](docs/exchange-davmail.md))
+- [Rules](https://meron.im/docs/mail-rules) that tag, mark read, star, archive, move or trash matching mail after arrival, reading, or a chosen message age
+- IMAP/SMTP email and RSS/Atom feeds ([Exchange via DavMail](https://meron.im/docs/exchange-davmail))
 - Threaded conversations with rich-text composing and media galleries
 - Easy setup with OAuth or automatic mailbox discovery
 - End-to-end OpenPGP encryption with automatic WKD and keyserver lookup
