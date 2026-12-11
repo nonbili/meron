@@ -19,6 +19,7 @@ mod reader;
 mod search;
 mod sign_in;
 mod style;
+mod window_state;
 
 use adw::prelude::*;
 use arrival::Alert;
@@ -29,6 +30,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 use webkit::prelude::*;
+use window_state::WindowState;
 
 /// Development builds get an ID and a profile of their own, as in the desktop
 /// app, so they run next to the installed app without touching real mail.
@@ -454,15 +456,19 @@ impl Window {
         let notices = adw::ToastOverlay::new();
         notices.set_child(Some(&screens));
 
+        let state_path = core.profile.window_state.clone();
+        let state = WindowState::load(&state_path);
         let window = adw::ApplicationWindow::builder()
             .application(app)
             .title("Meron")
-            .default_width(1240)
-            .default_height(800)
-            .width_request(360)
-            .height_request(294)
+            .default_width(state.width)
+            .default_height(state.height)
+            .maximized(state.maximised)
+            .width_request(window_state::MIN_WIDTH)
+            .height_request(window_state::MIN_HEIGHT)
             .content(&notices)
             .build();
+        window_state::track(&window, state, state_path);
         let closing = window.clone();
         cancel.connect_clicked(move |_| closing.close());
         let (asker, shown) = (core.clone(), notices.clone());

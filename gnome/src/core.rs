@@ -131,6 +131,9 @@ pub struct Profile {
     /// wallpapers, files attached to mail being written): kept beside the
     /// database, out of the cache, as the desktop app keeps them.
     user_media: PathBuf,
+    /// The GNOME app's window size (see window_state.rs), apart from the
+    /// desktop app's window.json, which shares the folder.
+    pub window_state: PathBuf,
 }
 
 /// The `/media/<kind>/…` files kept in `user_media`.
@@ -150,6 +153,7 @@ impl Profile {
             .unwrap_or(cache.clone());
         Profile {
             user_media: config.join(name).join("media"),
+            window_state: config.join(name).join("gnome-window.json"),
             db: config.join(name).join("meron.db"),
             media: cache.join(name).join("attachments"),
             secure_media: runtime.join(name).join("secure-media"),
@@ -208,6 +212,7 @@ mod tests {
             media: "/cache/attachments".into(),
             secure_media: "/run/secure-media".into(),
             user_media: "/config/media".into(),
+            window_state: "/config/gnome-window.json".into(),
         };
         assert_eq!(
             profile.media_file("avatars/ann-x-com/a.png"),
