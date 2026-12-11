@@ -71,7 +71,7 @@ type Message struct {
 	Encrypted string `json:"encrypted,omitempty"`
 	// Crypto is a message's OpenPGP state as the core shapes it for display
 	// (meron-core openpgp::mime::view_json).
-	Crypto any `json:"crypto,omitempty"`
+	Crypto *MessageCrypto `json:"crypto,omitempty"`
 }
 
 // ThreadFile is one attachment named on a thread card.

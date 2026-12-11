@@ -17,6 +17,7 @@ fn main() {
     generator.subschema_for::<meron_core::store::AccountList>();
     generator.subschema_for::<meron_core::parse::Attachment>();
     generator.subschema_for::<meron_core::calendar::MessageInvite>();
+    generator.subschema_for::<meron_core::openpgp::mime::MessageCrypto>();
     let schemas = generator.definitions();
     println!(
         "{}",

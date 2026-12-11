@@ -55,9 +55,10 @@ export type Type =
 
 type Field = { name: string; doc?: string; type: Type; required: boolean; default?: unknown; hasDefault: boolean }
 type Variant = { value: string; doc?: string; fields: Field[] }
+type EnumValue = { value: string; doc?: string }
 type Decl =
   | { kind: 'struct'; name: string; doc?: string; fields: Field[] }
-  | { kind: 'enum'; name: string; doc?: string; values: string[] }
+  | { kind: 'enum'; name: string; doc?: string; values: EnumValue[] }
   | { kind: 'union'; name: string; doc?: string; tag: string; variants: Variant[] }
 
 /** The wire name of a field, which every language writes as an identifier. */
@@ -134,6 +135,31 @@ function fieldsOf(where: string, schema: Schema, skip?: string): Field[] {
     })
 }
 
+/** A unit-only enum: its values, each with the doc its variant has. */
+function enumOf(name: string, schema: Schema): Decl {
+  const values = enumValues(name, schema)
+  if (!values) throw new Unsupported(name, schema)
+  return { kind: 'enum', name, doc: schema.description, values }
+}
+
+/** The values a string schema allows, or undefined when it is not a string
+ * enum. Schemars writes an enum whose variants have docs as a `oneOf`, one
+ * `const` branch per documented variant and one `enum` for the rest. */
+function enumValues(name: string, schema: Schema): EnumValue[] | undefined {
+  if (schema.type === 'string' && Array.isArray(schema.enum)) {
+    if (!schema.enum.every((v) => typeof v === 'string' && wireValue.test(v))) throw new Unsupported(name, schema)
+    return (schema.enum as string[]).map((value) => ({ value }))
+  }
+  if (typeof schema.const === 'string' && schema.type === 'string') {
+    if (!wireValue.test(schema.const)) throw new Unsupported(name, schema)
+    return [{ value: schema.const, doc: schema.description }]
+  }
+  if (!schema.oneOf?.length) return undefined
+  const branches = schema.oneOf.map((branch) => enumValues(name, branch))
+  if (!branches.every((values) => values !== undefined)) return undefined
+  return branches.flat()
+}
+
 /** The field every branch of a `oneOf` pins to its own constant: the tag of
  * an internally tagged enum. */
 function unionOf(name: string, schema: Schema): Decl {
@@ -156,11 +182,8 @@ export function model(schemas: Record<string, Schema>): Decl[] {
     .sort()
     .map((name): Decl => {
       const schema = schemas[name]
+      if (enumValues(name, schema)) return enumOf(name, schema)
       if (schema.oneOf) return unionOf(name, schema)
-      if (schema.type === 'string' && Array.isArray(schema.enum)) {
-        if (!schema.enum.every((v) => typeof v === 'string' && wireValue.test(v))) throw new Unsupported(name, schema)
-        return { kind: 'enum', name, doc: schema.description, values: schema.enum as string[] }
-      }
       return { kind: 'struct', name, doc: schema.description, fields: fieldsOf(name, schema) }
     })
   const names = new Set(decls.map((decl) => decl.name))
@@ -243,7 +266,12 @@ export function typescript(schemas: Record<string, Schema>): string {
     out.push(...blockDoc(decl.doc, ''))
     switch (decl.kind) {
       case 'enum':
-        out.push(`export type ${decl.name} = ${decl.values.map((v) => `'${v}'`).join(' | ')}`)
+        if (decl.values.some((v) => v.doc)) {
+          out.push(`export type ${decl.name} =`)
+          for (const v of decl.values) out.push(...blockDoc(v.doc, '  '), `  | '${v.value}'`)
+        } else {
+          out.push(`export type ${decl.name} = ${decl.values.map((v) => `'${v.value}'`).join(' | ')}`)
+        }
         break
       case 'struct':
         out.push(`export type ${decl.name} = {`, ...tsFields(decl.fields, '  '), '}')
@@ -306,7 +334,7 @@ function kotlinDefault(where: string, field: Field, decls: Map<string, Decl>): s
     if (value === null && type.nullable) return 'null'
     if (type.kind === 'ref') {
       const target = decls.get(type.name)
-      if (target?.kind !== 'enum' || typeof value !== 'string' || !target.values.includes(value)) {
+      if (target?.kind !== 'enum' || typeof value !== 'string' || !target.values.some((v) => v.value === value)) {
         throw new Error(`${where}: Kotlin has no default for ${JSON.stringify(value)}`)
       }
       return `${type.name}.${constant(value)}`
@@ -374,9 +402,9 @@ export function kotlin(schemas: Record<string, Schema>): string {
     switch (decl.kind) {
       case 'enum':
         out.push(`enum class ${decl.name} {`)
-        decl.values.forEach((value, i) => {
+        decl.values.forEach(({ value, doc }, i) => {
           if (i > 0) out.push('')
-          out.push(`    @SerialName("${value}")`, `    ${constant(value)},`)
+          out.push(...blockDoc(doc, '    '), `    @SerialName("${value}")`, `    ${constant(value)},`)
         })
         out.push('}')
         break
@@ -475,7 +503,10 @@ export function go(schemas: Record<string, Schema>): string {
     switch (decl.kind) {
       case 'enum':
         out.push(`type ${decl.name} string`, '', 'const (')
-        for (const value of decl.values) out.push(`\t${decl.name}${goName(value)} ${decl.name} = "${value}"`)
+        for (const { value, doc } of decl.values) {
+          out.push(...docLines(doc).map((line) => `\t//${line ? ` ${line}` : ''}`))
+          out.push(`\t${decl.name}${goName(value)} ${decl.name} = "${value}"`)
+        }
         out.push(')')
         break
       case 'struct':

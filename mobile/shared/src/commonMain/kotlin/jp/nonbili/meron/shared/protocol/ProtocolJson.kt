@@ -2,8 +2,10 @@ package jp.nonbili.meron.shared.protocol
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * How mobile reads the protocol types generated from meron-core (see
@@ -34,3 +36,6 @@ internal inline fun <reified T> decodeProtocolList(
     }.getOrNull()
         ?.mapNotNull { item -> runCatching { protocolJson.decodeFromJsonElement<T>(item) }.getOrNull() }
         .orEmpty()
+
+/** The word the core sends for the enum value [value], such as `no_key`. */
+internal inline fun <reified T : Enum<T>> wireName(value: T): String = protocolJson.encodeToJsonElement(value).jsonPrimitive.content

@@ -2,6 +2,7 @@
 // fact (meron-core `openpgp::mime::view_json`); this file only maps them to
 // what is drawn: which icon, which colour, which strip.
 
+import type { CryptoProblem, MessageCrypto, Trust } from '../generated/protocol'
 import type { Account } from '../types'
 
 /** Match the core's address normalization, preserving non-ASCII characters. */
@@ -25,45 +26,9 @@ export function missingKeyAddresses(key: Pick<KeyInfo, 'emails'>, addresses: str
   return addresses.filter((address) => !emails.has(keyAddress(address)))
 }
 
-export type Trust = 'verified' | 'known' | 'unconfirmed'
-
-export type CryptoProblem =
-  | 'no_key'
-  | 'integrity'
-  | 'too_large'
-  | 'unreadable'
-  | 'invalid_signature'
-  | 'signer_mismatch'
-  | 'weak_key_binding'
-  | 'partly_encrypted'
-  | 'inline_in_html'
-  | 'key_revoked'
-  | 'key_expired'
-  | 'redirected'
-
-/** A message's OpenPGP status, from `thread_message_json`. */
-export type MessageCrypto = {
-  encrypted: boolean
-  signed: boolean
-  trust: Trust
-  /** Fingerprint of the key whose signature verified. */
-  signer?: string | null
-  /** Issuer named by a signature we couldn't verify. */
-  issuer?: string | null
-  partial: boolean
-  weak_hash: boolean
-  problem?: CryptoProblem | null
-  key_changed: boolean
-  /** A new key for a contact whose earlier key the user verified. */
-  verified_conflict: boolean
-  on_list: boolean
-  /** Signed with one of the user's own keys. */
-  own: boolean
-  /** The signer's key is stored for the sender (so it can be verified). */
-  signer_stored: boolean
-  /** Show "turn on encryption" for this sender. */
-  offer: boolean
-}
+// The status the core gives a message, and the words it uses, are generated
+// from meron-core.
+export type { CryptoProblem, MessageCrypto, Trust } from '../generated/protocol'
 
 /**
  * The status the core gives our own encrypted send once its Sent copy is

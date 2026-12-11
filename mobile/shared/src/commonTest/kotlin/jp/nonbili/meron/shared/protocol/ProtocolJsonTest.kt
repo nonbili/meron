@@ -41,4 +41,10 @@ class ProtocolJsonTest {
         assertNull(decodeProtocol<MessageReply>("""{"accepts_replies":"yes"}"""))
         assertNull(decodeProtocol<MessageReply>("not json"))
     }
+
+    @Test
+    fun enumValuesReadBackAsTheWordsTheCoreSends() {
+        assertEquals("no_key", wireName(CryptoProblem.NO_KEY))
+        assertEquals("unconfirmed", wireName(Trust.UNCONFIRMED))
+    }
 }

@@ -7,6 +7,8 @@ import jp.nonbili.meron.shared.protocol.ChatWallpaper
 import jp.nonbili.meron.shared.protocol.MessageReply
 import jp.nonbili.meron.shared.protocol.decodeProtocol
 import jp.nonbili.meron.shared.protocol.decodeProtocolList
+import jp.nonbili.meron.shared.protocol.wireName
+import jp.nonbili.meron.shared.protocol.MessageCrypto as ProtocolCrypto
 import jp.nonbili.meron.shared.protocol.MessageInvite as ProtocolInvite
 
 // The core reports failures as a {"error":{"message":...}} JSON payload rather
@@ -606,19 +608,24 @@ fun parseThreadReadPage(responseJson: String): ThreadReadPage {
                 bodyHtml = item.findJsonStringProperty("body_html").orEmpty(),
                 draftSign = item.findJsonBooleanProperty("draft_sign"),
                 crypto =
-                    entries.firstOrNull { it.first == "crypto" }?.second?.takeIf { it.startsWith("{") }?.let { crypto ->
-                        MessageCrypto(
-                            encrypted = crypto.findJsonBooleanProperty("encrypted") ?: false,
-                            signed = crypto.findJsonBooleanProperty("signed") ?: false,
-                            trust = crypto.findJsonStringProperty("trust") ?: "unconfirmed",
-                            signer = crypto.findJsonStringProperty("signer").orEmpty(),
-                            problem = crypto.findJsonStringProperty("problem").orEmpty(),
-                            partial = crypto.findJsonBooleanProperty("partial") ?: false,
-                            weakHash = crypto.findJsonBooleanProperty("weak_hash") ?: false,
-                            keyChanged = crypto.findJsonBooleanProperty("key_changed") ?: false,
-                            verifiedConflict = crypto.findJsonBooleanProperty("verified_conflict") ?: false,
-                        )
-                    },
+                    entries
+                        .firstOrNull { it.first == "crypto" }
+                        ?.second
+                        ?.takeIf { it.startsWith("{") }
+                        ?.let { decodeProtocol<ProtocolCrypto>(it) }
+                        ?.let { crypto ->
+                            MessageCrypto(
+                                encrypted = crypto.encrypted,
+                                signed = crypto.signed,
+                                trust = wireName(crypto.trust),
+                                signer = crypto.signer.orEmpty(),
+                                problem = crypto.problem?.let { wireName(it) }.orEmpty(),
+                                partial = crypto.partial,
+                                weakHash = crypto.weakHash,
+                                keyChanged = crypto.keyChanged,
+                                verifiedConflict = crypto.verifiedConflict,
+                            )
+                        },
                 mediaMissing = item.findJsonLongProperty("media_missing")?.toInt()?.coerceAtLeast(0) ?: 0,
                 bodyQuoteStart = bodyQuoteStart,
                 bodyLinks = bodyLinks,

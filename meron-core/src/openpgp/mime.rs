@@ -18,6 +18,11 @@ use super::keys;
 
 /// What went wrong, for the problem strip. `None` on a good message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(schemars::JsonSchema),
+    schemars(rename = "CryptoProblem")
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Problem {
     /// Encrypted to a key Meron doesn't have.
@@ -125,15 +130,42 @@ impl CryptoStatus {
     }
 }
 
-/// The status as the frontend gets it: stored facts plus what depends on
-/// the current keys (trust colour, a verified key being bypassed, the offer).
-pub fn view_json(
+/// A message's OpenPGP status as the frontend gets it: stored facts plus what
+/// depends on the current keys (trust colour, a verified key being bypassed,
+/// the offer).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MessageCrypto {
+    pub encrypted: bool,
+    pub signed: bool,
+    pub trust: super::keyring::Trust,
+    /// Fingerprint of the key whose signature verified.
+    pub signer: Option<String>,
+    /// Issuer named by a signature we couldn't verify.
+    pub issuer: Option<String>,
+    pub partial: bool,
+    pub weak_hash: bool,
+    pub problem: Option<Problem>,
+    pub key_changed: bool,
+    /// A new key for a contact whose earlier key the user verified.
+    pub verified_conflict: bool,
+    pub on_list: bool,
+    /// Signed with one of the user's own keys.
+    pub own: bool,
+    /// The signer's key is stored for this address (Verify… needs it).
+    pub signer_stored: bool,
+    /// Show "turn on encryption" for this sender.
+    pub offer: bool,
+}
+
+/// [`MessageCrypto`] for `status`, given the current keys.
+pub fn view(
     status: &CryptoStatus,
     ring: &Keyring,
     account_id: &str,
     from_addr: &str,
     outgoing: bool,
-) -> serde_json::Value {
+) -> MessageCrypto {
     let trust = status.trust(ring, from_addr);
     let from = from_addr.trim().to_ascii_lowercase();
     // A new key while a verified one exists: the rose key-change variant.
@@ -143,29 +175,38 @@ pub fn view_json(
         && !status.on_list
         && !ring.is_enabled(account_id)
         && !ring.offer_dismissed(account_id, &from);
-    let signer_key = status.signer.as_ref().and_then(|fpr| {
+    let signer_stored = status.signer.as_ref().is_some_and(|fpr| {
         ring.peers_for(&from)
             .into_iter()
-            .find(|p| &p.fingerprint == fpr)
-            .map(|p| p.fingerprint.clone())
+            .any(|p| &p.fingerprint == fpr)
     });
-    serde_json::json!({
-        "encrypted": status.encrypted,
-        "signed": status.signed,
-        "trust": trust,
-        "signer": status.signer,
-        "issuer": status.issuer,
-        "partial": status.partial,
-        "weak_hash": status.weak_hash,
-        "problem": status.problem,
-        "key_changed": status.key_changed,
-        "verified_conflict": verified_conflict,
-        "on_list": status.on_list,
-        "own": status.signer.as_deref().is_some_and(|f| ring.is_own(f)) && ring.is_own_address(&from),
-        // Whether the signer's key is stored for this address (Verify… needs it).
-        "signer_stored": signer_key.is_some(),
-        "offer": offer,
-    })
+    MessageCrypto {
+        encrypted: status.encrypted,
+        signed: status.signed,
+        trust,
+        signer: status.signer.clone(),
+        issuer: status.issuer.clone(),
+        partial: status.partial,
+        weak_hash: status.weak_hash,
+        problem: status.problem,
+        key_changed: status.key_changed,
+        verified_conflict,
+        on_list: status.on_list,
+        own: status.signer.as_deref().is_some_and(|f| ring.is_own(f)) && ring.is_own_address(&from),
+        signer_stored,
+        offer,
+    }
+}
+
+/// [`view`] as JSON.
+pub fn view_json(
+    status: &CryptoStatus,
+    ring: &Keyring,
+    account_id: &str,
+    from_addr: &str,
+    outgoing: bool,
+) -> serde_json::Value {
+    serde_json::to_value(view(status, ring, account_id, from_addr, outgoing)).unwrap_or_default()
 }
 
 /// Which MIME tree to render after opening.

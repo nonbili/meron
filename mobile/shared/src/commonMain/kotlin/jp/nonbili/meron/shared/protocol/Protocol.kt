@@ -281,6 +281,95 @@ sealed class ChatWallpaper {
     ) : ChatWallpaper()
 }
 
+/** What went wrong, for the problem strip. `None` on a good message. */
+@Serializable
+enum class CryptoProblem {
+    @SerialName("too_large")
+    TOO_LARGE,
+
+    @SerialName("unreadable")
+    UNREADABLE,
+
+    /** Encrypted to a key Meron doesn't have. */
+    @SerialName("no_key")
+    NO_KEY,
+
+    /** Modified after it was sent, or corrupt: nothing is shown. */
+    @SerialName("integrity")
+    INTEGRITY,
+
+    /** A signature by a key we have didn't verify. */
+    @SerialName("invalid_signature")
+    INVALID_SIGNATURE,
+
+    /** Validly signed, but by a key that isn't the From address's. */
+    @SerialName("signer_mismatch")
+    SIGNER_MISMATCH,
+
+    /** The sender identity is bound to the key using a rejected weak hash. */
+    @SerialName("weak_key_binding")
+    WEAK_KEY_BINDING,
+
+    /** An encrypted part sits among unencrypted ones; it was not opened. */
+    @SerialName("partly_encrypted")
+    PARTLY_ENCRYPTED,
+
+    /** Inline encryption inside an HTML body, which Meron doesn't open. */
+    @SerialName("inline_in_html")
+    INLINE_IN_HTML,
+
+    /** Signed by a key that was revoked when the signature was made. */
+    @SerialName("key_revoked")
+    KEY_REVOKED,
+
+    /** Signed by a key that had expired when the signature was made. */
+    @SerialName("key_expired")
+    KEY_EXPIRED,
+
+    /**
+     * The encrypted message appears redirected: the signer named intended
+     * recipients that don't include us, or its protected inner `From`
+     * differs from the envelope `From`. Either way it reads as a copy of
+     * a message meant for, or from, someone else.
+     */
+    @SerialName("redirected")
+    REDIRECTED,
+}
+
+/**
+ * A message's OpenPGP status as the frontend gets it: stored facts plus what
+ * depends on the current keys (trust colour, a verified key being bypassed,
+ * the offer).
+ */
+@Serializable
+data class MessageCrypto(
+    val encrypted: Boolean = false,
+    val signed: Boolean = false,
+    val trust: Trust,
+    /** Fingerprint of the key whose signature verified. */
+    val signer: String? = null,
+    /** Issuer named by a signature we couldn't verify. */
+    val issuer: String? = null,
+    val partial: Boolean = false,
+    @SerialName("weak_hash")
+    val weakHash: Boolean = false,
+    val problem: CryptoProblem? = null,
+    @SerialName("key_changed")
+    val keyChanged: Boolean = false,
+    /** A new key for a contact whose earlier key the user verified. */
+    @SerialName("verified_conflict")
+    val verifiedConflict: Boolean = false,
+    @SerialName("on_list")
+    val onList: Boolean = false,
+    /** Signed with one of the user's own keys. */
+    val own: Boolean = false,
+    /** The signer's key is stored for this address (Verify… needs it). */
+    @SerialName("signer_stored")
+    val signerStored: Boolean = false,
+    /** Show "turn on encryption" for this sender. */
+    val offer: Boolean = false,
+)
+
 /**
  * The `invite` object on a thread message: the event as the card shows it,
  * with what this device knows of the user's answer. The raw calendar text
@@ -381,4 +470,20 @@ enum class SignatureMode {
 
     @SerialName("custom")
     CUSTOM,
+}
+
+/** How far a signer's key is trusted, for the message indicator colour. */
+@Serializable
+enum class Trust {
+    /** Verified by the user, or one of the user's own keys. */
+    @SerialName("verified")
+    VERIFIED,
+
+    /** Known through Autocrypt, an attachment or an import (trust on first use). */
+    @SerialName("known")
+    KNOWN,
+
+    /** Not signed, signed by a key we don't have, or the signature failed. */
+    @SerialName("unconfirmed")
+    UNCONFIRMED,
 }

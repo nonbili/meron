@@ -227,6 +227,64 @@ export type ChatWallpaper =
       url: string
     }
 
+/** What went wrong, for the problem strip. `None` on a good message. */
+export type CryptoProblem =
+  | 'too_large'
+  | 'unreadable'
+  /** Encrypted to a key Meron doesn't have. */
+  | 'no_key'
+  /** Modified after it was sent, or corrupt: nothing is shown. */
+  | 'integrity'
+  /** A signature by a key we have didn't verify. */
+  | 'invalid_signature'
+  /** Validly signed, but by a key that isn't the From address's. */
+  | 'signer_mismatch'
+  /** The sender identity is bound to the key using a rejected weak hash. */
+  | 'weak_key_binding'
+  /** An encrypted part sits among unencrypted ones; it was not opened. */
+  | 'partly_encrypted'
+  /** Inline encryption inside an HTML body, which Meron doesn't open. */
+  | 'inline_in_html'
+  /** Signed by a key that was revoked when the signature was made. */
+  | 'key_revoked'
+  /** Signed by a key that had expired when the signature was made. */
+  | 'key_expired'
+  /**
+   * The encrypted message appears redirected: the signer named intended
+   * recipients that don't include us, or its protected inner `From`
+   * differs from the envelope `From`. Either way it reads as a copy of
+   * a message meant for, or from, someone else.
+   */
+  | 'redirected'
+
+/**
+ * A message's OpenPGP status as the frontend gets it: stored facts plus what
+ * depends on the current keys (trust colour, a verified key being bypassed,
+ * the offer).
+ */
+export type MessageCrypto = {
+  encrypted: boolean
+  signed: boolean
+  trust: Trust
+  /** Fingerprint of the key whose signature verified. */
+  signer: string | null
+  /** Issuer named by a signature we couldn't verify. */
+  issuer: string | null
+  partial: boolean
+  weak_hash: boolean
+  problem: CryptoProblem | null
+  key_changed: boolean
+  /** A new key for a contact whose earlier key the user verified. */
+  verified_conflict: boolean
+  on_list: boolean
+  /** Signed with one of the user's own keys. */
+  own: boolean
+  /** The signer's key is stored for this address (Verify… needs it). */
+  signer_stored: boolean
+  /** Show "turn on encryption" for this sender. */
+  offer: boolean
+}
+
 /**
  * The `invite` object on a thread message: the event as the card shows it,
  * with what this device knows of the user's answer. The raw calendar text
@@ -306,3 +364,12 @@ export type Person = {
 }
 
 export type SignatureMode = 'global' | 'none' | 'custom'
+
+/** How far a signer's key is trusted, for the message indicator colour. */
+export type Trust =
+  /** Verified by the user, or one of the user's own keys. */
+  | 'verified'
+  /** Known through Autocrypt, an attachment or an import (trust on first use). */
+  | 'known'
+  /** Not signed, signed by a key we don't have, or the signature failed. */
+  | 'unconfirmed'

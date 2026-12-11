@@ -238,7 +238,7 @@ func messageJSON(accountID, threadID, folder string, raw any) any {
 		Attachments:    attachments,
 		Reply:          decodeProtocol[MessageReply](object["reply"]),
 		Invite:         decodeProtocol[MessageInvite](object["invite"]),
-		Crypto:         object["crypto"],
+		Crypto:         decodeProtocol[MessageCrypto](object["crypto"]),
 	}}}
 }
 

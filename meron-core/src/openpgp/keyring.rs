@@ -77,6 +77,7 @@ pub struct PeerKey {
 
 /// How far a signer's key is trusted, for the message indicator colour.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum Trust {
     /// Verified by the user, or one of the user's own keys.

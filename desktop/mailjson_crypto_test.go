@@ -20,8 +20,7 @@ func TestBridgeKeepsEncryptionState(t *testing.T) {
 	crypto := map[string]any{"encrypted": true, "trust": "known"}
 	read := map[string]any{"message": map[string]any{"subject": "s"}, "crypto": crypto}
 	shaped := messageJSON("a", "a#INBOX#u", "INBOX", read).(map[string]any)["messages"].([]Message)
-	got, _ := shaped[0].Crypto.(map[string]any)
-	if got["encrypted"] != true {
+	if got := shaped[0].Crypto; got == nil || !got.Encrypted || got.Trust != TrustKnown {
 		t.Fatalf("crypto lost on the single-message read: %v", shaped[0].Crypto)
 	}
 }

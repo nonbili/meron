@@ -189,6 +189,63 @@ const (
 	ChatWallpaperCustom = "custom"
 )
 
+// What went wrong, for the problem strip. `None` on a good message.
+type CryptoProblem string
+
+const (
+	CryptoProblemTooLarge   CryptoProblem = "too_large"
+	CryptoProblemUnreadable CryptoProblem = "unreadable"
+	// Encrypted to a key Meron doesn't have.
+	CryptoProblemNoKey CryptoProblem = "no_key"
+	// Modified after it was sent, or corrupt: nothing is shown.
+	CryptoProblemIntegrity CryptoProblem = "integrity"
+	// A signature by a key we have didn't verify.
+	CryptoProblemInvalidSignature CryptoProblem = "invalid_signature"
+	// Validly signed, but by a key that isn't the From address's.
+	CryptoProblemSignerMismatch CryptoProblem = "signer_mismatch"
+	// The sender identity is bound to the key using a rejected weak hash.
+	CryptoProblemWeakKeyBinding CryptoProblem = "weak_key_binding"
+	// An encrypted part sits among unencrypted ones; it was not opened.
+	CryptoProblemPartlyEncrypted CryptoProblem = "partly_encrypted"
+	// Inline encryption inside an HTML body, which Meron doesn't open.
+	CryptoProblemInlineInHTML CryptoProblem = "inline_in_html"
+	// Signed by a key that was revoked when the signature was made.
+	CryptoProblemKeyRevoked CryptoProblem = "key_revoked"
+	// Signed by a key that had expired when the signature was made.
+	CryptoProblemKeyExpired CryptoProblem = "key_expired"
+	// The encrypted message appears redirected: the signer named intended
+	// recipients that don't include us, or its protected inner `From`
+	// differs from the envelope `From`. Either way it reads as a copy of
+	// a message meant for, or from, someone else.
+	CryptoProblemRedirected CryptoProblem = "redirected"
+)
+
+// A message's OpenPGP status as the frontend gets it: stored facts plus what
+// depends on the current keys (trust colour, a verified key being bypassed,
+// the offer).
+type MessageCrypto struct {
+	Encrypted bool  `json:"encrypted"`
+	Signed    bool  `json:"signed"`
+	Trust     Trust `json:"trust"`
+	// Fingerprint of the key whose signature verified.
+	Signer *string `json:"signer"`
+	// Issuer named by a signature we couldn't verify.
+	Issuer     *string        `json:"issuer"`
+	Partial    bool           `json:"partial"`
+	WeakHash   bool           `json:"weak_hash"`
+	Problem    *CryptoProblem `json:"problem"`
+	KeyChanged bool           `json:"key_changed"`
+	// A new key for a contact whose earlier key the user verified.
+	VerifiedConflict bool `json:"verified_conflict"`
+	OnList           bool `json:"on_list"`
+	// Signed with one of the user's own keys.
+	Own bool `json:"own"`
+	// The signer's key is stored for this address (Verify… needs it).
+	SignerStored bool `json:"signer_stored"`
+	// Show "turn on encryption" for this sender.
+	Offer bool `json:"offer"`
+}
+
 // The `invite` object on a thread message: the event as the card shows it,
 // with what this device knows of the user's answer. The raw calendar text
 // stays in the core: clients only render.
@@ -257,4 +314,16 @@ const (
 	SignatureModeGlobal SignatureMode = "global"
 	SignatureModeNone   SignatureMode = "none"
 	SignatureModeCustom SignatureMode = "custom"
+)
+
+// How far a signer's key is trusted, for the message indicator colour.
+type Trust string
+
+const (
+	// Verified by the user, or one of the user's own keys.
+	TrustVerified Trust = "verified"
+	// Known through Autocrypt, an attachment or an import (trust on first use).
+	TrustKnown Trust = "known"
+	// Not signed, signed by a key we don't have, or the signature failed.
+	TrustUnconfirmed Trust = "unconfirmed"
 )
