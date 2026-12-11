@@ -37,6 +37,9 @@ export function Composer({ tabId }: { tabId: string }) {
     signatureState,
     accountSignature,
     switchSignature,
+    signatureOptions,
+    selectedSignatureKey,
+    selectSignature,
     expandQuote,
     removeQuote,
     removeAttachment,
@@ -267,8 +270,21 @@ export function Composer({ tabId }: { tabId: string }) {
           // No switch for an account without a signature this body can carry
           // (an image-only one has no plaintext form), unless the body still
           // holds one this app tracks (a From change takes that out anyway).
-          signatureState && ((draft.rich ? accountSignature.html : accountSignature.text) || signatureState === 'on')
-            ? { state: signatureState, text: accountSignature.text, onChange: switchSignature }
+          // An account with several signatures, or one it doesn't start with,
+          // picks from a menu instead.
+          signatureState &&
+          ((draft.rich ? accountSignature.html : accountSignature.text) ||
+            signatureState === 'on' ||
+            signatureOptions.length > 0)
+            ? {
+                state: signatureState,
+                text: (signatureState === 'on' && draft.signature?.text) || accountSignature.text,
+                onChange: switchSignature,
+                choices:
+                  signatureOptions.length > 1 || (signatureOptions.length === 1 && !accountSignature.html)
+                    ? { options: signatureOptions, selected: selectedSignatureKey, onSelect: selectSignature }
+                    : undefined,
+              }
             : undefined
         }
         onPickFiles={() => void pickAttachmentFiles()}

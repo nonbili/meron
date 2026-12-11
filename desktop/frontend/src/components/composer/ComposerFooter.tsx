@@ -6,7 +6,7 @@ import type { RecipientKeys } from '../../lib/crypto'
 import { EncryptToggle } from '../crypto/EncryptToggle'
 import { SignToggle } from '../crypto/SignToggle'
 import type { SignatureSwitch } from '../../lib/signature'
-import { SignatureToggle } from './SignatureToggle'
+import { SignatureToggle, type SignatureChoices } from './SignatureToggle'
 
 type SaveStatus = 'idle' | 'saving' | 'saved' | 'error'
 
@@ -86,6 +86,8 @@ export function ComposerFooter({
     /** The account's signature as plain text, for the tooltip. */
     text: string
     onChange: (on: boolean) => void
+    /** Which signature to send, for an account with a choice of them. */
+    choices?: SignatureChoices
   }
   onPickFiles: () => void
   onPickInlineImages: () => void
@@ -138,7 +140,13 @@ export function ComposerFooter({
         )}
         {signing && <SignToggle size="md" on={signing.on} encrypted={signing.encrypted} onChange={signing.onChange} />}
         {signature && (
-          <SignatureToggle size="md" state={signature.state} signature={signature.text} onChange={signature.onChange} />
+          <SignatureToggle
+            size="md"
+            state={signature.state}
+            signature={signature.text}
+            onChange={signature.onChange}
+            choices={signature.choices}
+          />
         )}
         <button
           onClick={onToggleRich}

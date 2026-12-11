@@ -54,30 +54,102 @@ func mcpSanitizeSetting(key string, value any) any {
 		if html, ok := signature["html"].(string); ok {
 			out["html"] = mcpSignaturePolicy.Sanitize(html)
 		}
+		if list, ok := signature["signatures"].([]any); ok {
+			named := make([]any, 0, len(list))
+			for _, item := range list {
+				entry, _ := item.(map[string]any)
+				clean := map[string]any{"id": entry["id"], "name": entry["name"]}
+				if html, ok := entry["html"].(string); ok {
+					clean["html"] = mcpSignaturePolicy.Sanitize(html)
+				}
+				named = append(named, clean)
+			}
+			out["signatures"] = named
+		}
+		if defaultID, ok := signature["defaultId"].(string); ok {
+			out["defaultId"] = defaultID
+		}
 		return out
 	}
 	return value
+}
+
+// mcpSignatureHTMLs is every signature HTML a signature setting carries: the
+// app-wide string, or an account's html and each of its named signatures.
+func mcpSignatureHTMLs(value any) []string {
+	if html, ok := value.(string); ok {
+		return []string{html}
+	}
+	object, ok := value.(map[string]any)
+	if !ok {
+		return nil
+	}
+	var out []string
+	if html, ok := object["html"].(string); ok {
+		out = append(out, html)
+	}
+	list, _ := object["signatures"].([]any)
+	for _, item := range list {
+		if entry, ok := item.(map[string]any); ok {
+			if html, ok := entry["html"].(string); ok {
+				out = append(out, html)
+			}
+		}
+	}
+	return out
 }
 
 func mcpValidateSignatureHTML(key string, value any) error {
 	if key != "signature" {
 		return nil
 	}
-	html, ok := value.(string)
-	if object, isObject := value.(map[string]any); isObject {
-		html, ok = object["html"].(string)
-	}
-	if ok && mcpSignaturePolicy.Sanitize(html) != html {
-		return errors.New("Signature HTML would be changed by Meron's MCP allowlist; nothing was saved. Inline styles, embedded data: images, active content, unsupported attributes and unsafe URLs are not supported. Submit simplified HTML with HTTPS image URLs, or recreate the signature in Meron's editor. HTML must also use normalized markup (double-quoted attributes and escaped entities)")
+	for _, html := range mcpSignatureHTMLs(value) {
+		if mcpSignaturePolicy.Sanitize(html) != html {
+			return errors.New("Signature HTML would be changed by Meron's MCP allowlist; nothing was saved. Inline styles, embedded data: images, active content, unsupported attributes and unsafe URLs are not supported. Submit simplified HTML with HTTPS image URLs, or recreate the signature in Meron's editor. HTML must also use normalized markup (double-quoted attributes and escaped entities)")
+		}
 	}
 	return nil
+}
+
+// mcpValidNamedSignatures reports whether a signature setting's optional
+// `signatures` list and `defaultId` are well formed. The core checks the rest
+// (unique ids, name and count limits) and refuses the write as a whole.
+func mcpValidNamedSignatures(object map[string]any) bool {
+	if raw, exists := object["signatures"]; exists {
+		list, ok := raw.([]any)
+		if !ok {
+			return false
+		}
+		for _, item := range list {
+			entry, ok := item.(map[string]any)
+			if !ok {
+				return false
+			}
+			if id, ok := entry["id"].(string); !ok || id == "" {
+				return false
+			}
+			for _, field := range []string{"name", "html"} {
+				if v, exists := entry[field]; exists {
+					if _, ok := v.(string); !ok {
+						return false
+					}
+				}
+			}
+		}
+	}
+	if raw, exists := object["defaultId"]; exists {
+		if _, ok := raw.(string); !ok {
+			return false
+		}
+	}
+	return true
 }
 
 var mcpAccountSettings = map[string]mcpSettingSpec{
 	"display_name":        {Type: "string", Description: "Account label"},
 	"sender_name":         {Type: "string", Description: "Default From display name"},
 	"aliases":             {Type: "aliases", Description: "Complete send-as identity list: [{email, name}]; empty clears"},
-	"signature":           {Type: "signature", Description: "{mode: custom, html: ...} or {mode: none}; null follows app signature"},
+	"signature":           {Type: "signature", Description: "{mode: custom, html: ...} or {mode: none}; null follows app signature. To keep several signatures, pass the complete list as signatures: [{id, name, html}] with defaultId, the one new messages and replies start with when mode is custom; mode none or global starts them without one or with the app signature, and every signature stays selectable in the composer. Omitting signatures keeps the stored list, and html then edits the default signature"},
 	"load_remote_images":  {Type: "boolean", Description: "Automatically load remote images"},
 	"conversation_html":   {Type: "boolean", Description: "Display HTML in conversations"},
 	"included_in_unified": {Type: "boolean", Description: "Include in unified inbox"},
@@ -141,12 +213,10 @@ type mcpSetAccountSettingArgs struct {
 func mcpValidateSetting(specs map[string]mcpSettingSpec, key string, value any) error {
 	// Match the core's MAX_SIGNATURE_HTML byte limit for both signature paths.
 	if key == "signature" {
-		html, _ := value.(string)
-		if object, ok := value.(map[string]any); ok {
-			html, _ = object["html"].(string)
-		}
-		if len(html) > 256*1024 {
-			return errors.New("Signature HTML must not exceed 256 KiB")
+		for _, html := range mcpSignatureHTMLs(value) {
+			if len(html) > 256*1024 {
+				return errors.New("Signature HTML must not exceed 256 KiB")
+			}
 		}
 	}
 	if err := mcpValidateSignatureHTML(key, value); err != nil {
@@ -180,7 +250,10 @@ func mcpValidateSetting(specs map[string]mcpSettingSpec, key string, value any) 
 		} else if v, ok := value.(map[string]any); ok {
 			mode, _ := v["mode"].(string)
 			_, html := v["html"].(string)
-			valid = (mode == "custom" && html) || mode == "none"
+			list, hasList := v["signatures"].([]any)
+			named := len(list) > 0
+			valid = mcpValidNamedSignatures(v) &&
+				((mode == "custom" && (html || named)) || mode == "none" || (mode == "global" && hasList))
 		}
 	case "aliases":
 		if list, ok := value.([]any); ok {

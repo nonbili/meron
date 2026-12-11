@@ -17,8 +17,10 @@ import {
   signatureForms,
   type Signature,
   type SignaturePlacement,
+  type SignatureOption,
   type SignatureTracking,
-  reopenedSignatureTracking,
+  reopenedSignatureTrackingAmong,
+  signatureOptions,
 } from '../lib/signature'
 import { settings$ } from './settings'
 import {
@@ -83,6 +85,20 @@ export function resolveSignatureFor(account: Account | undefined): Signature {
   return signatureForms(account ? resolveSignature(account, settings$.signature.peek()) : '')
 }
 
+/** The signatures a message from this account can carry (see `signatureOptions`). */
+export function signatureOptionsFor(account: Account | undefined): SignatureOption[] {
+  return signatureOptions(account, settings$.signature.peek())
+}
+
+/**
+ * The signature a message from this account goes out with: the option under
+ * `key` when the account still offers it, else the account's default.
+ */
+export function chosenSignatureFor(account: Account | undefined, key: string | null | undefined): Signature {
+  const option = key ? signatureOptionsFor(account).find((candidate) => candidate.key === key) : undefined
+  return option ? signatureForms(option.html) : resolveSignatureFor(account)
+}
+
 /**
  * Move a draft to another From account, swapping the signature it carries for
  * the new account's. Sending account B's mail under account A's signature is
@@ -125,6 +141,12 @@ export type ComposeSeed = Partial<ComposeDraft> & {
    * this draft came from (the quick reply), and may turn it back on here.
    */
   signatureOff?: boolean
+  /**
+   * Which of the account's signatures to insert (a `SignatureOption` key),
+   * rather than the one it starts with: the one picked in the quick reply the
+   * draft came from.
+   */
+  signatureKey?: string | null
 }
 
 export function openComposeTab(seed?: ComposeSeed): string | undefined {
@@ -154,7 +176,7 @@ export function openComposeTab(seed?: ComposeSeed): string | undefined {
       ? { rich: true, html: seed?.html || textToHtml(seed?.text ?? ''), text: '' }
       : { rich, html: seed?.html ?? '', text: seed?.text ?? '' }
   const placement = seed?.signaturePlacement ?? 'belowText'
-  const accountSignature = resolveSignatureFor(account)
+  const accountSignature = chosenSignatureFor(account, seed?.signatureKey)
   const signature = seed?.noSignature || seed?.signatureOff ? undefined : accountSignature
   // The placement is recorded even when the account sends no signature, so a
   // forward that later moves to an account with one still puts it above the
@@ -162,12 +184,16 @@ export function openComposeTab(seed?: ComposeSeed): string | undefined {
   // "Edit as New Message") may already carry a signature: the account's, ending
   // the body as the composer inserts it, is tracked (and switchable); a body
   // with no trace of it is off (and switchable); anything else stays unmanaged,
-  // `undefined`, so nothing adds a second (reopenedSignatureTracking).
+  // `undefined`, so nothing adds a second (reopenedSignatureTracking). Any of
+  // the account's signatures counts, not just the one it starts with.
   const tracking: SignatureTracking = signature
     ? { ...signature, placement }
     : seed?.signatureOff
       ? optedOutMark(placement)
-      : reopenedSignatureTracking(seeded, accountSignature)
+      : reopenedSignatureTrackingAmong(seeded, [
+          accountSignature,
+          ...signatureOptionsFor(account).map((option) => signatureForms(option.html)),
+        ])
   const body = signature ? bodyWithSignature(seeded, signature, placement) : seeded
 
   const draft: ComposeDraft = {
@@ -311,7 +337,10 @@ export function openReplyInFullEditor(options?: { replyAll?: boolean }) {
     // the full composer to look at the same way.
     ...(compose$.quickReplySignatureUnmanaged.peek()
       ? { noSignature: true }
-      : { signatureOff: compose$.quickReplySignatureOff.peek() }),
+      : {
+          signatureOff: compose$.quickReplySignatureOff.peek(),
+          signatureKey: compose$.quickReplySignatureKey.peek(),
+        }),
     attachments: handed,
     inReplyTo: in_reply_to,
     references,

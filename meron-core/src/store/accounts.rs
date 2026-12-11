@@ -21,10 +21,31 @@ pub enum ChatWallpaper {
 }
 /// How an account picks the signature appended to its outgoing mail: follow the
 /// app-wide signature (the default when the pref is absent), send nothing, or
-/// use this account's own `html`.
+/// use one of this account's own signatures.
+///
+/// An account can keep several named `signatures`, one of them the default
+/// (`defaultId`) that a new message or reply starts with; the composer offers
+/// the rest. `html` mirrors the default's HTML, so a build that only knows a
+/// single signature (an older desktop, the mobile app, a synced device) still
+/// sends the right one, and its edits land on the default (see
+/// [`AccountSignature::merged`]).
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct AccountSignature {
     pub mode: SignatureMode,
+    #[serde(default)]
+    pub html: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub signatures: Vec<NamedSignature>,
+    #[serde(default, rename = "defaultId", skip_serializing_if = "Option::is_none")]
+    pub default_id: Option<String>,
+}
+
+/// One of an account's signatures.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+pub struct NamedSignature {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
     #[serde(default)]
     pub html: String,
 }
@@ -54,6 +75,12 @@ impl SignatureMode {
 /// Upper bound on stored signature HTML. Generous enough for a rich signature
 /// with a logo, small enough that a runaway paste can't bloat the prefs column.
 pub const MAX_SIGNATURE_HTML: usize = 256 * 1024;
+/// Upper bound on one account's named signatures.
+pub const MAX_SIGNATURES: usize = 50;
+/// Upper bound on a signature's name, in characters.
+pub const MAX_SIGNATURE_NAME: usize = 200;
+/// Upper bound on a signature's id, in bytes.
+const MAX_SIGNATURE_ID: usize = 64;
 
 impl AccountSignature {
     /// Validate a bridge `signature` param. `None`/null clears the override so
@@ -61,8 +88,24 @@ impl AccountSignature {
     /// as-is (the `html` is kept even in `global`/`none` mode, so toggling the
     /// mode back doesn't lose what the user wrote).
     pub fn from_param(value: Option<&Value>) -> Result<Option<Self>, String> {
+        Self::merged(value, None)
+    }
+
+    /// Validate a bridge `signature` param against the account's stored one.
+    ///
+    /// A param carrying `signatures` replaces the list. One without it comes
+    /// from a writer that knows a single signature: its `html` is the default
+    /// signature's, and every other signature is kept. Clearing the override
+    /// (null) only resets the mode while there are signatures to keep.
+    pub fn merged(value: Option<&Value>, existing: Option<&Self>) -> Result<Option<Self>, String> {
+        let kept = existing.filter(|sig| !sig.signatures.is_empty());
         let value = match value {
-            None | Some(Value::Null) => return Ok(None),
+            None | Some(Value::Null) => {
+                return Ok(kept.map(|sig| Self {
+                    mode: SignatureMode::Global,
+                    ..sig.clone()
+                }));
+            }
             Some(value) => value,
         };
         let obj = value
@@ -73,15 +116,131 @@ impl AccountSignature {
             .and_then(Value::as_str)
             .and_then(SignatureMode::parse)
             .ok_or_else(|| "unknown signature mode".to_string())?;
-        let html = obj.get("html").and_then(Value::as_str).unwrap_or_default();
-        if html.len() > MAX_SIGNATURE_HTML {
-            return Err("signature is too large".to_string());
-        }
-        Ok(Some(Self {
-            mode,
-            html: html.trim().to_string(),
-        }))
+        let html = checked_signature_html(obj.get("html"))?;
+
+        let mut out = match obj.get("signatures") {
+            Some(list) => {
+                let signatures = parse_named_signatures(list)?;
+                let default_id = obj
+                    .get("defaultId")
+                    .and_then(Value::as_str)
+                    .filter(|id| signatures.iter().any(|sig| sig.id == *id))
+                    .map(str::to_string);
+                Self {
+                    mode,
+                    html,
+                    signatures,
+                    default_id,
+                }
+            }
+            None => {
+                let mut out = Self {
+                    mode,
+                    html,
+                    ..kept.cloned().unwrap_or_default()
+                };
+                out.apply_legacy_html();
+                out
+            }
+        };
+        out.normalize();
+        // Following the app-wide signature with nothing of its own to keep is
+        // no override at all.
+        let empty =
+            out.mode == SignatureMode::Global && out.html.is_empty() && out.signatures.is_empty();
+        Ok((!empty).then_some(out))
     }
+
+    /// A single-signature writer's `html` lands on the default signature; with
+    /// none chosen yet, a custom one joins the list as the new default rather
+    /// than overwriting a signature it never saw.
+    fn apply_legacy_html(&mut self) {
+        if self.signatures.is_empty() {
+            return;
+        }
+        let html = self.html.clone();
+        if let Some(sig) = self.default_signature_mut() {
+            sig.html = html;
+        } else if self.mode == SignatureMode::Custom && self.signatures.len() < MAX_SIGNATURES {
+            let id = uuid::Uuid::new_v4().to_string();
+            self.signatures.push(NamedSignature {
+                id: id.clone(),
+                name: String::new(),
+                html: self.html.clone(),
+            });
+            self.default_id = Some(id);
+        }
+    }
+
+    /// A custom mode always has a default while there are signatures, and
+    /// `html` mirrors it.
+    fn normalize(&mut self) {
+        if self.default_signature_mut().is_none() {
+            self.default_id = None;
+        }
+        if self.mode == SignatureMode::Custom && self.default_id.is_none() {
+            self.default_id = self.signatures.first().map(|sig| sig.id.clone());
+        }
+        if let Some(html) = self.default_signature_mut().map(|sig| sig.html.clone()) {
+            self.html = html;
+        }
+    }
+
+    fn default_signature_mut(&mut self) -> Option<&mut NamedSignature> {
+        let id = self.default_id.as_deref()?;
+        self.signatures.iter_mut().find(|sig| sig.id == id)
+    }
+}
+
+fn checked_signature_html(value: Option<&Value>) -> Result<String, String> {
+    let html = value.and_then(Value::as_str).unwrap_or_default();
+    if html.len() > MAX_SIGNATURE_HTML {
+        return Err("signature is too large".to_string());
+    }
+    Ok(html.trim().to_string())
+}
+
+fn parse_named_signatures(value: &Value) -> Result<Vec<NamedSignature>, String> {
+    let list = value
+        .as_array()
+        .ok_or_else(|| "signatures must be an array".to_string())?;
+    if list.len() > MAX_SIGNATURES {
+        return Err(format!(
+            "an account can keep at most {MAX_SIGNATURES} signatures"
+        ));
+    }
+    let mut seen = std::collections::HashSet::new();
+    list.iter()
+        .map(|item| {
+            let obj = item
+                .as_object()
+                .ok_or_else(|| "each signature must be an object".to_string())?;
+            let id = obj
+                .get("id")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .unwrap_or_default();
+            if id.is_empty() || id.len() > MAX_SIGNATURE_ID {
+                return Err("each signature needs an id".to_string());
+            }
+            if !seen.insert(id.to_string()) {
+                return Err("signature ids must be unique".to_string());
+            }
+            let name = obj
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .trim();
+            if name.chars().count() > MAX_SIGNATURE_NAME {
+                return Err("signature name is too long".to_string());
+            }
+            Ok(NamedSignature {
+                id: id.to_string(),
+                name: name.to_string(),
+                html: checked_signature_html(obj.get("html"))?,
+            })
+        })
+        .collect()
 }
 
 // ---- Accounts ---------------------------------------------------------------
@@ -508,6 +667,32 @@ pub fn set_account_aliases(conn: &Connection, id: &str, aliases: &[Alias]) -> Re
         params![id, json!(aliases).to_string(), now_unix()],
     )?;
     Ok(())
+}
+
+/// An account's stored signature choice, `None` when it follows the app-wide one.
+pub fn account_signature(conn: &Connection, id: &str) -> Result<Option<AccountSignature>> {
+    let prefs: Option<String> = conn
+        .query_row(
+            "SELECT prefs FROM accounts WHERE id = ?1",
+            params![id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(prefs.and_then(|prefs| AccountPrefs::parse(&prefs).signature))
+}
+
+/// Set an account's signature from a bridge `signature` param, merged with the
+/// stored one (see [`AccountSignature::merged`]). Shared by every platform's
+/// `account.setSignature`.
+pub fn set_account_signature(
+    conn: &Connection,
+    id: &str,
+    value: Option<&Value>,
+) -> Result<(), String> {
+    let existing = account_signature(conn, id).map_err(|err| err.to_string())?;
+    let signature = AccountSignature::merged(value, existing.as_ref())?;
+    set_account_pref_json(conn, id, "signature", signature.map(|sig| json!(sig)))
+        .map_err(|err| err.to_string())
 }
 
 /// An account's configured send-as aliases, for validating/labelling an outgoing

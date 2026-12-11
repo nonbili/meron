@@ -72,11 +72,25 @@ export type Account = {
 
 /**
  * Per-account signature choice: follow the app-wide signature, send none, or
- * use this account's own `html`. The html is kept across mode changes so
- * flipping to 'global'/'none' and back doesn't lose the text.
+ * use one of this account's own `signatures`, `defaultId`. New messages and
+ * replies start with that choice; the composer offers the rest.
+ *
+ * `html` mirrors the default signature (the core keeps it so), for builds that
+ * know a single signature per account. An account saved by one of those has
+ * no `signatures` yet, just the `html`, kept across mode changes so flipping
+ * to 'global'/'none' and back doesn't lose the text (see `accountSignatures`).
  */
 export type AccountSignature = {
   mode: 'global' | 'none' | 'custom'
+  html: string
+  signatures?: NamedSignature[]
+  defaultId?: string
+}
+
+/** One of an account's signatures. A blank name is shown numbered. */
+export type NamedSignature = {
+  id: string
+  name: string
   html: string
 }
 

@@ -164,13 +164,15 @@ fun parseAccountListResponse(responseJson: String): List<AccountSummary> {
 
 /**
  * Read an account's signature override. Absent (or a mode this build does not
- * know) means the account follows the app-wide signature.
+ * know) means the account follows the app-wide signature. An account with
+ * several signatures carries them in a nested list, each with its own `html`;
+ * the top-level `html` is its default one, which is all this build edits.
  */
 private fun parseSignatureSpec(signatureJson: String?): SignatureSpec {
     val json = signatureJson?.takeIf { it.isNotBlank() && it != "null" } ?: return SignatureSpec.followApp
-    val mode = json.findJsonStringProperty("mode").orEmpty()
+    val mode = json.findJsonStringProperty("mode", topLevelOnly = true).orEmpty()
     if (mode != "global" && mode != "none" && mode != "custom") return SignatureSpec.followApp
-    return SignatureSpec(mode = mode, html = json.findJsonStringProperty("html").orEmpty())
+    return SignatureSpec(mode = mode, html = json.findJsonStringProperty("html", topLevelOnly = true).orEmpty())
 }
 
 /** The app-wide proxy from an `app.proxyGet` response; missing means none. */

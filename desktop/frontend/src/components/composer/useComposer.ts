@@ -25,14 +25,19 @@ import {
   closeComposeTabKeepingDraft,
   announceSavedDrafts,
   resolveSignatureFor,
+  signatureOptionsFor,
 } from '../../states/compose'
 import {
+  bodyWithSwappedSignature,
+  selectedSignatureOption,
+  signatureForms,
   signatureSwitch,
   switchedSignature,
   withConvertedRestoreAnchor,
   withRestoreAnchor,
   type ComposeBody,
   type SignatureSwitch,
+  type SignatureTracking,
 } from '../../lib/signature'
 import { warnUndelivered } from '../../states/undelivered'
 import { compose$, newDraftMessageId } from '../../states/composeState'
@@ -775,11 +780,8 @@ export function useComposer(tabId: string) {
   // swap relies on too.
   const body: ComposeBody | null = draft ? { rich: draft.rich, html: draft.html, text: draft.text } : null
   const signatureState: SignatureSwitch | null = body ? signatureSwitch(body, draft?.signature) : null
-  const switchSignature = (on: boolean) => {
-    if (!draft || !body) return
-    const switched = switchedSignature(body, draft.signature, accountSignature, on)
-    if (!switched) return
-    if (draft.rich && editor) {
+  const applySignature = (switched: { body: ComposeBody; tracking: SignatureTracking }) => {
+    if (draft?.rich && editor) {
       // Only the signature's part of the document, outside the undo history:
       // what was typed before stays undoable, and Undo can't bring back a
       // signature the tracking says is gone (the switch would add a second).
@@ -810,6 +812,31 @@ export function useComposer(tabId: string) {
       const signature = withRestoreAnchor(draft.signature, text.endsWith(quote.text) ? quote.text : '')
       update({ text, quote: undefined, signature, ...decrypted })
     }
+  }
+  const switchSignature = (on: boolean) => {
+    if (!draft || !body) return
+    const switched = switchedSignature(body, draft.signature, accountSignature, on)
+    if (switched) applySignature(switched)
+  }
+  // The account's other signatures, each one this body can carry (an
+  // image-only one has no plaintext form). Picking one swaps it for the one in
+  // the body, or puts it where the switched-off one went.
+  const signatureOptions = signatureOptionsFor(account).filter((option) =>
+    draft?.rich ? option.html : signatureForms(option.html).text,
+  )
+  const selectedSignatureKey =
+    signatureState === 'on' ? (selectedSignatureOption(signatureOptions, draft?.signature)?.key ?? null) : null
+  const selectSignature = (key: string | null) => {
+    if (!draft || !body) return
+    if (key === null) return switchSignature(false)
+    const option = signatureOptions.find((candidate) => candidate.key === key)
+    if (!option) return
+    const next = signatureForms(option.html)
+    const switched =
+      signatureState === 'on'
+        ? bodyWithSwappedSignature(body, draft.signature, next)
+        : switchedSignature(body, draft.signature, next, true)
+    if (switched && switched.tracking !== undefined) applySignature(switched)
   }
 
   const removeAttachment = (id: string) => {
@@ -1136,6 +1163,9 @@ export function useComposer(tabId: string) {
     signatureState,
     accountSignature,
     switchSignature,
+    signatureOptions,
+    selectedSignatureKey,
+    selectSignature,
     expandQuote,
     removeQuote,
     removeAttachment,

@@ -186,6 +186,17 @@ class SignatureTest {
     }
 
     @Test
+    fun accountListReadsTheDefaultOfSeveralSignatures() {
+        // Desktop keeps several named signatures; this build edits the default
+        // one, mirrored at the top level, and not a nested signature's html.
+        val accounts =
+            parseAccountListResponse(
+                """{"accounts":[{"id":"acc","email":"me@example.com","signature":{"signatures":[{"id":"en","mode":"none","name":"English","html":"<p>Ping</p>"}],"defaultId":"es","mode":"custom","html":"<p>Ping (ES)</p>"}}]}""",
+            )
+        assertEquals(SignatureSpec("custom", "<p>Ping (ES)</p>"), accounts.single().signature)
+    }
+
+    @Test
     fun accountListCarriesTheInvitationCalendar() {
         val parse = { value: String ->
             parseAccountListResponse("""{"accounts":[{"id":"acc","email":"me@example.com","invite_calendar":$value}]}""")

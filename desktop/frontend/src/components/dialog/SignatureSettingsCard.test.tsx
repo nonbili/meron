@@ -38,6 +38,15 @@ const account = (id: string, html: string, mode: 'global' | 'none' | 'custom' = 
 
 type Call = { command: string; payload: any }
 
+// What a card writes for an account saved by a single-signature build: its one
+// signature as a list of one, under the id it is read with.
+const single = (html: string, mode: 'global' | 'none' | 'custom' = 'custom') => ({
+  mode,
+  html,
+  signatures: [{ id: 'default', name: '', html }],
+  defaultId: 'default',
+})
+
 describe('AccountSignatureCard', () => {
   let calls: Call[] = []
 
@@ -99,7 +108,7 @@ describe('AccountSignatureCard', () => {
     expect(signatureCalls()).toHaveLength(1)
     expect(signatureCalls()[0].payload).toEqual({
       id: 'a',
-      signature: { mode: 'custom', html: '<p>A, edited</p>' },
+      signature: single('<p>A, edited</p>'),
     })
   })
 
@@ -107,21 +116,18 @@ describe('AccountSignatureCard', () => {
     render(<AccountSignatureCard account={accounts$.peek()[0]} />)
     await type('<p>A, edited</p>')
 
-    // Choosing "None" unmounts the editor, which flushes the pending edit.
     const select = document.querySelector('select') as HTMLSelectElement
     await act(async () => {
       select.value = 'none'
       select.dispatchEvent(new Event('change', { bubbles: true }))
+      await new Promise((resolve) => setTimeout(resolve, 700))
     })
 
     const written = signatureCalls()
     expect(written.map((call) => call.payload.id)).toEqual(['a', 'a'])
     // Whatever order they were queued in, the account is left opted out — with
-    // the text preserved, so switching back to Custom restores it.
-    expect(written[written.length - 1].payload.signature).toEqual({
-      mode: 'none',
-      html: '<p>A, edited</p>',
-    })
+    // the text preserved, so starting with it again restores it.
+    expect(written[written.length - 1].payload.signature).toEqual(single('<p>A, edited</p>', 'none'))
   })
 
   it('goes back to the stored signature when the write is rejected', async () => {
@@ -141,7 +147,7 @@ describe('AccountSignatureCard', () => {
 
     // The rejected choice must not stay on screen: the account still has its
     // custom signature, and the card has to say so.
-    expect((document.querySelector('select') as HTMLSelectElement).value).toBe('custom')
+    expect((document.querySelector('select') as HTMLSelectElement).value).toBe('sig:default')
   })
 
   it('writes an edit to the account being shown when nothing else changed', async () => {
@@ -156,8 +162,179 @@ describe('AccountSignatureCard', () => {
     expect(signatureCalls()).toHaveLength(1)
     expect(signatureCalls()[0].payload).toEqual({
       id: 'a',
-      signature: { mode: 'custom', html: '<p>A, edited</p>' },
+      signature: single('<p>A, edited</p>'),
     })
+  })
+
+  it('adds, renames and picks signatures, and starts the account with the one picked', async () => {
+    const randomUUID = crypto.randomUUID
+    let next = 0
+    crypto.randomUUID = (() => `new-${++next}`) as typeof crypto.randomUUID
+    try {
+      render(<AccountSignatureCard account={accounts$.peek()[0]} />)
+      const add = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.includes('Add'))!
+      await act(async () => {
+        add.click()
+      })
+      // The new one opens for editing, under a numbered name.
+      const names = () => Array.from(document.querySelectorAll('input[type="text"]')) as HTMLInputElement[]
+      expect(names().map((input) => input.value)).toEqual(['', 'Signature 2'])
+      await type('<p>Hola</p>')
+      await act(async () => {
+        fireEvent.change(names()[1], { target: { value: 'Español' } })
+      })
+      const select = document.querySelector('select') as HTMLSelectElement
+      await act(async () => {
+        select.value = 'sig:new-1'
+        select.dispatchEvent(new Event('change', { bubbles: true }))
+        await new Promise((resolve) => setTimeout(resolve, 700))
+      })
+      expect(signatureCalls().at(-1)?.payload).toEqual({
+        id: 'a',
+        signature: {
+          mode: 'custom',
+          html: '<p>Hola</p>',
+          signatures: [
+            { id: 'default', name: '', html: '<p>A</p>' },
+            { id: 'new-1', name: 'Español', html: '<p>Hola</p>' },
+          ],
+          defaultId: 'new-1',
+        },
+      })
+    } finally {
+      crypto.randomUUID = randomUUID
+    }
+  })
+
+  it('deleting the signature an account starts with hands that to the next, and can be undone', async () => {
+    accounts$.set([
+      {
+        ...account('a', ''),
+        signature: {
+          mode: 'custom',
+          html: '<p>Ping</p>',
+          signatures: [
+            { id: 'en', name: 'English', html: '<p>Ping</p>' },
+            { id: 'es', name: 'Español', html: '<p>Ping (ES)</p>' },
+          ],
+          defaultId: 'en',
+        },
+      },
+    ])
+    render(<AccountSignatureCard account={accounts$.peek()[0]} />)
+    const remove = document.querySelector('button[aria-label="Delete English"]') as HTMLButtonElement
+    await act(async () => {
+      remove.click()
+    })
+    expect(signatureCalls().at(-1)?.payload.signature).toEqual({
+      mode: 'custom',
+      html: '<p>Ping (ES)</p>',
+      signatures: [{ id: 'es', name: 'Español', html: '<p>Ping (ES)</p>' }],
+      defaultId: 'es',
+    })
+    const { ui$ } = await import('../../states/ui')
+    await act(async () => {
+      ;(ui$.toastUndo.peek() as () => void)()
+    })
+    expect(signatureCalls().at(-1)?.payload.signature.defaultId).toBe('en')
+    expect(signatureCalls().at(-1)?.payload.signature.signatures).toHaveLength(2)
+  })
+
+  it('undoing a delete brings back only that signature, keeping what was changed since', async () => {
+    accounts$.set([
+      {
+        ...account('a', ''),
+        signature: {
+          mode: 'custom',
+          html: '<p>Ping</p>',
+          signatures: [
+            { id: 'en', name: 'English', html: '<p>Ping</p>' },
+            { id: 'es', name: 'Español', html: '<p>Ping (ES)</p>' },
+          ],
+          defaultId: 'en',
+        },
+      },
+    ])
+    render(<AccountSignatureCard account={accounts$.peek()[0]} />)
+    await act(async () => {
+      ;(document.querySelector('button[aria-label="Delete Español"]') as HTMLButtonElement).click()
+    })
+    const { ui$ } = await import('../../states/ui')
+    const undo = ui$.toastUndo.peek() as () => void
+    // English is edited and renamed after the delete.
+    await type('<p>Ping, edited</p>')
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 700))
+    })
+    const name = document.querySelector('input[type="text"]') as HTMLInputElement
+    await act(async () => {
+      fireEvent.change(name, { target: { value: 'English (US)' } })
+    })
+    await act(async () => {
+      undo()
+    })
+    expect(signatureCalls().at(-1)?.payload.signature).toEqual({
+      mode: 'custom',
+      html: '<p>Ping, edited</p>',
+      signatures: [
+        { id: 'en', name: 'English (US)', html: '<p>Ping, edited</p>' },
+        { id: 'es', name: 'Español', html: '<p>Ping (ES)</p>' },
+      ],
+      defaultId: 'en',
+    })
+  })
+
+  it('keeps text typed just before a delete for its undo', async () => {
+    accounts$.set([
+      {
+        ...account('a', ''),
+        signature: {
+          mode: 'custom',
+          html: '<p>Ping</p>',
+          signatures: [{ id: 'en', name: 'English', html: '<p>Ping</p>' }],
+          defaultId: 'en',
+        },
+      },
+    ])
+    render(<AccountSignatureCard account={accounts$.peek()[0]} />)
+    await type('<p>Ping, edited</p>')
+    // Deleted before the edit settled: the editor closing flushes it.
+    await act(async () => {
+      ;(document.querySelector('button[aria-label="Delete English"]') as HTMLButtonElement).click()
+    })
+    expect(signatureCalls().at(-1)?.payload.signature).toEqual({ mode: 'none', html: '', signatures: [] })
+    const { ui$ } = await import('../../states/ui')
+    await act(async () => {
+      ;(ui$.toastUndo.peek() as () => void)()
+    })
+    expect(signatureCalls().at(-1)?.payload.signature).toEqual({
+      mode: 'custom',
+      html: '<p>Ping, edited</p>',
+      signatures: [{ id: 'en', name: 'English', html: '<p>Ping, edited</p>' }],
+      defaultId: 'en',
+    })
+  })
+
+  it("keeps a single-signature build's text when an opted-out account is saved", async () => {
+    accounts$.set([account('a', '<p>A</p>', 'none')])
+    render(<AccountSignatureCard account={accounts$.peek()[0]} />)
+    await act(async () => {
+      fireEvent.change(document.querySelector('input[type="text"]') as HTMLInputElement, {
+        target: { value: 'Work' },
+      })
+    })
+    expect(signatureCalls().at(-1)?.payload.signature).toEqual({
+      mode: 'none',
+      html: '<p>A</p>',
+      signatures: [{ id: 'default', name: 'Work', html: '<p>A</p>' }],
+      defaultId: 'default',
+    })
+  })
+
+  it('shows a custom account with a blank signature as sending none', async () => {
+    accounts$.set([account('a', '')])
+    render(<AccountSignatureCard account={accounts$.peek()[0]} />)
+    expect((document.querySelector('select') as HTMLSelectElement).value).toBe('none')
   })
 
   it('keeps hosted and embedded images, animated GIFs included', async () => {

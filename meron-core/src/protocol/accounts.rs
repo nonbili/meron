@@ -1165,16 +1165,16 @@ pub(crate) fn set_mobile_account_color(data_dir: &str, params: &Value) -> Result
 }
 
 /// Mobile `account.setSignature`. A null `signature` clears the override so the
-/// account follows the app-wide signature again.
+/// account follows the app-wide signature again. This build knows one signature
+/// per account, so what it sends lands on the default and the others are kept.
 pub(crate) fn set_mobile_account_signature(
     data_dir: &str,
     params: &Value,
 ) -> Result<Value, String> {
     let id = req_account_pref_id(params)?;
-    let signature = store::AccountSignature::from_param(params.get("signature"))?;
+    let signature = params.get("signature");
     with_mobile_db(data_dir, |conn| {
-        store::set_account_pref_json(&conn, &id, "signature", signature.map(|sig| json!(sig)))
-            .map_err(|err| err.to_string())?;
+        store::set_account_signature(&conn, &id, signature)?;
         Ok(json!({ "ok": true }))
     })
 }

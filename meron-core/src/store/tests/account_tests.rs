@@ -367,6 +367,151 @@ fn signature_param_validates_its_mode_and_size() {
 }
 
 #[test]
+fn named_signatures_mirror_their_default_into_html() {
+    let sig = AccountSignature::from_param(Some(&json!({
+        "mode": "custom",
+        "html": "stale",
+        "signatures": [
+            {"id": "en", "name": " English ", "html": "<p>Ping</p>"},
+            {"id": "es", "name": "Español", "html": "<p>Ping (ES)</p>"},
+        ],
+        "defaultId": "es",
+    })))
+    .unwrap()
+    .unwrap();
+    assert_eq!(sig.html, "<p>Ping (ES)</p>");
+    assert_eq!(sig.default_id.as_deref(), Some("es"));
+    assert_eq!(sig.signatures[0].name, "English");
+
+    // A custom mode without a valid default falls back to the first signature.
+    let sig = AccountSignature::from_param(Some(&json!({
+        "mode": "custom",
+        "signatures": [{"id": "en", "html": "<p>Ping</p>"}],
+        "defaultId": "gone",
+    })))
+    .unwrap()
+    .unwrap();
+    assert_eq!(sig.default_id.as_deref(), Some("en"));
+    assert_eq!(sig.html, "<p>Ping</p>");
+
+    // Clearing everything is no override at all.
+    assert!(
+        AccountSignature::from_param(Some(
+            &json!({"mode": "global", "html": "", "signatures": []})
+        ))
+        .unwrap()
+        .is_none()
+    );
+}
+
+#[test]
+fn named_signatures_are_validated() {
+    let one = |sig: Value| {
+        AccountSignature::from_param(Some(&json!({"mode": "custom", "signatures": [sig]})))
+    };
+    assert!(one(json!({"name": "No id", "html": "<p>x</p>"})).is_err());
+    assert!(one(json!({"id": "a", "name": "n".repeat(MAX_SIGNATURE_NAME + 1)})).is_err());
+    assert!(one(json!({"id": "a", "html": "x".repeat(MAX_SIGNATURE_HTML + 1)})).is_err());
+    assert!(
+        AccountSignature::from_param(Some(&json!({
+            "mode": "custom",
+            "signatures": [{"id": "a"}, {"id": "a"}],
+        })))
+        .is_err()
+    );
+    let many: Vec<Value> = (0..=MAX_SIGNATURES)
+        .map(|i| json!({"id": i.to_string()}))
+        .collect();
+    assert!(
+        AccountSignature::from_param(Some(&json!({"mode": "custom", "signatures": many}))).is_err()
+    );
+}
+
+#[test]
+fn a_single_signature_writer_keeps_the_other_signatures() {
+    let conn = Connection::open_in_memory().unwrap();
+    db::run_migrations(&conn).unwrap();
+    conn.execute(
+        "INSERT INTO accounts(id, engine, provider, prefs) VALUES('acct', 'mail', 'custom', '{}')",
+        [],
+    )
+    .unwrap();
+    let stored = |conn: &Connection| list_accounts(conn).unwrap()[0]["signature"].clone();
+
+    let full = json!({
+        "mode": "custom",
+        "html": "<p>Ping</p>",
+        "signatures": [
+            {"id": "en", "name": "English", "html": "<p>Ping</p>"},
+            {"id": "es", "name": "Español", "html": "<p>Ping (ES)</p>"},
+        ],
+        "defaultId": "en",
+    });
+    set_account_signature(&conn, "acct", Some(&full)).unwrap();
+    assert_eq!(stored(&conn), full);
+
+    // An older build edits "the" signature: that is the default one.
+    set_account_signature(
+        &conn,
+        "acct",
+        Some(&json!({"mode": "custom", "html": "<p>Pong</p>"})),
+    )
+    .unwrap();
+    let sig = stored(&conn);
+    assert_eq!(sig["html"], "<p>Pong</p>");
+    assert_eq!(sig["signatures"][0]["html"], "<p>Pong</p>");
+    assert_eq!(sig["signatures"][1]["html"], "<p>Ping (ES)</p>");
+
+    // Switching off or back to the app-wide signature keeps them all.
+    set_account_signature(
+        &conn,
+        "acct",
+        Some(&json!({"mode": "none", "html": "<p>Pong</p>"})),
+    )
+    .unwrap();
+    assert_eq!(stored(&conn)["mode"], "none");
+    assert_eq!(stored(&conn)["signatures"].as_array().unwrap().len(), 2);
+    set_account_signature(&conn, "acct", None).unwrap();
+    assert_eq!(stored(&conn)["mode"], "global");
+    assert_eq!(stored(&conn)["defaultId"], "en");
+    assert_eq!(stored(&conn)["signatures"].as_array().unwrap().len(), 2);
+
+    // A full writer replaces the list, and can empty it.
+    set_account_signature(
+        &conn,
+        "acct",
+        Some(&json!({"mode": "global", "signatures": []})),
+    )
+    .unwrap();
+    assert_eq!(stored(&conn), Value::Null);
+}
+
+#[test]
+fn a_single_signature_writer_adds_a_default_it_never_saw() {
+    let mut existing = AccountSignature::from_param(Some(&json!({
+        "mode": "none",
+        "signatures": [{"id": "en", "name": "English", "html": "<p>Ping</p>"}],
+    })))
+    .unwrap()
+    .unwrap();
+    existing.default_id = None;
+    let sig = AccountSignature::merged(
+        Some(&json!({"mode": "custom", "html": "<p>New</p>"})),
+        Some(&existing),
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(sig.signatures.len(), 2);
+    assert_eq!(sig.signatures[0].html, "<p>Ping</p>");
+    assert_eq!(sig.signatures[1].html, "<p>New</p>");
+    assert_eq!(
+        sig.default_id.as_deref(),
+        Some(sig.signatures[1].id.as_str())
+    );
+    assert_eq!(sig.html, "<p>New</p>");
+}
+
+#[test]
 fn save_sent_copy_pref_round_trips_and_can_be_cleared() {
     let conn = Connection::open_in_memory().unwrap();
     db::run_migrations(&conn).unwrap();
