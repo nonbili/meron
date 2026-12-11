@@ -160,6 +160,7 @@ pub(crate) fn spawn_message_sync(
                     "mail.syncError",
                     json!({
                         "account": account,
+                        "folder": folder,
                         "message": format!("sync {folder}: {e:#}"),
                         "outer_timeout": e.is::<BackgroundSyncTimedOut>(),
                     }),

@@ -13,6 +13,7 @@ mod arrival;
 mod board;
 mod compose;
 mod core;
+mod folders;
 mod panels;
 mod readable;
 mod reader;
@@ -108,7 +109,15 @@ struct Window {
     mailbox_title: gtk::Label,
     heading: gtk::Stack,
     feeds_title: gtk::Label,
-    folder: RefCell<&'static Folder>,
+    /// What of the mailbox is shown, and the switcher's rows: a folder or,
+    /// for a path step no folder stands at, a heading.
+    folder: RefCell<Shown>,
+    folder_list: gtk::ListBox,
+    folder_filter: gtk::SearchEntry,
+    folder_rows: Rc<RefCell<Vec<FolderRow>>>,
+    /// The account whose own folders the switcher lists, and them as the
+    /// core last gave them: unchanged, the rows aren't drawn again.
+    account_folders: RefCell<Option<(String, Vec<Value>)>>,
     search: gtk::SearchEntry,
     thread_stack: gtk::Stack,
     thread_list: gtk::ListBox,
@@ -150,6 +159,10 @@ struct Window {
     /// comes back after a later one was shown has older mail.
     loads_started: Cell<u64>,
     load_shown: Cell<u64>,
+    /// The latest load that asked the servers, and the account and folder
+    /// whose first sync the list's spinner waits on.
+    fetch_started: Cell<u64>,
+    awaiting_sync: RefCell<Option<(String, String)>>,
     /// A redraw for changes in the store is waiting to run.
     redraw_queued: Cell<bool>,
     /// Badge counts asked for, and the latest shown: the list and
@@ -163,8 +176,12 @@ const RAIL_MAIL: i32 = 0;
 const RAIL_BOARD: i32 = 1;
 const RAIL_FIXED: usize = 2;
 
+/// More folders than this, and the switcher offers a filter.
+const FOLDER_FILTER_FROM: usize = 8;
+
 /// A folder every account can have, found by its role in each account (feeds
 /// only have an inbox).
+#[derive(PartialEq)]
 struct Folder {
     role: &'static str,
     label: &'static str,
@@ -203,6 +220,57 @@ const FOLDERS: [Folder; 6] = [
         icon: "user-trash-symbolic",
     },
 ];
+
+/// What the middle pane shows of the mailbox: a folder every account has,
+/// by role, or one of the selected account's own.
+#[derive(Clone, PartialEq)]
+enum Shown {
+    Role(&'static Folder),
+    Own { name: String, leaf: String },
+}
+
+impl Shown {
+    fn label(&self) -> &str {
+        match self {
+            Shown::Role(folder) => folder.label,
+            Shown::Own { leaf, .. } => leaf,
+        }
+    }
+
+    fn icon(&self) -> &'static str {
+        match self {
+            Shown::Role(folder) => folder.icon,
+            Shown::Own { .. } => "folder-symbolic",
+        }
+    }
+
+    fn is_inbox(&self) -> bool {
+        *self == Shown::Role(&FOLDERS[0])
+    }
+}
+
+/// A row of the folder switcher: what picking it shows (nothing for a
+/// heading), and the text the filter matches.
+struct FolderRow {
+    shown: Option<Shown>,
+    path: String,
+    depth: usize,
+    /// Left by the filter (see folders::filtered).
+    visible: bool,
+}
+
+/// Apply the switcher's filter to its rows.
+fn filter_folders(rows: &RefCell<Vec<FolderRow>>, needle: &str) {
+    let mut rows = rows.borrow_mut();
+    let keys: Vec<(usize, &str, bool)> = rows
+        .iter()
+        .map(|row| (row.depth, row.path.as_str(), row.shown.is_some()))
+        .collect();
+    let visible = folders::filtered(&keys, needle);
+    for (row, visible) in rows.iter_mut().zip(visible) {
+        row.visible = visible;
+    }
+}
 
 /// Where an opened conversation goes: the "Current" tab, or a tab of its own.
 #[derive(Clone, Copy, PartialEq)]
@@ -283,14 +351,45 @@ impl Window {
         let mailbox_title = label("Unified inbox", &["title-4"]);
         let folder_list = gtk::ListBox::new();
         folder_list.add_css_class("navigation-sidebar");
-        for folder in FOLDERS {
-            let row_box = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-            row_box.append(&gtk::Image::from_icon_name(folder.icon));
-            row_box.append(&label(folder.label, &[]));
-            folder_list.append(&gtk::ListBoxRow::builder().child(&row_box).build());
-        }
-        folder_list.select_row(folder_list.row_at_index(0).as_ref());
-        let folder_popover = gtk::Popover::builder().child(&folder_list).build();
+        folder_list.add_css_class("folder-list");
+        // A long list of folders gets a filter, as in Meron.
+        let folder_filter = gtk::SearchEntry::builder()
+            .placeholder_text("Filter Folders")
+            .visible(false)
+            .build();
+        folder_filter.add_css_class("folder-filter");
+        let folder_scroll = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .propagate_natural_height(true)
+            .propagate_natural_width(true)
+            .max_content_height(420)
+            .child(&folder_list)
+            .build();
+        let folder_box = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        folder_box.append(&folder_filter);
+        folder_box.append(&folder_scroll);
+        let folder_popover = gtk::Popover::builder().child(&folder_box).build();
+        let folder_rows: Rc<RefCell<Vec<FolderRow>>> = Rc::default();
+        let rows = folder_rows.clone();
+        folder_list.set_filter_func(move |row| {
+            rows.borrow()
+                .get(row.index() as usize)
+                .is_some_and(|row| row.visible)
+        });
+        let rows = folder_rows.clone();
+        let filtered = folder_list.clone();
+        folder_filter.connect_search_changed(move |entry| {
+            filter_folders(&rows, &entry.text());
+            filtered.invalidate_filter();
+        });
+        let cleared = folder_filter.clone();
+        folder_popover.connect_closed(move |_| cleared.set_text(""));
+        let focused = folder_filter.clone();
+        folder_popover.connect_show(move |_| {
+            if focused.is_visible() {
+                focused.grab_focus();
+            }
+        });
         let title_content = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         title_content.append(&mailbox_title);
         title_content.append(&gtk::Image::from_icon_name("pan-down-symbolic"));
@@ -523,7 +622,11 @@ impl Window {
             mailbox_title,
             heading,
             feeds_title,
-            folder: RefCell::new(&FOLDERS[0]),
+            folder: RefCell::new(Shown::Role(&FOLDERS[0])),
+            folder_list: folder_list.clone(),
+            folder_filter,
+            folder_rows,
+            account_folders: RefCell::default(),
             search,
             thread_stack,
             thread_list,
@@ -549,6 +652,8 @@ impl Window {
             before_calendar_row: Cell::new(RAIL_MAIL),
             calendar_button: calendar.clone(),
             loads_started: Cell::new(0),
+            fetch_started: Cell::new(0),
+            awaiting_sync: RefCell::default(),
             load_shown: Cell::new(0),
             redraw_queued: Cell::new(false),
             badges_started: Cell::new(0),
@@ -603,6 +708,11 @@ impl Window {
                             w.mail_changed();
                         }
                     }
+                    "mail.syncError" => {
+                        if let Some(w) = w.upgrade() {
+                            w.sync_failed(&detail);
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -629,7 +739,17 @@ impl Window {
                 }
             };
             w.show_board(false);
+            // One account's own folder means nothing in another: go back to
+            // its Inbox. A folder every account has stays chosen.
+            if *w.mailbox.borrow() != mailbox {
+                let mut folder = w.folder.borrow_mut();
+                if matches!(*folder, Shown::Own { .. }) {
+                    *folder = Shown::Role(&FOLDERS[0]);
+                }
+            }
             *w.mailbox.borrow_mut() = mailbox;
+            w.account_folders.replace(None);
+            w.render_folders();
             w.inner.set_show_content(false);
             // What is stored shows at once; new items follow from the servers.
             w.clone().load_threads(Load::Show);
@@ -638,10 +758,19 @@ impl Window {
 
         let w = this.clone();
         folder_list.connect_row_activated(move |_, row| {
-            *w.folder.borrow_mut() = &FOLDERS[row.index() as usize];
+            let picked = w
+                .folder_rows
+                .borrow()
+                .get(row.index() as usize)
+                .and_then(|row| row.shown.clone());
+            let Some(picked) = picked else { return };
+            *w.folder.borrow_mut() = picked;
             folder_popover.popdown();
+            // A folder not opened before has yet to be fetched.
             w.clone().load_threads(Load::Show);
+            w.clone().load_threads(Load::Fetch);
         });
+        this.render_folders();
 
         let w = this.clone();
         this.thread_list.connect_row_activated(move |_, row| {
@@ -864,13 +993,13 @@ impl Window {
         let feeds = matches!(&mailbox, Mailbox::Account { feeds: true, .. });
         // Feeds only have their inbox; the folder picked for mail stays chosen
         // for when the user comes back to it.
-        let folder: &'static Folder = if feeds {
-            &FOLDERS[0]
+        let shown = if feeds {
+            Shown::Role(&FOLDERS[0])
         } else {
-            *self.folder.borrow()
+            self.folder.borrow().clone()
         };
         let (title, account) = match &mailbox {
-            Mailbox::Unified => (format!("Unified {}", folder.label.to_lowercase()), None),
+            Mailbox::Unified => (format!("Unified {}", shown.label().to_lowercase()), None),
             Mailbox::Account {
                 id,
                 name,
@@ -880,7 +1009,7 @@ impl Window {
                 id,
                 name,
                 feeds: false,
-            } => (format!("{name} · {}", folder.label), Some(id.clone())),
+            } => (format!("{name} · {}", shown.label()), Some(id.clone())),
         };
         self.mailbox_title.set_label(&title);
         self.feeds_title.set_label(&title);
@@ -893,32 +1022,76 @@ impl Window {
         }
         let seq = self.loads_started.get() + 1;
         self.loads_started.set(seq);
+        if load == Load::Fetch {
+            self.fetch_started.set(seq);
+        }
+        // A new view waits on no sync until its folder says it needs one; an
+        // error for the old one mustn't land in it.
+        if load == Load::Show {
+            self.awaiting_sync.replace(None);
+        }
         let badges = self.badge_seq();
         glib::spawn_future_local(async move {
             let params = json!({
                 "limit": 50,
                 "refresh": load == Load::Fetch,
                 "query": query,
-                "folder_role": folder.role,
                 "scope": if all_folders { "all" } else { "folder" },
             });
-            let result = self.core.call("messages.unifiedRecent", params).await;
-            // The strip's badges count unread mail in the inboxes. They hold
-            // even if the user has moved on meanwhile: a redraw as mail comes
-            // in leaves them to this load, and nothing else would count again.
-            if let Ok(result) = &result
-                && query.is_empty()
-                && folder.role == "inbox"
-            {
-                self.show_badges(badges, &result["folder_unreads"]);
-            }
+            // A mail account's folder is read from the account itself; the
+            // unified view, and a feed account's only inbox, from every
+            // account's at once.
+            let mail_account = account.as_ref().filter(|_| !feeds);
+            let result = match mail_account {
+                Some(id) => self.clone().load_account(id, &shown, load, params).await,
+                None => {
+                    let role = match &shown {
+                        Shown::Role(folder) => folder.role,
+                        Shown::Own { .. } => FOLDERS[0].role,
+                    };
+                    let params = with_param(params, "folder_role", json!(role));
+                    let result = self.core.call("messages.unifiedRecent", params).await;
+                    // The strip's badges count unread mail in the inboxes.
+                    // They hold even if the user has moved on meanwhile: a
+                    // redraw as mail comes in leaves them to this load, and
+                    // nothing else would count again.
+                    if let Ok(result) = &result
+                        && query.is_empty()
+                        && shown.is_inbox()
+                    {
+                        self.show_badges(badges, &result["folder_unreads"]);
+                    }
+                    result
+                }
+            };
             // The user may have moved on meanwhile.
             if *self.mailbox.borrow() != mailbox
                 || self.search.text() != query
                 || self.search_all.get() != all_folders
-                || !(feeds || std::ptr::eq(*self.folder.borrow(), folder))
+                || !(feeds || *self.folder.borrow() == shown)
             {
                 return;
+            }
+            let paused = mail_account.is_some_and(|id| {
+                self.accounts
+                    .borrow()
+                    .iter()
+                    .any(|account| str_of(account, "id") == *id && account["paused"] == true)
+            });
+            // Shown with no fetch after it (as a search is cleared), a folder
+            // never fetched would wait on a sync nobody started. Only a Show
+            // starts one, so redraws while a sync runs don't start more; and
+            // before the check below, so a redraw shown first can't skip it.
+            let never_synced = result
+                .as_ref()
+                .is_ok_and(|page| page["folder_synced"].as_bool() == Some(false));
+            if load == Load::Show
+                && never_synced
+                && query.is_empty()
+                && !paused
+                && self.fetch_started.get() < seq
+            {
+                self.clone().load_threads(Load::Fetch);
             }
             // A later load already shown has newer mail, except that a
             // search on the servers finds mail the store doesn't have: that
@@ -932,16 +1105,20 @@ impl Window {
                 return;
             }
             self.load_shown.set(seq.max(self.load_shown.get()));
-            let all: Vec<Value> = match result {
-                Ok(result) => result["threads"].as_array().cloned().unwrap_or_default(),
+            let result = match result {
+                Ok(result) => result,
                 Err(err) => {
                     self.thread_empty.set_title("Could Not Load Messages");
                     self.thread_empty.set_description(Some(&err));
+                    self.thread_empty.set_child(None::<&gtk::Widget>);
                     self.thread_stack.set_visible_child_name("empty");
                     return;
                 }
             };
-            let threads: Vec<Value> = all
+            let threads: Vec<Value> = result["threads"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
                 .into_iter()
                 .filter(|thread| {
                     account
@@ -949,21 +1126,58 @@ impl Window {
                         .is_none_or(|id| str_of(thread, "account_id") == id)
                 })
                 .collect();
-            let shown = self.threads.borrow().clone();
-            self.clone().fill_list(&self.thread_list, &shown, &threads);
-            let (title, description) = if !query.is_empty() {
-                ("No Results", Some("Try different words"))
-            } else if folder.role == "inbox" {
-                ("Inbox Zero", None)
+            let shown_threads = self.threads.borrow().clone();
+            self.clone()
+                .fill_list(&self.thread_list, &shown_threads, &threads);
+            let missing = result["missing"].as_bool().unwrap_or(false);
+            // A folder never fetched isn't empty yet: the spinner stays until
+            // its first sync is in, or fails (see sync_failed). A paused
+            // account doesn't sync, so it says so instead.
+            let unsynced = result["folder_synced"].as_bool() == Some(false) && query.is_empty();
+            let waiting = unsynced
+                && !paused
+                && threads.is_empty()
+                && (load != Load::Quiet
+                    || self.thread_stack.visible_child_name().as_deref() == Some("loading"));
+            let awaited = waiting
+                .then(|| {
+                    account
+                        .clone()
+                        .zip(result["folder_name"].as_str().map(str::to_string))
+                })
+                .flatten();
+            self.awaiting_sync.replace(awaited);
+            let account_name = match &mailbox {
+                Mailbox::Account { name, .. } => name.clone(),
+                Mailbox::Unified => String::new(),
+            };
+            let description = format!(
+                "{account_name} has no {} folder",
+                shown.label().to_lowercase()
+            );
+            let (title, description) = if missing {
+                (
+                    format!("No {} Folder", shown.label()),
+                    Some(description.as_str()),
+                )
+            } else if unsynced && paused {
+                (
+                    "No Messages".to_string(),
+                    Some("Syncing is paused for this account"),
+                )
+            } else if !query.is_empty() {
+                ("No Results".to_string(), Some("Try different words"))
+            } else if shown.is_inbox() {
+                ("Inbox Zero".to_string(), None)
             } else {
-                ("No Messages", None)
+                ("No Messages".to_string(), None)
             };
             self.thread_empty.set_icon_name(Some(if query.is_empty() {
-                folder.icon
+                shown.icon()
             } else {
                 "edit-find-symbolic"
             }));
-            self.thread_empty.set_title(title);
+            self.thread_empty.set_title(&title);
             self.thread_empty.set_description(description);
             self.thread_empty.set_child(None::<&gtk::Widget>);
             // Without accounts, the first thing to do is add one.
@@ -982,9 +1196,205 @@ impl Window {
                 self.thread_empty.set_child(Some(&add));
             }
             self.thread_stack
-                .set_visible_child_name(if threads.is_empty() { "empty" } else { "list" });
+                .set_visible_child_name(if !threads.is_empty() {
+                    "list"
+                } else if waiting {
+                    "loading"
+                } else {
+                    "empty"
+                });
             *self.threads.borrow_mut() = threads;
         });
+    }
+
+    /// One page of a mail account's folder. The account's folders are read
+    /// first, for the switcher and to find the folder holding a role; a role
+    /// the account has no folder for gives no threads and `missing`.
+    async fn load_account(
+        self: Rc<Self>,
+        account: &str,
+        shown: &Shown,
+        load: Load,
+        params: Value,
+    ) -> Result<Value, String> {
+        let listed = self
+            .core
+            .call(
+                "folders.list",
+                json!({ "account": account, "refresh": load == Load::Fetch }),
+            )
+            .await?;
+        let listed = listed["folders"].as_array().cloned().unwrap_or_default();
+        let name = match shown {
+            Shown::Own { name, .. } => Some(name.clone()),
+            Shown::Role(folder) => folders::for_role(&listed, folder.role),
+        };
+        self.show_account_folders(account, listed);
+        let Some(name) = name else {
+            return Ok(json!({ "threads": [], "missing": true }));
+        };
+        let params = with_param(params, "account", json!(account));
+        let params = with_param(params, "folder", json!(name));
+        let params = with_param(params, "group", json!(true));
+        let page = self.core.call("messages.recent", params).await?;
+        Ok(with_param(page, "folder_name", json!(name)))
+    }
+
+    /// Read the shown account's folders again for the switcher, as stored.
+    fn reload_folders(self: Rc<Self>) {
+        let Mailbox::Account {
+            id, feeds: false, ..
+        } = self.mailbox.borrow().clone()
+        else {
+            return;
+        };
+        glib::spawn_future_local(async move {
+            let params = json!({ "account": id, "refresh": false });
+            if let Ok(listed) = self.core.call("folders.list", params).await {
+                let listed = listed["folders"].as_array().cloned().unwrap_or_default();
+                self.show_account_folders(&id, listed);
+            }
+        });
+    }
+
+    /// Keep an account's folders for the switcher, while it is the one shown.
+    fn show_account_folders(&self, account: &str, listed: Vec<Value>) {
+        let current =
+            matches!(&*self.mailbox.borrow(), Mailbox::Account { id, .. } if id == account);
+        if !current {
+            return;
+        }
+        let fresh = Some((account.to_string(), listed));
+        if *self.account_folders.borrow() == fresh {
+            return;
+        }
+        self.account_folders.replace(fresh);
+        self.render_folders();
+    }
+
+    /// Fill the folder switcher: the folders every account has in the unified
+    /// view, or the selected account's own as a tree, as in Meron. The folder
+    /// shown is the selected row.
+    fn render_folders(&self) {
+        let mut rows = Vec::new();
+        match &*self.mailbox.borrow() {
+            Mailbox::Unified => {
+                for folder in &FOLDERS {
+                    rows.push((
+                        0,
+                        folder.label.to_string(),
+                        folder.icon,
+                        0,
+                        Some(Shown::Role(folder)),
+                        folder.label.to_string(),
+                    ));
+                }
+            }
+            Mailbox::Account { id, .. } => {
+                let account_folders = self.account_folders.borrow();
+                let listed = account_folders
+                    .as_ref()
+                    .filter(|(account, _)| account == id)
+                    .map(|(_, listed)| listed.as_slice())
+                    .unwrap_or_default();
+                for row in folders::tree(listed) {
+                    let Some(folder) = &row.folder else {
+                        rows.push((
+                            row.depth,
+                            row.leaf,
+                            "folder-symbolic",
+                            0,
+                            None,
+                            String::new(),
+                        ));
+                        continue;
+                    };
+                    let name = str_of(folder, "name");
+                    let role = str_of(folder, "role");
+                    // A role's folder is picked as the role, so it stays
+                    // chosen going to another account; any other is the
+                    // account's own.
+                    let by_role = FOLDERS.iter().find(|known| {
+                        known.role == role
+                            && (role == "inbox"
+                                || folders::for_role(listed, &role).as_deref() == Some(&name))
+                    });
+                    let shown = match by_role {
+                        Some(known) => Shown::Role(known),
+                        None => Shown::Own {
+                            name,
+                            leaf: row.leaf.clone(),
+                        },
+                    };
+                    let path = match str_of(folder, "display_name") {
+                        path if path.is_empty() => row.leaf.clone(),
+                        path => path,
+                    };
+                    rows.push((
+                        row.depth,
+                        row.leaf,
+                        by_role.map_or("folder-symbolic", |known| known.icon),
+                        folder["unread"].as_u64().unwrap_or(0),
+                        Some(shown),
+                        path,
+                    ));
+                }
+            }
+        }
+        let current = self.folder.borrow().clone();
+        self.folder_list.remove_all();
+        let mut kept = Vec::with_capacity(rows.len());
+        for (depth, leaf, icon, unread, shown, path) in rows {
+            let row_box = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+            row_box.set_margin_start(depth as i32 * 16);
+            row_box.append(&gtk::Image::from_icon_name(icon));
+            let name = label(&leaf, if shown.is_some() { &[] } else { &["dim-label"] });
+            name.set_hexpand(true);
+            name.set_max_width_chars(28);
+            row_box.append(&name);
+            if unread > 0 {
+                row_box.append(&label(&unread.to_string(), &["caption", "dim-label"]));
+            }
+            let row = gtk::ListBoxRow::builder()
+                .child(&row_box)
+                .activatable(shown.is_some())
+                .selectable(shown.is_some())
+                .tooltip_text(&path)
+                .build();
+            self.folder_list.append(&row);
+            if shown.as_ref() == Some(&current) {
+                self.folder_list.select_row(Some(&row));
+            }
+            kept.push(FolderRow {
+                shown,
+                path,
+                depth,
+                visible: true,
+            });
+        }
+        self.folder_filter
+            .set_visible(kept.len() > FOLDER_FILTER_FROM);
+        *self.folder_rows.borrow_mut() = kept;
+        filter_folders(&self.folder_rows, &self.folder_filter.text());
+        self.folder_list.invalidate_filter();
+    }
+
+    /// The core couldn't fetch a folder: if the list waits on its first
+    /// sync, it says so rather than spin on.
+    fn sync_failed(&self, detail: &Value) {
+        let failed = Some((str_of(detail, "account"), str_of(detail, "folder")));
+        if *self.awaiting_sync.borrow() == failed
+            && self.thread_stack.visible_child_name().as_deref() == Some("loading")
+        {
+            self.awaiting_sync.replace(None);
+            self.thread_empty
+                .set_icon_name(Some("network-error-symbolic"));
+            self.thread_empty.set_title("Could Not Load Messages");
+            self.thread_empty
+                .set_description(Some(&str_of(detail, "message")));
+            self.thread_empty.set_child(None::<&gtk::Widget>);
+            self.thread_stack.set_visible_child_name("empty");
+        }
     }
 
     /// A thread: avatar, sender and date, then subject and preview. Hovering
@@ -1450,8 +1860,10 @@ impl Window {
             let board = self.on_board()
                 || (self.on_calendar() && *self.before_calendar.borrow() == "board");
             // The list draws the badges itself when it shows the inboxes.
-            let list_counts =
-                !board && !searching && std::ptr::eq(*self.folder.borrow(), &FOLDERS[0]);
+            let list_counts = !board
+                && !searching
+                && *self.mailbox.borrow() == Mailbox::Unified
+                && self.folder.borrow().is_inbox();
             if !list_counts {
                 self.clone().load_badges();
             }
@@ -1461,6 +1873,9 @@ impl Window {
                 // Search results may hold mail found on the servers and not
                 // stored; redrawing from the store would drop it.
                 self.load_threads(Load::Quiet);
+            } else {
+                // The switcher still follows folders made or removed.
+                self.reload_folders();
             }
         });
     }
@@ -1991,6 +2406,12 @@ fn mailbox_row(icon: &impl IsA<gtk::Widget>, title: &str, unread: u64) -> gtk::L
         .child(&overlay)
         .tooltip_text(tooltip)
         .build()
+}
+
+/// `params` with one more field.
+fn with_param(mut params: Value, key: &str, value: Value) -> Value {
+    params[key] = value;
+    params
 }
 
 fn label(text: &str, classes: &[&str]) -> gtk::Label {

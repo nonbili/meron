@@ -50,7 +50,7 @@ than the core, so other frontends can't use it as it is
 | Archive | ✓ | ✓ | ✓ |
 | Delete | ✓ | ✓ | ✓ |
 | Move and copy to folders | ✓ | – | ✓ |
-| Folder list | ✓ | – | ✓ |
+| Folder list | ✓ | ✓ | ✓ |
 | Create, rename and delete folders | ✓ | – | ✓ |
 | Notifications per folder | ✓ | – | ✓ |
 | Empty a folder | ✓ | – | ✓ |
@@ -201,4 +201,4 @@ belongs to a feature there, or under `infrastructure`.
 
 | | Desktop & Web | GNOME | Mobile |
 |---|:---:|:---:|:---:|
-| Features supported | 120 of 123 | 24 of 123 | 93 of 123 |
+| Features supported | 120 of 123 | 25 of 123 | 93 of 123 |
