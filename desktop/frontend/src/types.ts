@@ -3,15 +3,16 @@
 
 import type { MessageCrypto, Trust } from './lib/crypto'
 import type { SignatureMark } from './lib/signature'
-import type { MessageReply } from './generated/protocol'
+import type { Attachment, MessageReply } from './generated/protocol'
 
-// The account and the shapes it carries are generated from meron-core.
+// The account, attachments and the shapes they carry are generated from meron-core.
 export type {
   Account,
   AccountProxy,
   AccountSignature,
   Alias,
   AliasSmtp,
+  Attachment,
   ChatWallpaper,
   NamedSignature,
   SignatureMode,
@@ -65,16 +66,6 @@ export type Invite = {
   /** Which occurrence of a repeating event this is about (Unix seconds); 0
    * for the whole event. */
   recurrence_id: number
-}
-
-export type Attachment = {
-  filename: string
-  mime: string
-  size: number
-  /** Relative media key served at `/media/<key>`; null for non-image files. */
-  key: string | null
-  /** Remote image URL (RSS inline images); null/absent for local attachments. */
-  url?: string | null
 }
 
 export type ComposerAttachment = {

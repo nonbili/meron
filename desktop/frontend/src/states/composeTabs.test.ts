@@ -572,7 +572,7 @@ describe('tab navigation', () => {
     openMessageTab(message({ id: 'msg-late', body: '', body_missing: true }))
     expect(compose$.tabs.get()[0].message?.body_missing).toBe(true)
 
-    const attachment = { filename: 'a.pdf', mime: 'application/pdf', size: 3, key: 'k', url: null }
+    const attachment = { filename: 'a.pdf', mime: 'application/pdf', size: 3, key: 'k' }
     mail$.messages.set([message({ id: 'msg-late', body: 'Full body', attachments: [attachment] })])
 
     // The bottom bar forwards from the snapshot, so it has to carry what the

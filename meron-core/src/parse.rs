@@ -133,7 +133,9 @@ impl Message {
     }
 }
 
+/// A file a message carries, as the reader shows it.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Attachment {
     pub filename: String,
     pub mime: String,
@@ -149,6 +151,10 @@ pub struct Attachment {
     /// bytes were never written.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub oversized: bool,
+    /// Where a feed item's image or video is on the web, for one with no
+    /// `key` yet; mail attachments have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
 }
 
 /// Parse a full RFC822 message into a reader-view summary. Inline images are
@@ -524,6 +530,7 @@ fn collect_attachments(
         size,
         key,
         oversized,
+        url: None,
     });
 }
 

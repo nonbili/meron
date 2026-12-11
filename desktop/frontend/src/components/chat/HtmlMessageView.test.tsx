@@ -97,7 +97,7 @@ describe('reader videos', () => {
         title: 'Feed',
         html: '<p>Caption</p>',
         text: 'Caption',
-        attachments: [{ key: 'image.png', filename: 'image.png', mime: 'image/png', size: 0, url: null }],
+        attachments: [{ key: 'image.png', filename: 'image.png', mime: 'image/png', size: 0 }],
         viewMode: 'html' as const,
         allowRemote: true,
       }

@@ -1449,6 +1449,7 @@ mod tests {
                 size: 1,
                 key: key.map(str::to_string),
                 oversized: false,
+                url: None,
             });
             Slot {
                 folder: "INBOX".to_string(),

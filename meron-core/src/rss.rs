@@ -1646,7 +1646,7 @@ fn item_message(
     // Inline images as attachments. A cached image carries a media `key` (served
     // from disk, no third-party fetch); an uncached one carries only its `url`,
     // which the UI gates on the account's "load remote images" preference.
-    let mut attachments: Vec<Value> = json["images"]
+    let mut attachments: Vec<crate::parse::Attachment> = json["images"]
         .as_array()
         .map(|arr| {
             let root = crate::parse::media_root();
@@ -1658,13 +1658,14 @@ fn item_message(
                     // image validation can point at poison (".plain" error bodies
                     // from expired signed URLs), which would render as broken images.
                     let key = img["key"].as_str().filter(|k| key_is_image(&root, k));
-                    Some(json!({
-                        "filename": image_filename(url),
-                        "mime": image_mime(url),
-                        "size": 0,
-                        "key": key,
-                        "url": url,
-                    }))
+                    Some(crate::parse::Attachment {
+                        filename: image_filename(url),
+                        mime: image_mime(url).to_string(),
+                        size: 0,
+                        key: key.map(str::to_string),
+                        oversized: false,
+                        url: Some(url.to_string()),
+                    })
                 })
                 .collect()
         })
@@ -1676,13 +1677,14 @@ fn item_message(
             let Some(url) = vid["url"].as_str() else {
                 continue;
             };
-            attachments.push(json!({
-                "filename": image_filename(url),
-                "mime": video_mime(url),
-                "size": 0,
-                "key": Value::Null,
-                "url": url,
-            }));
+            attachments.push(crate::parse::Attachment {
+                filename: image_filename(url),
+                mime: video_mime(url).to_string(),
+                size: 0,
+                key: None,
+                oversized: false,
+                url: Some(url.to_string()),
+            });
         }
     }
     let published = json["published_at"].as_i64().unwrap_or(0);

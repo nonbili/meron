@@ -250,7 +250,7 @@ export async function sendReply() {
       mime: a.mime,
       size: a.size,
       key: null,
-      url: a.mime.startsWith('image/') || a.mime.startsWith('video/') ? attachmentSrc(a) : null,
+      url: a.mime.startsWith('image/') || a.mime.startsWith('video/') ? attachmentSrc(a) : undefined,
     })),
   }
   mail$.messages.push(sent)

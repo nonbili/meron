@@ -33,9 +33,7 @@ it('reads without an account, saves through its own session and closes from an H
               body: 'Plain body',
               body_html:
                 '<html><head><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src \'self\'"></head><body><p>HTML body</p><img src="https://example.com/image.png"></body></html>',
-              attachments: [
-                { key: '_eml/reader-1/1/0.pdf', filename: 'report.pdf', mime: 'application/pdf', size: 4, url: null },
-              ],
+              attachments: [{ key: '_eml/reader-1/1/0.pdf', filename: 'report.pdf', mime: 'application/pdf', size: 4 }],
             }
           if (command === 'app.prefsGet') {
             expect(payload).toEqual({ keys: SETTINGS_DB_KEYS })

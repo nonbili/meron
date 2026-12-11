@@ -180,6 +180,32 @@ export type AliasSmtp = {
   user: string
 }
 
+/** A file a message carries, as the reader shows it. */
+export type Attachment = {
+  filename: string
+  mime: string
+  size: number
+  /**
+   * Relative media key (`account/folder/uid/index.ext`) for the bytes written
+   * to disk and served at `/media/<key>`; null only when no media context was
+   * provided (tests, previews), the write failed, or the file is
+   * `oversized`.
+   */
+  key: string | null
+  /**
+   * Left off disk on purpose: larger than the whole media cache, so it
+   * could not outlive a prune. Downloading the message again would not
+   * change that, which is what tells it from a key-less attachment whose
+   * bytes were never written.
+   */
+  oversized?: boolean
+  /**
+   * Where a feed item's image or video is on the web, for one with no
+   * `key` yet; mail attachments have none.
+   */
+  url?: string
+}
+
 /** An account's conversation background. */
 export type ChatWallpaper =
   | {

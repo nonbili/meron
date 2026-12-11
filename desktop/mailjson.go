@@ -211,8 +211,10 @@ func copyPageMetadata(object, out map[string]any) {
 func messageJSON(accountID, threadID, folder string, raw any) any {
 	object, _ := raw.(map[string]any)
 	msg, _ := object["message"].(map[string]any)
-	attachments := msg["attachments"]
-	attachmentList, _ := attachments.([]any)
+	var attachments []Attachment
+	if list := decodeProtocol[[]Attachment](msg["attachments"]); list != nil {
+		attachments = *list
+	}
 	return map[string]any{"messages": []Message{{
 		ID:             threadID,
 		AccountID:      accountID,
@@ -232,8 +234,8 @@ func messageJSON(accountID, threadID, folder string, raw any) any {
 		Body:           jsonString(msg["body"]),
 		BodyHTML:       jsonString(msg["body_html"]),
 		Date:           jsonNumber(msg["date"]),
-		HasAttachments: len(attachmentList) > 0,
-		Attachments:    attachmentList,
+		HasAttachments: len(attachments) > 0,
+		Attachments:    attachments,
 		Reply:          decodeProtocol[MessageReply](object["reply"]),
 		Invite:         object["invite"],
 		Crypto:         object["crypto"],

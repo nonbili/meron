@@ -15,6 +15,7 @@ fn save_body_with_attachments(conn: &Connection, uid: u32, keys: &[&str], html: 
                 size: 1,
                 key: Some(key.to_string()),
                 oversized: false,
+                url: None,
             })
             .collect(),
         ..Default::default()
@@ -428,6 +429,7 @@ fn folded_attachment_metadata_prefers_cached_bodies_including_empty_lists() {
                         size: 1,
                         key: None,
                         oversized: false,
+                        url: None,
                     })
                     .collect(),
                 ..Default::default()

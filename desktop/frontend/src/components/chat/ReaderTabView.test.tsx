@@ -18,7 +18,7 @@ describe('reader tab scroll isolation', () => {
         from: 'Sender',
         body: 'Caption',
         bodyHtml: '<p>Caption</p>',
-        attachments: [{ key: 'clip.mp4', filename: 'clip.mp4', mime: 'video/mp4', size: 0, url: null }],
+        attachments: [{ key: 'clip.mp4', filename: 'clip.mp4', mime: 'video/mp4', size: 0 }],
         viewMode,
       })
       const a = tab(`scroll-a-${viewMode}`)

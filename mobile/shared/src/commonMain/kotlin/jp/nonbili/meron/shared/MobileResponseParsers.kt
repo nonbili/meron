@@ -2,6 +2,7 @@ package jp.nonbili.meron.shared
 
 import jp.nonbili.meron.shared.protocol.Account
 import jp.nonbili.meron.shared.protocol.AccountProxy
+import jp.nonbili.meron.shared.protocol.Attachment
 import jp.nonbili.meron.shared.protocol.ChatWallpaper
 import jp.nonbili.meron.shared.protocol.MessageReply
 import jp.nonbili.meron.shared.protocol.decodeProtocol
@@ -641,15 +642,14 @@ fun parseThreadReadPage(responseJson: String): ThreadReadPage {
                     item
                         .findJsonArrayProperty("attachments")
                         ?.jsonArrayElements()
-                        ?.mapNotNull { attachmentJson ->
-                            val filename = attachmentJson.findJsonStringProperty("filename").orEmpty()
-                            if (filename.isBlank()) return@mapNotNull null
+                        ?.mapNotNull { decodeProtocol<Attachment>(it)?.takeIf { attachment -> attachment.filename.isNotBlank() } }
+                        ?.map { attachment ->
                             MessageAttachment(
-                                filename = filename,
-                                mimeType = attachmentJson.findJsonStringProperty("mime").orEmpty(),
-                                sizeBytes = attachmentJson.findJsonLongProperty("size") ?: 0,
-                                key = attachmentJson.findJsonStringProperty("key").orEmpty(),
-                                url = attachmentJson.findJsonStringProperty("url").orEmpty(),
+                                filename = attachment.filename,
+                                mimeType = attachment.mime,
+                                sizeBytes = attachment.size,
+                                key = attachment.key.orEmpty(),
+                                url = attachment.url.orEmpty(),
                             )
                         }.orEmpty(),
             )

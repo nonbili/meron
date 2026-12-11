@@ -976,6 +976,7 @@ fn cached_media_available_requires_keyed_files() {
         size: 3,
         key: Some("acct/inbox/1/0.png".to_string()),
         oversized: false,
+        url: None,
     });
     assert!(cached_media_available(&root, &msg));
 
@@ -993,6 +994,7 @@ fn has_attachments_ignores_images_the_html_shows_inline() {
         size: 3,
         key: Some(key.to_string()),
         oversized: false,
+        url: None,
     };
     let mut msg = Message {
         body_html: Some("<img src=\"/media/acct/inbox/1/0.png\">".to_string()),
@@ -1084,6 +1086,7 @@ fn keyless_attachments_trigger_media_recovery_unless_oversized() {
         size: 3072,
         key: None,
         oversized: false,
+        url: None,
     });
     assert!(!cached_media_available(&root, &msg));
     assert_eq!(missing_media_count(&root, &msg), 1);

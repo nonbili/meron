@@ -15,6 +15,7 @@ fn main() {
     // its own, as a definition of its own.
     generator.subschema_for::<meron_core::reply::MessageReply>();
     generator.subschema_for::<meron_core::store::AccountList>();
+    generator.subschema_for::<meron_core::parse::Attachment>();
     let schemas = generator.definitions();
     println!(
         "{}",

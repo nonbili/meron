@@ -149,6 +149,26 @@ type AliasSMTP struct {
 	User string `json:"user"`
 }
 
+// A file a message carries, as the reader shows it.
+type Attachment struct {
+	Filename string `json:"filename"`
+	Mime     string `json:"mime"`
+	Size     int64  `json:"size"`
+	// Relative media key (`account/folder/uid/index.ext`) for the bytes written
+	// to disk and served at `/media/<key>`; null only when no media context was
+	// provided (tests, previews), the write failed, or the file is
+	// `oversized`.
+	Key *string `json:"key"`
+	// Left off disk on purpose: larger than the whole media cache, so it
+	// could not outlive a prune. Downloading the message again would not
+	// change that, which is what tells it from a key-less attachment whose
+	// bytes were never written.
+	Oversized *bool `json:"oversized,omitempty"`
+	// Where a feed item's image or video is on the web, for one with no
+	// `key` yet; mail attachments have none.
+	URL *string `json:"url,omitempty"`
+}
+
 // An account's conversation background.
 type ChatWallpaper struct {
 	Kind     string  `json:"kind"`
