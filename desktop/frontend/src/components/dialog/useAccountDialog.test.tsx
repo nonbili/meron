@@ -1,3 +1,4 @@
+import { testAccount } from '../../test/account'
 import { afterEach, beforeEach, describe, expect, it, jest } from 'bun:test'
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import { useValue } from '@legendapp/state/react'
@@ -12,7 +13,7 @@ import { CaldavSetupDialog } from './CaldavSetupDialog'
 import { GoogleCalendarSetupDialog } from './GoogleCalendarSetupDialog'
 import { useAccountDialog } from './useAccountDialog'
 
-const account: Account = {
+const account: Account = testAccount({
   id: 'legacy-ada-example-com',
   email: 'ada@example.com',
   display_name: 'Elena Rostova',
@@ -24,7 +25,7 @@ const account: Account = {
   smtp_port: 1025,
   tls: false,
   needs_reconnect: true,
-}
+})
 
 describe('account setup, reconnect and edit', () => {
   let saved: any
@@ -308,7 +309,7 @@ describe('account setup, reconnect and edit', () => {
     const email = 'mailbox@example.test'
     accounts$.set([])
     ui$.reconnectAccountId.set('')
-    listedAccounts = [{ ...account, id: email, email, needs_reconnect: false }]
+    listedAccounts = [{ ...account, id: email, email, username: email, needs_reconnect: false }]
     render(<CaldavSetupDialog />)
     const hook = renderHook(() => useAccountDialog())
     await act(async () => hook.result.current.setForm((form) => ({ ...form, email, password: 'mail-only' })))

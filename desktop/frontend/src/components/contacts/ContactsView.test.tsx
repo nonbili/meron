@@ -1,3 +1,4 @@
+import { testAccount } from '../../test/account'
 import { afterEach, expect, it } from 'bun:test'
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
 import { ContactsView } from './ContactsView'
@@ -94,7 +95,7 @@ it('connects an address book and shows the synced contact in the directory', asy
 
 it("finds a mail account's address book and signs in with its saved password", async () => {
   accounts$.set([
-    {
+    testAccount({
       id: 'mail-1',
       email: 'cora@example.test',
       display_name: 'Cora',
@@ -105,7 +106,7 @@ it("finds a mail account's address book and signs in with its saved password", a
       smtp_host: 'mail.example.test',
       smtp_port: 465,
       tls: true,
-    } as Account,
+    }) as Account,
   ])
   const calls: Array<[string, Record<string, unknown>]> = []
   ;(window as any).go = {
@@ -148,7 +149,7 @@ it("finds a mail account's address book and signs in with its saved password", a
 it('lets an abandoned Google sign-in be cancelled', async () => {
   ui$.system.set({ gmail_oauth_configured: true } as SystemCheck)
   accounts$.set([
-    {
+    testAccount({
       id: 'gmail-1',
       email: 'cora@example.test',
       display_name: 'Cora',
@@ -159,7 +160,7 @@ it('lets an abandoned Google sign-in be cancelled', async () => {
       smtp_host: 'smtp.gmail.com',
       smtp_port: 465,
       tls: true,
-    } as Account,
+    }) as Account,
   ])
   const calls: Array<[string, Record<string, unknown>]> = []
   ;(window as any).go = {
@@ -597,7 +598,7 @@ it('reloads every loaded page of a book after a change, dropping deleted cards',
 
 it('writes to a contact straight from the list', async () => {
   accounts$.set([
-    {
+    testAccount({
       id: 'mail-1',
       email: 'cora@example.test',
       display_name: 'Cora',
@@ -608,7 +609,7 @@ it('writes to a contact straight from the list', async () => {
       smtp_host: 'mail.example.test',
       smtp_port: 465,
       tls: true,
-    } as Account,
+    }) as Account,
   ])
   const tabs = compose$.tabs.peek().length
   ;(window as any).go = {

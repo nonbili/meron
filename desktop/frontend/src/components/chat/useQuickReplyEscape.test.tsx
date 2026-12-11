@@ -1,3 +1,4 @@
+import { testAccount } from '../../test/account'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { accounts$ } from '../../states/accounts'
@@ -44,7 +45,7 @@ describe('useQuickReply Escape in the kanban pane', () => {
     cancelQuickReplyDraftSave()
     calls.length = 0
     accounts$.set([
-      {
+      testAccount({
         id: 'acc-1',
         email: 'me@example.com',
         display_name: 'Me',
@@ -55,7 +56,7 @@ describe('useQuickReply Escape in the kanban pane', () => {
         smtp_host: 'smtp.example.com',
         smtp_port: 465,
         tls: true,
-      },
+      }),
     ])
     settings$.signature.set('')
     mail$.threads.set([thread])

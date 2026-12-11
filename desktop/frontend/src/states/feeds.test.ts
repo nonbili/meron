@@ -1,3 +1,4 @@
+import { testAccount } from '../test/account'
 import { beforeEach, describe, expect, it } from 'bun:test'
 import type { Account, Message } from '../types'
 import { accounts$ } from './accounts'
@@ -31,7 +32,7 @@ describe('removeFeed', () => {
     calls.length = 0
     kanban$.activeBoardId.set('')
     accounts$.set([
-      {
+      testAccount({
         id: 'rss-account',
         email: 'rss-account.local',
         display_name: 'Feeds',
@@ -42,7 +43,7 @@ describe('removeFeed', () => {
         smtp_host: '',
         smtp_port: 0,
         tls: false,
-      },
+      }),
     ])
     mail$.threads.set([feed()])
     mail$.threadsCursor.set('older-page')
@@ -114,7 +115,7 @@ describe('renameFeed', () => {
 
 describe('nextRssAccountDisplayName', () => {
   const rssAccount = (overrides: Partial<Account>): Account =>
-    ({
+    testAccount({
       id: 'rss-1',
       email: 'rss-1.local',
       display_name: '',

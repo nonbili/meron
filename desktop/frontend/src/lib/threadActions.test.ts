@@ -1,3 +1,4 @@
+import { testAccount } from '../test/account'
 import { describe, expect, it } from 'bun:test'
 import type { Account, Message } from '../types'
 import { filterThreads, isAllFeedsThreadId, isRssAccount, labelThreads, newestThreadFirst } from './threadActions'
@@ -50,19 +51,20 @@ describe('filterThreads', () => {
 })
 
 describe('isRssAccount', () => {
-  const account = (overrides: Partial<Account>): Account => ({
-    id: 'acc1',
-    email: 'me@example.com',
-    display_name: 'Me',
-    provider: 'imap',
-    auth_type: 'password',
-    imap_host: '',
-    imap_port: 993,
-    smtp_host: '',
-    smtp_port: 465,
-    tls: true,
-    ...overrides,
-  })
+  const account = (overrides: Partial<Account>): Account =>
+    testAccount({
+      id: 'acc1',
+      email: 'me@example.com',
+      display_name: 'Me',
+      provider: 'imap',
+      auth_type: 'password',
+      imap_host: '',
+      imap_port: 993,
+      smtp_host: '',
+      smtp_port: 465,
+      tls: true,
+      ...overrides,
+    })
 
   it('detects rss provider, rss auth_type, and rss- id prefix', () => {
     expect(isRssAccount(account({ provider: 'rss' }), 'x')).toBe(true)

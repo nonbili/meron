@@ -1,3 +1,4 @@
+import { testAccount } from '../../test/account'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { cleanup, fireEvent, render } from '@testing-library/react'
 import { accounts$ } from '../../states/accounts'
@@ -34,7 +35,7 @@ function openDetails(message: Message) {
 describe('MessageBubble details', () => {
   beforeEach(() => {
     accounts$.set([
-      {
+      testAccount({
         id: 'acc-1',
         email: 'me@example.com',
         display_name: 'Me',
@@ -45,7 +46,7 @@ describe('MessageBubble details', () => {
         smtp_host: 'smtp.example.com',
         smtp_port: 465,
         tls: true,
-      },
+      }),
     ])
   })
 

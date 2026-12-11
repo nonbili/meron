@@ -1,3 +1,4 @@
+import { testAccount } from '../test/account'
 import { describe, expect, it } from 'bun:test'
 import { getSchema } from '@tiptap/core'
 import { StarterKit } from '@tiptap/starter-kit'
@@ -30,19 +31,20 @@ import {
   withRestoreAnchor,
 } from './signature'
 
-const account = (overrides: Partial<Account> = {}): Account => ({
-  id: 'acc',
-  email: 'me@example.com',
-  display_name: 'Me',
-  provider: 'custom',
-  auth_type: 'password',
-  imap_host: 'imap.example.com',
-  imap_port: 993,
-  smtp_host: 'smtp.example.com',
-  smtp_port: 465,
-  tls: true,
-  ...overrides,
-})
+const account = (overrides: Partial<Account> = {}): Account =>
+  testAccount({
+    id: 'acc',
+    email: 'me@example.com',
+    display_name: 'Me',
+    provider: 'custom',
+    auth_type: 'password',
+    imap_host: 'imap.example.com',
+    imap_port: 993,
+    smtp_host: 'smtp.example.com',
+    smtp_port: 465,
+    tls: true,
+    ...overrides,
+  })
 
 describe('isBlankSignature', () => {
   it('treats empty markup as blank', () => {

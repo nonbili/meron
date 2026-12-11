@@ -1,3 +1,4 @@
+import { testAccount } from '../test/account'
 import { beforeEach, describe, expect, it } from 'bun:test'
 import type { Message } from '../types'
 import { openReplyInFullEditor, openComposeTab, updateComposeDraft } from './compose'
@@ -35,7 +36,7 @@ const message = (overrides: Partial<Message> = {}): Message => ({
 })
 
 describe('signatures in a new compose tab', () => {
-  const sendable = {
+  const sendable = testAccount({
     id: 'acc-1',
     email: 'me@example.com',
     display_name: 'Me',
@@ -46,7 +47,7 @@ describe('signatures in a new compose tab', () => {
     smtp_host: 'smtp.example.com',
     smtp_port: 465,
     tls: true,
-  }
+  })
 
   beforeEach(() => {
     compose$.tabs.set([])
@@ -81,19 +82,20 @@ describe('signatures in a new compose tab', () => {
 })
 
 describe('signature on a change of From account', () => {
-  const account = (id: string, signature?: { mode: 'global' | 'none' | 'custom'; html: string }) => ({
-    id,
-    email: `${id}@example.com`,
-    display_name: id,
-    provider: 'custom',
-    auth_type: 'password' as const,
-    imap_host: 'imap.example.com',
-    imap_port: 993,
-    smtp_host: 'smtp.example.com',
-    smtp_port: 465,
-    tls: true,
-    signature,
-  })
+  const account = (id: string, signature?: { mode: 'global' | 'none' | 'custom'; html: string }) =>
+    testAccount({
+      id,
+      email: `${id}@example.com`,
+      display_name: id,
+      provider: 'custom',
+      auth_type: 'password' as const,
+      imap_host: 'imap.example.com',
+      imap_port: 993,
+      smtp_host: 'smtp.example.com',
+      smtp_port: 465,
+      tls: true,
+      signature,
+    })
 
   beforeEach(() => {
     compose$.tabs.set([])
@@ -187,7 +189,7 @@ describe('signature on a change of From account', () => {
 describe('signature in the quick reply', () => {
   const calls: { command: string; payload: unknown }[] = []
 
-  const sendable = {
+  const sendable = testAccount({
     id: 'acc-1',
     email: 'me@example.com',
     display_name: 'Me',
@@ -198,7 +200,7 @@ describe('signature in the quick reply', () => {
     smtp_host: 'smtp.example.com',
     smtp_port: 465,
     tls: true,
-  }
+  })
 
   const setUpThread = () => {
     const thread = message({

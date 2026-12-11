@@ -1,3 +1,4 @@
+import { testAccount } from '../test/account'
 import { afterEach, beforeEach, expect, it } from 'bun:test'
 import { accounts$ } from './accounts'
 import { compose$ } from './composeState'
@@ -5,19 +6,20 @@ import { thread$ } from './thread'
 import type { Account, MessageTab } from '../types'
 import { toggleConversationMode } from './compose'
 
-const account = (id: string, extra: Partial<Account> = {}): Account => ({
-  id,
-  email: `${id}@example.com`,
-  display_name: id,
-  provider: 'custom',
-  auth_type: 'password',
-  imap_host: 'imap.example.com',
-  imap_port: 993,
-  smtp_host: 'smtp.example.com',
-  smtp_port: 465,
-  tls: true,
-  ...extra,
-})
+const account = (id: string, extra: Partial<Account> = {}): Account =>
+  testAccount({
+    id,
+    email: `${id}@example.com`,
+    display_name: id,
+    provider: 'custom',
+    auth_type: 'password',
+    imap_host: 'imap.example.com',
+    imap_port: 993,
+    smtp_host: 'smtp.example.com',
+    smtp_port: 465,
+    tls: true,
+    ...extra,
+  })
 
 const tab = (kind: MessageTab['kind'], extra: Partial<MessageTab> = {}): MessageTab => ({
   id: `${kind}-tab`,

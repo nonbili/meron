@@ -1,3 +1,4 @@
+import { testAccount } from '../../test/account'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { act, cleanup, fireEvent, render, renderHook } from '@testing-library/react'
 // Initialize this side of the mail/compose cycle before the body pulls both
@@ -10,7 +11,7 @@ import { MessageBubbleBody } from './MessageBubbleBody'
 import { foldStartWithOwnSignature, markOwnSignature, ownSignatureText, useOwnSignatureText } from './ownSignatureFold'
 import { messageMatchCount } from './threadSearchMatches'
 
-const account: Account = {
+const account: Account = testAccount({
   id: 'account-1',
   email: 'me@example.com',
   display_name: 'Me',
@@ -21,7 +22,7 @@ const account: Account = {
   smtp_host: 'smtp.example.com',
   smtp_port: 465,
   tls: true,
-}
+})
 
 function message(body: string, outgoing: boolean, quoteStart: number | null = null): Message {
   return {

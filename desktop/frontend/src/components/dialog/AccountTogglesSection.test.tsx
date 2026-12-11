@@ -1,3 +1,4 @@
+import { testAccount } from '../../test/account'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { accounts$ } from '../../states/accounts'
@@ -6,7 +7,7 @@ import { settings$ } from '../../states/settings'
 import type { Account } from '../../types'
 import { AccountTogglesSection } from './AccountTogglesSection'
 
-const account: Account = {
+const account: Account = testAccount({
   id: 'account-1',
   email: 'sam@example.org',
   display_name: 'Sam',
@@ -17,7 +18,7 @@ const account: Account = {
   smtp_host: 'smtp.example.org',
   smtp_port: 465,
   tls: true,
-}
+})
 
 const calendars: SyncedCalendar[] = [
   { id: 'work', name: 'Work', color: '', writable: true, account_id: 'dav', account_name: 'Studio' },

@@ -1,19 +1,21 @@
+import { testAccount } from '../test/account'
 import { beforeEach, describe, expect, it } from 'bun:test'
 import { accounts$, setAccountSignature } from './accounts'
 import type { Account } from '../types'
 
-const account = (id: string): Account => ({
-  id,
-  email: `${id}@example.com`,
-  display_name: id,
-  provider: 'custom',
-  auth_type: 'password',
-  imap_host: 'imap.example.com',
-  imap_port: 993,
-  smtp_host: 'smtp.example.com',
-  smtp_port: 465,
-  tls: true,
-})
+const account = (id: string): Account =>
+  testAccount({
+    id,
+    email: `${id}@example.com`,
+    display_name: id,
+    provider: 'custom',
+    auth_type: 'password',
+    imap_host: 'imap.example.com',
+    imap_port: 993,
+    smtp_host: 'smtp.example.com',
+    smtp_port: 465,
+    tls: true,
+  })
 
 describe('setAccountSignature', () => {
   let completed: string[] = []

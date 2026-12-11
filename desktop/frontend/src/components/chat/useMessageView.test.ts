@@ -1,3 +1,4 @@
+import { testAccount } from '../../test/account'
 import { afterEach, beforeEach, expect, it } from 'bun:test'
 import { cleanup, renderHook } from '@testing-library/react'
 import { accounts$ } from '../../states/accounts'
@@ -24,7 +25,7 @@ const sent: Message = {
 
 beforeEach(() => {
   accounts$.set([
-    {
+    testAccount({
       id: 'acc-1',
       email: 'me@example.com',
       display_name: 'Me',
@@ -35,7 +36,7 @@ beforeEach(() => {
       smtp_host: 'smtp.example.com',
       smtp_port: 465,
       tls: true,
-    },
+    }),
   ])
 })
 

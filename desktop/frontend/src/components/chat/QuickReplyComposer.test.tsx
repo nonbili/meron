@@ -1,3 +1,4 @@
+import { testAccount } from '../../test/account'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import type { Account, Message } from '../../types'
@@ -7,7 +8,7 @@ import { mail$ } from '../../states/mail'
 import { ui$ } from '../../states/ui'
 import { QuickReplyComposer } from './QuickReplyComposer'
 
-const account: Account = {
+const account: Account = testAccount({
   id: 'acc-1',
   email: 'me@example.com',
   display_name: 'Me',
@@ -18,7 +19,7 @@ const account: Account = {
   smtp_host: 'smtp.example.com',
   smtp_port: 465,
   tls: true,
-}
+})
 
 const thread: Message = {
   id: 'root',

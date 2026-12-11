@@ -1,3 +1,4 @@
+import { testAccount } from '../test/account'
 import { beforeEach, describe, expect, it } from 'bun:test'
 import { accounts$ } from '../states/accounts'
 import { t } from './i18n'
@@ -47,18 +48,19 @@ import {
   syncKanbanColumn,
 } from './kanbanData'
 
-const account = (id: string): Account => ({
-  id,
-  email: `${id}@example.com`,
-  display_name: id,
-  provider: 'imap',
-  auth_type: 'password',
-  imap_host: '',
-  imap_port: 993,
-  smtp_host: '',
-  smtp_port: 465,
-  tls: true,
-})
+const account = (id: string): Account =>
+  testAccount({
+    id,
+    email: `${id}@example.com`,
+    display_name: id,
+    provider: 'imap',
+    auth_type: 'password',
+    imap_host: '',
+    imap_port: 993,
+    smtp_host: '',
+    smtp_port: 465,
+    tls: true,
+  })
 
 beforeEach(() => {
   accounts$.set([])

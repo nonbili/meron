@@ -1,3 +1,4 @@
+import { testAccount } from '../../test/account'
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import { act, cleanup, fireEvent, render, renderHook, waitFor } from '@testing-library/react'
 import { accounts$ } from '../../states/accounts'
@@ -22,19 +23,20 @@ import { ConversationTabs } from '../chat/ConversationTabs'
 import { AppConfirm } from '../dialog/AppConfirm'
 import { AppHotkeys } from '../dialog/AppHotkeys'
 
-const account = (id: string, signatureHtml: string): Account => ({
-  id,
-  email: `${id}@example.com`,
-  display_name: id,
-  provider: 'custom',
-  auth_type: 'password',
-  imap_host: 'imap.example.com',
-  imap_port: 993,
-  smtp_host: 'smtp.example.com',
-  smtp_port: 465,
-  tls: true,
-  signature: { mode: 'custom', html: signatureHtml },
-})
+const account = (id: string, signatureHtml: string): Account =>
+  testAccount({
+    id,
+    email: `${id}@example.com`,
+    display_name: id,
+    provider: 'custom',
+    auth_type: 'password',
+    imap_host: 'imap.example.com',
+    imap_port: 993,
+    smtp_host: 'smtp.example.com',
+    smtp_port: 465,
+    tls: true,
+    signature: { mode: 'custom', html: signatureHtml },
+  })
 
 function mockPlatform(platform: string) {
   const descriptors = ['platform', 'userAgent'].map(

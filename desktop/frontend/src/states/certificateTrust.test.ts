@@ -1,3 +1,4 @@
+import { testAccount } from '../test/account'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { certTrust$, dismissCertificatePrompt, trustPromptedCertificate } from './certificateTrust'
 import { retrySend } from './quickReplySend'
@@ -32,7 +33,7 @@ describe('certificate trust on the send path', () => {
     dismissCertificatePrompt()
     mail$.messages.set([])
     accounts$.set([
-      {
+      testAccount({
         id: 'acc-bridge',
         email: 'me@example.com',
         display_name: 'Me',
@@ -46,7 +47,7 @@ describe('certificate trust on the send path', () => {
         starttls: true,
         smtp_starttls: true,
         proxy: { mode: 'socks5', host: '127.0.0.1', port: 9050 },
-      },
+      }),
     ] as any)
     setPendingSend('sent-1', pending())
     ;(window as any).go = {

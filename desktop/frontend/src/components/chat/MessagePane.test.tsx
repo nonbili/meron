@@ -1,3 +1,4 @@
+import { testAccount } from '../../test/account'
 import { afterEach, beforeEach, expect, it } from 'bun:test'
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { MessagePane } from './MessagePane'
@@ -44,7 +45,7 @@ const b = message('b')
 beforeEach(() => {
   globalThis.IntersectionObserver = undefined as unknown as typeof IntersectionObserver
   accounts$.set([
-    {
+    testAccount({
       id: 'local',
       email: 'me@example.com',
       display_name: 'Me',
@@ -56,7 +57,7 @@ beforeEach(() => {
       smtp_port: 465,
       tls: true,
       conversation_html: true,
-    } as Account,
+    }) as Account,
   ])
   compose$.tabs.set([])
   compose$.activeTab.set('')

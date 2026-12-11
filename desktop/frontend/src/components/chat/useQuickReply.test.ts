@@ -1,3 +1,4 @@
+import { testAccount } from '../../test/account'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { accounts$ } from '../../states/accounts'
@@ -36,7 +37,7 @@ describe('useQuickReply draft ownership', () => {
     cancelQuickReplyDraftSave()
     calls.length = 0
     accounts$.set([
-      {
+      testAccount({
         id: 'acc-1',
         email: 'me@example.com',
         display_name: 'Me',
@@ -47,7 +48,7 @@ describe('useQuickReply draft ownership', () => {
         smtp_host: 'smtp.example.com',
         smtp_port: 465,
         tls: true,
-      },
+      }),
     ])
     settings$.signature.set('')
     mail$.threads.set([thread])

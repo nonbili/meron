@@ -1,3 +1,4 @@
+import { testAccount } from '../test/account'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import type { Message } from '../types'
 import { accounts$ } from './accounts'
@@ -115,7 +116,7 @@ describe('markColumnAllRead', () => {
   beforeEach(() => {
     calls.length = 0
     accounts$.set([
-      {
+      testAccount({
         id: 'acc1',
         email: 'one@example.com',
         display_name: 'One',
@@ -126,8 +127,8 @@ describe('markColumnAllRead', () => {
         smtp_host: '',
         smtp_port: 465,
         tls: true,
-      },
-      {
+      }),
+      testAccount({
         id: 'acc2',
         email: 'two@example.com',
         display_name: 'Two',
@@ -138,7 +139,7 @@ describe('markColumnAllRead', () => {
         smtp_host: '',
         smtp_port: 465,
         tls: true,
-      },
+      }),
     ])
     kanban$.threads.set({})
     kanban$.unreadCounts.set({})

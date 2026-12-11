@@ -1,3 +1,4 @@
+import { testAccount } from '../../test/account'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { cleanup, fireEvent, render } from '@testing-library/react'
 import type { Message } from '../../types'
@@ -55,7 +56,7 @@ describe('QuickReplyRecipients', () => {
     compose$.quickReplyAdded.set([])
     ui$.selectedAccount.set('acc-1')
     accounts$.set([
-      {
+      testAccount({
         id: 'acc-1',
         email: 'me@example.com',
         display_name: 'Me',
@@ -66,7 +67,7 @@ describe('QuickReplyRecipients', () => {
         smtp_host: 'smtp.example.com',
         smtp_port: 465,
         tls: true,
-      },
+      }),
     ])
   })
 

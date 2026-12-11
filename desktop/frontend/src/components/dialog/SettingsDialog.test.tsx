@@ -1,3 +1,4 @@
+import { testAccount } from '../../test/account'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { accounts$ } from '../../states/accounts'
@@ -7,7 +8,7 @@ import { settings$ } from '../../states/settings'
 import { AccountPanel, SettingsDialog } from './SettingsDialog'
 
 const account = (avatar_url: string): Account =>
-  ({
+  testAccount({
     id: 'a1',
     email: 'a1@example.com',
     display_name: 'A One',

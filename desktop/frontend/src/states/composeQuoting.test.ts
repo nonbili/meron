@@ -1,3 +1,4 @@
+import { testAccount } from '../test/account'
 import { ownSentCrypto } from '../lib/crypto'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import type { Message } from '../types'
@@ -32,7 +33,7 @@ const message = (overrides: Partial<Message> = {}): Message => ({
 describe('quoting the original in replies', () => {
   const calls: { command: string; payload: unknown }[] = []
 
-  const sendable = {
+  const sendable = testAccount({
     id: 'acc-1',
     email: 'me@example.com',
     display_name: 'Me',
@@ -43,7 +44,7 @@ describe('quoting the original in replies', () => {
     smtp_host: 'smtp.example.com',
     smtp_port: 465,
     tls: true,
-  }
+  })
 
   const original = (overrides: Partial<Message> = {}) =>
     message({

@@ -1,3 +1,4 @@
+import { testAccount } from '../test/account'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { waitFor } from '@testing-library/react'
 import type { Message } from '../types'
@@ -40,7 +41,7 @@ describe('markAccountInboxRead', () => {
     previousGo = (window as any).go
     calls.length = 0
     accounts$.set([
-      {
+      testAccount({
         id: 'acc-1',
         email: 'one@example.com',
         display_name: 'One',
@@ -51,8 +52,8 @@ describe('markAccountInboxRead', () => {
         smtp_host: '',
         smtp_port: 465,
         tls: true,
-      },
-      {
+      }),
+      testAccount({
         id: 'acc-2',
         email: 'two@example.com',
         display_name: 'Two',
@@ -63,7 +64,7 @@ describe('markAccountInboxRead', () => {
         smtp_host: '',
         smtp_port: 465,
         tls: true,
-      },
+      }),
     ])
     ui$.selectedAccount.set('unified')
     mail$.folders.set([{ id: 'inbox', account_id: 'unified', name: 'Inbox', role: 'inbox', unread: 57 }])

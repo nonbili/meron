@@ -1,3 +1,4 @@
+import { testAccount } from '../../test/account'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { accounts$ } from '../../states/accounts'
@@ -7,7 +8,7 @@ import { settleConfirm, ui$ } from '../../states/ui'
 import type { Account, SystemCheck } from '../../types'
 import { CalendarAccountsPanel } from './CalendarAccountsPanel'
 
-const mailbox: Account = {
+const mailbox: Account = testAccount({
   id: 'custom',
   email: 'alex@example.test',
   display_name: 'Alex',
@@ -18,7 +19,7 @@ const mailbox: Account = {
   smtp_host: 'mail.example.test',
   smtp_port: 465,
   tls: true,
-}
+})
 const google: Account = {
   ...mailbox,
   id: 'google',
@@ -294,7 +295,7 @@ describe('finding calendars for existing mail accounts', () => {
   })
 
   it('uses Google consent for a Workspace mailbox configured with an app password', async () => {
-    accounts$.set([{ ...mailbox, imap_host: 'imap.gmail.com' }])
+    accounts$.set([testAccount({ ...mailbox, imap_host: 'imap.gmail.com' })])
     render(<CalendarAccountsPanel />)
     await find()
     expect(calls.filter(({ method }) => method === 'caldav.connectGoogle')).toEqual([

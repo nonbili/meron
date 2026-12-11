@@ -1,3 +1,4 @@
+import { testAccount } from '../test/account'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import type { Message } from '../types'
 import { accounts$ } from './accounts'
@@ -5,18 +6,19 @@ import { mail$ } from './mail'
 import { markAllRead } from './mailFlags'
 import { ui$ } from './ui'
 
-const account = (id: string) => ({
-  id,
-  email: `${id}@example.com`,
-  display_name: id,
-  provider: 'custom',
-  auth_type: 'password',
-  imap_host: '',
-  imap_port: 993,
-  smtp_host: '',
-  smtp_port: 465,
-  tls: true,
-})
+const account = (id: string) =>
+  testAccount({
+    id,
+    email: `${id}@example.com`,
+    display_name: id,
+    provider: 'custom',
+    auth_type: 'password',
+    imap_host: '',
+    imap_port: 993,
+    smtp_host: '',
+    smtp_port: 465,
+    tls: true,
+  })
 
 const message = (overrides: Partial<Message> = {}): Message => ({
   id: 'acc-1:INBOX:thread-1#1',

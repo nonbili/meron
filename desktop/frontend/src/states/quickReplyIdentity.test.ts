@@ -1,3 +1,4 @@
+import { testAccount } from '../test/account'
 import { beforeEach, describe, expect, it } from 'bun:test'
 import type { Message } from '../types'
 import { openReplyInFullEditor, replyToMessage, editAsNewMessage, forwardMessage } from './compose'
@@ -62,7 +63,7 @@ describe('quick reply send-as identity', () => {
     ui$.selectedThread.set('')
     ui$.selectedAccount.set('acc-1')
     accounts$.set([
-      {
+      testAccount({
         id: 'acc-1',
         email: 'me@example.com',
         display_name: 'Me',
@@ -75,7 +76,7 @@ describe('quick reply send-as identity', () => {
         smtp_port: 465,
         tls: true,
         aliases: [{ email: 'sales@example.com', name: 'Sales' }],
-      },
+      }),
     ])
     ;(window as any).go = {
       main: {

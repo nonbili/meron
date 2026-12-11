@@ -1,3 +1,4 @@
+import { testAccount } from '../test/account'
 import { beforeEach, describe, expect, it } from 'bun:test'
 import type { Message } from '../types'
 import { openReplyInFullEditor, replyAllToMessage } from './compose'
@@ -76,7 +77,7 @@ describe('reply-all recipients', () => {
 
   it('seeds a composer tab addressed to everyone when replying all to one message', () => {
     accounts$.set([
-      {
+      testAccount({
         id: 'acc-1',
         email: 'me@example.com',
         display_name: 'Me',
@@ -88,7 +89,7 @@ describe('reply-all recipients', () => {
         smtp_host: 'smtp.example.com',
         smtp_port: 465,
         tls: true,
-      },
+      }),
     ])
     compose$.tabs.set([])
     compose$.activeTab.set('')
@@ -124,7 +125,7 @@ describe('quick reply recipient line', () => {
     ui$.selectedThread.set('')
     ui$.selectedAccount.set('acc-1')
     accounts$.set([
-      {
+      testAccount({
         id: 'acc-1',
         email: 'me@example.com',
         display_name: 'Me',
@@ -136,7 +137,7 @@ describe('quick reply recipient line', () => {
         smtp_host: 'smtp.example.com',
         smtp_port: 465,
         tls: true,
-      },
+      }),
     ])
   })
 
@@ -228,7 +229,7 @@ describe('adding people to the quick reply', () => {
     ui$.selectedThread.set('')
     ui$.selectedAccount.set('acc-1')
     accounts$.set([
-      {
+      testAccount({
         id: 'acc-1',
         email: 'me@example.com',
         display_name: 'Me',
@@ -239,7 +240,7 @@ describe('adding people to the quick reply', () => {
         smtp_host: 'smtp.example.com',
         smtp_port: 465,
         tls: true,
-      },
+      }),
     ])
     ;(window as any).go = {
       main: {

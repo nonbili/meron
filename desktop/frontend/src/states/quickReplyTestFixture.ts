@@ -1,3 +1,4 @@
+import { testAccount } from '../test/account'
 import { beforeEach } from 'bun:test'
 import { compose$ } from './composeState'
 import { cancelQuickReplyDraftSave } from './quickReply'
@@ -30,7 +31,7 @@ export function useQuickReplyDraftFixture(): { command: string; payload: unknown
     ui$.selectedThread.set('')
     ui$.selectedAccount.set('acc-1')
     accounts$.set([
-      {
+      testAccount({
         id: 'acc-1',
         email: 'me@example.com',
         display_name: 'Me',
@@ -41,7 +42,7 @@ export function useQuickReplyDraftFixture(): { command: string; payload: unknown
         smtp_host: 'smtp.example.com',
         smtp_port: 465,
         tls: true,
-      },
+      }),
     ])
     ;(window as any).go = {
       main: {

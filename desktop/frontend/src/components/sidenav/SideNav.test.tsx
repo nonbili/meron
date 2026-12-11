@@ -1,3 +1,4 @@
+import { testAccount } from '../../test/account'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { accounts$ } from '../../states/accounts'
@@ -16,18 +17,19 @@ it('marks participating inboxes read from the Unified Inbox menu with unread bad
   const previousFolders = mail$.foldersByAccount.peek()
   const selectedAccount = ui$.selectedAccount.peek()
   const previousGo = (window as any).go
-  const account = (id: string): Account => ({
-    id,
-    email: `${id}@example.com`,
-    display_name: id,
-    provider: 'custom',
-    auth_type: 'password',
-    imap_host: '',
-    imap_port: 993,
-    smtp_host: '',
-    smtp_port: 465,
-    tls: true,
-  })
+  const account = (id: string): Account =>
+    testAccount({
+      id,
+      email: `${id}@example.com`,
+      display_name: id,
+      provider: 'custom',
+      auth_type: 'password',
+      imap_host: '',
+      imap_port: 993,
+      smtp_host: '',
+      smtp_port: 465,
+      tls: true,
+    })
   const inbox = (id: string): Folder => ({ id: 'INBOX', account_id: id, name: 'Inbox', role: 'inbox', unread: 3 })
   settings$.showUnifiedInboxInSideNav.set(true)
   settings$.showUnreadAccountBadge.set(false)

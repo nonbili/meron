@@ -1,3 +1,4 @@
+import { testAccount } from '../../test/account'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { isMac, setShortcutOverrides } from '../../lib/shortcuts'
@@ -183,7 +184,7 @@ describe('AppHotkeys', () => {
     mail$.messages.set([thread])
     const previousAccounts = accounts$.peek()
     accounts$.set([
-      {
+      testAccount({
         id: 'acct',
         email: 'me@example.com',
         display_name: 'Me',
@@ -194,7 +195,7 @@ describe('AppHotkeys', () => {
         smtp_host: 'smtp.example.com',
         smtp_port: 465,
         tls: true,
-      },
+      }),
     ])
     try {
       render(<AppHotkeys />)

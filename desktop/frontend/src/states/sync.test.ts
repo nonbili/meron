@@ -1,3 +1,4 @@
+import { testAccount } from '../test/account'
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import type { Account } from '../types'
 import { accounts$, deleteAccount, LOCAL_ACCOUNT_ID } from './accounts'
@@ -17,7 +18,7 @@ import {
 import { settleConfirm, ui$ } from './ui'
 
 const mailAccount = (id: string, email = `${id}@example.test`): Account =>
-  ({
+  testAccount({
     id,
     email,
     display_name: id,
@@ -31,7 +32,7 @@ const mailAccount = (id: string, email = `${id}@example.test`): Account =>
   }) as Account
 
 const rssAccount = (id: string): Account =>
-  ({
+  testAccount({
     id,
     email: `${id}.local`,
     display_name: 'News',

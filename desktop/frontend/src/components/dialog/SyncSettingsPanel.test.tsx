@@ -1,3 +1,4 @@
+import { testAccount } from '../../test/account'
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { accounts$, LOCAL_ACCOUNT_ID } from '../../states/accounts'
@@ -17,7 +18,7 @@ import { RuleActions } from './RuleActions'
 import { SyncSettingsPanel } from './SyncSettingsPanel'
 
 const mailAccount = (id: string, extra: Partial<Account> = {}): Account =>
-  ({
+  testAccount({
     id,
     email: `${id}@example.test`,
     display_name: id,

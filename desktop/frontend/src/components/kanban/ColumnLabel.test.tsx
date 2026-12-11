@@ -1,3 +1,4 @@
+import { testAccount } from '../../test/account'
 import { afterEach, beforeEach, expect, it } from 'bun:test'
 import { cleanup, render } from '@testing-library/react'
 import { accounts$ } from '../../states/accounts'
@@ -5,7 +6,7 @@ import { settings$ } from '../../states/settings'
 import type { Account } from '../../types'
 import { ColumnAvatar } from './ColumnLabel'
 
-const account: Account = {
+const account: Account = testAccount({
   id: 'acc1',
   email: 'nils@example.com',
   display_name: 'Nils Example',
@@ -16,7 +17,7 @@ const account: Account = {
   smtp_host: 'smtp.example.com',
   smtp_port: 465,
   tls: true,
-}
+})
 const column = { accountId: 'acc1', folderId: 'INBOX' }
 
 let resolveCalls: unknown[]

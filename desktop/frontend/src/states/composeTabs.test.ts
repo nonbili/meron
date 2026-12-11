@@ -1,3 +1,4 @@
+import { testAccount } from '../test/account'
 import { externalComposeDraft$, STANDALONE_COMPOSE_KEY } from '../lib/composeWindow'
 import { beforeEach, describe, expect, it } from 'bun:test'
 import type { Message, MessageTab } from '../types'
@@ -56,7 +57,7 @@ describe('openThreadTabById', () => {
     mail$.messagesLoadingMore.set(false)
     mail$.threadLoading.set(false)
     accounts$.set([
-      {
+      testAccount({
         id: 'acc-notification',
         email: 'me@example.com',
         display_name: 'Me',
@@ -67,7 +68,7 @@ describe('openThreadTabById', () => {
         smtp_host: 'smtp.example.com',
         smtp_port: 465,
         tls: true,
-      },
+      }),
     ])
     ui$.selectedAccount.set('acc-current')
     ui$.selectedFolder.set('work')
@@ -514,7 +515,7 @@ describe('tab navigation', () => {
     compose$.conversationThread.set('')
     ui$.selectedThread.set('')
     accounts$.set([
-      {
+      testAccount({
         id: 'acc-notification',
         email: 'me@example.com',
         display_name: 'Me',
@@ -525,7 +526,7 @@ describe('tab navigation', () => {
         smtp_host: 'smtp.example.com',
         smtp_port: 465,
         tls: true,
-      },
+      }),
     ])
   })
 

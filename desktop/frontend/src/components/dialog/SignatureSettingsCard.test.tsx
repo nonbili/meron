@@ -1,3 +1,4 @@
+import { testAccount } from '../../test/account'
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import type { Editor } from '@tiptap/react'
@@ -22,19 +23,20 @@ mock.module('@tiptap/react', () => ({
 
 const { AccountSignatureCard } = await import('./SignatureSettingsCard')
 
-const account = (id: string, html: string, mode: 'global' | 'none' | 'custom' = 'custom'): Account => ({
-  id,
-  email: `${id}@example.com`,
-  display_name: id,
-  provider: 'custom',
-  auth_type: 'password',
-  imap_host: 'imap.example.com',
-  imap_port: 993,
-  smtp_host: 'smtp.example.com',
-  smtp_port: 465,
-  tls: true,
-  signature: { mode, html },
-})
+const account = (id: string, html: string, mode: 'global' | 'none' | 'custom' = 'custom'): Account =>
+  testAccount({
+    id,
+    email: `${id}@example.com`,
+    display_name: id,
+    provider: 'custom',
+    auth_type: 'password',
+    imap_host: 'imap.example.com',
+    imap_port: 993,
+    smtp_host: 'smtp.example.com',
+    smtp_port: 465,
+    tls: true,
+    signature: { mode, html },
+  })
 
 type Call = { command: string; payload: any }
 
