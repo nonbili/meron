@@ -542,6 +542,7 @@
   "composer.status.couldNotCleanUpPreviousAccountDraft": "ลบฉบับร่างของบัญชีก่อนหน้าไม่ได้",
   "composer.status.couldNotDiscardDraft": "ละทิ้งฉบับร่างไม่ได้",
   "composer.status.draftAutosaveFailed": "บันทึกฉบับร่างอัตโนมัติไม่สำเร็จ",
+  "composer.status.draftNeedsReconnect": "ไม่ได้บันทึกฉบับร่าง: เชื่อมต่อบัญชีนี้อีกครั้ง",
   "composer.status.draftChangedElsewhere": "ฉบับร่างนี้ถูกเปลี่ยนแปลงจากที่อื่น",
   "composer.status.savedToDrafts": "บันทึกลงฉบับร่างแล้ว",
   "composer.status.savedToServer": "บันทึกลงเซิร์ฟเวอร์แล้ว",

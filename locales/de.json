@@ -550,6 +550,7 @@
   "composer.status.couldNotCleanUpPreviousAccountDraft": "Entwurf des vorherigen Kontos konnte nicht entfernt werden",
   "composer.status.couldNotDiscardDraft": "Entwurf konnte nicht verworfen werden",
   "composer.status.draftAutosaveFailed": "Automatische Speicherung des Entwurfs fehlgeschlagen",
+  "composer.status.draftNeedsReconnect": "Entwurf nicht gespeichert: Verbinden Sie dieses Konto erneut",
   "composer.status.draftChangedElsewhere": "Dieser Entwurf wurde an anderer Stelle geändert.",
   "composer.status.savedToDrafts": "In Entwürfen gespeichert",
   "composer.status.savedToServer": "Auf Server gespeichert",

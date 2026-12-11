@@ -11,6 +11,7 @@ import { composeAttachmentsLoading } from './composeSessions'
 import { CONVERSATION_PAGE_SIZE } from '../lib/pagination'
 import { leaveMainViews, ui$, showToast, showUndoToast } from './ui'
 import { contextualErrorMessage } from '../lib/errors'
+import { draftSaveErrorMessage } from '../lib/draftSaveErrors'
 import { inlineRichStyles, prepareInlineImages } from '../components/composer/composerHelpers'
 import { accounts$, accountIdentities } from './accounts'
 import { mergeRefreshedThreadMessages, normalizeMessageId } from './mail'
@@ -689,7 +690,7 @@ export function closeComposeTabKeepingDraft(
           session.savesStopped = false
           updateComposeDraft(tabId, { draftMessageId })
         } else restoreComposeTabAfterFailedSave(closed, { ...closing, draftMessageId })
-        showToast(contextualErrorMessage(err, t('composer.status.draftAutosaveFailed')), 'error')
+        showToast(draftSaveErrorMessage(err), 'error')
         return null
       }
     })

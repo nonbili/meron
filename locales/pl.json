@@ -550,6 +550,7 @@
   "composer.status.couldNotCleanUpPreviousAccountDraft": "Nie udało się usunąć wersji roboczej poprzedniego konta",
   "composer.status.couldNotDiscardDraft": "Nie udało się odrzucić wersji roboczej",
   "composer.status.draftAutosaveFailed": "Automatyczne zapisywanie wersji roboczej nie powiodło się",
+  "composer.status.draftNeedsReconnect": "Wersja robocza nie została zapisana: połącz ponownie to konto",
   "composer.status.draftChangedElsewhere": "Ta wersja robocza została zmieniona w innym miejscu.",
   "composer.status.savedToDrafts": "Zapisano w folderze Robocze",
   "composer.status.savedToServer": "Zapisano na serwerze",

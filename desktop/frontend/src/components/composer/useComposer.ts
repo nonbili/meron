@@ -53,6 +53,7 @@ import {
   takeWithinAttachmentLimits,
 } from '../../lib/attachFiles'
 import { contextualErrorMessage } from '../../lib/errors'
+import { draftSaveErrorMessage } from '../../lib/draftSaveErrors'
 import { discardSavedDraftCopy } from '../../states/mailMoves'
 import { discardClosedDraft, discardSentDraft } from '../../states/quickReply'
 import {
@@ -649,7 +650,7 @@ export function useComposer(tabId: string) {
         }
         if (!isCurrent()) return
         setSaveStatus('error')
-        setSaveError(contextualErrorMessage(err, t('composer.status.draftAutosaveFailed')))
+        setSaveError(draftSaveErrorMessage(err))
       }
     }
 

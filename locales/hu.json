@@ -542,6 +542,7 @@
   "composer.status.couldNotCleanUpPreviousAccountDraft": "Nem sikerült eltávolítani az előző fiók piszkozatát",
   "composer.status.couldNotDiscardDraft": "Nem sikerült elvetni a piszkozatot",
   "composer.status.draftAutosaveFailed": "Nem sikerült automatikusan menteni a piszkozatot",
+  "composer.status.draftNeedsReconnect": "A piszkozat nincs mentve: csatlakoztassa újra ezt a fiókot",
   "composer.status.draftChangedElsewhere": "Ez a piszkozat máshol módosult.",
   "composer.status.savedToDrafts": "Mentve a Piszkozatok mappába",
   "composer.status.savedToServer": "Mentve a kiszolgálóra",

@@ -3,6 +3,7 @@ import { externalThreadDrafts$ } from '../lib/windowSession'
 import { externalComposeDraft$ } from '../lib/composeWindow'
 import type { ComposerAttachment, Message } from '../types'
 import { contextualErrorMessage } from '../lib/errors'
+import { draftSaveErrorMessage } from '../lib/draftSaveErrors'
 import { t } from '../lib/i18n'
 import { decryptFailed } from '../lib/crypto'
 import { showToast, ui$ } from './ui'
@@ -479,7 +480,7 @@ async function performQuickReplyDraftSave(snapshot: DraftSaveSnapshot) {
     console.error('Quick reply draft autosave failed:', error)
     identity.failed = true
     if (departingQuickReplies.get(threadId)?.snapshot.identity === identity) {
-      showToast(contextualErrorMessage(error, t('composer.status.draftAutosaveFailed')), 'error')
+      showToast(draftSaveErrorMessage(error), 'error')
     }
     const attemptedId = draftIdOfFailedSave(error)
     if (!attemptedId || attemptedId === draftId) return
