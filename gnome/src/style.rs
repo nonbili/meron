@@ -325,6 +325,24 @@ entry.with-options {
 .quick-reply textview text {
   background: none;
 }
+
+/* Files going out with a message, each a chip to take out again. */
+.attaching {
+  margin: 0 4px;
+}
+.quick-reply .attaching {
+  margin: 4px 6px 0;
+}
+.attachment-chip {
+  background-color: color-mix(in srgb, currentColor 7%, transparent);
+  border-radius: 999px;
+  padding: 2px 2px 2px 10px;
+}
+.attachment-chip button {
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+}
 "#;
 
 pub fn load() {

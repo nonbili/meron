@@ -86,6 +86,8 @@ data class ProxySpec(
 data class AccountAlias(
     val email: String,
     val name: String = "",
+    /** Another account whose server sends mail from this alias; set on desktop. */
+    val sendVia: String = "",
 )
 
 data class ContactSuggestion(

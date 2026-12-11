@@ -1,9 +1,9 @@
 import { useValue } from '@legendapp/state/react'
 import { useRef, useState } from 'react'
 import { useTranslation } from '../../lib/i18n'
-import { accounts$, isSendableAccount, accountIdentities } from '../../states/accounts'
+import { accounts$, isSendableAccount, accountIdentities, sendsThrough } from '../../states/accounts'
 import { settings$ } from '../../states/settings'
-import type { ComposeDraft } from '../../types'
+import type { Account, Alias, ComposeDraft } from '../../types'
 import { joinRecipients, settledRecipients, splitRecipients } from '../../lib/recipientInput'
 import { RecipientInput, type RecipientDrag } from './RecipientInput'
 
@@ -112,6 +112,13 @@ export function ComposerHeaderFields({
   // identities; show the selector whenever more than one exists.
   const identityCount = sendable.reduce((n, acc) => n + accountIdentities(acc).length, 0)
   const fromAccount = sendable.find((acc) => acc.id === draft.accountId)
+  // An alias sent through another account's server, or its own, says so: the
+  // same address can then be offered twice, once under each account.
+  const identityLabel = (acc: Account, identity: Alias) => {
+    const address = identity.name ? `${identity.name} <${identity.email}>` : identity.email
+    const via = sendsThrough(acc, identity.email, accounts)
+    return via ? `${address} · ${t('composer.fields.sendsVia', { account: via })}` : address
+  }
 
   return (
     <div className="shrink-0 border-b border-border/60 bg-chat px-4 py-2 select-none">
@@ -131,7 +138,7 @@ export function ComposerHeaderFields({
             {sendable.flatMap((acc) =>
               accountIdentities(acc).map((identity) => (
                 <option key={`${acc.id}|${identity.email}`} value={`${acc.id}|${identity.email}`} className="bg-chats">
-                  {identity.name ? `${identity.name} <${identity.email}>` : identity.email}
+                  {identityLabel(acc, identity)}
                 </option>
               )),
             )}

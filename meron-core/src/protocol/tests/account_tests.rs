@@ -185,7 +185,7 @@ fn mobile_protocol_updates_account_settings_and_aliases() {
             r##"{{"id":90,"method":"account.setColor","params":{{"id":"{email}","color":"#F59E0B"}}}}"##
         ),
         format!(
-            r#"{{"id":81,"method":"account.setAliases","params":{{"id":"{email}","aliases":[{{"email":"alias@example.com","name":"Alias"}},{{"email":"alias@example.com","name":"Duplicate"}},{{"email":"   ","name":"Blank"}}]}}}}"#
+            r#"{{"id":81,"method":"account.setAliases","params":{{"id":"{email}","aliases":[{{"email":"alias@example.com","name":"Alias","send_via":" other-account "}},{{"email":"alias@example.com","name":"Duplicate"}},{{"email":"   ","name":"Blank"}}]}}}}"#
         ),
     ];
     for command in commands {
@@ -218,6 +218,10 @@ fn mobile_protocol_updates_account_settings_and_aliases() {
         "{listed}"
     );
     assert_eq!(account["aliases"][0]["name"], "Alias", "{listed}");
+    assert_eq!(
+        account["aliases"][0]["send_via"], "other-account",
+        "{listed}"
+    );
 
     let remove = format!(r#"{{"id":83,"method":"account.remove","params":{{"id":"{email}"}}}}"#);
     assert!(

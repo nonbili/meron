@@ -81,7 +81,9 @@ it('lists scheduled mail, reads a message, and requires confirmation to resend a
     ]),
   )
 
-  await waitFor(() => expect(view.getByRole('button', { name: 'Discard message' })).toHaveProperty('disabled', false))
+  // Discarding waits in the menu, away from a stray click.
+  await waitFor(() => expect(view.getByRole('button', { name: 'More actions' })).toHaveProperty('disabled', false))
+  fireEvent.click(view.getByRole('button', { name: 'More actions' }))
   fireEvent.click(view.getByRole('button', { name: 'Discard message' }))
   const discard = await view.findByRole('alertdialog', { name: 'Discard message' })
   expect(calls).toHaveLength(1)

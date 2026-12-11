@@ -1307,3 +1307,61 @@ fn peer_key_merge_is_order_independent_across_tombstones() -> Result<()> {
     }
     Ok(())
 }
+
+/// Alias SMTP passwords never sync, so when another device takes the alias,
+/// its server, or the whole account away, this device forgets the password it
+/// saved for that server.
+#[test]
+fn an_alias_server_removed_elsewhere_takes_its_password_here() -> Result<()> {
+    let mut desktop = Device::new("desktop", Platform::Desktop)?;
+    let mut phone = Device::new("phone", Platform::Mobile)?;
+    let mut remote = MemoryStore::default();
+    let server = store::AliasSmtp {
+        host: "smtp.relay.example".into(),
+        port: 587,
+        security: "starttls".into(),
+        user: "news".into(),
+    };
+    let prefs = json!({"aliases": [
+        {"email": "news@example.test", "smtp": server},
+        {"email": "kept@example.test", "smtp": server},
+    ]});
+    desktop.db().execute(
+        "INSERT INTO accounts(id,engine,email,prefs) VALUES('mail','mail','me@example.test',?1)",
+        [prefs.to_string()],
+    )?;
+    desktop.sync(&mut remote, 1)?;
+    phone.sync(&mut remote, 2)?;
+    let id: String = phone.db().query_row(
+        "SELECT id FROM accounts WHERE lower(email)='me@example.test'",
+        [],
+        |row| row.get(0),
+    )?;
+    let news = store::alias_smtp_secret_key(&id, "news@example.test", &server);
+    let kept = store::alias_smtp_secret_key(&id, "kept@example.test", &server);
+    for key in [&news, &kept] {
+        store::upsert_secret(&phone.db(), key, r#"{"password":"fixture-relay"}"#)?;
+    }
+    let password = |phone: &Device, key: &str| {
+        store::load_secret(&phone.db(), key)
+            .unwrap()
+            .map(|blob| serde_json::from_str::<Secrets>(&blob).unwrap().password)
+            .unwrap_or_default()
+    };
+
+    let kept_only = json!({"aliases": [{"email": "kept@example.test", "smtp": server}]});
+    desktop.db().execute(
+        "UPDATE accounts SET prefs=?1 WHERE id='mail'",
+        [kept_only.to_string()],
+    )?;
+    desktop.sync(&mut remote, 3)?;
+    phone.sync(&mut remote, 4)?;
+    assert_eq!(password(&phone, &news), "");
+    assert_eq!(password(&phone, &kept), "fixture-relay");
+
+    store::delete_account(&desktop.db(), "mail")?;
+    desktop.sync(&mut remote, 5)?;
+    phone.sync(&mut remote, 6)?;
+    assert_eq!(password(&phone, &kept), "");
+    Ok(())
+}

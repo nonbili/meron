@@ -104,6 +104,19 @@ pub async fn check_certificate(creds: &Creds) -> Result<()> {
     }
 }
 
+/// Connect, upgrade and log in to the submission server, then quit without
+/// sending: whether a server and login the user typed work, before they are
+/// saved.
+///
+/// Stricter than a send about the login: a server that refuses AUTH as a
+/// command fails the check rather than being used unauthenticated, or any
+/// password typed for it would pass and be saved.
+pub async fn check_login(creds: &Creds) -> Result<()> {
+    let transport = open_submission_with(creds, true).await?;
+    close_submission(transport).await;
+    Ok(())
+}
+
 fn is_cert_failure(err: &anyhow::Error) -> bool {
     err.downcast_ref::<crate::tls::UntrustedCertificate>()
         .is_some()
@@ -745,6 +758,12 @@ fn classify_connection_error(err: anyhow::Error) -> anyhow::Error {
 /// Connect to the account's SMTP server, upgrade and authenticate: a session
 /// that can carry several messages.
 async fn open_submission(creds: &Creds) -> Result<Submission> {
+    open_submission_with(creds, false).await
+}
+
+/// [`open_submission`], failing instead of submitting unauthenticated when
+/// `require_auth` and the server doesn't do AUTH at all.
+async fn open_submission_with(creds: &Creds, require_auth: bool) -> Result<Submission> {
     // Fall back to the IMAP host if SMTP settings were not provided.
     let host = if creds.smtp_host.is_empty() {
         creds.host.as_str()
@@ -856,7 +875,7 @@ async fn open_submission(creds: &Creds) -> Result<Submission> {
             }
         }
         if !authed {
-            if !auth_unsupported {
+            if !auth_unsupported || require_auth {
                 let err = last_err.expect("auth failed without an error");
                 return Err(anyhow::Error::new(err).context("smtp auth"));
             }
@@ -1854,6 +1873,47 @@ pub(crate) mod encrypted_send_tests {
             &send_keys(bcc),
         )
         .await
+    }
+
+    /// A server that refuses AUTH as a command is fine for a send (it may be
+    /// an open relay), but a login check against it proves nothing about the
+    /// password, so it fails.
+    #[tokio::test]
+    async fn checking_a_login_fails_where_the_server_does_no_auth() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let Ok((socket, _)) = listener.accept().await else {
+                return;
+            };
+            let (read, mut write) = socket.into_split();
+            let mut lines = BufReader::new(read).lines();
+            write.write_all(b"220 fake\r\n").await.unwrap();
+            while let Ok(Some(line)) = lines.next_line().await {
+                let upper = line.to_ascii_uppercase();
+                let reply: &[u8] = if upper.starts_with("EHLO") {
+                    b"250-fake\r\n250 AUTH PLAIN LOGIN\r\n"
+                } else if upper.starts_with("AUTH") {
+                    b"502 not implemented\r\n"
+                } else {
+                    b"221 bye\r\n"
+                };
+                if write.write_all(reply).await.is_err() {
+                    return;
+                }
+            }
+        });
+        let mut creds = creds(port);
+        creds.password = "anything".into();
+        let err = super::check_login(&creds).await.unwrap_err();
+        assert!(format!("{err:#}").contains("smtp auth"), "{err:#}");
+    }
+
+    #[tokio::test]
+    async fn checking_a_login_sends_nothing() {
+        let (port, seen) = fake_smtp_with_data_reply("", None).await;
+        super::check_login(&creds(port)).await.unwrap();
+        assert!(seen.lock().unwrap().delivered.is_empty());
     }
 
     #[tokio::test]

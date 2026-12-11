@@ -622,6 +622,192 @@ fn resolve_send_from_honors_account_address_login_and_aliases() {
     );
 }
 
+/// An alias linked to another account sends through that account's SMTP
+/// server; anything else, or a link to an account that is gone (or is a feed
+/// reader, or is the alias's own), sends through the alias's own account. A
+/// server of the alias's own wins over a link.
+#[test]
+fn alias_transport_follows_a_link_or_the_aliases_own_server() {
+    let conn = test_conn();
+    conn.execute(
+        "INSERT INTO accounts(id, engine, email, prefs)
+         VALUES('archive', 'mail', 'archive@example.net',
+                '{\"aliases\":[{\"email\":\"Contact@Example.com\",\"send_via\":\"contact\"},
+                               {\"email\":\"plain@example.com\"},
+                               {\"email\":\"gone@example.com\",\"send_via\":\"missing\"},
+                               {\"email\":\"feed@example.com\",\"send_via\":\"feeds\"},
+                               {\"email\":\"self@example.com\",\"send_via\":\"archive\"},
+                               {\"email\":\"news@example.com\",\"send_via\":\"contact\",
+                                \"smtp\":{\"host\":\" smtp.relay.example \",\"port\":0,\"security\":\"STARTTLS\",\"user\":\"news\"}},
+                               {\"email\":\"blank@example.com\",\"smtp\":{\"host\":\"\",\"port\":25}}]}'),
+               ('contact', 'mail', 'contact@example.com', '{}'),
+               ('feeds', 'rss', '', '{}')",
+        [],
+    )
+    .unwrap();
+    let via = |from| alias_transport(&conn, "archive", from).unwrap();
+    let account = |id: &str| Some(AliasTransport::Account(id.to_string()));
+
+    assert_eq!(via(" contact@example.COM "), account("contact"));
+    assert_eq!(via("archive@example.net"), None);
+    assert_eq!(via("plain@example.com"), None);
+    assert_eq!(via("gone@example.com"), None);
+    assert_eq!(via("feed@example.com"), None);
+    assert_eq!(via("self@example.com"), None);
+    assert_eq!(via("blank@example.com"), None);
+    assert_eq!(via(""), None);
+    assert_eq!(
+        via("news@example.com"),
+        Some(AliasTransport::Smtp(AliasSmtp {
+            host: "smtp.relay.example".into(),
+            port: 587,
+            security: "starttls".into(),
+            user: "news".into(),
+        }))
+    );
+    // The link is the alias's account's alone: the other account sending as
+    // its own address goes through its own server.
+    assert_eq!(
+        alias_transport(&conn, "contact", "contact@example.com").unwrap(),
+        None
+    );
+    // The alias is still one the account sends as, under its own address.
+    assert_eq!(
+        resolve_send_from(
+            &conn,
+            "archive",
+            "archive@example.net",
+            "contact@example.com"
+        )
+        .unwrap()
+        .0,
+        "Contact@Example.com"
+    );
+}
+
+/// A list saved over the aliases (the settings card, MCP, Android) cannot give
+/// an alias a server, move it to another, or keep one when the alias goes:
+/// the password saved for a server must never follow it somewhere else.
+#[test]
+fn saving_the_alias_list_keeps_each_aliases_server_and_forgets_removed_ones() {
+    let conn = test_conn();
+    conn.execute(
+        "INSERT INTO accounts(id, engine, email, prefs)
+         VALUES('acct', 'mail', 'me@example.com',
+                '{\"aliases\":[{\"email\":\"news@example.com\",
+                                \"smtp\":{\"host\":\"smtp.relay.example\",\"port\":587,\"security\":\"starttls\",\"user\":\"news\"}},
+                               {\"email\":\"old@example.com\",
+                                \"smtp\":{\"host\":\"smtp.old.example\",\"port\":465}}]}')",
+        [],
+    )
+    .unwrap();
+    let alias = |email: &str, send_via: &str, smtp: Option<AliasSmtp>| Alias {
+        email: email.into(),
+        name: String::new(),
+        send_via: send_via.into(),
+        smtp,
+    };
+    let evil = AliasSmtp {
+        host: "smtp.evil.example".into(),
+        port: 25,
+        security: "none".into(),
+        user: "news".into(),
+    };
+    let gone = replace_account_aliases(
+        &conn,
+        "acct",
+        vec![
+            alias(" NEWS@example.com ", "other", Some(evil.clone())),
+            alias("new@example.com", "acct", Some(evil)),
+            alias("new@example.com", "", None),
+            alias("  ", "", None),
+        ],
+    )
+    .unwrap();
+
+    let old_server = AliasSmtp {
+        host: "smtp.old.example".into(),
+        port: 465,
+        ..Default::default()
+    };
+    assert_eq!(
+        gone,
+        vec![alias_smtp_secret_key(
+            "acct",
+            "old@example.com",
+            &old_server
+        )]
+    );
+    let saved = account_aliases(&conn, "acct").unwrap();
+    assert_eq!(saved.len(), 2);
+    assert_eq!(saved[0].email, "NEWS@example.com");
+    assert_eq!(saved[0].smtp.as_ref().unwrap().host, "smtp.relay.example");
+    // A server of its own leaves no room for a link.
+    assert_eq!(saved[0].send_via, "");
+    assert!(saved[1].smtp.is_none());
+    assert_eq!(saved[1].send_via, "");
+
+    // The server's own command sets it and clears the link, or takes it away.
+    assert!(set_alias_smtp(&conn, "acct", "new@example.com", saved[0].smtp.clone()).unwrap());
+    assert!(account_aliases(&conn, "acct").unwrap()[1].smtp.is_some());
+    assert!(set_alias_smtp(&conn, "acct", "news@example.com", None).unwrap());
+    assert!(account_aliases(&conn, "acct").unwrap()[0].smtp.is_none());
+    assert!(!set_alias_smtp(&conn, "acct", "nobody@example.com", None).unwrap());
+    assert_eq!(
+        alias_smtp_secret_keys(&conn, "acct"),
+        vec![alias_smtp_secret_key(
+            "acct",
+            "new@example.com",
+            saved[0].smtp.as_ref().unwrap()
+        )]
+    );
+}
+
+/// The password of an alias's server is stored under a key naming the server,
+/// so a server changed on another device (the alias list syncs, passwords
+/// don't) finds no password here instead of this server's.
+#[test]
+fn an_alias_servers_password_is_keyed_by_the_server() {
+    let server = AliasSmtp {
+        host: "smtp.relay.example".into(),
+        port: 587,
+        security: "starttls".into(),
+        user: "news".into(),
+    };
+    let key = |smtp: &AliasSmtp| alias_smtp_secret_key("acct", "news@example.com", smtp);
+    let spelled = AliasSmtp {
+        host: " SMTP.Relay.example. ".into(),
+        security: "STARTTLS".into(),
+        ..server.clone()
+    };
+    assert_eq!(key(&server), key(&spelled));
+    assert_eq!(
+        key(&server),
+        alias_smtp_secret_key("acct", " NEWS@example.com", &server)
+    );
+    for other in [
+        AliasSmtp {
+            host: "smtp.evil.example".into(),
+            ..server.clone()
+        },
+        AliasSmtp {
+            port: 2525,
+            ..server.clone()
+        },
+        AliasSmtp {
+            security: "none".into(),
+            ..server.clone()
+        },
+        AliasSmtp {
+            user: "other".into(),
+            ..server.clone()
+        },
+    ] {
+        assert_ne!(key(&server), key(&other), "{other:?}");
+    }
+    assert!(key(&server).starts_with("alias-smtp:acct:news@example.com:"));
+}
+
 /// An address the account doesn't own must fail the send rather than quietly
 /// going out as someone else — a silent substitution is invisible to the sender.
 #[test]

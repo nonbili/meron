@@ -369,6 +369,31 @@ func (a *App) accountSetAliases(payload map[string]any) (any, error) {
 	return map[string]any{"ok": true}, nil
 }
 
+// accountSetAliasSMTP gives one alias its own SMTP server, or takes it away
+// with a nil "smtp". The engine signs in with the password before saving it
+// to the secret store; an empty password keeps the saved one for an unchanged
+// server.
+func (a *App) accountSetAliasSMTP(payload map[string]any) (any, error) {
+	id, _ := payload["id"].(string)
+	if id == "" {
+		id, _ = payload["account_id"].(string)
+	}
+	email, _ := payload["email"].(string)
+	if id == "" || strings.TrimSpace(email) == "" {
+		return nil, errors.New("account id and alias email required")
+	}
+	if a.sidecar == nil || !a.sidecar.Started() {
+		return nil, a.engineUnavailable()
+	}
+	password, _ := payload["password"].(string)
+	params := map[string]any{"account": id, "email": email, "smtp": payload["smtp"], "password": password}
+	if _, err := a.sidecar.Call("account.setAliasSmtp", params); err != nil {
+		return nil, err
+	}
+	a.logf("account.setAliasSmtp: account=%s", id)
+	return map[string]any{"ok": true}, nil
+}
+
 // accountSetSignature sets or clears one account's signature override. A nil
 // "signature" clears it, so the account follows the app-wide signature; the
 // engine validates the shape.

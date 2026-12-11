@@ -1,6 +1,6 @@
 import type { Account, Alias, Message } from '../types'
 import { ui$ } from './ui'
-import { accounts$, isSendableAccount, accountIdentities } from './accounts'
+import { accounts$, isSendableAccount, accountIdentities, sendsThrough } from './accounts'
 import { mail$, getActiveThread } from './mail'
 import { isDraftFolder, isInboxFolder } from './mailFolders'
 import { bareAddr, splitAddressList } from '../lib/address'
@@ -177,20 +177,27 @@ export function resolveQuickReplyFrom(target: Message, acc: Account | null | und
   return detectAliasFrom(target, acc)
 }
 
+/** A From the quick reply offers, with where it goes out when not through the
+ * account's own server: another account's name, or the alias's SMTP host. */
+export type QuickReplyIdentity = Alias & { via?: string }
+
 /** Backs the quick reply's From indicator: the identities the active thread's
  * account can send as, plus the one currently resolved. `identities` is empty
  * when there is nothing to choose between (no thread, an unsendable account, or
  * a single identity) — the indicator hides itself in that case rather than
  * stating the obvious. Reactive: safe to read from a component. */
-export function quickReplyFromState(): { identities: Alias[]; selected: Alias | null } {
-  const none = { identities: [] as Alias[], selected: null }
+export function quickReplyFromState(): { identities: QuickReplyIdentity[]; selected: QuickReplyIdentity | null } {
+  const none = { identities: [] as QuickReplyIdentity[], selected: null }
   const thread = getActiveThread()
   if (!thread) return none
   const accounts = accounts$.get()
   const accountId = thread.account_id || ui$.selectedAccount.get()
   const acc = accounts.find((a) => a.id === accountId) ?? accounts[0] ?? null
   if (!isSendableAccount(acc) || !acc) return none
-  const identities = accountIdentities(acc)
+  const identities: QuickReplyIdentity[] = accountIdentities(acc).map((identity) => {
+    const via = sendsThrough(acc, identity.email, accounts)
+    return via ? { ...identity, via } : identity
+  })
   if (identities.length < 2) return none
   const override = compose$.quickReplyFrom.get()
   const target = pickReplyTarget(thread)

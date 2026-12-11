@@ -50,7 +50,7 @@ than the core, so other frontends can't use it as it is
 | Archive | ✓ | ✓ | ✓ |
 | Delete | ✓ | ✓ | ✓ |
 | Move and copy to folders | ✓ | – | ✓ |
-| Folder list | ✓ | – | ✓ |
+| Folder list | ✓ | ✓ | ✓ |
 | Create, rename and delete folders | ✓ | – | ✓ |
 | Notifications per folder | ✓ | – | ✓ |
 | Empty a folder | ✓ | – | ✓ |
@@ -77,7 +77,7 @@ than the core, so other frontends can't use it as it is
 | Schedule mail to send (Android, desktop and web) | ✓ | – | ✓ |
 | Drafts | ✓ | – | ✓ |
 | Suggest recipients | ✓ | ✓ | ✓ |
-| Attach files ⚙ | ✓ | – | – |
+| Attach files ⚙ | ✓ | ✓ | – |
 | Paste images ⚙ | ✓ | – | – |
 | Open mailto links ⚙ | ✓ | – | – |
 
@@ -179,7 +179,7 @@ than the core, so other frontends can't use it as it is
 | What's new | ✓ | – | ✓ |
 | Update the app from within ⚙ | ✓ | – | – |
 | View and export logs ⚙ | ✓ | – | – |
-| Desktop notifications ⚙ | ✓ | – | – |
+| Desktop notifications ⚙ | ✓ | ✓ | – |
 | Browser notifications for new mail and reminders ⚙ | ✓ | – | – |
 | Tray icon with unread count ⚙ | ✓ | – | – |
 | Keep running in the tray when closed ⚙ | ✓ | – | – |
@@ -195,10 +195,11 @@ belongs to a feature there, or under `infrastructure`.
 
 | Command | Desktop & Web | GNOME | Mobile |
 |---|:---:|:---:|:---:|
+| `account.setAliasSmtp` | ✓ | – | – |
 | `account.setRSSRetention` | ✓ | – | ✓ |
 
 ## Totals
 
 | | Desktop & Web | GNOME | Mobile |
 |---|:---:|:---:|:---:|
-| Features supported | 120 of 123 | 23 of 123 | 93 of 123 |
+| Features supported | 120 of 123 | 26 of 123 | 93 of 123 |

@@ -3,6 +3,7 @@
 //! keeps above a conversation, and a quick reply at the bottom.
 
 use super::{READABLE_WIDTH, Target, Window, label, scrolled, str_of};
+use crate::attachments::Attachments;
 use crate::compose::Draft;
 use crate::core::Core;
 use adw::prelude::*;
@@ -501,9 +502,11 @@ impl Window {
             .child(&overlay)
             .build();
 
+        // feature: compose.attachments
+        let attachments = Attachments::new(Vec::new());
         let attach = round_button("mail-attachment-symbolic", "Attach Files");
-        attach.set_action_name(Some("win.notice"));
-        attach.set_action_target_value(Some(&"Attaching files isn't available yet".to_variant()));
+        let (picking, w) = (attachments.clone(), self.clone());
+        attach.connect_clicked(move |_| picking.pick(&w.window, &w.toasts));
         let full = round_button("view-fullscreen-symbolic", "Open Full Editor");
         let send = gtk::Button::from_icon_name("document-send-symbolic");
         send.set_tooltip_text(Some("Send (Ctrl+Enter)"));
@@ -515,42 +518,69 @@ impl Window {
         }
 
         let buffer = text.buffer();
-        let (shown, ready) = (hint.clone(), send.clone());
-        buffer.connect_changed(move |buffer| {
-            let empty = buffer.char_count() == 0;
-            shown.set_visible(empty);
-            ready.set_sensitive(
-                !buffer
+        // Something to send: words, or files alone.
+        // The attachments keep this, so it holds them weakly.
+        let can_send = {
+            let (buffer, attachments, ready) =
+                (buffer.clone(), attachments.downgrade(), send.clone());
+            move || {
+                let words = !buffer
                     .text(&buffer.start_iter(), &buffer.end_iter(), false)
                     .trim()
-                    .is_empty(),
-            );
+                    .is_empty();
+                let (files, pending) =
+                    attachments.upgrade().map_or((false, false), |attachments| {
+                        (!attachments.is_empty(), attachments.is_pending())
+                    });
+                ready.set_sensitive((words || files) && !pending);
+            }
+        };
+        let shown = hint.clone();
+        let on_text = can_send.clone();
+        buffer.connect_changed(move |buffer| {
+            shown.set_visible(buffer.char_count() == 0);
+            on_text();
         });
+        attachments.connect_changed(can_send);
 
         // The draft moves to a tab of its own, as Meron's full editor does.
         let (w, draft) = (self.clone(), reply.clone());
-        let moving = buffer.clone();
+        let (moving, moving_files) = (buffer.clone(), attachments.clone());
         full.connect_clicked(move |_| {
             let body = moving
                 .text(&moving.start_iter(), &moving.end_iter(), false)
                 .to_string();
-            moving.set_text("");
-            w.compose(Draft {
+            if moving_files.wait_for_pending(&w.toasts) {
+                return;
+            }
+            // Taken out of the box only once the editor has them.
+            let opened = w.compose(Draft {
                 body,
+                attachments: moving_files.files(),
                 ..draft.clone()
             });
+            if opened {
+                moving.set_text("");
+                moving_files.clear();
+            }
         });
 
         // feature: compose.send
         let (w, draft) = (self.clone(), reply.clone());
         let (sending, button) = (buffer.clone(), send.clone());
         let (writing, to_full) = (text.clone(), full.clone());
+        let (files, attaching) = (attachments.clone(), attach.clone());
         let busy = Rc::new(Cell::new(false));
         let do_send = move || {
             let body = sending
                 .text(&sending.start_iter(), &sending.end_iter(), false)
                 .to_string();
-            if body.trim().is_empty() || busy.get() {
+            // Files still being looked at come first, so a reply of only
+            // a file says why it waits.
+            if busy.get()
+                || files.wait_for_pending(&w.toasts)
+                || (body.trim().is_empty() && files.is_empty())
+            {
                 return;
             }
             // Nobody to answer, as in a thread of only one's own mail: the
@@ -566,31 +596,59 @@ impl Window {
             button.set_sensitive(false);
             writing.set_sensitive(false);
             to_full.set_sensitive(false);
+            attaching.set_sensitive(false);
+            files.set_locked(true);
             let draft = Draft {
                 body,
+                attachments: files.files(),
                 ..draft.clone()
             };
-            let (w, sending, button, writing, to_full, busy, sent) = (
+            let (w, sending, button, writing, to_full, attaching, files, busy, sent) = (
                 w.clone(),
                 sending.clone(),
                 button.clone(),
                 writing.clone(),
                 to_full.clone(),
+                attaching.clone(),
+                files.clone(),
                 busy.clone(),
                 sent.clone(),
             );
             glib::spawn_future_local(async move {
-                let result = w.core.call("send", draft.send_params()).await;
+                // The files as they are now, read again: one may have
+                // changed since it was attached.
+                let (draft, result) = match files.checked().await {
+                    Ok(checked) => {
+                        let draft = Draft {
+                            attachments: checked,
+                            ..draft
+                        };
+                        let result = w.core.call("send", draft.send_params()).await;
+                        (draft, result)
+                    }
+                    Err(err) => (draft, Err(err)),
+                };
                 busy.set(false);
                 writing.set_sensitive(true);
                 to_full.set_sensitive(true);
+                attaching.set_sensitive(true);
+                files.set_locked(false);
                 match result {
                     Ok(result) => {
                         sending.set_text("");
+                        files.clear();
+                        // Shown as sent until the conversation reads the
+                        // copy from the server.
+                        let attachments: Vec<Value> = draft
+                            .attachments
+                            .iter()
+                            .map(|file| json!({ "filename": file.name, "size": file.size, "sent": true }))
+                            .collect();
                         sent(json!({
                             "outgoing": true,
                             "to": draft.to,
                             "body": draft.body,
+                            "attachments": attachments,
                             "date": Local::now().timestamp(),
                         }));
                         w.warn_undelivered(&result);
@@ -620,12 +678,17 @@ impl Window {
         text.add_controller(keys);
 
         let bar = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-        bar.add_css_class("quick-reply");
         bar.append(&attach);
         bar.append(&scroll);
         bar.append(&full);
         bar.append(&send);
-        bar
+        // The files sit in the reply's card, above what is written.
+        let card = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        card.add_css_class("quick-reply");
+        card.append(attachments.widget());
+        card.append(&bar);
+        attachments.accept_drops(&card, &self.toasts);
+        card
     }
 }
 
@@ -759,7 +822,9 @@ impl Window {
                 .build();
             if key.is_empty() {
                 button.set_sensitive(false);
-                button.set_tooltip_text(Some(if file["oversized"].as_bool().unwrap_or(false) {
+                button.set_tooltip_text(Some(if file["sent"].as_bool().unwrap_or(false) {
+                    "Sent"
+                } else if file["oversized"].as_bool().unwrap_or(false) {
                     "Too large to keep on this computer"
                 } else {
                     "Not downloaded yet"

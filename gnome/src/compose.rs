@@ -1,6 +1,7 @@
 //! What a new message, a reply or a forward starts with, picked from a
 //! conversation the way Meron picks it, and what the core's `send` takes.
 
+use super::attachments::{Attached, Attachments};
 use super::{Mailbox, Window, str_of};
 use adw::prelude::*;
 use chrono::{Local, TimeZone};
@@ -25,6 +26,7 @@ pub struct Draft {
     /// What keeps a reply in its conversation for every mail app.
     pub in_reply_to: String,
     pub references: String,
+    pub attachments: Vec<Attached>,
 }
 
 impl Draft {
@@ -77,6 +79,7 @@ impl Draft {
             "body": self.body,
             "in_reply_to": self.in_reply_to,
             "references": self.references,
+            "attachments": self.attachments.iter().map(Attached::param).collect::<Vec<_>>(),
         })
     }
 }
@@ -221,8 +224,9 @@ pub fn sendable(account: &Value) -> bool {
 impl Window {
     // feature: compose.send
     /// A new message, in a tab of its own as in Meron, so reading and switching
-    /// threads go on while it is open.
-    pub fn compose(self: &Rc<Self>, draft: Draft) {
+    /// threads go on while it is open. Whether it opened: with no account to
+    /// send from, it doesn't.
+    pub fn compose(self: &Rc<Self>, draft: Draft) -> bool {
         let accounts: Vec<Value> = self
             .accounts
             .borrow()
@@ -234,7 +238,7 @@ impl Window {
             self.toasts
                 .add_toast(adw::Toast::new("Add a mail account to send mail"));
             self.clone().add_account();
-            return;
+            return false;
         }
         let ids: Vec<String> = accounts.iter().map(|a| str_of(a, "id")).collect();
         // A reply belongs to its thread's account; from another address it
@@ -245,7 +249,7 @@ impl Window {
                 "Sign in to {} again to reply from it",
                 draft.account
             )));
-            return;
+            return false;
         }
         let names: Vec<String> = accounts
             .iter()
@@ -320,16 +324,19 @@ impl Window {
             .child(&body)
             .build();
         body_scroll.add_css_class("card");
+        // feature: compose.attachments
+        let attachments = Attachments::new(draft.attachments.clone());
         let form = gtk::Box::new(gtk::Orientation::Vertical, 12);
         form.add_css_class("compose-form");
         form.append(&fields);
         form.append(&body_scroll);
+        form.append(attachments.widget());
 
         let attach = gtk::Button::from_icon_name("mail-attachment-symbolic");
         attach.set_tooltip_text(Some("Attach Files"));
         attach.add_css_class("flat");
-        attach.set_action_name(Some("win.notice"));
-        attach.set_action_target_value(Some(&"Attaching files isn't available yet".to_variant()));
+        let (picking, w) = (attachments.clone(), self.clone());
+        attach.connect_clicked(move |_| picking.pick(&w.window, &w.toasts));
         let discard = gtk::Button::with_label("Discard");
         discard.add_css_class("flat");
         let send_label = adw::ButtonContent::builder()
@@ -355,6 +362,7 @@ impl Window {
         view.append(&form);
         view.append(&actions);
         let page = self.open_tab(&view, "New message", "document-edit-symbolic");
+        attachments.accept_drops(&view, &self.toasts);
 
         // The tab is named after the subject as it is typed, as in Meron.
         let named = page.clone();
@@ -382,10 +390,11 @@ impl Window {
                 subject.clone(),
                 body.clone(),
             );
+            let attachments = attachments.clone();
             let (send, send_label) = (send.clone(), send_label.clone());
             let threading = (draft.in_reply_to.clone(), draft.references.clone());
             move || {
-                if busy.get() {
+                if busy.get() || attachments.wait_for_pending(&w.toasts) {
                     return;
                 }
                 let copies = cc.is_visible();
@@ -409,6 +418,7 @@ impl Window {
                         .to_string(),
                     in_reply_to: threading.0.clone(),
                     references: threading.1.clone(),
+                    attachments: attachments.files(),
                 };
                 if draft.to.trim().is_empty() {
                     w.toasts
@@ -419,16 +429,29 @@ impl Window {
                 busy.set(true);
                 send.set_sensitive(false);
                 send_label.set_label("Sending…");
-                let (w, page, send, send_label, busy) = (
+                // The files stay as they are while it goes out.
+                attachments.set_locked(true);
+                let (w, page, send, send_label, busy, attachments) = (
                     w.clone(),
                     page.clone(),
                     send.clone(),
                     send_label.clone(),
                     busy.clone(),
+                    attachments.clone(),
                 );
                 glib::spawn_future_local(async move {
-                    let result = w.core.call("send", draft.send_params()).await;
+                    let result = match attachments.checked().await {
+                        Ok(files) => {
+                            let draft = Draft {
+                                attachments: files,
+                                ..draft
+                            };
+                            w.core.call("send", draft.send_params()).await
+                        }
+                        Err(err) => Err(err),
+                    };
                     busy.set(false);
+                    attachments.set_locked(false);
                     match result {
                         Ok(result) => {
                             w.tabs.close_page(&page);
@@ -472,6 +495,7 @@ impl Window {
         } else {
             body.grab_focus();
         }
+        true
     }
 
     /// Says who a sent message didn't reach: encrypted mail goes out once

@@ -55,6 +55,19 @@ type Account struct {
 type Alias struct {
 	Email string `json:"email"`
 	Name  string `json:"name,omitempty"`
+	// SendVia is the id of another account whose SMTP server sends mail from
+	// this alias; the alias's own account keeps the drafts and the Sent copy.
+	SendVia string `json:"send_via,omitempty"`
+	// SMTP is the alias's own submission server, when it has one. Its password
+	// stays in the secret store; only account.setAliasSmtp changes it.
+	SMTP *AliasSMTP `json:"smtp,omitempty"`
+}
+
+type AliasSMTP struct {
+	Host     string `json:"host"`
+	Port     int    `json:"port"`
+	Security string `json:"security,omitempty"`
+	User     string `json:"user,omitempty"`
 }
 
 type Folder struct {

@@ -153,7 +153,7 @@ class MobileResponseParsersTest {
     fun parsesAccountPrefsAndAliases() {
         val accounts =
             parseAccountListResponse(
-                """{"accounts":[{"id":"acc1","email":"me@example.com","display_name":"Me","sender_name":"Sender","avatar_url":"https://example.com/avatar.png","load_remote_images":true,"included_in_unified":false,"muted":true,"paused":true,"conversation_html":false,"rss_sync_interval_minutes":30,"rss_retention_limit":200,"chat_wallpaper":{"kind":"preset","presetId":"grid"},"color":"#3b82f6","aliases":[{"email":"alias@example.com","name":"Alias"}]}]}""",
+                """{"accounts":[{"id":"acc1","email":"me@example.com","display_name":"Me","sender_name":"Sender","avatar_url":"https://example.com/avatar.png","load_remote_images":true,"included_in_unified":false,"muted":true,"paused":true,"conversation_html":false,"rss_sync_interval_minutes":30,"rss_retention_limit":200,"chat_wallpaper":{"kind":"preset","presetId":"grid"},"color":"#3b82f6","aliases":[{"email":"alias@example.com","name":"Alias","send_via":"acc2"}]}]}""",
             )
 
         val account = accounts.single()
@@ -168,6 +168,7 @@ class MobileResponseParsersTest {
         assertEquals(200, account.rssRetentionLimit)
         assertEquals("alias@example.com", account.aliases.single().email)
         assertEquals("Alias", account.aliases.single().name)
+        assertEquals("acc2", account.aliases.single().sendVia)
         assertEquals("preset", account.chatWallpaperKind)
         assertEquals("grid", account.chatWallpaperPresetId)
         assertEquals("#3b82f6", account.color)

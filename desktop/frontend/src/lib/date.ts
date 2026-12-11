@@ -23,6 +23,32 @@ export function formatThreadDate(epochSeconds: number): string {
   return date.toLocaleDateString([], options)
 }
 
+/**
+ * When a scheduled message goes out, said the way people plan: "Today, 16:30",
+ * "Tomorrow, 09:00", then the date, with the year only once it isn't this one.
+ * `compact` drops what a list row can do without (the weekday, and the day
+ * itself for today).
+ */
+export function formatSendTime(
+  epochSeconds: number,
+  labels: { today: string; tomorrow: string },
+  compact = false,
+): string {
+  const date = fromEpochSeconds(epochSeconds)
+  if (!date) return ''
+  const now = new Date()
+  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
+  const time = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+  if (date.toDateString() === now.toDateString()) return compact ? time : `${labels.today}, ${time}`
+  if (date.toDateString() === tomorrow.toDateString()) return `${labels.tomorrow}, ${time}`
+  if (date.getFullYear() !== now.getFullYear()) {
+    const day = date.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })
+    return compact ? day : `${date.toLocaleDateString([], { weekday: 'short' })}, ${day}, ${time}`
+  }
+  const day = date.toLocaleDateString([], { month: 'short', day: 'numeric' })
+  return compact ? `${day}, ${time}` : `${date.toLocaleDateString([], { weekday: 'short' })}, ${day}, ${time}`
+}
+
 /** A task's due date: month/day, with the year once it isn't this one. */
 export function formatDueDate(epochSeconds: number, hasTime = false): string {
   const date = fromEpochSeconds(epochSeconds)

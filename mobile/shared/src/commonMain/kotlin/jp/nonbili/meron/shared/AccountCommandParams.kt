@@ -465,11 +465,13 @@ data class AccountRssSyncIntervalParams(
 data class AccountAliasParams(
     val email: String,
     val name: String = "",
+    val sendVia: String = "",
 ) {
     fun toJson(): String =
         jsonObject(
             "email" to email.jsonString(),
             "name" to name.jsonString(),
+            "send_via" to sendVia.takeIf { it.isNotBlank() }?.jsonString(),
         )
 }
 

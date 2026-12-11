@@ -149,6 +149,7 @@ fun parseAccountListResponse(responseJson: String): List<AccountSummary> {
                             AccountAlias(
                                 email = email,
                                 name = aliasJson.findJsonStringProperty("name").orEmpty(),
+                                sendVia = aliasJson.findJsonStringProperty("send_via").orEmpty(),
                             )
                         }
                     }.orEmpty(),

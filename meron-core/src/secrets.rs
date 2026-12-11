@@ -69,6 +69,12 @@ fn keyring_disabled() -> bool {
     std::env::var_os("MERON_KEYRING").is_some_and(|v| v == "off")
 }
 
+/// With the keychain `off`, what [`store`] keeps for the rest of this run.
+/// Account secrets also live on in the engine's in-memory credentials, but an
+/// alias's SMTP password is only ever read back from here.
+static MEMORY: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, Secrets>>> =
+    std::sync::LazyLock::new(Default::default);
+
 // Linux talks to the keychain through `backend_*` below, which builds its own
 // entries inside the timeout wrapper.
 #[cfg(not(target_os = "linux"))]
@@ -193,12 +199,17 @@ pub fn replace_if_current(
     if load(account)? != *expected {
         return Ok(false);
     }
-    if !keyring_disabled() {
+    if keyring_disabled() {
+        let mut memory = MEMORY.lock().unwrap();
         if replacement.is_empty() {
-            backend_delete(account)?;
+            memory.remove(account);
         } else {
-            backend_store(account, &serde_json::to_string(replacement)?)?;
+            memory.insert(account.to_string(), replacement.clone());
         }
+    } else if replacement.is_empty() {
+        backend_delete(account)?;
+    } else {
+        backend_store(account, &serde_json::to_string(replacement)?)?;
     }
     Ok(true)
 }
@@ -206,6 +217,10 @@ pub fn replace_if_current(
 /// Store (or replace) an account's secrets in the OS keychain.
 pub fn store(account: &str, secrets: &Secrets) -> Result<()> {
     if keyring_disabled() {
+        MEMORY
+            .lock()
+            .unwrap()
+            .insert(account.to_string(), secrets.clone());
         return Ok(());
     }
     let _writer = SECRET_WRITES.lock().unwrap();
@@ -216,7 +231,12 @@ pub fn store(account: &str, secrets: &Secrets) -> Result<()> {
 /// Load an account's secrets, or defaults if no entry exists.
 pub fn load(account: &str) -> Result<Secrets> {
     if keyring_disabled() {
-        return Ok(Secrets::default());
+        return Ok(MEMORY
+            .lock()
+            .unwrap()
+            .get(account)
+            .cloned()
+            .unwrap_or_default());
     }
     match backend_load(account)? {
         Some(blob) => Ok(serde_json::from_str(&blob).unwrap_or_default()),
@@ -733,6 +753,7 @@ pub(crate) fn is_hex_key(s: &str) -> bool {
 /// Remove an account's secrets from the keychain. A missing entry is not an error.
 pub fn delete(account: &str) -> Result<()> {
     if keyring_disabled() {
+        MEMORY.lock().unwrap().remove(account);
         return Ok(());
     }
     let _writer = SECRET_WRITES.lock().unwrap();

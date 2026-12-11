@@ -83,6 +83,10 @@ pub(crate) fn remove_mobile_account(data_dir: &str, params: &Value) -> Result<Va
         .transpose()?
         .unwrap_or(false);
     let result = with_mobile_db(data_dir, |conn| {
+        // Alias SMTP passwords are this device's alone (never synced).
+        for key in store::alias_smtp_secret_keys(&conn, &id) {
+            let _ = store::delete_secret(&conn, &key);
+        }
         if only_this_device {
             let directory = params
                 .get("sync_directory")
@@ -1267,22 +1271,23 @@ pub(crate) fn set_mobile_account_rss_retention(
 
 pub(crate) fn set_mobile_account_aliases(data_dir: &str, params: &Value) -> Result<Value, String> {
     let id = req_account_pref_id(params)?;
-    let mut aliases: Vec<store::Alias> = params
+    let aliases: Vec<store::Alias> = params
         .get("aliases")
         .cloned()
         .map(serde_json::from_value)
         .transpose()
         .map_err(|_| "aliases must be an array".to_string())?
         .unwrap_or_default();
-    let mut seen = std::collections::HashSet::new();
-    aliases.retain_mut(|alias| {
-        alias.email = alias.email.trim().to_string();
-        alias.name = alias.name.trim().to_string();
-        !alias.email.is_empty() && seen.insert(alias.email.to_lowercase())
-    });
     with_mobile_db(data_dir, |conn| {
-        store::set_account_aliases(&conn, &id, &aliases).map_err(|err| err.to_string())?;
-        Ok(json!({ "ok": true, "aliases": aliases.len() }))
+        let gone =
+            store::replace_account_aliases(&conn, &id, aliases).map_err(|err| err.to_string())?;
+        for key in gone {
+            let _ = store::delete_secret(&conn, &key);
+        }
+        let count = store::account_aliases(&conn, &id)
+            .map_err(|err| err.to_string())?
+            .len();
+        Ok(json!({ "ok": true, "aliases": count }))
     })
 }
 

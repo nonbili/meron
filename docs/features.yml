@@ -86,7 +86,7 @@ sections:
     features:
       - id: mail.threads
         title: Conversation list and unified inbox
-        commands: ["mail.threadList | messages.unifiedRecent"]
+        commands: ["mail.threadList | messages.unifiedRecent | messages.recent"]
       - id: mail.read
         title: Read a conversation
         commands: ["mail.threadRead | messages.thread"]
@@ -113,7 +113,7 @@ sections:
         commands: [mail.move, mail.copy]
       - id: mail.folders
         title: Folder list
-        commands: [mail.folderList]
+        commands: ["mail.folderList | folders.list"]
       - id: mail.manage-folders
         title: Create, rename and delete folders
         commands: ["mail.folderCreate | folders.create", mail.folderRename, mail.folderDelete]

@@ -109,6 +109,11 @@ fn account(
             if store::load_account(conn, local)?.is_some() {
                 queue_account_removal(conn, "remove_mail", local)?;
             }
+            // Its aliases' SMTP passwords are this device's alone, and their
+            // keys can only be found while the aliases still exist.
+            for key in store::alias_smtp_secret_keys(conn, local) {
+                queue_account_removal(conn, REMOVE_ALIAS_SMTP, &key)?;
+            }
             store::delete_account_for_sync(conn, local)?;
             changes.accounts.insert(local.into());
         }
@@ -165,6 +170,7 @@ fn prefs(
         return Ok(());
     };
     let mut prefs = json_column(conn, "accounts", "prefs", local)?;
+    let had = store::alias_smtp_secret_keys(conn, local);
     let mut fields = project::PREFS.to_vec();
     if prefs["chat_wallpaper"]["kind"] == "custom" {
         fields.retain(|&field| field != "chat_wallpaper");
@@ -174,6 +180,12 @@ fn prefs(
         "UPDATE accounts SET prefs=?2 WHERE id=?1",
         (local, prefs.to_string()),
     )?;
+    // An alias removed, or given another server, on another device: the
+    // password this device saved for the old server goes too.
+    let has = store::alias_smtp_secret_keys(conn, local);
+    for key in had.iter().filter(|key| !has.contains(key)) {
+        queue_account_removal(conn, REMOVE_ALIAS_SMTP, key)?;
+    }
     changes.accounts.insert(local.into());
     Ok(())
 }
@@ -550,6 +562,10 @@ fn secret_target(
     Ok(local.map(|local| (kind, local.into())))
 }
 
+/// Queued removal of an alias's SMTP password (its secret key), once sync
+/// has taken the alias or its server away.
+const REMOVE_ALIAS_SMTP: &str = "remove_alias_smtp";
+
 fn queue_account_removal(conn: &Connection, kind: &str, local: &str) -> Result<()> {
     conn.execute(
         "INSERT INTO pending_secret_writes(kind,row_key) VALUES(?1,?2)",
@@ -585,6 +601,17 @@ impl PendingSecret {
         record: Option<&Record>,
         seen: i64,
     ) -> Result<Option<(String, String)>> {
+        if self.kind == REMOVE_ALIAS_SMTP {
+            // Unless an alias has since come back with the same server.
+            let mut stmt = conn.prepare("SELECT id FROM accounts")?;
+            let ids = stmt
+                .query_map([], |r| r.get::<_, String>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            let used = ids
+                .iter()
+                .any(|id| store::alias_smtp_secret_keys(conn, id).contains(&self.id));
+            return Ok((!used).then(|| (self.kind.clone(), self.id.clone())));
+        }
         let table = match self.kind.as_str() {
             "remove_mail" => "accounts",
             "remove_dav" => "dav_accounts",
@@ -638,7 +665,7 @@ pub(super) fn drain_secrets(
         let conn = db.lock().unwrap();
         let mut stmt = conn.prepare(
             "SELECT seq,kind,row_key FROM pending_secret_writes
-             WHERE kind IN ('remove_mail','remove_dav','remove_carddav','account_secret')
+             WHERE kind IN ('remove_mail','remove_dav','remove_carddav','remove_alias_smtp','account_secret')
              ORDER BY kind='account_secret', seq",
         )?;
         stmt.query_map([], |r| {

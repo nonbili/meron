@@ -8,7 +8,7 @@ use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};
 
-/// The app this core works for, as people know it ("Meron", "Meron for
+/// The app this core works for, as people know it ("Meron", "Meron
 /// GNOME"), told by the app through `MERON_APP_NAME`.
 fn app_name() -> String {
     std::env::var("MERON_APP_NAME")

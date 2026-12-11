@@ -48,6 +48,10 @@ struct Column {
     count: gtk::Label,
     threads: RefCell<Vec<Value>>,
     minimized: Cell<bool>,
+    /// Loads started, and the latest one shown, so a slow load doesn't put
+    /// older mail back over newer.
+    loads_started: Cell<u64>,
+    load_shown: Cell<u64>,
 }
 
 /// Column widths, as in Meron: its default, its limits, and the menu's step.
@@ -710,6 +714,8 @@ impl Window {
             count,
             threads: RefCell::default(),
             minimized: Cell::new(false),
+            loads_started: Cell::new(0),
+            load_shown: Cell::new(0),
         });
         // Before the "+" placeholder, which stays last.
         let after = self.board.columns.borrow().last().map(|c| c.widget.clone());
@@ -890,6 +896,8 @@ impl Window {
         }
         let query = terms.join(" ").trim().to_string();
         let filter = self.board.filter.get();
+        let seq = column.loads_started.get() + 1;
+        column.loads_started.set(seq);
         glib::spawn_future_local(async move {
             let params = json!({
                 "limit": 50,
@@ -911,6 +919,10 @@ impl Window {
             {
                 return;
             }
+            if seq < column.load_shown.get() {
+                return;
+            }
+            column.load_shown.set(seq);
             let threads: Vec<Value> = threads
                 .into_iter()
                 .filter(|t| {
@@ -935,15 +947,8 @@ impl Window {
                 .sum();
             column.count.set_label(&unread.to_string());
             column.count.set_visible(unread > 0);
-            column.list.remove_all();
-            let open = self.open_thread_id.borrow().clone();
-            for thread in &threads {
-                let row = self.clone().thread_row(thread);
-                column.list.append(&row);
-                if open.as_deref() == Some(str_of(thread, "thread_id").as_str()) {
-                    column.list.select_row(Some(&row));
-                }
-            }
+            let shown = column.threads.borrow().clone();
+            self.clone().fill_list(&column.list, &shown, &threads);
             *column.threads.borrow_mut() = threads;
         });
     }

@@ -564,6 +564,11 @@ func sidecarCallTimeout(method string) time.Duration {
 	switch method {
 	case "account.connect":
 		return 45 * time.Second
+	// Saving an alias's own SMTP server: a keychain read and write (up to 10s
+	// each on Linux) around a sign-in the core caps at 30s. The bridge must
+	// outwait all of it, or the form reports a failure the core then saves.
+	case "account.setAliasSmtp":
+		return 75 * time.Second
 	// A probe dials the server and shakes hands; the core caps that at 15s.
 	case "account.probeCert":
 		return 20 * time.Second

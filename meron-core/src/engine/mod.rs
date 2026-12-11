@@ -28,7 +28,10 @@ mod transfers;
 pub use append::*;
 pub use background_sync::{BackgroundSyncCancelled, BackgroundSyncTimedOut, retry_background_sync};
 pub use folders::*;
-pub use outgoing::{SentMessage, discard_draft, save_draft, send_message};
+pub use outgoing::{
+    SendTransport, SentMessage, discard_draft, save_draft, send_message, set_alias_smtp,
+    transport_creds,
+};
 pub use prefetch::*;
 pub use read::*;
 pub use rules::*;

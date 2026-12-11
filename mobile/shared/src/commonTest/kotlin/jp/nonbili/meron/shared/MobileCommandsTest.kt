@@ -459,6 +459,15 @@ class MobileCommandsTest {
         runSuspend { client.setAccountAliases(AccountAliasesParams("acc1", listOf(AccountAliasParams("alias@example.com", "Alias")))) }
         assertEquals(MobileCommand.AccountSetAliases, core.lastCommand)
         assertEquals("""{"id":"acc1","aliases":[{"email":"alias@example.com","name":"Alias"}]}""", core.lastPayloadJson)
+        runSuspend {
+            client.setAccountAliases(
+                AccountAliasesParams("acc1", listOf(AccountAliasParams("contact@example.com", sendVia = "acc2"))),
+            )
+        }
+        assertEquals(
+            """{"id":"acc1","aliases":[{"email":"contact@example.com","name":"","send_via":"acc2"}]}""",
+            core.lastPayloadJson,
+        )
 
         runSuspend { client.setAccountProxy(AccountProxyParams("acc1", ProxySpec.followApp)) }
         assertEquals(MobileCommand.AccountSetProxy, core.lastCommand)
