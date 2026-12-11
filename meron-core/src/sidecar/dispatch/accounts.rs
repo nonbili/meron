@@ -256,6 +256,9 @@ pub(crate) async fn dispatch(
             let was_local = {
                 let db = engine.db.lock().unwrap();
                 let was_local = store::account_engine(&db, &id)?.as_deref() == Some("local");
+                for key in store::alias_smtp_secret_keys(&db, &id) {
+                    let _ = engine.host.delete_secret(&db, &key);
+                }
                 store::delete_account(&db, &id)?;
                 was_local
             };
@@ -436,20 +439,34 @@ pub(crate) async fn dispatch(
         // {email, name?}; we trim, drop blank emails, and dedupe by email.
         "account.setAliases" => {
             let id = req_str(p, "account").or_else(|_| req_str(p, "id"))?;
-            let mut aliases: Vec<store::Alias> = match p.get("aliases") {
+            let aliases: Vec<store::Alias> = match p.get("aliases") {
                 Some(v) => serde_json::from_value(v.clone()).unwrap_or_default(),
                 None => Vec::new(),
             };
-            let mut seen = std::collections::HashSet::new();
-            aliases.retain_mut(|a| {
-                a.email = a.email.trim().to_string();
-                a.name = a.name.trim().to_string();
-                !a.email.is_empty() && seen.insert(a.email.to_lowercase())
-            });
-            {
-                let db = engine.db.lock().unwrap();
-                store::set_account_aliases(&db, &id, &aliases)?;
+            let db = engine.db.lock().unwrap();
+            for key in store::replace_account_aliases(&db, &id, aliases)? {
+                if let Err(err) = engine.host.delete_secret(&db, &key) {
+                    eprintln!("meron-core: couldn't forget an alias's SMTP password: {err:#}");
+                }
             }
+            Ok(json!({ "ok": true }))
+        }
+
+        // Give an alias its own SMTP server (after signing in to it with the
+        // password given) or take it away (a null `smtp`). The only way an
+        // alias's server changes: see `store::Alias::smtp`.
+        "account.setAliasSmtp" => {
+            let id = req_str(p, "account").or_else(|_| req_str(p, "id"))?;
+            let email = req_str(p, "email")?;
+            let smtp = match p.get("smtp") {
+                None | Some(Value::Null) => None,
+                Some(value) => Some(
+                    serde_json::from_value::<store::AliasSmtp>(value.clone())
+                        .map_err(|err| anyhow::anyhow!("invalid SMTP server: {err}"))?,
+                ),
+            };
+            let password = req_str(p, "password").unwrap_or_default();
+            set_alias_smtp(engine, &id, &email, smtp, &password).await?;
             Ok(json!({ "ok": true }))
         }
 

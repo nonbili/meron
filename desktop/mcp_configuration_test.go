@@ -374,3 +374,59 @@ func TestMCPNamedSignaturesAreValidatedAndForwarded(t *testing.T) {
 		t.Fatal(signature)
 	}
 }
+
+func TestMCPAliasesTakeAnOptionalSendingAccount(t *testing.T) {
+	alias := func(fields map[string]any) any { return []any{fields} }
+	for _, good := range []any{
+		alias(map[string]any{"email": "contact@example.com"}),
+		alias(map[string]any{"email": "contact@example.com", "name": "Contact", "send_via": "acc2"}),
+	} {
+		if err := mcpValidateSetting(mcpAccountSettings, "aliases", good); err != nil {
+			t.Fatalf("%v: %v", good, err)
+		}
+	}
+	for _, bad := range []any{
+		alias(map[string]any{"email": "contact@example.com", "send_via": 2}),
+		alias(map[string]any{"email": "contact@example.com", "name": false}),
+	} {
+		if mcpValidateSetting(mcpAccountSettings, "aliases", bad) == nil {
+			t.Fatalf("accepted %v", bad)
+		}
+	}
+	// The account list keeps the link, for the composer and for list_accounts.
+	acc := accountFromMap(map[string]any{"id": "acc1", "aliases": []any{
+		map[string]any{"email": "contact@example.com", "send_via": "acc2"},
+		map[string]any{"email": "news@example.com", "smtp": map[string]any{"host": "smtp.relay.example", "port": 587, "security": "starttls", "user": "news"}},
+	}})
+	if len(acc.Aliases) != 2 || acc.Aliases[0].SendVia != "acc2" {
+		t.Fatalf("aliases = %+v", acc.Aliases)
+	}
+	if smtp := acc.Aliases[1].SMTP; smtp == nil || smtp.Host != "smtp.relay.example" || smtp.Port != 587 || smtp.User != "news" {
+		t.Fatalf("smtp = %+v", acc.Aliases[1].SMTP)
+	}
+}
+
+func TestMCPCannotLinkAnAliasToAnAccountItCannotUse(t *testing.T) {
+	client := mcpClient{ManageAccounts: true, Accounts: []string{"a", "b"}}
+	account := Account{ID: "a", Aliases: []Alias{{Email: "kept@example.com", SendVia: "secret"}}}
+	link := func(email, via string) any {
+		return []any{map[string]any{"email": email, "send_via": via}}
+	}
+	if err := mcpCheckAliasLinks(client, account, link("new@example.com", "secret")); err == nil {
+		t.Fatal("linked an alias to an account the client can't use")
+	}
+	for _, ok := range []any{
+		link("new@example.com", "b"),
+		link("new@example.com", ""),
+		link("new@example.com", "a"),
+		// A link the user made stays when the client resaves the list.
+		link("KEPT@example.com", "secret"),
+	} {
+		if err := mcpCheckAliasLinks(client, account, ok); err != nil {
+			t.Fatalf("%v: %v", ok, err)
+		}
+	}
+	if err := mcpCheckAliasLinks(mcpClient{AllAccounts: true}, account, link("new@example.com", "secret")); err != nil {
+		t.Fatal(err)
+	}
+}

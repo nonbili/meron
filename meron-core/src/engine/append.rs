@@ -345,7 +345,7 @@ pub async fn append_to_sent(
     account: &str,
     raw: &[u8],
 ) -> anyhow::Result<SentCopy> {
-    let (auth_type, smtp_host, override_pref) = {
+    let (auth_type, smtp_host, override_pref, relayed) = {
         let (auth_type, smtp_host) = engine
             .accounts
             .lock()
@@ -353,10 +353,22 @@ pub async fn append_to_sent(
             .get(account)
             .map(|creds| (creds.auth_type.clone(), creds.smtp_host.clone()))
             .unwrap_or_else(|| ("password".to_string(), String::new()));
-        let override_pref = store::save_sent_copy_pref(&engine.db.lock().unwrap(), account)?;
-        (auth_type, smtp_host, override_pref)
+        let db = engine.db.lock().unwrap();
+        let override_pref = store::save_sent_copy_pref(&db, account)?;
+        // Sent from an alias with a server of its own or linked to another
+        // account's (see `store::Alias`): this account's provider never saw the
+        // message, so whatever it files for its own submissions doesn't
+        // apply. Its copy is uploaded here unless the account says not to.
+        let relayed =
+            store::alias_transport(&db, account, &parse::sent_envelope_of(raw).from_addr)?
+                .is_some();
+        (auth_type, smtp_host, override_pref, relayed)
     };
-    let should_append = should_append_sent_copy(&auth_type, &smtp_host, override_pref);
+    let should_append = if relayed {
+        override_pref.unwrap_or(true)
+    } else {
+        should_append_sent_copy(&auth_type, &smtp_host, override_pref)
+    };
 
     // APPEND is mutating, so this never auto-retries (a drop after the server
     // accepted the message must not re-APPEND a duplicate copy).

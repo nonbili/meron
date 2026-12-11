@@ -49,6 +49,227 @@ fn resolve_send_from(
     store::resolve_send_from(&db, account, &creds.user, requested_from)
 }
 
+/// How a message goes out: the credentials of the SMTP server that submits
+/// it, and that server's name when it is not the sending account's own.
+pub struct SendTransport {
+    pub creds: imap::Creds,
+    pub foreign: Option<String>,
+}
+
+impl SendTransport {
+    /// A send error, with a certificate refusal from a server that is not the
+    /// account's own stated plainly. Left tagged, the UI would offer to trust
+    /// the account's own server and pin its certificate on the account, which
+    /// is neither the server that refused nor one the pin would reach.
+    pub fn own_error(&self, err: anyhow::Error) -> anyhow::Error {
+        let Some(host) = &self.foreign else {
+            return err;
+        };
+        match err.downcast_ref::<crate::tls::UntrustedCertificate>() {
+            Some(untrusted) => anyhow::anyhow!(
+                "{host}'s certificate can't be verified ({}), so Meron won't send through it",
+                untrusted.detail()
+            ),
+            None => err,
+        }
+    }
+}
+
+/// How mail `account` sends from `from_addr` is submitted (see
+/// [`store::Alias`]): through the account its alias is linked to, the alias's
+/// own server, or else with `creds`, the account's own.
+pub async fn transport_creds(
+    engine: &Arc<Engine>,
+    account: &str,
+    creds: imap::Creds,
+    from_addr: &str,
+) -> Result<SendTransport> {
+    let transport = store::alias_transport(&engine.db.lock().unwrap(), account, from_addr)?;
+    match transport {
+        None => Ok(SendTransport {
+            creds,
+            foreign: None,
+        }),
+        Some(store::AliasTransport::Account(via)) => {
+            let linked = engine
+                .ensure_valid_creds(&via)
+                .await
+                .with_context(|| format!("{from_addr} sends through another account"))?;
+            let signed_in = if linked.is_oauth() {
+                linked
+                    .access_token
+                    .as_deref()
+                    .is_some_and(|t| !t.is_empty())
+            } else {
+                !linked.password.is_empty()
+            };
+            if linked.auth_rejected() || !signed_in {
+                anyhow::bail!(
+                    "{from_addr} sends through another account, which needs reconnecting: {via}"
+                );
+            }
+            let host = if linked.smtp_host.is_empty() {
+                linked.host.clone()
+            } else {
+                linked.smtp_host.clone()
+            };
+            Ok(SendTransport {
+                creds: linked,
+                foreign: Some(host),
+            })
+        }
+        Some(store::AliasTransport::Smtp(smtp)) => {
+            let password = {
+                let db = engine.db.lock().unwrap();
+                engine
+                    .host
+                    .load_secret(
+                        &db,
+                        &store::alias_smtp_secret_key(account, from_addr, &smtp),
+                    )
+                    .password
+            };
+            if !smtp.user.is_empty() && password.is_empty() {
+                anyhow::bail!(
+                    "{from_addr} sends through {}, whose password isn't saved on this device: enter it in the alias's settings",
+                    smtp.host
+                );
+            }
+            Ok(SendTransport {
+                foreign: Some(smtp.host.clone()),
+                creds: alias_smtp_creds(creds, &smtp, password),
+            })
+        }
+    }
+}
+
+/// `creds` (an account's, for its proxy choice) pointed at an alias's own
+/// submission server and login.
+pub(crate) fn alias_smtp_creds(
+    mut creds: imap::Creds,
+    smtp: &store::AliasSmtp,
+    password: String,
+) -> imap::Creds {
+    creds.smtp_host = smtp.host.clone();
+    creds.smtp_port = smtp.port;
+    creds.smtp_tls = smtp.security == "tls";
+    creds.smtp_starttls = smtp.security == "starttls";
+    creds.smtp_cert_pin = None;
+    creds.user = smtp.user.clone();
+    creds.password = password;
+    creds.auth_type = "password".to_string();
+    creds.access_token = None;
+    creds.refresh_token = None;
+    creds.rejected_grant = None;
+    creds
+}
+
+/// How long saving an alias's SMTP server waits for the sign-in.
+const ALIAS_SMTP_CHECK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// The password to sign in to an alias's server `smtp` with: the one typed,
+/// or with none typed, the one `saved` for exactly the same server, port,
+/// security and login (`stored`), and otherwise none.
+fn alias_smtp_password(
+    stored: Option<&store::AliasSmtp>,
+    smtp: &store::AliasSmtp,
+    typed: &str,
+    saved: String,
+) -> String {
+    if typed.is_empty() && stored == Some(smtp) {
+        saved
+    } else {
+        typed.to_string()
+    }
+}
+
+/// Give an alias of `account` its own SMTP server, after logging in to it with
+/// `password`, or take the server away (`smtp` of `None`). An empty password
+/// keeps the saved one, but only when nothing else changed either: a password
+/// never goes to a server, or over a connection, it wasn't saved for. A server
+/// with a login needs a password: an empty one would skip AUTH, so the check
+/// would pass for any server that answers.
+pub async fn set_alias_smtp(
+    engine: &Arc<Engine>,
+    account: &str,
+    email: &str,
+    smtp: Option<store::AliasSmtp>,
+    password: &str,
+) -> Result<()> {
+    let (stored, saved) = {
+        let db = engine.db.lock().unwrap();
+        let stored = store::account_aliases(&db, account)?
+            .into_iter()
+            .find(|alias| alias.email.trim().eq_ignore_ascii_case(email.trim()))
+            .ok_or_else(|| anyhow::anyhow!("{email} is not an alias of this account"))?
+            .smtp
+            .and_then(store::AliasSmtp::normalized);
+        let saved = stored.as_ref().map(|old| {
+            let key = store::alias_smtp_secret_key(account, email, old);
+            (key.clone(), engine.host.load_secret(&db, &key).password)
+        });
+        (stored, saved)
+    };
+    let (old_key, saved_password) = saved.unzip();
+    let Some(smtp) = smtp.and_then(store::AliasSmtp::normalized) else {
+        let db = engine.db.lock().unwrap();
+        store::set_alias_smtp(&db, account, email, None)?;
+        if let Some(key) = old_key {
+            engine.host.delete_secret(&db, &key)?;
+        }
+        return Ok(());
+    };
+    let password = alias_smtp_password(
+        stored.as_ref(),
+        &smtp,
+        password,
+        saved_password.unwrap_or_default(),
+    );
+    if !smtp.user.is_empty() && password.is_empty() {
+        anyhow::bail!("enter the password for {} on {}", smtp.user, smtp.host);
+    }
+    // The account's own credentials only lend their proxy choice, so the
+    // in-memory copy will do: nothing here may refresh a token over the
+    // network, as the sign-in has to fit inside the bridge's timeout.
+    let creds = match engine.accounts.lock().await.get(account).cloned() {
+        Some(creds) => creds,
+        None => anyhow::bail!("account not found: {account}"),
+    };
+    let creds = alias_smtp_creds(creds, &smtp, password.clone());
+    // Inside the bridge's 75s for `account.setAliasSmtp` with the secret
+    // store's read and write around it: a check that outlived the bridge
+    // would save a server the form had already reported failed.
+    let checked = SendTransport {
+        creds,
+        foreign: Some(smtp.host.clone()),
+    };
+    tokio::time::timeout(ALIAS_SMTP_CHECK_TIMEOUT, smtp::check_login(&checked.creds))
+        .await
+        .map_err(|_| anyhow::anyhow!("{} took too long to answer", smtp.host))?
+        .map_err(|err| checked.own_error(err))
+        .with_context(|| format!("couldn't sign in to {}", smtp.host))?;
+    let key = store::alias_smtp_secret_key(account, email, &smtp);
+    let db = engine.db.lock().unwrap();
+    engine.host.store_secret(
+        &db,
+        &key,
+        &crate::secrets::Secrets {
+            password,
+            ..Default::default()
+        },
+    )?;
+    // The alias can be removed while the sign-in above runs: its password
+    // must not then stay behind with nothing pointing at it.
+    if !store::set_alias_smtp(&db, account, email, Some(smtp))? {
+        let _ = engine.host.delete_secret(&db, &key);
+        anyhow::bail!("{email} is not an alias of this account");
+    }
+    if let Some(old) = old_key.filter(|old| *old != key) {
+        let _ = engine.host.delete_secret(&db, &old);
+    }
+    Ok(())
+}
+
 /// Whether a send or draft is encrypted (`openpgp::outgoing::protection`),
 /// and whether only because it answers encrypted mail (nothing was asked).
 fn reply_protection(
@@ -93,6 +314,8 @@ pub async fn send_message(engine: &Arc<Engine>, p: &Value) -> Result<SentMessage
     let (encrypt, implicit) = reply_protection(engine, p, &account, &in_reply_to)?;
     let creds = engine.ensure_valid_creds(&account).await?;
     let (from_addr, sender_name) = resolve_send_from(engine, &account, &creds, &requested_from)?;
+    let transport = transport_creds(engine, &account, creds, &from_addr).await?;
+    let creds = &transport.creds;
     let ring = openpgp::keyring::current();
     let mut undelivered = Vec::new();
     let mut unconfirmed = Vec::new();
@@ -111,7 +334,7 @@ pub async fn send_message(engine: &Arc<Engine>, p: &Value) -> Result<SentMessage
                 }
             })?;
         let sent = smtp::send_encrypted(
-            &creds,
+            creds,
             &from_addr,
             &sender_name,
             &to,
@@ -127,7 +350,8 @@ pub async fn send_message(engine: &Arc<Engine>, p: &Value) -> Result<SentMessage
             &message_id,
             &keys,
         )
-        .await?;
+        .await
+        .map_err(|err| transport.own_error(err))?;
         // The keys it went to are now the ones the composer compares
         // against. The mail is out: a failure here only
         // means the next send asks again.
@@ -153,7 +377,7 @@ pub async fn send_message(engine: &Arc<Engine>, p: &Value) -> Result<SentMessage
             p.get("sign").and_then(Value::as_bool),
         )?;
         smtp::send(
-            &creds,
+            creds,
             &from_addr,
             &sender_name,
             &to,
@@ -170,7 +394,8 @@ pub async fn send_message(engine: &Arc<Engine>, p: &Value) -> Result<SentMessage
             &extra,
             signer,
         )
-        .await?
+        .await
+        .map_err(|err| transport.own_error(err))?
     };
     Ok(SentMessage {
         account,
@@ -297,4 +522,141 @@ pub async fn discard_draft(
         )?;
     }
     Ok(deleted)
+}
+
+#[cfg(test)]
+mod alias_smtp_tests {
+    use super::*;
+
+    fn server(host: &str, security: &str, user: &str) -> store::AliasSmtp {
+        store::AliasSmtp {
+            host: host.into(),
+            port: 587,
+            security: security.into(),
+            user: user.into(),
+        }
+    }
+
+    /// A certificate the alias's server (or the linked account's) refuses must
+    /// not reach the UI tagged: it would offer to trust, and pin on the
+    /// account, the account's own server instead.
+    #[test]
+    fn a_refused_certificate_from_another_server_is_reported_plainly() {
+        let refused = || {
+            let err = crate::tls::UntrustedCertificate::from_io(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                rustls::Error::InvalidCertificate(rustls::CertificateError::UnknownIssuer),
+            ));
+            err.context(format!(
+                "{}: unknown issuer",
+                crate::tls::UNTRUSTED_SMTP_CERT_MARKER
+            ))
+        };
+        let transport = |foreign: Option<&str>| SendTransport {
+            creds: imap::Creds {
+                host: String::new(),
+                port: 0,
+                user: String::new(),
+                password: String::new(),
+                tls: true,
+                starttls: false,
+                smtp_host: String::new(),
+                smtp_port: 0,
+                smtp_tls: true,
+                smtp_starttls: false,
+                auth_type: "password".into(),
+                access_token: None,
+                refresh_token: None,
+                token_expires_at: 0,
+                oauth_client_id: String::new(),
+                oauth_client_secret: String::new(),
+                oauth_token_url: String::new(),
+                oauth_scope: String::new(),
+                proxy: crate::proxy::ProxyChoice::Direct,
+                cert_pin: None,
+                smtp_cert_pin: None,
+                rejected_grant: None,
+            },
+            foreign: foreign.map(str::to_string),
+        };
+        let plain = format!(
+            "{:#}",
+            transport(Some("relay.example.org")).own_error(refused())
+        );
+        assert!(
+            !plain.contains(crate::tls::UNTRUSTED_CERT_MARKER),
+            "{plain}"
+        );
+        assert!(plain.contains("relay.example.org"), "{plain}");
+        // The account's own server keeps the tag, and its trust prompt.
+        let own = format!("{:#}", transport(None).own_error(refused()));
+        assert!(
+            own.contains(crate::tls::UNTRUSTED_SMTP_CERT_MARKER),
+            "{own}"
+        );
+        // Anything else passes through unchanged.
+        let other = transport(Some("relay.example.org")).own_error(anyhow::anyhow!("smtp auth"));
+        assert_eq!(other.to_string(), "smtp auth");
+    }
+
+    #[test]
+    fn a_saved_password_goes_only_to_the_server_it_was_saved_for() {
+        let saved = server("smtp.relay.example", "starttls", "news");
+        let reuse = |next: &store::AliasSmtp, typed: &str| {
+            alias_smtp_password(Some(&saved), next, typed, "secret".into())
+        };
+        assert_eq!(reuse(&saved, ""), "secret");
+        assert_eq!(reuse(&saved, "typed"), "typed");
+        assert_eq!(
+            reuse(&server("smtp.evil.example", "starttls", "news"), ""),
+            ""
+        );
+        assert_eq!(reuse(&server("smtp.relay.example", "none", "news"), ""), "");
+        assert_eq!(
+            reuse(&server("smtp.relay.example", "starttls", "other"), ""),
+            ""
+        );
+        let mut port = saved.clone();
+        port.port = 2525;
+        assert_eq!(reuse(&port, ""), "");
+        assert_eq!(alias_smtp_password(None, &saved, "", "secret".into()), "");
+    }
+
+    #[test]
+    fn an_alias_server_replaces_the_accounts_submission_and_login() {
+        let creds = imap::Creds {
+            host: "imap.gmail.com".into(),
+            port: 993,
+            user: "archive@example.net".into(),
+            password: String::new(),
+            tls: true,
+            starttls: false,
+            smtp_host: "smtp.gmail.com".into(),
+            smtp_port: 587,
+            smtp_tls: false,
+            smtp_starttls: true,
+            auth_type: "gmail_oauth".into(),
+            access_token: Some("token".into()),
+            refresh_token: Some("refresh".into()),
+            token_expires_at: 0,
+            oauth_client_id: String::new(),
+            oauth_client_secret: String::new(),
+            oauth_token_url: String::new(),
+            oauth_scope: String::new(),
+            proxy: crate::proxy::ProxyChoice::Direct,
+            cert_pin: None,
+            smtp_cert_pin: Some("pin".into()),
+            rejected_grant: None,
+        };
+        let out = alias_smtp_creds(
+            creds,
+            &server("smtp.relay.example", "tls", "news"),
+            "pw".into(),
+        );
+        assert_eq!(out.smtp_host, "smtp.relay.example");
+        assert!(out.smtp_tls && !out.smtp_starttls);
+        assert_eq!((out.user.as_str(), out.password.as_str()), ("news", "pw"));
+        assert_eq!(out.auth_type, "password");
+        assert!(out.access_token.is_none() && out.smtp_cert_pin.is_none());
+    }
 }

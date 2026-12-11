@@ -1296,7 +1296,14 @@ internal fun MeronMobileState.saveAccountSettings(
             .filter { it.isNotBlank() }
             .map { line ->
                 val parts = line.split(",", limit = 2).map { it.trim() }
-                AccountAliasParams(email = parts[0], name = parts.getOrElse(1) { "" })
+                // The text field has no room for a linked sending account
+                // (desktop sets it), so an alias kept here keeps its link.
+                val sendVia =
+                    account.aliases
+                        .firstOrNull { it.email.equals(parts[0], ignoreCase = true) }
+                        ?.sendVia
+                        .orEmpty()
+                AccountAliasParams(email = parts[0], name = parts.getOrElse(1) { "" }, sendVia = sendVia)
             }.filter { it.email.isNotBlank() }
             .toList()
     scope.launch {

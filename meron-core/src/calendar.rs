@@ -800,6 +800,8 @@ pub async fn respond(
             _ => crate::store::resolve_send_from(&db, account, &creds.user, "")?,
         }
     };
+    // An alias linked to another account answers through that one's server.
+    let transport = crate::engine::transport_creds(engine, account, creds, &from_addr).await?;
     let attendee = Person {
         name: if sender_name.trim().is_empty() {
             invited.map(|attendee| attendee.name).unwrap_or_default()
@@ -822,14 +824,15 @@ pub async fn respond(
         private,
     )?;
     let raw = crate::smtp::send_invite_reply(
-        &creds,
+        &transport.creds,
         &from_addr,
         &sender_name,
         &mail,
         &message.message_id,
         &message.references,
     )
-    .await?;
+    .await
+    .map_err(|err| transport.own_error(err))?;
     {
         let db = engine.db.lock().unwrap();
         crate::store::record_invite_response(

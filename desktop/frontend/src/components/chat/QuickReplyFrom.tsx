@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { Check, ChevronDown } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
 import { useTranslation } from '../../lib/i18n'
-import { quickReplyFromState } from '../../states/composeReply'
+import { quickReplyFromState, type QuickReplyIdentity } from '../../states/composeReply'
 import { compose$ } from '../../states/composeState'
 import { saveQuickReplyDraft } from '../../states/quickReply'
 import { FloatingContextMenu } from '../menu/FloatingContextMenu'
@@ -29,7 +29,11 @@ export function QuickReplyFrom() {
 
   if (identities.length === 0 || !selected) return null
 
-  const label = selected.name ? `${selected.name} <${selected.email}>` : selected.email
+  const describe = (identity: QuickReplyIdentity) => {
+    const address = identity.name ? `${identity.name} <${identity.email}>` : identity.email
+    return identity.via ? `${address} · ${t('composer.fields.sendsVia', { account: identity.via })}` : address
+  }
+  const label = describe(selected)
   const menuHeight = identities.length * ITEM_HEIGHT_PX + MENU_PADDING_PX
 
   return (
@@ -67,11 +71,7 @@ export function QuickReplyFrom() {
                   <span className="w-[13px] shrink-0" />
                 )
               }
-              label={
-                <span className="truncate">
-                  {identity.name ? `${identity.name} <${identity.email}>` : identity.email}
-                </span>
-              }
+              label={<span className="truncate">{describe(identity)}</span>}
               onClick={() => {
                 setMenu(null)
                 compose$.quickReplyFrom.set(identity.email)

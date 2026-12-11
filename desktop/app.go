@@ -601,6 +601,8 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 		return a.accountSetAvatar(payload)
 	case "account.setAliases":
 		return a.accountSetAliases(payload)
+	case "account.setAliasSmtp":
+		return a.accountSetAliasSMTP(payload)
 	case "account.setSignature":
 		return a.accountSetSignature(payload)
 	case "account.setUnified":

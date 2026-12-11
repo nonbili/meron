@@ -11,6 +11,20 @@ export type AuthType = 'password' | 'gmail_oauth' | 'outlook_oauth' | 'rss' | 'l
 export type Alias = {
   email: string
   name?: string
+  /** Another account whose SMTP server sends mail from this alias (its id);
+   * drafts, threading and the Sent copy stay with the alias's own account. */
+  send_via?: string
+  /** The alias's own submission server, which takes precedence over
+   * `send_via`. Its password is in the secret store; only `setAliasSmtp`
+   * changes it. */
+  smtp?: AliasSmtp | null
+}
+
+export type AliasSmtp = {
+  host: string
+  port: number
+  security: 'tls' | 'starttls' | 'none'
+  user?: string
 }
 
 export type Account = {

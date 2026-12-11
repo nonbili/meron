@@ -195,6 +195,7 @@ belongs to a feature there, or under `infrastructure`.
 
 | Command | Desktop & Web | GNOME | Mobile |
 |---|:---:|:---:|:---:|
+| `account.setAliasSmtp` | ✓ | – | – |
 | `account.setRSSRetention` | ✓ | – | ✓ |
 
 ## Totals

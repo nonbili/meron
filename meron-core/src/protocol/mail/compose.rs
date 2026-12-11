@@ -56,6 +56,13 @@ pub(crate) fn send_mobile_message(data_dir: &str, params: &Value) -> Result<Valu
         let conn = engine.db.lock().unwrap();
         resolve_mobile_send_from(&conn, &account_id, &creds, &requested_from)?
     };
+    // The alias may send through its own server or another account's.
+    let transport = crate::ffi::engine_block_on(crate::engine::transport_creds(
+        &engine,
+        &account_id,
+        creds,
+        &from_addr,
+    ))?;
     let (encrypt, implicit) = {
         let conn = engine.db.lock().unwrap();
         crate::openpgp::store::reply_protection(
@@ -92,23 +99,27 @@ pub(crate) fn send_mobile_message(data_dir: &str, params: &Value) -> Result<Valu
                 format!("{err:#}")
             }
         })?;
-        let sent = crate::ffi::engine_block_on(smtp::send_encrypted(
-            &creds,
-            &from_addr,
-            &sender_name,
-            &to,
-            &cc,
-            &bcc,
-            &subject,
-            &body,
-            &html,
-            &attachments,
-            &in_reply_to,
-            &references,
-            &reply_to,
-            &message_id,
-            &keys,
-        ))?;
+        let sent = crate::ffi::engine_block_on(async {
+            smtp::send_encrypted(
+                &transport.creds,
+                &from_addr,
+                &sender_name,
+                &to,
+                &cc,
+                &bcc,
+                &subject,
+                &body,
+                &html,
+                &attachments,
+                &in_reply_to,
+                &references,
+                &reply_to,
+                &message_id,
+                &keys,
+            )
+            .await
+            .map_err(|err| transport.own_error(err))
+        })?;
         let recipients = [&to, &cc, &bcc]
             .iter()
             .flat_map(|field| crate::openpgp::outgoing::split_recipients(field))
@@ -126,24 +137,28 @@ pub(crate) fn send_mobile_message(data_dir: &str, params: &Value) -> Result<Valu
         let sign = params.get("sign").and_then(Value::as_bool);
         let signer = crate::openpgp::outgoing::plain_signer(&ring, &account_id, sign)
             .map_err(|err| format!("{err:#}"))?;
-        crate::ffi::engine_block_on(smtp::send(
-            &creds,
-            &from_addr,
-            &sender_name,
-            &to,
-            &cc,
-            &bcc,
-            &subject,
-            &body,
-            &html,
-            &attachments,
-            &in_reply_to,
-            &references,
-            &reply_to,
-            &message_id,
-            &extra,
-            signer,
-        ))?
+        crate::ffi::engine_block_on(async {
+            smtp::send(
+                &transport.creds,
+                &from_addr,
+                &sender_name,
+                &to,
+                &cc,
+                &bcc,
+                &subject,
+                &body,
+                &html,
+                &attachments,
+                &in_reply_to,
+                &references,
+                &reply_to,
+                &message_id,
+                &extra,
+                signer,
+            )
+            .await
+            .map_err(|err| transport.own_error(err))
+        })?
     };
     let sent_bytes = raw.len();
     let _ = finish_mobile_sent(&engine, &account_id, &raw);

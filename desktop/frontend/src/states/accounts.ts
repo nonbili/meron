@@ -2,7 +2,7 @@ import { observable } from '@legendapp/state'
 import { t } from '../lib/i18n'
 import { invoke } from '../lib/bridge'
 import { boot } from '../boot'
-import type { Account, AccountProxy, AccountSignature, Alias, ChatWallpaper } from '../types'
+import type { Account, AccountProxy, AccountSignature, Alias, AliasSmtp, ChatWallpaper } from '../types'
 import { forgetThreadViews } from './threadView'
 import { chooseAction, confirmAction, ui$, showToast } from './ui'
 import { isAccountSynced, isSyncableAccount, saveSyncChoices, sync$, syncNaturalAccountId } from './sync'
@@ -76,6 +76,37 @@ export function accountIdentities(acc: Account): Alias[] {
       name: alias.name?.trim() ? alias.name : acc.sender_name,
     })),
   ]
+}
+
+/** The account an alias of `acc` sends through (its `send_via`), when that is
+ * another mail account that still exists; null sends through `acc` itself.
+ * Mirrors the core's `send_via_account`. */
+export function sendsVia(acc: Account, email: string, accounts: Account[]): Account | null {
+  const alias = aliasOf(acc, email)
+  const via = alias?.send_via?.trim()
+  if (!via || via === acc.id || alias?.smtp?.host) return null
+  return accounts.find((other) => other.id === via && canSendThrough(other)) ?? null
+}
+
+/** Where mail from an address of `acc` goes out when not through `acc`'s own
+ * server: the name of the account it is linked to, or the host of the alias's
+ * own SMTP server. Empty for `acc`'s own server. */
+export function sendsThrough(acc: Account, email: string, accounts: Account[]): string {
+  const host = aliasOf(acc, email)?.smtp?.host?.trim()
+  if (host) return host
+  const via = sendsVia(acc, email, accounts)
+  return via ? via.display_name || via.email : ''
+}
+
+function aliasOf(acc: Account, email: string): Alias | undefined {
+  const addr = email.trim().toLowerCase()
+  return (acc.aliases ?? []).find((alias) => alias.email.trim().toLowerCase() === addr)
+}
+
+/** Whether an alias can be linked to send through this account: any mail
+ * account, including one that needs reconnecting, so the link survives it. */
+export function canSendThrough(acc: Account): boolean {
+  return acc.provider !== 'rss' && acc.auth_type !== 'rss' && !isLocalAccountId(acc.id)
 }
 
 // The account an address belongs to, as its own address or one of its aliases.
@@ -436,6 +467,31 @@ export async function setAccountSignature(accountId: string, signature: AccountS
   await chained
   if (signatureWrites.get(accountId)?.chain === chained) signatureWrites.delete(accountId)
   return stored
+}
+
+/** Give an alias its own SMTP server, or take it away with null. The core
+ * signs in with `password` before saving anything (an empty one keeps the
+ * saved password for an unchanged server), so this throws with the server's
+ * answer when the settings don't work. */
+export async function setAliasSmtp(accountId: string, email: string, smtp: AliasSmtp | null, password = '') {
+  await invoke('account.setAliasSmtp', { id: accountId, email, smtp, password })
+  const addr = email.trim().toLowerCase()
+  accounts$.set(
+    accounts$.get().map((acc) =>
+      acc.id !== accountId
+        ? acc
+        : {
+            ...acc,
+            aliases: (acc.aliases ?? []).map((alias) =>
+              alias.email.trim().toLowerCase() !== addr
+                ? alias
+                : smtp
+                  ? { ...alias, smtp, send_via: undefined }
+                  : { ...alias, smtp: undefined },
+            ),
+          },
+    ),
+  )
 }
 
 // Replace an account's send-as aliases (the whole list). The sidecar normalizes

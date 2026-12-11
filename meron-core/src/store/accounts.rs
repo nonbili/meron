@@ -250,11 +250,102 @@ fn parse_named_signatures(value: &Value) -> Result<Vec<NamedSignature>, String> 
 /// when composing. Purely local — meron cannot check whether the provider will
 /// accept the address, and providers that authorize senders themselves (Gmail's
 /// "Send mail as") rewrite the `From` of anything they haven't verified.
+///
+/// `send_via` links the alias to another of the user's accounts: mail from the
+/// alias goes out through that account's SMTP server and credentials, while
+/// drafts, threading and the Sent copy stay with the account the alias belongs
+/// to. It is for a mailbox that receives forwarded mail for an address it
+/// cannot send as itself (an archive Gmail collecting `contact@` of a custom
+/// domain). Empty sends through the alias's own account.
+///
+/// `smtp` is the other way to do the same: a submission server of the alias's
+/// own, for an address that has no mailbox to add as an account (a forwarding
+/// service plus an SMTP relay). It takes precedence over `send_via`, and only
+/// [`set_alias_smtp`] changes it: its password sits in the secret store, and a
+/// list saved over the aliases must not be able to point it at another server.
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Alias {
     pub email: String,
     #[serde(default)]
     pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub send_via: String,
+    #[serde(
+        default,
+        deserialize_with = "lenient_pref",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub smtp: Option<AliasSmtp>,
+}
+
+/// An alias's own submission server. The password is not here: it is stored
+/// under [`alias_smtp_secret_key`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AliasSmtp {
+    pub host: String,
+    pub port: u16,
+    /// `tls` (implicit), `starttls`, or `none`.
+    #[serde(default)]
+    pub security: String,
+    /// The login; empty submits without authenticating.
+    #[serde(default)]
+    pub user: String,
+}
+
+impl AliasSmtp {
+    /// Trimmed, with an unknown security read as implicit TLS; `None` when it
+    /// names no server.
+    pub fn normalized(mut self) -> Option<Self> {
+        self.host = self.host.trim().trim_end_matches('.').to_string();
+        self.user = self.user.trim().to_string();
+        self.security = match self.security.trim().to_ascii_lowercase().as_str() {
+            "starttls" => "starttls",
+            "none" => "none",
+            _ => "tls",
+        }
+        .to_string();
+        if self.port == 0 {
+            self.port = if self.security == "tls" { 465 } else { 587 };
+        }
+        (!self.host.is_empty()).then_some(self)
+    }
+}
+
+/// How mail from one of an account's addresses is submitted, when not through
+/// the account's own server.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AliasTransport {
+    /// Through another account's server and credentials.
+    Account(String),
+    /// Through the alias's own server.
+    Smtp(AliasSmtp),
+}
+
+/// Where the password of an alias's own SMTP server is stored, in the same
+/// secret store as account passwords. The prefix keeps it out of the account
+/// id namespace. The key names the server too (host, port, security and
+/// login), so a password is only ever found for the server it was saved for:
+/// the alias list is synced between devices, and a server set on another
+/// device must not be handed the password this one saved for the old server.
+pub fn alias_smtp_secret_key(account: &str, email: &str, smtp: &AliasSmtp) -> String {
+    use sha2::{Digest, Sha256};
+    let smtp = smtp.clone().normalized().unwrap_or_default();
+    let server = format!(
+        "{}\0{}\0{}\0{}",
+        smtp.host.to_lowercase(),
+        smtp.port,
+        smtp.security,
+        smtp.user
+    );
+    let digest: String = Sha256::digest(server.as_bytes())
+        .iter()
+        .take(16)
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    format!(
+        "alias-smtp:{account}:{}:{digest}",
+        email.trim().to_lowercase()
+    )
 }
 
 /// Deserialize one pref leniently: a value serde cannot read into `T` — hand
@@ -656,9 +747,97 @@ pub fn set_account_pref_json(
     Ok(())
 }
 
+/// Replace an account's send-as aliases from a list a client sent: entries
+/// trimmed, blank and repeated addresses dropped, a link to the account itself
+/// cleared. Each alias keeps the SMTP server stored for its address, whatever
+/// the list says (see [`Alias::smtp`]). Returns the secret keys of the servers
+/// whose alias is gone, for the caller to delete from the secret store.
+pub fn replace_account_aliases(
+    conn: &Connection,
+    id: &str,
+    incoming: Vec<Alias>,
+) -> Result<Vec<String>> {
+    let stored = account_aliases(conn, id)?;
+    let stored_smtp = |email: &str| {
+        stored
+            .iter()
+            .find(|alias| alias.email.trim().eq_ignore_ascii_case(email))
+            .and_then(|alias| alias.smtp.clone())
+    };
+    let mut seen = std::collections::HashSet::new();
+    let aliases: Vec<Alias> = incoming
+        .into_iter()
+        .filter_map(|alias| {
+            let email = alias.email.trim().to_string();
+            if email.is_empty() || !seen.insert(email.to_lowercase()) {
+                return None;
+            }
+            let smtp = stored_smtp(&email);
+            let send_via = alias.send_via.trim();
+            let send_via = if smtp.is_some() || send_via == id {
+                String::new()
+            } else {
+                send_via.to_string()
+            };
+            Some(Alias {
+                name: alias.name.trim().to_string(),
+                email,
+                send_via,
+                smtp,
+            })
+        })
+        .collect();
+    set_account_aliases(conn, id, &aliases)?;
+    Ok(stored
+        .iter()
+        .filter(|alias| !seen.contains(&alias.email.trim().to_lowercase()))
+        .filter_map(|alias| {
+            let smtp = alias.smtp.as_ref()?;
+            Some(alias_smtp_secret_key(id, &alias.email, smtp))
+        })
+        .collect())
+}
+
+/// Give one of an account's aliases its own SMTP server, or take it away with
+/// `None`. Setting one drops the alias's `send_via`. False when the account
+/// has no such alias.
+pub fn set_alias_smtp(
+    conn: &Connection,
+    id: &str,
+    email: &str,
+    smtp: Option<AliasSmtp>,
+) -> Result<bool> {
+    let mut aliases = account_aliases(conn, id)?;
+    let Some(alias) = aliases
+        .iter_mut()
+        .find(|alias| alias.email.trim().eq_ignore_ascii_case(email.trim()))
+    else {
+        return Ok(false);
+    };
+    if smtp.is_some() {
+        alias.send_via.clear();
+    }
+    alias.smtp = smtp;
+    set_account_aliases(conn, id, &aliases)?;
+    Ok(true)
+}
+
+/// The secret keys of every alias SMTP server an account has, for removing the
+/// account.
+pub fn alias_smtp_secret_keys(conn: &Connection, id: &str) -> Vec<String> {
+    account_aliases(conn, id)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|alias| {
+            let smtp = alias.smtp.as_ref()?;
+            Some(alias_smtp_secret_key(id, &alias.email, smtp))
+        })
+        .collect()
+}
+
 /// Replace an account's send-as aliases (the whole list). Stored in the `prefs`
 /// JSON `aliases` key via `json_set`, leaving other prefs untouched. Entries are
-/// normalized by the caller (trimmed, blank emails dropped).
+/// normalized by the caller (see [`replace_account_aliases`]).
 pub fn set_account_aliases(conn: &Connection, id: &str, aliases: &[Alias]) -> Result<()> {
     conn.execute(
         "UPDATE accounts
@@ -779,6 +958,43 @@ pub fn resolve_send_from(
             requested_from.trim()
         )),
     }
+}
+
+/// How mail `id` sends from `from_addr` is submitted when not through `id`'s
+/// own server: the alias's own SMTP server, or the account its `send_via`
+/// names while that is another mail account that still exists. `None` sends
+/// through `id` itself.
+pub fn alias_transport(
+    conn: &Connection,
+    id: &str,
+    from_addr: &str,
+) -> Result<Option<AliasTransport>> {
+    let from = from_addr.trim().to_lowercase();
+    if from.is_empty() {
+        return Ok(None);
+    }
+    let Some(alias) = account_aliases(conn, id)?
+        .into_iter()
+        .find(|alias| alias.email.trim().to_lowercase() == from)
+    else {
+        return Ok(None);
+    };
+    if let Some(smtp) = alias.smtp.and_then(AliasSmtp::normalized) {
+        return Ok(Some(AliasTransport::Smtp(smtp)));
+    }
+    let via = alias.send_via.trim();
+    if via.is_empty() || via == id {
+        return Ok(None);
+    }
+    let exists = conn
+        .query_row(
+            "SELECT 1 FROM accounts WHERE id = ?1 AND engine = 'mail'",
+            params![via],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some();
+    Ok(exists.then(|| AliasTransport::Account(via.to_string())))
 }
 
 /// The account's own email addresses (primary + send-as aliases), lowercased, for

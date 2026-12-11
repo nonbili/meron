@@ -160,6 +160,7 @@ pub(crate) async fn dispatch(
         | "account.setSenderName"
         | "account.setAvatar"
         | "account.setAliases"
+        | "account.setAliasSmtp"
         | "account.setSignature"
         | "account.setUnified"
         | "account.setMuted"
