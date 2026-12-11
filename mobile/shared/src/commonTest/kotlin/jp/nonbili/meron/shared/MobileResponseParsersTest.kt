@@ -115,6 +115,14 @@ class MobileResponseParsersTest {
         assertEquals("known", discovered.source)
         assertEquals("Gmail", discovered.appPasswordProvider)
         assertEquals("https://example.com/passwords", discovered.appPasswordUrl)
+        assertEquals("", discovered.imapSecurity)
+
+        val checked =
+            parseAutodiscoverResponse(
+                """{"imap_host":"mail.example.net","imap_port":1143,"imap_security":"starttls","smtp_host":"mail.example.net","smtp_port":465,"smtp_security":"tls","source":"srv"}""",
+            )
+        assertEquals("starttls", checked.imapSecurity)
+        assertEquals("tls", checked.smtpSecurity)
     }
 
     @Test

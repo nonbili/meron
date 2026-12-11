@@ -16,6 +16,7 @@ mod calendar;
 mod feeds;
 mod helpers;
 mod mail;
+mod mail_check;
 mod media;
 mod oauth;
 mod prefs;

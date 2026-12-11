@@ -47,6 +47,37 @@ class AccountSecurityTest {
     }
 
     @Test
+    fun discoveryUsesTheSecurityTheCoreFound() {
+        // STARTTLS on a port that would otherwise be taken for implicit TLS.
+        assertEquals(
+            MailServerSelection("1143", MailSecurity.STARTTLS),
+            mailServerSelectionAfterDiscovery(
+                "993",
+                MailSecurity.TLS,
+                false,
+                false,
+                false,
+                1143,
+                discoveredSecurity = mailSecurityFromDiscovery("starttls"),
+            ),
+        )
+        // A mode the user picked still wins.
+        assertEquals(
+            MailServerSelection("1143", MailSecurity.TLS),
+            mailServerSelectionAfterDiscovery(
+                "993",
+                MailSecurity.TLS,
+                true,
+                false,
+                false,
+                1143,
+                discoveredSecurity = MailSecurity.STARTTLS,
+            ),
+        )
+        assertEquals(null, mailSecurityFromDiscovery(""))
+    }
+
+    @Test
     fun discoveryRefreshesServersItFilledInItself() {
         // Switching to another provider re-runs discovery: the port and mode
         // left over from the previous lookup must not survive it.

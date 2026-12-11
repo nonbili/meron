@@ -1047,6 +1047,7 @@ internal fun MeronMobileState.autodiscoverPasswordAccount(auto: Boolean = false)
                     imapPortTouched,
                     discoveredImapPort,
                     preserveUserSettings = auto,
+                    discoveredSecurity = mailSecurityFromDiscovery(discovered.imapSecurity),
                 )
             val smtpSelection =
                 mailServerSelectionAfterDiscovery(
@@ -1057,6 +1058,7 @@ internal fun MeronMobileState.autodiscoverPasswordAccount(auto: Boolean = false)
                     smtpPortTouched,
                     discoveredSmtpPort,
                     preserveUserSettings = auto,
+                    discoveredSecurity = mailSecurityFromDiscovery(discovered.smtpSecurity),
                 )
             if ((!auto || !hostTouched) && discovered.imapHost.isNotBlank()) {
                 host = discovered.imapHost
@@ -1118,6 +1120,15 @@ internal fun MeronMobileState.autodiscoverPasswordAccount(auto: Boolean = false)
     }
 }
 
+/** The security mode the core reports for a discovered server, if any. */
+internal fun mailSecurityFromDiscovery(security: String): MailSecurity? =
+    when (security) {
+        "tls" -> MailSecurity.TLS
+        "starttls" -> MailSecurity.STARTTLS
+        "none" -> MailSecurity.NONE
+        else -> null
+    }
+
 internal fun mailSecurityForPort(port: Int): MailSecurity =
     when (port) {
         25, 143, 587 -> MailSecurity.STARTTLS
@@ -1153,13 +1164,18 @@ internal fun mailServerSelectionAfterDiscovery(
     portTouched: Boolean,
     discoveredPort: Int,
     preserveUserSettings: Boolean = true,
+    discoveredSecurity: MailSecurity? = null,
 ): MailServerSelection =
     if ((preserveUserSettings && (hostTouched || portTouched)) || discoveredPort <= 0) {
         MailServerSelection(currentPort, currentSecurity)
     } else {
         MailServerSelection(
             discoveredPort.toString(),
-            if (preserveUserSettings && securityTouched) currentSecurity else mailSecurityForPort(discoveredPort),
+            if (preserveUserSettings && securityTouched) {
+                currentSecurity
+            } else {
+                discoveredSecurity ?: mailSecurityForPort(discoveredPort)
+            },
         )
     }
 
