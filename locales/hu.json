@@ -524,7 +524,7 @@
   "composer.modes.plainText": "Egyszerű szöveg",
   "composer.modes.richText": "Formázott szöveg",
   "composer.placeholders.commaSeparated": "vesszővel elválasztva",
-  "composer.placeholders.message": "Írja meg az üzenetet…",
+  "composer.placeholders.message": "Írja ide az üzenetet…",
   "composer.placeholders.quickMessage": "Írjon egy üzenetet…",
   "composer.placeholders.recipient": "cimzett@pelda.hu",
   "composer.removeQuotedText": "Idézett szöveg eltávolítása",
