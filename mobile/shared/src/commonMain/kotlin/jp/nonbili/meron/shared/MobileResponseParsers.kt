@@ -7,6 +7,7 @@ import jp.nonbili.meron.shared.protocol.ChatWallpaper
 import jp.nonbili.meron.shared.protocol.MessageReply
 import jp.nonbili.meron.shared.protocol.decodeProtocol
 import jp.nonbili.meron.shared.protocol.decodeProtocolList
+import jp.nonbili.meron.shared.protocol.MessageInvite as ProtocolInvite
 
 // The core reports failures as a {"error":{"message":...}} JSON payload rather
 // than throwing, so a raw invoke "succeeds" even when the action failed.
@@ -661,59 +662,28 @@ fun parseThreadReadPage(responseJson: String): ThreadReadPage {
     )
 }
 
-/**
- * A thread message's `invite` object. Read by its own top-level keys: the
- * summary, location and attendee names are the sender's text, so a scan could
- * be steered by them.
- */
-private fun parseMessageInvite(json: String): MessageInvite? {
-    if (!json.startsWith("{")) return null
-    val entries = json.jsonObjectEntries().toMap()
-
-    fun string(value: String?): String =
-        value
-            ?.takeIf { it.startsWith('"') }
-            ?.readJsonString(0)
-            ?.value
-            .orEmpty()
-
-    fun person(value: String?): Map<String, String> =
-        value
-            ?.takeIf { it.startsWith("{") }
-            ?.jsonObjectEntries()
-            ?.toMap()
-            .orEmpty()
-    val organizer = person(entries["organizer"])
-    return MessageInvite(
-        method = string(entries["method"]),
-        uid = string(entries["uid"]),
-        summary = string(entries["summary"]),
-        location = string(entries["location"]),
-        start = entries["start"]?.toLongOrNull() ?: 0,
-        end = entries["end"]?.toLongOrNull() ?: 0,
-        allDay = entries["all_day"] == "true",
-        recurring = entries["recurring"] == "true",
-        cancelled = entries["cancelled"] == "true",
-        organizerName = string(organizer["name"]),
-        organizerAddr = string(organizer["addr"]),
-        attendees =
-            entries["attendees"]
-                ?.takeIf { it.startsWith("[") }
-                ?.jsonArrayElements()
-                ?.map { element ->
-                    val attendee = person(element)
-                    InviteAttendee(
-                        name = string(attendee["name"]),
-                        addr = string(attendee["addr"]),
-                        partstat = string(attendee["partstat"]),
-                    )
-                }.orEmpty(),
-        canRespond = entries["can_respond"] == "true",
-        response = string(entries["response"]),
-        eventId = string(entries["event_id"]),
-        recurrenceId = entries["recurrence_id"]?.toLongOrNull() ?: 0,
-    )
-}
+/** A thread message's `invite` object, as the conversation's card reads it. */
+private fun parseMessageInvite(json: String): MessageInvite? =
+    decodeProtocol<ProtocolInvite>(json)?.let { invite ->
+        MessageInvite(
+            method = invite.method,
+            uid = invite.uid,
+            summary = invite.summary,
+            location = invite.location,
+            start = invite.start,
+            end = invite.end,
+            allDay = invite.allDay,
+            recurring = invite.recurring,
+            cancelled = invite.cancelled,
+            organizerName = invite.organizer.name,
+            organizerAddr = invite.organizer.addr,
+            attendees = invite.attendees.map { InviteAttendee(name = it.name, addr = it.addr, partstat = it.partstat) },
+            canRespond = invite.canRespond,
+            response = invite.response,
+            eventId = invite.eventId,
+            recurrenceId = invite.recurrenceId,
+        )
+    }
 
 fun parseThreadReadResponse(responseJson: String): List<MessageBody> = parseThreadReadPage(responseJson).messages
 

@@ -253,6 +253,17 @@ data class Attachment(
     val url: String? = null,
 )
 
+@Serializable
+data class Attendee(
+    val name: String = "",
+    val addr: String = "",
+    /**
+     * Lowercase PARTSTAT (`needs-action`, `accepted`, `tentative`,
+     * `declined`, `delegated`), `needs-action` when absent as RFC 5545 says.
+     */
+    val partstat: String = "",
+)
+
 /** An account's conversation background. */
 @Serializable
 @JsonClassDiscriminator("kind")
@@ -269,6 +280,53 @@ sealed class ChatWallpaper {
         val url: String = "",
     ) : ChatWallpaper()
 }
+
+/**
+ * The `invite` object on a thread message: the event as the card shows it,
+ * with what this device knows of the user's answer. The raw calendar text
+ * stays in the core: clients only render.
+ */
+@Serializable
+data class MessageInvite(
+    /** Lowercase iTIP method: `request`, `cancel`, `reply`, `publish`, … */
+    val method: String = "",
+    val uid: String = "",
+    val summary: String = "",
+    val location: String = "",
+    val description: String = "",
+    /**
+     * Start and end as Unix seconds. For an all-day event they are UTC
+     * midnights and `end` is exclusive, so clients format them in UTC.
+     */
+    val start: Long = 0L,
+    val end: Long = 0L,
+    @SerialName("all_day")
+    val allDay: Boolean = false,
+    val recurring: Boolean = false,
+    val cancelled: Boolean = false,
+    val organizer: Person,
+    val attendees: List<Attendee> = emptyList(),
+    /**
+     * Whether Accept / Maybe / Decline apply: an open request from someone
+     * else.
+     */
+    @SerialName("can_respond")
+    val canRespond: Boolean = false,
+    /**
+     * The user's answer (`accepted`, `tentative`, `declined`) as far as this
+     * device knows; empty when none.
+     */
+    val response: String = "",
+    /**
+     * The calendar event this invitation is filed as, so a cancellation can
+     * offer to take it out; empty when it is not in the calendar.
+     */
+    @SerialName("event_id")
+    val eventId: String = "",
+    /** Which occurrence this is about (Unix seconds); 0 for the event. */
+    @SerialName("recurrence_id")
+    val recurrenceId: Long = 0L,
+)
 
 /**
  * Both reply forms of one message, as the frontends receive them: `to`/`cc`
@@ -305,6 +363,12 @@ data class NamedSignature(
     val id: String = "",
     val name: String = "",
     val html: String = "",
+)
+
+@Serializable
+data class Person(
+    val name: String = "",
+    val addr: String = "",
 )
 
 @Serializable

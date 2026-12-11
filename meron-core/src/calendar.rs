@@ -24,7 +24,7 @@ use calcard::icalendar::{
     ICalendarParameter, ICalendarParameterName, ICalendarParameterValue,
     ICalendarParticipationStatus, ICalendarProperty, ICalendarStatus, ICalendarValue, Uri,
 };
-use serde_json::{Value, json};
+use serde_json::Value;
 
 /// Calendar parts bigger than this are not read as invites. A real invitation
 /// is a few kilobytes even with a long VTIMEZONE; a multi-megabyte `.ics` is a
@@ -32,6 +32,7 @@ use serde_json::{Value, json};
 pub(crate) const MAX_ICS_BYTES: usize = 512 * 1024;
 
 #[derive(Debug, Default, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Person {
     #[serde(default)]
     pub name: String,
@@ -40,6 +41,7 @@ pub struct Person {
 }
 
 #[derive(Debug, Default, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Attendee {
     #[serde(default)]
     pub name: String,
@@ -518,47 +520,79 @@ pub fn my_response(
         .to_string()
 }
 
-fn person_json(name: &str, addr: &str) -> Value {
-    json!({ "name": name, "addr": addr })
+/// The `invite` object on a thread message: the event as the card shows it,
+/// with what this device knows of the user's answer. The raw calendar text
+/// stays in the core: clients only render.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MessageInvite {
+    /// Lowercase iTIP method: `request`, `cancel`, `reply`, `publish`, …
+    pub method: String,
+    pub uid: String,
+    pub summary: String,
+    pub location: String,
+    pub description: String,
+    /// Start and end as Unix seconds. For an all-day event they are UTC
+    /// midnights and `end` is exclusive, so clients format them in UTC.
+    pub start: i64,
+    pub end: i64,
+    pub all_day: bool,
+    pub recurring: bool,
+    pub cancelled: bool,
+    pub organizer: Person,
+    pub attendees: Vec<Attendee>,
+    /// Whether Accept / Maybe / Decline apply: an open request from someone
+    /// else.
+    pub can_respond: bool,
+    /// The user's answer (`accepted`, `tentative`, `declined`) as far as this
+    /// device knows; empty when none.
+    pub response: String,
+    /// The calendar event this invitation is filed as, so a cancellation can
+    /// offer to take it out; empty when it is not in the calendar.
+    pub event_id: String,
+    /// Which occurrence this is about (Unix seconds); 0 for the event.
+    pub recurrence_id: i64,
 }
 
-/// The `invite` object on a thread message. The raw calendar text stays in the
-/// core: clients only render.
+/// [`MessageInvite`] for `invite`.
+pub fn message_invite(
+    invite: &Invite,
+    mine: &HashSet<String>,
+    recorded: Option<&crate::store::InviteResponse>,
+    event_id: Option<&str>,
+) -> MessageInvite {
+    MessageInvite {
+        method: if invite.method.is_empty() {
+            "publish".to_string()
+        } else {
+            invite.method.clone()
+        },
+        uid: invite.uid.clone(),
+        summary: invite.summary.clone(),
+        location: invite.location.clone(),
+        description: invite.description.clone(),
+        start: invite.start,
+        end: invite.end,
+        all_day: invite.all_day,
+        recurring: invite.recurring,
+        cancelled: invite.cancelled,
+        organizer: invite.organizer.clone(),
+        attendees: invite.attendees.clone(),
+        can_respond: can_respond(invite, mine),
+        response: my_response(invite, mine, recorded),
+        event_id: event_id.unwrap_or_default().to_string(),
+        recurrence_id: invite.recurrence_id,
+    }
+}
+
+/// [`message_invite`] as JSON.
 pub fn invite_json(
     invite: &Invite,
     mine: &HashSet<String>,
     recorded: Option<&crate::store::InviteResponse>,
     event_id: Option<&str>,
 ) -> Value {
-    json!({
-        "method": if invite.method.is_empty() { "publish" } else { invite.method.as_str() },
-        "uid": invite.uid,
-        "summary": invite.summary,
-        "location": invite.location,
-        "description": invite.description,
-        "start": invite.start,
-        "end": invite.end,
-        "all_day": invite.all_day,
-        "recurring": invite.recurring,
-        "cancelled": invite.cancelled,
-        "organizer": person_json(&invite.organizer.name, &invite.organizer.addr),
-        "attendees": invite
-            .attendees
-            .iter()
-            .map(|attendee| json!({
-                "name": attendee.name,
-                "addr": attendee.addr,
-                "partstat": attendee.partstat,
-            }))
-            .collect::<Vec<_>>(),
-        "can_respond": can_respond(invite, mine),
-        "response": my_response(invite, mine, recorded),
-        // The calendar event this invitation is filed as, so a cancellation
-        // can offer to take it out; empty when it is not in the calendar.
-        "event_id": event_id.unwrap_or_default(),
-        // Which occurrence this is about (Unix seconds); 0 for the event.
-        "recurrence_id": invite.recurrence_id,
-    })
+    serde_json::to_value(message_invite(invite, mine, recorded, event_id)).unwrap_or_default()
 }
 
 /// [`invite_json`] for a message of `account`, with what the store knows of

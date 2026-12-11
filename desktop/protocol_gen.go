@@ -169,6 +169,14 @@ type Attachment struct {
 	URL *string `json:"url,omitempty"`
 }
 
+type Attendee struct {
+	Name string `json:"name"`
+	Addr string `json:"addr"`
+	// Lowercase PARTSTAT (`needs-action`, `accepted`, `tentative`,
+	// `declined`, `delegated`), `needs-action` when absent as RFC 5545 says.
+	Partstat string `json:"partstat"`
+}
+
 // An account's conversation background.
 type ChatWallpaper struct {
 	Kind     string  `json:"kind"`
@@ -180,6 +188,38 @@ const (
 	ChatWallpaperPreset = "preset"
 	ChatWallpaperCustom = "custom"
 )
+
+// The `invite` object on a thread message: the event as the card shows it,
+// with what this device knows of the user's answer. The raw calendar text
+// stays in the core: clients only render.
+type MessageInvite struct {
+	// Lowercase iTIP method: `request`, `cancel`, `reply`, `publish`, …
+	Method      string `json:"method"`
+	UID         string `json:"uid"`
+	Summary     string `json:"summary"`
+	Location    string `json:"location"`
+	Description string `json:"description"`
+	// Start and end as Unix seconds. For an all-day event they are UTC
+	// midnights and `end` is exclusive, so clients format them in UTC.
+	Start     int64      `json:"start"`
+	End       int64      `json:"end"`
+	AllDay    bool       `json:"all_day"`
+	Recurring bool       `json:"recurring"`
+	Cancelled bool       `json:"cancelled"`
+	Organizer Person     `json:"organizer"`
+	Attendees []Attendee `json:"attendees"`
+	// Whether Accept / Maybe / Decline apply: an open request from someone
+	// else.
+	CanRespond bool `json:"can_respond"`
+	// The user's answer (`accepted`, `tentative`, `declined`) as far as this
+	// device knows; empty when none.
+	Response string `json:"response"`
+	// The calendar event this invitation is filed as, so a cancellation can
+	// offer to take it out; empty when it is not in the calendar.
+	EventID string `json:"event_id"`
+	// Which occurrence this is about (Unix seconds); 0 for the event.
+	RecurrenceID int64 `json:"recurrence_id"`
+}
 
 // Both reply forms of one message, as the frontends receive them: `to`/`cc`
 // for a plain reply, `all_to`/`all_cc` for reply-all, whether reply-all is
@@ -204,6 +244,11 @@ type NamedSignature struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	HTML string `json:"html"`
+}
+
+type Person struct {
+	Name string `json:"name"`
+	Addr string `json:"addr"`
 }
 
 type SignatureMode string

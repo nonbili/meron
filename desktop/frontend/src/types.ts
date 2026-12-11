@@ -3,9 +3,10 @@
 
 import type { MessageCrypto, Trust } from './lib/crypto'
 import type { SignatureMark } from './lib/signature'
-import type { Attachment, MessageReply } from './generated/protocol'
+import type { Attachment, MessageInvite, MessageReply } from './generated/protocol'
 
-// The account, attachments and the shapes they carry are generated from meron-core.
+// The account, attachments, invite and the shapes they carry are generated
+// from meron-core.
 export type {
   Account,
   AccountProxy,
@@ -13,6 +14,7 @@ export type {
   Alias,
   AliasSmtp,
   Attachment,
+  MessageInvite as Invite,
   ChatWallpaper,
   NamedSignature,
   SignatureMode,
@@ -39,34 +41,6 @@ export type Contact = {
 }
 
 export type InviteResponse = 'accepted' | 'tentative' | 'declined'
-
-export type Invite = {
-  /** Lowercase iTIP method: `request`, `cancel`, `reply`, `publish`, … */
-  method: string
-  uid: string
-  summary: string
-  location: string
-  description: string
-  /** Unix seconds. For an all-day event these are UTC midnights with `end`
-   * exclusive, so format them in UTC. */
-  start: number
-  end: number
-  all_day: boolean
-  recurring: boolean
-  cancelled: boolean
-  organizer: { name: string; addr: string }
-  attendees: { name: string; addr: string; partstat: string }[]
-  /** Whether Accept / Maybe / Decline apply: an open request from someone else. */
-  can_respond: boolean
-  /** The user's answer as far as this device knows; empty when none. */
-  response: InviteResponse | ''
-  /** The calendar event this invitation is filed as; empty when it is not in
-   * the calendar. */
-  event_id: string
-  /** Which occurrence of a repeating event this is about (Unix seconds); 0
-   * for the whole event. */
-  recurrence_id: number
-}
 
 export type ComposerAttachment = {
   id: string
@@ -164,7 +138,7 @@ export type Message = {
   attachments?: Attachment[]
   /** The calendar event this message carries, when it is an invitation (or an
    * update, cancellation or reply to one). Read by meron-core/src/calendar.rs. */
-  invite?: Invite
+  invite?: MessageInvite
   /** The recipients a reply to this message gets, decided by the core (see
    * meron-core/src/reply.rs) so desktop, mobile and the MCP tools all address a
    * reply the same way. Absent on thread cards, which carry no recipient

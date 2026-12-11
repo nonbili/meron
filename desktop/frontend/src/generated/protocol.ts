@@ -206,6 +206,16 @@ export type Attachment = {
   url?: string
 }
 
+export type Attendee = {
+  name: string
+  addr: string
+  /**
+   * Lowercase PARTSTAT (`needs-action`, `accepted`, `tentative`,
+   * `declined`, `delegated`), `needs-action` when absent as RFC 5545 says.
+   */
+  partstat: string
+}
+
 /** An account's conversation background. */
 export type ChatWallpaper =
   | {
@@ -216,6 +226,48 @@ export type ChatWallpaper =
       kind: 'custom'
       url: string
     }
+
+/**
+ * The `invite` object on a thread message: the event as the card shows it,
+ * with what this device knows of the user's answer. The raw calendar text
+ * stays in the core: clients only render.
+ */
+export type MessageInvite = {
+  /** Lowercase iTIP method: `request`, `cancel`, `reply`, `publish`, … */
+  method: string
+  uid: string
+  summary: string
+  location: string
+  description: string
+  /**
+   * Start and end as Unix seconds. For an all-day event they are UTC
+   * midnights and `end` is exclusive, so clients format them in UTC.
+   */
+  start: number
+  end: number
+  all_day: boolean
+  recurring: boolean
+  cancelled: boolean
+  organizer: Person
+  attendees: Attendee[]
+  /**
+   * Whether Accept / Maybe / Decline apply: an open request from someone
+   * else.
+   */
+  can_respond: boolean
+  /**
+   * The user's answer (`accepted`, `tentative`, `declined`) as far as this
+   * device knows; empty when none.
+   */
+  response: string
+  /**
+   * The calendar event this invitation is filed as, so a cancellation can
+   * offer to take it out; empty when it is not in the calendar.
+   */
+  event_id: string
+  /** Which occurrence this is about (Unix seconds); 0 for the event. */
+  recurrence_id: number
+}
 
 /**
  * Both reply forms of one message, as the frontends receive them: `to`/`cc`
@@ -246,6 +298,11 @@ export type NamedSignature = {
   id: string
   name: string
   html: string
+}
+
+export type Person = {
+  name: string
+  addr: string
 }
 
 export type SignatureMode = 'global' | 'none' | 'custom'

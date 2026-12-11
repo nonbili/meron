@@ -16,6 +16,7 @@ fn main() {
     generator.subschema_for::<meron_core::reply::MessageReply>();
     generator.subschema_for::<meron_core::store::AccountList>();
     generator.subschema_for::<meron_core::parse::Attachment>();
+    generator.subschema_for::<meron_core::calendar::MessageInvite>();
     let schemas = generator.definitions();
     println!(
         "{}",
