@@ -1,6 +1,6 @@
 // The web version of Meron (web/, built with `bun run build:web`) against a
 // throwaway profile and the debug core, so a run never touches real mail.
-import { spawn, type ChildProcess } from 'node:child_process'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { createWriteStream, existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -10,6 +10,9 @@ import { freePort } from './mailServer'
 export const REPO_ROOT = path.resolve(import.meta.dirname, '../..')
 const WEB_BINARY = path.join(REPO_ROOT, 'web/build/bin/meron-web')
 const CORE_BINARY = path.join(REPO_ROOT, 'meron-core/target/debug/meron-core')
+
+/** What the run signs in to meron-web with. */
+export const WEB_PASSWORD = 'e2e-test-password'
 
 export interface MeronWeb {
   process: ChildProcess
@@ -32,20 +35,23 @@ export async function startMeronWeb(): Promise<MeronWeb> {
   const port = await freePort()
   const log = path.join(profile, 'meron-web.log')
   const output = createWriteStream(log)
+  const env = {
+    ...process.env,
+    HOME: profile,
+    XDG_CONFIG_HOME: path.join(profile, 'config'),
+    XDG_CACHE_HOME: path.join(profile, 'cache'),
+    XDG_DATA_HOME: path.join(profile, 'data'),
+    // No keychain: passwords stay in the core's memory for the run.
+    MERON_KEYRING: 'off',
+    MERON_CORE_SERVER: core,
+    WAILS_SERVER_HOST: '127.0.0.1',
+    WAILS_SERVER_PORT: String(port),
+  }
+  const setPassword = spawnSync(binary, ['--set-password'], { cwd: profile, env, input: `${WEB_PASSWORD}\n` })
+  if (setPassword.status !== 0) throw new Error(`meron-web --set-password failed: ${setPassword.stderr}`)
   const child = spawn(binary, [], {
     cwd: profile,
-    env: {
-      ...process.env,
-      HOME: profile,
-      XDG_CONFIG_HOME: path.join(profile, 'config'),
-      XDG_CACHE_HOME: path.join(profile, 'cache'),
-      XDG_DATA_HOME: path.join(profile, 'data'),
-      // No keychain: passwords stay in the core's memory for the run.
-      MERON_KEYRING: 'off',
-      MERON_CORE_SERVER: core,
-      WAILS_SERVER_HOST: '127.0.0.1',
-      WAILS_SERVER_PORT: String(port),
-    },
+    env,
     stdio: ['ignore', 'pipe', 'pipe'],
     // Its own process group, so stopping it also stops the core it starts.
     detached: true,
@@ -101,7 +107,7 @@ async function waitForHttp(url: string, child: ChildProcess, timeoutMs = 30_000)
       throw new Error(`meron-web exited (${child.exitCode ?? child.signalCode})`)
     }
     try {
-      if ((await fetch(url)).ok) return
+      if ((await fetch(`${url}/health`)).ok) return
     } catch {
       // Not listening yet.
     }

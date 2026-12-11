@@ -41,8 +41,24 @@ var globalApp *App
 func Run() {
 	if cliOptionRequested(os.Args[1:], "-h", "--help") {
 		attachHelpConsole()
-		fmt.Print(commandLineHelp)
+		if serverMode {
+			fmt.Print(webCommandLineHelp)
+		} else {
+			fmt.Print(commandLineHelp)
+		}
 		return
+	}
+	serverOptions := webServerOptions(os.Getenv)
+	if serverMode {
+		if cliOptionRequested(os.Args[1:], "--set-password") {
+			if err := setWebPassword(os.Stdin, os.Stdout); err != nil {
+				log.Fatal(err)
+			}
+			return
+		}
+		if err := startWebFront(&serverOptions); err != nil {
+			log.Fatal(err)
+		}
 	}
 	setupNativeSpellChecking()
 
@@ -62,7 +78,7 @@ func Run() {
 		Linux:                       linuxOptions(os.Getenv, fileExists),
 		Mac:                         application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: false},
 		Services:                    []application.Service{application.NewService(&desktopService{app: app})},
-		Server:                      webServerOptions(os.Getenv),
+		Server:                      serverOptions,
 		DisableDefaultSignalHandler: true,
 		ShouldQuit:                  app.shouldQuit,
 		Assets: application.AssetOptions{
