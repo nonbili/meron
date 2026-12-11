@@ -1,4 +1,4 @@
-use super::mail_check::{self, Checks, Protocol, Security};
+use super::mail_check::{self, Checks, Protocol, Security, Server};
 use super::*;
 use futures::FutureExt;
 use futures::future::BoxFuture;
@@ -23,6 +23,10 @@ struct DiscoveredMailSettings {
     /// Bridge's 1143 and 1025 use STARTTLS).
     imap_security: Option<Security>,
     smtp_security: Option<Security>,
+    /// Further servers the provider lists, in its order, to try when the
+    /// first doesn't answer.
+    imap_fallbacks: Vec<Server>,
+    smtp_fallbacks: Vec<Server>,
     /// The provider's sign-in (gmail, outlook) to offer instead of a password,
     /// which these providers mostly refuse.
     sign_in: &'static str,
@@ -214,6 +218,7 @@ fn provider_mail_settings(email: &str, domain: &str) -> Option<DiscoveredMailSet
             "Outlook" => "outlook",
             _ => "",
         },
+        ..Default::default()
     })
 }
 
@@ -223,18 +228,18 @@ fn provider_mail_settings(email: &str, domain: &str) -> Option<DiscoveredMailSet
 /// 1. the domain's own autoconfig, at its subdomain or its well-known URL
 /// 2. Thunderbird's database for the domain
 /// 3. the domain's SRV records
-/// 4. what Meron or Thunderbird know about the provider receiving the
-///    domain's mail (its MX)
+/// 4. what Meron knows about the provider receiving the domain's mail (its
+///    MX), else the provider's own autoconfig, else Thunderbird's database
 /// 5. that MX host itself, if it answers as a mail server
 /// 6. the usual host names that answer: `imap.`, `mail.` and the bare domain
 ///
 /// All are asked at once, and one is taken as soon as all before it have
 /// failed. What is published (1 to 4) is checked only to correct its ports
 /// and security (see [`mail_check`]), and never replaced by a server that
-/// merely answers (5 and 6). The provider's own servers learn nothing but a
-/// connection: as they're often only a spam filter in front of the real
-/// mailbox, they get no address, and a filter doesn't answer as an IMAP
-/// server.
+/// merely answers (5 and 6). The provider's own servers never learn the
+/// address: they're often only a spam filter in front of the real mailbox.
+/// For the same reason only servers at the provider's own domain are taken
+/// from its autoconfig, and a filter doesn't answer as an IMAP server anyway.
 fn discover(email: &str, domain: &str) -> Option<DiscoveredMailSettings> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -285,11 +290,17 @@ async fn discover_checked(email: &str, domain: &str) -> Option<DiscoveredMailSet
             let mx = mx.clone();
             let published = &published;
             async move {
-                let provider = mx_provider_domain(dns_name, mx.await)?;
-                match provider_mail_settings(email, &provider) {
-                    Some(known) => Some(known),
-                    None => published(ispdb(email, &provider)).await,
+                let hosts = mx.await;
+                let provider = mx_provider_domain(dns_name, hosts.clone())?;
+                if let Some(known) = provider_mail_settings(email, &provider) {
+                    return Some(known);
                 }
+                let mx_host = preferred_mx_host(hosts)?;
+                mail_check::first_ranked(vec![
+                    published(provider_autoconfig(email, &provider, &mx_host)),
+                    published(ispdb(email, &provider)),
+                ])
+                .await
             }
             .boxed()
         },
@@ -336,39 +347,70 @@ fn unsure_without_smtp(mut settings: DiscoveredMailSettings) -> DiscoveredMailSe
     settings
 }
 
-/// `settings` with the ports and security its servers answer on, or None when
-/// its IMAP server doesn't answer. An SMTP server that doesn't answer is left
-/// as found: some networks block mail submission but not IMAP.
+/// `settings` with the servers that answer, or None when no IMAP server
+/// does. An SMTP server that doesn't answer is left as found: some networks
+/// block mail submission but not IMAP.
 async fn checked(
     checks: &Checks,
     mut settings: DiscoveredMailSettings,
 ) -> Option<DiscoveredMailSettings> {
-    let imap_ports = mail_check::ports_to_try(
+    let imap_servers = servers_to_try(
         Protocol::Imap,
+        &settings.imap_host,
         settings.imap_port,
-        settings
-            .imap_security
-            .unwrap_or_else(|| Security::for_port(settings.imap_port)),
+        settings.imap_security,
+        &settings.imap_fallbacks,
     );
-    let smtp_ports = mail_check::ports_to_try(
+    let smtp_servers = servers_to_try(
         Protocol::Smtp,
+        &settings.smtp_host,
         settings.smtp_port,
-        settings
-            .smtp_security
-            .unwrap_or_else(|| Security::for_port(settings.smtp_port)),
+        settings.smtp_security,
+        &settings.smtp_fallbacks,
     );
     let (imap, smtp) = futures::join!(
-        checks.first_answering(&settings.imap_host, Protocol::Imap, &imap_ports),
-        checks.first_answering(&settings.smtp_host, Protocol::Smtp, &smtp_ports),
+        checks.first_answering(Protocol::Imap, &imap_servers),
+        checks.first_answering(Protocol::Smtp, &smtp_servers),
     );
-    let (port, security) = imap?;
-    settings.imap_port = port;
-    settings.imap_security = Some(security);
-    if let Some((port, security)) = smtp {
-        settings.smtp_port = port;
-        settings.smtp_security = Some(security);
+    (
+        settings.imap_host,
+        settings.imap_port,
+        settings.imap_security,
+    ) = with_security(imap?);
+    if let Some(smtp) = smtp {
+        (
+            settings.smtp_host,
+            settings.smtp_port,
+            settings.smtp_security,
+        ) = with_security(smtp);
     }
     Some(settings)
+}
+
+fn with_security((host, port, security): Server) -> (String, u16, Option<Security>) {
+    (host, port, Some(security))
+}
+
+/// The server as found, on the ports to try for it, then the provider's
+/// other servers.
+fn servers_to_try(
+    protocol: Protocol,
+    host: &str,
+    port: u16,
+    security: Option<Security>,
+    fallbacks: &[Server],
+) -> Vec<Server> {
+    let security = security.unwrap_or_else(|| Security::for_port(port));
+    let mut servers: Vec<Server> = mail_check::ports_to_try(protocol, port, security)
+        .into_iter()
+        .map(|(port, security)| (host.to_string(), port, security))
+        .collect();
+    for server in fallbacks {
+        if !servers.contains(server) {
+            servers.push(server.clone());
+        }
+    }
+    servers
 }
 
 /// The usual host names that answer as mail servers, in the order
@@ -378,33 +420,26 @@ async fn probe_usual_hosts(
     email: &str,
     domain: &str,
 ) -> Option<DiscoveredMailSettings> {
-    let first_answering = |protocol: Protocol, prefix: &str| {
-        let hosts = [
+    let servers = |protocol: Protocol, prefix: &str| -> Vec<Server> {
+        [
             format!("{prefix}.{domain}"),
             format!("mail.{domain}"),
             domain.to_string(),
-        ];
-        let ports = mail_check::standard_ports(protocol);
-        async move {
-            mail_check::first_ranked(
-                hosts
-                    .iter()
-                    .map(|host| {
-                        async move {
-                            let (port, security) =
-                                checks.first_answering(host, protocol, &ports).await?;
-                            Some((host.clone(), port, security))
-                        }
-                        .boxed()
-                    })
-                    .collect(),
-            )
-            .await
-        }
+        ]
+        .into_iter()
+        .flat_map(|host| {
+            mail_check::standard_ports(protocol)
+                .map(|(port, security)| (host.clone(), port, security))
+        })
+        .collect()
     };
+    let (imap_servers, smtp_servers) = (
+        servers(Protocol::Imap, "imap"),
+        servers(Protocol::Smtp, "smtp"),
+    );
     let (imap, smtp) = futures::join!(
-        first_answering(Protocol::Imap, "imap"),
-        first_answering(Protocol::Smtp, "smtp"),
+        checks.first_answering(Protocol::Imap, &imap_servers),
+        checks.first_answering(Protocol::Smtp, &smtp_servers),
     );
     let (imap_host, imap_port, imap_security) = imap?;
     let (smtp_host, smtp_port, smtp_security) = match smtp {
@@ -446,6 +481,54 @@ fn ispdb<'a>(email: &'a str, domain: &str) -> BoxFuture<'a, Option<DiscoveredMai
         email,
         "thunderbird",
     )
+}
+
+/// The autoconfig a mail provider serves for itself, asked without the
+/// address, with only the servers at its own domain or its MX host: a file
+/// pointing elsewhere says nothing about where this mailbox is.
+fn provider_autoconfig<'a>(
+    email: &'a str,
+    provider: &str,
+    mx_host: &str,
+) -> BoxFuture<'a, Option<DiscoveredMailSettings>> {
+    let lookup = autoconfig_at(
+        format!("https://autoconfig.{provider}/mail/config-v1.1.xml"),
+        email,
+        "autoconfig",
+    );
+    let (provider, mx_host) = (provider.to_string(), mx_host.to_string());
+    async move {
+        lookup
+            .await?
+            .retain_servers(|host| host_belongs_to(host, &provider) || host == mx_host)
+    }
+    .boxed()
+}
+
+/// Whether `host` is `domain` or one of its subdomains.
+fn host_belongs_to(host: &str, domain: &str) -> bool {
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    host == domain || host.ends_with(&format!(".{domain}"))
+}
+
+impl DiscoveredMailSettings {
+    /// These settings with only the servers `keep` accepts, or None when no
+    /// IMAP or no SMTP server is left.
+    fn retain_servers(mut self, keep: impl Fn(&str) -> bool) -> Option<Self> {
+        let mut imap = std::iter::once((self.imap_host, self.imap_port, self.imap_security))
+            .chain(self.imap_fallbacks.into_iter().map(with_security))
+            .filter(|(host, _, _)| keep(host));
+        let mut smtp = std::iter::once((self.smtp_host, self.smtp_port, self.smtp_security))
+            .chain(self.smtp_fallbacks.into_iter().map(with_security))
+            .filter(|(host, _, _)| keep(host));
+        (self.imap_host, self.imap_port, self.imap_security) = imap.next()?;
+        (self.smtp_host, self.smtp_port, self.smtp_security) = smtp.next()?;
+        let known =
+            |(host, port, security): (String, u16, Option<Security>)| Some((host, port, security?));
+        self.imap_fallbacks = imap.filter_map(known).collect();
+        self.smtp_fallbacks = smtp.filter_map(known).collect();
+        Some(self)
+    }
 }
 
 fn settings_from_autoconfig(
@@ -565,20 +648,40 @@ fn parse_autoconfig(xml: &str, email: &str) -> Option<DiscoveredMailSettings> {
         buf.clear();
     }
 
-    let imap = incoming.into_iter().find(|server| {
-        server.server_type.eq_ignore_ascii_case("imap") && !server.hostname.is_empty()
-    })?;
-    let smtp = outgoing.into_iter().find(|server| {
-        server.server_type.eq_ignore_ascii_case("smtp") && !server.hostname.is_empty()
-    })?;
+    // The provider's order, implicit TLS first; servers without encryption
+    // are left out.
+    let usable = |servers: Vec<AutoconfigServer>, kind: &str, imap: bool| {
+        let mut usable: Vec<(Server, String)> = servers
+            .into_iter()
+            .filter(|server| {
+                server.server_type.eq_ignore_ascii_case(kind)
+                    && !server.hostname.is_empty()
+                    && !server.socket_type.eq_ignore_ascii_case("plain")
+            })
+            .map(|server| {
+                let port = port_for_autoconfig(server.port, &server.socket_type, imap);
+                let security = security_for_socket_type(&server.socket_type)
+                    .unwrap_or_else(|| Security::for_port(port));
+                ((server.hostname, port, security), server.username)
+            })
+            .collect();
+        usable.sort_by_key(|((_, _, security), _)| *security != Security::Tls);
+        usable.into_iter()
+    };
+    let mut imap = usable(incoming, "imap", true);
+    let mut smtp = usable(outgoing, "smtp", false);
+    let ((imap_host, imap_port, imap_security), imap_username) = imap.next()?;
+    let ((smtp_host, smtp_port, smtp_security), _) = smtp.next()?;
     Some(DiscoveredMailSettings {
-        imap_security: security_for_socket_type(&imap.socket_type),
-        smtp_security: security_for_socket_type(&smtp.socket_type),
-        imap_host: imap.hostname,
-        imap_port: port_for_autoconfig(imap.port, &imap.socket_type, true),
-        smtp_host: smtp.hostname,
-        smtp_port: port_for_autoconfig(smtp.port, &smtp.socket_type, false),
-        username: expand_autoconfig_username(&imap.username, email)
+        imap_host,
+        imap_port,
+        imap_security: Some(imap_security),
+        smtp_host,
+        smtp_port,
+        smtp_security: Some(smtp_security),
+        imap_fallbacks: imap.map(|(server, _)| server).collect(),
+        smtp_fallbacks: smtp.map(|(server, _)| server).collect(),
+        username: expand_autoconfig_username(&imap_username, email)
             .unwrap_or_else(|| email.to_string()),
         provider_name: display_name,
         ..Default::default()
@@ -596,17 +699,36 @@ async fn discover_srv(
         lookup_srv(resolver, "submissions", domain),
         lookup_srv(resolver, "submission", domain),
     );
-    let (imap_host, imap_port) = imaps.or(imap)?;
-    let (smtp_host, smtp_port) = submissions.or(submission)?;
+    let (imap_host, imap_port, imap_security) = pick_srv(imaps, imap)?;
+    let (smtp_host, smtp_port, smtp_security) = pick_srv(submissions, submission)?;
     Some(DiscoveredMailSettings {
         imap_host,
         imap_port,
+        imap_security: Some(imap_security),
         smtp_host,
         smtp_port,
+        smtp_security: Some(smtp_security),
         username: email.to_string(),
         source: "srv".to_string(),
         ..Default::default()
     })
+}
+
+/// The server of a service's implicit-TLS and STARTTLS records with the
+/// lower priority, implicit TLS when they're equal (RFC 6186 §3.4). Each is
+/// a target, port and priority.
+fn pick_srv(
+    tls: Option<(String, u16, u16)>,
+    starttls: Option<(String, u16, u16)>,
+) -> Option<Server> {
+    match (tls, starttls) {
+        (Some(tls), Some(starttls)) if starttls.2 < tls.2 => {
+            Some((starttls.0, starttls.1, Security::Starttls))
+        }
+        (Some(tls), _) => Some((tls.0, tls.1, Security::Tls)),
+        (None, Some(starttls)) => Some((starttls.0, starttls.1, Security::Starttls)),
+        (None, None) => None,
+    }
 }
 
 /// A domain's MX hosts with their preference.
@@ -655,11 +777,12 @@ fn mx_provider_domain(domain: &str, hosts: Vec<(u16, String)>) -> Option<String>
     (provider != domain).then_some(provider)
 }
 
+/// The best target of a service's SRV records, with its port and priority.
 async fn lookup_srv(
     resolver: &TokioResolver,
     service: &str,
     domain: &str,
-) -> Option<(String, u16)> {
+) -> Option<(String, u16, u16)> {
     let name = format!("_{service}._tcp.{domain}.");
     let response = tokio::time::timeout(Duration::from_secs(5), resolver.srv_lookup(name))
         .await
@@ -683,7 +806,7 @@ async fn lookup_srv(
     if target.is_empty() || target == "." {
         return None;
     }
-    Some((target, best.port))
+    Some((target, best.port, best.priority))
 }
 
 /// The security an autoconfig `socketType` names, if it names one.
@@ -1036,6 +1159,88 @@ mod tests {
     fn autoconfig_parser_requires_imap_and_smtp() {
         let xml = r#"<clientConfig><emailProvider><incomingServer type="imap"><hostname>imap.example.com</hostname></incomingServer></emailProvider></clientConfig>"#;
         assert!(parse_autoconfig(xml, "alice@example.com").is_none());
+    }
+
+    #[test]
+    fn autoconfig_parser_keeps_every_encrypted_server_implicit_tls_first() {
+        let xml = r#"<clientConfig><emailProvider>
+  <incomingServer type="pop3"><hostname>pop.example.com</hostname><port>995</port><socketType>SSL</socketType></incomingServer>
+  <incomingServer type="imap"><hostname>plain.example.com</hostname><port>143</port><socketType>plain</socketType></incomingServer>
+  <incomingServer type="imap"><hostname>mail.example.com</hostname><port>143</port><socketType>STARTTLS</socketType><username>%EMAILLOCALPART%</username></incomingServer>
+  <incomingServer type="imap"><hostname>imap.example.com</hostname><port>993</port><socketType>SSL</socketType><username>%EMAILADDRESS%</username></incomingServer>
+  <outgoingServer type="smtp"><hostname>smtp.example.com</hostname><port>587</port><socketType>STARTTLS</socketType></outgoingServer>
+</emailProvider></clientConfig>"#;
+        let settings = parse_autoconfig(xml, "alice@example.com").unwrap();
+        assert_eq!(
+            (
+                settings.imap_host.as_str(),
+                settings.imap_port,
+                settings.imap_security
+            ),
+            ("imap.example.com", 993, Some(Security::Tls))
+        );
+        // The username comes with the server that is taken.
+        assert_eq!(settings.username, "alice@example.com");
+        assert_eq!(
+            settings.imap_fallbacks,
+            [("mail.example.com".to_string(), 143, Security::Starttls)]
+        );
+        assert_eq!(settings.smtp_security, Some(Security::Starttls));
+        assert!(settings.smtp_fallbacks.is_empty());
+
+        let only_plain = xml.replace("STARTTLS", "plain").replace("SSL", "plain");
+        assert!(parse_autoconfig(&only_plain, "alice@example.com").is_none());
+    }
+
+    #[test]
+    fn provider_autoconfig_keeps_only_the_providers_servers() {
+        assert!(host_belongs_to("mail.provider.net", "provider.net"));
+        assert!(host_belongs_to("Provider.net.", "provider.net"));
+        assert!(!host_belongs_to("evilprovider.net", "provider.net"));
+        assert!(!host_belongs_to("provider.net.example.org", "provider.net"));
+
+        let server = |host: &str, port, security| (host.to_string(), port, security);
+        let settings = DiscoveredMailSettings {
+            imap_host: "imap.elsewhere.org".to_string(),
+            imap_port: 993,
+            imap_security: Some(Security::Tls),
+            imap_fallbacks: vec![server("imap.provider.net", 143, Security::Starttls)],
+            smtp_host: "mx1.filter.com".to_string(),
+            smtp_port: 465,
+            smtp_security: Some(Security::Tls),
+            ..Default::default()
+        };
+        let keep = |host: &str| host_belongs_to(host, "provider.net") || host == "mx1.filter.com";
+        let kept = settings.clone().retain_servers(keep).unwrap();
+        assert_eq!(
+            (kept.imap_host.as_str(), kept.imap_port, kept.imap_security),
+            ("imap.provider.net", 143, Some(Security::Starttls))
+        );
+        assert!(kept.imap_fallbacks.is_empty());
+        assert_eq!(kept.smtp_host, "mx1.filter.com");
+        assert!(
+            settings
+                .retain_servers(|host| host_belongs_to(host, "provider.net"))
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn srv_records_choose_by_priority_then_implicit_tls() {
+        let target = |port, priority| Some(("mail.example.net".to_string(), port, priority));
+        assert_eq!(
+            pick_srv(target(993, 10), target(143, 10)),
+            Some(("mail.example.net".to_string(), 993, Security::Tls))
+        );
+        assert_eq!(
+            pick_srv(target(993, 20), target(143, 10)),
+            Some(("mail.example.net".to_string(), 143, Security::Starttls))
+        );
+        assert_eq!(
+            pick_srv(None, target(587, 0)),
+            Some(("mail.example.net".to_string(), 587, Security::Starttls))
+        );
+        assert_eq!(pick_srv(None, None), None);
     }
 }
 
