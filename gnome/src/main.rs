@@ -9,6 +9,7 @@
 //! stock GTK or libadwaita one; a little CSS only adjusts spacing and tints.
 
 mod accounts;
+mod arrival;
 mod board;
 mod compose;
 mod core;
@@ -20,6 +21,7 @@ mod sign_in;
 mod style;
 
 use adw::prelude::*;
+use arrival::Alert;
 use core::{Core, Profile};
 use gtk::{gio, glib};
 use serde_json::{Value, json};
@@ -31,15 +33,18 @@ use webkit::prelude::*;
 /// Development builds get an ID and a profile of their own, as in the desktop
 /// app, so they run next to the installed app without touching real mail.
 const APP_ID: &str = if cfg!(debug_assertions) {
-    "jp.nonbili.meron.gtk.Devel"
+    "jp.nonbili.meron.gnome.Devel"
 } else {
-    "jp.nonbili.meron.gtk"
+    "jp.nonbili.meron.gnome"
 };
 const PROFILE: &str = if cfg!(debug_assertions) {
     "meron-dev"
 } else {
     "meron"
 };
+/// The app's name where people see it: in notifications, and to the other
+/// Meron apps waiting for the accounts.
+pub const APP_NAME: &str = "Meron GNOME";
 /// Meron's app icon, as installed into the icon theme with the app.
 const ICON_NAME: &str = "jp.nonbili.meron";
 
@@ -51,6 +56,14 @@ const SEARCH_WIDTH: i32 = 576;
 
 fn main() -> glib::ExitCode {
     gio::resources_register_include!("meron.gresource").expect("bundled resources register");
+    // GNOME Shell takes GTK's own notifications only from apps it finds a
+    // desktop entry for; run from a build, there is none, so go through the
+    // freedesktop service, which needs no entry.
+    if std::env::var_os("GNOTIFICATION_BACKEND").is_none() && !has_desktop_entry() {
+        // SAFETY: still single-threaded; nothing else reads the environment yet.
+        unsafe { std::env::set_var("GNOTIFICATION_BACKEND", "freedesktop") };
+    }
+    glib::set_application_name(APP_NAME);
     let app = adw::Application::builder().application_id(APP_ID).build();
     app.connect_startup(|_| style::load());
     app.connect_activate(|app| {
@@ -131,6 +144,16 @@ struct Window {
     before_calendar: RefCell<String>,
     before_calendar_row: Cell<i32>,
     calendar_button: gtk::ToggleButton,
+    /// Thread list loads started, and the latest one shown: a load that
+    /// comes back after a later one was shown has older mail.
+    loads_started: Cell<u64>,
+    load_shown: Cell<u64>,
+    /// A redraw for changes in the store is waiting to run.
+    redraw_queued: Cell<bool>,
+    /// Badge counts asked for, and the latest shown: the list and
+    /// `load_badges` both count, and an older count mustn't win.
+    badges_started: Cell<u64>,
+    badges_shown: Cell<u64>,
 }
 
 /// Rows of the icon strip before the account avatars.
@@ -456,41 +479,6 @@ impl Window {
                 }
             });
         });
-        let events = core.events.clone();
-        let quitting = window.clone();
-        glib::spawn_future_local(async move {
-            while let Ok((event, detail)) = events.recv().await {
-                match event.as_str() {
-                    "core.inUse" => {
-                        let app = detail["app"]
-                            .as_str()
-                            .map(str::trim)
-                            .filter(|app| !app.is_empty());
-                        waiting.set_title(&match app {
-                            Some(app) => format!("{app} is already running"),
-                            None => "Another Meron app is already running".to_string(),
-                        });
-                        waiting.set_description(Some(&match app {
-                            Some(app) => format!(
-                                "Only one Meron app can use your accounts at a time. Quit {app} to continue."
-                            ),
-                            None => "Only one Meron app can use your accounts at a time. Quit it to continue."
-                                .to_string(),
-                        }));
-                        quit_other.set_label(&match app {
-                            Some(app) => format!("Quit {app}"),
-                            None => "Quit the Other App".to_string(),
-                        });
-                        screens.set_visible_child_name("waiting");
-                    }
-                    // Another Meron app waits for the accounts, and was told
-                    // there to have this one quit.
-                    "app.quitRequested" => quitting.close(),
-                    "ready" | "core.fatal" => screens.set_visible_child_name("app"),
-                    _ => {}
-                }
-            }
-        });
 
         // Below Meron's width for it, the side panel slides over the rest
         // instead of standing beside it.
@@ -554,11 +542,65 @@ impl Window {
             before_calendar: RefCell::new("mail".into()),
             before_calendar_row: Cell::new(RAIL_MAIL),
             calendar_button: calendar.clone(),
+            loads_started: Cell::new(0),
+            load_shown: Cell::new(0),
+            redraw_queued: Cell::new(false),
+            badges_started: Cell::new(0),
+            badges_shown: Cell::new(0),
         });
         this.wire_board();
         this.wire_mail_search();
         this.wire_panels();
         this.add_actions();
+
+        let events = this.core.events.clone();
+        let quitting = window.clone();
+        let w = Rc::downgrade(&this);
+        glib::spawn_future_local(async move {
+            while let Ok((event, detail)) = events.recv().await {
+                match event.as_str() {
+                    "core.inUse" => {
+                        let app = detail["app"]
+                            .as_str()
+                            .map(str::trim)
+                            .filter(|app| !app.is_empty());
+                        waiting.set_title(&match app {
+                            Some(app) => format!("{app} is already running"),
+                            None => "Another Meron app is already running".to_string(),
+                        });
+                        waiting.set_description(Some(&match app {
+                            Some(app) => format!(
+                                "Only one Meron app can use your accounts at a time. Quit {app} to continue."
+                            ),
+                            None => "Only one Meron app can use your accounts at a time. Quit it to continue."
+                                .to_string(),
+                        }));
+                        quit_other.set_label(&match app {
+                            Some(app) => format!("Quit {app}"),
+                            None => "Quit the Other App".to_string(),
+                        });
+                        screens.set_visible_child_name("waiting");
+                    }
+                    // Another Meron app waits for the accounts, and was told
+                    // there to have this one quit.
+                    "app.quitRequested" => quitting.close(),
+                    "ready" | "core.fatal" => screens.set_visible_child_name("app"),
+                    "mail.newMessages" => {
+                        if let Some(w) = w.upgrade() {
+                            w.new_mail(&detail);
+                        }
+                    }
+                    // Flags changed elsewhere (read on another device, a
+                    // rule moved mail): redraw from the store.
+                    "mail.synced" => {
+                        if let Some(w) = w.upgrade() {
+                            w.mail_changed();
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        });
 
         let w = this.clone();
         this.mailboxes.connect_row_activated(move |_, row| {
@@ -698,7 +740,7 @@ impl Window {
 
         // Mail and the board are there from the first frame, mail chosen; the
         // accounts join once the core has listed them.
-        this.render_mailboxes(&[]);
+        this.render_mailboxes(&Value::Null);
         window.present();
         this.clone().load_accounts();
     }
@@ -713,7 +755,7 @@ impl Window {
                 }
             };
             *self.accounts.borrow_mut() = accounts;
-            self.render_mailboxes(&[]);
+            self.render_mailboxes(&Value::Null);
             self.mailboxes
                 .select_row(self.mailboxes.row_at_index(0).as_ref());
             // Show what is stored right away, then fetch what is new.
@@ -723,18 +765,27 @@ impl Window {
     }
 
     /// The mailbox icons, each with its unread count as a badge.
-    fn render_mailboxes(&self, threads: &[Value]) {
+    /// `unreads` holds each account's unread count in its inbox, as
+    /// `messages.unifiedRecent` reports it.
+    fn render_mailboxes(&self, unreads: &Value) {
         let selected = self
             .mailboxes
             .selected_row()
             .map(|row| row.index())
             .unwrap_or(0);
+        let focused = self
+            .mailboxes
+            .focus_child()
+            .and_downcast::<gtk::ListBoxRow>()
+            .map(|row| row.index());
         let unread_in = |account: Option<&str>| -> u64 {
-            threads
-                .iter()
-                .filter(|t| account.is_none_or(|id| str_of(t, "account_id") == id))
-                .map(|t| t["unread_count"].as_u64().unwrap_or(0))
-                .sum()
+            match account {
+                Some(id) => unreads[id].as_u64().unwrap_or(0),
+                None => unreads
+                    .as_object()
+                    .map(|all| all.values().filter_map(Value::as_u64).sum())
+                    .unwrap_or(0),
+            }
         };
         self.mailboxes.remove_all();
         let inbox_icon = gtk::Image::from_icon_name("mail-unread-symbolic");
@@ -767,6 +818,9 @@ impl Window {
         if !self.on_calendar() {
             self.mailboxes
                 .select_row(self.mailboxes.row_at_index(selected).as_ref());
+        }
+        if let Some(row) = focused.and_then(|index| self.mailboxes.row_at_index(index)) {
+            row.grab_focus();
         }
     }
 
@@ -831,6 +885,9 @@ impl Window {
         if load == Load::Show {
             self.thread_stack.set_visible_child_name("loading");
         }
+        let seq = self.loads_started.get() + 1;
+        self.loads_started.set(seq);
+        let badges = self.badge_seq();
         glib::spawn_future_local(async move {
             let params = json!({
                 "limit": 50,
@@ -840,6 +897,15 @@ impl Window {
                 "scope": if all_folders { "all" } else { "folder" },
             });
             let result = self.core.call("messages.unifiedRecent", params).await;
+            // The strip's badges count unread mail in the inboxes. They hold
+            // even if the user has moved on meanwhile: a redraw as mail comes
+            // in leaves them to this load, and nothing else would count again.
+            if let Ok(result) = &result
+                && query.is_empty()
+                && folder.role == "inbox"
+            {
+                self.show_badges(badges, &result["folder_unreads"]);
+            }
             // The user may have moved on meanwhile.
             if *self.mailbox.borrow() != mailbox
                 || self.search.text() != query
@@ -848,6 +914,18 @@ impl Window {
             {
                 return;
             }
+            // A later load already shown has newer mail, except that a
+            // search on the servers finds mail the store doesn't have: that
+            // shows over a redraw from the store. Otherwise a fetch brings
+            // mail the later load may have read the store too early for.
+            let live_search = load == Load::Fetch && !query.is_empty();
+            if seq < self.load_shown.get() && !live_search {
+                if load == Load::Fetch {
+                    self.load_threads(Load::Quiet);
+                }
+                return;
+            }
+            self.load_shown.set(seq.max(self.load_shown.get()));
             let all: Vec<Value> = match result {
                 Ok(result) => result["threads"].as_array().cloned().unwrap_or_default(),
                 Err(err) => {
@@ -857,10 +935,6 @@ impl Window {
                     return;
                 }
             };
-            // The strip's badges count unread mail in the inboxes.
-            if query.is_empty() && folder.role == "inbox" {
-                self.render_mailboxes(&all);
-            }
             let threads: Vec<Value> = all
                 .into_iter()
                 .filter(|thread| {
@@ -869,15 +943,8 @@ impl Window {
                         .is_none_or(|id| str_of(thread, "account_id") == id)
                 })
                 .collect();
-            self.thread_list.remove_all();
-            let open = self.open_thread_id.borrow().clone();
-            for thread in &threads {
-                let row = self.clone().thread_row(thread);
-                self.thread_list.append(&row);
-                if open.as_deref() == Some(str_of(thread, "thread_id").as_str()) {
-                    self.thread_list.select_row(Some(&row));
-                }
-            }
+            let shown = self.threads.borrow().clone();
+            self.clone().fill_list(&self.thread_list, &shown, &threads);
             let (title, description) = if !query.is_empty() {
                 ("No Results", Some("Try different words"))
             } else if folder.role == "inbox" {
@@ -916,6 +983,30 @@ impl Window {
 
     /// A thread: avatar, sender and date, then subject and preview. Hovering
     /// swaps the date for quick actions, as in Meron's own list.
+    /// Put `threads` in `list` in place of `shown`, what it held. The open
+    /// thread stays selected, and the row the keyboard was on keeps focus, so
+    /// a refresh as mail comes in doesn't throw the user off.
+    fn fill_list(self: Rc<Self>, list: &gtk::ListBox, shown: &[Value], threads: &[Value]) {
+        let focused = list
+            .focus_child()
+            .and_downcast::<gtk::ListBoxRow>()
+            .and_then(|row| shown.get(row.index() as usize))
+            .map(|thread| str_of(thread, "thread_id"));
+        list.remove_all();
+        let open = self.open_thread_id.borrow().clone();
+        for thread in threads {
+            let id = str_of(thread, "thread_id");
+            let row = self.clone().thread_row(thread);
+            list.append(&row);
+            if open.as_deref() == Some(id.as_str()) {
+                list.select_row(Some(&row));
+            }
+            if focused.as_deref() == Some(id.as_str()) {
+                row.grab_focus();
+            }
+        }
+    }
+
     fn thread_row(self: Rc<Self>, thread: &Value) -> gtk::ListBoxRow {
         let sender = str_of(thread, "from_name");
         let sender = if sender.is_empty() {
@@ -1305,6 +1396,98 @@ impl Window {
         } else {
             self.load_threads(Load::Quiet);
         }
+    }
+
+    /// Mail the core's watch on a folder brought in: shown at once, and told
+    /// as a toast, or as a desktop notification while the window is away.
+    fn new_mail(self: Rc<Self>, detail: &Value) {
+        match arrival::alert(detail, self.window.is_active()) {
+            Alert::None => {}
+            Alert::Toast(text) => {
+                // Folder names are the user's own, not markup.
+                let toast = adw::Toast::new(&text);
+                toast.set_use_markup(false);
+                self.toasts.add_toast(toast);
+            }
+            // feature: app.notifications
+            Alert::Notify { id, title, body } => {
+                if let Some(app) = self.window.application() {
+                    let notification = gio::Notification::new(&title);
+                    // The freedesktop service may read the body as markup;
+                    // mail text is not.
+                    let body = if notifies_by_freedesktop() {
+                        glib::markup_escape_text(&body).to_string()
+                    } else {
+                        body
+                    };
+                    notification.set_body(Some(&body));
+                    notification.set_icon(&gio::ThemedIcon::new(ICON_NAME));
+                    app.send_notification(Some(&id), &notification);
+                }
+            }
+        }
+        self.mail_changed();
+    }
+
+    /// The store changed under what is shown: arrivals, or flags changed
+    /// elsewhere. Events come in bursts as accounts sync, so they are
+    /// gathered into one redraw.
+    fn mail_changed(self: Rc<Self>) {
+        if self.redraw_queued.replace(true) {
+            return;
+        }
+        glib::timeout_add_local_once(std::time::Duration::from_millis(500), move || {
+            self.redraw_queued.set(false);
+            let searching = !self.search.text().is_empty();
+            // The full calendar may stand over the board, which shows again
+            // as it closes.
+            let board = self.on_board()
+                || (self.on_calendar() && *self.before_calendar.borrow() == "board");
+            // The list draws the badges itself when it shows the inboxes.
+            let list_counts =
+                !board && !searching && std::ptr::eq(*self.folder.borrow(), &FOLDERS[0]);
+            if !list_counts {
+                self.clone().load_badges();
+            }
+            if board {
+                self.load_board();
+            } else if !searching {
+                // Search results may hold mail found on the servers and not
+                // stored; redrawing from the store would drop it.
+                self.load_threads(Load::Quiet);
+            }
+        });
+    }
+
+    fn badge_seq(&self) -> u64 {
+        let seq = self.badges_started.get() + 1;
+        self.badges_started.set(seq);
+        seq
+    }
+
+    /// Show counts asked for as `seq`, unless later ones are already shown.
+    fn show_badges(&self, seq: u64, unreads: &Value) {
+        if seq > self.badges_shown.get() {
+            self.badges_shown.set(seq);
+            self.render_mailboxes(unreads);
+        }
+    }
+
+    /// Recount the unread mail in the inboxes for the rail's badges.
+    fn load_badges(self: Rc<Self>) {
+        let seq = self.badge_seq();
+        glib::spawn_future_local(async move {
+            let params = json!({
+                "limit": 50,
+                "refresh": false,
+                "query": "",
+                "folder_role": FOLDERS[0].role,
+                "scope": "folder",
+            });
+            if let Ok(result) = self.core.call("messages.unifiedRecent", params).await {
+                self.show_badges(seq, &result["folder_unreads"]);
+            }
+        });
     }
 
     /// Whether the reading pane is on screen: in the mail view, or beside
@@ -1825,6 +2008,18 @@ fn scrolled(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
 /// Whether an account is an RSS account, which has feeds instead of folders.
 fn is_feeds(account: &Value) -> bool {
     str_of(account, "provider") == "rss"
+}
+
+fn notifies_by_freedesktop() -> bool {
+    std::env::var("GNOTIFICATION_BACKEND").as_deref() == Ok("freedesktop")
+}
+
+/// Whether a desktop entry for this app is installed where the shell looks.
+fn has_desktop_entry() -> bool {
+    let file = format!("applications/{APP_ID}.desktop");
+    let mut dirs = vec![glib::user_data_dir()];
+    dirs.extend(glib::system_data_dirs());
+    dirs.iter().any(|dir| dir.join(&file).is_file())
 }
 
 fn str_of(value: &Value, key: &str) -> String {

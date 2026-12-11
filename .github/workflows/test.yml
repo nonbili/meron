@@ -128,8 +128,8 @@ jobs:
       # Report existing core warnings while keeping Clippy errors blocking.
       - run: cargo clippy --locked --manifest-path meron-core/Cargo.toml --all-targets
 
-  gnome-lint:
-    name: 'lint: gnome'
+  gnome:
+    name: 'unit: gnome'
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v4
@@ -141,6 +141,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: gnome
+      - run: cargo test --locked --manifest-path gnome/Cargo.toml
       - run: cargo clippy --locked --manifest-path gnome/Cargo.toml --all-targets -- -D warnings
 
   frontend:

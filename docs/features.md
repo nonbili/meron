@@ -179,7 +179,7 @@ than the core, so other frontends can't use it as it is
 | What's new | ✓ | – | ✓ |
 | Update the app from within ⚙ | ✓ | – | – |
 | View and export logs ⚙ | ✓ | – | – |
-| Desktop notifications ⚙ | ✓ | – | – |
+| Desktop notifications ⚙ | ✓ | ✓ | – |
 | Browser notifications for new mail and reminders ⚙ | ✓ | – | – |
 | Tray icon with unread count ⚙ | ✓ | – | – |
 | Keep running in the tray when closed ⚙ | ✓ | – | – |
@@ -201,4 +201,4 @@ belongs to a feature there, or under `infrastructure`.
 
 | | Desktop & Web | GNOME | Mobile |
 |---|:---:|:---:|:---:|
-| Features supported | 120 of 123 | 23 of 123 | 93 of 123 |
+| Features supported | 120 of 123 | 24 of 123 | 93 of 123 |

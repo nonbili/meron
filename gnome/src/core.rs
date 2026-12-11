@@ -44,7 +44,7 @@ impl Core {
             .env("MERON_MEDIA_DIR", &profile.media)
             .env("MERON_SECURE_MEDIA_DIR", &profile.secure_media)
             // How another Meron app names this one while it has the mail open.
-            .env("MERON_APP_NAME", "Meron for GNOME")
+            .env("MERON_APP_NAME", crate::APP_NAME)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()?;
