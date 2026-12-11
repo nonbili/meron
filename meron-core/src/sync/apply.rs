@@ -403,7 +403,7 @@ fn rules(conn: &Connection, records: &Records, ids: &Identities) -> Result<()> {
         }
     }
     ordered.extend(rules.into_values());
-    store::set_rules(conn, ordered)?;
+    store::set_merged_rules(conn, ordered)?;
     Ok(())
 }
 

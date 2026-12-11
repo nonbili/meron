@@ -144,6 +144,17 @@ pub(super) async fn message_sizes(
     Ok(sizes)
 }
 
+/// Whether `folder` holds anything, undeleted, with Message-ID `id`, whatever
+/// its bytes.
+pub async fn folder_has_message_id(session: &mut Session, folder: &str, id: &str) -> Result<bool> {
+    session.select(folder).await.context("SELECT")?;
+    let hits = session
+        .uid_search(format!("UNDELETED HEADER MESSAGE-ID {}", imap_quote(id)))
+        .await
+        .context("UID SEARCH")?;
+    Ok(!hits.is_empty())
+}
+
 /// Whether `folder` holds this very message, byte for byte: a caller may give up
 /// the source on a yes. SEARCH only finds candidates, and a resent message can
 /// keep its Message-ID and even its size. In doubt this says no, and the price is

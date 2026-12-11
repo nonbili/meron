@@ -106,7 +106,7 @@ function aliasOf(acc: Account, email: string): Alias | undefined {
 /** Whether an alias can be linked to send through this account: any mail
  * account, including one that needs reconnecting, so the link survives it. */
 export function canSendThrough(acc: Account): boolean {
-  return acc.provider !== 'rss' && acc.auth_type !== 'rss' && !isLocalAccountId(acc.id)
+  return acc.provider !== 'rss' && acc.auth_type !== 'rss' && acc.auth_type !== 'local' && !isLocalAccountId(acc.id)
 }
 
 // The account an address belongs to, as its own address or one of its aliases.

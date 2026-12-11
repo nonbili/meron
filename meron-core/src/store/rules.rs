@@ -82,10 +82,27 @@ pub struct Rule {
     #[serde(default, skip_serializing)]
     pub conditions_v2: Vec<RuleCondition>,
     /// Runs on mail the user sent, as its copy shows up in the Sent folder,
-    /// instead of on mail that arrives. Such a rule runs right away and leaves
-    /// the copy where it is: it can tag, star and copy it, but not forward it.
+    /// instead of on mail that arrives. Such a rule runs right away and can
+    /// tag, star and copy the copy, or move it out of its account: see
+    /// [`sent_move_allowed`]. It can't mark it read or forward it.
     #[serde(default)]
     pub sent: bool,
+    /// Where the store, sync and a shared rule keep the move of a rule for
+    /// sent mail, which a release from before such moves would refuse, or
+    /// with no `sent`, run on received mail: see [`Rule::compat_value`]. Read
+    /// into `move_to`, `folder` and `folder_account` whenever a rule is, so
+    /// these are only ever set on the way in.
+    #[serde(default, skip_serializing)]
+    pub sent_move_folder: String,
+    #[serde(default, skip_serializing)]
+    pub sent_move_account: String,
+    /// The rule's copy is only there for such a release, as the action it can
+    /// run in place of the move, and isn't the rule's own.
+    #[serde(default, skip_serializing)]
+    pub sent_move_copy: bool,
+    /// Whether such a rule is off, which it is for those releases.
+    #[serde(default, skip_serializing)]
+    pub sent_move_disabled: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -321,8 +338,23 @@ fn split_query(query: &str) -> Vec<RuleCondition> {
 }
 
 impl Rule {
-    /// Read a rule from before conditions: its search becomes them.
+    /// Read a rule from before conditions: its search becomes them. And a
+    /// move of sent mail kept apart: see [`Rule::compat_value`].
     fn upgrade(mut self) -> Self {
+        let folder = std::mem::take(&mut self.sent_move_folder);
+        let account = std::mem::take(&mut self.sent_move_account);
+        if !folder.is_empty() {
+            self.move_to = "folder".into();
+            self.folder = folder;
+            self.folder_account = account;
+            if std::mem::take(&mut self.sent_move_copy) {
+                self.copy_folder.clear();
+                self.copy_account.clear();
+            }
+            self.disabled = self.sent_move_disabled;
+        }
+        self.sent_move_copy = false;
+        self.sent_move_disabled = false;
         let query = std::mem::take(&mut self.query);
         let conditions = std::mem::take(&mut self.conditions_v2);
         if !conditions.is_empty() {
@@ -440,6 +472,34 @@ fn decode_rules(value: Option<serde_json::Value>) -> serde_json::Result<Vec<Rule
     Ok(rules.into_iter().map(Rule::upgrade).collect())
 }
 
+impl Rule {
+    /// This rule as another release may read it, from the store, a backup,
+    /// sync or a shared rule. A release from before moves of sent mail would
+    /// refuse one, failing everything it reads with it, and one from before
+    /// rules for sent mail would run it on received mail. So the move is kept
+    /// apart, and such a release sees the rule turned off, with a copy to the
+    /// same folder in place of the move when it has no other action, as a
+    /// rule needs one.
+    pub fn compat_value(&self) -> serde_json::Value {
+        let mut value = serde_json::json!(self);
+        if self.sent && self.move_to == "folder" {
+            value["disabled"] = true.into();
+            value["sent_move_disabled"] = self.disabled.into();
+            value["move_to"] = "".into();
+            value["folder"] = "".into();
+            value["folder_account"] = "".into();
+            value["sent_move_folder"] = self.folder.clone().into();
+            value["sent_move_account"] = self.folder_account.clone().into();
+            if self.copy_folder.is_empty() {
+                value["copy_folder"] = self.folder.clone().into();
+                value["copy_account"] = self.folder_account.clone().into();
+                value["sent_move_copy"] = true.into();
+            }
+        }
+        value
+    }
+}
+
 /// `rules` as the store keeps them: each with the search an older release
 /// would run for it, as that is all such a release, or a backup restored
 /// there, reads.
@@ -454,7 +514,7 @@ fn stored_rules(rules: &[Rule]) -> serde_json::Value {
         rules
             .iter()
             .map(|rule| {
-                let mut value = serde_json::json!(rule);
+                let mut value = rule.compat_value();
                 value["query"] = rule.compat_query().into();
                 if rule.conditions.iter().any(RuleCondition::new_since_search) {
                     value["conditions_v2"] = value["conditions"].take();
@@ -564,7 +624,7 @@ pub fn rule_source(rule: &Rule) -> Result<String> {
             fields.retain(|name, value| default.get(name) != Some(value));
         }
     }
-    let mut rule = serde_json::to_value(rule)?;
+    let mut rule = rule.compat_value();
     without_defaults(&mut rule, serde_json::to_value(Rule::default())?);
     if let Some(fields) = rule.as_object_mut() {
         fields.remove("id");
@@ -647,9 +707,10 @@ fn clean_rule(rule: Rule) -> Result<Rule> {
     rule.forward_to = crate::smtp::normalize_recipients(&rule.forward_to)
         .map_err(|err| anyhow::anyhow!("a rule's forward: {err}"))?;
     anyhow::ensure!(
-        !rule.sent || (!rule.mark_read && rule.move_to.is_empty() && rule.forward_to.is_empty()),
-        "a rule for sent mail can't move it, mark it read or forward it"
+        !rule.sent || (!rule.mark_read && rule.forward_to.is_empty()),
+        "a rule for sent mail can't mark it read or forward it"
     );
+    anyhow::ensure!(!rule.sent || sent_move_allowed(&rule), SENT_MOVE_RULE);
     anyhow::ensure!(
         !rule.sent || !rule.reads_body(),
         "a rule for sent mail can't check the body"
@@ -659,6 +720,112 @@ fn clean_rule(rule: Rule) -> Result<Rule> {
         rule.id = uuid::Uuid::new_v4().to_string();
     }
     Ok(rule)
+}
+
+/// What a rule for sent mail may do with it besides leave it in Sent.
+const SENT_MOVE_RULE: &str = "a rule for sent mail can only move it to a folder on another account \
+     or in Local Folders, and must run only on the accounts it moves from";
+
+/// Whether a rule for sent mail moves it only where [`rule_move`] can verify
+/// the copy before the original goes to Trash: another account, or Local
+/// Folders. One for a server account names the accounts it runs on, and not
+/// that one, so sent mail is never moved within an account or back and forth.
+fn sent_move_allowed(rule: &Rule) -> bool {
+    match rule.move_to.as_str() {
+        "" => true,
+        "folder" if super::is_local_account(&rule.folder_account) => true,
+        "folder" => {
+            !rule.folder_account.is_empty()
+                && !rule.accounts.is_empty()
+                && !rule.accounts.contains(&rule.folder_account)
+        }
+        _ => false,
+    }
+}
+
+/// The live rules for sent mail whose move takes mail round in a loop: out of
+/// an account and, through one account or more, back into its Sent folder.
+/// A message a rule leaves in another account's Sent is newly sent mail there,
+/// so such rules would pass it round for ever, each leaving a copy in Trash.
+/// Copies count on the way back, as a copy taken back to where the original
+/// was trashed is new there; a loop of copies alone stops, as a copy looks
+/// for the original first. A folder that isn't Sent, or Local Folders, which
+/// no sync reads as sent, ends a path. Sorted by ID.
+fn sent_move_loops(conn: &Connection, rules: &[Rule]) -> Result<Vec<String>> {
+    let live: Vec<&Rule> = rules
+        .iter()
+        .filter(|rule| rule.sent && !rule.disabled)
+        .collect();
+    if !live.iter().any(|rule| rule.move_to == "folder") {
+        return Ok(Vec::new());
+    }
+    let all_accounts = mail_rule_account_ids(conn)?;
+    let into_sent = |account: &str, folder: &str| -> Result<bool> {
+        Ok(!account.is_empty()
+            && !super::is_local_account(account)
+            && super::folder_role(conn, account, &crate::mail_model::canon_folder(folder))?
+                == "sent")
+    };
+    // Where each account's sent mail can land as newly sent: (from, to, rule).
+    let mut edges: Vec<(&str, &str, &str)> = Vec::new();
+    let mut moves: Vec<(&str, &str, &str)> = Vec::new();
+    for rule in &live {
+        let sources: Vec<&str> = if rule.accounts.is_empty() {
+            all_accounts.iter().map(String::as_str).collect()
+        } else {
+            rule.accounts.iter().map(String::as_str).collect()
+        };
+        for source in sources {
+            if rule.move_to == "folder"
+                && rule.folder_account != source
+                && into_sent(&rule.folder_account, &rule.folder)?
+            {
+                edges.push((source, &rule.folder_account, &rule.id));
+                moves.push((source, &rule.folder_account, &rule.id));
+            }
+            if rule.copy_account != source && into_sent(&rule.copy_account, &rule.copy_folder)? {
+                edges.push((source, &rule.copy_account, &rule.id));
+            }
+        }
+    }
+    let reaches = |from: &str, to: &str| {
+        let mut seen = BTreeSet::new();
+        let mut next = vec![from];
+        while let Some(account) = next.pop() {
+            if account == to {
+                return true;
+            }
+            if seen.insert(account) {
+                next.extend(edges.iter().filter(|e| e.0 == account).map(|e| e.1));
+            }
+        }
+        false
+    };
+    let mut looping: Vec<String> = moves
+        .iter()
+        .filter(|(from, to, _)| reaches(to, from))
+        .map(|(_, _, id)| id.to_string())
+        .collect();
+    looping.sort();
+    looping.dedup();
+    Ok(looping)
+}
+
+/// Turn off rules for sent mail until none moves mail round in a loop, the
+/// last by ID first: for rules merged from other devices or a backup, each
+/// fine where it was saved, which mustn't hold back the rest.
+fn break_sent_move_loops(conn: &Connection, rules: &mut [Rule]) -> Result<()> {
+    while let Some(id) = sent_move_loops(conn, rules)?.pop() {
+        crate::mlog!(
+            crate::log::Level::Warn,
+            "mail.rules",
+            "rule {id} turned off: it would move sent mail round in a loop"
+        );
+        for rule in rules.iter_mut().filter(|rule| rule.id == id) {
+            rule.disabled = true;
+        }
+    }
+    Ok(())
 }
 
 /// `rule` with its conditions tidied, or why they could never apply.
@@ -682,21 +849,40 @@ fn clean_rule_conditions(rule: Rule) -> Result<Rule> {
 
 /// Replace the rules, refusing any that could never apply.
 pub fn set_rules(conn: &Connection, incoming: Vec<Rule>) -> Result<Vec<Rule>> {
+    set_rules_with(conn, incoming, false)
+}
+
+/// [`set_rules`] for rules merged from elsewhere, from other devices or a
+/// backup: rules for sent mail that would move it round in a loop are turned
+/// off rather than refused.
+pub fn set_merged_rules(conn: &Connection, incoming: Vec<Rule>) -> Result<Vec<Rule>> {
+    set_rules_with(conn, incoming, true)
+}
+
+fn set_rules_with(conn: &Connection, incoming: Vec<Rule>, merged: bool) -> Result<Vec<Rule>> {
     // Also used inside tag-renaming transactions.
     if !conn.is_autocommit() {
-        return replace_rules(conn, &rules(conn)?, incoming);
+        return replace_rules(conn, &rules(conn)?, incoming, merged);
     }
     let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
-    let saved = replace_rules(&tx, &rules(&tx)?, incoming)?;
+    let saved = replace_rules(&tx, &rules(&tx)?, incoming, merged)?;
     tx.commit()?;
     Ok(saved)
 }
 
-fn replace_rules(conn: &Connection, previous: &[Rule], incoming: Vec<Rule>) -> Result<Vec<Rule>> {
-    let clean = incoming
+fn replace_rules(
+    conn: &Connection,
+    previous: &[Rule],
+    incoming: Vec<Rule>,
+    merged: bool,
+) -> Result<Vec<Rule>> {
+    let mut clean = incoming
         .into_iter()
         .map(clean_rule)
         .collect::<Result<Vec<_>>>()?;
+    if merged {
+        break_sent_move_loops(conn, &mut clean)?;
+    }
     save_rules(conn, previous, &clean, None)?;
     Ok(clean)
 }
@@ -712,7 +898,7 @@ pub fn set_rules_if_current(
     if current != expected {
         return Ok((current, false));
     }
-    let saved = replace_rules(&tx, &current, incoming)?;
+    let saved = replace_rules(&tx, &current, incoming, false)?;
     tx.commit()?;
     Ok((saved, true))
 }
@@ -915,6 +1101,11 @@ fn save_rules(
     clean: &[Rule],
     restart_events_for: Option<&str>,
 ) -> Result<()> {
+    anyhow::ensure!(
+        sent_move_loops(conn, clean)?.is_empty(),
+        "rules for sent mail would move it back into an account it came from; \
+         turn one of them off first"
+    );
     // Rules acting right away that start or stop waiting for the body start
     // afresh, as a delayed rule does, rather than take up events from before.
     let holds_changed = arrival_holds(previous) != arrival_holds(clean);
@@ -1002,6 +1193,15 @@ pub struct RuleLogEntry {
 pub struct RuleCopy {
     pub account: String,
     pub folder: String,
+    /// The copy a move to another account leaves, which is read back before
+    /// the original goes to Trash.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub verify: bool,
+    /// Such a copy that the target took, on an earlier try: if it isn't found
+    /// as it was sent, it isn't saved again while the target holds anything
+    /// with its Message-ID, as each try would leave another.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub appended: bool,
 }
 
 /// What a rule's move comes to for one message.
@@ -1035,6 +1235,21 @@ fn rule_move(
                 copy: None,
             }));
         }
+        // Sent mail leaves its account or stays: see [`sent_move_allowed`].
+        _ if rule.sent && (rule.folder_account.is_empty() || rule.folder_account == account) => {
+            return Ok(None);
+        }
+        // Checked again here, as a folder can turn out to be Sent only once
+        // its account's folders are read, after the rules were saved.
+        "folder" if rule.sent && sent_move_loops(conn, &rules(conn)?)?.contains(&rule.id) => {
+            crate::mlog!(
+                crate::log::Level::Warn,
+                "mail.rules",
+                "account={account}: rule {} would move sent mail round in a loop",
+                rule.id
+            );
+            return Ok(None);
+        }
         "folder" if !rule.folder_account.is_empty() && rule.folder_account != account => {
             if !crate::sync::rule_destination_known(conn, &rule.folder_account)? {
                 return Ok(None);
@@ -1045,6 +1260,8 @@ fn rule_move(
                 copy: Some(RuleCopy {
                     account: rule.folder_account.clone(),
                     folder: crate::mail_model::canon_folder(&rule.folder),
+                    verify: true,
+                    ..RuleCopy::default()
                 }),
             }));
         }
@@ -1088,6 +1305,7 @@ fn rule_copy(account: &str, folder: &str, rule: &Rule) -> Option<RuleCopy> {
     (rule.copy_account != account || target != folder).then(|| RuleCopy {
         account: rule.copy_account.clone(),
         folder: target,
+        ..RuleCopy::default()
     })
 }
 
@@ -1610,7 +1828,15 @@ fn add_rule_effects(
             action.copies.extend(copy.clone());
         }
         action.copies.sort();
-        action.copies.dedup();
+        // One copy to each folder, read back if a move leaves it: a plain copy
+        // there first would leave the move's read-back nothing it can tell apart.
+        action.copies.dedup_by(|later, kept| {
+            let same = later.account == kept.account && later.folder == kept.folder;
+            if same {
+                kept.verify |= later.verify;
+            }
+            same
+        });
         action.forwards.extend(
             rule.forward_to
                 .split(',')
@@ -2064,6 +2290,41 @@ pub fn pending_rule_actions(
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Note that the target took the copy `copy` of `uids`, queued by `run`, so
+/// that a retry doesn't save it again: see [`RuleCopy::appended`].
+pub fn note_rule_copy_appended(
+    conn: &Connection,
+    account: &str,
+    folder: &str,
+    uids: &[u32],
+    run: i64,
+    copy: &RuleCopy,
+) -> Result<()> {
+    for uid in uids {
+        let stored: Option<String> = conn
+            .query_row(
+                "SELECT copies FROM rule_actions
+                 WHERE account = ?1 AND folder = ?2 AND uid = ?3 AND run = ?4",
+                params![account, folder, uid, run],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(stored) = stored else { continue };
+        let mut copies: Vec<RuleCopy> = serde_json::from_str(&stored).unwrap_or_default();
+        for item in copies.iter_mut().filter(|item| {
+            item.account == copy.account && item.folder == copy.folder && item.verify
+        }) {
+            item.appended = true;
+        }
+        conn.execute(
+            "UPDATE rule_actions SET copies = ?5
+             WHERE account = ?1 AND folder = ?2 AND uid = ?3 AND run = ?4",
+            params![account, folder, uid, run, serde_json::to_string(&copies)?],
+        )?;
+    }
+    Ok(())
 }
 
 /// Note moves that didn't happen, as another rule had already moved the message.

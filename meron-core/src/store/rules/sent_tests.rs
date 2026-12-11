@@ -27,6 +27,17 @@ fn sent_rule() -> Rule {
     }
 }
 
+/// A rule moving what `accounts` send to account `b`'s Sent.
+fn archive_rule(accounts: Vec<String>) -> Rule {
+    Rule {
+        move_to: "folder".into(),
+        folder: "Sent".into(),
+        folder_account: "b".into(),
+        accounts,
+        ..sent_rule()
+    }
+}
+
 fn received_rule() -> Rule {
     Rule {
         id: "received".into(),
@@ -60,6 +71,20 @@ fn old_rules_are_for_received_mail_and_sent_rules_are_limited() {
             move_to: "trash".into(),
             ..sent_rule()
         },
+        Rule {
+            move_to: "archive".into(),
+            ..sent_rule()
+        },
+        // Within the account, or from every account, which takes in the one
+        // it moves to.
+        Rule {
+            move_to: "folder".into(),
+            folder: "Sent".into(),
+            accounts: vec!["a".into()],
+            ..sent_rule()
+        },
+        archive_rule(vec![]),
+        archive_rule(vec!["a".into(), "b".into()]),
         Rule {
             trigger: RuleTrigger::Age,
             delay_seconds: 60,
@@ -193,4 +218,158 @@ fn a_sent_rule_run_by_hand_looks_in_the_sent_folder() {
             .unwrap()
             .is_empty()
     );
+}
+
+#[test]
+fn a_sent_rule_moves_mail_to_another_account_by_copying_it_then_trashing_it() {
+    let conn = db();
+    let local = Rule {
+        folder_account: crate::store::LOCAL_ACCOUNT_ID.into(),
+        folder: "Archive".into(),
+        accounts: vec![],
+        ..archive_rule(vec![])
+    };
+    let rule = archive_rule(vec!["a".into()]);
+    for rule in [local, rule.clone()] {
+        assert!(clean_rule(rule.clone()).is_ok(), "{rule:?}");
+    }
+    set_rules(&conn, vec![rule]).unwrap();
+    read(&conn, "Sent", &[1], 2);
+    assert_eq!(read(&conn, "Sent", &[2], 3), vec![2]);
+    let actions = pending_rule_actions(&conn, "a", "Sent").unwrap();
+    assert_eq!(actions.len(), 1);
+    assert!(actions[0].trash && actions[0].target.is_empty());
+    assert_eq!(
+        actions[0].copies,
+        vec![RuleCopy {
+            account: "b".into(),
+            folder: "Sent".into(),
+            verify: true,
+            appended: false,
+        }]
+    );
+
+    // A retry after the target took the copy doesn't save it again blind.
+    let copy = actions[0].copies[0].clone();
+    note_rule_copy_appended(&conn, "a", "Sent", &[2], 0, &copy).unwrap();
+    let actions = pending_rule_actions(&conn, "a", "Sent").unwrap();
+    assert!(actions[0].copies[0].appended);
+}
+
+#[test]
+fn a_sent_rule_never_moves_mail_within_its_account() {
+    let conn = db();
+    // As one saved by hand might, around the checks.
+    let rule = Rule {
+        move_to: "folder".into(),
+        folder: "Sent".into(),
+        folder_account: "a".into(),
+        ..sent_rule()
+    };
+    crate::store::setting_set(&conn, RULES_KEY, &stored_rules(&[rule])).unwrap();
+    read(&conn, "Sent", &[1], 2);
+    read(&conn, "Sent", &[2], 3);
+    let actions = pending_rule_actions(&conn, "a", "Sent").unwrap();
+    assert_eq!(actions.len(), 1);
+    assert!(!actions[0].moves() && actions[0].copies.is_empty());
+}
+
+#[test]
+fn sent_rules_may_not_move_mail_round_in_a_loop() {
+    let conn = db();
+    let to = |id: &str, from: &str, account: &str| Rule {
+        id: id.into(),
+        folder_account: account.into(),
+        ..archive_rule(vec![from.into()])
+    };
+    let (a_to_b, b_to_c, c_to_a) = (to("ab", "a", "b"), to("bc", "b", "c"), to("ca", "c", "a"));
+    // A chain is fine.
+    set_rules(&conn, vec![a_to_b.clone(), b_to_c.clone()]).unwrap();
+    let cycle = vec![a_to_b.clone(), b_to_c.clone(), c_to_a.clone()];
+    assert!(set_rules(&conn, cycle.clone()).is_err());
+    // Merged from another device, the last by ID gives way.
+    let merged = set_merged_rules(&conn, cycle).unwrap();
+    let off: Vec<_> = merged.iter().filter(|rule| rule.disabled).collect();
+    assert_eq!(off.len(), 1);
+    assert_eq!(off[0].id, "ca");
+    // A move to Local Folders, or to a folder that isn't Sent, ends a path.
+    for folder in [
+        Rule {
+            folder_account: crate::store::LOCAL_ACCOUNT_ID.into(),
+            ..c_to_a.clone()
+        },
+        Rule {
+            folder: "Archive".into(),
+            ..c_to_a.clone()
+        },
+    ] {
+        set_rules(&conn, vec![a_to_b.clone(), b_to_c.clone(), folder]).unwrap();
+    }
+    // A copy back into Sent closes a loop with a move; copies alone don't.
+    let copy = |id: &str, from: &str, account: &str| Rule {
+        id: id.into(),
+        accounts: vec![from.into()],
+        copy_account: account.into(),
+        copy_folder: "Sent".into(),
+        ..sent_rule()
+    };
+    assert!(set_rules(&conn, vec![a_to_b.clone(), copy("copy", "b", "a")]).is_err());
+    set_rules(&conn, vec![copy("ab", "a", "b"), copy("ba", "b", "a")]).unwrap();
+}
+
+#[test]
+fn a_sent_move_reads_as_a_copy_to_older_releases_and_back_as_a_move() {
+    let rule = clean_rule(archive_rule(vec!["a".into()])).unwrap();
+    let value = rule.compat_value();
+    // What a release from before such moves reads: the rule off, with a copy
+    // to the same folder as the action a rule needs.
+    assert_eq!(value["disabled"], true);
+    assert_eq!(value["move_to"], "");
+    assert_eq!(value["copy_account"], "b");
+    assert_eq!(value["copy_folder"], "Sent");
+    let read: Rule = serde_json::from_value(value).unwrap();
+    assert_eq!(clean_rule(read).unwrap(), rule);
+
+    // A rule that copies elsewhere keeps its copy, and older releases that.
+    let copying = clean_rule(Rule {
+        copy_account: "c".into(),
+        copy_folder: "Projects".into(),
+        ..rule.clone()
+    })
+    .unwrap();
+    let value = copying.compat_value();
+    assert_eq!(value["copy_account"], "c");
+    let read: Rule = serde_json::from_value(value).unwrap();
+    assert_eq!(clean_rule(read).unwrap(), copying);
+
+    // One that is off stays off.
+    let off = Rule {
+        disabled: true,
+        ..rule.clone()
+    };
+    let read: Rule = serde_json::from_value(off.compat_value()).unwrap();
+    assert_eq!(clean_rule(read).unwrap(), off);
+
+    // And so does the store.
+    let conn = db();
+    set_rules(&conn, vec![rule.clone(), copying.clone()]).unwrap();
+    assert_eq!(rules(&conn).unwrap(), vec![rule, copying]);
+}
+
+#[test]
+fn a_copy_and_a_move_to_one_folder_make_one_copy_that_is_read_back() {
+    let conn = db();
+    let copy = Rule {
+        id: "copy".into(),
+        accounts: vec!["a".into()],
+        copy_account: "b".into(),
+        copy_folder: "Sent".into(),
+        ..sent_rule()
+    };
+    set_rules(&conn, vec![copy, archive_rule(vec!["a".into()])]).unwrap();
+    read(&conn, "Sent", &[1], 2);
+    read(&conn, "Sent", &[2], 3);
+    let actions = pending_rule_actions(&conn, "a", "Sent").unwrap();
+    assert_eq!(actions[0].copies.len(), 1);
+    assert!(actions[0].copies[0].verify);
 }

@@ -7,7 +7,7 @@ import { useValue } from '@legendapp/state/react'
 import { ArrowLeft, Forward, GripVertical, Pencil, Play, Plus, Square, Trash2, Upload } from 'lucide-react'
 import { useTranslation } from '../../lib/i18n'
 import { copyText } from '../../lib/native'
-import { accounts$, isSendableAccount } from '../../states/accounts'
+import { accounts$, isLocalAccountId, isSendableAccount } from '../../states/accounts'
 import {
   loadRules,
   loadRuleStatus,
@@ -34,7 +34,7 @@ import { SelectInput, TextInput } from '../field/Field'
 import { useTaskDragSensors } from '../tasks/taskDrag'
 import { accountLabel } from '../threads/ThreadMoveCopyItems'
 import { SegmentedRow, SettingRow, SettingsGroup, Switch } from './AccountSettingsRows'
-import { RuleActions, ruleActions, sentActions, type RuleAction } from './RuleActions'
+import { RuleActions, ruleActions, sentActions, sentMoveKept, type RuleAction } from './RuleActions'
 import { useRuleActionSummary } from './RuleFolderPicker'
 import {
   conditionSet,
@@ -305,8 +305,19 @@ export function RulesPanel() {
     imported ? mailAccounts.some((account) => account.id === id) : known(id),
   )
 
-  // Sent mail stays in Sent and is acted on at once: what such a rule can't
-  // do is dropped from the draft, not just hidden, or the core refuses the save.
+  // Sent mail moved to another mail account comes only from the accounts
+  // chosen, and never from that one: see `sent_move_allowed` in the core.
+  const sentMoveProblem =
+    draft.sent &&
+    draft.move_to === 'folder' &&
+    !isLocalAccountId(draft.folder_account) &&
+    (!scoped || chosenAccounts.length === 0 || chosenAccounts.includes(draft.folder_account))
+      ? t('rules.sentMoveScope')
+      : undefined
+
+  // Sent mail only leaves its account, and is acted on at once: what such a
+  // rule can't do is dropped from the draft, not just hidden, or the core
+  // refuses the save.
   const pickSent = (sent: boolean) =>
     change(
       sent
@@ -315,11 +326,9 @@ export function RulesPanel() {
             timing: 'now',
             amount: '',
             mark_read: false,
-            move_to: '',
-            folder: '',
-            folder_account: '',
+            ...(sentMoveKept(draft) ? {} : { move_to: '' as const, folder: '', folder_account: '' }),
             forward_to: '',
-            actions: sentActions(draft.actions),
+            actions: sentActions(draft.actions, draft),
             // Sent mail is always in Sent, and acted on before its body is here.
             conditions: draft.conditions.filter(
               (condition) => !readsBody(condition.field) && condition.field !== 'folder',
@@ -639,6 +648,7 @@ export function RulesPanel() {
             shown={draft.actions}
             sent={draft.sent}
             trashHint={t(draft.conditions.some(conditionSet) ? 'rules.trashHint' : 'rules.trashAllHint')}
+            moveProblem={sentMoveProblem}
             forwardingDevice={forwardingDevice}
             copyLabel={copyLabel}
             moveLabel={moveLabel}
@@ -664,7 +674,9 @@ export function RulesPanel() {
           </Button>
           <Button
             leftIcon={editing || imported ? undefined : Plus}
-            disabled={saving || !rules || (scoped && chosenAccounts.length === 0) || delay === null}
+            disabled={
+              saving || !rules || (scoped && chosenAccounts.length === 0) || delay === null || !!sentMoveProblem
+            }
             onClick={() => void submit()}
           >
             {editing || imported ? t('buttons.save') : t('rules.add')}

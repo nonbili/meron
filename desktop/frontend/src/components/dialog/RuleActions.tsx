@@ -16,8 +16,8 @@ export type RuleAction = 'tags' | 'mark_read' | 'star' | 'copy' | 'forward' | 'm
 /** Every action, in the order a rule's rows show them. */
 const RULE_ACTIONS: RuleAction[] = ['tags', 'mark_read', 'star', 'copy', 'forward', 'move']
 
-/** What a rule for sent mail can't do: it leaves the copy in Sent, read, and sends nothing. */
-const NOT_FOR_SENT: RuleAction[] = ['mark_read', 'forward', 'move']
+/** What a rule for sent mail can't do: it leaves the copy read, and sends nothing. */
+const NOT_FOR_SENT: RuleAction[] = ['mark_read', 'forward']
 
 export type ActionValues = {
   tags: string
@@ -63,8 +63,13 @@ export function ruleActions(values: ActionValues): RuleAction[] {
   return RULE_ACTIONS.filter((action) => set[action])
 }
 
+/** Whether a rule for sent mail can keep this move: only to another account or Local Folders. */
+export const sentMoveKept = (values: Pick<ActionValues, 'move_to' | 'folder_account'>) =>
+  values.move_to === 'folder' && values.folder_account !== ''
+
 /** The rows a rule for sent mail keeps. */
-export const sentActions = (shown: RuleAction[]) => shown.filter((action) => !NOT_FOR_SENT.includes(action))
+export const sentActions = (shown: RuleAction[], values: ActionValues) =>
+  shown.filter((action) => !NOT_FOR_SENT.includes(action) && (action !== 'move' || sentMoveKept(values)))
 
 /**
  * One row per action the rule takes, as conditions have, so a rule shows what
@@ -76,6 +81,7 @@ export function RuleActions({
   shown,
   sent,
   trashHint,
+  moveProblem,
   forwardingDevice,
   copyLabel,
   moveLabel,
@@ -86,6 +92,8 @@ export function RuleActions({
   sent: boolean
   /** What the warning under a move to Trash says, which depends on the conditions. */
   trashHint: string
+  /** Why the move can't be saved as it is, if it can't. */
+  moveProblem?: string
   /** Device name that executes forward actions while device sync is active. */
   forwardingDevice?: string
   copyLabel: (values: ActionValues) => string
@@ -149,10 +157,15 @@ export function RuleActions({
           <RuleFolderPicker
             label={label}
             value={values.move_to ? moveLabel(values) : t('rules.chooseFolder')}
-            options={[
-              { label: t('folders.roles.archive'), onPick: () => pick('archive') },
-              { label: t('folders.roles.trash'), onPick: () => pick('trash') },
-            ]}
+            // Sent mail only leaves its account, to a folder picked below.
+            options={
+              sent
+                ? []
+                : [
+                    { label: t('folders.roles.archive'), onPick: () => pick('archive') },
+                    { label: t('folders.roles.trash'), onPick: () => pick('trash') },
+                  ]
+            }
             autoOpen={autoFocus}
             onPick={({ accountId, folderId }) => pick('folder', folderId, accountId)}
           />
@@ -197,6 +210,18 @@ export function RuleActions({
             )}
             {action === 'move' && values.move_to === 'folder' && isLocalAccountId(values.folder_account) && (
               <p className="px-3.5 pb-2.5 text-[0.6875rem] text-secondary">{t('rules.localMoveHint')}</p>
+            )}
+            {action === 'move' &&
+              sent &&
+              values.move_to === 'folder' &&
+              !isLocalAccountId(values.folder_account) &&
+              !moveProblem && (
+                <p className="px-3.5 pb-2.5 text-[0.6875rem] text-secondary">{t('rules.sentMoveHint')}</p>
+              )}
+            {action === 'move' && moveProblem && (
+              <p role="alert" className="px-3.5 pb-2.5 text-[0.6875rem] font-medium text-rose-500">
+                {moveProblem}
+              </p>
             )}
           </div>
         )

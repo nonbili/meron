@@ -714,7 +714,7 @@ pub fn apply(
         if key == "rules" {
             // Restored event rules start at import, just as rules created in
             // settings do; they must not act on this device's older events.
-            store::set_rules(&tx, serde_json::from_value(value.clone())?)?;
+            store::set_merged_rules(&tx, serde_json::from_value(value.clone())?)?;
         } else {
             store::setting_set(&tx, key, value)?;
         }

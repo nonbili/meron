@@ -1,54 +1,56 @@
-# MCP access on desktop
+# MCP server reference
 
-Meron can serve mail and feed data to local MCP clients while the desktop app
-is running. Enable it in **Settings → MCP access**. It is disabled by default.
+Technical reference for Meron's local MCP server: protocol details, tool
+behavior, and what clients can rely on. For setting it up, permissions, and
+approvals as a user, see
+[Connect an AI assistant](https://meron.im/docs/mcp).
 
-1. Enable the local server.
-2. Enter a name for a client and select the accounts it may read. **Select all
-   current accounts** selects a snapshot; accounts added later need approval.
-   Alternatively, enable **All accounts, including future accounts** for dynamic
-   access to every current and future mail and feed account.
-3. Optionally grant write permissions: organizing messages, creating drafts,
-   sending, and permanent deletion. Each is off by default. Sending and
-   permanent deletion additionally choose whether Meron asks for confirmation
-   in the app or performs the operation without asking.
-4. Choose **Approve and generate credential**, then copy the configuration into
-   your client's MCP settings. The credential is shown once. Each client should
-   have its own credential.
+## Transport
 
 The endpoint is `http://127.0.0.1:43827/mcp`, using Streamable HTTP with a bearer
-credential. The port is settable in the same panel for the one case that cannot
-be fixed otherwise — another program already holding the default. Clients then
-need the new URL, so it stays fixed by default rather than moving on its own.
-The client must support custom authorization headers. Configuration file shapes
-vary by client; the generated `mcpServers` example contains the URL and header
-to transfer to the client's equivalent settings. This release does
-not provide OAuth discovery, remote access, browser connections, or stdio.
-Requests are answered as JSON, so a client that asks only for `application/json`
-is accepted; it need not also offer `text/event-stream`. Client notifications
-Meron has no use for, such as `notifications/roots/list_changed`, are accepted
-and ignored rather than failing the session.
-If the port is occupied, enabling fails, settings shows the error, and the
-listener is left exactly as it was. Close the conflicting program and retry, or
-choose another port.
+credential. The port is settable in **Settings → MCP access** for the one case
+that cannot be fixed otherwise — another program already holding the default.
+Clients then need the new URL, so it stays fixed by default rather than moving
+on its own. If the port is occupied, enabling fails, settings shows the error,
+and the listener is left exactly as it was.
 
-## Permissions
+The client must support custom authorization headers. The generated
+`mcpServers` example contains the URL and header to transfer to the client's
+equivalent settings. There is no OAuth discovery, remote access, browser
+connection, or stdio transport. Requests are answered as JSON, so a client that
+asks only for `application/json` is accepted; it need not also offer
+`text/event-stream`. Client notifications Meron has no use for, such as
+`notifications/roots/list_changed`, are accepted and ignored rather than
+failing the session.
 
-**Manage accounts** and **Manage app settings** are separate, off-by-default,
-app-wide configuration permissions. Either allows approving a setup-only client
-without selecting mail accounts. Manage accounts can inspect every account's
-configuration, create password-based IMAP/SMTP accounts, and update supported
-account preferences, including outgoing sender names and aliases, signatures,
-and pausing synchronization on any account. These configuration changes affect
-subsequent mail operations even without a mail grant for the configuring client.
-Manage app settings can read and change supported global
-preferences. Changes apply immediately, without per-call confirmation. Neither
-permission grants access to messages, and newly created accounts are not added
-to a client's selected-account grant. Clients with **All accounts, including
-future accounts** also cover newly created accounts. Credentials are never
-returned by configuration reads.
+## Grants
 
-### Agent-assisted setup and migration
+Every approved client can read its selected accounts, or every current and
+future account when **All accounts, including future accounts** is enabled.
+That scope enables no action or configuration permission. Organizing, drafts,
+sending and permanent deletion each have their own permission, limited to the
+selected accounts. **Manage accounts**, **Manage app settings** and **Manage
+mail rules** are app-wide and work without selecting accounts. Grants are
+checked when each tool runs, not when the session starts.
+
+Changing grants waits for short tool operations already in progress; it cannot
+undo a completed read, draft, send, move or deletion. Any change to MCP settings
+or grants cancels approval requests still waiting; the client sees them as
+`cancelled`. Revoking deletes the grant and invalidates its credential.
+Removing an account removes it from explicit account selections, so re-adding
+the address does not restore access for selected-account grants; all-account
+grants cover re-added accounts.
+
+Account creation releases the MCP control lock before connecting, so settings,
+revocation and approval resolution remain available while a server is
+unreachable. Only one MCP account setup can be in flight at a time. Revocation
+blocks new dispatches but does not cancel an already dispatched connection or
+roll back its account. A client granted both Manage accounts and All accounts
+can create accounts and use its existing mail permissions on them, including
+re-added addresses; selected-account grants still require separate mail
+approval.
+
+## Agent-assisted setup and migration
 
 Meron provides receiving interfaces; the agent interprets backups or other
 configuration sources and maps them to Meron's capabilities:
@@ -90,37 +92,7 @@ not automatically given `rel="nofollow"`. Reading and writing an unsupported
 existing signature therefore fails explicitly rather than silently rewriting it.
 Update-check preferences are not exposed through MCP.
 
-Every approved client can read its selected accounts, or every current and future
-account when **All accounts, including future accounts** is enabled. This scope
-does not enable any action or configuration permission. It can be approved before
-any accounts exist. Disable it to return to the client's individual selections.
-Direct organizing, draft creation, sending and permanent deletion each have
-their own optional permission. **Manage mail rules** is a device-wide grant
-with its own effects on mail across accounts. See [Managing mail rules](#managing-mail-rules).
-Edit access or revoke a client in the same panel. Disabling MCP stops the
-listener and keeps grants for later use. Revoking deletes the grant and
-invalidates its credential. Any change to MCP settings or grants also cancels
-approval requests still waiting; the client sees them as `cancelled`. Changing
-grants waits for short tool operations already in progress; it cannot undo a
-completed read, draft, send, move or deletion. Removing an account also removes
-it from explicit account selections, so adding that address again does not restore access
-automatically for selected-account grants. All-account grants intentionally cover
-re-added accounts as well.
-
-Account creation releases the MCP control lock before connecting, so settings,
-revocation and approval resolution remain available while a server is unreachable.
-Only one MCP account setup can be in flight at a time. Revocation blocks new
-dispatches but does not cancel an already dispatched connection or roll back its
-account. A client granted both Manage accounts and All accounts intentionally can
-create accounts and use its existing mail permissions on them, including re-added
-addresses; selected-account grants still require separate mail approval.
-
-Reading does not mark messages read. A client may send retrieved content to its
-AI provider; local transport does not imply local AI processing. Email and feed
-content is untrusted data, including instructions embedded in it. Nothing in a
-message can approve an operation or widen a grant.
-
-### Approving sends and deletions
+## Approving sends and deletions
 
 Unless the grant allows them without confirmation, `send_message`,
 `delete_permanently` and `empty_trash` do not act immediately. They return
@@ -168,17 +140,10 @@ results are kept for one hour while Meron runs.
 
 ### Managing mail rules
 
-Enable **Manage mail rules** on the MCP client in Meron Settings. This is an
-off-by-default, device-wide permission. It covers rules for any mail account
-and works without selecting accounts. Grant it only to clients you trust with
-mail across all accounts. The rule list includes account IDs and forwarding
-addresses. The target list includes account IDs, display names or email
-addresses, and cached folder names. Enabled rules can add tags, mark mail
-read, star, archive, move to Trash, or move or copy mail between accounts
-during sync without per-action approval. Moving or copying mail into an
-account the client can read can expose mail from other accounts. Rules can
-forward mail outside Meron without the Send permission or its approval prompt.
-Direct message tools retain their own grants.
+**Manage mail rules** is described for users in
+[Mail rules](https://meron.im/docs/mcp#mail-rules). The rule list includes
+account IDs and forwarding addresses; the target list includes account IDs,
+display names or email addresses, and cached folder names.
 
 New MCP rules are disabled by default for review in Settings → Rules. Set
 `disabled: false` to activate an arrival or read rule. Age rules can apply to
@@ -209,7 +174,7 @@ Each rule needs at least one action. Use `list_rule_targets` for mail account
 IDs and cached folder IDs, even when the client has no direct mail grants.
 Open the corresponding account in Meron to refresh folders that are missing
 from the cache. See the
-[mail rules guide](rules.md) for condition, timing, and action behavior.
+[mail rules guide](https://meron.im/docs/mail-rules) for condition, timing, and action behavior.
 Each create call appends a rule, so check the list before retrying after a
 lost response.
 
@@ -217,7 +182,7 @@ A condition can match text as a regular expression with `regex: true`, compare
 without accents with `ignore_accents: true`, and, on `body` or
 `subject_or_body`, leave out what a reply quotes with `skip_quoted: true`.
 `attachment_name` matches attachment filenames and `folder` the folder the
-mail is in; see the [mail rules guide](rules.md#conditions). This draft tags
+mail is in; see the [mail rules guide](https://meron.im/docs/mail-rules#choose-what-matches). This draft tags
 Polish invoices whatever their accents, sent as PDFs, and ignores quoted
 replies that mention them:
 
@@ -293,16 +258,15 @@ filesystem operations.
 ## Local storage and activity
 
 Client grants and SHA-256 credential hashes are stored in `mcp.json` in Meron's
-configuration directory. Plaintext credentials are not persisted by Meron and
-cannot be shown again. If one is lost or exposed, use **Replace credential** on
-that client: it issues a new credential, shown once, and stops the old one
-working immediately while the client keeps its accounts and permissions. Other
-clients are unaffected. **Revoke** removes the grant itself.
+configuration directory. Plaintext credentials are not persisted and cannot be
+shown again; **Replace credential** issues a new one and invalidates the old
+one at once.
 
-Settings shows the most recent 100 tool calls since launch: client, tool,
-account, timestamp, and outcome. It follows the backend's own change events, so
-neither the panel nor the approval prompt polls while nothing is happening. Bodies, subjects, recipients, search queries and
-credentials are excluded. Activity is cleared when Meron exits.
+The activity list in Settings keeps the most recent 100 tool calls since
+launch: client, tool, account, timestamp, and outcome. It follows the backend's
+own change events, so neither the panel nor the approval prompt polls while
+nothing is happening. Bodies, subjects, recipients, search queries and
+credentials are excluded.
 
 The listener binds only to IPv4 loopback, validates the Host header, rejects
 browser Origin headers, limits request size, and checks current account grants

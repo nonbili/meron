@@ -306,7 +306,7 @@ pub(super) fn translate_refs(kind: Kind, value: &mut Value, lookup: impl Fn(&str
             }
         }
         Kind::Rule => {
-            for field in ["folder_account", "copy_account"] {
+            for field in ["folder_account", "copy_account", "sent_move_account"] {
                 translate(value, field);
             }
             if let Some(accounts) = value["accounts"].as_array_mut() {
@@ -575,7 +575,7 @@ pub(super) fn ordinary(conn: &Connection, platform: Platform) -> Result<Sources>
         );
     }
     for rule in rules {
-        let mut p = serde_json::to_value(&rule)?;
+        let mut p = rule.compat_value();
         translate_refs(Rule, &mut p, |local| ids.reference(local));
         add(&mut out, "settings", Rule, rule.id, None, p);
     }

@@ -32,7 +32,7 @@ type mcpRule struct {
 	CopyAccount   *string             `json:"copy_account,omitempty" jsonschema:"Destination account ID for a copy. Requires copy_folder."`
 	ForwardTo     *string             `json:"forward_to,omitempty" jsonschema:"Comma-separated addresses to automatically forward matching mail to"`
 	Disabled      *bool               `json:"disabled,omitempty" jsonschema:"Whether the rule is turned off. New MCP rules default to disabled."`
-	Sent          *bool               `json:"sent,omitempty" jsonschema:"Apply to sent mail instead of received mail. Sent rules run immediately, cannot check the body, and can only tag, star or copy."`
+	Sent          *bool               `json:"sent,omitempty" jsonschema:"Apply to sent mail instead of received mail. Sent rules run immediately, cannot check the body, and can only tag, star, copy, or move to a folder on another account or in Local Folders: the copy there is verified before the original goes to Trash. A sent rule that moves to another mail account must list its source accounts, without that account."`
 }
 
 type mcpCreateRuleArgs struct {
