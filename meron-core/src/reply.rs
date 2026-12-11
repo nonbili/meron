@@ -25,28 +25,74 @@ pub struct ReplyTarget<'a> {
     pub reply_to: &'a str,
     pub to: &'a str,
     pub cc: &'a str,
+    /// Whether the message sits in the replying account's Sent mailbox (see
+    /// [`crate::store::in_sent_mailbox`]), which makes it ours whoever it
+    /// claims to be from. Elsewhere its sender decides (see
+    /// [`reply_recipients`]).
+    pub in_sent: bool,
+    /// Whether the message carries delivery headers (see
+    /// [`crate::parse::Message::delivered`]): `Some(false)` for a copy written
+    /// here and never delivered, `None` while its body isn't cached.
+    pub delivered: Option<bool>,
+}
+
+/// The user's own addresses, as a reply sees them.
+pub struct OwnAddrs<'a> {
+    /// The replying account's addresses (primary and send-as aliases): the
+    /// reply never addresses these.
+    pub account: &'a HashSet<String>,
+    /// Every configured account's addresses: a reply copies none of them, and a
+    /// follow-up to our own message addresses none of them either.
+    pub all: &'a HashSet<String>,
+    /// The addresses of every *other* configured account, aliases included. A
+    /// send-as alias can be another account's address too (a Gmail account
+    /// sending as a forwarding account), and the local account takes on every
+    /// account's addresses; mail from such an address is that account's, not
+    /// the replying one's.
+    pub others: &'a HashSet<String>,
 }
 
 /// Build the To and Cc of a reply.
 ///
 /// To is the target's Reply-To, or its From when that header is absent. Cc is
 /// the target's Cc, minus anyone already addressed. Our own addresses stay out
-/// of both: a reply that copies us back is noise.
+/// of both: a reply that copies us back is noise. The sender of incoming mail
+/// stays addressed even when it is another of the user's accounts, though:
+/// replying to mail one account sent another must reach that account.
 ///
-/// When the target is one of ours — replying inside a Sent thread, where every
-/// message is ours — the reply is a follow-up instead, addressed to the people
-/// the original went to rather than back to ourselves.
+/// When the replying account sent the target — replying inside a Sent thread,
+/// where every message is ours — the reply is a follow-up instead, addressed to
+/// the people the original went to rather than back to ourselves.
 ///
 /// `reply_all` keeps the other original recipients, everyone the message was
 /// addressed to alongside us, whom a plain reply drops. They are copied, not
 /// addressed, as Gmail and the rest do: the reply still goes to the sender
 /// alone.
-pub fn reply_recipients(
-    target: &ReplyTarget,
-    ours: &HashSet<String>,
-    reply_all: bool,
-) -> ReplyRecipients {
-    let own_target = ours.contains(&bare_addr(target.from_addr));
+pub fn reply_recipients(target: &ReplyTarget, own: &OwnAddrs, reply_all: bool) -> ReplyRecipients {
+    // Outside Sent, a message is ours when it comes from one of the replying
+    // account's addresses, delivered copies included: answering our own list
+    // post, or a message we copied ourselves on, means following up with its
+    // recipients, not writing to ourselves. An address another configured
+    // account has too marks only a copy that was never delivered (our sent
+    // mail filed in Local Folders, which take on every address): delivered
+    // mail from another of the user's accounts is answered to that account,
+    // even when this account can send as it too.
+    let from = bare_addr(target.from_addr);
+    let own_target = target.in_sent
+        || (own.account.contains(&from)
+            && (!own.others.contains(&from) || target.delivered == Some(false)));
+    let ours = own.all;
+    // Who the reply may not address: for a follow-up, every address of ours;
+    // for incoming mail, only the replying account's own, and not one another
+    // configured account has too, which addresses that account as its From
+    // would.
+    let excluded = |addr: &str| {
+        if own_target {
+            own.all.contains(addr)
+        } else {
+            own.account.contains(addr) && !own.others.contains(addr)
+        }
+    };
     let addressed: Vec<String> = if own_target {
         split_address_list(target.to)
     } else {
@@ -62,7 +108,7 @@ pub fn reply_recipients(
     let mut to_addrs = HashSet::new();
     for entry in &addressed {
         let addr = bare_addr(entry);
-        if addr.is_empty() || ours.contains(&addr) || !to_addrs.insert(addr) {
+        if addr.is_empty() || excluded(&addr) || !to_addrs.insert(addr) {
             continue;
         }
         to_list.push(entry.clone());
@@ -110,10 +156,10 @@ pub fn reply_recipients(
 /// Whether replying to all would reach anyone a plain reply does not. False
 /// makes the two actions identical, and the menus hide reply-all rather than
 /// offering a second way to do the same thing.
-pub fn reply_all_adds_recipients(target: &ReplyTarget, ours: &HashSet<String>) -> bool {
+pub fn reply_all_adds_recipients(target: &ReplyTarget, own: &OwnAddrs) -> bool {
     adds_recipients(
-        &reply_recipients(target, ours, false),
-        &reply_recipients(target, ours, true),
+        &reply_recipients(target, own, false),
+        &reply_recipients(target, own, true),
     )
 }
 
@@ -121,9 +167,9 @@ pub fn reply_all_adds_recipients(target: &ReplyTarget, ours: &HashSet<String>) -
 /// for a plain reply, `all_to`/`all_cc` for reply-all, whether reply-all is
 /// worth offering at all, and whether the message takes replies at all (see
 /// [`accepts_replies`]).
-pub fn reply_json(target: &ReplyTarget, ours: &HashSet<String>) -> Value {
-    let reply = reply_recipients(target, ours, false);
-    let all = reply_recipients(target, ours, true);
+pub fn reply_json(target: &ReplyTarget, own: &OwnAddrs) -> Value {
+    let reply = reply_recipients(target, own, false);
+    let all = reply_recipients(target, own, true);
     json!({
         "to": reply.to,
         "cc": reply.cc,
@@ -282,6 +328,15 @@ mod tests {
             .collect()
     }
 
+    fn own(addrs: &HashSet<String>) -> OwnAddrs<'_> {
+        static NONE: std::sync::LazyLock<HashSet<String>> = std::sync::LazyLock::new(HashSet::new);
+        OwnAddrs {
+            account: addrs,
+            all: addrs,
+            others: &NONE,
+        }
+    }
+
     fn incoming() -> ReplyTarget<'static> {
         ReplyTarget {
             from_name: "Them",
@@ -289,19 +344,21 @@ mod tests {
             reply_to: "",
             to: "me@example.com, Alice <alice@example.com>",
             cc: "bob@example.com",
+            in_sent: false,
+            delivered: None,
         }
     }
 
     #[test]
     fn plain_reply_addresses_the_sender_and_keeps_the_cc() {
-        let reply = reply_recipients(&incoming(), &ours(), false);
+        let reply = reply_recipients(&incoming(), &own(&ours()), false);
         assert_eq!(reply.to, "Them <them@example.com>");
         assert_eq!(reply.cc, "bob@example.com");
     }
 
     #[test]
     fn reply_all_copies_the_other_recipients_without_our_own() {
-        let reply = reply_recipients(&incoming(), &ours(), true);
+        let reply = reply_recipients(&incoming(), &own(&ours()), true);
         assert_eq!(reply.to, "Them <them@example.com>");
         assert_eq!(reply.cc, "Alice <alice@example.com>, bob@example.com");
     }
@@ -313,7 +370,7 @@ mod tests {
             ..incoming()
         };
         assert_eq!(
-            reply_recipients(&target, &ours(), true).to,
+            reply_recipients(&target, &own(&ours()), true).to,
             "List <list@example.com>"
         );
     }
@@ -326,8 +383,10 @@ mod tests {
             reply_to: "",
             to: "them@example.com, sales@example.com, alice@example.com",
             cc: "",
+            in_sent: false,
+            delivered: None,
         };
-        let reply = reply_recipients(&target, &ours(), true);
+        let reply = reply_recipients(&target, &own(&ours()), true);
         assert_eq!(reply.to, "them@example.com");
         assert_eq!(reply.cc, "alice@example.com");
     }
@@ -340,8 +399,10 @@ mod tests {
             reply_to: "",
             to: "them@example.com, alice@example.com",
             cc: "bob@example.com",
+            in_sent: true,
+            delivered: None,
         };
-        let reply = reply_recipients(&target, &ours(), true);
+        let reply = reply_recipients(&target, &own(&ours()), true);
         assert_eq!(reply.to, "them@example.com, alice@example.com");
         assert_eq!(reply.cc, "bob@example.com");
     }
@@ -354,11 +415,243 @@ mod tests {
             reply_to: "",
             to: "sales@example.com",
             cc: "",
+            in_sent: true,
+            delivered: None,
         };
         assert_eq!(
-            reply_recipients(&target, &ours(), false).to,
+            reply_recipients(&target, &own(&ours()), false).to,
             "sales@example.com"
         );
+    }
+
+    fn addrs(list: &[&str]) -> HashSet<String> {
+        list.iter().map(|addr| addr.to_string()).collect()
+    }
+
+    /// Two configured accounts, `me@` replying and `other@` elsewhere: the
+    /// replying account's addresses, everyone's, and the other account's.
+    fn two_accounts() -> (HashSet<String>, HashSet<String>, HashSet<String>) {
+        (
+            addrs(&["me@example.com"]),
+            addrs(&["me@example.com", "other@example.net"]),
+            addrs(&["other@example.net"]),
+        )
+    }
+
+    #[test]
+    fn mail_from_another_of_our_accounts_is_answered_like_any_other() {
+        let (account, all, others) = two_accounts();
+        let own = OwnAddrs {
+            account: &account,
+            all: &all,
+            others: &others,
+        };
+        let target = ReplyTarget {
+            from_name: "Other",
+            from_addr: "other@example.net",
+            reply_to: "",
+            to: "me@example.com, alice@example.com",
+            cc: "",
+            in_sent: false,
+            delivered: None,
+        };
+        let reply = reply_recipients(&target, &own, false);
+        assert_eq!(reply.to, "Other <other@example.net>");
+        assert_eq!(reply.cc, "");
+        let all_reply = reply_recipients(&target, &own, true);
+        assert_eq!(all_reply.to, "Other <other@example.net>");
+        assert_eq!(all_reply.cc, "alice@example.com");
+
+        // An explicit Reply-To naming another of our accounts is kept too, while
+        // the replying account itself is still left out.
+        let reply_to = ReplyTarget {
+            from_name: "",
+            from_addr: "them@example.com",
+            reply_to: "other@example.net, me@example.com, team@example.com",
+            ..target
+        };
+        assert_eq!(
+            reply_recipients(&reply_to, &own, false).to,
+            "other@example.net, team@example.com"
+        );
+    }
+
+    #[test]
+    fn a_follow_up_to_our_own_message_skips_our_other_accounts() {
+        let (account, all, others) = two_accounts();
+        let own = OwnAddrs {
+            account: &account,
+            all: &all,
+            others: &others,
+        };
+        let target = ReplyTarget {
+            from_name: "Me",
+            from_addr: "me@example.com",
+            reply_to: "",
+            to: "other@example.net, alice@example.com",
+            cc: "",
+            in_sent: true,
+            delivered: None,
+        };
+        assert_eq!(
+            reply_recipients(&target, &own, false).to,
+            "alice@example.com"
+        );
+        // Sent only to another of our accounts: still addressed to it.
+        let only_ours = ReplyTarget {
+            to: "Other <other@example.net>",
+            ..target
+        };
+        assert_eq!(
+            reply_recipients(&only_ours, &own, false).to,
+            "Other <other@example.net>"
+        );
+    }
+
+    #[test]
+    fn a_received_note_to_self_is_answered_to_ourselves() {
+        let target = ReplyTarget {
+            from_name: "Me",
+            from_addr: "me@example.com",
+            reply_to: "",
+            to: "me@example.com",
+            cc: "",
+            in_sent: false,
+            delivered: None,
+        };
+        assert_eq!(
+            reply_recipients(&target, &own(&ours()), false).to,
+            "me@example.com"
+        );
+    }
+
+    #[test]
+    fn mail_from_an_alias_that_is_another_account_is_answered_to_it() {
+        // Account G sends as a@, which is also configured as its own account.
+        // A's mail to B, delivered to G, is A's to answer, not a follow-up.
+        let account = addrs(&["g@example.com", "a@example.com"]);
+        let all = addrs(&["g@example.com", "a@example.com", "b@example.net"]);
+        let others = addrs(&["a@example.com", "b@example.net"]);
+        let own = OwnAddrs {
+            account: &account,
+            all: &all,
+            others: &others,
+        };
+        let target = ReplyTarget {
+            from_name: "",
+            from_addr: "a@example.com",
+            reply_to: "",
+            to: "b@example.net",
+            cc: "",
+            in_sent: false,
+            delivered: None,
+        };
+        assert_eq!(reply_recipients(&target, &own, false).to, "a@example.com");
+        // Copying someone else changes nothing: it is still A's message.
+        let copied = ReplyTarget {
+            to: "b@example.net, alice@example.com",
+            ..target
+        };
+        assert_eq!(reply_recipients(&copied, &own, false).to, "a@example.com");
+        // So is a Reply-To naming it alongside someone else.
+        let reply_to = ReplyTarget {
+            from_addr: "them@example.com",
+            reply_to: "a@example.com, team@example.com",
+            to: "g@example.com",
+            ..target
+        };
+        assert_eq!(
+            reply_recipients(&reply_to, &own, false).to,
+            "a@example.com, team@example.com"
+        );
+    }
+
+    #[test]
+    fn local_folders_answer_the_sender_of_mail_filed_there() {
+        // The local account takes on every account's addresses, so each of
+        // them is another account's too.
+        let all = addrs(&["a@example.com", "b@example.net"]);
+        let own = OwnAddrs {
+            account: &all,
+            all: &all,
+            others: &all,
+        };
+        let target = ReplyTarget {
+            from_name: "B",
+            from_addr: "b@example.net",
+            reply_to: "",
+            to: "a@example.com, alice@example.com",
+            cc: "",
+            in_sent: false,
+            delivered: None,
+        };
+        assert_eq!(
+            reply_recipients(&target, &own, false).to,
+            "B <b@example.net>"
+        );
+    }
+
+    #[test]
+    fn our_sent_mail_filed_in_local_folders_is_still_followed_up() {
+        let all = addrs(&["a@example.com", "b@example.net"]);
+        let own = OwnAddrs {
+            account: &all,
+            all: &all,
+            others: &all,
+        };
+        let target = ReplyTarget {
+            from_name: "A",
+            from_addr: "a@example.com",
+            reply_to: "",
+            to: "alice@example.com",
+            cc: "",
+            in_sent: false,
+            delivered: Some(false),
+        };
+        assert_eq!(
+            reply_recipients(&target, &own, false).to,
+            "alice@example.com"
+        );
+    }
+
+    #[test]
+    fn a_self_copied_message_to_our_other_account_follows_up_with_it() {
+        let (account, all, others) = two_accounts();
+        let own = OwnAddrs {
+            account: &account,
+            all: &all,
+            others: &others,
+        };
+        let target = ReplyTarget {
+            from_name: "Me",
+            from_addr: "me@example.com",
+            reply_to: "",
+            to: "other@example.net",
+            cc: "alice@example.com, me@example.com",
+            in_sent: false,
+            delivered: None,
+        };
+        let reply = reply_recipients(&target, &own, false);
+        assert_eq!(reply.to, "other@example.net");
+        assert_eq!(reply.cc, "alice@example.com");
+    }
+
+    #[test]
+    fn a_delivered_copy_of_our_own_message_follows_up_with_its_recipients() {
+        // A list post, or a message we copied ourselves on, comes back with
+        // delivery headers: received, but still ours to follow up.
+        let target = ReplyTarget {
+            from_name: "Me",
+            from_addr: "me@example.com",
+            reply_to: "",
+            to: "List <list@example.org>",
+            cc: "me@example.com",
+            in_sent: false,
+            delivered: None,
+        };
+        let reply = reply_recipients(&target, &own(&ours()), false);
+        assert_eq!(reply.to, "List <list@example.org>");
+        assert_eq!(reply.cc, "");
     }
 
     #[test]
@@ -368,29 +661,29 @@ mod tests {
             cc: "",
             ..incoming()
         };
-        assert!(!reply_all_adds_recipients(&only_us, &ours()));
+        assert!(!reply_all_adds_recipients(&only_us, &own(&ours())));
         // Our own alias alongside us is nobody new.
         let alias = ReplyTarget {
             to: "me@example.com, sales@example.com",
             cc: "",
             ..incoming()
         };
-        assert!(!reply_all_adds_recipients(&alias, &ours()));
+        assert!(!reply_all_adds_recipients(&alias, &own(&ours())));
         // A Cc-only third party is already kept by a plain reply.
         let copied = ReplyTarget {
             to: "me@example.com",
             cc: "bob@example.com",
             ..incoming()
         };
-        assert!(!reply_all_adds_recipients(&copied, &ours()));
+        assert!(!reply_all_adds_recipients(&copied, &own(&ours())));
         // The same person in To and Cc, written differently, is still one person.
         let restated = ReplyTarget {
             to: "me@example.com, Bob <BOB@example.com>",
             cc: "bob@example.com",
             ..incoming()
         };
-        assert!(!reply_all_adds_recipients(&restated, &ours()));
-        assert!(reply_all_adds_recipients(&incoming(), &ours()));
+        assert!(!reply_all_adds_recipients(&restated, &own(&ours())));
+        assert!(reply_all_adds_recipients(&incoming(), &own(&ours())));
     }
 
     #[test]
@@ -411,8 +704,10 @@ mod tests {
             reply_to: "",
             to: "me@example.com",
             cc: "",
+            in_sent: false,
+            delivered: None,
         };
-        let reply = reply_recipients(&target, &ours(), false);
+        let reply = reply_recipients(&target, &own(&ours()), false);
         assert_eq!(reply.to, "\"Doe, Jane\" <jane@example.com>");
         assert_eq!(split_address_list(&reply.to).len(), 1);
         assert_eq!(bare_addr(&reply.to), "jane@example.com");
@@ -422,7 +717,7 @@ mod tests {
             ..target
         };
         assert_eq!(
-            reply_recipients(&quoting, &ours(), false).to,
+            reply_recipients(&quoting, &own(&ours()), false).to,
             "\"Jane \\\"J\\\" Doe\" <jane@example.com>"
         );
         assert_eq!(display_name_entry("Doe,\tJane"), "\"Doe, Jane\"");
@@ -477,13 +772,15 @@ mod tests {
             reply_to: "",
             to: "me@example.com",
             cc: "alice@example.com",
+            in_sent: false,
+            delivered: None,
         };
-        assert_eq!(reply_json(&target, &ours())["accepts_replies"], true);
+        assert_eq!(reply_json(&target, &own(&ours()))["accepts_replies"], true);
     }
 
     #[test]
     fn the_bridge_field_carries_both_reply_forms() {
-        let value = reply_json(&incoming(), &ours());
+        let value = reply_json(&incoming(), &own(&ours()));
         assert_eq!(value["to"], "Them <them@example.com>");
         assert_eq!(value["cc"], "bob@example.com");
         assert_eq!(value["all_to"], "Them <them@example.com>");

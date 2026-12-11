@@ -990,3 +990,52 @@ fn set_account_proxy_replaces_only_the_proxy_entry() {
     assert_eq!(creds.smtp_port, 587);
     assert!(creds.smtp_starttls);
 }
+
+/// Whose mail a reply treats as another account's: every address but the
+/// account's own, aliases included, and every address at all to the local
+/// account, which takes them all on.
+#[test]
+fn other_self_addrs_are_every_other_accounts_addresses() {
+    let conn = test_conn();
+    conn.execute(
+        "INSERT INTO accounts(id, engine, email, sender_name, prefs)
+         VALUES('a', 'mail', 'A@example.com', 'A',
+                '{\"aliases\":[{\"email\":\"b@example.net\"}]}'),
+               ('b', 'mail', 'b@example.net', 'B', '{}')",
+        [],
+    )
+    .unwrap();
+    let set = |list: &[&str]| -> std::collections::HashSet<String> {
+        list.iter().map(|addr| addr.to_string()).collect()
+    };
+    assert_eq!(other_self_addrs(&conn, "a"), set(&["b@example.net"]));
+    // `a` can send as `b`'s primary, which is still `b`'s own.
+    assert_eq!(other_self_addrs(&conn, "b"), set(&["a@example.com"]));
+    assert_eq!(
+        other_self_addrs(&conn, LOCAL_ACCOUNT_ID),
+        set(&["a@example.com", "b@example.net"])
+    );
+}
+
+/// A Sent mailbox by its SPECIAL-USE flag counts whatever its localized name,
+/// and a local folder never does.
+#[test]
+fn in_sent_mailbox_reads_the_special_use_flag() {
+    let conn = test_conn();
+    conn.execute(
+        "INSERT INTO folders(account, name, special_use) VALUES('acc', '[Google Mail]/Gesendet', 'sent')",
+        [],
+    )
+    .unwrap();
+    assert!(in_sent_mailbox(&conn, "acc", "[Google Mail]/Gesendet"));
+    assert!(in_sent_mailbox(&conn, "acc", "Sent"));
+    assert!(!in_sent_mailbox(&conn, "acc", "INBOX"));
+    assert!(!in_sent_mailbox(&conn, LOCAL_ACCOUNT_ID, "Sent"));
+    // A folder named Sent that the server flags as something else is not.
+    conn.execute(
+        "INSERT INTO folders(account, name, special_use) VALUES('acc', 'Sent', 'archive')",
+        [],
+    )
+    .unwrap();
+    assert!(!in_sent_mailbox(&conn, "acc", "Sent"));
+}

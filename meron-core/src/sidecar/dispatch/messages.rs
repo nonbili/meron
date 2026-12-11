@@ -353,9 +353,14 @@ pub(crate) async fn dispatch(
             let uid = req_u32(p, "uid")?;
 
             let mut message = read_cached_or_fetch(engine, &account, &folder, uid).await?;
-            let (mine, ours) = {
+            let (mine, ours, others, in_sent) = {
                 let db = engine.db.lock().unwrap();
-                (store::self_addrs(&db, &account), store::all_self_addrs(&db))
+                (
+                    store::self_addrs(&db, &account),
+                    store::all_self_addrs(&db),
+                    store::other_self_addrs(&db, &account),
+                    store::in_sent_mailbox(&db, &account, &folder),
+                )
             };
             // Shaped like the thread read's, without the calendar text.
             let invite = message
@@ -375,13 +380,14 @@ pub(crate) async fn dispatch(
                         &mine,
                     )
                 });
-            let outgoing = store::account_message_is_outgoing(
-                &account,
-                &mine,
-                &folder,
-                &message.from_addr,
-                message.delivered,
-            );
+            let outgoing = in_sent
+                || store::account_message_is_outgoing(
+                    &account,
+                    &mine,
+                    &folder,
+                    &message.from_addr,
+                    message.delivered,
+                );
             // The same reply rule the thread read ships with every message, so a
             // single-message read seeds a reply identically.
             let reply = meron_core::reply::reply_json(
@@ -391,8 +397,14 @@ pub(crate) async fn dispatch(
                     reply_to: &message.reply_to,
                     to: &message.to,
                     cc: &message.cc,
+                    in_sent,
+                    delivered: Some(message.delivered),
                 },
-                &ours,
+                &meron_core::reply::OwnAddrs {
+                    account: &mine,
+                    all: &ours,
+                    others: &others,
+                },
             );
             // The OpenPGP state as the thread read ships it (trust from the
             // current keys): without it a decrypted message would look plain,

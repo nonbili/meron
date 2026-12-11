@@ -813,20 +813,53 @@ pub fn self_addrs(conn: &Connection, id: &str) -> std::collections::HashSet<Stri
 /// account's: mail addressed to two of the user's own addresses should not come
 /// back to either of them.
 pub fn all_self_addrs(conn: &Connection) -> std::collections::HashSet<String> {
+    self_addrs_except(conn, None)
+}
+
+/// The addresses of every account but `id` (primary + send-as aliases),
+/// lowercased: whose mail is another account's, even when `id` can send as the
+/// same address. Every address is another account's to the local account,
+/// which takes all of them on (and is read from the archive store, where it is
+/// the only account). `id`'s own primary address stays out even when another
+/// account can send as it: mail from it is still `id`'s own.
+pub fn other_self_addrs(conn: &Connection, id: &str) -> std::collections::HashSet<String> {
+    if super::is_local_account(id) {
+        return all_self_addrs(conn);
+    }
+    let mut addrs = self_addrs_except(conn, Some(id));
+    if let Ok(Some(email)) = conn
+        .query_row(
+            "SELECT email FROM accounts WHERE id = ?1",
+            params![id],
+            |r| r.get::<_, Option<String>>(0),
+        )
+        .optional()
+        .map(Option::flatten)
+    {
+        addrs.remove(&email.trim().to_lowercase());
+    }
+    addrs
+}
+
+fn self_addrs_except(conn: &Connection, except: Option<&str>) -> std::collections::HashSet<String> {
     let mut addrs = std::collections::HashSet::new();
-    let Ok(mut stmt) = conn.prepare("SELECT email, prefs FROM accounts") else {
+    let Ok(mut stmt) = conn.prepare("SELECT id, email, prefs FROM accounts") else {
         return addrs;
     };
     let Ok(rows) = stmt.query_map([], |row| {
         Ok((
-            row.get::<_, Option<String>>(0)?,
+            row.get::<_, String>(0)?,
             row.get::<_, Option<String>>(1)?,
+            row.get::<_, Option<String>>(2)?,
         ))
     }) else {
         return addrs;
     };
     for row in rows.flatten() {
-        let (email, prefs) = row;
+        let (id, email, prefs) = row;
+        if except == Some(id.as_str()) {
+            continue;
+        }
         let mut candidates = vec![email.unwrap_or_default()];
         if let Some(prefs) = prefs {
             candidates.extend(
@@ -885,6 +918,23 @@ pub fn account_message_is_outgoing(
         return is_outgoing_by_sender(mine, from_addr, delivered);
     }
     is_outgoing(mine, folder, from_addr, delivered)
+}
+
+/// Whether `folder` is `account`'s Sent mailbox, where every message is one
+/// the account sent: by its SPECIAL-USE flag or, failing one, its name, so a
+/// localized Sent folder counts and a `Sent` the server flags as something
+/// else does not. A local folder's name is the user's own choice, never a
+/// server's Sent mailbox.
+pub fn in_sent_mailbox(conn: &Connection, account: &str, folder: &str) -> bool {
+    let role = super::folder_role(conn, account, folder)
+        .unwrap_or_else(|_| super::classify_folder_role(folder, None).to_string());
+    is_sent_mailbox_role(account, &role)
+}
+
+/// [`in_sent_mailbox`] for a folder whose role (see [`super::folder_role`]) is
+/// already known; the role already falls back to the folder's name.
+pub fn is_sent_mailbox_role(account: &str, role: &str) -> bool {
+    !super::is_local_account(account) && role == "sent"
 }
 
 fn is_outgoing_by_sender(
