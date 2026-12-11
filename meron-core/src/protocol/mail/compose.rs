@@ -75,6 +75,7 @@ pub(crate) fn send_mobile_message(data_dir: &str, params: &Value) -> Result<Valu
     };
     let ring = crate::openpgp::keyring::current();
     let mut undelivered = Vec::new();
+    let mut unconfirmed = Vec::new();
     let raw = if encrypt {
         let keys = crate::openpgp::outgoing::resolve(
             &ring,
@@ -116,6 +117,7 @@ pub(crate) fn send_mobile_message(data_dir: &str, params: &Value) -> Result<Valu
         // Delivery already succeeded: a bookkeeping error must not invite a resend.
         let _ = crate::openpgp::store::record_used(&engine.db.lock().unwrap(), &used);
         undelivered = sent.undelivered;
+        unconfirmed = sent.unconfirmed;
         sent.raw
     } else {
         let extra = crate::openpgp::outgoing::autocrypt_for(&ring, &account_id, &from_addr)
@@ -145,7 +147,12 @@ pub(crate) fn send_mobile_message(data_dir: &str, params: &Value) -> Result<Valu
     };
     let sent_bytes = raw.len();
     let _ = finish_mobile_sent(&engine, &account_id, &raw);
-    Ok(json!({ "ok": true, "sent_bytes": sent_bytes, "undelivered": undelivered }))
+    Ok(json!({
+        "ok": true,
+        "sent_bytes": sent_bytes,
+        "undelivered": undelivered,
+        "unconfirmed": unconfirmed,
+    }))
 }
 
 /// File the Sent copy of a message that just went out, shared by every

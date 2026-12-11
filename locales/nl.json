@@ -501,6 +501,7 @@
   "compose.toast.couldNotOpenDraft": "Kan concept niet openen",
   "compose.toast.couldNotOpenNotificationThread": "Kan meldingsreeks niet openen",
   "compose.toast.notDeliveredTo": "Verzonden, maar niet bezorgd bij {addresses}",
+  "compose.toast.deliveryUnconfirmedTo": "Bezorging bij {addresses} kon niet worden bevestigd. Ze hebben het misschien al, dus opnieuw verzenden kan een duplicaat opleveren",
   "compose.toast.sendFailed": "Verzenden mislukt",
   "composer.actions.attachFiles": "Bestanden bijvoegen",
   "composer.actions.ccBcc": "Cc/Bcc",

@@ -89,7 +89,11 @@ pub(crate) async fn dispatch(
         "send" => {
             let sent = send_message(engine, p).await?;
             finish_sent(engine, out, sent.account, sent.raw);
-            Ok(json!({ "ok": true, "undelivered": sent.undelivered }))
+            Ok(json!({
+                "ok": true,
+                "undelivered": sent.undelivered,
+                "unconfirmed": sent.unconfirmed,
+            }))
         }
 
         "invite.respond" => {

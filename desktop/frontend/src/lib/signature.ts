@@ -131,9 +131,16 @@ export function resolveSignature(account: Account | undefined | null, globalHtml
 /** The key the app-wide signature is offered under, beside an account's own. */
 export const APP_SIGNATURE_KEY = 'app'
 
+/**
+ * The key an account's own signature is offered under. Its id is namespaced:
+ * the settings API takes any id, `app` included, and a bare one could be
+ * mistaken for the app-wide signature's key.
+ */
+export const ownSignatureKey = (id: string) => `own:${id}`
+
 /** A signature the composer offers for an account: one of its own, or the app's. */
 export type SignatureOption = {
-  /** The signature's id, or `APP_SIGNATURE_KEY`. */
+  /** `ownSignatureKey` of the signature's id, or `APP_SIGNATURE_KEY`. */
   key: string
   /** Its name; blank for an unnamed one (shown numbered) and the app's. */
   name: string
@@ -150,7 +157,7 @@ export function signatureOptions(account: Account | undefined | null, globalHtml
   if (!account) return []
   const { signatures } = accountSignatures(account.signature)
   const out: SignatureOption[] = signatures.flatMap((sig, index) =>
-    isBlankSignature(sig.html) ? [] : [{ key: sig.id, name: sig.name, index, html: sig.html }],
+    isBlankSignature(sig.html) ? [] : [{ key: ownSignatureKey(sig.id), name: sig.name, index, html: sig.html }],
   )
   if ((account.signature?.mode ?? 'global') === 'global' && !isBlankSignature(globalHtml)) {
     out.push({ key: APP_SIGNATURE_KEY, name: '', index: -1, html: globalHtml })

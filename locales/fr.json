@@ -501,6 +501,7 @@
   "compose.toast.couldNotOpenDraft": "Impossible d'ouvrir le brouillon",
   "compose.toast.couldNotOpenNotificationThread": "Impossible d'ouvrir le fil de notification",
   "compose.toast.notDeliveredTo": "Envoyé, mais non distribué à {addresses}",
+  "compose.toast.deliveryUnconfirmedTo": "La distribution à {addresses} n'a pas pu être confirmée. Ils l'ont peut-être déjà reçu ; le renvoyer pourrait créer un doublon",
   "compose.toast.sendFailed": "Échec de l'envoi",
   "composer.actions.attachFiles": "Joindre des fichiers",
   "composer.actions.ccBcc": "Cc/Cci",

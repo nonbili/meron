@@ -12,6 +12,9 @@ pub struct SentMessage {
     pub account: String,
     pub raw: Vec<u8>,
     pub undelivered: Vec<String>,
+    /// Addresses whose copy may have arrived unconfirmed (see
+    /// `smtp::EncryptedSend::unconfirmed`): not to be resent as undelivered.
+    pub unconfirmed: Vec<String>,
 }
 
 pub(super) fn opt_attachments(params: &Value) -> anyhow::Result<Vec<smtp::AttachmentInput>> {
@@ -92,6 +95,7 @@ pub async fn send_message(engine: &Arc<Engine>, p: &Value) -> Result<SentMessage
     let (from_addr, sender_name) = resolve_send_from(engine, &account, &creds, &requested_from)?;
     let ring = openpgp::keyring::current();
     let mut undelivered = Vec::new();
+    let mut unconfirmed = Vec::new();
     let raw = if encrypt {
         // The composer confirmed the recipient keys when it queued the
         // message. A later key change needs a fresh review in Drafts.
@@ -136,6 +140,7 @@ pub async fn send_message(engine: &Arc<Engine>, p: &Value) -> Result<SentMessage
             eprintln!("openpgp: couldn't record the keys used: {err:#}");
         }
         undelivered = sent.undelivered;
+        unconfirmed = sent.unconfirmed;
         sent.raw
     } else {
         let extra: Vec<(&str, String)> =
@@ -171,6 +176,7 @@ pub async fn send_message(engine: &Arc<Engine>, p: &Value) -> Result<SentMessage
         account,
         raw,
         undelivered,
+        unconfirmed,
     })
 }
 

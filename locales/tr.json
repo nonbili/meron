@@ -501,6 +501,7 @@
   "compose.toast.couldNotOpenDraft": "Taslak açılamadı",
   "compose.toast.couldNotOpenNotificationThread": "Bildirim başlığı açılamadı",
   "compose.toast.notDeliveredTo": "Gönderildi, ancak şu adreslere teslim edilemedi: {addresses}",
+  "compose.toast.deliveryUnconfirmedTo": "Şu adreslere teslim doğrulanamadı: {addresses}. Zaten almış olabilirler; yeniden göndermek kopya oluşturabilir",
   "compose.toast.sendFailed": "Gönderim başarısız oldu",
   "composer.actions.attachFiles": "Dosya ekle",
   "composer.actions.ccBcc": "Bilgi/Gizli",

@@ -501,6 +501,7 @@
   "compose.toast.couldNotOpenDraft": "Impossibile aprire la bozza",
   "compose.toast.couldNotOpenNotificationThread": "Impossibile aprire il thread di notifica",
   "compose.toast.notDeliveredTo": "Inviato, ma non recapitato a {addresses}",
+  "compose.toast.deliveryUnconfirmedTo": "Impossibile confermare il recapito a {addresses}. Potrebbero averlo già ricevuto, quindi inviarlo di nuovo potrebbe creare un duplicato",
   "compose.toast.sendFailed": "Invio non riuscito",
   "composer.actions.attachFiles": "Allega file",
   "composer.actions.ccBcc": "Cc/Ccn",

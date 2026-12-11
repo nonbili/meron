@@ -501,6 +501,7 @@
   "compose.toast.couldNotOpenDraft": "Не вдалося відкрити чернетку",
   "compose.toast.couldNotOpenNotificationThread": "Не вдалося відкрити розмову зі сповіщення",
   "compose.toast.notDeliveredTo": "Надіслано, але не доставлено отримувачам: {addresses}",
+  "compose.toast.deliveryUnconfirmedTo": "Не вдалося підтвердити доставку отримувачам: {addresses}. Можливо, лист уже дійшов, тож повторне надсилання створить дублікат",
   "compose.toast.sendFailed": "Не вдалося надіслати",
   "composer.actions.attachFiles": "Прикріпити файли",
   "composer.actions.ccBcc": "Копія / Прихована копія",

@@ -352,18 +352,29 @@ describe('signatureOptions', () => {
       '<p>App</p>',
     )
     expect(options).toEqual([
-      { key: 'en', name: 'English', index: 0, html: '<p>Ping</p>' },
-      { key: 'es', name: '', index: 2, html: '<p>Ping (ES)</p>' },
+      { key: 'own:en', name: 'English', index: 0, html: '<p>Ping</p>' },
+      { key: 'own:es', name: '', index: 2, html: '<p>Ping (ES)</p>' },
       { key: APP_SIGNATURE_KEY, name: '', index: -1, html: '<p>App</p>' },
     ])
     const custom = account({ signature: { mode: 'custom', html: '<p>Ping</p>', signatures: [en], defaultId: 'en' } })
-    expect(signatureOptions(custom, '<p>App</p>').map((option) => option.key)).toEqual(['en'])
+    expect(signatureOptions(custom, '<p>App</p>').map((option) => option.key)).toEqual(['own:en'])
     expect(signatureOptions(account(), '')).toEqual([])
+  })
+
+  // The settings API takes any id: one named "app" is still the account's own.
+  it('keeps a signature with the id "app" apart from the app-wide one', () => {
+    const own = { id: 'app', name: 'Mine', html: '<p>Mine</p>' }
+    const options = signatureOptions(
+      account({ signature: { mode: 'global', html: '', signatures: [own] } }),
+      '<p>App</p>',
+    )
+    expect(new Set(options.map((option) => option.key)).size).toBe(2)
+    expect(options.find((option) => option.key === APP_SIGNATURE_KEY)?.html).toBe('<p>App</p>')
   })
 
   it('finds the option a draft carries by what it inserted', () => {
     const options = signatureOptions(account({ signature: { mode: 'none', html: '', signatures: [en, es] } }), '')
-    expect(selectedSignatureOption(options, { ...signatureForms(es.html), placement: 'belowText' })?.key).toBe('es')
+    expect(selectedSignatureOption(options, { ...signatureForms(es.html), placement: 'belowText' })?.key).toBe('own:es')
     expect(selectedSignatureOption(options, { html: '', text: '', placement: 'belowText' })).toBeNull()
   })
 })

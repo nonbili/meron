@@ -475,24 +475,52 @@ impl Window {
     }
 
     /// Says who a sent message didn't reach: encrypted mail goes out once
-    /// per Bcc, and some copies can be refused after the rest went out.
+    /// per Bcc, and some copies can be refused, or lost before the server
+    /// confirmed them, after the rest went out.
     pub fn warn_undelivered(&self, result: &Value) {
-        let missed: Vec<&str> = result["undelivered"]
-            .as_array()
-            .map(|list| list.iter().filter_map(Value::as_str).collect())
-            .unwrap_or_default();
-        if !missed.is_empty() {
-            self.toasts.add_toast(adw::Toast::new(&format!(
-                "Not delivered to {}",
-                missed.join(", ")
-            )));
+        if let Some(text) = undelivered_warning(result) {
+            self.toasts.add_toast(adw::Toast::new(&text));
         }
     }
+}
+
+/// Who a send missed, apart from who may have it already: sending those
+/// again could deliver a duplicate.
+fn undelivered_warning(result: &Value) -> Option<String> {
+    let list = |key: &str| -> Vec<&str> {
+        result[key]
+            .as_array()
+            .map(|list| list.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default()
+    };
+    let (missed, unconfirmed) = (list("undelivered"), list("unconfirmed"));
+    let mut parts = Vec::new();
+    if !missed.is_empty() {
+        parts.push(format!("Not delivered to {}", missed.join(", ")));
+    }
+    if !unconfirmed.is_empty() {
+        parts.push(format!(
+            "Delivery to {} couldn't be confirmed. They may already have it, so sending again could give them a duplicate",
+            unconfirmed.join(", ")
+        ));
+    }
+    (!parts.is_empty()).then(|| parts.join(". "))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tells_refused_copies_from_unconfirmed_ones() {
+        assert_eq!(undelivered_warning(&json!({ "ok": true })), None);
+        let text = undelivered_warning(&json!({
+            "undelivered": ["a@example.com"],
+            "unconfirmed": ["b@example.com"],
+        }))
+        .unwrap();
+        assert!(text.starts_with("Not delivered to a@example.com. Delivery to b@example.com"));
+    }
 
     fn received(id: &str, from: &str, accepts: bool) -> Value {
         json!({

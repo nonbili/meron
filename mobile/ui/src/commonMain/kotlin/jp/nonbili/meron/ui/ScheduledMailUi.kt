@@ -68,7 +68,7 @@ private val scheduleLabels =
         "sending" to "Sending…",
         "failed" to "Send failed",
         "uncertain" to "Delivery unconfirmed",
-        "partial" to "Some recipients did not receive this message",
+        "partial" to "Sent, with problems for some recipients",
         "cancelling" to "Restoring draft…",
         "cancelled" to "Send cancelled. Draft still needs to be restored.",
         "orphaned" to "Sending account removed",

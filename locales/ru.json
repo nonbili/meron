@@ -501,6 +501,7 @@
   "compose.toast.couldNotOpenDraft": "Не удалось открыть черновик",
   "compose.toast.couldNotOpenNotificationThread": "Не удалось открыть переписку из уведомления",
   "compose.toast.notDeliveredTo": "Отправлено, но не доставлено получателям: {addresses}",
+  "compose.toast.deliveryUnconfirmedTo": "Не удалось подтвердить доставку получателям: {addresses}. Возможно, письмо уже дошло, и повторная отправка создаст дубликат",
   "compose.toast.sendFailed": "Не удалось отправить",
   "composer.actions.attachFiles": "Прикрепить файлы",
   "composer.actions.ccBcc": "Копия / Скрытая копия",

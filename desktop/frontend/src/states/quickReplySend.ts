@@ -20,7 +20,7 @@ import {
 } from './pendingSends'
 import { attachmentSrc, releaseComposerFiles } from '../lib/composerMedia'
 import { offerCertificateTrust } from './certificateTrust'
-import { undeliveredOf, warnUndelivered } from './undelivered'
+import { deliveryOf, warnUndelivered } from './undelivered'
 import {
   bodyHasReplyQuote,
   draftIdOfFailedSave,
@@ -544,7 +544,7 @@ async function dispatchSend(tempId: string) {
     discardPendingSend(tempId)
     setSendStatus(tempId, 'sent')
     if (thrownAway) releaseComposerFiles({ sent: tempId })
-    warnUndelivered(undeliveredOf(result))
+    warnUndelivered(deliveryOf(result))
     void finishQuickReplySendLifecycle(tempId)
   } catch (error) {
     settleFailedQuickReplySendGuard(tempId)

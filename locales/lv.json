@@ -501,6 +501,7 @@
   "compose.toast.couldNotOpenDraft": "Nevarēja atvērt melnrakstu",
   "compose.toast.couldNotOpenNotificationThread": "Nevarēja atvērt paziņojumu pavedienu",
   "compose.toast.notDeliveredTo": "Nosūtīts, bet nav piegādāts: {addresses}",
+  "compose.toast.deliveryUnconfirmedTo": "Neizdevās apstiprināt piegādi: {addresses}. Iespējams, viņi to jau ir saņēmuši, tāpēc atkārtota sūtīšana var radīt dublikātu",
   "compose.toast.sendFailed": "Sūtīšana neizdevās",
   "composer.actions.attachFiles": "Pievienot failus",
   "composer.actions.ccBcc": "Kopija/Slēptā kopija",

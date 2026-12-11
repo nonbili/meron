@@ -493,6 +493,7 @@
   "compose.toast.couldNotOpenDraft": "Nem sikerült megnyitni a piszkozatot",
   "compose.toast.couldNotOpenNotificationThread": "Nem sikerült megnyitni az értesítési szálat",
   "compose.toast.notDeliveredTo": "Elküldve, de nem lett kézbesítve ide: {addresses}",
+  "compose.toast.deliveryUnconfirmedTo": "Nem sikerült megerősíteni a kézbesítést ide: {addresses}. Lehet, hogy már megkapták, így az újraküldés duplikátumot okozhat",
   "compose.toast.sendFailed": "A küldés sikertelen",
   "composer.actions.attachFiles": "Fájlok mellékelése",
   "composer.actions.ccBcc": "Másolat / Titkos másolat",

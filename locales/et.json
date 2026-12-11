@@ -501,6 +501,7 @@
   "compose.toast.couldNotOpenDraft": "Mustandit ei saanud avada",
   "compose.toast.couldNotOpenNotificationThread": "Teavituste lõime ei saanud avada",
   "compose.toast.notDeliveredTo": "Saadetud, kuid ei toimetatud aadressidele: {addresses}",
+  "compose.toast.deliveryUnconfirmedTo": "Kohaletoimetamist aadressidele {addresses} ei õnnestunud kinnitada. Neil võib see juba olla, nii et uuesti saatmine võib tekitada duplikaadi",
   "compose.toast.sendFailed": "Saatmine ebaõnnestus",
   "composer.actions.attachFiles": "Lisa manuseid",
   "composer.actions.ccBcc": "Koopia/Pimekoopia",

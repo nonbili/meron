@@ -501,6 +501,7 @@
   "compose.toast.couldNotOpenDraft": "تعذر فتح المسودة",
   "compose.toast.couldNotOpenNotificationThread": "تعذر فتح سلسلة رسائل الإعلام",
   "compose.toast.notDeliveredTo": "تم الإرسال، ولكن تعذّر التسليم إلى {addresses}",
+  "compose.toast.deliveryUnconfirmedTo": "تعذّر تأكيد التسليم إلى {addresses}. ربما وصلتهم الرسالة بالفعل، لذا قد تؤدي إعادة الإرسال إلى وصول نسخة مكررة",
   "compose.toast.sendFailed": "فشل الإرسال",
   "composer.actions.attachFiles": "إرفاق ملفات",
   "composer.actions.ccBcc": "نسخة/نسخة مخفية",

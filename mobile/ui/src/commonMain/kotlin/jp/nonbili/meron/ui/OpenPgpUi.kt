@@ -336,12 +336,21 @@ internal suspend fun MeronMobileState.repliesToEncryptedMail(
 internal fun MeronMobileState.warnUndelivered(response: String) {
     val envelope = Json.parseToJsonElement(response).jsonObject
     val result = (envelope["result"] as? JsonObject) ?: envelope
-    val addresses =
-        (result["undelivered"] as? JsonArray)
+
+    fun addresses(key: String) =
+        (result[key] as? JsonArray)
             .orEmpty()
             .mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
-    if (addresses.isNotEmpty()) {
-        errorBanner = trs("compose.toast.notDeliveredTo", mapOf("addresses" to addresses.joinToString()))
+    // Refused copies apart from ones lost unconfirmed: those may have
+    // arrived, and sending them again could deliver a duplicate.
+    val parts =
+        listOf(
+            "compose.toast.notDeliveredTo" to addresses("undelivered"),
+            "compose.toast.deliveryUnconfirmedTo" to addresses("unconfirmed"),
+        ).filter { it.second.isNotEmpty() }
+            .map { (key, list) -> trs(key, mapOf("addresses" to list.joinToString())) }
+    if (parts.isNotEmpty()) {
+        errorBanner = parts.joinToString(". ")
         status = errorBanner.orEmpty()
     }
 }

@@ -501,6 +501,7 @@
   "compose.toast.couldNotOpenDraft": "Nie udało się otworzyć wersji roboczej",
   "compose.toast.couldNotOpenNotificationThread": "Nie udało się otworzyć wątku powiadomień",
   "compose.toast.notDeliveredTo": "Wysłano, ale nie doręczono do {addresses}",
+  "compose.toast.deliveryUnconfirmedTo": "Nie udało się potwierdzić doręczenia do {addresses}. Mogli już otrzymać wiadomość, więc ponowne wysłanie może utworzyć duplikat",
   "compose.toast.sendFailed": "Wysyłanie nie powiodło się",
   "composer.actions.attachFiles": "Załącz pliki",
   "composer.actions.ccBcc": "DW/UDW",

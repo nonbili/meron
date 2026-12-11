@@ -493,6 +493,7 @@
   "compose.toast.couldNotOpenDraft": "Couldn't open draft",
   "compose.toast.couldNotOpenNotificationThread": "Couldn't open notification thread",
   "compose.toast.notDeliveredTo": "Sent, but not delivered to {addresses}",
+  "compose.toast.deliveryUnconfirmedTo": "Delivery to {addresses} couldn't be confirmed. They may already have it, so sending again could give them a duplicate",
   "compose.toast.sendFailed": "Send failed",
   "composer.actions.attachFiles": "Attach files",
   "composer.actions.ccBcc": "Cc/Bcc",

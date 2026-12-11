@@ -2,18 +2,29 @@ import { t } from '../lib/i18n'
 import { showToast } from './ui'
 
 /**
- * Addresses a send didn't reach. Encrypted mail goes out as one copy per Bcc,
- * so the server can refuse one after the others went out; the core reports
- * that instead of failing a send a retry would duplicate.
+ * Who a send missed. Encrypted mail goes out as one copy per Bcc, so after
+ * the others went out the server can refuse one (`undelivered`), or lose the
+ * connection before confirming one it may have taken (`unconfirmed`: sending
+ * that again could deliver it twice). The core reports these instead of
+ * failing a send a retry would duplicate.
  */
-export function undeliveredOf(result: unknown): string[] {
-  const list = (result as { undelivered?: unknown } | null | undefined)?.undelivered
-  return Array.isArray(list) ? list.filter((addr): addr is string => typeof addr === 'string') : []
+export type Delivery = { undelivered: string[]; unconfirmed: string[] }
+
+const addresses = (list: unknown): string[] =>
+  Array.isArray(list) ? list.filter((addr): addr is string => typeof addr === 'string') : []
+
+export function deliveryOf(result: unknown): Delivery {
+  const r = result as { undelivered?: unknown; unconfirmed?: unknown } | null | undefined
+  return { undelivered: addresses(r?.undelivered), unconfirmed: addresses(r?.unconfirmed) }
 }
 
-/** Says who didn't get the mail. False when everyone did. */
-export function warnUndelivered(addresses: string[]): boolean {
-  if (addresses.length === 0) return false
-  showToast(t('compose.toast.notDeliveredTo', { addresses: addresses.join(', ') }), 'error')
+/** Says who didn't get the mail, and who may have it. False when everyone did. */
+export function warnUndelivered({ undelivered, unconfirmed }: Delivery): boolean {
+  const parts = [
+    undelivered.length ? t('compose.toast.notDeliveredTo', { addresses: undelivered.join(', ') }) : '',
+    unconfirmed.length ? t('compose.toast.deliveryUnconfirmedTo', { addresses: unconfirmed.join(', ') }) : '',
+  ].filter(Boolean)
+  if (parts.length === 0) return false
+  showToast(parts.join('. '), 'error')
   return true
 }

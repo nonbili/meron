@@ -501,6 +501,7 @@
   "compose.toast.couldNotOpenDraft": "無法開啟草稿",
   "compose.toast.couldNotOpenNotificationThread": "無法開啟通知線程",
   "compose.toast.notDeliveredTo": "已傳送，但無法投遞至 {addresses}",
+  "compose.toast.deliveryUnconfirmedTo": "無法確認是否已投遞至 {addresses}。對方可能已經收到，再次傳送可能造成重複",
   "compose.toast.sendFailed": "發送失敗",
   "composer.actions.attachFiles": "附加檔案",
   "composer.actions.ccBcc": "副本/密件副本",

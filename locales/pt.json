@@ -501,6 +501,7 @@
   "compose.toast.couldNotOpenDraft": "Não foi possível abrir o rascunho",
   "compose.toast.couldNotOpenNotificationThread": "Não foi possível abrir o tópico de notificação",
   "compose.toast.notDeliveredTo": "Enviado, mas não entregue a {addresses}",
+  "compose.toast.deliveryUnconfirmedTo": "Não foi possível confirmar a entrega a {addresses}. Podem já tê-la recebido, por isso reenviar pode criar um duplicado",
   "compose.toast.sendFailed": "Falha no envio",
   "composer.actions.attachFiles": "Anexar ficheiros",
   "composer.actions.ccBcc": "Cc/Bcc",

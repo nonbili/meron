@@ -10,14 +10,14 @@ import { outgoingAttachment } from './pendingSends'
 import { attachmentSrc } from '../lib/composerMedia'
 import { ownSentCrypto } from '../lib/crypto'
 import { htmlToText, resolveInlineCids } from '../lib/html'
-import { undeliveredOf } from './undelivered'
+import { deliveryOf } from './undelivered'
 import { thread$ } from './thread'
 import { allocateMessageIdentity } from './composeState'
 
 // Send a composed message via the same mail.send path used by replies. When
 // `rich`, the HTML is sent with a derived plaintext fallback. Throws on failure
 // so the caller can surface the error inline. Returns the addresses it didn't
-// reach (see `undeliveredOf`).
+// reach, or may have reached unconfirmed (see `deliveryOf`).
 export async function sendComposed(args: {
   accountId: string
   from?: string
@@ -70,7 +70,7 @@ export async function sendComposed(args: {
     references: args.references ?? '',
     attachments: args.attachments.map(outgoingAttachment),
   })
-  return undeliveredOf(result)
+  return deliveryOf(result)
 }
 
 // Surface a just-sent compose-tab message in the open conversation so the user

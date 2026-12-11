@@ -501,6 +501,7 @@
   "compose.toast.couldNotOpenDraft": "No se pudo abrir el borrador",
   "compose.toast.couldNotOpenNotificationThread": "No se pudo abrir el hilo de notificaciones",
   "compose.toast.notDeliveredTo": "Enviado, pero no entregado a {addresses}",
+  "compose.toast.deliveryUnconfirmedTo": "No se pudo confirmar la entrega a {addresses}. Puede que ya lo tengan, así que volver a enviarlo podría duplicarlo",
   "compose.toast.sendFailed": "Envío fallido",
   "composer.actions.attachFiles": "Adjuntar archivos",
   "composer.actions.ccBcc": "Cc/Cco",

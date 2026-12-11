@@ -501,6 +501,7 @@
   "compose.toast.couldNotOpenDraft": "Det gick inte att öppna utkastet",
   "compose.toast.couldNotOpenNotificationThread": "Det gick inte att öppna meddelandetråden",
   "compose.toast.notDeliveredTo": "Skickat, men inte levererat till {addresses}",
+  "compose.toast.deliveryUnconfirmedTo": "Leveransen till {addresses} kunde inte bekräftas. De kan redan ha fått det, så att skicka igen kan ge en dubblett",
   "compose.toast.sendFailed": "Skicka misslyckades",
   "composer.actions.attachFiles": "Bifoga filer",
   "composer.actions.ccBcc": "Kopia/Dold kopia",

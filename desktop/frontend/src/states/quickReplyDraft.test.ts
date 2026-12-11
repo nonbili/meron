@@ -840,17 +840,22 @@ describe('quick reply draft sharing', () => {
     ;(window as any).go.main.App.Invoke = async (command: string, payload: unknown) => {
       calls.push({ command, payload })
       if (command === 'mail.allocateIdentity') return { message_id: 'sent@example.com' }
-      if (command === 'mail.send') return { ok: true, undelivered: ['blind@example.com'] }
+      if (command === 'mail.send')
+        return { ok: true, undelivered: ['blind@example.com'], unconfirmed: ['maybe@example.com'] }
       if (command === 'mail.folderList') return { folders: [] }
       if (command === 'mail.threadList') return { threads: [] }
       return {}
     }
     const base = { accountId: 'acc-1', to: 'x@example.com', subject: 's', rich: false, content: 'hi', attachments: [] }
-    expect(await sendComposed(base)).toEqual(['blind@example.com'])
+    expect(await sendComposed(base)).toEqual({
+      undelivered: ['blind@example.com'],
+      unconfirmed: ['maybe@example.com'],
+    })
 
     await sendReply()
     expect(ui$.toastTone.get()).toBe('error')
     expect(ui$.toast.get()).toContain('blind@example.com')
+    expect(ui$.toast.get()).toContain('maybe@example.com could')
   })
 
   it('discards a matching loaded draft when its quick-reply ownership was lost', async () => {

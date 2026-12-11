@@ -501,6 +501,7 @@
   "compose.toast.couldNotOpenDraft": "下書きを開けませんでした",
   "compose.toast.couldNotOpenNotificationThread": "通知スレッドを開けませんでした",
   "compose.toast.notDeliveredTo": "送信されましたが、{addresses} には配信されませんでした",
+  "compose.toast.deliveryUnconfirmedTo": "{addresses} への配信を確認できませんでした。すでに届いている可能性があるため、再送すると重複するおそれがあります",
   "compose.toast.sendFailed": "送信に失敗しました",
   "composer.actions.attachFiles": "ファイルを添付",
   "composer.actions.ccBcc": "Cc/Bcc",

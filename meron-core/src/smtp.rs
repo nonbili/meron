@@ -635,6 +635,7 @@ pub async fn send_encrypted(
     };
     let mut session: Option<Submission> = None;
     let mut undelivered = Vec::new();
+    let mut unconfirmed = Vec::new();
     let mut delivered_any = false;
     for (at, (to, cc, bcc, raw)) in copies.iter().enumerate() {
         if session.is_none() {
@@ -672,7 +673,13 @@ pub async fn send_encrypted(
                     "mail.send",
                     "encrypted copy not delivered: {err:#}"
                 );
-                undelivered.extend(addrs(to, cc, bcc));
+                // The server may have taken it before the reply was lost:
+                // sending it again could deliver it twice.
+                if err.is::<UnconfirmedDelivery>() {
+                    unconfirmed.extend(addrs(to, cc, bcc));
+                } else {
+                    undelivered.extend(addrs(to, cc, bcc));
+                }
             }
         }
     }
@@ -682,6 +689,7 @@ pub async fn send_encrypted(
     Ok(EncryptedSend {
         raw: sent_copy,
         undelivered,
+        unconfirmed,
     })
 }
 
@@ -691,6 +699,9 @@ pub struct EncryptedSend {
     pub raw: Vec<u8>,
     /// Bare addresses whose copy the server refused or never took.
     pub undelivered: Vec<String>,
+    /// Bare addresses whose copy may have arrived: the connection was lost
+    /// after it was handed over, before the server confirmed it.
+    pub unconfirmed: Vec<String>,
 }
 
 /// Hand one built message to the account's SMTP server: connect, upgrade,
@@ -1691,6 +1702,16 @@ pub(crate) mod encrypted_send_tests {
         refuse: &'static str,
         data_reply: Option<&'static [u8]>,
     ) -> (u16, Arc<Mutex<Seen>>) {
+        fake_smtp_dropping(refuse, data_reply, "").await
+    }
+
+    /// Like `fake_smtp_with_data_reply`, but takes a message for `drop_for`
+    /// and then hangs up without confirming it.
+    async fn fake_smtp_dropping(
+        refuse: &'static str,
+        data_reply: Option<&'static [u8]>,
+        drop_for: &'static str,
+    ) -> (u16, Arc<Mutex<Seen>>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let seen = Arc::new(Mutex::new(Seen::default()));
@@ -1711,49 +1732,57 @@ pub(crate) mod encrypted_send_tests {
                     let mut in_mail = false;
                     while let Ok(Some(line)) = lines.next_line().await {
                         let upper = line.to_ascii_uppercase();
-                        let reply: &[u8] = if upper.starts_with("EHLO") {
-                            b"250-fake\r\n250 8BITMIME\r\n"
-                        } else if upper.starts_with("MAIL") && in_mail {
-                            b"503 nested MAIL command\r\n"
-                        } else if upper.starts_with("MAIL") {
-                            in_mail = true;
-                            rcpts.clear();
-                            b"250 ok\r\n"
-                        } else if upper.starts_with("RCPT") {
-                            let addr = line
-                                .split(['<', '>'])
-                                .nth(1)
-                                .unwrap_or_default()
-                                .to_string();
-                            if addr == refuse {
-                                b"550 no such user\r\n"
-                            } else {
-                                rcpts.push(addr);
+                        let reply: &[u8] =
+                            if upper.starts_with("EHLO") {
+                                b"250-fake\r\n250 8BITMIME\r\n"
+                            } else if upper.starts_with("MAIL") && in_mail {
+                                b"503 nested MAIL command\r\n"
+                            } else if upper.starts_with("MAIL") {
+                                in_mail = true;
+                                rcpts.clear();
                                 b"250 ok\r\n"
-                            }
-                        } else if upper == "DATA" {
-                            write.write_all(b"354 go\r\n").await.unwrap();
-                            while let Ok(Some(body)) = lines.next_line().await {
-                                if body == "." {
-                                    break;
+                            } else if upper.starts_with("RCPT") {
+                                let addr = line
+                                    .split(['<', '>'])
+                                    .nth(1)
+                                    .unwrap_or_default()
+                                    .to_string();
+                                if addr == refuse {
+                                    b"550 no such user\r\n"
+                                } else {
+                                    rcpts.push(addr);
+                                    b"250 ok\r\n"
                                 }
-                            }
-                            in_mail = false;
-                            log.lock()
-                                .unwrap()
-                                .delivered
-                                .push(std::mem::take(&mut rcpts));
-                            let Some(reply) = data_reply else { return };
-                            reply
-                        } else if upper == "RSET" {
-                            in_mail = false;
-                            b"250 ok\r\n"
-                        } else if upper == "QUIT" {
-                            let _ = write.write_all(b"221 bye\r\n").await;
-                            return;
-                        } else {
-                            b"250 ok\r\n"
-                        };
+                            } else if upper == "DATA" {
+                                write.write_all(b"354 go\r\n").await.unwrap();
+                                while let Ok(Some(body)) = lines.next_line().await {
+                                    if body == "." {
+                                        break;
+                                    }
+                                }
+                                in_mail = false;
+                                log.lock()
+                                    .unwrap()
+                                    .delivered
+                                    .push(std::mem::take(&mut rcpts));
+                                let dropped =
+                                    log.lock().unwrap().delivered.last().is_some_and(|rcpts| {
+                                        rcpts.iter().any(|addr| addr == drop_for)
+                                    });
+                                if dropped {
+                                    return;
+                                }
+                                let Some(reply) = data_reply else { return };
+                                reply
+                            } else if upper == "RSET" {
+                                in_mail = false;
+                                b"250 ok\r\n"
+                            } else if upper == "QUIT" {
+                                let _ = write.write_all(b"221 bye\r\n").await;
+                                return;
+                            } else {
+                                b"250 ok\r\n"
+                            };
                         if write.write_all(reply).await.is_err() {
                             return;
                         }
@@ -1858,6 +1887,24 @@ pub(crate) mod encrypted_send_tests {
                 vec!["b@example.org".to_string()],
                 vec!["c@example.org".to_string()],
             ]
+        );
+    }
+
+    // A Bcc copy the server took without confirming may have arrived: it is
+    // reported apart from refused copies, so nobody resends it as undelivered.
+    #[tokio::test]
+    async fn a_bcc_lost_after_data_is_unconfirmed_not_undelivered() {
+        let (port, seen) = fake_smtp_dropping("", Some(b"250 queued\r\n"), "b@example.org").await;
+        let sent = send(port, "to@example.org", &["b@example.org", "c@example.org"])
+            .await
+            .unwrap();
+        assert!(sent.undelivered.is_empty());
+        assert_eq!(sent.unconfirmed, vec!["b@example.org".to_string()]);
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.connections, 2);
+        assert_eq!(
+            seen.delivered.last().unwrap(),
+            &vec!["c@example.org".to_string()]
         );
     }
 

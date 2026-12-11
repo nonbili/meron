@@ -501,6 +501,7 @@
   "compose.toast.couldNotOpenDraft": "Tidak dapat membuka draf",
   "compose.toast.couldNotOpenNotificationThread": "Tidak dapat membuka utas notifikasi",
   "compose.toast.notDeliveredTo": "Terkirim, tetapi tidak terkirim ke {addresses}",
+  "compose.toast.deliveryUnconfirmedTo": "Pengiriman ke {addresses} tidak dapat dikonfirmasi. Mereka mungkin sudah menerimanya, jadi mengirim ulang dapat membuat duplikat",
   "compose.toast.sendFailed": "Gagal mengirim",
   "composer.actions.attachFiles": "Lampirkan file",
   "composer.actions.ccBcc": "Cc/Bcc",

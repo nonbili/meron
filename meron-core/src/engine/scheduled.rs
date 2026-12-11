@@ -252,10 +252,11 @@ pub async fn send_due<F: Future<Output = ()>>(
                 // Kept, at the time it actually went out, until the host files
                 // it in Sent (see `filed`): a missing copy is the user's to know.
                 let sent_at = now();
-                let (status, detail) = if sent.undelivered.is_empty() {
-                    ("filing", String::new())
+                let detail = partial_detail(&sent.undelivered, &sent.unconfirmed);
+                let status = if detail.is_empty() {
+                    "filing"
                 } else {
-                    ("partial", sent.undelivered.join(", "))
+                    "partial"
                 };
                 engine.db.lock().unwrap().execute(
                     "UPDATE scheduled_mail SET status = ?2, detail = ?3, send_at = ?4, retry_at = 0
@@ -290,6 +291,22 @@ pub async fn send_due<F: Future<Output = ()>>(
         claim.finish();
         on_change().await;
     }
+}
+
+/// Who a partly delivered message missed, apart from who may have it
+/// already: resending to those could deliver it twice.
+fn partial_detail(undelivered: &[String], unconfirmed: &[String]) -> String {
+    let mut lines = Vec::new();
+    if !undelivered.is_empty() {
+        lines.push(format!("Not delivered to {}", undelivered.join(", ")));
+    }
+    if !unconfirmed.is_empty() {
+        lines.push(format!(
+            "Delivery to {} could not be confirmed; they may already have it, so sending it again could give them a duplicate",
+            unconfirmed.join(", ")
+        ));
+    }
+    lines.join("\n")
 }
 
 fn retry_delay(retry_count: u32) -> i64 {
@@ -406,6 +423,23 @@ fn finish(db: &Connection, id: &str, status: &str, detail: &str, retry_at: i64) 
     Ok(())
 }
 
+/// A reply to encrypted mail is encrypted unless "plain" was asked, but
+/// delivery looks the parent up again: deleted or evicted by then, the reply
+/// would go out in plaintext. Decide while queuing and keep the decision.
+fn pin_reply_protection(db: &Connection, account: &str, payload: &mut Value) -> Result<()> {
+    let (encrypt, _) = openpgp::store::reply_protection(
+        db,
+        account,
+        payload["in_reply_to"].as_str().unwrap_or_default(),
+        payload["encrypt"].as_bool().unwrap_or(false),
+        payload["plain"].as_bool().unwrap_or(false),
+    )?;
+    if encrypt {
+        payload["encrypt"] = json!(true);
+    }
+    Ok(())
+}
+
 pub async fn create(engine: &Engine, p: &Value) -> Result<()> {
     let time = future_time(p)?;
     let id = req_str(p, "id")?;
@@ -419,6 +453,7 @@ pub async fn create(engine: &Engine, p: &Value) -> Result<()> {
     let mut payload = p.clone();
     payload["message_id"] = json!(allocate_message_id(&account, false));
     payload["draft_id"] = json!(allocate_message_id(&account, true));
+    pin_reply_protection(&engine.db.lock().unwrap(), &account, &mut payload)?;
     payload["scheduled_peer_keys"] = recipient_keys(&openpgp::keyring::current(), p);
     let payload = tokio::task::spawn_blocking(move || -> Result<String> {
         let attachments = opt_attachments(&payload)?
@@ -624,6 +659,43 @@ mod tests {
             json!([{ "filename": "notes.txt", "mime": "text/plain", "size": 5 }])
         );
         assert_eq!(readable(&json!({ "body": "plain" }))["html"], Value::Null);
+    }
+
+    #[test]
+    fn a_queued_reply_to_encrypted_mail_stays_encrypted_without_its_parent() {
+        let db = crate::store::open_at(":memory:").unwrap();
+        db.execute(
+            "INSERT INTO messages (account, folder, msg_id, uid, subject, from_name, from_addr, date, body, json)
+             VALUES ('a', 'INBOX', 1, 1, 's', 'n', 'x@example.com', 0, 'body', ?1)",
+            [json!({ "message_id": "secret@example.com", "crypto": { "encrypted": true } }).to_string()],
+        )
+        .unwrap();
+        let mut reply = json!({ "in_reply_to": "<secret@example.com>" });
+        pin_reply_protection(&db, "a", &mut reply).unwrap();
+        assert_eq!(reply["encrypt"], json!(true));
+
+        let mut plain = json!({ "in_reply_to": "<secret@example.com>", "plain": true });
+        pin_reply_protection(&db, "a", &mut plain).unwrap();
+        assert_eq!(plain["encrypt"], Value::Null);
+
+        let mut unrelated = json!({ "in_reply_to": "<other@example.com>" });
+        pin_reply_protection(&db, "a", &mut unrelated).unwrap();
+        assert_eq!(unrelated["encrypt"], Value::Null);
+    }
+
+    #[test]
+    fn tells_refused_copies_from_unconfirmed_ones() {
+        let refused = vec!["a@example.com".to_string()];
+        let lost = vec!["b@example.com".to_string()];
+        assert_eq!(partial_detail(&[], &[]), "");
+        assert_eq!(
+            partial_detail(&refused, &[]),
+            "Not delivered to a@example.com"
+        );
+        let both = partial_detail(&refused, &lost);
+        assert!(both.starts_with(
+            "Not delivered to a@example.com\nDelivery to b@example.com could not be confirmed"
+        ));
     }
 
     #[test]

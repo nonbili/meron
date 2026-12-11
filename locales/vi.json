@@ -501,6 +501,7 @@
   "compose.toast.couldNotOpenDraft": "Không thể mở bản nháp",
   "compose.toast.couldNotOpenNotificationThread": "Không thể mở chuỗi thông báo",
   "compose.toast.notDeliveredTo": "Đã gửi, nhưng không chuyển được tới {addresses}",
+  "compose.toast.deliveryUnconfirmedTo": "Không thể xác nhận đã chuyển tới {addresses}. Họ có thể đã nhận được, nên gửi lại có thể tạo bản trùng",
   "compose.toast.sendFailed": "Gửi không thành công",
   "composer.actions.attachFiles": "Đính kèm tệp",
   "composer.actions.ccBcc": "Cc/Bcc",

@@ -1086,7 +1086,7 @@ export function useComposer(tabId: string) {
         attachments = prepared.attachments
       }
       const sentPreview = `${LOCAL_SEND_PREFIX}${Date.now()}`
-      const undelivered = await sendComposed({
+      const delivery = await sendComposed({
         ...(sendAt === undefined
           ? { sentPreview }
           : {
@@ -1154,7 +1154,7 @@ export function useComposer(tabId: string) {
           await invoke(threadWindowSession ? 'threadWindow.discardDraft' : 'composer.discardDraft', { draft: remote })
         else void discardSentDraft(remote)
       }
-      if (!warnUndelivered(undelivered)) showToast(t('chat.messageSent'))
+      if (!warnUndelivered(delivery)) showToast(t('chat.messageSent'))
       finishClosingMessageTab(tabId)
     } catch (err) {
       // The composer stays open on failure, so autosaving resumes with it.

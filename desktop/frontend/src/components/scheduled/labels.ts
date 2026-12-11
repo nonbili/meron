@@ -25,7 +25,7 @@ const labels = {
   failed: 'Send failed',
   uncertain: 'Delivery unconfirmed',
   confirmDuplicate: 'The mail server may have already received this message. Sending it again may deliver a duplicate.',
-  partial: 'Some recipients did not receive this message',
+  partial: 'Sent, with problems for some recipients',
   cancelling: 'Restoring draft…',
   cancelled: 'Send cancelled. Draft still needs to be restored.',
   cancelToDraft: 'Cancel and return to Drafts',

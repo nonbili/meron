@@ -501,6 +501,7 @@
   "compose.toast.couldNotOpenDraft": "Δεν ήταν δυνατό το άνοιγμα του προχείρου",
   "compose.toast.couldNotOpenNotificationThread": "Δεν ήταν δυνατό το άνοιγμα του νήματος ειδοποιήσεων",
   "compose.toast.notDeliveredTo": "Απεστάλη, αλλά δεν παραδόθηκε στους εξής: {addresses}",
+  "compose.toast.deliveryUnconfirmedTo": "Η παράδοση στους εξής δεν επιβεβαιώθηκε: {addresses}. Ίσως το έχουν ήδη λάβει, οπότε μια νέα αποστολή μπορεί να τους στείλει διπλότυπο",
   "compose.toast.sendFailed": "Η αποστολή απέτυχε",
   "composer.actions.attachFiles": "Επισύναψη αρχείων",
   "composer.actions.ccBcc": "Κοιν./Κρυφή κοιν.",

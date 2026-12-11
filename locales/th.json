@@ -493,6 +493,7 @@
   "compose.toast.couldNotOpenDraft": "เปิดฉบับร่างไม่ได้",
   "compose.toast.couldNotOpenNotificationThread": "เปิดชุดข้อความจากการแจ้งเตือนไม่ได้",
   "compose.toast.notDeliveredTo": "ส่งแล้ว แต่ส่งไม่ถึง {addresses}",
+  "compose.toast.deliveryUnconfirmedTo": "ไม่สามารถยืนยันการส่งถึง {addresses} ได้ ผู้รับอาจได้รับแล้ว การส่งอีกครั้งอาจทำให้ได้รับซ้ำ",
   "compose.toast.sendFailed": "ส่งไม่สำเร็จ",
   "composer.actions.attachFiles": "แนบไฟล์",
   "composer.actions.ccBcc": "สำเนา/สำเนาลับ",
