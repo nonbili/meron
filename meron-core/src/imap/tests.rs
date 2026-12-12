@@ -761,3 +761,126 @@ fn falls_back_to_rfc_headers_without_thrid() {
     assert_eq!(thread_key(None, false, "", "msgid", "", "", 7), "msgid");
     assert_eq!(thread_key(None, false, "", "", "", "", 7), "uid:7");
 }
+
+/// A server that takes only `accepted` as the username, on as many
+/// connections as come, and the usernames it was asked for.
+async fn serve_logins(
+    accepted: &'static str,
+) -> (u16, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let logins = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = logins.clone();
+    tokio::spawn(async move {
+        while let Ok((socket, _)) = listener.accept().await {
+            let seen = seen.clone();
+            tokio::spawn(async move {
+                let (reader, mut writer) = socket.into_split();
+                let mut reader = tokio::io::BufReader::new(reader);
+                writer.write_all(b"* OK ready\r\n").await.unwrap();
+                let mut line = String::new();
+                while reader.read_line(&mut line).await.unwrap_or(0) > 0 {
+                    let (tag, command) = line.trim_end().split_once(' ').unwrap();
+                    let reply = if let Some(args) = command.strip_prefix("LOGIN ") {
+                        let user = args.split('"').nth(1).unwrap_or_default().to_string();
+                        let ok = user == accepted;
+                        seen.lock().unwrap().push(user);
+                        if ok {
+                            format!("{tag} OK logged in\r\n")
+                        } else {
+                            format!("{tag} NO [AUTHENTICATIONFAILED] Authentication failed.\r\n")
+                        }
+                    } else if command.starts_with("CAPABILITY") {
+                        format!("* CAPABILITY IMAP4rev1\r\n{tag} OK done\r\n")
+                    } else {
+                        format!("{tag} OK done\r\n")
+                    };
+                    writer.write_all(reply.as_bytes()).await.unwrap();
+                    line.clear();
+                }
+            });
+        }
+    });
+    (port, logins)
+}
+
+fn password_creds(port: u16, user: &str) -> super::Creds {
+    super::Creds {
+        host: "127.0.0.1".to_string(),
+        port,
+        user: user.to_string(),
+        password: "secret".to_string(),
+        tls: false,
+        starttls: false,
+        smtp_host: "127.0.0.1".to_string(),
+        smtp_port: 587,
+        smtp_tls: false,
+        smtp_starttls: false,
+        auth_type: "password".to_string(),
+        access_token: None,
+        refresh_token: None,
+        token_expires_at: 0,
+        oauth_client_id: String::new(),
+        oauth_client_secret: String::new(),
+        oauth_token_url: String::new(),
+        oauth_scope: String::new(),
+        proxy: crate::proxy::ProxyChoice::Direct,
+        cert_pin: None,
+        smtp_cert_pin: None,
+        rejected_grant: None,
+    }
+}
+
+#[tokio::test]
+async fn a_refused_address_is_tried_again_as_its_local_part() {
+    let (port, logins) = serve_logins("alice").await;
+    let mut creds = password_creds(port, "alice@example.org");
+    super::connect_new_account(&mut creds).await.unwrap();
+    assert_eq!(creds.user, "alice");
+    assert_eq!(*logins.lock().unwrap(), ["alice@example.org", "alice"]);
+}
+
+#[tokio::test]
+async fn a_login_is_tried_again_only_once_and_only_for_a_refused_address() {
+    // Taken as it is: nothing to retry.
+    let (port, logins) = serve_logins("alice@example.org").await;
+    let mut creds = password_creds(port, "alice@example.org");
+    super::connect_new_account(&mut creds).await.unwrap();
+    assert_eq!(creds.user, "alice@example.org");
+    assert_eq!(logins.lock().unwrap().len(), 1);
+
+    // Both refused: the first refusal is the error, the username stays.
+    let (port, logins) = serve_logins("bob").await;
+    let mut creds = password_creds(port, "alice@example.org");
+    let err = super::connect_new_account(&mut creds).await.err().unwrap();
+    assert!(super::login_rejected(&err));
+    assert!(err.to_string().starts_with("login failed: "));
+    assert_eq!(creds.user, "alice@example.org");
+    assert_eq!(logins.lock().unwrap().len(), 2);
+
+    // A username that isn't an address is never changed.
+    let (port, logins) = serve_logins("bob").await;
+    let mut creds = password_creds(port, "alice");
+    assert!(super::connect_new_account(&mut creds).await.is_err());
+    assert_eq!(*logins.lock().unwrap(), ["alice"]);
+}
+
+#[tokio::test]
+async fn only_a_refusal_counts_as_a_rejected_login() {
+    let (port, _) = serve_logins("alice").await;
+    // A closed port: the connection fails before any login.
+    let closed = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let closed_port = closed.local_addr().unwrap().port();
+    drop(closed);
+    let err = super::connect(&password_creds(closed_port, "alice@example.org"))
+        .await
+        .err()
+        .unwrap();
+    assert!(!super::login_rejected(&err));
+    let err = super::connect(&password_creds(port, "bob"))
+        .await
+        .err()
+        .unwrap();
+    assert!(super::login_rejected(&err));
+}

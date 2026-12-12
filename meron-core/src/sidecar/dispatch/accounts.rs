@@ -155,10 +155,12 @@ pub(crate) async fn dispatch(
             // can be slow or network-dependent, and later sync/watch calls will
             // surface any mailbox access failure.
             if p.get("validate").and_then(Value::as_bool).unwrap_or(true) {
-                let mut session =
-                    tokio::time::timeout(Duration::from_secs(20), imap::connect(&creds))
-                        .await
-                        .map_err(|_| anyhow::anyhow!("IMAP validation timed out"))??;
+                let mut session = tokio::time::timeout(
+                    Duration::from_secs(20),
+                    imap::connect_new_account(&mut creds),
+                )
+                .await
+                .map_err(|_| anyhow::anyhow!("IMAP validation timed out"))??;
                 let _ = session.logout().await;
                 // The submission server can be a different daemon with a
                 // certificate of its own; a save that only validated IMAP would
@@ -203,6 +205,9 @@ pub(crate) async fn dispatch(
             if !creds.is_oauth() && !creds.password.is_empty() {
                 meron_core::sync::mark_secret_change(&engine.db.lock().unwrap(), &id, false)?;
             }
+            // The username the server took, which the login check may have
+            // shortened to the part before the @.
+            let user = creds.user.clone();
             engine.accounts.lock().await.insert(id.clone(), creds);
             // This call also edits an existing account (server settings, a new
             // password, a reconnect). Replacing the cached creds is not enough:
@@ -222,7 +227,7 @@ pub(crate) async fn dispatch(
                 }
                 start_notify_folder_watches(engine, out, &id);
             }
-            Ok(json!({ "ok": true, "account": id }))
+            Ok(json!({ "ok": true, "account": id, "user": user }))
         }
 
         // Fetch the certificate a mail server presents, so the account dialog

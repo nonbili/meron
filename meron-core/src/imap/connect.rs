@@ -180,6 +180,67 @@ impl OmittedSettings {
     }
 }
 
+/// The server answered a password LOGIN with NO: it refused the username or
+/// the password. Displays like any other failed login.
+#[derive(Debug)]
+pub struct LoginRejected(String);
+
+impl std::fmt::Display for LoginRejected {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "login failed: {}", self.0)
+    }
+}
+
+impl std::error::Error for LoginRejected {}
+
+/// The error for a failed password login. As with [`oauth_login_error`], only
+/// the server's own NO is a refusal.
+fn login_error(error: async_imap::error::Error) -> anyhow::Error {
+    match error {
+        async_imap::error::Error::No(_) => anyhow::Error::new(LoginRejected(error.to_string())),
+        other => anyhow!("login failed: {other}"),
+    }
+}
+
+/// Whether a failed [`connect`] is the server refusing the username or
+/// password, as opposed to the login timing out or the connection failing.
+pub fn login_rejected(err: &anyhow::Error) -> bool {
+    err.chain().any(|cause| cause.is::<LoginRejected>())
+}
+
+/// [`connect`] for an account being set up. Many hosters take the part of
+/// the address before the @ as the username, not the whole address. So when
+/// the server refuses a password login with the whole address, it is tried
+/// once more with that part alone, and `creds.user` becomes it if that works.
+/// Any other username is taken as the user typed it and not retried, and the
+/// first refusal is the error when the retry fails too.
+pub async fn connect_new_account(creds: &mut Creds) -> Result<Session> {
+    let refused = match connect(creds).await {
+        Err(err) if login_rejected(&err) => err,
+        other => return other,
+    };
+    let Some(local_part) = local_part_to_retry(creds) else {
+        return Err(refused);
+    };
+    let retry = Creds {
+        user: local_part,
+        ..creds.clone()
+    };
+    let session = connect(&retry).await.map_err(|_| refused)?;
+    creds.user = retry.user;
+    Ok(session)
+}
+
+/// The part before the @ of a password login's username, when that is a
+/// whole address.
+fn local_part_to_retry(creds: &Creds) -> Option<String> {
+    if creds.is_oauth() {
+        return None;
+    }
+    let (local, domain) = creds.user.trim().rsplit_once('@')?;
+    (!local.is_empty() && !domain.is_empty() && !local.contains('@')).then(|| local.to_string())
+}
+
 /// The server answered an XOAUTH2 login with NO: it refused the access token.
 /// Displays like any other failed OAuth login.
 #[derive(Debug)]
@@ -752,7 +813,7 @@ pub(super) async fn connect_inner(creds: &Creds) -> Result<Session> {
         )
         .await
         .map_err(|_| anyhow!("login timed out"))?
-        .map_err(|(e, _)| anyhow!("login failed: {e}"))
+        .map_err(|(e, _)| login_error(e))
     };
     let mut session = session_result?;
     let auth_ms = auth_started.elapsed().as_millis();
