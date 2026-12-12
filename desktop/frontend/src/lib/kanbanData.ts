@@ -443,6 +443,9 @@ export function resolveKanbanMove(
   accounts: { id: string; provider: string; auth_type: string; included_in_unified?: boolean }[],
   copy = false,
 ): KanbanMoveResolution {
+  // Before any refusal: a card let go over its own column, unified and saved
+  // search columns included, was never going anywhere.
+  if (kanbanColumnKey(source) === kanbanColumnKey(target)) return { kind: 'noop' }
   const sameColumn = (a: KanbanColumn, b: KanbanColumn) =>
     a.accountId === b.accountId && folderMatches(a.folderId, b.folderId)
   const sourceTag = columnTag(source)
@@ -480,7 +483,6 @@ export function resolveKanbanMove(
     }
     return copy ? { kind: 'copy', origin } : { kind: 'move', origin, removeTag: sourceTag }
   }
-  if (kanbanColumnKey(source) === kanbanColumnKey(target)) return { kind: 'noop' }
   if (source.accountId === 'unified' && !thread) {
     return { kind: 'blocked', reasonKey: KANBAN_DROP_REASONS.unknownOrigin }
   }
