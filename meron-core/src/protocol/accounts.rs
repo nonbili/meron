@@ -237,7 +237,8 @@ fn provider_mail_settings(email: &str, domain: &str) -> Option<DiscoveredMailSet
 /// All are asked at once, and one is taken as soon as all before it have
 /// failed. What is published (1 to 4) is checked only to correct its ports
 /// and security (see [`mail_check`]), and never replaced by a server that
-/// merely answers (5 and 6). Of the servers a file lists, those with
+/// merely answers (5 and 6); only the provider's own autoconfig must answer,
+/// as it may describe the provider's mailboxes rather than the domain's. Of the servers a file lists, those with
 /// implicit TLS are tried first, whatever the provider's order (RFC 8314).
 /// The provider's own servers never learn the
 /// address: they're often only a spam filter in front of the real mailbox.
@@ -290,7 +291,7 @@ async fn discover_checked(email: &str, domain: &str) -> Option<DiscoveredMailSet
         published(ispdb(email, domain)),
         published(async { discover_srv(resolver?, email, dns_name).await }.boxed()),
         {
-            let mx = mx.clone();
+            let (mx, checks) = (mx.clone(), &checks);
             let published = &published;
             async move {
                 let (provider, mx_host) = mx_provider(dns_name, mx.await)?;
@@ -298,7 +299,14 @@ async fn discover_checked(email: &str, domain: &str) -> Option<DiscoveredMailSet
                     return Some(known);
                 }
                 mail_check::first_ranked(vec![
-                    published(provider_autoconfig(email, &provider, &mx_host)),
+                    // Taken only when its IMAP server answers: a provider
+                    // that only filters the domain's mail may well publish
+                    // servers for its own mailboxes.
+                    async {
+                        checked(&checks, provider_autoconfig(email, &provider, &mx_host).await?)
+                            .await
+                    }
+                    .boxed(),
                     published(ispdb(email, &provider)),
                 ])
                 .await
@@ -355,30 +363,57 @@ async fn checked(
     checks: &Checks,
     mut settings: DiscoveredMailSettings,
 ) -> Option<DiscoveredMailSettings> {
-    let imap_as_found = as_found(
+    let imap_servers = servers_to_try(
         Protocol::Imap,
-        &settings.imap_host,
-        settings.imap_port,
-        settings.imap_security,
+        std::iter::once((
+            listed(
+                &settings.imap_host,
+                settings.imap_port,
+                settings.imap_security,
+            ),
+            None,
+        ))
+        .chain(
+            settings
+                .imap_fallbacks
+                .iter()
+                .map(|(server, username)| (server.clone(), Some(username.as_str()))),
+        )
+        .collect(),
     );
-    let imap_servers = with_fallbacks(
-        imap_as_found.clone(),
-        settings.imap_fallbacks.iter().map(|(server, _)| server),
-    );
-    let smtp_servers = with_fallbacks(
-        as_found(
-            Protocol::Smtp,
+    let smtp_servers = servers_to_try(
+        Protocol::Smtp,
+        std::iter::once(listed(
             &settings.smtp_host,
             settings.smtp_port,
             settings.smtp_security,
-        ),
-        &settings.smtp_fallbacks,
+        ))
+        .chain(settings.smtp_fallbacks.iter().cloned())
+        .map(|server| (server, ()))
+        .collect(),
     );
+    fn servers<T>(servers: &[(Server, T)]) -> Vec<Server> {
+        servers.iter().map(|(server, _)| server.clone()).collect()
+    }
+    let (imap_only, smtp_only) = (servers(&imap_servers), servers(&smtp_servers));
     let (imap, smtp) = futures::join!(
-        checks.first_answering(Protocol::Imap, &imap_servers),
-        checks.first_answering(Protocol::Smtp, &smtp_servers),
+        checks.first_answering(Protocol::Imap, &imap_only),
+        checks.first_answering(Protocol::Smtp, &smtp_only),
     );
-    settings.take_imap(imap?, &imap_as_found);
+    let imap = imap?;
+    // A fallback that answers brings the username it asks for.
+    let username = imap_servers
+        .iter()
+        .find(|(server, _)| *server == imap)
+        .and_then(|(_, username)| username.map(str::to_string));
+    if let Some(username) = username {
+        settings.username = username;
+    }
+    (
+        settings.imap_host,
+        settings.imap_port,
+        settings.imap_security,
+    ) = with_security(imap);
     if let Some(smtp) = smtp {
         (
             settings.smtp_host,
@@ -389,43 +424,35 @@ async fn checked(
     Some(settings)
 }
 
-impl DiscoveredMailSettings {
-    /// Takes `answered` as the IMAP server. A fallback brings the username it
-    /// asks for; the server as found, on whatever port, keeps `username`.
-    fn take_imap(&mut self, answered: Server, as_found: &[Server]) {
-        if !as_found.contains(&answered)
-            && let Some((_, username)) = self
-                .imap_fallbacks
-                .iter()
-                .find(|(server, _)| *server == answered)
-        {
-            self.username = username.clone();
-        }
-        (self.imap_host, self.imap_port, self.imap_security) = with_security(answered);
-    }
-}
-
 fn with_security((host, port, security): Server) -> (String, u16, Option<Security>) {
     (host, port, Some(security))
 }
 
-/// The server as found, on the ports to try for it.
-fn as_found(protocol: Protocol, host: &str, port: u16, security: Option<Security>) -> Vec<Server> {
-    let security = security.unwrap_or_else(|| Security::for_port(port));
-    mail_check::ports_to_try(protocol, port, security)
-        .into_iter()
-        .map(|(port, security)| (host.to_string(), port, security))
-        .collect()
+/// A server as found, spoken to as its port usually is when that's unknown.
+fn listed(host: &str, port: u16, security: Option<Security>) -> Server {
+    (
+        host.to_string(),
+        port,
+        security.unwrap_or_else(|| Security::for_port(port)),
+    )
 }
 
-/// `servers`, then the provider's other servers not among them.
-fn with_fallbacks<'a>(
-    mut servers: Vec<Server>,
-    fallbacks: impl IntoIterator<Item = &'a Server>,
-) -> Vec<Server> {
-    for server in fallbacks {
-        if !servers.contains(server) {
-            servers.push(server.clone());
+/// The `listed` servers in their order, each on the ports to try for it
+/// (see [`mail_check::ports_to_try`]), with what came with the listed server
+/// it stands for: the one listed exactly, else the first it is another port of.
+fn servers_to_try<T: Clone>(protocol: Protocol, listed: Vec<(Server, T)>) -> Vec<(Server, T)> {
+    let mut servers: Vec<(Server, T)> = Vec::new();
+    for ((host, port, security), with) in &listed {
+        for (port, security) in mail_check::ports_to_try(protocol, *port, *security) {
+            let server = (host.clone(), port, security);
+            if servers.iter().any(|(tried, _)| *tried == server) {
+                continue;
+            }
+            let with = listed
+                .iter()
+                .find(|(exact, _)| *exact == server)
+                .map_or(with, |(_, with)| with);
+            servers.push((server, with.clone()));
         }
     }
     servers
@@ -750,8 +777,10 @@ async fn discover_srv(
         lookup_srv(resolver, "submissions", domain),
         lookup_srv(resolver, "submission", domain),
     );
-    let (imap_host, imap_port, imap_security) = pick_srv(imaps, imap)?;
-    let (smtp_host, smtp_port, smtp_security) = pick_srv(submissions, submission)?;
+    let mut imap = srv_servers(imaps, imap).into_iter();
+    let mut smtp = srv_servers(submissions, submission).into_iter();
+    let (imap_host, imap_port, imap_security) = imap.next()?;
+    let (smtp_host, smtp_port, smtp_security) = smtp.next()?;
     Some(DiscoveredMailSettings {
         imap_host,
         imap_port,
@@ -759,27 +788,29 @@ async fn discover_srv(
         smtp_host,
         smtp_port,
         smtp_security: Some(smtp_security),
+        imap_fallbacks: imap.map(|server| (server, email.to_string())).collect(),
+        smtp_fallbacks: smtp.collect(),
         username: email.to_string(),
         source: "srv".to_string(),
         ..Default::default()
     })
 }
 
-/// The server of a service's implicit-TLS and STARTTLS records with the
-/// lower priority, implicit TLS when they're equal (RFC 6186 §3.4). Each is
-/// a target, port and priority.
-fn pick_srv(
+/// The servers of a service's implicit-TLS and STARTTLS records, the lower
+/// priority first, implicit TLS when they're equal (RFC 6186 §3.4). Each
+/// record is a target, port and priority.
+fn srv_servers(
     tls: Option<(String, u16, u16)>,
     starttls: Option<(String, u16, u16)>,
-) -> Option<Server> {
-    match (tls, starttls) {
-        (Some(tls), Some(starttls)) if starttls.2 < tls.2 => {
-            Some((starttls.0, starttls.1, Security::Starttls))
-        }
-        (Some(tls), _) => Some((tls.0, tls.1, Security::Tls)),
-        (None, Some(starttls)) => Some((starttls.0, starttls.1, Security::Starttls)),
-        (None, None) => None,
-    }
+) -> Vec<Server> {
+    let mut servers: Vec<(u16, Server)> = tls
+        .map(|(host, port, priority)| (priority, (host, port, Security::Tls)))
+        .into_iter()
+        .chain(starttls.map(|(host, port, priority)| (priority, (host, port, Security::Starttls))))
+        .collect();
+    // A stable sort: implicit TLS stays first on a tie.
+    servers.sort_by_key(|(priority, _)| *priority);
+    servers.into_iter().map(|(_, server)| server).collect()
 }
 
 /// A domain's MX hosts with their preference.
@@ -1257,25 +1288,6 @@ mod tests {
         assert_eq!(settings.smtp_security, Some(Security::Starttls));
         assert!(settings.smtp_fallbacks.is_empty());
 
-        // A fallback that answers is taken with its username; the server as
-        // found keeps its own, on whatever port it answers.
-        let mut taken = settings.clone();
-        taken.take_imap(
-            ("mail.example.com".to_string(), 143, Security::Starttls),
-            &[("imap.example.com".to_string(), 993, Security::Tls)],
-        );
-        assert_eq!(
-            (taken.imap_host.as_str(), taken.username.as_str()),
-            ("mail.example.com", "alice")
-        );
-        let mut taken = settings.clone();
-        let on_143 = ("imap.example.com".to_string(), 143, Security::Starttls);
-        taken.take_imap(on_143.clone(), &[on_143]);
-        assert_eq!(
-            (taken.imap_port, taken.username.as_str()),
-            (143, "alice@example.com")
-        );
-
         // Plain servers alone are still used, with the security the check
         // finds; an encrypted IMAP server isn't lost to a plain SMTP one.
         let only_plain = xml.replace("STARTTLS", "plain").replace("SSL", "plain");
@@ -1333,21 +1345,88 @@ mod tests {
     }
 
     #[test]
-    fn srv_records_choose_by_priority_then_implicit_tls() {
-        let target = |port, priority| Some(("mail.example.net".to_string(), port, priority));
+    fn srv_records_keep_both_by_priority_then_implicit_tls() {
+        let target = |host: &str, port, priority| Some((host.to_string(), port, priority));
+        let server = |host: &str, port, security| (host.to_string(), port, security);
         assert_eq!(
-            pick_srv(target(993, 10), target(143, 10)),
-            Some(("mail.example.net".to_string(), 993, Security::Tls))
+            srv_servers(
+                target("a.example.net", 993, 10),
+                target("b.example.net", 143, 10)
+            ),
+            [
+                server("a.example.net", 993, Security::Tls),
+                server("b.example.net", 143, Security::Starttls)
+            ]
         );
         assert_eq!(
-            pick_srv(target(993, 20), target(143, 10)),
-            Some(("mail.example.net".to_string(), 143, Security::Starttls))
+            srv_servers(
+                target("a.example.net", 993, 20),
+                target("b.example.net", 143, 10)
+            ),
+            [
+                server("b.example.net", 143, Security::Starttls),
+                server("a.example.net", 993, Security::Tls)
+            ]
         );
         assert_eq!(
-            pick_srv(None, target(587, 0)),
-            Some(("mail.example.net".to_string(), 587, Security::Starttls))
+            srv_servers(None, target("b.example.net", 587, 0)),
+            [server("b.example.net", 587, Security::Starttls)]
         );
-        assert_eq!(pick_srv(None, None), None);
+        assert!(srv_servers(None, None).is_empty());
+    }
+
+    #[test]
+    fn servers_to_try_cover_every_port_and_keep_listed_usernames() {
+        let server = |host: &str, port, security| (host.to_string(), port, security);
+        let tried = servers_to_try(
+            Protocol::Imap,
+            vec![
+                (server("imap.example.com", 993, Security::Tls), None),
+                (
+                    server("imap.example.com", 143, Security::Starttls),
+                    Some("alice"),
+                ),
+                (server("mail.example.com", 10143, Security::Tls), Some("al")),
+            ],
+        );
+        assert_eq!(
+            tried,
+            [
+                (server("imap.example.com", 993, Security::Tls), None),
+                (server("imap.example.com", 993, Security::Starttls), None),
+                // Listed in its own right, it keeps its username.
+                (
+                    server("imap.example.com", 143, Security::Starttls),
+                    Some("alice")
+                ),
+                (
+                    server("imap.example.com", 143, Security::Tls),
+                    Some("alice")
+                ),
+                // A fallback is tried on its other TLS mode and the
+                // standard ports too.
+                (server("mail.example.com", 10143, Security::Tls), Some("al")),
+                (
+                    server("mail.example.com", 10143, Security::Starttls),
+                    Some("al")
+                ),
+                (server("mail.example.com", 993, Security::Tls), Some("al")),
+                (
+                    server("mail.example.com", 143, Security::Starttls),
+                    Some("al")
+                ),
+            ]
+        );
+        // Port 25 isn't tried for submission, on a fallback either.
+        let tried = servers_to_try(
+            Protocol::Smtp,
+            vec![
+                (server("smtp.example.com", 465, Security::Tls), ()),
+                (server("relay.example.com", 25, Security::Starttls), ()),
+            ],
+        );
+        assert!(tried.iter().all(|((_, port, _), _)| *port != 25));
+        assert!(tried.contains(&(server("relay.example.com", 587, Security::Starttls), ())));
     }
 }
 
