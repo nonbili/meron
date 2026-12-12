@@ -323,7 +323,7 @@ pub(crate) async fn dispatch(
                 directory,
                 source,
             )?;
-            Ok(json!({ "contacts": contacts }))
+            Ok(json!(store::ContactList { contacts }))
         }
 
         // Fire-and-forget background sync; the result arrives via mail.synced.

@@ -1487,7 +1487,7 @@ pub(crate) fn suggest_mobile_contacts(data_dir: &str, params: &Value) -> Result<
         let contacts =
             store::list_contacts_in(&conn, &account, &query, limit, sort, directory, source)
                 .map_err(|err| err.to_string())?;
-        Ok(json!({ "contacts": contacts }))
+        Ok(json!(store::ContactList { contacts }))
     })
 }
 

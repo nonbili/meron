@@ -3,6 +3,7 @@ package jp.nonbili.meron.shared
 import jp.nonbili.meron.shared.protocol.Account
 import jp.nonbili.meron.shared.protocol.AccountProxy
 import jp.nonbili.meron.shared.protocol.ChatWallpaper
+import jp.nonbili.meron.shared.protocol.Contact
 import jp.nonbili.meron.shared.protocol.FolderCount
 import jp.nonbili.meron.shared.protocol.FolderItem
 import jp.nonbili.meron.shared.protocol.MessageReply
@@ -330,17 +331,10 @@ fun parseFolderRenameResponse(responseJson: String): Map<String, String> =
         }?.toMap()
         .orEmpty()
 
-fun parseContactSuggestResponse(responseJson: String): List<ContactSuggestion> {
-    val contactsJson = responseJson.findJsonArrayProperty("contacts") ?: return emptyList()
-    return contactsJson.jsonArrayElements().mapNotNull { item ->
-        val addr = item.findJsonStringProperty("addr").orEmpty()
-        if (addr.isBlank()) return@mapNotNull null
-        ContactSuggestion(
-            name = item.findJsonStringProperty("name").orEmpty(),
-            addr = addr,
-        )
-    }
-}
+fun parseContactSuggestResponse(responseJson: String): List<ContactSuggestion> =
+    decodeProtocolList<Contact>(responseJson, "contacts")
+        .filter { it.addr.isNotBlank() }
+        .map { ContactSuggestion(name = it.name, addr = it.addr) }
 
 data class DiscoveredAccountSettings(
     val imapHost: String,

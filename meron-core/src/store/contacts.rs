@@ -142,9 +142,18 @@ pub fn contact_thread_page(
 
 /// A correspondent surfaced for recipient autocomplete.
 #[derive(serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Contact {
+    /// The display name, empty when no message gave one.
     pub name: String,
     pub addr: String,
+}
+
+/// Correspondents matching a search, in the order asked for.
+#[derive(serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ContactList {
+    pub contacts: Vec<Contact>,
 }
 
 /// Suggest contacts for recipient autocomplete, drawn from both the senders and

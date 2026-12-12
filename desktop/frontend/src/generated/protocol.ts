@@ -340,6 +340,18 @@ export type ChatWallpaper =
       url: string
     }
 
+/** A correspondent surfaced for recipient autocomplete. */
+export type Contact = {
+  /** The display name, empty when no message gave one. */
+  name: string
+  addr: string
+}
+
+/** Correspondents matching a search, in the order asked for. */
+export type ContactList = {
+  contacts: Contact[]
+}
+
 /** What went wrong, for the problem strip. `None` on a good message. */
 export type CryptoProblem =
   | 'too_large'

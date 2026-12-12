@@ -43,10 +43,7 @@ export type Folder = {
 }
 
 /** A correspondent surfaced for recipient autocomplete. */
-export type Contact = {
-  name: string
-  addr: string
-}
+export type { Contact } from './generated/protocol'
 
 export type InviteResponse = 'accepted' | 'tentative' | 'declined'
 

@@ -412,6 +412,20 @@ sealed class ChatWallpaper {
     ) : ChatWallpaper()
 }
 
+/** A correspondent surfaced for recipient autocomplete. */
+@Serializable
+data class Contact(
+    /** The display name, empty when no message gave one. */
+    val name: String = "",
+    val addr: String = "",
+)
+
+/** Correspondents matching a search, in the order asked for. */
+@Serializable
+data class ContactList(
+    val contacts: List<Contact> = emptyList(),
+)
+
 /** What went wrong, for the problem strip. `None` on a good message. */
 @Serializable
 enum class CryptoProblem {

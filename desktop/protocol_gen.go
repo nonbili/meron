@@ -282,6 +282,18 @@ const (
 	ChatWallpaperCustom = "custom"
 )
 
+// A correspondent surfaced for recipient autocomplete.
+type Contact struct {
+	// The display name, empty when no message gave one.
+	Name string `json:"name"`
+	Addr string `json:"addr"`
+}
+
+// Correspondents matching a search, in the order asked for.
+type ContactList struct {
+	Contacts []Contact `json:"contacts"`
+}
+
 // What went wrong, for the problem strip. `None` on a good message.
 type CryptoProblem string
 
