@@ -6,6 +6,21 @@ fn read_thread(conn: &Connection, thread_id: &str) -> Result<Vec<Value>> {
     Ok(items)
 }
 
+/// [`recent`] with its cards as the JSON the frontends get.
+fn recent_json(
+    conn: &Connection,
+    account: &str,
+    folder: &str,
+    query: &str,
+    filter: &str,
+    limit: i64,
+) -> Result<Vec<Value>> {
+    Ok(recent(conn, account, folder, query, filter, limit)?
+        .iter()
+        .map(ThreadCard::to_json)
+        .collect())
+}
+
 /// [`read_thread_page`] with its items as the JSON the frontends get.
 fn read_page_json(
     conn: &Connection,
@@ -312,7 +327,7 @@ fn rename_feed_sets_the_listed_name_and_leaves_the_feeds_own_alone() {
         .unwrap();
     assert_eq!(feed_title, "Reuters: World News | Top Stories");
     // The name is what the thread list shows.
-    let threads = recent(&conn, "rss-one", "", "", "", 10).unwrap();
+    let threads = recent_json(&conn, "rss-one", "", "", "", 10).unwrap();
     assert_eq!(threads[0]["subject"], "Reuters");
 }
 
@@ -655,7 +670,7 @@ fn recent_and_read_thread_build_bridge_messages() {
     )
     .unwrap();
 
-    let threads = recent(&conn, "rss-acct", "", "", "", 10).unwrap();
+    let threads = recent_json(&conn, "rss-acct", "", "", "", 10).unwrap();
     assert_eq!(threads.len(), 1);
     assert_eq!(threads[0]["subject"], "Example Feed");
     assert_eq!(threads[0]["from_name"], "Example Feed");
@@ -735,7 +750,7 @@ fn recent_filters_feeds_by_unread_and_starred() {
     store::update_rss_item_starred(&conn, "rss-acct", "feed-2", "item-2", true).unwrap();
 
     let titles = |filter: &str| {
-        recent(&conn, "rss-acct", "", "", filter, 10)
+        recent_json(&conn, "rss-acct", "", "", filter, 10)
             .unwrap()
             .iter()
             .map(|thread| thread["subject"].as_str().unwrap().to_string())
@@ -749,8 +764,8 @@ fn recent_filters_feeds_by_unread_and_starred() {
     );
     assert_eq!(titles("unread"), ["All", "Example Feed"]);
     assert_eq!(titles("starred"), ["All", "Second Feed"]);
-    let starred = recent(&conn, "rss-acct", "", "", "starred", 10).unwrap();
-    assert_eq!(starred[1]["starred"], Value::Null);
+    let starred = recent_json(&conn, "rss-acct", "", "", "starred", 10).unwrap();
+    assert_eq!(starred[1]["starred"], false);
     assert_eq!(starred[1]["has_starred_items"], true);
 
     mark_account_read(&conn, "rss-acct").unwrap();
@@ -774,7 +789,7 @@ fn recent_reads_search_operators_against_feed_items() {
     store::update_rss_item_starred(&conn, "rss-acct", "feed-2", "weekly-digest", true).unwrap();
 
     let titles = |query: &str| {
-        recent(&conn, "rss-acct", "", query, "", 10)
+        recent_json(&conn, "rss-acct", "", query, "", 10)
             .unwrap()
             .iter()
             .map(|thread| thread["subject"].as_str().unwrap().to_string())
@@ -1205,7 +1220,7 @@ fn add_fetches_parses_and_syncs_over_http() {
     // The parsed items surface as a thread with the feed's titles.
     let threads = {
         let conn = db.lock().unwrap();
-        recent(&conn, &account_id, "", "", "", 10).unwrap()
+        recent_json(&conn, &account_id, "", "", "", 10).unwrap()
     };
     assert_eq!(threads.len(), 1);
     assert_eq!(threads[0]["from_name"], "Sample Feed");
@@ -1231,14 +1246,14 @@ fn a_renamed_feed_keeps_its_name_through_sync_and_adding_it_again() {
     let account_id = account["id"].as_str().unwrap().to_string();
     let thread_id = {
         let conn = db.lock().unwrap();
-        recent(&conn, &account_id, "", "", "", 10).unwrap()[0]["thread_id"]
+        recent_json(&conn, &account_id, "", "", "", 10).unwrap()[0]["thread_id"]
             .as_str()
             .unwrap()
             .to_string()
     };
     let listed = |db: &Mutex<Connection>| {
         let conn = db.lock().unwrap();
-        recent(&conn, &account_id, "", "", "", 10).unwrap()[0]["from_name"]
+        recent_json(&conn, &account_id, "", "", "", 10).unwrap()[0]["from_name"]
             .as_str()
             .unwrap()
             .to_string()
@@ -1295,7 +1310,7 @@ fn restoring_an_untitled_feeds_name_falls_back_to_its_host() {
     sync_account(&db, &account_id).unwrap();
     let thread_id = {
         let conn = db.lock().unwrap();
-        recent(&conn, &account_id, "", "", "", 10).unwrap()[0]["thread_id"]
+        recent_json(&conn, &account_id, "", "", "", 10).unwrap()[0]["thread_id"]
             .as_str()
             .unwrap()
             .to_string()
@@ -1660,13 +1675,13 @@ fn add_feed_row(conn: &Connection, account: &str, sub: &str, title: &str) {
 fn all_feeds_card_needs_two_feeds_and_stays_out_of_search() {
     let conn = rss_conn_with_feed("rss-acct", "feed-1");
     insert_item(&conn, "rss-acct", "feed-1", "item-1", 100);
-    let threads = recent(&conn, "rss-acct", "", "", "", 10).unwrap();
+    let threads = recent_json(&conn, "rss-acct", "", "", "", 10).unwrap();
     assert_eq!(threads.len(), 1, "one feed lists no All card");
 
     add_feed_row(&conn, "rss-acct", "feed-2", "Second Feed");
     insert_item(&conn, "rss-acct", "feed-2", "item-2", 200);
     store::update_rss_item_starred(&conn, "rss-acct", "feed-1", "item-1", true).unwrap();
-    let threads = recent(&conn, "rss-acct", "", "", "", 10).unwrap();
+    let threads = recent_json(&conn, "rss-acct", "", "", "", 10).unwrap();
     assert_eq!(threads.len(), 3);
     let all = &threads[0];
     assert_eq!(all["thread_id"], "rss-acct#rss#all");
@@ -1678,11 +1693,11 @@ fn all_feeds_card_needs_two_feeds_and_stays_out_of_search() {
     assert_eq!(threads[1]["all_feeds"], Value::Null);
 
     // It is one of the rows the limit allows.
-    let limited = recent(&conn, "rss-acct", "", "", "", 2).unwrap();
+    let limited = recent_json(&conn, "rss-acct", "", "", "", 2).unwrap();
     assert_eq!(limited.len(), 2);
     assert_eq!(limited[0]["all_feeds"], true);
 
-    let searched = recent(&conn, "rss-acct", "", "item", "", 10).unwrap();
+    let searched = recent_json(&conn, "rss-acct", "", "item", "", 10).unwrap();
     assert!(searched.iter().all(|thread| thread["all_feeds"].is_null()));
 }
 
@@ -1941,7 +1956,7 @@ fn the_inbox_lists_only_the_feeds_in_no_folder() {
     insert_item(&conn, "rss-acct", "feed-3", "c", 300);
     set_folder(&conn, "rss-acct", "feed-3", "Art");
 
-    let inbox = recent(&conn, "rss-acct", "inbox", "", "", 10).unwrap();
+    let inbox = recent_json(&conn, "rss-acct", "inbox", "", "", 10).unwrap();
     assert_eq!(
         thread_ids(&inbox),
         [
@@ -1974,17 +1989,17 @@ fn a_folder_lists_its_feeds_under_its_own_all_card() {
 
     // With every feed filed, the Inbox lists none.
     assert!(
-        recent(&conn, "rss-acct", "inbox", "", "", 10)
+        recent_json(&conn, "rss-acct", "inbox", "", "", 10)
             .unwrap()
             .is_empty()
     );
     assert!(
-        recent(&conn, "rss-acct", "", "", "", 10)
+        recent_json(&conn, "rss-acct", "", "", "", 10)
             .unwrap()
             .is_empty()
     );
 
-    let news = recent(&conn, "rss-acct", "News", "", "", 10).unwrap();
+    let news = recent_json(&conn, "rss-acct", "News", "", "", 10).unwrap();
     let all_id = "rss-acct#rss#all.TmV3cw";
     assert_eq!(
         thread_ids(&news),
@@ -1997,7 +2012,7 @@ fn a_folder_lists_its_feeds_under_its_own_all_card() {
     assert_eq!(news[1]["folder_id"], "News");
 
     // One feed in a folder lists no All card.
-    let art = recent(&conn, "rss-acct", "Art", "", "", 10).unwrap();
+    let art = recent_json(&conn, "rss-acct", "Art", "", "", 10).unwrap();
     assert_eq!(thread_ids(&art), ["rss-acct#rss#feed-3"]);
 
     // The folder's All thread holds its feeds' items only.

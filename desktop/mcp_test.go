@@ -235,9 +235,9 @@ func TestMCPUnscopedSearchMergesOnlyApprovedAccounts(t *testing.T) {
 			map[string]any{"id": "allowed", "email": "allowed@example.com"},
 			map[string]any{"id": "excluded", "email": "excluded@example.com"},
 		}}},
-		sidecarResponsePlan{Result: map[string]any{"cards": []any{
-			map[string]any{"thread_key": "old", "subject": "older", "date": float64(100)},
-			map[string]any{"thread_key": "new", "subject": "newer", "date": float64(200)},
+		sidecarResponsePlan{Result: map[string]any{"threads": []any{
+			map[string]any{"id": "allowed#INBOX#old", "account_id": "allowed", "subject": "older", "date": float64(100)},
+			map[string]any{"id": "allowed#INBOX#new", "account_id": "allowed", "subject": "newer", "date": float64(200)},
 		}}})
 	session := connectTestMCP(t, testMCPService(t, app, false))
 	result := callMCP(t, session, "search_messages", map[string]any{"filter": "unread"})
@@ -268,7 +268,7 @@ func TestMCPUnscopedSearchMergesOnlyApprovedAccounts(t *testing.T) {
 	}
 }
 func TestMCPSearchPassesFilterForOneAccount(t *testing.T) {
-	app, writer := newMailHandlerTestApp(t, sidecarResponsePlan{Result: map[string]any{"cards": []any{}}})
+	app, writer := newMailHandlerTestApp(t, sidecarResponsePlan{Result: map[string]any{"threads": []any{}}})
 	session := connectTestMCP(t, testMCPService(t, app, false))
 	if result := callMCP(t, session, "search_messages", map[string]any{"account_id": "allowed", "filter": "starred"}); result.IsError {
 		t.Fatal(result)
@@ -621,7 +621,7 @@ func TestMCPUnscopedSearchWithholdsCursorsForTruncatedAccounts(t *testing.T) {
 	cards := func(base int64) []any {
 		out := []any{}
 		for i := 0; i < mcpSearchLimit; i++ {
-			out = append(out, map[string]any{"thread_key": fmt.Sprintf("t%d-%d", base, i), "subject": "s", "date": float64(base - int64(i))})
+			out = append(out, map[string]any{"id": fmt.Sprintf("t%d-%d", base, i), "subject": "s", "date": float64(base - int64(i))})
 		}
 		return out
 	}
@@ -630,8 +630,8 @@ func TestMCPUnscopedSearchWithholdsCursorsForTruncatedAccounts(t *testing.T) {
 			map[string]any{"id": "allowed", "email": "allowed@example.com"},
 			map[string]any{"id": "second", "email": "second@example.com"},
 		}}},
-		sidecarResponsePlan{Result: map[string]any{"cards": cards(100000), "next_cursor": "cursor-allowed"}},
-		sidecarResponsePlan{Result: map[string]any{"cards": cards(200), "next_cursor": "cursor-second"}})
+		sidecarResponsePlan{Result: map[string]any{"threads": cards(100000), "next_cursor": "cursor-allowed"}},
+		sidecarResponsePlan{Result: map[string]any{"threads": cards(200), "next_cursor": "cursor-second"}})
 	service := testMCPService(t, app, false)
 	service.config.Clients[0].Accounts = []string{"allowed", "second"}
 	session := connectTestMCP(t, service)

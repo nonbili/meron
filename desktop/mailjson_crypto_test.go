@@ -6,15 +6,9 @@ import "testing"
 // the bridge's typed transport struct, on every path that decodes into it.
 func TestBridgeKeepsEncryptionState(t *testing.T) {
 	raw := map[string]any{"threads": []any{map[string]any{"id": "a#INBOX#t", "encrypted": "verified"}}}
-	messages := threadsJSON("a", "INBOX", raw).(map[string]any)["threads"].([]Message)
-	if messages[0].Encrypted != "verified" {
-		t.Fatalf("lock lost on the thread path: %q", messages[0].Encrypted)
-	}
-
-	cards := map[string]any{"cards": []any{map[string]any{"thread_key": "t", "encrypted": "known"}}}
-	messages = threadsJSON("a", "INBOX", cards).(map[string]any)["threads"].([]Message)
-	if messages[0].Encrypted != "known" {
-		t.Fatalf("lock lost on the card path: %q", messages[0].Encrypted)
+	threads := threadsJSON(raw).(map[string]any)["threads"].([]ThreadCard)
+	if threads[0].Encrypted == nil || *threads[0].Encrypted != TrustVerified {
+		t.Fatalf("lock lost on the thread path: %v", threads[0].Encrypted)
 	}
 
 	crypto := map[string]any{"encrypted": true, "trust": "known"}

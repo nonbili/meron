@@ -21,6 +21,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::sync::Mutex;
 
+use crate::mail_model::ThreadCard;
 use crate::search_query::{SearchQuery, local_midnight};
 use crate::store::{self, RssItemExtra};
 use crate::thread_read::ThreadMessage;
@@ -704,7 +705,7 @@ pub fn recent(
     query: &str,
     filter: &str,
     limit: i64,
-) -> Result<Vec<Value>> {
+) -> Result<Vec<ThreadCard>> {
     let limit = if limit <= 0 { 50 } else { limit };
     // A folder lists the feeds filed in it; the Inbox, those in none.
     let folder = feed_folder_of_list(folder);
@@ -829,7 +830,7 @@ pub fn recent(
         ))
     })?;
 
-    let mut out: Vec<Value> = all_feeds.into_iter().collect();
+    let mut out: Vec<ThreadCard> = all_feeds.into_iter().collect();
     for row in rows {
         let (
             sub_id,
@@ -848,7 +849,7 @@ pub fn recent(
             .ok()
             .and_then(|v| v["icon_key"].as_str().map(str::to_string))
             .unwrap_or_default();
-        let mut thread = thread_message(
+        let mut thread = feed_card(
             &acct,
             &sub_id,
             &title,
@@ -862,7 +863,7 @@ pub fn recent(
         );
         // Where the feed is filed, so moving its card says where from.
         if !sub_folder.is_empty() {
-            thread["folder_id"] = Value::String(sub_folder);
+            thread.folder_id = sub_folder;
         }
         out.push(thread);
     }
@@ -878,7 +879,7 @@ fn all_feeds_thread(
     account: &str,
     folder: Option<&str>,
     filter: &str,
-) -> Result<Option<Value>> {
+) -> Result<Option<ThreadCard>> {
     let feeds: i64 = conn.query_row(
         "SELECT COUNT(*) FROM subscriptions
           WHERE account = ?1 AND enabled = 1 AND folder = COALESCE(?2, '')",
@@ -927,7 +928,7 @@ fn all_feeds_thread(
         )
         .optional()?
         .unwrap_or_default();
-    let mut thread = thread_message(
+    let mut thread = feed_card(
         account,
         &all_feeds_sub_id(folder),
         "All",
@@ -941,9 +942,9 @@ fn all_feeds_thread(
     );
     // Clients show their own localized name for it, and keep feed-only actions
     // (edit, rename, move, delete) off it.
-    thread["all_feeds"] = Value::Bool(true);
+    thread.all_feeds = true;
     if let Some(folder) = folder {
-        thread["folder_id"] = Value::String(folder.to_string());
+        thread.folder_id = folder.to_string();
     }
     Ok(Some(thread))
 }
@@ -1584,8 +1585,9 @@ fn load_subscriptions(conn: &Connection, account: &str) -> Result<Vec<Subscripti
 
 // ---- Presentation (final bridge JSON) ---------------------------------------
 
+/// A feed's card in its account's thread list.
 #[allow(clippy::too_many_arguments)]
-fn thread_message(
+fn feed_card(
     account: &str,
     sub_id: &str,
     title: &str,
@@ -1596,7 +1598,7 @@ fn thread_message(
     latest_title: &str,
     latest_summary: &str,
     icon_key: &str,
-) -> Value {
+) -> ThreadCard {
     let mut preview = latest_title.trim().to_string();
     if !latest_summary.is_empty() {
         if !preview.is_empty() {
@@ -1605,23 +1607,23 @@ fn thread_message(
         preview.push_str(&first_line(latest_summary));
     }
     let thread_id = format_thread_id(account, sub_id);
-    json!({
-        "id": thread_id,
-        "account_id": account,
-        "folder_id": RSS_FOLDER_ID,
-        "thread_id": thread_id,
-        "from_name": title,
-        "from_addr": feed_host_label(url),
-        "feed_url": url,
-        "feed_icon": icon_key,
-        "subject": title,
-        "preview": preview,
-        "date": latest_at,
-        "unread": unread > 0,
-        "unread_count": unread,
-        // A feed is not itself starred; this only describes its contained items.
-        "has_starred_items": has_starred_items,
-    })
+    ThreadCard {
+        id: thread_id.clone(),
+        account_id: account.to_string(),
+        folder_id: RSS_FOLDER_ID.to_string(),
+        thread_id,
+        from_name: title.to_string(),
+        from_addr: feed_host_label(url),
+        feed_url: Some(url.to_string()),
+        feed_icon: Some(icon_key.to_string()),
+        subject: title.to_string(),
+        preview,
+        date: latest_at,
+        unread: unread > 0,
+        unread_count: u32::try_from(unread).unwrap_or(0),
+        has_starred_items,
+        ..Default::default()
+    }
 }
 
 /// An item as a bridge `Message` of the thread `thread_sub_id` names: its own

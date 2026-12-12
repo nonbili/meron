@@ -110,84 +110,20 @@ func jsonStrings(value any) []string {
 	return out
 }
 
-func threadsJSON(accountID, folder string, raw any) any {
+// threadsJSON passes a thread list page through as the core shaped it: its
+// cards typed as the generated ThreadCard, and the page's own fields copied.
+func threadsJSON(raw any) any {
 	object, _ := raw.(map[string]any)
-	if final, ok := object["threads"].([]any); ok {
-		encoded, _ := json.Marshal(final)
-		messages := make([]Message, 0, len(final))
-		_ = json.Unmarshal(encoded, &messages)
-		out := map[string]any{
-			"threads":       messages,
-			"folder_unread": uint32(jsonNumber(object["folder_unread"])),
-		}
-		copyPageMetadata(object, out)
-		return out
-	}
-	list, _ := object["cards"].([]any)
-	messages := make([]Message, 0, len(list))
-	for _, item := range list {
-		card, _ := item.(map[string]any)
-		cardAccountID := jsonString(card["account_id"])
-		if cardAccountID == "" {
-			cardAccountID = accountID
-		}
-		threadKey := jsonString(card["thread_key"])
-		if threadKey == "" {
-			continue
-		}
-		msgFolder := jsonString(card["folder"])
-		if msgFolder == "" {
-			msgFolder = folder
-		}
-		threadID := formatImapThreadID(cardAccountID, msgFolder, threadKey)
-		var originalThreadID string
-		if original := jsonString(card["original_thread_key"]); original != "" {
-			originalThreadID = formatImapThreadID(cardAccountID, msgFolder, original)
-		}
-		messages = append(messages, Message{
-			ID:                threadID,
-			AccountID:         cardAccountID,
-			FolderID:          msgFolder,
-			ThreadID:          threadID,
-			FromName:          jsonString(card["from_name"]),
-			FromAddr:          jsonString(card["from_addr"]),
-			Subject:           jsonString(card["subject"]),
-			Date:              jsonNumber(card["date"]),
-			Unread:            jsonBool(card["unread"]),
-			UnreadCount:       uint32(jsonNumber(card["unread_count"])),
-			MessageCount:      uint32(jsonNumber(card["message_count"])),
-			Starred:           jsonBool(card["starred"]),
-			Tags:              jsonStrings(card["tags"]),
-			HasDraft:          jsonBool(card["has_draft"]),
-			OriginalThreadID:  originalThreadID,
-			RecipientOverflow: uint32(jsonNumber(card["recipient_overflow"])),
-			Senders:           threadSenders(card["senders"]),
-			SendersTruncated:  jsonBool(card["senders_truncated"]),
-			Encrypted:         jsonString(card["encrypted"]),
-		})
+	threads := []ThreadCard{}
+	if list := decodeProtocol[[]ThreadCard](object["threads"]); list != nil && *list != nil {
+		threads = *list
 	}
 	out := map[string]any{
-		"threads":       messages,
+		"threads":       threads,
 		"folder_unread": uint32(jsonNumber(object["folder_unread"])),
 	}
 	copyPageMetadata(object, out)
 	return out
-}
-
-func threadSenders(value any) []ThreadSender {
-	list, _ := value.([]any)
-	senders := make([]ThreadSender, 0, len(list))
-	for _, item := range list {
-		sender, _ := item.(map[string]any)
-		senders = append(senders, ThreadSender{
-			Name: jsonString(sender["name"]),
-			Me:   jsonBool(sender["me"]),
-		})
-	}
-	if len(senders) == 0 {
-		return nil
-	}
-	return senders
 }
 
 func copyPageMetadata(object, out map[string]any) {

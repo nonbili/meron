@@ -288,23 +288,10 @@ func (a *App) threadList(payload map[string]any) (any, error) {
 	if isRSSAccountID(req.AccountID) {
 		return res, nil
 	}
-	out := threadsJSON(req.AccountID, req.FolderID, res)
+	out := threadsJSON(res)
 	if req.Filter == "starred" {
-		rawCount := 0
-		if obj, ok := res.(map[string]any); ok {
-			if list, ok := obj["cards"].([]any); ok {
-				rawCount = len(list)
-			}
-		}
-		threadCount := 0
-		if obj, ok := out.(map[string]any); ok {
-			if list, ok := obj["threads"].([]Message); ok {
-				threadCount = len(list)
-			} else if list, ok := obj["threads"].([]any); ok {
-				threadCount = len(list)
-			}
-		}
-		a.logf("threadList starred: raw_messages=%d grouped_threads=%d", rawCount, threadCount)
+		threads, _ := out.(map[string]any)["threads"].([]ThreadCard)
+		a.logf("threadList starred: threads=%d", len(threads))
 	}
 	return out, nil
 }

@@ -191,6 +191,19 @@ type BodyLink struct {
 	Label *string `json:"label,omitempty"`
 }
 
+// One attachment a thread card names, as the `files` column stores it.
+type CardFile struct {
+	Filename string `json:"filename"`
+	Mime     string `json:"mime"`
+}
+
+// A sender a thread card names: a short name, or `me` for the account itself,
+// which the UI says in its own language.
+type CardSender struct {
+	Name string `json:"name"`
+	Me   bool   `json:"me"`
+}
+
 // An account's conversation background.
 type ChatWallpaper struct {
 	Kind     string  `json:"kind"`
@@ -329,6 +342,61 @@ const (
 	SignatureModeNone   SignatureMode = "none"
 	SignatureModeCustom SignatureMode = "custom"
 )
+
+// One row of a thread list: a mail thread, or on a feed account a feed (or its
+// "All" card), which leaves the mail-only fields empty.
+type ThreadCard struct {
+	ID        string `json:"id"`
+	AccountID string `json:"account_id"`
+	// The folder the card sits in; for a feed, the folder it is filed in.
+	FolderID string `json:"folder_id"`
+	// The role of `Self::folder_id`. Mail only.
+	FolderRole *string `json:"folder_role,omitempty"`
+	ThreadID   string  `json:"thread_id"`
+	// The thread a subject branch split off from, if this card is one.
+	OriginalThreadID *string `json:"original_thread_id,omitempty"`
+	// The correspondent: on an outbound-only thread, the recipient. For a
+	// feed, its title and host.
+	FromName string `json:"from_name"`
+	FromAddr string `json:"from_addr"`
+	To       string `json:"to"`
+	Subject  string `json:"subject"`
+	// A snippet of the newest message, kept out for end-to-end encrypted
+	// mail; for a feed, its newest item.
+	Preview string `json:"preview"`
+	Body    string `json:"body"`
+	// Unix seconds of the newest message.
+	Date        int64  `json:"date"`
+	Unread      bool   `json:"unread"`
+	UnreadCount uint32 `json:"unread_count"`
+	// Every message in the thread, read or not.
+	MessageCount   *uint32  `json:"message_count,omitempty"`
+	Starred        bool     `json:"starred"`
+	Tags           []string `json:"tags"`
+	HasDraft       bool     `json:"has_draft"`
+	HasAttachments bool     `json:"has_attachments"`
+	// The thread's attachments in thread order, for the chips under the row;
+	// only messages whose body is cached are known.
+	Files []CardFile `json:"files"`
+	// The newest message is end-to-end encrypted: the list's lock, coloured
+	// by the trust of its signature; null otherwise.
+	Encrypted *Trust `json:"encrypted"`
+	// On an outbound card, the recipients beyond the one shown, for a "+N".
+	RecipientOverflow uint32 `json:"recipient_overflow"`
+	// On a thread with more than one sender, each one shown, oldest first.
+	Senders []CardSender `json:"senders"`
+	// Senders between the first entry and the rest were left out.
+	SendersTruncated bool `json:"senders_truncated"`
+	// The feed's address. Feeds only.
+	FeedURL *string `json:"feed_url,omitempty"`
+	// The cached feed icon's media key, empty when there is none. Feeds only.
+	FeedIcon *string `json:"feed_icon,omitempty"`
+	// Some item of the feed is starred; the feed itself is not.
+	HasStarredItems *bool `json:"has_starred_items,omitempty"`
+	// The "All" card of a feed account: every feed's items as one thread.
+	// Clients show their own name for it, and keep feed-only actions off it.
+	AllFeeds *bool `json:"all_feeds,omitempty"`
+}
 
 // One message of a thread page, as every frontend reads it: a mail message
 // (`thread_message`) or a feed item (`rss::item_message`), which leaves the

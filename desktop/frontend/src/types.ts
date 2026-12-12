@@ -8,6 +8,7 @@ import type {
   BodyLink as GeneratedBodyLink,
   MessageInvite,
   MessageReply,
+  ThreadCard,
   ThreadMessage,
 } from './generated/protocol'
 
@@ -187,11 +188,12 @@ export type Message = {
   encrypted?: Trust | null
 }
 
-// The bridge's Message also carries thread-card and local-only fields, so it is
-// not the core's ThreadMessage itself; a message the core reads into a thread
+// The bridge's Message is both a thread list's card and a thread's message,
+// plus local-only fields, so it is neither of the core's types itself; each
 // has to fit it, though, which this checks at compile time.
 type Fits<T extends true> = T
 export type ThreadMessageFitsMessage = Fits<ThreadMessage extends Message ? true : false>
+export type ThreadCardFitsMessage = Fits<ThreadCard extends Message ? true : false>
 
 // Editable state for a compose/reply draft living inside a compose tab.
 export type ComposeDraft = {

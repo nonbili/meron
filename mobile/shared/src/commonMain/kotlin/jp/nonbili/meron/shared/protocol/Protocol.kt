@@ -281,6 +281,23 @@ data class BodyLink(
     val label: String? = null,
 )
 
+/** One attachment a thread card names, as the `files` column stores it. */
+@Serializable
+data class CardFile(
+    val filename: String = "",
+    val mime: String = "",
+)
+
+/**
+ * A sender a thread card names: a short name, or `me` for the account itself,
+ * which the UI says in its own language.
+ */
+@Serializable
+data class CardSender(
+    val name: String = "",
+    val me: Boolean = false,
+)
+
 /** An account's conversation background. */
 @Serializable
 @JsonClassDiscriminator("kind")
@@ -488,6 +505,91 @@ enum class SignatureMode {
     @SerialName("custom")
     CUSTOM,
 }
+
+/**
+ * One row of a thread list: a mail thread, or on a feed account a feed (or its
+ * "All" card), which leaves the mail-only fields empty.
+ */
+@Serializable
+data class ThreadCard(
+    val id: String = "",
+    @SerialName("account_id")
+    val accountId: String = "",
+    /** The folder the card sits in; for a feed, the folder it is filed in. */
+    @SerialName("folder_id")
+    val folderId: String = "",
+    /** The role of `Self::folder_id`. Mail only. */
+    @SerialName("folder_role")
+    val folderRole: String? = null,
+    @SerialName("thread_id")
+    val threadId: String = "",
+    /** The thread a subject branch split off from, if this card is one. */
+    @SerialName("original_thread_id")
+    val originalThreadId: String? = null,
+    /**
+     * The correspondent: on an outbound-only thread, the recipient. For a
+     * feed, its title and host.
+     */
+    @SerialName("from_name")
+    val fromName: String = "",
+    @SerialName("from_addr")
+    val fromAddr: String = "",
+    val to: String = "",
+    val subject: String = "",
+    /**
+     * A snippet of the newest message, kept out for end-to-end encrypted
+     * mail; for a feed, its newest item.
+     */
+    val preview: String = "",
+    val body: String = "",
+    /** Unix seconds of the newest message. */
+    val date: Long = 0L,
+    val unread: Boolean = false,
+    @SerialName("unread_count")
+    val unreadCount: Long = 0L,
+    /** Every message in the thread, read or not. */
+    @SerialName("message_count")
+    val messageCount: Long? = null,
+    val starred: Boolean = false,
+    val tags: List<String> = emptyList(),
+    @SerialName("has_draft")
+    val hasDraft: Boolean = false,
+    @SerialName("has_attachments")
+    val hasAttachments: Boolean = false,
+    /**
+     * The thread's attachments in thread order, for the chips under the row;
+     * only messages whose body is cached are known.
+     */
+    val files: List<CardFile> = emptyList(),
+    /**
+     * The newest message is end-to-end encrypted: the list's lock, coloured
+     * by the trust of its signature; null otherwise.
+     */
+    val encrypted: Trust? = null,
+    /** On an outbound card, the recipients beyond the one shown, for a "+N". */
+    @SerialName("recipient_overflow")
+    val recipientOverflow: Long = 0L,
+    /** On a thread with more than one sender, each one shown, oldest first. */
+    val senders: List<CardSender> = emptyList(),
+    /** Senders between the first entry and the rest were left out. */
+    @SerialName("senders_truncated")
+    val sendersTruncated: Boolean = false,
+    /** The feed's address. Feeds only. */
+    @SerialName("feed_url")
+    val feedUrl: String? = null,
+    /** The cached feed icon's media key, empty when there is none. Feeds only. */
+    @SerialName("feed_icon")
+    val feedIcon: String? = null,
+    /** Some item of the feed is starred; the feed itself is not. */
+    @SerialName("has_starred_items")
+    val hasStarredItems: Boolean? = null,
+    /**
+     * The "All" card of a feed account: every feed's items as one thread.
+     * Clients show their own name for it, and keep feed-only actions off it.
+     */
+    @SerialName("all_feeds")
+    val allFeeds: Boolean? = null,
+)
 
 /**
  * One message of a thread page, as every frontend reads it: a mail message

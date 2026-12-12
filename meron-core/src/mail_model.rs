@@ -258,6 +258,89 @@ pub fn already_archived_result(archive_folder: &str, thread_id: &str) -> Value {
     )
 }
 
+/// One row of a thread list: a mail thread, or on a feed account a feed (or its
+/// "All" card), which leaves the mail-only fields empty.
+#[derive(Debug, Default, serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ThreadCard {
+    pub id: String,
+    pub account_id: String,
+    /// The folder the card sits in; for a feed, the folder it is filed in.
+    pub folder_id: String,
+    /// The role of [`Self::folder_id`]. Mail only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder_role: Option<String>,
+    pub thread_id: String,
+    /// The thread a subject branch split off from, if this card is one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub original_thread_id: Option<String>,
+    /// The correspondent: on an outbound-only thread, the recipient. For a
+    /// feed, its title and host.
+    pub from_name: String,
+    pub from_addr: String,
+    pub to: String,
+    pub subject: String,
+    /// A snippet of the newest message, kept out for end-to-end encrypted
+    /// mail; for a feed, its newest item.
+    pub preview: String,
+    pub body: String,
+    /// Unix seconds of the newest message.
+    pub date: i64,
+    pub unread: bool,
+    pub unread_count: u32,
+    /// Every message in the thread, read or not.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub message_count: u32,
+    pub starred: bool,
+    pub tags: Vec<String>,
+    pub has_draft: bool,
+    pub has_attachments: bool,
+    /// The thread's attachments in thread order, for the chips under the row;
+    /// only messages whose body is cached are known.
+    pub files: Vec<store::CardFile>,
+    /// The newest message is end-to-end encrypted: the list's lock, coloured
+    /// by the trust of its signature; null otherwise.
+    pub encrypted: Option<crate::openpgp::keyring::Trust>,
+    /// On an outbound card, the recipients beyond the one shown, for a "+N".
+    pub recipient_overflow: u32,
+    /// On a thread with more than one sender, each one shown, oldest first.
+    pub senders: Vec<CardSender>,
+    /// Senders between the first entry and the rest were left out.
+    pub senders_truncated: bool,
+    /// The feed's address. Feeds only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub feed_url: Option<String>,
+    /// The cached feed icon's media key, empty when there is none. Feeds only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub feed_icon: Option<String>,
+    /// Some item of the feed is starred; the feed itself is not.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub has_starred_items: bool,
+    /// The "All" card of a feed account: every feed's items as one thread.
+    /// Clients show their own name for it, and keep feed-only actions off it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub all_feeds: bool,
+}
+
+fn is_zero(count: &u32) -> bool {
+    *count == 0
+}
+
+/// A sender a thread card names: a short name, or `me` for the account itself,
+/// which the UI says in its own language.
+#[derive(Debug, Clone, serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct CardSender {
+    pub name: String,
+    pub me: bool,
+}
+
+impl ThreadCard {
+    pub fn to_json(&self) -> Value {
+        serde_json::to_value(self).unwrap_or_default()
+    }
+}
+
 pub fn thread_cards_json(
     conn: &Connection,
     account_id: &str,
@@ -266,23 +349,23 @@ pub fn thread_cards_json(
     draft_thread_keys: &HashSet<String>,
 ) -> anyhow::Result<Vec<Value>> {
     Ok(
-        thread_cards_json_keyed(conn, account_id, folder_id, messages, draft_thread_keys)?
+        thread_cards_keyed(conn, account_id, folder_id, messages, draft_thread_keys)?
             .into_iter()
-            .map(|(_, card)| card)
+            .map(|(_, card)| card.to_json())
             .collect(),
     )
 }
 
-/// [`thread_cards_json`] with each card paired to its thread key. The key is
+/// The cards of [`thread_cards_json`], each paired to its thread key. The key is
 /// folder-independent, so callers that span folders (the starred view) can tell
 /// two copies of one thread apart from two different threads.
-fn thread_cards_json_keyed(
+fn thread_cards_keyed(
     conn: &Connection,
     account_id: &str,
     folder_id: &str,
     messages: Vec<MessageHeader>,
     draft_thread_keys: &HashSet<String>,
-) -> anyhow::Result<Vec<(String, Value)>> {
+) -> anyhow::Result<Vec<(String, ThreadCard)>> {
     let mut cards = store::group_thread_cards_with_drafts(messages, folder_id, draft_thread_keys);
 
     // Grouping pins a card to the mailbox being read when the page holds a copy
@@ -432,9 +515,12 @@ fn thread_cards_json_keyed(
             } else {
                 list.iter().collect()
             };
-            let senders: Vec<Value> = shown
+            let senders: Vec<CardSender> = shown
                 .into_iter()
-                .map(|sender| json!({ "name": sender.name, "me": sender.me }))
+                .map(|sender| CardSender {
+                    name: sender.name.clone(),
+                    me: sender.me,
+                })
                 .collect();
             let files = files
                 .get(&(folder.to_string(), card.thread_key.clone()))
@@ -452,41 +538,38 @@ fn thread_cards_json_keyed(
                 .map(|key| format_thread_id(account_id, folder, key));
             Ok((
                 card.thread_key.clone(),
-                json!({
-                "id": thread_id,
-                "account_id": account_id,
-                "folder_id": folder,
-                "folder_role": folder_role,
-                "thread_id": thread_id,
-                "original_thread_id": original_thread_id,
-                "from_name": card.header.from_name,
-                "from_addr": card.header.from_addr,
-                "to": "",
-                "subject": subject,
-                // End-to-end encrypted mail keeps its text out of the list, as its
-                // subject stays a placeholder there.
-                "preview": previews
-                    .get(&(folder.to_string(), card.header.uid))
-                    .filter(|_| !locks.contains_key(&(folder.to_string(), card.header.uid)))
-                    .map(String::as_str)
-                    .unwrap_or(""),
-                "body": "",
-                "date": card.header.date,
-                "unread": card.unread_count > 0,
-                "unread_count": card.unread_count,
-                "message_count": message_count,
-                "starred": card.header.starred,
-                "tags": tags,
-                "has_draft": card.has_draft,
-                "has_attachments": !files.is_empty(),
-                "files": files,
-                // End-to-end encrypted newest message: the list's lock, coloured
-                // by the trust of its signature.
-                "encrypted": locks.get(&(folder.to_string(), card.header.uid)),
-                "recipient_overflow": card.header.recipient_overflow,
-                "senders": senders,
-                "senders_truncated": senders_truncated,
-                }),
+                ThreadCard {
+                    id: thread_id.clone(),
+                    account_id: account_id.to_string(),
+                    folder_id: folder.to_string(),
+                    folder_role: Some(folder_role),
+                    thread_id,
+                    original_thread_id,
+                    from_name: card.header.from_name.clone(),
+                    from_addr: card.header.from_addr.clone(),
+                    subject,
+                    // End-to-end encrypted mail keeps its text out of the list,
+                    // as its subject stays a placeholder there.
+                    preview: previews
+                        .get(&(folder.to_string(), card.header.uid))
+                        .filter(|_| !locks.contains_key(&(folder.to_string(), card.header.uid)))
+                        .cloned()
+                        .unwrap_or_default(),
+                    date: card.header.date,
+                    unread: card.unread_count > 0,
+                    unread_count: card.unread_count,
+                    message_count,
+                    starred: card.header.starred,
+                    tags: tags.to_vec(),
+                    has_draft: card.has_draft,
+                    has_attachments: !files.is_empty(),
+                    files: files.to_vec(),
+                    encrypted: locks.get(&(folder.to_string(), card.header.uid)).copied(),
+                    recipient_overflow: card.header.recipient_overflow,
+                    senders,
+                    senders_truncated,
+                    ..Default::default()
+                },
             ))
         })
         .collect()
@@ -572,8 +655,9 @@ pub fn starred_thread_cards(conn: &Connection, max_threads: u32) -> anyhow::Resu
             }
         };
         for (thread_key, card) in
-            thread_cards_json_keyed(conn, &account, &folder, headers, draft_thread_keys)?
+            thread_cards_keyed(conn, &account, &folder, headers, draft_thread_keys)?
         {
+            let card = card.to_json();
             // Branching can split one root thread by subject. Only branches that
             // actually contain a starred message belong in the starred view.
             if !card["starred"].as_bool().unwrap_or(false) {

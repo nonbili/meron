@@ -4,13 +4,18 @@ import jp.nonbili.meron.shared.protocol.Account
 import jp.nonbili.meron.shared.protocol.AccountProxy
 import jp.nonbili.meron.shared.protocol.ChatWallpaper
 import jp.nonbili.meron.shared.protocol.MessageReply
+import jp.nonbili.meron.shared.protocol.ThreadCard
 import jp.nonbili.meron.shared.protocol.ThreadMessage
+import jp.nonbili.meron.shared.protocol.booleanField
 import jp.nonbili.meron.shared.protocol.decodeItems
 import jp.nonbili.meron.shared.protocol.decodeProtocol
 import jp.nonbili.meron.shared.protocol.decodeProtocolList
+import jp.nonbili.meron.shared.protocol.longField
 import jp.nonbili.meron.shared.protocol.protocolResponse
 import jp.nonbili.meron.shared.protocol.stringField
 import jp.nonbili.meron.shared.protocol.wireName
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import jp.nonbili.meron.shared.protocol.BodyLink as ProtocolBodyLink
 import jp.nonbili.meron.shared.protocol.MessageCrypto as ProtocolCrypto
 import jp.nonbili.meron.shared.protocol.MessageInvite as ProtocolInvite
@@ -414,98 +419,62 @@ data class ThreadListPage(
 )
 
 fun parseThreadListPage(responseJson: String): ThreadListPage {
-    val threadsJson =
-        responseJson.findJsonArrayProperty("threads")
-            ?: return ThreadListPage(
-                threads = emptyList(),
-                nextCursor = "",
-                folderUnread = responseJson.findJsonLongProperty("folder_unread")?.toInt(),
-                folderSynced = responseJson.findJsonBooleanProperty("folder_synced"),
-                searchIncomplete = responseJson.findJsonBooleanProperty("search_incomplete") == true,
-            )
+    val response = protocolResponse(responseJson) ?: JsonObject(emptyMap())
     val threads =
-        threadsJson.jsonArrayElements().mapNotNull { item ->
-            val id = item.findJsonStringProperty("id").orEmpty()
-            if (id.isBlank()) return@mapNotNull null
-            ThreadSummary(
-                id = id,
-                accountId = item.findJsonStringProperty("account_id").orEmpty(),
-                folder = item.findJsonStringProperty("folder_id") ?: item.findJsonStringProperty("folder").orEmpty(),
-                folderRole = item.findJsonStringProperty("folder_role") ?: "folder",
-                subject = item.findJsonStringProperty("subject").orEmpty(),
-                // The envelope carries an empty from_name when the sender has
-                // no display name, so fall through blanks to the address rather
-                // than leaving the label empty for the row to fill in.
-                sender =
-                    item
-                        .findJsonStringProperty("from_name")
-                        .orEmpty()
-                        .ifBlank { item.findJsonStringProperty("from_addr").orEmpty() }
-                        .ifBlank { item.findJsonStringProperty("from").orEmpty() },
-                senderAddr = item.findJsonStringProperty("from_addr").orEmpty(),
-                preview = item.findJsonStringProperty("preview").orEmpty(),
-                unread = item.findJsonBooleanProperty("unread") ?: false,
-                unreadCount =
-                    item.findJsonLongProperty("unread_count")?.toInt()
-                        ?: if (item.findJsonBooleanProperty("unread") == true) 1 else 0,
-                messageCount = item.findJsonLongProperty("message_count")?.toInt() ?: 0,
-                // Top-level key: the subject is sender-written text and precedes it.
-                senders =
-                    item
-                        .jsonObjectEntries()
-                        .firstOrNull { it.first == "senders" }
-                        ?.second
-                        ?.takeIf { it.startsWith("[") }
-                        ?.jsonArrayElements()
-                        ?.map { sender ->
-                            if (sender.findJsonBooleanProperty("me") == true) "" else sender.findJsonStringProperty("name").orEmpty()
-                        }.orEmpty(),
-                sendersTruncated =
-                    item.jsonObjectEntries().firstOrNull { it.first == "senders_truncated" }?.second == "true",
-                starred = item.findJsonBooleanProperty("starred") ?: false,
-                // Top-level key, like senders: subjects are sender-written text.
-                tags = item.topLevelStringArray("tags"),
-                hasStarredItems = item.findJsonBooleanProperty("has_starred_items") ?: false,
-                hasDraft = item.findJsonBooleanProperty("has_draft") ?: false,
-                hasAttachments = item.jsonObjectEntries().firstOrNull { it.first == "has_attachments" }?.second == "true",
-                // Top-level key, like senders: filenames are sender-written text.
-                files =
-                    item
-                        .jsonObjectEntries()
-                        .firstOrNull { it.first == "files" }
-                        ?.second
-                        ?.takeIf { it.startsWith("[") }
-                        ?.jsonArrayElements()
-                        ?.mapNotNull { file ->
-                            val filename = file.findJsonStringProperty("filename").orEmpty()
-                            if (filename.isBlank()) return@mapNotNull null
-                            MessageAttachment(filename = filename, mimeType = file.findJsonStringProperty("mime").orEmpty())
-                        }.orEmpty(),
-                dateEpochSeconds = item.findJsonLongProperty("date") ?: item.findJsonLongProperty("date_epoch_seconds") ?: 0,
-                feedUrl = item.findJsonStringProperty("feed_url").orEmpty(),
-                allFeeds = item.findJsonBooleanProperty("all_feeds") == true,
-            )
-        }
+        response
+            .decodeItems<ThreadCard>("threads")
+            .filter { it.id.isNotBlank() }
+            .map(ThreadCard::toSummary)
     return ThreadListPage(
         // Thread ids key the LazyColumn items; a duplicate id in one core
         // response (e.g. unified or search listings) would crash composition.
         threads = threads.distinctBy { it.id },
-        nextCursor = responseJson.findJsonStringProperty("next_cursor").orEmpty(),
-        folderUnread = responseJson.findJsonLongProperty("folder_unread")?.toInt(),
-        folderSynced = responseJson.findJsonBooleanProperty("folder_synced"),
-        searchIncomplete = responseJson.findJsonBooleanProperty("search_incomplete") == true,
+        nextCursor = response.stringField("next_cursor").orEmpty(),
+        folderUnread = response.longField("folder_unread")?.toInt(),
+        folderSynced = response.booleanField("folder_synced"),
+        searchIncomplete = response.booleanField("search_incomplete") == true,
         unsyncedFolders =
-            responseJson
-                .findJsonArrayProperty("unsynced_folders")
-                ?.jsonArrayElements()
-                ?.mapNotNull { item ->
-                    val account = item.findJsonStringProperty("account_id") ?: return@mapNotNull null
-                    val folder = item.findJsonStringProperty("folder_id") ?: return@mapNotNull null
-                    account to folder
-                }?.toMap()
-                .orEmpty(),
+            (response["unsynced_folders"] as? JsonArray)
+                .orEmpty()
+                .mapNotNull { item ->
+                    val folder = item as? JsonObject ?: return@mapNotNull null
+                    val account = folder.stringField("account_id") ?: return@mapNotNull null
+                    account to (folder.stringField("folder_id") ?: return@mapNotNull null)
+                }.toMap(),
     )
 }
+
+private fun ThreadCard.toSummary(): ThreadSummary =
+    ThreadSummary(
+        id = id,
+        accountId = accountId,
+        folder = folderId,
+        folderRole = folderRole ?: "folder",
+        subject = subject,
+        // The envelope carries an empty from_name when the sender has no
+        // display name, so fall through to the address rather than leaving the
+        // label empty for the row to fill in.
+        sender = fromName.ifBlank { fromAddr },
+        senderAddr = fromAddr,
+        preview = preview,
+        unread = unread,
+        unreadCount = unreadCount.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+        messageCount = (messageCount ?: 0L).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+        senders = senders.map { if (it.me) "" else it.name },
+        sendersTruncated = sendersTruncated,
+        starred = starred,
+        tags = tags,
+        hasStarredItems = hasStarredItems == true,
+        hasDraft = hasDraft,
+        hasAttachments = hasAttachments,
+        files =
+            files
+                .filter { it.filename.isNotBlank() }
+                .map { MessageAttachment(filename = it.filename, mimeType = it.mime) },
+        dateEpochSeconds = date,
+        feedUrl = feedUrl.orEmpty(),
+        allFeeds = allFeeds == true,
+    )
 
 fun parseThreadListResponse(responseJson: String): List<ThreadSummary> = parseThreadListPage(responseJson).threads
 

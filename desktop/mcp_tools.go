@@ -177,12 +177,8 @@ func mcpPageThreads(page any) ([]Message, string) {
 		return nil, ""
 	}
 	cursor, _ := object["next_cursor"].(string)
-	if threads, ok := object["threads"].([]Message); ok {
-		return threads, cursor
-	}
-	raw, _ := object["threads"].([]any)
-	encoded, _ := json.Marshal(raw)
-	threads := make([]Message, 0, len(raw))
+	encoded, _ := json.Marshal(object["threads"])
+	threads := []Message{}
 	_ = json.Unmarshal(encoded, &threads)
 	return threads, cursor
 }

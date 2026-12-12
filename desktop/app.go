@@ -673,7 +673,7 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 		if err != nil {
 			return nil, err
 		}
-		return threadsJSON("", "INBOX", res), nil
+		return threadsJSON(res), nil
 	case "mail.threadRead":
 		return a.threadRead(payload)
 	case "mail.send":

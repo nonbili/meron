@@ -4,10 +4,12 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 
 /**
  * How mobile reads the protocol types generated from meron-core (see
@@ -50,6 +52,12 @@ internal inline fun <reified T> decodeProtocolList(
 
 /** This response's [key] string, or null when it has none. */
 internal fun JsonObject.stringField(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+/** This response's [key] whole number, or null when it has none. */
+internal fun JsonObject.longField(key: String): Long? = (this[key] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull
+
+/** This response's [key] true or false, or null when it has none. */
+internal fun JsonObject.booleanField(key: String): Boolean? = (this[key] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
 
 /** The word the core sends for the enum value [value], such as `no_key`. */
 internal inline fun <reified T : Enum<T>> wireName(value: T): String = protocolJson.encodeToJsonElement(value).jsonPrimitive.content

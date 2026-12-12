@@ -232,6 +232,21 @@ export type BodyLink = {
   label?: string
 }
 
+/** One attachment a thread card names, as the `files` column stores it. */
+export type CardFile = {
+  filename: string
+  mime: string
+}
+
+/**
+ * A sender a thread card names: a short name, or `me` for the account itself,
+ * which the UI says in its own language.
+ */
+export type CardSender = {
+  name: string
+  me: boolean
+}
+
 /** An account's conversation background. */
 export type ChatWallpaper =
   | {
@@ -380,6 +395,73 @@ export type Person = {
 }
 
 export type SignatureMode = 'global' | 'none' | 'custom'
+
+/**
+ * One row of a thread list: a mail thread, or on a feed account a feed (or its
+ * "All" card), which leaves the mail-only fields empty.
+ */
+export type ThreadCard = {
+  id: string
+  account_id: string
+  /** The folder the card sits in; for a feed, the folder it is filed in. */
+  folder_id: string
+  /** The role of `Self::folder_id`. Mail only. */
+  folder_role?: string
+  thread_id: string
+  /** The thread a subject branch split off from, if this card is one. */
+  original_thread_id?: string
+  /**
+   * The correspondent: on an outbound-only thread, the recipient. For a
+   * feed, its title and host.
+   */
+  from_name: string
+  from_addr: string
+  to: string
+  subject: string
+  /**
+   * A snippet of the newest message, kept out for end-to-end encrypted
+   * mail; for a feed, its newest item.
+   */
+  preview: string
+  body: string
+  /** Unix seconds of the newest message. */
+  date: number
+  unread: boolean
+  unread_count: number
+  /** Every message in the thread, read or not. */
+  message_count?: number
+  starred: boolean
+  tags: string[]
+  has_draft: boolean
+  has_attachments: boolean
+  /**
+   * The thread's attachments in thread order, for the chips under the row;
+   * only messages whose body is cached are known.
+   */
+  files: CardFile[]
+  /**
+   * The newest message is end-to-end encrypted: the list's lock, coloured
+   * by the trust of its signature; null otherwise.
+   */
+  encrypted: Trust | null
+  /** On an outbound card, the recipients beyond the one shown, for a "+N". */
+  recipient_overflow: number
+  /** On a thread with more than one sender, each one shown, oldest first. */
+  senders: CardSender[]
+  /** Senders between the first entry and the rest were left out. */
+  senders_truncated: boolean
+  /** The feed's address. Feeds only. */
+  feed_url?: string
+  /** The cached feed icon's media key, empty when there is none. Feeds only. */
+  feed_icon?: string
+  /** Some item of the feed is starred; the feed itself is not. */
+  has_starred_items?: boolean
+  /**
+   * The "All" card of a feed account: every feed's items as one thread.
+   * Clients show their own name for it, and keep feed-only actions off it.
+   */
+  all_feeds?: boolean
+}
 
 /**
  * One message of a thread page, as every frontend reads it: a mail message

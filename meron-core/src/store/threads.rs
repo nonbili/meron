@@ -412,6 +412,7 @@ pub(super) fn collect_root_candidates(
 
 /// One attachment a thread card names, as the `files` column stores it.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct CardFile {
     pub filename: String,
     pub mime: String,
