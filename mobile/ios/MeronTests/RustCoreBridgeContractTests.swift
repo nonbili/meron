@@ -107,7 +107,9 @@ final class RustCoreBridgeContractTests: XCTestCase {
             XCTAssertNil(response["error"], "Core error for \(method)")
             return try XCTUnwrap(response["result"] as? [String: Any])
         }
+        // No mail server here, so skip the login check.
         let added = try invoke("account.addPassword", [
+            "validate": false,
             "email": "ios-pgp@example.org", "username": "ios-pgp@example.org", "password": "test-only",
             "imap_host": "localhost", "smtp_host": "localhost",
         ])

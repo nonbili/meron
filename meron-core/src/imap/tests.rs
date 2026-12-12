@@ -805,6 +805,8 @@ async fn serve_logins(
     (port, logins)
 }
 
+const LOGIN_LIMIT: std::time::Duration = std::time::Duration::from_secs(20);
+
 fn password_creds(port: u16, user: &str) -> super::Creds {
     super::Creds {
         host: "127.0.0.1".to_string(),
@@ -836,7 +838,9 @@ fn password_creds(port: u16, user: &str) -> super::Creds {
 async fn a_refused_address_is_tried_again_as_its_local_part() {
     let (port, logins) = serve_logins("alice").await;
     let mut creds = password_creds(port, "alice@example.org");
-    super::connect_new_account(&mut creds).await.unwrap();
+    super::connect_new_account(&mut creds, LOGIN_LIMIT)
+        .await
+        .unwrap();
     assert_eq!(creds.user, "alice");
     assert_eq!(*logins.lock().unwrap(), ["alice@example.org", "alice"]);
 }
@@ -846,14 +850,19 @@ async fn a_login_is_tried_again_only_once_and_only_for_a_refused_address() {
     // Taken as it is: nothing to retry.
     let (port, logins) = serve_logins("alice@example.org").await;
     let mut creds = password_creds(port, "alice@example.org");
-    super::connect_new_account(&mut creds).await.unwrap();
+    super::connect_new_account(&mut creds, LOGIN_LIMIT)
+        .await
+        .unwrap();
     assert_eq!(creds.user, "alice@example.org");
     assert_eq!(logins.lock().unwrap().len(), 1);
 
     // Both refused: the first refusal is the error, the username stays.
     let (port, logins) = serve_logins("bob").await;
     let mut creds = password_creds(port, "alice@example.org");
-    let err = super::connect_new_account(&mut creds).await.err().unwrap();
+    let err = super::connect_new_account(&mut creds, LOGIN_LIMIT)
+        .await
+        .err()
+        .unwrap();
     assert!(super::login_rejected(&err));
     assert!(err.to_string().starts_with("login failed: "));
     assert_eq!(creds.user, "alice@example.org");
@@ -862,7 +871,11 @@ async fn a_login_is_tried_again_only_once_and_only_for_a_refused_address() {
     // A username that isn't an address is never changed.
     let (port, logins) = serve_logins("bob").await;
     let mut creds = password_creds(port, "alice");
-    assert!(super::connect_new_account(&mut creds).await.is_err());
+    assert!(
+        super::connect_new_account(&mut creds, LOGIN_LIMIT)
+            .await
+            .is_err()
+    );
     assert_eq!(*logins.lock().unwrap(), ["alice"]);
 }
 
@@ -883,4 +896,40 @@ async fn only_a_refusal_counts_as_a_rejected_login() {
         .err()
         .unwrap();
     assert!(super::login_rejected(&err));
+}
+
+#[tokio::test]
+async fn a_retry_that_never_answers_reports_the_first_refusal() {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (retried, saw_retry) = tokio::sync::oneshot::channel();
+    tokio::spawn(async move {
+        // Refuses the first login, and leaves the second one waiting.
+        let (socket, _) = listener.accept().await.unwrap();
+        let mut first = tokio::io::BufReader::new(socket);
+        first.write_all(b"* OK ready\r\n").await.unwrap();
+        let mut line = String::new();
+        first.read_line(&mut line).await.unwrap();
+        let tag = line.split(' ').next().unwrap();
+        let refusal = format!("{tag} NO [AUTHENTICATIONFAILED] Authentication failed.\r\n");
+        first.write_all(refusal.as_bytes()).await.unwrap();
+
+        let (socket, _) = listener.accept().await.unwrap();
+        let mut second = tokio::io::BufReader::new(socket);
+        second.write_all(b"* OK ready\r\n").await.unwrap();
+        line.clear();
+        second.read_line(&mut line).await.unwrap();
+        retried.send(line).unwrap();
+        std::future::pending::<()>().await;
+    });
+    let mut creds = password_creds(port, "alice@example.org");
+    let limit = std::time::Duration::from_secs(2);
+    let err = super::connect_new_account(&mut creds, limit)
+        .await
+        .err()
+        .unwrap();
+    assert!(super::login_rejected(&err), "{err:#}");
+    assert_eq!(creds.user, "alice@example.org");
+    assert!(saw_retry.await.unwrap().contains("\"alice\""));
 }

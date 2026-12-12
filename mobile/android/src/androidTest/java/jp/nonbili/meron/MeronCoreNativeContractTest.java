@@ -142,8 +142,9 @@ public final class MeronCoreNativeContractTest {
                 "openpgp-contract-" + System.nanoTime());
         assertTrue(dir.mkdirs());
         assertTrue(new JSONObject(MeronCoreNative.initJson(dir.getAbsolutePath())).getBoolean("ok"));
-        // Local account creation does not connect to a server.
+        // No mail server here, so skip the login check.
         JSONObject account = invoke("account.addPassword", new JSONObject()
+                .put("validate", false)
                 .put("email", "mobile-pgp@example.org").put("username", "mobile-pgp@example.org")
                 .put("password", "test-only").put("imap_host", "localhost").put("smtp_host", "localhost"))
                 .getJSONObject("account");

@@ -208,31 +208,35 @@ pub fn login_rejected(err: &anyhow::Error) -> bool {
     err.chain().any(|cause| cause.is::<LoginRejected>())
 }
 
-/// Checks the login of a password account before it is saved, so a wrong
-/// username or password shows while setting up rather than at the first sync.
+/// Checks the login of a password account before it is saved, whether new,
+/// edited or reconnected, so a wrong username or password shows right away
+/// rather than at the first sync.
 /// The username may change, see [`connect_new_account`]. The submission server
 /// can be a different daemon with a certificate of its own, so its certificate
 /// is checked too: an account that only passed IMAP would fail at the first
 /// send.
 pub async fn check_new_account(creds: &mut Creds) -> Result<()> {
     let limit = std::time::Duration::from_secs(20);
-    let mut session = tokio::time::timeout(limit, connect_new_account(creds))
-        .await
-        .map_err(|_| anyhow!("IMAP validation timed out"))??;
+    let mut session = connect_new_account(creds, limit).await?;
     let _ = session.logout().await;
     tokio::time::timeout(limit, crate::smtp::check_certificate(creds))
         .await
         .unwrap_or(Ok(()))
 }
 
-/// [`connect`] for an account being set up. Many hosters take the part of
+/// [`connect`] for an account about to be saved. Many hosters take the part of
 /// the address before the @ as the username, not the whole address. So when
 /// the server refuses a password login with the whole address, it is tried
 /// once more with that part alone, and `creds.user` becomes it if that works.
 /// Any other username is taken as the user typed it and not retried, and the
-/// first refusal is the error when the retry fails too.
-pub async fn connect_new_account(creds: &mut Creds) -> Result<Session> {
-    let refused = match connect(creds).await {
+/// first refusal is the error when the retry fails too. `limit` covers both
+/// attempts; a retry that runs out of it counts as failed.
+pub async fn connect_new_account(creds: &mut Creds, limit: std::time::Duration) -> Result<Session> {
+    let deadline = tokio::time::Instant::now() + limit;
+    let first = tokio::time::timeout_at(deadline, connect(creds))
+        .await
+        .map_err(|_| anyhow!("IMAP validation timed out"))?;
+    let refused = match first {
         Err(err) if login_rejected(&err) => err,
         other => return other,
     };
@@ -243,9 +247,13 @@ pub async fn connect_new_account(creds: &mut Creds) -> Result<Session> {
         user: local_part,
         ..creds.clone()
     };
-    let session = connect(&retry).await.map_err(|_| refused)?;
-    creds.user = retry.user;
-    Ok(session)
+    match tokio::time::timeout_at(deadline, connect(&retry)).await {
+        Ok(Ok(session)) => {
+            creds.user = retry.user;
+            Ok(session)
+        }
+        _ => Err(refused),
+    }
 }
 
 /// The part before the @ of a password login's username, when that is a
