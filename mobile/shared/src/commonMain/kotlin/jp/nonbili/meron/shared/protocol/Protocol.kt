@@ -378,6 +378,16 @@ enum class CryptoProblem {
     REDIRECTED,
 }
 
+/** One folder's unread count after an action. */
+@Serializable
+data class FolderCount(
+    @SerialName("account_id")
+    val accountId: String = "",
+    @SerialName("folder_id")
+    val folderId: String = "",
+    val unread: Long = 0L,
+)
+
 /** One account's folder. */
 @Serializable
 data class FolderRef(
@@ -788,3 +798,17 @@ enum class Trust {
     @SerialName("unconfirmed")
     UNCONFIRMED,
 }
+
+/**
+ * The unread counts of the folders an action changed, so clients refresh
+ * their badges: written into an action's result, whatever else it carries.
+ */
+@Serializable
+data class UnreadCounts(
+    /** Unread messages by account id, then folder. */
+    @SerialName("folder_unreads")
+    val folderUnreads: Map<String, Map<String, Long>> = emptyMap(),
+    /** The same counts as a list, in the order the folders were touched. */
+    @SerialName("folder_counts")
+    val folderCounts: List<FolderCount> = emptyList(),
+)

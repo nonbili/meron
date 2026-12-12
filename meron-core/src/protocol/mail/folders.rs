@@ -324,8 +324,7 @@ pub(crate) fn mark_mobile_folder_all_read(data_dir: &str, params: &Value) -> Res
             .map_err(|err| format!("{err:#}"))?;
         let mut updated = 0_u64;
         let mut failures = Vec::new();
-        let mut folder_unreads = serde_json::Map::new();
-        let mut folder_counts = Vec::new();
+        let mut counts = crate::mail_model::UnreadCounts::default();
         for (account, account_folder) in account_folders {
             let account_params = json!({ "account_id": account, "folder_id": account_folder });
             match mark_mobile_folder_all_read(data_dir, &account_params) {
@@ -334,30 +333,18 @@ pub(crate) fn mark_mobile_folder_all_read(data_dir: &str, params: &Value) -> Res
                         .get("updated")
                         .and_then(Value::as_u64)
                         .unwrap_or_default();
-                    if let Some(counts) = result
-                        .get("folder_unreads")
-                        .and_then(|all| all.get(&account))
-                    {
-                        folder_unreads.insert(account.clone(), counts.clone());
-                    }
-                    folder_counts.extend(
-                        result
-                            .get("folder_counts")
-                            .and_then(Value::as_array)
-                            .cloned()
-                            .unwrap_or_default(),
-                    );
+                    counts.absorb(crate::mail_model::UnreadCounts::of(&result));
                 }
                 Err(message) => failures.push(json!({ "account_id": account, "message": message })),
             }
         }
-        return Ok(json!({
+        let mut result = json!({
             "ok": failures.is_empty(),
             "updated": updated,
             "failures": failures,
-            "folder_unreads": folder_unreads,
-            "folder_counts": folder_counts,
-        }));
+        });
+        counts.write(&mut result);
+        return Ok(result);
     }
 
     let engine = crate::ffi::engine_for(data_dir)?;

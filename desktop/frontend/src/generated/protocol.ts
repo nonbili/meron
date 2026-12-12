@@ -294,6 +294,13 @@ export type CryptoProblem =
    */
   | 'redirected'
 
+/** One folder's unread count after an action. */
+export type FolderCount = {
+  account_id: string
+  folder_id: string
+  unread: number
+}
+
 /** One account's folder. */
 export type FolderRef = {
   account_id: string
@@ -619,3 +626,14 @@ export type Trust =
   | 'known'
   /** Not signed, signed by a key we don't have, or the signature failed. */
   | 'unconfirmed'
+
+/**
+ * The unread counts of the folders an action changed, so clients refresh
+ * their badges: written into an action's result, whatever else it carries.
+ */
+export type UnreadCounts = {
+  /** Unread messages by account id, then folder. */
+  folder_unreads: Record<string, Record<string, number>>
+  /** The same counts as a list, in the order the folders were touched. */
+  folder_counts: FolderCount[]
+}

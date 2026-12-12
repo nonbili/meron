@@ -931,13 +931,8 @@ async fn archive_from_server(main: &Arc<Engine>, req: &Request) -> anyhow::Resul
         LOCAL_ACCOUNT_ID,
         &target_folder,
     )?;
-    result["folder_unreads"][LOCAL_ACCOUNT_ID] = json!({ target_folder.clone(): local_unread });
-    if let Some(counts) = result["folder_counts"].as_array_mut() {
-        counts.push(json!({
-            "account_id": LOCAL_ACCOUNT_ID,
-            "folder_id": target_folder,
-            "unread": local_unread,
-        }));
-    }
+    let mut counts = mail_model::UnreadCounts::of(&result);
+    counts.add(LOCAL_ACCOUNT_ID, &target_folder, local_unread);
+    counts.write(&mut result);
     Ok(result)
 }

@@ -791,6 +791,83 @@ pub fn starred_page(
     out
 }
 
+/// The unread counts of the folders an action changed, so clients refresh
+/// their badges: written into an action's result, whatever else it carries.
+#[derive(Debug, Default, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(default)]
+pub struct UnreadCounts {
+    /// Unread messages by account id, then folder.
+    pub folder_unreads: BTreeMap<String, BTreeMap<String, u32>>,
+    /// The same counts as a list, in the order the folders were touched.
+    pub folder_counts: Vec<FolderCount>,
+}
+
+/// One folder's unread count after an action.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct FolderCount {
+    pub account_id: String,
+    pub folder_id: String,
+    pub unread: u32,
+}
+
+impl UnreadCounts {
+    /// The counts an action result already carries; none when it has none.
+    pub fn of(result: &Value) -> Self {
+        Self {
+            folder_unreads: serde_json::from_value(result["folder_unreads"].clone())
+                .unwrap_or_default(),
+            folder_counts: serde_json::from_value(result["folder_counts"].clone())
+                .unwrap_or_default(),
+        }
+    }
+
+    pub fn has(&self, account_id: &str, folder: &str) -> bool {
+        self.folder_unreads
+            .get(account_id)
+            .is_some_and(|folders| folders.contains_key(folder))
+    }
+
+    /// Record `folder`'s count, replacing one recorded before.
+    pub fn add(&mut self, account_id: &str, folder: &str, unread: u32) {
+        self.folder_unreads
+            .entry(account_id.to_string())
+            .or_default()
+            .insert(folder.to_string(), unread);
+        self.folder_counts
+            .retain(|count| !(count.account_id == account_id && count.folder_id == folder));
+        self.folder_counts.push(FolderCount {
+            account_id: account_id.to_string(),
+            folder_id: folder.to_string(),
+            unread,
+        });
+    }
+
+    /// Add every count `other` records.
+    pub fn absorb(&mut self, other: Self) {
+        for count in other.folder_counts {
+            self.add(&count.account_id, &count.folder_id, count.unread);
+        }
+        for (account, folders) in other.folder_unreads {
+            for (folder, unread) in folders {
+                if !self.has(&account, &folder) {
+                    self.add(&account, &folder, unread);
+                }
+            }
+        }
+    }
+
+    /// Write these counts into an action's `result`.
+    pub fn write(&self, result: &mut Value) {
+        if !result.is_object() {
+            *result = json!({});
+        }
+        result["folder_unreads"] = json!(self.folder_unreads);
+        result["folder_counts"] = json!(self.folder_counts);
+    }
+}
+
 pub fn mutation_result(
     mut result: Value,
     conn: &Connection,
@@ -802,17 +879,14 @@ pub fn mutation_result(
     starred: Option<bool>,
     removed: bool,
 ) -> anyhow::Result<Value> {
-    let mut folders = serde_json::Map::new();
-    let mut folder_counts = Vec::new();
+    let mut counts = UnreadCounts::of(&result);
     let mut seen_folders = std::collections::HashSet::new();
     for folder in std::iter::once(source_folder)
         .chain(target_folder)
         .filter(|folder| seen_folders.insert(*folder))
     {
         let unread = store::get_folder_unread(conn, account_id, folder)?;
-        folders.insert(folder.to_string(), json!(unread));
-        folder_counts
-            .push(json!({ "account_id": account_id, "folder_id": folder, "unread": unread }));
+        counts.add(account_id, folder, unread);
     }
     result["change"] = json!({
         "thread_id": thread_id,
@@ -825,10 +899,7 @@ pub fn mutation_result(
         "starred": starred,
         "removed": removed,
     });
-    let mut folder_unreads = serde_json::Map::new();
-    folder_unreads.insert(account_id.to_string(), Value::Object(folders));
-    result["folder_unreads"] = Value::Object(folder_unreads);
-    result["folder_counts"] = Value::Array(folder_counts);
+    counts.write(&mut result);
     Ok(result)
 }
 
@@ -841,17 +912,18 @@ pub fn add_folder_unreads(
     account_id: &str,
     folders: impl IntoIterator<Item = impl AsRef<str>>,
 ) -> anyhow::Result<()> {
+    let mut counts = UnreadCounts::of(result);
     for folder in folders {
         let folder = folder.as_ref();
-        if result["folder_unreads"][account_id].get(folder).is_some() {
-            continue;
-        }
-        let unread = store::get_folder_unread(conn, account_id, folder)?;
-        result["folder_unreads"][account_id][folder] = json!(unread);
-        if let Some(counts) = result["folder_counts"].as_array_mut() {
-            counts.push(json!({ "account_id": account_id, "folder_id": folder, "unread": unread }));
+        if !counts.has(account_id, folder) {
+            counts.add(
+                account_id,
+                folder,
+                store::get_folder_unread(conn, account_id, folder)?,
+            );
         }
     }
+    counts.write(result);
     Ok(())
 }
 
@@ -1045,6 +1117,36 @@ mod tests {
     // A sender can deliver one message twice to the same folder (GitHub sends a
     // notification once per reason). The reader shows it once, so the card read
     // off the folder's page must count it once too, not floor the cached tally
+    #[test]
+    fn unread_counts_merge_into_an_action_result_once_per_folder() {
+        let mut result = json!({ "ok": true, "moved": 2 });
+        let mut counts = UnreadCounts::of(&result);
+        counts.add("a", "INBOX", 3);
+        counts.add("a", "Archive", 0);
+        counts.write(&mut result);
+
+        let mut more = UnreadCounts::default();
+        more.add("a", "INBOX", 2);
+        more.add("b", "INBOX", 1);
+        let mut counts = UnreadCounts::of(&result);
+        counts.absorb(more);
+        counts.write(&mut result);
+
+        assert_eq!(result["moved"], 2);
+        assert_eq!(
+            result["folder_unreads"],
+            json!({ "a": { "INBOX": 2, "Archive": 0 }, "b": { "INBOX": 1 } })
+        );
+        assert_eq!(
+            result["folder_counts"],
+            json!([
+                { "account_id": "a", "folder_id": "Archive", "unread": 0 },
+                { "account_id": "a", "folder_id": "INBOX", "unread": 2 },
+                { "account_id": "b", "folder_id": "INBOX", "unread": 1 },
+            ])
+        );
+    }
+
     // with an unfolded page.
     #[test]
     fn a_message_delivered_twice_to_one_folder_counts_once_on_its_card() {

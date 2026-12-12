@@ -19,6 +19,7 @@ import { closeMessageTabs } from './compose'
 import { compose$ } from './composeState'
 import { refreshFeedCards } from './mailFlags'
 import { feedInboxName } from '../lib/threadActions'
+import type { UnreadCounts } from '../generated/protocol'
 
 // Folder lists, unread counts, and folder-level operations (empty, delete).
 
@@ -602,7 +603,8 @@ export function updateCachedFolderUnread(
   }
 }
 
-export type MutationResult = { folder_unreads?: Record<string, Record<string, number>> }
+/** An action's result, which carries the unread counts it changed when it changed any. */
+export type MutationResult = Partial<UnreadCounts>
 
 export function applyMutationFolderUnreads(result: MutationResult | undefined) {
   for (const [accountId, folders] of Object.entries(result?.folder_unreads ?? {})) {

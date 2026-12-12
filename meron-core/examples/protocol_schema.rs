@@ -19,6 +19,7 @@ fn main() {
     generator.subschema_for::<meron_core::calendar::MessageInvite>();
     generator.subschema_for::<meron_core::thread_read::ThreadPage>();
     generator.subschema_for::<meron_core::thread_list::ThreadList>();
+    generator.subschema_for::<meron_core::mail_model::UnreadCounts>();
     let schemas = generator.definitions();
     println!(
         "{}",

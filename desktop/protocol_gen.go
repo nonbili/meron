@@ -253,6 +253,13 @@ const (
 	CryptoProblemRedirected CryptoProblem = "redirected"
 )
 
+// One folder's unread count after an action.
+type FolderCount struct {
+	AccountID string `json:"account_id"`
+	FolderID  string `json:"folder_id"`
+	Unread    uint32 `json:"unread"`
+}
+
 // One account's folder.
 type FolderRef struct {
 	AccountID string `json:"account_id"`
@@ -525,3 +532,12 @@ const (
 	// Not signed, signed by a key we don't have, or the signature failed.
 	TrustUnconfirmed Trust = "unconfirmed"
 )
+
+// The unread counts of the folders an action changed, so clients refresh
+// their badges: written into an action's result, whatever else it carries.
+type UnreadCounts struct {
+	// Unread messages by account id, then folder.
+	FolderUnreads map[string]map[string]uint32 `json:"folder_unreads"`
+	// The same counts as a list, in the order the folders were touched.
+	FolderCounts []FolderCount `json:"folder_counts"`
+}

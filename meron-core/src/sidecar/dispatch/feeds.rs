@@ -162,11 +162,11 @@ pub(crate) async fn dispatch(
         "rss.markAllRead" => {
             let account = req_str(p, "account")?;
             let updated = rss::mark_account_read(&engine.db.lock().unwrap(), &account)?;
-            Ok(json!({
-                "ok": true,
-                "updated": updated,
-                "folder_unreads": { (account): { "inbox": 0 } },
-            }))
+            let mut result = json!({ "ok": true, "updated": updated });
+            let mut counts = meron_core::mail_model::UnreadCounts::default();
+            counts.add(&account, "inbox", 0);
+            counts.write(&mut result);
+            Ok(result)
         }
 
         "rss.markStarred" => {

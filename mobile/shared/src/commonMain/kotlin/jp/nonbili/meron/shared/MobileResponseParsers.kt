@@ -3,6 +3,7 @@ package jp.nonbili.meron.shared
 import jp.nonbili.meron.shared.protocol.Account
 import jp.nonbili.meron.shared.protocol.AccountProxy
 import jp.nonbili.meron.shared.protocol.ChatWallpaper
+import jp.nonbili.meron.shared.protocol.FolderCount
 import jp.nonbili.meron.shared.protocol.MessageReply
 import jp.nonbili.meron.shared.protocol.ThreadCard
 import jp.nonbili.meron.shared.protocol.ThreadMessage
@@ -108,15 +109,9 @@ data class FolderUnreadChange(
 )
 
 fun parseFolderUnreadChanges(responseJson: String): List<FolderUnreadChange> =
-    responseJson
-        .findJsonArrayProperty("folder_counts")
-        ?.jsonArrayElements()
-        ?.mapNotNull { item ->
-            val accountId = item.findJsonStringProperty("account_id").orEmpty()
-            val folderId = item.findJsonStringProperty("folder_id").orEmpty()
-            val unread = item.findJsonLongProperty("unread")?.toInt() ?: return@mapNotNull null
-            if (accountId.isBlank() || folderId.isBlank()) null else FolderUnreadChange(accountId, folderId, unread)
-        }.orEmpty()
+    decodeProtocolList<FolderCount>(responseJson, "folder_counts")
+        .filter { it.accountId.isNotBlank() && it.folderId.isNotBlank() }
+        .map { FolderUnreadChange(it.accountId, it.folderId, it.unread.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()) }
 
 fun parseAccountListResponse(responseJson: String): List<AccountSummary> =
     decodeProtocolList<Account>(responseJson, "accounts")
