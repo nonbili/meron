@@ -134,15 +134,17 @@ pub(crate) async fn dispatch(
             Ok(store::tag_counts_json(counts))
         }
 
-        "rules.list" => {
-            Ok(json!({ "rules": store::rules_for_editing(&engine.db.lock().unwrap())? }))
-        }
-        "rules.parse" => {
-            Ok(json!({ "rules": [store::parse_rule_source(&req_str(p, "source")?)?] }))
-        }
+        "rules.list" => Ok(json!(store::RuleList::new(store::rules_for_editing(
+            &engine.db.lock().unwrap()
+        )?))),
+        "rules.parse" => Ok(json!(store::RuleList::new(vec![store::parse_rule_source(
+            &req_str(p, "source")?
+        )?]))),
         "rules.source" => {
             let rule = serde_json::from_value(p.get("rule").cloned().unwrap_or_default())?;
-            Ok(json!({ "source": store::rule_source(&rule)? }))
+            Ok(json!(store::RuleSource {
+                source: store::rule_source(&rule)?
+            }))
         }
         "rules.targets" => {
             let mut targets = store::rule_targets(&engine.db.lock().unwrap())?;
@@ -161,10 +163,13 @@ pub(crate) async fn dispatch(
             if let Some(expected) = p.get("expected_rules").filter(|value| !value.is_null()) {
                 let expected: Vec<store::Rule> = serde_json::from_value(expected.clone())?;
                 let (rules, saved) = store::set_rules_if_current(&db, &expected, rules)?;
-                return Ok(json!({ "rules": rules, "conflict": !saved }));
+                return Ok(json!(store::RuleList {
+                    rules,
+                    conflict: Some(!saved)
+                }));
             }
             let rules = store::set_rules(&db, rules)?;
-            Ok(json!({ "rules": rules }))
+            Ok(json!(store::RuleList::new(rules)))
         }
         "rules.create" | "rules.update" | "rules.delete" => {
             let read_rule = || serde_json::from_value::<store::Rule>(p["rule"].clone());
@@ -202,7 +207,7 @@ pub(crate) async fn dispatch(
                 .map(|folder| folder.name)
                 .collect();
             let rules = store::create_rules(&engine.db.lock().unwrap(), rules, &local_folders)?;
-            Ok(json!({ "rules": rules }))
+            Ok(json!(store::RuleList::new(rules)))
         }
         "rules.test" => {
             let db = engine.db.lock().unwrap();
@@ -227,7 +232,7 @@ pub(crate) async fn dispatch(
         }
         "rules.status" => {
             let db = engine.db.lock().unwrap();
-            Ok(json!({ "log": store::rule_log(&db)?, "running": store::running_rules(&db)? }))
+            Ok(json!(store::rule_status(&db)?))
         }
         "rules.stop" => {
             store::stop_rule(&engine.db.lock().unwrap(), &req_str(p, "id")?)?;
@@ -242,7 +247,10 @@ pub(crate) async fn dispatch(
             }
             let count = store::count_existing_rule_matches(&db, &id)?;
             let without_body = store::count_existing_rule_without_body(&db, &id)?;
-            Ok(json!({ "count": count, "without_body": without_body }))
+            Ok(json!(store::RuleCount {
+                count,
+                without_body: Some(without_body)
+            }))
         }
         "rules.run" => {
             let id = req_str(p, "id")?;
@@ -255,7 +263,10 @@ pub(crate) async fn dispatch(
             let count =
                 run_rule_on_existing_if_current(engine, &id, expected.as_ref(), only.as_deref())
                     .await?;
-            Ok(json!({ "count": count }))
+            Ok(json!(store::RuleCount {
+                count,
+                without_body: None
+            }))
         }
 
         "starred.items" => {

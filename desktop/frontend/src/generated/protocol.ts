@@ -600,6 +600,128 @@ export type Person = {
   addr: string
 }
 
+/**
+ * Some conditions and everything to do with the new mail they match. Rules
+ * live in `settings`, so backups carry them, and are kept per device: they
+ * run on the accounts in `accounts`, or every account when that is empty.
+ */
+export type Rule = {
+  id: string
+  /**
+   * Read against what a new message's envelope says: its body is not here
+   * yet. None for all new mail.
+   */
+  conditions: RuleCondition[]
+  /** Whether any one of `conditions` is enough, rather than all of them. */
+  match_any: boolean
+  /**
+   * Arrival is the default for existing rules. Age uses the message date and
+   * includes existing Inbox mail; read starts when an unread-to-read change
+   * is observed on this device.
+   */
+  trigger: RuleTrigger
+  /** Seconds after the trigger before checking the conditions and acting. */
+  delay_seconds: number
+  tags: string[]
+  mark_read: boolean
+  star: boolean
+  /** `""` to leave the message where it is, or `archive`, `trash` or `folder`. */
+  move_to: string
+  /** The mailbox for `move_to: "folder"`. */
+  folder: string
+  /**
+   * The account of `folder`. Empty for the mail's own account, where a folder
+   * the account lacks skips the move.
+   */
+  folder_account: string
+  /** The accounts this rule runs on; empty for all of them. */
+  accounts: string[]
+  /** The mailbox to copy matching mail to, `""` for none, in `copy_account`. */
+  copy_folder: string
+  copy_account: string
+  /**
+   * Addresses to forward matching mail to, comma-separated as a composer's
+   * field; `""` for none. The account the mail is in sends the forward.
+   */
+  forward_to: string
+  /** Kept, but not run. */
+  disabled: boolean
+  /**
+   * Runs on mail the user sent, as its copy shows up in the Sent folder,
+   * instead of on mail that arrives. Such a rule runs right away and can
+   * tag, star and copy the copy, or move it out of its account: see
+   * `sent_move_allowed`. It can't mark it read or forward it.
+   */
+  sent: boolean
+}
+
+/** One thing a message has to say, or not say, for a rule to take it. */
+export type RuleCondition = {
+  /**
+   * `from`, `to`, `subject` and `attachment_name` take comma-separated
+   * alternatives, any of which matches; `body` and `subject_or_body` one
+   * piece of text, which waits for the body to be downloaded; `words` is
+   * search text, what a rule from before conditions couldn't say as rows;
+   * `tag` one tag; `folder` the folder the mail is in; `attachment`,
+   * `unread` and `starred` take no value.
+   */
+  field: string
+  value: string
+  /** Matches the mail the condition otherwise wouldn't. */
+  negate: boolean
+  /**
+   * `value` is a regular expression, ignoring case, rather than text to
+   * find: one, not alternatives. For the fields that take text.
+   */
+  regex?: boolean
+  /**
+   * Reads text and `value` without their accents, so that "lodz" finds
+   * "Łódź". For the fields that take text.
+   */
+  ignore_accents?: boolean
+  /**
+   * Reads the body without the quotes of a reply: only what the sender
+   * wrote. For `body` and `subject_or_body`.
+   */
+  skip_quoted?: boolean
+}
+
+export type RuleCount = {
+  count: number
+  /** The preview also reports how many messages lack a downloaded body. */
+  without_body?: number
+}
+
+/** The editable rules. Only a conditional save reports a conflict flag. */
+export type RuleList = {
+  rules: Rule[]
+  conflict?: boolean
+}
+
+/** One line of what rules did. */
+export type RuleLogEntry = {
+  at: number
+  rule_id: string
+  account: string
+  /** The message's subject; empty for a run by hand, which logs one line. */
+  subject: string
+  count: number
+  failed: boolean
+  detail: string
+}
+
+export type RuleSource = {
+  source: string
+}
+
+export type RuleStatus = {
+  log: RuleLogEntry[]
+  /** How many messages each manual run has left. */
+  running: Record<string, number>
+}
+
+export type RuleTrigger = 'arrival' | 'read' | 'age'
+
 /** A scheduled message as the reader shows it. */
 export type ScheduledContent = {
   from: string

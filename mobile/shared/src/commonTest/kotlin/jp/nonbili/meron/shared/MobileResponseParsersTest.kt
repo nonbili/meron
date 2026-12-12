@@ -1056,6 +1056,17 @@ class MobileResponseParsersTest {
     }
 
     @Test
+    fun ruleRepliesKeepConflictsConditionOptionsAndLogDefaults() {
+        val response = """{"result":{"conflict":true,"rules":[{"conditions":[{"field":"body","regex":true,"ignore_accents":true,"skip_quoted":true}]}]}}"""
+        assertTrue(rulesSaveConflicted(response))
+        val condition = parseRulesResponse(response).single().conditions.single()
+        assertTrue(condition.regex && condition.ignoreAccents && condition.skipQuoted)
+        assertEquals(1, parseRuleStatusResponse("""{"log":[{"rule_id":"r"}]}""").log.single().count)
+        assertEquals(0, parseRuleStatusResponse("""{"log":[{"rule_id":"r","count":0}]}""").log.single().count)
+        assertFailsWith<IllegalArgumentException> { parseRulesResponse("""{"rules":[{},42]}""") }
+    }
+
+    @Test
     fun ruleTimingDefaultsAndRoundTrips() {
         val old = parseRulesResponse("""{"rules":[{"id":"old","query":"","star":true}]}""").single()
         assertEquals("arrival", old.trigger)

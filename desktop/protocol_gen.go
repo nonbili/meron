@@ -537,6 +537,114 @@ type Person struct {
 	Addr string `json:"addr"`
 }
 
+// Some conditions and everything to do with the new mail they match. Rules
+// live in `settings`, so backups carry them, and are kept per device: they
+// run on the accounts in `accounts`, or every account when that is empty.
+type Rule struct {
+	ID string `json:"id"`
+	// Read against what a new message's envelope says: its body is not here
+	// yet. None for all new mail.
+	Conditions []RuleCondition `json:"conditions"`
+	// Whether any one of `conditions` is enough, rather than all of them.
+	MatchAny bool `json:"match_any"`
+	// Arrival is the default for existing rules. Age uses the message date and
+	// includes existing Inbox mail; read starts when an unread-to-read change
+	// is observed on this device.
+	Trigger RuleTrigger `json:"trigger"`
+	// Seconds after the trigger before checking the conditions and acting.
+	DelaySeconds int64    `json:"delay_seconds"`
+	Tags         []string `json:"tags"`
+	MarkRead     bool     `json:"mark_read"`
+	Star         bool     `json:"star"`
+	// `""` to leave the message where it is, or `archive`, `trash` or `folder`.
+	MoveTo string `json:"move_to"`
+	// The mailbox for `move_to: "folder"`.
+	Folder string `json:"folder"`
+	// The account of `folder`. Empty for the mail's own account, where a folder
+	// the account lacks skips the move.
+	FolderAccount string `json:"folder_account"`
+	// The accounts this rule runs on; empty for all of them.
+	Accounts []string `json:"accounts"`
+	// The mailbox to copy matching mail to, `""` for none, in `copy_account`.
+	CopyFolder  string `json:"copy_folder"`
+	CopyAccount string `json:"copy_account"`
+	// Addresses to forward matching mail to, comma-separated as a composer's
+	// field; `""` for none. The account the mail is in sends the forward.
+	ForwardTo string `json:"forward_to"`
+	// Kept, but not run.
+	Disabled bool `json:"disabled"`
+	// Runs on mail the user sent, as its copy shows up in the Sent folder,
+	// instead of on mail that arrives. Such a rule runs right away and can
+	// tag, star and copy the copy, or move it out of its account: see
+	// `sent_move_allowed`. It can't mark it read or forward it.
+	Sent bool `json:"sent"`
+}
+
+// One thing a message has to say, or not say, for a rule to take it.
+type RuleCondition struct {
+	// `from`, `to`, `subject` and `attachment_name` take comma-separated
+	// alternatives, any of which matches; `body` and `subject_or_body` one
+	// piece of text, which waits for the body to be downloaded; `words` is
+	// search text, what a rule from before conditions couldn't say as rows;
+	// `tag` one tag; `folder` the folder the mail is in; `attachment`,
+	// `unread` and `starred` take no value.
+	Field string `json:"field"`
+	Value string `json:"value"`
+	// Matches the mail the condition otherwise wouldn't.
+	Negate bool `json:"negate"`
+	// `value` is a regular expression, ignoring case, rather than text to
+	// find: one, not alternatives. For the fields that take text.
+	Regex *bool `json:"regex,omitempty"`
+	// Reads text and `value` without their accents, so that "lodz" finds
+	// "Łódź". For the fields that take text.
+	IgnoreAccents *bool `json:"ignore_accents,omitempty"`
+	// Reads the body without the quotes of a reply: only what the sender
+	// wrote. For `body` and `subject_or_body`.
+	SkipQuoted *bool `json:"skip_quoted,omitempty"`
+}
+
+type RuleCount struct {
+	Count int64 `json:"count"`
+	// The preview also reports how many messages lack a downloaded body.
+	WithoutBody *int64 `json:"without_body,omitempty"`
+}
+
+// The editable rules. Only a conditional save reports a conflict flag.
+type RuleList struct {
+	Rules    []Rule `json:"rules"`
+	Conflict *bool  `json:"conflict,omitempty"`
+}
+
+// One line of what rules did.
+type RuleLogEntry struct {
+	At      int64  `json:"at"`
+	RuleID  string `json:"rule_id"`
+	Account string `json:"account"`
+	// The message's subject; empty for a run by hand, which logs one line.
+	Subject string `json:"subject"`
+	Count   int64  `json:"count"`
+	Failed  bool   `json:"failed"`
+	Detail  string `json:"detail"`
+}
+
+type RuleSource struct {
+	Source string `json:"source"`
+}
+
+type RuleStatus struct {
+	Log []RuleLogEntry `json:"log"`
+	// How many messages each manual run has left.
+	Running map[string]int64 `json:"running"`
+}
+
+type RuleTrigger string
+
+const (
+	RuleTriggerArrival RuleTrigger = "arrival"
+	RuleTriggerRead    RuleTrigger = "read"
+	RuleTriggerAge     RuleTrigger = "age"
+)
+
 // A scheduled message as the reader shows it.
 type ScheduledContent struct {
 	From    string `json:"from"`

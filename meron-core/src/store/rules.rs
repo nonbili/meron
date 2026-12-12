@@ -17,10 +17,59 @@ const MAX_RULE_ACTION_ATTEMPTS: i64 = 5;
 /// Entries the rule log keeps.
 const RULE_LOG_SIZE: i64 = 200;
 
+/// The editable rules. Only a conditional save reports a conflict flag.
+#[derive(Default, serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct RuleList {
+    pub rules: Vec<Rule>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub conflict: Option<bool>,
+}
+
+impl RuleList {
+    pub fn new(rules: Vec<Rule>) -> Self {
+        Self {
+            rules,
+            conflict: None,
+        }
+    }
+}
+
+#[derive(serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct RuleSource {
+    pub source: String,
+}
+
+#[derive(Default, serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct RuleCount {
+    pub count: usize,
+    /// The preview also reports how many messages lack a downloaded body.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub without_body: Option<usize>,
+}
+
+#[derive(Default, serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct RuleStatus {
+    pub log: Vec<RuleLogEntry>,
+    /// How many messages each manual run has left.
+    pub running: BTreeMap<String, i64>,
+}
+
+pub fn rule_status(conn: &Connection) -> Result<RuleStatus> {
+    Ok(RuleStatus {
+        log: rule_log(conn)?,
+        running: running_rules(conn)?,
+    })
+}
+
 /// Some conditions and everything to do with the new mail they match. Rules
 /// live in `settings`, so backups carry them, and are kept per device: they
 /// run on the accounts in `accounts`, or every account when that is empty.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Rule {
     #[serde(default)]
     pub id: String,
@@ -106,6 +155,7 @@ pub struct Rule {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum RuleTrigger {
     #[default]
@@ -116,6 +166,7 @@ pub enum RuleTrigger {
 
 /// One thing a message has to say, or not say, for a rule to take it.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct RuleCondition {
     /// `from`, `to`, `subject` and `attachment_name` take comma-separated
     /// alternatives, any of which matches; `body` and `subject_or_body` one
@@ -1173,14 +1224,22 @@ pub struct RuleAction {
     pub run: i64,
 }
 
+// Older log entries without a count represent one message.
+#[cfg(feature = "schema")]
+fn single_log_message() -> i64 {
+    1
+}
+
 /// One line of what rules did.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct RuleLogEntry {
     pub at: i64,
     pub rule_id: String,
     pub account: String,
     /// The message's subject; empty for a run by hand, which logs one line.
     pub subject: String,
+    #[cfg_attr(feature = "schema", schemars(default = "single_log_message"))]
     pub count: i64,
     pub failed: bool,
     pub detail: String,

@@ -61,7 +61,7 @@ pub(crate) fn replace_mobile_tag(data_dir: &str, params: &Value) -> Result<Value
 pub(crate) fn mobile_rules(data_dir: &str) -> Result<Value, String> {
     with_mobile_db(data_dir, |conn| {
         let rules = store::rules_for_editing(&conn).map_err(|err| err.to_string())?;
-        Ok(json!({ "rules": rules }))
+        Ok(json!(store::RuleList::new(rules)))
     })
 }
 
@@ -77,10 +77,13 @@ pub(crate) fn set_mobile_rules(data_dir: &str, params: &Value) -> Result<Value, 
                 .map_err(|err| err.to_string())?;
             let (rules, saved) = store::set_rules_if_current(&conn, &expected, rules)
                 .map_err(|err| err.to_string())?;
-            return Ok(json!({ "rules": rules, "conflict": !saved }));
+            return Ok(json!(store::RuleList {
+                rules,
+                conflict: Some(!saved)
+            }));
         }
         let rules = store::set_rules(&conn, rules).map_err(|err| err.to_string())?;
-        Ok(json!({ "rules": rules }))
+        Ok(json!(store::RuleList::new(rules)))
     })
 }
 
@@ -91,15 +94,17 @@ pub(crate) fn mobile_rule_matches(data_dir: &str, params: &Value) -> Result<Valu
             store::count_existing_rule_matches(&conn, &id).map_err(|err| err.to_string())?;
         let without_body =
             store::count_existing_rule_without_body(&conn, &id).map_err(|err| err.to_string())?;
-        Ok(json!({ "count": count, "without_body": without_body }))
+        Ok(json!(store::RuleCount {
+            count,
+            without_body: Some(without_body)
+        }))
     })
 }
 
 pub(crate) fn mobile_rule_status(data_dir: &str) -> Result<Value, String> {
     with_mobile_db(data_dir, |conn| {
-        let log = store::rule_log(&conn).map_err(|err| err.to_string())?;
-        let running = store::running_rules(&conn).map_err(|err| err.to_string())?;
-        Ok(json!({ "log": log, "running": running }))
+        let status = store::rule_status(&conn).map_err(|err| err.to_string())?;
+        Ok(json!(status))
     })
 }
 
@@ -115,5 +120,8 @@ pub(crate) fn run_mobile_rule(data_dir: &str, params: &Value) -> Result<Value, S
     let id = req_str(params, "id")?;
     let engine = crate::ffi::engine_for(data_dir)?;
     let count = crate::ffi::engine_block_on(crate::engine::run_rule_on_existing(&engine, &id))?;
-    Ok(json!({ "count": count }))
+    Ok(json!(store::RuleCount {
+        count,
+        without_body: None
+    }))
 }

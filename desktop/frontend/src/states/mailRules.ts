@@ -1,6 +1,15 @@
 import { invoke } from '../lib/bridge'
 
-export type RuleTrigger = 'arrival' | 'read' | 'age'
+import type {
+  Rule as ProtocolRule,
+  RuleCondition as ProtocolCondition,
+  RuleCount,
+  RuleList,
+  RuleSource,
+  RuleStatus,
+} from '../generated/protocol'
+
+export type { RuleLogEntry, RuleStatus, RuleTrigger } from '../generated/protocol'
 
 export type RuleMove = '' | 'archive' | 'trash' | 'folder'
 
@@ -48,62 +57,23 @@ export const valuedRuleField = (field: RuleField) => !['attachment', 'unread', '
 export const textRuleField = (field: RuleField) =>
   ['from', 'to', 'subject', 'body', 'subject_or_body', 'attachment_name'].includes(field)
 
-export type RuleCondition = {
-  field: RuleField
-  value: string
-  /** Matches the mail the condition otherwise wouldn't. */
-  negate: boolean
-  /** `value` is one regular expression, ignoring case. For text fields. */
-  regex?: boolean
-  /** Reads text and value without accents, so "lodz" finds "Łódź". For text fields. */
-  ignore_accents?: boolean
-  /** Reads the body without the quotes of a reply. For body fields. */
-  skip_quoted?: boolean
-}
+// The editor narrows the two free-form strings to its supported choices.
+// Drafts can omit timing and action fields that the core fills on save.
+export type RuleCondition = ProtocolCondition & { field: RuleField }
+type DraftDefaults = 'trigger' | 'delay_seconds' | 'forward_to' | 'sent'
+export type Rule = Omit<ProtocolRule, 'conditions' | 'move_to' | DraftDefaults> &
+  Partial<Pick<ProtocolRule, DraftDefaults>> & {
+    conditions: RuleCondition[]
+    move_to: RuleMove
+  }
 
-export type Rule = {
-  id: string
-  /** None for all mail. */
-  conditions: RuleCondition[]
-  /** Any one condition is enough, rather than all of them. */
-  match_any: boolean
-  trigger?: RuleTrigger
-  delay_seconds?: number
-  tags: string[]
-  mark_read: boolean
-  star: boolean
-  move_to: RuleMove
-  folder: string
-  /** The account of `folder`; empty for the mail's own account. */
-  folder_account: string
-  /** The accounts the rule runs on; empty for all of them. */
-  accounts: string[]
-  copy_folder: string
-  copy_account: string
-  /** Addresses to forward matching mail to, comma-separated; empty for none. */
-  forward_to?: string
-  /** Kept, but not run. */
-  disabled: boolean
-  /** Runs on mail the user sent, as it shows up in Sent, instead of on mail that arrives. */
-  sent?: boolean
-}
-
-export type RuleLogEntry = {
-  /** Unix seconds. */
-  at: number
-  rule_id: string
-  account: string
-  /** The message's subject; empty for a run by hand, which logs one line. */
-  subject: string
-  count: number
-  failed: boolean
-  detail: string
-}
-
-export type RuleStatus = {
-  log: RuleLogEntry[]
-  /** How many messages each rule run by hand has left. */
-  running: Record<string, number>
+function editableRule(rule: ProtocolRule): Rule {
+  return {
+    ...rule,
+    conditions: (rule.conditions ?? []).map((condition) => ({ ...condition, field: condition.field as RuleField })),
+    match_any: !!rule.match_any,
+    move_to: rule.move_to as RuleMove,
+  }
 }
 
 /** The folders besides the Inbox a run over existing mail looks in: those its folder conditions name. */
@@ -118,7 +88,7 @@ export const ruleRunFolders = (rule: Rule) => [
 
 /** How many messages already in the Inbox, or in Sent for a rule for sent mail, a saved rule would run on. */
 export async function ruleMatches(rule: Rule): Promise<{ count: number; withoutBody: number }> {
-  const { count, without_body } = await invoke<{ count: number; without_body?: number }>('mail.ruleMatches', {
+  const { count, without_body } = await invoke<RuleCount>('mail.ruleMatches', {
     id: rule.id,
     expected_rule: rule,
   })
@@ -127,12 +97,12 @@ export async function ruleMatches(rule: Rule): Promise<{ count: number; withoutB
 
 /** Runs a saved rule on the mail already in the Inbox; the work goes on in the background. */
 export async function runRule(rule: Rule): Promise<number> {
-  const { count } = await invoke<{ count: number }>('mail.runRule', { id: rule.id, expected_rule: rule })
+  const { count } = await invoke<RuleCount>('mail.runRule', { id: rule.id, expected_rule: rule })
   return count
 }
 
 export async function loadRuleStatus(): Promise<RuleStatus> {
-  const status = await invoke<Partial<RuleStatus>>('mail.ruleStatus', {})
+  const status = await invoke<RuleStatus>('mail.ruleStatus', {})
   return { log: status.log ?? [], running: status.running ?? {} }
 }
 
@@ -142,22 +112,23 @@ export async function stopRule(id: string): Promise<void> {
 }
 
 export async function loadRules(): Promise<Rule[]> {
-  const { rules } = await invoke<{ rules: Rule[] }>('mail.rules', {})
-  return (rules ?? []).map((rule) => ({ ...rule, conditions: rule.conditions ?? [], match_any: !!rule.match_any }))
+  const { rules } = await invoke<RuleList>('mail.rules', {})
+  return (rules ?? []).map(editableRule)
 }
 
 /** A saved rule as indented text to share, which `parseRuleSource` reads back. */
 export async function ruleSource(rule: Rule): Promise<string> {
-  const { source } = await invoke<{ source: string }>('mail.ruleSource', { rule })
+  const { source } = await invoke<RuleSource>('mail.ruleSource', { rule })
   return source
 }
 
 export async function parseRuleSource(source: string): Promise<Rule> {
-  const { rules } = await invoke<{ rules: [Rule] }>('mail.parseRule', { source })
-  return rules[0]
+  const { rules } = await invoke<RuleList>('mail.parseRule', { source })
+  return editableRule(rules[0])
 }
 
 // The core normalizes what it keeps and refuses a rule that could never apply.
-export function saveRules(rules: Rule[], expected_rules: Rule[]): Promise<{ rules: Rule[]; conflict?: boolean }> {
-  return invoke('mail.setRules', { rules, expected_rules })
+export async function saveRules(rules: Rule[], expected_rules: Rule[]): Promise<{ rules: Rule[]; conflict?: boolean }> {
+  const saved = await invoke<RuleList>('mail.setRules', { rules, expected_rules })
+  return { ...saved, rules: saved.rules.map(editableRule) }
 }

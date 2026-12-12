@@ -10,6 +10,9 @@ import jp.nonbili.meron.shared.protocol.DiscoveredMailSettings
 import jp.nonbili.meron.shared.protocol.FolderCount
 import jp.nonbili.meron.shared.protocol.FolderItem
 import jp.nonbili.meron.shared.protocol.MessageReply
+import jp.nonbili.meron.shared.protocol.RuleCount
+import jp.nonbili.meron.shared.protocol.RuleList
+import jp.nonbili.meron.shared.protocol.RuleSource
 import jp.nonbili.meron.shared.protocol.ScheduledItem
 import jp.nonbili.meron.shared.protocol.StarredItem
 import jp.nonbili.meron.shared.protocol.TaskItem
@@ -30,6 +33,8 @@ import jp.nonbili.meron.shared.protocol.BodyLink as ProtocolBodyLink
 import jp.nonbili.meron.shared.protocol.CalendarItem as ProtocolCalendarItem
 import jp.nonbili.meron.shared.protocol.MessageCrypto as ProtocolCrypto
 import jp.nonbili.meron.shared.protocol.MessageInvite as ProtocolInvite
+import jp.nonbili.meron.shared.protocol.Rule as ProtocolRule
+import jp.nonbili.meron.shared.protocol.RuleStatus as ProtocolRuleStatus
 import jp.nonbili.meron.shared.protocol.ScheduledContent as ProtocolScheduledContent
 
 // The core reports failures as a {"error":{"message":...}} JSON payload rather
@@ -833,80 +838,62 @@ fun parseReplaceTagResponse(responseJson: String): String? = responseJson.findJs
 /** The saved searches sent with a `mail.replaceTag`, in order, as they now read. */
 fun parseReplacedQueries(responseJson: String): List<String> = responseJson.topLevelStringArray("queries")
 
-fun rulesSaveConflicted(responseJson: String): Boolean = responseJson.ruleResponseBody().jsonObjectEntries().any { (key, value) -> key == "conflict" && value == "true" }
+fun rulesSaveConflicted(responseJson: String): Boolean = protocolResponse(responseJson)?.booleanField("conflict") == true
 
 /** The rules a `mail.rules`, `mail.setRules` or `mail.parseRule` answer lists. */
-fun parseRulesResponse(responseJson: String): List<Rule> =
-    responseJson
-        .ruleResponseBody()
-        .jsonObjectEntries()
-        .firstOrNull { it.first == "rules" }
-        ?.second
-        ?.takeIf { it.startsWith("[") }
-        ?.jsonArrayElements()
-        ?.map { rule ->
-            Rule(
-                id = rule.findJsonStringProperty("id").orEmpty(),
-                conditions =
-                    rule
-                        .jsonObjectEntries()
-                        .firstOrNull { it.first == "conditions" }
-                        ?.second
-                        ?.takeIf { it.startsWith("[") }
-                        ?.jsonArrayElements()
-                        ?.map { condition ->
-                            RuleCondition(
-                                field = condition.findJsonStringProperty("field").orEmpty(),
-                                value = condition.findJsonStringProperty("value").orEmpty(),
-                                negate = condition.findJsonBooleanProperty("negate") ?: false,
-                                regex = condition.findJsonBooleanProperty("regex") ?: false,
-                                ignoreAccents = condition.findJsonBooleanProperty("ignore_accents") ?: false,
-                                skipQuoted = condition.findJsonBooleanProperty("skip_quoted") ?: false,
-                            )
-                        }.orEmpty(),
-                matchAny = rule.findJsonBooleanProperty("match_any") ?: false,
-                tags = rule.topLevelStringArray("tags"),
-                trigger = rule.findJsonStringProperty("trigger") ?: "arrival",
-                delaySeconds = rule.findJsonLongProperty("delay_seconds") ?: 0,
-                markRead = rule.findJsonBooleanProperty("mark_read") ?: false,
-                star = rule.findJsonBooleanProperty("star") ?: false,
-                moveTo = rule.findJsonStringProperty("move_to").orEmpty(),
-                folder = rule.findJsonStringProperty("folder").orEmpty(),
-                folderAccount = rule.findJsonStringProperty("folder_account").orEmpty(),
-                accounts = rule.topLevelStringArray("accounts"),
-                copyFolder = rule.findJsonStringProperty("copy_folder").orEmpty(),
-                copyAccount = rule.findJsonStringProperty("copy_account").orEmpty(),
-                forwardTo = rule.findJsonStringProperty("forward_to").orEmpty(),
-                disabled = rule.findJsonBooleanProperty("disabled") ?: false,
-                sent = rule.findJsonBooleanProperty("sent") ?: false,
-            )
-        }.orEmpty()
+fun parseRulesResponse(responseJson: String): List<Rule> {
+    val response = protocolResponse(responseJson) ?: return emptyList()
+    // The editor saves the entire list. Never silently discard one malformed rule.
+    val list = requireNotNull(response.decodeProtocol<RuleList>()) { "Invalid rule list" }
+    return list.rules.map(ProtocolRule::toEditableRule)
+}
+
+private fun ProtocolRule.toEditableRule(): Rule =
+    Rule(
+        id = id,
+        conditions =
+            conditions.map { condition ->
+                RuleCondition(
+                    field = condition.field,
+                    value = condition.value,
+                    negate = condition.negate,
+                    regex = condition.regex == true,
+                    ignoreAccents = condition.ignoreAccents == true,
+                    skipQuoted = condition.skipQuoted == true,
+                )
+            },
+        matchAny = matchAny,
+        tags = tags,
+        trigger = wireName(trigger),
+        delaySeconds = delaySeconds,
+        markRead = markRead,
+        star = star,
+        moveTo = moveTo,
+        folder = folder,
+        folderAccount = folderAccount,
+        accounts = accounts,
+        copyFolder = copyFolder,
+        copyAccount = copyAccount,
+        forwardTo = forwardTo,
+        disabled = disabled,
+        sent = sent,
+    )
 
 fun parseRuleStatusResponse(responseJson: String): RuleStatus {
-    val entries = responseJson.ruleResponseBody().jsonObjectEntries()
-
-    fun property(name: String) = entries.firstOrNull { it.first == name }?.second
+    val status = protocolResponse(responseJson)?.decodeProtocol<ProtocolRuleStatus>() ?: return RuleStatus()
     return RuleStatus(
         log =
-            property("log")
-                ?.takeIf { it.startsWith("[") }
-                ?.jsonArrayElements()
-                ?.map { entry ->
-                    RuleLogEntry(
-                        at = entry.findJsonLongProperty("at") ?: 0,
-                        ruleId = entry.findJsonStringProperty("rule_id").orEmpty(),
-                        subject = entry.findJsonStringProperty("subject").orEmpty(),
-                        count = entry.findJsonLongProperty("count")?.toInt() ?: 1,
-                        failed = entry.findJsonBooleanProperty("failed") ?: false,
-                        detail = entry.findJsonStringProperty("detail").orEmpty(),
-                    )
-                }.orEmpty(),
-        running =
-            property("running")
-                ?.takeIf { it.startsWith("{") }
-                ?.jsonObjectEntries()
-                ?.associate { (id, left) -> id to (left.toIntOrNull() ?: 0) }
-                .orEmpty(),
+            status.log.map { entry ->
+                RuleLogEntry(
+                    at = entry.at,
+                    ruleId = entry.ruleId,
+                    subject = entry.subject,
+                    count = entry.count.toInt(),
+                    failed = entry.failed,
+                    detail = entry.detail,
+                )
+            },
+        running = status.running.mapValues { it.value.toInt() },
     )
 }
 
@@ -1002,7 +989,7 @@ private fun String.ruleResponseBody(): String =
         ?: this
 
 /** The text a `mail.ruleSource` answer gives to share a rule. */
-fun parseRuleSourceResponse(responseJson: String): String? = responseJson.findJsonStringProperty("source")
+fun parseRuleSourceResponse(responseJson: String): String? = protocolResponse(responseJson)?.takeIf { "source" in it }?.decodeProtocol<RuleSource>()?.source
 
 /** What a run of a saved rule on existing mail would take, and skip for want of a downloaded body. */
 data class RuleMatches(
@@ -1011,14 +998,13 @@ data class RuleMatches(
 )
 
 /** The answer to `mail.ruleMatches`. */
-fun parseRuleMatchesResponse(responseJson: String): RuleMatches =
-    RuleMatches(
-        count = responseJson.findJsonLongProperty("count")?.toInt() ?: 0,
-        withoutBody = responseJson.findJsonLongProperty("without_body")?.toInt() ?: 0,
-    )
+fun parseRuleMatchesResponse(responseJson: String): RuleMatches {
+    val result = protocolResponse(responseJson)?.decodeProtocol<RuleCount>() ?: return RuleMatches()
+    return RuleMatches(count = result.count.toInt(), withoutBody = result.withoutBody?.toInt() ?: 0)
+}
 
 /** The `count` answering `mail.ruleMatches` and `mail.runRule`. */
-fun parseRuleCountResponse(responseJson: String): Int = responseJson.findJsonLongProperty("count")?.toInt() ?: 0
+fun parseRuleCountResponse(responseJson: String): Int = parseRuleMatchesResponse(responseJson).count
 
 private fun String.topLevelStringArray(name: String): List<String> =
     jsonObjectEntries()

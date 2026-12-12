@@ -32,6 +32,10 @@ fn main() {
     generator.subschema_for::<meron_core::tls::CertificateProbe>();
     generator.subschema_for::<meron_core::search_query::SearchFields>();
     generator.subschema_for::<meron_core::search_query::BuiltSearch>();
+    generator.subschema_for::<meron_core::store::RuleList>();
+    generator.subschema_for::<meron_core::store::RuleSource>();
+    generator.subschema_for::<meron_core::store::RuleCount>();
+    generator.subschema_for::<meron_core::store::RuleStatus>();
     let schemas = generator.definitions();
     println!(
         "{}",

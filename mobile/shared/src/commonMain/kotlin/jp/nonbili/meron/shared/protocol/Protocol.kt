@@ -774,6 +774,157 @@ data class Person(
     val addr: String = "",
 )
 
+/**
+ * Some conditions and everything to do with the new mail they match. Rules
+ * live in `settings`, so backups carry them, and are kept per device: they
+ * run on the accounts in `accounts`, or every account when that is empty.
+ */
+@Serializable
+data class Rule(
+    val id: String = "",
+    /**
+     * Read against what a new message's envelope says: its body is not here
+     * yet. None for all new mail.
+     */
+    val conditions: List<RuleCondition> = emptyList(),
+    /** Whether any one of `conditions` is enough, rather than all of them. */
+    @SerialName("match_any")
+    val matchAny: Boolean = false,
+    /**
+     * Arrival is the default for existing rules. Age uses the message date and
+     * includes existing Inbox mail; read starts when an unread-to-read change
+     * is observed on this device.
+     */
+    val trigger: RuleTrigger = RuleTrigger.ARRIVAL,
+    /** Seconds after the trigger before checking the conditions and acting. */
+    @SerialName("delay_seconds")
+    val delaySeconds: Long = 0L,
+    val tags: List<String> = emptyList(),
+    @SerialName("mark_read")
+    val markRead: Boolean = false,
+    val star: Boolean = false,
+    /** `""` to leave the message where it is, or `archive`, `trash` or `folder`. */
+    @SerialName("move_to")
+    val moveTo: String = "",
+    /** The mailbox for `move_to: "folder"`. */
+    val folder: String = "",
+    /**
+     * The account of `folder`. Empty for the mail's own account, where a folder
+     * the account lacks skips the move.
+     */
+    @SerialName("folder_account")
+    val folderAccount: String = "",
+    /** The accounts this rule runs on; empty for all of them. */
+    val accounts: List<String> = emptyList(),
+    /** The mailbox to copy matching mail to, `""` for none, in `copy_account`. */
+    @SerialName("copy_folder")
+    val copyFolder: String = "",
+    @SerialName("copy_account")
+    val copyAccount: String = "",
+    /**
+     * Addresses to forward matching mail to, comma-separated as a composer's
+     * field; `""` for none. The account the mail is in sends the forward.
+     */
+    @SerialName("forward_to")
+    val forwardTo: String = "",
+    /** Kept, but not run. */
+    val disabled: Boolean = false,
+    /**
+     * Runs on mail the user sent, as its copy shows up in the Sent folder,
+     * instead of on mail that arrives. Such a rule runs right away and can
+     * tag, star and copy the copy, or move it out of its account: see
+     * `sent_move_allowed`. It can't mark it read or forward it.
+     */
+    val sent: Boolean = false,
+)
+
+/** One thing a message has to say, or not say, for a rule to take it. */
+@Serializable
+data class RuleCondition(
+    /**
+     * `from`, `to`, `subject` and `attachment_name` take comma-separated
+     * alternatives, any of which matches; `body` and `subject_or_body` one
+     * piece of text, which waits for the body to be downloaded; `words` is
+     * search text, what a rule from before conditions couldn't say as rows;
+     * `tag` one tag; `folder` the folder the mail is in; `attachment`,
+     * `unread` and `starred` take no value.
+     */
+    val field: String = "",
+    val value: String = "",
+    /** Matches the mail the condition otherwise wouldn't. */
+    val negate: Boolean = false,
+    /**
+     * `value` is a regular expression, ignoring case, rather than text to
+     * find: one, not alternatives. For the fields that take text.
+     */
+    val regex: Boolean? = null,
+    /**
+     * Reads text and `value` without their accents, so that "lodz" finds
+     * "Łódź". For the fields that take text.
+     */
+    @SerialName("ignore_accents")
+    val ignoreAccents: Boolean? = null,
+    /**
+     * Reads the body without the quotes of a reply: only what the sender
+     * wrote. For `body` and `subject_or_body`.
+     */
+    @SerialName("skip_quoted")
+    val skipQuoted: Boolean? = null,
+)
+
+@Serializable
+data class RuleCount(
+    val count: Long = 0L,
+    /** The preview also reports how many messages lack a downloaded body. */
+    @SerialName("without_body")
+    val withoutBody: Long? = null,
+)
+
+/** The editable rules. Only a conditional save reports a conflict flag. */
+@Serializable
+data class RuleList(
+    val rules: List<Rule> = emptyList(),
+    val conflict: Boolean? = null,
+)
+
+/** One line of what rules did. */
+@Serializable
+data class RuleLogEntry(
+    val at: Long = 0L,
+    @SerialName("rule_id")
+    val ruleId: String = "",
+    val account: String = "",
+    /** The message's subject; empty for a run by hand, which logs one line. */
+    val subject: String = "",
+    val count: Long = 1L,
+    val failed: Boolean = false,
+    val detail: String = "",
+)
+
+@Serializable
+data class RuleSource(
+    val source: String = "",
+)
+
+@Serializable
+data class RuleStatus(
+    val log: List<RuleLogEntry> = emptyList(),
+    /** How many messages each manual run has left. */
+    val running: Map<String, Long> = emptyMap(),
+)
+
+@Serializable
+enum class RuleTrigger {
+    @SerialName("arrival")
+    ARRIVAL,
+
+    @SerialName("read")
+    READ,
+
+    @SerialName("age")
+    AGE,
+}
+
 /** A scheduled message as the reader shows it. */
 @Serializable
 data class ScheduledContent(

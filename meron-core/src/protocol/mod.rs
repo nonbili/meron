@@ -145,20 +145,20 @@ pub fn dispatch_protocol_request(req: &Request) -> Result<Value, String> {
         "mail.setTags" => Ok(json!({ "ok": true })),
         "mail.tagList" => Ok(json!({ "tags": [] })),
         "mail.replaceTag" => Ok(json!({ "ok": true, "rules": [], "queries": [] })),
-        "mail.rules" | "mail.setRules" => Ok(json!({ "rules": [] })),
+        "mail.rules" | "mail.setRules" => Ok(json!(store::RuleList::default())),
         "mail.parseRule" => {
             let source = req_str(&req.params, "source")?;
             let rule = store::parse_rule_source(&source).map_err(|err| err.to_string())?;
-            Ok(json!({ "rules": [rule] }))
+            Ok(json!(store::RuleList::new(vec![rule])))
         }
         "mail.ruleSource" => {
             let rule = serde_json::from_value(req.params.get("rule").cloned().unwrap_or_default())
                 .map_err(|err| err.to_string())?;
             let source = store::rule_source(&rule).map_err(|err| err.to_string())?;
-            Ok(json!({ "source": source }))
+            Ok(json!(store::RuleSource { source }))
         }
-        "mail.ruleMatches" | "mail.runRule" => Ok(json!({ "count": 0 })),
-        "mail.ruleStatus" => Ok(json!({ "log": [], "running": {} })),
+        "mail.ruleMatches" | "mail.runRule" => Ok(json!(store::RuleCount::default())),
+        "mail.ruleStatus" => Ok(json!(store::RuleStatus::default())),
         "mail.stopRule" => Ok(json!({ "ok": true })),
         "rss.thread" => Ok(json!({ "messages": [] })),
         "rss.markRead" => Ok(json!({ "ok": true })),
