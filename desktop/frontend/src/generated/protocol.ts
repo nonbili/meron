@@ -227,6 +227,19 @@ export type Attendee = {
   partstat: string
 }
 
+/** The backup document, or the private file the desktop host asked us to write. */
+export type BackupExport = {
+  backup?: string
+  file?: string
+}
+
+/** An encrypted backup can ask for a passphrase before any data is restored. */
+export type BackupImport = ImportSummary | BackupPassphrase
+
+export type BackupPassphrase = {
+  needs_passphrase: boolean
+}
+
 /**
  * A link in a plain body: a bare URL, or a Markdown `[label](url)` (what
  * `crate::parse::html_to_text` writes for an HTML link). `start` and `end`
@@ -480,6 +493,23 @@ export type FolderList = {
 export type FolderRef = {
   account_id: string
   folder_id: string
+}
+
+/** What `import` changed, for the "restored N accounts" confirmation. */
+export type ImportSummary = {
+  accounts: number
+  skipped: number
+  feeds: number
+  settings: number
+  secrets: number
+  tasks: number
+  events: number
+  contacts: number
+  /**
+   * Accounts whose encryption keys were in the backup without their secret
+   * part (a backup made without secrets): encryption must be set up again.
+   */
+  openpgp_missing_secret: string[]
 }
 
 /** Where a calendar item comes from. */
@@ -804,6 +834,11 @@ export type StarredItem = ThreadCard | ThreadMessage
 export type StarredPage = {
   items: StarredItem[]
   next_cursor?: string
+}
+
+export type StorageUsage = {
+  cacheBytes: number
+  dbBytes: number
 }
 
 /** One task. Times are epoch seconds, 0 for unset. */

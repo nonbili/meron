@@ -190,6 +190,19 @@ type Attendee struct {
 	Partstat string `json:"partstat"`
 }
 
+// The backup document, or the private file the desktop host asked us to write.
+type BackupExport struct {
+	Backup *string `json:"backup,omitempty"`
+	File   *string `json:"file,omitempty"`
+}
+
+// An encrypted backup can ask for a passphrase before any data is restored.
+type BackupImport = json.RawMessage
+
+type BackupPassphrase struct {
+	NeedsPassphrase bool `json:"needs_passphrase"`
+}
+
 // A link in a plain body: a bare URL, or a Markdown `[label](url)` (what
 // `crate::parse::html_to_text` writes for an HTML link). `start` and `end`
 // are UTF-16 offsets into the body, the unit JavaScript and Kotlin index
@@ -427,6 +440,21 @@ type FolderList struct {
 type FolderRef struct {
 	AccountID string `json:"account_id"`
 	FolderID  string `json:"folder_id"`
+}
+
+// What `import` changed, for the "restored N accounts" confirmation.
+type ImportSummary struct {
+	Accounts uint32 `json:"accounts"`
+	Skipped  uint32 `json:"skipped"`
+	Feeds    uint32 `json:"feeds"`
+	Settings uint32 `json:"settings"`
+	Secrets  uint32 `json:"secrets"`
+	Tasks    uint32 `json:"tasks"`
+	Events   uint32 `json:"events"`
+	Contacts uint32 `json:"contacts"`
+	// Accounts whose encryption keys were in the backup without their secret
+	// part (a backup made without secrets): encryption must be set up again.
+	OpenpgpMissingSecret []string `json:"openpgp_missing_secret"`
 }
 
 // Where a calendar item comes from.
@@ -727,6 +755,11 @@ type StarredItem = json.RawMessage
 type StarredPage struct {
 	Items      []StarredItem `json:"items"`
 	NextCursor *string       `json:"next_cursor,omitempty"`
+}
+
+type StorageUsage struct {
+	CacheBytes int64 `json:"cacheBytes"`
+	DbBytes    int64 `json:"dbBytes"`
 }
 
 // One task. Times are epoch seconds, 0 for unset.

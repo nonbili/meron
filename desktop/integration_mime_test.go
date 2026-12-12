@@ -272,7 +272,7 @@ func (f *mailFlow) clearingTheAttachmentCacheRefetchesTheBytes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("storageUsage: %v", err)
 	}
-	if bytes, _ := usage.(map[string]any)["cacheBytes"].(int64); bytes == 0 {
+	if usage.CacheBytes == 0 {
 		t.Fatalf("no cached attachment bytes to clear: %v", usage)
 	}
 
@@ -280,10 +280,10 @@ func (f *mailFlow) clearingTheAttachmentCacheRefetchesTheBytes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("storageClearCache: %v", err)
 	}
-	if bytes, _ := cleared.(map[string]any)["cacheBytes"].(int64); bytes != 0 {
+	if bytes := cleared.CacheBytes; bytes != 0 {
 		t.Fatalf("cacheBytes after clear = %d, want 0", bytes)
 	}
-	if db, _ := cleared.(map[string]any)["dbBytes"].(int64); db == 0 {
+	if cleared.DbBytes == 0 {
 		t.Fatalf("clearing the cache emptied the database too: %v", cleared)
 	}
 

@@ -74,6 +74,14 @@ pub(crate) fn read_mobile_attachment_file(data_dir: &str, params: &Value) -> Res
     Ok(json!({ "data": STANDARD.encode(data) }))
 }
 
+#[derive(Default, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct StorageUsage {
+    pub cache_bytes: i64,
+    pub db_bytes: i64,
+}
+
 pub(crate) fn mobile_storage_usage(data_dir: &str) -> Result<Value, String> {
     let root = Path::new(data_dir);
     if data_dir.trim().is_empty() {
@@ -84,11 +92,13 @@ pub(crate) fn mobile_storage_usage(data_dir: &str) -> Result<Value, String> {
         .transpose()
         .map_err(|err| err.to_string())?
         .unwrap_or_default();
-    Ok(json!({
-        "cacheBytes": path_size_bytes(&root.join("attachments")).map_err(|err| err.to_string())?
-            + path_size_bytes(&root.join("secure-media")).map_err(|err| err.to_string())?
-            + avatar_bytes,
-        "dbBytes": path_size_bytes(&root.join("meron.db")).map_err(|err| err.to_string())?,
+    let cache = path_size_bytes(&root.join("attachments")).map_err(|err| err.to_string())?
+        + path_size_bytes(&root.join("secure-media")).map_err(|err| err.to_string())?
+        + avatar_bytes;
+    let db = path_size_bytes(&root.join("meron.db")).map_err(|err| err.to_string())?;
+    Ok(json!(StorageUsage {
+        cache_bytes: i64::try_from(cache).map_err(|err| err.to_string())?,
+        db_bytes: i64::try_from(db).map_err(|err| err.to_string())?,
     }))
 }
 

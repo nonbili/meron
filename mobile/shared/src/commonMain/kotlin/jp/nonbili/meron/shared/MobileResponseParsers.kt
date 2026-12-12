@@ -2,6 +2,8 @@ package jp.nonbili.meron.shared
 
 import jp.nonbili.meron.shared.protocol.Account
 import jp.nonbili.meron.shared.protocol.AccountProxy
+import jp.nonbili.meron.shared.protocol.BackupExport
+import jp.nonbili.meron.shared.protocol.BackupImport
 import jp.nonbili.meron.shared.protocol.BuiltSearch
 import jp.nonbili.meron.shared.protocol.CertificateProbe
 import jp.nonbili.meron.shared.protocol.ChatWallpaper
@@ -642,7 +644,7 @@ internal fun parseRssFeedSettingsResponse(response: String): RssFeedSettings =
 fun parseFeedRenameResponse(responseJson: String): String = responseJson.findJsonStringProperty("title").orEmpty()
 
 /** The serialized backup document from `backup.export`. */
-fun parseBackupExportResponse(responseJson: String): String = responseJson.findJsonStringProperty("backup").orEmpty()
+fun parseBackupExportResponse(responseJson: String): String = protocolResponse(responseJson)?.decodeProtocol<BackupExport>()?.backup.orEmpty()
 
 /**
  * What a restore did, or that the file is encrypted and needs a passphrase.
@@ -661,16 +663,15 @@ data class BackupImportResult(
 )
 
 fun parseBackupImportResponse(responseJson: String): BackupImportResult {
-    if (responseJson.findJsonBooleanProperty("needs_passphrase") == true) {
-        return BackupImportResult(needsPassphrase = true)
-    }
+    val result = protocolResponse(responseJson)?.decodeProtocol<BackupImport>() ?: return BackupImportResult()
+    if (result.needsPassphrase == true) return BackupImportResult(needsPassphrase = true)
     return BackupImportResult(
-        accounts = responseJson.findJsonLongProperty("accounts")?.toInt() ?: 0,
-        skipped = responseJson.findJsonLongProperty("skipped")?.toInt() ?: 0,
-        feeds = responseJson.findJsonLongProperty("feeds")?.toInt() ?: 0,
-        settings = responseJson.findJsonLongProperty("settings")?.toInt() ?: 0,
-        secrets = responseJson.findJsonLongProperty("secrets")?.toInt() ?: 0,
-        contacts = responseJson.findJsonLongProperty("contacts")?.toInt() ?: 0,
+        accounts = result.accounts?.toInt() ?: 0,
+        skipped = result.skipped?.toInt() ?: 0,
+        feeds = result.feeds?.toInt() ?: 0,
+        settings = result.settings?.toInt() ?: 0,
+        secrets = result.secrets?.toInt() ?: 0,
+        contacts = result.contacts?.toInt() ?: 0,
     )
 }
 
@@ -802,11 +803,7 @@ fun parseChangelogResponse(responseJson: String): List<ChangelogRelease> {
     }
 }
 
-fun parseStorageUsageResponse(responseJson: String): StorageUsage =
-    StorageUsage(
-        cacheBytes = responseJson.findJsonLongProperty("cacheBytes") ?: 0,
-        dbBytes = responseJson.findJsonLongProperty("dbBytes") ?: 0,
-    )
+fun parseStorageUsageResponse(responseJson: String): StorageUsage = protocolResponse(responseJson)?.decodeProtocol<StorageUsage>() ?: StorageUsage()
 
 /** The tags a `mail.setTags` answer says the thread now carries. */
 fun parseSetTagsResponse(responseJson: String): List<String> = responseJson.topLevelStringArray("tags")

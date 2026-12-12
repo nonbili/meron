@@ -1,4 +1,5 @@
 use super::*;
+use crate::backup::{BackupExport, BackupImport};
 
 /// Mobile `backup.export`. Mirrors the desktop handler in `main.rs`, differing
 /// only in where secrets live: the keyed app-private DB rather than an OS
@@ -19,7 +20,7 @@ pub(crate) fn export_mobile_backup(data_dir: &str, params: &Value) -> Result<Val
         let load = |account: &str| load_mobile_secret(&conn, account);
         let text = crate::backup::export(&conn, include_secrets, Some(&passphrase), host, &load)
             .map_err(|err| format!("{err:#}"))?;
-        Ok(json!({ "backup": text }))
+        Ok(json!(BackupExport::document(text)))
     })
 }
 
@@ -33,7 +34,7 @@ pub(crate) fn import_mobile_backup(data_dir: &str, params: &Value) -> Result<Val
         let data = match crate::backup::parse(&text, Some(&passphrase)) {
             Ok(data) => data,
             Err(err) if crate::backup::needs_passphrase(&err.to_string()) => {
-                return Ok(json!({ "needs_passphrase": true }));
+                return Ok(json!(BackupImport::locked()));
             }
             Err(err) => return Err(format!("{err:#}")),
         };
@@ -45,7 +46,7 @@ pub(crate) fn import_mobile_backup(data_dir: &str, params: &Value) -> Result<Val
         // Restored settings include the app-wide proxy, which socket code reads
         // from a process-global slot rather than the DB.
         crate::proxy::load_global(&conn).map_err(|err| format!("{err:#}"))?;
-        Ok(summary.to_json())
+        Ok(json!(BackupImport::Restored(summary)))
     })?;
     if result.get("needs_passphrase").is_none() {
         crate::ffi::emit_event("calendar.changed", json!({ "method": "backup.import" }));

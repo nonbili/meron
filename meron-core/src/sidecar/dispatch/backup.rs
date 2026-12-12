@@ -102,9 +102,12 @@ pub(crate) async fn dispatch(
             match p.get("file").and_then(Value::as_str) {
                 Some(file) => {
                     write_private(file, text.as_bytes())?;
-                    Ok(json!({ "file": file }))
+                    Ok(json!(backup::BackupExport {
+                        backup: None,
+                        file: Some(file.into())
+                    }))
                 }
-                None => Ok(json!({ "backup": text })),
+                None => Ok(json!(backup::BackupExport::document(text))),
             }
         }
 
@@ -142,8 +145,8 @@ pub(crate) async fn dispatch(
             })
             .await??;
             match outcome {
-                Some(summary) => Ok(summary.to_json()),
-                None => Ok(json!({ "needs_passphrase": true })),
+                Some(summary) => Ok(json!(backup::BackupImport::Restored(summary))),
+                None => Ok(json!(backup::BackupImport::locked())),
             }
         }
 

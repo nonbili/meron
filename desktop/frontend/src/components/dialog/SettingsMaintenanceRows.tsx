@@ -1,3 +1,4 @@
+import type { StorageUsage as CoreStorageUsage } from '../../generated/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from '../../lib/i18n'
@@ -141,7 +142,7 @@ export function SettingsBackupRow() {
   )
 }
 
-type StorageUsage = { cacheBytes: number; dbBytes: number; archiveBytes?: number }
+type StorageUsage = CoreStorageUsage & { archiveBytes?: number }
 
 export function formatBytes(bytes: number): string {
   if (bytes <= 0) return '0 B'

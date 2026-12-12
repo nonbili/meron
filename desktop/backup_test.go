@@ -2,6 +2,7 @@ package meron
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -16,21 +17,36 @@ func TestBackupFilenameIsDated(t *testing.T) {
 	}
 }
 
-// The sidecar's summary counts arrive as JSON numbers, which decode as float64.
-func TestJSONInt(t *testing.T) {
-	tests := map[string]struct {
-		value any
-		want  int
-	}{
-		"json number": {float64(7), 7},
-		"zero":        {float64(0), 0},
-		"missing key": {nil, 0},
-		"wrong type":  {"12", 0},
-	}
-	for name, tc := range tests {
-		if got := jsonInt(tc.value); got != tc.want {
-			t.Errorf("%s: jsonInt(%v) = %d, want %d", name, tc.value, got, tc.want)
+func TestBackupImportResult(t *testing.T) {
+	app := &App{}
+	for _, tc := range []struct{ raw, want string }{
+		{`{"needs_passphrase":true}`, `{"needsPassphrase":true,"path":"backup.json"}`},
+		{`{"accounts":2,"contacts":1,"openpgp_missing_secret":["acc"]}`, `{"accounts":2,"contacts":1,"feeds":0,"openpgpMissingSecret":["acc"],"secrets":0,"settings":0,"skipped":0}`},
+		{`{"accounts":0}`, `{"accounts":0,"contacts":0,"feeds":0,"openpgpMissingSecret":[],"secrets":0,"settings":0,"skipped":0}`},
+	} {
+		var raw any
+		if err := json.Unmarshal([]byte(tc.raw), &raw); err != nil {
+			t.Fatal(err)
 		}
+		result, err := app.backupImportResult(raw, "backup.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := json.Marshal(result)
+		if err != nil || string(got) != tc.want {
+			t.Errorf("%s: got %s (%v), want %s", tc.raw, got, err, tc.want)
+		}
+	}
+	if _, err := app.backupImportResult(map[string]any{}, "backup.json"); err == nil {
+		t.Fatal("empty reply treated as a successful restore")
+	}
+}
+
+func TestDesktopStorageUsageIncludesArchive(t *testing.T) {
+	usage := desktopStorageUsage{StorageUsage: StorageUsage{CacheBytes: 1, DbBytes: 2}, ArchiveBytes: 3}
+	got, err := json.Marshal(usage)
+	if err != nil || string(got) != `{"cacheBytes":1,"dbBytes":2,"archiveBytes":3}` {
+		t.Fatalf("unexpected storage usage: %s (%v)", got, err)
 	}
 }
 

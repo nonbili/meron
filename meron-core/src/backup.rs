@@ -206,8 +206,51 @@ pub struct BackupData {
     pub local_contacts: Vec<crate::carddav::local::BackupContact>,
 }
 
+/// The backup document, or the private file the desktop host asked us to write.
+#[derive(Default, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct BackupExport {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub backup: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+}
+
+impl BackupExport {
+    pub fn document(text: String) -> Self {
+        Self {
+            backup: Some(text),
+            file: None,
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct BackupPassphrase {
+    pub needs_passphrase: bool,
+}
+
+/// An encrypted backup can ask for a passphrase before any data is restored.
+#[derive(Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(untagged)]
+pub enum BackupImport {
+    Restored(ImportSummary),
+    Locked(BackupPassphrase),
+}
+
+impl BackupImport {
+    pub fn locked() -> Self {
+        Self::Locked(BackupPassphrase {
+            needs_passphrase: true,
+        })
+    }
+}
+
 /// What [`import`] changed, for the "restored N accounts" confirmation.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ImportSummary {
     pub accounts: u32,
     pub skipped: u32,
@@ -223,22 +266,6 @@ pub struct ImportSummary {
     /// part (a backup made without secrets): encryption must be set up again.
     #[serde(default)]
     pub openpgp_missing_secret: Vec<String>,
-}
-
-impl ImportSummary {
-    pub fn to_json(&self) -> Value {
-        json!({
-            "accounts": self.accounts,
-            "skipped": self.skipped,
-            "feeds": self.feeds,
-            "settings": self.settings,
-            "secrets": self.secrets,
-            "tasks": self.tasks,
-            "events": self.events,
-            "contacts": self.contacts,
-            "openpgp_missing_secret": self.openpgp_missing_secret,
-        })
-    }
 }
 
 // ---- Export -----------------------------------------------------------------

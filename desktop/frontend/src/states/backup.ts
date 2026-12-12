@@ -1,3 +1,4 @@
+import type { ImportSummary } from '../generated/protocol'
 import { invoke } from '../lib/bridge'
 import { boot } from '../boot'
 import { ui$ } from './ui'
@@ -13,17 +14,11 @@ import { loadFolders } from './mailFolders'
 // the calls and reports the outcome.
 
 /** Counts returned by a successful restore. */
-export type BackupSummary = {
-  accounts: number
-  /** Accounts already present locally, which a restore never overwrites. */
-  skipped: number
-  feeds: number
-  settings: number
-  secrets: number
-  /** Contacts added to Local address book. */
-  contacts: number
-  /** Accounts with encryption whose secret key the backup didn't hold. */
-  openpgpMissingSecret: string[]
+export type BackupSummary = Pick<
+  ImportSummary,
+  'accounts' | 'skipped' | 'feeds' | 'settings' | 'secrets' | 'contacts'
+> & {
+  openpgpMissingSecret: ImportSummary['openpgp_missing_secret']
 }
 
 type ExportResult = { saved: boolean; path?: string; encrypted?: boolean }

@@ -96,17 +96,6 @@ func deref[T any](value *T) T {
 	return *value
 }
 
-func jsonStrings(value any) []string {
-	items, _ := value.([]any)
-	out := make([]string, 0, len(items))
-	for _, item := range items {
-		if text, ok := item.(string); ok {
-			out = append(out, text)
-		}
-	}
-	return out
-}
-
 // threadsJSON passes a thread list page through as the core shaped it, typed
 // as the generated ThreadList.
 func threadsJSON(raw any) *ThreadList {

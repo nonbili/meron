@@ -32,6 +32,7 @@ pub(crate) use feeds::*;
 pub(crate) use helpers::*;
 pub use mail::messages_still_unread;
 pub(crate) use mail::*;
+pub use media::StorageUsage;
 pub(crate) use media::*;
 pub(crate) use oauth::*;
 pub(crate) use prefs::*;
@@ -112,10 +113,8 @@ pub fn dispatch_protocol_request(req: &Request) -> Result<Value, String> {
         "feed.move" | "rss.moveFeed" => Ok(json!({ "ok": true, "moved": 0 })),
         "feed.rename" | "rss.renameFeed" => Ok(json!({ "ok": true, "title": "" })),
         "feed.setFolder" | "rss.setFeedFolder" => Ok(json!({ "ok": true, "folder": "" })),
-        "backup.export" => Ok(json!({ "backup": "" })),
-        "backup.import" => {
-            Ok(json!({ "accounts": 0, "skipped": 0, "feeds": 0, "settings": 0, "secrets": 0 }))
-        }
+        "backup.export" => Ok(json!(crate::backup::BackupExport::document(String::new()))),
+        "backup.import" => Ok(json!(crate::backup::ImportSummary::default())),
         "rss.exportOpml" => Ok(json!({ "opml": "" })),
         "rss.importOpml" => Ok(json!({ "imported": 0 })),
         "mail.folderList" => Ok(json!({ "folders": [] })),
@@ -126,8 +125,8 @@ pub fn dispatch_protocol_request(req: &Request) -> Result<Value, String> {
         "mail.threadList" => Ok(json!({ "threads": [] })),
         "mail.threadRead" => Ok(json!({ "messages": [] })),
         "mail.attachmentRead" | "mail.readAttachment" => Ok(json!({ "data": "" })),
-        "storage.usage" => Ok(json!({ "cacheBytes": 0, "dbBytes": 0 })),
-        "storage.clearCache" => Ok(json!({ "cacheBytes": 0, "dbBytes": 0 })),
+        "storage.usage" => Ok(json!(StorageUsage::default())),
+        "storage.clearCache" => Ok(json!(StorageUsage::default())),
         "mail.starredItems" => Ok(json!(crate::mail_model::StarredPage::default())),
         "mail.allocateIdentity" => Ok(json!({ "message_id": "" })),
         "mail.send" => Ok(json!({ "ok": true })),

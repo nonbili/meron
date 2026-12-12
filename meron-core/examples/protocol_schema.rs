@@ -36,6 +36,9 @@ fn main() {
     generator.subschema_for::<meron_core::store::RuleSource>();
     generator.subschema_for::<meron_core::store::RuleCount>();
     generator.subschema_for::<meron_core::store::RuleStatus>();
+    generator.subschema_for::<meron_core::backup::BackupExport>();
+    generator.subschema_for::<meron_core::backup::BackupImport>();
+    generator.subschema_for::<meron_core::protocol::StorageUsage>();
     let schemas = generator.definitions();
     println!(
         "{}",

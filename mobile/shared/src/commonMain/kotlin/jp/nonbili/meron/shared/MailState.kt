@@ -195,10 +195,7 @@ data class ThreadMediaItem(
     val galleryIndex: Int? = null,
 )
 
-data class StorageUsage(
-    val cacheBytes: Long = 0,
-    val dbBytes: Long = 0,
-)
+typealias StorageUsage = jp.nonbili.meron.shared.protocol.StorageUsage
 
 // One release in the in-app changelog (the GitHub releases atom feed, filtered
 // by the core to the mobile `android/v*` tags).

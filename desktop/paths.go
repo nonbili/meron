@@ -218,21 +218,28 @@ func moveTree(src, dst string) error {
 	})
 }
 
+type desktopStorageUsage struct {
+	StorageUsage
+	// Local folders are the only copy of that mail and are never cleared here.
+	ArchiveBytes int64 `json:"archiveBytes"`
+}
+
 // storageUsage reports disk used by the clearable attachment cache and by the
 // SQLite DB. They are returned separately so the UI can offer to clear the
 // cache while making clear the DB (the user's mail) is not touched here.
-func (a *App) storageUsage() (any, error) {
-	return map[string]any{
-		"cacheBytes": dirSize(mediaDir()),
-		"dbBytes":    fileSize(filepath.Join(appConfigDir(), "meron.db")),
-		// Local folders: the only copy of that mail, never cleared here.
-		"archiveBytes": fileSize(filepath.Join(appConfigDir(), "archive.db")),
+func (a *App) storageUsage() (*desktopStorageUsage, error) {
+	return &desktopStorageUsage{
+		StorageUsage: StorageUsage{
+			CacheBytes: dirSize(mediaDir()),
+			DbBytes:    fileSize(filepath.Join(appConfigDir(), "meron.db")),
+		},
+		ArchiveBytes: fileSize(filepath.Join(appConfigDir(), "archive.db")),
 	}, nil
 }
 
 // storageClearCache removes refetchable attachment media while preserving open
 // document sessions and the database.
-func (a *App) storageClearCache() (any, error) {
+func (a *App) storageClearCache() (*desktopStorageUsage, error) {
 	dir := mediaDir()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err

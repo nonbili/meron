@@ -278,6 +278,40 @@ data class Attendee(
     val partstat: String = "",
 )
 
+/** The backup document, or the private file the desktop host asked us to write. */
+@Serializable
+data class BackupExport(
+    val backup: String? = null,
+    val file: String? = null,
+)
+
+/** An encrypted backup can ask for a passphrase before any data is restored. */
+@Serializable
+data class BackupImport(
+    val accounts: Long? = null,
+    val skipped: Long? = null,
+    val feeds: Long? = null,
+    val settings: Long? = null,
+    val secrets: Long? = null,
+    val tasks: Long? = null,
+    val events: Long? = null,
+    val contacts: Long? = null,
+    /**
+     * Accounts whose encryption keys were in the backup without their secret
+     * part (a backup made without secrets): encryption must be set up again.
+     */
+    @SerialName("openpgp_missing_secret")
+    val openpgpMissingSecret: List<String> = emptyList(),
+    @SerialName("needs_passphrase")
+    val needsPassphrase: Boolean? = null,
+)
+
+@Serializable
+data class BackupPassphrase(
+    @SerialName("needs_passphrase")
+    val needsPassphrase: Boolean = false,
+)
+
 /**
  * A link in a plain body: a bare URL, or a Markdown `[label](url)` (what
  * `crate::parse::html_to_text` writes for an HTML link). `start` and `end`
@@ -622,6 +656,25 @@ data class FolderRef(
     val accountId: String = "",
     @SerialName("folder_id")
     val folderId: String = "",
+)
+
+/** What `import` changed, for the "restored N accounts" confirmation. */
+@Serializable
+data class ImportSummary(
+    val accounts: Long = 0L,
+    val skipped: Long = 0L,
+    val feeds: Long = 0L,
+    val settings: Long = 0L,
+    val secrets: Long = 0L,
+    val tasks: Long = 0L,
+    val events: Long = 0L,
+    val contacts: Long = 0L,
+    /**
+     * Accounts whose encryption keys were in the backup without their secret
+     * part (a backup made without secrets): encryption must be set up again.
+     */
+    @SerialName("openpgp_missing_secret")
+    val openpgpMissingSecret: List<String> = emptyList(),
 )
 
 /** Where a calendar item comes from. */
@@ -1186,6 +1239,12 @@ data class StarredPage(
     val items: List<StarredItem> = emptyList(),
     @SerialName("next_cursor")
     val nextCursor: String? = null,
+)
+
+@Serializable
+data class StorageUsage(
+    val cacheBytes: Long = 0L,
+    val dbBytes: Long = 0L,
 )
 
 /** One task. Times are epoch seconds, 0 for unset. */

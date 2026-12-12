@@ -59,9 +59,12 @@ func (a *App) exportBackup(ctx context.Context, payload map[string]any) (any, er
 	if err != nil {
 		return nil, err
 	}
-	resMap, _ := res.(map[string]any)
-	document, _ := resMap["backup"].(string)
-	if written, _ := resMap["file"].(string); written == file {
+	reply := decodeProtocol[BackupExport](res)
+	if reply == nil {
+		return nil, errors.New("invalid backup export response")
+	}
+	document := deref(reply.Backup)
+	if deref(reply.File) == file {
 		data, err := os.ReadFile(file)
 		if err != nil {
 			return nil, fmt.Errorf("read backup: %w", err)
@@ -135,33 +138,37 @@ func (a *App) importBackup(ctx context.Context, payload map[string]any) (any, er
 	if err != nil {
 		return nil, err
 	}
-	resMap, _ := res.(map[string]any)
-	if needs, _ := resMap["needs_passphrase"].(bool); needs {
+	return a.backupImportResult(res, src)
+}
+
+// The core returns either the restore counts or a request for a passphrase.
+// The file picker and its retry path belong to the desktop host.
+func (a *App) backupImportResult(res any, src string) (any, error) {
+	reply := decodeProtocol[struct {
+		*BackupPassphrase
+		*ImportSummary
+	}](res)
+	if reply != nil && reply.BackupPassphrase != nil && reply.NeedsPassphrase {
 		a.logf("backup.import: %s is encrypted, asking for a passphrase", src)
 		return map[string]any{"needsPassphrase": true, "path": src}, nil
 	}
-
-	summary := map[string]any{
-		"accounts": jsonInt(resMap["accounts"]),
-		"skipped":  jsonInt(resMap["skipped"]),
-		"feeds":    jsonInt(resMap["feeds"]),
-		"settings": jsonInt(resMap["settings"]),
-		"secrets":  jsonInt(resMap["secrets"]),
-		// Contacts added to Local address book.
-		"contacts": jsonInt(resMap["contacts"]),
-		// Accounts with encryption whose secret key the backup didn't hold:
-		// their encrypted mail can't be read here until the key is imported.
-		"openpgpMissingSecret": jsonStrings(resMap["openpgp_missing_secret"]),
+	if reply == nil || reply.ImportSummary == nil {
+		return nil, errors.New("invalid backup import response")
+	}
+	if reply.OpenpgpMissingSecret == nil {
+		reply.OpenpgpMissingSecret = []string{}
 	}
 	a.logf("backup.import: restored %d accounts (%d skipped), %d feeds, %d settings from %s",
-		summary["accounts"], summary["skipped"], summary["feeds"], summary["settings"], src)
-	return summary, nil
-}
-
-// jsonInt reads a JSON number (which decodes as float64) as an int.
-func jsonInt(value any) int {
-	n, _ := value.(float64)
-	return int(n)
+		reply.Accounts, reply.Skipped, reply.Feeds, reply.Settings, src)
+	return map[string]any{
+		"accounts":             reply.Accounts,
+		"skipped":              reply.Skipped,
+		"feeds":                reply.Feeds,
+		"settings":             reply.Settings,
+		"secrets":              reply.Secrets,
+		"contacts":             reply.Contacts,
+		"openpgpMissingSecret": reply.OpenpgpMissingSecret,
+	}, nil
 }
 
 // writePrivateFile writes data to path with owner-only permissions.
