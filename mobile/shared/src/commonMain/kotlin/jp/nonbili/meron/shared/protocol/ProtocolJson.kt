@@ -25,6 +25,8 @@ internal val protocolJson =
 /** [json] read as a [T], or null when it is not one. */
 internal inline fun <reified T> decodeProtocol(json: String): T? = runCatching { protocolJson.decodeFromString<T>(json) }.getOrNull()
 
+internal inline fun <reified T> JsonObject.decodeProtocol(): T? = runCatching { protocolJson.decodeFromJsonElement<T>(this) }.getOrNull()
+
 /**
  * A core response [json] as an object, whether a bare result or the whole
  * `{"id":…,"result":…}` reply; null when it is not one.

@@ -594,6 +594,17 @@ export type ScheduledList = {
 
 export type SignatureMode = 'global' | 'none' | 'custom'
 
+/**
+ * Starred mail is grouped by thread. A starred feed entry opens as an
+ * individual message, with its body and link intact.
+ */
+export type StarredItem = ThreadCard | ThreadMessage
+
+export type StarredPage = {
+  items: StarredItem[]
+  next_cursor?: string
+}
+
 /** One task. Times are epoch seconds, 0 for unset. */
 export type TaskItem = {
   id: string

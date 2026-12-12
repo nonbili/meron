@@ -628,14 +628,11 @@ fn starred_items_returns_only_starred_rows_across_subscriptions() {
 
     let items = starred_items(&conn, 10).unwrap();
     assert_eq!(
-        items
-            .iter()
-            .map(|m| m["id"].as_str().unwrap())
-            .collect::<Vec<_>>(),
+        items.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
         vec!["rss-other#rss#feed-2#item-3", "rss-acct#rss#feed-1#item-1",]
     );
-    assert!(items.iter().all(|m| m["starred"] == true));
-    assert_eq!(items[0]["from_name"], "Feed Two");
+    assert!(items.iter().all(|m| m.starred));
+    assert_eq!(items[0].from_name, "Feed Two");
 }
 
 #[test]

@@ -811,7 +811,7 @@ pub(crate) fn replace_tag(main: &Arc<Engine>, tag: &str, to: Option<&str>) -> an
 
 /// Starred threads kept in local folders, for the cross-account Starred view.
 /// Empty when there are no local folders; the archive is not created for it.
-pub(crate) fn starred_cards(main: &Arc<Engine>, max_threads: u32) -> Vec<Value> {
+pub(crate) fn starred_cards(main: &Arc<Engine>, max_threads: u32) -> Vec<mail_model::ThreadCard> {
     let has_local = store::has_local_account(&main.db.lock().unwrap()).unwrap_or(false);
     if !has_local {
         return Vec::new();

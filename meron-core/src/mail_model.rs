@@ -597,7 +597,10 @@ fn thread_cards_keyed(
 /// what [`starred_page`] then searches, sorts and pages through, so a budget
 /// spent on duplicate folder copies would cut the list short with no cursor
 /// left to reach what it dropped.
-pub fn starred_thread_cards(conn: &Connection, max_threads: u32) -> anyhow::Result<Vec<Value>> {
+pub fn starred_thread_cards(
+    conn: &Connection,
+    max_threads: u32,
+) -> anyhow::Result<Vec<ThreadCard>> {
     let mut by_location: BTreeMap<(String, String), Vec<MessageHeader>> = BTreeMap::new();
     // The conversations the budget let through. Expanding a starred hit below
     // re-reads its whole root thread, which can carry subject branches the
@@ -620,7 +623,7 @@ pub fn starred_thread_cards(conn: &Connection, max_threads: u32) -> anyhow::Resu
     }
 
     let mut draft_keys_by_account: HashMap<String, HashSet<String>> = HashMap::new();
-    let mut cards: Vec<Value> = Vec::new();
+    let mut cards: Vec<ThreadCard> = Vec::new();
     // Where each (account, thread key) already landed, so a second folder
     // holding the same thread replaces that card instead of adding a row.
     let mut card_slots: HashMap<(String, String), usize> = HashMap::new();
@@ -658,10 +661,9 @@ pub fn starred_thread_cards(conn: &Connection, max_threads: u32) -> anyhow::Resu
         for (thread_key, card) in
             thread_cards_keyed(conn, &account, &folder, headers, draft_thread_keys)?
         {
-            let card = card.to_json();
             // Branching can split one root thread by subject. Only branches that
             // actually contain a starred message belong in the starred view.
-            if !card["starred"].as_bool().unwrap_or(false) {
+            if !card.starred {
                 continue;
             }
             let identity = (
@@ -688,8 +690,8 @@ pub fn starred_thread_cards(conn: &Connection, max_threads: u32) -> anyhow::Resu
     Ok(cards)
 }
 
-fn card_rank(card: &Value) -> u8 {
-    starred_folder_rank(card["folder_role"].as_str().unwrap_or("folder"))
+fn card_rank(card: &ThreadCard) -> u8 {
+    starred_folder_rank(card.folder_role.as_deref().unwrap_or("folder"))
 }
 
 /// Which folder's copy of a thread the starred view shows when the account
@@ -721,74 +723,111 @@ pub fn allocate_message_id(account_id: &str, draft: bool) -> String {
     format!("{prefix}{}@{domain}", uuid::Uuid::new_v4().simple())
 }
 
+/// Starred mail is grouped by thread. A starred feed entry opens as an
+/// individual message, with its body and link intact.
+#[derive(Debug, serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(untagged)]
+pub enum StarredItem {
+    Mail(Box<ThreadCard>),
+    Feed(Box<crate::thread_read::ThreadMessage>),
+}
+
+impl StarredItem {
+    fn key(&self) -> (i64, &str) {
+        match self {
+            Self::Mail(m) => (m.date, &m.id),
+            Self::Feed(m) => (m.date, &m.id),
+        }
+    }
+
+    fn matches(&self, query: &str, unread: bool, attachments: bool) -> bool {
+        let (is_unread, has_files, fields) = match self {
+            Self::Mail(m) => (
+                m.unread,
+                m.has_attachments,
+                [
+                    &m.subject,
+                    &m.preview,
+                    &m.from_name,
+                    &m.from_addr,
+                    &m.account_id,
+                    &m.folder_id,
+                ],
+            ),
+            Self::Feed(m) => (
+                m.unread,
+                m.has_attachments,
+                [
+                    &m.subject,
+                    &m.preview,
+                    &m.from_name,
+                    &m.from_addr,
+                    &m.account_id,
+                    &m.folder_id,
+                ],
+            ),
+        };
+        (!unread || is_unread)
+            && (!attachments || has_files)
+            && (query.is_empty()
+                || fields
+                    .iter()
+                    .any(|value| value.to_lowercase().contains(query)))
+    }
+}
+
+#[derive(Debug, Default, serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct StarredPage {
+    pub items: Vec<StarredItem>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+}
+
+pub fn starred_items(
+    cards: Vec<ThreadCard>,
+    feeds: Vec<crate::thread_read::ThreadMessage>,
+) -> Vec<StarredItem> {
+    cards
+        .into_iter()
+        .map(|card| StarredItem::Mail(Box::new(card)))
+        .chain(
+            feeds
+                .into_iter()
+                .map(|feed| StarredItem::Feed(Box::new(feed))),
+        )
+        .collect()
+}
+
 pub fn starred_page(
-    mut items: Vec<Value>,
+    mut items: Vec<StarredItem>,
     query: &str,
     filter: &str,
     attachments_only: bool,
     limit: usize,
     before_cursor: Option<&str>,
-) -> Value {
-    let flag = |item: &Value, key: &str| item.get(key).and_then(Value::as_bool).unwrap_or(false);
-    if filter.eq_ignore_ascii_case("unread") {
-        items.retain(|item| flag(item, "unread"));
-    }
-    if attachments_only {
-        items.retain(|item| flag(item, "has_attachments"));
-    }
+) -> StarredPage {
+    let unread = filter.eq_ignore_ascii_case("unread");
     let query = query.trim().to_lowercase();
-    if !query.is_empty() {
-        items.retain(|item| {
-            [
-                "subject",
-                "preview",
-                "from_name",
-                "from_addr",
-                "account_id",
-                "folder_id",
-            ]
-            .iter()
-            .filter_map(|field| item.get(field).and_then(Value::as_str))
-            .any(|value| value.to_lowercase().contains(&query))
-        });
-    }
-    items.sort_by(|a, b| {
-        b.get("date")
-            .and_then(Value::as_i64)
-            .cmp(&a.get("date").and_then(Value::as_i64))
-            .then_with(|| {
-                b.get("id")
-                    .and_then(Value::as_str)
-                    .cmp(&a.get("id").and_then(Value::as_str))
-            })
-    });
+    items.retain(|item| item.matches(&query, unread, attachments_only));
+    items.sort_by(|a, b| b.key().cmp(&a.key()));
     let start = before_cursor
         .and_then(decode_starred_cursor)
         .and_then(|(date, id)| {
-            items.iter().position(|item| {
-                item.get("date").and_then(Value::as_i64) == Some(date)
-                    && item.get("id").and_then(Value::as_str) == Some(id.as_str())
-            })
+            items
+                .iter()
+                .position(|item| item.key() == (date, id.as_str()))
         })
         .map(|index| index + 1)
         .unwrap_or_default();
-    let end = (start + limit).min(items.len());
-    let page = items[start..end].to_vec();
-    let next_cursor = if end < items.len() {
-        page.last().and_then(|item| {
-            Some(encode_starred_cursor(
-                item.get("date")?.as_i64()?,
-                item.get("id")?.as_str()?,
-            ))
-        })
-    } else {
-        None
-    };
-    let mut out = json!({ "items": page });
-    if let Some(cursor) = next_cursor {
-        out["next_cursor"] = Value::String(cursor);
-    }
-    out
+    let more = items.len() - start > limit;
+    let items: Vec<_> = items.into_iter().skip(start).take(limit).collect();
+    let next_cursor = items.last().filter(|_| more).map(|item| {
+        let (date, id) = item.key();
+        encode_starred_cursor(date, id)
+    });
+    StarredPage { items, next_cursor }
 }
 
 /// A folder, as the folder lists answer it.
@@ -1130,7 +1169,7 @@ mod tests {
         // The newest starred branch is the one kept. Card titles carry the root
         // thread's subject, the same for every branch, so the date names which
         // branch this is.
-        assert_eq!(one[0]["date"], 300);
+        assert_eq!(one[0].date, 300);
 
         let both = starred_thread_cards(&conn, 2).unwrap();
         assert_eq!(both.len(), 2, "{both:?}");
@@ -1698,45 +1737,73 @@ mod tests {
         );
     }
 
+    fn starred_card(value: Value) -> StarredItem {
+        StarredItem::Mail(serde_json::from_value(value).unwrap())
+    }
+
     #[test]
     fn starred_page_filters_and_pages_with_an_opaque_cursor() {
-        let items = vec![
-            json!({"id":"three","date":300,"subject":"Other"}),
-            json!({"id":"two","date":200,"subject":"Design review"}),
-            json!({"id":"one","date":100,"subject":"Design notes"}),
-        ];
-        let first = starred_page(items.clone(), "design", "all", false, 1, None);
+        let items = || {
+            vec![
+                starred_card(json!({"id":"three","date":300,"subject":"Other"})),
+                StarredItem::Feed(Box::new(crate::thread_read::ThreadMessage {
+                    id: "two".into(),
+                    date: 200,
+                    subject: "Design review".into(),
+                    body_html: "<p>review</p>".into(),
+                    ..Default::default()
+                })),
+                starred_card(json!({"id":"one","date":100,"subject":"Design notes"})),
+            ]
+        };
+        let first = json!(starred_page(items(), "design", "all", false, 1, None));
         assert_eq!(first["items"][0]["id"], "two");
+        assert_eq!(first["items"][0]["body_html"], "<p>review</p>");
         let cursor = first["next_cursor"].as_str().unwrap();
         assert!(cursor.starts_with("starred:"));
-        let second = starred_page(items, "design", "all", false, 1, Some(cursor));
+        let second = json!(starred_page(
+            items(),
+            "design",
+            "all",
+            false,
+            1,
+            Some(cursor)
+        ));
         assert_eq!(second["items"][0]["id"], "one");
         assert!(second.get("next_cursor").is_none());
     }
 
     #[test]
     fn starred_page_filters_unread_before_paging() {
-        let items = vec![
-            json!({"id":"read","date":300,"unread":false}),
-            json!({"id":"unread-two","date":200,"unread":true}),
-            json!({"id":"unread-one","date":100,"unread":true}),
-        ];
-        let first = starred_page(items.clone(), "", "unread", false, 1, None);
+        let items = || {
+            vec![
+                starred_card(json!({"id":"read","date":300,"unread":false})),
+                starred_card(json!({"id":"unread-two","date":200,"unread":true})),
+                starred_card(json!({"id":"unread-one","date":100,"unread":true})),
+            ]
+        };
+        let first = json!(starred_page(items(), "", "unread", false, 1, None));
         assert_eq!(first["items"][0]["id"], "unread-two");
         let cursor = first["next_cursor"].as_str().unwrap();
-        let second = starred_page(items, "", "unread", false, 1, Some(cursor));
+        let second = json!(starred_page(items(), "", "unread", false, 1, Some(cursor)));
         assert_eq!(second["items"][0]["id"], "unread-one");
         assert!(second.get("next_cursor").is_none());
     }
 
     #[test]
     fn starred_page_combines_unread_with_attachments() {
-        let items = vec![
-            json!({"id":"plain","date":300,"unread":true,"has_attachments":false}),
-            json!({"id":"files","date":200,"unread":true,"has_attachments":true}),
-            json!({"id":"read-files","date":100,"unread":false,"has_attachments":true}),
-        ];
-        let page = starred_page(items, "", "unread", true, 10, None);
+        let items = || {
+            vec![
+                starred_card(
+                    json!({"id":"plain","date":300,"unread":true,"has_attachments":false}),
+                ),
+                starred_card(json!({"id":"files","date":200,"unread":true,"has_attachments":true})),
+                starred_card(
+                    json!({"id":"read-files","date":100,"unread":false,"has_attachments":true}),
+                ),
+            ]
+        };
+        let page = json!(starred_page(items(), "", "unread", true, 10, None));
         let ids: Vec<&str> = page["items"]
             .as_array()
             .unwrap()

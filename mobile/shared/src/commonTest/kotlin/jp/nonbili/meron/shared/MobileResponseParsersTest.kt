@@ -306,6 +306,17 @@ class MobileResponseParsersTest {
     }
 
     @Test
+    fun starredPageKeepsFeedAndLegacyRowsWhenAnotherItemIsInvalid() {
+        val page =
+            parseStarredItemsPage(
+                """{"items":[null,{"id":"bad"},{"id":"feed","thread_id":"rss","folder_id":"news","from_name":"News","date":22,"body_html":"article"},{"id":"old","thread_id":"t","folder":"Inbox","from":"Sender","date_epoch_seconds":10}]}""",
+            )
+        assertEquals(listOf("News", "Sender"), page.items.map { it.sender })
+        assertEquals(listOf("news", "Inbox"), page.items.map { it.folder })
+        assertEquals(listOf(22L, 10L), page.items.map { it.dateEpochSeconds })
+    }
+
+    @Test
     fun starredItemSenderFallsBackToAddressWhenNameIsEmpty() {
         val items =
             parseStarredItemsResponse(

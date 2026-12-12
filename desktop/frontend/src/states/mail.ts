@@ -1,3 +1,4 @@
+import type { StarredPage } from '../generated/protocol'
 import { threadWindowSession } from '../lib/windowSession'
 import { ensureThreadData, messageRenderKey, setSentCopyRenderKey, threadData$, threadRequests } from './threadData'
 import { attachmentSaveFilename } from '../lib/attachmentFilename'
@@ -681,7 +682,7 @@ async function loadThreadsWithRead(refresh: boolean, searchStage: ThreadSearchSt
   // rows are ordinary thread cards, so only the fetch is special-cased.
   if (isUnifiedStarred(selectedAcc, selectedFol)) {
     try {
-      const res = await invoke<{ items: Message[]; next_cursor?: string }>('mail.starredItems', {
+      const res = await invoke<StarredPage>('mail.starredItems', {
         query: q,
         filter,
         // Hidden in the starred view (no menu offers it), so a toggle left on
@@ -961,7 +962,7 @@ export async function loadMoreThreads() {
     if (isUnifiedStarred(selectedAcc, selectedFol)) {
       const cursor = mail$.threadsCursor.get()
       if (!cursor) return
-      const res = await invoke<{ items: Message[]; next_cursor?: string }>('mail.starredItems', {
+      const res = await invoke<StarredPage>('mail.starredItems', {
         // The cursor walks the *filtered* set, so later pages must repeat the
         // query or they'd page through items the first page never showed.
         query: q,

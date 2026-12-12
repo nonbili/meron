@@ -1,3 +1,4 @@
+import type { StarredPage } from '../generated/protocol'
 import { useRef } from 'react'
 import { useValue } from '@legendapp/state/react'
 import { invoke } from './bridge'
@@ -626,7 +627,7 @@ async function fetchColumnThreads(
 ): Promise<ColumnPage> {
   const { query: trimmedQuery, scope, filter, attachments } = view
   if (isUnifiedStarredColumn(column)) {
-    const result = await invoke<{ items: Message[]; next_cursor?: string }>('mail.starredItems', {
+    const result = await invoke<StarredPage>('mail.starredItems', {
       query: trimmedQuery,
       filter,
       attachments,

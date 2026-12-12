@@ -2,6 +2,8 @@
 
 package meron
 
+import "encoding/json"
+
 // An account as every frontend receives it from `account.list`. Mail, RSS
 // and Local Folders accounts share it; the fields one kind has no use for are
 // left out (or null, for the ones mail accounts may leave unset). Its
@@ -526,6 +528,15 @@ const (
 	SignatureModeNone   SignatureMode = "none"
 	SignatureModeCustom SignatureMode = "custom"
 )
+
+// Starred mail is grouped by thread. A starred feed entry opens as an
+// individual message, with its body and link intact.
+type StarredItem = json.RawMessage
+
+type StarredPage struct {
+	Items      []StarredItem `json:"items"`
+	NextCursor *string       `json:"next_cursor,omitempty"`
+}
 
 // One task. Times are epoch seconds, 0 for unset.
 type TaskItem struct {

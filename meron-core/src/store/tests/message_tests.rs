@@ -315,14 +315,14 @@ fn starred_mutation_clears_all_folder_copies_and_can_restore_them() {
         assert_eq!(
             cards
                 .iter()
-                .filter(|card| card["account_id"] == "acct")
+                .filter(|card| card.account_id == "acct")
                 .count(),
             if starred { 2 } else { 1 }
         );
         assert_eq!(
             cards
                 .iter()
-                .filter(|card| card["account_id"] == "other")
+                .filter(|card| card.account_id == "other")
                 .count(),
             1
         );

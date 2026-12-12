@@ -249,3 +249,28 @@ const (
     expect(() => typescript({ Quote: { type: 'string', enum: ["it's"] } })).toThrow('Quote: unsupported schema')
   })
 })
+
+it('keeps untagged object alternatives on the wire and makes variant fields optional in Kotlin', () => {
+  const rows: Record<string, Schema> = {
+    Row: { anyOf: [{ $ref: '#/$defs/Card' }, { $ref: '#/$defs/Article' }] },
+    Card: {
+      type: 'object',
+      properties: { id: { type: 'string' }, unread: { type: 'boolean' } },
+      required: ['id', 'unread'],
+    },
+    Article: {
+      type: 'object',
+      properties: { id: { type: 'string' }, body: { type: 'string' } },
+      required: ['id', 'body'],
+    },
+  }
+  expect(typescript(rows)).toContain('export type Row = Card | Article')
+  expect(go(rows)).toContain('type Row = json.RawMessage')
+  const row = kotlin(rows).split('data class Row(')[1]
+  expect(row).toContain('val id: String = ""')
+  expect(row).toContain('val unread: Boolean? = null')
+  expect(row).toContain('val body: String? = null')
+  rows.Article.properties!.id = { type: 'integer' }
+  expect(() => kotlin(rows)).toThrow('Row.id: variants disagree')
+  expect(() => go({ Row: { anyOf: [{ type: 'string' }, { type: 'boolean' }] } })).toThrow('unsupported schema')
+})

@@ -449,11 +449,11 @@ pub(crate) fn read_mobile_thread(data_dir: &str, params: &Value) -> Result<Value
 pub(crate) fn list_mobile_starred_items(data_dir: &str, params: &Value) -> Result<Value, String> {
     let limit = opt_u32(params, "limit").unwrap_or(200);
     with_mobile_db(data_dir, |conn| {
-        let mut items = crate::mail_model::starred_thread_cards(&conn, 2_000)
+        let cards = crate::mail_model::starred_thread_cards(&conn, 2_000)
             .map_err(|err| format!("{err:#}"))?;
-        items.extend(rss::starred_items(&conn, 2_000).map_err(|err| format!("{err:#}"))?);
-        Ok(crate::mail_model::starred_page(
-            items,
+        let feeds = rss::starred_items(&conn, 2_000).map_err(|err| format!("{err:#}"))?;
+        Ok(json!(crate::mail_model::starred_page(
+            crate::mail_model::starred_items(cards, feeds),
             params
                 .get("query")
                 .and_then(Value::as_str)
@@ -468,6 +468,6 @@ pub(crate) fn list_mobile_starred_items(data_dir: &str, params: &Value) -> Resul
                 .unwrap_or(false),
             limit as usize,
             params.get("before_cursor").and_then(Value::as_str),
-        ))
+        )))
     })
 }

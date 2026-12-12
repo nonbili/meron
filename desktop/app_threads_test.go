@@ -95,3 +95,23 @@ func TestThreadsJSONSendsAnEmptyListForNoPage(t *testing.T) {
 		t.Errorf("page = %s", encoded)
 	}
 }
+
+func TestStarredPagePreservesMailAndFeedFields(t *testing.T) {
+	raw := map[string]any{
+		"items": []any{
+			coreCard("mail"),
+			map[string]any{"id": "feed", "body_html": "<p>article</p>", "attachments": []any{}, "crypto": nil},
+		},
+		"next_cursor": "starred:next",
+	}
+	page := decodeProtocol[StarredPage](raw)
+	if page == nil || len(page.Items) != 2 {
+		t.Fatalf("invalid page: %#v", page)
+	}
+	want, _ := json.Marshal(raw)
+	got, err := json.Marshal(page)
+	var a, b any
+	if err != nil || json.Unmarshal(want, &a) != nil || json.Unmarshal(got, &b) != nil || !reflect.DeepEqual(a, b) {
+		t.Fatalf("starred page changed: %s => %s (%v)", want, got, err)
+	}
+}

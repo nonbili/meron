@@ -1094,7 +1094,7 @@ struct ThreadRow {
 /// Final bridge-shaped `Message` for every starred RSS item across all
 /// accounts/subscriptions, newest first (same sort_ts ordering as
 /// `read_thread_page`).
-pub fn starred_items(conn: &Connection, limit: i64) -> Result<Vec<Value>> {
+pub fn starred_items(conn: &Connection, limit: i64) -> Result<Vec<ThreadMessage>> {
     let limit = if limit <= 0 { 200 } else { limit };
     let mut stmt = conn.prepare(
         "SELECT m.account, m.folder, s.title, m.msg_id, m.subject, m.seen, m.json
@@ -1128,7 +1128,7 @@ pub fn starred_items(conn: &Connection, limit: i64) -> Result<Vec<Value>> {
         let body_html = serde_json::from_str::<Value>(&json)
             .ok()
             .and_then(|value| value["body_html"].as_str().map(str::to_string));
-        out.push(serde_json::to_value(item_message(
+        out.push(item_message(
             &account,
             &sub_id,
             &sub_id,
@@ -1140,7 +1140,7 @@ pub fn starred_items(conn: &Connection, limit: i64) -> Result<Vec<Value>> {
             &json,
             body_html.as_deref(),
             load_remote_images,
-        ))?);
+        ));
     }
     Ok(out)
 }

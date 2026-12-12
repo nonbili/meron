@@ -263,11 +263,11 @@ pub(crate) async fn dispatch(
             // Before taking the store lock: opening the archive reads the store.
             let local = crate::sidecar::local::starred_cards(engine, 2_000);
             let db = engine.db.lock().unwrap();
-            let mut items = mail_model::starred_thread_cards(&db, 2_000)?;
-            items.extend(local);
-            items.extend(rss::starred_items(&db, 2_000)?);
-            Ok(mail_model::starred_page(
-                items,
+            let mut cards = mail_model::starred_thread_cards(&db, 2_000)?;
+            cards.extend(local);
+            let feeds = rss::starred_items(&db, 2_000)?;
+            Ok(json!(mail_model::starred_page(
+                mail_model::starred_items(cards, feeds),
                 &req_str(p, "query").unwrap_or_default(),
                 &req_str(p, "filter").unwrap_or_else(|_| "all".to_string()),
                 p.get("attachments")
@@ -275,7 +275,7 @@ pub(crate) async fn dispatch(
                     .unwrap_or(false),
                 limit as usize,
                 p.get("before_cursor").and_then(Value::as_str),
-            ))
+            )))
         }
 
         "identity.allocate" => Ok(json!({

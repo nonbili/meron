@@ -128,7 +128,7 @@ pub fn dispatch_protocol_request(req: &Request) -> Result<Value, String> {
         "mail.attachmentRead" | "mail.readAttachment" => Ok(json!({ "data": "" })),
         "storage.usage" => Ok(json!({ "cacheBytes": 0, "dbBytes": 0 })),
         "storage.clearCache" => Ok(json!({ "cacheBytes": 0, "dbBytes": 0 })),
-        "mail.starredItems" => Ok(json!({ "items": [] })),
+        "mail.starredItems" => Ok(json!(crate::mail_model::StarredPage::default())),
         "mail.allocateIdentity" => Ok(json!({ "message_id": "" })),
         "mail.send" => Ok(json!({ "ok": true })),
         "invite.respond" => Ok(json!({ "ok": true })),

@@ -8,6 +8,7 @@ import jp.nonbili.meron.shared.protocol.FolderCount
 import jp.nonbili.meron.shared.protocol.FolderItem
 import jp.nonbili.meron.shared.protocol.MessageReply
 import jp.nonbili.meron.shared.protocol.ScheduledItem
+import jp.nonbili.meron.shared.protocol.StarredItem
 import jp.nonbili.meron.shared.protocol.TaskItem
 import jp.nonbili.meron.shared.protocol.TaskListItem
 import jp.nonbili.meron.shared.protocol.ThreadCard
@@ -481,43 +482,34 @@ data class StarredItemsPage(
     val nextCursor: String,
 )
 
-fun parseStarredItemsPage(responseJson: String): StarredItemsPage =
-    StarredItemsPage(
-        items = parseStarredItemsResponse(responseJson),
-        nextCursor = responseJson.findJsonStringProperty("next_cursor").orEmpty(),
-    )
-
-fun parseStarredItemsResponse(responseJson: String): List<StarredItemSummary> {
-    val itemsJson = responseJson.findJsonArrayProperty("items") ?: return emptyList()
-    return itemsJson
-        .jsonArrayElements()
-        .mapNotNull { item ->
-            val id = item.findJsonStringProperty("id").orEmpty()
-            val threadId = item.findJsonStringProperty("thread_id").orEmpty()
-            if (id.isBlank() || threadId.isBlank()) return@mapNotNull null
-            StarredItemSummary(
-                id = id,
-                threadId = threadId,
-                accountId = item.findJsonStringProperty("account_id").orEmpty(),
-                folder = item.findJsonStringProperty("folder_id") ?: item.findJsonStringProperty("folder").orEmpty(),
-                folderRole = item.findJsonStringProperty("folder_role") ?: "folder",
-                subject = item.findJsonStringProperty("subject").orEmpty(),
-                // The envelope carries an empty from_name when the sender has
-                // no display name, so fall through blanks to the address rather
-                // than leaving the label empty for the row to fill in.
-                sender =
-                    item
-                        .findJsonStringProperty("from_name")
-                        .orEmpty()
-                        .ifBlank { item.findJsonStringProperty("from_addr").orEmpty() }
-                        .ifBlank { item.findJsonStringProperty("from").orEmpty() },
-                senderAddr = item.findJsonStringProperty("from_addr").orEmpty(),
-                preview = item.findJsonStringProperty("preview").orEmpty(),
-                unread = item.findJsonBooleanProperty("unread") ?: false,
-                dateEpochSeconds = item.findJsonLongProperty("date") ?: item.findJsonLongProperty("date_epoch_seconds") ?: 0,
-            )
-        }.distinctBy { it.id }
+fun parseStarredItemsPage(responseJson: String): StarredItemsPage {
+    val response = protocolResponse(responseJson) ?: JsonObject(emptyMap())
+    val items =
+        (response["items"] as? JsonArray)
+            .orEmpty()
+            .filterIsInstance<JsonObject>()
+            .mapNotNull { row ->
+                val item = row.decodeProtocol<StarredItem>() ?: return@mapNotNull null
+                if (item.id.isBlank() || item.threadId.isBlank()) return@mapNotNull null
+                // Older responses used folder, from and date_epoch_seconds.
+                StarredItemSummary(
+                    id = item.id,
+                    threadId = item.threadId,
+                    accountId = item.accountId,
+                    folder = if ("folder_id" in row) item.folderId else row.stringField("folder").orEmpty(),
+                    folderRole = item.folderRole ?: "folder",
+                    subject = item.subject,
+                    sender = item.fromName.ifBlank { item.fromAddr }.ifBlank { row.stringField("from").orEmpty() },
+                    senderAddr = item.fromAddr,
+                    preview = item.preview,
+                    unread = item.unread,
+                    dateEpochSeconds = if ("date" in row) item.date else row.longField("date_epoch_seconds") ?: 0,
+                )
+            }.distinctBy { it.id }
+    return StarredItemsPage(items, response.stringField("next_cursor").orEmpty())
 }
+
+fun parseStarredItemsResponse(responseJson: String): List<StarredItemSummary> = parseStarredItemsPage(responseJson).items
 
 fun parseThreadReadPage(responseJson: String): ThreadReadPage {
     val response =

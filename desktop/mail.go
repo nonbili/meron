@@ -2,7 +2,6 @@ package meron
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -292,22 +291,20 @@ func (a *App) threadList(payload map[string]any) (any, error) {
 // bridge only decodes it into its typed transport struct.
 func (a *App) starredItems(payload map[string]any) (any, error) {
 	if a.sidecar == nil || !a.sidecar.Started() {
-		return map[string]any{"items": []Message{}}, nil
+		return &StarredPage{Items: []StarredItem{}}, nil
 	}
 	res, err := a.sidecar.Call("starred.items", payload)
 	if err != nil {
 		return nil, err
 	}
-	object, _ := res.(map[string]any)
-	rows, _ := object["items"].([]any)
-	encoded, _ := json.Marshal(rows)
-	items := make([]Message, 0, len(rows))
-	_ = json.Unmarshal(encoded, &items)
-	out := map[string]any{"items": items}
-	if cursor, _ := object["next_cursor"].(string); cursor != "" {
-		out["next_cursor"] = cursor
+	page := decodeProtocol[StarredPage](res)
+	if page == nil {
+		return nil, errors.New("invalid starred page")
 	}
-	return out, nil
+	if page.Items == nil {
+		page.Items = []StarredItem{}
+	}
+	return page, nil
 }
 
 func (a *App) threadRead(payload map[string]any) (any, error) {

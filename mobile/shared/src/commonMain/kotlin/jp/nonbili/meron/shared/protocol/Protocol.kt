@@ -753,6 +753,178 @@ enum class SignatureMode {
     CUSTOM,
 }
 
+/**
+ * Starred mail is grouped by thread. A starred feed entry opens as an
+ * individual message, with its body and link intact.
+ */
+@Serializable
+data class StarredItem(
+    val id: String = "",
+    @SerialName("account_id")
+    val accountId: String = "",
+    /** The folder the card sits in; for a feed, the folder it is filed in. */
+    @SerialName("folder_id")
+    val folderId: String = "",
+    /** The role of `Self::folder_id`. Mail only. */
+    @SerialName("folder_role")
+    val folderRole: String? = null,
+    @SerialName("thread_id")
+    val threadId: String = "",
+    /** The thread a subject branch split off from, if this card is one. */
+    @SerialName("original_thread_id")
+    val originalThreadId: String? = null,
+    /**
+     * The correspondent: on an outbound-only thread, the recipient. For a
+     * feed, its title and host.
+     */
+    @SerialName("from_name")
+    val fromName: String = "",
+    @SerialName("from_addr")
+    val fromAddr: String = "",
+    val to: String = "",
+    val subject: String = "",
+    /**
+     * A snippet of the newest message, kept out for end-to-end encrypted
+     * mail; for a feed, its newest item.
+     */
+    val preview: String = "",
+    val body: String = "",
+    /** Unix seconds of the newest message. */
+    val date: Long = 0L,
+    val unread: Boolean = false,
+    @SerialName("unread_count")
+    val unreadCount: Long? = null,
+    /** Every message in the thread, read or not. */
+    @SerialName("message_count")
+    val messageCount: Long? = null,
+    val starred: Boolean = false,
+    val tags: List<String> = emptyList(),
+    @SerialName("has_draft")
+    val hasDraft: Boolean? = null,
+    @SerialName("has_attachments")
+    val hasAttachments: Boolean = false,
+    /**
+     * The thread's attachments in thread order, for the chips under the row;
+     * only messages whose body is cached are known.
+     */
+    val files: List<CardFile> = emptyList(),
+    /**
+     * The newest message is end-to-end encrypted: the list's lock, coloured
+     * by the trust of its signature; null otherwise.
+     */
+    val encrypted: Trust? = null,
+    /** On an outbound card, the recipients beyond the one shown, for a "+N". */
+    @SerialName("recipient_overflow")
+    val recipientOverflow: Long? = null,
+    /** On a thread with more than one sender, each one shown, oldest first. */
+    val senders: List<CardSender> = emptyList(),
+    /** Senders between the first entry and the rest were left out. */
+    @SerialName("senders_truncated")
+    val sendersTruncated: Boolean? = null,
+    /** The feed's address. Feeds only. */
+    @SerialName("feed_url")
+    val feedUrl: String? = null,
+    /** The cached feed icon's media key, empty when there is none. Feeds only. */
+    @SerialName("feed_icon")
+    val feedIcon: String? = null,
+    /** Some item of the feed is starred; the feed itself is not. */
+    @SerialName("has_starred_items")
+    val hasStarredItems: Boolean? = null,
+    /**
+     * The "All" card of a feed account: every feed's items as one thread.
+     * Clients show their own name for it, and keep feed-only actions off it.
+     */
+    @SerialName("all_feeds")
+    val allFeeds: Boolean? = null,
+    /** A feed item's own feed, whose card counts it too; feed items only. */
+    @SerialName("feed_thread_id")
+    val feedThreadId: String? = null,
+    /**
+     * Sent by this account: classified in the core (own address *or*
+     * Sent-folder provenance) so every frontend renders alias-sent mail as
+     * outgoing without knowing the account's aliases.
+     */
+    val outgoing: Boolean? = null,
+    /**
+     * A feed item's original page, which the reader offers to open or copy;
+     * empty when the feed gave none. Feed items only.
+     */
+    val link: String? = null,
+    @SerialName("reply_to")
+    val replyTo: String? = null,
+    val cc: String? = null,
+    val bcc: String? = null,
+    @SerialName("message_id")
+    val messageId: String? = null,
+    @SerialName("in_reply_to")
+    val inReplyTo: String? = null,
+    val references: String? = null,
+    @SerialName("body_html")
+    val bodyHtml: String? = null,
+    /**
+     * Where the plain body's quoted tail starts (UTF-16 offset), so clients
+     * can fold it; null when there is none. HTML bodies mark theirs inline.
+     */
+    @SerialName("body_quote_start")
+    val bodyQuoteStart: Long? = null,
+    /**
+     * The plain body's links (bare URLs and Markdown `[label](url)`), at
+     * UTF-16 offsets, so clients draw them without matching URLs themselves.
+     */
+    @SerialName("body_links")
+    val bodyLinks: List<BodyLink> = emptyList(),
+    /**
+     * No cached body: the on-demand download failed (auth/network) or is
+     * still filling in the background, not an empty message. Clients offer a
+     * retry or re-read for these.
+     */
+    @SerialName("body_missing")
+    val bodyMissing: Boolean? = null,
+    /**
+     * With `body_missing`: the body is downloading in the background right
+     * now, rather than having failed, so it is not worth a retry button.
+     */
+    @SerialName("body_loading")
+    val bodyLoading: Boolean? = null,
+    /**
+     * How many attachment files this message refers to are not on disk yet.
+     * A paged read answers before pruned files are back; the body and its
+     * `/media` URLs are the same before and after, so this is what tells a
+     * client its pictures are worth asking for again.
+     */
+    @SerialName("media_missing")
+    val mediaMissing: Long? = null,
+    /**
+     * The one-time code of a received verification mail, which clients
+     * offer for copying. Looked for only when the user switched it on.
+     */
+    @SerialName("verification_code")
+    val verificationCode: String? = null,
+    val attachments: List<Attachment> = emptyList(),
+    /**
+     * Who a reply addresses and who it copies (see `crate::reply`). Mail
+     * only.
+     */
+    val reply: MessageReply? = null,
+    /**
+     * The calendar event the message carries, when it is an invitation or an
+     * answer to one.
+     */
+    val invite: MessageInvite? = null,
+    /** On a draft: the composer's sign switch as it was saved. */
+    @SerialName("draft_sign")
+    val draftSign: Boolean? = null,
+    /** End-to-end encryption status; null on ordinary mail. */
+    val crypto: MessageCrypto? = null,
+)
+
+@Serializable
+data class StarredPage(
+    val items: List<StarredItem> = emptyList(),
+    @SerialName("next_cursor")
+    val nextCursor: String? = null,
+)
+
 /** One task. Times are epoch seconds, 0 for unset. */
 @Serializable
 data class TaskItem(
