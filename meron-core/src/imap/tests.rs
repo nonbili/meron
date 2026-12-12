@@ -963,7 +963,12 @@ async fn a_server_that_never_answers_logout_does_not_hold_the_login_check() {
 #[tokio::test]
 async fn a_no_about_something_else_is_not_tried_again() {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
-    for code in ["UNAVAILABLE", "PRIVACYREQUIRED", "limit"] {
+    for code in [
+        "AUTHORIZATIONFAILED",
+        "UNAVAILABLE",
+        "PRIVACYREQUIRED",
+        "limit",
+    ] {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let logins = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));

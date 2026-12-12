@@ -195,7 +195,8 @@ impl std::error::Error for LoginRejected {}
 
 /// Response codes (RFC 5530 and others) of a NO that is about something other
 /// than the username and password, so another username would not help.
-const NOT_A_REFUSAL: [&str; 8] = [
+const NOT_A_REFUSAL: [&str; 9] = [
+    "[AUTHORIZATIONFAILED]",
     "[UNAVAILABLE]",
     "[PRIVACYREQUIRED]",
     "[EXPIRED]",
