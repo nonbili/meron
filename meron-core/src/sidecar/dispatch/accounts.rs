@@ -223,7 +223,9 @@ pub(crate) async fn dispatch(
             let info =
                 meron_core::tls::probe(&host, port, &protocol, starttls, proxy.resolve().as_ref())
                     .await?;
-            Ok(json!({ "certificate": info }))
+            Ok(json!(meron_core::tls::CertificateProbe {
+                certificate: info
+            }))
         }
 
         // Forget an account: drop its in-memory creds, cached state, and the

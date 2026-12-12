@@ -234,6 +234,12 @@ data class AliasSmtp(
     val user: String = "",
 )
 
+@Serializable
+data class AppPasswordHint(
+    val provider: String = "",
+    val url: String = "",
+)
+
 /** A file a message carries, as the reader shows it. */
 @Serializable
 data class Attachment(
@@ -395,6 +401,28 @@ data class CardSender(
     val me: Boolean = false,
 )
 
+/** What the user is asked to accept: the leaf certificate as the server sent it. */
+@Serializable
+data class CertInfo(
+    /** Hex SHA-256 of the leaf DER — the value stored as the account's pin. */
+    val fingerprint: String = "",
+    val subject: String = "",
+    val issuer: String = "",
+    /** RFC 2822 validity bounds, or empty when the certificate does not parse. */
+    @SerialName("not_before")
+    val notBefore: String = "",
+    @SerialName("not_after")
+    val notAfter: String = "",
+    @SerialName("self_signed")
+    val selfSigned: Boolean = false,
+)
+
+/** The response to `account.probeCert`. */
+@Serializable
+data class CertificateProbe(
+    val certificate: CertInfo,
+)
+
 /** An account's conversation background. */
 @Serializable
 @JsonClassDiscriminator("kind")
@@ -479,6 +507,58 @@ enum class CryptoProblem {
      */
     @SerialName("redirected")
     REDIRECTED,
+}
+
+/** Server settings returned by `account.autodiscover`. */
+@Serializable
+data class DiscoveredMailSettings(
+    @SerialName("imap_host")
+    val imapHost: String = "",
+    @SerialName("imap_port")
+    val imapPort: Int = 0,
+    @SerialName("smtp_host")
+    val smtpHost: String = "",
+    @SerialName("smtp_port")
+    val smtpPort: Int = 0,
+    val username: String = "",
+    @SerialName("provider_name")
+    val providerName: String? = null,
+    val source: String = "",
+    /**
+     * How each server is spoken to, when known: from a check, or for ports
+     * the client would otherwise take for implicit TLS (Proton Mail
+     * Bridge's 1143 and 1025 use STARTTLS).
+     */
+    @SerialName("imap_security")
+    val imapSecurity: DiscoverySecurity? = null,
+    @SerialName("smtp_security")
+    val smtpSecurity: DiscoverySecurity? = null,
+    /**
+     * The provider's sign-in (gmail, outlook) to offer instead of a password,
+     * which these providers mostly refuse.
+     */
+    @SerialName("sign_in")
+    val signIn: DiscoverySignIn? = null,
+    @SerialName("app_password_hint")
+    val appPasswordHint: AppPasswordHint? = null,
+)
+
+@Serializable
+enum class DiscoverySecurity {
+    @SerialName("tls")
+    TLS,
+
+    @SerialName("starttls")
+    STARTTLS,
+}
+
+@Serializable
+enum class DiscoverySignIn {
+    @SerialName("gmail")
+    GMAIL,
+
+    @SerialName("outlook")
+    OUTLOOK,
 }
 
 /** One folder's unread count after an action. */

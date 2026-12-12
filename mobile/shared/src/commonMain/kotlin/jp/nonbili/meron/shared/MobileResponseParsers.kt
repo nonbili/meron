@@ -2,8 +2,10 @@ package jp.nonbili.meron.shared
 
 import jp.nonbili.meron.shared.protocol.Account
 import jp.nonbili.meron.shared.protocol.AccountProxy
+import jp.nonbili.meron.shared.protocol.CertificateProbe
 import jp.nonbili.meron.shared.protocol.ChatWallpaper
 import jp.nonbili.meron.shared.protocol.Contact
+import jp.nonbili.meron.shared.protocol.DiscoveredMailSettings
 import jp.nonbili.meron.shared.protocol.FolderCount
 import jp.nonbili.meron.shared.protocol.FolderItem
 import jp.nonbili.meron.shared.protocol.MessageReply
@@ -355,20 +357,20 @@ data class DiscoveredAccountSettings(
 )
 
 fun parseAutodiscoverResponse(responseJson: String): DiscoveredAccountSettings {
-    val hintJson = responseJson.findJsonPropertyValue("app_password_hint").orEmpty()
+    val settings = protocolResponse(responseJson)?.decodeProtocol<DiscoveredMailSettings>() ?: DiscoveredMailSettings()
     return DiscoveredAccountSettings(
-        imapHost = responseJson.findJsonStringProperty("imap_host").orEmpty(),
-        imapPort = responseJson.findJsonLongProperty("imap_port")?.toInt() ?: 993,
-        smtpHost = responseJson.findJsonStringProperty("smtp_host").orEmpty(),
-        smtpPort = responseJson.findJsonLongProperty("smtp_port")?.toInt() ?: 465,
-        username = responseJson.findJsonStringProperty("username").orEmpty(),
-        providerName = responseJson.findJsonStringProperty("provider_name").orEmpty(),
-        source = responseJson.findJsonStringProperty("source").orEmpty(),
-        appPasswordProvider = hintJson.findJsonStringProperty("provider").orEmpty(),
-        appPasswordUrl = hintJson.findJsonStringProperty("url").orEmpty(),
-        signIn = responseJson.findJsonStringProperty("sign_in").orEmpty(),
-        imapSecurity = responseJson.findJsonStringProperty("imap_security").orEmpty(),
-        smtpSecurity = responseJson.findJsonStringProperty("smtp_security").orEmpty(),
+        imapHost = settings.imapHost,
+        imapPort = settings.imapPort.takeIf { it > 0 } ?: 993,
+        smtpHost = settings.smtpHost,
+        smtpPort = settings.smtpPort.takeIf { it > 0 } ?: 465,
+        username = settings.username,
+        providerName = settings.providerName.orEmpty(),
+        source = settings.source,
+        appPasswordProvider = settings.appPasswordHint?.provider.orEmpty(),
+        appPasswordUrl = settings.appPasswordHint?.url.orEmpty(),
+        signIn = settings.signIn?.let { wireName(it) }.orEmpty(),
+        imapSecurity = settings.imapSecurity?.let { wireName(it) }.orEmpty(),
+        smtpSecurity = settings.smtpSecurity?.let { wireName(it) }.orEmpty(),
     )
 }
 
@@ -386,16 +388,15 @@ data class ServerCertificate(
 )
 
 fun parseProbeCertResponse(responseJson: String): ServerCertificate? {
-    val certJson = responseJson.findJsonObjectProperty("certificate") ?: return null
-    val fingerprint = certJson.findJsonStringProperty("fingerprint").orEmpty()
-    if (fingerprint.isBlank()) return null
+    val cert = protocolResponse(responseJson)?.decodeProtocol<CertificateProbe>()?.certificate ?: return null
+    if (cert.fingerprint.isBlank()) return null
     return ServerCertificate(
-        fingerprint = fingerprint,
-        subject = certJson.findJsonStringProperty("subject").orEmpty(),
-        issuer = certJson.findJsonStringProperty("issuer").orEmpty(),
-        notBefore = certJson.findJsonStringProperty("not_before").orEmpty(),
-        notAfter = certJson.findJsonStringProperty("not_after").orEmpty(),
-        selfSigned = certJson.findJsonBooleanProperty("self_signed") ?: false,
+        fingerprint = cert.fingerprint,
+        subject = cert.subject,
+        issuer = cert.issuer,
+        notBefore = cert.notBefore,
+        notAfter = cert.notAfter,
+        selfSigned = cert.selfSigned,
     )
 }
 

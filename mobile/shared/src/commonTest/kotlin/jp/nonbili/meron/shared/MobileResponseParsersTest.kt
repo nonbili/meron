@@ -116,6 +116,16 @@ class MobileResponseParsersTest {
     }
 
     @Test
+    fun discoveryKeepsDefaultPortsAndSkipsUnknownHints() {
+        val settings = parseAutodiscoverResponse("""{"sign_in":"outlook","imap_host":"imap.example.com","imap_security":"future"}""")
+        assertEquals("outlook", settings.signIn)
+        assertEquals("imap.example.com", settings.imapHost)
+        assertEquals("", settings.imapSecurity)
+        assertEquals(993, settings.imapPort)
+        assertEquals(465, settings.smtpPort)
+    }
+
+    @Test
     fun parsesAutodiscoverEnvelope() {
         val discovered =
             parseAutodiscoverResponse(

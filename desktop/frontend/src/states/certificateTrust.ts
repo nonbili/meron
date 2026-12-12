@@ -1,3 +1,4 @@
+import type { CertificateProbe } from '../generated/protocol'
 import { observable } from '@legendapp/state'
 import { invoke } from '../lib/bridge'
 import type { Account } from '../types'
@@ -5,7 +6,6 @@ import { errorMessage } from '../lib/errors'
 import {
   certificateProbePayload,
   untrustedCertificateProtocol,
-  type CertificateInfo,
   type CertificateProtocol,
   type CertificatePrompt,
 } from '../lib/certificateTrust'
@@ -46,7 +46,7 @@ export async function offerCertificateTrust(
   const target = serverTarget(account, protocol)
   if (!target.host) return false
   try {
-    const res = await invoke<{ certificate: CertificateInfo }>(
+    const res = await invoke<CertificateProbe>(
       'account.probeCert',
       // Same route as the connection that failed: an account on its own proxy
       // (or pinned to a direct connection while a global proxy is on) would

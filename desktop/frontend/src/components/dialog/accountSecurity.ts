@@ -1,4 +1,6 @@
-export type MailSecurity = 'tls' | 'starttls' | 'none'
+import type { DiscoverySecurity } from '../../generated/protocol'
+
+export type MailSecurity = DiscoverySecurity | 'none'
 
 export function securityForPort(port: number): MailSecurity {
   if (port === 25 || port === 143 || port === 587) return 'starttls'

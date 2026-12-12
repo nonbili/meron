@@ -1,3 +1,4 @@
+import type { CertInfo } from '../generated/protocol'
 import type { AccountProxy } from '../types'
 
 // Trust-on-first-use for mail servers whose certificate cannot be validated
@@ -5,15 +6,6 @@ import type { AccountProxy } from '../types'
 // self-signed CA certificate as its leaf. The core tags those handshake
 // failures, we fetch the certificate it was rejecting, and the user decides
 // whether to pin it.
-
-export type CertificateInfo = {
-  fingerprint: string
-  subject: string
-  issuer: string
-  not_before: string
-  not_after: string
-  self_signed: boolean
-}
 
 // Which of an account's two servers a prompt is about. They can be different
 // daemons with different certificates, so each carries its own pin.
@@ -23,7 +15,7 @@ export type CertificatePrompt = {
   host: string
   port: number
   protocol: CertificateProtocol
-  certificate: CertificateInfo
+  certificate: CertInfo
 }
 
 export type CertificateTarget = Omit<CertificatePrompt, 'certificate'>

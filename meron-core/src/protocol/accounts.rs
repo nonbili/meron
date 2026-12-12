@@ -9,28 +9,53 @@ use quick_xml::{Reader, XmlVersion};
 use std::time::Duration;
 use url::form_urlencoded;
 
-#[derive(Clone, Debug, Default)]
-struct DiscoveredMailSettings {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "lowercase")]
+enum DiscoverySignIn {
+    Gmail,
+    Outlook,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+struct AppPasswordHint {
+    provider: &'static str,
+    url: &'static str,
+}
+
+/// Server settings returned by `account.autodiscover`.
+#[derive(Clone, Debug, Default, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct DiscoveredMailSettings {
     imap_host: String,
     imap_port: u16,
     smtp_host: String,
     smtp_port: u16,
     username: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
     provider_name: String,
     source: String,
     /// How each server is spoken to, when known: from a check, or for ports
     /// the client would otherwise take for implicit TLS (Proton Mail
     /// Bridge's 1143 and 1025 use STARTTLS).
+    #[serde(skip_serializing_if = "Option::is_none")]
     imap_security: Option<Security>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     smtp_security: Option<Security>,
     /// Further servers the provider lists, in its order, to try when the
     /// first doesn't answer. IMAP servers come with the username each asks
     /// for, which replaces `username` when that server is taken.
+    #[serde(skip)]
     imap_fallbacks: Vec<(Server, String)>,
+    #[serde(skip)]
     smtp_fallbacks: Vec<Server>,
     /// The provider's sign-in (gmail, outlook) to offer instead of a password,
     /// which these providers mostly refuse.
-    sign_in: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sign_in: Option<DiscoverySignIn>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    app_password_hint: Option<AppPasswordHint>,
 }
 
 #[derive(Default)]
@@ -117,7 +142,7 @@ pub fn autodiscover_account(params: &Value) -> Result<Value, String> {
         return Err("invalid email".to_string());
     }
 
-    let discovered = provider_mail_settings(&email, &domain)
+    let mut discovered = provider_mail_settings(&email, &domain)
         .or_else(|| discover(&email, &domain))
         .unwrap_or_else(|| DiscoveredMailSettings {
             imap_host: format!("imap.{domain}"),
@@ -128,32 +153,9 @@ pub fn autodiscover_account(params: &Value) -> Result<Value, String> {
             source: "guess".to_string(),
             ..Default::default()
         });
-    let mut result = json!({
-        "imap_host": discovered.imap_host,
-        "imap_port": discovered.imap_port,
-        "smtp_host": discovered.smtp_host,
-        "smtp_port": discovered.smtp_port,
-        "username": discovered.username,
-        "source": discovered.source,
-    });
-    if !discovered.provider_name.is_empty() {
-        result["provider_name"] = json!(discovered.provider_name);
-    }
-    if let Some(security) = discovered.imap_security {
-        result["imap_security"] = json!(security.as_str());
-    }
-    if let Some(security) = discovered.smtp_security {
-        result["smtp_security"] = json!(security.as_str());
-    }
-    if !discovered.sign_in.is_empty() {
-        result["sign_in"] = json!(discovered.sign_in);
-    }
-    if let Some((provider, url)) =
-        app_password_hint(&domain, result["imap_host"].as_str().unwrap_or_default())
-    {
-        result["app_password_hint"] = json!({ "provider": provider, "url": url });
-    }
-    Ok(result)
+    discovered.app_password_hint = app_password_hint(&domain, &discovered.imap_host)
+        .map(|(provider, url)| AppPasswordHint { provider, url });
+    Ok(json!(discovered))
 }
 
 fn provider_mail_settings(email: &str, domain: &str) -> Option<DiscoveredMailSettings> {
@@ -208,9 +210,9 @@ fn provider_mail_settings(email: &str, domain: &str) -> Option<DiscoveredMailSet
         imap_security: (settings.0 == "Proton Mail Bridge").then_some(Security::Starttls),
         smtp_security: (settings.0 == "Proton Mail Bridge").then_some(Security::Starttls),
         sign_in: match settings.0 {
-            "Gmail" => "gmail",
-            "Outlook" => "outlook",
-            _ => "",
+            "Gmail" => Some(DiscoverySignIn::Gmail),
+            "Outlook" => Some(DiscoverySignIn::Outlook),
+            _ => None,
         },
         ..Default::default()
     })
@@ -1087,11 +1089,15 @@ mod tests {
     #[test]
     fn mx_providers_get_their_known_settings() {
         for (provider, imap_host, sign_in) in [
-            ("google.com", "imap.gmail.com", "gmail"),
-            ("outlook.com", "outlook.office365.com", "outlook"),
-            ("icloud.com", "imap.mail.me.com", ""),
-            ("messagingengine.com", "imap.fastmail.com", ""),
-            ("protonmail.ch", "127.0.0.1", ""),
+            ("google.com", "imap.gmail.com", Some(DiscoverySignIn::Gmail)),
+            (
+                "outlook.com",
+                "outlook.office365.com",
+                Some(DiscoverySignIn::Outlook),
+            ),
+            ("icloud.com", "imap.mail.me.com", None),
+            ("messagingengine.com", "imap.fastmail.com", None),
+            ("protonmail.ch", "127.0.0.1", None),
         ] {
             let settings = provider_mail_settings("alice@example.org", provider).unwrap();
             assert_eq!(settings.imap_host, imap_host);
@@ -1201,6 +1207,28 @@ mod tests {
         let gmail = autodiscover_account(&json!({ "email": "alice@gmail.com" })).unwrap();
         assert!(gmail.get("imap_security").is_none());
         assert!(gmail.get("smtp_security").is_none());
+        assert_eq!(gmail["sign_in"], "gmail");
+        assert!(bridge.get("sign_in").is_none());
+        assert!(bridge.get("app_password_hint").is_none());
+    }
+
+    #[test]
+    fn autodiscover_keeps_fallback_servers_internal() {
+        let settings = DiscoveredMailSettings {
+            imap_fallbacks: vec![(
+                ("imap.example.org".into(), 993, Security::Tls),
+                "user".into(),
+            )],
+            smtp_fallbacks: vec![("smtp.example.org".into(), 465, Security::Tls)],
+            ..Default::default()
+        };
+        assert_eq!(
+            json!(settings),
+            json!({
+                "imap_host": "", "imap_port": 0, "smtp_host": "", "smtp_port": 0,
+                "username": "", "source": ""
+            })
+        );
     }
 
     #[tokio::test]
@@ -1799,7 +1827,7 @@ pub(crate) fn probe_mobile_cert(params: &Value) -> Result<Value, String> {
     let info = crate::ffi::engine_block_on(async move {
         crate::tls::probe(&host, port, &protocol, starttls, proxy.resolve().as_ref()).await
     })?;
-    Ok(json!({ "certificate": info }))
+    Ok(json!(crate::tls::CertificateProbe { certificate: info }))
 }
 
 pub(crate) fn add_mobile_password_account(data_dir: &str, params: &Value) -> Result<Value, String> {

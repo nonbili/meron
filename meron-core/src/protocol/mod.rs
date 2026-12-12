@@ -24,8 +24,8 @@ mod scheduled;
 mod services;
 mod tasks;
 
-pub use accounts::autodiscover_account;
 pub(crate) use accounts::*;
+pub use accounts::{DiscoveredMailSettings, autodiscover_account};
 pub(crate) use backup::*;
 pub(crate) use calendar::*;
 pub(crate) use feeds::*;

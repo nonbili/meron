@@ -21,20 +21,19 @@ pub(super) enum Protocol {
     Smtp,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(schemars::JsonSchema),
+    schemars(rename = "DiscoverySecurity")
+)]
+#[serde(rename_all = "lowercase")]
 pub(super) enum Security {
     Tls,
     Starttls,
 }
 
 impl Security {
-    pub(super) fn as_str(self) -> &'static str {
-        match self {
-            Security::Tls => "tls",
-            Security::Starttls => "starttls",
-        }
-    }
-
     /// What a port is usually spoken with.
     pub(super) fn for_port(port: u16) -> Self {
         match port {

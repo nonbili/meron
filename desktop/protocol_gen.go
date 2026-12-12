@@ -157,6 +157,11 @@ type AliasSMTP struct {
 	User string `json:"user"`
 }
 
+type AppPasswordHint struct {
+	Provider string `json:"provider"`
+	URL      string `json:"url"`
+}
+
 // A file a message carries, as the reader shows it.
 type Attachment struct {
 	Filename string `json:"filename"`
@@ -272,6 +277,23 @@ type CardSender struct {
 	Me   bool   `json:"me"`
 }
 
+// What the user is asked to accept: the leaf certificate as the server sent it.
+type CertInfo struct {
+	// Hex SHA-256 of the leaf DER — the value stored as the account's pin.
+	Fingerprint string `json:"fingerprint"`
+	Subject     string `json:"subject"`
+	Issuer      string `json:"issuer"`
+	// RFC 2822 validity bounds, or empty when the certificate does not parse.
+	NotBefore  string `json:"not_before"`
+	NotAfter   string `json:"not_after"`
+	SelfSigned bool   `json:"self_signed"`
+}
+
+// The response to `account.probeCert`.
+type CertificateProbe struct {
+	Certificate CertInfo `json:"certificate"`
+}
+
 // An account's conversation background.
 type ChatWallpaper struct {
 	Kind     string  `json:"kind"`
@@ -325,6 +347,40 @@ const (
 	// differs from the envelope `From`. Either way it reads as a copy of
 	// a message meant for, or from, someone else.
 	CryptoProblemRedirected CryptoProblem = "redirected"
+)
+
+// Server settings returned by `account.autodiscover`.
+type DiscoveredMailSettings struct {
+	IMAPHost     string  `json:"imap_host"`
+	IMAPPort     uint16  `json:"imap_port"`
+	SMTPHost     string  `json:"smtp_host"`
+	SMTPPort     uint16  `json:"smtp_port"`
+	Username     string  `json:"username"`
+	ProviderName *string `json:"provider_name,omitempty"`
+	Source       string  `json:"source"`
+	// How each server is spoken to, when known: from a check, or for ports
+	// the client would otherwise take for implicit TLS (Proton Mail
+	// Bridge's 1143 and 1025 use STARTTLS).
+	IMAPSecurity *DiscoverySecurity `json:"imap_security,omitempty"`
+	SMTPSecurity *DiscoverySecurity `json:"smtp_security,omitempty"`
+	// The provider's sign-in (gmail, outlook) to offer instead of a password,
+	// which these providers mostly refuse.
+	SignIn          *DiscoverySignIn `json:"sign_in,omitempty"`
+	AppPasswordHint *AppPasswordHint `json:"app_password_hint,omitempty"`
+}
+
+type DiscoverySecurity string
+
+const (
+	DiscoverySecurityTLS      DiscoverySecurity = "tls"
+	DiscoverySecurityStartTLS DiscoverySecurity = "starttls"
+)
+
+type DiscoverySignIn string
+
+const (
+	DiscoverySignInGmail   DiscoverySignIn = "gmail"
+	DiscoverySignInOutlook DiscoverySignIn = "outlook"
 )
 
 // One folder's unread count after an action.

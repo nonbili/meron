@@ -74,8 +74,16 @@ impl UntrustedCertificate {
     }
 }
 
+/// The response to `account.probeCert`.
+#[derive(Debug, serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct CertificateProbe {
+    pub certificate: CertInfo,
+}
+
 /// What the user is asked to accept: the leaf certificate as the server sent it.
 #[derive(Debug, Clone, serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct CertInfo {
     /// Hex SHA-256 of the leaf DER — the value stored as the account's pin.
     pub fingerprint: String,

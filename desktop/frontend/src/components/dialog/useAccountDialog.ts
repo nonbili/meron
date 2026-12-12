@@ -1,3 +1,9 @@
+import type {
+  AppPasswordHint,
+  CertificateProbe,
+  DiscoveredMailSettings,
+  DiscoverySignIn,
+} from '../../generated/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { useValue } from '@legendapp/state/react'
 import { invoke } from '../../lib/bridge'
@@ -17,7 +23,6 @@ import {
   certificateProbePayload,
   shouldPromptForCertificate,
   untrustedCertificateProtocol,
-  type CertificateInfo,
   type CertificateProtocol,
   type CertificatePrompt,
 } from '../../lib/certificateTrust'
@@ -94,9 +99,9 @@ export function useAccountDialog() {
   const [loading, setLoading] = useState(false)
   const [discovering, setDiscovering] = useState(false)
   const [discoverNote, setDiscoverNote] = useState('')
-  const [appPasswordHint, setAppPasswordHint] = useState<{ provider: string; url: string } | null>(null)
+  const [appPasswordHint, setAppPasswordHint] = useState<AppPasswordHint | null>(null)
   // Google and Microsoft mostly refuse passwords: their sign-in, offered instead.
-  const [signInHint, setSignInHint] = useState<'gmail' | 'outlook' | null>(null)
+  const [signInHint, setSignInHint] = useState<DiscoverySignIn | null>(null)
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [waitingForGoogle, setWaitingForGoogle] = useState(false)
   const [certPrompt, setCertPrompt] = useState<CertificatePrompt | null>(null)
@@ -345,19 +350,7 @@ export function useAccountDialog() {
     setSignInHint(null)
     setDiscovering(true)
     try {
-      const cfg = await invoke<{
-        imap_host: string
-        imap_port: number
-        smtp_host: string
-        smtp_port: number
-        username: string
-        provider_name?: string
-        imap_security?: MailSecurity
-        smtp_security?: MailSecurity
-        source: string
-        app_password_hint?: { provider: string; url: string }
-        sign_in?: 'gmail' | 'outlook'
-      }>('account.autodiscover', { email })
+      const cfg = await invoke<DiscoveredMailSettings>('account.autodiscover', { email })
       if (
         requestGeneration !== discoveryGenerationRef.current ||
         formRef.current.email.trim().toLowerCase() !== email.trim().toLowerCase()
@@ -431,7 +424,7 @@ export function useAccountDialog() {
   async function probeCertificate(protocol: CertificateProtocol): Promise<CertificatePrompt | null> {
     const target = serverTarget(protocol)
     try {
-      const res = await invoke<{ certificate: CertificateInfo }>(
+      const res = await invoke<CertificateProbe>(
         'account.probeCert',
         certificateProbePayload({ ...target, protocol }, reconnectAccount?.proxy),
       )

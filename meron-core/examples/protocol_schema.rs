@@ -1,6 +1,6 @@
 //! Prints the JSON Schemas of the protocol types the frontends share, keyed by
-//! type name, for scripts/protocol/generate.ts to turn into TypeScript and
-//! Kotlin. Run through that script:
+//! type name, for scripts/protocol/generate.ts to turn into TypeScript,
+//! Kotlin and Go. Run through that script:
 //! `cargo run --features schema --example protocol_schema`.
 
 use schemars::generate::SchemaSettings;
@@ -28,6 +28,8 @@ fn main() {
     generator.subschema_for::<meron_core::engine::scheduled::ScheduledList>();
     generator.subschema_for::<meron_core::engine::scheduled::ScheduledContent>();
     generator.subschema_for::<meron_core::mail_model::StarredPage>();
+    generator.subschema_for::<meron_core::protocol::DiscoveredMailSettings>();
+    generator.subschema_for::<meron_core::tls::CertificateProbe>();
     let schemas = generator.definitions();
     println!(
         "{}",

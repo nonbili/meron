@@ -186,6 +186,11 @@ export type AliasSmtp = {
   user: string
 }
 
+export type AppPasswordHint = {
+  provider: string
+  url: string
+}
+
 /** A file a message carries, as the reader shows it. */
 export type Attachment = {
   filename: string
@@ -329,6 +334,23 @@ export type CardSender = {
   me: boolean
 }
 
+/** What the user is asked to accept: the leaf certificate as the server sent it. */
+export type CertInfo = {
+  /** Hex SHA-256 of the leaf DER — the value stored as the account's pin. */
+  fingerprint: string
+  subject: string
+  issuer: string
+  /** RFC 2822 validity bounds, or empty when the certificate does not parse. */
+  not_before: string
+  not_after: string
+  self_signed: boolean
+}
+
+/** The response to `account.probeCert`. */
+export type CertificateProbe = {
+  certificate: CertInfo
+}
+
 /** An account's conversation background. */
 export type ChatWallpaper =
   | {
@@ -381,6 +403,34 @@ export type CryptoProblem =
    * a message meant for, or from, someone else.
    */
   | 'redirected'
+
+/** Server settings returned by `account.autodiscover`. */
+export type DiscoveredMailSettings = {
+  imap_host: string
+  imap_port: number
+  smtp_host: string
+  smtp_port: number
+  username: string
+  provider_name?: string
+  source: string
+  /**
+   * How each server is spoken to, when known: from a check, or for ports
+   * the client would otherwise take for implicit TLS (Proton Mail
+   * Bridge's 1143 and 1025 use STARTTLS).
+   */
+  imap_security?: DiscoverySecurity
+  smtp_security?: DiscoverySecurity
+  /**
+   * The provider's sign-in (gmail, outlook) to offer instead of a password,
+   * which these providers mostly refuse.
+   */
+  sign_in?: DiscoverySignIn
+  app_password_hint?: AppPasswordHint
+}
+
+export type DiscoverySecurity = 'tls' | 'starttls'
+
+export type DiscoverySignIn = 'gmail' | 'outlook'
 
 /** One folder's unread count after an action. */
 export type FolderCount = {

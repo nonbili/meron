@@ -7,9 +7,8 @@
 //   bun scripts/protocol/generate.ts --check   fail if they are out of date
 //
 // It knows only the shapes the protocol uses: objects of scalars, lists,
-// nullable values, references to other types, string enums, and enums tagged
-// by a field (`#[serde(tag = "...")]`). Anything else stops it with an error,
-// so nothing is ever generated wrong in silence; teach it the new shape then.
+// maps, nullable values, references, string enums, tagged unions and untagged
+// unions of named objects. Unsupported shapes stop generation with an error.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
