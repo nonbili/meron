@@ -437,22 +437,27 @@ fn listed(host: &str, port: u16, security: Option<Security>) -> Server {
     )
 }
 
-/// The `listed` servers in their order, each on the ports to try for it
-/// (see [`mail_check::ports_to_try`]), with what came with the listed server
-/// it stands for: the one listed exactly, else the first it is another port of.
+/// The `listed` servers in their order, then each on the other ports to try
+/// for it (see [`mail_check::ports_to_try`]), with what came with the listed
+/// server it stands for.
 fn servers_to_try<T: Clone>(protocol: Protocol, listed: Vec<(Server, T)>) -> Vec<(Server, T)> {
+    let tries: Vec<Vec<(Server, T)>> = listed
+        .into_iter()
+        .map(|((host, port, security), with)| {
+            mail_check::ports_to_try(protocol, port, security)
+                .into_iter()
+                .map(|(port, security)| ((host.clone(), port, security), with.clone()))
+                .collect()
+        })
+        .collect();
+    // A server is first tried as listed, unless that is left out (SMTP on
+    // port 25): ports_to_try then starts with another port.
+    let as_listed = tries.iter().filter_map(|tries| tries.first().cloned());
+    let others = tries.iter().flat_map(|tries| tries.iter().skip(1).cloned());
     let mut servers: Vec<(Server, T)> = Vec::new();
-    for ((host, port, security), with) in &listed {
-        for (port, security) in mail_check::ports_to_try(protocol, *port, *security) {
-            let server = (host.clone(), port, security);
-            if servers.iter().any(|(tried, _)| *tried == server) {
-                continue;
-            }
-            let with = listed
-                .iter()
-                .find(|(exact, _)| *exact == server)
-                .map_or(with, |(_, with)| with);
-            servers.push((server, with.clone()));
+    for (server, with) in as_listed.chain(others) {
+        if !servers.iter().any(|(tried, _)| *tried == server) {
+            servers.push((server, with));
         }
     }
     servers
@@ -627,6 +632,10 @@ fn fetch_autoconfig(url: &str) -> Option<String> {
         .ok()
 }
 
+/// The most servers of each kind taken from an autoconfig file, each tried on
+/// a few ports: enough for any provider, few enough to check at once.
+const MAX_LISTED_SERVERS: usize = 4;
+
 fn parse_autoconfig(xml: &str, email: &str) -> Option<DiscoveredMailSettings> {
     let mut reader = Reader::from_str(xml);
     let mut buf = Vec::new();
@@ -735,7 +744,7 @@ fn parse_autoconfig(xml: &str, email: &str) -> Option<DiscoveredMailSettings> {
             Some(Security::Starttls) => 1,
             None => 2,
         });
-        ranked.into_iter()
+        ranked
     };
     let fallback = |(host, port, security, username): (String, u16, Option<Security>, String)| {
         (
@@ -747,9 +756,14 @@ fn parse_autoconfig(xml: &str, email: &str) -> Option<DiscoveredMailSettings> {
             username,
         )
     };
-    let mut imap = ranked(incoming, "imap", true);
-    let mut smtp = ranked(outgoing, "smtp", false);
+    let mut imap = ranked(incoming, "imap", true)
+        .into_iter()
+        .take(MAX_LISTED_SERVERS);
     let (imap_host, imap_port, imap_security, username) = imap.next()?;
+    // SMTP signs in with the IMAP username: servers that ask for it first.
+    let mut smtp = ranked(outgoing, "smtp", false);
+    smtp.sort_by_key(|(_, _, _, smtp_username)| *smtp_username != username);
+    let mut smtp = smtp.into_iter().take(MAX_LISTED_SERVERS);
     let (smtp_host, smtp_port, smtp_security, _) = smtp.next()?;
     Some(DiscoveredMailSettings {
         imap_host,
@@ -1306,6 +1320,29 @@ mod tests {
     }
 
     #[test]
+    fn autoconfig_parser_prefers_smtp_servers_taking_the_imap_username_and_caps_servers() {
+        let imap = |n: usize| {
+            format!(
+                r#"<incomingServer type="imap"><hostname>imap{n}.example.com</hostname><port>993</port><socketType>SSL</socketType><username>%EMAILLOCALPART%</username></incomingServer>"#
+            )
+        };
+        let xml = format!(
+            r#"<clientConfig><emailProvider>{}
+  <outgoingServer type="smtp"><hostname>smtps.example.com</hostname><port>465</port><socketType>SSL</socketType><username>%EMAILADDRESS%</username></outgoingServer>
+  <outgoingServer type="smtp"><hostname>smtp.example.com</hostname><port>587</port><socketType>STARTTLS</socketType><username>%EMAILLOCALPART%</username></outgoingServer>
+</emailProvider></clientConfig>"#,
+            (0..10).map(imap).collect::<String>()
+        );
+        let settings = parse_autoconfig(&xml, "alice@example.com").unwrap();
+        assert_eq!(settings.username, "alice");
+        assert_eq!(
+            (settings.smtp_host.as_str(), settings.smtp_fallbacks.len()),
+            ("smtp.example.com", 1)
+        );
+        assert_eq!(settings.imap_fallbacks.len(), MAX_LISTED_SERVERS - 1);
+    }
+
+    #[test]
     fn provider_autoconfig_keeps_only_the_providers_servers() {
         assert!(host_belongs_to("mail.provider.net", "provider.net"));
         assert!(host_belongs_to("Provider.net.", "provider.net"));
@@ -1392,20 +1429,19 @@ mod tests {
         assert_eq!(
             tried,
             [
+                // What is listed comes first, each with its username.
                 (server("imap.example.com", 993, Security::Tls), None),
-                (server("imap.example.com", 993, Security::Starttls), None),
-                // Listed in its own right, it keeps its username.
                 (
                     server("imap.example.com", 143, Security::Starttls),
                     Some("alice")
                 ),
+                (server("mail.example.com", 10143, Security::Tls), Some("al")),
+                // Then the other TLS mode and the standard ports.
+                (server("imap.example.com", 993, Security::Starttls), None),
                 (
                     server("imap.example.com", 143, Security::Tls),
                     Some("alice")
                 ),
-                // A fallback is tried on its other TLS mode and the
-                // standard ports too.
-                (server("mail.example.com", 10143, Security::Tls), Some("al")),
                 (
                     server("mail.example.com", 10143, Security::Starttls),
                     Some("al")
