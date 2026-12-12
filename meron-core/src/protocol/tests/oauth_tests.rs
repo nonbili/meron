@@ -184,7 +184,7 @@ fn mobile_protocol_appends_new_accounts() {
         ("m-third@example.com", "M Third"),
     ] {
         let add_request = format!(
-            r#"{{"id":93,"method":"account.addPassword","params":{{"email":"{email}","display_name":"{name}","imap_host":"imap.example.com","smtp_host":"smtp.example.com","username":"{email}","password":"secret"}}}}"#
+            r#"{{"id":93,"method":"account.addPassword","params":{{"validate":false,"email":"{email}","display_name":"{name}","imap_host":"imap.example.com","smtp_host":"smtp.example.com","username":"{email}","password":"secret"}}}}"#
         );
         assert!(
             invoke_mobile_protocol_json(&add_request, Some(data_dir_str))

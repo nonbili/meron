@@ -153,9 +153,9 @@ pub(crate) fn resolve_mobile_send_from(
         .map_err(|err| format!("{err:#}"))
 }
 
-pub(crate) fn with_mobile_db<F>(data_dir: &str, f: F) -> Result<Value, String>
+pub(crate) fn with_mobile_db<F, T>(data_dir: &str, f: F) -> Result<T, String>
 where
-    F: FnOnce(rusqlite::Connection) -> Result<Value, String>,
+    F: FnOnce(rusqlite::Connection) -> Result<T, String>,
 {
     let data_dir = data_dir.trim();
     if data_dir.is_empty() {

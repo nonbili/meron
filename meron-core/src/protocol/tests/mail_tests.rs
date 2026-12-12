@@ -294,7 +294,7 @@ fn mobile_new_messages_detail_summarizes_new_unread_inbox_mail() {
 fn mobile_protocol_rejects_invalid_password_account() {
     let data_dir = unique_data_dir("invalid-account");
     let value = invoke_mobile_protocol_json(
-        r#"{"id":62,"method":"account.addPassword","params":{"email":"missing-at","imap_host":"imap.example.com","smtp_host":"smtp.example.com","username":"me"}}"#,
+        r#"{"id":62,"method":"account.addPassword","params":{"validate":false,"email":"missing-at","imap_host":"imap.example.com","smtp_host":"smtp.example.com","username":"me"}}"#,
         Some(data_dir.to_str().unwrap()),
     );
     assert_eq!(value["id"], 62);

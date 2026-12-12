@@ -1878,7 +1878,7 @@ pub(crate) fn add_mobile_password_account(data_dir: &str, params: &Value) -> Res
         password: params.get("password").is_none(),
     };
 
-    let result = with_mobile_db(data_dir, |conn| {
+    let mut creds = with_mobile_db(data_dir, |conn| {
         let mut creds = creds.clone();
         if omitted.any()
             && let Some(mut stored) =
@@ -1890,6 +1890,21 @@ pub(crate) fn add_mobile_password_account(data_dir: &str, params: &Value) -> Res
             }
             creds.carry_over(&stored, omitted);
         }
+        Ok(creds)
+    })?;
+    // Checked as on desktop, outside the database so a slow server doesn't
+    // hold it.
+    if params
+        .get("validate")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+    {
+        creds = crate::ffi::engine_block_on(async move {
+            crate::imap::check_new_account(&mut creds).await?;
+            Ok(creds)
+        })?;
+    }
+    let result = with_mobile_db(data_dir, |conn| {
         store::upsert_account(&conn, &id, &meta, &creds).map_err(|err| err.to_string())?;
         store_mobile_secret(&conn, &id, &creds)?;
         let mut account = store::list_accounts(&conn)

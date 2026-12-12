@@ -1,11 +1,10 @@
 use serde_json::{Value, json};
 use std::sync::Arc;
-use std::time::Duration;
 
 use meron_core::engine::Engine;
 use meron_core::engine::*;
 use meron_core::protocol::Request;
-use meron_core::{imap, parse, proxy, secrets, smtp, store};
+use meron_core::{imap, parse, proxy, secrets, store};
 
 use crate::sidecar::idle::*;
 use crate::sidecar::params::*;
@@ -155,19 +154,7 @@ pub(crate) async fn dispatch(
             // can be slow or network-dependent, and later sync/watch calls will
             // surface any mailbox access failure.
             if p.get("validate").and_then(Value::as_bool).unwrap_or(true) {
-                let mut session = tokio::time::timeout(
-                    Duration::from_secs(20),
-                    imap::connect_new_account(&mut creds),
-                )
-                .await
-                .map_err(|_| anyhow::anyhow!("IMAP validation timed out"))??;
-                let _ = session.logout().await;
-                // The submission server can be a different daemon with a
-                // certificate of its own; a save that only validated IMAP would
-                // hand the user an account that fails at the first send.
-                tokio::time::timeout(Duration::from_secs(20), smtp::check_certificate(&creds))
-                    .await
-                    .unwrap_or(Ok(()))?;
+                imap::check_new_account(&mut creds).await?;
             }
             let meta = store::AccountMeta {
                 engine: "mail".to_string(),

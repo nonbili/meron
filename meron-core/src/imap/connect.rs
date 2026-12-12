@@ -208,6 +208,23 @@ pub fn login_rejected(err: &anyhow::Error) -> bool {
     err.chain().any(|cause| cause.is::<LoginRejected>())
 }
 
+/// Checks the login of a password account before it is saved, so a wrong
+/// username or password shows while setting up rather than at the first sync.
+/// The username may change, see [`connect_new_account`]. The submission server
+/// can be a different daemon with a certificate of its own, so its certificate
+/// is checked too: an account that only passed IMAP would fail at the first
+/// send.
+pub async fn check_new_account(creds: &mut Creds) -> Result<()> {
+    let limit = std::time::Duration::from_secs(20);
+    let mut session = tokio::time::timeout(limit, connect_new_account(creds))
+        .await
+        .map_err(|_| anyhow!("IMAP validation timed out"))??;
+    let _ = session.logout().await;
+    tokio::time::timeout(limit, crate::smtp::check_certificate(creds))
+        .await
+        .unwrap_or(Ok(()))
+}
+
 /// [`connect`] for an account being set up. Many hosters take the part of
 /// the address before the @ as the username, not the whole address. So when
 /// the server refuses a password login with the whole address, it is tried

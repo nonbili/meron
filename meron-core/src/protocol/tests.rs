@@ -228,7 +228,7 @@ fn seed_rss_item(
 
 fn add_password_account(data_dir_str: &str, email: &str) {
     let add = format!(
-        r#"{{"id":1,"method":"account.addPassword","params":{{"email":"{email}","display_name":"E","sender_name":"E","imap_host":"imap.example.com","imap_port":993,"smtp_host":"smtp.example.com","smtp_port":587,"username":"{email}","password":"secret","tls":true}}}}"#
+        r#"{{"id":1,"method":"account.addPassword","params":{{"validate":false,"email":"{email}","display_name":"E","sender_name":"E","imap_host":"imap.example.com","imap_port":993,"smtp_host":"smtp.example.com","smtp_port":587,"username":"{email}","password":"secret","tls":true}}}}"#
     );
     let added = invoke_mobile_protocol_json(&add, Some(data_dir_str));
     assert_eq!(added["result"]["account"]["id"], email);
