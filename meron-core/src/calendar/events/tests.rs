@@ -101,3 +101,39 @@ fn synced_event(conn: &Connection, ics: &str) -> String {
     .unwrap();
     event.id
 }
+
+// A task due on a day sends what the calendar reads of it, and nothing of an
+// event's own.
+#[test]
+fn a_due_task_item_has_the_task_fields_only() {
+    let task = Task {
+        id: "task-1".to_string(),
+        list_id: "list-1".to_string(),
+        title: "Pay rent".to_string(),
+        notes: "Before noon".to_string(),
+        account: "alice@example.com".to_string(),
+        ..Default::default()
+    };
+    assert_eq!(
+        serde_json::to_value(task_item(&task, 86_400)).unwrap(),
+        json!({
+            "id": "task-1",
+            "key": "task:task-1",
+            "source": "task",
+            "title": "Pay rent",
+            "notes": "Before noon",
+            "location": "",
+            "start": 86_400,
+            "end": 2 * 86_400,
+            "all_day": true,
+            "recurring": false,
+            "repeat": "",
+            "list_id": "list-1",
+            "account": "alice@example.com",
+            "thread_id": "",
+            "message_id": "",
+            "response": "",
+            "alerts": null,
+        })
+    );
+}

@@ -238,6 +238,82 @@ export type BodyLink = {
   label?: string
 }
 
+/**
+ * An event, one occurrence of one, or a task due, as the calendar shows it.
+ * Times are epoch seconds; an all-day item's are UTC midnights, with `end`
+ * exclusive.
+ */
+export type CalendarItem = {
+  /** The event's id, or the task's. */
+  id: string
+  /**
+   * Unique within one answer: a repeating event has one item per
+   * occurrence. Empty on a single event's answer.
+   */
+  key: string
+  source: ItemSource
+  title: string
+  notes: string
+  location: string
+  start: number
+  end: number
+  all_day: boolean
+  recurring: boolean
+  /** The repeat rule, empty for none. */
+  repeat: string
+  /** A task's list. */
+  list_id?: string
+  account: string
+  thread_id: string
+  message_id: string
+  /** An invitation's answer: `accepted` or `tentative`. */
+  response: string
+  created_at?: number
+  reminder_after?: number
+  /**
+   * The event's own alerts, minutes (or, see `alerts_all_day`, days)
+   * before it starts: null follows the default, an empty list means none.
+   */
+  alerts: number[] | null
+  /**
+   * Whether `alerts` count all-day days rather than minutes: the series'
+   * kind, which one occurrence can differ from.
+   */
+  alerts_all_day?: boolean
+  /**
+   * One date of an invitation's series, filed on its own: it stays in
+   * this device's calendar.
+   */
+  invite_occurrence?: boolean
+  /** The synced calendar it belongs to; empty for one on this device. */
+  calendar?: string
+  /**
+   * A series' first date (`YYYY-MM-DD`), in the zone its repeat's dates are
+   * counted in: what a custom repeat is made from, whichever occurrence is
+   * open. Empty for one that does not repeat.
+   */
+  series_date?: string
+  /**
+   * The zone `series_date` is in, for an editor to place an edited start
+   * in: an IANA name, `UTC`, or empty for this device's own (a floating
+   * series) or for whole days.
+   */
+  series_zone?: string
+  /**
+   * A repeating event's occurrence: when its rule puts it, before any
+   * change made to it alone. What changing or removing it alone names it
+   * by.
+   */
+  occurrence?: number
+  /** This occurrence alone has been moved or resized away from its series. */
+  occurrence_changed?: boolean
+}
+
+/** The items of a calendar range, soonest first. */
+export type CalendarItems = {
+  events: CalendarItem[]
+}
+
 /** One attachment a thread card names, as the `files` column stores it. */
 export type CardFile = {
   filename: string
@@ -306,6 +382,15 @@ export type FolderRef = {
   account_id: string
   folder_id: string
 }
+
+/** Where a calendar item comes from. */
+export type ItemSource =
+  /** An event made in a calendar. */
+  | 'event'
+  /** An invitation the user filed from a message. */
+  | 'invite'
+  /** A task, placed on its due date. */
+  | 'task'
 
 /**
  * A message's OpenPGP status as the frontend gets it: stored facts plus what

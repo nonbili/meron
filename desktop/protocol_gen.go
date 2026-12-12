@@ -197,6 +197,66 @@ type BodyLink struct {
 	Label *string `json:"label,omitempty"`
 }
 
+// An event, one occurrence of one, or a task due, as the calendar shows it.
+// Times are epoch seconds; an all-day item's are UTC midnights, with `end`
+// exclusive.
+type CalendarItem struct {
+	// The event's id, or the task's.
+	ID string `json:"id"`
+	// Unique within one answer: a repeating event has one item per
+	// occurrence. Empty on a single event's answer.
+	Key       string     `json:"key"`
+	Source    ItemSource `json:"source"`
+	Title     string     `json:"title"`
+	Notes     string     `json:"notes"`
+	Location  string     `json:"location"`
+	Start     int64      `json:"start"`
+	End       int64      `json:"end"`
+	AllDay    bool       `json:"all_day"`
+	Recurring bool       `json:"recurring"`
+	// The repeat rule, empty for none.
+	Repeat string `json:"repeat"`
+	// A task's list.
+	ListID    *string `json:"list_id,omitempty"`
+	Account   string  `json:"account"`
+	ThreadID  string  `json:"thread_id"`
+	MessageID string  `json:"message_id"`
+	// An invitation's answer: `accepted` or `tentative`.
+	Response      string `json:"response"`
+	CreatedAt     *int64 `json:"created_at,omitempty"`
+	ReminderAfter *int64 `json:"reminder_after,omitempty"`
+	// The event's own alerts, minutes (or, see `alerts_all_day`, days)
+	// before it starts: null follows the default, an empty list means none.
+	Alerts []int64 `json:"alerts"`
+	// Whether `alerts` count all-day days rather than minutes: the series'
+	// kind, which one occurrence can differ from.
+	AlertsAllDay *bool `json:"alerts_all_day,omitempty"`
+	// One date of an invitation's series, filed on its own: it stays in
+	// this device's calendar.
+	InviteOccurrence *bool `json:"invite_occurrence,omitempty"`
+	// The synced calendar it belongs to; empty for one on this device.
+	Calendar *string `json:"calendar,omitempty"`
+	// A series' first date (`YYYY-MM-DD`), in the zone its repeat's dates are
+	// counted in: what a custom repeat is made from, whichever occurrence is
+	// open. Empty for one that does not repeat.
+	SeriesDate *string `json:"series_date,omitempty"`
+	// The zone `series_date` is in, for an editor to place an edited start
+	// in: an IANA name, `UTC`, or empty for this device's own (a floating
+	// series) or for whole days.
+	SeriesZone *string `json:"series_zone,omitempty"`
+	// A repeating event's occurrence: when its rule puts it, before any
+	// change made to it alone. What changing or removing it alone names it
+	// by.
+	Occurrence *int64 `json:"occurrence,omitempty"`
+	// This occurrence alone has been moved or resized away from its series.
+	OccurrenceChanged *bool `json:"occurrence_changed,omitempty"`
+}
+
+// The items of a calendar range, soonest first.
+type CalendarItems struct {
+	Events []CalendarItem `json:"events"`
+}
+
 // One attachment a thread card names, as the `files` column stores it.
 type CardFile struct {
 	Filename string `json:"filename"`
@@ -265,6 +325,18 @@ type FolderRef struct {
 	AccountID string `json:"account_id"`
 	FolderID  string `json:"folder_id"`
 }
+
+// Where a calendar item comes from.
+type ItemSource string
+
+const (
+	// An event made in a calendar.
+	ItemSourceEvent ItemSource = "event"
+	// An invitation the user filed from a message.
+	ItemSourceInvite ItemSource = "invite"
+	// A task, placed on its due date.
+	ItemSourceTask ItemSource = "task"
+)
 
 // A message's OpenPGP status as the frontend gets it: stored facts plus what
 // depends on the current keys (trust colour, a verified key being bypassed,

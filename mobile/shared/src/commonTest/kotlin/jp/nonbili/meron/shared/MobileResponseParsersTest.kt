@@ -1084,7 +1084,7 @@ class MobileResponseParsersTest {
     fun calendarAlertsDistinguishDefaultNoneAndOwn() {
         val items =
             parseCalendarEventsResponse(
-                """{"events":[{"id":"a","alerts":null},{"id":"b","alerts":[]},{"id":"c","alerts":[60, 5]}]}""",
+                """{"events":[{"id":"a","source":"event","alerts":null},{"id":"b","source":"event","alerts":[]},{"id":"c","source":"event","alerts":[60, 5]}]}""",
             )
         assertEquals(listOf(null, emptyList(), listOf(60, 5)), items.map { it.alerts })
         val params = CalendarEventParams(title = "", start = 1, end = 2)

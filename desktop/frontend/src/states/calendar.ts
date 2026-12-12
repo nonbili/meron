@@ -3,6 +3,7 @@ import { invoke } from '../lib/bridge'
 import { firstDayOfWeek, gridRange, monthGrid, weekGrid } from '../lib/calendarGrid'
 import { errorMessage } from '../lib/errors'
 import { t } from '../lib/i18n'
+import type { CalendarItem as CoreCalendarItem } from '../generated/protocol'
 import type { Invite, InviteResponse, Message } from '../types'
 import { openThreadTabById } from './compose'
 import { compose$ } from './composeState'
@@ -82,6 +83,11 @@ export type CalendarItem = {
   /** This occurrence alone has been moved or resized away from its series. */
   occurrence_changed?: boolean
 }
+
+/** Compile-time check that the core's item, as generated, still fits the one
+ * the calendar reads: a field changed in the core fails the typecheck here. */
+type Fits<T extends true> = T
+export type CoreCalendarItemFits = Fits<CoreCalendarItem extends CalendarItem ? true : false>
 
 /** What the event editor sends, and what it was opened on. */
 export type EventInput = {

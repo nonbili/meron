@@ -289,6 +289,95 @@ data class BodyLink(
     val label: String? = null,
 )
 
+/**
+ * An event, one occurrence of one, or a task due, as the calendar shows it.
+ * Times are epoch seconds; an all-day item's are UTC midnights, with `end`
+ * exclusive.
+ */
+@Serializable
+data class CalendarItem(
+    /** The event's id, or the task's. */
+    val id: String = "",
+    /**
+     * Unique within one answer: a repeating event has one item per
+     * occurrence. Empty on a single event's answer.
+     */
+    val key: String = "",
+    val source: ItemSource,
+    val title: String = "",
+    val notes: String = "",
+    val location: String = "",
+    val start: Long = 0L,
+    val end: Long = 0L,
+    @SerialName("all_day")
+    val allDay: Boolean = false,
+    val recurring: Boolean = false,
+    /** The repeat rule, empty for none. */
+    val repeat: String = "",
+    /** A task's list. */
+    @SerialName("list_id")
+    val listId: String? = null,
+    val account: String = "",
+    @SerialName("thread_id")
+    val threadId: String = "",
+    @SerialName("message_id")
+    val messageId: String = "",
+    /** An invitation's answer: `accepted` or `tentative`. */
+    val response: String = "",
+    @SerialName("created_at")
+    val createdAt: Long? = null,
+    @SerialName("reminder_after")
+    val reminderAfter: Long? = null,
+    /**
+     * The event's own alerts, minutes (or, see `alerts_all_day`, days)
+     * before it starts: null follows the default, an empty list means none.
+     */
+    val alerts: List<Long>? = null,
+    /**
+     * Whether `alerts` count all-day days rather than minutes: the series'
+     * kind, which one occurrence can differ from.
+     */
+    @SerialName("alerts_all_day")
+    val alertsAllDay: Boolean? = null,
+    /**
+     * One date of an invitation's series, filed on its own: it stays in
+     * this device's calendar.
+     */
+    @SerialName("invite_occurrence")
+    val inviteOccurrence: Boolean? = null,
+    /** The synced calendar it belongs to; empty for one on this device. */
+    val calendar: String? = null,
+    /**
+     * A series' first date (`YYYY-MM-DD`), in the zone its repeat's dates are
+     * counted in: what a custom repeat is made from, whichever occurrence is
+     * open. Empty for one that does not repeat.
+     */
+    @SerialName("series_date")
+    val seriesDate: String? = null,
+    /**
+     * The zone `series_date` is in, for an editor to place an edited start
+     * in: an IANA name, `UTC`, or empty for this device's own (a floating
+     * series) or for whole days.
+     */
+    @SerialName("series_zone")
+    val seriesZone: String? = null,
+    /**
+     * A repeating event's occurrence: when its rule puts it, before any
+     * change made to it alone. What changing or removing it alone names it
+     * by.
+     */
+    val occurrence: Long? = null,
+    /** This occurrence alone has been moved or resized away from its series. */
+    @SerialName("occurrence_changed")
+    val occurrenceChanged: Boolean? = null,
+)
+
+/** The items of a calendar range, soonest first. */
+@Serializable
+data class CalendarItems(
+    val events: List<CalendarItem> = emptyList(),
+)
+
 /** One attachment a thread card names, as the `files` column stores it. */
 @Serializable
 data class CardFile(
@@ -396,6 +485,22 @@ data class FolderRef(
     @SerialName("folder_id")
     val folderId: String = "",
 )
+
+/** Where a calendar item comes from. */
+@Serializable
+enum class ItemSource {
+    /** An event made in a calendar. */
+    @SerialName("event")
+    EVENT,
+
+    /** An invitation the user filed from a message. */
+    @SerialName("invite")
+    INVITE,
+
+    /** A task, placed on its due date. */
+    @SerialName("task")
+    TASK,
+}
 
 /**
  * A message's OpenPGP status as the frontend gets it: stored facts plus what

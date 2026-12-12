@@ -18,6 +18,7 @@ import jp.nonbili.meron.shared.protocol.wireName
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import jp.nonbili.meron.shared.protocol.BodyLink as ProtocolBodyLink
+import jp.nonbili.meron.shared.protocol.CalendarItem as ProtocolCalendarItem
 import jp.nonbili.meron.shared.protocol.MessageCrypto as ProtocolCrypto
 import jp.nonbili.meron.shared.protocol.MessageInvite as ProtocolInvite
 
@@ -1154,49 +1155,35 @@ data class CalendarItem(
 )
 
 fun parseCalendarEventsResponse(responseJson: String): List<CalendarItem> =
-    responseJson
-        .findJsonArrayProperty("events")
-        ?.jsonArrayElements()
-        ?.mapNotNull { element ->
-            // Own keys only: titles and notes are the user's (or a sender's) text.
-            val entries = element.jsonObjectEntries().toMap()
+    decodeProtocolList<ProtocolCalendarItem>(responseJson, "events")
+        .filter { it.id.isNotBlank() }
+        .map(ProtocolCalendarItem::toCalendarItem)
 
-            fun string(name: String): String =
-                entries[name]
-                    ?.takeIf { it.startsWith('"') }
-                    ?.readJsonString(0)
-                    ?.value
-                    .orEmpty()
-            val id = string("id")
-            if (id.isBlank()) return@mapNotNull null
-            CalendarItem(
-                id = id,
-                key = string("key").ifBlank { id },
-                source = string("source"),
-                title = string("title"),
-                notes = string("notes"),
-                location = string("location"),
-                start = entries["start"]?.toLongOrNull() ?: 0,
-                end = entries["end"]?.toLongOrNull() ?: 0,
-                allDay = entries["all_day"] == "true",
-                recurring = entries["recurring"] == "true",
-                repeat = string("repeat"),
-                account = string("account"),
-                threadId = string("thread_id"),
-                response = string("response"),
-                listId = string("list_id"),
-                alerts =
-                    entries["alerts"]
-                        ?.takeIf { it.startsWith('[') }
-                        ?.jsonArrayElements()
-                        ?.mapNotNull { it.trim().toIntOrNull() },
-                alertsAllDay = entries["alerts_all_day"]?.let { it == "true" },
-                calendar = string("calendar"),
-                inviteOccurrence = entries["invite_occurrence"] == "true",
-                seriesDate = string("series_date"),
-                seriesZone = string("series_zone"),
-            )
-        }.orEmpty()
+/** A calendar item as the core sends it, in the shape the calendar screens use. */
+private fun ProtocolCalendarItem.toCalendarItem(): CalendarItem =
+    CalendarItem(
+        id = id,
+        key = key.ifBlank { id },
+        source = wireName(source),
+        title = title,
+        notes = notes,
+        location = location,
+        start = start,
+        end = end,
+        allDay = allDay,
+        recurring = recurring,
+        repeat = repeat,
+        account = account,
+        threadId = threadId,
+        response = response,
+        listId = listId.orEmpty(),
+        alerts = alerts?.map { it.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt() },
+        alertsAllDay = alertsAllDay,
+        calendar = calendar.orEmpty(),
+        inviteOccurrence = inviteOccurrence ?: false,
+        seriesDate = seriesDate.orEmpty(),
+        seriesZone = seriesZone.orEmpty(),
+    )
 
 /** The calendar event id an `invite.addToCalendar` filed, or empty. */
 fun parseCalendarEventIdResponse(responseJson: String): String = responseJson.findJsonStringProperty("event_id").orEmpty()
