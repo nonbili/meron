@@ -25,6 +25,8 @@ fn main() {
     generator.subschema_for::<meron_core::tasks::TaskPage>();
     generator.subschema_for::<meron_core::mail_model::FolderList>();
     generator.subschema_for::<meron_core::store::ContactList>();
+    generator.subschema_for::<meron_core::engine::scheduled::ScheduledList>();
+    generator.subschema_for::<meron_core::engine::scheduled::ScheduledContent>();
     let schemas = generator.definitions();
     println!(
         "{}",

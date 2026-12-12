@@ -475,6 +475,50 @@ type Person struct {
 	Addr string `json:"addr"`
 }
 
+// A scheduled message as the reader shows it.
+type ScheduledContent struct {
+	From    string `json:"from"`
+	To      string `json:"to"`
+	Cc      string `json:"cc"`
+	Bcc     string `json:"bcc"`
+	Subject string `json:"subject"`
+	Body    string `json:"body"`
+	// Iframe-ready, or null for a plain-text message.
+	HTML        *string         `json:"html"`
+	Attachments []ScheduledFile `json:"attachments"`
+}
+
+// A file attached to a scheduled message, inline images left out.
+type ScheduledFile struct {
+	Filename string `json:"filename"`
+	Mime     string `json:"mime"`
+	// Bytes.
+	Size int64 `json:"size"`
+}
+
+// A message waiting to be sent, or one that needs the user.
+type ScheduledItem struct {
+	ID     string `json:"id"`
+	SendAt int64  `json:"send_at"`
+	// `queued`, `sending`, `failed`, `uncertain`, `partial`, `cancelling`,
+	// `cancelled`, `orphaned`, or `unsaved` (sent, but its copy did not
+	// reach Sent).
+	Status string `json:"status"`
+	// Why it failed, when it did.
+	Detail string `json:"detail"`
+	// When a queued message is tried again, 0 for not yet tried.
+	RetryAt int64  `json:"retry_at"`
+	Subject string `json:"subject"`
+	// Its recipients, as one line.
+	To      string `json:"to"`
+	Account string `json:"account"`
+}
+
+// Every scheduled message, soonest first.
+type ScheduledList struct {
+	Items []ScheduledItem `json:"items"`
+}
+
 type SignatureMode string
 
 const (

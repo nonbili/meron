@@ -689,6 +689,58 @@ data class Person(
     val addr: String = "",
 )
 
+/** A scheduled message as the reader shows it. */
+@Serializable
+data class ScheduledContent(
+    val from: String = "",
+    val to: String = "",
+    val cc: String = "",
+    val bcc: String = "",
+    val subject: String = "",
+    val body: String = "",
+    /** Iframe-ready, or null for a plain-text message. */
+    val html: String? = null,
+    val attachments: List<ScheduledFile> = emptyList(),
+)
+
+/** A file attached to a scheduled message, inline images left out. */
+@Serializable
+data class ScheduledFile(
+    val filename: String = "",
+    val mime: String = "",
+    /** Bytes. */
+    val size: Long = 0L,
+)
+
+/** A message waiting to be sent, or one that needs the user. */
+@Serializable
+data class ScheduledItem(
+    val id: String = "",
+    @SerialName("send_at")
+    val sendAt: Long = 0L,
+    /**
+     * `queued`, `sending`, `failed`, `uncertain`, `partial`, `cancelling`,
+     * `cancelled`, `orphaned`, or `unsaved` (sent, but its copy did not
+     * reach Sent).
+     */
+    val status: String = "",
+    /** Why it failed, when it did. */
+    val detail: String = "",
+    /** When a queued message is tried again, 0 for not yet tried. */
+    @SerialName("retry_at")
+    val retryAt: Long = 0L,
+    val subject: String = "",
+    /** Its recipients, as one line. */
+    val to: String = "",
+    val account: String = "",
+)
+
+/** Every scheduled message, soonest first. */
+@Serializable
+data class ScheduledList(
+    val items: List<ScheduledItem> = emptyList(),
+)
+
 @Serializable
 enum class SignatureMode {
     @SerialName("global")

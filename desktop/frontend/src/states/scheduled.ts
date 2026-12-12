@@ -1,6 +1,7 @@
 import { observable } from '@legendapp/state'
 import { useValue } from '@legendapp/state/react'
 import { useEffect } from 'react'
+import type { ScheduledContent as CoreScheduledContent, ScheduledItem } from '../generated/protocol'
 import { invoke } from '../lib/bridge'
 import { t } from '../lib/i18n'
 import { isNarrowWindow } from '../lib/useNarrowWindow'
@@ -112,6 +113,15 @@ export type ScheduledContent = {
   html: string | null
   attachments: { filename: string; mime: string; size: number }[]
 }
+
+/** Compile-time checks that the core's answers, as generated, still fit the
+ * types read here: a field changed in the core fails the typecheck. The core
+ * sends `status` as a string, so only the rest of an item is checked. */
+type Fits<T extends true> = T
+export type CoreScheduledItemFits = Fits<
+  Omit<ScheduledItem, 'status'> extends Omit<ScheduledMessage, 'status'> ? true : false
+>
+export type CoreScheduledContentFits = Fits<CoreScheduledContent extends ScheduledContent ? true : false>
 
 /** The Scheduled view: the full list while it is open, and the message picked from it. */
 export const scheduledView$ = observable({

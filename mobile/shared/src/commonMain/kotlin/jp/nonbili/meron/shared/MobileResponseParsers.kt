@@ -7,6 +7,7 @@ import jp.nonbili.meron.shared.protocol.Contact
 import jp.nonbili.meron.shared.protocol.FolderCount
 import jp.nonbili.meron.shared.protocol.FolderItem
 import jp.nonbili.meron.shared.protocol.MessageReply
+import jp.nonbili.meron.shared.protocol.ScheduledItem
 import jp.nonbili.meron.shared.protocol.TaskItem
 import jp.nonbili.meron.shared.protocol.TaskListItem
 import jp.nonbili.meron.shared.protocol.ThreadCard
@@ -25,6 +26,7 @@ import jp.nonbili.meron.shared.protocol.BodyLink as ProtocolBodyLink
 import jp.nonbili.meron.shared.protocol.CalendarItem as ProtocolCalendarItem
 import jp.nonbili.meron.shared.protocol.MessageCrypto as ProtocolCrypto
 import jp.nonbili.meron.shared.protocol.MessageInvite as ProtocolInvite
+import jp.nonbili.meron.shared.protocol.ScheduledContent as ProtocolScheduledContent
 
 // The core reports failures as a {"error":{"message":...}} JSON payload rather
 // than throwing, so a raw invoke "succeeds" even when the action failed.
@@ -223,18 +225,20 @@ data class ScheduledMessage(
 )
 
 internal fun parseScheduledMessages(response: String): List<ScheduledMessage> =
-    response.findJsonArrayProperty("items")?.jsonArrayElements().orEmpty().mapNotNull { item ->
-        ScheduledMessage(
-            id = item.findJsonStringProperty("id") ?: return@mapNotNull null,
-            accountId = item.findJsonStringProperty("account").orEmpty(),
-            subject = item.findJsonStringProperty("subject").orEmpty(),
-            to = item.findJsonStringProperty("to").orEmpty(),
-            sendAt = item.findJsonLongProperty("send_at") ?: return@mapNotNull null,
-            retryAt = item.findJsonLongProperty("retry_at") ?: 0,
-            status = item.findJsonStringProperty("status").orEmpty(),
-            detail = item.findJsonStringProperty("detail").orEmpty(),
-        )
-    }
+    decodeProtocolList<ScheduledItem>(response, "items")
+        .filter { it.id.isNotBlank() }
+        .map {
+            ScheduledMessage(
+                id = it.id,
+                accountId = it.account,
+                subject = it.subject,
+                to = it.to,
+                sendAt = it.sendAt,
+                retryAt = it.retryAt,
+                status = it.status,
+                detail = it.detail,
+            )
+        }
 
 /** A scheduled message as the reader shows it: see `scheduled::readable` in the core. */
 data class ScheduledContent(
@@ -254,23 +258,19 @@ data class ScheduledAttachment(
     val size: Long,
 )
 
-fun parseScheduledContent(response: String): ScheduledContent =
-    ScheduledContent(
-        from = response.findJsonStringProperty("from").orEmpty(),
-        to = response.findJsonStringProperty("to").orEmpty(),
-        cc = response.findJsonStringProperty("cc").orEmpty(),
-        bcc = response.findJsonStringProperty("bcc").orEmpty(),
-        subject = response.findJsonStringProperty("subject").orEmpty(),
-        body = response.findJsonStringProperty("body").orEmpty(),
-        html = response.findJsonStringProperty("html").orEmpty(),
-        attachments =
-            response.findJsonArrayProperty("attachments")?.jsonArrayElements().orEmpty().map { item ->
-                ScheduledAttachment(
-                    filename = item.findJsonStringProperty("filename").orEmpty(),
-                    size = item.findJsonLongProperty("size") ?: 0,
-                )
-            },
+fun parseScheduledContent(response: String): ScheduledContent {
+    val content = decodeProtocol<ProtocolScheduledContent>(protocolResponse(response)?.toString() ?: response)
+    return ScheduledContent(
+        from = content?.from.orEmpty(),
+        to = content?.to.orEmpty(),
+        cc = content?.cc.orEmpty(),
+        bcc = content?.bcc.orEmpty(),
+        subject = content?.subject.orEmpty(),
+        body = content?.body.orEmpty(),
+        html = content?.html.orEmpty(),
+        attachments = content?.attachments.orEmpty().map { ScheduledAttachment(filename = it.filename, size = it.size) },
     )
+}
 
 fun parseFolderListResponse(responseJson: String): List<FolderSummary> =
     decodeProtocolList<FolderItem>(responseJson, "folders").mapNotNull { item ->

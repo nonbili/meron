@@ -546,6 +546,52 @@ export type Person = {
   addr: string
 }
 
+/** A scheduled message as the reader shows it. */
+export type ScheduledContent = {
+  from: string
+  to: string
+  cc: string
+  bcc: string
+  subject: string
+  body: string
+  /** Iframe-ready, or null for a plain-text message. */
+  html: string | null
+  attachments: ScheduledFile[]
+}
+
+/** A file attached to a scheduled message, inline images left out. */
+export type ScheduledFile = {
+  filename: string
+  mime: string
+  /** Bytes. */
+  size: number
+}
+
+/** A message waiting to be sent, or one that needs the user. */
+export type ScheduledItem = {
+  id: string
+  send_at: number
+  /**
+   * `queued`, `sending`, `failed`, `uncertain`, `partial`, `cancelling`,
+   * `cancelled`, `orphaned`, or `unsaved` (sent, but its copy did not
+   * reach Sent).
+   */
+  status: string
+  /** Why it failed, when it did. */
+  detail: string
+  /** When a queued message is tried again, 0 for not yet tried. */
+  retry_at: number
+  subject: string
+  /** Its recipients, as one line. */
+  to: string
+  account: string
+}
+
+/** Every scheduled message, soonest first. */
+export type ScheduledList = {
+  items: ScheduledItem[]
+}
+
 export type SignatureMode = 'global' | 'none' | 'custom'
 
 /** One task. Times are epoch seconds, 0 for unset. */

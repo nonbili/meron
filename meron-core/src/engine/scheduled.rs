@@ -477,6 +477,58 @@ pub async fn create(engine: &Engine, p: &Value) -> Result<()> {
     Ok(())
 }
 
+/// A message waiting to be sent, or one that needs the user.
+#[derive(Debug, Clone, serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ScheduledItem {
+    pub id: String,
+    pub send_at: i64,
+    /// `queued`, `sending`, `failed`, `uncertain`, `partial`, `cancelling`,
+    /// `cancelled`, `orphaned`, or `unsaved` (sent, but its copy did not
+    /// reach Sent).
+    pub status: String,
+    /// Why it failed, when it did.
+    pub detail: String,
+    /// When a queued message is tried again, 0 for not yet tried.
+    pub retry_at: i64,
+    pub subject: String,
+    /// Its recipients, as one line.
+    pub to: String,
+    pub account: String,
+}
+
+/// Every scheduled message, soonest first.
+#[derive(Debug, Default, serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ScheduledList {
+    pub items: Vec<ScheduledItem>,
+}
+
+/// A scheduled message as the reader shows it.
+#[derive(Debug, Default, serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ScheduledContent {
+    pub from: String,
+    pub to: String,
+    pub cc: String,
+    pub bcc: String,
+    pub subject: String,
+    pub body: String,
+    /// Iframe-ready, or null for a plain-text message.
+    pub html: Option<String>,
+    pub attachments: Vec<ScheduledFile>,
+}
+
+/// A file attached to a scheduled message, inline images left out.
+#[derive(Debug, Default, serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ScheduledFile {
+    pub filename: String,
+    pub mime: String,
+    /// Bytes.
+    pub size: i64,
+}
+
 pub fn list(engine: &Engine) -> Result<Value> {
     let db = engine.db.lock().unwrap();
     let mut stmt = db.prepare(
@@ -485,19 +537,19 @@ pub fn list(engine: &Engine) -> Result<Value> {
     )?;
     let items = stmt
         .query_map([], |row| {
-            Ok(json!({
-                "id": row.get::<_, String>(0)?,
-                "send_at": row.get::<_, i64>(1)?,
-                "status": row.get::<_, String>(2)?,
-                "detail": row.get::<_, String>(3)?,
-                "retry_at": row.get::<_, i64>(4)?,
-                "subject": row.get::<_, String>(5)?,
-                "to": row.get::<_, String>(6)?,
-                "account": row.get::<_, String>(7)?,
-            }))
+            Ok(ScheduledItem {
+                id: row.get(0)?,
+                send_at: row.get(1)?,
+                status: row.get(2)?,
+                detail: row.get(3)?,
+                retry_at: row.get(4)?,
+                subject: row.get(5)?,
+                to: row.get(6)?,
+                account: row.get(7)?,
+            })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(json!({ "items": items }))
+    Ok(json!(ScheduledList { items }))
 }
 
 pub fn reschedule(engine: &Engine, p: &Value, send_now: bool) -> Result<()> {
@@ -566,6 +618,7 @@ pub fn read(engine: &Engine, id: &str) -> Result<Value> {
 /// text and as iframe-ready HTML (inline images resolved from the snapshot,
 /// remote content blocked as for any unknown sender), and its attachments.
 fn readable(payload: &Value) -> Value {
+    let text = |value: &Value| value.as_str().unwrap_or_default().to_string();
     let attachments = payload["attachments"]
         .as_array()
         .map(Vec::as_slice)
@@ -601,22 +654,22 @@ fn readable(payload: &Value) -> Value {
                 .as_str()
                 .unwrap_or_default()
                 .trim_end_matches('=');
-            json!({
-                "filename": att["filename"],
-                "mime": att["mime"],
-                "size": data.len() * 3 / 4,
-            })
+            ScheduledFile {
+                filename: text(&att["filename"]),
+                mime: text(&att["mime"]),
+                size: i64::try_from(data.len() * 3 / 4).unwrap_or(i64::MAX),
+            }
         })
-        .collect::<Vec<_>>();
-    json!({
-        "from": payload["from"],
-        "to": payload["to"],
-        "cc": payload["cc"],
-        "bcc": payload["bcc"],
-        "subject": payload["subject"],
-        "body": payload["body"],
-        "html": html,
-        "attachments": files,
+        .collect();
+    json!(ScheduledContent {
+        from: text(&payload["from"]),
+        to: text(&payload["to"]),
+        cc: text(&payload["cc"]),
+        bcc: text(&payload["bcc"]),
+        subject: text(&payload["subject"]),
+        body: text(&payload["body"]),
+        html,
+        attachments: files,
     })
 }
 
