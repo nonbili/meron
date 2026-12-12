@@ -175,6 +175,29 @@ internal fun MeronMobileState.trustPromptedCertificate() {
         )
         return
     }
+    // Edited servers are not stored yet either. Writing their pin to the row
+    // would replace the one the current servers need if the retry fails.
+    val settingsRetry = prompt.retry as? PendingCertificateRetry.ServerSettings
+    if (settingsRetry != null) {
+        certPrompt = null
+        errorBanner = null
+        if (pendingCertificateRetry == prompt.retry) pendingCertificateRetry = null
+        status = trs("mobile.status.certificateTrusted", mapOf("host" to prompt.host))
+        val account = coreAccounts.find { it.id == settingsRetry.accountId }
+        if (account == null) {
+            syncCoreThreads()
+        } else {
+            val smtp = prompt.protocol == CertificateProtocol.SMTP
+            saveAccountServerSettings(
+                account,
+                settingsRetry.draft.copy(
+                    certPin = if (smtp) settingsRetry.draft.certPin else fingerprint,
+                    smtpCertPin = if (smtp) fingerprint else settingsRetry.draft.smtpCertPin,
+                ),
+            )
+        }
+        return
+    }
     certPromptBusy = true
     scope.launch {
         runCatching {
@@ -206,14 +229,11 @@ internal fun MeronMobileState.trustPromptedCertificate() {
                     retryQuickReplySend(retry.pending)
                 }
 
-                is PendingCertificateRetry.ServerSettings -> {
-                    val account = coreAccounts.find { it.id == retry.accountId }
-                    if (account == null) syncCoreThreads() else saveAccountServerSettings(account, retry.draft)
-                }
-
-                // Handled by the early return above: an account that does not
-                // exist yet never reaches the pin-then-retry path.
-                is PendingCertificateRetry.AddAccount -> {
+                // Handled by the early returns above: servers that are not
+                // stored yet never reach the pin-then-retry path.
+                is PendingCertificateRetry.ServerSettings,
+                is PendingCertificateRetry.AddAccount,
+                -> {
                     Unit
                 }
 

@@ -218,7 +218,8 @@ pub fn login_rejected(err: &anyhow::Error) -> bool {
 pub async fn check_new_account(creds: &mut Creds) -> Result<()> {
     let limit = std::time::Duration::from_secs(20);
     let mut session = connect_new_account(creds, limit).await?;
-    let _ = session.logout().await;
+    // Only a courtesy: a server that never answers it must not hold the save.
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(2), session.logout()).await;
     tokio::time::timeout(limit, crate::smtp::check_certificate(creds))
         .await
         .unwrap_or(Ok(()))

@@ -153,6 +153,9 @@ pub(crate) async fn dispatch(
             // created directly after Google's token exchange; IMAP validation
             // can be slow or network-dependent, and later sync/watch calls will
             // surface any mailbox access failure.
+            // The check may shorten the username to the part before the @, so
+            // the address that stands in for a missing email is read first.
+            let login = creds.user.clone();
             if p.get("validate").and_then(Value::as_bool).unwrap_or(true) {
                 imap::check_new_account(&mut creds).await?;
             }
@@ -166,7 +169,7 @@ pub(crate) async fn dispatch(
                 email: p
                     .get("email")
                     .and_then(Value::as_str)
-                    .unwrap_or(&creds.user)
+                    .unwrap_or(&login)
                     .to_string(),
                 display_name: p
                     .get("display_name")

@@ -933,3 +933,29 @@ async fn a_retry_that_never_answers_reports_the_first_refusal() {
     assert_eq!(creds.user, "alice@example.org");
     assert!(saw_retry.await.unwrap().contains("\"alice\""));
 }
+
+#[tokio::test]
+async fn a_server_that_never_answers_logout_does_not_hold_the_login_check() {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        let (socket, _) = listener.accept().await.unwrap();
+        let mut socket = tokio::io::BufReader::new(socket);
+        socket.write_all(b"* OK ready\r\n").await.unwrap();
+        let mut line = String::new();
+        while socket.read_line(&mut line).await.unwrap_or(0) > 0 {
+            let (tag, command) = line.split_once(' ').unwrap();
+            if !command.starts_with("LOGOUT") {
+                let reply = format!("{tag} OK done\r\n");
+                socket.write_all(reply.as_bytes()).await.unwrap();
+            }
+            line.clear();
+        }
+    });
+    let mut creds = password_creds(port, "alice@example.org");
+    tokio::time::timeout(LOGIN_LIMIT, super::check_new_account(&mut creds))
+        .await
+        .expect("held by LOGOUT")
+        .unwrap();
+}

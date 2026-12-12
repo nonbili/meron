@@ -794,6 +794,8 @@ internal fun MeronMobileState.saveAccountServerSettings(
             starttls = draft.imapSecurity == MailSecurity.STARTTLS,
             smtpTls = draft.smtpSecurity == MailSecurity.TLS,
             smtpStarttls = draft.smtpSecurity == MailSecurity.STARTTLS,
+            certPin = draft.certPin,
+            smtpCertPin = draft.smtpCertPin,
         )
     status = trs("mobile.status.savingServerSettings")
     scope.launch {
