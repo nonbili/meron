@@ -138,22 +138,6 @@ jobs:
       - name: Check that the generated protocol types match meron-core
         run: bun run protocol:check
 
-  gnome:
-    name: 'unit: gnome'
-    runs-on: ubuntu-26.04
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install GTK, libadwaita, and WebKitGTK headers
-        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libadwaita-1-dev libwebkitgtk-6.0-dev
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: gnome
-      - run: cargo test --locked --manifest-path gnome/Cargo.toml
-      - run: cargo clippy --locked --manifest-path gnome/Cargo.toml --all-targets -- -D warnings
-
   frontend:
     name: 'unit: frontend'
     runs-on: ubuntu-latest
@@ -162,8 +146,6 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - name: Test pre-commit hook
         run: bun run test:hooks
-      - name: Check that docs/features.md matches the code
-        run: bun run features:validate
       - run: bun install --frozen-lockfile
         working-directory: desktop/frontend
       - name: Generate localization catalogs

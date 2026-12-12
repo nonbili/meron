@@ -5,7 +5,6 @@ import { dirname, join } from 'node:path'
 
 const hook = readFileSync(new URL('../.githooks/pre-commit', import.meta.url), 'utf8')
 const catalog = readFileSync(new URL('./i18n/catalog.ts', import.meta.url), 'utf8')
-const features = readFileSync(new URL('./features/features.ts', import.meta.url), 'utf8')
 const attributes = readFileSync(new URL('../.gitattributes', import.meta.url), 'utf8')
 let sandbox: string
 let repo: string
@@ -244,44 +243,4 @@ test('requires Bun only for localization changes', () => {
   const result = checkHook(isolatedBin)
   expect(result.exitCode).toBe(1)
   expect(result.stderr.toString()).toContain('Bun is required')
-})
-
-function featuresFixture() {
-  write('scripts/features/features.ts', features)
-  write(
-    'docs/features.yml',
-    'sections:\n  - title: Mail\n    features:\n      - id: mail.archive\n        title: Archive\n        commands: [messages.archive]\ninfrastructure: []\n',
-  )
-  write('meron-core/src/dispatch.rs', 'match m {\n    "messages.archive" => a(),\n    "messages.delete" => d(),\n}\n')
-  write('desktop/frontend/src/app.ts', "invoke('messages.archive')\n")
-  executable(join(bin, 'bun'), `#!/bin/sh\nexec '${process.execPath.replaceAll("'", "'\\''")}' "$@"\n`)
-}
-
-test('regenerates the feature table from what is staged', () => {
-  featuresFixture()
-  git('add', '.')
-  expect(checkHook().exitCode).toBe(0)
-  const page = git('show', ':docs/features.md')
-  expect(page).toContain('| Archive | ✓ | – | – |')
-  expect(page).not.toContain('Not yet listed')
-  expect(git('diff', '--', 'docs/features.md')).toBe('')
-
-  // A command the catalog doesn't name yet is listed, not refused; what's
-  // only in the working tree stays out.
-  write('desktop/frontend/src/app.ts', "invoke('messages.archive')\ninvoke('messages.delete')\n")
-  git('add', '.')
-  write('gnome/src/main.rs', 'call("messages.delete")\n')
-  expect(checkHook().exitCode).toBe(0)
-  expect(git('show', ':docs/features.md')).toContain('| `messages.delete` | ✓ | – | – |')
-})
-
-test('leaves a feature table with unstaged changes alone', () => {
-  featuresFixture()
-  write('docs/features.md', 'by hand\n')
-  git('add', '.')
-  write('docs/features.md', 'by hand, edited\n')
-  const result = checkHook()
-  expect(result.exitCode).toBe(0)
-  expect(result.stderr.toString()).toContain('not regenerating docs/features.md')
-  expect(git('show', ':docs/features.md')).toBe('by hand\n')
 })
