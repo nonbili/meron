@@ -5,6 +5,8 @@ import jp.nonbili.meron.shared.protocol.AccountProxy
 import jp.nonbili.meron.shared.protocol.ChatWallpaper
 import jp.nonbili.meron.shared.protocol.FolderCount
 import jp.nonbili.meron.shared.protocol.MessageReply
+import jp.nonbili.meron.shared.protocol.TaskItem
+import jp.nonbili.meron.shared.protocol.TaskListItem
 import jp.nonbili.meron.shared.protocol.ThreadCard
 import jp.nonbili.meron.shared.protocol.ThreadMessage
 import jp.nonbili.meron.shared.protocol.booleanField
@@ -1236,34 +1238,27 @@ data class TaskListsResponse(
 
 fun parseTaskListsResponse(responseJson: String): TaskListsResponse {
     val lists =
-        responseJson
-            .findJsonArrayProperty("lists")
-            ?.jsonArrayElements()
-            ?.mapNotNull { item ->
-                val id = item.findJsonStringProperty("id").orEmpty()
-                if (id.isBlank()) {
-                    null
-                } else {
-                    TaskListSummary(
-                        id = id,
-                        title = item.findJsonStringProperty("title").orEmpty(),
-                        provider = item.findJsonStringProperty("provider").orEmpty(),
-                        account = item.findJsonStringProperty("account").orEmpty(),
-                        accountId = item.findJsonStringProperty("account_id").orEmpty(),
-                        server = item.findJsonStringProperty("server").orEmpty(),
-                        readOnly = item.findJsonBooleanProperty("read_only") ?: false,
-                    )
-                }
-            }.orEmpty()
-    return TaskListsResponse(lists, responseJson.findJsonStringProperty("default_list_id").orEmpty())
+        decodeProtocolList<TaskListItem>(responseJson, "lists")
+            .filter { it.id.isNotBlank() }
+            .map {
+                TaskListSummary(
+                    id = it.id,
+                    title = it.title,
+                    provider = it.provider?.let(::wireName).orEmpty(),
+                    account = it.account.orEmpty(),
+                    accountId = it.accountId.orEmpty(),
+                    server = it.server.orEmpty(),
+                    readOnly = it.readOnly ?: false,
+                )
+            }
+    val defaultListId = protocolResponse(responseJson)?.stringField("default_list_id").orEmpty()
+    return TaskListsResponse(lists, defaultListId)
 }
 
 fun parseTasksResponse(responseJson: String): List<TaskSummary> =
-    responseJson
-        .findJsonArrayProperty("tasks")
-        ?.jsonArrayElements()
-        ?.mapNotNull(::parseTaskObject)
-        .orEmpty()
+    decodeProtocolList<TaskItem>(responseJson, "tasks")
+        .filter { it.id.isNotBlank() }
+        .map(TaskItem::toSummary)
 
 fun parseClearedTaskCount(responseJson: String): Int = responseJson.findJsonLongProperty("removed")?.toInt() ?: 0
 
@@ -1274,23 +1269,21 @@ fun parseClearedTaskCount(responseJson: String): Int = responseJson.findJsonLong
  */
 fun parseTaskRestorePayload(responseJson: String): String? = responseJson.findJsonPropertyValue("restore")?.takeIf { it.startsWith('{') }
 
-private fun parseTaskObject(item: String): TaskSummary? {
-    val id = item.findJsonStringProperty("id").orEmpty()
-    if (id.isBlank()) return null
-    return TaskSummary(
+/** A task as the core sends it, in the shape the task screens use. */
+private fun TaskItem.toSummary(): TaskSummary =
+    TaskSummary(
         id = id,
-        listId = item.findJsonStringProperty("list_id").orEmpty(),
-        title = item.findJsonStringProperty("title").orEmpty(),
-        notes = item.findJsonStringProperty("notes").orEmpty(),
-        dueAt = item.findJsonLongProperty("due_at") ?: 0,
-        dueHasTime = item.findJsonBooleanProperty("due_has_time") ?: false,
-        completedAt = item.findJsonLongProperty("completed_at") ?: 0,
-        done = item.findJsonBooleanProperty("done") ?: false,
-        account = item.findJsonStringProperty("account").orEmpty(),
-        threadId = item.findJsonStringProperty("thread_id").orEmpty(),
-        messageId = item.findJsonStringProperty("message_id").orEmpty(),
+        listId = listId,
+        title = title,
+        notes = notes,
+        dueAt = dueAt,
+        dueHasTime = dueHasTime,
+        completedAt = completedAt,
+        done = done,
+        account = account,
+        threadId = threadId,
+        messageId = messageId,
     )
-}
 
 private fun String.findJsonStringProperty(
     name: String,

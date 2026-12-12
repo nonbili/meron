@@ -46,33 +46,121 @@ pub fn new_id(prefix: &str) -> String {
     )
 }
 
+/// Where a synced task list syncs with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum ListProvider {
+    Caldav,
+    Google,
+}
+
+/// A task list, as `tasks.lists` answers it.
+#[derive(Debug, Clone, Default, serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct TaskListItem {
+    pub id: String,
+    pub title: String,
+    pub sort_order: i64,
+    pub created_at: i64,
+    pub updated_at: i64,
+    /// The service a synced list syncs with; absent for one on this device.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider: Option<ListProvider>,
+    /// A synced list the server will not let this device change. CalDAV only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub read_only: Option<bool>,
+    /// The address of the account a synced list belongs to.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+    /// CalDAV only: the account's id, as one username can sign in to two
+    /// servers.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
+    /// CalDAV only: the server the account signs in to.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
+}
+
+/// One task. Times are epoch seconds, 0 for unset.
+#[derive(Debug, Clone, Default, serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct TaskItem {
+    pub id: String,
+    pub list_id: String,
+    pub title: String,
+    pub notes: String,
+    pub due_at: i64,
+    /// Whether `due_at` names a time of day, not only a day.
+    pub due_has_time: bool,
+    pub completed_at: i64,
+    pub done: bool,
+    pub sort_order: i64,
+    /// Set when the task came from a message; all three empty otherwise.
+    pub account: String,
+    pub thread_id: String,
+    pub message_id: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+/// Every task list, and the one to open when the caller has no preference.
+#[derive(Debug, Default, serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct TaskLists {
+    pub lists: Vec<TaskListItem>,
+    pub default_list_id: String,
+}
+
+/// The tasks of one list, or of one thread.
+#[derive(Debug, Default, serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct TaskPage {
+    /// The list asked for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub list_id: Option<String>,
+    /// The thread asked for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<String>,
+    pub tasks: Vec<TaskItem>,
+}
+
+fn list_item(list: &TaskList) -> TaskListItem {
+    TaskListItem {
+        id: list.id.clone(),
+        title: list.title.clone(),
+        sort_order: list.sort_order,
+        created_at: list.created_at,
+        updated_at: list.updated_at,
+        ..Default::default()
+    }
+}
+
 fn list_json(list: &TaskList) -> Value {
-    json!({
-        "id": list.id,
-        "title": list.title,
-        "sort_order": list.sort_order,
-        "created_at": list.created_at,
-        "updated_at": list.updated_at,
-    })
+    json!(list_item(list))
+}
+
+fn task_item(task: &Task) -> TaskItem {
+    TaskItem {
+        id: task.id.clone(),
+        list_id: task.list_id.clone(),
+        title: task.title.clone(),
+        notes: task.notes.clone(),
+        due_at: task.due_at,
+        due_has_time: task.due_has_time,
+        completed_at: task.completed_at,
+        done: task.completed_at > 0,
+        sort_order: task.sort_order,
+        account: task.account.clone(),
+        thread_id: task.thread_id.clone(),
+        message_id: task.message_id.clone(),
+        created_at: task.created_at,
+        updated_at: task.updated_at,
+    }
 }
 
 fn task_json(task: &Task) -> Value {
-    json!({
-        "id": task.id,
-        "list_id": task.list_id,
-        "title": task.title,
-        "notes": task.notes,
-        "due_at": task.due_at,
-        "due_has_time": task.due_has_time,
-        "completed_at": task.completed_at,
-        "done": task.completed_at > 0,
-        "sort_order": task.sort_order,
-        "account": task.account,
-        "thread_id": task.thread_id,
-        "message_id": task.message_id,
-        "created_at": task.created_at,
-        "updated_at": task.updated_at,
-    })
+    json!(task_item(task))
 }
 
 /// Guarantee at least one list exists, returning the id of the first one.
@@ -95,15 +183,15 @@ pub fn ensure_default_list(conn: &Connection) -> Result<String> {
 pub fn lists_payload(conn: &Connection) -> Result<Value> {
     let default_id = ensure_default_list(conn)?;
     let lists = store::task_lists(conn)?;
-    let lists: Result<Vec<Value>> = lists
+    let lists: Result<Vec<TaskListItem>> = lists
         .iter()
         .map(|list| {
-            let mut value = list_json(list);
+            let mut value = list_item(list);
             // A synced list names the account it syncs with, so lists of the
             // same name on two accounts can be told apart.
             if let Some(calendar) = todo::calendar_id(&list.id) {
-                value["provider"] = json!("caldav");
-                value["read_only"] = json!(!todo::writable(conn, &list.id)?);
+                value.provider = Some(ListProvider::Caldav);
+                value.read_only = Some(!todo::writable(conn, &list.id)?);
                 // One username can sign in to two servers: the account ID
                 // keeps their lists apart and the server tells them apart.
                 if let Some((account, account_id, server)) = conn
@@ -121,13 +209,13 @@ pub fn lists_payload(conn: &Connection) -> Result<Value> {
                     )
                     .optional()?
                 {
-                    value["account"] = json!(account);
-                    value["account_id"] = json!(account_id);
-                    value["server"] = json!(server);
+                    value.account = Some(account);
+                    value.account_id = Some(account_id);
+                    value.server = Some(server);
                 }
             } else if google_tasks::is_list(&list.id) {
-                value["provider"] = json!("google");
-                value["account"] = json!(list_account(
+                value.provider = Some(ListProvider::Google);
+                value.account = Some(list_account(
                     conn,
                     "SELECT email FROM google_task_lists WHERE id = ?1",
                     &list.id,
@@ -136,9 +224,9 @@ pub fn lists_payload(conn: &Connection) -> Result<Value> {
             Ok(value)
         })
         .collect();
-    Ok(json!({
-        "lists": lists?,
-        "default_list_id": default_id,
+    Ok(json!(TaskLists {
+        lists: lists?,
+        default_list_id: default_id,
     }))
 }
 
@@ -151,17 +239,19 @@ fn list_account(conn: &Connection, sql: &str, id: &str) -> Result<String> {
 
 pub fn tasks_payload(conn: &Connection, list_id: &str, include_completed: bool) -> Result<Value> {
     let tasks = store::tasks_for_list(conn, list_id, include_completed)?;
-    Ok(json!({
-        "list_id": list_id,
-        "tasks": tasks.iter().map(task_json).collect::<Vec<_>>(),
+    Ok(json!(TaskPage {
+        list_id: Some(list_id.to_string()),
+        thread_id: None,
+        tasks: tasks.iter().map(task_item).collect(),
     }))
 }
 
 pub fn thread_tasks_payload(conn: &Connection, thread_id: &str) -> Result<Value> {
     let tasks = store::tasks_for_thread(conn, thread_id)?;
-    Ok(json!({
-        "thread_id": thread_id,
-        "tasks": tasks.iter().map(task_json).collect::<Vec<_>>(),
+    Ok(json!(TaskPage {
+        list_id: None,
+        thread_id: Some(thread_id.to_string()),
+        tasks: tasks.iter().map(task_item).collect(),
     }))
 }
 

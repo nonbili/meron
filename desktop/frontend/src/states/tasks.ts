@@ -5,6 +5,7 @@ import { t } from '../lib/i18n'
 import { openThreadTabById } from './compose'
 import { showToast, showUndoToast, ui$ } from './ui'
 import { persistedField } from '../lib/sessionPref'
+import type { TaskItem, TaskListItem } from '../generated/protocol'
 
 export type TaskList = {
   id: string
@@ -74,6 +75,12 @@ export type Task = {
   thread_id: string
   message_id: string
 }
+
+/** Compile-time checks that the core's lists and tasks, as generated, still
+ * fit the ones read here: a field changed in the core fails the typecheck. */
+type Fits<T extends true> = T
+export type CoreTaskFits = Fits<TaskItem extends Task ? true : false>
+export type CoreTaskListFits = Fits<TaskListItem extends TaskList ? true : false>
 
 /**
  * Tasks runtime state. Unlike kanban boards — which the clients each parse out

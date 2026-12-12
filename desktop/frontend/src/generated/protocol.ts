@@ -392,6 +392,9 @@ export type ItemSource =
   /** A task, placed on its due date. */
   | 'task'
 
+/** Where a synced task list syncs with. */
+export type ListProvider = 'caldav' | 'google'
+
 /**
  * A message's OpenPGP status as the frontend gets it: stored facts plus what
  * depends on the current keys (trust colour, a verified key being bypassed,
@@ -499,6 +502,63 @@ export type Person = {
 }
 
 export type SignatureMode = 'global' | 'none' | 'custom'
+
+/** One task. Times are epoch seconds, 0 for unset. */
+export type TaskItem = {
+  id: string
+  list_id: string
+  title: string
+  notes: string
+  due_at: number
+  /** Whether `due_at` names a time of day, not only a day. */
+  due_has_time: boolean
+  completed_at: number
+  done: boolean
+  sort_order: number
+  /** Set when the task came from a message; all three empty otherwise. */
+  account: string
+  thread_id: string
+  message_id: string
+  created_at: number
+  updated_at: number
+}
+
+/** A task list, as `tasks.lists` answers it. */
+export type TaskListItem = {
+  id: string
+  title: string
+  sort_order: number
+  created_at: number
+  updated_at: number
+  /** The service a synced list syncs with; absent for one on this device. */
+  provider?: ListProvider
+  /** A synced list the server will not let this device change. CalDAV only. */
+  read_only?: boolean
+  /** The address of the account a synced list belongs to. */
+  account?: string
+  /**
+   * CalDAV only: the account's id, as one username can sign in to two
+   * servers.
+   */
+  account_id?: string
+  /** CalDAV only: the server the account signs in to. */
+  server?: string
+}
+
+/** Every task list, and the one to open when the caller has no preference. */
+export type TaskLists = {
+  lists: TaskListItem[]
+  default_list_id: string
+}
+
+/** The tasks of one list, or of one thread. */
+export type TaskPage = {
+  /** The list asked for. */
+  list_id?: string
+  /** The thread asked for. */
+  thread_id?: string
+  tasks: TaskItem[]
+}
 
 /**
  * One row of a thread list: a mail thread, or on a feed account a feed (or its

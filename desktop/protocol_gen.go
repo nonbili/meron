@@ -338,6 +338,14 @@ const (
 	ItemSourceTask ItemSource = "task"
 )
 
+// Where a synced task list syncs with.
+type ListProvider string
+
+const (
+	ListProviderCaldav ListProvider = "caldav"
+	ListProviderGoogle ListProvider = "google"
+)
+
 // A message's OpenPGP status as the frontend gets it: stored facts plus what
 // depends on the current keys (trust colour, a verified key being bypassed,
 // the offer).
@@ -433,6 +441,61 @@ const (
 	SignatureModeNone   SignatureMode = "none"
 	SignatureModeCustom SignatureMode = "custom"
 )
+
+// One task. Times are epoch seconds, 0 for unset.
+type TaskItem struct {
+	ID     string `json:"id"`
+	ListID string `json:"list_id"`
+	Title  string `json:"title"`
+	Notes  string `json:"notes"`
+	DueAt  int64  `json:"due_at"`
+	// Whether `due_at` names a time of day, not only a day.
+	DueHasTime  bool  `json:"due_has_time"`
+	CompletedAt int64 `json:"completed_at"`
+	Done        bool  `json:"done"`
+	SortOrder   int64 `json:"sort_order"`
+	// Set when the task came from a message; all three empty otherwise.
+	Account   string `json:"account"`
+	ThreadID  string `json:"thread_id"`
+	MessageID string `json:"message_id"`
+	CreatedAt int64  `json:"created_at"`
+	UpdatedAt int64  `json:"updated_at"`
+}
+
+// A task list, as `tasks.lists` answers it.
+type TaskListItem struct {
+	ID        string `json:"id"`
+	Title     string `json:"title"`
+	SortOrder int64  `json:"sort_order"`
+	CreatedAt int64  `json:"created_at"`
+	UpdatedAt int64  `json:"updated_at"`
+	// The service a synced list syncs with; absent for one on this device.
+	Provider *ListProvider `json:"provider,omitempty"`
+	// A synced list the server will not let this device change. CalDAV only.
+	ReadOnly *bool `json:"read_only,omitempty"`
+	// The address of the account a synced list belongs to.
+	Account *string `json:"account,omitempty"`
+	// CalDAV only: the account's id, as one username can sign in to two
+	// servers.
+	AccountID *string `json:"account_id,omitempty"`
+	// CalDAV only: the server the account signs in to.
+	Server *string `json:"server,omitempty"`
+}
+
+// Every task list, and the one to open when the caller has no preference.
+type TaskLists struct {
+	Lists         []TaskListItem `json:"lists"`
+	DefaultListID string         `json:"default_list_id"`
+}
+
+// The tasks of one list, or of one thread.
+type TaskPage struct {
+	// The list asked for.
+	ListID *string `json:"list_id,omitempty"`
+	// The thread asked for.
+	ThreadID *string    `json:"thread_id,omitempty"`
+	Tasks    []TaskItem `json:"tasks"`
+}
 
 // One row of a thread list: a mail thread, or on a feed account a feed (or its
 // "All" card), which leaves the mail-only fields empty.

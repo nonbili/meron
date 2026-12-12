@@ -502,6 +502,16 @@ enum class ItemSource {
     TASK,
 }
 
+/** Where a synced task list syncs with. */
+@Serializable
+enum class ListProvider {
+    @SerialName("caldav")
+    CALDAV,
+
+    @SerialName("google")
+    GOOGLE,
+}
+
 /**
  * A message's OpenPGP status as the frontend gets it: stored facts plus what
  * depends on the current keys (trust colour, a verified key being bypassed,
@@ -637,6 +647,84 @@ enum class SignatureMode {
     @SerialName("custom")
     CUSTOM,
 }
+
+/** One task. Times are epoch seconds, 0 for unset. */
+@Serializable
+data class TaskItem(
+    val id: String = "",
+    @SerialName("list_id")
+    val listId: String = "",
+    val title: String = "",
+    val notes: String = "",
+    @SerialName("due_at")
+    val dueAt: Long = 0L,
+    /** Whether `due_at` names a time of day, not only a day. */
+    @SerialName("due_has_time")
+    val dueHasTime: Boolean = false,
+    @SerialName("completed_at")
+    val completedAt: Long = 0L,
+    val done: Boolean = false,
+    @SerialName("sort_order")
+    val sortOrder: Long = 0L,
+    /** Set when the task came from a message; all three empty otherwise. */
+    val account: String = "",
+    @SerialName("thread_id")
+    val threadId: String = "",
+    @SerialName("message_id")
+    val messageId: String = "",
+    @SerialName("created_at")
+    val createdAt: Long = 0L,
+    @SerialName("updated_at")
+    val updatedAt: Long = 0L,
+)
+
+/** A task list, as `tasks.lists` answers it. */
+@Serializable
+data class TaskListItem(
+    val id: String = "",
+    val title: String = "",
+    @SerialName("sort_order")
+    val sortOrder: Long = 0L,
+    @SerialName("created_at")
+    val createdAt: Long = 0L,
+    @SerialName("updated_at")
+    val updatedAt: Long = 0L,
+    /** The service a synced list syncs with; absent for one on this device. */
+    val provider: ListProvider? = null,
+    /** A synced list the server will not let this device change. CalDAV only. */
+    @SerialName("read_only")
+    val readOnly: Boolean? = null,
+    /** The address of the account a synced list belongs to. */
+    val account: String? = null,
+    /**
+     * CalDAV only: the account's id, as one username can sign in to two
+     * servers.
+     */
+    @SerialName("account_id")
+    val accountId: String? = null,
+    /** CalDAV only: the server the account signs in to. */
+    val server: String? = null,
+)
+
+/** Every task list, and the one to open when the caller has no preference. */
+@Serializable
+data class TaskLists(
+    val lists: List<TaskListItem> = emptyList(),
+    @SerialName("default_list_id")
+    val defaultListId: String = "",
+)
+
+/** The tasks of one list, or of one thread. */
+@Serializable
+data class TaskPage(
+    /** The list asked for. */
+    @SerialName("list_id")
+    val listId: String? = null,
+    /** The thread asked for. */
+    @SerialName("thread_id")
+    val threadId: String? = null,
+    val tasks: List<TaskItem> = emptyList(),
+)
 
 /**
  * One row of a thread list: a mail thread, or on a feed account a feed (or its
