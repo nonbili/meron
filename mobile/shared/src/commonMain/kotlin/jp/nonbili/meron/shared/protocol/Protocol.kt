@@ -118,6 +118,14 @@ data class Account(
     val needsReconnect: Boolean? = null,
 )
 
+/** An account the unified view could not read, and why. */
+@Serializable
+data class AccountFailure(
+    @SerialName("account_id")
+    val accountId: String = "",
+    val message: String = "",
+)
+
 /** The answer to `account.list`. */
 @Serializable
 data class AccountList(
@@ -370,6 +378,15 @@ enum class CryptoProblem {
     REDIRECTED,
 }
 
+/** One account's folder. */
+@Serializable
+data class FolderRef(
+    @SerialName("account_id")
+    val accountId: String = "",
+    @SerialName("folder_id")
+    val folderId: String = "",
+)
+
 /**
  * A message's OpenPGP status as the frontend gets it: stored facts plus what
  * depends on the current keys (trust colour, a verified key being bypassed,
@@ -589,6 +606,41 @@ data class ThreadCard(
      */
     @SerialName("all_feeds")
     val allFeeds: Boolean? = null,
+)
+
+/**
+ * A page of a thread list, as every list command answers: one account's
+ * folder, the unified view across accounts, or a contact's threads.
+ */
+@Serializable
+data class ThreadList(
+    val threads: List<ThreadCard> = emptyList(),
+    /**
+     * Unread messages in the folder listed; in the unified view, across
+     * every account's.
+     */
+    @SerialName("folder_unread")
+    val folderUnread: Long = 0L,
+    /**
+     * Whether the folder has finished its first header sync, so an empty
+     * list means empty rather than not loaded yet.
+     */
+    @SerialName("folder_synced")
+    val folderSynced: Boolean? = null,
+    /** Pass back as `before_cursor` for the next page; absent on the last. */
+    @SerialName("next_cursor")
+    val nextCursor: String? = null,
+    /** A live server search failed, so server-only hits may be missing. */
+    @SerialName("search_incomplete")
+    val searchIncomplete: Boolean? = null,
+    /** The unified view: each account's unread count, by account id. */
+    @SerialName("folder_unreads")
+    val folderUnreads: Map<String, Long> = emptyMap(),
+    /** The unified view: accounts whose page could not be read this time. */
+    val failures: List<AccountFailure> = emptyList(),
+    /** Mobile's unified view: folders still waiting for their first sync. */
+    @SerialName("unsynced_folders")
+    val unsyncedFolders: List<FolderRef> = emptyList(),
 )
 
 /**

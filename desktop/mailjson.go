@@ -110,38 +110,17 @@ func jsonStrings(value any) []string {
 	return out
 }
 
-// threadsJSON passes a thread list page through as the core shaped it: its
-// cards typed as the generated ThreadCard, and the page's own fields copied.
-func threadsJSON(raw any) any {
-	object, _ := raw.(map[string]any)
-	threads := []ThreadCard{}
-	if list := decodeProtocol[[]ThreadCard](object["threads"]); list != nil && *list != nil {
-		threads = *list
+// threadsJSON passes a thread list page through as the core shaped it, typed
+// as the generated ThreadList.
+func threadsJSON(raw any) *ThreadList {
+	page := decodeProtocol[ThreadList](raw)
+	if page == nil {
+		page = &ThreadList{}
 	}
-	out := map[string]any{
-		"threads":       threads,
-		"folder_unread": uint32(jsonNumber(object["folder_unread"])),
+	if page.Threads == nil {
+		page.Threads = []ThreadCard{}
 	}
-	copyPageMetadata(object, out)
-	return out
-}
-
-func copyPageMetadata(object, out map[string]any) {
-	if folderSynced, ok := object["folder_synced"].(bool); ok {
-		out["folder_synced"] = folderSynced
-	}
-	if incomplete, ok := object["search_incomplete"].(bool); ok && incomplete {
-		out["search_incomplete"] = true
-	}
-	if folderUnreads, ok := object["folder_unreads"].(map[string]any); ok {
-		out["folder_unreads"] = folderUnreads
-	}
-	if failures, ok := object["failures"].([]any); ok {
-		out["failures"] = failures
-	}
-	if cursor, _ := object["next_cursor"].(string); cursor != "" {
-		out["next_cursor"] = cursor
-	}
+	return page
 }
 
 func messageJSON(accountID, threadID, folder string, raw any) any {

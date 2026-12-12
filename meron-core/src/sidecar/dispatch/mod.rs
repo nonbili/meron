@@ -34,7 +34,9 @@ pub(crate) async fn dispatch(
 ) -> anyhow::Result<Value> {
     let p = &req.params;
     if crate::sidecar::local::handles(req) {
-        return crate::sidecar::local::dispatch(engine, req, out).await;
+        return crate::sidecar::local::dispatch(engine, req, out)
+            .await
+            .map(|result| typed_result(req, result));
     }
     match req.method.as_str() {
         m if m.starts_with("sync.") => sync::dispatch(engine, req).await,
@@ -211,13 +213,15 @@ pub(crate) async fn dispatch(
         | "folders.setNotify"
         | "messages.emptyFolder" => folders::dispatch(engine, req, out).await,
 
-        "messages.unifiedRecent"
-        | "messages.recent"
-        | "starred.items"
+        "messages.unifiedRecent" | "messages.recent" | "contacts.threads" => {
+            messages::dispatch(engine, req, out)
+                .await
+                .map(|result| typed_result(req, result))
+        }
+        "starred.items"
         | "messages.stillUnread"
         | "identity.allocate"
         | "contacts.suggest"
-        | "contacts.threads"
         | "messages.sync"
         | "messages.read"
         | "messages.thread"
@@ -259,6 +263,17 @@ pub(crate) async fn dispatch(
         "watch.start" | "watch.stop" | "system.resumed" => watch::dispatch(engine, req, out).await,
 
         other => Err(anyhow::anyhow!("unknown method: {other}")),
+    }
+}
+
+/// A result as the generated protocol types describe it, for the commands
+/// that have one.
+fn typed_result(req: &Request, result: Value) -> Value {
+    match req.method.as_str() {
+        "messages.unifiedRecent" | "messages.recent" | "contacts.threads" => {
+            meron_core::thread_list::typed_page(result)
+        }
+        _ => result,
     }
 }
 

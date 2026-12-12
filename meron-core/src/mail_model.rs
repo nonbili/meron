@@ -260,8 +260,9 @@ pub fn already_archived_result(archive_folder: &str, thread_id: &str) -> Value {
 
 /// One row of a thread list: a mail thread, or on a feed account a feed (or its
 /// "All" card), which leaves the mail-only fields empty.
-#[derive(Debug, Default, serde::Serialize)]
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(default)]
 pub struct ThreadCard {
     pub id: String,
     pub account_id: String,
@@ -328,7 +329,7 @@ fn is_zero(count: &u32) -> bool {
 
 /// A sender a thread card names: a short name, or `me` for the account itself,
 /// which the UI says in its own language.
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct CardSender {
     pub name: String,

@@ -18,7 +18,7 @@ import { updateCachedFolderUnread } from '../states/mailFolders'
 import { showToast, ui$ } from '../states/ui'
 import type { FilterMode, SearchScope } from '../states/ui'
 import { accountFolderForRole, unifiedFolderLabel, unifiedFolderRole, type UnifiedFolderRole } from './unifiedFolders'
-import type { Account, Folder, Message } from '../types'
+import type { Account, Folder, Message, ThreadListPage } from '../types'
 import type { ThreadContextAction, ThreadContextActionDetail } from '../components/threads/ThreadContextMenu'
 
 export const COLUMN_LIMIT = 50
@@ -646,12 +646,7 @@ async function fetchColumnThreads(
     // The column names a role, not a folder: the core resolves each account's
     // own Sent/Archive/… and leaves out the ones whose server has none.
     const role = unifiedFolderRole(column.folderId)
-    const result = await invoke<{
-      threads: Message[]
-      next_cursor?: string
-      folder_unread?: number
-      folder_unreads?: Record<string, number>
-    }>('mail.threadList', {
+    const result = await invoke<ThreadListPage>('mail.threadList', {
       account_id: 'unified',
       folder_id: role,
       folder_role: role,
@@ -673,12 +668,7 @@ async function fetchColumnThreads(
     }
   }
 
-  const result = await invoke<{
-    threads: Message[]
-    next_cursor?: string
-    folder_unread?: number
-    folder_synced?: boolean
-  }>('mail.threadList', {
+  const result = await invoke<ThreadListPage>('mail.threadList', {
     account_id: column.accountId,
     folder_id: column.folderId,
     query: trimmedQuery,

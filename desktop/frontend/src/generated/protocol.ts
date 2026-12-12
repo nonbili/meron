@@ -85,6 +85,12 @@ export type Account = {
   needs_reconnect?: boolean
 }
 
+/** An account the unified view could not read, and why. */
+export type AccountFailure = {
+  account_id: string
+  message: string
+}
+
 /** The answer to `account.list`. */
 export type AccountList = {
   accounts: Account[]
@@ -288,6 +294,12 @@ export type CryptoProblem =
    */
   | 'redirected'
 
+/** One account's folder. */
+export type FolderRef = {
+  account_id: string
+  folder_id: string
+}
+
 /**
  * A message's OpenPGP status as the frontend gets it: stored facts plus what
  * depends on the current keys (trust colour, a verified key being bypassed,
@@ -461,6 +473,34 @@ export type ThreadCard = {
    * Clients show their own name for it, and keep feed-only actions off it.
    */
   all_feeds?: boolean
+}
+
+/**
+ * A page of a thread list, as every list command answers: one account's
+ * folder, the unified view across accounts, or a contact's threads.
+ */
+export type ThreadList = {
+  threads: ThreadCard[]
+  /**
+   * Unread messages in the folder listed; in the unified view, across
+   * every account's.
+   */
+  folder_unread: number
+  /**
+   * Whether the folder has finished its first header sync, so an empty
+   * list means empty rather than not loaded yet.
+   */
+  folder_synced?: boolean
+  /** Pass back as `before_cursor` for the next page; absent on the last. */
+  next_cursor?: string
+  /** A live server search failed, so server-only hits may be missing. */
+  search_incomplete?: boolean
+  /** The unified view: each account's unread count, by account id. */
+  folder_unreads?: Record<string, number>
+  /** The unified view: accounts whose page could not be read this time. */
+  failures?: AccountFailure[]
+  /** Mobile's unified view: folders still waiting for their first sync. */
+  unsynced_folders?: FolderRef[]
 }
 
 /**

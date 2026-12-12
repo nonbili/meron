@@ -1,7 +1,7 @@
 import { threadWindowSession } from '../lib/windowSession'
 import { ensureThreadData, messageRenderKey, setSentCopyRenderKey, threadData$, threadRequests } from './threadData'
 import { attachmentSaveFilename } from '../lib/attachmentFilename'
-import type { Folder, Message, MessageTab } from '../types'
+import type { Folder, Message, MessageTab, ThreadListPage } from '../types'
 import { invoke } from '../lib/bridge'
 import { t } from '../lib/i18n'
 import { ui$, showToast, type BulkSelectionItem, type SearchScope } from './ui'
@@ -709,13 +709,7 @@ async function loadThreadsWithRead(refresh: boolean, searchStage: ThreadSearchSt
   } else if (selectedAcc === 'unified') {
     const role = unifiedFolderRole(selectedFol)
     try {
-      const result = await invoke<{
-        threads: Message[]
-        next_cursor?: string
-        folder_unreads?: Record<string, number>
-        failures?: Array<{ account_id: string; message: string }>
-        search_incomplete?: boolean
-      }>('mail.threadList', {
+      const result = await invoke<ThreadListPage>('mail.threadList', {
         account_id: 'unified',
         folder_id: role,
         folder_role: role,
@@ -762,12 +756,7 @@ async function loadThreadsWithRead(refresh: boolean, searchStage: ThreadSearchSt
     }
   } else {
     try {
-      const result = await invoke<{
-        threads: Message[]
-        next_cursor?: string
-        folder_unread?: number
-        search_incomplete?: boolean
-      }>('mail.threadList', {
+      const result = await invoke<ThreadListPage>('mail.threadList', {
         account_id: selectedAcc,
         folder_id: selectedFol,
         query: q,
@@ -990,12 +979,7 @@ export async function loadMoreThreads() {
       const cursor = mail$.threadsCursor.get()
       if (!cursor) return
       const role = unifiedFolderRole(selectedFol)
-      const res = await invoke<{
-        threads: Message[]
-        next_cursor?: string
-        folder_unreads?: Record<string, number>
-        search_incomplete?: boolean
-      }>('mail.threadList', {
+      const res = await invoke<ThreadListPage>('mail.threadList', {
         account_id: 'unified',
         folder_id: role,
         folder_role: role,
@@ -1019,12 +1003,7 @@ export async function loadMoreThreads() {
     } else {
       const cursor = mail$.threadsCursor.get()
       if (!cursor) return
-      const res = await invoke<{
-        threads: Message[]
-        next_cursor?: string
-        folder_unread?: number
-        search_incomplete?: boolean
-      }>('mail.threadList', {
+      const res = await invoke<ThreadListPage>('mail.threadList', {
         account_id: selectedAcc,
         folder_id: selectedFol,
         query: q,

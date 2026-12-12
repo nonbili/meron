@@ -8,7 +8,7 @@
 use std::sync::{Arc, RwLock};
 
 use pgp::composed::{SignedPublicKey, SignedSecretKey};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::keys::{self, fingerprint_hex};
 
@@ -76,7 +76,7 @@ pub struct PeerKey {
 }
 
 /// How far a signer's key is trusted, for the message indicator colour.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum Trust {

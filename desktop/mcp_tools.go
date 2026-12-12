@@ -172,15 +172,16 @@ func (s *mcpService) searchApprovedAccounts(a mcpSearchArgs, grant mcpClient) (a
 // Mail and RSS pages differ in shape only by which keys the core fills in, so
 // the merge decodes both through the transport model it already shares.
 func mcpPageThreads(page any) ([]Message, string) {
-	object, _ := page.(map[string]any)
-	if object == nil {
-		return nil, ""
+	encoded, _ := json.Marshal(page)
+	var decoded struct {
+		Threads    []Message `json:"threads"`
+		NextCursor string    `json:"next_cursor"`
 	}
-	cursor, _ := object["next_cursor"].(string)
-	encoded, _ := json.Marshal(object["threads"])
-	threads := []Message{}
-	_ = json.Unmarshal(encoded, &threads)
-	return threads, cursor
+	_ = json.Unmarshal(encoded, &decoded)
+	if decoded.Threads == nil {
+		decoded.Threads = []Message{}
+	}
+	return decoded.Threads, decoded.NextCursor
 }
 
 // Threading headers are Message-IDs, and References is their space separated

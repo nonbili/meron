@@ -246,7 +246,8 @@ func (a *App) threadList(payload map[string]any) (any, error) {
 		req.FolderID = "inbox"
 	}
 	if a.sidecar == nil || !a.sidecar.Started() {
-		return map[string]any{"threads": []Message{}}, nil
+		// No page: no folder_unread either, so the cached badge stays.
+		return map[string]any{"threads": []ThreadCard{}}, nil
 	}
 	if req.Filter == "starred" {
 		a.logf("threadList starred: account=%s folder=%s query=%t refresh=%t", req.AccountID, req.FolderID, req.Query != "", req.Refresh)
@@ -284,14 +285,9 @@ func (a *App) threadList(payload map[string]any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	// RSS threads arrive already in final bridge shape; mail returns raw rows.
-	if isRSSAccountID(req.AccountID) {
-		return res, nil
-	}
 	out := threadsJSON(res)
 	if req.Filter == "starred" {
-		threads, _ := out.(map[string]any)["threads"].([]ThreadCard)
-		a.logf("threadList starred: threads=%d", len(threads))
+		a.logf("threadList starred: threads=%d", len(out.Threads))
 	}
 	return out, nil
 }

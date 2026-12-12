@@ -52,9 +52,9 @@ func TestThreadsJSONPassesCoreCardsThroughUnchanged(t *testing.T) {
 		"feed_url": "", "feed_icon": "", "has_starred_items": true, "all_feeds": true,
 	}
 	cards := []any{coreCard("acc#INBOX#k1#Budget split"), feed}
-	out := threadsJSON(map[string]any{"threads": cards}).(map[string]any)
+	out := threadsJSON(map[string]any{"threads": cards})
 
-	encoded, err := json.Marshal(out["threads"])
+	encoded, err := json.Marshal(out.Threads)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,36 +67,31 @@ func TestThreadsJSONPassesCoreCardsThroughUnchanged(t *testing.T) {
 	}
 }
 
-func TestThreadsJSONCopiesThePageFields(t *testing.T) {
+// Every field of a page, the unified view's included, comes back as it came.
+func TestThreadsJSONPassesThePageThroughUnchanged(t *testing.T) {
 	raw := map[string]any{
 		"threads":           []any{coreCard("acc#INBOX#k2")},
 		"next_cursor":       "cursor-token",
 		"folder_unread":     float64(3),
-		"folder_synced":     true,
+		"folder_synced":     false,
 		"search_incomplete": true,
 		"folder_unreads":    map[string]any{"first@example.com": float64(1)},
 		"failures":          []any{map[string]any{"account_id": "offline@example.com", "message": "offline"}},
+		"unsynced_folders":  []any{map[string]any{"account_id": "first@example.com", "folder_id": "INBOX"}},
 	}
-	out := threadsJSON(raw).(map[string]any)
-	if len(out["threads"].([]ThreadCard)) != 1 {
-		t.Fatalf("threads = %#v", out["threads"])
+	encoded, _ := json.Marshal(threadsJSON(raw))
+	var got map[string]any
+	if err := json.Unmarshal(encoded, &got); err != nil {
+		t.Fatal(err)
 	}
-	if out["next_cursor"] != "cursor-token" || out["folder_unread"] != uint32(3) ||
-		out["folder_synced"] != true || out["search_incomplete"] != true {
-		t.Errorf("page fields lost: %#v", out)
-	}
-	if out["folder_unreads"] == nil || out["failures"] == nil {
-		t.Errorf("unified fields lost: %#v", out)
+	if !reflect.DeepEqual(got, raw) {
+		t.Fatalf("page changed on the bridge:\n got %#v\nwant %#v", got, raw)
 	}
 }
 
-func TestThreadsJSONOmitsAnEmptyCursorAndSendsAnEmptyList(t *testing.T) {
-	out := threadsJSON(map[string]any{"next_cursor": ""}).(map[string]any)
-	if _, present := out["next_cursor"]; present {
-		t.Errorf("next_cursor should be omitted when empty, got %#v", out["next_cursor"])
-	}
-	encoded, _ := json.Marshal(out["threads"])
-	if string(encoded) != "[]" {
-		t.Errorf("threads = %s, want []", encoded)
+func TestThreadsJSONSendsAnEmptyListForNoPage(t *testing.T) {
+	encoded, _ := json.Marshal(threadsJSON(nil))
+	if string(encoded) != `{"threads":[],"folder_unread":0}` {
+		t.Errorf("page = %s", encoded)
 	}
 }

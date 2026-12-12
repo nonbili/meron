@@ -11,6 +11,7 @@ use anyhow::Result;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use rusqlite::Connection;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 
 use crate::imap::MessageHeader;
 use crate::{mail_model, rss, store};
@@ -260,6 +261,69 @@ pub fn format_search_cursor(cursor: &SearchCursor) -> String {
     )
 }
 
+/// A page of a thread list, as every list command answers: one account's
+/// folder, the unified view across accounts, or a contact's threads.
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ThreadList {
+    pub threads: Vec<mail_model::ThreadCard>,
+    /// Unread messages in the folder listed; in the unified view, across
+    /// every account's.
+    #[serde(default)]
+    pub folder_unread: u32,
+    /// Whether the folder has finished its first header sync, so an empty
+    /// list means empty rather than not loaded yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder_synced: Option<bool>,
+    /// Pass back as `before_cursor` for the next page; absent on the last.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+    /// A live server search failed, so server-only hits may be missing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub search_incomplete: bool,
+    /// The unified view: each account's unread count, by account id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder_unreads: Option<BTreeMap<String, u32>>,
+    /// The unified view: accounts whose page could not be read this time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failures: Option<Vec<AccountFailure>>,
+    /// Mobile's unified view: folders still waiting for their first sync.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unsynced_folders: Option<Vec<FolderRef>>,
+}
+
+/// An account the unified view could not read, and why.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct AccountFailure {
+    pub account_id: String,
+    pub message: String,
+}
+
+/// One account's folder.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct FolderRef {
+    pub account_id: String,
+    pub folder_id: String,
+}
+
+/// `page` as a list command answers it: read into [`ThreadList`] and written
+/// back, so what every frontend gets is what the generated types describe. A
+/// page of raw rows (`group: false`) or an error is left as it is.
+pub fn typed_page(page: Value) -> Value {
+    if page.get("threads").is_none() {
+        return page;
+    }
+    match serde_json::from_value::<ThreadList>(page.clone()) {
+        Ok(list) => serde_json::to_value(list).unwrap_or(page),
+        Err(err) => {
+            debug_assert!(false, "thread list page does not fit ThreadList: {err}");
+            page
+        }
+    }
+}
+
 /// Feed accounts: one card per subscription, filtered like a mail folder.
 pub fn rss_page(conn: &Connection, account: &str, query: &ThreadListQuery) -> Result<Value> {
     let threads = rss::recent(
@@ -320,6 +384,58 @@ pub fn mail_page(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn typed_page_keeps_every_field_a_list_command_sends() {
+        let card = mail_model::ThreadCard {
+            id: "a#INBOX#k".to_string(),
+            account_id: "a".to_string(),
+            folder_id: "INBOX".to_string(),
+            folder_role: Some("inbox".to_string()),
+            thread_id: "a#INBOX#k".to_string(),
+            original_thread_id: Some("a#INBOX#root".to_string()),
+            subject: "Hi".to_string(),
+            date: 5,
+            unread: true,
+            unread_count: 1,
+            message_count: 2,
+            tags: vec!["todo".to_string()],
+            files: vec![store::CardFile {
+                filename: "plan.pdf".to_string(),
+                mime: "application/pdf".to_string(),
+            }],
+            encrypted: Some(crate::openpgp::keyring::Trust::Known),
+            senders: vec![mail_model::CardSender {
+                name: String::new(),
+                me: true,
+            }],
+            ..Default::default()
+        };
+        let feed = mail_model::ThreadCard {
+            feed_url: Some("https://example.com/feed".to_string()),
+            feed_icon: Some(String::new()),
+            has_starred_items: true,
+            all_feeds: true,
+            ..Default::default()
+        };
+        let page = json!({
+            "threads": [card.to_json(), feed.to_json()],
+            "folder_unread": 3,
+            "folder_synced": false,
+            "next_cursor": "date:5:1",
+            "search_incomplete": true,
+            "folder_unreads": { "a": 2, "b": 1 },
+            "failures": [{ "account_id": "c", "message": "offline" }],
+            "unsynced_folders": [{ "account_id": "a", "folder_id": "INBOX" }],
+        });
+        assert_eq!(typed_page(page.clone()), page);
+    }
+
+    #[test]
+    fn typed_page_leaves_raw_rows_alone() {
+        let rows = json!({ "messages": [{ "uid": 1 }], "folder_unread": 0 });
+        assert_eq!(typed_page(rows.clone()), rows);
+    }
 
     #[test]
     fn filters_pick_the_same_source_for_both_frontends() {

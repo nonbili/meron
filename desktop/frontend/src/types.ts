@@ -9,6 +9,7 @@ import type {
   MessageInvite,
   MessageReply,
   ThreadCard,
+  ThreadList,
   ThreadMessage,
 } from './generated/protocol'
 
@@ -194,6 +195,9 @@ export type Message = {
 type Fits<T extends true> = T
 export type ThreadMessageFitsMessage = Fits<ThreadMessage extends Message ? true : false>
 export type ThreadCardFitsMessage = Fits<ThreadCard extends Message ? true : false>
+
+/** A page of a thread list as the core sends it, its cards read as Messages. */
+export type ThreadListPage = Omit<ThreadList, 'threads'> & { threads: Message[] }
 
 // Editable state for a compose/reply draft living inside a compose tab.
 export type ComposeDraft = {

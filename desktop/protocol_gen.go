@@ -73,6 +73,12 @@ type Account struct {
 	NeedsReconnect *bool `json:"needs_reconnect,omitempty"`
 }
 
+// An account the unified view could not read, and why.
+type AccountFailure struct {
+	AccountID string `json:"account_id"`
+	Message   string `json:"message"`
+}
+
 // The answer to `account.list`.
 type AccountList struct {
 	Accounts []Account `json:"accounts"`
@@ -247,6 +253,12 @@ const (
 	CryptoProblemRedirected CryptoProblem = "redirected"
 )
 
+// One account's folder.
+type FolderRef struct {
+	AccountID string `json:"account_id"`
+	FolderID  string `json:"folder_id"`
+}
+
 // A message's OpenPGP status as the frontend gets it: stored facts plus what
 // depends on the current keys (trust colour, a verified key being bypassed,
 // the offer).
@@ -396,6 +408,28 @@ type ThreadCard struct {
 	// The "All" card of a feed account: every feed's items as one thread.
 	// Clients show their own name for it, and keep feed-only actions off it.
 	AllFeeds *bool `json:"all_feeds,omitempty"`
+}
+
+// A page of a thread list, as every list command answers: one account's
+// folder, the unified view across accounts, or a contact's threads.
+type ThreadList struct {
+	Threads []ThreadCard `json:"threads"`
+	// Unread messages in the folder listed; in the unified view, across
+	// every account's.
+	FolderUnread uint32 `json:"folder_unread"`
+	// Whether the folder has finished its first header sync, so an empty
+	// list means empty rather than not loaded yet.
+	FolderSynced *bool `json:"folder_synced,omitempty"`
+	// Pass back as `before_cursor` for the next page; absent on the last.
+	NextCursor *string `json:"next_cursor,omitempty"`
+	// A live server search failed, so server-only hits may be missing.
+	SearchIncomplete *bool `json:"search_incomplete,omitempty"`
+	// The unified view: each account's unread count, by account id.
+	FolderUnreads map[string]uint32 `json:"folder_unreads,omitempty"`
+	// The unified view: accounts whose page could not be read this time.
+	Failures []AccountFailure `json:"failures,omitempty"`
+	// Mobile's unified view: folders still waiting for their first sync.
+	UnsyncedFolders []FolderRef `json:"unsynced_folders,omitempty"`
 }
 
 // One message of a thread page, as every frontend reads it: a mail message

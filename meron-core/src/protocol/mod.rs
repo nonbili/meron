@@ -254,7 +254,7 @@ pub fn dispatch_mobile_protocol_request(req: &Request, data_dir: &str) -> Result
             suggest_mobile_contacts(data_dir, &req.params)
         }
         "contacts.threads" | "mail.contactThreads" => {
-            list_mobile_contact_threads(data_dir, &req.params)
+            list_mobile_contact_threads(data_dir, &req.params).map(crate::thread_list::typed_page)
         }
         "feed.settings" => with_mobile_db(data_dir, |conn| {
             rss::feed_settings(&conn, &req.params).map_err(|err| format!("{err:#}"))
@@ -273,7 +273,9 @@ pub fn dispatch_mobile_protocol_request(req: &Request, data_dir: &str) -> Result
         "mail.folderDelete" => delete_mobile_folder(data_dir, &req.params),
         "mail.folderRename" => rename_mobile_folder(data_dir, &req.params),
         "mail.folderSetNotify" => set_mobile_folder_notify(data_dir, &req.params),
-        "mail.threadList" => list_mobile_threads(data_dir, &req.params),
+        "mail.threadList" => {
+            list_mobile_threads(data_dir, &req.params).map(crate::thread_list::typed_page)
+        }
         "mail.threadRead" => read_mobile_thread(data_dir, &req.params),
         "mail.messageSource" => read_mobile_message_source(data_dir, &req.params),
         "mail.attachmentRead" | "mail.readAttachment" => {

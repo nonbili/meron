@@ -18,7 +18,7 @@ fn main() {
     generator.subschema_for::<meron_core::parse::Attachment>();
     generator.subschema_for::<meron_core::calendar::MessageInvite>();
     generator.subschema_for::<meron_core::thread_read::ThreadPage>();
-    generator.subschema_for::<meron_core::mail_model::ThreadCard>();
+    generator.subschema_for::<meron_core::thread_list::ThreadList>();
     let schemas = generator.definitions();
     println!(
         "{}",
