@@ -813,7 +813,9 @@ internal fun MeronMobileState.saveAccountServerSettings(
             syncCoreThreads(accountOverride = account.id, folderOverride = INBOX_FOLDER, syncFirst = true)
         }.onFailure { failure ->
             val message = failure.message ?: trs("mobile.status.serverSettingsSaveFailed")
-            if (untrustedCertificateProtocol(message) != null) {
+            if (untrustedCertificateProtocol(message) != null &&
+                shouldPromptForNewCertificate(params, message)
+            ) {
                 showTypedServerCertificate(
                     accountId = account.id,
                     imapHost = draft.imapHost,

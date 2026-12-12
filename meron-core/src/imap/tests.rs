@@ -959,3 +959,34 @@ async fn a_server_that_never_answers_logout_does_not_hold_the_login_check() {
         .expect("held by LOGOUT")
         .unwrap();
 }
+
+#[tokio::test]
+async fn a_no_about_something_else_is_not_tried_again() {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+    for code in ["UNAVAILABLE", "PRIVACYREQUIRED", "limit"] {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let logins = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen = logins.clone();
+        tokio::spawn(async move {
+            while let Ok((socket, _)) = listener.accept().await {
+                let mut socket = tokio::io::BufReader::new(socket);
+                socket.write_all(b"* OK ready\r\n").await.unwrap();
+                let mut line = String::new();
+                socket.read_line(&mut line).await.unwrap();
+                seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let tag = line.split(' ').next().unwrap();
+                let reply = format!("{tag} NO [{code}] Not now.\r\n");
+                socket.write_all(reply.as_bytes()).await.unwrap();
+            }
+        });
+        let mut creds = password_creds(port, "alice@example.org");
+        let err = super::connect_new_account(&mut creds, LOGIN_LIMIT)
+            .await
+            .err()
+            .unwrap();
+        assert!(!super::login_rejected(&err), "{code}: {err:#}");
+        assert!(err.to_string().starts_with("login failed: "));
+        assert_eq!(logins.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+}

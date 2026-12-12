@@ -653,3 +653,71 @@ fn mobile_protocol_checks_the_login_before_saving_an_account() {
     );
     let _ = std::fs::remove_dir_all(data_dir);
 }
+
+/// The login check leaves the database free, so the account can change or go
+/// while it runs. The save keeps the change, and doesn't bring the account back.
+#[test]
+fn mobile_protocol_save_respects_changes_made_during_the_login_check() {
+    use std::io::{BufRead, Write};
+    for remove in [false, true] {
+        let data_dir = unique_data_dir("account-save-race");
+        let dir = data_dir.to_str().unwrap().to_string();
+        let email = format!("race+{}@example.com", unique_test_suffix());
+        add_password_account(&dir, &email);
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (change_dir, account) = (dir.clone(), email.clone());
+        let server = std::thread::spawn(move || {
+            let (socket, _) = listener.accept().unwrap();
+            let mut writer = socket.try_clone().unwrap();
+            let mut reader = std::io::BufReader::new(socket);
+            writer.write_all(b"* OK ready\r\n").unwrap();
+            // The login is being checked: change the account before answering.
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            let change = if remove {
+                format!(r#"{{"id":2,"method":"account.remove","params":{{"id":"{account}"}}}}"#)
+            } else {
+                format!(
+                    r#"{{"id":2,"method":"account.setProxy","params":{{"id":"{account}","proxy":{{"mode":"socks5","host":"127.0.0.1","port":9050}}}}}}"#
+                )
+            };
+            let changed = invoke_mobile_protocol_json(&change, Some(&change_dir));
+            assert!(changed["error"].is_null(), "{changed}");
+            loop {
+                let tag = line.split(' ').next().unwrap().to_string();
+                if writer
+                    .write_all(format!("{tag} OK done\r\n").as_bytes())
+                    .is_err()
+                {
+                    break;
+                }
+                line.clear();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                    break;
+                }
+            }
+        });
+
+        let save = format!(
+            r#"{{"id":3,"method":"account.addPassword","params":{{"email":"{email}","imap_host":"127.0.0.1","imap_port":{port},"smtp_host":"127.0.0.1","smtp_port":2525,"username":"{email}","tls":false,"starttls":false,"smtp_tls":false,"smtp_starttls":false}}}}"#
+        );
+        let saved = invoke_mobile_protocol_json(&save, Some(&dir));
+        server.join().unwrap();
+        let listed = invoke_mobile_protocol_json(
+            r#"{"id":4,"method":"account.list","params":{}}"#,
+            Some(&dir),
+        );
+        let accounts = listed["result"]["accounts"].as_array().unwrap();
+        if remove {
+            assert!(!saved["error"].is_null(), "{saved}");
+            assert!(accounts.is_empty(), "{listed}");
+        } else {
+            assert!(saved["error"].is_null(), "{saved}");
+            assert_eq!(accounts[0]["imap_port"], port);
+            assert_eq!(accounts[0]["proxy"]["port"], 9050, "{listed}");
+        }
+        let _ = std::fs::remove_dir_all(data_dir);
+    }
+}

@@ -193,12 +193,31 @@ impl std::fmt::Display for LoginRejected {
 
 impl std::error::Error for LoginRejected {}
 
+/// Response codes (RFC 5530 and others) of a NO that is about something other
+/// than the username and password, so another username would not help.
+const NOT_A_REFUSAL: [&str; 8] = [
+    "[UNAVAILABLE]",
+    "[PRIVACYREQUIRED]",
+    "[EXPIRED]",
+    "[CONTACTADMIN]",
+    "[INUSE]",
+    "[LIMIT]",
+    "[SERVERBUG]",
+    "[THROTTLED]",
+];
+
 /// The error for a failed password login. As with [`oauth_login_error`], only
-/// the server's own NO is a refusal.
+/// the server's own NO is a refusal, unless its response code says otherwise.
 fn login_error(error: async_imap::error::Error) -> anyhow::Error {
-    match error {
-        async_imap::error::Error::No(_) => anyhow::Error::new(LoginRejected(error.to_string())),
-        other => anyhow!("login failed: {other}"),
+    let refused = |answer: &str| {
+        let answer = answer.to_ascii_uppercase();
+        !NOT_A_REFUSAL.iter().any(|code| answer.contains(code))
+    };
+    match &error {
+        async_imap::error::Error::No(answer) if refused(answer) => {
+            anyhow::Error::new(LoginRejected(error.to_string()))
+        }
+        _ => anyhow!("login failed: {error}"),
     }
 }
 
