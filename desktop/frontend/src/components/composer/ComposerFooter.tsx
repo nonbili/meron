@@ -12,7 +12,6 @@ import { useScheduledTranslation } from '../scheduled/labels'
 import { sendPresets } from '../scheduled/presets'
 import { MenuItem } from '../menu/MenuItem'
 import { MenuSurface } from '../menu/MenuSurface'
-import { HoverTips } from '../tooltip/HoverTips'
 import { useDismissOnOutside } from '../menu/useDismissOnOutside'
 
 type SaveStatus = 'idle' | 'saving' | 'saved' | 'error'
@@ -122,7 +121,7 @@ export function ComposerFooter({
       : ''
 
   return (
-    <HoverTips className="shrink-0 border-t border-border/60 bg-chat select-none">
+    <div data-tooltip-delay="150" className="shrink-0 border-t border-border/60 bg-chat select-none">
       {/* A save error gets a row of its own: beside the buttons, a narrow pane
           truncated it before the part that says what to do. */}
       {saveStatus === 'error' && (
@@ -232,7 +231,7 @@ export function ComposerFooter({
           </div>
         </div>
       </div>
-    </HoverTips>
+    </div>
   )
 }
 
