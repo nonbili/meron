@@ -31,6 +31,7 @@ import {
   captureFolderUnreadVersion,
   decrementFolderUnread,
   folderMatches,
+  folderUnread,
   holdFolderUnread,
   inboxUnread,
   loadFolders,
@@ -595,23 +596,48 @@ async function finishInboxRead(accountId: string, read: InboxRead) {
   if (pendingInboxReads.get(accountId) === read) pendingInboxReads.delete(accountId)
 }
 
+// A feed account's read covers every feed, filed in a folder or not, as its
+// badge counts them all; a mail account's covers its Inbox.
+function readsWholeAccount(accountId: string) {
+  return isRssAccount(
+    accounts$.peek().find((account) => account.id === accountId),
+    accountId,
+  )
+}
+
+// Zero the unread count of every folder but the Inbox, which the caller settles.
+// Returns the counts it replaced, for a failed write to put back.
+function clearOtherFolderUnreads(accountId: string, source: 'local' | 'mutation') {
+  const previous = new Map<string, number>()
+  for (const folder of mail$.foldersByAccount[accountId].peek() ?? []) {
+    if (folderMatches(folder, accountId, 'inbox')) continue
+    previous.set(folder.id, folder.unread)
+    updateCachedFolderUnread(accountId, folder.id, 0, source)
+  }
+  return previous
+}
+
 async function writeAccountInboxRead(accountId: string, folderId: string) {
   const previousUnread = mail$.foldersByAccount[accountId]
     .get()
     ?.find((folder) => folderMatches(folder, accountId, 'inbox'))?.unread
+  const wholeAccount = readsWholeAccount(accountId)
+  const inScope = (row: Message) => wholeAccount || matchesInbox(row.folder_id, folderId)
   // Only restore rows this write changed and that are still loaded.
   const cleared = new WeakMap<Message, Message>()
   const markRead = (row: Message) => {
-    if (!row.unread || row.account_id !== accountId || !matchesInbox(row.folder_id, folderId)) return row
+    if (!row.unread || row.account_id !== accountId || !inScope(row)) return row
     const read = { ...row, unread: false, unread_count: 0 }
     cleared.set(read, row)
     return read
   }
   const settleCount = previousUnread === undefined ? undefined : holdFolderUnread(accountId, folderId)
   // Covers the inbox's threads a load may be fetching, not only those loaded.
-  const settleChange = beginFolderReadChange(accountId, folderId, false, (row) => matchesInbox(row.folder_id, folderId))
+  const settleChange = beginFolderReadChange(accountId, folderId, false, inScope)
+  let previousOtherUnreads = new Map<string, number>()
   batch(() => {
     if (settleCount) updateCachedFolderUnread(accountId, folderId, 0, 'local')
+    if (wholeAccount) previousOtherUnreads = clearOtherFolderUnreads(accountId, 'local')
     updateInboxReadRows(accountId, folderId, markRead)
   })
 
@@ -637,7 +663,18 @@ async function writeAccountInboxRead(accountId: string, folderId: string) {
         publishCachedFolders(accountId)
         publishCachedFolders('unified')
       }
-      const unread = inboxUnread(mail$.foldersByAccount[accountId].get())
+      // Without a fresh list, put back the feed folders' counts cleared above,
+      // unless a refresh during the write has set a newer one.
+      if (!refreshedInbox) {
+        const current = mail$.foldersByAccount[accountId].peek() ?? []
+        for (const [id, count] of previousOtherUnreads) {
+          if (folderUnread(current, id) === 0) updateCachedFolderUnread(accountId, id, count, 'local')
+        }
+      }
+      const folders = mail$.foldersByAccount[accountId].get()
+      const unread = wholeAccount
+        ? (folders?.reduce((sum, folder) => sum + Math.max(0, folder.unread ?? 0), 0) ?? 0)
+        : inboxUnread(folders)
       const restore = (row: Message) => {
         const previous = cleared.get(row)
         return previous && !row.unread ? { ...row, unread: true, unread_count: previous.unread_count } : row
@@ -650,6 +687,7 @@ async function writeAccountInboxRead(accountId: string, folderId: string) {
   batch(() => {
     if (result?.folder_unreads?.[accountId]) applyMutationFolderUnreads(result)
     else updateCachedFolderUnread(accountId, folderId, 0, 'mutation')
+    if (wholeAccount) clearOtherFolderUnreads(accountId, 'mutation')
     const unread = inboxUnread(mail$.foldersByAccount[accountId].get())
     settleCount?.(unread, true)
     // A page loaded while the write was pending can still have the old flags.
@@ -695,6 +733,8 @@ function updateInboxReadRows(accountId: string, folderId: string, update?: (row:
       kanban$.unreadCounts[key].set(unifiedUnread)
     } else if (columnAccountId === accountId && matchesInbox(columnFolderId, folderId)) {
       kanban$.unreadCounts[key].set(accountUnread)
+    } else if (columnAccountId === accountId && columnFolderId && readsWholeAccount(accountId)) {
+      kanban$.unreadCounts[key].set(folderUnread(foldersByAccount[accountId], columnFolderId))
     } else if (delta) {
       const unread = kanban$.unreadCounts[key].get()
       if (unread !== undefined) kanban$.unreadCounts[key].set(Math.max(0, unread + delta))

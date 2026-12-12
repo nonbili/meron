@@ -282,6 +282,22 @@ internal fun folderUnread(
 }
 
 /**
+ * The unread count an account's drawer row shows: its Inbox's, but every
+ * folder's for a feed account, whose folders only group feeds. Its Inbox holds
+ * just the feeds filed in no folder, so filing them all would leave the row
+ * without a count.
+ */
+internal fun accountUnread(
+    account: AccountSummary,
+    folders: List<FolderSummary>,
+): Int =
+    if (accountSummaryIsRss(account)) {
+        folders.sumOf { it.unread.coerceAtLeast(0) }
+    } else {
+        folderUnread(folders, INBOX_FOLDER)
+    }
+
+/**
  * Find a just-created folder in a fresh LIST. The user types UTF-8, so the match
  * runs against the decoded label, while callers address the mailbox by the wire
  * name (modified UTF-7 on servers without UTF8=ACCEPT). `displayName` falls back

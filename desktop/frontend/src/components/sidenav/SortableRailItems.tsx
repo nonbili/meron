@@ -8,7 +8,7 @@ import { useTranslation } from '../../lib/i18n'
 import { isLocalAccountId, unifiedAccounts } from '../../states/accounts'
 import { settings$, type KanbanBoard } from '../../states/settings'
 import { mail$ } from '../../states/mail'
-import { inboxUnread } from '../../states/mailFolders'
+import { accountUnread } from '../../states/mailFolders'
 import { boardUnreadCount } from '../../lib/boardUnread'
 import { Avatar } from '../avatar/Avatar'
 import { AccountAvatar } from '../avatar/AccountAvatar'
@@ -143,7 +143,7 @@ export function SortableAccount({
   const isMuted = account.muted ?? false
   const showUnreadBadge = useValue(settings$.showUnreadAccountBadge)
   const accountFolders = useValue(mail$.foldersByAccount[account.id])
-  const unreadCount = showUnreadBadge ? inboxUnread(accountFolders) : 0
+  const unreadCount = showUnreadBadge ? accountUnread(account, account.id, accountFolders) : 0
   const baseTooltip = isRSS
     ? account.display_name || 'RSS Feeds'
     : isLocal

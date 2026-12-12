@@ -41,6 +41,22 @@ class UnreadCountHelpersTest {
     }
 
     @Test
+    fun accountUnreadCountsEveryFolderOfAFeedAccount() {
+        val folders =
+            listOf(
+                FolderSummary(accountId = "acc1", name = "inbox", unread = 2, role = "inbox"),
+                FolderSummary(accountId = "acc1", name = "News", unread = 3),
+                FolderSummary(accountId = "acc1", name = "Tech", unread = 4),
+            )
+        val mail = AccountSummary(id = "acc1", email = "acc1@example.com")
+        val feed = AccountSummary(id = "rss-1", email = "rss-1.local", provider = "rss", authType = "rss")
+
+        assertEquals(2, accountUnread(mail, folders))
+        assertEquals(9, accountUnread(feed, folders))
+        assertEquals(0, accountUnread(feed, emptyList()))
+    }
+
+    @Test
     fun folderUnreadTreatsInboxCaseInsensitively() {
         val folders =
             listOf(

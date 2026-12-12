@@ -1,4 +1,4 @@
-import type { Folder } from '../types'
+import type { Account, Folder } from '../types'
 import { invoke } from '../lib/bridge'
 import { t } from '../lib/i18n'
 import { confirmAction, promptText, ui$, showToast } from './ui'
@@ -18,7 +18,7 @@ import { findLocalThread, mail$ } from './mail'
 import { closeMessageTabs } from './compose'
 import { compose$ } from './composeState'
 import { refreshFeedCards } from './mailFlags'
-import { feedInboxName } from '../lib/threadActions'
+import { feedInboxName, isRssAccount } from '../lib/threadActions'
 import type { UnreadCounts } from '../generated/protocol'
 
 // Folder lists, unread counts, and folder-level operations (empty, delete).
@@ -546,6 +546,16 @@ export function publishCachedFolders(accountId: string) {
 /** Unread count of the INBOX folder in a folder list, or 0 if absent. */
 export function inboxUnread(folders: Folder[] | undefined): number {
   return folderUnread(folders, 'inbox')
+}
+
+/**
+ * The unread count an account's badge shows: its Inbox's, but every folder's for
+ * a feed account, whose folders only group feeds. Its Inbox holds just the feeds
+ * filed in no folder, so filing them all would leave the badge dark.
+ */
+export function accountUnread(account: Account | undefined, accountId: string, folders: Folder[] | undefined): number {
+  if (!isRssAccount(account, accountId)) return inboxUnread(folders)
+  return (folders ?? []).reduce((sum, folder) => sum + Math.max(0, folder.unread ?? 0), 0)
 }
 
 /** Unread count of a folder in a folder list, treating INBOX case-insensitively. */

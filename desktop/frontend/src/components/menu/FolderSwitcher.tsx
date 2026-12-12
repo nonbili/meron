@@ -4,10 +4,11 @@ import { Bell, BellOff, Check, ChevronDown, ChevronRight, FolderPen, Rss } from 
 import { folderIcon } from '../../lib/folderIcon'
 import { useTranslation } from '../../lib/i18n'
 import { clsx } from '../../lib/utils'
-import { accounts$ } from '../../states/accounts'
+import { accounts$, unifiedAccounts } from '../../states/accounts'
 import { mail$ } from '../../states/mail'
 import {
   ensureAccountFolders,
+  inboxUnread,
   isNotifiableFolder,
   renamableFolder,
   renameFolder,
@@ -55,6 +56,7 @@ function FolderNodeRow({
   const selectable = !!node.folder && !current && !taken
   const feedInbox = !!rss && node.folder?.role === 'inbox'
   const Icon = feedInbox ? Rss : folderIcon(node.folder)
+  const unread = node.folder?.unread ?? 0
 
   return (
     <div>
@@ -94,6 +96,11 @@ function FolderNodeRow({
             <Icon size={13} className="shrink-0 text-secondary" />
           )}
           <span className="min-w-0 truncate">{feedInbox ? feedInboxName(node.folder) : node.name}</span>
+          {unread > 0 && (
+            <span className="ml-auto shrink-0 pl-2 text-xs font-semibold tabular-nums text-accent">
+              {unread > 9999 ? '9999+' : unread}
+            </span>
+          )}
         </button>
       </div>
       {hasChildren && expanded && (
@@ -159,12 +166,18 @@ export function FolderSwitcher({
   // populated the unified entry of the shared folder cache. The rows are named
   // "Unified inbox" rather than plain "Inbox" so the label they set on the
   // header says by itself whose mail is listed.
+  // Its Inbox counts what the side navigation's unified badge does.
+  const unifiedUnread = useValue(() =>
+    isUnified
+      ? unifiedAccounts().reduce((sum, item) => sum + inboxUnread(mail$.foldersByAccount[item.id].get()), 0)
+      : 0,
+  )
   const folders = useMemo(
     () =>
       isUnified
-        ? unifiedFolders(t).map((folder) => ({ ...folder, name: unifiedFolderLabel(folder.id, t) }))
+        ? unifiedFolders(t, unifiedUnread).map((folder) => ({ ...folder, name: unifiedFolderLabel(folder.id, t) }))
         : cachedFolders,
-    [isUnified, t, cachedFolders],
+    [isUnified, t, cachedFolders, unifiedUnread],
   )
   const [loading, setLoading] = useState(false)
   const [query, setQuery] = useState('')

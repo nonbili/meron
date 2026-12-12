@@ -448,3 +448,97 @@ describe('markAccountInboxRead', () => {
     expect(mail$.messages[0].unread.get()).toBe(true)
   })
 })
+
+describe('markAccountInboxRead on a feed account', () => {
+  let previousGo: unknown
+  const folders = () => [
+    { id: 'inbox', account_id: 'rss-1', name: 'Feed', role: 'inbox', unread: 0 },
+    { id: 'News', account_id: 'rss-1', name: 'News', role: 'folder', unread: 3 },
+    { id: 'Tech', account_id: 'rss-1', name: 'Tech', role: 'folder', unread: 2 },
+  ]
+  const article = (folder: string, n: number) =>
+    message({
+      id: `rss-1#rss#${folder}-${n}`,
+      account_id: 'rss-1',
+      folder_id: folder,
+      thread_id: `rss-1#rss#${folder}-${n}`,
+    })
+  const unreadByFolder = () => Object.fromEntries(mail$.foldersByAccount['rss-1'].get().map((f) => [f.id, f.unread]))
+
+  beforeEach(() => {
+    previousGo = (window as any).go
+    accounts$.set([testAccount({ id: 'rss-1', email: 'rss-1.local', provider: 'rss', auth_type: 'rss' })])
+    ui$.selectedAccount.set('rss-1')
+    mail$.folders.set(folders())
+    mail$.foldersByAccount.set({ 'rss-1': folders() })
+    mail$.threads.set([article('News', 1), article('Tech', 2)])
+    mail$.messages.set(mail$.threads.get())
+    kanban$.threads.set({ 'rss-1\nNews': [article('News', 1)] })
+    kanban$.unreadCounts.set({ 'rss-1\nNews': 3 })
+  })
+
+  afterEach(() => {
+    if (previousGo === undefined) delete (window as any).go
+    else (window as any).go = previousGo
+  })
+
+  it('reads every feed folder, not only the Inbox', async () => {
+    ;(window as any).go = {
+      main: {
+        App: {
+          Invoke: async (command: string) => {
+            if (command === 'mail.folderList') return { folders: folders().map((f) => ({ ...f, unread: 0 })) }
+            if (command === 'mail.markAllRead') return { ok: true, folder_unreads: { 'rss-1': { inbox: 0 } } }
+            return {}
+          },
+        },
+      },
+    }
+
+    await markAccountInboxRead('rss-1')
+
+    expect(unreadByFolder()).toEqual({ inbox: 0, News: 0, Tech: 0 })
+    expect(mail$.threads.get().map((row) => row.unread)).toEqual([false, false])
+    expect(kanban$.threads['rss-1\nNews'][0].unread.get()).toBe(false)
+    expect(kanban$.unreadCounts['rss-1\nNews'].get()).toBe(0)
+  })
+
+  it('restores filed articles when the write fails, though the Inbox has none unread', async () => {
+    ;(window as any).go = {
+      main: {
+        App: {
+          Invoke: async (command: string) => {
+            if (command === 'mail.folderList') return { folders: folders() }
+            if (command === 'mail.markAllRead') throw new Error('offline')
+            return {}
+          },
+        },
+      },
+    }
+
+    await markAccountInboxRead('rss-1')
+
+    expect(unreadByFolder()).toEqual({ inbox: 0, News: 3, Tech: 2 })
+    expect(mail$.threads.get().map((row) => row.unread)).toEqual([true, true])
+    expect(kanban$.threads['rss-1\nNews'][0].unread.get()).toBe(true)
+    expect(kanban$.unreadCounts['rss-1\nNews'].get()).toBe(3)
+  })
+
+  it('puts the cleared folder counts back when the write and the folder refresh both fail', async () => {
+    ;(window as any).go = {
+      main: {
+        App: {
+          Invoke: async () => {
+            throw new Error('offline')
+          },
+        },
+      },
+    }
+
+    await markAccountInboxRead('rss-1')
+
+    expect(unreadByFolder()).toEqual({ inbox: 0, News: 3, Tech: 2 })
+    expect(mail$.threads.get().map((row) => row.unread)).toEqual([true, true])
+    expect(kanban$.unreadCounts['rss-1\nNews'].get()).toBe(3)
+  })
+})
