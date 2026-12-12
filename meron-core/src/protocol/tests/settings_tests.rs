@@ -10,7 +10,7 @@ fn mobile_protocol_persists_app_and_account_proxies() {
     let email = format!("proxy+{unique}@example.com");
     let data_dir_str = data_dir.to_str().unwrap();
     let add_request = format!(
-        r#"{{"id":90,"method":"account.addPassword","params":{{"email":"{email}","imap_host":"imap.example.com","smtp_host":"smtp.example.com","username":"{email}","password":"secret"}}}}"#
+        r#"{{"id":90,"method":"account.addPassword","params":{{"validate":false,"email":"{email}","imap_host":"imap.example.com","smtp_host":"smtp.example.com","username":"{email}","password":"secret"}}}}"#
     );
     assert!(
         invoke_mobile_protocol_json(&add_request, Some(data_dir_str))
@@ -71,7 +71,7 @@ fn mobile_protocol_round_trips_a_plaintext_backup() {
     let email = format!("backup+{unique}@example.com");
     let source = source_dir.to_str().unwrap();
     let add = format!(
-        r#"{{"id":80,"method":"account.addPassword","params":{{"email":"{email}","display_name":"Work","sender_name":"Ada","imap_host":"imap.example.com","imap_port":993,"smtp_host":"smtp.example.com","smtp_port":465,"username":"{email}","password":"pa55w0rd-plain","tls":true}}}}"#
+        r#"{{"id":80,"method":"account.addPassword","params":{{"validate":false,"email":"{email}","display_name":"Work","sender_name":"Ada","imap_host":"imap.example.com","imap_port":993,"smtp_host":"smtp.example.com","smtp_port":465,"username":"{email}","password":"pa55w0rd-plain","tls":true}}}}"#
     );
     assert!(
         invoke_mobile_protocol_json(&add, Some(source))
@@ -220,7 +220,7 @@ fn mobile_protocol_round_trips_an_encrypted_backup_with_secrets() {
     let email = format!("enc+{unique}@example.com");
     let source = source_dir.to_str().unwrap();
     let add = format!(
-        r#"{{"id":84,"method":"account.addPassword","params":{{"email":"{email}","display_name":"Work","imap_host":"imap.example.com","smtp_host":"smtp.example.com","username":"{email}","password":"hunter2"}}}}"#
+        r#"{{"id":84,"method":"account.addPassword","params":{{"validate":false,"email":"{email}","display_name":"Work","imap_host":"imap.example.com","smtp_host":"smtp.example.com","username":"{email}","password":"hunter2"}}}}"#
     );
     assert!(
         invoke_mobile_protocol_json(&add, Some(source))

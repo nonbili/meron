@@ -19,7 +19,7 @@ fn mobile_protocol_persists_password_account_metadata() {
     let unique = unique_test_suffix();
     let email = format!("me+{unique}@example.com");
     let request = format!(
-        r#"{{"id":60,"method":"account.addPassword","params":{{"email":"{email}","display_name":"Me","sender_name":"Sender","imap_host":"imap.example.com","imap_port":993,"smtp_host":"smtp.example.com","smtp_port":587,"username":"{email}","password":"secret","tls":true}}}}"#
+        r#"{{"id":60,"method":"account.addPassword","params":{{"validate":false,"email":"{email}","display_name":"Me","sender_name":"Sender","imap_host":"imap.example.com","imap_port":993,"smtp_host":"smtp.example.com","smtp_port":587,"username":"{email}","password":"secret","tls":true}}}}"#
     );
     let added = invoke_mobile_protocol_json(&request, Some(data_dir.to_str().unwrap()));
     assert_eq!(added["id"], 60);
@@ -57,7 +57,7 @@ fn mobile_protocol_reconnect_keeps_the_account_proxy_and_certificate_pins() {
     let unique = unique_test_suffix();
     let email = format!("bridge+{unique}@example.com");
     let add = format!(
-        r#"{{"id":70,"method":"account.addPassword","params":{{"email":"{email}","imap_host":"127.0.0.1","imap_port":1143,"smtp_host":"127.0.0.1","smtp_port":1025,"username":"{email}","password":"secret","tls":false,"starttls":true,"smtp_tls":false,"smtp_starttls":true,"cert_pin":"AA11","smtp_cert_pin":"BB22","proxy":{{"mode":"socks5","host":"127.0.0.1","port":9050}}}}}}"#
+        r#"{{"id":70,"method":"account.addPassword","params":{{"validate":false,"email":"{email}","imap_host":"127.0.0.1","imap_port":1143,"smtp_host":"127.0.0.1","smtp_port":1025,"username":"{email}","password":"secret","tls":false,"starttls":true,"smtp_tls":false,"smtp_starttls":true,"cert_pin":"AA11","smtp_cert_pin":"BB22","proxy":{{"mode":"socks5","host":"127.0.0.1","port":9050}}}}}}"#
     );
     let added = invoke_mobile_protocol_json(&add, Some(&dir));
     assert_eq!(added["result"]["account"]["cert_pin"], "aa11", "{added}");
@@ -65,7 +65,7 @@ fn mobile_protocol_reconnect_keeps_the_account_proxy_and_certificate_pins() {
 
     // The reconnect: same servers and a fresh password, nothing else.
     let reconnect = format!(
-        r#"{{"id":71,"method":"account.addPassword","params":{{"email":"{email}","imap_host":"127.0.0.1","imap_port":1143,"smtp_host":"127.0.0.1","smtp_port":1025,"username":"{email}","password":"new-secret","tls":false,"starttls":true,"smtp_tls":false,"smtp_starttls":true}}}}"#
+        r#"{{"id":71,"method":"account.addPassword","params":{{"validate":false,"email":"{email}","imap_host":"127.0.0.1","imap_port":1143,"smtp_host":"127.0.0.1","smtp_port":1025,"username":"{email}","password":"new-secret","tls":false,"starttls":true,"smtp_tls":false,"smtp_starttls":true}}}}"#
     );
     let reconnected = invoke_mobile_protocol_json(&reconnect, Some(&dir));
     let account = &reconnected["result"]["account"];
@@ -83,7 +83,7 @@ fn mobile_protocol_honors_explicit_password_account_security_modes() {
     let unique = unique_test_suffix();
     let email = format!("self-hosted+{unique}@example.com");
     let request = format!(
-        r#"{{"id":62,"method":"account.addPassword","params":{{"email":"{email}","imap_host":"mail.example.com","imap_port":143,"smtp_host":"mail.example.com","smtp_port":2525,"username":"{email}","password":"secret","tls":false,"starttls":true,"smtp_tls":false,"smtp_starttls":false}}}}"#
+        r#"{{"id":62,"method":"account.addPassword","params":{{"validate":false,"email":"{email}","imap_host":"mail.example.com","imap_port":143,"smtp_host":"mail.example.com","smtp_port":2525,"username":"{email}","password":"secret","tls":false,"starttls":true,"smtp_tls":false,"smtp_starttls":false}}}}"#
     );
 
     let added = invoke_mobile_protocol_json(&request, Some(data_dir.to_str().unwrap()));
@@ -102,7 +102,7 @@ fn mobile_protocol_only_overrides_inference_with_unambiguous_security_modes() {
     let unique = unique_test_suffix();
     let email = format!("partial-security+{unique}@example.com");
     let request = format!(
-        r#"{{"id":63,"method":"account.addPassword","params":{{"email":"{email}","imap_host":"mail.example.com","imap_port":143,"smtp_host":"mail.example.com","smtp_port":587,"username":"{email}","password":"secret","tls":true,"starttls":false,"smtp_tls":true}}}}"#
+        r#"{{"id":63,"method":"account.addPassword","params":{{"validate":false,"email":"{email}","imap_host":"mail.example.com","imap_port":143,"smtp_host":"mail.example.com","smtp_port":587,"username":"{email}","password":"secret","tls":true,"starttls":false,"smtp_tls":true}}}}"#
     );
 
     let added = invoke_mobile_protocol_json(&request, Some(data_dir.to_str().unwrap()));
@@ -114,7 +114,7 @@ fn mobile_protocol_only_overrides_inference_with_unambiguous_security_modes() {
 
     let email = format!("partial-starttls+{unique}@example.com");
     let request = format!(
-        r#"{{"id":64,"method":"account.addPassword","params":{{"email":"{email}","imap_host":"mail.example.com","imap_port":993,"smtp_host":"mail.example.com","smtp_port":587,"username":"{email}","password":"secret","tls":true,"smtp_starttls":false}}}}"#
+        r#"{{"id":64,"method":"account.addPassword","params":{{"validate":false,"email":"{email}","imap_host":"mail.example.com","imap_port":993,"smtp_host":"mail.example.com","smtp_port":587,"username":"{email}","password":"secret","tls":true,"smtp_starttls":false}}}}"#
     );
     let added = invoke_mobile_protocol_json(&request, Some(data_dir.to_str().unwrap()));
     let account = &added["result"]["account"];
@@ -123,7 +123,7 @@ fn mobile_protocol_only_overrides_inference_with_unambiguous_security_modes() {
 
     let email = format!("legacy-tls+{unique}@example.com");
     let request = format!(
-        r#"{{"id":65,"method":"account.addPassword","params":{{"email":"{email}","imap_host":"mail.example.com","imap_port":143,"smtp_host":"mail.example.com","smtp_port":587,"username":"{email}","password":"secret","tls":true}}}}"#
+        r#"{{"id":65,"method":"account.addPassword","params":{{"validate":false,"email":"{email}","imap_host":"mail.example.com","imap_port":143,"smtp_host":"mail.example.com","smtp_port":587,"username":"{email}","password":"secret","tls":true}}}}"#
     );
     let added = invoke_mobile_protocol_json(&request, Some(data_dir.to_str().unwrap()));
     let account = &added["result"]["account"];
@@ -142,7 +142,7 @@ fn mobile_protocol_updates_account_settings_and_aliases() {
     let email = format!("settings+{unique}@example.com");
     let data_dir_str = data_dir.to_str().unwrap();
     let add_request = format!(
-        r#"{{"id":70,"method":"account.addPassword","params":{{"email":"{email}","display_name":"Old","sender_name":"Old Sender","imap_host":"imap.example.com","smtp_host":"smtp.example.com","username":"{email}","password":"secret"}}}}"#
+        r#"{{"id":70,"method":"account.addPassword","params":{{"validate":false,"email":"{email}","display_name":"Old","sender_name":"Old Sender","imap_host":"imap.example.com","smtp_host":"smtp.example.com","username":"{email}","password":"secret"}}}}"#
     );
     assert!(
         invoke_mobile_protocol_json(&add_request, Some(data_dir_str))
@@ -260,7 +260,7 @@ fn mobile_protocol_writes_account_media_files() {
     let email = format!("media+{unique}@example.com");
     let data_dir_str = data_dir.to_str().unwrap();
     let add_request = format!(
-        r#"{{"id":85,"method":"account.addPassword","params":{{"email":"{email}","display_name":"Media","imap_host":"imap.example.com","smtp_host":"smtp.example.com","username":"{email}","password":"secret"}}}}"#
+        r#"{{"id":85,"method":"account.addPassword","params":{{"validate":false,"email":"{email}","display_name":"Media","imap_host":"imap.example.com","smtp_host":"smtp.example.com","username":"{email}","password":"secret"}}}}"#
     );
     assert!(
         invoke_mobile_protocol_json(&add_request, Some(data_dir_str))
@@ -416,7 +416,7 @@ fn mobile_protocol_reorders_accounts() {
         "third@example.com",
     ] {
         let add_request = format!(
-            r#"{{"id":90,"method":"account.addPassword","params":{{"email":"{email}","display_name":"{email}","imap_host":"imap.example.com","smtp_host":"smtp.example.com","username":"{email}","password":"secret"}}}}"#
+            r#"{{"id":90,"method":"account.addPassword","params":{{"validate":false,"email":"{email}","display_name":"{email}","imap_host":"imap.example.com","smtp_host":"smtp.example.com","username":"{email}","password":"secret"}}}}"#
         );
         assert!(
             invoke_mobile_protocol_json(&add_request, Some(data_dir_str))
@@ -624,4 +624,106 @@ fn engine_does_not_refresh_platform_managed_oauth_without_refresh_token() {
     assert_eq!(creds.refresh_token.as_deref(), None);
 
     let _ = std::fs::remove_dir_all(data_dir);
+}
+
+/// The login is checked before the account is saved, as on desktop, so a
+/// server that can't be logged in to leaves nothing behind.
+#[test]
+fn mobile_protocol_checks_the_login_before_saving_an_account() {
+    let data_dir = unique_data_dir("account-login-check");
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = closed.local_addr().unwrap().port();
+    drop(closed);
+    let email = format!("me+{}@example.com", unique_test_suffix());
+    let request = format!(
+        r#"{{"id":90,"method":"account.addPassword","params":{{"email":"{email}","imap_host":"127.0.0.1","imap_port":{port},"smtp_host":"127.0.0.1","smtp_port":{port},"username":"{email}","password":"secret","tls":false,"starttls":false,"smtp_tls":false,"smtp_starttls":false}}}}"#
+    );
+    let added = invoke_mobile_protocol_json(&request, Some(data_dir.to_str().unwrap()));
+    assert!(added["result"].is_null(), "{added}");
+    assert!(!added["error"].is_null(), "{added}");
+
+    let listed = invoke_mobile_protocol_json(
+        r#"{"id":91,"method":"account.list","params":{}}"#,
+        Some(data_dir.to_str().unwrap()),
+    );
+    assert_eq!(
+        listed["result"]["accounts"].as_array().map(Vec::len),
+        Some(0),
+        "{listed}"
+    );
+    let _ = std::fs::remove_dir_all(data_dir);
+}
+
+/// The login check leaves the database free, so the account can change or go
+/// while it runs. The save keeps the change, and doesn't bring the account back.
+#[test]
+fn mobile_protocol_save_respects_changes_made_during_the_login_check() {
+    use std::io::{BufRead, Write};
+    for remove in [false, true] {
+        let data_dir = unique_data_dir("account-save-race");
+        let dir = data_dir.to_str().unwrap().to_string();
+        let email = format!("race+{}@example.com", unique_test_suffix());
+        add_password_account(&dir, &email);
+        // Other tests change the app-wide proxy, which must not get in the way.
+        let direct = format!(
+            r#"{{"id":1,"method":"account.setProxy","params":{{"id":"{email}","proxy":{{"mode":"direct"}}}}}}"#
+        );
+        let direct = invoke_mobile_protocol_json(&direct, Some(&dir));
+        assert!(direct["error"].is_null(), "{direct}");
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (change_dir, account) = (dir.clone(), email.clone());
+        let server = std::thread::spawn(move || {
+            let (socket, _) = listener.accept().unwrap();
+            let mut writer = socket.try_clone().unwrap();
+            let mut reader = std::io::BufReader::new(socket);
+            writer.write_all(b"* OK ready\r\n").unwrap();
+            // The login is being checked: change the account before answering.
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            let change = if remove {
+                format!(r#"{{"id":2,"method":"account.remove","params":{{"id":"{account}"}}}}"#)
+            } else {
+                format!(
+                    r#"{{"id":2,"method":"account.setProxy","params":{{"id":"{account}","proxy":{{"mode":"socks5","host":"127.0.0.1","port":9050}}}}}}"#
+                )
+            };
+            let changed = invoke_mobile_protocol_json(&change, Some(&change_dir));
+            assert!(changed["error"].is_null(), "{changed}");
+            loop {
+                let tag = line.split(' ').next().unwrap().to_string();
+                if writer
+                    .write_all(format!("{tag} OK done\r\n").as_bytes())
+                    .is_err()
+                {
+                    break;
+                }
+                line.clear();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                    break;
+                }
+            }
+        });
+
+        let save = format!(
+            r#"{{"id":3,"method":"account.addPassword","params":{{"email":"{email}","imap_host":"127.0.0.1","imap_port":{port},"smtp_host":"127.0.0.1","smtp_port":2525,"username":"{email}","tls":false,"starttls":false,"smtp_tls":false,"smtp_starttls":false}}}}"#
+        );
+        let saved = invoke_mobile_protocol_json(&save, Some(&dir));
+        server.join().unwrap();
+        let listed = invoke_mobile_protocol_json(
+            r#"{"id":4,"method":"account.list","params":{}}"#,
+            Some(&dir),
+        );
+        let accounts = listed["result"]["accounts"].as_array().unwrap();
+        if remove {
+            assert!(!saved["error"].is_null(), "{saved}");
+            assert!(accounts.is_empty(), "{listed}");
+        } else {
+            assert!(saved["error"].is_null(), "{saved}");
+            assert_eq!(accounts[0]["imap_port"], port);
+            assert_eq!(accounts[0]["proxy"]["port"], 9050, "{listed}");
+        }
+        let _ = std::fs::remove_dir_all(data_dir);
+    }
 }

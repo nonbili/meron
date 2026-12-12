@@ -180,6 +180,113 @@ impl OmittedSettings {
     }
 }
 
+/// The server answered a password LOGIN with NO: it refused the username or
+/// the password. Displays like any other failed login.
+#[derive(Debug)]
+pub struct LoginRejected(String);
+
+impl std::fmt::Display for LoginRejected {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "login failed: {}", self.0)
+    }
+}
+
+impl std::error::Error for LoginRejected {}
+
+/// Response codes (RFC 5530 and others) of a NO that is about something other
+/// than the username and password, so another username would not help.
+const NOT_A_REFUSAL: [&str; 9] = [
+    "[AUTHORIZATIONFAILED]",
+    "[UNAVAILABLE]",
+    "[PRIVACYREQUIRED]",
+    "[EXPIRED]",
+    "[CONTACTADMIN]",
+    "[INUSE]",
+    "[LIMIT]",
+    "[SERVERBUG]",
+    "[THROTTLED]",
+];
+
+/// The error for a failed password login. As with [`oauth_login_error`], only
+/// the server's own NO is a refusal, unless its response code says otherwise.
+fn login_error(error: async_imap::error::Error) -> anyhow::Error {
+    let refused = |answer: &str| {
+        let answer = answer.to_ascii_uppercase();
+        !NOT_A_REFUSAL.iter().any(|code| answer.contains(code))
+    };
+    match &error {
+        async_imap::error::Error::No(answer) if refused(answer) => {
+            anyhow::Error::new(LoginRejected(error.to_string()))
+        }
+        _ => anyhow!("login failed: {error}"),
+    }
+}
+
+/// Whether a failed [`connect`] is the server refusing the username or
+/// password, as opposed to the login timing out or the connection failing.
+pub fn login_rejected(err: &anyhow::Error) -> bool {
+    err.chain().any(|cause| cause.is::<LoginRejected>())
+}
+
+/// Checks the login of a password account before it is saved, whether new,
+/// edited or reconnected, so a wrong username or password shows right away
+/// rather than at the first sync.
+/// The username may change, see [`connect_new_account`]. The submission server
+/// can be a different daemon with a certificate of its own, so its certificate
+/// is checked too: an account that only passed IMAP would fail at the first
+/// send.
+pub async fn check_new_account(creds: &mut Creds) -> Result<()> {
+    let limit = std::time::Duration::from_secs(20);
+    let mut session = connect_new_account(creds, limit).await?;
+    // Only a courtesy: a server that never answers it must not hold the save.
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(2), session.logout()).await;
+    tokio::time::timeout(limit, crate::smtp::check_certificate(creds))
+        .await
+        .unwrap_or(Ok(()))
+}
+
+/// [`connect`] for an account about to be saved. Many hosters take the part of
+/// the address before the @ as the username, not the whole address. So when
+/// the server refuses a password login with the whole address, it is tried
+/// once more with that part alone, and `creds.user` becomes it if that works.
+/// Any other username is taken as the user typed it and not retried, and the
+/// first refusal is the error when the retry fails too. `limit` covers both
+/// attempts; a retry that runs out of it counts as failed.
+pub async fn connect_new_account(creds: &mut Creds, limit: std::time::Duration) -> Result<Session> {
+    let deadline = tokio::time::Instant::now() + limit;
+    let first = tokio::time::timeout_at(deadline, connect(creds))
+        .await
+        .map_err(|_| anyhow!("IMAP validation timed out"))?;
+    let refused = match first {
+        Err(err) if login_rejected(&err) => err,
+        other => return other,
+    };
+    let Some(local_part) = local_part_to_retry(creds) else {
+        return Err(refused);
+    };
+    let retry = Creds {
+        user: local_part,
+        ..creds.clone()
+    };
+    match tokio::time::timeout_at(deadline, connect(&retry)).await {
+        Ok(Ok(session)) => {
+            creds.user = retry.user;
+            Ok(session)
+        }
+        _ => Err(refused),
+    }
+}
+
+/// The part before the @ of a password login's username, when that is a
+/// whole address.
+fn local_part_to_retry(creds: &Creds) -> Option<String> {
+    if creds.is_oauth() {
+        return None;
+    }
+    let (local, domain) = creds.user.trim().rsplit_once('@')?;
+    (!local.is_empty() && !domain.is_empty() && !local.contains('@')).then(|| local.to_string())
+}
+
 /// The server answered an XOAUTH2 login with NO: it refused the access token.
 /// Displays like any other failed OAuth login.
 #[derive(Debug)]
@@ -752,7 +859,7 @@ pub(super) async fn connect_inner(creds: &Creds) -> Result<Session> {
         )
         .await
         .map_err(|_| anyhow!("login timed out"))?
-        .map_err(|(e, _)| anyhow!("login failed: {e}"))
+        .map_err(|(e, _)| login_error(e))
     };
     let mut session = session_result?;
     let auth_ms = auth_started.elapsed().as_millis();

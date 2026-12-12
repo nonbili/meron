@@ -1871,17 +1871,42 @@ pub(crate) fn add_mobile_password_account(data_dir: &str, params: &Value) -> Res
         password: params.get("password").is_none(),
     };
 
-    let result = with_mobile_db(data_dir, |conn| {
+    // Returns whether the account is stored.
+    let carry_stored = |conn: &rusqlite::Connection, creds: &mut Creds| -> Result<bool, String> {
+        let Some(mut stored) = store::load_account(conn, &id).map_err(|err| err.to_string())?
+        else {
+            return Ok(false);
+        };
+        // The password is held in the secret store, not the account row.
+        if omitted.password {
+            load_mobile_secret(conn, &id).apply_to(&mut stored);
+        }
+        creds.carry_over(&stored, omitted);
+        Ok(true)
+    };
+
+    let (mut creds, existed) = with_mobile_db(data_dir, |conn| {
         let mut creds = creds.clone();
-        if omitted.any()
-            && let Some(mut stored) =
-                store::load_account(&conn, &id).map_err(|err| err.to_string())?
-        {
-            // The password is held in the secret store, not the account row.
-            if omitted.password {
-                load_mobile_secret(&conn, &id).apply_to(&mut stored);
-            }
-            creds.carry_over(&stored, omitted);
+        let existed = carry_stored(&conn, &mut creds)?;
+        Ok((creds, existed))
+    })?;
+    // Checked as on desktop, outside the database so a slow server doesn't
+    // hold it.
+    if params
+        .get("validate")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+    {
+        creds = crate::ffi::engine_block_on(async move {
+            crate::imap::check_new_account(&mut creds).await?;
+            Ok(creds)
+        })?;
+    }
+    let result = with_mobile_db(data_dir, |conn| {
+        // The check can take a while: keep what changed in the account
+        // meanwhile, and don't bring back one that was removed.
+        if !carry_stored(&conn, &mut creds)? && existed {
+            return Err("the account was removed while it was being saved".to_string());
         }
         store::upsert_account(&conn, &id, &meta, &creds).map_err(|err| err.to_string())?;
         store_mobile_secret(&conn, &id, &creds)?;

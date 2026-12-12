@@ -34,6 +34,13 @@ internal data class ServerSettingsDraft(
     val username: String,
     /** Null keeps the stored password; only a typed one replaces it. */
     val password: String?,
+    /**
+     * Certificates accepted for these servers while saving them. They are stored
+     * with the servers, so a save that fails leaves the account's pins alone.
+     * Null keeps the stored pin.
+     */
+    val certPin: String? = null,
+    val smtpCertPin: String? = null,
 )
 
 internal fun mailSecurityOf(

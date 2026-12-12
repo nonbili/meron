@@ -794,6 +794,8 @@ internal fun MeronMobileState.saveAccountServerSettings(
             starttls = draft.imapSecurity == MailSecurity.STARTTLS,
             smtpTls = draft.smtpSecurity == MailSecurity.TLS,
             smtpStarttls = draft.smtpSecurity == MailSecurity.STARTTLS,
+            certPin = draft.certPin,
+            smtpCertPin = draft.smtpCertPin,
         )
     status = trs("mobile.status.savingServerSettings")
     scope.launch {
@@ -811,7 +813,9 @@ internal fun MeronMobileState.saveAccountServerSettings(
             syncCoreThreads(accountOverride = account.id, folderOverride = INBOX_FOLDER, syncFirst = true)
         }.onFailure { failure ->
             val message = failure.message ?: trs("mobile.status.serverSettingsSaveFailed")
-            if (untrustedCertificateProtocol(message) != null) {
+            if (untrustedCertificateProtocol(message) != null &&
+                shouldPromptForNewCertificate(params, message)
+            ) {
                 showTypedServerCertificate(
                     accountId = account.id,
                     imapHost = draft.imapHost,
@@ -945,7 +949,8 @@ internal fun MeronMobileState.addPasswordAccount(params: AddPasswordAccountParam
                     smtpHost = params.smtpHost,
                     smtpPort = params.smtpPort,
                     smtpSecurity = mailSecurityOf(params.smtpTls ?: true, params.smtpStarttls ?: false),
-                    proxy = ProxySpec.followApp,
+                    // A reconnect is checked through the proxy the account has.
+                    proxy = coreAccounts.find { it.id == mailAccountId(params.email) }?.proxy ?: ProxySpec.followApp,
                     retry = PendingCertificateRetry.AddAccount(mailAccountId(params.email), params),
                     message = message,
                 )

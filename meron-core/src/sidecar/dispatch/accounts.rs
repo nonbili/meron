@@ -1,11 +1,10 @@
 use serde_json::{Value, json};
 use std::sync::Arc;
-use std::time::Duration;
 
 use meron_core::engine::Engine;
 use meron_core::engine::*;
 use meron_core::protocol::Request;
-use meron_core::{imap, parse, proxy, secrets, smtp, store};
+use meron_core::{imap, parse, proxy, secrets, store};
 
 use crate::sidecar::idle::*;
 use crate::sidecar::params::*;
@@ -143,18 +142,11 @@ pub(crate) async fn dispatch(
             // created directly after Google's token exchange; IMAP validation
             // can be slow or network-dependent, and later sync/watch calls will
             // surface any mailbox access failure.
+            // The check may shorten the username to the part before the @, so
+            // the address that stands in for a missing email is read first.
+            let login = creds.user.clone();
             if p.get("validate").and_then(Value::as_bool).unwrap_or(true) {
-                let mut session =
-                    tokio::time::timeout(Duration::from_secs(20), imap::connect(&creds))
-                        .await
-                        .map_err(|_| anyhow::anyhow!("IMAP validation timed out"))??;
-                let _ = session.logout().await;
-                // The submission server can be a different daemon with a
-                // certificate of its own; a save that only validated IMAP would
-                // hand the user an account that fails at the first send.
-                tokio::time::timeout(Duration::from_secs(20), smtp::check_certificate(&creds))
-                    .await
-                    .unwrap_or(Ok(()))?;
+                imap::check_new_account(&mut creds).await?;
             }
             let meta = store::AccountMeta {
                 engine: "mail".to_string(),
@@ -166,7 +158,7 @@ pub(crate) async fn dispatch(
                 email: p
                     .get("email")
                     .and_then(Value::as_str)
-                    .unwrap_or(&creds.user)
+                    .unwrap_or(&login)
                     .to_string(),
                 display_name: p
                     .get("display_name")

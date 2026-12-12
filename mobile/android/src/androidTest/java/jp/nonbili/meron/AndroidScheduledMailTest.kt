@@ -116,6 +116,8 @@ class AndroidScheduledMailTest {
                 invoke(
                     "account.addPassword",
                     JSONObject()
+                        // Nothing answers on the IMAP port, so skip the login check.
+                        .put("validate", false)
                         .put("email", email)
                         .put("username", email)
                         .put("imap_host", "127.0.0.1")
