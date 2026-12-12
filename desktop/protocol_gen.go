@@ -204,6 +204,10 @@ type BodyLink struct {
 	Label *string `json:"label,omitempty"`
 }
 
+type BuiltSearch struct {
+	Query string `json:"query"`
+}
+
 // An event, one occurrence of one, or a task due, as the calendar shows it.
 // Times are epoch seconds; an all-day item's are UTC midnights, with `end`
 // exclusive.
@@ -575,6 +579,29 @@ type ScheduledItem struct {
 // Every scheduled message, soonest first.
 type ScheduledList struct {
 	Items []ScheduledItem `json:"items"`
+}
+
+// The search options form: one field per operator, read from and written
+// back to query text so the text stays the single source of truth. A term the
+// form has no field for (a second `from:`, `is:read`) is kept verbatim in
+// `words`, so opening the form and searching again never drops part of a
+// query. From, To and Subject list a term's alternatives comma-separated, as
+// Gmail's form does.
+type SearchFields struct {
+	From    string `json:"from"`
+	To      string `json:"to"`
+	Subject string `json:"subject"`
+	// Tags a thread must all carry, separated by spaces or commas.
+	Tags string `json:"tags"`
+	// Free text, plus any terms the other fields can't hold.
+	Words string `json:"words"`
+	// `yyyy-mm-dd`, or empty.
+	After string `json:"after"`
+	// `yyyy-mm-dd`, or empty.
+	Before        string `json:"before"`
+	Unread        bool   `json:"unread"`
+	Starred       bool   `json:"starred"`
+	HasAttachment bool   `json:"has_attachment"`
 }
 
 type SignatureMode string

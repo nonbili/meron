@@ -379,6 +379,7 @@ fn pieces(inner: &str) -> Vec<Piece<'_>> {
 /// query. From, To and Subject list a term's alternatives comma-separated, as
 /// Gmail's form does.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default)]
 pub struct SearchFields {
     pub from: String,
@@ -527,6 +528,12 @@ impl SearchFields {
     }
 }
 
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct BuiltSearch {
+    pub query: String,
+}
+
 /// `search.parse` / `search.build`, the search options form's round trip,
 /// shared by the desktop sidecar and the mobile bridge. `None` for any other
 /// method.
@@ -543,7 +550,10 @@ pub fn handle_request(method: &str, params: &serde_json::Value) -> Option<serde_
             let fields: SearchFields =
                 serde_json::from_value(params.get("fields").cloned().unwrap_or_default())
                     .unwrap_or_default();
-            Some(serde_json::json!({ "query": fields.to_query() }))
+            serde_json::to_value(BuiltSearch {
+                query: fields.to_query(),
+            })
+            .ok()
         }
         _ => None,
     }
@@ -974,6 +984,19 @@ mod tests {
                 "{query}"
             );
         }
+    }
+
+    #[test]
+    fn the_search_form_round_trips_through_both_commands() {
+        let query = "from:alice@example.org is:unread";
+        let fields =
+            handle_request("search.parse", &serde_json::json!({ "query": query })).unwrap();
+        assert_eq!(fields["from"], "alice@example.org");
+        assert_eq!(fields["has_attachment"], false);
+        assert_eq!(
+            handle_request("search.build", &serde_json::json!({ "fields": fields })).unwrap(),
+            serde_json::json!({ "query": query })
+        );
     }
 
     #[test]

@@ -30,6 +30,8 @@ fn main() {
     generator.subschema_for::<meron_core::mail_model::StarredPage>();
     generator.subschema_for::<meron_core::protocol::DiscoveredMailSettings>();
     generator.subschema_for::<meron_core::tls::CertificateProbe>();
+    generator.subschema_for::<meron_core::search_query::SearchFields>();
+    generator.subschema_for::<meron_core::search_query::BuiltSearch>();
     let schemas = generator.definitions();
     println!(
         "{}",

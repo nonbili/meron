@@ -2,6 +2,7 @@ package jp.nonbili.meron.shared
 
 import jp.nonbili.meron.shared.protocol.Account
 import jp.nonbili.meron.shared.protocol.AccountProxy
+import jp.nonbili.meron.shared.protocol.BuiltSearch
 import jp.nonbili.meron.shared.protocol.CertificateProbe
 import jp.nonbili.meron.shared.protocol.ChatWallpaper
 import jp.nonbili.meron.shared.protocol.Contact
@@ -770,21 +771,9 @@ fun parseOAuthAuthorizeUrlResponse(responseJson: String): String =
 
 fun parseAttachmentDataResponse(responseJson: String): String = responseJson.findJsonStringProperty("data").orEmpty()
 
-fun parseSearchFieldsResponse(responseJson: String): SearchFields =
-    SearchFields(
-        from = responseJson.findJsonStringProperty("from").orEmpty(),
-        to = responseJson.findJsonStringProperty("to").orEmpty(),
-        subject = responseJson.findJsonStringProperty("subject").orEmpty(),
-        tags = responseJson.findJsonStringProperty("tags").orEmpty(),
-        words = responseJson.findJsonStringProperty("words").orEmpty(),
-        after = responseJson.findJsonStringProperty("after").orEmpty(),
-        before = responseJson.findJsonStringProperty("before").orEmpty(),
-        unread = responseJson.findJsonBooleanProperty("unread") == true,
-        starred = responseJson.findJsonBooleanProperty("starred") == true,
-        hasAttachment = responseJson.findJsonBooleanProperty("has_attachment") == true,
-    )
+fun parseSearchFieldsResponse(responseJson: String): SearchFields = protocolResponse(responseJson)?.decodeProtocol<SearchFields>() ?: SearchFields()
 
-fun parseSearchBuildResponse(responseJson: String): String = responseJson.findJsonStringProperty("query").orEmpty()
+fun parseSearchBuildResponse(responseJson: String): String = protocolResponse(responseJson)?.decodeProtocol<BuiltSearch>()?.query.orEmpty()
 
 fun parseChangelogResponse(responseJson: String): List<ChangelogRelease> {
     val releasesJson = responseJson.findJsonArrayProperty("releases") ?: return emptyList()

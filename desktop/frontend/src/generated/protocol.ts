@@ -243,6 +243,10 @@ export type BodyLink = {
   label?: string
 }
 
+export type BuiltSearch = {
+  query: string
+}
+
 /**
  * An event, one occurrence of one, or a task due, as the calendar shows it.
  * Times are epoch seconds; an all-day item's are UTC midnights, with `end`
@@ -640,6 +644,31 @@ export type ScheduledItem = {
 /** Every scheduled message, soonest first. */
 export type ScheduledList = {
   items: ScheduledItem[]
+}
+
+/**
+ * The search options form: one field per operator, read from and written
+ * back to query text so the text stays the single source of truth. A term the
+ * form has no field for (a second `from:`, `is:read`) is kept verbatim in
+ * `words`, so opening the form and searching again never drops part of a
+ * query. From, To and Subject list a term's alternatives comma-separated, as
+ * Gmail's form does.
+ */
+export type SearchFields = {
+  from: string
+  to: string
+  subject: string
+  /** Tags a thread must all carry, separated by spaces or commas. */
+  tags: string
+  /** Free text, plus any terms the other fields can't hold. */
+  words: string
+  /** `yyyy-mm-dd`, or empty. */
+  after: string
+  /** `yyyy-mm-dd`, or empty. */
+  before: string
+  unread: boolean
+  starred: boolean
+  has_attachment: boolean
 }
 
 export type SignatureMode = 'global' | 'none' | 'custom'

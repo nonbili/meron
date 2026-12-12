@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ReactNode, RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { BookmarkPlus, ChevronDown, Columns3, SlidersHorizontal } from 'lucide-react'
+import type { BuiltSearch } from '../../generated/protocol'
 import { invoke } from '../../lib/bridge'
 import { isUnifiedStarredColumn } from '../../lib/kanbanData'
 import { useTranslation } from '../../lib/i18n'
@@ -109,7 +110,7 @@ export function SearchOptions({
   // user's edits, rather than reading the failure as an empty search.
   const build = async () => {
     if (!fields) return null
-    const built = await invoke<{ query: string }>('search.build', {
+    const built = await invoke<BuiltSearch>('search.build', {
       fields,
     }).catch(() => null)
     return built?.query ?? null

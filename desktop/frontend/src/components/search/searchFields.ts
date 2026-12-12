@@ -1,19 +1,6 @@
-/** The search options form, as the core's `search.parse` reads a query. */
-export type SearchFields = {
-  from: string
-  to: string
-  subject: string
-  /** Separated by spaces or commas; a thread must carry them all. */
-  tags: string
-  words: string
-  /** `yyyy-mm-dd`, or empty. */
-  after: string
-  /** `yyyy-mm-dd`, or empty. */
-  before: string
-  unread: boolean
-  starred: boolean
-  has_attachment: boolean
-}
+import type { SearchFields } from '../../generated/protocol'
+
+export type { SearchFields } from '../../generated/protocol'
 
 /** Whether nothing is filled in. */
 export function fieldsEmpty(fields: SearchFields) {
