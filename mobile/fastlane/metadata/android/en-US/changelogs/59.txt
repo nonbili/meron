@@ -1,0 +1,5 @@
+- Scheduled sending
+- Multiple signatures per account, and aliases can send through another account or SMTP server
+- RSS folders, an All timeline, title filters, offline articles, and retention limits
+- Move several threads at once, drag kanban cards between columns, and reorder columns
+- Quiet hours for notifications, easier mail setup, and mark-as-read fix for long messages

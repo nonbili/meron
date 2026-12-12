@@ -13,8 +13,8 @@ def releaseProp = { String name, String envName = null, String fallback = "" ->
     return fallback
 }
 
-def releaseVersionCode = 58
-def releaseVersionName = "0.6.5"
+def releaseVersionCode = 59
+def releaseVersionName = "0.6.6"
 // Gmail uses native Android OAuth clients. An Android OAuth client is bound to
 // package + signing-cert SHA-1, so each signing key is a *separate* client with
 // its own id — and each client's redirect is the
