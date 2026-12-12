@@ -200,6 +200,15 @@ A field is either always sent (null when it has no value) or skipped when it
 has none (`skip_serializing_if`), never both: protocol types don't use
 `Option<Option<T>>`. Mobile reads leniently: a field the core always sends but
 left out takes its type's zero value in Kotlin, rather than losing the object.
+A command you add, or whose answer you change, answers with such a struct,
+built in the core, not with `json!` assembled by hand: the frontends decode
+it with the generated type (`decodeProtocol` in Go and Kotlin, the type from
+`generated/protocol` in TypeScript) instead of reading fields by name. Where
+a frontend keeps a hand-written type of its own for a screen, convert from
+the generated one, or check that the generated one still fits it (see
+`ThreadCardFitsMessage` in `desktop/frontend/src/types.ts`). Commands that
+still answer with untyped JSON move over when next changed.
+
 CI fails when the generated files are out of date. The generator knows only
 the shapes the protocol uses so far, and stops with an error on any other; teach
 [`scripts/protocol/generate.ts`](scripts/protocol/generate.ts) the new shape
