@@ -664,6 +664,12 @@ fn mobile_protocol_save_respects_changes_made_during_the_login_check() {
         let dir = data_dir.to_str().unwrap().to_string();
         let email = format!("race+{}@example.com", unique_test_suffix());
         add_password_account(&dir, &email);
+        // Other tests change the app-wide proxy, which must not get in the way.
+        let direct = format!(
+            r#"{{"id":1,"method":"account.setProxy","params":{{"id":"{email}","proxy":{{"mode":"direct"}}}}}}"#
+        );
+        let direct = invoke_mobile_protocol_json(&direct, Some(&dir));
+        assert!(direct["error"].is_null(), "{direct}");
 
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();

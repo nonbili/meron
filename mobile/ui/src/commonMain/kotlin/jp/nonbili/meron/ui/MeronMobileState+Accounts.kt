@@ -949,7 +949,8 @@ internal fun MeronMobileState.addPasswordAccount(params: AddPasswordAccountParam
                     smtpHost = params.smtpHost,
                     smtpPort = params.smtpPort,
                     smtpSecurity = mailSecurityOf(params.smtpTls ?: true, params.smtpStarttls ?: false),
-                    proxy = ProxySpec.followApp,
+                    // A reconnect is checked through the proxy the account has.
+                    proxy = coreAccounts.find { it.id == mailAccountId(params.email) }?.proxy ?: ProxySpec.followApp,
                     retry = PendingCertificateRetry.AddAccount(mailAccountId(params.email), params),
                     message = message,
                 )
