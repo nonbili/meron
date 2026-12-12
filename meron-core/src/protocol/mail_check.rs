@@ -80,6 +80,9 @@ pub(super) fn ports_to_try(
     ports
 }
 
+/// A mail server: its host, port and how it is spoken to.
+pub(super) type Server = (String, u16, Security);
+
 type Key = (String, u16, Protocol, Security);
 
 /// The checks of one lookup. Several sources often lead to the same server
@@ -119,21 +122,20 @@ impl Checks {
         check.await
     }
 
-    /// The first of `ports` on which `host` answers, in their order.
+    /// The first of `servers` that answers, in their order.
     pub(super) async fn first_answering(
         &self,
-        host: &str,
         protocol: Protocol,
-        ports: &[(u16, Security)],
-    ) -> Option<(u16, Security)> {
+        servers: &[Server],
+    ) -> Option<Server> {
         first_ranked(
-            ports
+            servers
                 .iter()
-                .map(|&(port, security)| {
+                .map(|(host, port, security)| {
                     async move {
-                        self.answers(host, port, protocol, security)
+                        self.answers(host, *port, protocol, *security)
                             .await
-                            .then_some((port, security))
+                            .then(|| (host.clone(), *port, *security))
                     }
                     .boxed()
                 })
