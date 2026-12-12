@@ -345,6 +345,17 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="0.6.6" date="2026-12-12">
+      <description>
+        <ul>
+          <li>Scheduled sending.</li>
+          <li>Multiple signatures per account, and aliases can send through another account or SMTP server.</li>
+          <li>RSS folders, an All timeline, title filters, offline articles, and retention limits.</li>
+          <li>Quiet hours for notifications, and drag several kanban cards at once.</li>
+          <li>Easier mail setup, and fixes for read flags, invitations, and OpenPGP encryption.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.6.5" date="2026-12-08">
       <description>
         <ul>
