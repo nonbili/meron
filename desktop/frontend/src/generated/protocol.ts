@@ -377,6 +377,39 @@ export type FolderCount = {
   unread: number
 }
 
+/** A folder, as the folder lists answer it. */
+export type FolderItem = {
+  /** What every other command names the folder by: its wire name. */
+  id: string
+  account_id: string
+  /**
+   * The wire name: what SELECT, sync and cached rows address the mailbox
+   * by, modified UTF-7 when the server speaks it. A feed folder's is its id.
+   */
+  name: string
+  /** The name to show: `name` decoded, or a feed Inbox's own name. */
+  display_name: string
+  /**
+   * `inbox`, `sent`, `drafts`, `trash`, `junk`, `archive`, `all` or
+   * `folder`.
+   */
+  role: string
+  /** The RFC 6154 role the server advertises, when it does. */
+  special_use?: string
+  /** The hierarchy separator the server reported, empty for none. */
+  delimiter: string
+  unread: number
+  /** The user opted this folder in to live sync and new-mail notifications. */
+  notify: boolean
+  /** Mobile: opted in and holding one of the account's IMAP IDLE slots. */
+  notify_live?: boolean
+}
+
+/** An account's folders. */
+export type FolderList = {
+  folders: FolderItem[]
+}
+
 /** One account's folder. */
 export type FolderRef = {
   account_id: string

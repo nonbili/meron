@@ -477,6 +477,45 @@ data class FolderCount(
     val unread: Long = 0L,
 )
 
+/** A folder, as the folder lists answer it. */
+@Serializable
+data class FolderItem(
+    /** What every other command names the folder by: its wire name. */
+    val id: String = "",
+    @SerialName("account_id")
+    val accountId: String = "",
+    /**
+     * The wire name: what SELECT, sync and cached rows address the mailbox
+     * by, modified UTF-7 when the server speaks it. A feed folder's is its id.
+     */
+    val name: String = "",
+    /** The name to show: `name` decoded, or a feed Inbox's own name. */
+    @SerialName("display_name")
+    val displayName: String = "",
+    /**
+     * `inbox`, `sent`, `drafts`, `trash`, `junk`, `archive`, `all` or
+     * `folder`.
+     */
+    val role: String = "",
+    /** The RFC 6154 role the server advertises, when it does. */
+    @SerialName("special_use")
+    val specialUse: String? = null,
+    /** The hierarchy separator the server reported, empty for none. */
+    val delimiter: String = "",
+    val unread: Long = 0L,
+    /** The user opted this folder in to live sync and new-mail notifications. */
+    val notify: Boolean = false,
+    /** Mobile: opted in and holding one of the account's IMAP IDLE slots. */
+    @SerialName("notify_live")
+    val notifyLive: Boolean? = null,
+)
+
+/** An account's folders. */
+@Serializable
+data class FolderList(
+    val folders: List<FolderItem> = emptyList(),
+)
+
 /** One account's folder. */
 @Serializable
 data class FolderRef(

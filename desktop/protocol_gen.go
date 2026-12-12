@@ -320,6 +320,35 @@ type FolderCount struct {
 	Unread    uint32 `json:"unread"`
 }
 
+// A folder, as the folder lists answer it.
+type FolderItem struct {
+	// What every other command names the folder by: its wire name.
+	ID        string `json:"id"`
+	AccountID string `json:"account_id"`
+	// The wire name: what SELECT, sync and cached rows address the mailbox
+	// by, modified UTF-7 when the server speaks it. A feed folder's is its id.
+	Name string `json:"name"`
+	// The name to show: `name` decoded, or a feed Inbox's own name.
+	DisplayName string `json:"display_name"`
+	// `inbox`, `sent`, `drafts`, `trash`, `junk`, `archive`, `all` or
+	// `folder`.
+	Role string `json:"role"`
+	// The RFC 6154 role the server advertises, when it does.
+	SpecialUse *string `json:"special_use,omitempty"`
+	// The hierarchy separator the server reported, empty for none.
+	Delimiter string `json:"delimiter"`
+	Unread    uint32 `json:"unread"`
+	// The user opted this folder in to live sync and new-mail notifications.
+	Notify bool `json:"notify"`
+	// Mobile: opted in and holding one of the account's IMAP IDLE slots.
+	NotifyLive *bool `json:"notify_live,omitempty"`
+}
+
+// An account's folders.
+type FolderList struct {
+	Folders []FolderItem `json:"folders"`
+}
+
 // One account's folder.
 type FolderRef struct {
 	AccountID string `json:"account_id"`

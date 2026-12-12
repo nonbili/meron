@@ -791,6 +791,81 @@ pub fn starred_page(
     out
 }
 
+/// A folder, as the folder lists answer it.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct FolderItem {
+    /// What every other command names the folder by: its wire name.
+    pub id: String,
+    pub account_id: String,
+    /// The wire name: what SELECT, sync and cached rows address the mailbox
+    /// by, modified UTF-7 when the server speaks it. A feed folder's is its id.
+    pub name: String,
+    /// The name to show: `name` decoded, or a feed Inbox's own name.
+    pub display_name: String,
+    /// `inbox`, `sent`, `drafts`, `trash`, `junk`, `archive`, `all` or
+    /// `folder`.
+    pub role: String,
+    /// The RFC 6154 role the server advertises, when it does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub special_use: Option<String>,
+    /// The hierarchy separator the server reported, empty for none.
+    pub delimiter: String,
+    pub unread: u32,
+    /// The user opted this folder in to live sync and new-mail notifications.
+    pub notify: bool,
+    /// Mobile: opted in and holding one of the account's IMAP IDLE slots.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notify_live: Option<bool>,
+}
+
+/// An account's folders.
+#[derive(Debug, Default, serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct FolderList {
+    pub folders: Vec<FolderItem>,
+}
+
+impl FolderItem {
+    /// A mail folder as the store keeps it.
+    pub fn mail(account_id: &str, folder: crate::imap::Folder) -> Self {
+        let display_name = if folder.display_name.is_empty() {
+            folder.name.clone()
+        } else {
+            folder.display_name
+        };
+        Self {
+            id: folder.name.clone(),
+            account_id: account_id.to_string(),
+            name: folder.name,
+            display_name,
+            role: folder.role,
+            special_use: folder.special_use,
+            delimiter: folder.delimiter.unwrap_or_default(),
+            unread: folder.unread,
+            notify: folder.notify,
+            notify_live: None,
+        }
+    }
+
+    /// A feed account's folder, as [`crate::rss::folders`] lists it.
+    pub fn feed(folder: &Value) -> Self {
+        let text = |key: &str| folder[key].as_str().unwrap_or_default().to_string();
+        Self {
+            id: text("id"),
+            account_id: text("account_id"),
+            name: text("id"),
+            display_name: text("name"),
+            role: text("role"),
+            unread: folder["unread"]
+                .as_u64()
+                .and_then(|unread| u32::try_from(unread).ok())
+                .unwrap_or_default(),
+            ..Default::default()
+        }
+    }
+}
+
 /// The unread counts of the folders an action changed, so clients refresh
 /// their badges: written into an action's result, whatever else it carries.
 #[derive(Debug, Default, Clone, PartialEq, serde::Serialize, serde::Deserialize)]

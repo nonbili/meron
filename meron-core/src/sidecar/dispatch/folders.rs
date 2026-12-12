@@ -24,8 +24,7 @@ pub(crate) async fn dispatch(
         // Cache-only (instant). When refresh != false, also kicks a background
         // sync that emits mail.synced; event-driven reloads pass refresh:false to
         // avoid a sync→event→reload loop.
-        // RSS accounts return final Folder JSON (one synthetic Inbox); mail
-        // returns raw rows the bridge formats. Routed by the account's engine.
+        // Mail and feed accounts answer alike, routed by the account's engine.
         "folders.list" => {
             let account = req_str(p, "account")?;
             let read_account = account.clone();
@@ -33,10 +32,16 @@ pub(crate) async fn dispatch(
                 crate::sidecar::db::run(&engine.db, "folders.list", move |db| {
                     let rss_account =
                         store::account_engine(db, &read_account)?.as_deref() == Some("rss");
-                    let folders = if rss_account {
-                        serde_json::to_value(rss::folders(db, &read_account)?)?
+                    let folders: Vec<mail_model::FolderItem> = if rss_account {
+                        rss::folders(db, &read_account)?
+                            .iter()
+                            .map(mail_model::FolderItem::feed)
+                            .collect()
                     } else {
-                        serde_json::to_value(store::get_folders(db, &read_account)?)?
+                        store::get_folders(db, &read_account)?
+                            .into_iter()
+                            .map(|folder| mail_model::FolderItem::mail(&read_account, folder))
+                            .collect()
                     };
                     Ok((folders, rss_account))
                 })
@@ -44,7 +49,7 @@ pub(crate) async fn dispatch(
             if !rss_account && p.get("refresh").and_then(Value::as_bool).unwrap_or(true) {
                 spawn_folder_sync(engine.clone(), out.clone(), account);
             }
-            Ok(json!({ "folders": folders }))
+            Ok(json!(mail_model::FolderList { folders }))
         }
 
         "folders.create" => {

@@ -68,10 +68,6 @@ func (a *App) folderList(payload map[string]any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	// RSS folders arrive already in final bridge shape; mail returns raw rows.
-	if isRSSAccountID(req.AccountID) {
-		return res, nil
-	}
 	return foldersJSON(req.AccountID, res), nil
 }
 

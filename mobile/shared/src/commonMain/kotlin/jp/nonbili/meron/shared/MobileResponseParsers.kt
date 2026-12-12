@@ -4,6 +4,7 @@ import jp.nonbili.meron.shared.protocol.Account
 import jp.nonbili.meron.shared.protocol.AccountProxy
 import jp.nonbili.meron.shared.protocol.ChatWallpaper
 import jp.nonbili.meron.shared.protocol.FolderCount
+import jp.nonbili.meron.shared.protocol.FolderItem
 import jp.nonbili.meron.shared.protocol.MessageReply
 import jp.nonbili.meron.shared.protocol.TaskItem
 import jp.nonbili.meron.shared.protocol.TaskListItem
@@ -270,27 +271,24 @@ fun parseScheduledContent(response: String): ScheduledContent =
             },
     )
 
-fun parseFolderListResponse(responseJson: String): List<FolderSummary> {
-    val foldersJson = responseJson.findJsonArrayProperty("folders") ?: return emptyList()
-    return foldersJson.jsonArrayElements().mapNotNull { item ->
-        val name = item.findJsonStringProperty("name") ?: item.findJsonStringProperty("id").orEmpty()
+fun parseFolderListResponse(responseJson: String): List<FolderSummary> =
+    decodeProtocolList<FolderItem>(responseJson, "folders").mapNotNull { item ->
+        val name = item.name.ifBlank { item.id }
         if (name.isBlank()) return@mapNotNull null
         FolderSummary(
-            accountId = item.findJsonStringProperty("account_id").orEmpty(),
+            accountId = item.accountId,
             name = name,
-            unread = item.findJsonLongProperty("unread")?.toInt() ?: 0,
-            role = item.findJsonStringProperty("role") ?: "folder",
-            // Absent from older cores; the wire name is then the best label
-            // available. A feed account's Inbox is "inbox" by name, and is
-            // shown by the name the user gave it.
-            displayName = item.findJsonStringProperty("display_name")?.takeIf { it.isNotBlank() } ?: name,
-            delimiter = item.findJsonStringProperty("delimiter").orEmpty(),
-            notify = item.findJsonBooleanProperty("notify") ?: false,
-            notifyLive = item.findJsonBooleanProperty("notify_live") ?: false,
-            specialUse = item.findJsonStringProperty("special_use"),
+            unread = item.unread.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+            role = item.role.ifBlank { "folder" },
+            // A feed account's Inbox is "inbox" by name, and is shown by the
+            // name the user gave it.
+            displayName = item.displayName.ifBlank { name },
+            delimiter = item.delimiter,
+            notify = item.notify,
+            notifyLive = item.notifyLive ?: false,
+            specialUse = item.specialUse,
         )
     }
-}
 
 data class FolderDeleteResult(
     val removed: Set<String>,

@@ -1,14 +1,15 @@
 use super::super::*;
 use super::canon_folder;
+use crate::mail_model::{FolderItem, FolderList};
 
 pub(crate) fn list_mobile_folders(data_dir: &str, params: &Value) -> Result<Value, String> {
     let account_id = req_str(params, "account_id")?;
     with_mobile_db(data_dir, |conn| {
         if is_rss_account(&conn, &account_id)? {
             let folders = rss::folders(&conn, &account_id).map_err(|err| format!("{err:#}"))?;
-            return Ok(
-                json!({ "folders": folders.into_iter().map(mobile_feed_folder).collect::<Vec<_>>() }),
-            );
+            return Ok(json!(FolderList {
+                folders: folders.iter().map(FolderItem::feed).collect(),
+            }));
         }
         let folders = store::get_folders(&conn, &account_id).map_err(|err| err.to_string())?;
         let live = store::notify_folder_plan(&conn, &account_id)
@@ -17,32 +18,16 @@ pub(crate) fn list_mobile_folders(data_dir: &str, params: &Value) -> Result<Valu
         let folders = folders
             .into_iter()
             .map(|folder| {
-                let role = folder.role.clone();
-                // `name` stays the wire name — mobile addresses mailboxes by it
-                // (SELECT, sync, cached rows) — and `display_name` carries the
-                // modified-UTF-7-decoded label for rendering.
-                let display_name = if folder.display_name.is_empty() {
-                    folder.name.clone()
-                } else {
-                    folder.display_name.clone()
-                };
-                json!({
-                    "id": folder.name,
-                    "account_id": account_id,
-                    "name": folder.name,
-                    "display_name": display_name,
-                    "role": role,
-                    "special_use": folder.special_use,
-                    "delimiter": folder.delimiter.unwrap_or_default(),
-                    "unread": folder.unread,
-                    "notify": folder.notify,
-                    // Opted in and holding one of the account's IDLE slots;
-                    // the host's live push watches these, core polls the rest.
-                    "notify_live": live.contains(&folder.name),
-                })
+                // Opted in and holding one of the account's IDLE slots; the
+                // host's live push watches these, core polls the rest.
+                let notify_live = live.contains(&folder.name);
+                FolderItem {
+                    notify_live: Some(notify_live),
+                    ..FolderItem::mail(&account_id, folder)
+                }
             })
-            .collect::<Vec<_>>();
-        Ok(json!({ "folders": folders }))
+            .collect();
+        Ok(json!(FolderList { folders }))
     })
 }
 
@@ -83,7 +68,9 @@ pub(crate) fn create_mobile_folder(data_dir: &str, params: &Value) -> Result<Val
         if is_rss_account(&conn, &account_id)? {
             let folder = rss::create_feed_folder(&conn, &account_id, &display_name)
                 .map_err(|err| format!("{err:#}"))?;
-            return Ok(json!({ "folders": [mobile_feed_folder(folder)] }));
+            return Ok(json!(FolderList {
+                folders: vec![FolderItem::feed(&folder)]
+            }));
         }
         let creds = load_mobile_account_creds(&conn, &account_id)?;
         if account_needs_reconnect(&creds) {
@@ -459,13 +446,6 @@ pub(crate) fn empty_mobile_folder(data_dir: &str, params: &Value) -> Result<Valu
 
 /// A feed folder as mobile reads one: addressed by `name`, which is its id
 /// (the Inbox's "inbox" under any name it goes by), and shown by `display_name`.
-fn mobile_feed_folder(mut folder: Value) -> Value {
-    let shown = folder["name"].clone();
-    folder["display_name"] = shown;
-    folder["name"] = folder["id"].clone();
-    folder
-}
-
 /// The folder a folder call names, as given: a feed folder's id is its name.
 fn raw_folder_param(params: &Value) -> Result<String, String> {
     params

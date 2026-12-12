@@ -9,24 +9,24 @@ import (
 )
 
 func foldersJSON(accountID string, raw any) any {
-	object, _ := raw.(map[string]any)
-	list, _ := object["folders"].([]any)
-	folders := make([]Folder, 0, len(list))
-	for _, item := range list {
-		folderObject, _ := item.(map[string]any)
-		name, _ := folderObject["name"].(string)
+	list := decodeProtocol[FolderList](raw)
+	if list == nil {
+		list = &FolderList{}
+	}
+	folders := make([]Folder, 0, len(list.Folders))
+	for _, item := range list.Folders {
+		name := item.Name
 		if name == "" {
 			continue
 		}
 		// The core decodes modified UTF-7 for us: `name` addresses the mailbox
 		// (SELECT, cached rows, saved Kanban columns), `display_name` is what the
 		// user reads. Older cores omit it, so fall back to the wire name.
-		label, _ := folderObject["display_name"].(string)
+		label := item.DisplayName
 		if label == "" {
 			label = name
 		}
-		delimiter, _ := folderObject["delimiter"].(string)
-		role, _ := folderObject["role"].(string)
+		role := item.Role
 		if role == "" {
 			role = "folder"
 			if strings.EqualFold(name, "INBOX") {
@@ -35,18 +35,15 @@ func foldersJSON(accountID string, raw any) any {
 				role = "archive"
 			}
 		}
-		unread := uint32(jsonNumber(folderObject["unread"]))
-		notify, _ := folderObject["notify"].(bool)
-		specialUse, _ := folderObject["special_use"].(string)
 		folders = append(folders, Folder{
 			ID:         name,
 			AccountID:  accountID,
 			Name:       label,
 			Role:       role,
-			SpecialUse: specialUse,
-			Delimiter:  delimiter,
-			Unread:     unread,
-			Notify:     notify,
+			SpecialUse: deref(item.SpecialUse),
+			Delimiter:  item.Delimiter,
+			Unread:     item.Unread,
+			Notify:     item.Notify,
 		})
 	}
 	return map[string]any{"folders": folders}

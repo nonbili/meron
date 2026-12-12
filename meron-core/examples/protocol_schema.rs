@@ -23,6 +23,7 @@ fn main() {
     generator.subschema_for::<meron_core::calendar::events::CalendarItems>();
     generator.subschema_for::<meron_core::tasks::TaskLists>();
     generator.subschema_for::<meron_core::tasks::TaskPage>();
+    generator.subschema_for::<meron_core::mail_model::FolderList>();
     let schemas = generator.definitions();
     println!(
         "{}",
