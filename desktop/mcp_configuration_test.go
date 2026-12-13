@@ -67,7 +67,7 @@ func TestMCPSignaturesSanitizedBeforePersistence(t *testing.T) {
 					t.Fatal("lossy signature was accepted")
 				}
 			}
-			safe := `<p>Hello <strong>world</strong> <a href="https://example.com">safe</a></p>`
+			safe := `<p>Hello <strong>world</strong> <a href="https://example.com">safe</a> <a href="tel:+12025550100">Call</a></p>`
 			args["value"] = safe
 			if account {
 				args["value"] = map[string]any{"mode": "custom", "html": safe}
@@ -428,5 +428,42 @@ func TestMCPCannotLinkAnAliasToAnAccountItCannotUse(t *testing.T) {
 	}
 	if err := mcpCheckAliasLinks(mcpClient{AllAccounts: true}, account, link("new@example.com", "secret")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestMCPSignatureTelephoneLinks(t *testing.T) {
+	safe := `<p><a href="tel:+1-202-555-0100">Call</a> <a href="tel:+12025550100;ext=42">Office</a> <a href="mailto:contact@example.com">Email</a> <a href="https://example.com">Website</a></p>`
+	for _, tc := range []struct {
+		name  string
+		specs map[string]mcpSettingSpec
+		value any
+	}{
+		{"app", mcpAppSettings, safe},
+		{"account", mcpAccountSettings, map[string]any{"mode": "custom", "html": safe}},
+		{"named", mcpAccountSettings, map[string]any{"mode": "custom", "defaultId": "office", "signatures": []any{map[string]any{"id": "office", "name": "Office", "html": safe}}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := mcpValidateSetting(tc.specs, "signature", tc.value); err != nil {
+				t.Fatalf("telephone link rejected: %v", err)
+			}
+			for _, html := range mcpSignatureHTMLs(mcpSanitizeSetting("signature", tc.value)) {
+				if html != safe {
+					t.Fatalf("signature changed: %s", html)
+				}
+			}
+		})
+	}
+	for _, html := range []string{
+		`<a href="javascript:alert(1)">Call</a>`,
+		`<a href="jav&#x61;script:alert(1)">Call</a>`,
+		`<a href="data:text/html,hello">Call</a>`,
+		`<a href="file:///secret">Call</a>`,
+		`<a href="tel:+12025550100" onclick="alert(1)">Call</a>`,
+		`<img src="data:image/png;base64,aGVsbG8=" alt="Logo">`,
+		`<p style="color:red"><a href="tel:+12025550100">Call</a></p>`,
+	} {
+		if err := mcpValidateSetting(mcpAppSettings, "signature", html); err == nil {
+			t.Errorf("unsupported HTML was accepted: %s", html)
+		}
 	}
 }
