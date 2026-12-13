@@ -452,7 +452,8 @@ describe('markAccountInboxRead', () => {
 describe('markAccountInboxRead on a feed account', () => {
   let previousGo: unknown
   const folders = () => [
-    { id: 'inbox', account_id: 'rss-1', name: 'Feed', role: 'inbox', unread: 0 },
+    // The Inbox ("All feeds") counts the articles filed in its folders too.
+    { id: 'inbox', account_id: 'rss-1', name: 'All feeds', role: 'inbox', unread: 5 },
     { id: 'News', account_id: 'rss-1', name: 'News', role: 'folder', unread: 3 },
     { id: 'Tech', account_id: 'rss-1', name: 'Tech', role: 'folder', unread: 2 },
   ]
@@ -503,7 +504,7 @@ describe('markAccountInboxRead on a feed account', () => {
     expect(kanban$.unreadCounts['rss-1\nNews'].get()).toBe(0)
   })
 
-  it('restores filed articles when the write fails, though the Inbox has none unread', async () => {
+  it('restores filed articles when the write fails', async () => {
     ;(window as any).go = {
       main: {
         App: {
@@ -518,7 +519,7 @@ describe('markAccountInboxRead on a feed account', () => {
 
     await markAccountInboxRead('rss-1')
 
-    expect(unreadByFolder()).toEqual({ inbox: 0, News: 3, Tech: 2 })
+    expect(unreadByFolder()).toEqual({ inbox: 5, News: 3, Tech: 2 })
     expect(mail$.threads.get().map((row) => row.unread)).toEqual([true, true])
     expect(kanban$.threads['rss-1\nNews'][0].unread.get()).toBe(true)
     expect(kanban$.unreadCounts['rss-1\nNews'].get()).toBe(3)
@@ -537,7 +538,7 @@ describe('markAccountInboxRead on a feed account', () => {
 
     await markAccountInboxRead('rss-1')
 
-    expect(unreadByFolder()).toEqual({ inbox: 0, News: 3, Tech: 2 })
+    expect(unreadByFolder()).toEqual({ inbox: 5, News: 3, Tech: 2 })
     expect(mail$.threads.get().map((row) => row.unread)).toEqual([true, true])
     expect(kanban$.unreadCounts['rss-1\nNews'].get()).toBe(3)
   })

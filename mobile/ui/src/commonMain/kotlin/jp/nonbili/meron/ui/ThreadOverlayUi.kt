@@ -120,7 +120,7 @@ internal fun OpenThreadPager(
                                 },
                                 onBack = popAppBack,
                                 toolbarCallbacks = threadToolbarCallbacks(pageThread, active, popAppBack),
-                                feed = threadFeedActions(pageThread, active, tr("mobile.feedTitle"), feedMoveOpen, { feedMoveOpen = it }, popAppBack),
+                                feed = threadFeedActions(pageThread, active, tr("feeds.allFeeds"), feedMoveOpen, { feedMoveOpen = it }, popAppBack),
                                 // The "All" card is no feed either: its archive would remove nothing.
                                 isRssArticle =
                                     pageThread?.let { threadIdIsRss(it.id) && (it.rssItemKeys().isNotEmpty() || threadIdIsAllFeeds(it.id)) } == true,

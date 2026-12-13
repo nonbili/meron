@@ -1772,7 +1772,7 @@ internal fun MeronMobileState.moveFeed(
 }
 
 /** Where [feed] can move: every RSS account (its own first) with its folders,
- *  its Inbox first and named [feedTitle] until the folders load; none for a
+ *  its Inbox ("All feeds", [feedTitle]) first; none for a
  *  thread that is not a feed of its own. */
 internal fun MeronMobileState.feedMoveTargets(
     feed: ThreadSummary?,
@@ -1792,7 +1792,7 @@ internal fun MeronMobileState.feedMoveTargets(
             FeedMoveTarget(
                 accountId = account.id,
                 accountLabel = account.displayName.ifBlank { account.email.ifBlank { account.id } },
-                inboxName = feedInboxTitle(folders, feedTitle),
+                inboxName = feedTitle,
                 folders = folders.sortedBy { it.role != INBOX_FOLDER },
             )
         }

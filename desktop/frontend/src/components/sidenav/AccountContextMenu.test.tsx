@@ -16,8 +16,8 @@ afterEach(() => {
   mail$.foldersByAccount.set(previousFolders)
 })
 
-const folders = (accountId: string, inboxId: string): Folder[] => [
-  { id: inboxId, account_id: accountId, name: 'Inbox', role: 'inbox', unread: 0 },
+const folders = (accountId: string, inboxId: string, inboxUnread = 0): Folder[] => [
+  { id: inboxId, account_id: accountId, name: 'Inbox', role: 'inbox', unread: inboxUnread },
   { id: 'News', account_id: accountId, name: 'News', role: 'folder', unread: 4 },
 ]
 
@@ -28,7 +28,8 @@ const markAllRead = (account: ReturnType<typeof testAccount>) => {
 
 it('offers Mark all as read on a feed account whose unread articles are all filed in folders', () => {
   const account = testAccount({ id: 'rss-1', email: 'rss-1.local', provider: 'rss', auth_type: 'rss' })
-  mail$.foldersByAccount.set({ 'rss-1': folders('rss-1', 'inbox') })
+  // Its Inbox ("All feeds") counts the articles filed in its folders too.
+  mail$.foldersByAccount.set({ 'rss-1': folders('rss-1', 'inbox', 4) })
 
   expect(markAllRead(account).disabled).toBe(false)
 })

@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { X, Rss, Trash2, Copy, Check } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
 import { useTranslation } from '../../lib/i18n'
-import { feedInboxName } from '../../lib/threadActions'
 import { clsx } from '../../lib/utils'
 import { Dialog } from './Dialog'
 import { FeedSettingsFields } from './FeedSettingsFields'
@@ -58,12 +57,11 @@ export function FeedEditDialog() {
   }, [threadId])
   const filed = feed?.folder ?? ''
   const [folder, setFolder] = useState(filed)
-  // The account's folders to pick from, its Inbox ("Feed") first: no folder.
+  // The account's folders to pick from, after no folder.
   const accountId = feed?.threadId.slice(0, Math.max(0, feed.threadId.indexOf('#rss#'))) ?? ''
   const accountFolders = useValue(mail$.foldersByAccount[accountId]) ?? []
   const accountRetention =
     useValue(() => accounts$.get().find((account) => account.id === accountId)?.rss_retention_limit) ?? 0
-  const inboxName = feedInboxName(accountFolders.find((row) => row.role === 'inbox'))
   const folderNames = accountFolders.filter((row) => row.role === 'folder').map((row) => row.name)
   // A folder the list has not loaded yet still shows as the one it is in.
   if (filed && !folderNames.includes(filed)) folderNames.unshift(filed)
@@ -185,7 +183,7 @@ export function FeedEditDialog() {
           onChange={(event) => setFolder(event.target.value)}
           disabled={saving}
         >
-          <option value="">{inboxName}</option>
+          <option value="">{t('feeds.folderPlaceholder')}</option>
           {folderNames.map((name) => (
             <option key={name} value={name}>
               {name}

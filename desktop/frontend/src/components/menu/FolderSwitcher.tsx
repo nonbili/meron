@@ -7,10 +7,10 @@ import { clsx } from '../../lib/utils'
 import { accounts$, unifiedAccounts } from '../../states/accounts'
 import { mail$ } from '../../states/mail'
 import {
+  deletableFolder,
   ensureAccountFolders,
   inboxUnread,
   isNotifiableFolder,
-  renamableFolder,
   renameFolder,
   setFolderNotify,
 } from '../../states/mailFolders'
@@ -43,7 +43,7 @@ function FolderNodeRow({
   takenFolderIds?: string[]
   /** Whether any row in the tree has children; a flat list drops the expander gutter. */
   nested: boolean
-  /** A feed account's: its Inbox is the "Feed" of feeds in no folder. */
+  /** A feed account's: its Inbox is "All feeds", every feed of the account. */
   rss?: boolean
   onPick: (folderId: string) => void
   /** Right-click on a folder that has actions of its own; absent when none do. */
@@ -95,7 +95,7 @@ function FolderNodeRow({
           ) : (
             <Icon size={13} className="shrink-0 text-secondary" />
           )}
-          <span className="min-w-0 truncate">{feedInbox ? feedInboxName(node.folder) : node.name}</span>
+          <span className="min-w-0 truncate">{feedInbox ? feedInboxName() : node.name}</span>
           {unread > 0 && (
             <span className="ml-auto shrink-0 pl-2 text-xs font-semibold tabular-nums text-accent">
               {unread > 9999 ? '9999+' : unread}
@@ -219,8 +219,8 @@ export function FolderSwitcher({
       buildFolderTree(
         folders.filter((folder) => {
           if (!needle) return true
-          // A feed account's Inbox is listed as "Feed".
-          const name = rss && folder.role === 'inbox' ? feedInboxName(folder) : folder.name
+          // A feed account's Inbox is listed as "All feeds".
+          const name = rss && folder.role === 'inbox' ? feedInboxName() : folder.name
           return name.toLowerCase().includes(needle)
         }),
       ),
@@ -232,7 +232,7 @@ export function FolderSwitcher({
   const menuFolder = folderMenu && folders.find((folder) => folder.id === folderMenu.folderId)
   // Renaming follows the delete rule: ordinary folders with no special-use
   // folder nested under them.
-  const canRename = (folder: Folder) => canManage && renamableFolder(folder, folders)
+  const canRename = (folder: Folder) => canManage && !!deletableFolder(folder, folders)
 
   return (
     <>

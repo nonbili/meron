@@ -672,9 +672,8 @@ async function writeAccountInboxRead(accountId: string, folderId: string) {
         }
       }
       const folders = mail$.foldersByAccount[accountId].get()
-      const unread = wholeAccount
-        ? (folders?.reduce((sum, folder) => sum + Math.max(0, folder.unread ?? 0), 0) ?? 0)
-        : inboxUnread(folders)
+      // A feed account's Inbox ("All feeds") counts every feed already.
+      const unread = inboxUnread(folders)
       const restore = (row: Message) => {
         const previous = cleared.get(row)
         return previous && !row.unread ? { ...row, unread: true, unread_count: previous.unread_count } : row

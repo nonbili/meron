@@ -311,7 +311,6 @@ internal fun ThreadDialogs(
     ui.feedFolder?.let { folder ->
         FeedFolderDialog(
             folder = folder,
-            inboxName = feed?.inboxName.orEmpty(),
             folders = feedFolderChoices(filedIn, feed?.folders.orEmpty()),
             onFolderChange = { ui.feedFolder = it },
             onSave = {

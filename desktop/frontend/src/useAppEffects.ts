@@ -14,7 +14,7 @@ import { watchSyncEvents } from './states/sync'
 import { installWindowChrome, syncWindowFrame } from './lib/windowChrome'
 import { ui$, showToast } from './states/ui'
 import { mail$, loadThreads, loadThread, findLocalThread, reloadThreadCards } from './states/mail'
-import { loadFolders, refreshAccountFoldersCache, accountUnread } from './states/mailFolders'
+import { loadFolders, refreshAccountFoldersCache, inboxUnread } from './states/mailFolders'
 import { openMailtoCompose, openThreadTabById, openDraftFromThreadWindow } from './states/compose'
 import { accounts$, unifiedAccounts } from './states/accounts'
 import type { Account } from './types'
@@ -476,13 +476,10 @@ export function useAppEffects() {
     // inbox is read. Use the exact per-account cache that renders the sidebar;
     // launching separate folder queries here allowed a slow, stale result to
     // overwrite a newer unread event and leave the two indicators disagreeing.
-    // A feed account counts every folder, as its rail badge does: its folders
-    // only group feeds. The count, summed over accounts, is the macOS Dock and
-    // Windows taskbar badge.
-    const unread = accounts.reduce(
-      (sum, account) => sum + accountUnread(account, account.id, foldersByAccount[account.id]),
-      0,
-    )
+    // A feed account's Inbox ("All feeds") counts every feed, filed in a folder
+    // or not. The count, summed over accounts, is the macOS Dock and Windows
+    // taskbar badge.
+    const unread = accounts.reduce((sum, account) => sum + inboxUnread(foldersByAccount[account.id]), 0)
     setTrayUnread({ count: unread, taskbarBadge: showTaskbarUnreadBadge })
   }, [accounts, foldersByAccount, showTaskbarUnreadBadge])
 

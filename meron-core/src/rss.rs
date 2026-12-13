@@ -47,18 +47,19 @@ use media::{cache_feed_icon, cache_feed_images, key_is_image, prune_feed_media};
 const RSS_FOLDER_ID: &str = "inbox";
 const DEFAULT_RSS_ACCOUNT_TITLE: &str = "RSS";
 /// The subscription id of an account's Inbox "All" thread: one timeline of the
-/// items of every feed filed in no folder, listed above those feeds. Real subscription ids are
-/// `feed-<hash>`, so this never names a feed.
+/// items of every feed of the account, in any folder, listed above those
+/// feeds. Real subscription ids are `feed-<hash>`, so this never names a feed.
 const ALL_FEEDS_SUB_ID: &str = "all";
 /// Which feeds an "All" thread holds: the enabled feeds of account `?1` in
-/// folder `?2`, or in none (the Inbox's) when `?2` is NULL. Over `messages m` joined
-/// to `subscriptions s`; the join leaves out any account that is not RSS.
+/// folder `?2`, or in any folder (the Inbox's) when `?2` is NULL. Over
+/// `messages m` joined to `subscriptions s`; the join leaves out any account
+/// that is not RSS.
 const ALL_FEEDS_SCOPE_SQL: &str =
-    "m.account = ?1 AND s.enabled = 1 AND s.folder = COALESCE(?2, '')";
+    "m.account = ?1 AND s.enabled = 1 AND (?2 IS NULL OR s.folder = ?2)";
 /// The rows of an "All" thread, bound as [`ALL_FEEDS_SCOPE_SQL`].
 const ALL_FEEDS_ITEMS_SQL: &str = "SELECT m.rowid FROM messages m
      JOIN subscriptions s ON s.account = m.account AND s.id = m.folder
-    WHERE m.account = ?1 AND s.enabled = 1 AND s.folder = COALESCE(?2, '')";
+    WHERE m.account = ?1 AND s.enabled = 1 AND (?2 IS NULL OR s.folder = ?2)";
 
 /// A subscription as needed for sync and presentation.
 struct Subscription {
@@ -707,7 +708,8 @@ pub fn recent(
     limit: i64,
 ) -> Result<Vec<ThreadCard>> {
     let limit = if limit <= 0 { 50 } else { limit };
-    // A folder lists the feeds filed in it; the Inbox, those in none.
+    // A folder lists the feeds filed in it; the Inbox ("All feeds"), every
+    // feed of the account.
     let folder = feed_folder_of_list(folder);
     // The "All" card leads the list, but not search results: those are the
     // feeds that match.
@@ -740,8 +742,10 @@ pub fn recent(
          WHERE s.account = ?1 AND s.enabled = 1",
     );
     let mut args: Vec<Box<dyn rusqlite::ToSql>> = vec![Box::new(account.to_string())];
-    sql.push_str(" AND s.folder = ?");
-    args.push(Box::new(folder.unwrap_or_default().to_string()));
+    if let Some(folder) = folder {
+        sql.push_str(" AND s.folder = ?");
+        args.push(Box::new(folder.to_string()));
+    }
     // Each text condition: any of `columns` holds any of `values`.
     let mut like = |columns: &[&str], values: &[String]| {
         let mut clauses = Vec::new();
@@ -870,8 +874,8 @@ pub fn recent(
     Ok(out)
 }
 
-/// The "All" card of the Inbox, or with `folder` of that folder: its feeds'
-/// items as one thread, listed only when there is more than one feed
+/// The "All" card of the Inbox, every feed of the account, or with `folder`
+/// of that folder: its feeds' items as one thread, listed only when there is more than one feed
 /// (with one, it would repeat that feed's card). `filter` drops it like a
 /// feed: "unread" without an unread item, "starred" without a starred one.
 fn all_feeds_thread(
@@ -882,7 +886,7 @@ fn all_feeds_thread(
 ) -> Result<Option<ThreadCard>> {
     let feeds: i64 = conn.query_row(
         "SELECT COUNT(*) FROM subscriptions
-          WHERE account = ?1 AND enabled = 1 AND folder = COALESCE(?2, '')",
+          WHERE account = ?1 AND enabled = 1 AND (?2 IS NULL OR folder = ?2)",
         params![account, folder],
         |r| r.get(0),
     )?;
@@ -963,7 +967,7 @@ pub fn read_thread_page(
         parse_thread_id(thread_id).ok_or_else(|| anyhow!("invalid RSS thread id: {thread_id}"))?;
     let load_remote_images = store::load_remote_images(conn, &account).unwrap_or(false);
 
-    // The "All" thread reads every enabled feed of the Inbox or folder. Item
+    // The "All" thread reads every enabled feed of the account or folder. Item
     // keys are only unique within a feed, so its cursor key carries the feed id
     // too. `?2` is the folder there, and the feed elsewhere.
     let all_scope = all_feeds_scope(&sub_id);
@@ -1266,17 +1270,18 @@ fn resolve_item_keys(
     Ok(out)
 }
 
-/// What an RSS account's Inbox is called until the user names it.
-const DEFAULT_FEED_INBOX_NAME: &str = "Feed";
+/// What an RSS account's Inbox is called. It lists every feed of the account,
+/// so it cannot be renamed; clients show it in their own language.
+const FEED_INBOX_NAME: &str = "All feeds";
 
-/// An RSS account's folders: the Inbox, which lists the feeds in no folder,
-/// under the name the user gave it, then each folder by name. A folder lasts
+/// An RSS account's folders: the Inbox ("All feeds"), which lists every feed
+/// of the account, then each folder by name. A folder lasts
 /// until it is deleted, with or without feeds in it. Its id is its name.
 pub fn folders(conn: &Connection, account: &str) -> Result<Vec<Value>> {
     let mut out = vec![json!({
         "id": RSS_FOLDER_ID,
         "account_id": account,
-        "name": feed_inbox_name(conn, account)?,
+        "name": FEED_INBOX_NAME,
         "role": "inbox",
         "unread": list_unread_count(conn, account, RSS_FOLDER_ID)?,
     })];
@@ -1290,22 +1295,6 @@ pub fn folders(conn: &Connection, account: &str) -> Result<Vec<Value>> {
         }));
     }
     Ok(out)
-}
-
-/// The name an RSS account's Inbox goes by.
-fn feed_inbox_name(conn: &Connection, account: &str) -> Result<String> {
-    let name: Option<String> = conn
-        .query_row(
-            "SELECT json_extract(prefs, '$.feed_inbox_name') FROM accounts WHERE id = ?1",
-            params![account],
-            |r| r.get(0),
-        )
-        .optional()?
-        .flatten();
-    Ok(name
-        .map(|name| name.trim().to_string())
-        .filter(|name| !name.is_empty())
-        .unwrap_or_else(|| DEFAULT_FEED_INBOX_NAME.to_string()))
 }
 
 /// The folders kept in an RSS account's prefs: every folder made or filed in,
@@ -1355,9 +1344,9 @@ fn feed_folder_names(conn: &Connection, account: &str) -> Result<Vec<String>> {
     Ok(out)
 }
 
-/// Whether another folder of `account` than `except` (a folder, or the
-/// Inbox's "inbox") has `name` in any case, the Inbox under the name it goes by
-/// included: two folders listed under one name could not be told apart.
+/// Whether another folder of `account` than `except` has `name` in any case,
+/// the Inbox's "All feeds" included: two folders listed under one name could
+/// not be told apart.
 fn feed_folder_taken(
     conn: &Connection,
     account: &str,
@@ -1365,7 +1354,7 @@ fn feed_folder_taken(
     except: Option<&str>,
 ) -> Result<bool> {
     let lower = name.to_lowercase();
-    if except != Some(RSS_FOLDER_ID) && feed_inbox_name(conn, account)?.to_lowercase() == lower {
+    if FEED_INBOX_NAME.to_lowercase() == lower {
         return Ok(true);
     }
     Ok(feed_folder_names(conn, account)?
@@ -1414,9 +1403,9 @@ pub(crate) fn filed_folder(conn: &Connection, account: &str, name: &str) -> Resu
     {
         return Ok(folder);
     }
-    // The name the Inbox is shown under files a feed there: no folder may be
-    // listed under it too.
-    if feed_inbox_name(conn, account)?.to_lowercase() == lower {
+    // The name the Inbox is shown under files a feed in no folder: no folder
+    // may be listed under it too.
+    if FEED_INBOX_NAME.to_lowercase() == lower {
         return Ok(String::new());
     }
     Ok(name)
@@ -1459,9 +1448,9 @@ pub fn set_feed_folder(conn: &Connection, thread_id: &str, folder: &str) -> Resu
 }
 
 /// Rename an RSS account's folder to `name`, which no other folder may have,
-/// moving its feeds along; or, for the Inbox, give it `name` to go by. Returns
-/// the new name, and the move as `renamed` (`[old, new]` pairs, as for a mail
-/// folder; none for the Inbox, whose id stays).
+/// moving its feeds along. The Inbox ("All feeds") keeps its name. Returns the
+/// new name, and the move as `renamed` (`[old, new]` pairs, as for a mail
+/// folder).
 pub fn rename_feed_folder(
     conn: &Connection,
     account: &str,
@@ -1469,20 +1458,7 @@ pub fn rename_feed_folder(
     name: &str,
 ) -> Result<Value> {
     let Some(folder) = feed_folder_of_list(folder) else {
-        let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
-        if name.is_empty() {
-            return Err(anyhow!("Folder name is required"));
-        }
-        // "Inbox" is the name clients fall back from, so it is no name to give.
-        if name.eq_ignore_ascii_case(RSS_FOLDER_ID) {
-            return Err(anyhow!("The feed list cannot be named {name}"));
-        }
-        if feed_folder_taken(conn, account, &name, Some(RSS_FOLDER_ID))? {
-            return Err(anyhow!("A folder named {name} already exists"));
-        }
-        let value = (name != DEFAULT_FEED_INBOX_NAME).then(|| json!(name));
-        store::set_account_pref_json(conn, account, "feed_inbox_name", value)?;
-        return Ok(json!({ "ok": true, "folder": RSS_FOLDER_ID, "renamed": [] }));
+        return Err(anyhow!("{FEED_INBOX_NAME} cannot be renamed"));
     };
     let name = feed_folder_name(name);
     if name.is_empty() {
@@ -1536,13 +1512,14 @@ pub fn unread_count(conn: &Connection, account: &str) -> Result<i64> {
 }
 
 /// The unread items of the feeds the list of `folder` shows: those of the
-/// folder's enabled feeds, or in the Inbox of the enabled feeds in none.
+/// folder's enabled feeds, or in the Inbox of every enabled feed.
 pub fn list_unread_count(conn: &Connection, account: &str, folder: &str) -> Result<i64> {
-    let folder = feed_folder_of_list(folder).unwrap_or_default();
+    let folder = feed_folder_of_list(folder);
     Ok(conn.query_row(
         "SELECT COUNT(*) FROM messages m
            JOIN subscriptions s ON s.account = m.account AND s.id = m.folder
-          WHERE m.account = ?1 AND m.seen = 0 AND s.enabled = 1 AND s.folder = ?2",
+          WHERE m.account = ?1 AND m.seen = 0 AND s.enabled = 1
+            AND (?2 IS NULL OR s.folder = ?2)",
         params![account, folder],
         |r| r.get(0),
     )?)
@@ -1858,8 +1835,8 @@ fn all_feeds_scope(sub_id: &str) -> Option<Option<String>> {
     (!folder.is_empty()).then_some(Some(folder))
 }
 
-/// The feed folder a thread list shows: `None` for the Inbox, which lists the
-/// feeds in no folder (as does a list that names no folder).
+/// The feed folder a thread list shows: `None` for the Inbox, which lists
+/// every feed (as does a list that names no folder).
 fn feed_folder_of_list(folder: &str) -> Option<&str> {
     let folder = folder.trim();
     (!folder.is_empty() && !folder.eq_ignore_ascii_case(RSS_FOLDER_ID)).then_some(folder)

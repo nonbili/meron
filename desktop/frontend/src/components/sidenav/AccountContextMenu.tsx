@@ -4,7 +4,7 @@ import { useTranslation } from '../../lib/i18n'
 import { isLocalAccountId, setAccountMuted, setAccountPaused } from '../../states/accounts'
 import { mail$ } from '../../states/mail'
 import { markAccountInboxRead } from '../../states/mailFlags'
-import { accountUnread } from '../../states/mailFolders'
+import { inboxUnread } from '../../states/mailFolders'
 import { setAccountSideNavHidden } from '../../states/settings'
 import { ui$ } from '../../states/ui'
 import type { Account } from '../../types'
@@ -26,7 +26,7 @@ export function AccountContextMenu({
 }) {
   const { t } = useTranslation()
   const folders = useValue(mail$.foldersByAccount[account.id])
-  const hasUnread = accountUnread(account, account.id, folders) > 0
+  const hasUnread = inboxUnread(folders) > 0
   // Local folders have no inbox, nothing to notify about and nothing to check.
   const local = isLocalAccountId(account.id)
   return (

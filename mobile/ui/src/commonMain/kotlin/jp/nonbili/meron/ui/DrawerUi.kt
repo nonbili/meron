@@ -306,7 +306,7 @@ internal fun MailDrawer(
                     }
                     items(accounts, key = { it.id }) { account ->
                         val label = account.displayName.ifBlank { account.email.ifBlank { account.id } }
-                        val unread = accountUnread(account, folders.filter { it.accountId == account.id })
+                        val unread = folderUnread(folders.filter { it.accountId == account.id }, INBOX_FOLDER)
                         val needsGoogleReauth = account.id == googleReauthAccountId
                         SidebarRow(
                             selected = currentScreen == Screen.Mail && account.id == selectedAccountId,

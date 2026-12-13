@@ -1,4 +1,4 @@
-import type { Account, Folder } from '../types'
+import type { Folder } from '../types'
 import { invoke } from '../lib/bridge'
 import { t } from '../lib/i18n'
 import { confirmAction, promptText, ui$, showToast } from './ui'
@@ -18,7 +18,6 @@ import { findLocalThread, mail$ } from './mail'
 import { closeMessageTabs } from './compose'
 import { compose$ } from './composeState'
 import { refreshFeedCards } from './mailFlags'
-import { feedInboxName, isRssAccount } from '../lib/threadActions'
 import type { UnreadCounts } from '../generated/protocol'
 
 // Folder lists, unread counts, and folder-level operations (empty, delete).
@@ -223,13 +222,6 @@ export function deletableFolder(
   return { name: folder.name || folder.id, nested: nested.length }
 }
 
-/** Whether a folder can be renamed: one that can be deleted, or a feed
- *  account's Inbox, which keeps its id under any name. */
-export function renamableFolder(folder: Folder | undefined, folders: Folder[]): boolean {
-  if (folder?.role === 'inbox' && folder.account_id?.startsWith('rss-')) return true
-  return !!deletableFolder(folder, folders)
-}
-
 // Folders other than the inbox (always watched) can be opted in to live sync
 // and notifications, for mail a server-side rule files straight into them.
 // Local folders get no new mail, so none of them can.
@@ -340,10 +332,9 @@ export async function deleteFolder(accountId: string, folderId: string, name?: s
 // own name changes. Views on any folder that moved follow it.
 export async function renameFolder(accountId: string, folder: Folder): Promise<boolean> {
   if (!accountId || !folder.id || accountId === 'unified') return false
-  // A feed folder does not nest: its whole name is renamed, and its Inbox
-  // goes by the name it is shown under.
+  // A feed folder does not nest: its whole name is renamed.
   const feeds = accountId.startsWith('rss-')
-  const leaf = feeds ? (folder.role === 'inbox' ? feedInboxName(folder) : folder.name) : folderLeafName(folder)
+  const leaf = feeds ? folder.name : folderLeafName(folder)
   const parent = !feeds && folder.name.endsWith(leaf) ? folder.name.slice(0, folder.name.length - leaf.length) : ''
   const input = await promptText({
     title: t('folders.rename.title', { folder: leaf }),
@@ -546,16 +537,6 @@ export function publishCachedFolders(accountId: string) {
 /** Unread count of the INBOX folder in a folder list, or 0 if absent. */
 export function inboxUnread(folders: Folder[] | undefined): number {
   return folderUnread(folders, 'inbox')
-}
-
-/**
- * The unread count an account's badge shows: its Inbox's, but every folder's for
- * a feed account, whose folders only group feeds. Its Inbox holds just the feeds
- * filed in no folder, so filing them all would leave the badge dark.
- */
-export function accountUnread(account: Account | undefined, accountId: string, folders: Folder[] | undefined): number {
-  if (!isRssAccount(account, accountId)) return inboxUnread(folders)
-  return (folders ?? []).reduce((sum, folder) => sum + Math.max(0, folder.unread ?? 0), 0)
 }
 
 /** Unread count of a folder in a folder list, treating INBOX case-insensitively. */

@@ -316,7 +316,7 @@ export function AccountFolderItem({
   folders: Folder[]
   excludedFolderIds: string[]
   loading: boolean
-  /** A feed account's folders, whose Inbox reads "Feed". */
+  /** A feed account's folders, whose Inbox reads "All feeds". */
   feeds?: boolean
   open: boolean
   setOpen: (open: boolean) => void

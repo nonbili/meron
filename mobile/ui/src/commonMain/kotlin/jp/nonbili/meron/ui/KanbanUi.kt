@@ -1125,9 +1125,8 @@ internal fun KanbanColumnHeader(
     // folder; anything nested under it goes too — see `deletableFolder`.
     val deletableColumnFolder =
         if (savedSearch) null else deletableFolder(foldersByAccount[column.accountId].orEmpty(), column.accountId, column.folderId)
-    // A feed account's Inbox renames too, though it cannot be deleted.
-    val renamableColumnFolder =
-        if (savedSearch) null else renamableFolder(accountFolders, column.accountId, column.folderId)
+    // Any folder that can be deleted can be renamed.
+    val renamableColumnFolder = deletableColumnFolder
     // Any single mail or feed account can gain a folder, which the column then shows.
     val newFolderAccount = account?.takeIf { column.accountId != UNIFIED_ACCOUNT_ID }
     val moveLeftLabel = tr("kanban.actions.moveColumnLeft")
@@ -1510,7 +1509,7 @@ internal fun KanbanColumnDialog(
         title = { Text(tr("kanban.actions.addColumn")) },
         text = {
             val listState = rememberLazyListState()
-            val defaultFeedTitle = tr("mobile.feedTitle")
+            val feedTitle = tr("feeds.allFeeds")
             LazyColumn(
                 Modifier.heightIn(max = 460.dp).appScrollbar(listState),
                 state = listState,
@@ -1581,7 +1580,6 @@ internal fun KanbanColumnDialog(
                             }
                         }
                     }
-                    val feedTitle = feedInboxTitle(folders, defaultFeedTitle)
                     if (collapsedAccounts[account.id] != true) {
                         itemsIndexed(
                             folderRows,
@@ -1593,7 +1591,7 @@ internal fun KanbanColumnDialog(
                                 accountSummaryIsRss(account) && folder?.name.equals(INBOX_FOLDER, ignoreCase = true)
                             SidebarLikeDialogRow(
                                 selected = column != null && selected.contains(kanbanColumnKey(column)),
-                                // A feed account's Inbox goes by the name the user gave it.
+                                // A feed account's Inbox is "All feeds".
                                 title = if (feedInbox) feedTitle else row.node.name.replaceFirstChar { it.uppercase() },
                                 subtitle = null,
                                 onClick = { column?.let(::toggle) },

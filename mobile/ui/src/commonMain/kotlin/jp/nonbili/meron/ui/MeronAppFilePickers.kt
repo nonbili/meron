@@ -61,7 +61,7 @@ internal fun MeronMobileState.importOpmlFile(picked: PickedFile?) {
                         foldersByAccount = foldersByAccount + (accountId to coreFolders)
                         coreThreads =
                             withLocalDraftFlags(
-                                read.filter(parseThreadListResponse(threadsJson).withAllFeedsLabel(trs("feeds.allFeeds"))),
+                                read.filter(parseThreadListResponse(threadsJson).withAllFeedsLabel(trs("feeds.allArticles"))),
                             )
                         selectedCoreFolder = INBOX_FOLDER
                         visibleMailboxKey =

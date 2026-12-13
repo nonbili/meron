@@ -483,11 +483,10 @@ internal data class FeedMoveTarget(
 )
 
 /** Files a feed under a folder of its account, picked from the account's
- *  [folders]; [inboxName] (blank [folder]) leaves the feed in no folder. */
+ *  [folders]; a blank [folder] leaves the feed in no folder. */
 @Composable
 internal fun FeedFolderDialog(
     folder: String,
-    inboxName: String,
     folders: List<String>,
     onFolderChange: (String) -> Unit,
     onSave: () -> Unit,
@@ -498,7 +497,7 @@ internal fun FeedFolderDialog(
         title = { Text(tr("feeds.folder")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                (listOf("" to inboxName.ifBlank { tr("mobile.feedTitle") }) + folders.map { it to it }).forEach { (value, label) ->
+                (listOf("" to tr("feeds.folderPlaceholder")) + folders.map { it to it }).forEach { (value, label) ->
                     Row(
                         Modifier
                             .fillMaxWidth()
