@@ -89,42 +89,17 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val scheduleLabels =
-    mapOf(
-        "title" to "Scheduled",
-        "sendLater" to "Send later",
-        "saved" to "Message scheduled",
-        "sendNow" to "Send now",
-        "reschedule" to "Reschedule",
-        "timing" to "Android may delay sending until Meron can run and connect to the internet.",
-        "invalidTime" to "Choose a time in the future.",
-        "empty" to "No scheduled messages",
-        "noSubject" to "(No subject)",
-        "tomorrow" to "Tomorrow",
-        "queued" to "Scheduled",
-        "retrying" to "Waiting to retry",
-        "sending" to "Sending…",
-        "failed" to "Send failed",
-        "uncertain" to "Delivery unconfirmed",
-        "partial" to "Sent, with problems for some recipients",
-        "cancelling" to "Restoring draft…",
-        "cancelled" to "Send cancelled. Draft still needs to be restored.",
-        "orphaned" to "Sending account removed",
-        "unsaved" to "Sent, but not saved to Sent",
-        "cancelToDraft" to "Cancel and return to Drafts",
-        "restoreDraft" to "Restore draft",
-        "confirmDuplicate" to "The server may have received this message already. Sending again may deliver a duplicate.",
-        "discard" to "Permanently discard this message from Scheduled?",
-        "dismiss" to "Dismiss",
-        "unsavedHint" to "The message went out, but its copy is missing from your Sent folder. This is the only record of it in Meron.",
-    )
-
-internal fun scheduledLabel(key: String): String = scheduleLabels[key] ?: key
-
 @Composable
 internal fun scheduledText(key: String): String {
-    val catalogKey = "scheduled.$key"
-    return tr(catalogKey).takeUnless { it == catalogKey } ?: scheduledLabel(key)
+    val catalogKey = when (key) {
+        "timing" -> "scheduled.androidTiming"
+        "noSubject" -> "scheduled.mobileNoSubject"
+        "discard" -> "scheduled.confirmDiscard"
+        "failed" -> "compose.toast.sendFailed"
+        "dismiss" -> "connectivity.dismiss"
+        else -> "scheduled.$key"
+    }
+    return tr(catalogKey).takeUnless { it == catalogKey } ?: key
 }
 
 /** Opens Scheduled from the drawer, whose row is there only while mail waits to go out: its presence is the reminder. */
