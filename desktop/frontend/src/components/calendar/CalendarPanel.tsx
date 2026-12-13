@@ -55,11 +55,11 @@ export function CalendarPanel() {
       className="flex min-h-0 shrink-0 flex-col border-l border-border/60 bg-chats max-[900px]:hidden"
       style={{ width: SIDE_PANEL_WIDTH }}
     >
-      <header className="flex h-12 shrink-0 items-center gap-1 border-b border-border pl-3 pr-1.5">
+      <header className="relative flex h-12 shrink-0 items-center gap-1 border-b border-border pl-3 pr-1.5">
         <CalendarDays size={16} className="shrink-0 text-accent" />
         <h2 className="min-w-0 flex-1 truncate px-1.5 text-sm font-semibold text-primary">{t('calendar.title')}</h2>
         <CalendarSyncButton />
-        <CalendarFilter />
+        <CalendarFilter alignToHeader />
         <IconButton
           label={t('calendar.newEvent')}
           icon={Plus}
