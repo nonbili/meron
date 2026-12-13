@@ -26,6 +26,7 @@ import {
   toggleMessageTranslation,
   translatableText,
   translatedBodyOf,
+  translatedHtmlOf,
   translation$,
   type MailTranslationLanguage,
 } from './translation'
@@ -250,6 +251,104 @@ describe('translation state machine', () => {
 
     expect(getMessageTranslationState({ ...msg, body: 'Bonsoir' })).toBeNull()
     expect(getMessageTranslationState({ ...msg, body_quote_start: null })).toBeNull()
+  })
+
+  it('preserves HTML through the local capability and caches the reconstructed message', async () => {
+    settings$.translationBackend.set('bergamot')
+    const status = translation$.status.peek()
+    translation$.status.set({
+      ...status,
+      backend: { id: 'bergamot', name: 'Local', onDevice: true },
+      backends: [{ id: 'bergamot', name: 'Local', available: true, onDevice: true }],
+      features: ['translate', 'translate_html'],
+    })
+    const head = '<!doctype html><html><head><style>p{color:red}</style></head><body>'
+    const bodyHtml = head + '<p>Bonjour <a href="https://example.invalid/private">monde</a></p><img src="https://example.invalid/image.png"><p data-meron-quote>Earlier</p></body></html>'
+    let htmlCalls = 0
+    let plainCalls = 0
+    installInvokeMock(async (cmd, payload) => {
+      if (cmd === 'translate.languages') return { tags: ['en'] }
+      if (cmd === 'translate.html') {
+        htmlCalls++
+        expect(payload.backend).toBe('bergamot')
+        expect(payload.html).not.toContain('example.invalid')
+        expect(payload.html).not.toContain('Earlier')
+        return { text: '<p><span data-i="0">Hello</span><span data-i="1">world</span></p>', sourceLanguage: 'fr', backend: 'bergamot' }
+      }
+      if (cmd === 'translate.text') plainCalls++
+      return { ok: true }
+    })
+    const message = makeMessage({ body: 'Bonjour monde', body_html: bodyHtml })
+    toggleMessageTranslation(message)
+    await flush()
+    const state = getMessageTranslationState(message)
+    expect(translatedBodyOf(state)).toBe('Hello world')
+    const html = translatedHtmlOf(state)!
+    expect(html.startsWith(head)).toBe(true)
+    expect(html).toContain('href="https://example.invalid/private">world</a>')
+    expect(html).toContain('src="https://example.invalid/image.png"')
+    expect(html).toContain('Earlier')
+    toggleMessageTranslation(message)
+    expect(translatedHtmlOf(getMessageTranslationState(message))).toBeNull()
+    toggleMessageTranslation(message)
+    expect(translatedHtmlOf(getMessageTranslationState(message))).toBe(html)
+    expect(getMessageTranslationState({ ...message, body_html: bodyHtml.replace('image.png','new.png') })).toBeNull()
+    expect(htmlCalls).toBe(1)
+    expect(plainCalls).toBe(0)
+  })
+
+  it('falls back to plain text on the same local backend when HTML is invalid', async () => {
+    const status = translation$.status.peek()
+    translation$.status.set({
+      ...status,
+      backend: { id: 'bergamot', name: 'Local', onDevice: true },
+      backends: [{ id: 'bergamot', name: 'Local', available: true, onDevice: true }],
+      features: ['translate', 'translate_html'],
+    })
+    let htmlCalls = 0
+    let plainCalls = 0
+    installInvokeMock(async (cmd, payload) => {
+      if (cmd === 'translate.languages') return { tags: ['en'] }
+      if (cmd === 'translate.html') {
+        htmlCalls++
+        return { text: '<p><span data-i="0"><img src="https://example.invalid/x"></span></p>', sourceLanguage: 'fr', backend: 'bergamot' }
+      }
+      if (cmd === 'translate.text') {
+        plainCalls++
+        expect(payload.backend).toBe('bergamot')
+        return { text: 'Hello', sourceLanguage: 'fr', backend: 'bergamot' }
+      }
+      return { ok: true }
+    })
+    const message = makeMessage({ body_html: '<!doctype html><html><head></head><body><p>Bonjour</p></body></html>' })
+    toggleMessageTranslation(message)
+    await flush()
+    expect(translatedBodyOf(getMessageTranslationState(message))).toBe('Hello')
+    expect(translatedHtmlOf(getMessageTranslationState(message))).toBeNull()
+    expect(htmlCalls).toBe(1)
+    expect(plainCalls).toBe(1)
+  })
+
+  it('uses only the existing plain text API without HTML capability', async () => {
+    const status = translation$.status.peek()
+    translation$.status.set({
+      ...status,
+      backend: { id: 'bergamot', name: 'Local', onDevice: true },
+      backends: [{ id: 'bergamot', name: 'Local', available: true, onDevice: true }],
+      features: ['translate'],
+    })
+    const calls: string[] = []
+    installInvokeMock(async (cmd) => {
+      calls.push(cmd)
+      if (cmd === 'translate.languages') return { tags: ['en'] }
+      if (cmd === 'translate.text') return { text: 'Hello', sourceLanguage: 'fr', backend: 'bergamot' }
+      return { ok: true }
+    })
+    const message = makeMessage({ body_html: '<!doctype html><html><head></head><body><p>Bonjour</p></body></html>' })
+    toggleMessageTranslation(message)
+    await flush()
+    expect(translatedBodyOf(getMessageTranslationState(message))).toBe('Hello')
+    expect(calls).not.toContain('translate.html')
   })
 
   it('keeps last translation while another language loads and on cancel', async () => {

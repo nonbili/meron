@@ -1,6 +1,7 @@
 import { observable } from '@legendapp/state'
 import { invoke } from '../lib/bridge'
 import { mailHtmlToText } from '../lib/html'
+import { prepareHtmlTranslation, type TranslatedHtml } from '../lib/htmlTranslation'
 import i18n from '../lib/i18n'
 import { splitQuotedBody } from '../components/chat/quoteFold'
 import { settings$ } from './settings'
@@ -50,6 +51,7 @@ export type TranslationStatus = {
   protocolVersion?: string
   backend?: TranslationBackendRef | null
   onDevice?: boolean
+  features?: string[]
   backends: TranslationBackendInfo[]
   error?: string
 }
@@ -72,6 +74,7 @@ export type MailTranslationLanguage = {
 
 export type MessageTranslationResult = {
   text: string
+  html?: string
   target: MailTranslationLanguage
   sourceLanguage: string
   backendId: string
@@ -82,6 +85,7 @@ export type MessageTranslationResult = {
 
 export type MessageTranslationState = {
   original: string
+  originalHtml: string | null
   quoteStart: number | null
   languages: MailTranslationLanguage[]
   /** The language asked for: the one being translated into while loading. */
@@ -242,6 +246,11 @@ export function translatedBodyOf(state: MessageTranslationState | null | undefin
   return state.result.text
 }
 
+export function translatedHtmlOf(state: MessageTranslationState | null | undefined): string | null {
+  if (!state?.result || state.showOriginal || state.result.unchanged) return null
+  return state.result.html ?? null
+}
+
 export function isTranslationAvailable(status: TranslationStatus): boolean {
   return status.enabled && status.backends.some((b) => b.available)
 }
@@ -317,6 +326,7 @@ function normalizeStatus(raw: Partial<TranslationStatus> | null | undefined): Tr
     protocolVersion: raw?.protocolVersion,
     backend: raw?.backend ?? null,
     onDevice: raw?.onDevice,
+    features: Array.isArray(raw?.features) ? raw.features : [],
     backends,
     error: raw?.error,
   }
@@ -579,13 +589,14 @@ export async function saveMeronpanPort(port: number): Promise<{ status: Translat
 }
 
 export function getMessageTranslationState(
-  message: Pick<Message, 'id' | 'body' | 'body_quote_start' | 'body_missing'>,
+  message: Pick<Message, 'id' | 'body' | 'body_html' | 'body_quote_start' | 'body_missing'>,
   states: Record<string, MessageTranslationState> = translation$.states.peek(),
 ): MessageTranslationState | null {
   if (message.body_missing) return null
   const state = states[message.id]
   if (!state) return null
-  if (state.original !== message.body || state.quoteStart !== (message.body_quote_start ?? null)) {
+  if (state.original !== message.body || state.originalHtml !== (message.body_html ?? null) ||
+      state.quoteStart !== (message.body_quote_start ?? null)) {
     return null
   }
   return state
@@ -639,6 +650,7 @@ function continueAfterReady(status: TranslationStatus, message: Message, target:
   if (!backend) {
     setMessageState(message.id, {
       original: message.body,
+      originalHtml: message.body_html ?? null,
       quoteStart: message.body_quote_start ?? null,
       languages: [],
       target,
@@ -776,6 +788,7 @@ async function runTranslation(
   const previous = getMessageTranslationState(message)
   let current: MessageTranslationState = {
     original: message.body,
+    originalHtml: message.body_html ?? null,
     quoteStart: message.body_quote_start ?? null,
     languages: previous?.languages ?? [],
     target,
@@ -803,12 +816,42 @@ async function runTranslation(
     // Empty string lets Meronpan use its own default engine unless the user
     // explicitly requested a specific backend (via settings or 'Translate with <agent>').
     const requestedBackend = explicitBackend ? backend.id : settings$.translationBackend.peek().trim()
-    const resp = await invoke<TranslateTextResponse>('translate.text', {
-      requestId: reqId,
-      text,
-      targetLanguage: selected.tag,
-      backend: requestedBackend,
-    })
+    const status = translation$.status.peek()
+    const projection =
+      backend.onDevice && backend.id === 'bergamot' && status.backend?.id === backend.id &&
+      status.features?.includes('translate_html') && message.body_html
+        ? prepareHtmlTranslation(message.body_html)
+        : null
+    let resp: TranslateTextResponse | undefined
+    let reconstructed: TranslatedHtml | null = null
+    if (projection) {
+      try {
+        const rich = await invoke<TranslateTextResponse>('translate.html', {
+          requestId: reqId,
+          html: projection.projection,
+          targetLanguage: selected.tag,
+          backend: backend.id,
+        })
+        if (activeRequests.get(id) !== reqId) return
+        if (!rich?.problem && rich?.backend === backend.id && rich.text) {
+          reconstructed = projection.apply(rich.text)
+          if (reconstructed) resp = { ...rich, text: reconstructed.text }
+        }
+      } catch (err) {
+        if (activeRequests.get(id) !== reqId) return
+        // Pairing errors take the existing recovery route. Other HTML errors
+        // fall back to text on the same local engine, never to a cloud agent.
+        if (String(err).toLowerCase().includes('unauthorized')) throw err
+      }
+    }
+    if (!resp) {
+      resp = await invoke<TranslateTextResponse>('translate.text', {
+        requestId: reqId,
+        text,
+        targetLanguage: selected.tag,
+        backend: projection ? backend.id : requestedBackend,
+      })
+    }
     if (activeRequests.get(id) !== reqId) return
     activeRequests.delete(id)
 
@@ -826,7 +869,7 @@ async function runTranslation(
     const translatedText = resp?.text ?? ''
     const sourceLanguage = resp?.sourceLanguage ?? ''
     const unchanged =
-      translatedText.trim() === text.trim() ||
+      (reconstructed ? !reconstructed.changed : translatedText.trim() === text.trim()) ||
       (sourceLanguage !== '' && isSameBaseLanguage(sourceLanguage, selected.tag))
 
     const usedBackend = translation$.status.peek().backends.find((b) => b.id === resp?.backend) ?? backend
@@ -835,6 +878,7 @@ async function runTranslation(
       ...current,
       result: {
         text: translatedText,
+        html: reconstructed?.html,
         target: selected,
         sourceLanguage,
         backendId: usedBackend.id,

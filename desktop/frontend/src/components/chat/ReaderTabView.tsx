@@ -18,7 +18,7 @@ import { ReaderCorrespondents } from './ReaderCorrespondents'
 import { RemoteContentButton } from './RemoteContentButton'
 import { CryptoBadge } from '../crypto/CryptoBadge'
 import { CryptoStrip } from '../crypto/CryptoStrip'
-import { getMessageTranslationState, translatedBodyOf, translation$ } from '../../states/translation'
+import { getMessageTranslationState, translatedBodyOf, translatedHtmlOf, translation$ } from '../../states/translation'
 import { MessageTranslationBar } from './MessageTranslationControls'
 import { ActionBar } from './ActionBar'
 import { FrostedBand } from './FrostedBand'
@@ -49,6 +49,9 @@ export function ReaderTabView({ tab }: { tab: MessageTab }) {
   }
   const translationState = tab.message ? getMessageTranslationState(tab.message, translationStates) : null
   const translatedBody = translatedBodyOf(translationState)
+  const translatedHtml = tab.viewMode === 'html' && tab.bodyHtml === tab.message?.body_html
+    ? translatedHtmlOf(translationState)
+    : null
 
   // The body was baked when the thread was read, so the tab has to re-apply the
   // decision as it stands now: the account toggle, the sender allowlist, or a
@@ -123,10 +126,10 @@ export function ReaderTabView({ tab }: { tab: MessageTab }) {
         key={tab.id}
         scrollKey={tab.id}
         title={tab.subject}
-        html={translatedBody ? undefined : tab.bodyHtml}
+        html={translatedHtml ?? (translatedBody ? undefined : tab.bodyHtml)}
         text={translatedBody ?? tab.body}
         attachments={tab.attachments}
-        viewMode={translatedBody ? 'plain' : tab.viewMode}
+        viewMode={translatedBody && !translatedHtml ? 'plain' : tab.viewMode}
         allowRemote={allowRemote}
         article={isRSS}
         // The subject and addresses scroll away with the body, so a long Cc
