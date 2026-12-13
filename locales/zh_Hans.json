@@ -1541,6 +1541,8 @@
   "settings.account.order": "命令",
   "settings.account.pauseAccount": "暂停账户",
   "settings.account.pauseAccountHint": "停止检查新消息；现有消息仍可读取。",
+  "settings.account.muted": "已静音",
+  "settings.account.needsReconnect": "需要重新连接",
   "settings.account.paused": "已暂停",
   "settings.account.profile": "个人档案",
   "settings.account.reconnectAccount": "重新连接帐户",

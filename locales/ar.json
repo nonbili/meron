@@ -1541,6 +1541,8 @@
   "settings.account.order": "طلب",
   "settings.account.pauseAccount": "إيقاف الحساب مؤقتًا",
   "settings.account.pauseAccountHint": "يتوقف عن التحقق من وجود رسائل جديدة؛ وتظل الرسائل الحالية قابلة للقراءة.",
+  "settings.account.muted": "مكتوم",
+  "settings.account.needsReconnect": "يتطلب إعادة الاتصال",
   "settings.account.paused": "متوقف مؤقتاً",
   "settings.account.profile": "الملف الشخصي",
   "settings.account.reconnectAccount": "إعادة ربط الحساب",

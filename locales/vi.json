@@ -1541,6 +1541,8 @@
   "settings.account.order": "Đặt hàng",
   "settings.account.pauseAccount": "Tạm dừng tài khoản",
   "settings.account.pauseAccountHint": "Dừng kiểm tra tin nhắn mới; các tin nhắn hiện có vẫn đọc được.",
+  "settings.account.muted": "Đã tắt tiếng thông báo",
+  "settings.account.needsReconnect": "Cần kết nối lại",
   "settings.account.paused": "Tạm dừng",
   "settings.account.profile": "Hồ sơ",
   "settings.account.reconnectAccount": "Kết nối lại tài khoản",

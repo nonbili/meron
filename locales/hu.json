@@ -1538,6 +1538,8 @@
   "settings.account.order": "Sorrend",
   "settings.account.pauseAccount": "Fiók szüneteltetése",
   "settings.account.pauseAccountHint": "Leállítja az új üzenetek ellenőrzését; a meglévők olvashatók maradnak.",
+  "settings.account.muted": "Némítva",
+  "settings.account.needsReconnect": "Újrakapcsolódás szükséges",
   "settings.account.paused": "Szüneteltetve",
   "settings.account.profile": "Profil",
   "settings.account.reconnectAccount": "Újrakapcsolódás a fiókhoz",

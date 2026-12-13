@@ -1541,6 +1541,8 @@
   "settings.account.order": "注文",
   "settings.account.pauseAccount": "アカウントを一時停止",
   "settings.account.pauseAccountHint": "新しいメッセージの確認を停止します。既存のメッセージは引き続き閲覧可能です。",
+  "settings.account.muted": "ミュート中",
+  "settings.account.needsReconnect": "再接続が必要",
   "settings.account.paused": "一時停止中",
   "settings.account.profile": "プロフィール",
   "settings.account.reconnectAccount": "アカウントを再接続する",

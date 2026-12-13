@@ -1541,6 +1541,8 @@
   "settings.account.order": "Emir",
   "settings.account.pauseAccount": "Hesabı Duraklat",
   "settings.account.pauseAccountHint": "Yeni mesajların kontrol edilmesini durdurur; mevcut mesajlar okunabilir kalır.",
+  "settings.account.muted": "Sessize alındı",
+  "settings.account.needsReconnect": "Yeniden bağlantı gerekiyor",
   "settings.account.paused": "Duraklatıldı",
   "settings.account.profile": "Profil",
   "settings.account.reconnectAccount": "Hesabı yeniden bağlayın",

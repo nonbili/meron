@@ -1541,6 +1541,8 @@
   "settings.account.order": "Volgorde",
   "settings.account.pauseAccount": "Account onderbreken",
   "settings.account.pauseAccountHint": "Stopt het controleren op nieuwe berichten; bestaande berichten blijven leesbaar.",
+  "settings.account.muted": "Gedempt",
+  "settings.account.needsReconnect": "Opnieuw verbinden vereist",
   "settings.account.paused": "Onderbroken",
   "settings.account.profile": "Profiel",
   "settings.account.reconnectAccount": "Account opnieuw verbinden",

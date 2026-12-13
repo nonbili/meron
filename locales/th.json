@@ -1538,6 +1538,8 @@
   "settings.account.order": "ลำดับ",
   "settings.account.pauseAccount": "หยุดบัญชีชั่วคราว",
   "settings.account.pauseAccountHint": "หยุดตรวจสอบข้อความใหม่ แต่ยังอ่านข้อความเดิมได้",
+  "settings.account.muted": "ปิดการแจ้งเตือนแล้ว",
+  "settings.account.needsReconnect": "ต้องเชื่อมต่ออีกครั้ง",
   "settings.account.paused": "หยุดชั่วคราว",
   "settings.account.profile": "โปรไฟล์",
   "settings.account.reconnectAccount": "เชื่อมต่อบัญชีอีกครั้ง",

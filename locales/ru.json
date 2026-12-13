@@ -1342,6 +1342,8 @@
   "settings.account.order": "Порядок",
   "settings.account.pauseAccount": "Приостановить проверку почты",
   "settings.account.pauseAccountHint": "Проверка новых писем остановится. Уже загруженные письма останутся доступны.",
+  "settings.account.muted": "Уведомления отключены",
+  "settings.account.needsReconnect": "Требуется переподключение",
   "settings.account.paused": "Приостановлен",
   "settings.account.profile": "Профиль",
   "settings.account.reconnectAccount": "Переподключить аккаунт",

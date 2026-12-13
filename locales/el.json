@@ -1541,6 +1541,8 @@
   "settings.account.order": "Παραγγελία",
   "settings.account.pauseAccount": "Παύση λογαριασμού",
   "settings.account.pauseAccountHint": "Σταματά τον έλεγχο για νέα μηνύματα. Τα υπάρχοντα παραμένουν αναγνώσιμα.",
+  "settings.account.muted": "Σε σίγαση",
+  "settings.account.needsReconnect": "Απαιτείται επανασύνδεση",
   "settings.account.paused": "Σε παύση",
   "settings.account.profile": "Προφίλ",
   "settings.account.reconnectAccount": "Επανασυνδέστε τον λογαριασμό",

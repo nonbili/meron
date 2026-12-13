@@ -1541,6 +1541,8 @@
   "settings.account.order": "Порядок облікових записів",
   "settings.account.pauseAccount": "Призупинити обліковий запис",
   "settings.account.pauseAccountHint": "Тимчасово зупинити перевірку нових листів для цього облікового запису",
+  "settings.account.muted": "Сповіщення вимкнено",
+  "settings.account.needsReconnect": "Потрібне перепід’єднання",
   "settings.account.paused": "Призупинено",
   "settings.account.profile": "Профіль",
   "settings.account.reconnectAccount": "Перепід'єднати обліковий запис",
