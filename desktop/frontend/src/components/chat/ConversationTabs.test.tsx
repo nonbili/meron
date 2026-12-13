@@ -68,6 +68,35 @@ describe('ConversationTabs', () => {
     expect(compose$.conversationThread.get()).toBe('')
   })
 
+  it('closes a tab on a middle click', async () => {
+    ui$.selectedThread.set('t-current')
+    openThreadTab(message())
+    const view = render(<ConversationTabs />)
+
+    fireEvent(view.getByTitle('Task mail'), new MouseEvent('auxclick', { bubbles: true, button: 1 }))
+
+    await waitFor(() => expect(compose$.tabs.get()).toHaveLength(0))
+  })
+
+  it('closes Current on a middle click', () => {
+    ui$.selectedThread.set('t-current')
+    openThreadTab(message())
+    const view = render(<ConversationTabs />)
+
+    fireEvent(view.getByTitle('Current conversation'), new MouseEvent('auxclick', { bubbles: true, button: 1 }))
+
+    expect(compose$.conversationThread.get()).toBe('')
+  })
+
+  it('keeps a tab open on a right click', () => {
+    openThreadTab(message())
+    const view = render(<ConversationTabs />)
+
+    fireEvent(view.getByTitle('Task mail'), new MouseEvent('auxclick', { bubbles: true, button: 2 }))
+
+    expect(compose$.tabs.get()).toHaveLength(1)
+  })
+
   it('hides the Current tab when no conversation is open behind the tabs', () => {
     // A task's mail opened with an empty pane: there is nothing to go back to,
     // and in kanban view the Current tab would close the pane outright.
