@@ -36,6 +36,7 @@ import (
 
 const (
 	signInPath        = "/sign-in"
+	signOutPath       = "/sign-out"
 	sessionCookieName = "meron_session"
 	sessionLifetime   = 30 * 24 * time.Hour
 	// OWASP's 2023 recommendation for PBKDF2 with SHA-256.
@@ -57,6 +58,8 @@ type webSignIn struct {
 }
 
 func webSignInPath() string { return filepath.Join(appConfigDir(), "web-sign-in.json") }
+
+func signedOutSessionsPath() string { return filepath.Join(appConfigDir(), "web-signed-out.json") }
 
 func newWebSignIn(password string) (*webSignIn, error) {
 	if len([]rune(password)) < minPasswordLength {
@@ -109,24 +112,88 @@ func (s *webSignIn) newSession(now time.Time) string {
 	return id + "." + s.sign(id)
 }
 
-// sessionValid tells whether value is a session this server signed, no
-// older than sessionLifetime.
-func (s *webSignIn) sessionValid(value string, now time.Time) bool {
+// session returns the id of the session in value, if this server signed it
+// no longer than sessionLifetime ago.
+func (s *webSignIn) session(value string, now time.Time) (id string, ok bool) {
 	cut := strings.LastIndexByte(value, '.')
 	if cut < 0 {
-		return false
+		return "", false
 	}
 	id, signature := value[:cut], value[cut+1:]
 	if !hmac.Equal([]byte(signature), []byte(s.sign(id))) {
-		return false
+		return "", false
 	}
+	issued, ok := sessionSignedIn(id)
+	if !ok {
+		return "", false
+	}
+	age := now.Sub(issued)
+	return id, age >= -time.Minute && age < sessionLifetime
+}
+
+// sessionSignedIn reads when a session was signed in with from its id.
+func sessionSignedIn(id string) (time.Time, bool) {
 	_, issued, _ := strings.Cut(id, ".")
 	seconds, err := strconv.ParseInt(issued, 10, 64)
-	if err != nil {
-		return false
+	return time.Unix(seconds, 0), err == nil
+}
+
+// signedOutSessions lists the sessions ended by signing out, so their cookie
+// no longer lets anyone in, even a copy of it. Each stays on the list until it
+// would have run out anyway. The list is kept in the profile, so a restart
+// doesn't let them back in.
+type signedOutSessions struct {
+	path string // where the list is kept; none keeps it in memory only
+	mu   sync.Mutex
+	ids  map[string]bool
+}
+
+func loadSignedOutSessions(path string) (*signedOutSessions, error) {
+	l := &signedOutSessions{path: path, ids: map[string]bool{}}
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return l, nil
 	}
-	age := now.Sub(time.Unix(seconds, 0))
-	return age >= -time.Minute && age < sessionLifetime
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	if err := json.Unmarshal(data, &ids); err != nil {
+		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+	for _, id := range ids {
+		l.ids[id] = true
+	}
+	return l, nil
+}
+
+func (l *signedOutSessions) has(id string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.ids[id]
+}
+
+// add puts a session on the list and drops those that have run out since.
+func (l *signedOutSessions) add(id string, now time.Time) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.ids[id] = true
+	ids := make([]string, 0, len(l.ids))
+	for id := range l.ids {
+		if issued, ok := sessionSignedIn(id); !ok || now.Sub(issued) >= sessionLifetime {
+			delete(l.ids, id)
+			continue
+		}
+		ids = append(ids, id)
+	}
+	if l.path == "" {
+		return nil
+	}
+	data, err := json.Marshal(ids)
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(l.path, data, 0o600, 0o700)
 }
 
 func (s *webSignIn) sign(id string) string {
@@ -189,32 +256,149 @@ func readNewPassword(in *os.File, out io.Writer) (string, error) {
 // signInGate lets signed-in requests through to next and shows everyone else
 // the sign-in page.
 type signInGate struct {
-	signIn *webSignIn
-	next   http.Handler
+	signIn    *webSignIn
+	signedOut *signedOutSessions
+	next      http.Handler
 	// Checks run one at a time: each takes a noticeable moment by design,
 	// which keeps password guessing slow. One that comes in meanwhile is
 	// turned away rather than queued.
 	checking sync.Mutex
+	// The connections each session keeps open (Wails's events), closed when
+	// it signs out.
+	connsMu sync.Mutex
+	conns   map[string]map[net.Conn]bool
 }
 
 func (g *signInGate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	switch {
-	case r.URL.Path == "/health":
+	switch r.URL.Path {
+	case "/health":
 		g.next.ServeHTTP(w, r)
-	case r.URL.Path == signInPath:
+		return
+	case signInPath:
 		g.serveSignIn(w, r)
-	case g.signedIn(r):
-		g.next.ServeHTTP(w, r)
-	case r.Method == http.MethodGet && strings.Contains(r.Header.Get("Accept"), "text/html"):
+		return
+	case signOutPath:
+		g.serveSignOut(w, r)
+		return
+	}
+	if id, ok := g.signedIn(r); ok {
+		g.pass(w, r, id)
+	} else if r.Method == http.MethodGet && strings.Contains(r.Header.Get("Accept"), "text/html") {
 		http.Redirect(w, r, signInPath, http.StatusSeeOther)
-	default:
+	} else {
 		http.Error(w, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
 	}
 }
 
-func (g *signInGate) signedIn(r *http.Request) bool {
+func (g *signInGate) signedIn(r *http.Request) (id string, ok bool) {
 	cookie, err := r.Cookie(sessionCookieName)
-	return err == nil && g.signIn.sessionValid(cookie.Value, time.Now())
+	if err != nil {
+		return "", false
+	}
+	id, ok = g.signIn.session(cookie.Value, time.Now())
+	return id, ok && !g.signedOut.has(id)
+}
+
+// pass hands a request on, noting a connection it keeps open.
+func (g *signInGate) pass(w http.ResponseWriter, r *http.Request, id string) {
+	if r.Header.Get("Upgrade") == "" {
+		g.next.ServeHTTP(w, r)
+		return
+	}
+	tracked := &hijackTracker{ResponseWriter: w, hijacked: func(conn net.Conn) { g.keep(id, conn) }}
+	g.next.ServeHTTP(tracked, r)
+	if tracked.conn != nil {
+		g.forget(id, tracked.conn)
+	}
+}
+
+func (g *signInGate) keep(id string, conn net.Conn) {
+	g.connsMu.Lock()
+	defer g.connsMu.Unlock()
+	// Signed out while it was being opened.
+	if g.signedOut.has(id) {
+		_ = conn.Close()
+		return
+	}
+	if g.conns == nil {
+		g.conns = map[string]map[net.Conn]bool{}
+	}
+	if g.conns[id] == nil {
+		g.conns[id] = map[net.Conn]bool{}
+	}
+	g.conns[id][conn] = true
+}
+
+func (g *signInGate) forget(id string, conn net.Conn) {
+	g.connsMu.Lock()
+	defer g.connsMu.Unlock()
+	delete(g.conns[id], conn)
+	if len(g.conns[id]) == 0 {
+		delete(g.conns, id)
+	}
+}
+
+func (g *signInGate) closeConnections(id string) {
+	g.connsMu.Lock()
+	defer g.connsMu.Unlock()
+	for conn := range g.conns[id] {
+		_ = conn.Close()
+	}
+	delete(g.conns, id)
+}
+
+// hijackTracker tells when the proxy takes over a connection.
+type hijackTracker struct {
+	http.ResponseWriter
+	hijacked func(net.Conn)
+	conn     net.Conn
+}
+
+func (t *hijackTracker) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	conn, rw, err := http.NewResponseController(t.ResponseWriter).Hijack()
+	if err == nil {
+		t.conn = conn
+		t.hijacked(conn)
+	}
+	return conn, rw, err
+}
+
+func (t *hijackTracker) Unwrap() http.ResponseWriter { return t.ResponseWriter }
+
+// serveSignOut ends the session for good: its cookie is dropped and put on the
+// signed-out list, and its open connections are closed.
+func (g *signInGate) serveSignOut(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+		return
+	}
+	// Another site can't sign people out either.
+	if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" {
+		http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+		return
+	}
+	if id, ok := g.signedIn(r); ok {
+		if err := g.signedOut.add(id, time.Now()); err != nil {
+			// Signed out until the next restart all the same.
+			log.Printf("web version: keep signed-out session: %v", err)
+		}
+		g.closeConnections(id)
+	}
+	http.SetCookie(w, sessionCookie(r, "", -1))
+	http.Redirect(w, r, signInPath, http.StatusSeeOther)
+}
+
+func sessionCookie(r *http.Request, value string, maxAge int) *http.Cookie {
+	return &http.Cookie{
+		Name:     sessionCookieName,
+		Value:    value,
+		Path:     "/",
+		MaxAge:   maxAge,
+		HttpOnly: true,
+		Secure:   r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https",
+		SameSite: http.SameSiteStrictMode,
+	}
 }
 
 func (g *signInGate) serveSignIn(w http.ResponseWriter, r *http.Request) {
@@ -237,15 +421,7 @@ func (g *signInGate) serveSignIn(w http.ResponseWriter, r *http.Request) {
 			renderSignInPage(w, http.StatusUnauthorized, true)
 			return
 		}
-		http.SetCookie(w, &http.Cookie{
-			Name:     sessionCookieName,
-			Value:    g.signIn.newSession(time.Now()),
-			Path:     "/",
-			MaxAge:   int(sessionLifetime / time.Second),
-			HttpOnly: true,
-			Secure:   r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https",
-			SameSite: http.SameSiteStrictMode,
-		})
+		http.SetCookie(w, sessionCookie(r, g.signIn.newSession(time.Now()), int(sessionLifetime/time.Second)))
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 	default:
 		w.Header().Set("Allow", "GET, POST")
@@ -291,6 +467,10 @@ func startWebFront(options *application.ServerOptions) error {
 	if err != nil {
 		return err
 	}
+	signedOut, err := loadSignedOutSessions(signedOutSessionsPath())
+	if err != nil {
+		return err
+	}
 	public, err := net.Listen("tcp", publicWebAddress(os.Getenv))
 	if err != nil {
 		return err
@@ -310,7 +490,7 @@ func startWebFront(options *application.ServerOptions) error {
 	_ = os.Unsetenv("WAILS_SERVER_PORT")
 
 	server := &http.Server{
-		Handler:           &signInGate{signIn: signIn, next: webFrontProxy(fmt.Sprintf("127.0.0.1:%d", private))},
+		Handler:           &signInGate{signIn: signIn, signedOut: signedOut, next: webFrontProxy(fmt.Sprintf("127.0.0.1:%d", private))},
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
