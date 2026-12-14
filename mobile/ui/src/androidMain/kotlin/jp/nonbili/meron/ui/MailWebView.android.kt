@@ -80,8 +80,11 @@ actual fun MailWebView(
     mediaMissing: Int,
     scrollsItself: Boolean,
     onQuoteSelection: ((String) -> Unit)?,
+    closeQuoteRequests: Int,
 ) {
     val latestOnQuoteSelection = rememberUpdatedState(onQuoteSelection)
+    // The close requests already passed on to the page.
+    val closedQuotes = remember { intArrayOf(closeQuoteRequests) }
     val quoteSelectionLabel = tr("chat.actions.quoteInReply")
     val nestedScrollDispatcher = remember { NestedScrollDispatcher() }
     val nestedScrollConnection = remember { object : NestedScrollConnection {} }
@@ -375,6 +378,10 @@ actual fun MailWebView(
                 webView.loadDataWithBaseURL(MAIL_WEB_VIEW_ORIGIN, mailHtmlWithMediaGeneration(html, mediaRecovery.generation), "text/html", "UTF-8", null)
             }
             webView.retryRecoveredMedia(mediaRecovery)
+            if (closedQuotes[0] != closeQuoteRequests) {
+                closedQuotes[0] = closeQuoteRequests
+                webView.evaluateJavascript(CLOSE_QUOTE_SCRIPT, null)
+            }
         },
     )
 }
