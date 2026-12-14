@@ -67,6 +67,14 @@
       ]
     },
     {
+      "name": "opening the preview's conversation in a new tab moves it there",
+      "steps": [
+        { "do": "pick", "thread": "a" },
+        { "do": "open", "thread": "a", "tabs": ["a"], "active": "a" },
+        { "do": "pick", "thread": "b", "tabs": ["~b", "a"], "active": "~b" }
+      ]
+    },
+    {
       "name": "closing the preview tab keeps the kept ones",
       "steps": [
         { "do": "pick", "thread": "a" },

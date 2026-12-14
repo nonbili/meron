@@ -158,8 +158,23 @@ compose$.tabs.onChange(({ value: tabs }) => {
   if (!persisting) return
   const persisted = tabs.flatMap<PersistedComposeTab | PersistedMailTab>((t) => {
     if (t.kind !== 'compose') {
-      const { id, kind, messageId, threadId, accountId, folderId, subject, from, fromAddr, feedIcon, viewMode } = t
-      return [{ id, kind, messageId, threadId, accountId, folderId, subject, from, fromAddr, feedIcon, viewMode }]
+      const { id, kind, messageId, threadId, accountId, folderId, columnKey, subject, from, fromAddr, feedIcon } = t
+      return [
+        {
+          id,
+          kind,
+          messageId,
+          threadId,
+          accountId,
+          folderId,
+          columnKey,
+          subject,
+          from,
+          fromAddr,
+          feedIcon,
+          viewMode: t.viewMode,
+        },
+      ]
     }
     if (!t.compose) return []
     // Text of encrypted mail never goes to localStorage (plain files on disk):
@@ -372,6 +387,12 @@ export function openThreadTab(thread: Message, { first = false } = {}) {
   leaveMainViews()
   const id = `thread-${thread.thread_id}`
   const existing = compose$.tabs.get().find((tab) => tab.id === id)
+  // The conversation in Current gets a tab of its own: it moves there, as a
+  // keep does, rather than showing twice (see spec/tabs.json).
+  if (!existing && !first && !threadWindowSession && currentConversationThread() === thread.thread_id) {
+    promoteCurrent(thread)
+    return
+  }
   if (!existing) {
     const tab = threadTab(thread)
     if (first) compose$.tabs.unshift(tab)
@@ -427,34 +448,68 @@ export async function keepCurrentTab() {
   if (threadWindowSession) return
   const threadId = currentConversationThread()
   if (!threadId) return
-  const tabId = `thread-${threadId}`
   const messages = ensureThreadData(threadId).messages.peek()
+  let thread = findLocalThread(threadId) ?? newestMessage(messages)
+  let read: Message[] = []
+  if (!thread) {
+    // Not loaded here (Current behind another tab since a restart, on a thread
+    // from another folder): read it first.
+    const activeTab = compose$.activeTab.peek()
+    try {
+      read = (await readThroughMessage(threadId, '')).messages
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : t('compose.toast.couldNotOpenNotificationThread'), 'error')
+      return
+    }
+    // The user moved on while it was read: what Current or the strip shows now
+    // is theirs, and the keep no longer applies to it.
+    if (currentConversationThread() !== threadId || compose$.activeTab.peek() !== activeTab) return
+    thread = newestMessage(read)
+    if (!thread) {
+      showToast(t('compose.toast.couldNotOpenNotificationThread'), 'error')
+      return
+    }
+  }
+  promoteCurrent(thread)
+  // Seed the conversation so a reply has its Message-ID at once (see
+  // openThreadTabById).
+  if (read.length > 0 && ui$.selectedThread.peek() === threadId) mail$.messages.set(read)
+}
+
+// Move the conversation in Current to a tab of its own in Current's place.
+function promoteCurrent(thread: Message) {
+  const threadId = thread.thread_id
+  const tabId = `thread-${threadId}`
   // The reading position (scroll, opened messages) goes along with it.
   restoreThreadView(
     `${tabId}:${threadId}`,
     snapshotThreadView(
       threadId,
-      messages.map((message) => message.id),
+      ensureThreadData(threadId)
+        .messages.peek()
+        .map((message) => message.id),
     ),
   )
   // So does the board column it was opened from, which next and previous
   // step through.
   const columnKey = kanban$.paneColumnKey.peek()
-  const thread = findLocalThread(threadId) ?? newestMessage(messages)
-  if (thread) openThreadTab(thread, { first: true })
-  // Not loaded here (Current behind another tab since a restart, on a thread
-  // from another folder): read it first.
-  else await openThreadTabById(threadId)
+  openThreadTab(thread, { first: true })
+  if (columnKey) setThreadTabColumn(threadId, columnKey)
   if (!compose$.tabs.peek().some((tab) => tab.id === tabId)) return
   closeCurrentConversation()
-  if (kanban$.activeBoardId.peek()) kanban$.paneColumnKey.set(columnKey)
+}
+
+/** Remember the board column a thread tab's card was opened from. */
+export function setThreadTabColumn(threadId: string, columnKey: string) {
+  const index = compose$.tabs.peek().findIndex((tab) => tab.kind === 'thread' && tab.threadId === threadId)
+  if (index !== -1 && compose$.tabs[index].columnKey.peek() !== columnKey) compose$.tabs[index].columnKey.set(columnKey)
 }
 
 // A double click on a conversation in a list keeps it. Its first click showed
-// it in Current, unless it was kept already or the click opened something else.
+// it in Current, which openThreadTab then moves to a tab of its own, unless it
+// was kept already or the click opened something else.
 export function keepThread(thread: Message) {
-  if (currentConversationThread() === thread.thread_id && compose$.activeTab.peek() === '') void keepCurrentTab()
-  else openThreadTab(thread)
+  openThreadTab(thread)
 }
 
 export function newestMessage(messages: Message[]): Message | null {

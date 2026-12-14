@@ -17,6 +17,7 @@ import {
 import { beginThreadListRead, mail$, nextSelectedAfterRefresh } from '../states/mail'
 import { updateCachedFolderUnread } from '../states/mailFolders'
 import { showToast, ui$ } from '../states/ui'
+import { compose$ } from '../states/composeState'
 import type { FilterMode, SearchScope } from '../states/ui'
 import { accountFolderForRole, unifiedFolderLabel, unifiedFolderRole, type UnifiedFolderRole } from './unifiedFolders'
 import type { Account, Folder, Message, ThreadListPage } from '../types'
@@ -733,8 +734,12 @@ function followOpenKanbanCard(column: KanbanColumn, previous: Message[], visible
   if (kanban$.paneColumnKey.peek() !== kanbanBoardColumnKey(boardId, column)) return
   const next = nextSelectedAfterRefresh(previous, visible, paneId)
   if (next === paneId) return
-  kanban$.paneThreadId.set(next)
+  // A next card kept in a tab shows there, never twice (see spec/tabs.json),
+  // and Current, whose card left, closes.
+  const kept = compose$.tabs.peek().some((tab) => tab.kind === 'thread' && tab.threadId === next)
+  kanban$.paneThreadId.set(kept ? '' : next)
   if (ui$.selectedThread.peek() === paneId) ui$.selectedThread.set(next)
+  if (kept && compose$.conversationThread.peek() === paneId) compose$.conversationThread.set('')
 }
 
 function showColumnThreads(

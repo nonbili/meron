@@ -17,7 +17,13 @@ import { compose$ } from '../../states/composeState'
 import { mail$ } from '../../states/mailState'
 import { isDraftFolder } from '../../states/mailFolders'
 import { thread$ } from '../../states/thread'
-import { focusKanbanThreadFolder, kanbanBoardColumnKey, kanban$, type KanbanColumn } from '../../states/kanban'
+import {
+  focusKanbanThreadFolder,
+  kanbanBoardColumnKey,
+  kanban$,
+  setKanbanPaneCard,
+  type KanbanColumn,
+} from '../../states/kanban'
 import { foreignFolderLabel, isUnifiedStarredColumn, useFoldersByAccount } from '../../lib/kanbanData'
 import { isLinuxPlatform } from '../../lib/platform'
 import { isRssAccount } from '../../lib/threadActions'
@@ -156,9 +162,14 @@ export const KanbanThreadCard = memo(function KanbanThreadCard({
   // active tab, so paneThreadId stays the card conversation behind the tabs:
   // pointing it at the tab would leave an empty, unclosable Current behind.
   const openInNewTab = () => {
-    if (starredFeed) openMessageTab(thread)
-    else openThreadTab(thread)
-    kanban$.paneColumnKey.set(kanbanBoardColumnKey(boardId, column))
+    if (starredFeed) {
+      openMessageTab(thread)
+      kanban$.paneColumnKey.set(kanbanBoardColumnKey(boardId, column))
+    } else {
+      openThreadTab(thread)
+      // The tab keeps its card's column; Current keeps its own.
+      setKanbanPaneCard(false, thread.thread_id, kanbanBoardColumnKey(boardId, column))
+    }
     ui$.mobilePane.set('conversation')
   }
 
@@ -239,16 +250,17 @@ export const KanbanThreadCard = memo(function KanbanThreadCard({
           }
           focusKanbanThreadFolder(thread.folder_id)
           // The pane's card is the conversation behind the tabs, so a card kept
-          // in a tab leaves it be.
-          if (showPickedThread(thread.thread_id)) kanban$.paneThreadId.set(thread.thread_id)
-          kanban$.paneColumnKey.set(kanbanBoardColumnKey(boardId, column))
+          // in a tab leaves it be, and its column too (see setKanbanPaneCard).
+          setKanbanPaneCard(showPickedThread(thread.thread_id), thread.thread_id, kanbanBoardColumnKey(boardId, column))
         }}
         onKeep={() => {
           // A draft's first click already resumed it in the composer, and a
           // starred feed item's opened its reader tab.
           if (bulkSelectable || starredFeed || isDraftFolder(thread.folder_id, thread.account_id)) return
           keepThread(thread)
-          kanban$.paneColumnKey.set(kanbanBoardColumnKey(boardId, column))
+          // Keeping the card in Current carries its column over (keepCurrentTab).
+          // A card in Current other than this one keeps its own column.
+          setKanbanPaneCard(false, thread.thread_id, kanbanBoardColumnKey(boardId, column))
         }}
         onContextMenu={(event) => {
           if (bulkSelectable) {

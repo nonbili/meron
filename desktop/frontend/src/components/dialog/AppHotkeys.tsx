@@ -326,6 +326,7 @@ export function AppHotkeys() {
         event.key === 'Escape' &&
         !isTyping(event.target) &&
         !modalOpen() &&
+        !mailCovered() &&
         kanban$.activeBoardId.peek() &&
         (kanban$.paneThreadId.peek() || kanbanThreadTabOnScreen())
       ) {

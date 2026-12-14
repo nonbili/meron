@@ -10,14 +10,15 @@ import { closeCurrentConversation, kanban$, kanbanThreadTabOnScreen } from '../.
  * columns of a board, so the pane's own column decides. With a tab on screen
  * after closing, focus stays where it is. */
 export function closeConversationToCard() {
-  const columnKey = kanban$.paneColumnKey.peek()
+  // A card kept in a tab of its own on screen goes with its tab, as one in
+  // Current would. Otherwise the card in Current closes, even behind another
+  // (compose or reader) tab.
+  const kept = kanbanThreadTabOnScreen()
+  const columnKey = (kept ? kept.columnKey : '') || kanban$.paneColumnKey.peek()
   const column = [...document.querySelectorAll<HTMLElement>('[data-kanban-column]')].find(
     (element) => element.dataset.kanbanColumn === columnKey,
   )
   const card = column?.querySelector<HTMLElement>('[data-thread-row][data-active]')
-  // The card in Current closes, even behind a tab. With none, a card kept in a
-  // tab of its own on screen goes with its tab, as one in Current would.
-  const kept = kanban$.paneThreadId.peek() ? undefined : kanbanThreadTabOnScreen()
   const threadId = kept?.threadId ?? kanban$.paneThreadId.peek()
   const focusCard = () => {
     // A conversation or tab still on screen (one that closing brought forward)

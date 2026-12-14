@@ -26,7 +26,7 @@ import { afterPendingInboxReads, refreshFeedCards } from './mailFlags'
 import { filterThreads, isRssAccount } from '../lib/threadActions'
 import { isUnifiedStarredColumn, loadKanbanColumn } from '../lib/kanbanData'
 import { accountFolderForRole, unifiedFolderRole } from '../lib/unifiedFolders'
-import { openMessageTab, showPickedThread } from './compose'
+import { openMessageTab, setThreadTabColumn, showPickedThread } from './compose'
 import { compose$ } from './composeState'
 import { persistedField } from '../lib/sessionPref'
 import { hasStoredKanbanBoards, normalizeKanbanColumnQuery, settings$, type KanbanBoard } from './settings'
@@ -473,9 +473,7 @@ export function renameKanbanColumnQueries(renamed: Map<string, string>) {
       const target = { ...column, query }
       if (replaceKanbanColumn(board.id, column, target)) continue
       if (kanban$.searchScope.peek() === kanbanColumnKey(column)) kanban$.searchScope.set(kanbanColumnKey(target))
-      if (kanban$.paneColumnKey.peek() === kanbanBoardColumnKey(board.id, column)) {
-        kanban$.paneColumnKey.set(kanbanBoardColumnKey(board.id, target))
-      }
+      renameKanbanPaneColumn(kanbanBoardColumnKey(board.id, column), kanbanBoardColumnKey(board.id, target))
       removeKanbanColumn(board.id, column)
     }
   }
@@ -628,7 +626,7 @@ function replaceKanbanColumn(boardId: string, column: KanbanColumn, target: Kanb
     settings$.kanbanMinimizedColumns[toBoardKey].set(minimized)
     settings$.kanbanMinimizedColumns[fromBoardKey].delete()
   }
-  if (kanban$.paneColumnKey.get() === fromBoardKey) kanban$.paneColumnKey.set(toBoardKey)
+  renameKanbanPaneColumn(fromBoardKey, toBoardKey)
   if (kanban$.searchScope.get() === fromEntry) kanban$.searchScope.set(toEntry)
 
   const filter = kanban$.filters[fromEntry].get()
@@ -907,10 +905,36 @@ function openAdjacentKanbanCard(thread: Message, column: KanbanColumn, boardKey:
   } else {
     focusKanbanThreadFolder(thread.folder_id)
     // A card kept in a tab shows there, never twice (see spec/tabs.json).
-    if (showPickedThread(thread.thread_id)) kanban$.paneThreadId.set(thread.thread_id)
+    setKanbanPaneCard(showPickedThread(thread.thread_id), thread.thread_id, boardKey)
+    ui$.mobilePane.set('conversation')
+    return
   }
   kanban$.paneColumnKey.set(boardKey)
   ui$.mobilePane.set('conversation')
+}
+
+/** Show a picked card: in Current (`toCurrent`) it becomes the pane's card,
+ *  from `columnKey`. A card shown in a tab of its own keeps the column on its
+ *  tab, and leaves the column of the card in Current be. */
+export function setKanbanPaneCard(toCurrent: boolean, threadId: string, columnKey: string) {
+  if (toCurrent) {
+    kanban$.paneThreadId.set(threadId)
+    kanban$.paneColumnKey.set(columnKey)
+  } else setThreadTabColumn(threadId, columnKey)
+}
+
+/** The board column of the card on screen, which next, previous and Esc go by:
+ *  a card kept in a tab of its own, else the one in Current. */
+export function kanbanColumnOnScreen(): string {
+  return kanbanThreadTabOnScreen()?.columnKey || kanban$.paneColumnKey.peek()
+}
+
+/** A board column got a new key: follow it in Current and in the tabs. */
+function renameKanbanPaneColumn(from: string, to: string) {
+  if (kanban$.paneColumnKey.peek() === from) kanban$.paneColumnKey.set(to)
+  compose$.tabs.peek().forEach((tab, index) => {
+    if (tab.columnKey === from) compose$.tabs[index].columnKey.set(to)
+  })
 }
 
 /** The thread of the card selected from the keyboard, while it shows as
@@ -992,7 +1016,7 @@ export function selectAdjacentKanbanThread(delta: number, from?: KanbanCardRef) 
   const boardId = kanban$.activeBoardId.get()
   const columns = getKanbanColumns(boardId)
   const allThreads = kanban$.threads.get()
-  const preferredKey = origin?.columnKey || kanban$.paneColumnKey.get()
+  const preferredKey = origin?.columnKey || kanbanColumnOnScreen()
   const orderedColumns = preferredKey
     ? [
         ...columns.filter((column) => kanbanBoardColumnKey(boardId, column) === preferredKey),

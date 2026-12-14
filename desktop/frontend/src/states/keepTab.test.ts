@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { closeConversationToCard } from '../components/kanban/closeConversationToCard'
 import type { Message } from '../types'
-import { closeMessageTab, keepCurrentTab, showPickedThread } from './compose'
+import { closeMessageTab, keepCurrentTab, openThreadTab, showPickedThread } from './compose'
 import { compose$ } from './composeState'
-import { kanban$ } from './kanban'
+import { kanban$, kanbanColumnOnScreen, setKanbanPaneCard } from './kanban'
 import { mail$ } from './mailState'
 import { restoreThreadView, snapshotThreadView } from './threadView'
 import { ui$ } from './ui'
@@ -49,6 +49,14 @@ describe('keeping the preview tab', () => {
     kanban$.activeBoardId.set('')
   })
 
+  it('moves the conversation in Current to the tab opened for it, never twice', () => {
+    showPickedThread('a')
+    openThreadTab(thread('a'))
+    expect(compose$.tabs.get().map((tab) => tab.id)).toEqual(['thread-a'])
+    expect(compose$.activeTab.get()).toBe('thread-a')
+    expect(compose$.conversationThread.get()).toBe('')
+  })
+
   it('takes the reading position along', async () => {
     showPickedThread('a')
     const view = { ...snapshotThreadView('a', []), scroll: { messageId: 'm-a', offset: 120, atBottom: false } }
@@ -64,7 +72,8 @@ describe('keeping the preview tab', () => {
     await keepCurrentTab()
     expect(compose$.activeTab.get()).toBe('thread-a')
     expect(kanban$.paneThreadId.get()).toBe('')
-    expect(kanban$.paneColumnKey.get()).toBe('board:inbox')
+    expect(compose$.tabs.get()[0].columnKey).toBe('board:inbox')
+    expect(kanbanColumnOnScreen()).toBe('board:inbox')
   })
 
   it('reads a conversation it has not loaded before keeping it', async () => {
@@ -97,5 +106,53 @@ describe('keeping the preview tab', () => {
     await settle()
     expect(compose$.tabs.get()).toEqual([])
     expect(compose$.activeTab.get()).toBe('')
+  })
+
+  it('closes the kept card on screen on Esc, not the card in Current behind it', async () => {
+    kanban$.activeBoardId.set('board')
+    kanban$.paneThreadId.set('a')
+    await keepCurrentTab()
+    kanban$.paneThreadId.set('b')
+    compose$.activeTab.set('thread-a')
+    closeConversationToCard()
+    await settle()
+    expect(compose$.tabs.get()).toEqual([])
+    expect(kanban$.paneThreadId.get()).toBe('b')
+  })
+
+  it('leaves a conversation picked while the kept one was read', async () => {
+    let finish: (value: unknown) => void = () => {}
+    ;(window as any).go = {
+      main: {
+        App: {
+          Invoke: (command: string) =>
+            command === 'mail.threadRead' ? new Promise((resolve) => (finish = resolve)) : Promise.resolve({}),
+        },
+      },
+    }
+    compose$.conversationThread.set('remote')
+    const keeping = keepCurrentTab()
+    showPickedThread('b')
+    finish({ messages: [thread('remote')] })
+    await keeping
+    expect(compose$.tabs.get()).toEqual([])
+    expect(compose$.activeTab.get()).toBe('')
+    expect(compose$.conversationThread.get()).toBe('b')
+  })
+
+  it('keeps each card column on its own tab, apart from the one in Current', () => {
+    kanban$.activeBoardId.set('board')
+    showPickedThread('a')
+    setKanbanPaneCard(true, 'a', 'board:a')
+    void keepCurrentTab()
+    showPickedThread('b')
+    setKanbanPaneCard(true, 'b', 'board:b')
+    expect(showPickedThread('a')).toBe(false)
+    setKanbanPaneCard(false, 'a', 'board:a2')
+    expect(kanban$.paneThreadId.get()).toBe('b')
+    expect(kanban$.paneColumnKey.get()).toBe('board:b')
+    expect(kanbanColumnOnScreen()).toBe('board:a2')
+    compose$.activeTab.set('')
+    expect(kanbanColumnOnScreen()).toBe('board:b')
   })
 })

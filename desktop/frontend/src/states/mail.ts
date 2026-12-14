@@ -857,7 +857,13 @@ async function loadThreadsWithRead(refresh: boolean, searchStage: ThreadSearchSt
     !activeThreadTabOwns(selectedNow)
   ) {
     const nextSelected = nextSelectedAfterRefresh(previousThreads, allThreads, selectedNow)
-    if (nextSelected !== selectedNow) ui$.selectedThread.set(nextSelected)
+    if (nextSelected !== selectedNow) {
+      ui$.selectedThread.set(nextSelected)
+      // A replacement kept in a tab shows there and leaves Current be (see
+      // quickReply's selection observer): Current must not keep offering the
+      // conversation that left the list.
+      if (compose$.conversationThread.peek() === selectedNow) compose$.conversationThread.set('')
+    }
   }
   // These rows now stand for this view — but only a load that went to the server
   // for them may say so, which is what `refresh` marks. The two cache-only kinds

@@ -175,6 +175,111 @@ describe('deleteThread', () => {
     expect(kanban$.paneThreadId.get()).toBe('acc:inbox:thread:2')
     kanban$.activeBoardId.set('')
     kanban$.paneThreadId.set('')
+    kanban$.paneColumnKey.set('')
+    compose$.tabs.set([])
+    compose$.activeTab.set('')
+  })
+
+  it('opens the neighbour of a deleted kept card in Current, from its column, as the next pick would', async () => {
+    const second = thread({ id: 'acc:inbox:thread:2#201', thread_id: 'acc:inbox:thread:2' })
+    const other = thread({ id: 'acc:inbox:thread:3#301', thread_id: 'acc:inbox:thread:3' })
+    kanban$.activeBoardId.set('board')
+    kanban$.threads.set({ 'acc:inbox': [thread(), second, other] })
+    kanban$.paneThreadId.set('acc:inbox:thread:3')
+    kanban$.paneColumnKey.set('board:other')
+    openThreadTab(thread())
+    compose$.tabs[0].columnKey.set('board:inbox')
+    responses['mail.delete'] = { ok: true, deleted: 2 }
+    responses['mail.threadList'] = { threads: [second, other] }
+
+    await deleteThread('acc:inbox:thread:1')
+
+    expect(kanban$.paneThreadId.get()).toBe('acc:inbox:thread:2')
+    expect(kanban$.paneColumnKey.get()).toBe('board:inbox')
+    expect(ui$.selectedThread.get()).toBe('acc:inbox:thread:2')
+    kanban$.activeBoardId.set('')
+    kanban$.paneThreadId.set('')
+    kanban$.paneColumnKey.set('')
+    compose$.tabs.set([])
+    compose$.activeTab.set('')
+  })
+
+  it('leaves the card in Current be when a deleted kept card moves on to another kept card', async () => {
+    const second = thread({ id: 'acc:inbox:thread:2#201', thread_id: 'acc:inbox:thread:2' })
+    const other = thread({ id: 'acc:inbox:thread:3#301', thread_id: 'acc:inbox:thread:3' })
+    kanban$.activeBoardId.set('board')
+    kanban$.threads.set({ 'acc:inbox': [thread(), second, other] })
+    kanban$.paneThreadId.set('acc:inbox:thread:3')
+    openThreadTab(second)
+    openThreadTab(thread())
+    responses['mail.delete'] = { ok: true, deleted: 2 }
+    responses['mail.threadList'] = { threads: [second, other] }
+
+    await deleteThread('acc:inbox:thread:1')
+
+    expect(compose$.activeTab.get()).toBe('thread-acc:inbox:thread:2')
+    expect(kanban$.paneThreadId.get()).toBe('acc:inbox:thread:3')
+    kanban$.activeBoardId.set('')
+    kanban$.paneThreadId.set('')
+    compose$.tabs.set([])
+    compose$.activeTab.set('')
+  })
+
+  it('reopens the card when a delete that moved on to a kept neighbour fails', async () => {
+    const second = thread({ id: 'acc:inbox:thread:2#201', thread_id: 'acc:inbox:thread:2' })
+    kanban$.activeBoardId.set('board')
+    kanban$.threads.set({ 'acc:inbox': [thread(), second] })
+    openThreadTab(second)
+    compose$.activeTab.set('')
+    ui$.selectedThread.set('acc:inbox:thread:1')
+    kanban$.paneThreadId.set('acc:inbox:thread:1')
+
+    await deleteThread('acc:inbox:thread:1')
+
+    expect(ui$.toastTone.get()).toBe('error')
+    expect(kanban$.paneThreadId.get()).toBe('acc:inbox:thread:1')
+    kanban$.activeBoardId.set('')
+    kanban$.paneThreadId.set('')
+    kanban$.paneColumnKey.set('')
+    compose$.tabs.set([])
+    compose$.activeTab.set('')
+  })
+
+  it('stops offering a deleted card in Current when the board moves on to a kept neighbour', async () => {
+    const second = thread({ id: 'acc:inbox:thread:2#201', thread_id: 'acc:inbox:thread:2' })
+    kanban$.activeBoardId.set('board')
+    kanban$.threads.set({ 'acc:inbox': [thread(), second] })
+    openThreadTab(second)
+    compose$.activeTab.set('')
+    ui$.selectedThread.set('acc:inbox:thread:1')
+    kanban$.paneThreadId.set('acc:inbox:thread:1')
+    responses['mail.delete'] = { ok: true, deleted: 2 }
+    responses['mail.threadList'] = { threads: [second] }
+
+    await deleteThread('acc:inbox:thread:1')
+
+    expect(compose$.activeTab.get()).toBe('thread-acc:inbox:thread:2')
+    expect(kanban$.paneThreadId.get()).toBe('')
+    expect(compose$.conversationThread.get()).toBe('')
+    kanban$.activeBoardId.set('')
+    compose$.tabs.set([])
+    compose$.activeTab.set('')
+  })
+
+  it('stops offering a deleted thread in Current when the selection moves on to a kept neighbour', async () => {
+    const second = thread({ id: 'acc:inbox:thread:2#201', thread_id: 'acc:inbox:thread:2' })
+    mail$.threads.set([thread(), second])
+    openThreadTab(second)
+    compose$.activeTab.set('')
+    ui$.selectedThread.set('acc:inbox:thread:1')
+    expect(compose$.conversationThread.get()).toBe('acc:inbox:thread:1')
+    responses['mail.delete'] = { ok: true, deleted: 2 }
+    responses['mail.threadList'] = { threads: [second] }
+
+    await deleteThread('acc:inbox:thread:1')
+
+    expect(compose$.activeTab.get()).toBe('thread-acc:inbox:thread:2')
+    expect(compose$.conversationThread.get()).toBe('')
     compose$.tabs.set([])
     compose$.activeTab.set('')
   })

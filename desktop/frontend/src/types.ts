@@ -278,6 +278,9 @@ export type MessageTab = {
   accountId?: string
   /** Present on thread tabs so message loading does not depend on side navigation. */
   folderId?: string
+  /** Thread tabs opened from a board card: the board column it came from,
+   * which next, previous and Esc go by while the tab is on screen. */
+  columnKey?: string
   subject: string
   from: string
   /** Sender address and, for feed items, the cached feed icon, snapshotted at
