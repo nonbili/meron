@@ -30,6 +30,26 @@ static void setPreferDarkTheme(int dark) {
 }
 
 static GtkCssProvider *titlebarProvider = NULL;
+static GtkCssProvider *tooltipProvider = NULL;
+
+// Native WebKitGTK tooltips (e.g. on disabled buttons or inside email iframes,
+// where HoverTips does not intercept) inherit their colors from the user's
+// GTK 4 theme and ~/.config/gtk-4.0/gtk.css. Some themes (e.g. KDE/SonicDE
+// setups) override tooltip text to a dark color when Meron switches GTK to its
+// light variant while leaving GTK's dark tooltip background intact, making
+// tooltips unreadable. Registering at USER + 1 intentionally overrides user
+// gtk.css for these remaining native tooltips to guarantee readability.
+static const char *tooltipCss =
+	"tooltip, tooltip.background {\n"
+	"\tbackground-color: rgba(38, 38, 38, 0.95);\n"
+	"\tbackground-image: none;\n"
+	"\tborder: 1px solid rgba(255, 255, 255, 0.1);\n"
+	"\tborder-radius: 6px;\n"
+	"\tcolor: #ffffff;\n"
+	"}\n"
+	"tooltip * {\n"
+	"\tcolor: #ffffff;\n"
+	"}\n";
 
 // Takes ownership of css (a g_strdup'd string).
 static gboolean applyTitlebarCss(gpointer data) {
@@ -40,6 +60,12 @@ static gboolean applyTitlebarCss(gpointer data) {
 			titlebarProvider = gtk_css_provider_new();
 			gtk_style_context_add_provider_for_display(display, GTK_STYLE_PROVIDER(titlebarProvider),
 				GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+		}
+		if (tooltipProvider == NULL) {
+			tooltipProvider = gtk_css_provider_new();
+			gtk_css_provider_load_from_string(tooltipProvider, tooltipCss);
+			gtk_style_context_add_provider_for_display(display, GTK_STYLE_PROVIDER(tooltipProvider),
+				GTK_STYLE_PROVIDER_PRIORITY_USER + 1);
 		}
 		gtk_css_provider_load_from_string(titlebarProvider, css);
 	}

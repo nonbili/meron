@@ -1383,6 +1383,14 @@ describe('resolveKanbanMove', () => {
     expect(resolveKanbanMove(source, { accountId: 'acc1', folderId: 'INBOX' }, thread, mailAccounts).kind).toBe('noop')
   })
 
+  it('does nothing when a card is dropped back on the unified or saved search column it came from', () => {
+    const search = { accountId: 'acc1', folderId: 'INBOX', query: 'invoice' }
+    for (const column of [unified, search]) {
+      expect(resolveKanbanMove(column, { ...column }, message({}), mailAccounts)).toEqual({ kind: 'noop' })
+      expect(resolveKanbanMove(column, { ...column }, message({}), mailAccounts, true)).toEqual({ kind: 'noop' })
+    }
+  })
+
   it('refuses a unified column as the drop target', () => {
     expect(resolveKanbanMove({ accountId: 'acc1', folderId: 'INBOX' }, unified, message({}), mailAccounts)).toEqual({
       kind: 'blocked',

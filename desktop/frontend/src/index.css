@@ -1326,3 +1326,24 @@ html:not(.native-scrollbars) [data-thread-list]::-webkit-scrollbar-thumb:hover {
     backdrop-filter: none;
   }
 }
+
+/* Tailwind's space-y-* and divide-y select `> :not(:last-child)`. WebKit tests
+   that selector against every element, and then restyles everything beside a
+   newly added element: opening the Kanban conversation pane or a card's menu
+   restyled every card on the board, seconds once columns have paged in mail.
+   These space and divide children with `> * + *`, which only restyles the new
+   element. Like Tailwind's, they yield to a child's own margin or border.
+   Use them instead (a test keeps the Tailwind ones out). */
+@utility stack-y-* {
+  :where(& > * + *) {
+    margin-top: --spacing(--value(number));
+  }
+}
+
+@utility divide-rows-* {
+  :where(& > * + *) {
+    border-top-width: 1px;
+    border-color: --value(--color-*);
+    border-color: --alpha(--value(--color-*) / calc(--modifier(integer) * 1%));
+  }
+}

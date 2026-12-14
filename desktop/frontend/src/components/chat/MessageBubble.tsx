@@ -223,7 +223,7 @@ export function MessageBubble({ message, galleryOffset }: MessageBubbleProps) {
             <>
               <div className="fixed inset-0 z-40" onClick={() => setMetaOpen(false)} />
               <div
-                className={`absolute top-full mt-1 z-50 w-[460px] max-w-[calc(100vw-48px)] max-h-[260px] overflow-y-auto space-y-2 rounded-lg border border-border bg-chats p-3 shadow-xl text-secondary select-text ${
+                className={`absolute top-full mt-1 z-50 w-[460px] max-w-[calc(100vw-48px)] max-h-[260px] overflow-y-auto stack-y-2 rounded-lg border border-border bg-chats p-3 shadow-xl text-secondary select-text ${
                   outgoing ? (useHtmlBody ? 'right-0 max-w-full' : 'right-0') : 'left-0'
                 }`}
               >

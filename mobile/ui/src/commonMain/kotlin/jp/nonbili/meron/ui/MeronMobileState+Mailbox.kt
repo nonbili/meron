@@ -1146,7 +1146,7 @@ internal suspend fun MeronMobileState.loadAccountInbox(
                 limit = if (beforeCursor == null) listLimit else MAILBOX_PAGE_SIZE,
             ),
         )
-    val page = parseThreadListPage(threadsJson).let { it.copy(threads = it.threads.withAllFeedsLabel(trs("feeds.allFeeds"))) }
+    val page = parseThreadListPage(threadsJson).let { it.copy(threads = it.threads.withAllFeedsLabel(trs("feeds.allArticles"))) }
     val foldersWithPageUnread =
         page.folderUnread?.let { unread ->
             folders.map { item ->

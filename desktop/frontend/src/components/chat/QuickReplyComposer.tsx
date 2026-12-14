@@ -20,7 +20,6 @@ import {
   quickReplyTarget,
 } from '../../states/composeReply'
 import { EncryptToggle, encryptionBlocksSend, recipientAddresses, useRecipientKeys } from '../crypto/EncryptToggle'
-import { HoverTips } from '../tooltip/HoverTips'
 import { SignToggle } from '../crypto/SignToggle'
 
 const isFocused = (el: HTMLElement | null) => !!el && el.ownerDocument.activeElement === el
@@ -124,7 +123,7 @@ export function QuickReplyComposer() {
             the recipients sit against the send button, and the send-as address
             follows the buttons on the left, where it is the first to truncate
             when the pane narrows — recipients change from thread to thread. */}
-        <HoverTips className="-mb-1 flex w-full min-w-0 items-center gap-1">
+        <div data-tooltip-delay="150" className="-mb-1 flex w-full min-w-0 items-center gap-1">
           <button
             onClick={() => void pickAttachmentFiles()}
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-secondary hover:bg-active hover:text-primary transition-colors cursor-pointer"
@@ -215,7 +214,7 @@ export function QuickReplyComposer() {
               <Send size={13} className="relative left-[0.5px]" />
             )}
           </button>
-        </HoverTips>
+        </div>
       </div>
     </footer>
   )

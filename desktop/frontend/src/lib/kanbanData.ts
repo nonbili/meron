@@ -198,7 +198,7 @@ export function folderLabel(column: KanbanColumn, folders: Folder[], accounts: A
   if (isLocalAccountId(column.accountId)) {
     return found?.name ? folderLeafName(found) : accountLabel(column.accountId, accounts)
   }
-  if (isInbox) return isRSS ? feedInboxName(found) : t('folders.roles.inbox')
+  if (isInbox) return isRSS ? feedInboxName() : t('folders.roles.inbox')
   if (!found?.name) return column.folderId
   // A column names its folder without the path above it ("Now", not
   // "[Gmail]/Now"); the folder switcher's tree still shows where it sits. Feed
@@ -443,6 +443,9 @@ export function resolveKanbanMove(
   accounts: { id: string; provider: string; auth_type: string; included_in_unified?: boolean }[],
   copy = false,
 ): KanbanMoveResolution {
+  // Before any refusal: a card let go over its own column, unified and saved
+  // search columns included, was never going anywhere.
+  if (kanbanColumnKey(source) === kanbanColumnKey(target)) return { kind: 'noop' }
   const sameColumn = (a: KanbanColumn, b: KanbanColumn) =>
     a.accountId === b.accountId && folderMatches(a.folderId, b.folderId)
   const sourceTag = columnTag(source)
@@ -480,7 +483,6 @@ export function resolveKanbanMove(
     }
     return copy ? { kind: 'copy', origin } : { kind: 'move', origin, removeTag: sourceTag }
   }
-  if (kanbanColumnKey(source) === kanbanColumnKey(target)) return { kind: 'noop' }
   if (source.accountId === 'unified' && !thread) {
     return { kind: 'blocked', reasonKey: KANBAN_DROP_REASONS.unknownOrigin }
   }
@@ -971,8 +973,13 @@ export async function refreshKanbanContextAction(
   const columns = [source]
   if ((action === 'move' || action === 'copy') && detail?.targetFolderId) {
     const targetAccountId = detail.targetAccountId ?? source.accountId
+    // A feed is listed in its folder and in its account's All feeds, so moving
+    // one changes lists the source and target columns may not be: every column
+    // of either feed account is read again.
+    const feedAccounts = [source.accountId, targetAccountId].filter((id) => id.startsWith('rss-'))
     for (const column of getAllKanbanColumns()) {
-      if (column.accountId !== targetAccountId || column.folderId !== detail.targetFolderId) continue
+      const target = column.accountId === targetAccountId && column.folderId === detail.targetFolderId
+      if (!target && !feedAccounts.includes(column.accountId)) continue
       if (columns.some((item) => kanbanColumnKey(item) === kanbanColumnKey(column))) continue
       columns.push(column)
     }

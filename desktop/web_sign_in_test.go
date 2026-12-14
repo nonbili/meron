@@ -1,6 +1,9 @@
 package meron
 
 import (
+	"bufio"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -10,6 +13,11 @@ import (
 	"testing"
 	"time"
 )
+
+func (s *webSignIn) sessionValid(value string, now time.Time) bool {
+	_, ok := s.session(value, now)
+	return ok
+}
 
 func TestWebSignInKeepsPasswordAsHashOnly(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "web-sign-in.json")
@@ -80,7 +88,7 @@ func TestSessionsExpire(t *testing.T) {
 
 func TestSignInGate(t *testing.T) {
 	s, _ := newWebSignIn("secret password")
-	gate := &signInGate{signIn: s, next: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	gate := &signInGate{signIn: s, signedOut: &signedOutSessions{ids: map[string]bool{}}, next: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("app"))
 	})}
 	serve := func(r *http.Request) *httptest.ResponseRecorder {
@@ -132,6 +140,104 @@ func TestSignInGate(t *testing.T) {
 	events.AddCookie(cookies[0])
 	if w := serve(events); w.Body.String() != "app" {
 		t.Fatalf("signed in: got %d %q, want the app", w.Code, w.Body.String())
+	}
+}
+
+func TestSignOut(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "web-signed-out.json")
+	signedOut, err := loadSignedOutSessions(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _ := newWebSignIn("secret password")
+	// The app keeps a connection open, as Wails's events do, until it's closed.
+	app := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, rw, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		_, _ = rw.WriteString("HTTP/1.1 101 Switching Protocols\r\nUpgrade: test\r\nConnection: Upgrade\r\n\r\n")
+		_ = rw.Flush()
+		_, _ = io.Copy(io.Discard, rw)
+	})
+	gate := &signInGate{signIn: s, signedOut: signedOut, next: app}
+	server := httptest.NewServer(gate)
+	defer server.Close()
+	cookie := &http.Cookie{Name: sessionCookieName, Value: s.newSession(time.Now())}
+
+	conn, err := net.Dial("tcp", server.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	_, _ = io.WriteString(conn, "GET /wails/events HTTP/1.1\r\nHost: x\r\nUpgrade: test\r\nConnection: Upgrade\r\nCookie: "+cookie.String()+"\r\n\r\n")
+	opened, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil || opened.StatusCode != http.StatusSwitchingProtocols {
+		t.Fatalf("open connection: %v %v", opened, err)
+	}
+
+	signOut := func(method, site string) *http.Response {
+		r, _ := http.NewRequest(method, server.URL+signOutPath, nil)
+		r.AddCookie(cookie)
+		if site != "" {
+			r.Header.Set("Sec-Fetch-Site", site)
+		}
+		resp, err := (&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		return resp
+	}
+	if resp := signOut(http.MethodGet, ""); resp.StatusCode != http.StatusMethodNotAllowed {
+		t.Fatalf("GET: got %d, want 405", resp.StatusCode)
+	}
+	if resp := signOut(http.MethodPost, "cross-site"); resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("from another site: got %d, want 403", resp.StatusCode)
+	}
+	resp := signOut(http.MethodPost, "same-origin")
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != signInPath {
+		t.Fatalf("sign out: got %d to %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	if c := resp.Cookies(); len(c) != 1 || c[0].MaxAge >= 0 {
+		t.Fatalf("sign out should drop the cookie, got %v", c)
+	}
+	if got := resp.Header.Get("Clear-Site-Data"); got != `"cache"` {
+		t.Fatalf("sign out should clear the browser's cache, got %q", got)
+	}
+
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, err := conn.Read(make([]byte, 1)); err != io.EOF {
+		t.Fatalf("open connection should be closed, got %v", err)
+	}
+	// A copy of the cookie no longer lets anyone in, after a restart too.
+	again, err := loadSignedOutSessions(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, list := range []*signedOutSessions{signedOut, again} {
+		r := httptest.NewRequest(http.MethodGet, "/wails/runtime", nil)
+		r.AddCookie(cookie)
+		w := httptest.NewRecorder()
+		(&signInGate{signIn: s, signedOut: list, next: app}).ServeHTTP(w, r)
+		if w.Code != http.StatusUnauthorized {
+			t.Fatalf("signed-out cookie: got %d, want 401", w.Code)
+		}
+	}
+}
+
+func TestSignedOutSessionsDropRunOutOnes(t *testing.T) {
+	s, _ := newWebSignIn("secret password")
+	now := time.Now()
+	old, _ := s.session(s.newSession(now.Add(-sessionLifetime)), now.Add(-sessionLifetime))
+	recent, _ := s.session(s.newSession(now), now)
+	l := &signedOutSessions{ids: map[string]bool{}}
+	_ = l.add(old, now.Add(-time.Hour))
+	_ = l.add(recent, now)
+	if l.has(old) || !l.has(recent) {
+		t.Fatalf("list should hold only sessions that haven't run out: %v", l.ids)
 	}
 }
 

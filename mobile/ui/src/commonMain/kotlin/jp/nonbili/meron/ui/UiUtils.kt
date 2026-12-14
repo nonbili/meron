@@ -354,7 +354,7 @@ internal fun folderTitle(
     val account = accounts.firstOrNull { it.id == accountId }
     val isRss = account?.let(::accountSummaryIsRss) == true
     if (folderId.equals(INBOX_FOLDER, ignoreCase = true)) {
-        return if (isRss) feedInboxTitle(foldersByAccount[accountId], tr("mobile.feedTitle")) else tr("folders.roles.inbox")
+        return if (isRss) tr("feeds.allFeeds") else tr("folders.roles.inbox")
     }
     val folder =
         foldersByAccount[accountId]

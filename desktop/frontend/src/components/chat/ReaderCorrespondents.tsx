@@ -90,7 +90,7 @@ export function ReaderCorrespondents({
         </div>
       </div>
       {open && (
-        <div className="mt-2.5 space-y-1 border-t border-border/40 pt-2.5 text-secondary">
+        <div className="mt-2.5 stack-y-1 border-t border-border/40 pt-2.5 text-secondary">
           {tab.fromRaw && (
             <AddressRow showContactAction={showContactAction} label={t('composer.fields.from')} rawList={tab.fromRaw} />
           )}

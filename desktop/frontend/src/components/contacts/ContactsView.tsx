@@ -1131,7 +1131,7 @@ function BookSection({
       }
     >
       {others.length > 0 && (
-        <ul className="mb-2 space-y-0.5">
+        <ul className="mb-2 stack-y-0.5">
           {others.map((email) => (
             <li key={email} className="flex min-w-0 items-center gap-1.5 text-xs text-secondary">
               <Mail size={12} aria-hidden className="shrink-0" />

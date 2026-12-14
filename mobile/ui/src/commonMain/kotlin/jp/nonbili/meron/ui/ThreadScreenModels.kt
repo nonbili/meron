@@ -114,8 +114,6 @@ internal class ThreadFeedActions(
     val onSetFolder: (String) -> Unit,
     /** The feed account's folders, offered when filing the feed. */
     val folders: List<String>,
-    /** What the feed account's Inbox (no folder) is called. */
-    val inboxName: String,
     /** "Move to"; null where it has nowhere to go. */
     val move: FeedMove?,
     /** Reads the RSS accounts' folders, for [move] and the folder picker. */
@@ -533,7 +531,6 @@ internal fun MeronMobileState.threadFeedActions(
         accountRetention = coreAccounts.firstOrNull { it.id == feed.accountId }?.rssRetentionLimit ?: 0,
         onSetFolder = { folder -> setFeedFolder(feed, folder) },
         folders = folders.orEmpty().filter { it.role == "folder" }.map { it.name },
-        inboxName = feedInboxTitle(folders, feedTitle),
         move = feedMove(feed, feedTitle, moveOpen, setMoveOpen, popAppBack),
         onLoadFolders = { loadFeedMoveTargets() },
     )

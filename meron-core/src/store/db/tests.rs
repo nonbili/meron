@@ -286,7 +286,7 @@ fn contact_v24_backfills_existing_cache_and_is_idempotent() {
 /// the tables' ON DELETE CASCADE, and leaves other accounts' rows alone.
 #[test]
 fn removing_a_carddav_account_cascades_to_its_books_and_cards() {
-    let dir = std::env::temp_dir().join(format!("meron-cascade-test-{}", uuid::Uuid::new_v4()));
+    let dir = crate::test_support::TempDir::new("cascade-test");
     let conn = super::open_at(dir.join("meron.db")).unwrap();
     let foreign_keys: bool = conn
         .query_row("PRAGMA foreign_keys", [], |row| row.get(0))

@@ -40,6 +40,7 @@ import {
   replySubject,
 } from './composeReply'
 import { compose$, hasExtraComposeHeaders, newDraftMessageId } from './composeState'
+import { setDraftUnsaved } from './composeSessions'
 import {
   cancelQuickReplyDraftSave,
   clearQuickReplyDraftOwnership,
@@ -325,7 +326,7 @@ export function openReplyInFullEditor(options?: { replyAll?: boolean }) {
   // A bar holding a saved quoted reply already carries its quote.
   const quote = replyQuote(target)
   const handed = compose$.composerAttachments.get()
-  openComposeTab({
+  const tabId = openComposeTab({
     accountId: t.account_id || undefined,
     fromEmail: resolveQuickReplyFrom(target, replyAcc),
     to,
@@ -359,6 +360,8 @@ export function openReplyInFullEditor(options?: { replyAll?: boolean }) {
     threadId: t.thread_id,
     quote: quote && !bodyHasReplyQuote(carried, quote) ? quote : undefined,
   })
+  // The box may have held newer text than the draft handed over.
+  if (tabId) setDraftUnsaved(tabId, true)
   // The tab's draft holds the files from now on (openComposeTab): a quick
   // reply draft that is discarded before the tab first saves must not take
   // them along.

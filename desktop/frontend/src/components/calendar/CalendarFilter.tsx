@@ -15,7 +15,7 @@ import { Avatar } from '../avatar/Avatar'
  * calendar under its account, in its colour. Hiding one only leaves it out
  * of the views; it keeps syncing and its alerts still fire. Shown once
  * there is a synced calendar to tell apart from this device's. */
-export function CalendarFilter({ className }: { className?: string }) {
+export function CalendarFilter({ className, alignToHeader = false }: { className?: string; alignToHeader?: boolean }) {
   const { t } = useTranslation()
   const calendars = useValue(calendar$.calendars)
   const hidden = useValue(calendar$.hiddenCalendars)
@@ -30,7 +30,7 @@ export function CalendarFilter({ className }: { className?: string }) {
   const label = t('calendar.chooseCalendars')
 
   return (
-    <div ref={ref} className={clsx('relative', className)}>
+    <div ref={ref} className={clsx(!alignToHeader && 'relative', className)}>
       <IconButton
         icon={Layers}
         size="sm"
@@ -45,7 +45,10 @@ export function CalendarFilter({ className }: { className?: string }) {
         <MenuSurface
           role="dialog"
           aria-label={label}
-          className="absolute right-0 top-full z-50 mt-1 flex max-h-96 w-64 flex-col overflow-y-auto p-1.5"
+          className={clsx(
+            'absolute top-full z-50 mt-1 flex max-h-96 w-64 flex-col overflow-y-auto p-1.5',
+            alignToHeader ? 'right-1.5 max-w-[calc(100%_-_0.75rem)]' : 'right-0',
+          )}
         >
           <CalendarList />
         </MenuSurface>

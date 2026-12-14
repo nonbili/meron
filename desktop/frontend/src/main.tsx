@@ -9,6 +9,7 @@ import { standaloneCompose } from './lib/composeWindow'
 import { EmlReader } from './EmlReader'
 import { SourceWindow } from './SourceWindow'
 import { ErrorBoundary } from './components/ErrorBoundary'
+import { HoverTips } from './components/tooltip/HoverTips'
 import { windowChromeReady } from './lib/windowChrome'
 import { invoke } from './lib/bridge'
 import { usesNativeScrollbars } from './lib/nativeScrollbars'
@@ -21,6 +22,7 @@ void isServedToWebBrowser().then(async (web) => {
   if (!web) return
   ;(await import('./lib/webTransfer')).installWebTransfer()
   ;(await import('./lib/webSignIn')).installWebSignIn()
+  ;(await import('./lib/webSignOut')).installWebSignOut()
   const { openThreadTabById } = await import('./states/messageTabs')
   ;(await import('./lib/webNotifications')).installWebNotifications((threadId) => void openThreadTabById(threadId))
 })
@@ -61,6 +63,7 @@ void (
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <ErrorBoundary>
+        <HoverTips />
         {threadWindowSession ? (
           <ThreadWindow session={threadWindowSession} />
         ) : standaloneCompose ? (

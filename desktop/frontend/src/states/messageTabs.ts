@@ -26,6 +26,7 @@ import {
   forgetComposeSession,
   getComposeSession,
   pruneComposeSessions,
+  setDraftUnsaved,
   type SavedDraft,
   trackDraftSave,
 } from './composeSessions'
@@ -128,13 +129,33 @@ export async function restoreThreadWindowDrafts() {
 // back with them. Thread and reader tabs are stored as references.
 const threadTabScopes = (tabs: MessageTab[]) =>
   new Set(tabs.filter((tab) => tab.kind === 'thread').map((tab) => `${tab.id}:${tab.threadId}`))
+// Off once signed out of the web version: nothing may be written back.
+let persisting = true
+const PERSISTED_TABS = /^meron-(compose-tabs|tab-view|standalone-compose-(tabs|view)|thread-.+-(tabs|view))$/
+
+/** Removes the tabs kept in this browser, drafts included, for signing out. */
+export function forgetPersistedTabs() {
+  persisting = false
+  try {
+    const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i))
+    for (const key of keys) if (key && PERSISTED_TABS.test(key)) localStorage.removeItem(key)
+  } catch {
+    // No storage, so nothing kept.
+  }
+}
+let knownTabs = new Set(compose$.tabs.peek().map((tab) => tab.id))
 let previousThreadTabScopes = threadTabScopes(compose$.tabs.peek())
 compose$.tabs.onChange(({ value: tabs }) => {
   const scopes = threadTabScopes(tabs)
   for (const key of previousThreadTabScopes) if (!scopes.has(key)) forgetThreadView(key)
   previousThreadTabScopes = scopes
 
-  pruneComposeSessions(new Set(tabs.map((tab) => tab.id)))
+  // A message started here, which its first autosave hasn't written yet.
+  for (const { id, compose } of tabs)
+    if (!knownTabs.has(id) && compose?.draftMessageId?.startsWith('local-draft-')) setDraftUnsaved(id, true)
+  knownTabs = new Set(tabs.map((tab) => tab.id))
+  pruneComposeSessions(knownTabs)
+  if (!persisting) return
   const persisted = tabs.flatMap<PersistedComposeTab | PersistedMailTab>((t) => {
     if (t.kind !== 'compose') {
       const { id, kind, messageId, threadId, accountId, folderId, subject, from, fromAddr, feedIcon, viewMode } = t
@@ -161,6 +182,7 @@ compose$.tabs.onChange(({ value: tabs }) => {
 })
 
 function persistTabView() {
+  if (!persisting) return
   try {
     localStorage.setItem(
       TAB_VIEW_KEY,
@@ -543,6 +565,7 @@ export function restoreComposeTabAfterFailedSave(tab: MessageTab, compose: Compo
   const held = compose$.tabs.peek().some((t) => t.compose && normalizeMessageId(t.compose.draftMessageId) === draftId)
   const restored = held ? { ...compose, draftMessageId: newDraftMessageId(), sourceDraft: undefined } : compose
   compose$.tabs.set([...compose$.tabs.peek(), { ...tab, compose: restored }])
+  setDraftUnsaved(tab.id, true)
   compose$.activeTab.set(tab.id)
 }
 
@@ -608,6 +631,35 @@ export function isUnwrittenNewMessage(draft: ComposeDraft): boolean {
   )
 }
 
+/** Writes a compose tab's draft to Drafts and returns the id it is under. */
+export async function writeComposeDraft(draft: ComposeDraft): Promise<string> {
+  let content = composedContent(draft)
+  let attachments = draft.attachments
+  if (draft.rich) {
+    const prepared = await prepareInlineImages(content, attachments)
+    content = inlineRichStyles(prepared.html)
+    attachments = prepared.attachments
+  }
+  return saveComposedDraft({
+    accountId: draft.accountId,
+    from: draft.fromEmail,
+    to: draft.to.trim(),
+    cc: draft.cc.trim(),
+    bcc: draft.bcc.trim(),
+    replyTo: draft.replyTo.trim(),
+    subject: draft.subject.trim(),
+    rich: draft.rich,
+    content,
+    inReplyTo: draft.inReplyTo,
+    references: draft.references,
+    draftMessageId: draft.draftMessageId,
+    attachments,
+    encrypt: draft.encrypt,
+    decryptedInBody: draft.decryptedInBody,
+    sign: draft.sign,
+  })
+}
+
 /**
  * Close a compose tab but keep the message in Drafts (Esc, and the tab strip's
  * bulk close). This works whether or not the tab's composer is mounted: the
@@ -654,31 +706,7 @@ export function closeComposeTabKeepingDraft(
       const fetched = (await Promise.all(fetches)).flat()
       const closing = { ...current, attachments: [...current.attachments, ...fetched] }
       try {
-        let content = composedContent(current)
-        let attachments = closing.attachments
-        if (current.rich) {
-          const prepared = await prepareInlineImages(content, attachments)
-          content = inlineRichStyles(prepared.html)
-          attachments = prepared.attachments
-        }
-        const draftMessageId = await saveComposedDraft({
-          accountId: current.accountId,
-          from: current.fromEmail,
-          to: current.to.trim(),
-          cc: current.cc.trim(),
-          bcc: current.bcc.trim(),
-          replyTo: current.replyTo.trim(),
-          subject: current.subject.trim(),
-          rich: current.rich,
-          content,
-          inReplyTo: current.inReplyTo,
-          references: current.references,
-          draftMessageId: current.draftMessageId,
-          attachments,
-          encrypt: current.encrypt,
-          decryptedInBody: current.decryptedInBody,
-          sign: current.sign,
-        })
+        const draftMessageId = await writeComposeDraft(closing)
         if (standaloneCompose || threadWindowSession) finishClosingMessageTab(tabId)
         return { draftMessageId, reopen: () => reopenComposeTab(closed, { ...closing, draftMessageId }) }
       } catch (err) {

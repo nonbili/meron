@@ -480,7 +480,7 @@ private suspend fun MeronMobileState.finishComposeSend(
         if (screen == Screen.Compose) closeCompose()
     }
     errorBanner = null
-    status = if (pending.sendAt == null) trs("mobile.status.messageSent") else scheduledLabel("saved")
+    status = if (pending.sendAt == null) trs("mobile.status.messageSent") else trs("scheduled.saved")
     syncCoreThreads(syncFirst = pending.sendAt == null)
 }
 

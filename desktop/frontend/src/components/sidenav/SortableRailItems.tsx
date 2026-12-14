@@ -13,6 +13,7 @@ import { boardUnreadCount } from '../../lib/boardUnread'
 import { Avatar } from '../avatar/Avatar'
 import { AccountAvatar } from '../avatar/AccountAvatar'
 import { UnreadCountBadge } from './UnreadCountBadge'
+import { accountRailStatusKey } from './accountRailStatus'
 
 function accountLabel(account: { display_name: string; email: string }) {
   return account.display_name || account.email
@@ -145,25 +146,15 @@ export function SortableAccount({
   const accountFolders = useValue(mail$.foldersByAccount[account.id])
   const unreadCount = showUnreadBadge ? inboxUnread(accountFolders) : 0
   const baseTooltip = isRSS
-    ? account.display_name || 'RSS Feeds'
+    ? account.display_name || t('accounts.rssFeeds')
     : isLocal
       ? `${account.display_name || t('accounts.local.name')} (${t('accounts.local.subtitle')})`
       : account.display_name
         ? `${account.display_name} (${account.email})`
         : account.email
-  const syncedOAuthSetup =
-    needsReconnect &&
-    account.from_sync &&
-    (account.auth_type === 'gmail_oauth' || account.auth_type === 'outlook_oauth')
-  const stateSuffix = syncedOAuthSetup
-    ? ` — ${t('sync.account.signInToFinish')}`
-    : needsReconnect
-      ? ' — Needs reconnect'
-      : isPaused
-        ? ' — Paused'
-        : isMuted
-          ? ' — Muted'
-          : ''
+  const statusKey = accountRailStatusKey(account)
+  const stateLabel = statusKey ? t(statusKey) : ''
+  const stateSuffix = stateLabel ? ` — ${stateLabel}` : ''
 
   return (
     <div
@@ -204,15 +195,7 @@ export function SortableAccount({
             className={`absolute -bottom-1 -right-1 flex h-[18px] w-[18px] items-center justify-center rounded-full text-white/90 ring-2 ring-sidenav ${
               needsReconnect ? 'bg-amber-600' : 'bg-black/60 text-white/80'
             }`}
-            title={
-              syncedOAuthSetup
-                ? t('sync.account.signInToFinish')
-                : needsReconnect
-                  ? 'Needs reconnect'
-                  : isPaused
-                    ? 'Paused'
-                    : 'Muted'
-            }
+            title={stateLabel}
           >
             {needsReconnect ? (
               <KeyRound size={10} />

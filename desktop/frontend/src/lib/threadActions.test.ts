@@ -103,7 +103,7 @@ describe('the RSS "All" card', () => {
     const feed = thread({ thread_id: 'rss-a#rss#feed-1', from_name: 'Feed', subject: 'Feed' })
     const rows = [thread({ thread_id: 'rss-a#rss#all', all_feeds: true, from_name: 'All', subject: 'All' }), feed]
     const labelled = labelThreads(rows)
-    expect(labelled[0]).toMatchObject({ from_name: 'All feeds', subject: 'All feeds' })
+    expect(labelled[0]).toMatchObject({ from_name: 'All articles', subject: 'All articles' })
     expect(labelled[1]).toBe(feed)
     expect(labelThreads([feed])[0]).toBe(feed)
     expect(labelThreads(undefined)).toEqual([])

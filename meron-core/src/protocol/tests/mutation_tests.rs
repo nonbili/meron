@@ -436,7 +436,7 @@ fn mobile_protocol_archive_requires_server_credentials() {
 }
 
 /// An account with Inbox and Archive folders, and thread "topic" in Archive.
-fn seed_archived_topic(label: &str) -> std::path::PathBuf {
+fn seed_archived_topic(label: &str) -> TempDir {
     let data_dir = unique_data_dir(label);
     seed_mobile_account(&data_dir, "me@example.com");
     let conn = store::open_at(data_dir.join("meron.db")).unwrap();

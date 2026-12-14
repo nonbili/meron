@@ -476,7 +476,9 @@ export function useAppEffects() {
     // inbox is read. Use the exact per-account cache that renders the sidebar;
     // launching separate folder queries here allowed a slow, stale result to
     // overwrite a newer unread event and leave the two indicators disagreeing.
-    // The count, summed over accounts, is the macOS Dock and Windows taskbar badge.
+    // A feed account's Inbox ("All feeds") counts every feed, filed in a folder
+    // or not. The count, summed over accounts, is the macOS Dock and Windows
+    // taskbar badge.
     const unread = accounts.reduce((sum, account) => sum + inboxUnread(foldersByAccount[account.id]), 0)
     setTrayUnread({ count: unread, taskbarBadge: showTaskbarUnreadBadge })
   }, [accounts, foldersByAccount, showTaskbarUnreadBadge])

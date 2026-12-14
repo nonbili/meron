@@ -386,7 +386,7 @@ export function ScheduledReader() {
             )}
           </div>
           {(item.status === 'unsaved' || item.detail || (!accountAvailable && item.status !== 'orphaned')) && (
-            <div className="mt-2 space-y-0.5 pl-12 text-xs text-secondary">
+            <div className="mt-2 stack-y-0.5 pl-12 text-xs text-secondary">
               {item.status === 'unsaved' && <p>{scheduled('unsavedHint')}</p>}
               {item.detail && <p className="whitespace-pre-line break-words">{item.detail}</p>}
               {!accountAvailable && item.status !== 'orphaned' && <p>{scheduled('orphaned')}</p>}
@@ -431,7 +431,7 @@ export function ScheduledReader() {
                 <h1 className="select-text break-words text-xl font-semibold leading-snug text-primary">
                   {message.subject || t('threads.noSubject')}
                 </h1>
-                <div className="mt-3 space-y-1.5 border-b border-border/60 pb-3">
+                <div className="mt-3 stack-y-1.5 border-b border-border/60 pb-3">
                   <AddressRow
                     label={t('composer.fields.from')}
                     rawList={message.from || accountLabel(item.account, accounts)}

@@ -573,7 +573,7 @@ export function McpSettingsPanel() {
         {status.activity.length === 0 ? (
           <p className="px-3.5 py-3 text-xs text-secondary">{t('mcp.noActivity')}</p>
         ) : (
-          <div className="max-h-56 divide-y divide-border/40 overflow-y-auto">
+          <div className="max-h-56 divide-rows-border/40 overflow-y-auto">
             {status.activity
               .slice()
               .reverse()

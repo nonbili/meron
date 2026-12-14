@@ -137,7 +137,7 @@ export function TagList() {
           className="w-full"
         />
       )}
-      <div className="flex-1 overflow-y-auto rounded-xl border border-border divide-y divide-border/40">
+      <div className="flex-1 overflow-y-auto rounded-xl border border-border divide-rows-border/40">
         {sorted.map((entry) =>
           editing === entry.tag ? (
             <div key={entry.tag} className="px-3.5 py-1.5">

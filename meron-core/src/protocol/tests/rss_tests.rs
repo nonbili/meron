@@ -33,10 +33,10 @@ fn mobile_protocol_routes_rss_accounts_through_mail_shapes() {
     assert_eq!(folders["id"], 86);
     assert_eq!(folders["result"]["folders"][0]["id"], "inbox");
     assert_eq!(folders["result"]["folders"][0]["role"], "inbox");
-    // Mobile addresses a folder by `name`: the Inbox's stays "inbox" whatever
-    // it is called, which `display_name` carries.
+    // Mobile addresses a folder by `name`: the Inbox's stays "inbox", and
+    // `display_name` carries what it is called.
     assert_eq!(folders["result"]["folders"][0]["name"], "inbox");
-    assert_eq!(folders["result"]["folders"][0]["display_name"], "Feed");
+    assert_eq!(folders["result"]["folders"][0]["display_name"], "All feeds");
     assert_eq!(folders["result"]["folders"][0]["unread"], 2);
 
     let threads = invoke_mobile_protocol_json(

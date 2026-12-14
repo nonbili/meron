@@ -701,7 +701,7 @@ export function RulesPanel() {
           }}
         >
           <SortableContext items={rules.map((rule) => rule.id)} strategy={verticalListSortingStrategy}>
-            <div className="overflow-hidden rounded-xl border border-border divide-y divide-border/40">
+            <div className="overflow-hidden rounded-xl border border-border divide-rows-border/40">
               {rules.map((rule, at) => {
                 const left = status.running[rule.id]
                 const failure = lastFailure(rule)

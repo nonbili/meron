@@ -141,7 +141,7 @@ export function SourceWindow({ session }: { session: string }) {
           </div>
         )}
         {error && (
-          <div role="alert" className="mb-4 space-y-2">
+          <div role="alert" className="mb-4 stack-y-2">
             <p className="text-sm font-medium text-primary">{t('source.failed')}</p>
             <p className="break-words text-xs text-secondary select-text">{error}</p>
             {!source && (

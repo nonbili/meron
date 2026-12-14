@@ -15,6 +15,7 @@ import { AccountProviderGrid } from './AccountProviderGrid'
 import { AccountProviderRail } from './AccountProviderRail'
 import { PROVIDERS } from './providerIcons'
 import { CertificateTrustPanel } from './CertificateTrustPanel'
+import { SignOutButton } from './SignOutButton'
 
 type AccountDialogProps = {
   variant?: 'dialog' | 'setup'
@@ -76,6 +77,9 @@ export function AccountDialog({ variant = 'dialog' }: AccountDialogProps) {
             <SaveButton ctl={ctl} isSetup />
           </div>
         )}
+
+        {/* Before any account, settings can't be opened: sign out from here. */}
+        <SignOutButton className="self-center text-xs text-secondary hover:text-primary hover:underline cursor-pointer" />
       </div>
     )
   }

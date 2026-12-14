@@ -562,7 +562,7 @@ function AccountCard({
         {account.google && tasksEnabled && (
           <GoogleTasksSwitch tasks={googleTasks} email={account.username} canConnect={googleConfigured} />
         )}
-        <div className="divide-y divide-border/40 border-t border-border/40">
+        <div className="divide-rows-border/40 border-t border-border/40">
           <SettingRow
             title={t('settings.calendars.accountName')}
             hint={t('settings.calendars.accountNameHint')}

@@ -1,6 +1,6 @@
 import { moveTabToWindow } from '../../lib/threadWindow'
 import { threadWindowSession } from '../../lib/windowSession'
-import { useEffect, useRef, useState } from 'react'
+import { type MouseEvent, useEffect, useRef, useState } from 'react'
 import { DndContext, closestCenter } from '@dnd-kit/core'
 import { restrictToHorizontalAxis } from '@dnd-kit/modifiers'
 import { SortableContext, horizontalListSortingStrategy, useSortable } from '@dnd-kit/sortable'
@@ -43,6 +43,12 @@ const LABEL_FADE = '[mask-image:linear-gradient(to_right,black_calc(100%-1rem),t
 const LABEL_FADE_BEFORE_X = '[mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent_calc(100%-1rem))]'
 const LABEL_FADE_ON_REVEAL =
   'group-hover:[mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent_calc(100%-1rem))] group-focus-within:[mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent_calc(100%-1rem))]'
+
+// A middle click closes a tab, as in a web browser. Pressing the middle button
+// would otherwise start the browser's autoscroll on the strip.
+function isMiddleButton(event: MouseEvent) {
+  return event.button === 1
+}
 
 function labelClass(active: boolean) {
   const fade = active ? LABEL_FADE_BEFORE_X : `${LABEL_FADE} ${LABEL_FADE_ON_REVEAL}`
@@ -148,6 +154,12 @@ export function ConversationTabs() {
           <div
             data-tab-id=""
             onClick={() => activateConversationTab()}
+            onMouseDown={(event) => {
+              if (isMiddleButton(event)) event.preventDefault()
+            }}
+            onAuxClick={(event) => {
+              if (isMiddleButton(event) && !threadWindowSession) closeCurrentConversation()
+            }}
             onContextMenu={(event) => {
               event.preventDefault()
               setMenu({ x: event.clientX, y: event.clientY, tabId: '' })
@@ -244,6 +256,15 @@ function SortableTab({
       }}
       title={tab.subject}
       {...listeners}
+      onMouseDown={(event) => {
+        if (isMiddleButton(event)) event.preventDefault()
+        else listeners?.onMouseDown?.(event)
+      }}
+      onAuxClick={(event) => {
+        // Easy to hit by accident while scrolling the strip, so unlike the ×
+        // it keeps a compose tab's message in Drafts.
+        if (isMiddleButton(event)) closeMessageTabsKeepingDrafts([tab.id])
+      }}
     >
       {tab.kind === 'compose' ? (
         <SquarePen size={12} className="shrink-0" />

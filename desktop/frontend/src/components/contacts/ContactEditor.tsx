@@ -170,7 +170,7 @@ export function ContactEditor({
         void save()
       }}
     >
-      <fieldset disabled={busy} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+      <fieldset disabled={busy} className="min-h-0 flex-1 stack-y-4 overflow-y-auto p-4">
         <label className="flex flex-col gap-1.5">
           <span className="px-0.5 text-[0.6875rem] font-semibold text-secondary">{t('Name')}</span>
           <TextInput fieldSize="md" autoFocus value={name} onChange={(event) => setName(event.target.value)} />

@@ -7,6 +7,8 @@ export type ComposeSession = {
   pendingEdits: Set<Promise<unknown>>
   saveGeneration: number
   savesStopped: boolean
+  /** The draft as its composer last saw it, to tell an edit. */
+  seenDraft?: ComposeDraft
   savedAccountId?: string
   savedDraftMessageId?: string
   close?: CloseComposeSession
@@ -24,6 +26,34 @@ export type SavedDraft = { draftMessageId: string; reopen: () => void }
 
 const sessions = new Map<string, ComposeSession>()
 const draftSaves = new Map<Promise<SavedDraft | null>, ComposeDraft>()
+
+// The compose tabs with edits made in this browser tab that haven't been saved
+// to Drafts yet. Kept through a reload, which restores the edits themselves,
+// but not shared with the browser's other tabs, unlike the drafts.
+const UNSAVED_KEY = 'meron-unsaved-drafts'
+const unsaved = new Set<string>(loadUnsaved())
+
+function loadUnsaved(): string[] {
+  try {
+    const ids: unknown = JSON.parse(sessionStorage.getItem(UNSAVED_KEY) ?? '[]')
+    return Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+export const isDraftUnsaved = (tabId: string) => unsaved.has(tabId)
+
+export function setDraftUnsaved(tabId: string, value: boolean) {
+  if (unsaved.has(tabId) === value) return
+  if (value) unsaved.add(tabId)
+  else unsaved.delete(tabId)
+  try {
+    sessionStorage.setItem(UNSAVED_KEY, JSON.stringify([...unsaved]))
+  } catch {
+    // Known until a reload, then.
+  }
+}
 
 /** Track an Esc save, which outlives its tab. Resolves null when it failed. */
 export function trackDraftSave(save: Promise<SavedDraft | null>, draft: ComposeDraft) {
@@ -44,6 +74,11 @@ export async function draftSavesSettled(matches: (draft: ComposeDraft) => boolea
   const pending = [...draftSaves].filter(([, draft]) => matches(draft)).map(([save]) => save)
   const saved = await Promise.all(pending)
   return saved.filter((save) => save !== null)
+}
+
+/** Wait for every Esc save running; false when one failed. */
+export async function allDraftSavesLanded(): Promise<boolean> {
+  return (await Promise.all(draftSaves.keys())).every((save) => save !== null)
 }
 
 /** Whether a tab's attachments are still being copied in from its draft. */
@@ -118,4 +153,5 @@ export function pruneComposeSessions(liveTabIds: Set<string>) {
   for (const tabId of sessions.keys()) {
     if (!liveTabIds.has(tabId)) sessions.delete(tabId)
   }
+  for (const tabId of unsaved) if (!liveTabIds.has(tabId)) setDraftUnsaved(tabId, false)
 }

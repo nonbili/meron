@@ -326,13 +326,15 @@ pub fn typed_page(page: Value) -> Value {
 
 /// Feed accounts: one card per subscription, filtered like a mail folder.
 pub fn rss_page(conn: &Connection, account: &str, query: &ThreadListQuery) -> Result<Value> {
+    // One card per feed, and no next page to read: every feed is listed, so
+    // none falls off an account's All feeds, which lists all of them.
     let threads = rss::recent(
         conn,
         account,
         &query.folder,
         &query.query,
         &query.filter,
-        query.limit as i64,
+        i64::MAX,
     )?;
     let folder_unread = rss::list_unread_count(conn, account, &query.folder)?;
     let mut page = json!({ "threads": threads, "folder_unread": folder_unread });

@@ -37,7 +37,6 @@ import {
   deletableFolder,
   deleteFolder,
   promptNewFolder,
-  renamableFolder,
   renameFolder,
   setFolderNotify,
   isNotifiableFolder,
@@ -454,7 +453,7 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
                     }
                     onNewFolder={canCreateFolder ? () => void createAndOpenFolder() : undefined}
                     onRenameFolder={
-                      selectedFolderRow && !isStarredView && renamableFolder(selectedFolderRow, folders)
+                      selectedFolderRow && !isStarredView && !!deletableFolder(selectedFolderRow, folders)
                         ? () => void renameFolder(selectedAccount, selectedFolderRow)
                         : undefined
                     }

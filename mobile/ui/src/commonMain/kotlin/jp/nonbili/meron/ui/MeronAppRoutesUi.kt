@@ -1214,10 +1214,8 @@ private fun MeronMobileState.MailboxMenuItems(
     // stay); anything nested under it goes too.
     val deletableMailboxFolder =
         deletableFolder(coreFolders, selectedCoreAccountId, selectedCoreFolder)
-    // Renaming follows the delete rule, and takes a feed
-    // account's Inbox too.
-    val renamableMailboxFolder =
-        renamableFolder(coreFolders, selectedCoreAccountId, selectedCoreFolder)
+    // Renaming follows the delete rule.
+    val renamableMailboxFolder = deletableMailboxFolder
     val notifiableMailboxFolder =
         if (selectedAccountIsRss) {
             null

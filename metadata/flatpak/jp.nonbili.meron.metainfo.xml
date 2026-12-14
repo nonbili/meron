@@ -338,8 +338,8 @@
   <url type="bugtracker">https://github.com/nonbili/meron/issues</url>
 
   <branding>
-    <color type="primary" scheme_preference="light">#ffc59e</color>
-    <color type="primary" scheme_preference="dark">#8a4325</color>
+    <color type="primary" scheme_preference="light">#c8ecd9</color>
+    <color type="primary" scheme_preference="dark">#1d4d3f</color>
   </branding>
 
   <content_rating type="oars-1.1" />

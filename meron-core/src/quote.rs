@@ -5,7 +5,9 @@
 //!
 //! Only a quote that ends the message is folded: one the sender answered inline
 //! is part of the reply. A message that is nothing but a quote, and a forward
-//! (whose quoted part *is* the content), are left alone.
+//! (whose quoted part *is* the content), are left alone. So are "> " lines with
+//! no attribution ("On …, Jane wrote:") above them: a client pasting the earlier
+//! mail writes one, so these are a passage the sender quoted by hand.
 
 use ego_tree::iter::Edge;
 use ego_tree::{NodeId, NodeRef};
@@ -37,8 +39,8 @@ const OUTLOOK_TYPED_CLASS: &str = "elementToProof";
 /// as one; anything longer is a paragraph that happens to end in a colon.
 const MAX_ATTRIBUTION_CHARS: usize = 300;
 
-/// Where the quoted tail of a plain body starts — its attribution line when it
-/// has one — as a UTF-16 offset into `body`, the unit JavaScript and Kotlin
+/// Where the quoted tail of a plain body starts — its attribution line — as a
+/// UTF-16 offset into `body`, the unit JavaScript and Kotlin
 /// index strings by. `None` when there is nothing to fold.
 pub fn plain_quote_start(body: &str) -> Option<usize> {
     plain_quote_start_byte(body).map(|byte| body[..byte].encode_utf16().count())
@@ -94,22 +96,22 @@ pub fn plain_quote_start_byte(body: &str) -> Option<usize> {
     if above > 0 && blank(above - 1) {
         above -= 1;
     }
-    if above > 0 && is_attribution(lines[above - 1].1) {
-        let line = above - 1;
-        start = line;
-        // Gmail wraps a long attribution at 78 columns, often inside the
-        // address: "… Jane Doe <" / "jane@example.com> wrote:". Take the first
-        // half too when the second is plainly a continuation of it.
-        if line > 0
-            && !blank(line - 1)
-            && is_attribution_continuation(lines[line - 1].1, lines[line].1)
-        {
-            start = line - 1;
-        }
-        let attribution: String = lines[start..=line].iter().map(|(_, text)| *text).collect();
-        if is_forward_header(&attribution) {
-            return None;
-        }
+    // Without one the sender quoted the passage by hand, to be read.
+    if above == 0 || !is_attribution(lines[above - 1].1) {
+        return None;
+    }
+    let line = above - 1;
+    start = line;
+    // Gmail wraps a long attribution at 78 columns, often inside the
+    // address: "… Jane Doe <" / "jane@example.com> wrote:". Take the first
+    // half too when the second is plainly a continuation of it.
+    if line > 0 && !blank(line - 1) && is_attribution_continuation(lines[line - 1].1, lines[line].1)
+    {
+        start = line - 1;
+    }
+    let attribution: String = lines[start..=line].iter().map(|(_, text)| *text).collect();
+    if is_forward_header(&attribution) {
+        return None;
     }
 
     let byte = lines[start].0;
@@ -527,22 +529,24 @@ fn mark_text_quote(html: &str, forward: bool) -> Option<String> {
     if above > 0 && lines[above - 1].blank() {
         above -= 1;
     }
-    if above > 0 && is_attribution(&lines[above - 1].text) {
-        let line = above - 1;
-        start = line;
-        if line > 0
-            && !lines[line - 1].blank()
-            && is_attribution_continuation(&lines[line - 1].text, &lines[line].text)
-        {
-            start = line - 1;
-        }
-        let attribution: String = lines[start..=line]
-            .iter()
-            .map(|l| l.text.as_str())
-            .collect();
-        if is_forward_header(&attribution) || attribution.to_lowercase().contains("forward") {
-            return None;
-        }
+    // Without one the sender quoted the passage by hand, as in a plain body.
+    if above == 0 || !is_attribution(&lines[above - 1].text) {
+        return None;
+    }
+    let line = above - 1;
+    start = line;
+    if line > 0
+        && !lines[line - 1].blank()
+        && is_attribution_continuation(&lines[line - 1].text, &lines[line].text)
+    {
+        start = line - 1;
+    }
+    let attribution: String = lines[start..=line]
+        .iter()
+        .map(|l| l.text.as_str())
+        .collect();
+    if is_forward_header(&attribution) || attribution.to_lowercase().contains("forward") {
+        return None;
     }
     if lines[start..=last_quoted].iter().any(|line| line.styled) {
         return None;
@@ -922,7 +926,7 @@ mod tests {
     #[test]
     fn plain_offset_counts_utf16_units() {
         // "é" is one UTF-16 unit but two bytes; "😀" is two units and four bytes.
-        let body = "é😀\n\n> quoted";
+        let body = "é😀\n\nJane wrote:\n> quoted";
         assert_eq!(
             plain_quote_start(body),
             Some("é😀\n\n".encode_utf16().count())
@@ -937,9 +941,20 @@ mod tests {
 
     #[test]
     fn plain_only_folds_the_trailing_quote_of_an_inline_reply() {
-        let body = "> Lunch?\nYes!\n\n> older history\n> more";
+        let body = "> Lunch?\nYes!\n\nJane wrote:\n> older history\n> more";
         let start = plain_quote_start(body).expect("quote");
-        assert_eq!(&body[start..], "> older history\n> more");
+        assert_eq!(&body[start..], "Jane wrote:\n> older history\n> more");
+    }
+
+    #[test]
+    fn plain_leaves_a_passage_quoted_by_hand_alone() {
+        for body in [
+            "You only need to install one package\n> They need webkitgtk-6.0 installed\n",
+            "You only need to install one package\n\n> They need webkitgtk-6.0 installed\n\n-- \nJane",
+            "> Lunch?\nYes!\n\n> Where?",
+        ] {
+            assert_eq!(plain_quote_start(body), None, "{body}");
+        }
     }
 
     #[test]
@@ -1220,10 +1235,10 @@ mod tests {
         let only = "<p>&gt; first</p><p>&gt; second</p>";
         assert_eq!(mark_html_quote(only, false), only);
         // Quote lines in inline wrappers fold as one run too.
-        let spans = "Reply<br><span>&gt; first</span><br><span>&gt; second</span>";
+        let spans = "Reply<br><span>Jane wrote:</span><br><span>&gt; first</span><br><span>&gt; second</span>";
         assert_eq!(
             mark_html_quote(spans, false),
-            r#"Reply<br><span data-meron-quote="">&gt; first</span><br data-meron-quote=""><span data-meron-quote="">&gt; second</span>"#
+            r#"Reply<br><span data-meron-quote="">Jane wrote:</span><br data-meron-quote=""><span data-meron-quote="">&gt; first</span><br data-meron-quote=""><span data-meron-quote="">&gt; second</span>"#
         );
         let only = "<span>&gt; first</span><br><span>&gt; second</span>";
         assert_eq!(mark_html_quote(only, false), only);
@@ -1232,7 +1247,7 @@ mod tests {
     #[test]
     fn html_leaves_inline_text_quotes_alone() {
         // An answer inside a block that starts with a quoted line stays open.
-        let answered = "Hi<br><div>&gt; question<br>My answer</div>&gt; older<br>";
+        let answered = "Hi<br><div>&gt; question<br>My answer</div>Jane wrote:<br>&gt; older<br>";
         let out = mark_html_quote(answered, false);
         assert!(
             out.starts_with(
@@ -1241,7 +1256,7 @@ mod tests {
             "{out}"
         );
         // So does one inside an inline wrapper.
-        let wrapped = "<p>Reply</p><p><span>&gt; question<br>My answer</span></p><p>&gt; older</p>";
+        let wrapped = "<p>Reply</p><p><span>&gt; question<br>My answer</span></p><p>Jane wrote:</p><p>&gt; older</p>";
         let out = mark_html_quote(wrapped, false);
         assert!(
             out.contains("My answer</span></p><p data-meron-quote="),
@@ -1251,34 +1266,44 @@ mod tests {
         // Nor are answers in preformatted text, in a table, or under a line
         // that only starts like a signature delimiter.
         for html in [
-            "<p>Reply</p><pre>&gt; question\nMy answer</pre>",
-            "<p>Reply</p><center>&gt; question</center>My answer",
-            r#"<p>Reply</p><p>&gt; question <span style="display:block">My answer</span></p>"#,
-            r#"<p>Reply</p><p>&gt; question <span class="answer">My answer</span></p>"#,
-            r#"<p>Reply</p><span style="display:block">&gt; question</span>My answer"#,
-            r#"<style>#answer{display:block}</style><p>Reply</p><p>&gt; question<span id="answer">My answer</span></p>"#,
-            r#"<style>b{display:block}</style><p>Reply</p><p>&gt; question<b>My answer</b></p>"#,
-            "<p>Reply</p><pre>&gt; question\n<strong>My answer</strong></pre>",
-            "<p>Reply</p><pre>&gt; question<i></i>\n<strong>My answer</strong></pre>",
-            "<p>Reply</p><p style=\"white-space: break-spaces\">&gt; question\nMy answer</p>",
-            "<p>Reply</p><style>.body { white-space: pre-wrap }</style><div class=\"body\">&gt; Question?\nMy answer</div>",
-            "<p>Reply</p><table><tr><td>&gt; question</td></tr><tr><td>My answer</td></tr></table>",
-            "<p>Reply</p><p>&gt; question</p><p>-- additional clarification</p><p>My answer</p>",
+            "<p>Reply</p><p>Jane wrote:</p><pre>&gt; question\nMy answer</pre>",
+            "<p>Reply</p><p>Jane wrote:</p><center>&gt; question</center>My answer",
+            r#"<p>Reply</p><p>Jane wrote:</p><p>&gt; question <span style="display:block">My answer</span></p>"#,
+            r#"<p>Reply</p><p>Jane wrote:</p><p>&gt; question <span class="answer">My answer</span></p>"#,
+            r#"<p>Reply</p><p>Jane wrote:</p><span style="display:block">&gt; question</span>My answer"#,
+            r#"<style>#answer{display:block}</style><p>Reply</p><p>Jane wrote:</p><p>&gt; question<span id="answer">My answer</span></p>"#,
+            r#"<style>b{display:block}</style><p>Reply</p><p>Jane wrote:</p><p>&gt; question<b>My answer</b></p>"#,
+            "<p>Reply</p><p>Jane wrote:</p><pre>&gt; question\n<strong>My answer</strong></pre>",
+            "<p>Reply</p><p>Jane wrote:</p><pre>&gt; question<i></i>\n<strong>My answer</strong></pre>",
+            "<p>Reply</p><p>Jane wrote:</p><p style=\"white-space: break-spaces\">&gt; question\nMy answer</p>",
+            "<p>Reply</p><p>Jane wrote:</p><style>.body { white-space: pre-wrap }</style><div class=\"body\">&gt; Question?\nMy answer</div>",
+            "<p>Reply</p><p>Jane wrote:</p><table><tr><td>&gt; question</td></tr><tr><td>My answer</td></tr></table>",
+            "<p>Reply</p><p>Jane wrote:</p><p>&gt; question</p><p>-- additional clarification</p><p>My answer</p>",
         ] {
             assert_eq!(mark_html_quote(html, false), html);
         }
         let forward = r#"<p>FYI</p><div class="gmail_quote">---------- Forwarded message ---------<br>&gt; Content</div>"#;
         assert_eq!(mark_html_quote(forward, false), forward);
-        let forward = "<p>FYI</p><p>\n&gt; -----Original Message-----</p><p>\n&gt; Content</p>";
+        let forward = "<p>FYI</p><p>Jane wrote:</p><p>\n&gt; -----Original Message-----</p><p>\n&gt; Content</p>";
         assert_eq!(mark_html_quote(forward, false), forward);
         let forward = "FYI<br>---------- Forwarded message ---------<br>&gt; Hello";
         assert_eq!(mark_html_quote(forward, false), forward);
-        let inline = "Hi<br>&gt; Lunch?<br>Yes, at noon<br>";
+        let inline = "Hi<br>Jane wrote:<br>&gt; Lunch?<br>Yes, at noon<br>";
         assert_eq!(mark_html_quote(inline, false), inline);
         let only = "&gt; Lunch?<br>&gt; Jane<br>";
         assert_eq!(mark_html_quote(only, false), only);
-        let forward = "FYI<br>&gt; Lunch?<br>";
+        let forward = "FYI<br>Jane wrote:<br>&gt; Lunch?<br>";
         assert_eq!(mark_html_quote(forward, true), forward);
+    }
+
+    #[test]
+    fn html_leaves_a_text_passage_quoted_by_hand_alone() {
+        for html in [
+            "Install one package<br>&gt; They need webkitgtk-6.0<br>",
+            "<p>Install one package</p><p>&gt; They need webkitgtk-6.0</p>",
+        ] {
+            assert_eq!(mark_html_quote(html, false), html);
+        }
     }
 
     #[test]

@@ -61,12 +61,12 @@ export function SendTimeDialog({
           }
           onConfirm(Math.floor(local.getTime() / 1000))
         }}
-        className="space-y-4"
+        className="stack-y-4"
       >
         <h2 id={heading} className="text-lg font-semibold">
           {title}
         </h2>
-        <div className="space-y-1">
+        <div className="stack-y-1">
           <div className="grid grid-cols-[1fr_auto] gap-2">
             <TextInput
               type="date"

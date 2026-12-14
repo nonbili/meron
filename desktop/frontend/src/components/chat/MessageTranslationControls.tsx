@@ -235,7 +235,7 @@ export function TranslationLanguageDialog({
             className="w-full rounded-lg border border-border/70 bg-raised py-1.5 pl-8 pr-3 text-xs text-primary placeholder:text-secondary/70 focus:border-accent focus:outline-none"
           />
         </div>
-        <div className="mt-2 max-h-72 overflow-y-auto divide-y divide-border/20">
+        <div className="mt-2 max-h-72 overflow-y-auto divide-rows-border/20">
           {shown.map((lang) => {
             const current = lang.tag === selected?.tag
             return (

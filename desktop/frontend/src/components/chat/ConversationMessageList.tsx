@@ -308,7 +308,7 @@ export function ConversationMessageList({
         // clears it — by the same gap, less the pt-1 the composer's footer
         // already puts above its box; the rest of the list runs on behind it.
         style={{ paddingTop: LIST_TOP_PADDING_PX, scrollPaddingTop: TOOLBAR_CLEARANCE_PX }}
-        className="message-scroll flex-1 overflow-y-auto outline-none px-3 pb-[calc(0.5rem+var(--me-composer-overlap,0px))] space-y-4 z-10 relative"
+        className="message-scroll flex-1 overflow-y-auto outline-none px-3 pb-[calc(0.5rem+var(--me-composer-overlap,0px))] stack-y-4 z-10 relative"
       >
         {showThreadLoading && (
           <div className="flex h-full items-center justify-center">
@@ -340,7 +340,7 @@ export function ConversationMessageList({
             </button>
           </div>
         )}
-        <div ref={messagesWrapperRef} className={traditional ? 'space-y-2' : 'space-y-4'}>
+        <div ref={messagesWrapperRef} className={traditional ? 'stack-y-2' : 'stack-y-4'}>
           {!showThreadLoading &&
             messages.map((message, index) => {
               const label = formatDateDivider(message.date)
@@ -396,7 +396,7 @@ export function ConversationMessageList({
                         : ((event.nativeEvent as any)?.meronImage ?? remoteContextImage(target))
                     thread$.messageContextMenu.set({ x: event.clientX, y: event.clientY, message, linkUrl, image })
                   }}
-                  className={`rounded-2xl transition-shadow ${traditional ? 'space-y-2' : 'space-y-4'} ${
+                  className={`rounded-2xl transition-shadow ${traditional ? 'stack-y-2' : 'stack-y-4'} ${
                     activeSearchId === message.id || jumpMessageId === message.id
                       ? 'ring-2 ring-amber-300/80 ring-offset-2 ring-offset-transparent'
                       : ''

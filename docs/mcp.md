@@ -87,7 +87,8 @@ MCP signature HTML is limited to 256 KiB per signature and checked against an
 HTML allowlist. If the allowlist would change the input, the call fails without
 saving anything: inline CSS, data-URI logos, active content, unsupported
 attributes and unsafe URLs are not supported. Use simplified, normalized HTML (double-quoted attributes
-and escaped entities), HTTPS image URLs, or Meron's signature editor. Links are
+and escaped entities), HTTPS image URLs, or Meron's signature editor. Links may use `tel:`
+for telephone numbers, as in Meron's composer, and are
 not automatically given `rel="nofollow"`. Reading and writing an unsupported
 existing signature therefore fails explicitly rather than silently rewriting it.
 Update-check preferences are not exposed through MCP.
@@ -114,7 +115,7 @@ results are kept for one hour while Meron runs.
 
 | Tool | Behavior |
 | --- | --- |
-| `list_accounts` | Approved account IDs, names, email addresses and provider only; no credentials or server settings. |
+| `list_accounts` | Approved account IDs, names, email addresses, provider and action permission flags; no credentials or server settings. |
 | `list_folders` | Folders for one approved account. |
 | `search_messages` | Up to 50 conversations, from one account or from every approved account at once when `account_id` is omitted; defaults to INBOX and cached results. `filter: "unread"` or `"starred"` narrows the page before it is returned. Inbox text search covers the account outside Trash and Junk. Text search from other folders includes the selected folder and Sent; `tag:name` finds tagged mail anywhere in the account outside Trash and Junk, and is answered from the local cache. Use `server_search: true` with a query to search the mail server. RSS searches use the local cache. |
 | `list_tags` | The tags in use in one approved account, with how many messages carry each. |
@@ -137,6 +138,13 @@ results are kept for one hour while Meron runs.
 | `delete_permanently` | Optional: permanently deletes the exact selected UIDs, skipping Trash. Requires IMAP UIDPLUS. Usually returns `pending_approval`. |
 | `empty_trash` | Optional: snapshots the Trash folder (at most 1000 messages) and permanently deletes that snapshot; later arrivals are excluded. Usually returns `pending_approval`. |
 | `operation_status` | Reports the outcome of an operation from `send_message`, `delete_permanently`, `empty_trash` or `run_rule`. Remains available after a permission is removed so a client can learn its own result. |
+
+The `list_accounts` response includes `can_create_draft`, `can_organize`,
+`can_send` and `can_delete_permanently` for each approved account. These
+flags reflect the client's current grants; all four are false for RSS accounts.
+They do not guarantee server support, successful execution or approval of an
+individual action. Configuration grants are separate and app-wide (see
+**Agent-assisted setup and migration** above).
 
 ### Managing mail rules
 
@@ -252,8 +260,9 @@ plain text only, without attachments or a sender override, and is separate from
 the draft permission.
 Attachments are read from Meron's own media cache, one file per call, and only
 from within the approved account's subtree; a larger file stays available
-through save and open in Meron. This release does not expose account settings or
-filesystem operations.
+through save and open in Meron. Supported account settings are available only
+through the separate configuration grants and tools described above. Arbitrary
+filesystem operations are not exposed.
 
 ## Local storage and activity
 

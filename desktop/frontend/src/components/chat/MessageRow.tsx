@@ -391,7 +391,7 @@ export function MessageRow({
               />
               <div
                 data-header-panel
-                className="absolute left-0 top-full z-50 mt-1 max-h-[260px] w-[460px] max-w-[calc(100vw-48px)] space-y-2 overflow-y-auto rounded-lg border border-border bg-chats p-3 text-secondary shadow-xl select-text"
+                className="absolute left-0 top-full z-50 mt-1 max-h-[260px] w-[460px] max-w-[calc(100vw-48px)] stack-y-2 overflow-y-auto rounded-lg border border-border bg-chats p-3 text-secondary shadow-xl select-text"
               >
                 <AddressRow label={t('composer.fields.from')} rawList={fromRaw} />
                 {toRaw && <AddressRow label={t('composer.fields.to')} rawList={toRaw} />}

@@ -27,7 +27,7 @@ function FolderMenuRow({
 }) {
   const folder = node.folder
   const pickable = !!folder && !excluded.has(folder.id)
-  // A feed account's Inbox is its "Feed": the feeds in no folder.
+  // A feed account's Inbox is its "All feeds": every feed of the account.
   const feedInbox = !!feeds && folder?.role === 'inbox'
   const Icon = feedInbox ? Rss : folderIcon(folder)
 
@@ -43,7 +43,7 @@ function FolderMenuRow({
         onClick={() => folder && onPick(folder)}
       >
         <Icon size={13} className="shrink-0 text-secondary" />
-        <span className="min-w-0 truncate">{feedInbox ? feedInboxName(folder) : node.name}</span>
+        <span className="min-w-0 truncate">{feedInbox ? feedInboxName() : node.name}</span>
       </button>
       {node.children.map((child) =>
         hasPickable(child, excluded) ? (
@@ -74,7 +74,7 @@ export function FolderMenuTree({
   folders: Folder[]
   /** Folders shown as context but not selectable (the current folder, etc.). */
   excludedFolderIds?: Iterable<string>
-  /** A feed account's folders, whose Inbox reads "Feed". */
+  /** A feed account's folders, whose Inbox reads "All feeds". */
   feeds?: boolean
   onPick: (folder: Folder) => void
 }) {

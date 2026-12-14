@@ -117,7 +117,7 @@ export function ShortcutsDialog() {
         </div>
       </div>
 
-      <div className="overflow-y-auto px-5 py-4 space-y-4">
+      <div className="overflow-y-auto px-5 py-4 stack-y-4">
         <p className="text-[0.75rem] text-secondary">{t('shortcuts.customizeHint')}</p>
         {SHORTCUT_GROUPS.map((group) => (
           <section key={group.title}>

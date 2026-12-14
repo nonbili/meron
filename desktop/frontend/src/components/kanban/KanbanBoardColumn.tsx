@@ -15,7 +15,6 @@ import {
   deletableFolder,
   deleteFolder,
   promptNewFolder,
-  renamableFolder,
   renameFolder,
   emptiableFolder,
   emptyFolder,
@@ -246,12 +245,12 @@ function KanbanColumnContent({
     if (!folder || !switchKanbanColumnFolder(boardId, column, folder.id)) return
     void loadKanbanColumn({ ...column, folderId: folder.id }, true)
   }
-  // A feed account's Inbox renames too, though it cannot be deleted.
+  // Any folder that can be deleted can be renamed.
   const canRenameFolder =
     !starredColumn &&
     !savedSearch &&
     column.accountId !== 'unified' &&
-    renamableFolder(
+    !!deletableFolder(
       columnFolder,
       labelFolders.filter((folder) => folder.account_id === column.accountId),
     )

@@ -241,7 +241,7 @@ export function ThreadContextMenu({
     const currentFolder = menu.message.folder_id || 'inbox'
     const excludedFolders = (accountId: string) => (accountId === menu.accountId ? [currentFolder] : [])
     // Its own account is offered only while it has another folder to go to (or
-    // its folders are still to be read); every other account has its Feed.
+    // its folders are still to be read); every other account has its All feeds.
     const ownAccountHasTarget = () => {
       const folders = foldersByAccount[menu.accountId] ?? []
       return folders.length === 0 || folders.some((folder) => folder.id !== currentFolder)
@@ -259,7 +259,7 @@ export function ThreadContextMenu({
     const moveFeedTo = (targetAccountId: string, folder: Folder) => {
       const threadId = menu.threadId
       close()
-      // The Inbox ("Feed") is no folder at all.
+      // The Inbox ("All feeds") files the feed in no folder.
       const filed = folder.role === 'inbox' ? '' : folder.id
       void moveFeed(threadId, targetAccountId, { folder: filed }).then(() =>
         after('move', threadId, { targetAccountId, targetFolderId: folder.id }),

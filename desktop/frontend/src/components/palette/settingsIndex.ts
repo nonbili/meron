@@ -87,6 +87,12 @@ export const SETTINGS_INDEX: SettingEntry[] = [
     keywords: 'upgrade version',
     available: () => update$.status.peek().supported,
   },
+  {
+    page: 'general',
+    titleKey: 'settings.signOut.title',
+    keywords: 'log out logout sign off password session',
+    available: servedToWebBrowserKnown,
+  },
   { page: 'general', titleKey: 'settings.backup.fileTitle', keywords: 'export import restore' },
   { page: 'general', titleKey: 'settings.storage.usageTitle', keywords: 'disk space cache database' },
   { page: 'general', titleKey: 'settings.storage.clearTitle', keywords: 'cache disk space' },
