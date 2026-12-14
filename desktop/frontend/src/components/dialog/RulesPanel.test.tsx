@@ -54,6 +54,11 @@ function stubCore(initial: Rule[], refuse = false) {
             if (source.meron_rule !== 1) throw new Error('unknown rule format')
             return { rules: [{ ...source.rule, id: '', disabled: true }] }
           }
+          // An empty list would keep the folder picker polling into later tests, overwriting their folders.
+          if (command === 'mail.folderList') {
+            const inbox = { id: 'INBOX', name: 'Inbox', account_id: payload.account_id, role: 'inbox', unread: 0 }
+            return { folders: [inbox] }
+          }
           if (command === 'mail.tagList') return { tags: [{ tag: 'receipts', count: 2 }] }
           if (command === 'mail.ruleMatches' || command === 'mail.runRule') {
             const current = storedRules.find((rule) => rule.id === payload.id)
@@ -91,7 +96,7 @@ afterEach(() => {
   cleanup()
   delete (window as any).go
   accounts$.set([])
-  mail$.foldersByAccount.local.delete()
+  mail$.foldersByAccount.set({})
   ran.length = 0
   stopped.length = 0
   statusReply = { log: [], running: {} }
