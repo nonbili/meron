@@ -67,7 +67,7 @@ import {
   type AttachableFile,
 } from '../../lib/composerMedia'
 import { LOCAL_SEND_PREFIX } from '../../states/pendingSends'
-import { getComposeSession, registerComposeSession } from '../../states/composeSessions'
+import { getComposeSession, registerComposeSession, setDraftUnsaved } from '../../states/composeSessions'
 import { accounts$, isSendableAccount } from '../../states/accounts'
 import { ResizableImage } from './composerImage'
 import { ComposerLink } from './composerLink'
@@ -549,6 +549,8 @@ export function useComposer(tabId: string) {
   useEffect(() => {
     const sendAsChanged = previousFromEmailRef.current !== draft?.fromEmail
     previousFromEmailRef.current = draft?.fromEmail
+    if (session.seenDraft && draft && session.seenDraft !== draft) setDraftUnsaved(tabId, true)
+    session.seenDraft = draft
     if (!draft || !draft.accountId || sending || closingWindow) return
 
     setSaveStatus('idle')
@@ -622,6 +624,7 @@ export function useComposer(tabId: string) {
           }
           return
         }
+        if (latest === current) setDraftUnsaved(tabId, false)
         // Only the account that allocated an id may attach it to the tab.
         if (savedDraftId !== draftMessageId) updateComposeDraft(tabId, { draftMessageId: savedDraftId })
         if (!isCurrent()) return
@@ -629,6 +632,7 @@ export function useComposer(tabId: string) {
         setSaveError('')
       } catch (err) {
         console.error('Autosave draft failed:', err)
+        if (latestDraft()) setDraftUnsaved(tabId, true)
         // Keep the id the failed save was writing under, as a successful one
         // would, so a copy that landed anyway is replaced or discarded later.
         const attemptedId = draftIdOfFailedSave(err)

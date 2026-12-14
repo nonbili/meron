@@ -35,8 +35,10 @@ web/build/bin/meron-web --set-password
 web/build/bin/meron-web
 ```
 
-It listens on http://localhost:8080. Setting a new password signs everyone out
-once it restarts.
+It listens on http://localhost:8080. Signing out, in Settings → General, ends
+the session in that browser, all its tabs included. Messages being written are
+saved to Drafts first. Setting a new password signs everyone out once it
+restarts.
 
 `WAILS_SERVER_PORT=8081` listens on another port.
 

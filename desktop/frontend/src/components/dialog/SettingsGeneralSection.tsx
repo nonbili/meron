@@ -18,6 +18,7 @@ import {
   BellOff,
   Plus,
   Trash2,
+  LogOut,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useValue } from '@legendapp/state/react'
@@ -50,6 +51,7 @@ import { isServedToWebBrowser } from '../../lib/servedToWebBrowser'
 import { browserNotificationsSupported, subscribeWebNotifications } from '../../lib/webNotifications'
 import { isQuietHoursTime, NEW_QUIET_RANGE, type QuietRange } from '../../lib/quietHours'
 import { TimeInput } from '../field/TimeInput'
+import { SignOutButton, useServedToWebBrowser } from './SignOutButton'
 
 export function SettingsGeneralSection() {
   const { t } = useTranslation()
@@ -186,6 +188,7 @@ export function SettingsGeneralSection() {
         <CloseToTrayRow />
         <IntegratedTitlebarRow />
         <AutoUpdateRow />
+        <SignOutRow />
       </SettingsGroup>
 
       <SettingsGroup title={t('settings.sections.data')}>
@@ -491,6 +494,22 @@ function BrowserNotificationsRow() {
             </button>
           )}
         </div>
+      }
+    />
+  )
+}
+
+// The web version: signing out on this browser.
+function SignOutRow() {
+  const { t } = useTranslation()
+  if (!useServedToWebBrowser()) return null
+  return (
+    <SettingRow
+      icon={<LogOut size={15} />}
+      title={t('settings.signOut.title')}
+      hint={t('settings.signOut.hint')}
+      control={
+        <SignOutButton className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-hover hover:bg-active text-primary font-bold text-[0.625rem] cursor-pointer transition-colors" />
       }
     />
   )

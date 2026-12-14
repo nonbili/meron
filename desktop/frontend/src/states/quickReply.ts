@@ -267,6 +267,9 @@ type LoadingQuickReplyAttachments = { files: Promise<ComposerAttachment[]>; take
 let loadingQuickReplyAttachments: LoadingQuickReplyAttachments | null = null
 
 let writingQuickReplyDraft: DraftIdentity | null = null
+// Whether the last save of the reply in the box failed, leaving it unsaved. A
+// reply left behind in another thread has its own `failed`.
+let quickReplySaveFailed = false
 // Keep the outgoing editor for the next visit. The tab can replay its cached
 // draft before the thread read returns, even after the newer save succeeds.
 type DepartingQuickReply = {
@@ -476,9 +479,11 @@ async function performQuickReplyDraftSave(snapshot: DraftSaveSnapshot) {
     savedDraftId = await saveComposedDraft({ ...args, draftMessageId: draftId, attachments })
     unconfirmedDraftIds.delete(normalizeMessageId(savedDraftId))
     identity.failed = false
+    if (ui$.selectedThread.peek() === threadId) quickReplySaveFailed = false
   } catch (error) {
     console.error('Quick reply draft autosave failed:', error)
     identity.failed = true
+    if (ui$.selectedThread.peek() === threadId) quickReplySaveFailed = true
     if (departingQuickReplies.get(threadId)?.snapshot.identity === identity) {
       showToast(draftSaveErrorMessage(error), 'error')
     }
@@ -767,6 +772,31 @@ export async function saveQuickReplyDraftNow(): Promise<void> {
   await previous
 }
 
+/** Save the quick replies' unsaved edits and wait for them to land, for signing
+ * out. False when they couldn't be saved. */
+export async function settleQuickReplyDrafts(): Promise<boolean> {
+  const box = await settleQuickReplyBox()
+  while (quickReplyDraftSaveInFlight) await quickReplyDraftSaveInFlight
+  // Replies left in other threads whose save failed get another try.
+  const unsaved = () => [...departingQuickReplies.values()].filter((reply) => reply.snapshot.identity.failed)
+  for (const { snapshot } of unsaved())
+    await queueQuickReplyDraftSave({ threadId: snapshot.threadId, outgoing: snapshot })
+  return box && unsaved().length === 0
+}
+
+async function settleQuickReplyBox(): Promise<boolean> {
+  const pending = quickReplyDraftSaveTimer !== null
+  cancelQuickReplyDraftSave()
+  if (isQuickReplyBlank() && !loadingQuickReplyAttachments) {
+    if (pending) await discardQuickReplyDraftIfEmpty()
+    else await quickReplyDraftSaveInFlight
+    return true
+  }
+  if (pending || quickReplySaveFailed) await saveQuickReplyDraft()
+  else await quickReplyDraftSaveInFlight
+  return !quickReplySaveFailed
+}
+
 /** Copy one of the people Reply all reaches on the quick reply (picked from
  * its recipient line). A reply in progress is saved again, so its draft is
  * addressed the same way. */
@@ -802,6 +832,8 @@ ui$.selectedThread.onChange(({ value, getPrevious }) => {
     (request) => request.threadId === outgoingThread && !request.outgoing && !request.superseded,
   )
   const outgoing = snapshotQuickReplyDraft(outgoingThread)
+  if (outgoing && quickReplySaveFailed) outgoing.identity.failed = true
+  quickReplySaveFailed = false
   if (outgoing) {
     rememberDepartingQuickReply(outgoing)
     if (pending || queued.length > 0) {
