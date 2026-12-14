@@ -467,6 +467,7 @@
   "chat.showImages": "{count, plural, one {Bild anzeigen} other {{count} Bilder anzeigen}}",
   "chat.showInConversation": "In Unterhaltung anzeigen",
   "chat.showQuotedText": "Zitierten Text anzeigen",
+  "chat.moreLines": "{count, plural, one {{count} weitere Zeile} other {{count} weitere Zeilen}}",
   "chat.showSignature": "Signatur anzeigen",
   "chat.showRemoteContent": "Externe Inhalte anzeigen",
   "chat.star": "Markieren",

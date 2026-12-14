@@ -6,6 +6,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 
+/** Closes the document's quote, if it has one (see the page's meronCloseQuote). */
+internal const val CLOSE_QUOTE_SCRIPT = "window.meronCloseQuote && window.meronCloseQuote(); true"
+
 /** Renders a complete HTML document (mail body). WKWebView on iOS, WebView on
  *  Android. JavaScript is enabled so the embedded measurement script can report
  *  content height via [onContentHeight] (in dp), letting the caller size the
@@ -57,6 +60,9 @@ expect fun MailWebView(
     /** Offers "Quote in reply" in the text selection menu, handed the selected
      *  text; null for no such item. */
     onQuoteSelection: ((String) -> Unit)? = null,
+    /** Raised by one each time the document's quote should close ("Show
+     *  less" undoing the quote the reader opened). */
+    closeQuoteRequests: Int = 0,
 )
 
 /**

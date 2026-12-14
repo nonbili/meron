@@ -569,15 +569,35 @@ internal fun MeronMobileState.retryOpenThreadLoad() {
     }
 }
 
+/** The key a bubble keeps its state under (whether its long body and quote
+ *  are open) when the server's copy of a sent reply takes its place under a new
+ *  id. The desktop does the same (messageRenderKey). */
+internal object SentCopyKeys {
+    private val keys = mutableMapOf<String, String>()
+
+    fun record(
+        copyId: String,
+        localId: String,
+    ) {
+        if (copyId != localId) keys[copyId] = keyFor(localId)
+    }
+
+    fun keyFor(id: String): String = keys[id] ?: id
+}
+
 internal fun mergeLocalSendMessages(
     current: List<MessageBody>,
     refreshed: List<MessageBody>,
 ): List<MessageBody> {
     val refreshedIds = refreshed.map { it.id }.toSet()
-    val refreshedMessageIds =
+    val refreshedByMessageId =
         refreshed
-            .mapNotNull { it.messageId.normalizedMessageId().takeIf(String::isNotBlank) }
-            .toSet()
+            .mapNotNull { message ->
+                message.messageId
+                    .normalizedMessageId()
+                    .takeIf(String::isNotBlank)
+                    ?.let { it to message.id }
+            }.toMap()
     val unresolved =
         current.filter { message ->
             val localSend = message.id.startsWith("local-send-")
@@ -585,7 +605,9 @@ internal fun mergeLocalSendMessages(
             if (!localSend && !localDraft && message.sendStatus == SendStatus.None) return@filter false
             if (message.id in refreshedIds) return@filter false
             val messageId = message.messageId.normalizedMessageId()
-            messageId.isBlank() || messageId !in refreshedMessageIds
+            val copy = refreshedByMessageId[messageId]
+            if (messageId.isNotBlank() && copy != null) SentCopyKeys.record(copy, message.id)
+            messageId.isBlank() || copy == null
         }
     // Fallback candidates: outgoing, non-draft rows this read newly revealed. A
     // message we were already showing before the send cannot be its server
@@ -593,6 +615,7 @@ internal fun mergeLocalSendMessages(
     val knownIds = current.map { it.id }.toSet()
     val candidates = refreshed.filter { it.outgoing && it.id !in knownIds && !folderIsDrafts(it.folderId) }
     val paired = pairLocalSendsWithServerCopies(unresolved.filter { it.id.startsWith("local-send-") }, candidates)
+    for ((localId, copyId) in paired) SentCopyKeys.record(copyId, localId)
     val local = unresolved.filter { it.id !in paired }
     if (local.isEmpty()) return refreshed
     return (refreshed + local).sortedBy { it.dateEpochSeconds }
@@ -617,11 +640,11 @@ private const val SENT_COPY_MATCH_WINDOW_SECONDS = 600L
 // twice — while still settling on time alone when a server reflows the body it
 // stored and no content match exists.
 //
-// Returns the ids of the bubbles that found a copy.
+// Returns each bubble that found a copy, by id, with the copy's id.
 private fun pairLocalSendsWithServerCopies(
     locals: List<MessageBody>,
     candidates: List<MessageBody>,
-): Set<String> {
+): Map<String, String> {
     val ranked =
         locals
             .flatMap { local ->
@@ -636,12 +659,12 @@ private fun pairLocalSendsWithServerCopies(
                     }
             }.sortedWith(compareBy({ it.second }, { it.third }))
 
-    val pairedLocals = mutableSetOf<String>()
+    val pairedLocals = mutableMapOf<String, String>()
     val claimed = mutableSetOf<String>()
     for ((pair, _, _) in ranked) {
         val (localId, candidateId) = pair
         if (localId in pairedLocals || candidateId in claimed) continue
-        pairedLocals += localId
+        pairedLocals[localId] = candidateId
         claimed += candidateId
     }
     return pairedLocals

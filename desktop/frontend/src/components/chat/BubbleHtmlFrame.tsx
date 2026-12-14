@@ -1,7 +1,7 @@
 import { useConversationView } from './conversationView'
 import type { Attachment } from '../../types'
 import { useValue } from '@legendapp/state/react'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from '../../lib/i18n'
 import { copyText } from '../../lib/native'
 import { Gallery, type GalleryItem } from './Gallery'
@@ -22,6 +22,7 @@ import { frameMetrics, measureFrameHeight } from './frameHeight'
 import { useMessageFrameFont } from './useMessageFrameFont'
 import { HTML_QUOTE_SELECTOR, installFrameQuoteFold, isInFoldedQuote } from './quoteFold'
 import { markOwnSignature } from './ownSignatureFold'
+import { BodyFoldContext } from './longBodyFold'
 import { useBubbleTheme } from './useFrameTheme'
 import { fitMediaBox } from './mediaSize'
 import { wrapPreformattedMessage } from './preformattedMessage'
@@ -145,6 +146,15 @@ export function BubbleHtmlFrame({
   // Folds or unfolds the live document's quoted tail; null while it has none.
   const quoteKey = useMemo(() => bodyContentKey(html), [html])
   const foldQuoteRef = useRef<((open: boolean) => void) | null>(null)
+  // Opening the quote unfolds the body around the frame, and that body's
+  // "Show less" closes it again (see BodyFoldContext).
+  const bodyFold = useContext(BodyFoldContext)
+  const bodyFoldRef = useRef(bodyFold)
+  bodyFoldRef.current = bodyFold
+  useLayoutEffect(() => {
+    bodyFold.setQuoteCloser(() => foldQuoteRef.current?.(false))
+    return () => bodyFold.setQuoteCloser(null)
+  }, [bodyFold])
 
   const openImage = useCallback(
     (doc: Document, img: HTMLImageElement, event: Event) => {
@@ -259,6 +269,7 @@ export function BubbleHtmlFrame({
         signatureOnly
           ? { show: t('chat.showSignature'), hide: t('chat.hideSignature') }
           : { show: t('chat.showQuotedText'), hide: t('chat.hideQuotedText') },
+        () => bodyFoldRef.current.quoteOpened(),
       )
       foldQuoteRef.current = foldQuote
 
@@ -502,6 +513,19 @@ export function BubbleHtmlFrame({
           image.removeEventListener('error', onError)
         })
       }
+
+      // Focus inside the frame (a link reached with Tab) may be below the
+      // fold of the body around it, which then opens.
+      const onFocusIn = (event: FocusEvent) => {
+        const frame = doc.defaultView?.frameElement
+        const target = event.target as Element | null
+        if (!frame || typeof target?.getBoundingClientRect !== 'function') return
+        bodyFoldRef.current.focused(frame.getBoundingClientRect().top + target.getBoundingClientRect().bottom, () =>
+          target.scrollIntoView({ block: 'nearest' }),
+        )
+      }
+      doc.addEventListener('focusin', onFocusIn)
+      cleanupFns.push(() => doc.removeEventListener('focusin', onFocusIn))
 
       const frameWindow = doc.defaultView
       frameWindow?.addEventListener('load', scheduleMeasure)

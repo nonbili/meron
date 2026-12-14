@@ -3,14 +3,18 @@ package jp.nonbili.meron.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -18,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
@@ -25,6 +30,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import jp.nonbili.meron.shared.applyRemoteContentPolicy
 import jp.nonbili.meron.shared.mailBodyCsp
@@ -77,6 +83,8 @@ internal fun HtmlMessageBody(
     // What a darkened body turns its white into: the bubble, row or card the
     // view sits on. Inverted white is black, which caps nothing.
     darkSurface: Color = Color.Black,
+    // The color of the fold's button under a capped body.
+    foldColor: Color = Color.Black,
 ) {
     // The WebView can't tell Compose how tall its content is, so a tiny script
     // reports document height through a platform bridge and we size the view to
@@ -706,6 +714,11 @@ internal fun HtmlMessageBody(
                       reportQuoteToggle(open);
                       report();
                     });
+                    // For the app: "Show less" closes the quote it opened.
+                    window.meronCloseQuote = function () {
+                      apply(false);
+                      report();
+                    };
                     apply(quoteInitiallyOpen);
                   }
                   installQuoteFold();
@@ -863,28 +876,40 @@ internal fun HtmlMessageBody(
             """.trimIndent()
         }
     val measured = contentHeight > 0.dp
+    // A capped body (the chat bubble) folds a long mail to its first lines,
+    // and unfolded lets it grow like an uncapped one (see LongBodyFold).
+    val fold = remember(quoteKey) { LongBodyFold(quoteKey) }
+    val hiddenLines = if (maxHeight != Dp.Unspecified && measured) foldedLineCount(contentHeight, maxHeight, scaledFoldLineHeight()) else 0
+    val folded = fold.folded(long = maxHeight != Dp.Unspecified && (!measured || hiddenLines > 0), searching = false)
     // Where the web view scrolls a long mail itself (Android, see
-    // MailWebViewScrollsItself), it is never made taller than this: the bubble's
-    // cap, or, uncapped, most of the window, so the conversation can still
-    // bring its header and the next message into view around it.
+    // MailWebViewScrollsItself), it is never made taller than most of the
+    // window, so the conversation can still bring its header and the next
+    // message into view around it. Folded, it is no taller than the fold
+    // either, and doesn't scroll at all: a view the mail's full height is what
+    // that setting keeps a very long mail from building.
     val selfScrollHeight =
         if (!MailWebViewScrollsItself || !LocalScrollLongHtmlMessages.current) {
             Dp.Unspecified
-        } else if (maxHeight != Dp.Unspecified) {
+        } else if (folded) {
             maxHeight
         } else {
-            with(LocalDensity.current) {
-                LocalWindowInfo.current.containerSize.height
-                    .toDp()
-            } * 0.75f
+            // Never smaller than the fold, which a low window (a phone held
+            // sideways) would otherwise make it: opening would shrink the mail.
+            (
+                with(LocalDensity.current) {
+                    LocalWindowInfo.current.containerSize.height
+                        .toDp()
+                } * 0.75f
+            ).let { if (maxHeight != Dp.Unspecified) it.coerceAtLeast(maxHeight) else it }
         }
-    val scrollsItself = measured && selfScrollHeight != Dp.Unspecified && selfScrollHeight > 0.dp && contentHeight > selfScrollHeight
-    val capped = !scrollsItself && maxHeight != Dp.Unspecified && measured && contentHeight > maxHeight
+    val heightLimited = measured && selfScrollHeight != Dp.Unspecified && selfScrollHeight > 0.dp && contentHeight > selfScrollHeight
+    val scrollsItself = heightLimited && !folded
+    val capped = !heightLimited && folded && measured
     val webViewModifier =
         Modifier
             .fillMaxWidth()
             .then(
-                if (scrollsItself) {
+                if (heightLimited) {
                     Modifier.height(selfScrollHeight)
                 } else if (measured) {
                     Modifier.height(contentHeight)
@@ -897,43 +922,81 @@ internal fun HtmlMessageBody(
                 },
             )
 
-    // One call site whichever way the height falls: crossing the cap only swaps
-    // the wrapper's modifiers. Were the web view composed in two places, growing
-    // past the cap (opening a long quote does) would build a new one and reload
-    // the page, losing whatever the reader just did in it.
+    val bringIntoView = remember { BringIntoViewRequester() }
+    var refolded by remember { mutableStateOf(false) }
+    // Folding a mail the reader has scrolled into leaves them looking at
+    // whatever came after it: bring the folded bubble back into view.
+    LaunchedEffect(folded) {
+        if (folded && refolded) {
+            refolded = false
+            bringIntoView.bringIntoView()
+        }
+    }
+    fold.onRefold = { refolded = true }
+    // "Show less" closes a quote opened since the mail opened, which only the
+    // page itself can do.
+    var closeQuoteRequests by remember(quoteKey) { mutableIntStateOf(0) }
+    fold.quoteCloser = {
+        QuoteFoldMemory.setOpen(quoteKey, false)
+        closeQuoteRequests++
+    }
+
+    // One call site whichever way the height falls: folding only swaps the
+    // wrapper's modifiers. Were the web view composed in two places, unfolding
+    // would build a new one and reload the page, losing whatever the reader
+    // just did in it. The folded wrapper is a scroller the reader can't move,
+    // so the web view keeps its full height and is cut off at the cap; no fade
+    // is drawn over it, since iOS paints the web view outside Compose.
     val htmlScrollState = rememberScrollState()
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .then(
-                if (capped) {
-                    Modifier
-                        .height(maxHeight)
-                        .appScrollbar(htmlScrollState, endOffset = HtmlBubbleHorizontalPadding)
-                        .verticalScroll(htmlScrollState)
-                } else {
-                    Modifier
+    Column(Modifier.fillMaxWidth().bringIntoViewRequester(bringIntoView)) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .then(
+                    if (capped) {
+                        Modifier
+                            .height(maxHeight)
+                            .verticalScroll(htmlScrollState, enabled = false)
+                    } else {
+                        Modifier
+                    },
+                ),
+        ) {
+            MailWebViewWithLinkMenu(
+                html = mobileHtml,
+                mediaMissing = mediaMissing,
+                onContentHeight = { contentHeightDp = clampMailBodyHeight(it).value },
+                onOverflowExtent = { extent, width ->
+                    savedOverflowLayout = overflowLayout
+                    savedOverflowExtent = extent
+                    savedOverflowWidth = width
                 },
-            ),
-    ) {
-        MailWebViewWithLinkMenu(
-            html = mobileHtml,
-            mediaMissing = mediaMissing,
-            onContentHeight = { contentHeightDp = clampMailBodyHeight(it).value },
-            onOverflowExtent = { extent, width ->
-                savedOverflowLayout = overflowLayout
-                savedOverflowExtent = extent
-                savedOverflowWidth = width
-            },
-            onOpenUrl = onOpenUrl,
-            onOpenImage = onOpenImage,
-            onQuoteToggle = { open -> QuoteFoldMemory.setOpen(quoteKey, open) },
-            onNaturalWidth = onNaturalWidth,
-            modifier = webViewModifier,
-            fitWideContent = fitWideContent,
-            transparentBackground = darkBody,
-            scrollsItself = scrollsItself,
-        )
+                onOpenUrl = onOpenUrl,
+                onOpenImage = onOpenImage,
+                onQuoteToggle = { open ->
+                    QuoteFoldMemory.setOpen(quoteKey, open)
+                    // The mail grows to show the quote the reader opened. An
+                    // uncapped view (the reader) has no fold to open, and must
+                    // not open the chat bubble's.
+                    if (open && maxHeight != Dp.Unspecified) fold.quoteOpened()
+                },
+                closeQuoteRequests = closeQuoteRequests,
+                onNaturalWidth = onNaturalWidth,
+                modifier = webViewModifier,
+                fitWideContent = fitWideContent,
+                transparentBackground = darkBody,
+                scrollsItself = scrollsItself,
+            )
+        }
+        if (hiddenLines > 0 && (folded || fold.open)) {
+            LongBodyFoldButton(
+                hiddenLines,
+                open = fold.open,
+                color = foldColor,
+                onToggle = { if (fold.open) fold.less(searching = false) else fold.more() },
+                modifier = Modifier.align(Alignment.End).padding(horizontal = HtmlBubbleHorizontalPadding),
+            )
+        }
     }
 }
 
@@ -953,6 +1016,7 @@ internal fun MailWebViewWithLinkMenu(
     transparentBackground: Boolean,
     mediaMissing: Int,
     scrollsItself: Boolean,
+    closeQuoteRequests: Int,
 ) {
     var menuTarget by remember { mutableStateOf<MessageLinkMenuTarget?>(null) }
     Box(modifier) {
@@ -970,6 +1034,7 @@ internal fun MailWebViewWithLinkMenu(
             onNaturalWidth = onNaturalWidth,
             scrollsItself = scrollsItself,
             onQuoteSelection = LocalQuoteSelection.current,
+            closeQuoteRequests = closeQuoteRequests,
             modifier = Modifier.fillMaxSize(),
         )
         MessageLinkContextMenu(

@@ -467,6 +467,7 @@
   "chat.showImages": "{count, plural, one {Afbeelding weergeven} other {{count} afbeeldingen weergeven}}",
   "chat.showInConversation": "Weergeven in gesprek",
   "chat.showQuotedText": "Geciteerde tekst weergeven",
+  "chat.moreLines": "{count, plural, one {nog {count} regel} other {nog {count} regels}}",
   "chat.showSignature": "Handtekening weergeven",
   "chat.showRemoteContent": "Externe inhoud weergeven",
   "chat.star": "Met ster markeren",

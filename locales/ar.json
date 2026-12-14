@@ -467,6 +467,7 @@
   "chat.showImages": "{count, plural, one {إظهار الصورة} other {إظهار {count} صور}}",
   "chat.showInConversation": "عرض في المحادثة",
   "chat.showQuotedText": "إظهار النص المقتبس",
+  "chat.moreLines": "{count, plural, zero {لا أسطر أخرى} one {سطر آخر} two {سطران آخران} few {{count} أسطر أخرى} many {{count} سطرًا آخر} other {{count} سطر آخر}}",
   "chat.showSignature": "إظهار التوقيع",
   "chat.showRemoteContent": "إظهار المحتوى البعيد",
   "chat.star": "تمييز بنجمة",

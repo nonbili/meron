@@ -80,8 +80,11 @@ actual fun MailWebView(
     mediaMissing: Int,
     scrollsItself: Boolean,
     onQuoteSelection: ((String) -> Unit)?,
+    closeQuoteRequests: Int,
 ) {
     val latestOnQuoteSelection = rememberUpdatedState(onQuoteSelection)
+    // The close requests already passed on to the page.
+    val closedQuotes = remember { intArrayOf(closeQuoteRequests) }
     val quoteSelectionLabel = tr("chat.actions.quoteInReply")
     val nestedScrollDispatcher = remember { NestedScrollDispatcher() }
     val nestedScrollConnection = remember { object : NestedScrollConnection {} }
@@ -375,6 +378,10 @@ actual fun MailWebView(
                 webView.loadDataWithBaseURL(MAIL_WEB_VIEW_ORIGIN, mailHtmlWithMediaGeneration(html, mediaRecovery.generation), "text/html", "UTF-8", null)
             }
             webView.retryRecoveredMedia(mediaRecovery)
+            if (closedQuotes[0] != closeQuoteRequests) {
+                closedQuotes[0] = closeQuoteRequests
+                webView.evaluateJavascript(CLOSE_QUOTE_SCRIPT, null)
+            }
         },
     )
 }
@@ -480,7 +487,12 @@ private class LongPressWebView(
     var scrollsItself = false
         set(value) {
             field = value
-            if (!value) parentFling?.cancel()
+            if (!value) {
+                parentFling?.cancel()
+                // A folded mail shows its first lines, wherever the reader had
+                // scrolled it to while it was open.
+                if (scrollY != 0) scrollTo(scrollX, 0)
+            }
         }
     var lastTouchX = 0f
         private set
@@ -556,6 +568,19 @@ private class LongPressWebView(
                 }
             }
         }
+    }
+
+    // Not scrolling itself, the view is sized to its document, or folded and
+    // cut off at its first lines: either way it stays at the top, whatever
+    // scrolls it natively (a text selection dragged down, a mouse wheel).
+    override fun onScrollChanged(
+        l: Int,
+        t: Int,
+        oldl: Int,
+        oldt: Int,
+    ) {
+        super.onScrollChanged(l, t, oldl, oldt)
+        if (!scrollsItself && t != 0) scrollTo(l, 0)
     }
 
     fun claimVerticalDrag(overSlop: Float) {

@@ -467,6 +467,7 @@
   "chat.showImages": "{count, plural, one {Resmi göster} other {{count} resmi göster}}",
   "chat.showInConversation": "Konuşmada göster",
   "chat.showQuotedText": "Alıntılanan metni göster",
+  "chat.moreLines": "{count, plural, one {{count} satır daha} other {{count} satır daha}}",
   "chat.showSignature": "İmzayı göster",
   "chat.showRemoteContent": "Uzak içeriği göster",
   "chat.star": "Yıldızla",

@@ -467,6 +467,7 @@
   "chat.showImages": "{count, plural, one {Hiển thị ảnh} other {Hiển thị {count} ảnh}}",
   "chat.showInConversation": "Hiển thị trong cuộc trò chuyện",
   "chat.showQuotedText": "Hiện văn bản trích dẫn",
+  "chat.moreLines": "{count, plural, other {thêm {count} dòng}}",
   "chat.showSignature": "Hiện chữ ký",
   "chat.showRemoteContent": "Hiển thị nội dung từ xa",
   "chat.star": "Gắn sao",

@@ -10,12 +10,9 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Edit
@@ -34,6 +31,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -576,6 +574,9 @@ internal fun ColumnScope.MessageBodyContent(
     // or two images, and sizes itself to them (see bubbleWidth).
     imageColumns: Int = 3,
 ) {
+    // Whether the long body and its quote are open stays with the bubble when
+    // the server's copy of a sent reply takes its place under a new id.
+    val foldKey = SentCopyKeys.keyFor(message.id)
     MessageCryptoStatus(message)
     if (showSubject && message.subject.isNotBlank()) {
         Text(
@@ -623,7 +624,7 @@ internal fun ColumnScope.MessageBodyContent(
             HtmlMessageBody(
                 html = message.bodyHtml,
                 mediaMissing = message.mediaMissing,
-                quoteKey = message.id,
+                quoteKey = foldKey,
                 allowRemote = remoteContent.allowRemote,
                 isRss = isRss,
                 maxHeight = bodyMaxHeight,
@@ -634,6 +635,7 @@ internal fun ColumnScope.MessageBodyContent(
                 fitWideContent = LocalAutoFitMessages.current,
                 onNaturalWidth = onHtmlNaturalWidth ?: {},
                 darkSurface = surface,
+                foldColor = textColor,
             )
         }
     } else if (message.bodyMissing) {
@@ -662,7 +664,7 @@ internal fun ColumnScope.MessageBodyContent(
             remember(message.body, message.bodyQuoteStart, message.bodyLinks) {
                 splitQuotedBody(message.body, message.bodyQuoteStart, plainBodyLinks(message.body, message.bodyLinks))
             }
-        var quoteOpen by remember(message.id) { mutableStateOf(QuoteFoldMemory.isOpen(message.id)) }
+        var quoteOpen by remember(foldKey) { mutableStateOf(QuoteFoldMemory.isOpen(foldKey)) }
         val showQuote = quoteOpen || quoteMatchesSearch(quoted.quote, searchQuery)
         val bodyStyle =
             messageBodyTextStyle(
@@ -672,6 +674,14 @@ internal fun ColumnScope.MessageBodyContent(
                 ),
             )
         val bodyText: @Composable () -> Unit = {
+            val bodyFold = LocalBodyFold.current
+            DisposableEffect(bodyFold) {
+                bodyFold?.quoteCloser = {
+                    quoteOpen = false
+                    QuoteFoldMemory.setOpen(foldKey, false)
+                }
+                onDispose { bodyFold?.quoteCloser = null }
+            }
             Column {
                 SelectableMessageText(
                     text = translatedBody ?: quoted.reply.ifBlank { "(no content)" },
@@ -692,8 +702,9 @@ internal fun ColumnScope.MessageBodyContent(
                         open = showQuote,
                         color = textColor,
                         onToggle = {
+                            if (!showQuote) bodyFold?.quoteOpened()
                             quoteOpen = !showQuote
-                            QuoteFoldMemory.setOpen(message.id, quoteOpen)
+                            QuoteFoldMemory.setOpen(foldKey, quoteOpen)
                         },
                     )
                     if (showQuote) {
@@ -717,20 +728,14 @@ internal fun ColumnScope.MessageBodyContent(
             // infinite height by the lazy list and throw.
             Box(Modifier.padding(horizontal = chromeInset)) { bodyText() }
         } else {
-            val bodyScrollState = rememberScrollState()
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = chromeInset)
-                    .heightIn(max = bodyMaxHeight)
-                    .appScrollbar(
-                        bodyScrollState,
-                        color = textColor.copy(alpha = 0.4f),
-                        endOffset = BubbleHorizontalPadding,
-                    ).verticalScroll(bodyScrollState),
-            ) {
-                bodyText()
-            }
+            FoldablePlainBody(
+                key = foldKey,
+                maxHeight = bodyMaxHeight,
+                forceOpen = activeSearchMatch,
+                color = textColor,
+                modifier = Modifier.padding(horizontal = chromeInset),
+                content = bodyText,
+            )
         }
     }
     if (visibleImages.isNotEmpty() || otherAttachments.isNotEmpty()) {

@@ -467,6 +467,7 @@
   "chat.showImages": "{count, plural, one {Показати {count} зображення} few {Показати {count} зображення} many {Показати {count} зображень} other {Показати {count} зображення}}",
   "chat.showInConversation": "Показати в розмові",
   "chat.showQuotedText": "Показати цитований текст",
+  "chat.moreLines": "{count, plural, one {ще {count} рядок} few {ще {count} рядки} many {ще {count} рядків} other {ще {count} рядка}}",
   "chat.showSignature": "Показати підпис",
   "chat.showRemoteContent": "Показати зовнішній вміст",
   "chat.star": "Позначити зірочкою",

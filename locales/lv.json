@@ -467,6 +467,7 @@
   "chat.showImages": "{count, plural, =1 {Rādīt attēlu} one {Rādīt {count} attēlu} other {Rādīt {count} attēlus}}",
   "chat.showInConversation": "Rādīt sarunā",
   "chat.showQuotedText": "Rādīt citēto tekstu",
+  "chat.moreLines": "{count, plural, one {vēl {count} rinda} other {vēl {count} rindas}}",
   "chat.showSignature": "Rādīt parakstu",
   "chat.showRemoteContent": "Rādīt attālo saturu",
   "chat.star": "Atzīmēt ar zvaigznīti",

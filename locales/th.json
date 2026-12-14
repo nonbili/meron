@@ -459,6 +459,7 @@
   "chat.showImages": "{count, plural, other {แสดงรูปภาพ {count} รูป}}",
   "chat.showInConversation": "แสดงในการสนทนา",
   "chat.showQuotedText": "แสดงข้อความที่อ้างอิง",
+  "chat.moreLines": "{count, plural, other {อีก {count} บรรทัด}}",
   "chat.showSignature": "แสดงลายเซ็น",
   "chat.showRemoteContent": "แสดงเนื้อหาภายนอก",
   "chat.star": "ติดดาว",
