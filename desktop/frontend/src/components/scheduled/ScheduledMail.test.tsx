@@ -214,7 +214,7 @@ it('announces a sent message, and clears one whose Sent copy is missing without 
 
   fireEvent.click(await view.findByRole('button', { name: /Report/ }))
   expect(await view.findByText('no Sent folder found')).toBeTruthy()
-  fireEvent.click(view.getByRole('button', { name: 'Dismiss' }))
+  fireEvent.click(view.getByRole('button', { name: 'Remove from list' }))
   await waitFor(() => expect(calls).toEqual(['scheduled.dismiss']))
   delete (window as any).runtime
 })

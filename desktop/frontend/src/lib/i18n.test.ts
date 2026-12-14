@@ -76,6 +76,18 @@ describe('i18n', () => {
     }
   })
 
+  it('localizes scheduled sending and preserves its placeholders and platform-specific wording', async () => {
+    await i18n.changeLanguage('es')
+    expect(t('scheduled.sendLater')).toBe('Programar envío')
+    expect(t('scheduled.tomorrowMorning')).toBe('Mañana por la mañana')
+    expect(t('scheduled.sent', { to: 'test@example.com' })).toBe('Mensaje programado enviado a test@example.com')
+    expect(t('scheduled.sendsAt', { time: '10:00' })).toBe('Se envía 10:00')
+    expect(t('scheduled.noSubject')).toBe('¿Programar este mensaje sin asunto?')
+    expect(t('scheduled.mobileNoSubject')).toBe('(Sin asunto)')
+    expect(t('scheduled.androidTiming')).toContain('Android')
+    expect(t('scheduled.timing')).not.toContain('Android')
+  })
+
   it('uses defaultValue for compatibility when a key is missing', () => {
     expect(t('missing.key', { defaultValue: 'Fallback' })).toBe('Fallback')
   })

@@ -31,7 +31,7 @@ const labels = {
   cancelToDraft: 'Cancel and return to Drafts',
   restoreDraft: 'Restore draft',
   restored: 'Message returned to Drafts',
-  dismiss: 'Dismiss',
+  dismiss: 'Remove from list',
   orphaned: 'Sending account removed',
   unsaved: 'Sent, but not saved to Sent',
   unsavedHint:
@@ -48,8 +48,15 @@ const labels = {
   attachments: 'Attachments',
 }
 
+const sharedKeys: Partial<Record<keyof typeof labels, string>> = {
+  failed: 'compose.toast.sendFailed',
+  back: 'buttons.back',
+  moreActions: 'chat.moreActions',
+  attachments: 'chat.attachments',
+}
+
 export function useScheduledTranslation() {
   const { t } = useTranslation()
   return (key: keyof typeof labels, values?: Record<string, string>) =>
-    t(`scheduled.${key}`, { defaultValue: labels[key], ...values })
+    t(sharedKeys[key] ?? `scheduled.${key}`, { defaultValue: labels[key], ...values })
 }
