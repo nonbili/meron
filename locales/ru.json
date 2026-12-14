@@ -1309,6 +1309,7 @@
   "scheduled.confirmDuplicate": "Почтовый сервер уже мог получить это письмо. Повторная отправка может привести к доставке дубликата.",
   "scheduled.date": "Дата",
   "scheduled.discardMessage": "Удалить письмо",
+  "scheduled.dismiss": "Удалить из списка",
   "scheduled.empty": "Нет запланированных писем",
   "scheduled.invalidTime": "Выберите корректное время в будущем.",
   "scheduled.loading": "Загрузка запланированных писем…",

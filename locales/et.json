@@ -1508,6 +1508,7 @@
   "scheduled.confirmDuplicate": "Meiliserver võib olla selle kirja juba kätte saanud. Uuesti saatmisel võib saaja saada kirja kaks korda.",
   "scheduled.date": "Kuupäev",
   "scheduled.discardMessage": "Hülga kiri",
+  "scheduled.dismiss": "Eemalda loendist",
   "scheduled.empty": "Ajastatud kirju pole",
   "scheduled.invalidTime": "Vali sobiv tulevane aeg.",
   "scheduled.loading": "Ajastatud kirjade laadimine…",

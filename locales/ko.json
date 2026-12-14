@@ -1508,6 +1508,7 @@
   "scheduled.confirmDuplicate": "메일 서버가 이미 이 메시지를 받았을 수 있습니다. 다시 보내면 중복 배달될 수 있습니다.",
   "scheduled.date": "날짜",
   "scheduled.discardMessage": "메시지 폐기",
+  "scheduled.dismiss": "목록에서 제거",
   "scheduled.empty": "예약된 메시지가 없습니다",
   "scheduled.invalidTime": "유효한 미래 시간을 선택하세요.",
   "scheduled.loading": "예약된 메시지 불러오는 중…",

@@ -1508,6 +1508,7 @@
   "scheduled.confirmDuplicate": "Posta sunucusu bu iletiyi zaten almış olabilir. Yeniden göndermek iletinin iki kez teslim edilmesine neden olabilir.",
   "scheduled.date": "Tarih",
   "scheduled.discardMessage": "İletiyi sil",
+  "scheduled.dismiss": "Listeden kaldır",
   "scheduled.empty": "Zamanlanmış ileti yok",
   "scheduled.invalidTime": "Gelecekte geçerli bir zaman seçin.",
   "scheduled.loading": "Zamanlanmış iletiler yükleniyor…",

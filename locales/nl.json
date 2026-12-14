@@ -1508,6 +1508,7 @@
   "scheduled.confirmDuplicate": "De mailserver heeft dit bericht mogelijk al ontvangen. Opnieuw verzenden kan tot dubbele bezorging leiden.",
   "scheduled.date": "Datum",
   "scheduled.discardMessage": "Bericht weggooien",
+  "scheduled.dismiss": "Uit lijst verwijderen",
   "scheduled.empty": "Geen geplande berichten",
   "scheduled.invalidTime": "Kies een geldig tijdstip in de toekomst.",
   "scheduled.loading": "Geplande berichten laden…",

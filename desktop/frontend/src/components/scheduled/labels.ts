@@ -31,7 +31,7 @@ const labels = {
   cancelToDraft: 'Cancel and return to Drafts',
   restoreDraft: 'Restore draft',
   restored: 'Message returned to Drafts',
-  dismiss: 'Dismiss',
+  dismiss: 'Remove from list',
   orphaned: 'Sending account removed',
   unsaved: 'Sent, but not saved to Sent',
   unsavedHint:
@@ -50,7 +50,6 @@ const labels = {
 
 const sharedKeys: Partial<Record<keyof typeof labels, string>> = {
   failed: 'compose.toast.sendFailed',
-  dismiss: 'connectivity.dismiss',
   back: 'buttons.back',
   moreActions: 'chat.moreActions',
   attachments: 'chat.attachments',

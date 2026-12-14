@@ -1508,6 +1508,7 @@
   "scheduled.confirmDuplicate": "Máy chủ thư có thể đã nhận được thư này. Gửi lại có thể khiến người nhận nhận thư trùng lặp.",
   "scheduled.date": "Ngày",
   "scheduled.discardMessage": "Hủy bỏ thư",
+  "scheduled.dismiss": "Xóa khỏi danh sách",
   "scheduled.empty": "Không có thư đã lên lịch",
   "scheduled.invalidTime": "Chọn thời điểm hợp lệ trong tương lai.",
   "scheduled.loading": "Đang tải thư đã lên lịch…",

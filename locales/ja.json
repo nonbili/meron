@@ -1508,6 +1508,7 @@
   "scheduled.confirmDuplicate": "メールサーバーがすでにこのメッセージを受信している可能性があります。再送信すると重複して配信される場合があります。",
   "scheduled.date": "日付",
   "scheduled.discardMessage": "メッセージを破棄",
+  "scheduled.dismiss": "リストから削除",
   "scheduled.empty": "送信予定のメッセージはありません",
   "scheduled.invalidTime": "有効な未来の日時を選択してください。",
   "scheduled.loading": "送信予定のメッセージを読み込み中…",

@@ -1508,6 +1508,7 @@
   "scheduled.confirmDuplicate": "Il server di posta potrebbe avere già ricevuto questo messaggio. Un nuovo invio potrebbe causare una consegna duplicata.",
   "scheduled.date": "Data",
   "scheduled.discardMessage": "Elimina messaggio",
+  "scheduled.dismiss": "Rimuovi dall’elenco",
   "scheduled.empty": "Nessun messaggio programmato",
   "scheduled.invalidTime": "Scegli una data e un’ora future valide.",
   "scheduled.loading": "Caricamento dei messaggi programmati…",

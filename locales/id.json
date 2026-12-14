@@ -1508,6 +1508,7 @@
   "scheduled.confirmDuplicate": "Server email mungkin sudah menerima pesan ini. Mengirim ulang dapat menyebabkan pesan terkirim dua kali.",
   "scheduled.date": "Tanggal",
   "scheduled.discardMessage": "Buang pesan",
+  "scheduled.dismiss": "Hapus dari daftar",
   "scheduled.empty": "Tidak ada pesan terjadwal",
   "scheduled.invalidTime": "Pilih waktu mendatang yang valid.",
   "scheduled.loading": "Memuat pesan terjadwal…",

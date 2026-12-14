@@ -1508,6 +1508,7 @@
   "scheduled.confirmDuplicate": "邮件服务器可能已经收到此邮件。再次发送可能导致重复投递。",
   "scheduled.date": "日期",
   "scheduled.discardMessage": "丢弃邮件",
+  "scheduled.dismiss": "从列表中移除",
   "scheduled.empty": "没有计划发送的邮件",
   "scheduled.invalidTime": "请选择有效的未来时间。",
   "scheduled.loading": "正在加载计划发送的邮件…",

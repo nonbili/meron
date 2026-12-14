@@ -1505,6 +1505,7 @@
   "scheduled.confirmDuplicate": "The mail server may have already received this message. Sending it again may deliver a duplicate.",
   "scheduled.date": "Date",
   "scheduled.discardMessage": "Discard message",
+  "scheduled.dismiss": "Remove from list",
   "scheduled.empty": "No scheduled messages",
   "scheduled.invalidTime": "Choose a valid time in the future.",
   "scheduled.loading": "Loading scheduled messages…",

@@ -1508,6 +1508,7 @@
   "scheduled.confirmDuplicate": "Pasta serveris, iespējams, jau ir saņēmis šo ziņojumu. Atkārtota sūtīšana var izraisīt dubultu piegādi.",
   "scheduled.date": "Datums",
   "scheduled.discardMessage": "Atmest ziņojumu",
+  "scheduled.dismiss": "Noņemt no saraksta",
   "scheduled.empty": "Nav ieplānotu ziņojumu",
   "scheduled.invalidTime": "Izvēlieties derīgu laiku nākotnē.",
   "scheduled.loading": "Notiek ieplānoto ziņojumu ielāde…",

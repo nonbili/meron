@@ -1508,6 +1508,7 @@
   "scheduled.confirmDuplicate": "郵件伺服器可能已經收到這封郵件。再次傳送可能導致重複投遞。",
   "scheduled.date": "日期",
   "scheduled.discardMessage": "捨棄郵件",
+  "scheduled.dismiss": "從清單中移除",
   "scheduled.empty": "沒有排程傳送的郵件",
   "scheduled.invalidTime": "請選擇有效的未來時間。",
   "scheduled.loading": "正在載入排程傳送的郵件…",

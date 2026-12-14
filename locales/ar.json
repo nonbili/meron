@@ -1508,6 +1508,7 @@
   "scheduled.confirmDuplicate": "ربما تلقى خادم البريد هذه الرسالة بالفعل. قد يؤدي إرسالها مرة أخرى إلى تسليم نسخة مكررة.",
   "scheduled.date": "التاريخ",
   "scheduled.discardMessage": "تجاهل الرسالة",
+  "scheduled.dismiss": "إزالة من القائمة",
   "scheduled.empty": "لا توجد رسائل مجدولة",
   "scheduled.invalidTime": "اختر وقتًا صالحًا في المستقبل.",
   "scheduled.loading": "جارٍ تحميل الرسائل المجدولة…",

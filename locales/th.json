@@ -1505,6 +1505,7 @@
   "scheduled.confirmDuplicate": "เซิร์ฟเวอร์อีเมลอาจได้รับข้อความนี้แล้ว การส่งอีกครั้งอาจทำให้ผู้รับได้รับข้อความซ้ำ",
   "scheduled.date": "วันที่",
   "scheduled.discardMessage": "ทิ้งข้อความ",
+  "scheduled.dismiss": "ลบออกจากรายการ",
   "scheduled.empty": "ไม่มีข้อความที่กำหนดส่ง",
   "scheduled.invalidTime": "เลือกเวลาในอนาคตที่ถูกต้อง",
   "scheduled.loading": "กำลังโหลดข้อความที่กำหนดส่ง…",

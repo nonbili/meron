@@ -1508,6 +1508,7 @@
   "scheduled.confirmDuplicate": "E-postservern kan redan ha tagit emot meddelandet. Om det skickas igen kan mottagaren få en dubblett.",
   "scheduled.date": "Datum",
   "scheduled.discardMessage": "Kassera meddelande",
+  "scheduled.dismiss": "Ta bort från listan",
   "scheduled.empty": "Inga schemalagda meddelanden",
   "scheduled.invalidTime": "Välj en giltig tid i framtiden.",
   "scheduled.loading": "Läser in schemalagda meddelanden…",

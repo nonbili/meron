@@ -91,14 +91,14 @@ import kotlinx.coroutines.withContext
 
 @Composable
 internal fun scheduledText(key: String): String {
-    val catalogKey = when (key) {
-        "timing" -> "scheduled.androidTiming"
-        "noSubject" -> "scheduled.mobileNoSubject"
-        "discard" -> "scheduled.confirmDiscard"
-        "failed" -> "compose.toast.sendFailed"
-        "dismiss" -> "connectivity.dismiss"
-        else -> "scheduled.$key"
-    }
+    val catalogKey =
+        when (key) {
+            "timing" -> "scheduled.androidTiming"
+            "noSubject" -> "scheduled.mobileNoSubject"
+            "discard" -> "scheduled.confirmDiscard"
+            "failed" -> "compose.toast.sendFailed"
+            else -> "scheduled.$key"
+        }
     return tr(catalogKey).takeUnless { it == catalogKey } ?: key
 }
 

@@ -1505,6 +1505,7 @@
   "scheduled.confirmDuplicate": "A levelezőszerver már megkaphatta ezt az üzenetet. Az ismételt küldés dupla kézbesítést okozhat.",
   "scheduled.date": "Dátum",
   "scheduled.discardMessage": "Üzenet elvetése",
+  "scheduled.dismiss": "Eltávolítás a listából",
   "scheduled.empty": "Nincsenek ütemezett üzenetek",
   "scheduled.invalidTime": "Válasszon érvényes jövőbeli időpontot.",
   "scheduled.loading": "Ütemezett üzenetek betöltése…",

@@ -1508,6 +1508,7 @@
   "scheduled.confirmDuplicate": "Поштовий сервер уже міг отримати цей лист. Повторне надсилання може призвести до доставки дубліката.",
   "scheduled.date": "Дата",
   "scheduled.discardMessage": "Видалити лист",
+  "scheduled.dismiss": "Видалити зі списку",
   "scheduled.empty": "Немає запланованих листів",
   "scheduled.invalidTime": "Виберіть дійсний час у майбутньому.",
   "scheduled.loading": "Завантаження запланованих листів…",

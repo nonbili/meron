@@ -1508,6 +1508,7 @@
   "scheduled.confirmDuplicate": "Serwer poczty mógł już otrzymać tę wiadomość. Ponowne wysłanie może spowodować dostarczenie duplikatu.",
   "scheduled.date": "Data",
   "scheduled.discardMessage": "Odrzuć wiadomość",
+  "scheduled.dismiss": "Usuń z listy",
   "scheduled.empty": "Brak zaplanowanych wiadomości",
   "scheduled.invalidTime": "Wybierz prawidłowy termin w przyszłości.",
   "scheduled.loading": "Wczytywanie zaplanowanych wiadomości…",
