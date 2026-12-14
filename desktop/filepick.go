@@ -156,11 +156,11 @@ func openWailsFilePicker(
 	}
 
 	if multiple {
-		return normalizeWailsPickerResult(wailsRuntime.OpenMultipleFilesDialog(ctx, options))
+		return wailsRuntime.OpenMultipleFilesDialog(ctx, options)
 	}
 	path, err := wailsRuntime.OpenFileDialog(ctx, options)
 	if err != nil || path == "" {
-		return normalizeWailsPickerResult(nil, err)
+		return nil, err
 	}
 	return []string{path}, nil
 }
