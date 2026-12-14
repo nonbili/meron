@@ -7,7 +7,7 @@ let
   # keeps nix out of the compiler's way — this shell is only here for the tools
   # below, above all rustup, which the universal Mac App Store build needs for
   # the second Rust target. Linux does want a compiler, for cgo and webkit.
-  mkShell = if pkgs.stdenv.isDarwin then pkgs.mkShellNoCC else pkgs.mkShell;
+  mkShell = if pkgs.stdenv.hostPlatform.isDarwin then pkgs.mkShellNoCC else pkgs.mkShell;
 in
 mkShell {
   packages = with pkgs; [
@@ -17,7 +17,7 @@ mkShell {
     protobuf
     rustup
     sqlite
-  ] ++ pkgs.lib.optionals pkgs.stdenv.isLinux [
+  ] ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
     dbus
     gcc
     gtk4
@@ -26,7 +26,7 @@ mkShell {
   ];
 
   shellHook = ''
-    ${pkgs.lib.optionalString pkgs.stdenv.isLinux ''
+    ${pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
       export GIO_MODULE_DIR="${pkgs.glib-networking}/lib/gio/modules"
       export XDG_DATA_DIRS="${pkgs.gtk4}/share:${pkgs.gsettings-desktop-schemas}/share:''${XDG_DATA_DIRS:-}"
     ''}
