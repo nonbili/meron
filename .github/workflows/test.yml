@@ -11,8 +11,8 @@ jobs:
     name: 'unit: go (desktop and web server)'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: desktop/go.mod
           cache-dependency-path: |
@@ -98,10 +98,11 @@ jobs:
     name: 'unit: go updater on Windows'
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: desktop/go.mod
+          cache-dependency-path: desktop/go.sum
       - name: Create desktop/frontend/dist placeholder
         shell: bash
         run: mkdir -p desktop/frontend/dist && touch desktop/frontend/dist/placeholder
@@ -112,7 +113,7 @@ jobs:
     name: 'unit: rust core'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install system dependencies
         # `perl` is required by openssl-src (vendored OpenSSL via rusqlite's
         # bundled-sqlcipher-vendored-openssl feature) — its Configure script
@@ -129,7 +130,7 @@ jobs:
       - run: cargo clippy --locked --manifest-path meron-core/Cargo.toml --all-targets
       - uses: oven-sh/setup-bun@v2
       # The generator formats the Go it writes with gofmt.
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: desktop/go.mod
           cache: false
@@ -142,7 +143,7 @@ jobs:
     name: 'unit: frontend'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
       - name: Test pre-commit hook
         run: bun run test:hooks
@@ -160,14 +161,14 @@ jobs:
     name: 'unit: mobile'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
       # Gradle preBuild/generate tasks run the localization scripts through Bun.
       - uses: oven-sh/setup-bun@v2
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
       # Function size and complexity: past them, :ui's compile runs out of memory.
       - run: ./mobile/gradlew -p mobile detekt
       - run: ./mobile/gradlew -p mobile :shared:allTests :ui:allTests
@@ -178,8 +179,8 @@ jobs:
     name: 'e2e: web app in WebKit'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: desktop/go.mod
           cache-dependency-path: |
@@ -205,7 +206,7 @@ jobs:
         working-directory: e2e
       - run: bun run test
         working-directory: e2e
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: playwright-report
@@ -220,10 +221,11 @@ jobs:
     name: 'integration: Go + core against mail servers'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: desktop/go.mod
+          cache-dependency-path: desktop/go.sum
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
