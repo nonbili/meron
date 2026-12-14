@@ -3,6 +3,8 @@ package jp.nonbili.meron.ui
 import androidx.compose.ui.unit.dp
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class LongBodyFoldTest {
     @Test
@@ -20,5 +22,26 @@ class LongBodyFoldTest {
     @Test
     fun testCountsHiddenLinesIncludingPartlyHiddenOne() {
         assertEquals(11, foldedLineCount(360.dp + FoldLineHeight * 10 + 5.dp, 360.dp))
+    }
+
+    // The list disposes a bubble scrolled out of view and builds it anew when
+    // it comes back, while the search stays where it was.
+    @Test
+    fun testShowLessOverSearchSurvivesBubbleBuiltAgain() {
+        val key = "fold-test-rebuilt"
+        LongBodyFoldMemory.searchMoved()
+        LongBodyFold(key).apply {
+            searchArrived()
+            less(searching = true)
+        }
+        val rebuilt = LongBodyFold(key)
+        rebuilt.searchArrived()
+        assertTrue(rebuilt.folded(long = true, searching = true))
+
+        LongBodyFoldMemory.searchMoved()
+        LongBodyFoldMemory.searchMoved()
+        val returned = LongBodyFold(key)
+        returned.searchArrived()
+        assertFalse(returned.folded(long = true, searching = true))
     }
 }

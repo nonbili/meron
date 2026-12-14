@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -49,8 +50,17 @@ import kotlin.math.ceil
  *  less room than the button and its fade take. */
 internal const val MIN_FOLDED_LINES = 3
 
-/** The plain body's line height, which the hidden-line count is told in. */
+/** The plain body's line height at the default font sizes, which the
+ *  hidden-line count is told in. */
 internal val FoldLineHeight = 21.dp
+
+/** [FoldLineHeight] as the message font setting and the system font size grow
+ *  it, so a larger font doesn't overstate the lines a fold hides. */
+@Composable
+internal fun scaledFoldLineHeight(): Dp =
+    with(LocalDensity.current) {
+        messageBodyTextStyle(TextStyle(lineHeight = FoldLineHeight.value.sp)).lineHeight.toDp()
+    }
 
 private val FoldFadeHeight = 48.dp
 
@@ -77,6 +87,24 @@ internal object LongBodyFoldMemory {
 
     /** Whether "Show less" should close the body's quote too; forgets it. */
     fun takeQuoteOpened(key: String): Boolean = quoteOpenedWhileOpen.remove(key)
+
+    // Bodies folded with "Show less" while the search was parked in them, by
+    // where the search was then: kept here, not in the bubble, so a bubble the
+    // list disposes and builds again stays folded while the search stays put.
+    private var searchStop = 0
+    private val searchDismissed = mutableMapOf<String, Int>()
+
+    /** The in-thread search moved to another message, or closed. */
+    fun searchMoved() {
+        searchStop++
+        searchDismissed.clear()
+    }
+
+    fun dismissSearch(key: String) {
+        searchDismissed[key] = searchStop
+    }
+
+    fun isSearchDismissed(key: String): Boolean = searchDismissed[key] == searchStop
 }
 
 /**
@@ -94,8 +122,8 @@ internal class LongBodyFold(
         private set
 
     // "Show less" wins over the search that opened the body, until the search
-    // moves on to another message.
-    private var searchDismissed by mutableStateOf(false)
+    // moves on to another message (see LongBodyFoldMemory.searchMoved).
+    private var searchDismissed by mutableStateOf(LongBodyFoldMemory.isSearchDismissed(key))
 
     /** The quote's way to close itself, for "Show less"; null when there is none. */
     var quoteCloser: (() -> Unit)? = null
@@ -115,7 +143,10 @@ internal class LongBodyFold(
     /** "Show less", while [searching] is parked in the body or not. */
     fun less(searching: Boolean) {
         if (LongBodyFoldMemory.takeQuoteOpened(key)) quoteCloser?.invoke()
-        if (searching) searchDismissed = true
+        if (searching) {
+            searchDismissed = true
+            LongBodyFoldMemory.dismissSearch(key)
+        }
         changeOpen(false)
         onRefold()
     }
@@ -126,10 +157,11 @@ internal class LongBodyFold(
         if (!open) changeOpen(true)
     }
 
-    /** The search parked in this body: it opens, and stays open once the search closes. */
+    /** The search is parked in this body: it opens, and stays open once the
+     *  search closes, unless the reader folded it since the search got here. */
     fun searchArrived() {
-        searchDismissed = false
-        changeOpen(true)
+        searchDismissed = LongBodyFoldMemory.isSearchDismissed(key)
+        if (!searchDismissed) changeOpen(true)
     }
 
     // Not setOpen: that is the JVM name of the property's own setter.
@@ -220,7 +252,7 @@ internal fun FoldablePlainBody(
     // never shows whole for a moment before it folds.
     var contentHeight by remember(key) { mutableStateOf(0.dp) }
     val density = LocalDensity.current
-    val hiddenLines = foldedLineCount(contentHeight, maxHeight)
+    val hiddenLines = foldedLineCount(contentHeight, maxHeight, scaledFoldLineHeight())
     val folded = fold.folded(long = contentHeight == 0.dp || hiddenLines > 0, searching = forceOpen)
     LaunchedEffect(fold, forceOpen) {
         if (forceOpen) fold.searchArrived()

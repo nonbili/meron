@@ -107,12 +107,14 @@ class LongMessageFoldSpecTest {
                 "search" -> {
                     if (!searching) {
                         searching = true
+                        LongBodyFoldMemory.searchMoved()
                         fold.searchArrived()
                     }
                 }
 
                 "searchAway", "searchEnd" -> {
                     searching = false
+                    LongBodyFoldMemory.searchMoved()
                 }
 
                 "sentCopy" -> {

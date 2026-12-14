@@ -879,15 +879,19 @@ internal fun HtmlMessageBody(
     // A capped body (the chat bubble) folds a long mail to its first lines,
     // and unfolded lets it grow like an uncapped one (see LongBodyFold).
     val fold = remember(quoteKey) { LongBodyFold(quoteKey) }
-    val hiddenLines = if (maxHeight != Dp.Unspecified && measured) foldedLineCount(contentHeight, maxHeight) else 0
+    val hiddenLines = if (maxHeight != Dp.Unspecified && measured) foldedLineCount(contentHeight, maxHeight, scaledFoldLineHeight()) else 0
     val folded = fold.folded(long = maxHeight != Dp.Unspecified && (!measured || hiddenLines > 0), searching = false)
     // Where the web view scrolls a long mail itself (Android, see
     // MailWebViewScrollsItself), it is never made taller than most of the
     // window, so the conversation can still bring its header and the next
-    // message into view around it. A folded mail doesn't scroll at all.
+    // message into view around it. Folded, it is no taller than the fold
+    // either, and doesn't scroll at all: a view the mail's full height is what
+    // that setting keeps a very long mail from building.
     val selfScrollHeight =
-        if (!MailWebViewScrollsItself || !LocalScrollLongHtmlMessages.current || folded) {
+        if (!MailWebViewScrollsItself || !LocalScrollLongHtmlMessages.current) {
             Dp.Unspecified
+        } else if (folded) {
+            maxHeight
         } else {
             // Never smaller than the fold, which a low window (a phone held
             // sideways) would otherwise make it: opening would shrink the mail.
@@ -898,13 +902,14 @@ internal fun HtmlMessageBody(
                 } * 0.75f
             ).let { if (maxHeight != Dp.Unspecified) it.coerceAtLeast(maxHeight) else it }
         }
-    val scrollsItself = measured && selfScrollHeight != Dp.Unspecified && selfScrollHeight > 0.dp && contentHeight > selfScrollHeight
-    val capped = !scrollsItself && folded && measured
+    val heightLimited = measured && selfScrollHeight != Dp.Unspecified && selfScrollHeight > 0.dp && contentHeight > selfScrollHeight
+    val scrollsItself = heightLimited && !folded
+    val capped = !heightLimited && folded && measured
     val webViewModifier =
         Modifier
             .fillMaxWidth()
             .then(
-                if (scrollsItself) {
+                if (heightLimited) {
                     Modifier.height(selfScrollHeight)
                 } else if (measured) {
                     Modifier.height(contentHeight)
@@ -970,8 +975,10 @@ internal fun HtmlMessageBody(
                 onOpenImage = onOpenImage,
                 onQuoteToggle = { open ->
                     QuoteFoldMemory.setOpen(quoteKey, open)
-                    // The mail grows to show the quote the reader opened.
-                    if (open) fold.quoteOpened()
+                    // The mail grows to show the quote the reader opened. An
+                    // uncapped view (the reader) has no fold to open, and must
+                    // not open the chat bubble's.
+                    if (open && maxHeight != Dp.Unspecified) fold.quoteOpened()
                 },
                 closeQuoteRequests = closeQuoteRequests,
                 onNaturalWidth = onNaturalWidth,

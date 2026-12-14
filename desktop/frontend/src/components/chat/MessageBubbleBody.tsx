@@ -406,11 +406,12 @@ function FoldableBody({
 
   // A body the search opened stays open when the search closes, so the reader
   // can read on from the match.
+  // A full-height view has nothing to open.
   useLayoutEffect(() => {
-    if (!searchOpen || isBodyUnfolded(foldKey)) return
+    if (fullHeight || !searchOpen || isBodyUnfolded(foldKey)) return
     setBodyUnfolded(foldKey, true)
     setUnfoldedState(true)
-  }, [searchOpen, foldKey])
+  }, [fullHeight, searchOpen, foldKey])
 
   // Folding a body the reader has scrolled into leaves them looking at
   // whatever came after it: bring the folded bubble back into view.
@@ -437,6 +438,9 @@ function FoldableBody({
   const bodyFold = useMemo<BodyFoldControl>(
     () => ({
       quoteOpened: () => {
+        // A full-height view has no fold to open, and must not open the
+        // capped bubble's.
+        if (fullHeight) return
         markQuoteOpenedWhileUnfolded(foldKey)
         if (!isBodyUnfolded(foldKey)) setUnfolded(true)
       },
@@ -460,7 +464,7 @@ function FoldableBody({
         })
       },
     }),
-    [foldKey, setUnfolded, releasePinForUserScroll],
+    [foldKey, fullHeight, setUnfolded, releasePinForUserScroll],
   )
   const showLess = () => {
     if (takeQuoteOpenedWhileUnfolded(foldKey)) quoteCloserRef.current?.()
@@ -479,6 +483,10 @@ function FoldableBody({
         className={`relative -mr-3.5 pr-3.5 ${folded ? 'overflow-clip' : ''} ${className}`}
         onFocus={(event) => {
           const target = event.target
+          // Focus moving into a mail's frame (a click in it) focuses the
+          // whole frame here, whose bottom is the mail's end: the frame's own
+          // focusin listener measures what took focus inside it instead.
+          if (target.tagName === 'IFRAME') return
           bodyFold.focused(target.getBoundingClientRect().bottom, () => target.scrollIntoView({ block: 'nearest' }))
         }}
         style={
@@ -508,10 +516,11 @@ function FoldableBody({
       )}
       {long && unfolded && (
         <div
-          className="sticky mt-1.5 flex justify-end"
+          // Stuck, the row lies over the body: only its button takes clicks.
+          className="pointer-events-none sticky mt-1.5 flex justify-end"
           style={{ bottom: `calc(var(${COMPOSER_OVERLAP_VAR}, 0px) + 0.5rem)` }}
         >
-          <button type="button" onClick={showLess} aria-expanded className={buttonClass}>
+          <button type="button" onClick={showLess} aria-expanded className={`pointer-events-auto ${buttonClass}`}>
             <ChevronUp size={12} />
             {t('common.showLess')}
           </button>

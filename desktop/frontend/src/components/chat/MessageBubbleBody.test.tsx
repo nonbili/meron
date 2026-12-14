@@ -142,6 +142,49 @@ describe('MessageBubbleBody long body fold', () => {
     expect(getByRole('button', { name: 'Hide quoted text' })).toBeTruthy()
   })
 
+  it('leaves the chat bubble folded when the quote is opened in a full-height view', () => {
+    const body = 'Fine.\n\nOn Tuesday, Jane wrote:\n> Opened in the traditional layout'
+    const msg = { ...message(body), body_quote_start: body.indexOf('On Tuesday'), id: 'full-height-quote' }
+    const full = render(
+      <MessageBubbleBody
+        message={msg}
+        useHtmlBody={false}
+        normalizedSearchQuery=""
+        activeSearchOffset={-1}
+        fullHeight
+      />,
+    )
+    fireEvent.click(full.getByRole('button', { name: 'Show quoted text' }))
+    full.unmount()
+
+    const { getByRole } = tall(() =>
+      render(<MessageBubbleBody message={msg} useHtmlBody={false} normalizedSearchQuery="" activeSearchOffset={-1} />),
+    )
+    expect(getByRole('button', { name: /more lines/ })).toBeTruthy()
+    fireEvent.click(getByRole('button', { name: /more lines/ }))
+    fireEvent.click(getByRole('button', { name: 'Show less' }))
+    expect(getByRole('button', { name: 'Hide quoted text' })).toBeTruthy()
+  })
+
+  it('leaves the chat bubble folded when the search parks in a full-height view', () => {
+    const msg = { ...message('A long mail'), id: 'full-height-search' }
+    const full = render(
+      <MessageBubbleBody
+        message={msg}
+        useHtmlBody={false}
+        normalizedSearchQuery="mail"
+        activeSearchOffset={0}
+        fullHeight
+      />,
+    )
+    full.unmount()
+
+    const { getByRole } = tall(() =>
+      render(<MessageBubbleBody message={msg} useHtmlBody={false} normalizedSearchQuery="" activeSearchOffset={-1} />),
+    )
+    expect(getByRole('button', { name: /more lines/ })).toBeTruthy()
+  })
+
   it('unfolds while the search is parked on one of its matches', () => {
     const { queryByRole } = renderWithContentHeight(5000, 0)
     expect(queryByRole('button', { expanded: false })).toBeNull()
@@ -212,6 +255,15 @@ describe('MessageBubbleBody long body fold', () => {
     link.getBoundingClientRect = () => ({ bottom: 20 }) as DOMRect
     container.querySelector('.whitespace-pre-wrap')!.appendChild(link)
     fireEvent.focus(link)
+    expect(getByRole('button', { name: /more lines/ })).toBeTruthy()
+  })
+
+  it('stays folded when focus moves into a mail frame, whose bottom is the mail end', () => {
+    const { container, getByRole } = tall(() => render(longBody('focus-frame', -1)))
+    const frame = document.createElement('iframe')
+    frame.getBoundingClientRect = () => ({ bottom: 5000 }) as DOMRect
+    container.querySelector('.whitespace-pre-wrap')!.appendChild(frame)
+    fireEvent.focus(frame)
     expect(getByRole('button', { name: /more lines/ })).toBeTruthy()
   })
 })
