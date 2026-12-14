@@ -261,7 +261,9 @@ function SortableTab({
         else listeners?.onMouseDown?.(event)
       }}
       onAuxClick={(event) => {
-        if (isMiddleButton(event)) void closeMessageTab(tab.id)
+        // Easy to hit by accident while scrolling the strip, so unlike the ×
+        // it keeps a compose tab's message in Drafts.
+        if (isMiddleButton(event)) closeMessageTabsKeepingDrafts([tab.id])
       }}
     >
       {tab.kind === 'compose' ? (

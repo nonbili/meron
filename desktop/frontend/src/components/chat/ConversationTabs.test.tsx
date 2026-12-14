@@ -33,6 +33,7 @@ describe('ConversationTabs', () => {
     compose$.activeTab.set('')
     compose$.conversationThread.set('')
     ui$.selectedThread.set('')
+    ui$.toast.set('')
     kanban$.activeBoardId.set('')
     kanban$.paneThreadId.set('')
   })
@@ -76,6 +77,36 @@ describe('ConversationTabs', () => {
     fireEvent(view.getByTitle('Task mail'), new MouseEvent('auxclick', { bubbles: true, button: 1 }))
 
     await waitFor(() => expect(compose$.tabs.get()).toHaveLength(0))
+  })
+
+  it('keeps the message of a compose tab in Drafts on a middle click', async () => {
+    accounts$.set([{ id: 'acct', email: 'me@example.com', provider: 'custom' } as Account])
+    const calls: { command: string; payload: any }[] = []
+    const previousBridge = (window as any).go
+    ;(window as any).go = {
+      main: {
+        App: {
+          Invoke: async (command: string, payload: any) => {
+            calls.push({ command, payload })
+            return command === 'mail.allocateIdentity' ? { message_id: 'draft-1@example.com' } : {}
+          },
+        },
+      },
+    }
+    try {
+      openComposeTab({ subject: 'Unsent' })
+      const view = render(<ConversationTabs />)
+
+      fireEvent(view.getByTitle('Unsent'), new MouseEvent('auxclick', { bubbles: true, button: 1 }))
+
+      expect(compose$.tabs.get()).toHaveLength(0)
+      await waitFor(() => expect(ui$.toast.get()).toBe('Saved to Drafts'))
+      const saves = calls.filter((call) => call.command === 'mail.saveDraft')
+      expect(saves.map((call) => call.payload.subject)).toEqual(['Unsent'])
+    } finally {
+      ;(window as any).go = previousBridge
+      accounts$.set([])
+    }
   })
 
   it('closes Current on a middle click', () => {
