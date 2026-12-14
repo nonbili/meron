@@ -7,7 +7,9 @@ it('anchors the side-panel filter to the header without changing the full-view f
   const previous = calendar$.peek()
   calendar$.set({
     ...previous,
-    calendars: [{ id: 'test', name: 'Work', color: '#123456', writable: true, account_id: 'a', account_name: 'Account' }],
+    calendars: [
+      { id: 'test', name: 'Work', color: '#123456', writable: true, account_id: 'a', account_name: 'Account' },
+    ],
     hiddenCalendars: [],
   })
   try {
