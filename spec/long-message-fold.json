@@ -1,0 +1,123 @@
+{
+  "about": [
+    "How a long message folds in its chat bubble, in every frontend. Each",
+    "frontend's tests replay these scenarios, so a change here is a change for",
+    "all of them. \"desktop\" is the desktop app and the web version, which share",
+    "their code; \"mobile\" is the Android and iOS app; \"gnome\" is the GNOME app",
+    "in meron-lab.",
+    "",
+    "A mail is its answer and, optionally, the earlier mail it quotes at its",
+    "end. `answer` and `quote` say whether each part is too tall for the bubble",
+    "on its own (\"long\") or not (\"short\"). `quoteOpen` says the quote starts",
+    "open, as when the reader opened it earlier, in the message's own tab.",
+    "",
+    "Steps: more = click \"… N more lines\"; less = click \"Show less\"; quote =",
+    "click the quote's \"•••\"; search = the search parks on match `match` in this",
+    "mail; searchAway = the search moves on to another mail; searchEnd = the",
+    "search closes; sentCopy = the server's copy of a sent reply takes the",
+    "bubble's place under a new id; focusBelow / focusAbove = keyboard focus",
+    "lands on a link below / above the fold.",
+    "",
+    "After a step, `body` is \"folded\" (\"… N more lines\" shown), \"open\" (\"Show",
+    "less\" shown) or \"whole\" (short enough, no button), and `quote` is \"open\" or",
+    "\"closed\". A step or scenario listing `frontends` applies to those only;",
+    "`why` says why the others differ."
+  ],
+  "scenarios": [
+    {
+      "name": "a long mail folds, opens in place and folds again",
+      "mail": { "answer": "long" },
+      "start": { "body": "folded" },
+      "steps": [
+        { "do": "more", "body": "open" },
+        { "do": "less", "body": "folded" }
+      ]
+    },
+    {
+      "name": "a short mail shows whole",
+      "mail": { "answer": "short" },
+      "start": { "body": "whole" },
+      "steps": []
+    },
+    {
+      "name": "opening the quote opens the whole mail, and Show less undoes both",
+      "mail": { "answer": "short", "quote": "long" },
+      "start": { "body": "whole", "quote": "closed" },
+      "steps": [
+        { "do": "quote", "body": "open", "quote": "open" },
+        { "do": "less", "body": "whole", "quote": "closed" }
+      ]
+    },
+    {
+      "name": "more lines leaves the quote closed; one opened after it closes with Show less",
+      "mail": { "answer": "long", "quote": "long" },
+      "start": { "body": "folded", "quote": "closed" },
+      "steps": [
+        { "do": "more", "body": "open", "quote": "closed" },
+        { "do": "quote", "body": "open", "quote": "open" },
+        { "do": "less", "body": "folded", "quote": "closed" }
+      ]
+    },
+    {
+      "name": "a quote open before the mail opened stays open on Show less",
+      "mail": { "answer": "long", "quote": "long", "quoteOpen": true },
+      "start": { "body": "folded", "quote": "open" },
+      "steps": [
+        { "do": "more", "body": "open", "quote": "open" },
+        { "do": "less", "body": "folded", "quote": "open" }
+      ]
+    },
+    {
+      "name": "a mail the search opened stays open when the search closes",
+      "mail": { "answer": "long" },
+      "start": { "body": "folded" },
+      "steps": [
+        { "do": "search", "match": 0, "body": "open" },
+        { "do": "searchEnd", "body": "open" }
+      ]
+    },
+    {
+      "name": "Show less wins over the search until it moves on",
+      "mail": { "answer": "long" },
+      "start": { "body": "folded" },
+      "steps": [
+        { "do": "search", "match": 0, "body": "open" },
+        { "do": "less", "body": "folded" },
+        { "do": "searchAway", "body": "folded" },
+        { "do": "search", "match": 0, "body": "open" }
+      ]
+    },
+    {
+      "name": "the search stepping to the next match in the same mail opens it again",
+      "frontends": ["desktop", "gnome"],
+      "why": "The mobile search steps from mail to mail, not from match to match.",
+      "mail": { "answer": "long" },
+      "start": { "body": "folded" },
+      "steps": [
+        { "do": "search", "match": 0, "body": "open" },
+        { "do": "less", "body": "folded" },
+        { "do": "search", "match": 1, "body": "open" }
+      ]
+    },
+    {
+      "name": "an opened mail stays open when the server's copy of it arrives",
+      "mail": { "answer": "long", "quote": "long" },
+      "start": { "body": "folded", "quote": "closed" },
+      "steps": [
+        { "do": "quote", "body": "open", "quote": "open" },
+        { "do": "sentCopy", "body": "open", "quote": "open" }
+      ]
+    },
+    {
+      "name": "keyboard focus below the fold opens the mail, above it does not",
+      "frontends": ["desktop", "gnome"],
+      "why": "Mobile moves through a mail by touch; the folded part is cut off and never scrolls.",
+      "mail": { "answer": "long" },
+      "start": { "body": "folded" },
+      "steps": [
+        { "do": "focusAbove", "body": "folded" },
+        { "do": "focusBelow", "body": "open" }
+      ]
+    }
+  ]
+}

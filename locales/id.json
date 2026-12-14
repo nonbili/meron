@@ -465,6 +465,7 @@
   "chat.showImages": "{count, plural, one {Tampilkan gambar} other {Tampilkan {count} gambar}}",
   "chat.showInConversation": "Tampilkan dalam percakapan",
   "chat.showQuotedText": "Tampilkan teks kutipan",
+  "chat.moreLines": "{count, plural, other {{count} baris lagi}}",
   "chat.showSignature": "Tampilkan tanda tangan",
   "chat.showRemoteContent": "Tampilkan konten jarak jauh",
   "chat.star": "Bintangi",

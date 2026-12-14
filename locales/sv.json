@@ -465,6 +465,7 @@
   "chat.showImages": "{count, plural, one {Visa bild} other {Visa {count} bilder}}",
   "chat.showInConversation": "Visa i konversationen",
   "chat.showQuotedText": "Visa citerad text",
+  "chat.moreLines": "{count, plural, one {{count} rad till} other {{count} rader till}}",
   "chat.showSignature": "Visa signatur",
   "chat.showRemoteContent": "Visa externt innehåll",
   "chat.star": "Stjärnmärk",

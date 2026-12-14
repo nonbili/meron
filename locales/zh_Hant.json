@@ -465,6 +465,7 @@
   "chat.showImages": "{count, plural, one {顯示圖片} other {顯示 {count} 張圖片}}",
   "chat.showInConversation": "在對話中顯示",
   "chat.showQuotedText": "顯示引用內容",
+  "chat.moreLines": "{count, plural, other {還有 {count} 行}}",
   "chat.showSignature": "顯示簽名",
   "chat.showRemoteContent": "顯示遠端內容",
   "chat.star": "加星號",

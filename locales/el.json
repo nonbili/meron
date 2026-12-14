@@ -465,6 +465,7 @@
   "chat.showImages": "{count, plural, one {Εμφάνιση εικόνας} other {Εμφάνιση {count} εικόνων}}",
   "chat.showInConversation": "Προβολή στη συνομιλία",
   "chat.showQuotedText": "Εμφάνιση κειμένου σε παράθεση",
+  "chat.moreLines": "{count, plural, one {{count} ακόμη γραμμή} other {{count} ακόμη γραμμές}}",
   "chat.showSignature": "Εμφάνιση υπογραφής",
   "chat.showRemoteContent": "Εμφάνιση απομακρυσμένου περιεχομένου",
   "chat.star": "Προσθήκη αστεριού",

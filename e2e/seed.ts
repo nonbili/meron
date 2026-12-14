@@ -11,6 +11,9 @@ export const SUBJECTS = {
   newMail: 'Garden project updates',
   remoteContent: 'Photos from the workshop',
   quickReply: 'Lunch on Friday?',
+  longMessage: 'Minutes of the annual meeting',
+  longNewsletter: 'Tall newsletter folded in its bubble',
+  linkBelowFold: 'Reading list with a link at the end',
 }
 
 /** The garden thread, oldest first: a test replies to it while it is open. */
@@ -35,6 +38,14 @@ export function buildSeed({ imageBase }: { imageBase: string }): SeedMessage[] {
   return [
     inbox(tallNewsletter(SUBJECTS.tallNewsletterFull)),
     inbox(tallNewsletter(SUBJECTS.tallNewsletterCapped)),
+    inbox(tallNewsletter(SUBJECTS.longNewsletter)),
+    inbox(message({ subject: SUBJECTS.longMessage, text: paragraphs('Item on the agenda', 80) })),
+    inbox(
+      message({
+        subject: SUBJECTS.linkBelowFold,
+        text: `${paragraphs('A book to read', 40)}\n\nThe full list: https://books.test/list`,
+      }),
+    ),
 
     // Read, then a tall unread message, then a short unread one below it.
     inbox(
@@ -84,11 +95,14 @@ export function buildSeed({ imageBase }: { imageBase: string }): SeedMessage[] {
         date: hoursAgo(25),
         html: `<html><body>${Array.from(
           { length: 4 },
-          (_, index) => `<p>Photo ${index + 1} from the workshop.</p><img src="${imageBase}/560x${200 + index * 20}.png" alt="Photo ${index + 1}">`,
+          (_, index) =>
+            `<p>Photo ${index + 1} from the workshop.</p><img src="${imageBase}/560x${200 + index * 20}.png" alt="Photo ${index + 1}">`,
         ).join('\n')}</body></html>`,
       }),
     ),
 
-    inbox(message({ subject: SUBJECTS.quickReply, date: hoursAgo(24), text: 'Shall we try the new place by the river?' })),
+    inbox(
+      message({ subject: SUBJECTS.quickReply, date: hoursAgo(24), text: 'Shall we try the new place by the river?' }),
+    ),
   ]
 }

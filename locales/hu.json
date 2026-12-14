@@ -457,6 +457,7 @@
   "chat.showImages": "{count, plural, one {Kép megjelenítése} other {{count} kép megjelenítése}}",
   "chat.showInConversation": "Megjelenítés a beszélgetésben",
   "chat.showQuotedText": "Idézett szöveg megjelenítése",
+  "chat.moreLines": "{count, plural, one {még {count} sor} other {még {count} sor}}",
   "chat.showSignature": "Aláírás megjelenítése",
   "chat.showRemoteContent": "Távoli tartalom megjelenítése",
   "chat.star": "Csillagozás",

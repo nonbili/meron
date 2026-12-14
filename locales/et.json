@@ -465,6 +465,7 @@
   "chat.showImages": "{count, plural, one {Näita pilti} other {Näita {count} pilti}}",
   "chat.showInConversation": "Kuva vestluses",
   "chat.showQuotedText": "Näita tsiteeritud teksti",
+  "chat.moreLines": "{count, plural, one {veel {count} rida} other {veel {count} rida}}",
   "chat.showSignature": "Näita allkirja",
   "chat.showRemoteContent": "Näita välist sisu",
   "chat.star": "Märgi tärniga",
