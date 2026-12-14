@@ -195,7 +195,7 @@ export function McpApprovalDialog() {
             {!!current.preview.without_body && (
               <p className="text-secondary">{t('rules.runWithoutBody', { count: current.preview.without_body })}</p>
             )}
-            <ul className="mt-3 space-y-3">
+            <ul className="mt-3 stack-y-3">
               {current.preview.messages?.map((message) => (
                 <li key={`${message.account}\n${message.folder}\n${message.uid}`}>
                   <p className="break-words font-semibold">{message.subject || t('threads.noSubject')}</p>
@@ -215,7 +215,7 @@ export function McpApprovalDialog() {
             <p>
               {t('mcp.messageCount')}: {selection?.messages.length ?? 0}
             </p>
-            <ul className="mt-3 space-y-3">
+            <ul className="mt-3 stack-y-3">
               {selection?.messages.map((message) => (
                 <li key={message.uid}>
                   <p className="break-words font-semibold">{message.subject || t('threads.noSubject')}</p>

@@ -76,7 +76,7 @@ export function RemoteSendersDialog({ onClose }: { onClose: () => void }) {
             className="w-full"
           />
         )}
-        <div className="flex-1 overflow-y-auto rounded-xl border border-border divide-y divide-border/40">
+        <div className="flex-1 overflow-y-auto rounded-xl border border-border divide-rows-border/40">
           {visible.map((sender) => (
             <div key={sender} className="flex items-center gap-2 px-3 py-2">
               <span className="flex-1 truncate text-xs font-semibold">{sender}</span>

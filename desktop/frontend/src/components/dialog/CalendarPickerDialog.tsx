@@ -38,7 +38,7 @@ export function CalendarPickerDialog({ accountId, onClose }: { accountId: string
         </p>
       )}
       {calendars.length ? (
-        <div className="mt-4 max-h-[50vh] divide-y divide-border/40 overflow-y-auto rounded-xl border border-border/60">
+        <div className="mt-4 max-h-[50vh] divide-rows-border/40 overflow-y-auto rounded-xl border border-border/60">
           {calendars.map((calendar) => (
             <label key={calendar.id} className="flex min-h-11 cursor-pointer items-center gap-3 px-3 py-2 text-sm">
               <Checkbox

@@ -13,7 +13,7 @@ export function KeyChangeNote({ accountId, changed }: { accountId: string; chang
   const { t } = useTranslation()
   if (changed.length === 0) return null
   return (
-    <div role="status" className="shrink-0 space-y-0.5 px-4 pb-1">
+    <div role="status" className="shrink-0 stack-y-0.5 px-4 pb-1">
       {changed.map((change) => (
         <p key={change.addr} className="flex items-start gap-1.5 text-xs leading-snug text-secondary">
           <KeyRound size={13} className="mt-px shrink-0 text-amber-600 dark:text-amber-400" />

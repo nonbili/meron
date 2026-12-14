@@ -140,7 +140,7 @@ export function AddressBooks({ onChange }: { onChange: () => void }) {
   }
 
   return (
-    <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-3">
+    <div className="min-h-0 flex-1 stack-y-5 overflow-y-auto p-3">
       {local && <LocalBookCard count={local.books[0]?.count ?? 0} locked={busy} t={t} onRun={run} />}
       <p className="px-1 text-xs leading-relaxed text-secondary">{t('Description')}</p>
       {waitingForGoogle && (

@@ -311,7 +311,7 @@ export function HtmlMessageView({
         className="relative min-h-0 flex-1 overflow-y-auto bg-chat outline-none"
       >
         {header}
-        <div className="max-w-[760px] space-y-5 px-5 pb-10 pt-6">
+        <div className="max-w-[760px] stack-y-5 px-5 pb-10 pt-6">
           {attachmentImages.length > 0 && (
             <AttachmentImageGrid images={attachmentImages} onOpen={openAttachmentImage} />
           )}
@@ -359,7 +359,7 @@ export function HtmlMessageView({
           />
           {hasAttachments && (
             <div className="shrink-0 px-5 pb-6">
-              <div className="max-w-[720px] space-y-5">
+              <div className="max-w-[720px] stack-y-5">
                 {attachmentImages.length > 0 && (
                   <AttachmentImageGrid images={attachmentImages} onOpen={openAttachmentImage} />
                 )}

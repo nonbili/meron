@@ -117,7 +117,7 @@ export function EncryptionSettingsPage() {
         </p>
       )}
       {shown.length > 0 && (
-        <ul className="divide-y divide-border/40 overflow-hidden rounded-2xl border border-border/60 bg-raised/80">
+        <ul className="divide-rows-border/40 overflow-hidden rounded-2xl border border-border/60 bg-raised/80">
           {listed.map((peer) => (
             <PeerRowItem key={`${peer.addr}/${peer.info.fingerprint}`} peer={peer} />
           ))}

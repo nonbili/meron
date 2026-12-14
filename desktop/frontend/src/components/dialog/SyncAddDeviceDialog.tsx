@@ -107,7 +107,7 @@ export function SyncAddDeviceDialog({
       )}
 
       {webdav && (
-        <div className="mb-4 space-y-2">
+        <div className="mb-4 stack-y-2">
           <label className="flex items-center gap-2 text-xs text-primary">
             <Checkbox
               checked={includePassword}

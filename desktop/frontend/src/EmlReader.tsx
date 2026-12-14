@@ -146,7 +146,7 @@ export function EmlReader({ session }: { session: string }) {
           viewMode={mode}
           allowRemote={remote}
           header={
-            <header className="max-w-[760px] space-y-3 px-5 pb-4 pt-16 select-text">
+            <header className="max-w-[760px] stack-y-3 px-5 pb-4 pt-16 select-text">
               <h1 className="break-words text-xl font-semibold leading-snug text-primary">
                 {message.subject || t('notify.noSubject')}
               </h1>

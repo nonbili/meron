@@ -143,10 +143,10 @@ function CalendarFileDialog({ action, onClose }: { action: FileAction; onClose: 
     : t('calendar.file.exportTitle', { defaultValue: 'Export calendar' })
   const localName = t('calendar.onThisDevice')
   return (
-    <Dialog onClose={onClose} dismissible={!busy} aria-label={title} className="max-w-sm space-y-4 p-6">
+    <Dialog onClose={onClose} dismissible={!busy} aria-label={title} className="max-w-sm stack-y-4 p-6">
       <h2 className="font-semibold text-primary">{title}</h2>
       {preview ? (
-        <div className="space-y-2 text-sm">
+        <div className="stack-y-2 text-sm">
           <p className="break-all font-medium text-primary">{preview.filename}</p>
           <p className="text-secondary">
             {t('calendar.file.preview', {
