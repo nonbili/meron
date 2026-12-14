@@ -19,7 +19,7 @@ export function ThreadListItem({
   badgeAccount,
   folderLabel,
   onSelect,
-  onOpenInNewTab,
+  onKeep,
   onContextMenu,
   contextMenuOpen = false,
   draggable,
@@ -40,7 +40,7 @@ export function ThreadListItem({
   folderLabel?: string
   onSelect: (event: MouseEvent<HTMLButtonElement>) => void
   // Double-click opens the row in its own tab (single click previews it).
-  onOpenInNewTab?: () => void
+  onKeep?: () => void
   onContextMenu?: (event: MouseEvent) => void
   contextMenuOpen?: boolean
   draggable?: boolean
@@ -95,7 +95,7 @@ export function ThreadListItem({
               : 'hover:bg-hover',
         )}
         onClick={onSelect}
-        onDoubleClick={onOpenInNewTab}
+        onDoubleClick={onKeep}
         onContextMenu={onContextMenu}
         title={threadTitle}
       >

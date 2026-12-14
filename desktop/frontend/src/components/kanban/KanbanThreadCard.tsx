@@ -6,7 +6,13 @@ import { useValue } from '@legendapp/state/react'
 import { useTranslation } from '../../lib/i18n'
 import { accounts$ } from '../../states/accounts'
 import { ui$ } from '../../states/ui'
-import { openMessageTab, openDraftConversationOrCompose, openThreadTab } from '../../states/compose'
+import {
+  keepThread,
+  openMessageTab,
+  openDraftConversationOrCompose,
+  openThreadTab,
+  showPickedThread,
+} from '../../states/compose'
 import { compose$ } from '../../states/composeState'
 import { mail$ } from '../../states/mailState'
 import { isDraftFolder } from '../../states/mailFolders'
@@ -106,8 +112,13 @@ export const KanbanThreadCard = memo(function KanbanThreadCard({
     )
   })
   // Highlight is keyed off the open pane, not ui$.selectedThread, so a card can
-  // never read as "selected" while its conversation pane is closed.
-  const paneSelected = useValue(() => kanban$.paneThreadId.get() === thread.thread_id)
+  // never read as "selected" while its conversation pane is closed: the thread
+  // tab on screen, a card kept in a tab of its own, else the one in Current.
+  const paneSelected = useValue(() => {
+    const activeTab = compose$.activeTab.get()
+    const tab = compose$.tabs.get().find((item) => item.id === activeTab)
+    return (tab?.kind === 'thread' ? tab.threadId : kanban$.paneThreadId.get()) === thread.thread_id
+  })
   // A starred feed item opens in its own reader tab rather than as the card
   // conversation, so it reads as selected while that tab is on screen. Its
   // thread_id is the whole feed's, so match the tab by the item's own id.
@@ -227,18 +238,17 @@ export const KanbanThreadCard = memo(function KanbanThreadCard({
             return
           }
           focusKanbanThreadFolder(thread.folder_id)
-          // Leave any open compose/reader/thread tab first so the selectedThread
-          // retarget is recorded as the Current tab's thread (conversationThread).
-          compose$.activeTab.set('')
-          ui$.selectedThread.set(thread.thread_id)
-          kanban$.paneThreadId.set(thread.thread_id)
+          // The pane's card is the conversation behind the tabs, so a card kept
+          // in a tab leaves it be.
+          if (showPickedThread(thread.thread_id)) kanban$.paneThreadId.set(thread.thread_id)
           kanban$.paneColumnKey.set(kanbanBoardColumnKey(boardId, column))
-          ui$.mobilePane.set('conversation')
         }}
-        onOpenInNewTab={() => {
-          // A draft's first click already resumed it in the composer.
-          if (bulkSelectable || isDraftFolder(thread.folder_id, thread.account_id)) return
-          openInNewTab()
+        onKeep={() => {
+          // A draft's first click already resumed it in the composer, and a
+          // starred feed item's opened its reader tab.
+          if (bulkSelectable || starredFeed || isDraftFolder(thread.folder_id, thread.account_id)) return
+          keepThread(thread)
+          kanban$.paneColumnKey.set(kanbanBoardColumnKey(boardId, column))
         }}
         onContextMenu={(event) => {
           if (bulkSelectable) {

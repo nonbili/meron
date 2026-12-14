@@ -394,6 +394,8 @@
   "chat.couldNotSaveMessage": "Не удалось сохранить письмо",
   "chat.current": "Текущая",
   "chat.currentConversation": "Текущая переписка",
+  "chat.keepTabOpen": "Оставить открытой",
+  "chat.previewTabHint": "Следует за выбором в списке. Дважды щёлкните, чтобы оставить её открытой.",
   "chat.deleteConversationForeverText": "Эта переписка будет удалена безвозвратно. Это действие нельзя отменить.",
   "chat.draft": "Черновик",
   "chat.dropToAttach": "Перетащите, чтобы прикрепить",

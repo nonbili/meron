@@ -386,6 +386,8 @@
   "chat.couldNotSaveMessage": "Nem sikerült menteni az üzenetet",
   "chat.current": "Jelenlegi",
   "chat.currentConversation": "Jelenlegi beszélgetés",
+  "chat.keepTabOpen": "Nyitva tartás",
+  "chat.previewTabHint": "A lista kijelölését követi. Kattints duplán a nyitva tartásához.",
   "chat.deleteConversationForeverText": "Ez a beszélgetés véglegesen törölve lesz. Ez a művelet nem vonható vissza.",
   "chat.draft": "Piszkozat",
   "chat.dropToAttach": "Ejtse ide a mellékeléshez",

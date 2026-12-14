@@ -394,6 +394,8 @@
   "chat.couldNotSaveMessage": "Sõnumit ei saanud salvestada",
   "chat.current": "Praegune",
   "chat.currentConversation": "Praegune vestlus",
+  "chat.keepTabOpen": "Hoia avatuna",
+  "chat.previewTabHint": "Järgib loendis tehtud valikut. Topeltklõpsa, et see avatuna hoida.",
   "chat.deleteConversationForeverText": "See vestlus kustutatakse jäädavalt. Seda ei saa tagasi võtta.",
   "chat.draft": "Mustand",
   "chat.dropToAttach": "Lohista siia manustamiseks",

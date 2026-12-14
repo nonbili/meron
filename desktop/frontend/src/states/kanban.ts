@@ -1,7 +1,7 @@
 import { threadWindowSession } from '../lib/windowSession'
 import { observable } from '@legendapp/state'
 import { isNarrowWindow } from '../lib/useNarrowWindow'
-import type { ChatWallpaper, Folder, Message } from '../types'
+import type { ChatWallpaper, Folder, Message, MessageTab } from '../types'
 import {
   isFilterMode,
   isSearchScope,
@@ -26,7 +26,7 @@ import { afterPendingInboxReads, refreshFeedCards } from './mailFlags'
 import { filterThreads, isRssAccount } from '../lib/threadActions'
 import { isUnifiedStarredColumn, loadKanbanColumn } from '../lib/kanbanData'
 import { accountFolderForRole, unifiedFolderRole } from '../lib/unifiedFolders'
-import { openMessageTab } from './compose'
+import { openMessageTab, showPickedThread } from './compose'
 import { compose$ } from './composeState'
 import { persistedField } from '../lib/sessionPref'
 import { hasStoredKanbanBoards, normalizeKanbanColumnQuery, settings$, type KanbanBoard } from './settings'
@@ -140,6 +140,14 @@ export function selectKanbanBoard(boardId: string) {
 // reader tab's own thread, else the card conversation behind the tabs. Tabs
 // opened from a card leave paneThreadId alone, so it alone would point
 // shortcuts at the wrong thread, or at none when the pane was closed.
+/** The thread tab on screen over a board, if one is: a card kept in a tab of
+ *  its own, rather than shown in Current (paneThreadId). */
+export function kanbanThreadTabOnScreen(): MessageTab | undefined {
+  const activeTab = compose$.activeTab.peek()
+  const tab = compose$.tabs.peek().find((item) => item.id === activeTab)
+  return tab?.kind === 'thread' ? tab : undefined
+}
+
 export function kanbanPaneThreadId(): string {
   const activeTab = compose$.activeTab.peek()
   const tab = compose$.tabs.peek().find((item) => item.id === activeTab)
@@ -898,9 +906,8 @@ function openAdjacentKanbanCard(thread: Message, column: KanbanColumn, boardKey:
     openMessageTab(thread)
   } else {
     focusKanbanThreadFolder(thread.folder_id)
-    compose$.activeTab.set('')
-    ui$.selectedThread.set(thread.thread_id)
-    kanban$.paneThreadId.set(thread.thread_id)
+    // A card kept in a tab shows there, never twice (see spec/tabs.json).
+    if (showPickedThread(thread.thread_id)) kanban$.paneThreadId.set(thread.thread_id)
   }
   kanban$.paneColumnKey.set(boardKey)
   ui$.mobilePane.set('conversation')

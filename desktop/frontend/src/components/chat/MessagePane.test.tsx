@@ -41,6 +41,7 @@ const message = (thread_id: string): Message => ({
 const originalObserver = globalThis.IntersectionObserver
 const a = message('a')
 const b = message('b')
+const c = message('c')
 
 beforeEach(() => {
   globalThis.IntersectionObserver = undefined as unknown as typeof IntersectionObserver
@@ -61,7 +62,7 @@ beforeEach(() => {
   ])
   compose$.tabs.set([])
   compose$.activeTab.set('')
-  mail$.threads.set([a, b])
+  mail$.threads.set([a, b, c])
   ui$.selectedThread.set('a')
   settings$.conversationLayout.set('traditional')
   ;(window as any).go = {
@@ -132,7 +133,8 @@ it('unmounts the old Current conversation on list navigation while a pinned view
   await act(async () => openThreadTab(b))
   const pinned = view.container.querySelectorAll('[data-message-scroller]')[1]
   await act(async () => activateConversationTab())
-  act(() => ui$.selectedThread.set('b'))
+  // To a conversation that isn't kept: one that is shows in its tab instead.
+  act(() => ui$.selectedThread.set('c'))
   expect(current.isConnected).toBe(false)
   expect(pinned.isConnected).toBe(true)
 })

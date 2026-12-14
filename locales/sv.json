@@ -394,6 +394,8 @@
   "chat.couldNotSaveMessage": "Det gick inte att spara meddelandet",
   "chat.current": "Aktuell",
   "chat.currentConversation": "Aktuell konversation",
+  "chat.keepTabOpen": "Håll öppen",
+  "chat.previewTabHint": "Följer markeringen i listan. Dubbelklicka för att hålla den öppen.",
   "chat.deleteConversationForeverText": "Den här konversationen raderas permanent. Det går inte att ångra.",
   "chat.draft": "Förslag",
   "chat.dropToAttach": "Släpp för att bifoga",

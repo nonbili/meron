@@ -1,0 +1,79 @@
+{
+  "about": [
+    "How the conversation tabs behave, in every frontend that has them. Each",
+    "frontend's tests replay these scenarios against its own tabs, so a change",
+    "here is a change for all of them.",
+    "",
+    "Steps: pick = click a conversation in the list; keep = double-click it",
+    "there (after the click that picked it); keepTab = double-click the preview",
+    "tab; open = open a conversation in a new tab (Ctrl-click, middle click);",
+    "close = close the tab of a conversation, or the preview tab with \"~\";",
+    "next / previous = move to the next or previous conversation in the list",
+    "with the keyboard. The list holds a, b and c, in that order.",
+    "",
+    "After a step, `tabs` lists the strip from left to right by conversation,",
+    "with \"~\" in front of the preview tab: the one following the list, its",
+    "subject in italics. `active` names the tab on screen, when it matters."
+  ],
+  "scenarios": [
+    {
+      "name": "the keyboard lands on a kept conversation in its own tab",
+      "steps": [
+        { "do": "pick", "thread": "a" },
+        { "do": "keep", "thread": "a" },
+        { "do": "pick", "thread": "b" },
+        { "do": "previous", "tabs": ["~b", "a"], "active": "a" },
+        { "do": "next", "tabs": ["~b", "a"], "active": "~b" },
+        { "do": "next", "tabs": ["~c", "a"], "active": "~c" }
+      ]
+    },
+    {
+      "name": "the preview tab follows the list",
+      "steps": [
+        { "do": "pick", "thread": "a", "tabs": ["~a"], "active": "~a" },
+        { "do": "pick", "thread": "b", "tabs": ["~b"], "active": "~b" }
+      ]
+    },
+    {
+      "name": "a double click in the list keeps the conversation",
+      "steps": [
+        { "do": "pick", "thread": "a" },
+        { "do": "keep", "thread": "a", "tabs": ["a"], "active": "a" },
+        { "do": "pick", "thread": "b", "tabs": ["~b", "a"], "active": "~b" }
+      ]
+    },
+    {
+      "name": "a double click on the preview tab keeps it",
+      "steps": [
+        { "do": "pick", "thread": "a" },
+        { "do": "keepTab", "tabs": ["a"], "active": "a" },
+        { "do": "pick", "thread": "b", "tabs": ["~b", "a"], "active": "~b" }
+      ]
+    },
+    {
+      "name": "a kept conversation shows in its own tab, never twice",
+      "steps": [
+        { "do": "pick", "thread": "a" },
+        { "do": "keep", "thread": "a" },
+        { "do": "pick", "thread": "b" },
+        { "do": "pick", "thread": "a", "tabs": ["~b", "a"], "active": "a" }
+      ]
+    },
+    {
+      "name": "a new tab opens at the end and leaves the preview tab be",
+      "steps": [
+        { "do": "pick", "thread": "a" },
+        { "do": "open", "thread": "b", "tabs": ["~a", "b"], "active": "b" }
+      ]
+    },
+    {
+      "name": "closing the preview tab keeps the kept ones",
+      "steps": [
+        { "do": "pick", "thread": "a" },
+        { "do": "keep", "thread": "a" },
+        { "do": "pick", "thread": "b" },
+        { "do": "close", "thread": "~", "tabs": ["a"] }
+      ]
+    }
+  ]
+}

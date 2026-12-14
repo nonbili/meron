@@ -1,6 +1,6 @@
 import { threadWindowSession } from '../lib/windowSession'
 import { standaloneCompose } from '../lib/composeWindow'
-import { forgetThreadView } from './threadView'
+import { forgetThreadView, restoreThreadView, snapshotThreadView } from './threadView'
 import { arrayMove } from '@dnd-kit/sortable'
 import { t } from '../lib/i18n'
 import { isNarrowWindow } from '../lib/useNarrowWindow'
@@ -14,7 +14,7 @@ import { contextualErrorMessage } from '../lib/errors'
 import { draftSaveErrorMessage } from '../lib/draftSaveErrors'
 import { inlineRichStyles, prepareInlineImages } from '../components/composer/composerHelpers'
 import { accounts$, accountIdentities } from './accounts'
-import { mergeRefreshedThreadMessages, normalizeMessageId } from './mail'
+import { findLocalThread, mergeRefreshedThreadMessages, normalizeMessageId } from './mail'
 import { mail$ } from './mailState'
 import { isLocalSendId } from './pendingSends'
 import { ensureThreadData } from './threadData'
@@ -364,7 +364,8 @@ async function reconcileRestoredTabs() {
 
 // Open a conversation itself as a tab. The tab stores enough thread metadata to
 // render even when the current mailbox/rail selection does not contain it.
-export function openThreadTab(thread: Message) {
+// `first` puts a new tab at the start of the strip, where Current sits.
+export function openThreadTab(thread: Message, { first = false } = {}) {
   if (isNarrowWindow()) ui$.contactsOpen.set(false)
   // The conversation shows in the mail pane, which the calendar replaces —
   // even when its tab is the active one already, so no tab change says so.
@@ -372,26 +373,88 @@ export function openThreadTab(thread: Message) {
   const id = `thread-${thread.thread_id}`
   const existing = compose$.tabs.get().find((tab) => tab.id === id)
   if (!existing) {
-    const tab: MessageTab = {
-      id,
-      kind: 'thread',
-      messageId: '',
-      threadId: thread.thread_id,
-      accountId: thread.account_id,
-      folderId: thread.folder_id,
-      subject: thread.subject || '(no subject)',
-      from: thread.from_name || thread.from_addr,
-      ...tabAvatar(thread),
-      body: '',
-      viewMode: 'plain',
-    }
-    compose$.tabs.push(tab)
+    const tab = threadTab(thread)
+    if (first) compose$.tabs.unshift(tab)
+    else compose$.tabs.push(tab)
   }
   // Activate the tab before retargeting selectedThread so the conversationThread
   // mirror skips this change and the Current tab keeps its own thread.
   compose$.activeTab.set(id)
   ui$.selectedThread.set(thread.thread_id)
   ui$.mobilePane.set('conversation')
+}
+
+export function threadTab(thread: Message): MessageTab {
+  return {
+    id: `thread-${thread.thread_id}`,
+    kind: 'thread',
+    messageId: '',
+    threadId: thread.thread_id,
+    accountId: thread.account_id,
+    folderId: thread.folder_id,
+    subject: thread.subject || '(no subject)',
+    from: thread.from_name || thread.from_addr,
+    ...tabAvatar(thread),
+    body: '',
+    viewMode: 'plain',
+  }
+}
+
+// The conversation the Current tab shows: on a board the open card, elsewhere
+// the one picked in the list.
+export function currentConversationThread() {
+  return kanban$.activeBoardId.peek() ? kanban$.paneThreadId.peek() : compose$.conversationThread.peek()
+}
+
+// Show a conversation picked in a list. One kept in a tab of its own shows
+// there, never twice; any other shows in Current. Returns whether it went to
+// Current.
+export function showPickedThread(threadId: string) {
+  const kept = compose$.tabs.peek().find((tab) => tab.kind === 'thread' && tab.threadId === threadId)
+  // Leave any open tab first so the selectedThread retarget is recorded as the
+  // Current tab's thread (conversationThread) rather than skipped.
+  compose$.activeTab.set(kept?.id ?? '')
+  ui$.selectedThread.set(threadId)
+  ui$.mobilePane.set('conversation')
+  return !kept
+}
+
+// Keep the conversation Current shows, as a double click does in VS Code: it
+// becomes a tab of its own in Current's place, and the next pick in a list
+// opens a new Current. A thread window's Current is the window's own
+// conversation and stays.
+export async function keepCurrentTab() {
+  if (threadWindowSession) return
+  const threadId = currentConversationThread()
+  if (!threadId) return
+  const tabId = `thread-${threadId}`
+  const messages = ensureThreadData(threadId).messages.peek()
+  // The reading position (scroll, opened messages) goes along with it.
+  restoreThreadView(
+    `${tabId}:${threadId}`,
+    snapshotThreadView(
+      threadId,
+      messages.map((message) => message.id),
+    ),
+  )
+  // So does the board column it was opened from, which next and previous
+  // step through.
+  const columnKey = kanban$.paneColumnKey.peek()
+  const thread = findLocalThread(threadId) ?? newestMessage(messages)
+  if (thread) openThreadTab(thread, { first: true })
+  // Not loaded here (Current behind another tab since a restart, on a thread
+  // from another folder): read it first.
+  else await openThreadTabById(threadId)
+  if (!compose$.tabs.peek().some((tab) => tab.id === tabId)) return
+  closeCurrentConversation()
+  if (kanban$.activeBoardId.peek()) kanban$.paneColumnKey.set(columnKey)
+}
+
+// A double click on a conversation in a list keeps it. Its first click showed
+// it in Current, unless it was kept already or the click opened something else.
+export function keepThread(thread: Message) {
+  if (currentConversationThread() === thread.thread_id && compose$.activeTab.peek() === '') void keepCurrentTab()
+  else openThreadTab(thread)
 }
 
 export function newestMessage(messages: Message[]): Message | null {
@@ -532,6 +595,9 @@ export function finishClosingMessageTab(id: string) {
     const nextTab = resolved ? next.find((tab) => tab.id === resolved) : null
     if (!nextTab) {
       activateConversationTab()
+      // Nothing left to show: a narrow window goes back to the list, since the
+      // way back lives in the conversation's header.
+      if (!currentConversationThread()) ui$.mobilePane.set('threads')
     } else if (nextTab.kind === 'thread') {
       compose$.activeTab.set(nextTab.id)
       ui$.selectedThread.set(nextTab.threadId)

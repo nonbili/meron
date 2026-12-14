@@ -74,6 +74,15 @@ ui$.selectedThread.onChange(({ value }) => {
   // Selection also changes outside the tab strip: triage advances to a neighbour,
   // folder changes clear it, and board navigation selects another card. Show that
   // selection in Current so the displayed conversation and action target agree.
+  if (!activeTab || activeTab.kind === 'thread') {
+    // A conversation kept in a tab of its own shows there, never twice (see
+    // spec/tabs.json): keyboard steps and triage land on it like a click.
+    const kept = value ? compose$.tabs.peek().find((tab) => tab.kind === 'thread' && tab.threadId === value) : undefined
+    if (kept) {
+      compose$.activeTab.set(kept.id)
+      return
+    }
+  }
   if (activeTab?.kind === 'thread' && activeTab.threadId !== value) compose$.activeTab.set('')
   if (compose$.activeTab.peek() === '') compose$.conversationThread.set(value)
 })

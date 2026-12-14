@@ -3,6 +3,7 @@ import { forgetStandaloneRecoveryDraft } from '../lib/composeWindow'
 import type { Folder, Message } from '../types'
 import { rememberThreadTransfer } from './recentThreadTransfers'
 import { accounts$, isLocalAccountId } from './accounts'
+import { compose$ } from './composeState'
 import { accountLabel } from '../lib/kanbanData'
 import { invoke } from '../lib/bridge'
 import { contextualErrorMessage, errorMessage } from '../lib/errors'
@@ -17,7 +18,13 @@ import {
   showUndoToast,
   type BulkSelectionItem,
 } from './ui'
-import { getKanbanColumns, kanban$, kanbanKeyboardCardAfterRemoving, type KanbanCardRef } from './kanban'
+import {
+  getKanbanColumns,
+  kanban$,
+  kanbanKeyboardCardAfterRemoving,
+  kanbanThreadTabOnScreen,
+  type KanbanCardRef,
+} from './kanban'
 import { isLocalSendId, discardPendingSend, cancelUnsentRescue, getPendingSend } from './pendingSends'
 import { releaseComposerFiles } from '../lib/composerMedia'
 import {
@@ -256,6 +263,9 @@ function removeThreadLocally(threadId: string) {
   const previousKanbanThreads = captureKeys(kanban$.threads.get(), kanbanKeysWithThread(threadId))
   const previousSelected = ui$.selectedThread.get()
   const previousPaneThreadId = kanban$.paneThreadId.get()
+  // A card kept in a tab of its own is the board's conversation on screen too.
+  const keptCardLeaves = wasOnBoard && kanbanThreadTabOnScreen()?.threadId === threadId
+  const paneFollows = previousPaneThreadId === threadId || keptCardLeaves
   // When the selected thread is the one leaving, advance to its neighbour in the
   // visible list (next, or previous if it was last) instead of snapping back to
   // the top — this keeps keyboard triage (e/# on the j/k selection) in place.
@@ -301,9 +311,11 @@ function removeThreadLocally(threadId: string) {
     if (!nextSelected) requestThreadReselect()
   }
   // If the kanban conversation pane was open on the deleted card, follow the
-  // selection so it doesn't keep rendering the removed thread.
-  if (previousPaneThreadId === threadId) {
-    kanban$.paneThreadId.set(nextSelected)
+  // selection so it doesn't keep rendering the removed thread, or close. A
+  // neighbour kept in a tab shows there instead (see spec/tabs.json).
+  if (paneFollows) {
+    const neighbourKept = compose$.tabs.peek().some((tab) => tab.kind === 'thread' && tab.threadId === nextSelected)
+    kanban$.paneThreadId.set(neighbourKept ? '' : nextSelected)
   }
   if (keyboardCardLeaves) kanban$.keyboardCard.set(nextKeyboardCard)
 
@@ -341,7 +353,7 @@ function removeThreadLocally(threadId: string) {
       const sameView = previousKanbanView === currentKanbanView() && (wasOnBoard || currentListView() === previousView)
       if (sameView) {
         if (ui$.selectedThread.get() === nextSelected) ui$.selectedThread.set(previousSelected)
-        if (previousPaneThreadId === threadId && kanban$.paneThreadId.get() === nextSelected) {
+        if (paneFollows && kanban$.paneThreadId.get() === nextSelected) {
           kanban$.paneThreadId.set(previousPaneThreadId)
         }
         if (keyboardCardLeaves && sameCard(kanban$.keyboardCard.get(), nextKeyboardCard)) {

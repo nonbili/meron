@@ -117,6 +117,37 @@ describe('KanbanThreadCard after Esc', () => {
   })
 })
 
+describe('KanbanThreadCard highlight', () => {
+  beforeEach(() => {
+    kanban$.paneThreadId.set('')
+    kanban$.keyboardCard.set(null)
+    compose$.tabs.set([])
+    compose$.activeTab.set('')
+  })
+
+  afterEach(() => {
+    cleanup()
+    kanban$.paneThreadId.set('')
+    compose$.tabs.set([])
+    compose$.activeTab.set('')
+  })
+
+  it('follows the conversation on screen: a card kept in its own tab, or the one in Current', () => {
+    const { first, second } = renderTwoCards()
+    act(() => {
+      compose$.tabs.set([{ id: 'thread-t-1', kind: 'thread', threadId: 't-1' } as never])
+      compose$.activeTab.set('thread-t-1')
+      kanban$.paneThreadId.set('t-2')
+    })
+    expect(first.hasAttribute('data-active')).toBe(true)
+    expect(second.hasAttribute('data-active')).toBe(false)
+
+    act(() => compose$.activeTab.set(''))
+    expect(first.hasAttribute('data-active')).toBe(false)
+    expect(second.hasAttribute('data-active')).toBe(true)
+  })
+})
+
 describe('KanbanThreadCard folder chip', () => {
   beforeEach(() => {
     mail$.folders.set([])

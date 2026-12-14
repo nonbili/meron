@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from 'bun:test'
 import type { Message } from '../types'
+import { openThreadTab } from './compose'
+import { compose$ } from './composeState'
 import { kanban$, kanbanColumnKey } from './kanban'
 import { mail$ } from './mail'
 import { copyThreadToFolder, deleteThread, discardSavedDraftCopy, moveThreadToFolder } from './mailMoves'
@@ -152,6 +154,29 @@ describe('deleteThread', () => {
     expect(kanban$.paneThreadId.get()).toBe('acc:inbox:thread:2')
     kanban$.activeBoardId.set('')
     kanban$.paneThreadId.set('')
+  })
+
+  it('moves the board pane to the column neighbour when deleting a card kept in its own tab', async () => {
+    const second = thread({
+      id: 'acc:inbox:thread:2#201',
+      thread_id: 'acc:inbox:thread:2',
+      date: Math.floor(Date.parse('2026-06-10T12:00:00Z') / 1000),
+    })
+    kanban$.activeBoardId.set('board')
+    kanban$.threads.set({ 'acc:inbox': [thread(), second] })
+    kanban$.paneThreadId.set('')
+    openThreadTab(thread())
+    responses['mail.delete'] = { ok: true, deleted: 2 }
+    responses['mail.threadList'] = { threads: [second] }
+
+    await deleteThread('acc:inbox:thread:1')
+
+    expect(ui$.selectedThread.get()).toBe('acc:inbox:thread:2')
+    expect(kanban$.paneThreadId.get()).toBe('acc:inbox:thread:2')
+    kanban$.activeBoardId.set('')
+    kanban$.paneThreadId.set('')
+    compose$.tabs.set([])
+    compose$.activeTab.set('')
   })
 
   it('permanently deletes threads already in Trash', async () => {

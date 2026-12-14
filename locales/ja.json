@@ -394,6 +394,8 @@
   "chat.couldNotSaveMessage": "メッセージを保存できませんでした",
   "chat.current": "現在",
   "chat.currentConversation": "現在の会話",
+  "chat.keepTabOpen": "開いたままにする",
+  "chat.previewTabHint": "リストの選択に合わせて切り替わります。ダブルクリックで開いたままにします。",
   "chat.deleteConversationForeverText": "この会話は完全に削除されます。この操作は元に戻せません。",
   "chat.draft": "下書き",
   "chat.dropToAttach": "ドロップして添付",
