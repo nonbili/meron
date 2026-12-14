@@ -79,6 +79,33 @@ fn only_a_refused_grant_counts_as_rejected() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_token_refresh_that_gets_no_answer_gives_up() {
+    // Accepts the request and never answers, like a server reached over a
+    // socket that sleep left half-open.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/token", listener.local_addr().unwrap());
+    let held = std::thread::spawn(move || listener.accept().map(|(conn, _)| conn));
+
+    let refresh = super::refresh_oauth_token_within(
+        std::time::Duration::from_millis(300),
+        &url,
+        "client",
+        "",
+        "refresh",
+        None,
+        None,
+    );
+    let result = tokio::time::timeout(std::time::Duration::from_secs(10), refresh)
+        .await
+        .expect("token refresh never gave up");
+    let Err(err) = result else {
+        panic!("no answer is not a token")
+    };
+    assert!(!super::oauth_grant_rejected(&err));
+    drop(held.join());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn tcp_looks_open_spots_a_connection_the_peer_closed() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();

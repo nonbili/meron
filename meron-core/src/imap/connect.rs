@@ -1025,6 +1025,34 @@ pub async fn refresh_oauth_token(
     scope: Option<&str>,
     proxy: Option<crate::proxy::ProxyConfig>,
 ) -> Result<RefreshedToken> {
+    refresh_oauth_token_within(
+        OAUTH_REFRESH_TIMEOUT,
+        token_url,
+        client_id,
+        client_secret,
+        refresh_token,
+        scope,
+        proxy,
+    )
+    .await
+}
+
+/// Longest a token refresh may take, from DNS to the last byte of the answer.
+/// The refresh runs with the account table locked, so a request that never
+/// finishes stops every account from connecting until Meron restarts. That is
+/// what a socket left half-open by sleep does: the Mac drops off the network
+/// mid-request and the reply never comes.
+pub(super) const OAUTH_REFRESH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+
+pub(super) async fn refresh_oauth_token_within(
+    limit: std::time::Duration,
+    token_url: &str,
+    client_id: &str,
+    client_secret: &str,
+    refresh_token: &str,
+    scope: Option<&str>,
+    proxy: Option<crate::proxy::ProxyConfig>,
+) -> Result<RefreshedToken> {
     let token_url = token_url.to_string();
     let client_id = client_id.to_string();
     let client_secret = client_secret.to_string();
@@ -1050,6 +1078,7 @@ pub async fn refresh_oauth_token(
             .post(&token_url)
             .config()
             .http_status_as_error(false)
+            .timeout_global(Some(limit))
             .build()
             .send_form(form)
             .context("oauth refresh request")?;
