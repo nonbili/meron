@@ -16,6 +16,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlin.concurrent.Volatile
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -292,7 +293,11 @@ class SearchScopeTest {
         }
 
     private class RecordingCore : MeronCore {
-        val threadLists = mutableListOf<JsonObject>()
+        // Appended to off the test's thread while the test reads it: each call
+        // swaps in a new list, so a reader never iterates one being changed.
+        @Volatile
+        var threadLists: List<JsonObject> = emptyList()
+            private set
 
         override suspend fun invoke(
             command: String,

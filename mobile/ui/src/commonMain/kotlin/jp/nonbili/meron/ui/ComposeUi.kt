@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -137,7 +136,6 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -154,6 +152,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.PopupProperties
 import jp.nonbili.meron.shared.AccountAliasParams
@@ -331,7 +330,22 @@ internal fun ComposeScreen(
     var confirmDiscard by remember { mutableStateOf(false) }
     var overflowOpen by remember { mutableStateOf(false) }
     var showCcBcc by remember { mutableStateOf(cc.isNotBlank() || bcc.isNotBlank()) }
-    var maxLabelWidth by remember { mutableStateOf(0.dp) }
+    val fromLabel = tr("composer.fields.from")
+    val toLabel = tr("composer.fields.to")
+    val ccLabel = tr("composer.fields.cc")
+    val bccLabel = tr("composer.fields.bcc")
+    val subjectLabel = tr("composer.fields.subject")
+    val labelWidth =
+        rememberLabelColumnWidth(
+            listOfNotNull(
+                fromLabel.takeIf { sendIdentities.size > 1 },
+                toLabel,
+                ccLabel.takeIf { showCcBcc },
+                bccLabel.takeIf { showCcBcc },
+                subjectLabel,
+            ),
+            MaterialTheme.typography.bodyMedium,
+        )
     val fields by rememberUpdatedState(mapOf("to" to to, "cc" to cc, "bcc" to bcc))
     val fieldSetters by rememberUpdatedState(mapOf("to" to onToChange, "cc" to onCcChange, "bcc" to onBccChange))
     // Cc and Bcc opened for a chip being dragged, to fold away again if it
@@ -517,6 +531,10 @@ internal fun ComposeScreen(
                 val bodyScrollState = rememberScrollState()
                 // The message is what the screen is for: a size up from the header fields.
                 val bodyTextStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 16.sp, lineHeight = 24.sp)
+                // A label column too wide for a narrow screen, at a large font scale,
+                // would squeeze the inputs away: past a share of the row its labels
+                // wrap between words instead.
+                val fieldLabelWidth = min(labelWidth, maxWidth * 0.35f)
                 Column(
                     Modifier
                         .fillMaxSize()
@@ -528,14 +546,13 @@ internal fun ComposeScreen(
                             identities = sendIdentities,
                             selectedKey = selectedFromKey,
                             onSelect = onFromChange,
-                            labelWidth = maxLabelWidth,
-                            onLabelWidthChanged = { maxLabelWidth = it },
+                            labelWidth = fieldLabelWidth,
                         )
                     }
                     ComposeField(
                         value = to,
                         onChange = onToChange,
-                        label = tr("composer.fields.to"),
+                        label = toLabel,
                         field = "to",
                         suggestions = if (recipientSuggestionField == "to") recipientSuggestions else emptyList(),
                         onFocus = onRecipientFocus,
@@ -563,39 +580,35 @@ internal fun ComposeScreen(
                                 }
                             }
                         },
-                        labelWidth = maxLabelWidth,
-                        onLabelWidthChanged = { maxLabelWidth = it },
+                        labelWidth = fieldLabelWidth,
                     )
                     if (showCcBcc) {
                         ComposeField(
                             value = cc,
                             onChange = onCcChange,
-                            label = tr("composer.fields.cc"),
+                            label = ccLabel,
                             field = "cc",
                             suggestions = if (recipientSuggestionField == "cc") recipientSuggestions else emptyList(),
                             onFocus = onRecipientFocus,
                             onAcceptSuggestion = onAcceptRecipientSuggestion,
-                            labelWidth = maxLabelWidth,
-                            onLabelWidthChanged = { maxLabelWidth = it },
+                            labelWidth = fieldLabelWidth,
                         )
                         ComposeField(
                             value = bcc,
                             onChange = onBccChange,
-                            label = tr("composer.fields.bcc"),
+                            label = bccLabel,
                             field = "bcc",
                             suggestions = if (recipientSuggestionField == "bcc") recipientSuggestions else emptyList(),
                             onFocus = onRecipientFocus,
                             onAcceptSuggestion = onAcceptRecipientSuggestion,
-                            labelWidth = maxLabelWidth,
-                            onLabelWidthChanged = { maxLabelWidth = it },
+                            labelWidth = fieldLabelWidth,
                         )
                     }
                     ComposeField(
                         value = subject,
                         onChange = onSubjectChange,
-                        label = tr("composer.fields.subject"),
-                        labelWidth = maxLabelWidth,
-                        onLabelWidthChanged = { maxLabelWidth = it },
+                        label = subjectLabel,
+                        labelWidth = fieldLabelWidth,
                     )
                     TextField(
                         value = body,
@@ -1242,11 +1255,9 @@ internal fun FromIdentitySelector(
     selectedKey: String,
     onSelect: (String) -> Unit,
     labelWidth: Dp = 0.dp,
-    onLabelWidthChanged: (Dp) -> Unit = {},
 ) {
     var expanded by remember { mutableStateOf(false) }
     val selected = identities.firstOrNull { identityKey(it) == selectedKey } ?: identities.firstOrNull()
-    val density = LocalDensity.current
     Box {
         Row(
             modifier =
@@ -1262,16 +1273,7 @@ internal fun FromIdentitySelector(
                 text = tr("composer.fields.from"),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier =
-                    Modifier
-                        .onGloballyPositioned { layoutCoordinates ->
-                            val widthDp = with(density) { layoutCoordinates.size.width.toDp() }
-                            if (widthDp > labelWidth) {
-                                onLabelWidthChanged(widthDp)
-                            }
-                        }.then(
-                            if (labelWidth > 0.dp) Modifier.width(labelWidth) else Modifier.wrapContentWidth(),
-                        ),
+                modifier = if (labelWidth > 0.dp) Modifier.width(labelWidth) else Modifier,
             )
             Box(modifier = Modifier.weight(1f)) {
                 Text(
@@ -1328,11 +1330,9 @@ internal fun ComposeField(
     autoFocus: Boolean = false,
     trailingContent: @Composable (RowScope.() -> Unit)? = null,
     labelWidth: Dp = 0.dp,
-    onLabelWidthChanged: (Dp) -> Unit = {},
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val isRecipientField = field in RECIPIENT_FIELDS
-    val density = LocalDensity.current
     val focusRequester = remember { FocusRequester() }
     val drag = LocalRecipientDrag.current.takeIf { isRecipientField }
     // Where a dragged chip can land: a field gone (Cc and Bcc folding away)
@@ -1363,16 +1363,7 @@ internal fun ComposeField(
                 text = label,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier =
-                    Modifier
-                        .onGloballyPositioned { layoutCoordinates ->
-                            val widthDp = with(density) { layoutCoordinates.size.width.toDp() }
-                            if (widthDp > labelWidth) {
-                                onLabelWidthChanged(widthDp)
-                            }
-                        }.then(
-                            if (labelWidth > 0.dp) Modifier.width(labelWidth) else Modifier.wrapContentWidth(),
-                        ),
+                modifier = if (labelWidth > 0.dp) Modifier.width(labelWidth) else Modifier,
             )
 
             Box(modifier = Modifier.weight(1f)) {

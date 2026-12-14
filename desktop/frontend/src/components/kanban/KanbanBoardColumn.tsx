@@ -37,6 +37,7 @@ import {
   editKanbanSearchColumn,
   removeKanbanColumn,
   saveKanbanSearchColumn,
+  setKanbanPaneCard,
   switchKanbanColumnFolder,
   type KanbanColumn,
 } from '../../states/kanban'
@@ -709,7 +710,8 @@ function KanbanColumnContent({
             // Leave paneThreadId on the card conversation behind the tabs (see
             // KanbanThreadCard's openInNewTab).
             openThreadTab(thread)
-            kanban$.paneColumnKey.set(boardKey)
+            // The tab keeps its card's column; Current keeps its own.
+            setKanbanPaneCard(false, thread.thread_id, boardKey)
           }}
           onAfterAction={(action, _threadId, detail) => {
             void refreshKanbanContextAction(column, action, detail, searchActive ? searchQuery : '')

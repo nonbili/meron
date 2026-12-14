@@ -101,6 +101,8 @@ internal fun ThreadScreen(
     val normalizedSearch = ui.threadSearch.trim().lowercase()
     val searchMatches = remember(messages, normalizedSearch) { threadSearchMatches(messages, normalizedSearch) }
     val activeSearchId = searchMatches.getOrNull(ui.activeSearchIndex).orEmpty()
+    // Before the bubbles compose, so the one the search lands in sees it moved.
+    remember(activeSearchId) { LongBodyFoldMemory.searchMoved() }
     ui.noteMessages(messages)
     val isMessageExpanded = { message: MessageBody -> ui.isExpanded(message, activeSearchId, searchMatches) }
     val listState = rememberLazyListState()

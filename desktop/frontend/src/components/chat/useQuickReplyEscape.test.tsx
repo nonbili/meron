@@ -261,8 +261,8 @@ describe('useQuickReply Escape in the kanban pane', () => {
     expect(ui$.selectedThread.get()).toBe('t-1')
   })
 
-  it('leaves Escape alone while a tab is in front of the card conversation', async () => {
-    compose$.tabs.set([{ id: 'tab-1', kind: 'thread', threadId: 't-1' } as any])
+  it('leaves Escape alone while a reader tab is in front of the card conversation', async () => {
+    compose$.tabs.set([{ id: 'tab-1', kind: 'reader', threadId: 't-1' } as any])
     compose$.activeTab.set('tab-1')
     const { getByTestId } = render(<ReplyBox />)
     await act(async () => {
@@ -271,5 +271,18 @@ describe('useQuickReply Escape in the kanban pane', () => {
     })
 
     expect(kanban$.paneThreadId.get()).toBe('t-1')
+  })
+
+  it('closes a card kept in a tab of its own', async () => {
+    kanban$.paneThreadId.set('')
+    compose$.tabs.set([{ id: 'thread-t-1', kind: 'thread', threadId: 't-1' } as any])
+    compose$.activeTab.set('thread-t-1')
+    const { getByTestId } = render(<ReplyBox />)
+    await act(async () => {
+      fireEvent.keyDown(getByTestId('reply'), { key: 'Escape' })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+
+    expect(compose$.tabs.get()).toEqual([])
   })
 })

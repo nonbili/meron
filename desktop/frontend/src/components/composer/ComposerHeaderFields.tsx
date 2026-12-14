@@ -40,10 +40,15 @@ export function moveRecipient(
 
 const fieldClass = 'flex-1 bg-transparent text-[0.8125rem] text-primary placeholder-secondary outline-none'
 
-const labelClass = 'w-12 shrink-0 text-[0.6875rem] font-bold text-secondary'
+// The rows share one label column, as wide as the widest label: a translated
+// label longer than the English ones would otherwise break mid-word. Past 40%
+// of the row, as in a narrow window at a large text size, its labels wrap
+// between words instead, leaving the inputs room.
+const rowClass = 'col-span-full grid grid-cols-subgrid'
+const labelClass = 'min-w-12 text-[0.6875rem] font-bold text-secondary'
 // A recipient row's chips can wrap onto more lines: its label and button
 // stay level with the first, a chip's height.
-const recipientRowClass = 'flex items-start gap-2 border-b border-border/60 py-1.5'
+const recipientRowClass = `${rowClass} items-start border-b border-border/60 py-1.5`
 const recipientLabelClass = `${labelClass} leading-5.5`
 
 // The From/To/Cc/Bcc/Subject header block of the composer.
@@ -121,9 +126,9 @@ export function ComposerHeaderFields({
   }
 
   return (
-    <div className="shrink-0 border-b border-border/60 bg-chat px-4 py-2 select-none">
+    <div className="grid shrink-0 grid-cols-[fit-content(40%)_minmax(0,1fr)] gap-x-2 border-b border-border/60 bg-chat px-4 py-2 select-none">
       {identityCount > 1 && (
-        <div className="flex items-center gap-2 border-b border-border/60 py-1.5">
+        <div className={`${rowClass} items-center border-b border-border/60 py-1.5`}>
           <span className={labelClass}>{t('composer.fields.from')}</span>
           <select
             value={`${draft.accountId}|${draft.fromEmail || fromAccount?.email || ''}`}
@@ -133,7 +138,7 @@ export function ComposerHeaderFields({
               const email = e.target.value.slice(sep + 1)
               update({ accountId: accId, fromEmail: email })
             }}
-            className="flex-1 bg-transparent text-[0.8125rem] text-primary outline-none cursor-pointer"
+            className="min-w-0 bg-transparent text-[0.8125rem] text-primary outline-none cursor-pointer"
           >
             {sendable.flatMap((acc) =>
               accountIdentities(acc).map((identity) => (
@@ -148,33 +153,35 @@ export function ComposerHeaderFields({
 
       <div className={recipientRowClass}>
         <span className={recipientLabelClass}>{t('composer.fields.to')}</span>
-        <RecipientInput
-          inputRef={toRef}
-          autoFocus={focusTo}
-          onTab={() => (draft.showCcBcc ? ccRef.current : subjectRef.current)?.focus()}
-          value={draft.to}
-          onChange={(to) => update({ to })}
-          accountId={draft.accountId}
-          placeholder={t('composer.placeholders.recipient')}
-          chips
-          drag={recipientDrag('to')}
-        />
-        <button
-          onClick={() => {
-            // Hidden while typing in one of them, the focus goes up to To rather
-            // than out with the field, where keys would run the app's shortcuts.
-            const active = ccBccRef.current?.ownerDocument.activeElement
-            if (draft.showCcBcc && active && ccBccRef.current?.contains(active)) toRef.current?.focus()
-            update({ showCcBcc: !draft.showCcBcc })
-          }}
-          className="shrink-0 text-[0.6875rem] leading-5.5 font-semibold text-accent hover:underline cursor-pointer"
-        >
-          {draft.showCcBcc ? t('composer.actions.hideCcBcc') : t('composer.actions.ccBcc')}
-        </button>
+        <div className="flex min-w-0 items-start gap-2">
+          <RecipientInput
+            inputRef={toRef}
+            autoFocus={focusTo}
+            onTab={() => (draft.showCcBcc ? ccRef.current : subjectRef.current)?.focus()}
+            value={draft.to}
+            onChange={(to) => update({ to })}
+            accountId={draft.accountId}
+            placeholder={t('composer.placeholders.recipient')}
+            chips
+            drag={recipientDrag('to')}
+          />
+          <button
+            onClick={() => {
+              // Hidden while typing in one of them, the focus goes up to To rather
+              // than out with the field, where keys would run the app's shortcuts.
+              const active = ccBccRef.current?.ownerDocument.activeElement
+              if (draft.showCcBcc && active && ccBccRef.current?.contains(active)) toRef.current?.focus()
+              update({ showCcBcc: !draft.showCcBcc })
+            }}
+            className="max-w-[50%] text-right text-[0.6875rem] leading-5.5 font-semibold text-accent hover:underline cursor-pointer"
+          >
+            {draft.showCcBcc ? t('composer.actions.hideCcBcc') : t('composer.actions.ccBcc')}
+          </button>
+        </div>
       </div>
 
       {draft.showCcBcc && (
-        <div ref={ccBccRef}>
+        <div ref={ccBccRef} className={rowClass}>
           <div className={recipientRowClass}>
             <span className={recipientLabelClass}>{t('composer.fields.cc')}</span>
             <RecipientInput
@@ -202,7 +209,7 @@ export function ComposerHeaderFields({
         </div>
       )}
 
-      <div className="flex items-center gap-2 py-1.5">
+      <div className={`${rowClass} items-center py-1.5`}>
         <span className={labelClass}>{t('composer.fields.subject')}</span>
         <input
           ref={subjectRef}

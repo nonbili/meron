@@ -817,11 +817,16 @@ private fun ScheduledMessageContent(
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        val rows =
+            listOf(
+                tr("composer.fields.from") to message.from,
+                tr("composer.fields.to") to message.to,
+                tr("composer.fields.cc") to message.cc,
+                tr("composer.fields.bcc") to message.bcc,
+            )
+        val labelWidth = rememberAddressLabelWidth(rows, 40.dp)
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            MessageAddressRow(tr("composer.fields.from"), message.from, onCopy, onComposeTo, textColor, 40.dp)
-            MessageAddressRow(tr("composer.fields.to"), message.to, onCopy, onComposeTo, textColor, 40.dp)
-            MessageAddressRow(tr("composer.fields.cc"), message.cc, onCopy, onComposeTo, textColor, 40.dp)
-            MessageAddressRow(tr("composer.fields.bcc"), message.bcc, onCopy, onComposeTo, textColor, 40.dp)
+            rows.forEach { (label, rawList) -> MessageAddressRow(label, rawList, onCopy, onComposeTo, textColor, labelWidth) }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         if (message.attachments.isNotEmpty()) {

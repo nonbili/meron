@@ -39,6 +39,8 @@ export function installFrameQuoteFold(
   doc: Document,
   key: string,
   labels: QuoteToggleLabels,
+  /** Called when the reader opens the quote (not when search opens it). */
+  onOpen?: () => void,
 ): ((open: boolean) => void) | null {
   const first = doc.querySelector(HTML_QUOTE_SELECTOR)
   if (!first?.parentNode) return null
@@ -61,7 +63,9 @@ export function installFrameQuoteFold(
   toggle.addEventListener('click', (event) => {
     event.preventDefault()
     event.stopPropagation()
-    apply(!isQuoteUnfolded(key))
+    const open = !isQuoteUnfolded(key)
+    if (open) onOpen?.()
+    apply(open)
   })
   apply(isQuoteUnfolded(key))
   return apply

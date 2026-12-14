@@ -129,6 +129,26 @@ class LocalSendMergeTest {
         )
     }
 
+    // The server's copy keeps the bubble's state (an opened long body or
+    // quote), whichever way it was matched.
+    @Test
+    fun theServerCopyTakesOverTheBubbleStateOnAMessageIdMatch() {
+        val optimistic = localSend(id = "local-send-key-1", messageId = "key-1@example.com", dateEpochSeconds = 2000)
+        val stored = storedCopy(id = "sent-key-1", messageId = "<KEY-1@example.com>", dateEpochSeconds = 2000)
+
+        mergeLocalSendMessages(listOf(optimistic), listOf(stored))
+        assertEquals("local-send-key-1", SentCopyKeys.keyFor("sent-key-1"))
+    }
+
+    @Test
+    fun theServerCopyTakesOverTheBubbleStateWhenTheServerRewroteTheMessageId() {
+        val optimistic = localSend(id = "local-send-key-2", messageId = "key-2@example.com", dateEpochSeconds = 2000)
+        val stored = storedCopy(id = "sent-key-2", messageId = "abc@protonmail.internalid", dateEpochSeconds = 2004)
+
+        mergeLocalSendMessages(listOf(optimistic), listOf(stored))
+        assertEquals("local-send-key-2", SentCopyKeys.keyFor("sent-key-2"))
+    }
+
     private fun message(
         id: String,
         messageId: String,

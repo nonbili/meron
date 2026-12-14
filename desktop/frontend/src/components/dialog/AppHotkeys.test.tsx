@@ -454,11 +454,11 @@ describe('AppHotkeys', () => {
     }
   })
 
-  it('leaves focus alone when Esc closes the conversation behind a tab', () => {
+  it('leaves focus alone when Esc closes the conversation behind a reader tab', () => {
     kanban$.activeBoardId.set('board-1')
     kanban$.paneThreadId.set('acct#INBOX#7')
     kanban$.paneColumnKey.set('board-1:col-b')
-    compose$.tabs.set([{ id: 'tab-1', kind: 'thread', threadId: 'acct#INBOX#9' } as any])
+    compose$.tabs.set([{ id: 'tab-1', kind: 'reader', threadId: 'acct#INBOX#9' } as any])
     compose$.activeTab.set('tab-1')
     try {
       const view = render(
@@ -487,6 +487,24 @@ describe('AppHotkeys', () => {
       kanban$.paneThreadId.set('')
       kanban$.paneColumnKey.set('')
       kanban$.keyboardCard.set(null)
+    }
+  })
+
+  it('leaves a kept card tab be when Esc is pressed in the full calendar', () => {
+    kanban$.activeBoardId.set('board-1')
+    kanban$.paneThreadId.set('')
+    compose$.tabs.set([{ id: 'thread-acct#INBOX#9', kind: 'thread', threadId: 'acct#INBOX#9' } as any])
+    compose$.activeTab.set('thread-acct#INBOX#9')
+    ui$.calendarOpen.set(true)
+    try {
+      render(<AppHotkeys />)
+      fireEvent.keyDown(document.body, { key: 'Escape' })
+      expect(compose$.tabs.peek()).toHaveLength(1)
+    } finally {
+      ui$.calendarOpen.set(false)
+      compose$.tabs.set([])
+      compose$.activeTab.set('')
+      kanban$.activeBoardId.set('')
     }
   })
 

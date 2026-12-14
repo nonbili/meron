@@ -4,6 +4,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -28,11 +29,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
+import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import jp.nonbili.meron.shared.ContactSuggestion
 import jp.nonbili.meron.shared.MessageBody
@@ -66,16 +69,55 @@ internal fun MessageAddressDetails(
                     .orEmpty()
                     .equals(message.fromAddr.trim(), ignoreCase = true)
         }
+    val columnWidth =
+        if (labelWidth.isSpecified) {
+            rememberAddressLabelWidth(
+                listOfNotNull(
+                    fromLabel to fromRaw,
+                    toLabel to message.to,
+                    ccLabel to message.cc,
+                    bccLabel to message.bcc,
+                    if (replyToDiffers) REPLY_TO_LABEL to message.replyTo else null,
+                ),
+                labelWidth,
+            )
+        } else {
+            labelWidth
+        }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        MessageAddressRow(fromLabel, fromRaw, onCopy, onComposeTo, textColor, labelWidth)
-        MessageAddressRow(toLabel, message.to, onCopy, onComposeTo, textColor, labelWidth)
-        MessageAddressRow(ccLabel, message.cc, onCopy, onComposeTo, textColor, labelWidth)
-        MessageAddressRow(bccLabel, message.bcc, onCopy, onComposeTo, textColor, labelWidth)
-        if (replyToDiffers) MessageAddressRow("Reply-To", message.replyTo, onCopy, onComposeTo, textColor, labelWidth)
+        MessageAddressRow(fromLabel, fromRaw, onCopy, onComposeTo, textColor, columnWidth)
+        MessageAddressRow(toLabel, message.to, onCopy, onComposeTo, textColor, columnWidth)
+        MessageAddressRow(ccLabel, message.cc, onCopy, onComposeTo, textColor, columnWidth)
+        MessageAddressRow(bccLabel, message.bcc, onCopy, onComposeTo, textColor, columnWidth)
+        if (replyToDiffers) MessageAddressRow(REPLY_TO_LABEL, message.replyTo, onCopy, onComposeTo, textColor, columnWidth)
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+private const val REPLY_TO_LABEL = "Reply-To"
+
+private val addressRowLabelStyle = TextStyle(fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+
+private fun addressRowLabel(label: String) = "${label.uppercase()}:"
+
+/**
+ * The label column for [MessageAddressRow]s of (label, raw address list)
+ * [rows]: at least [minWidth], and as wide as the widest label of the rows
+ * shown, so a long translated label stays whole and the chips of every row
+ * still line up.
+ */
+@Composable
+internal fun rememberAddressLabelWidth(
+    rows: List<Pair<String, String>>,
+    minWidth: Dp,
+): Dp {
+    // A row without an address is not shown.
+    val shown =
+        remember(rows) {
+            rows.filter { (_, rawList) -> addressChipItems(rawList).isNotEmpty() }.map { (label, _) -> addressRowLabel(label) }
+        }
+    return maxOf(minWidth, rememberLabelColumnWidth(shown, addressRowLabelStyle))
+}
+
 @Composable
 internal fun MessageAddressRow(
     label: String,
@@ -87,12 +129,30 @@ internal fun MessageAddressRow(
 ) {
     val items = remember(rawList) { addressChipItems(rawList) }
     if (items.isEmpty()) return
+    BoxWithConstraints {
+        // Past a share of the row, as on a narrow screen at a large font scale,
+        // the labels wrap between words, leaving the chips room. Every row has
+        // the same width, so the column stays aligned.
+        val columnWidth = if (labelWidth.isSpecified) min(labelWidth, maxWidth * 0.35f) else labelWidth
+        MessageAddressRowContent(label, items, onCopy, onComposeTo, textColor, columnWidth)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MessageAddressRowContent(
+    label: String,
+    items: List<AddressChipItem>,
+    onCopy: (String, String) -> Unit,
+    onComposeTo: (String) -> Unit,
+    textColor: Color,
+    labelWidth: Dp,
+) {
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
-            "${label.uppercase()}:",
+            addressRowLabel(label),
             modifier = Modifier.padding(top = 4.dp).then(if (labelWidth.isSpecified) Modifier.width(labelWidth) else Modifier),
-            fontSize = 9.sp,
-            fontWeight = FontWeight.SemiBold,
+            style = addressRowLabelStyle,
             color = textColor.copy(alpha = 0.6f),
         )
         FlowRow(

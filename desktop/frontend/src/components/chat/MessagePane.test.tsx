@@ -41,6 +41,7 @@ const message = (thread_id: string): Message => ({
 const originalObserver = globalThis.IntersectionObserver
 const a = message('a')
 const b = message('b')
+const c = message('c')
 
 beforeEach(() => {
   globalThis.IntersectionObserver = undefined as unknown as typeof IntersectionObserver
@@ -61,7 +62,7 @@ beforeEach(() => {
   ])
   compose$.tabs.set([])
   compose$.activeTab.set('')
-  mail$.threads.set([a, b])
+  mail$.threads.set([a, b, c])
   ui$.selectedThread.set('a')
   settings$.conversationLayout.set('traditional')
   ;(window as any).go = {
@@ -132,7 +133,8 @@ it('unmounts the old Current conversation on list navigation while a pinned view
   await act(async () => openThreadTab(b))
   const pinned = view.container.querySelectorAll('[data-message-scroller]')[1]
   await act(async () => activateConversationTab())
-  act(() => ui$.selectedThread.set('b'))
+  // To a conversation that isn't kept: one that is shows in its tab instead.
+  act(() => ui$.selectedThread.set('c'))
   expect(current.isConnected).toBe(false)
   expect(pinned.isConnected).toBe(true)
 })
@@ -279,30 +281,6 @@ it.each(['in flight', 'finished'])('restores the reply across pinned tabs with a
     compose$.composerAttachments.set([])
     await quickReplyDraftSaveInFlight
   })
-})
-
-it('keeps two views of the same thread independent when revealing content and closing a tab', async () => {
-  const view = render(<MessagePane />)
-  await waitFor(() => expect(view.container.querySelectorAll('[data-message-id]').length).toBe(1))
-  const current = view.container.querySelector<HTMLElement>('[data-message-scroller]')!
-  const frame = current.querySelector('iframe')!
-  const source = frame.getAttribute('srcdoc')
-  current.scrollTop = 123
-  await act(async () => openThreadTab(a))
-  const pinId = compose$.activeTab.peek()
-  const scope = `${pinId}:a`
-  threadView(scope).overrides = { marker: true }
-  const pinned = view.container.querySelectorAll<HTMLElement>('[data-message-scroller]')[1]
-  pinned.scrollTop = 234
-  act(() => revealRemote('a'))
-  expect(current.querySelector('iframe') === frame).toBe(true)
-  expect(frame.getAttribute('srcdoc')).toBe(source)
-  await act(async () => finishClosingMessageTab(pinId))
-  expect(current.isConnected).toBe(true)
-  expect(pinned.isConnected).toBe(false)
-  expect(threadView(scope).overrides).toEqual({})
-  expect(current.scrollTop).toBe(123)
-  expect(frame.getAttribute('srcdoc')).toBe(source)
 })
 
 it('refreshes a cached conversation on activation without rereading hidden tabs', async () => {

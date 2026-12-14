@@ -63,8 +63,11 @@ actual fun MailWebView(
     // Unused: iOS keeps the view sized to the document (MailWebViewScrollsItself).
     @Suppress("UNUSED_PARAMETER") scrollsItself: Boolean,
     onQuoteSelection: ((String) -> Unit)?,
+    closeQuoteRequests: Int,
 ) {
     val latestOnOverflowExtent = rememberUpdatedState(onOverflowExtent)
+    // The close requests already passed on to the page.
+    val closedQuotes = remember { intArrayOf(closeQuoteRequests) }
     val latestOnNaturalWidth = rememberUpdatedState(onNaturalWidth)
     val latestOnHeight = rememberUpdatedState(onContentHeight)
     val latestOnOpenUrl = rememberUpdatedState(onOpenUrl)
@@ -138,6 +141,10 @@ actual fun MailWebView(
                 webView.loadHTMLString(mailHtmlWithMediaGeneration(html, mediaRecovery.generation), baseURL = null)
             }
             webView.retryRecoveredMedia(mediaRecovery)
+            if (closedQuotes[0] != closeQuoteRequests) {
+                closedQuotes[0] = closeQuoteRequests
+                webView.evaluateJavaScript(CLOSE_QUOTE_SCRIPT, null)
+            }
         },
         onRelease = { it.documentGeneration++ },
     )
