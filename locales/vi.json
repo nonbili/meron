@@ -1781,6 +1781,8 @@
   "settings.signOut.title": "Đăng xuất",
   "settings.signOut.hint": "Kết thúc phiên của bạn trên trình duyệt này. Lần sau Meron sẽ hỏi lại mật khẩu.",
   "settings.signOut.button": "Đăng xuất",
+  "settings.signOut.unsavedDrafts": "Không thể lưu một số thư nháp. Nếu bạn đăng xuất bây giờ, chúng sẽ bị mất.",
+  "settings.signOut.failed": "Không thể đăng xuất. Hãy kiểm tra kết nối và thử lại.",
   "settings.language.label": "Ngôn ngữ",
   "settings.language.system": "Hệ thống",
   "settings.liveMailPush": "Đẩy thư trực tiếp",

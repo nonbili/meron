@@ -1781,6 +1781,8 @@
   "settings.signOut.title": "Se déconnecter",
   "settings.signOut.hint": "Met fin à votre session dans ce navigateur. Meron redemandera le mot de passe la prochaine fois.",
   "settings.signOut.button": "Se déconnecter",
+  "settings.signOut.unsavedDrafts": "Certains brouillons n'ont pas pu être enregistrés. Si vous vous déconnectez maintenant, ils seront perdus.",
+  "settings.signOut.failed": "Impossible de se déconnecter. Vérifiez votre connexion et réessayez.",
   "settings.language.label": "Langue",
   "settings.language.system": "Système",
   "settings.liveMailPush": "Push d'e-mails en direct",

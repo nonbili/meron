@@ -1781,6 +1781,8 @@
   "settings.signOut.title": "로그아웃",
   "settings.signOut.hint": "이 브라우저의 세션을 끝냅니다. 다음에는 Meron이 비밀번호를 다시 묻습니다.",
   "settings.signOut.button": "로그아웃",
+  "settings.signOut.unsavedDrafts": "일부 임시 보관 메일을 저장하지 못했습니다. 지금 로그아웃하면 사라집니다.",
+  "settings.signOut.failed": "로그아웃하지 못했습니다. 연결을 확인하고 다시 시도하세요.",
   "settings.language.label": "언어",
   "settings.language.system": "시스템 설정",
   "settings.liveMailPush": "실시간 메일 푸시",

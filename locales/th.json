@@ -1781,6 +1781,8 @@
   "settings.signOut.title": "ออกจากระบบ",
   "settings.signOut.hint": "สิ้นสุดเซสชันในเบราว์เซอร์นี้ ครั้งหน้า Meron จะขอรหัสผ่านอีกครั้ง",
   "settings.signOut.button": "ออกจากระบบ",
+  "settings.signOut.unsavedDrafts": "บันทึกฉบับร่างบางรายการไม่ได้ หากออกจากระบบตอนนี้ ฉบับร่างเหล่านั้นจะหายไป",
+  "settings.signOut.failed": "ออกจากระบบไม่ได้ ตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง",
   "settings.language.label": "ภาษา",
   "settings.language.system": "ตามภาษาของระบบ",
   "settings.liveMailPush": "รับอีเมลแบบทันที",

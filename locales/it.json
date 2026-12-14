@@ -1781,6 +1781,8 @@
   "settings.signOut.title": "Esci",
   "settings.signOut.hint": "Termina la sessione in questo browser. La prossima volta Meron chiederà di nuovo la password.",
   "settings.signOut.button": "Esci",
+  "settings.signOut.unsavedDrafts": "Non è stato possibile salvare alcune bozze. Se esci ora, andranno perse.",
+  "settings.signOut.failed": "Impossibile uscire. Controlla la connessione e riprova.",
   "settings.language.label": "Lingua",
   "settings.language.system": "Sistema",
   "settings.liveMailPush": "Push email in tempo reale",

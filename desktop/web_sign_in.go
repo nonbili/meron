@@ -386,6 +386,9 @@ func (g *signInGate) serveSignOut(w http.ResponseWriter, r *http.Request) {
 		g.closeConnections(id)
 	}
 	http.SetCookie(w, sessionCookie(r, "", -1))
+	// Pictures and attachments the browser kept. Browsers heed this over HTTPS
+	// and on localhost only. The page clears its own storage (webSignOut.ts).
+	w.Header().Set("Clear-Site-Data", `"cache"`)
 	http.Redirect(w, r, signInPath, http.StatusSeeOther)
 }
 

@@ -1781,6 +1781,8 @@
   "settings.signOut.title": "Logga ut",
   "settings.signOut.hint": "Avslutar din session i den här webbläsaren. Nästa gång frågar Meron efter lösenordet igen.",
   "settings.signOut.button": "Logga ut",
+  "settings.signOut.unsavedDrafts": "Vissa utkast kunde inte sparas. Om du loggar ut nu går de förlorade.",
+  "settings.signOut.failed": "Det gick inte att logga ut. Kontrollera anslutningen och försök igen.",
   "settings.language.label": "Språk",
   "settings.language.system": "System",
   "settings.liveMailPush": "Live-mailpush",

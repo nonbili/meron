@@ -1781,6 +1781,8 @@
   "settings.signOut.title": "تسجيل الخروج",
   "settings.signOut.hint": "ينهي جلستك في هذا المتصفح. سيطلب Meron كلمة المرور مرة أخرى في المرة القادمة.",
   "settings.signOut.button": "تسجيل الخروج",
+  "settings.signOut.unsavedDrafts": "تعذّر حفظ بعض المسودات. إذا سجّلت الخروج الآن فستفقدها.",
+  "settings.signOut.failed": "تعذّر تسجيل الخروج. تحقق من الاتصال وحاول مرة أخرى.",
   "settings.language.label": "اللغة",
   "settings.language.system": "النظام",
   "settings.liveMailPush": "الدفع المباشر للبريد",

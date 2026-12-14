@@ -1781,6 +1781,8 @@
   "settings.signOut.title": "Terminar sessão",
   "settings.signOut.hint": "Termina a sua sessão neste navegador. Da próxima vez, o Meron pedirá novamente a palavra-passe.",
   "settings.signOut.button": "Terminar sessão",
+  "settings.signOut.unsavedDrafts": "Não foi possível guardar alguns rascunhos. Se terminar sessão agora, serão perdidos.",
+  "settings.signOut.failed": "Não foi possível terminar sessão. Verifique a sua ligação e tente novamente.",
   "settings.language.label": "Idioma",
   "settings.language.system": "Sistema",
   "settings.liveMailPush": "Push de correio em tempo real",

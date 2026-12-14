@@ -1781,6 +1781,8 @@
   "settings.signOut.title": "Logi välja",
   "settings.signOut.hint": "Lõpetab seansi selles brauseris. Järgmisel korral küsib Meron uuesti parooli.",
   "settings.signOut.button": "Logi välja",
+  "settings.signOut.unsavedDrafts": "Mõnda mustandit ei õnnestunud salvestada. Kui logid praegu välja, lähevad need kaotsi.",
+  "settings.signOut.failed": "Väljalogimine ebaõnnestus. Kontrolli ühendust ja proovi uuesti.",
   "settings.language.label": "Keel",
   "settings.language.system": "Süsteem",
   "settings.liveMailPush": "Reaalajas kirjade push",

@@ -1781,6 +1781,8 @@
   "settings.signOut.title": "Wyloguj się",
   "settings.signOut.hint": "Kończy sesję w tej przeglądarce. Następnym razem Meron ponownie zapyta o hasło.",
   "settings.signOut.button": "Wyloguj się",
+  "settings.signOut.unsavedDrafts": "Nie udało się zapisać niektórych wersji roboczych. Jeśli wylogujesz się teraz, zostaną utracone.",
+  "settings.signOut.failed": "Nie udało się wylogować. Sprawdź połączenie i spróbuj ponownie.",
   "settings.language.label": "Język",
   "settings.language.system": "Systemowy",
   "settings.liveMailPush": "Push poczty na żywo",

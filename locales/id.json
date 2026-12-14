@@ -1781,6 +1781,8 @@
   "settings.signOut.title": "Keluar",
   "settings.signOut.hint": "Mengakhiri sesi Anda di browser ini. Lain kali Meron akan meminta kata sandi lagi.",
   "settings.signOut.button": "Keluar",
+  "settings.signOut.unsavedDrafts": "Beberapa draf tidak dapat disimpan. Jika Anda keluar sekarang, draf tersebut akan hilang.",
+  "settings.signOut.failed": "Tidak dapat keluar. Periksa koneksi Anda dan coba lagi.",
   "settings.language.label": "Bahasa",
   "settings.language.system": "Sistem",
   "settings.liveMailPush": "Push email langsung",

@@ -1781,6 +1781,8 @@
   "settings.signOut.title": "Abmelden",
   "settings.signOut.hint": "Beendet Ihre Sitzung in diesem Browser. Beim nächsten Mal fragt Meron wieder nach dem Passwort.",
   "settings.signOut.button": "Abmelden",
+  "settings.signOut.unsavedDrafts": "Einige Entwürfe konnten nicht gespeichert werden. Wenn Sie sich jetzt abmelden, gehen sie verloren.",
+  "settings.signOut.failed": "Abmelden fehlgeschlagen. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
   "settings.language.label": "Sprache",
   "settings.language.system": "System",
   "settings.liveMailPush": "Live-Mail-Push",

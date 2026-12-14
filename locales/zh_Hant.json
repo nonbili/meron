@@ -1781,6 +1781,8 @@
   "settings.signOut.title": "登出",
   "settings.signOut.hint": "結束此瀏覽器中的工作階段。下次 Meron 會再次要求輸入密碼。",
   "settings.signOut.button": "登出",
+  "settings.signOut.unsavedDrafts": "部分草稿無法儲存。如果現在登出，這些草稿將會遺失。",
+  "settings.signOut.failed": "無法登出。請檢查網路連線後再試一次。",
   "settings.language.label": "語言",
   "settings.language.system": "系統",
   "settings.liveMailPush": "即時郵件推送",

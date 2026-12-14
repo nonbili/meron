@@ -1781,6 +1781,8 @@
   "settings.signOut.title": "Afmelden",
   "settings.signOut.hint": "Beëindigt je sessie in deze browser. De volgende keer vraagt Meron opnieuw om het wachtwoord.",
   "settings.signOut.button": "Afmelden",
+  "settings.signOut.unsavedDrafts": "Sommige concepten konden niet worden opgeslagen. Als je je nu afmeldt, gaan ze verloren.",
+  "settings.signOut.failed": "Afmelden is mislukt. Controleer je verbinding en probeer het opnieuw.",
   "settings.language.label": "Taal",
   "settings.language.system": "Systeem",
   "settings.liveMailPush": "Live e-mail push",

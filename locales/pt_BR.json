@@ -1781,6 +1781,8 @@
   "settings.signOut.title": "Sair",
   "settings.signOut.hint": "Encerra sua sessão neste navegador. Na próxima vez, o Meron pedirá a senha de novo.",
   "settings.signOut.button": "Sair",
+  "settings.signOut.unsavedDrafts": "Não foi possível salvar alguns rascunhos. Se você sair agora, eles serão perdidos.",
+  "settings.signOut.failed": "Não foi possível sair. Verifique sua conexão e tente novamente.",
   "settings.language.label": "Idioma",
   "settings.language.system": "Sistema",
   "settings.liveMailPush": "Push de e-mail ao vivo",

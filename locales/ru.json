@@ -1582,6 +1582,8 @@
   "settings.signOut.title": "Выйти",
   "settings.signOut.hint": "Завершает сеанс в этом браузере. В следующий раз Meron снова спросит пароль.",
   "settings.signOut.button": "Выйти",
+  "settings.signOut.unsavedDrafts": "Не удалось сохранить некоторые черновики. Если выйти сейчас, они будут потеряны.",
+  "settings.signOut.failed": "Не удалось выйти. Проверьте подключение и попробуйте ещё раз.",
   "settings.language.label": "Язык",
   "settings.language.system": "Системный",
   "settings.liveMailPush": "Мгновенная доставка почты",

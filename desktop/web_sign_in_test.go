@@ -204,6 +204,9 @@ func TestSignOut(t *testing.T) {
 	if c := resp.Cookies(); len(c) != 1 || c[0].MaxAge >= 0 {
 		t.Fatalf("sign out should drop the cookie, got %v", c)
 	}
+	if got := resp.Header.Get("Clear-Site-Data"); got != `"cache"` {
+		t.Fatalf("sign out should clear the browser's cache, got %q", got)
+	}
 
 	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 	if _, err := conn.Read(make([]byte, 1)); err != io.EOF {

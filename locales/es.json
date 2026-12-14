@@ -1781,6 +1781,8 @@
   "settings.signOut.title": "Cerrar sesión",
   "settings.signOut.hint": "Cierra tu sesión en este navegador. La próxima vez, Meron volverá a pedir la contraseña.",
   "settings.signOut.button": "Cerrar sesión",
+  "settings.signOut.unsavedDrafts": "No se pudieron guardar algunos borradores. Si cierras sesión ahora, se perderán.",
+  "settings.signOut.failed": "No se pudo cerrar sesión. Comprueba tu conexión e inténtalo de nuevo.",
   "settings.language.label": "Idioma",
   "settings.language.system": "Sistema",
   "settings.liveMailPush": "Push de correo en vivo",

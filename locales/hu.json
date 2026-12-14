@@ -1781,6 +1781,8 @@
   "settings.signOut.title": "Kijelentkezés",
   "settings.signOut.hint": "Befejezi a munkamenetet ebben a böngészőben. Legközelebb a Meron újra kéri a jelszót.",
   "settings.signOut.button": "Kijelentkezés",
+  "settings.signOut.unsavedDrafts": "Néhány piszkozatot nem sikerült menteni. Ha most kijelentkezik, elvesznek.",
+  "settings.signOut.failed": "Nem sikerült kijelentkezni. Ellenőrizze a kapcsolatot, és próbálja újra.",
   "settings.language.label": "Nyelv",
   "settings.language.system": "Rendszer",
   "settings.liveMailPush": "Lekéréses értesítés",

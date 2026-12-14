@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from '../../lib/i18n'
 import { isServedToWebBrowser } from '../../lib/servedToWebBrowser'
-import { announceSignOut } from '../../lib/webSignOut'
+import { signOutEverywhere } from '../../lib/webSignOut'
+import { confirmAction, showToast } from '../../states/ui'
 
 /** Whether the page is the web version; false until known. */
 export function useServedToWebBrowser() {
@@ -16,17 +17,35 @@ export function useServedToWebBrowser() {
   return web
 }
 
-// The web version's sign-out (web_sign_in.go). A plain form, so the page
-// follows the server to the sign-in page. Nothing in the desktop app.
+// The web version's sign-out (web_sign_in.go). Nothing in the desktop app.
 export function SignOutButton({ className }: { className: string }) {
   const { t } = useTranslation()
   const web = useServedToWebBrowser()
+  const [leaving, setLeaving] = useState(false)
   if (!web) return null
+  const signOut = async () => {
+    setLeaving(true)
+    const result = await signOutEverywhere(() =>
+      confirmAction({
+        title: t('settings.signOut.title'),
+        message: t('settings.signOut.unsavedDrafts'),
+        confirmLabel: t('settings.signOut.button'),
+        cancelLabel: t('buttons.cancel'),
+        tone: 'danger',
+      }),
+    )
+    if (result === 'left') return
+    setLeaving(false)
+    if (result === 'failed') showToast(t('settings.signOut.failed'), 'error')
+  }
   return (
-    <form method="post" action="/sign-out" onSubmit={announceSignOut} className="contents">
-      <button type="submit" className={className}>
-        {t('settings.signOut.button')}
-      </button>
-    </form>
+    <button
+      type="button"
+      disabled={leaving}
+      onClick={() => void signOut()}
+      className={`${className} disabled:opacity-50`}
+    >
+      {t('settings.signOut.button')}
+    </button>
   )
 }

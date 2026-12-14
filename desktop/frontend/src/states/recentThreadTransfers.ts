@@ -48,6 +48,15 @@ function saveRecentThreadTransfers(entries: RecentThreadTransfer[]) {
   }
 }
 
+/** Removes the list kept in this browser, for signing out. */
+export function forgetRecentThreadTransfers() {
+  try {
+    localStorage.removeItem(STORAGE_KEY)
+  } catch {
+    // No storage, so nothing kept.
+  }
+}
+
 /** Record confirmed transfers, never implicit archive/delete moves or undo. */
 export function rememberThreadTransfer(entry: RecentThreadTransfer) {
   const entries = [

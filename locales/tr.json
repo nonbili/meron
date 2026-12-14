@@ -1781,6 +1781,8 @@
   "settings.signOut.title": "Oturumu kapat",
   "settings.signOut.hint": "Bu tarayıcıdaki oturumunuzu sonlandırır. Meron bir dahaki sefere parolayı yeniden sorar.",
   "settings.signOut.button": "Oturumu kapat",
+  "settings.signOut.unsavedDrafts": "Bazı taslaklar kaydedilemedi. Şimdi oturumu kapatırsanız kaybolacaklar.",
+  "settings.signOut.failed": "Oturum kapatılamadı. Bağlantınızı kontrol edip yeniden deneyin.",
   "settings.language.label": "Dil",
   "settings.language.system": "Sistem",
   "settings.liveMailPush": "Canlı e-posta anında iletimi",

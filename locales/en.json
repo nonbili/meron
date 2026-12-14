@@ -1781,6 +1781,8 @@
   "settings.signOut.title": "Sign out",
   "settings.signOut.hint": "Ends your session in this browser. Meron asks for the password again next time.",
   "settings.signOut.button": "Sign out",
+  "settings.signOut.unsavedDrafts": "Some drafts couldn't be saved. If you sign out now, they will be lost.",
+  "settings.signOut.failed": "Couldn't sign out. Check your connection and try again.",
   "settings.language.label": "Language",
   "settings.language.system": "System",
   "settings.liveMailPush": "Live mail push",

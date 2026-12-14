@@ -57,6 +57,8 @@ export const setPendingSend = (id: string, payload: PendingSend) => {
 
 export const getPendingSend = (id: string) => registry.get(id)
 
+export const pendingSendIds = () => [...registry.keys()]
+
 export const discardPendingSend = (id: string) => {
   registry.delete(id)
 }
