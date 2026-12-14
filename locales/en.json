@@ -386,6 +386,8 @@
   "chat.couldNotSaveMessage": "Couldn't save message",
   "chat.current": "Current",
   "chat.currentConversation": "Current conversation",
+  "chat.keepTabOpen": "Keep open",
+  "chat.previewTabHint": "Follows the selection in the list. Double-click to keep it open.",
   "chat.deleteConversationForeverText": "This conversation will be permanently deleted. This cannot be undone.",
   "chat.draft": "Draft",
   "chat.dropToAttach": "Drop to attach",

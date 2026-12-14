@@ -1,3 +1,4 @@
+import { compose$ } from '../states/composeState'
 import { testAccount } from '../test/account'
 import { beforeEach, describe, expect, it } from 'bun:test'
 import { accounts$ } from '../states/accounts'
@@ -826,6 +827,52 @@ describe('kanban column loading filters', () => {
       kanban$.paneThreadId.set('')
       kanban$.paneColumnKey.set('')
       ui$.selectedThread.set('')
+    }
+  })
+
+  it('shows the next card in its own tab when a column reload drops the open card', async () => {
+    ;(window as any).go = {
+      main: {
+        App: {
+          Invoke: async () => ({
+            threads: [
+              message({ id: 't1', thread_id: 't1', date: 200 }),
+              message({ id: 't2', thread_id: 't2', date: 100 }),
+            ],
+            next_cursor: '',
+          }),
+        },
+      },
+    }
+    const column = { accountId: 'acc1', folderId: 'INBOX' }
+    kanban$.activeBoardId.set('board')
+    kanban$.paneColumnKey.set('board\nacc1\nINBOX')
+    compose$.tabs.set([{ id: 'thread-t2', kind: 'thread', threadId: 't2' } as never])
+    compose$.activeTab.set('')
+    kanban$.paneThreadId.set('t1')
+    ui$.selectedThread.set('t1')
+    compose$.conversationThread.set('t1')
+    kanban$.threads['acc1\nINBOX'].set([
+      message({ id: 't1', thread_id: 't1', date: 200 }),
+      message({ id: 't2', thread_id: 't2', date: 100 }),
+    ])
+    await loadKanbanColumn(column, false)
+    const undo = suppressRemovedThread('t1')
+    try {
+      await loadKanbanColumn(column, false)
+      expect(kanban$.paneThreadId.get()).toBe('')
+      expect(compose$.activeTab.get()).toBe('thread-t2')
+      expect(compose$.conversationThread.get()).toBe('')
+    } finally {
+      undo()
+      releaseRemovedThread('t1')
+      kanban$.activeBoardId.set('')
+      kanban$.paneThreadId.set('')
+      kanban$.paneColumnKey.set('')
+      ui$.selectedThread.set('')
+      compose$.tabs.set([])
+      compose$.activeTab.set('')
+      compose$.conversationThread.set('')
     }
   })
 

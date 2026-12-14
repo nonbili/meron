@@ -5,8 +5,14 @@ import { ScheduledMailButton } from '../scheduled/ScheduledMail'
 import { useValue } from '@legendapp/state/react'
 import { useTranslation } from '../../lib/i18n'
 import { openAddFeed, RSS_FEED_DRAG_TYPE } from '../../states/feeds'
-import { openComposeTab, openThreadTab, openMessageTab, openDraftConversationOrCompose } from '../../states/compose'
-import { compose$ } from '../../states/composeState'
+import {
+  keepThread,
+  openComposeTab,
+  openThreadTab,
+  openMessageTab,
+  openDraftConversationOrCompose,
+  showPickedThread,
+} from '../../states/compose'
 import { accounts$, isLocalAccountId, isSendableAccount } from '../../states/accounts'
 import {
   clearBulkSelection,
@@ -605,17 +611,15 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
                         return
                       }
                     }
-                    // Leave any open compose/reader/thread tab first so the
-                    // selectedThread retarget is recorded as the Current tab's
-                    // thread (conversationThread) rather than skipped.
-                    compose$.activeTab.set('')
-                    ui$.selectedThread.set(thread.thread_id)
-                    ui$.mobilePane.set('conversation')
+                    showPickedThread(thread.thread_id)
                   }}
-                  onOpenInNewTab={() => {
+                  onKeep={() => {
                     // A draft's first click already resumed it in the composer.
                     if (bulkInThisList || isDraftFolder(thread.folder_id, thread.account_id)) return
-                    openInNewTab(thread)
+                    const account = accounts.find((acc) => acc.id === thread.account_id)
+                    // A starred feed item's first click opened its reader tab.
+                    if (isStarredView && isRssAccount(account, thread.account_id)) return
+                    keepThread(thread)
                   }}
                   onContextMenu={(event) => {
                     if (bulkInThisList) {

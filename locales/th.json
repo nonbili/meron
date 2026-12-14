@@ -386,6 +386,8 @@
   "chat.couldNotSaveMessage": "บันทึกข้อความไม่ได้",
   "chat.current": "ปัจจุบัน",
   "chat.currentConversation": "การสนทนาปัจจุบัน",
+  "chat.keepTabOpen": "เปิดค้างไว้",
+  "chat.previewTabHint": "เปลี่ยนตามรายการที่เลือกในรายการ ดับเบิลคลิกเพื่อเปิดค้างไว้",
   "chat.deleteConversationForeverText": "การสนทนานี้จะถูกลบอย่างถาวร การดำเนินการนี้ไม่สามารถเลิกทำได้",
   "chat.draft": "ฉบับร่าง",
   "chat.dropToAttach": "วางเพื่อแนบ",

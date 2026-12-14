@@ -52,7 +52,17 @@ export type PersistedComposeTab = {
 // depend on. Reader tabs fetch theirs again at boot (restoreTabSession).
 export type PersistedMailTab = Pick<
   MessageTab,
-  'id' | 'messageId' | 'threadId' | 'accountId' | 'folderId' | 'subject' | 'from' | 'fromAddr' | 'feedIcon' | 'viewMode'
+  | 'id'
+  | 'messageId'
+  | 'threadId'
+  | 'accountId'
+  | 'folderId'
+  | 'columnKey'
+  | 'subject'
+  | 'from'
+  | 'fromAddr'
+  | 'feedIcon'
+  | 'viewMode'
 > & { kind: 'reader' | 'thread' }
 type PersistedTabView = { activeTab?: unknown; conversationThread?: unknown }
 

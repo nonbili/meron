@@ -394,6 +394,8 @@
   "chat.couldNotSaveMessage": "No se pudo guardar el mensaje",
   "chat.current": "Actual",
   "chat.currentConversation": "Conversación actual",
+  "chat.keepTabOpen": "Mantener abierta",
+  "chat.previewTabHint": "Sigue la selección de la lista. Haz doble clic para mantenerla abierta.",
   "chat.deleteConversationForeverText": "Esta conversación se eliminará de forma permanente. Esta acción no se puede deshacer.",
   "chat.draft": "Borrador",
   "chat.dropToAttach": "Suelta para adjuntar",

@@ -394,6 +394,8 @@
   "chat.couldNotSaveMessage": "تعذر حفظ الرسالة",
   "chat.current": "الحالي",
   "chat.currentConversation": "المحادثة الحالية",
+  "chat.keepTabOpen": "إبقاؤه مفتوحًا",
+  "chat.previewTabHint": "يتبع التحديد في القائمة. انقر نقرًا مزدوجًا لإبقائه مفتوحًا.",
   "chat.deleteConversationForeverText": "سيتم حذف هذه المحادثة نهائيًا. لا يمكن التراجع عن ذلك.",
   "chat.draft": "مسودة",
   "chat.dropToAttach": "أفلت الملفات لإرفاقها",

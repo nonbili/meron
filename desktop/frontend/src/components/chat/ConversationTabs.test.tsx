@@ -5,6 +5,7 @@ import { openThreadTab, openComposeTab } from '../../states/compose'
 import { accounts$ } from '../../states/accounts'
 import { compose$ } from '../../states/composeState'
 import { kanban$ } from '../../states/kanban'
+import { mail$ } from '../../states/mailState'
 import { ui$ } from '../../states/ui'
 import type { Account, Message } from '../../types'
 
@@ -27,6 +28,9 @@ const message = (over: Partial<Message> = {}): Message =>
     ...over,
   }) as Message
 
+// Current carries its conversation's subject, so it is found by its place.
+const currentTab = (view: { container: HTMLElement }) => view.container.querySelector<HTMLElement>('[data-tab-id=""]')
+
 describe('ConversationTabs', () => {
   beforeEach(() => {
     compose$.tabs.set([])
@@ -36,6 +40,7 @@ describe('ConversationTabs', () => {
     ui$.toast.set('')
     kanban$.activeBoardId.set('')
     kanban$.paneThreadId.set('')
+    mail$.threads.set([])
   })
   afterEach(cleanup)
 
@@ -43,7 +48,7 @@ describe('ConversationTabs', () => {
     ui$.selectedThread.set('t-current')
     openThreadTab(message())
     const view = render(<ConversationTabs />)
-    expect(view.queryByTitle('Current conversation')).not.toBeNull()
+    expect(currentTab(view)).not.toBeNull()
   })
 
   it('activates Current when its padding is clicked', () => {
@@ -51,7 +56,7 @@ describe('ConversationTabs', () => {
     openThreadTab(message())
     const view = render(<ConversationTabs />)
 
-    fireEvent.click(view.getByTitle('Current conversation'))
+    fireEvent.click(currentTab(view)!)
 
     expect(compose$.activeTab.get()).toBe('')
     expect(ui$.selectedThread.get()).toBe('t-current')
@@ -63,7 +68,7 @@ describe('ConversationTabs', () => {
     const tabId = compose$.activeTab.get()
     const view = render(<ConversationTabs />)
 
-    fireEvent.click(view.getByTitle('Current conversation').querySelector('[aria-label="Close tab"]')!)
+    fireEvent.click(currentTab(view)!.querySelector('[aria-label="Close tab"]')!)
 
     expect(compose$.activeTab.get()).toBe(tabId)
     expect(compose$.conversationThread.get()).toBe('')
@@ -114,7 +119,7 @@ describe('ConversationTabs', () => {
     openThreadTab(message())
     const view = render(<ConversationTabs />)
 
-    fireEvent(view.getByTitle('Current conversation'), new MouseEvent('auxclick', { bubbles: true, button: 1 }))
+    fireEvent(currentTab(view)!, new MouseEvent('auxclick', { bubbles: true, button: 1 }))
 
     expect(compose$.conversationThread.get()).toBe('')
   })
@@ -128,12 +133,35 @@ describe('ConversationTabs', () => {
     expect(compose$.tabs.get()).toHaveLength(1)
   })
 
+  it('shows the conversation behind the tabs by its subject, in italics', () => {
+    mail$.threads.set([message({ thread_id: 't-current', subject: 'Picked mail' })])
+    ui$.selectedThread.set('t-current')
+    openThreadTab(message())
+    const view = render(<ConversationTabs />)
+
+    const label = currentTab(view)!.querySelector('button > span:last-of-type')!
+    expect(label.textContent).toBe('Picked mail')
+    expect(label.className).toContain('italic')
+  })
+
+  it('keeps Current as a tab of its own on a double click', () => {
+    mail$.threads.set([message({ thread_id: 't-current', subject: 'Picked mail' })])
+    ui$.selectedThread.set('t-current')
+    const view = render(<ConversationTabs />)
+
+    fireEvent.doubleClick(currentTab(view)!)
+
+    expect(compose$.tabs.get().map((tab) => tab.threadId)).toEqual(['t-current'])
+    expect(compose$.activeTab.get()).toBe('thread-t-current')
+    expect(compose$.conversationThread.get()).toBe('')
+  })
+
   it('hides the Current tab when no conversation is open behind the tabs', () => {
     // A task's mail opened with an empty pane: there is nothing to go back to,
     // and in kanban view the Current tab would close the pane outright.
     openThreadTab(message())
     const view = render(<ConversationTabs />)
-    expect(view.queryByTitle('Current conversation')).toBeNull()
+    expect(currentTab(view)).toBeNull()
     expect(view.queryByTitle('Task mail')).not.toBeNull()
   })
 
@@ -142,10 +170,10 @@ describe('ConversationTabs', () => {
     ui$.selectedThread.set('t-current')
     openThreadTab(message())
     const view = render(<ConversationTabs />)
-    expect(view.queryByTitle('Current conversation')).toBeNull()
+    expect(currentTab(view)).toBeNull()
 
     act(() => kanban$.paneThreadId.set('t-card'))
-    expect(view.queryByTitle('Current conversation')).not.toBeNull()
+    expect(currentTab(view)).not.toBeNull()
   })
 
   it('closes the Current conversation along with the tabs from its menu', () => {
@@ -154,7 +182,7 @@ describe('ConversationTabs', () => {
     openThreadTab(message({ thread_id: 't-other', subject: 'Other mail' }))
     const view = render(<ConversationTabs />)
 
-    fireEvent.contextMenu(view.getByTitle('Current conversation'))
+    fireEvent.contextMenu(currentTab(view)!)
     // Current sits first: nothing lies to its left.
     expect((view.getByText('Close tabs to the left').closest('button') as HTMLButtonElement).disabled).toBe(true)
     fireEvent.click(view.getByText('Close all tabs'))
@@ -169,7 +197,7 @@ describe('ConversationTabs', () => {
     openThreadTab(message())
     const view = render(<ConversationTabs />)
 
-    fireEvent.contextMenu(view.getByTitle('Current conversation'))
+    fireEvent.contextMenu(currentTab(view)!)
     fireEvent.click(view.getByText('Close other tabs'))
 
     expect(compose$.tabs.get()).toHaveLength(0)
@@ -209,7 +237,7 @@ describe('ConversationTabs', () => {
     ui$.selectedThread.set('t-current')
     openComposeTab({ text: 'Unsaved editor' })
     const view = render(<ConversationTabs />)
-    fireEvent.contextMenu(view.getByTitle('Current conversation'))
+    fireEvent.contextMenu(currentTab(view)!)
     expect(view.getByText('Move tab to new window')).toBeTruthy()
     fireEvent.keyDown(window, { key: 'Escape' })
     fireEvent.contextMenu(view.getByTitle('New message'))

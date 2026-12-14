@@ -394,6 +394,8 @@
   "chat.couldNotSaveMessage": "Nevarēja saglabāt ziņojumu",
   "chat.current": "Pašreizējais",
   "chat.currentConversation": "Pašreizējā saruna",
+  "chat.keepTabOpen": "Paturēt atvērtu",
+  "chat.previewTabHint": "Seko atlasei sarakstā. Veiciet dubultklikšķi, lai paturētu to atvērtu.",
   "chat.deleteConversationForeverText": "Šī saruna tiks neatgriezeniski dzēsta. Šo darbību nevar atsaukt.",
   "chat.draft": "Melnraksts",
   "chat.dropToAttach": "Nometiet, lai pievienotu",

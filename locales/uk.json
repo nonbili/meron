@@ -394,6 +394,8 @@
   "chat.couldNotSaveMessage": "Не вдалося зберегти лист",
   "chat.current": "Поточна",
   "chat.currentConversation": "Поточна розмова",
+  "chat.keepTabOpen": "Залишити відкритою",
+  "chat.previewTabHint": "Стежить за вибором у списку. Двічі клацніть, щоб залишити її відкритою.",
   "chat.deleteConversationForeverText": "Цю розмову буде остаточно видалено. Цю дію неможливо скасувати.",
   "chat.draft": "Чернетка",
   "chat.dropToAttach": "Перетягніть, щоб прикріпити",

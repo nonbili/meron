@@ -394,6 +394,8 @@
   "chat.couldNotSaveMessage": "Không thể lưu tin nhắn",
   "chat.current": "Hiện tại",
   "chat.currentConversation": "Cuộc hội thoại hiện tại",
+  "chat.keepTabOpen": "Giữ mở",
+  "chat.previewTabHint": "Đi theo mục được chọn trong danh sách. Nhấp đúp để giữ mở.",
   "chat.deleteConversationForeverText": "Cuộc trò chuyện này sẽ bị xóa vĩnh viễn. Không thể hoàn tác thao tác này.",
   "chat.draft": "Bản nháp",
   "chat.dropToAttach": "Thả để đính kèm",

@@ -18,7 +18,7 @@ import { confirmKeyChanges } from '../../states/crypto'
 import { quickReplyEncrypts, quickReplyRecipients, quickReplyTarget } from '../../states/composeReply'
 import { recipientAddresses } from '../crypto/EncryptToggle'
 import { showToast, ui$ } from '../../states/ui'
-import { kanban$ } from '../../states/kanban'
+import { kanban$, kanbanThreadTabOnScreen } from '../../states/kanban'
 import { closeConversationToCard } from '../kanban/closeConversationToCard'
 import {
   readAttachment,
@@ -309,9 +309,14 @@ export function useQuickReply() {
       // anywhere else in the pane (AppHotkeys stands down while typing). The
       // reply is kept: the pending autosave runs now, before closing clears it.
       e.preventDefault()
+      // Close only what Esc was pressed in: a tab picked meanwhile is the
+      // user's next conversation, not this one.
       const paneThreadId = kanban$.paneThreadId.peek()
+      const activeTab = compose$.activeTab.peek()
       await saveQuickReplyDraftNow()
-      if (kanban$.paneThreadId.peek() === paneThreadId) closeConversationToCard()
+      if (kanban$.paneThreadId.peek() === paneThreadId && compose$.activeTab.peek() === activeTab) {
+        closeConversationToCard()
+      }
       return
     }
     const isPaste = (e.ctrlKey || e.metaKey) && (e.key === 'v' || e.key === 'V')
@@ -369,11 +374,13 @@ export function useQuickReply() {
   }
 }
 
-// A bare Esc in the box while a kanban board shows a card's conversation. With
-// a tab in front the pane belongs to the tab, which Esc doesn't close.
+// A bare Esc in the box while a kanban board shows a card's conversation, in
+// Current or kept in a tab of its own. With another tab in front the pane
+// belongs to that tab, which Esc doesn't close.
 function isPaneEscape(e: React.KeyboardEvent<HTMLTextAreaElement>): boolean {
   if (e.key !== 'Escape' || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return false
   // An Esc that ends an IME composition belongs to the IME.
   if (e.nativeEvent.isComposing || e.keyCode === 229) return false
-  return Boolean(kanban$.activeBoardId.peek() && kanban$.paneThreadId.peek() && !compose$.activeTab.peek())
+  if (!kanban$.activeBoardId.peek()) return false
+  return Boolean(kanbanThreadTabOnScreen() || (kanban$.paneThreadId.peek() && !compose$.activeTab.peek()))
 }

@@ -21,6 +21,7 @@ import {
   openMailAccount,
   kanbanPaneThreadId,
   kanbanKeyboardThreadId,
+  kanbanThreadTabOnScreen,
   type KanbanCardRef,
 } from '../../states/kanban'
 import { closeConversationToCard } from '../kanban/closeConversationToCard'
@@ -325,8 +326,9 @@ export function AppHotkeys() {
         event.key === 'Escape' &&
         !isTyping(event.target) &&
         !modalOpen() &&
+        !mailCovered() &&
         kanban$.activeBoardId.peek() &&
-        kanban$.paneThreadId.peek()
+        (kanban$.paneThreadId.peek() || kanbanThreadTabOnScreen())
       ) {
         event.preventDefault()
         closeConversationToCard()
@@ -570,7 +572,8 @@ export function AppHotkeys() {
           return
         }
         if (modalOpen() || mailCovered()) return
-        if (kanban$.activeBoardId.peek() && kanban$.paneThreadId.peek()) closeConversationToCard()
+        if (kanban$.activeBoardId.peek() && (kanban$.paneThreadId.peek() || kanbanThreadTabOnScreen()))
+          closeConversationToCard()
         else if (!focusActiveThreadRow()) return
         event.preventDefault()
         return
