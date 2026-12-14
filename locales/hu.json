@@ -1518,7 +1518,7 @@
   "scheduled.queued": "Ütemezve",
   "scheduled.reschedule": "Újraütemezés",
   "scheduled.restoreDraft": "Piszkozat helyreállítása",
-  "scheduled.restored": "Az üzenet visszakerült a piszkozatokba",
+  "scheduled.restored": "Az üzenet helyre lett állítva a piszkozatokban",
   "scheduled.retrying": "Várakozás az újrapróbálkozásra",
   "scheduled.saved": "Üzenet ütemezve",
   "scheduled.select": "Válasszon ki egy üzenetet a megtekintéshez",
