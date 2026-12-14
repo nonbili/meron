@@ -1541,6 +1541,8 @@
   "settings.account.order": "Orden",
   "settings.account.pauseAccount": "Pausar cuenta",
   "settings.account.pauseAccountHint": "Detiene la comprobación de nuevos mensajes; los existentes siguen siendo legibles.",
+  "settings.account.muted": "Silenciado",
+  "settings.account.needsReconnect": "Requiere reconexión",
   "settings.account.paused": "Pausado",
   "settings.account.profile": "Perfil",
   "settings.account.reconnectAccount": "Reconectar cuenta",

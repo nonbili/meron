@@ -1538,6 +1538,8 @@
   "settings.account.order": "Order",
   "settings.account.pauseAccount": "Pause account",
   "settings.account.pauseAccountHint": "Stops checking for new messages; existing ones stay readable.",
+  "settings.account.muted": "Muted",
+  "settings.account.needsReconnect": "Needs reconnect",
   "settings.account.paused": "Paused",
   "settings.account.profile": "Profile",
   "settings.account.reconnectAccount": "Reconnect account",

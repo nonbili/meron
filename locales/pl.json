@@ -1541,6 +1541,8 @@
   "settings.account.order": "Zamówienie",
   "settings.account.pauseAccount": "Wstrzymaj konto",
   "settings.account.pauseAccountHint": "Zatrzymuje sprawdzanie nowych wiadomości; istniejące wiadomości pozostają czytelne.",
+  "settings.account.muted": "Wyciszony",
+  "settings.account.needsReconnect": "Wymaga ponownego połączenia",
   "settings.account.paused": "Wstrzymany",
   "settings.account.profile": "Profil",
   "settings.account.reconnectAccount": "Połącz ponownie konto",

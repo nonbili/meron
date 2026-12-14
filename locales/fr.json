@@ -1541,6 +1541,8 @@
   "settings.account.order": "Commande",
   "settings.account.pauseAccount": "Mettre le compte en pause",
   "settings.account.pauseAccountHint": "Arrête la recherche de nouveaux messages ; les messages existants restent lisibles.",
+  "settings.account.muted": "En sourdine",
+  "settings.account.needsReconnect": "Reconnexion nécessaire",
   "settings.account.paused": "En pause",
   "settings.account.profile": "Profil",
   "settings.account.reconnectAccount": "Reconnecter le compte",

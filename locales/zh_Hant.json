@@ -1541,6 +1541,8 @@
   "settings.account.order": "命令",
   "settings.account.pauseAccount": "暫停帳戶",
   "settings.account.pauseAccountHint": "停止檢查新訊息，現有訊息仍可閱讀。",
+  "settings.account.muted": "已靜音",
+  "settings.account.needsReconnect": "需要重新連接",
   "settings.account.paused": "已暫停",
   "settings.account.profile": "個人檔案",
   "settings.account.reconnectAccount": "重新連結帳戶",

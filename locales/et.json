@@ -1541,6 +1541,8 @@
   "settings.account.order": "Telli",
   "settings.account.pauseAccount": "Peata konto töö",
   "settings.account.pauseAccountHint": "Peatab uute sõnumite kontrollimise; olemasolevad jäävad loetavaks.",
+  "settings.account.muted": "Vaigistatud",
+  "settings.account.needsReconnect": "Vajab uuesti ühendamist",
   "settings.account.paused": "Pausitud",
   "settings.account.profile": "Profiil",
   "settings.account.reconnectAccount": "Ühendage konto uuesti",

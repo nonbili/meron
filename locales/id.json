@@ -1541,6 +1541,8 @@
   "settings.account.order": "Urutan",
   "settings.account.pauseAccount": "Jeda akun",
   "settings.account.pauseAccountHint": "Berhenti memeriksa pesan baru; pesan yang ada tetap dapat dibaca.",
+  "settings.account.muted": "Dibisukan",
+  "settings.account.needsReconnect": "Perlu dihubungkan ulang",
   "settings.account.paused": "Dijeda",
   "settings.account.profile": "Profil",
   "settings.account.reconnectAccount": "Hubungkan ulang akun",

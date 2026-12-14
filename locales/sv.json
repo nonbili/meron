@@ -1541,6 +1541,8 @@
   "settings.account.order": "Beställa",
   "settings.account.pauseAccount": "Pausa konto",
   "settings.account.pauseAccountHint": "Stoppar hämtning av nya meddelanden; befintliga förblir läsbara.",
+  "settings.account.muted": "Aviseringar avstängda",
+  "settings.account.needsReconnect": "Återanslutning krävs",
   "settings.account.paused": "Pausad",
   "settings.account.profile": "Profil",
   "settings.account.reconnectAccount": "Återanslut konto",

@@ -1541,6 +1541,8 @@
   "settings.account.order": "Reihenfolge",
   "settings.account.pauseAccount": "Konto pausieren",
   "settings.account.pauseAccountHint": "Stoppt die Prüfung auf neue Nachrichten; vorhandene bleiben lesbar.",
+  "settings.account.muted": "Stummgeschaltet",
+  "settings.account.needsReconnect": "Erneute Verbindung erforderlich",
   "settings.account.paused": "Pausiert",
   "settings.account.profile": "Profil",
   "settings.account.reconnectAccount": "Konto erneut verbinden",

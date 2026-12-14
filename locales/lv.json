@@ -1541,6 +1541,8 @@
   "settings.account.order": "Pasūtiet",
   "settings.account.pauseAccount": "Apturēt kontu",
   "settings.account.pauseAccountHint": "Aptur jaunu ziņojumu pārbaudi; esošie joprojām ir lasāmi.",
+  "settings.account.muted": "Paziņojumu skaņa izslēgta",
+  "settings.account.needsReconnect": "Jāizveido savienojums atkārtoti",
   "settings.account.paused": "Apturēts",
   "settings.account.profile": "Profils",
   "settings.account.reconnectAccount": "Atkārtoti pievienojiet kontu",
