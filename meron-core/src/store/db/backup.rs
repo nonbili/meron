@@ -129,17 +129,12 @@ pub fn backup_database_files(path: &Path) -> Result<Option<PathBuf>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn tmp_dir() -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("meron-backup-test-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
+    use crate::test_support::TempDir;
 
     #[test]
     fn database_files_copy_opens_with_the_same_key() {
         const KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
-        let dir = tmp_dir();
+        let dir = TempDir::new("backup-test");
         let path = dir.join("meron.db");
         assert_eq!(backup_database_files(&path).unwrap(), None);
         {
@@ -168,7 +163,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_link_to_a_live_file_is_the_same_file() {
-        let dir = tmp_dir();
+        let dir = TempDir::new("backup-test");
         let real = dir.join("archive.db");
         std::fs::write(&real, b"").unwrap();
         let link = dir.join("innocent.db");

@@ -5,15 +5,26 @@ use crate::store::{
     pending_rule_actions, queue_existing_rule, replace_rule_tag, retry_rule_actions, rules,
     set_rules,
 };
+use crate::test_support::TempDir;
 
-fn db() -> Connection {
-    let path = std::env::temp_dir().join(format!(
-        "meron-tags-{}-{:?}.db",
-        std::process::id(),
-        std::thread::current().id()
-    ));
-    let _ = std::fs::remove_file(&path);
-    crate::store::open_at(&path).unwrap()
+/// Fields drop in order, so the connection closes before its directory goes.
+struct TestDb {
+    conn: Connection,
+    _dir: TempDir,
+}
+
+impl std::ops::Deref for TestDb {
+    type Target = Connection;
+
+    fn deref(&self) -> &Connection {
+        &self.conn
+    }
+}
+
+fn db() -> TestDb {
+    let dir = TempDir::new("tags");
+    let conn = crate::store::open_at(dir.join("meron.db")).unwrap();
+    TestDb { conn, _dir: dir }
 }
 
 fn message(uid: u32, id: &str, server_tags: Option<&[&str]>) -> MessageHeader {

@@ -578,14 +578,16 @@ fn upgrade_pending(conn: &Connection) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::TempDir;
 
     const TEST_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
     const OTHER_KEY: &str = "ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100";
 
-    fn tmp_db_path() -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("meron-db-test-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
-        dir.join("meron.db")
+    /// Keep the directory bound for the whole test: dropping it deletes the store.
+    fn tmp_db_path() -> (TempDir, PathBuf) {
+        let dir = TempDir::new("db-test");
+        let path = dir.join("meron.db");
+        (dir, path)
     }
 
     fn setting(conn: &Connection) -> String {
@@ -595,7 +597,7 @@ mod tests {
 
     #[test]
     fn keyed_open_round_trips() {
-        let path = tmp_db_path();
+        let (_dir, path) = tmp_db_path();
         {
             let conn = open_at_keyed(&path, TEST_KEY).unwrap();
             conn.execute("INSERT INTO settings(key, value) VALUES('k', 'v')", [])
@@ -610,7 +612,7 @@ mod tests {
 
     #[test]
     fn legacy_plaintext_is_migrated_to_encrypted() {
-        let path = tmp_db_path();
+        let (_dir, path) = tmp_db_path();
         // Simulate a pre-encryption store: create it plaintext with some data.
         {
             let conn = open_at(&path).unwrap();
@@ -639,7 +641,8 @@ mod tests {
 
     #[test]
     fn a_plaintext_archive_keeps_incremental_vacuum_when_encrypted() {
-        let path = tmp_db_path().with_file_name("archive.db");
+        let dir = TempDir::new("db-test");
+        let path = dir.join("archive.db");
         drop(open_archive_at(&path, None).unwrap());
         let conn = open_archive_at(&path, Some(TEST_KEY)).unwrap();
         let auto_vacuum: i64 = conn
@@ -650,7 +653,7 @@ mod tests {
 
     #[test]
     fn plaintext_in_use_elsewhere_is_not_replaced() {
-        let path = tmp_db_path();
+        let (_dir, path) = tmp_db_path();
         let other = open_at(&path).unwrap();
         other
             .execute("INSERT INTO settings(key, value) VALUES('k', 'v')", [])
@@ -664,7 +667,7 @@ mod tests {
 
     #[test]
     fn wrong_key_on_an_encrypted_store_is_named_not_migrated() {
-        let path = tmp_db_path();
+        let (_dir, path) = tmp_db_path();
         {
             let conn = open_at_keyed(&path, TEST_KEY).unwrap();
             conn.execute("INSERT INTO settings(key, value) VALUES('k', 'v')", [])
@@ -685,7 +688,7 @@ mod tests {
 
     #[test]
     fn malformed_keys_are_refused_before_touching_the_file() {
-        let path = tmp_db_path();
+        let (_dir, path) = tmp_db_path();
         for key in ["", "abc", "x'; DROP TABLE settings; --", &"g".repeat(64)] {
             let error = open_at_keyed(&path, key).unwrap_err().to_string();
             assert!(error.contains("malformed"), "{error}");
@@ -702,7 +705,7 @@ mod tests {
 
     #[test]
     fn key_opens_tells_the_right_key_from_a_minted_one() {
-        let path = tmp_db_path();
+        let (_dir, path) = tmp_db_path();
         drop(open_at_keyed(&path, TEST_KEY).unwrap());
         assert!(key_opens(&path, TEST_KEY));
         assert!(!key_opens(&path, OTHER_KEY));
@@ -712,7 +715,7 @@ mod tests {
 
     #[test]
     fn plaintext_and_missing_files_are_not_taken_for_encrypted() {
-        let path = tmp_db_path();
+        let (_dir, path) = tmp_db_path();
         assert!(!is_encrypted_database(&path), "missing file");
         drop(open_at(&path).unwrap());
         assert!(!is_encrypted_database(&path), "plaintext file");
@@ -735,7 +738,7 @@ mod tests {
 
     #[test]
     fn a_newer_store_is_refused_until_accepted() {
-        let path = tmp_db_path();
+        let (_dir, path) = tmp_db_path();
         make_newer(&path, Some(TEST_KEY));
         // Let the newer version's WAL settle into the file first, so the
         // comparison below sees only what this open does.
@@ -779,7 +782,7 @@ mod tests {
 
     #[test]
     fn checking_for_a_newer_store_reads_without_opening() {
-        let path = tmp_db_path();
+        let (_dir, path) = tmp_db_path();
         assert_eq!(check_newer_schema_at(&path, Some(TEST_KEY)), None);
         assert!(!path.exists(), "the check created nothing");
         drop(open_at_keyed(&path, TEST_KEY).unwrap());
@@ -800,7 +803,7 @@ mod tests {
     /// than fold them into the database as the last connection closes.
     #[test]
     fn refusing_a_newer_store_leaves_its_wal_alone() {
-        let path = tmp_db_path();
+        let (_dir, path) = tmp_db_path();
         let wal = sibling_with_suffix(&path, "-wal");
         drop(open_at_keyed(&path, TEST_KEY).unwrap());
         {
@@ -834,7 +837,7 @@ mod tests {
 
     #[test]
     fn a_newer_plaintext_store_is_not_encrypted() {
-        let path = tmp_db_path();
+        let (_dir, path) = tmp_db_path();
         make_newer(&path, None);
         let error = open_at_keyed(&path, TEST_KEY).unwrap_err();
         assert!(error.downcast_ref::<NewerSchema>().is_some(), "{error:#}");
@@ -847,7 +850,8 @@ mod tests {
 
     #[test]
     fn a_newer_archive_is_refused_until_accepted() {
-        let path = tmp_db_path().with_file_name("archive.db");
+        let dir = TempDir::new("db-test");
+        let path = dir.join("archive.db");
         drop(open_archive_at(&path, Some(TEST_KEY)).unwrap());
         {
             let conn = open_keyed_connection(&path, Some(TEST_KEY), || {}).unwrap();
@@ -862,7 +866,7 @@ mod tests {
 
     #[test]
     fn accepting_a_current_store_changes_nothing() {
-        let path = tmp_db_path();
+        let (_dir, path) = tmp_db_path();
         drop(open_at(&path).unwrap());
         accept_newer_schema_at(&path, None, SCHEMA_VERSION + 1).unwrap();
         let conn = open_at(&path).unwrap();

@@ -171,12 +171,13 @@ pub fn canon_folder(folder: &str) -> String {
 #[cfg(test)]
 mod query_folder_tests {
     use super::*;
+    use crate::test_support::TempDir;
     use crate::thread_list::SearchScope;
 
     #[test]
     fn scope_controls_folder_vs_all_and_tags_always_span_the_account() {
-        let path = std::env::temp_dir().join(format!("meron-qf-{}.db", uuid::Uuid::new_v4()));
-        let conn = store::open_at(&path).unwrap();
+        let dir = TempDir::new("qf");
+        let conn = store::open_at(dir.join("meron.db")).unwrap();
         for folder in ["INBOX", "Archive", "Projects", "Sent", "Trash", "Junk"] {
             store::ensure_folder(&conn, "a", folder).unwrap();
             store::upsert_messages(
@@ -244,8 +245,8 @@ mod query_folder_tests {
 
     #[test]
     fn all_mail_account_uses_folder_sent_and_all_mail_for_all_scope_only() {
-        let path = std::env::temp_dir().join(format!("meron-qf-{}.db", uuid::Uuid::new_v4()));
-        let conn = store::open_at(&path).unwrap();
+        let dir = TempDir::new("qf");
+        let conn = store::open_at(dir.join("meron.db")).unwrap();
         let folder = |name: &str, special_use: Option<&str>| imap::Folder {
             name: name.to_string(),
             special_use: special_use.map(str::to_string),

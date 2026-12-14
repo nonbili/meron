@@ -927,12 +927,12 @@ fn sha256_hex(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::TempDir;
 
-    fn archive() -> (Connection, std::path::PathBuf) {
-        let dir = std::env::temp_dir().join(format!("meron-archive-test-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
+    fn archive() -> (TempDir, Connection) {
+        let dir = TempDir::new("archive-test");
         let conn = super::super::open_archive_at(dir.join("archive.db"), None).unwrap();
-        (conn, dir)
+        (dir, conn)
     }
 
     const RAW: &[u8] = b"Message-ID: <a@example.com>\r\nFrom: Ann <ann@example.com>\r\nTo: bob@example.com\r\nSubject: Hello\r\nDate: Tue, 1 Oct 2024 10:00:00 +0000\r\n\r\nBody text\r\n";
@@ -950,7 +950,7 @@ mod tests {
 
     #[test]
     fn archived_message_reads_back_and_lists() {
-        let (conn, dir) = archive();
+        let (dir, conn) = archive();
         create_local_folder(&conn, "Old/2024").unwrap();
         let uids = archive_messages(&conn, "Old/2024", &[input(RAW)], &dir).unwrap();
         assert_eq!(uids, vec![1]);
@@ -976,7 +976,7 @@ mod tests {
 
     #[test]
     fn move_rekeys_and_keeps_flags() {
-        let (conn, dir) = archive();
+        let (dir, conn) = archive();
         create_local_folder(&conn, "A").unwrap();
         create_local_folder(&conn, "B").unwrap();
         archive_messages(&conn, "A", &[input(RAW)], &dir).unwrap();
@@ -1007,7 +1007,7 @@ mod tests {
 
     #[test]
     fn restoring_media_repairs_an_attachment_left_without_a_file() {
-        let (conn, dir) = archive();
+        let (dir, conn) = archive();
         let created = create_local_folder(&conn, "Archive").unwrap();
         assert_eq!(created.role, "folder");
         let raw = b"Message-ID: <b@example.com>\r\nFrom: ann@example.com\r\nSubject: File\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"b\"\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nHi\r\n--b\r\nContent-Type: text/plain\r\nContent-Disposition: attachment; filename=\"a.txt\"\r\n\r\nfile\r\n--b--\r\n";
@@ -1031,7 +1031,7 @@ mod tests {
 
     #[test]
     fn deleted_folder_takes_its_subtree_and_mail() {
-        let (conn, dir) = archive();
+        let (dir, conn) = archive();
         create_local_folder(&conn, "A/B").unwrap();
         archive_messages(&conn, "A/B", &[input(RAW)], &dir).unwrap();
         let (removed, deleted) = delete_local_folder(&conn, "A").unwrap();
@@ -1042,7 +1042,7 @@ mod tests {
 
     #[test]
     fn renamed_folder_takes_its_subtree_and_mail() {
-        let (conn, dir) = archive();
+        let (dir, conn) = archive();
         create_local_folder(&conn, "A/B").unwrap();
         create_local_folder(&conn, "C").unwrap();
         archive_messages(&conn, "A/B", &[input(RAW)], &dir).unwrap();
@@ -1105,7 +1105,7 @@ mod tests {
 
     #[test]
     fn index_is_rebuilt_from_the_kept_original() {
-        let (conn, dir) = archive();
+        let (dir, conn) = archive();
         create_local_folder(&conn, "A").unwrap();
         archive_messages(&conn, "A", &[input(RAW)], &dir).unwrap();
         conn.execute("DELETE FROM messages", []).unwrap();
@@ -1127,7 +1127,7 @@ mod tests {
 
     #[test]
     fn a_parent_named_inbox_is_addressable_with_its_children() {
-        let (conn, _dir) = archive();
+        let (_dir, conn) = archive();
         create_local_folder(&conn, "inbox/2024").unwrap();
         let (removed, _) = delete_local_folder(&conn, "INBOX").unwrap();
         assert_eq!(removed, vec!["INBOX/2024".to_string(), "INBOX".to_string()]);
@@ -1135,7 +1135,7 @@ mod tests {
 
     #[test]
     fn a_snapshot_never_replaces_the_open_archive() {
-        let (conn, dir) = archive();
+        let (dir, conn) = archive();
         create_local_folder(&conn, "A").unwrap();
         for name in [
             "archive.db",
@@ -1151,8 +1151,7 @@ mod tests {
     #[test]
     fn a_backup_restores_into_another_archive_with_its_passphrase() {
         const KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
-        let dir = std::env::temp_dir().join(format!("meron-archive-test-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = TempDir::new("archive-test");
         let conn = crate::store::open_archive_at(dir.join("archive.db"), Some(KEY)).unwrap();
         create_local_folder(&conn, "Old/2024").unwrap();
         archive_messages(&conn, "Old/2024", &[input(RAW)], &dir).unwrap();
@@ -1195,7 +1194,7 @@ mod tests {
 
     #[test]
     fn a_source_uid_thread_key_is_rekeyed_to_the_local_uid() {
-        let (conn, dir) = archive();
+        let (dir, conn) = archive();
         create_local_folder(&conn, "inbox").unwrap();
         let headerless = b"From: ann@example.com\r\nSubject: Note\r\n\r\nBody\r\n";
         let mut message = input(headerless);
@@ -1213,7 +1212,7 @@ mod tests {
 
     #[test]
     fn folders_are_addressed_by_their_wire_name() {
-        let (conn, _dir) = archive();
+        let (_dir, conn) = archive();
         let folder = create_local_folder(&conn, "Steuer & Bü/2024").unwrap();
         assert_eq!(folder.display_name, "Steuer & Bü/2024");
         assert_eq!(folder.name, crate::utf7::encode("Steuer & Bü/2024"));

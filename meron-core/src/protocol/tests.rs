@@ -2,6 +2,7 @@ use super::*;
 use crate::imap::{Folder, MessageHeader, Recipient};
 use crate::parse::Message;
 use crate::store::{RssItemExtra, RssMedia};
+use crate::test_support::TempDir;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -119,8 +120,8 @@ fn one_shot_server(path: &str, content_type: &str, body: &str) -> String {
     format!("http://{addr}{path}")
 }
 
-fn unique_data_dir(label: &str) -> std::path::PathBuf {
-    std::env::temp_dir().join(format!("meron-mobile-{label}-{}", unique_test_suffix()))
+fn unique_data_dir(label: &str) -> TempDir {
+    TempDir::new(&format!("mobile-{label}"))
 }
 
 fn unique_test_suffix() -> String {
