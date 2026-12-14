@@ -80,9 +80,9 @@ func OpenFileDialog(_ context.Context, options OpenDialogOptions) (string, error
 	if window == nil {
 		window = Window
 	}
-	return App.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
+	return ignoreCancel(App.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
 		Title: options.Title, Directory: options.DefaultDirectory, Filters: options.Filters, Window: window,
-	}).PromptForSingleSelection()
+	}).PromptForSingleSelection())
 }
 
 func OpenMultipleFilesDialog(_ context.Context, options OpenDialogOptions) ([]string, error) {
@@ -90,10 +90,10 @@ func OpenMultipleFilesDialog(_ context.Context, options OpenDialogOptions) ([]st
 	if window == nil {
 		window = Window
 	}
-	return App.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
+	return ignoreCancel(App.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
 		Title: options.Title, Directory: options.DefaultDirectory, Filters: options.Filters, Window: window,
 		AllowsMultipleSelection: true,
-	}).PromptForMultipleSelection()
+	}).PromptForMultipleSelection())
 }
 
 func OpenDirectoryDialog(_ context.Context, options OpenDialogOptions) (string, error) {
@@ -101,14 +101,14 @@ func OpenDirectoryDialog(_ context.Context, options OpenDialogOptions) (string, 
 	if window == nil {
 		window = Window
 	}
-	return App.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
+	return ignoreCancel(App.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
 		Title:                options.Title,
 		Directory:            options.DefaultDirectory,
 		Window:               window,
 		CanChooseDirectories: true,
 		CanChooseFiles:       false,
 		CanCreateDirectories: true,
-	}).PromptForSingleSelection()
+	}).PromptForSingleSelection())
 }
 
 func SaveFileDialog(_ context.Context, options SaveDialogOptions) (string, error) {
@@ -116,8 +116,8 @@ func SaveFileDialog(_ context.Context, options SaveDialogOptions) (string, error
 	if window == nil {
 		window = Window
 	}
-	return App.Dialog.SaveFileWithOptions(&application.SaveFileDialogOptions{
+	return ignoreCancel(App.Dialog.SaveFileWithOptions(&application.SaveFileDialogOptions{
 		Title: options.Title, Directory: options.DefaultDirectory, Filename: options.DefaultFilename,
 		Filters: options.Filters, Window: window, CanCreateDirectories: options.CanCreateDirectories,
-	}).PromptForSingleSelection()
+	}).PromptForSingleSelection())
 }
