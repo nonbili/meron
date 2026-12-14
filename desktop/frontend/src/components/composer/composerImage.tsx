@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react'
 import { ReactNodeViewRenderer, NodeViewWrapper } from '@tiptap/react'
 import { Image as TiptapImage } from '@tiptap/extension-image'
+import { mergeAttributes } from '@tiptap/core'
+import { imageLinkOf, safeImageHref } from '../../lib/imageLink'
 import { useTranslation } from '../../lib/i18n'
 
 function ImageNodeView({ node, updateAttributes, selected }: any) {
@@ -96,6 +98,11 @@ export const ResizableImage = TiptapImage.extend({
   addAttributes() {
     return {
       ...this.parent?.(),
+      linkHref: {
+        default: null,
+        rendered: false,
+        parseHTML: imageLinkOf,
+      },
       width: {
         default: null,
         parseHTML: (element) => element.getAttribute('width'),
@@ -113,6 +120,13 @@ export const ResizableImage = TiptapImage.extend({
         },
       },
     }
+  },
+  renderHTML({ node, HTMLAttributes }) {
+    const image = ['img', mergeAttributes(this.options.HTMLAttributes, HTMLAttributes)] as const
+    const href = safeImageHref(node.attrs.linkHref)
+    // The editor node view remains a non-clickable, resizable image. Only
+    // the serialized mail contains the anchor; it never opens in the editor.
+    return href ? ['a', { href }, [image[0], image[1]]] : [image[0], image[1]]
   },
   addNodeView() {
     return ReactNodeViewRenderer(ImageNodeView)
