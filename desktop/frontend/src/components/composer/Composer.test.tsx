@@ -1599,6 +1599,58 @@ describe('Composer', () => {
     expect(toggle().getAttribute('aria-checked')).toBe('true')
   })
 
+  it('keeps a styled signature through account changes, toggling and the outgoing HTML', async () => {
+    const a = '<p><span style="color: #365486; font-size: 12px; font-family: Arial;">From A</span></p>'
+    const b = '<p><span style="color: #254321; font-size: 10pt; font-family: Georgia;">From B</span></p>'
+    accounts$.set([account('a', a), account('b', b)])
+    const tabId = openComposeTab({ to: 'x@example.com', subject: 'Hello', rich: true, html: '<p>Hi</p>' })!
+    const view = render(<Composer tabId={tabId} />)
+    const toggle = () => view.getByRole('switch', { name: /signature/i })
+    expect(bodyHtml()).toContain('font-family: Arial')
+    await act(async () => {
+      updateComposeDraft(tabId, { accountId: 'b', fromEmail: 'b@example.com' })
+    })
+    expect(bodyHtml()).toContain('font-family: Georgia')
+    expect(bodyHtml()).not.toContain('From A')
+    await act(async () => {
+      fireEvent.click(toggle())
+    })
+    expect(bodyHtml()).not.toContain('From B')
+    await act(async () => {
+      fireEvent.click(toggle())
+    })
+    expect(bodyHtml()).toContain('font-family: Georgia')
+    expect(bodyHtml()).toContain('Hi')
+    await act(async () => {
+      ;[...view.container.querySelectorAll('button')].find((button) => button.textContent?.includes('Send'))!.click()
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    })
+    const sent = calls.find((call) => call.command === 'mail.send')?.payload
+    expect(sent?.html).toContain(b)
+    expect(sent?.html).toContain('Hi')
+  })
+
+  it('keeps an imported text style signature tracked after editing the message', async () => {
+    const imported = '<p><span style="color: #365486; font-family: Arial">From A</span></p>'
+    accounts$.set([account('a', imported)])
+    const tabId = openComposeTab({ rich: true, html: '<p>Hello</p>' })!
+    const { result } = renderHook(() => useComposer(tabId))
+    await act(async () => {
+      result.current.editor!.commands.insertContentAt(1, 'Hi ')
+    })
+    expect(result.current.signatureState).toBe('on')
+    await act(async () => {
+      result.current.switchSignature(false)
+    })
+    expect(result.current.editor!.getHTML()).not.toContain('From A')
+    await act(async () => {
+      result.current.switchSignature(true)
+    })
+    expect(result.current.editor!.getHTML()).toContain('font-family: Arial')
+    expect(result.current.editor!.getHTML()).toContain('Hi Hello')
+    expect(result.current.signatureState).toBe('on')
+  })
+
   it('switches the signature of a plaintext draft', async () => {
     const tabId = openComposeTab({ text: 'Hi', rich: false })!
     const view = render(<Composer tabId={tabId} />)

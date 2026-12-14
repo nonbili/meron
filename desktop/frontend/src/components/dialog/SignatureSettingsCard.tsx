@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ChevronRight, CodeXml, PenLine, Plus, Trash2 } from 'lucide-react'
 import { EditorContent, useEditor } from '@tiptap/react'
 import { StarterKit } from '@tiptap/starter-kit'
+import { ComposerTextStyle } from '../../lib/composerTextStyle'
 import { useValue } from '@legendapp/state/react'
 import { useTranslation } from '../../lib/i18n'
 import { settings$ } from '../../states/settings'
@@ -78,6 +79,7 @@ function SignatureEditor({
     // animated GIF lands in a draft exactly as it was written here.
     extensions: [
       StarterKit.configure({ link: false }),
+      ComposerTextStyle,
       ComposerLink.configure({ openOnClick: false }),
       ResizableImage.configure({ allowBase64: true }),
     ],
@@ -137,7 +139,7 @@ function SignatureEditor({
   // step behind it and is what gets saved, so a signature goes out exactly as a
   // composer will render it, whichever way it was written.
   //
-  // Those can differ — the editor has no tables, colours or inline styles — so
+  // Those can differ — the editor has no tables or arbitrary inline styles — so
   // the editor stays on screen under the source as a preview of what is saved,
   // with what is being dropped named above it.
   const [source, setSource] = useState<string | null>(null)

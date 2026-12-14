@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/microcosm-cc/bluemonday"
@@ -34,12 +35,18 @@ var mcpAppSettings = map[string]mcpSettingSpec{
 	"message_font_family":           {Type: "string", Description: "Message font family; empty follows interface"},
 }
 
+// A restricted grammar for text-only CSS on span elements. It deliberately
+// excludes escapes, comments, URLs, custom properties and layout properties.
+// Keep the supported properties in sync with composerTextStyle.ts.
+const mcpSignatureTextDeclaration = `(color: *(#[0-9a-f]{3}|#[0-9a-f]{6}|[a-z]{1,24}|rgb\( *[0-9]{1,3} *, *[0-9]{1,3} *, *[0-9]{1,3} *\))|font-size: *[1-9][0-9]?(\.[0-9]{1,2})?(px|pt)|font-family: *[a-z][a-z0-9 -]{0,63}(, *[a-z][a-z0-9 -]{0,63})*)`
+
 // Unlike editor-produced signatures, MCP HTML is arbitrary input. Apply a
 // parser-based allowlist before persistence. Reject transformations rather than
-// silently losing migration data (such as inline CSS or embedded logos).
+// silently losing migration data (such as unsupported CSS or embedded logos).
 var mcpSignaturePolicy = func() *bluemonday.Policy {
 	p := bluemonday.UGCPolicy()
 	p.RequireNoFollowOnLinks(false)
+	p.AllowAttrs("style").Matching(regexp.MustCompile(`(?i)^` + mcpSignatureTextDeclaration + `(; *` + mcpSignatureTextDeclaration + `)*;?$`)).OnElements("span")
 	return p
 }()
 
@@ -106,7 +113,7 @@ func mcpValidateSignatureHTML(key string, value any) error {
 	}
 	for _, html := range mcpSignatureHTMLs(value) {
 		if mcpSignaturePolicy.Sanitize(html) != html {
-			return errors.New("signature HTML would be changed by Meron's MCP allowlist; nothing was saved. Inline styles, embedded data: images, active content, unsupported attributes and unsafe URLs are not supported. Submit simplified HTML with HTTPS image URLs, or recreate the signature in Meron's editor. HTML must also use normalized markup (double-quoted attributes and escaped entities)")
+			return errors.New("signature HTML would be changed by Meron's MCP allowlist; nothing was saved. Unsupported inline styles, embedded data: images, active content, unsupported attributes and unsafe URLs are not supported. Submit simplified HTML with HTTPS image URLs, or recreate the signature in Meron's editor. HTML must also use normalized markup (double-quoted attributes and escaped entities)")
 		}
 	}
 	return nil

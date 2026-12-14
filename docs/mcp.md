@@ -85,11 +85,13 @@ value without `signatures` keeps the stored list, and its `html` edits the
 default signature. To remove them all, pass `{mode: "global", signatures: []}`.
 MCP signature HTML is limited to 256 KiB per signature and checked against an
 HTML allowlist. If the allowlist would change the input, the call fails without
-saving anything: inline CSS, data-URI logos, active content, unsupported
+saving anything: arbitrary inline CSS, data-URI logos, active content, unsupported
 attributes and unsafe URLs are not supported. Use simplified, normalized HTML (double-quoted attributes
 and escaped entities), HTTPS image URLs, or Meron's signature editor. Links are
 not automatically given `rel="nofollow"`. Reading and writing an unsupported
 existing signature therefore fails explicitly rather than silently rewriting it.
+Text spans support a limited subset of inline CSS: simple colors (hex, named,
+or RGB), font sizes in px or pt, and unquoted font family lists.
 Update-check preferences are not exposed through MCP.
 
 ## Approving sends and deletions

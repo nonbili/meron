@@ -9,6 +9,7 @@ import { DOMParser as PMDOMParser, DOMSerializer } from '@tiptap/pm/model'
 import type { Editor } from '@tiptap/react'
 import { liftTarget } from '@tiptap/pm/transform'
 import { StarterKit } from '@tiptap/starter-kit'
+import { ComposerTextStyle } from '../../lib/composerTextStyle'
 import { useValue } from '@legendapp/state/react'
 import { useTranslation } from '../../lib/i18n'
 import { useScheduledTranslation } from '../scheduled/labels'
@@ -391,6 +392,7 @@ export function useComposer(tabId: string) {
   const editor = useEditor({
     extensions: [
       StarterKit.configure({ link: false }),
+      ComposerTextStyle,
       ComposerLink.configure({ openOnClick: false }),
       ExitPastedLink,
       // No HTMLAttributes: the node view does the styling on screen, and class

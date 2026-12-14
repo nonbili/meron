@@ -383,6 +383,20 @@ describe('AccountSignatureCard', () => {
     expect(view.container.querySelector('textarea')).toBeNull()
   })
 
+  it('keeps imported text color and typography in the stored signature and when reopened', async () => {
+    const styled =
+      '<p><span style="color: #365486; font-size: 12px; font-family: Arial, sans-serif;">Jane Doe</span></p>'
+    const view = render(<AccountSignatureCard account={accounts$.peek()[0]} />)
+    fireEvent.click(view.getByTitle('Edit HTML'))
+    fireEvent.change(view.container.querySelector('textarea')!, { target: { value: styled } })
+    expect(view.queryByText(/Not supported in signatures/)).toBeNull()
+    await settle()
+    expect(signatureCalls().at(-1)?.payload.signature.html).toBe(styled)
+    fireEvent.click(view.getByTitle('Edit HTML'))
+    fireEvent.click(view.getByTitle('Edit HTML'))
+    expect(view.container.querySelector('textarea')?.value).toBe(styled)
+  })
+
   it('warns about markup the saved signature loses, and previews what it keeps', async () => {
     const view = render(<AccountSignatureCard account={accounts$.peek()[0]} />)
     fireEvent.click(view.getByTitle('Edit HTML'))
