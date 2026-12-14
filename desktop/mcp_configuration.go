@@ -39,6 +39,8 @@ var mcpAppSettings = map[string]mcpSettingSpec{
 // silently losing migration data (such as inline CSS or embedded logos).
 var mcpSignaturePolicy = func() *bluemonday.Policy {
 	p := bluemonday.UGCPolicy()
+	// Match the mail reader and composer, which already support phone links.
+	p.AllowURLSchemes("tel")
 	p.RequireNoFollowOnLinks(false)
 	return p
 }()
