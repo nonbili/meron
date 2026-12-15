@@ -1,5 +1,6 @@
 package jp.nonbili.meron.ui
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -61,6 +62,48 @@ internal fun darkenedFloor(surface: Color): Color {
     val (r, g, b) = HUE_TURN.map { row -> (1f - (row[0] * channels[0] + row[1] * channels[1] + row[2] * channels[2])).coerceIn(0f, 1f) }
     return Color(r, g, b)
 }
+
+/** How tall a web view that scrolls a long mail itself may grow (see
+ *  HtmlMessageBody), or unspecified where it never scrolls itself. [atCap]: the
+ *  body is folded, or scrolls inside its cap. */
+@Composable
+private fun selfScrollHeight(
+    atCap: Boolean,
+    maxHeight: Dp,
+): Dp {
+    if (!MailWebViewScrollsItself || !LocalScrollLongHtmlMessages.current) return Dp.Unspecified
+    if (atCap) return maxHeight
+    // Never smaller than the fold, which a low window (a phone held
+    // sideways) would otherwise make it: opening would shrink the mail.
+    val tall =
+        with(LocalDensity.current) {
+            LocalWindowInfo.current.containerSize.height
+                .toDp()
+        } * 0.75f
+    return if (maxHeight != Dp.Unspecified) tall.coerceAtLeast(maxHeight) else tall
+}
+
+/** A measured body taller than its cap; never true without a cap. */
+private fun overflowsCap(
+    contentHeight: Dp,
+    maxHeight: Dp,
+): Boolean = maxHeight != Dp.Unspecified && contentHeight > 0.dp && contentHeight > maxHeight
+
+/** A folded body: cut off at the cap by a scroller the reader can't move. */
+private fun Modifier.foldedCap(
+    maxHeight: Dp,
+    state: ScrollState,
+): Modifier = height(maxHeight).verticalScroll(state, enabled = false)
+
+/** A body sized to the whole mail, scrolled inside the cap. */
+@Composable
+private fun Modifier.scrollingCap(
+    maxHeight: Dp,
+    state: ScrollState,
+): Modifier =
+    height(maxHeight)
+        .appScrollbar(state, endOffset = HtmlBubbleHorizontalPadding)
+        .verticalScroll(state)
 
 @Composable
 internal fun HtmlMessageBody(
@@ -892,27 +935,13 @@ internal fun HtmlMessageBody(
     // either, and doesn't scroll at all: a view the mail's full height is what
     // that setting keeps a very long mail from building. Scrolling inside the
     // cap, it is the cap's height.
-    val selfScrollHeight =
-        if (!MailWebViewScrollsItself || !LocalScrollLongHtmlMessages.current) {
-            Dp.Unspecified
-        } else if (folded || (scrollInside && maxHeight != Dp.Unspecified)) {
-            maxHeight
-        } else {
-            // Never smaller than the fold, which a low window (a phone held
-            // sideways) would otherwise make it: opening would shrink the mail.
-            (
-                with(LocalDensity.current) {
-                    LocalWindowInfo.current.containerSize.height
-                        .toDp()
-                } * 0.75f
-            ).let { if (maxHeight != Dp.Unspecified) it.coerceAtLeast(maxHeight) else it }
-        }
+    val selfScrollHeight = selfScrollHeight(folded || (scrollInside && maxHeight != Dp.Unspecified), maxHeight)
     val heightLimited = measured && selfScrollHeight != Dp.Unspecified && selfScrollHeight > 0.dp && contentHeight > selfScrollHeight
     val scrollsItself = heightLimited && !folded
     val capped = !heightLimited && folded && measured
     // Sized to the whole mail, the web view scrolls inside the cap in a Compose
     // scroller instead.
-    val scrollCapped = scrollInside && !heightLimited && maxHeight != Dp.Unspecified && measured && contentHeight > maxHeight
+    val scrollCapped = scrollInside && !heightLimited && overflowsCap(contentHeight, maxHeight)
     val webViewModifier =
         Modifier
             .fillMaxWidth()
@@ -964,17 +993,10 @@ internal fun HtmlMessageBody(
             Modifier
                 .fillMaxWidth()
                 .then(
-                    if (capped) {
-                        Modifier
-                            .height(maxHeight)
-                            .verticalScroll(foldedScrollState, enabled = false)
-                    } else if (scrollCapped) {
-                        Modifier
-                            .height(maxHeight)
-                            .appScrollbar(htmlScrollState, endOffset = HtmlBubbleHorizontalPadding)
-                            .verticalScroll(htmlScrollState)
-                    } else {
-                        Modifier
+                    when {
+                        capped -> Modifier.foldedCap(maxHeight, foldedScrollState)
+                        scrollCapped -> Modifier.scrollingCap(maxHeight, htmlScrollState)
+                        else -> Modifier
                     },
                 ),
         ) {

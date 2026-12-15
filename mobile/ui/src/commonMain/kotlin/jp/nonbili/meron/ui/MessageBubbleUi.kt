@@ -736,23 +736,7 @@ internal fun ColumnScope.MessageBodyContent(
             // infinite height by the lazy list and throw.
             Box(Modifier.padding(horizontal = chromeInset)) { bodyText() }
         } else if (scrollInside) {
-            val bodyScrollState = rememberScrollState()
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = chromeInset)
-                    .heightIn(max = bodyMaxHeight)
-                    // Fades out at the bottom while there is more below, as a
-                    // folded body does: the scrollbar shows only while scrolling.
-                    .then(if (bodyScrollState.canScrollForward) Modifier.foldFade() else Modifier)
-                    .appScrollbar(
-                        bodyScrollState,
-                        color = textColor.copy(alpha = 0.4f),
-                        endOffset = BubbleHorizontalPadding,
-                    ).verticalScroll(bodyScrollState),
-            ) {
-                bodyText()
-            }
+            ScrollingPlainBody(chromeInset, bodyMaxHeight, textColor) { bodyText() }
         } else {
             FoldablePlainBody(
                 key = foldKey,
@@ -919,3 +903,30 @@ internal fun RemoteContentButton(
 internal val MailBodyMaxReportedHeight = 20_000.dp
 
 internal fun clampMailBodyHeight(reported: Dp): Dp = reported.coerceIn(0.dp, MailBodyMaxReportedHeight)
+
+/** A plain body scrolled inside its capped bubble. */
+@Composable
+private fun ScrollingPlainBody(
+    chromeInset: Dp,
+    maxHeight: Dp,
+    textColor: Color,
+    content: @Composable () -> Unit,
+) {
+    val bodyScrollState = rememberScrollState()
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = chromeInset)
+            .heightIn(max = maxHeight)
+            // Fades out at the bottom while there is more below, as a
+            // folded body does: the scrollbar shows only while scrolling.
+            .then(if (bodyScrollState.canScrollForward) Modifier.foldFade() else Modifier)
+            .appScrollbar(
+                bodyScrollState,
+                color = textColor.copy(alpha = 0.4f),
+                endOffset = BubbleHorizontalPadding,
+            ).verticalScroll(bodyScrollState),
+    ) {
+        content()
+    }
+}
