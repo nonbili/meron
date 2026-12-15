@@ -202,20 +202,6 @@ func (a *App) importOpml(ctx context.Context, payload map[string]any) (any, erro
 	return map[string]any{"imported": imported}, nil
 }
 
-func rssItemKeysFromPayload(threadID string, payload map[string]any) []string {
-	raw, _ := payload["message_ids"].([]any)
-	itemKeys := make([]string, 0, len(raw))
-	prefix := threadID + "#"
-	for _, item := range raw {
-		messageID, _ := item.(string)
-		itemKey, ok := strings.CutPrefix(messageID, prefix)
-		if ok && itemKey != "" {
-			itemKeys = append(itemKeys, itemKey)
-		}
-	}
-	return itemKeys
-}
-
 // isRSSAccountID reports whether an account id belongs to the RSS engine. RSS ids
 // are minted with an "rss-" prefix (see the sidecar's rss module), so routing
 // stays stateless — no per-call engine lookup in the bridge.

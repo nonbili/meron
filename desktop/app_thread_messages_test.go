@@ -24,23 +24,6 @@ func TestImapUIDsFromPayload(t *testing.T) {
 	}
 }
 
-func TestRSSItemKeysFromPayload(t *testing.T) {
-	tid := "acc#rss#sub1"
-	payload := map[string]any{
-		"message_ids": []any{
-			tid + "#item-a",
-			tid + "#item-b",
-			"other#rss#sub#item-c", // wrong prefix -> dropped
-			tid + "#",              // empty key -> dropped
-		},
-	}
-	got := rssItemKeysFromPayload(tid, payload)
-	want := []string{"item-a", "item-b"}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("rssItemKeysFromPayload = %v, want %v", got, want)
-	}
-}
-
 func TestParseRSSThreadID(t *testing.T) {
 	cases := []struct {
 		in      string

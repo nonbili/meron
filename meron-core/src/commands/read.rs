@@ -15,7 +15,7 @@ use crate::store::{self, LOCAL_ACCOUNT_ID};
 use crate::{calendar, openpgp, parse, reply, rss, thread_read};
 
 /// What a thread id names.
-enum Target {
+pub(super) enum Target {
     /// A feed, or every feed of a feed account: `account#rss#feed`.
     Feed,
     /// A mail thread: `account#folder#t.<base64url thread key>`. The key may
@@ -33,7 +33,7 @@ enum Target {
     },
 }
 
-fn target(thread_id: &str) -> Option<Target> {
+pub(super) fn target(thread_id: &str) -> Option<Target> {
     // Not a feed's after all (a mail folder may be called `rss#`): read on as
     // a mail id, as the desktop bridge did.
     if let Some((account, rest)) = thread_id.split_once("#rss#") {

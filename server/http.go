@@ -27,12 +27,14 @@ const sessionCookie = "meron_session"
 // as they move there. Everything else, account management above all, is the
 // gateway's to decide.
 var allowedMethods = map[string]bool{
-	"ping":            true,
-	"account.list":    true,
-	"mail.folderList": true,
-	"mail.threadList": true,
-	"mail.search":     true,
-	"mail.threadRead": true,
+	"ping":             true,
+	"account.list":     true,
+	"mail.folderList":  true,
+	"mail.threadList":  true,
+	"mail.search":      true,
+	"mail.threadRead":  true,
+	"mail.markRead":    true,
+	"mail.markStarred": true,
 }
 
 // gatewayAnswers are the frontend commands the gateway answers itself: what

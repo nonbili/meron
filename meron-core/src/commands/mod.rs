@@ -10,6 +10,7 @@
 
 mod accounts;
 mod folders;
+mod marks;
 mod read;
 #[cfg(test)]
 mod tests;
@@ -21,6 +22,7 @@ use std::sync::Arc;
 use crate::engine::Engine;
 
 pub use folders::{Folder, FolderList, read as read_folders};
+pub use marks::{mark_read, mark_starred};
 pub use read::{ThreadRequest, read_message, read_thread};
 pub use threads::{recent, unified_recent};
 
@@ -49,6 +51,8 @@ pub const COMMANDS: &[&str] = &[
     "mail.threadList",
     "mail.search",
     "mail.threadRead",
+    "mail.markRead",
+    "mail.markStarred",
 ];
 
 /// Whether `command` is answered here.
@@ -69,6 +73,8 @@ pub async fn dispatch(
         // A search is a thread list with a query.
         "mail.threadList" | "mail.search" => threads::list(engine, host, params).await,
         "mail.threadRead" => read::read(engine, host, params).await,
+        "mail.markRead" => marks::mark(engine, marks::Flag::Seen, params).await,
+        "mail.markStarred" => marks::mark(engine, marks::Flag::Starred, params).await,
         other => Err(anyhow::anyhow!("unknown command: {other}")),
     }
 }

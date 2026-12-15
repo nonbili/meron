@@ -68,29 +68,48 @@ fn write_fixture(command: &str, cases: Vec<Value>) {
 #[tokio::test]
 async fn commands_answer_as_the_contracts_record() {
     for &command in super::COMMANDS {
+        let mutation = MUTATIONS.contains(&command);
         let mut cases = fixture(command);
         for case in &mut cases {
             let engine = seeded_engine().await;
-            let got = dispatch(&engine, &Refreshes::default(), command, &case["params"])
-                .await
-                .unwrap();
+            if mutation {
+                prepare_mutations(&engine);
+            }
+            // An error is recorded as the host sends it on.
+            let (got, error) =
+                match dispatch(&engine, &Refreshes::default(), command, &case["params"]).await {
+                    Ok(got) => (got, Value::Null),
+                    Err(err) => (Value::Null, Value::String(fixture_error(&err))),
+                };
+            let state = if mutation {
+                flag_state(&engine)
+            } else {
+                Value::Null
+            };
             if updating() {
-                case["result"] = got;
+                let case = case.as_object_mut().unwrap();
+                for (key, value) in [("result", got), ("error", error), ("state", state)] {
+                    if value.is_null() && key != "result" {
+                        case.remove(key);
+                    } else {
+                        case.insert(key.into(), value);
+                    }
+                }
                 continue;
             }
-            assert_eq!(
-                got,
-                case["result"],
-                "{command} / {}:\n{}",
-                case["name"],
-                serde_json::to_string_pretty(&got).unwrap()
-            );
+            let name = &case["name"];
+            assert_eq!(got, case["result"], "{command} / {name}:\n{got:#}");
+            assert_eq!(error, case["error"], "{command} / {name}");
+            assert_eq!(state, case["state"], "{command} / {name}:\n{state:#}");
         }
         if updating() {
             write_fixture(command, cases);
         }
     }
 }
+
+/// The commands whose effect on the store is recorded too (`state`).
+const MUTATIONS: &[&str] = &["mail.markRead", "mail.markStarred"];
 
 /// Only a mail account's folders sync, and only when asked.
 #[tokio::test]

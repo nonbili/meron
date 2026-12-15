@@ -1,5 +1,12 @@
 # meron-server
 
+**Experimental, not ready for real users, nor for many at once.** The web app
+only starts, reads mail and marks it read or starred through it so far: the
+frontend commands move into the core's shared command layer
+(`meron-core/src/commands`) group by group, and the gateway allows each as it
+lands (`allowedMethods` in `http.go`). Sync, sending, attachments, the mail
+content origin and sessions that survive a restart are still to come.
+
 A gateway that serves Meron's web app to many users. Each user signs in with
 the address and password of their mailbox on one IMAP server; the gateway
 checks them against that server and keeps the password in memory only, for the

@@ -35,8 +35,6 @@ const LOCAL_MAIL_METHODS: &[&str] = &[
     "messages.emptyFolder",
     "messages.sync",
     "messages.threadHeaders",
-    "messages.markRead",
-    "messages.markStarred",
     "messages.setTags",
     "tags.list",
     "messages.markAllRead",
@@ -413,53 +411,6 @@ async fn local_mail(
                 archive, req, out,
             ))
             .await
-        }
-
-        "messages.markRead" | "messages.markStarred" => {
-            let folder = canon_local(p);
-            let read = req.method == "messages.markRead";
-            let value = p
-                .get(if read { "seen" } else { "starred" })
-                .and_then(Value::as_bool)
-                .unwrap_or(true);
-            let db = archive.db.lock().unwrap();
-            let explicit = p.get("uids").is_some() || p.get("uid").is_some();
-            let (thread_key, subject_filter) =
-                store::split_thread_key(&req_str(p, "thread_key").unwrap_or_default());
-            // A whole thread is flagged in every local folder it spans.
-            let by_folder = if !explicit && !thread_key.is_empty() {
-                store::thread_uids_by_folder(
-                    &db,
-                    account,
-                    &folder,
-                    &thread_key,
-                    subject_filter.as_deref(),
-                    false,
-                )?
-            } else {
-                std::collections::BTreeMap::from([(folder.clone(), request_uids(&db, p, &folder)?)])
-            };
-            for (marked_folder, uids) in &by_folder {
-                let (seen, starred) = if read {
-                    (Some(value), None)
-                } else {
-                    (None, Some(value))
-                };
-                store::set_local_flags(&db, marked_folder, uids, seen, starred)?;
-            }
-            let mut result = mail_model::mutation_result(
-                json!({ "ok": true }),
-                &db,
-                account,
-                &changed_thread_id(p, account, &folder),
-                &folder,
-                None,
-                read.then_some(!value),
-                (!read).then_some(value),
-                false,
-            )?;
-            mail_model::add_folder_unreads(&mut result, &db, account, by_folder.keys())?;
-            Ok(result)
         }
 
         "tags.list" => {

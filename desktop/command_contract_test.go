@@ -20,6 +20,8 @@ type commandContractCase struct {
 	Name   string         `json:"name"`
 	Params map[string]any `json:"params"`
 	Result any            `json:"result"`
+	// The core's error instead of a result.
+	Error string `json:"error,omitempty"`
 }
 
 type commandContract struct {
@@ -62,13 +64,22 @@ func TestCommandContracts(t *testing.T) {
 		contract := readCommandContract(t, command)
 		for _, tc := range contract.Cases {
 			t.Run(command+"/"+tc.Name, func(t *testing.T) {
-				app, writer := newMailHandlerTestApp(t, sidecarResponsePlan{Result: asJSON(t, tc.Result)})
+				plan := sidecarResponsePlan{Result: asJSON(t, tc.Result)}
+				if tc.Error != "" {
+					plan = sidecarResponsePlan{Error: map[string]any{"message": tc.Error}}
+				}
+				app, writer := newMailHandlerTestApp(t, plan)
 				params := tc.Params
 				if params == nil {
 					params = map[string]any{}
 				}
 				got, err := app.InvokeContext(context.Background(), command, params)
-				if err != nil {
+				if tc.Error != "" {
+					// The core's error, as the bridge reports any.
+					if want := "sidecar " + command + " error: " + tc.Error; err == nil || err.Error() != want {
+						t.Fatalf("error = %v, want %q", err, want)
+					}
+				} else if err != nil {
 					t.Fatal(err)
 				}
 				if len(writer.calls) != 1 {
@@ -88,17 +99,20 @@ func TestCommandContracts(t *testing.T) {
 // answer of the right shape.
 func TestCoreCommandsWithoutCore(t *testing.T) {
 	want := map[string]any{
-		"account.list":    map[string]any{"accounts": []any{}},
-		"mail.folderList": map[string]any{"folders": []any{}},
-		"mail.threadList": map[string]any{"threads": []any{}},
-		"mail.search":     map[string]any{"threads": []any{}},
-		"mail.threadRead": map[string]any{"messages": []any{}},
+		"account.list":     map[string]any{"accounts": []any{}},
+		"mail.folderList":  map[string]any{"folders": []any{}},
+		"mail.threadList":  map[string]any{"threads": []any{}},
+		"mail.search":      map[string]any{"threads": []any{}},
+		"mail.threadRead":  map[string]any{"messages": []any{}},
+		"mail.markRead":    map[string]any{"ok": true},
+		"mail.markStarred": map[string]any{"ok": true},
 	}
 	if len(want) != len(coreCommands) {
 		t.Fatalf("core commands = %d, want an answer for each of %d", len(coreCommands), len(want))
 	}
 	for _, app := range []*App{{}, {sidecar: &Sidecar{}}} {
 		for command, result := range want {
+			// Marks name no thread here: one that does waits for the core.
 			got, err := app.InvokeContext(context.Background(), command, map[string]any{"account_id": "ada@example.com"})
 			if err != nil {
 				t.Fatal(err)
@@ -116,7 +130,7 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 // sidecar contract tests). UPDATE_COMMAND_FIXTURES=1 records them: run it
 // here, then in meron-core (cargo test sidecar::dispatch::contract_tests),
 // then here again.
-var bridgedCommands = []string{"mail.markRead", "mail.markStarred"}
+var bridgedCommands = []string{}
 
 type bridgedContractCase struct {
 	Name       string         `json:"name"`
@@ -211,5 +225,15 @@ func TestBridgedCommandContracts(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+	}
+}
+
+// A mark that names a thread is not dropped while the core is down: the
+// frontend hears that it did not happen.
+func TestMarkReadWithoutCoreFails(t *testing.T) {
+	app := &App{}
+	_, err := app.InvokeContext(context.Background(), "mail.markRead", map[string]any{"thread_id": "grace@example.org#INBOX#12"})
+	if err == nil || err.Error() != app.engineUnavailable().Error() {
+		t.Fatalf("error = %v, want engine unavailable", err)
 	}
 }

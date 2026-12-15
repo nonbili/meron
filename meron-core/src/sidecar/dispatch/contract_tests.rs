@@ -13,10 +13,10 @@ use meron_core::protocol::Request;
 include!("../../commands/seed.rs");
 
 /// The commands the bridge translates.
-const BRIDGED: &[&str] = &["mail.markRead", "mail.markStarred"];
+const BRIDGED: &[&str] = &[];
 
 /// The commands whose effect on the store is recorded too (`core_state`).
-const MUTATIONS: &[&str] = &["mail.markRead", "mail.markStarred"];
+const MUTATIONS: &[&str] = &[];
 
 fn fixture_path(command: &str) -> String {
     format!(

@@ -304,19 +304,32 @@ func (a *App) Shutdown(ctx context.Context) {
 // the frontend reads (meron-core/src/commands), so the bridge passes them
 // through unchanged. Each gives what the frontend gets while the core is not
 // running.
-var coreCommands = map[string]func() any{
-	"account.list":    func() any { return map[string]any{"accounts": []Account{}} },
-	"mail.folderList": func() any { return map[string]any{"folders": []Folder{}} },
+var coreCommands = map[string]func(a *App, payload map[string]any) (any, error){
+	"account.list":    answer(map[string]any{"accounts": []Account{}}),
+	"mail.folderList": answer(map[string]any{"folders": []Folder{}}),
 	// No page: no folder_unread either, so the cached badge stays.
-	"mail.threadList": func() any { return map[string]any{"threads": []ThreadCard{}} },
-	"mail.search":     func() any { return map[string]any{"threads": []ThreadCard{}} },
-	"mail.threadRead": func() any { return map[string]any{"messages": []Message{}} },
+	"mail.threadList": answer(map[string]any{"threads": []ThreadCard{}}),
+	"mail.search":     answer(map[string]any{"threads": []ThreadCard{}}),
+	"mail.threadRead": answer(map[string]any{"messages": []Message{}}),
+	// Nothing to mark is done; anything else waits for the core.
+	"mail.markRead": func(a *App, payload map[string]any) (any, error) {
+		if threadID, _ := payload["thread_id"].(string); threadID == "" {
+			return map[string]any{"ok": true}, nil
+		}
+		return nil, a.engineUnavailable()
+	},
+	"mail.markStarred": answer(map[string]any{"ok": true}),
+}
+
+// answer is a core command's offline answer that is always the same.
+func answer(result map[string]any) func(*App, map[string]any) (any, error) {
+	return func(*App, map[string]any) (any, error) { return result, nil }
 }
 
 // coreCommand passes one of the coreCommands to the core.
 func (a *App) coreCommand(command string, payload map[string]any) (any, error) {
 	if a.sidecar == nil || !a.sidecar.Started() {
-		return coreCommands[command](), nil
+		return coreCommands[command](a, payload)
 	}
 	return a.sidecar.Call(command, payload)
 }
@@ -708,10 +721,6 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 		return a.mailSaveDraft(payload)
 	case "mail.discardDraft":
 		return a.mailDiscardDraft(payload)
-	case "mail.markRead":
-		return a.markRead(payload)
-	case "mail.markStarred":
-		return a.markStarred(payload)
 	case "mail.setTags":
 		return a.setTags(payload)
 	case "mail.tagList":
