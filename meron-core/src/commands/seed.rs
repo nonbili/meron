@@ -323,15 +323,21 @@ fn flag_state(engine: &meron_core::engine::Engine) -> serde_json::Value {
     serde_json::Value::Object(rows)
 }
 
-/// Points Grace's account at a closed port on this machine, so a command that
-/// writes to her server fails at once without the network; and gives the
-/// feed more items, so marking one item shows the others left alone.
-#[allow(dead_code)] // Used by the mutation fixtures only.
+/// Points Grace's account and the feed at a closed port on this machine, so
+/// a command that reaches their servers fails at once without the network;
+/// and gives the feed more items, so marking one item shows the others left
+/// alone.
+#[allow(dead_code)] // Used by the fixtures of commands that go online only.
 fn prepare_mutations(engine: &meron_core::engine::Engine) {
     let db = engine.db.lock().unwrap();
     db.execute(
         "UPDATE accounts SET config = json_set(config, '$.host', '127.0.0.1', '$.port', 1)
           WHERE id = 'grace@example.org'",
+        [],
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE subscriptions SET url = 'http://127.0.0.1:1/feed' WHERE id = 'feed-garden'",
         [],
     )
     .unwrap();

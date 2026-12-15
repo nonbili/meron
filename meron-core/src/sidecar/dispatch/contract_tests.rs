@@ -13,10 +13,13 @@ use meron_core::protocol::Request;
 include!("../../commands/seed.rs");
 
 /// The commands the bridge translates.
-const BRIDGED: &[&str] = &[];
+const BRIDGED: &[&str] = &["mail.sync"];
 
 /// The commands whose effect on the store is recorded too (`core_state`).
 const MUTATIONS: &[&str] = &[];
+
+/// The commands that go online, whose servers the seed takes offline.
+const ONLINE: &[&str] = &["mail.sync"];
 
 fn fixture_path(command: &str) -> String {
     format!(
@@ -42,7 +45,7 @@ async fn sidecar_answers_the_recorded_core_calls() {
                 continue;
             }
             let engine = seeded_engine().await;
-            if MUTATIONS.contains(&command) {
+            if MUTATIONS.contains(&command) || ONLINE.contains(&command) {
                 prepare_mutations(&engine);
             }
             let out = std::sync::Arc::new(tokio::sync::Mutex::new(tokio::io::stdout()));
