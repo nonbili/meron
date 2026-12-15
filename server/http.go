@@ -36,6 +36,20 @@ var allowedMethods = map[string]bool{
 	"mail.markRead":    true,
 	"mail.markStarred": true,
 	"mail.sync":        true,
+	"mail.send":        true,
+}
+
+// callTimeout is how long the gateway waits for a worker's answer. A send
+// gets as long as the core may take: SMTP can't take a message back, so
+// giving up early would only report as failed (and invite a resend of) a
+// message the core goes on to deliver. The core bounds each SMTP step
+// itself (60s per command, 300s for DATA), and an encrypted send makes one
+// delivery per Bcc.
+func callTimeout(method string) time.Duration {
+	if method == "mail.send" {
+		return 30 * time.Minute
+	}
+	return 2 * time.Minute
 }
 
 // gatewayAnswers are the frontend commands the gateway answers itself: what
@@ -334,7 +348,13 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, "params must be an object")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	parent := r.Context()
+	if request.Method == "mail.send" {
+		// A closed tab must not cut the wait short either: the worker would go
+		// idle and stop in the middle of the delivery.
+		parent = context.WithoutCancel(parent)
+	}
+	ctx, cancel := context.WithTimeout(parent, callTimeout(request.Method))
 	defer cancel()
 	result, err := s.pool.Call(ctx, session, request.Method, request.Params)
 	var coreErr *CoreError

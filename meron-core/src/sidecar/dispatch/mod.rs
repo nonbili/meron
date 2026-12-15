@@ -318,6 +318,14 @@ impl meron_core::commands::CommandHost for CommandHost {
             thread_key,
         );
     }
+    fn sent(&self, account: String, raw: Vec<u8>) {
+        compose::finish_sent(&self.engine, &self.out, account, raw);
+    }
+    fn reads_local_files(&self) -> bool {
+        // A worker's requests come from a browser through the gateway; the
+        // desktop's from its own bridge, which resolves the composer's files.
+        !crate::sidecar::worker::enabled()
+    }
     fn thread_bodies_fetched(&self, account: &str) -> meron_core::thread_read::BodiesFetchedHook {
         // The desktop frontend already answers `mail.synced` by re-reading the
         // open thread.

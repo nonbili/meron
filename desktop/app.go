@@ -718,7 +718,7 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 	case "mail.send":
 		return a.mailSend(payload)
 	case "scheduled.create":
-		return a.mailSubmit(payload, true)
+		return a.mailSchedule(payload)
 	case "scheduled.list", "scheduled.reschedule", "scheduled.sendNow", "scheduled.cancel", "scheduled.read", "scheduled.dismiss":
 		if a.sidecar == nil || !a.sidecar.Started() {
 			return nil, a.engineUnavailable()

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -261,45 +262,59 @@ func TestMailDeleteWithExplicitMessageIDsUsesUIDsAndMovedLocation(t *testing.T) 
 	}
 }
 
-func TestMailSendMapsPayloadToSidecarSend(t *testing.T) {
-	app, writer := newMailHandlerTestApp(t, sidecarResponsePlan{Result: map[string]any{"ok": true}})
-
-	out, err := app.mailSend(map[string]any{
-		"account_id":  "acc",
-		"to":          "bob@example.com",
-		"cc":          "copy@example.com",
-		"bcc":         "blind@example.com",
-		"subject":     "Hello",
-		"body":        "plain",
-		"html":        "<p>plain</p>",
-		"in_reply_to": "<parent@example.com>",
-		"references":  "<root@example.com>",
-		"reply_to":    "reply@example.com",
-		"from":        "Alice <alice@example.com>",
-		"message_id":  "<message@example.com>",
-		"attachments": []any{
-			map[string]any{"filename": "note.txt", "mime": "text/plain", "data": "bm90ZQ=="},
-		},
-	})
+// The core sends the message; the bridge only puts the composer's files in
+// place, by path, and hands everything else through.
+func TestMailSendPutsComposerFilesInPlace(t *testing.T) {
+	useTempMediaDirs(t)
+	src := filepath.Join(t.TempDir(), "report.pdf")
+	if err := os.WriteFile(src, []byte("%PDF-1.7 body"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	file, err := stageComposerFile(src, "report.pdf", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !out.(map[string]any)["ok"].(bool) {
-		t.Fatalf("send result = %#v", out)
+	key := file["key"].(string)
+	path, err := mediaFilePath(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply := map[string]any{"ok": true, "queued": false, "undelivered": []any{"blind@example.com"}}
+	app, writer := newMailHandlerTestApp(t, sidecarResponsePlan{Result: reply})
+	payload := map[string]any{
+		"account_id":   "acc",
+		"to":           "bob@example.com",
+		"bcc":          "blind@example.com",
+		"sent_preview": "preview-1",
+		"attachments": []any{
+			map[string]any{"filename": "report.pdf", "mime": "application/pdf", "key": key},
+			map[string]any{"filename": "note.txt", "mime": "text/plain", "data": "bm90ZQ=="},
+		},
+	}
+	out, err := app.mailSend(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(out, reply) {
+		t.Fatalf("result = %#v, want the core's", out)
 	}
 	if len(writer.calls) != 1 {
-		t.Fatalf("sidecar calls = %#v, want send", writer.calls)
+		t.Fatalf("sidecar calls = %#v, want one", writer.calls)
 	}
-	params := writer.calls[0].Params
-	if writer.calls[0].Method != "send" {
-		t.Fatalf("method = %q, want send", writer.calls[0].Method)
+	want := map[string]any{
+		"account_id":   "acc",
+		"to":           "bob@example.com",
+		"bcc":          "blind@example.com",
+		"sent_preview": "preview-1",
+		"attachments": []any{
+			map[string]any{"filename": "report.pdf", "mime": "application/pdf", "inline_id": "", "path": path},
+			map[string]any{"filename": "note.txt", "mime": "text/plain", "inline_id": "", "data": "bm90ZQ=="},
+		},
 	}
-	if params["account"] != "acc" || params["to"] != "bob@example.com" || params["message_id"] != "<message@example.com>" {
-		t.Fatalf("send params = %#v", params)
-	}
-	attachments, ok := params["attachments"].([]any)
-	if !ok || len(attachments) != 1 {
-		t.Fatalf("attachments = %#v, want one attachment", params["attachments"])
+	assertCall(t, writer.calls[0], "mail.send", want)
+	// The frontend's own payload is left as it was.
+	if _, ok := payload["attachments"].([]any)[0].(map[string]any)["path"]; ok {
+		t.Fatal("payload changed")
 	}
 }
 
@@ -428,27 +443,6 @@ func TestMailMoveAcrossAccountsPassesDestinationAndExactSource(t *testing.T) {
 
 // An encrypted send that reached To/Cc but not every Bcc succeeds (a retry
 // would deliver it twice) and names who didn't get it.
-func TestMailSendReportsUndeliveredCopies(t *testing.T) {
-	app, _ := newMailHandlerTestApp(t, sidecarResponsePlan{Result: map[string]any{
-		"ok":          true,
-		"undelivered": []any{"blind@example.com"},
-		"unconfirmed": []any{"maybe@example.com"},
-	}})
-
-	out, err := app.mailSend(map[string]any{"account_id": "acc", "to": "bob@example.com", "bcc": "blind@example.com, maybe@example.com"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, _ := out.(map[string]any)["undelivered"].([]string)
-	if len(got) != 1 || got[0] != "blind@example.com" {
-		t.Fatalf("send result = %#v, want blind@example.com undelivered", out)
-	}
-	unconfirmed, _ := out.(map[string]any)["unconfirmed"].([]string)
-	if len(unconfirmed) != 1 || unconfirmed[0] != "maybe@example.com" {
-		t.Fatalf("send result = %#v, want maybe@example.com unconfirmed", out)
-	}
-}
-
 // Archive is one core call: the core decides what archiving means where the
 // thread is viewed (mail_model::archive_plan), and its reply goes back as is.
 func TestMailArchiveAsksTheCoreWithTheThreadKey(t *testing.T) {

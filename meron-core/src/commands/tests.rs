@@ -38,6 +38,12 @@ impl CommandHost for Refreshes {
     fn thread_bodies_fetched(&self, _account: &str) -> crate::thread_read::BodiesFetchedHook {
         Box::new(|| {})
     }
+    fn sent(&self, account: String, _raw: Vec<u8>) {
+        self.0.lock().unwrap().push(format!("sent {account}"));
+    }
+    fn reads_local_files(&self) -> bool {
+        true
+    }
 }
 
 fn fixture_path(command: &str) -> String {
@@ -72,7 +78,7 @@ async fn commands_answer_as_the_contracts_record() {
         let mut cases = fixture(command);
         for case in &mut cases {
             let engine = seeded_engine().await;
-            if mutation {
+            if mutation || ONLINE.contains(&command) {
                 prepare_mutations(&engine);
             }
             let host = Refreshes::default();
@@ -122,9 +128,12 @@ async fn commands_answer_as_the_contracts_record() {
 /// The commands whose effect on the store is recorded too (`state`).
 const MUTATIONS: &[&str] = &["mail.markRead", "mail.markStarred"];
 
+/// The commands that go online, whose servers the seed takes offline.
+const ONLINE: &[&str] = &["mail.sync", "mail.send"];
+
 /// The commands whose background work is recorded too (`refreshes`, the
 /// host's calls in order).
-const REFRESHES: &[&str] = &["mail.sync"];
+const REFRESHES: &[&str] = &["mail.sync", "mail.send"];
 
 /// Only a mail account's folders sync, and only when asked.
 #[tokio::test]

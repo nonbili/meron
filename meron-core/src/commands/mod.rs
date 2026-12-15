@@ -12,6 +12,7 @@ mod accounts;
 mod folders;
 mod marks;
 mod read;
+mod send;
 mod sync;
 #[cfg(test)]
 mod tests;
@@ -43,6 +44,13 @@ pub trait CommandHost: Send + Sync {
     /// What to call once bodies a thread read left downloading are stored, so
     /// the frontend reads the thread again.
     fn thread_bodies_fetched(&self, account: &str) -> crate::thread_read::BodiesFetchedHook;
+    /// File a sent message's copy (`raw`) in the account's Sent folder in
+    /// the background, telling the frontend once it is there.
+    fn sent(&self, account: String, raw: Vec<u8>);
+    /// Whether a request may name files on this machine (an attachment's
+    /// `path`): only when the host's own bridge put them there, never when
+    /// the request comes from a browser.
+    fn reads_local_files(&self) -> bool;
 }
 
 /// The commands answered here.
@@ -55,6 +63,7 @@ pub const COMMANDS: &[&str] = &[
     "mail.markRead",
     "mail.markStarred",
     "mail.sync",
+    "mail.send",
 ];
 
 /// Whether `command` is answered here.
@@ -78,6 +87,7 @@ pub async fn dispatch(
         "mail.markRead" => marks::mark(engine, marks::Flag::Seen, params).await,
         "mail.markStarred" => marks::mark(engine, marks::Flag::Starred, params).await,
         "mail.sync" => sync::sync(engine, host, params).await,
+        "mail.send" => send::send(engine, host, params).await,
         other => Err(anyhow::anyhow!("unknown command: {other}")),
     }
 }

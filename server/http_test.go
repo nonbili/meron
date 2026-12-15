@@ -200,7 +200,7 @@ func TestCallAnswersSystemCheckAndAllowsListedCommands(t *testing.T) {
 		t.Fatalf("system.check = %s", out["result"])
 	}
 	// Passed on to the worker, which this gateway can't start.
-	for _, method := range []string{"account.list", "mail.folderList", "mail.threadList", "mail.search", "mail.threadRead", "mail.markRead", "mail.markStarred", "mail.sync"} {
+	for _, method := range []string{"account.list", "mail.folderList", "mail.threadList", "mail.search", "mail.threadRead", "mail.markRead", "mail.markStarred", "mail.sync", "mail.send"} {
 		if status, _ := g.call(client, method, nil); status == http.StatusForbidden || status == http.StatusOK {
 			t.Errorf("%s: %d, want it passed to the worker", method, status)
 		}
@@ -327,5 +327,14 @@ func TestAppPageIsMarkedAsTheGateways(t *testing.T) {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("%s: %s", path, body)
 		}
+	}
+}
+
+func TestSendsWaitForTheCore(t *testing.T) {
+	if got := callTimeout("mail.send"); got < 10*time.Minute {
+		t.Fatalf("mail.send waits %s, want long enough for SMTP", got)
+	}
+	if got := callTimeout("mail.threadList"); got != 2*time.Minute {
+		t.Fatalf("mail.threadList waits %s", got)
 	}
 }

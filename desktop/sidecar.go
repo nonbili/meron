@@ -633,7 +633,7 @@ func sidecarCallTimeout(method string) time.Duration {
 // exits fails the call, so the wait still ends.
 func sidecarAwaitsAnswer(method string) bool {
 	switch method {
-	case "send", "invite.respond", "scheduled.create", "scheduled.cancel":
+	case "send", "mail.send", "invite.respond", "scheduled.create", "scheduled.cancel":
 		return true
 	}
 	return false

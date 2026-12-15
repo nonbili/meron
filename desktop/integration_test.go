@@ -92,6 +92,7 @@ func TestIntegrationMailFlow(t *testing.T) {
 	f.nonce, f.subject, f.messageID = nonce, subject, messageID
 
 	t.Run("send and receive", f.sendAndReceive)
+	t.Run("frontend send delivers", f.frontendSendDelivers)
 	t.Run("threading", f.threading)
 	t.Run("move and flags", f.moveAndFlags)
 	t.Run("failed imap write does not falsely mark read locally", f.failedImapWriteDoesNotFalselyMarkReadLocally)

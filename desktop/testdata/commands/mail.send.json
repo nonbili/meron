@@ -7,29 +7,11 @@
         "account_id": "grace@example.org",
         "subject": "Greenhouse"
       },
+      "refreshes": [],
       "result": null
     },
     {
-      "core_error": "offline",
-      "core_method": "send",
-      "core_params": {
-        "account": "grace@example.org",
-        "attachments": null,
-        "bcc": "",
-        "body": "See you at the greenhouse.",
-        "cc": "",
-        "encrypt": false,
-        "from": "",
-        "html": "<p>See you at the greenhouse.</p>",
-        "in_reply_to": "",
-        "message_id": "",
-        "plain": false,
-        "references": "",
-        "reply_to": "",
-        "subject": "Greenhouse",
-        "to": "ada@example.com"
-      },
-      "error": "sidecar send error: offline",
+      "error": "offline",
       "name": "a plain message",
       "params": {
         "account_id": "grace@example.org",
@@ -38,29 +20,11 @@
         "subject": "Greenhouse",
         "to": "ada@example.com"
       },
+      "refreshes": [],
       "result": null
     },
     {
-      "core_error": "offline",
-      "core_method": "send",
-      "core_params": {
-        "account": "grace@example.org",
-        "attachments": null,
-        "bcc": "kai@example.net",
-        "body": "See you at the greenhouse.",
-        "cc": "lin@example.net",
-        "encrypt": false,
-        "from": "grace@example.org",
-        "html": "<p>See you at the greenhouse.</p>",
-        "in_reply_to": "<m10@example.com>",
-        "message_id": "<reply-1@example.org>",
-        "plain": false,
-        "references": "<m10@example.com>",
-        "reply_to": "grace+garden@example.org",
-        "subject": "Greenhouse",
-        "to": "ada@example.com"
-      },
-      "error": "sidecar send error: offline",
+      "error": "offline",
       "name": "every header",
       "params": {
         "account_id": "grace@example.org",
@@ -76,29 +40,11 @@
         "subject": "Greenhouse",
         "to": "ada@example.com"
       },
+      "refreshes": [],
       "result": null
     },
     {
-      "core_error": "Lin <lin@example.net> is not an address this account can send from",
-      "core_method": "send",
-      "core_params": {
-        "account": "grace@example.org",
-        "attachments": null,
-        "bcc": "kai@example.net",
-        "body": "See you at the greenhouse.",
-        "cc": "lin@example.net",
-        "encrypt": false,
-        "from": "Lin <lin@example.net>",
-        "html": "<p>See you at the greenhouse.</p>",
-        "in_reply_to": "<m10@example.com>",
-        "message_id": "<reply-1@example.org>",
-        "plain": false,
-        "references": "<m10@example.com>",
-        "reply_to": "grace+garden@example.org",
-        "subject": "Greenhouse",
-        "to": "ada@example.com"
-      },
-      "error": "sidecar send error: Lin <lin@example.net> is not an address this account can send from",
+      "error": "Lin <lin@example.net> is not an address this account can send from",
       "name": "a from address the account cannot send from",
       "params": {
         "account_id": "grace@example.org",
@@ -114,30 +60,11 @@
         "subject": "Greenhouse",
         "to": "ada@example.com"
       },
+      "refreshes": [],
       "result": null
     },
     {
-      "core_error": "can't sign this message: end-to-end encryption is not set up for this account",
-      "core_method": "send",
-      "core_params": {
-        "account": "grace@example.org",
-        "attachments": null,
-        "bcc": "",
-        "body": "See you at the greenhouse.",
-        "cc": "",
-        "encrypt": false,
-        "from": "",
-        "html": "<p>See you at the greenhouse.</p>",
-        "in_reply_to": "",
-        "message_id": "",
-        "plain": false,
-        "references": "",
-        "reply_to": "",
-        "sign": true,
-        "subject": "Greenhouse",
-        "to": "ada@example.com"
-      },
-      "error": "sidecar send error: can't sign this message: end-to-end encryption is not set up for this account",
+      "error": "can't sign this message: end-to-end encryption is not set up for this account",
       "name": "signed",
       "params": {
         "account_id": "grace@example.org",
@@ -147,30 +74,11 @@
         "subject": "Greenhouse",
         "to": "ada@example.com"
       },
+      "refreshes": [],
       "result": null
     },
     {
-      "core_error": "offline",
-      "core_method": "send",
-      "core_params": {
-        "account": "grace@example.org",
-        "attachments": null,
-        "bcc": "",
-        "body": "See you at the greenhouse.",
-        "cc": "",
-        "encrypt": false,
-        "from": "",
-        "html": "<p>See you at the greenhouse.</p>",
-        "in_reply_to": "",
-        "message_id": "",
-        "plain": false,
-        "references": "",
-        "reply_to": "",
-        "sign": false,
-        "subject": "Greenhouse",
-        "to": "ada@example.com"
-      },
-      "error": "sidecar send error: offline",
+      "error": "offline",
       "name": "not signed",
       "params": {
         "account_id": "grace@example.org",
@@ -180,29 +88,11 @@
         "subject": "Greenhouse",
         "to": "ada@example.com"
       },
+      "refreshes": [],
       "result": null
     },
     {
-      "core_error": "end-to-end encryption is not set up for this account",
-      "core_method": "send",
-      "core_params": {
-        "account": "grace@example.org",
-        "attachments": null,
-        "bcc": "",
-        "body": "See you at the greenhouse.",
-        "cc": "",
-        "encrypt": true,
-        "from": "",
-        "html": "<p>See you at the greenhouse.</p>",
-        "in_reply_to": "",
-        "message_id": "",
-        "plain": false,
-        "references": "",
-        "reply_to": "",
-        "subject": "Greenhouse",
-        "to": "ada@example.com"
-      },
-      "error": "sidecar send error: end-to-end encryption is not set up for this account",
+      "error": "end-to-end encryption is not set up for this account",
       "name": "encrypted to a recipient without a key",
       "params": {
         "account_id": "grace@example.org",
@@ -212,29 +102,11 @@
         "subject": "Greenhouse",
         "to": "ada@example.com"
       },
+      "refreshes": [],
       "result": null
     },
     {
-      "core_error": "offline",
-      "core_method": "send",
-      "core_params": {
-        "account": "grace@example.org",
-        "attachments": null,
-        "bcc": "",
-        "body": "See you at the greenhouse.",
-        "cc": "",
-        "encrypt": false,
-        "from": "",
-        "html": "<p>See you at the greenhouse.</p>",
-        "in_reply_to": "<m10@example.com>",
-        "message_id": "",
-        "plain": true,
-        "references": "",
-        "reply_to": "",
-        "subject": "Greenhouse",
-        "to": "ada@example.com"
-      },
-      "error": "sidecar send error: offline",
+      "error": "offline",
       "name": "a plain reply to encrypted mail",
       "params": {
         "account_id": "grace@example.org",
@@ -245,13 +117,14 @@
         "subject": "Greenhouse",
         "to": "ada@example.com"
       },
+      "refreshes": [],
       "result": null
     },
     {
-      "core_error": "offline",
-      "core_method": "send",
-      "core_params": {
-        "account": "grace@example.org",
+      "error": "offline",
+      "name": "an attachment as data",
+      "params": {
+        "account_id": "grace@example.org",
         "attachments": [
           {
             "data": "aGVsbG8=",
@@ -260,66 +133,16 @@
             "mime": "text/plain"
           }
         ],
-        "bcc": "",
-        "body": "See you at the greenhouse.",
-        "cc": "",
-        "encrypt": false,
-        "from": "",
-        "html": "<p>See you at the greenhouse.</p>",
-        "in_reply_to": "",
-        "message_id": "",
-        "plain": false,
-        "references": "",
-        "reply_to": "",
-        "subject": "Greenhouse",
-        "to": "ada@example.com"
-      },
-      "error": "sidecar send error: offline",
-      "name": "an attachment as data",
-      "params": {
-        "account_id": "grace@example.org",
-        "attachments": [
-          {
-            "data": "aGVsbG8=",
-            "filename": "notes.txt",
-            "mime": "text/plain"
-          }
-        ],
         "body": "See you at the greenhouse.",
         "html": "<p>See you at the greenhouse.</p>",
         "subject": "Greenhouse",
         "to": "ada@example.com"
       },
+      "refreshes": [],
       "result": null
     },
     {
-      "core_error": "offline",
-      "core_method": "send",
-      "core_params": {
-        "account": "grace@example.org",
-        "attachments": [
-          {
-            "data": "aGVsbG8=",
-            "filename": "leaf.png",
-            "inline_id": "leaf",
-            "mime": "image/png"
-          }
-        ],
-        "bcc": "",
-        "body": "See you at the greenhouse.",
-        "cc": "",
-        "encrypt": false,
-        "from": "",
-        "html": "<p>See you at the greenhouse.</p>",
-        "in_reply_to": "",
-        "message_id": "",
-        "plain": false,
-        "references": "",
-        "reply_to": "",
-        "subject": "Greenhouse",
-        "to": "ada@example.com"
-      },
-      "error": "sidecar send error: offline",
+      "error": "offline",
       "name": "an inline image as data",
       "params": {
         "account_id": "grace@example.org",
@@ -336,6 +159,7 @@
         "subject": "Greenhouse",
         "to": "ada@example.com"
       },
+      "refreshes": [],
       "result": null
     },
     {
@@ -355,36 +179,11 @@
         "subject": "Greenhouse",
         "to": "ada@example.com"
       },
+      "refreshes": [],
       "result": null
     },
     {
-      "core_error": "offline",
-      "core_method": "send",
-      "core_params": {
-        "account": "grace@example.org",
-        "attachments": [
-          {
-            "data": "aGVsbG8=",
-            "filename": "notes.txt",
-            "inline_id": "",
-            "mime": "text/plain"
-          }
-        ],
-        "bcc": "",
-        "body": "See you at the greenhouse.",
-        "cc": "",
-        "encrypt": false,
-        "from": "",
-        "html": "<p>See you at the greenhouse.</p>",
-        "in_reply_to": "",
-        "message_id": "",
-        "plain": false,
-        "references": "",
-        "reply_to": "",
-        "subject": "Greenhouse",
-        "to": "ada@example.com"
-      },
-      "error": "sidecar send error: offline",
+      "error": "attachment \"photo.jpg\" is no longer available",
       "name": "a quoted image whose copy is gone",
       "params": {
         "account_id": "grace@example.org",
@@ -392,6 +191,7 @@
           {
             "data": "aGVsbG8=",
             "filename": "notes.txt",
+            "inline_id": "",
             "mime": "text/plain"
           },
           {
@@ -406,29 +206,11 @@
         "subject": "Greenhouse",
         "to": "ada@example.com"
       },
+      "refreshes": [],
       "result": null
     },
     {
-      "core_error": "offline",
-      "core_method": "send",
-      "core_params": {
-        "account": "grace@example.org",
-        "attachments": null,
-        "bcc": "",
-        "body": "See you at the greenhouse.",
-        "cc": "",
-        "encrypt": false,
-        "from": "",
-        "html": "<p>See you at the greenhouse.</p>",
-        "in_reply_to": "",
-        "message_id": "",
-        "plain": false,
-        "references": "",
-        "reply_to": "",
-        "subject": "Greenhouse",
-        "to": "ada@example.com"
-      },
-      "error": "sidecar send error: offline",
+      "error": "offline",
       "name": "draft and preview ids",
       "params": {
         "account_id": "grace@example.org",
@@ -440,29 +222,11 @@
         "subject": "Greenhouse",
         "to": "ada@example.com"
       },
+      "refreshes": [],
       "result": null
     },
     {
-      "core_error": "account needs reconnect: nobody@example.net",
-      "core_method": "send",
-      "core_params": {
-        "account": "nobody@example.net",
-        "attachments": null,
-        "bcc": "",
-        "body": "See you at the greenhouse.",
-        "cc": "",
-        "encrypt": false,
-        "from": "",
-        "html": "<p>See you at the greenhouse.</p>",
-        "in_reply_to": "",
-        "message_id": "",
-        "plain": false,
-        "references": "",
-        "reply_to": "",
-        "subject": "Greenhouse",
-        "to": "ada@example.com"
-      },
-      "error": "sidecar send error: account needs reconnect: nobody@example.net",
+      "error": "account needs reconnect: nobody@example.net",
       "name": "an unknown account",
       "params": {
         "account_id": "nobody@example.net",
@@ -471,29 +235,11 @@
         "subject": "Greenhouse",
         "to": "ada@example.com"
       },
+      "refreshes": [],
       "result": null
     },
     {
-      "core_error": "account needs reconnect: ",
-      "core_method": "send",
-      "core_params": {
-        "account": "",
-        "attachments": null,
-        "bcc": "",
-        "body": "See you at the greenhouse.",
-        "cc": "",
-        "encrypt": false,
-        "from": "",
-        "html": "<p>See you at the greenhouse.</p>",
-        "in_reply_to": "",
-        "message_id": "",
-        "plain": false,
-        "references": "",
-        "reply_to": "",
-        "subject": "Greenhouse",
-        "to": "ada@example.com"
-      },
-      "error": "sidecar send error: account needs reconnect: ",
+      "error": "account needs reconnect: ",
       "name": "no account",
       "params": {
         "body": "See you at the greenhouse.",
@@ -501,10 +247,11 @@
         "subject": "Greenhouse",
         "to": "ada@example.com"
       },
+      "refreshes": [],
       "result": null
     },
     {
-      "error": "json: cannot unmarshal string into Go struct field SendMailRequest.attachments of type []meron.AttachmentInput",
+      "error": "attachments must be a list",
       "name": "attachments that are not a list",
       "params": {
         "account_id": "grace@example.org",
@@ -514,6 +261,7 @@
         "subject": "Greenhouse",
         "to": "ada@example.com"
       },
+      "refreshes": [],
       "result": null
     }
   ],

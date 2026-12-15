@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -59,11 +60,23 @@ func asJSON(t *testing.T, value any) any {
 	return out
 }
 
+// hostedCoreCommands are core commands the bridge does some host work for
+// first (mailSend puts the composer's files, kept by key, in place). Cases
+// that name such files are left to their own tests; the rest pass through.
+var hostedCoreCommands = []string{"mail.send"}
+
 func TestCommandContracts(t *testing.T) {
+	commands := slices.Clone(hostedCoreCommands)
 	for command := range coreCommands {
+		commands = append(commands, command)
+	}
+	for _, command := range commands {
 		contract := readCommandContract(t, command)
 		for _, tc := range contract.Cases {
 			t.Run(command+"/"+tc.Name, func(t *testing.T) {
+				if slices.Contains(hostedCoreCommands, command) && namesHostFiles(tc.Params) {
+					t.Skip("the bridge resolves its files first")
+				}
 				plan := sidecarResponsePlan{Result: asJSON(t, tc.Result)}
 				if tc.Error != "" {
 					plan = sidecarResponsePlan{Error: map[string]any{"message": tc.Error}}
@@ -93,6 +106,17 @@ func TestCommandContracts(t *testing.T) {
 			})
 		}
 	}
+}
+
+// namesHostFiles says whether params name attachments by the bridge's keys.
+func namesHostFiles(params map[string]any) bool {
+	attachments, _ := params["attachments"].([]any)
+	for _, attachment := range attachments {
+		if item, _ := attachment.(map[string]any); item["key"] != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // Before the core is up (or after it failed), the frontend still gets an
@@ -131,7 +155,7 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 // sidecar contract tests). UPDATE_COMMAND_FIXTURES=1 records them: run it
 // here, then in meron-core (cargo test sidecar::dispatch::contract_tests),
 // then here again.
-var bridgedCommands = []string{"mail.send"}
+var bridgedCommands = []string{}
 
 type bridgedContractCase struct {
 	Name       string         `json:"name"`
@@ -248,5 +272,19 @@ func TestFeedSyncWithoutCore(t *testing.T) {
 	want := map[string]any{"ok": true, "synced_at": "now", "engine": "rss", "online": false}
 	if !reflect.DeepEqual(asJSON(t, got), want) {
 		t.Fatalf("mail.sync = %#v", got)
+	}
+}
+
+// Without the core a message without a recipient is still refused as such;
+// any other waits for the core.
+func TestMailSendWithoutCore(t *testing.T) {
+	app := &App{}
+	_, err := app.InvokeContext(context.Background(), "mail.send", map[string]any{"account_id": "grace@example.org"})
+	if err == nil || err.Error() != "invalid message" {
+		t.Fatalf("error = %v, want invalid message", err)
+	}
+	_, err = app.InvokeContext(context.Background(), "mail.send", map[string]any{"account_id": "grace@example.org", "to": "ada@example.com"})
+	if err == nil || err.Error() != app.engineUnavailable().Error() {
+		t.Fatalf("error = %v, want engine unavailable", err)
 	}
 }

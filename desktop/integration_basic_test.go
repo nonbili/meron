@@ -143,6 +143,35 @@ func (f *mailFlow) sendAndReceive(t *testing.T) {
 	}
 }
 
+// The frontend's mail.send, which the core answers itself, delivers too,
+// with a file the bridge put in place by path.
+func (f *mailFlow) frontendSendDelivers(t *testing.T) {
+	sidecar := f.sidecar
+	subject := f.subject + " (composer)"
+	file := filepath.Join(t.TempDir(), "plan.txt")
+	if err := os.WriteFile(file, []byte("greenhouse plan"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res := callMap(t, sidecar, "mail.send", map[string]any{
+		"account_id": "alice",
+		"to":         "bob@mail.test",
+		"subject":    subject,
+		"body":       "sent the way the composer sends",
+		"attachments": []any{
+			map[string]any{"filename": "plan.txt", "mime": "text/plain", "inline_id": "", "path": file},
+		},
+	})
+	if res["ok"] != true || res["queued"] != false {
+		t.Fatalf("mail.send = %v", res)
+	}
+	message := pollInbox(t, sidecar, "bob", func(m map[string]any) bool {
+		return str(m, "subject") == subject
+	})
+	if from := str(message, "from_addr"); from != "alice@mail.test" {
+		t.Errorf("from_addr = %q, want alice@mail.test", from)
+	}
+}
+
 func (f *mailFlow) threading(t *testing.T) {
 	sidecar, subject, messageID := f.sidecar, f.subject, f.messageID
 	// A reply (References/In-Reply-To pointing at the first message) must
