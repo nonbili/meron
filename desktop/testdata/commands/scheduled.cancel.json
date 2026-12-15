@@ -1,0 +1,261 @@
+{
+  "cases": [
+    {
+      "error": "offline",
+      "name": "a queued message",
+      "params": {
+        "id": "s-greenhouse"
+      },
+      "refreshes": [
+        "outbox changed"
+      ],
+      "result": null,
+      "state": {
+        "items": [
+          {
+            "account": "grace@example.org",
+            "detail": false,
+            "id": "s-bulbs",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "cancelled",
+            "subject": "Bulb swap",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": true,
+            "id": "s-compost",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "partial",
+            "subject": "Compost rota",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": true,
+            "id": "s-frost",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "failed",
+            "subject": "Frost warning",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": true,
+            "id": "s-greenhouse",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "cancelled",
+            "subject": "Greenhouse opening",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": true,
+            "id": "s-mulch",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "uncertain",
+            "subject": "Mulch order",
+            "to": "ada@example.com"
+          }
+        ]
+      }
+    },
+    {
+      "error": "this scheduled message or its account is unavailable",
+      "name": "a partly sent message",
+      "params": {
+        "id": "s-compost"
+      },
+      "refreshes": [
+        "outbox changed"
+      ],
+      "result": null,
+      "state": {
+        "items": [
+          {
+            "account": "grace@example.org",
+            "detail": false,
+            "id": "s-bulbs",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "cancelled",
+            "subject": "Bulb swap",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": true,
+            "id": "s-compost",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "partial",
+            "subject": "Compost rota",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": true,
+            "id": "s-frost",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "failed",
+            "subject": "Frost warning",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": false,
+            "id": "s-greenhouse",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "queued",
+            "subject": "Greenhouse opening",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": true,
+            "id": "s-mulch",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "uncertain",
+            "subject": "Mulch order",
+            "to": "ada@example.com"
+          }
+        ]
+      }
+    },
+    {
+      "error": "this scheduled message or its account is unavailable",
+      "name": "an unknown id",
+      "params": {
+        "id": "s-gone"
+      },
+      "refreshes": [
+        "outbox changed"
+      ],
+      "result": null,
+      "state": {
+        "items": [
+          {
+            "account": "grace@example.org",
+            "detail": false,
+            "id": "s-bulbs",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "cancelled",
+            "subject": "Bulb swap",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": true,
+            "id": "s-compost",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "partial",
+            "subject": "Compost rota",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": true,
+            "id": "s-frost",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "failed",
+            "subject": "Frost warning",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": false,
+            "id": "s-greenhouse",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "queued",
+            "subject": "Greenhouse opening",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": true,
+            "id": "s-mulch",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "uncertain",
+            "subject": "Mulch order",
+            "to": "ada@example.com"
+          }
+        ]
+      }
+    },
+    {
+      "error": "missing string param: id",
+      "name": "no id",
+      "params": {},
+      "refreshes": [],
+      "result": null,
+      "state": {
+        "items": [
+          {
+            "account": "grace@example.org",
+            "detail": false,
+            "id": "s-bulbs",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "cancelled",
+            "subject": "Bulb swap",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": true,
+            "id": "s-compost",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "partial",
+            "subject": "Compost rota",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": true,
+            "id": "s-frost",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "failed",
+            "subject": "Frost warning",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": false,
+            "id": "s-greenhouse",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "queued",
+            "subject": "Greenhouse opening",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": true,
+            "id": "s-mulch",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "uncertain",
+            "subject": "Mulch order",
+            "to": "ada@example.com"
+          }
+        ]
+      }
+    }
+  ],
+  "command": "scheduled.cancel"
+}

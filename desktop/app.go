@@ -319,6 +319,59 @@ var coreCommands = map[string]func(a *App, payload map[string]any) (any, error){
 		return nil, a.engineUnavailable()
 	},
 	"mail.markStarred": answer(map[string]any{"ok": true}),
+	// The outbox is the core's: nothing to show or change without it.
+	"scheduled.list":       waitsForCore,
+	"scheduled.read":       waitsForCore,
+	"scheduled.reschedule": waitsForCore,
+	"scheduled.sendNow":    waitsForCore,
+	"scheduled.cancel":     waitsForCore,
+	"scheduled.dismiss":    waitsForCore,
+	// Tags are the core's: none to list without it, and none to change.
+	"mail.tagList": answer(map[string]any{"tags": []any{}}),
+	"mail.setTags": func(_ *App, payload map[string]any) (any, error) {
+		threadID, _ := payload["thread_id"].(string)
+		if _, ok := parseImapThreadID(threadID); !ok {
+			return nil, fmt.Errorf("not a mail thread: %s", threadID)
+		}
+		return nil, errors.New("mail core is not running")
+	},
+	"mail.replaceTag": func(*App, map[string]any) (any, error) {
+		return nil, errors.New("mail core is not running")
+	},
+	// Mail that names nothing to move stays put; any other waits.
+	"mail.delete":  movesNothingWithout("thread_id"),
+	"mail.archive": movesNothingWithout("thread_id"),
+	"mail.move":    movesNothingWithout("thread_id", "target_folder_id"),
+	"mail.copy":    movesNothingWithout("thread_id", "target_account_id", "target_folder_id"),
+	// Nothing synced: the frontend keeps what it shows.
+	"mail.sync": func(_ *App, payload map[string]any) (any, error) {
+		accountID, _ := payload["account_id"].(string)
+		engine := "meron_mail"
+		if isRSSAccountID(accountID) {
+			engine = "rss"
+		}
+		return map[string]any{"ok": true, "synced_at": "now", "engine": engine, "online": false}, nil
+	},
+}
+
+// movesNothingWithout is the offline answer of a command that moves mail:
+// done when any of fields is missing, as the core answers it; otherwise it
+// waits for the core.
+func movesNothingWithout(fields ...string) func(*App, map[string]any) (any, error) {
+	return func(a *App, payload map[string]any) (any, error) {
+		for _, field := range fields {
+			if value, _ := payload[field].(string); value == "" {
+				return map[string]any{"ok": true}, nil
+			}
+		}
+		return nil, a.engineUnavailable()
+	}
+}
+
+// waitsForCore is the offline answer of a core command that has none
+// without the core.
+func waitsForCore(a *App, _ map[string]any) (any, error) {
+	return nil, a.engineUnavailable()
 }
 
 // answer is a core command's offline answer that is always the same.
@@ -684,8 +737,6 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 		return a.calendarInvoke(command, payload)
 	case "carddav.connectGoogle":
 		return a.connectGoogleService(ctx, payload, "google_contacts", "carddav.addGoogle")
-	case "mail.sync":
-		return a.mailSync(payload)
 	case "watch.start", "watch.stop":
 		return a.watchFolder(command, payload)
 	case "mail.folderCreate":
@@ -711,22 +762,11 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 	case "mail.send":
 		return a.mailSend(payload)
 	case "scheduled.create":
-		return a.mailSubmit(payload, true)
-	case "scheduled.list", "scheduled.reschedule", "scheduled.sendNow", "scheduled.cancel", "scheduled.read", "scheduled.dismiss":
-		if a.sidecar == nil || !a.sidecar.Started() {
-			return nil, a.engineUnavailable()
-		}
-		return a.sidecar.Call(command, payload)
+		return a.mailSchedule(payload)
 	case "mail.saveDraft":
 		return a.mailSaveDraft(payload)
 	case "mail.discardDraft":
 		return a.mailDiscardDraft(payload)
-	case "mail.setTags":
-		return a.setTags(payload)
-	case "mail.tagList":
-		return a.tagList()
-	case "mail.replaceTag":
-		return a.replaceTag(payload)
 	case "mail.rules":
 		return a.rules()
 	case "mail.parseRule":
@@ -753,10 +793,6 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 		return a.folderRename(payload)
 	case "mail.folderSetNotify":
 		return a.folderSetNotify(payload)
-	case "mail.move":
-		return a.mailMove(payload)
-	case "mail.copy":
-		return a.mailCopy(payload)
 	case "mail.dragAttachment":
 		return dragAttachment(payload)
 	case "mail.saveAttachment":
@@ -801,10 +837,6 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 		return a.claimComposerFiles(payload)
 	case "composer.sweepFiles":
 		return a.sweepComposerFiles(payload)
-	case "mail.archive":
-		return a.mailArchive(payload)
-	case "mail.delete":
-		return a.mailDelete(payload)
 	default:
 		// End-to-end encryption settings and keys go straight to the core;
 		// payloads (passphrases, key files) are never logged (Invoke logs

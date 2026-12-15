@@ -105,7 +105,7 @@ pub(super) async fn mark(
 /// reads it, a list of only blank ids (or none) names none: the whole thread
 /// is meant. Anything else there names messages, even what is not a list of
 /// ids, so a malformed selection marks nothing rather than the thread.
-fn selection(params: &Value) -> (bool, Vec<&str>) {
+pub(super) fn selection(params: &Value) -> (bool, Vec<&str>) {
     selection_of(params, "message_ids")
 }
 
@@ -168,7 +168,7 @@ fn imap_request(flag: Flag, thread_id: &str, params: &Value) -> Option<Value> {
 /// The uid a message id names: `<thread id>#<uid>`, a bare uid, or a single
 /// message's own id `account#folder#uid`. The thread is mail, so a folder
 /// that looks like a feed's (`acc#rss#7`) is still a folder.
-fn message_uid(id: &str, thread_prefix: &str) -> Option<u32> {
+pub(super) fn message_uid(id: &str, thread_prefix: &str) -> Option<u32> {
     if let Some(uid) = parse_uid(id.strip_prefix(thread_prefix).unwrap_or(id)) {
         return Some(uid);
     }
@@ -182,7 +182,7 @@ fn message_uid(id: &str, thread_prefix: &str) -> Option<u32> {
 
 /// Digits only, as the desktop bridge read uids, and above zero: IMAP
 /// numbers messages from 1.
-fn parse_uid(text: &str) -> Option<u32> {
+pub(super) fn parse_uid(text: &str) -> Option<u32> {
     if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }

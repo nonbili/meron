@@ -1,0 +1,202 @@
+{
+  "cases": [
+    {
+      "error": "offline",
+      "name": "a draft",
+      "params": {
+        "account_id": "grace@example.org",
+        "body": "Draft about the greenhouse.",
+        "draft_id": "draft-7",
+        "html": "<p>Draft about the greenhouse.</p>",
+        "subject": "Greenhouse",
+        "to": "ada@example.com"
+      },
+      "result": null
+    },
+    {
+      "error": "offline",
+      "name": "a draft without a recipient",
+      "params": {
+        "account_id": "grace@example.org",
+        "body": "Draft about the greenhouse.",
+        "draft_id": "draft-7",
+        "html": "<p>Draft about the greenhouse.</p>",
+        "subject": "Greenhouse",
+        "to": ""
+      },
+      "result": null
+    },
+    {
+      "error": "offline",
+      "name": "every header",
+      "params": {
+        "account_id": "grace@example.org",
+        "bcc": "kai@example.net",
+        "body": "Draft about the greenhouse.",
+        "cc": "lin@example.net",
+        "draft_id": "draft-7",
+        "from": "grace@example.org",
+        "html": "<p>Draft about the greenhouse.</p>",
+        "in_reply_to": "<m10@example.com>",
+        "message_id": "<draft-7@example.org>",
+        "previous_draft_id": "draft-6",
+        "references": "<m10@example.com>",
+        "reply_to": "grace+garden@example.org",
+        "subject": "Greenhouse",
+        "to": "ada@example.com"
+      },
+      "result": null
+    },
+    {
+      "error": "can't save this draft encrypted: this account has no encryption key",
+      "name": "signed and encrypted choices",
+      "params": {
+        "account_id": "grace@example.org",
+        "body": "Draft about the greenhouse.",
+        "draft_id": "draft-7",
+        "encrypt": true,
+        "html": "<p>Draft about the greenhouse.</p>",
+        "plain": false,
+        "sign": true,
+        "subject": "Greenhouse",
+        "to": "ada@example.com"
+      },
+      "result": null
+    },
+    {
+      "error": "offline",
+      "name": "an attachment as data",
+      "params": {
+        "account_id": "grace@example.org",
+        "attachments": [
+          {
+            "data": "aGVsbG8=",
+            "filename": "notes.txt",
+            "inline_id": "",
+            "mime": "text/plain"
+          }
+        ],
+        "body": "Draft about the greenhouse.",
+        "draft_id": "draft-7",
+        "html": "<p>Draft about the greenhouse.</p>",
+        "subject": "Greenhouse",
+        "to": "ada@example.com"
+      },
+      "result": null
+    },
+    {
+      "error": "attachment \"plan.pdf\" is no longer available",
+      "name": "a composer file that is gone",
+      "params": {
+        "account_id": "grace@example.org",
+        "attachments": [
+          {
+            "filename": "plan.pdf",
+            "key": "outgoing/3f2b8c1e-7d4a-4f6b-9a2e-1c5d8e9f0a7b.pdf",
+            "mime": "application/pdf"
+          }
+        ],
+        "body": "Draft about the greenhouse.",
+        "draft_id": "draft-7",
+        "html": "<p>Draft about the greenhouse.</p>",
+        "subject": "Greenhouse",
+        "to": "ada@example.com"
+      },
+      "result": null
+    },
+    {
+      "error": "attachment \"photo.jpg\" is no longer available",
+      "name": "a quoted image whose copy is gone",
+      "params": {
+        "account_id": "grace@example.org",
+        "attachments": [
+          {
+            "data": "aGVsbG8=",
+            "filename": "notes.txt",
+            "inline_id": "",
+            "mime": "text/plain"
+          },
+          {
+            "filename": "photo.jpg",
+            "inline_id": "photo",
+            "key": "att/grace/photo.jpg",
+            "mime": "image/jpeg"
+          }
+        ],
+        "body": "Draft about the greenhouse.",
+        "draft_id": "draft-7",
+        "html": "<p>Draft about the greenhouse.</p>",
+        "subject": "Greenhouse",
+        "to": "ada@example.com"
+      },
+      "result": null
+    },
+    {
+      "error": "offline",
+      "name": "no draft id",
+      "params": {
+        "account_id": "grace@example.org",
+        "body": "Draft about the greenhouse.",
+        "draft_id": "",
+        "html": "<p>Draft about the greenhouse.</p>",
+        "subject": "Greenhouse",
+        "to": "ada@example.com"
+      },
+      "result": null
+    },
+    {
+      "error": "account needs reconnect: nobody@example.net",
+      "name": "an unknown account",
+      "params": {
+        "account_id": "nobody@example.net",
+        "body": "Draft about the greenhouse.",
+        "draft_id": "draft-7",
+        "html": "<p>Draft about the greenhouse.</p>",
+        "subject": "Greenhouse",
+        "to": "ada@example.com"
+      },
+      "result": null
+    },
+    {
+      "error": "account needs reconnect: ",
+      "name": "no account",
+      "params": {
+        "body": "Draft about the greenhouse.",
+        "draft_id": "draft-7",
+        "html": "<p>Draft about the greenhouse.</p>",
+        "subject": "Greenhouse",
+        "to": "ada@example.com"
+      },
+      "result": null
+    },
+    {
+      "error": "invalid message: encrypt must be true or false",
+      "name": "a mistyped flag",
+      "params": {
+        "account_id": "grace@example.org",
+        "body": "Draft about the greenhouse.",
+        "draft_id": "draft-7",
+        "encrypt": "true",
+        "html": "<p>Draft about the greenhouse.</p>",
+        "subject": "Greenhouse",
+        "to": "ada@example.com"
+      },
+      "result": null
+    },
+    {
+      "error": "attachments must be a list",
+      "name": "attachments that are not a list",
+      "params": {
+        "account_id": "grace@example.org",
+        "attachments": "notes.txt",
+        "body": "Draft about the greenhouse.",
+        "draft_id": "draft-7",
+        "html": "<p>Draft about the greenhouse.</p>",
+        "subject": "Greenhouse",
+        "to": "ada@example.com"
+      },
+      "result": null
+    }
+  ],
+  "command": "mail.saveDraft"
+}

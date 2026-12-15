@@ -67,7 +67,7 @@ func TestMCPSendNeedsMeronApprovalAndExecutesOnce(t *testing.T) {
 	if result := resolveMCP(t, app, id, true); result["status"] != "completed" {
 		t.Fatal(result)
 	}
-	if len(writer.calls) != 1 || writer.calls[0].Method != "send" || writer.calls[0].Params["body"] != "Exact body to review" || writer.calls[0].Params["bcc"] != "private@example.com" {
+	if len(writer.calls) != 1 || writer.calls[0].Method != "mail.send" || writer.calls[0].Params["body"] != "Exact body to review" || writer.calls[0].Params["bcc"] != "private@example.com" {
 		t.Fatal(writer.calls)
 	}
 	resolveMCP(t, app, id, true)

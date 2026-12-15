@@ -92,11 +92,13 @@ func TestIntegrationMailFlow(t *testing.T) {
 	f.nonce, f.subject, f.messageID = nonce, subject, messageID
 
 	t.Run("send and receive", f.sendAndReceive)
+	t.Run("frontend send delivers", f.frontendSendDelivers)
 	t.Run("threading", f.threading)
 	t.Run("move and flags", f.moveAndFlags)
 	t.Run("failed imap write does not falsely mark read locally", f.failedImapWriteDoesNotFalselyMarkReadLocally)
 	t.Run("search and starred items", f.searchAndStarredItems)
 	t.Run("draft lifecycle", f.draftLifecycle)
+	t.Run("frontend draft lifecycle", f.frontendDraftLifecycle)
 	t.Run("quick reply draft lifecycle", f.quickReplyDraftLifecycle)
 	t.Run("attachments", f.attachments)
 	t.Run("attachment sent from a staged file", f.attachmentFromStagedFile)

@@ -131,8 +131,24 @@ fn announce_keychain_wait() {
     let _ = stdout.flush();
 }
 
-#[tokio::main]
-async fn main() {
+fn main() {
+    let mut runtime = tokio::runtime::Builder::new_multi_thread();
+    // A multi-user server runs many workers at once, so each takes two threads
+    // rather than one per core. Not one: a task waiting on the store's mutex
+    // must not stall the task that holds it.
+    if sidecar::worker::enabled() {
+        runtime.worker_threads(2);
+    }
+    match runtime.enable_all().build() {
+        Ok(runtime) => runtime.block_on(run()),
+        Err(e) => {
+            eprintln!("meron-core: can't start the async runtime: {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
+async fn run() {
     // Tag panics consistently on stderr, which the desktop bridge copies into
     // meron.log; a panic in a worker task would otherwise be easy to miss.
     meron_core::log::install_panic_hook();

@@ -38,6 +38,15 @@ impl CommandHost for Refreshes {
     fn thread_bodies_fetched(&self, _account: &str) -> crate::thread_read::BodiesFetchedHook {
         Box::new(|| {})
     }
+    fn sent(&self, account: String, _raw: Vec<u8>) {
+        self.0.lock().unwrap().push(format!("sent {account}"));
+    }
+    fn reads_local_files(&self) -> bool {
+        true
+    }
+    fn outbox_changed(&self) {
+        self.0.lock().unwrap().push("outbox changed".into());
+    }
 }
 
 fn fixture_path(command: &str) -> String {
@@ -72,23 +81,55 @@ async fn commands_answer_as_the_contracts_record() {
         let mut cases = fixture(command);
         for case in &mut cases {
             let engine = seeded_engine().await;
-            if mutation {
+            let placing = PLACEMENTS.contains(&command);
+            let tagging = TAGS.contains(&command);
+            if mutation
+                || ONLINE.contains(&command)
+                || OUTBOX.contains(&command)
+                || placing
+                || tagging
+            {
                 prepare_mutations(&engine);
             }
+            if placing || tagging {
+                seed_local_mail(&engine);
+            }
+            if tagging {
+                seed_tags(&engine);
+            }
+            if OUTBOX.contains(&command) {
+                seed_outbox(&engine);
+            }
+            let host = Refreshes::default();
             // An error is recorded as the host sends it on.
-            let (got, error) =
-                match dispatch(&engine, &Refreshes::default(), command, &case["params"]).await {
-                    Ok(got) => (got, Value::Null),
-                    Err(err) => (Value::Null, Value::String(fixture_error(&err))),
-                };
+            let (got, error) = match dispatch(&engine, &host, command, &case["params"]).await {
+                Ok(got) => (got, Value::Null),
+                Err(err) => (Value::Null, Value::String(fixture_error(&err))),
+            };
             let state = if mutation {
                 flag_state(&engine)
+            } else if OUTBOX.contains(&command) {
+                outbox_state(&engine)
+            } else if placing {
+                placement_state(&engine)
+            } else if tagging {
+                tag_state(&engine)
+            } else {
+                Value::Null
+            };
+            let refreshes = if REFRESHES.contains(&command) {
+                serde_json::json!(*host.0.lock().unwrap())
             } else {
                 Value::Null
             };
             if updating() {
                 let case = case.as_object_mut().unwrap();
-                for (key, value) in [("result", got), ("error", error), ("state", state)] {
+                for (key, value) in [
+                    ("result", got),
+                    ("error", error),
+                    ("state", state),
+                    ("refreshes", refreshes),
+                ] {
                     if value.is_null() && key != "result" {
                         case.remove(key);
                     } else {
@@ -101,6 +142,7 @@ async fn commands_answer_as_the_contracts_record() {
             assert_eq!(got, case["result"], "{command} / {name}:\n{got:#}");
             assert_eq!(error, case["error"], "{command} / {name}");
             assert_eq!(state, case["state"], "{command} / {name}:\n{state:#}");
+            assert_eq!(refreshes, case["refreshes"], "{command} / {name}");
         }
         if updating() {
             write_fixture(command, cases);
@@ -110,6 +152,45 @@ async fn commands_answer_as_the_contracts_record() {
 
 /// The commands whose effect on the store is recorded too (`state`).
 const MUTATIONS: &[&str] = &["mail.markRead", "mail.markStarred"];
+
+/// The commands that go online, whose servers the seed takes offline.
+const ONLINE: &[&str] = &[
+    "mail.sync",
+    "mail.send",
+    "mail.saveDraft",
+    "mail.discardDraft",
+];
+
+/// The outbox commands, run against a seeded outbox whose state after each
+/// is recorded too (`state`).
+const OUTBOX: &[&str] = &[
+    "scheduled.create",
+    "scheduled.list",
+    "scheduled.read",
+    "scheduled.reschedule",
+    "scheduled.sendNow",
+    "scheduled.cancel",
+    "scheduled.dismiss",
+];
+
+/// The tag commands, run with tags on mail in the store and the local
+/// folders, whose tags after each are recorded (`state`).
+const TAGS: &[&str] = &["mail.setTags", "mail.tagList", "mail.replaceTag"];
+
+/// The commands that place mail, run with mail in the local folders too, and
+/// where all of it is after each recorded (`state`).
+const PLACEMENTS: &[&str] = &["mail.move", "mail.copy", "mail.archive", "mail.delete"];
+
+/// The commands whose background work is recorded too (`refreshes`, the
+/// host's calls in order).
+const REFRESHES: &[&str] = &[
+    "mail.sync",
+    "mail.send",
+    "scheduled.reschedule",
+    "scheduled.sendNow",
+    "scheduled.cancel",
+    "scheduled.dismiss",
+];
 
 /// Only a mail account's folders sync, and only when asked.
 #[tokio::test]

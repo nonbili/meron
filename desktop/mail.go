@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -14,28 +15,6 @@ import (
 
 	wailsRuntime "meron/internal/desktopruntime"
 )
-
-func (a *App) mailSync(payload map[string]any) (any, error) {
-	accountID, _ := payload["account_id"].(string)
-	folder, _ := payload["folder"].(string)
-	if folder == "" {
-		folder = "inbox"
-	}
-	engine := "meron_mail"
-	params := map[string]any{"account": accountID, "folder": folder, "limit": 250}
-	if isRSSAccountID(accountID) {
-		engine = "rss"
-		delete(params, "folder")
-	}
-	online := false
-	if a.sidecar != nil && a.sidecar.Started() {
-		// The sidecar routes messages.sync to the right engine by account.
-		if _, err := a.sidecar.Call("messages.sync", params); err == nil {
-			online = true
-		}
-	}
-	return map[string]any{"ok": true, "synced_at": "now", "engine": engine, "online": online}, nil
-}
 
 func (a *App) watchFolder(command string, payload map[string]any) (any, error) {
 	if a.sidecar == nil || !a.sidecar.Started() {
@@ -233,199 +212,6 @@ func (a *App) starredItems(payload map[string]any) (any, error) {
 		page.Items = []StarredItem{}
 	}
 	return page, nil
-}
-
-func (a *App) mailDelete(payload map[string]any) (any, error) {
-	threadID, _ := payload["thread_id"].(string)
-	if threadID == "" {
-		return map[string]any{"ok": true}, nil
-	}
-	if a.sidecar == nil || !a.sidecar.Started() {
-		return nil, a.engineUnavailable()
-	}
-	if _, _, ok := parseRSSThreadID(threadID); ok {
-		return nil, errors.New("feed items cannot be moved to trash")
-	}
-	if ids, ok := parseImapThreadID(threadID); ok {
-		sourceFolder := deleteFolder(payload, ids.Folder)
-		// Branch-compound thread keys pass through untouched; the sidecar
-		// splits them and scopes the delete to the subject branch.
-		params := map[string]any{"account": ids.Account, "folder": sourceFolder, "thread_key": ids.ThreadKey}
-		if uids := imapUIDsFromPayload(threadID, payload); len(uids) > 0 {
-			params["uids"] = uids
-			delete(params, "thread_key")
-			res, err := a.sidecar.Call("messages.delete", params)
-			if err != nil {
-				return nil, err
-			}
-			return withMovedThreadLocation(res, ids, "trash"), nil
-		}
-		if ids.ThreadKey == "" && ids.UID > 0 {
-			params = map[string]any{"account": ids.Account, "folder": sourceFolder, "uid": ids.UID}
-		}
-		res, err := a.sidecar.Call("messages.delete", params)
-		if err != nil {
-			return nil, err
-		}
-		return withMovedThreadLocation(res, ids, "trash"), nil
-	}
-	return map[string]any{"ok": true, "deleted": 0}, nil
-}
-
-func (a *App) mailMove(payload map[string]any) (any, error) {
-	threadID, _ := payload["thread_id"].(string)
-	targetFolder, _ := payload["target_folder_id"].(string)
-	targetAccount, _ := payload["target_account_id"].(string)
-	if threadID == "" || targetFolder == "" {
-		return map[string]any{"ok": true}, nil
-	}
-	if a.sidecar == nil || !a.sidecar.Started() {
-		return nil, a.engineUnavailable()
-	}
-	if _, _, ok := parseRSSThreadID(threadID); ok {
-		return nil, errors.New("feed items cannot be moved between folders")
-	}
-	if ids, ok := parseImapThreadID(threadID); ok {
-		if (targetAccount == "" || targetAccount == ids.Account) && canonThreadFolder(ids.Folder) == canonThreadFolder(targetFolder) {
-			return map[string]any{"ok": true, "moved": 0}, nil
-		}
-		// Branch-compound thread keys pass through untouched; the sidecar
-		// splits them and scopes the move to the subject branch.
-		params := map[string]any{"account": ids.Account, "folder": ids.Folder, "target_folder": targetFolder, "thread_key": ids.ThreadKey}
-		if targetAccount != "" {
-			params["target_account"] = targetAccount
-		}
-		if uids := imapUIDsFromPayload(threadID, payload); len(uids) > 0 {
-			params["uids"] = uids
-			delete(params, "thread_key")
-			return a.sidecar.Call("messages.move", params)
-		}
-		if ids.ThreadKey == "" && ids.UID > 0 {
-			delete(params, "thread_key")
-			params["uid"] = ids.UID
-		}
-		return a.sidecar.Call("messages.move", params)
-	}
-	return map[string]any{"ok": true}, nil
-}
-
-func (a *App) mailCopy(payload map[string]any) (any, error) {
-	threadID, _ := payload["thread_id"].(string)
-	targetAccount, _ := payload["target_account_id"].(string)
-	targetFolder, _ := payload["target_folder_id"].(string)
-	if threadID == "" || targetAccount == "" || targetFolder == "" {
-		return map[string]any{"ok": true}, nil
-	}
-	if a.sidecar == nil || !a.sidecar.Started() {
-		return nil, a.engineUnavailable()
-	}
-	if _, _, ok := parseRSSThreadID(threadID); ok {
-		return nil, errors.New("feed items cannot be copied between folders")
-	}
-	if ids, ok := parseImapThreadID(threadID); ok {
-		// Branch-compound thread keys pass through untouched; the sidecar
-		// splits them and scopes the copy to the subject branch.
-		params := map[string]any{
-			"account":        ids.Account,
-			"folder":         ids.Folder,
-			"target_account": targetAccount,
-			"target_folder":  targetFolder,
-			"thread_key":     ids.ThreadKey,
-		}
-		if uids := imapUIDsFromPayload(threadID, payload); len(uids) > 0 {
-			params["uids"] = uids
-			delete(params, "thread_key")
-			return a.sidecar.Call("messages.copy", params)
-		}
-		if ids.ThreadKey == "" && ids.UID > 0 {
-			params = map[string]any{
-				"account":        ids.Account,
-				"folder":         ids.Folder,
-				"target_account": targetAccount,
-				"target_folder":  targetFolder,
-				"uid":            ids.UID,
-			}
-		}
-		res, err := a.sidecar.Call("messages.copy", params)
-		if err != nil {
-			return nil, err
-		}
-		out, _ := res.(map[string]any)
-		if out == nil {
-			out = map[string]any{"ok": true}
-		}
-		if ids.ThreadKey != "" {
-			out["target_thread_id"] = formatImapThreadID(targetAccount, targetFolder, ids.ThreadKey)
-		}
-		return out, nil
-	}
-	return map[string]any{"ok": true}, nil
-}
-
-func (a *App) mailArchive(payload map[string]any) (any, error) {
-	threadID, _ := payload["thread_id"].(string)
-	if threadID == "" {
-		return map[string]any{"ok": true}, nil
-	}
-	if a.sidecar == nil || !a.sidecar.Started() {
-		return nil, a.engineUnavailable()
-	}
-	if _, _, ok := parseRSSThreadID(threadID); ok {
-		return nil, errors.New("feed items cannot be archived")
-	}
-	ids, ok := parseImapThreadID(threadID)
-	if !ok {
-		return map[string]any{"ok": true}, nil
-	}
-	// The core decides what archiving means where the thread is viewed
-	// (mail_model::archive_plan), including from the Archive folder itself.
-	params := map[string]any{"account": ids.Account, "folder": ids.Folder, "thread_key": ids.ThreadKey}
-	if ids.ThreadKey == "" && ids.UID > 0 {
-		delete(params, "thread_key")
-		params["uid"] = ids.UID
-	}
-	return a.sidecar.Call("messages.archive", params)
-}
-
-// setTags adds and removes tags on a thread and answers with the tags it now
-// carries. Tags are saved locally, so this never waits for the server.
-func (a *App) setTags(payload map[string]any) (any, error) {
-	threadID, _ := payload["thread_id"].(string)
-	ids, ok := parseImapThreadID(threadID)
-	if !ok {
-		return nil, fmt.Errorf("not a mail thread: %s", threadID)
-	}
-	if a.sidecar == nil || !a.sidecar.Started() {
-		return nil, fmt.Errorf("mail core is not running")
-	}
-	params := map[string]any{
-		"account":    ids.Account,
-		"folder":     deleteFolder(payload, ids.Folder),
-		"thread_key": ids.ThreadKey,
-		"add":        payload["add"],
-		"remove":     payload["remove"],
-	}
-	if ids.ThreadKey == "" && ids.UID > 0 {
-		delete(params, "thread_key")
-		params["uid"] = ids.UID
-	}
-	return a.sidecar.Call("messages.setTags", params)
-}
-
-// tagList lists every tag in use, for pickers.
-func (a *App) tagList() (any, error) {
-	if a.sidecar == nil || !a.sidecar.Started() {
-		return map[string]any{"tags": []any{}}, nil
-	}
-	return a.sidecar.Call("tags.list", map[string]any{})
-}
-
-// replaceTag renames a tag everywhere, or deletes it when "to" is left out.
-func (a *App) replaceTag(payload map[string]any) (any, error) {
-	if a.sidecar == nil || !a.sidecar.Started() {
-		return nil, fmt.Errorf("mail core is not running")
-	}
-	return a.sidecar.Call("tags.replace", map[string]any{"tag": payload["tag"], "to": payload["to"], "queries": payload["queries"]})
 }
 
 // rules lists what to do with new mail.
@@ -837,144 +623,137 @@ func imapUIDsFromPayload(threadID string, payload map[string]any) []uint32 {
 	return uids
 }
 
+// mailSend hands the message to the core, which checks and sends it: the
+// bridge only puts the composer's files, which it keeps by key, in place
+// for the core to read, and lets them go once the message is sent.
 func (a *App) mailSend(payload map[string]any) (any, error) {
-	return a.mailSubmit(payload, false)
-}
-
-func (a *App) mailSubmit(payload map[string]any, scheduled bool) (any, error) {
-	var req SendMailRequest
-	if err := decode(payload, &req); err != nil {
-		return nil, err
-	}
-	if req.To == "" {
-		return nil, errors.New("invalid message")
-	}
 	if a.sidecar == nil || !a.sidecar.Started() {
-		return nil, a.engineUnavailable()
-	}
-	attachments, err := sidecarAttachments(req.Attachments)
-	if err != nil {
-		return nil, err
-	}
-	params := map[string]any{
-		"account":     req.AccountID,
-		"to":          req.To,
-		"cc":          req.Cc,
-		"bcc":         req.Bcc,
-		"subject":     req.Subject,
-		"body":        req.Body,
-		"html":        req.Html,
-		"in_reply_to": req.InReplyTo,
-		"references":  req.References,
-		"reply_to":    req.ReplyTo,
-		"from":        req.From,
-		"message_id":  req.MessageID,
-		"attachments": attachments,
-		"encrypt":     req.Encrypt,
-		"plain":       req.Plain,
-	}
-	if req.Sign != nil {
-		params["sign"] = *req.Sign
-	}
-	if scheduled {
-		params["id"] = payload["id"]
-		params["send_at"] = payload["send_at"]
-		params["source_draft_id"] = req.DraftID
-		return a.sidecar.Call("scheduled.create", params)
-	}
-	res, err := a.sidecar.Call("send", params)
-	if err != nil {
-		return nil, err
-	}
-	composerFiles.sent(req.SentPreview, composerKeys(req.Attachments))
-	out := map[string]any{"ok": true, "queued": false}
-	// Encrypted mail goes out as one copy per Bcc: some can be refused, or
-	// lost unconfirmed, after the rest went out. That is not a failure (a
-	// retry would duplicate it), but the caller should say who didn't get it,
-	// and who may have it already.
-	if m, ok := res.(map[string]any); ok {
-		for _, key := range []string{"undelivered", "unconfirmed"} {
-			if list, ok := m[key].([]any); ok && len(list) > 0 {
-				addrs := make([]string, 0, len(list))
-				for _, addr := range list {
-					if s, ok := addr.(string); ok {
-						addrs = append(addrs, s)
-					}
-				}
-				out[key] = addrs
-			}
+		if to, _ := payload["to"].(string); to == "" {
+			return nil, errors.New("invalid message")
 		}
-	}
-	return out, nil
-}
-
-func (a *App) mailSaveDraft(payload map[string]any) (any, error) {
-	var req SendMailRequest
-	if err := decode(payload, &req); err != nil {
-		return nil, err
-	}
-	// The draft holds its files from now on, whether or not this save gets
-	// through: the composer keeps them either way.
-	composerFiles.claim(req.DraftID, req.PreviousDraftID, composerKeys(req.Attachments))
-	if a.sidecar == nil || !a.sidecar.Started() {
 		return nil, a.engineUnavailable()
 	}
-	attachments, err := sidecarAttachments(req.Attachments)
+	call, keys, err := withComposerFiles(payload)
 	if err != nil {
 		return nil, err
 	}
-	params := map[string]any{
-		"account":     req.AccountID,
-		"to":          req.To,
-		"cc":          req.Cc,
-		"bcc":         req.Bcc,
-		"subject":     req.Subject,
-		"body":        req.Body,
-		"html":        req.Html,
-		"in_reply_to": req.InReplyTo,
-		"references":  req.References,
-		"reply_to":    req.ReplyTo,
-		"from":        req.From,
-		"draft_id":    req.DraftID,
-		"attachments": attachments,
-		"encrypt":     req.Encrypt,
-		"plain":       req.Plain,
-	}
-	if req.Sign != nil {
-		params["sign"] = *req.Sign
-	}
-	if _, err := a.sidecar.Call("save_draft", params); err != nil {
+	res, err := a.sidecar.Call("mail.send", call)
+	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"ok": true}, nil
+	preview, _ := payload["sent_preview"].(string)
+	composerFiles.sent(preview, keys)
+	return res, nil
 }
 
+// withComposerFiles is payload with the composer's files, which the bridge
+// keeps by key, put in place for the core to read by path; and their keys.
+func withComposerFiles(payload map[string]any) (map[string]any, []string, error) {
+	attachments, err := composerAttachments(payload)
+	if err != nil {
+		return nil, nil, err
+	}
+	call, err := withFilesInPlace(payload, attachments)
+	if err != nil {
+		return nil, nil, err
+	}
+	return call, composerKeys(attachments), nil
+}
+
+// composerAttachments reads payload's list of attachments; none for
+// anything but a list, which is left for the core to refuse.
+func composerAttachments(payload map[string]any) ([]AttachmentInput, error) {
+	if !isList(payload["attachments"]) {
+		return nil, nil
+	}
+	var req SendMailRequest
+	if err := decode(map[string]any{"attachments": payload["attachments"]}, &req); err != nil {
+		return nil, err
+	}
+	return req.Attachments, nil
+}
+
+// isList says whether value is a list: from the page always []any, from
+// the bridge's own callers any slice.
+func isList(value any) bool {
+	return value != nil && reflect.ValueOf(value).Kind() == reflect.Slice
+}
+
+// withFilesInPlace is a copy of payload whose attachments (read from it by
+// composerAttachments) name the composer's files by path.
+func withFilesInPlace(payload map[string]any, attachments []AttachmentInput) (map[string]any, error) {
+	call := make(map[string]any, len(payload))
+	for key, value := range payload {
+		call[key] = value
+	}
+	if !isList(payload["attachments"]) {
+		return call, nil
+	}
+	resolved, err := sidecarAttachments(attachments)
+	if err != nil {
+		return nil, err
+	}
+	call["attachments"] = resolved
+	return call, nil
+}
+
+// mailSchedule has the core keep a message to be sent later. The bridge
+// puts the composer's files in place; the core keeps its own copy of them.
+func (a *App) mailSchedule(payload map[string]any) (any, error) {
+	if a.sidecar == nil || !a.sidecar.Started() {
+		if to, _ := payload["to"].(string); to == "" {
+			return nil, errors.New("invalid message")
+		}
+		return nil, a.engineUnavailable()
+	}
+	call, _, err := withComposerFiles(payload)
+	if err != nil {
+		return nil, err
+	}
+	return a.sidecar.Call("scheduled.create", call)
+}
+
+// mailSaveDraft hands the draft to the core, which keeps it in Drafts. The
+// bridge claims the composer's files for the draft and puts them in place.
+func (a *App) mailSaveDraft(payload map[string]any) (any, error) {
+	attachments, err := composerAttachments(payload)
+	if err != nil {
+		return nil, err
+	}
+	draftID, _ := payload["draft_id"].(string)
+	previousDraftID, _ := payload["previous_draft_id"].(string)
+	// The draft holds its files from now on, whether or not this save gets
+	// through: the composer keeps them either way. A first save under its
+	// lasting id takes over what the provisional one held.
+	composerFiles.claim(draftID, previousDraftID, composerKeys(attachments))
+	if a.sidecar == nil || !a.sidecar.Started() {
+		return nil, a.engineUnavailable()
+	}
+	call, err := withFilesInPlace(payload, attachments)
+	if err != nil {
+		return nil, err
+	}
+	return a.sidecar.Call("mail.saveDraft", call)
+}
+
+// mailDiscardDraft has the core take the draft out of Drafts, then lets go
+// of the files it held.
 func (a *App) mailDiscardDraft(payload map[string]any) (any, error) {
 	accountID, _ := payload["account_id"].(string)
 	draftID, _ := payload["draft_id"].(string)
-	if accountID == "" || draftID == "" {
-		return map[string]any{"ok": true, "deleted": 0}, nil
-	}
 	if a.sidecar == nil || !a.sidecar.Started() {
+		if accountID == "" || draftID == "" {
+			return map[string]any{"ok": true, "deleted": 0}, nil
+		}
 		return nil, a.engineUnavailable()
 	}
-	params := map[string]any{
-		"account":  accountID,
-		"draft_id": draftID,
-	}
-	if threadID, _ := payload["thread_id"].(string); threadID != "" {
-		if ids, ok := parseImapThreadID(threadID); ok && ids.Account == accountID {
-			params["thread_key"] = ids.ThreadKey
-			if ids.UID > 0 && ids.ThreadKey == "" {
-				params["thread_key"] = fmt.Sprintf("uid:%d", ids.UID)
-			}
-		}
-	}
-	res, err := a.sidecar.Call("discard_draft", params)
+	res, err := a.sidecar.Call("mail.discardDraft", payload)
 	if err != nil {
 		return nil, err
 	}
 	// The draft is gone, sent or thrown away: so are the files it held.
-	composerFiles.finish(draftID)
+	if accountID != "" && draftID != "" {
+		composerFiles.finish(draftID)
+	}
 	return res, nil
 }

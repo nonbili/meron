@@ -42,6 +42,12 @@ pub(super) fn target(thread_id: &str) -> Option<Target> {
             return Some(Target::Feed);
         }
     }
+    mail_target(thread_id)
+}
+
+/// What `thread_id` names as a mail id, never a feed: for a caller that
+/// knows the id is mail, in a folder that may be called `rss`.
+pub(super) fn mail_target(thread_id: &str) -> Option<Target> {
     let first = thread_id.find('#')?;
     let last = thread_id.rfind('#')?;
     if first == 0 || last <= first {

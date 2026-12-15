@@ -1,14 +1,11 @@
-//! Desktop scheduling lifecycle and bridge events.
+//! The desktop's scheduler for the outbox, whose commands the shared
+//! command layer answers (`meron_core::commands`).
 
-use anyhow::Result;
-use meron_core::{
-    engine::{Engine, scheduled},
-    protocol::Request,
-};
-use serde_json::{Value, json};
+use meron_core::engine::{Engine, scheduled};
+use serde_json::json;
 use std::{sync::Arc, time::Duration};
 
-use crate::{Writer, emit, sidecar::params::req_str};
+use crate::{Writer, emit};
 
 use super::compose::finish_sent_then;
 
@@ -74,28 +71,4 @@ async fn run_draft_cleanup(engine: Arc<Engine>) {
             eprintln!("scheduled draft cleanup: {err:#}");
         }
     }
-}
-
-pub(crate) async fn dispatch(engine: &Arc<Engine>, req: &Request, out: &Writer) -> Result<Value> {
-    let p = &req.params;
-    match req.method.as_str() {
-        "scheduled.create" => scheduled::create(engine, p).await?,
-        "scheduled.list" => return scheduled::list(engine),
-        "scheduled.reschedule" | "scheduled.sendNow" => {
-            scheduled::reschedule(engine, p, req.method == "scheduled.sendNow")?;
-            emit(out, "scheduled.changed", json!({})).await;
-        }
-        "scheduled.cancel" => {
-            let result = scheduled::cancel(engine, &req_str(p, "id")?).await;
-            emit(out, "scheduled.changed", json!({})).await;
-            result?;
-        }
-        "scheduled.read" => return scheduled::read(engine, &req_str(p, "id")?),
-        "scheduled.dismiss" => {
-            scheduled::dismiss(engine, &req_str(p, "id")?)?;
-            emit(out, "scheduled.changed", json!({})).await;
-        }
-        _ => unreachable!("scheduled mail dispatch"),
-    }
-    Ok(json!({ "ok": true }))
 }

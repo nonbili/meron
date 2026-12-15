@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -59,11 +60,24 @@ func asJSON(t *testing.T, value any) any {
 	return out
 }
 
+// hostedCoreCommands are core commands the bridge does some host work for
+// (the composer's files, kept by key: put in place for a send or a draft,
+// claimed by a draft, let go once it is sent or discarded). Cases
+// that name such files are left to their own tests; the rest pass through.
+var hostedCoreCommands = []string{"mail.send", "mail.saveDraft", "mail.discardDraft", "scheduled.create"}
+
 func TestCommandContracts(t *testing.T) {
+	commands := slices.Clone(hostedCoreCommands)
 	for command := range coreCommands {
+		commands = append(commands, command)
+	}
+	for _, command := range commands {
 		contract := readCommandContract(t, command)
 		for _, tc := range contract.Cases {
 			t.Run(command+"/"+tc.Name, func(t *testing.T) {
+				if slices.Contains(hostedCoreCommands, command) && namesHostFiles(tc.Params) {
+					t.Skip("the bridge resolves its files first")
+				}
 				plan := sidecarResponsePlan{Result: asJSON(t, tc.Result)}
 				if tc.Error != "" {
 					plan = sidecarResponsePlan{Error: map[string]any{"message": tc.Error}}
@@ -95,6 +109,17 @@ func TestCommandContracts(t *testing.T) {
 	}
 }
 
+// namesHostFiles says whether params name attachments by the bridge's keys.
+func namesHostFiles(params map[string]any) bool {
+	attachments, _ := params["attachments"].([]any)
+	for _, attachment := range attachments {
+		if item, _ := attachment.(map[string]any); item["key"] != nil {
+			return true
+		}
+	}
+	return false
+}
+
 // Before the core is up (or after it failed), the frontend still gets an
 // answer of the right shape.
 func TestCoreCommandsWithoutCore(t *testing.T) {
@@ -106,8 +131,22 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 		"mail.threadRead":  map[string]any{"messages": []any{}},
 		"mail.markRead":    map[string]any{"ok": true},
 		"mail.markStarred": map[string]any{"ok": true},
+		"mail.sync":        map[string]any{"ok": true, "synced_at": "now", "engine": "meron_mail", "online": false},
+		// Naming no thread, they move nothing; one that does waits for the core.
+		"mail.delete":  map[string]any{"ok": true},
+		"mail.move":    map[string]any{"ok": true},
+		"mail.copy":    map[string]any{"ok": true},
+		"mail.archive": map[string]any{"ok": true},
+		"mail.tagList": map[string]any{"tags": []any{}},
 	}
-	if len(want) != len(coreCommands) {
+	// Tags change only in the core.
+	refused := map[string]map[string]any{
+		"mail.setTags":    {"thread_id": "grace@example.org#INBOX#12", "add": []any{"paid"}},
+		"mail.replaceTag": {"tag": "invoice", "to": "bill"},
+	}
+	// The outbox is the core's alone.
+	unavailable := []string{"scheduled.list", "scheduled.read", "scheduled.reschedule", "scheduled.sendNow", "scheduled.cancel", "scheduled.dismiss"}
+	if len(want)+len(unavailable)+len(refused) != len(coreCommands) {
 		t.Fatalf("core commands = %d, want an answer for each of %d", len(coreCommands), len(want))
 	}
 	for _, app := range []*App{{}, {sidecar: &Sidecar{}}} {
@@ -119,6 +158,29 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 			}
 			if !reflect.DeepEqual(asJSON(t, got), result) {
 				t.Fatalf("%s = %#v, want %#v", command, got, result)
+			}
+		}
+		for command, payload := range map[string]map[string]any{
+			"mail.delete":  {"thread_id": "grace@example.org#INBOX#12"},
+			"mail.archive": {"thread_id": "grace@example.org#INBOX#12"},
+			"mail.move":    {"thread_id": "grace@example.org#INBOX#12", "target_folder_id": "Archive"},
+			"mail.copy":    {"thread_id": "grace@example.org#INBOX#12", "target_folder_id": "Archive", "target_account_id": "grace@example.org"},
+		} {
+			if _, err := app.InvokeContext(context.Background(), command, payload); err == nil || err.Error() != app.engineUnavailable().Error() {
+				t.Fatalf("%s error = %v, want engine unavailable", command, err)
+			}
+		}
+		for command, payload := range refused {
+			if _, err := app.InvokeContext(context.Background(), command, payload); err == nil || err.Error() != "mail core is not running" {
+				t.Fatalf("%s error = %v, want the core not running", command, err)
+			}
+		}
+		if _, err := app.InvokeContext(context.Background(), "mail.setTags", map[string]any{"thread_id": "nonsense"}); err == nil || err.Error() != "not a mail thread: nonsense" {
+			t.Fatalf("mail.setTags error = %v, want not a mail thread", err)
+		}
+		for _, command := range unavailable {
+			if _, err := app.InvokeContext(context.Background(), command, map[string]any{"id": "s-greenhouse"}); err == nil || err.Error() != app.engineUnavailable().Error() {
+				t.Fatalf("%s error = %v, want engine unavailable", command, err)
 			}
 		}
 	}
@@ -205,7 +267,11 @@ func TestBridgedCommandContracts(t *testing.T) {
 					if len(writer.calls) != 1 {
 						t.Fatalf("core calls = %#v, want one", writer.calls)
 					}
-					assertCall(t, writer.calls[0], tc.CoreMethod, asJSON(t, tc.CoreParams).(map[string]any))
+					want, _ := asJSON(t, tc.CoreParams).(map[string]any)
+					if want == nil {
+						want = map[string]any{}
+					}
+					assertCall(t, writer.calls[0], tc.CoreMethod, want)
 				}
 				if want := asJSON(t, tc.Result); !reflect.DeepEqual(asJSON(t, got), want) {
 					gotJSON, _ := json.MarshalIndent(got, "", "  ")
@@ -235,5 +301,49 @@ func TestMarkReadWithoutCoreFails(t *testing.T) {
 	_, err := app.InvokeContext(context.Background(), "mail.markRead", map[string]any{"thread_id": "grace@example.org#INBOX#12"})
 	if err == nil || err.Error() != app.engineUnavailable().Error() {
 		t.Fatalf("error = %v, want engine unavailable", err)
+	}
+}
+
+// A feed account's sync says so even while the core is down.
+func TestFeedSyncWithoutCore(t *testing.T) {
+	got, err := (&App{}).InvokeContext(context.Background(), "mail.sync", map[string]any{"account_id": "rss-news"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{"ok": true, "synced_at": "now", "engine": "rss", "online": false}
+	if !reflect.DeepEqual(asJSON(t, got), want) {
+		t.Fatalf("mail.sync = %#v", got)
+	}
+}
+
+// Without the core a message without a recipient is still refused as such;
+// any other waits for the core.
+func TestMailSendWithoutCore(t *testing.T) {
+	app := &App{}
+	_, err := app.InvokeContext(context.Background(), "mail.send", map[string]any{"account_id": "grace@example.org"})
+	if err == nil || err.Error() != "invalid message" {
+		t.Fatalf("error = %v, want invalid message", err)
+	}
+	_, err = app.InvokeContext(context.Background(), "mail.send", map[string]any{"account_id": "grace@example.org", "to": "ada@example.com"})
+	if err == nil || err.Error() != app.engineUnavailable().Error() {
+		t.Fatalf("error = %v, want engine unavailable", err)
+	}
+}
+
+// Without the core, discarding a draft that names none is done; any other
+// draft change waits for the core.
+func TestDraftsWithoutCore(t *testing.T) {
+	app := &App{}
+	got, err := app.InvokeContext(context.Background(), "mail.discardDraft", map[string]any{"account_id": "grace@example.org"})
+	if err != nil || !reflect.DeepEqual(asJSON(t, got), map[string]any{"ok": true, "deleted": float64(0)}) {
+		t.Fatalf("discard = %#v, %v", got, err)
+	}
+	for command, payload := range map[string]map[string]any{
+		"mail.discardDraft": {"account_id": "grace@example.org", "draft_id": "draft-7"},
+		"mail.saveDraft":    {"account_id": "grace@example.org", "draft_id": "draft-7"},
+	} {
+		if _, err := app.InvokeContext(context.Background(), command, payload); err == nil || err.Error() != app.engineUnavailable().Error() {
+			t.Fatalf("%s error = %v, want engine unavailable", command, err)
+		}
 	}
 }

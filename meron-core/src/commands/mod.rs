@@ -9,9 +9,16 @@
 //! (`desktop/testdata/commands/`) pin each one's shape.
 
 mod accounts;
+mod drafts;
 mod folders;
+mod labels;
 mod marks;
+mod organize;
+mod outbox;
+mod placement;
 mod read;
+mod send;
+mod sync;
 #[cfg(test)]
 mod tests;
 mod threads;
@@ -22,7 +29,9 @@ use std::sync::Arc;
 use crate::engine::Engine;
 
 pub use folders::{Folder, FolderList, read as read_folders};
+pub use labels::{replace_tag, set_tags, tag_list};
 pub use marks::{mark_read, mark_starred};
+pub use placement::{archive_messages, copy_messages, delete_messages, move_messages};
 pub use read::{ThreadRequest, read_message, read_thread};
 pub use threads::{recent, unified_recent};
 
@@ -42,6 +51,15 @@ pub trait CommandHost: Send + Sync {
     /// What to call once bodies a thread read left downloading are stored, so
     /// the frontend reads the thread again.
     fn thread_bodies_fetched(&self, account: &str) -> crate::thread_read::BodiesFetchedHook;
+    /// File a sent message's copy (`raw`) in the account's Sent folder in
+    /// the background, telling the frontend once it is there.
+    fn sent(&self, account: String, raw: Vec<u8>);
+    /// Whether a request may name files on this machine (an attachment's
+    /// `path`): only when the host's own bridge put them there, never when
+    /// the request comes from a browser.
+    fn reads_local_files(&self) -> bool;
+    /// Tell the frontend the outbox changed, so it reads it again.
+    fn outbox_changed(&self);
 }
 
 /// The commands answered here.
@@ -53,6 +71,24 @@ pub const COMMANDS: &[&str] = &[
     "mail.threadRead",
     "mail.markRead",
     "mail.markStarred",
+    "mail.sync",
+    "mail.send",
+    "mail.saveDraft",
+    "mail.discardDraft",
+    "mail.setTags",
+    "mail.tagList",
+    "mail.replaceTag",
+    "mail.delete",
+    "mail.move",
+    "mail.copy",
+    "mail.archive",
+    "scheduled.create",
+    "scheduled.list",
+    "scheduled.read",
+    "scheduled.reschedule",
+    "scheduled.sendNow",
+    "scheduled.cancel",
+    "scheduled.dismiss",
 ];
 
 /// Whether `command` is answered here.
@@ -75,6 +111,20 @@ pub async fn dispatch(
         "mail.threadRead" => read::read(engine, host, params).await,
         "mail.markRead" => marks::mark(engine, marks::Flag::Seen, params).await,
         "mail.markStarred" => marks::mark(engine, marks::Flag::Starred, params).await,
+        "mail.sync" => sync::sync(engine, host, params).await,
+        "mail.send" => send::send(engine, host, params).await,
+        "mail.saveDraft" => drafts::save(engine, host, params).await,
+        "mail.discardDraft" => drafts::discard(engine, params).await,
+        "mail.setTags" => labels::set(engine, params).await,
+        "mail.tagList" => tag_list(engine, &serde_json::json!({})),
+        "mail.replaceTag" => replace_tag(engine, params),
+        "mail.delete" => organize::delete(engine, params).await,
+        "mail.move" => organize::move_to(engine, params).await,
+        "mail.copy" => organize::copy(engine, params).await,
+        "mail.archive" => organize::archive(engine, params).await,
+        command if command.starts_with("scheduled.") => {
+            outbox::dispatch(engine, host, command, params).await
+        }
         other => Err(anyhow::anyhow!("unknown command: {other}")),
     }
 }

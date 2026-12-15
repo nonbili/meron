@@ -143,6 +143,35 @@ func (f *mailFlow) sendAndReceive(t *testing.T) {
 	}
 }
 
+// The frontend's mail.send, which the core answers itself, delivers too,
+// with a file the bridge put in place by path.
+func (f *mailFlow) frontendSendDelivers(t *testing.T) {
+	sidecar := f.sidecar
+	subject := f.subject + " (composer)"
+	file := filepath.Join(t.TempDir(), "plan.txt")
+	if err := os.WriteFile(file, []byte("greenhouse plan"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res := callMap(t, sidecar, "mail.send", map[string]any{
+		"account_id": "alice",
+		"to":         "bob@mail.test",
+		"subject":    subject,
+		"body":       "sent the way the composer sends",
+		"attachments": []any{
+			map[string]any{"filename": "plan.txt", "mime": "text/plain", "inline_id": "", "path": file},
+		},
+	})
+	if res["ok"] != true || res["queued"] != false {
+		t.Fatalf("mail.send = %v", res)
+	}
+	message := pollInbox(t, sidecar, "bob", func(m map[string]any) bool {
+		return str(m, "subject") == subject
+	})
+	if from := str(message, "from_addr"); from != "alice@mail.test" {
+		t.Errorf("from_addr = %q, want alice@mail.test", from)
+	}
+}
+
 func (f *mailFlow) threading(t *testing.T) {
 	sidecar, subject, messageID := f.sidecar, f.subject, f.messageID
 	// A reply (References/In-Reply-To pointing at the first message) must
@@ -627,4 +656,39 @@ func (f *mailFlow) attachmentFromStagedFile(t *testing.T) {
 	if err != nil || string(got) != string(content) {
 		t.Fatalf("received attachment = %q, %v; want %q", got, err, content)
 	}
+}
+
+// The frontend's mail.saveDraft and mail.discardDraft, which the core
+// answers itself: a second save replaces the first, and the discard takes
+// the draft out of Drafts.
+func (f *mailFlow) frontendDraftLifecycle(t *testing.T) {
+	sidecar, nonce := f.sidecar, f.nonce
+	draftID := fmt.Sprintf("itest-frontend-draft-%s@mail.test", nonce)
+	subject := "Meron composer draft " + nonce
+	file := filepath.Join(t.TempDir(), "plan.txt")
+	if err := os.WriteFile(file, []byte("greenhouse plan"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range []string{"first draft", "second draft"} {
+		callMap(t, sidecar, "mail.saveDraft", map[string]any{
+			"account_id": "alice",
+			"to":         "bob@mail.test",
+			"subject":    subject,
+			"body":       body,
+			"draft_id":   draftID,
+			"attachments": []any{
+				map[string]any{"filename": "plan.txt", "mime": "text/plain", "inline_id": "", "path": file},
+			},
+		})
+	}
+	pollFolder(t, sidecar, "alice", "Drafts", func(m map[string]any) bool {
+		return str(m, "subject") == subject
+	})
+	res := callMap(t, sidecar, "mail.discardDraft", map[string]any{"account_id": "alice", "draft_id": draftID})
+	if res["ok"] != true || res["deleted"] != float64(1) {
+		t.Fatalf("mail.discardDraft = %v, want the one draft deleted", res)
+	}
+	assertNoMessageInFolder(t, sidecar, "alice", "Drafts", func(m map[string]any) bool {
+		return str(m, "subject") == subject
+	})
 }

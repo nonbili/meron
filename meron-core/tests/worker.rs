@@ -222,6 +222,9 @@ fn a_worker_refuses_what_the_server_manages() {
         "watch.start",
         "backup.import",
         "sync.enable",
+        // No scheduler runs in a worker: send-later mail would never go.
+        "scheduled.create",
+        "scheduled.list",
     ]
     .iter()
     .enumerate()
@@ -239,7 +242,45 @@ fn a_worker_refuses_what_the_server_manages() {
         .iter()
         .filter(|line| line["error"]["message"] == "not available in a worker")
         .count();
-    assert_eq!(refused, 8, "{lines:?}");
+    assert_eq!(refused, 10, "{lines:?}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_worker_never_opens_local_folders() {
+    let dir = profile("local");
+    let mut child = worker(&dir, true);
+    let mut stdin = child.stdin.take().unwrap();
+    writeln!(stdin, "{}", json!({ "bootstrap": {} })).unwrap();
+    for (id, (method, params)) in [
+        (
+            "messages.move",
+            json!({ "account": "local", "folder": "Receipts", "uid": 1, "target_folder": "Old" }),
+        ),
+        (
+            "mail.move",
+            json!({ "thread_id": "local#Receipts#1", "target_folder_id": "Old" }),
+        ),
+        ("mail.delete", json!({ "thread_id": "local#Receipts#1" })),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        writeln!(
+            stdin,
+            "{}",
+            json!({ "id": id, "method": method, "params": params })
+        )
+        .unwrap();
+    }
+    drop(stdin);
+    let lines = output(child);
+    let refused = lines
+        .iter()
+        .filter(|line| line["error"]["message"] == "Local folders are unavailable on this device")
+        .count();
+    assert_eq!(refused, 3, "{lines:?}");
+    assert!(!dir.join("archive.db").exists());
     let _ = std::fs::remove_dir_all(dir);
 }
 

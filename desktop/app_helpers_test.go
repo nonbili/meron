@@ -99,6 +99,10 @@ func TestSidecarCallTimeouts(t *testing.T) {
 		"messages.emptyFolder":    time.Minute,
 		"account.autodiscover":    time.Minute,
 		"messages.move":           2 * time.Minute,
+		"mail.move":               2 * time.Minute,
+		"mail.copy":               2 * time.Minute,
+		"mail.archive":            2 * time.Minute,
+		"mail.delete":             30 * time.Second,
 		"eml.read":                2 * time.Minute,
 		"send":                    30 * time.Second,
 		"sync.status":             5 * time.Second,
@@ -123,6 +127,7 @@ func TestSidecarCallTimeouts(t *testing.T) {
 func TestSidecarAwaitsAnswerOnlyForSends(t *testing.T) {
 	for method, want := range map[string]bool{
 		"send":           true,
+		"mail.send":      true,
 		"invite.respond": true,
 		"save_draft":     false,
 		"messages.move":  false,

@@ -267,6 +267,10 @@ pub trait EngineHost: Send + Sync {
     fn media_root(&self) -> std::path::PathBuf {
         crate::parse::media_root()
     }
+    /// Whether there are local folders, without opening (or creating) them.
+    fn has_local_folders(&self, main: &Engine) -> anyhow::Result<bool> {
+        store::has_local_account(&main.db.lock().unwrap())
+    }
     /// The desktop archive used by manual and rule-driven local transfers.
     fn local_archive(&self, _main: &Engine) -> anyhow::Result<Arc<Engine>> {
         anyhow::bail!("Local folders are unavailable on this device")

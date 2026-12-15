@@ -1,0 +1,231 @@
+{
+  "cases": [
+    {
+      "name": "add to a thread",
+      "params": {
+        "add": [
+          "Seedlings"
+        ],
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "result": {
+        "ok": true,
+        "tags": [
+          "garden",
+          "seedlings"
+        ]
+      },
+      "state": [
+        "grace@example.org m10@example.com garden",
+        "grace@example.org m10@example.com seedlings",
+        "grace@example.org m11@example.com garden",
+        "grace@example.org m11@example.com seedlings",
+        "grace@example.org m12@example.com invoice",
+        "local r1042@garden.example invoice"
+      ]
+    },
+    {
+      "name": "remove from a thread",
+      "params": {
+        "remove": [
+          "garden"
+        ],
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "result": {
+        "ok": true,
+        "tags": []
+      },
+      "state": [
+        "grace@example.org m12@example.com invoice",
+        "local r1042@garden.example invoice"
+      ]
+    },
+    {
+      "name": "one message",
+      "params": {
+        "add": [
+          "#Paid"
+        ],
+        "remove": [
+          "invoice"
+        ],
+        "thread_id": "grace@example.org#INBOX#12"
+      },
+      "result": {
+        "ok": true,
+        "tags": [
+          "paid"
+        ]
+      },
+      "state": [
+        "grace@example.org m10@example.com garden",
+        "grace@example.org m11@example.com garden",
+        "grace@example.org m12@example.com paid",
+        "local r1042@garden.example invoice"
+      ]
+    },
+    {
+      "name": "messages of a thread",
+      "params": {
+        "add": [
+          "layout"
+        ],
+        "message_ids": [
+          "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw#11"
+        ],
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "result": {
+        "ok": true,
+        "tags": [
+          "garden",
+          "layout"
+        ]
+      },
+      "state": [
+        "grace@example.org m10@example.com garden",
+        "grace@example.org m10@example.com layout",
+        "grace@example.org m11@example.com garden",
+        "grace@example.org m11@example.com layout",
+        "grace@example.org m12@example.com invoice",
+        "local r1042@garden.example invoice"
+      ]
+    },
+    {
+      "name": "viewed in another folder",
+      "params": {
+        "add": [
+          "seedlings"
+        ],
+        "folder": "Archive",
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "result": {
+        "ok": true,
+        "tags": [
+          "garden",
+          "seedlings"
+        ]
+      },
+      "state": [
+        "grace@example.org m10@example.com garden",
+        "grace@example.org m10@example.com seedlings",
+        "grace@example.org m11@example.com garden",
+        "grace@example.org m11@example.com seedlings",
+        "grace@example.org m12@example.com invoice",
+        "local r1042@garden.example invoice"
+      ]
+    },
+    {
+      "error": "invalid tag: no way!",
+      "name": "an invalid tag",
+      "params": {
+        "add": [
+          "no way!"
+        ],
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "result": null,
+      "state": [
+        "grace@example.org m10@example.com garden",
+        "grace@example.org m11@example.com garden",
+        "grace@example.org m12@example.com invoice",
+        "local r1042@garden.example invoice"
+      ]
+    },
+    {
+      "name": "tags that are not a list",
+      "params": {
+        "add": "seedlings",
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "result": {
+        "ok": true,
+        "tags": [
+          "garden"
+        ]
+      },
+      "state": [
+        "grace@example.org m10@example.com garden",
+        "grace@example.org m11@example.com garden",
+        "grace@example.org m12@example.com invoice",
+        "local r1042@garden.example invoice"
+      ]
+    },
+    {
+      "name": "a local message",
+      "params": {
+        "add": [
+          "kept"
+        ],
+        "thread_id": "local#Receipts#1"
+      },
+      "result": {
+        "ok": true,
+        "tags": [
+          "invoice",
+          "kept"
+        ]
+      },
+      "state": [
+        "grace@example.org m10@example.com garden",
+        "grace@example.org m11@example.com garden",
+        "grace@example.org m12@example.com invoice",
+        "local r1042@garden.example invoice",
+        "local r1042@garden.example kept"
+      ]
+    },
+    {
+      "error": "not a mail thread: rss-news#rss#feed-garden",
+      "name": "a feed",
+      "params": {
+        "add": [
+          "frost"
+        ],
+        "thread_id": "rss-news#rss#feed-garden"
+      },
+      "result": null,
+      "state": [
+        "grace@example.org m10@example.com garden",
+        "grace@example.org m11@example.com garden",
+        "grace@example.org m12@example.com invoice",
+        "local r1042@garden.example invoice"
+      ]
+    },
+    {
+      "error": "not a mail thread: nonsense",
+      "name": "not a mail id",
+      "params": {
+        "add": [
+          "seedlings"
+        ],
+        "thread_id": "nonsense"
+      },
+      "result": null,
+      "state": [
+        "grace@example.org m10@example.com garden",
+        "grace@example.org m11@example.com garden",
+        "grace@example.org m12@example.com invoice",
+        "local r1042@garden.example invoice"
+      ]
+    },
+    {
+      "error": "not a mail thread: ",
+      "name": "no thread",
+      "params": {
+        "add": [
+          "seedlings"
+        ]
+      },
+      "result": null,
+      "state": [
+        "grace@example.org m10@example.com garden",
+        "grace@example.org m11@example.com garden",
+        "grace@example.org m12@example.com invoice",
+        "local r1042@garden.example invoice"
+      ]
+    }
+  ],
+  "command": "mail.setTags"
+}

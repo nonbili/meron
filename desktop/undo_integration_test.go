@@ -3,6 +3,7 @@
 package meron
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strconv"
@@ -53,6 +54,12 @@ func TestIntegrationUndo(t *testing.T) {
 		}
 		return formatImapThreadID("bob", "INBOX", key)
 	}
+	// The frontend's commands, as the page invokes them.
+	via := func(command string) func(map[string]any) (any, error) {
+		return func(payload map[string]any) (any, error) {
+			return app.InvokeContext(context.Background(), command, payload)
+		}
+	}
 	call := func(t *testing.T, name string, handler func(map[string]any) (any, error), payload map[string]any) map[string]any {
 		t.Helper()
 		res, err := handler(payload)
@@ -76,7 +83,7 @@ func TestIntegrationUndo(t *testing.T) {
 		if movedThreadID == "" || !strings.Contains(movedThreadID, "#"+from+"#") {
 			t.Fatalf("result thread_id %q does not point into %s: %v", movedThreadID, from, res)
 		}
-		return call(t, "undo", app.mailMove, map[string]any{
+		return call(t, "undo", via("mail.move"), map[string]any{
 			"thread_id":        movedThreadID,
 			"target_folder_id": to,
 			"message_ids":      ids,
@@ -91,7 +98,7 @@ func TestIntegrationUndo(t *testing.T) {
 		messageID := "undo-trash-" + nonce + "@mail.test"
 		row := deliver(t, "Undo trash "+nonce, messageID)
 
-		res := call(t, "mail.delete", app.mailDelete, map[string]any{"thread_id": threadID(t, row)})
+		res := call(t, "mail.delete", via("mail.delete"), map[string]any{"thread_id": threadID(t, row)})
 		trashed := targetUIDs(t, res)
 		if got := onServer(t, "Trash", messageID); len(trashed) != 1 || !slices.Equal(got, trashed) {
 			t.Fatalf("target_uids = %v, server Trash copies = %v", trashed, got)
@@ -115,8 +122,8 @@ func TestIntegrationUndo(t *testing.T) {
 		messageID := "undo-trash-key-" + nonce + "@mail.test"
 		row := deliver(t, "Undo trash by key "+nonce, messageID)
 
-		res := call(t, "mail.delete", app.mailDelete, map[string]any{"thread_id": threadID(t, row)})
-		back := call(t, "mail.move", app.mailMove, map[string]any{
+		res := call(t, "mail.delete", via("mail.delete"), map[string]any{"thread_id": threadID(t, row)})
+		back := call(t, "mail.move", via("mail.move"), map[string]any{
 			"thread_id":        str(res, "thread_id"),
 			"target_folder_id": "INBOX",
 		})
@@ -142,11 +149,11 @@ func TestIntegrationUndo(t *testing.T) {
 
 		// Trash the root on its own first, then the reply: Trash now holds the
 		// whole conversation, and only the reply's deletion is being undone.
-		call(t, "mail.delete", app.mailDelete, map[string]any{
+		call(t, "mail.delete", via("mail.delete"), map[string]any{
 			"thread_id":   thread,
 			"message_ids": []any{strconv.FormatUint(uint64(num(root, "uid")), 10)},
 		})
-		res := call(t, "mail.delete", app.mailDelete, map[string]any{
+		res := call(t, "mail.delete", via("mail.delete"), map[string]any{
 			"thread_id":   thread,
 			"message_ids": []any{strconv.FormatUint(uint64(num(reply, "uid")), 10)},
 		})
@@ -177,7 +184,7 @@ func TestIntegrationUndo(t *testing.T) {
 			t.Fatalf("expected a uid-derived thread key, got %q", str(row, "thread_key"))
 		}
 
-		res := call(t, "mail.delete", app.mailDelete, map[string]any{"thread_id": threadID(t, row)})
+		res := call(t, "mail.delete", via("mail.delete"), map[string]any{"thread_id": threadID(t, row)})
 		if got := imapSearchSubject(t, server.imapPort, user, testPassword, "Trash", subject); !slices.Equal(targetUIDs(t, res), got) {
 			t.Fatalf("target_uids = %v, server Trash copies = %v", targetUIDs(t, res), got)
 		}
@@ -194,7 +201,7 @@ func TestIntegrationUndo(t *testing.T) {
 		messageID := "undo-move-" + nonce + "@mail.test"
 		row := deliver(t, "Undo move "+nonce, messageID)
 
-		res := call(t, "mail.move", app.mailMove, map[string]any{
+		res := call(t, "mail.move", via("mail.move"), map[string]any{
 			"thread_id":        threadID(t, row),
 			"target_folder_id": "ITestUndo",
 		})
@@ -235,7 +242,7 @@ func TestIntegrationUndo(t *testing.T) {
 		}
 		callMap(t, sidecar, "folders.create", map[string]any{"account": "bob", "name": "ITestUndoBulk"})
 
-		res := call(t, "mail.move", app.mailMove, map[string]any{
+		res := call(t, "mail.move", via("mail.move"), map[string]any{
 			"thread_id":        fmt.Sprintf("bob#INBOX#%d", inbox[0]),
 			"target_folder_id": "ITestUndoBulk",
 			"message_ids":      ids,
@@ -258,7 +265,7 @@ func TestIntegrationUndo(t *testing.T) {
 		messageID := "undo-archive-" + nonce + "@mail.test"
 		row := deliver(t, "Undo archive "+nonce, messageID)
 
-		res := call(t, "mail.archive", app.mailArchive, map[string]any{"thread_id": threadID(t, row)})
+		res := call(t, "mail.archive", via("mail.archive"), map[string]any{"thread_id": threadID(t, row)})
 		archive := str(res, "folder")
 		if archive == "" {
 			t.Fatalf("mail.archive reported no folder: %v", res)

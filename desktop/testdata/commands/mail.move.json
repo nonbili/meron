@@ -1,0 +1,460 @@
+{
+  "cases": [
+    {
+      "name": "no target",
+      "params": {
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "result": {
+        "ok": true
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "local Receipts 1 Receipt 1042",
+        "local Receipts 2 Receipt 1043"
+      ]
+    },
+    {
+      "name": "no thread",
+      "params": {
+        "target_folder_id": "Archive"
+      },
+      "result": {
+        "ok": true
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "local Receipts 1 Receipt 1042",
+        "local Receipts 2 Receipt 1043"
+      ]
+    },
+    {
+      "error": "feed items cannot be moved between folders",
+      "name": "a feed item",
+      "params": {
+        "target_folder_id": "Archive",
+        "thread_id": "rss-news#rss#feed-garden"
+      },
+      "result": null,
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "local Receipts 1 Receipt 1042",
+        "local Receipts 2 Receipt 1043"
+      ]
+    },
+    {
+      "name": "the folder it is in",
+      "params": {
+        "target_folder_id": "inbox",
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "result": {
+        "moved": 0,
+        "ok": true
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "local Receipts 1 Receipt 1042",
+        "local Receipts 2 Receipt 1043"
+      ]
+    },
+    {
+      "error": "offline",
+      "name": "the same folder of another account",
+      "params": {
+        "target_account_id": "ada@example.com",
+        "target_folder_id": "INBOX",
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "result": null,
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "local Receipts 1 Receipt 1042",
+        "local Receipts 2 Receipt 1043"
+      ]
+    },
+    {
+      "error": "offline",
+      "name": "a thread",
+      "params": {
+        "target_folder_id": "Archive",
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "result": null,
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "local Receipts 1 Receipt 1042",
+        "local Receipts 2 Receipt 1043"
+      ]
+    },
+    {
+      "error": "offline",
+      "name": "one message",
+      "params": {
+        "target_folder_id": "Archive",
+        "thread_id": "grace@example.org#INBOX#13"
+      },
+      "result": null,
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "local Receipts 1 Receipt 1042",
+        "local Receipts 2 Receipt 1043"
+      ]
+    },
+    {
+      "error": "offline",
+      "name": "messages of a thread",
+      "params": {
+        "message_ids": [
+          "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw#11"
+        ],
+        "target_folder_id": "Archive",
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "result": null,
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "local Receipts 1 Receipt 1042",
+        "local Receipts 2 Receipt 1043"
+      ]
+    },
+    {
+      "name": "unparseable message ids",
+      "params": {
+        "message_ids": [
+          "bogus"
+        ],
+        "target_folder_id": "Archive",
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "result": {
+        "moved": 0,
+        "ok": true
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "local Receipts 1 Receipt 1042",
+        "local Receipts 2 Receipt 1043"
+      ]
+    },
+    {
+      "name": "a thread with nothing cached",
+      "params": {
+        "target_folder_id": "Archive",
+        "thread_id": "grace@example.org#INBOX#t.PG1pc3NpbmdAZXhhbXBsZS5jb20-"
+      },
+      "result": {
+        "change": {
+          "account_id": "grace@example.org",
+          "removed": false,
+          "source_folder": "INBOX",
+          "source_role": "inbox",
+          "starred": null,
+          "target_folder": "Archive",
+          "target_role": "archive",
+          "thread_id": "grace@example.org#INBOX#t.PG1pc3NpbmdAZXhhbXBsZS5jb20-",
+          "unread": null
+        },
+        "folder_counts": [
+          {
+            "account_id": "grace@example.org",
+            "folder_id": "INBOX",
+            "unread": 2
+          },
+          {
+            "account_id": "grace@example.org",
+            "folder_id": "Archive",
+            "unread": 0
+          }
+        ],
+        "folder_unreads": {
+          "grace@example.org": {
+            "Archive": 0,
+            "INBOX": 2
+          }
+        },
+        "moved": 0,
+        "ok": true,
+        "source_folder": "INBOX",
+        "target_folder": "Archive"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "local Receipts 1 Receipt 1042",
+        "local Receipts 2 Receipt 1043"
+      ]
+    },
+    {
+      "error": "offline",
+      "name": "to another account",
+      "params": {
+        "target_account_id": "ada@example.com",
+        "target_folder_id": "INBOX",
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "result": null,
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "local Receipts 1 Receipt 1042",
+        "local Receipts 2 Receipt 1043"
+      ]
+    },
+    {
+      "error": "offline",
+      "name": "into local folders",
+      "params": {
+        "target_account_id": "local",
+        "target_folder_id": "Receipts",
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "result": null,
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "local Receipts 1 Receipt 1042",
+        "local Receipts 2 Receipt 1043"
+      ]
+    },
+    {
+      "error": "Folder not found: Taxes",
+      "name": "into a local folder that is not there",
+      "params": {
+        "target_account_id": "local",
+        "target_folder_id": "Taxes",
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "result": null,
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "local Receipts 1 Receipt 1042",
+        "local Receipts 2 Receipt 1043"
+      ]
+    },
+    {
+      "name": "between local folders",
+      "params": {
+        "target_folder_id": "Trips/Kyoto",
+        "thread_id": "local#Receipts#1"
+      },
+      "result": {
+        "change": {
+          "account_id": "local",
+          "removed": true,
+          "source_folder": "Receipts",
+          "source_role": "folder",
+          "starred": null,
+          "target_folder": "Trips/Kyoto",
+          "target_role": "folder",
+          "thread_id": "local#Receipts#1",
+          "unread": null
+        },
+        "copied": 0,
+        "folder_counts": [
+          {
+            "account_id": "local",
+            "folder_id": "Receipts",
+            "unread": 1
+          },
+          {
+            "account_id": "local",
+            "folder_id": "Trips/Kyoto",
+            "unread": 1
+          }
+        ],
+        "folder_unreads": {
+          "local": {
+            "Receipts": 1,
+            "Trips/Kyoto": 1
+          }
+        },
+        "moved": 1,
+        "ok": true,
+        "source_folder": "Receipts",
+        "target_account": "local",
+        "target_folder": "Trips/Kyoto",
+        "target_uids": [
+          1
+        ]
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "local Receipts 2 Receipt 1043",
+        "local Trips/Kyoto 1 Receipt 1042"
+      ]
+    },
+    {
+      "name": "within a local folder",
+      "params": {
+        "target_folder_id": "Receipts",
+        "thread_id": "local#Receipts#1"
+      },
+      "result": {
+        "moved": 0,
+        "ok": true
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "local Receipts 1 Receipt 1042",
+        "local Receipts 2 Receipt 1043"
+      ]
+    },
+    {
+      "name": "local messages by id",
+      "params": {
+        "message_ids": [
+          "local#Receipts#2"
+        ],
+        "target_account_id": "local",
+        "target_folder_id": "Trips/Kyoto",
+        "thread_id": "local#Receipts#1"
+      },
+      "result": {
+        "change": {
+          "account_id": "local",
+          "removed": true,
+          "source_folder": "Receipts",
+          "source_role": "folder",
+          "starred": null,
+          "target_folder": "Trips/Kyoto",
+          "target_role": "folder",
+          "thread_id": "",
+          "unread": null
+        },
+        "copied": 0,
+        "folder_counts": [
+          {
+            "account_id": "local",
+            "folder_id": "Receipts",
+            "unread": 1
+          },
+          {
+            "account_id": "local",
+            "folder_id": "Trips/Kyoto",
+            "unread": 1
+          }
+        ],
+        "folder_unreads": {
+          "local": {
+            "Receipts": 1,
+            "Trips/Kyoto": 1
+          }
+        },
+        "moved": 1,
+        "ok": true,
+        "source_folder": "Receipts",
+        "target_account": "local",
+        "target_folder": "Trips/Kyoto",
+        "target_uids": [
+          1
+        ]
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "local Receipts 1 Receipt 1042",
+        "local Trips/Kyoto 1 Receipt 1043"
+      ]
+    },
+    {
+      "error": "offline",
+      "name": "from local folders to a server",
+      "params": {
+        "target_account_id": "grace@example.org",
+        "target_folder_id": "INBOX",
+        "thread_id": "local#Receipts#1"
+      },
+      "result": null,
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "local Receipts 1 Receipt 1042",
+        "local Receipts 2 Receipt 1043"
+      ]
+    },
+    {
+      "name": "not a mail id",
+      "params": {
+        "target_folder_id": "Archive",
+        "thread_id": "nonsense"
+      },
+      "result": {
+        "ok": true
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "local Receipts 1 Receipt 1042",
+        "local Receipts 2 Receipt 1043"
+      ]
+    }
+  ],
+  "command": "mail.move"
+}

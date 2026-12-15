@@ -6,10 +6,15 @@
 #[derive(Default)]
 struct SeedHost {
     archive: std::sync::Mutex<Option<std::sync::Arc<meron_core::engine::Engine>>>,
+    /// This host's engine is the local folders' own.
+    is_archive: bool,
 }
 
 impl meron_core::engine::EngineHost for SeedHost {
     fn open_db(&self) -> anyhow::Result<rusqlite::Connection> {
+        if self.is_archive {
+            return meron_core::store::open_archive_at(":memory:", None);
+        }
         meron_core::store::open_at(":memory:")
     }
     fn apply_secret(&self, _: &rusqlite::Connection, _: &str, _: &mut meron_core::imap::Creds) {}
@@ -21,6 +26,13 @@ impl meron_core::engine::EngineHost for SeedHost {
     ) -> anyhow::Result<()> {
         Ok(())
     }
+    fn has_local_folders(&self, _main: &meron_core::engine::Engine) -> anyhow::Result<bool> {
+        Ok(true)
+    }
+    /// A scratch folder, never the user's attachment cache.
+    fn media_root(&self) -> std::path::PathBuf {
+        std::env::temp_dir().join("meron-contract-media")
+    }
     fn local_archive(
         &self,
         _main: &meron_core::engine::Engine,
@@ -30,7 +42,10 @@ impl meron_core::engine::EngineHost for SeedHost {
             return Ok(archive.clone());
         }
         let archive = std::sync::Arc::new(meron_core::engine::Engine::for_archive(Box::new(
-            SeedHost::default(),
+            SeedHost {
+                is_archive: true,
+                ..Default::default()
+            },
         ))?);
         {
             let db = archive.db.lock().unwrap();
@@ -323,15 +338,22 @@ fn flag_state(engine: &meron_core::engine::Engine) -> serde_json::Value {
     serde_json::Value::Object(rows)
 }
 
-/// Points Grace's account at a closed port on this machine, so a command that
-/// writes to her server fails at once without the network; and gives the
-/// feed more items, so marking one item shows the others left alone.
-#[allow(dead_code)] // Used by the mutation fixtures only.
+/// Points Grace's account and the feed at a closed port on this machine, so
+/// a command that reaches their servers fails at once without the network;
+/// and gives the feed more items, so marking one item shows the others left
+/// alone.
+#[allow(dead_code)] // Used by the fixtures of commands that go online only.
 fn prepare_mutations(engine: &meron_core::engine::Engine) {
     let db = engine.db.lock().unwrap();
     db.execute(
-        "UPDATE accounts SET config = json_set(config, '$.host', '127.0.0.1', '$.port', 1)
+        "UPDATE accounts SET config = json_set(config, '$.host', '127.0.0.1', '$.port', 1,
+                '$.smtp_host', '127.0.0.1', '$.smtp_port', 1)
           WHERE id = 'grace@example.org'",
+        [],
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE subscriptions SET url = 'http://127.0.0.1:1/feed' WHERE id = 'feed-garden'",
         [],
     )
     .unwrap();
@@ -378,17 +400,205 @@ fn prepare_mutations(engine: &meron_core::engine::Engine) {
     }
 }
 
-/// An error as the fixtures record it: `offline` when Grace's server refused
-/// the connection (whose wording varies by platform); any other as it is.
-#[allow(dead_code)] // Used by the mutation fixtures only.
+/// An error as the fixtures record it: `offline` when the connection to the
+/// closed port was refused, or not allowed at all in a sandbox without
+/// loopback (wordings vary by platform); any other as it is.
+#[allow(dead_code)] // Used by the fixtures of commands that go online only.
 fn fixture_error(err: &anyhow::Error) -> String {
     let refused = err.chain().any(|cause| {
-        cause
-            .downcast_ref::<std::io::Error>()
-            .is_some_and(|io| io.kind() == std::io::ErrorKind::ConnectionRefused)
+        cause.downcast_ref::<std::io::Error>().is_some_and(|io| {
+            matches!(
+                io.kind(),
+                std::io::ErrorKind::ConnectionRefused | std::io::ErrorKind::PermissionDenied
+            )
+        })
     });
     if refused {
         return "offline".into();
     }
     format!("{err:#}")
+}
+
+/// A send time far ahead, so a seeded or created message stays queued.
+#[allow(dead_code)] // Used by the outbox fixtures only.
+const LATER: i64 = 4_102_444_800;
+
+/// Grace's outbox: a message of each state the outbox shows.
+#[allow(dead_code)] // Used by the outbox fixtures only.
+fn seed_outbox(engine: &meron_core::engine::Engine) {
+    let db = engine.db.lock().unwrap();
+    for (id, status, detail, subject) in [
+        ("s-greenhouse", "queued", "", "Greenhouse opening"),
+        (
+            "s-frost",
+            "failed",
+            "the server refused the message",
+            "Frost warning",
+        ),
+        (
+            "s-mulch",
+            "uncertain",
+            "the server did not confirm delivery",
+            "Mulch order",
+        ),
+        ("s-bulbs", "cancelled", "", "Bulb swap"),
+        (
+            "s-compost",
+            "partial",
+            "lin@example.net did not get it",
+            "Compost rota",
+        ),
+    ] {
+        let payload = serde_json::json!({
+            "account": "grace@example.org",
+            "to": "ada@example.com",
+            "cc": "",
+            "bcc": "",
+            "from": "",
+            "subject": subject,
+            "body": format!("{subject}: details inside."),
+            "html": format!("<p>{subject}</p><img src=\"cid:leaf\">"),
+            "draft_id": format!("<{id}-draft@example.org>"),
+            "message_id": format!("<{id}@example.org>"),
+            "attachments": [
+                { "filename": "rota.txt", "mime": "text/plain", "data": "cm90YQ==", "inline_id": "" },
+                { "filename": "leaf.png", "mime": "image/png", "data": "bGVhZg==", "inline_id": "leaf" },
+            ],
+        });
+        db.execute(
+            "INSERT INTO scheduled_mail(id, send_at, account, recipients, subject, payload, status, detail)
+             VALUES(?1, ?2, 'grace@example.org', 'ada@example.com', ?3, ?4, ?5, ?6)",
+            rusqlite::params![id, LATER, subject, payload.to_string(), status, detail],
+        )
+        .unwrap();
+    }
+}
+
+/// The outbox as the fixtures record it: a send time within a minute of the
+/// clock (sent now) as `now`, and only whether there is a detail, whose
+/// wording varies.
+#[allow(dead_code)] // Used by the outbox fixtures only.
+fn outbox_state(engine: &meron_core::engine::Engine) -> serde_json::Value {
+    let mut list = meron_core::engine::scheduled::list(engine).unwrap();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    for item in list["items"].as_array_mut().unwrap() {
+        if (item["send_at"].as_i64().unwrap() - now).abs() <= 60 {
+            item["send_at"] = "now".into();
+        }
+        let detailed = !item["detail"].as_str().unwrap().is_empty();
+        item["detail"] = detailed.into();
+    }
+    list
+}
+
+/// Two receipts kept in the local folder `Receipts` (UIDs 1 and 2).
+#[allow(dead_code)] // Used by the placement fixtures only.
+fn seed_local_mail(engine: &meron_core::engine::Engine) {
+    let archive = engine.host.local_archive(engine).unwrap();
+    let db = archive.db.lock().unwrap();
+    let raws: Vec<String> = [(1042, "Thu, 1 Jan 2026 10:00:00 +0000"), (1043, "Fri, 2 Jan 2026 10:00:00 +0000")]
+        .iter()
+        .map(|(number, date)| {
+            format!(
+                "From: Garden Supply <billing@garden.example>\r\nTo: grace@example.org\r\n\
+                 Subject: Receipt {number}\r\nDate: {date}\r\nMessage-ID: <r{number}@garden.example>\r\n\
+                 \r\nThank you for your order.\r\n"
+            )
+        })
+        .collect();
+    let inputs: Vec<_> = raws
+        .iter()
+        .map(|raw| meron_core::store::ArchiveInput {
+            raw: raw.as_bytes(),
+            seen: false,
+            starred: false,
+            thread_key: String::new(),
+            date_fallback: 0,
+            source: "grace@example.org/INBOX".into(),
+        })
+        .collect();
+    let uids = meron_core::store::archive_messages(
+        &db,
+        "Receipts",
+        &inputs,
+        &meron_core::engine::EngineHost::media_root(&*engine.host),
+    )
+    .unwrap();
+    assert_eq!(uids, [1, 2]);
+}
+
+/// Where Grace's mail and the local folders' mail is, as
+/// `account folder uid subject`: what a move, copy or delete changed.
+#[allow(dead_code)] // Used by the placement fixtures only.
+fn placement_state(engine: &meron_core::engine::Engine) -> serde_json::Value {
+    fn rows(db: &rusqlite::Connection, account: &str) -> Vec<String> {
+        let mut stmt = db
+            .prepare(
+                "SELECT account || ' ' || folder || ' ' || uid || ' ' || subject
+                   FROM messages WHERE account = ?1 ORDER BY folder, uid",
+            )
+            .unwrap();
+        stmt.query_map([account], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+    let mut placed = rows(&engine.db.lock().unwrap(), "grace@example.org");
+    let archive = engine.host.local_archive(engine).unwrap();
+    placed.extend(rows(
+        &archive.db.lock().unwrap(),
+        meron_core::store::LOCAL_ACCOUNT_ID,
+    ));
+    serde_json::json!(placed)
+}
+
+/// Tags on Grace's mail (`garden` on the greenhouse thread, `invoice` on
+/// the invoice) and on a local receipt (`invoice`), so a rename or delete
+/// shows where it reached.
+#[allow(dead_code)] // Used by the tag fixtures only.
+fn seed_tags(engine: &meron_core::engine::Engine) {
+    use meron_core::store;
+    let tag = |db: &rusqlite::Connection, account: &str, folder: &str, uids: &[u32], tag: &str| {
+        let targets = store::tag_targets(db, account, folder, "", uids).unwrap();
+        store::retag(db, account, &targets, &[tag.to_string()], &[], false).unwrap();
+    };
+    {
+        let db = engine.db.lock().unwrap();
+        tag(&db, "grace@example.org", "INBOX", &[10, 11], "garden");
+        tag(&db, "grace@example.org", "INBOX", &[12], "invoice");
+    }
+    let archive = engine.host.local_archive(engine).unwrap();
+    tag(
+        &archive.db.lock().unwrap(),
+        store::LOCAL_ACCOUNT_ID,
+        "Receipts",
+        &[1],
+        "invoice",
+    );
+}
+
+/// Every tag on a message, as `account message tag` (the message by its
+/// Message-ID, or `uid:folder:uid` without one), in the store and the local
+/// folders: what a tag change reached.
+#[allow(dead_code)] // Used by the tag fixtures only.
+fn tag_state(engine: &meron_core::engine::Engine) -> serde_json::Value {
+    fn rows(db: &rusqlite::Connection) -> Vec<String> {
+        let mut stmt = db
+            .prepare(
+                "SELECT account || ' ' || tag_key || ' ' || tag FROM message_tags
+                  WHERE state IN (0, 1) ORDER BY 1",
+            )
+            .unwrap();
+        stmt.query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+    let mut tags = rows(&engine.db.lock().unwrap());
+    let archive = engine.host.local_archive(engine).unwrap();
+    tags.extend(rows(&archive.db.lock().unwrap()));
+    serde_json::json!(tags)
 }

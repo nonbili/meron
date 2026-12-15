@@ -600,7 +600,8 @@ func sidecarCallTimeout(method string) time.Duration {
 	// Moving into or out of local folders downloads or uploads every message
 	// in full; so does a move between accounts. Archive looks up the
 	// Archive folder, then moves.
-	case "eml.read", "messages.saveRaw", "messages.saveRawBatch", "messages.copy", "messages.move", "messages.archive":
+	// The frontend's own commands for them (mail.*) do the same in the core.
+	case "eml.read", "messages.saveRaw", "messages.saveRawBatch", "messages.copy", "messages.move", "messages.archive", "mail.copy", "mail.move", "mail.archive":
 		return 2 * time.Minute
 	// Device sync can exchange and compact snapshots and segments, then apply records.
 	case "sync.enable", "sync.disable", "sync.join", "sync.now", "sync.remove_device", "sync.update_webdav_password", "sync.set_webdav_proxy":
@@ -633,7 +634,7 @@ func sidecarCallTimeout(method string) time.Duration {
 // exits fails the call, so the wait still ends.
 func sidecarAwaitsAnswer(method string) bool {
 	switch method {
-	case "send", "invite.respond", "scheduled.create", "scheduled.cancel":
+	case "send", "mail.send", "invite.respond", "scheduled.create", "scheduled.cancel":
 		return true
 	}
 	return false
