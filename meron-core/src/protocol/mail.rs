@@ -129,6 +129,33 @@ pub(crate) fn with_change_id(mut result: Value, thread_id: &str) -> Value {
     result
 }
 
+/// The uids a request names as mobile reads them: its `message_ids` (any
+/// non-blank one makes it a selection, even when none reads as a uid), else
+/// a single-message id's uid; none when it means the whole thread.
+pub(crate) fn mobile_named_uids(parsed: &ParsedThreadId, params: &Value) -> Option<Vec<u32>> {
+    if has_requested_mobile_message_ids(params) {
+        return Some(
+            params["message_ids"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .filter_map(mobile_message_id_uid)
+                .collect(),
+        );
+    }
+    parsed.uid.map(|uid| vec![uid])
+}
+
+/// The thread key a request names, its subject branch included.
+pub(crate) fn mobile_thread_key(parsed: &ParsedThreadId) -> String {
+    parsed
+        .subject_filter
+        .as_deref()
+        .map(|subject| store::branch_compound_key(&parsed.thread_key, subject))
+        .unwrap_or_else(|| parsed.thread_key.clone())
+}
+
 pub(crate) fn mobile_message_id_uid(value: &str) -> Option<u32> {
     value
         .trim()

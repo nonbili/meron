@@ -10,7 +10,7 @@
 
 use super::super::*;
 use super::{
-    ParsedThreadId, has_requested_mobile_message_ids, mobile_message_id_uid, mobile_write_check,
+    ParsedThreadId, mobile_named_uids, mobile_thread_key, mobile_write_check,
     parse_thread_id_with_request_folder, refuse_mobile_local, with_change_id,
 };
 
@@ -63,25 +63,9 @@ pub(crate) fn mark_mobile_thread_starred(data_dir: &str, params: &Value) -> Resu
 fn core_request(parsed: &ParsedThreadId, params: &Value, flag: &str, value: bool) -> Value {
     let mut request = json!({ "account": parsed.account, "folder": parsed.folder });
     request[flag] = Value::Bool(value);
-    if has_requested_mobile_message_ids(params) {
-        let uids: Vec<u32> = params["message_ids"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .filter_map(mobile_message_id_uid)
-            .collect();
-        request["uids"] = json!(uids);
-    } else if let Some(uid) = parsed.uid {
-        request["uids"] = json!([uid]);
-    } else {
-        request["thread_key"] = json!(
-            parsed
-                .subject_filter
-                .as_deref()
-                .map(|subject| store::branch_compound_key(&parsed.thread_key, subject))
-                .unwrap_or_else(|| parsed.thread_key.clone())
-        );
+    match mobile_named_uids(parsed, params) {
+        Some(uids) => request["uids"] = json!(uids),
+        None => request["thread_key"] = json!(mobile_thread_key(parsed)),
     }
     request
 }

@@ -65,6 +65,12 @@ pub(crate) struct MobileHost {
 }
 
 impl crate::engine::EngineHost for MobileHost {
+    /// Mobile keeps no local folders, whatever accounts its store lists
+    /// (`local_archive` always refuses), so shared commands never look.
+    fn has_local_folders(&self, _main: &crate::engine::Engine) -> anyhow::Result<bool> {
+        Ok(false)
+    }
+
     fn media_root(&self) -> std::path::PathBuf {
         Path::new(self.data_dir.trim()).join("attachments")
     }
