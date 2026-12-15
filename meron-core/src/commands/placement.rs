@@ -459,7 +459,7 @@ async fn archive_on_server(engine: &Arc<Engine>, p: &Value) -> anyhow::Result<Va
 async fn delete_local(main: &Arc<Engine>, p: &Value) -> anyhow::Result<Value> {
     let archive = main.host.local_archive(main)?;
     let account = LOCAL_ACCOUNT_ID;
-    let media_root = parse::media_root();
+    let media_root = main.host.media_root();
     let folder = canon_local(p);
     let _transfer = main.archive_transfers.edit(&folder, false)?;
     let db = archive.db.lock().unwrap();
@@ -486,7 +486,7 @@ async fn delete_local(main: &Arc<Engine>, p: &Value) -> anyhow::Result<Value> {
 async fn move_local(main: &Arc<Engine>, p: &Value, moving: bool) -> anyhow::Result<Value> {
     let archive = main.host.local_archive(main)?;
     let account = LOCAL_ACCOUNT_ID;
-    let media_root = parse::media_root();
+    let media_root = main.host.media_root();
     let folder = canon_local(p);
     let _transfer = moving
         .then(|| main.archive_transfers.edit(&folder, false))

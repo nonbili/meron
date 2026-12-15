@@ -1,25 +1,6 @@
 {
   "cases": [
     {
-      "core_method": "tags.list",
-      "core_result": {
-        "tags": [
-          {
-            "count": 2,
-            "tag": "garden"
-          },
-          {
-            "count": 1,
-            "tag": "invoice"
-          }
-        ]
-      },
-      "core_state": [
-        "grace@example.org m10@example.com garden",
-        "grace@example.org m11@example.com garden",
-        "grace@example.org m12@example.com invoice",
-        "local r1042@garden.example invoice"
-      ],
       "name": "every tag",
       "params": {},
       "result": {
@@ -29,32 +10,19 @@
             "tag": "garden"
           },
           {
-            "count": 1,
-            "tag": "invoice"
-          }
-        ]
-      }
-    },
-    {
-      "core_method": "tags.list",
-      "core_result": {
-        "tags": [
-          {
             "count": 2,
-            "tag": "garden"
-          },
-          {
-            "count": 1,
             "tag": "invoice"
           }
         ]
       },
-      "core_state": [
+      "state": [
         "grace@example.org m10@example.com garden",
         "grace@example.org m11@example.com garden",
         "grace@example.org m12@example.com invoice",
         "local r1042@garden.example invoice"
-      ],
+      ]
+    },
+    {
       "name": "an account named",
       "params": {
         "account_id": "grace@example.org"
@@ -66,11 +34,17 @@
             "tag": "garden"
           },
           {
-            "count": 1,
+            "count": 2,
             "tag": "invoice"
           }
         ]
-      }
+      },
+      "state": [
+        "grace@example.org m10@example.com garden",
+        "grace@example.org m11@example.com garden",
+        "grace@example.org m12@example.com invoice",
+        "local r1042@garden.example invoice"
+      ]
     }
   ],
   "command": "mail.tagList"

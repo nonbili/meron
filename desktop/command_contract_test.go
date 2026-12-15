@@ -137,10 +137,16 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 		"mail.move":    map[string]any{"ok": true},
 		"mail.copy":    map[string]any{"ok": true},
 		"mail.archive": map[string]any{"ok": true},
+		"mail.tagList": map[string]any{"tags": []any{}},
+	}
+	// Tags change only in the core.
+	refused := map[string]map[string]any{
+		"mail.setTags":    {"thread_id": "grace@example.org#INBOX#12", "add": []any{"paid"}},
+		"mail.replaceTag": {"tag": "invoice", "to": "bill"},
 	}
 	// The outbox is the core's alone.
 	unavailable := []string{"scheduled.list", "scheduled.read", "scheduled.reschedule", "scheduled.sendNow", "scheduled.cancel", "scheduled.dismiss"}
-	if len(want)+len(unavailable) != len(coreCommands) {
+	if len(want)+len(unavailable)+len(refused) != len(coreCommands) {
 		t.Fatalf("core commands = %d, want an answer for each of %d", len(coreCommands), len(want))
 	}
 	for _, app := range []*App{{}, {sidecar: &Sidecar{}}} {
@@ -164,6 +170,14 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 				t.Fatalf("%s error = %v, want engine unavailable", command, err)
 			}
 		}
+		for command, payload := range refused {
+			if _, err := app.InvokeContext(context.Background(), command, payload); err == nil || err.Error() != "mail core is not running" {
+				t.Fatalf("%s error = %v, want the core not running", command, err)
+			}
+		}
+		if _, err := app.InvokeContext(context.Background(), "mail.setTags", map[string]any{"thread_id": "nonsense"}); err == nil || err.Error() != "not a mail thread: nonsense" {
+			t.Fatalf("mail.setTags error = %v, want not a mail thread", err)
+		}
 		for _, command := range unavailable {
 			if _, err := app.InvokeContext(context.Background(), command, map[string]any{"id": "s-greenhouse"}); err == nil || err.Error() != app.engineUnavailable().Error() {
 				t.Fatalf("%s error = %v, want engine unavailable", command, err)
@@ -178,7 +192,7 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 // sidecar contract tests). UPDATE_COMMAND_FIXTURES=1 records them: run it
 // here, then in meron-core (cargo test sidecar::dispatch::contract_tests),
 // then here again.
-var bridgedCommands = []string{"mail.setTags", "mail.tagList", "mail.replaceTag"}
+var bridgedCommands = []string{}
 
 type bridgedContractCase struct {
 	Name       string         `json:"name"`

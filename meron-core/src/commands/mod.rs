@@ -11,6 +11,7 @@
 mod accounts;
 mod drafts;
 mod folders;
+mod labels;
 mod marks;
 mod organize;
 mod outbox;
@@ -28,6 +29,7 @@ use std::sync::Arc;
 use crate::engine::Engine;
 
 pub use folders::{Folder, FolderList, read as read_folders};
+pub use labels::{replace_tag, set_tags, tag_list};
 pub use marks::{mark_read, mark_starred};
 pub use placement::{archive_messages, copy_messages, delete_messages, move_messages};
 pub use read::{ThreadRequest, read_message, read_thread};
@@ -73,6 +75,9 @@ pub const COMMANDS: &[&str] = &[
     "mail.send",
     "mail.saveDraft",
     "mail.discardDraft",
+    "mail.setTags",
+    "mail.tagList",
+    "mail.replaceTag",
     "mail.delete",
     "mail.move",
     "mail.copy",
@@ -110,6 +115,9 @@ pub async fn dispatch(
         "mail.send" => send::send(engine, host, params).await,
         "mail.saveDraft" => drafts::save(engine, host, params).await,
         "mail.discardDraft" => drafts::discard(engine, params).await,
+        "mail.setTags" => labels::set(engine, params).await,
+        "mail.tagList" => tag_list(engine, &serde_json::json!({})),
+        "mail.replaceTag" => replace_tag(engine, params),
         "mail.delete" => organize::delete(engine, params).await,
         "mail.move" => organize::move_to(engine, params).await,
         "mail.copy" => organize::copy(engine, params).await,

@@ -29,8 +29,6 @@ const LOCAL_MAIL_METHODS: &[&str] = &[
     "messages.emptyFolder",
     "messages.sync",
     "messages.threadHeaders",
-    "messages.setTags",
-    "tags.list",
     "messages.markAllRead",
     "messages.exportUids",
     "messages.saveRaw",
@@ -374,28 +372,6 @@ async fn local_mail(
             .await
         }
 
-        "tags.list" => {
-            let counts = store::tag_counts(&archive.db.lock().unwrap(), Some(account))?;
-            Ok(store::tag_counts_json(counts))
-        }
-
-        "messages.setTags" => {
-            let folder = canon_local(p);
-            let add = meron_core::tags::parse_tag_list(p.get("add")).map_err(anyhow::Error::msg)?;
-            let remove =
-                meron_core::tags::parse_tag_list(p.get("remove")).map_err(anyhow::Error::msg)?;
-            let db = archive.db.lock().unwrap();
-            let targets = store::tag_targets(
-                &db,
-                account,
-                &folder,
-                &req_str(p, "thread_key").unwrap_or_default(),
-                &tag_uids(p),
-            )?;
-            let tags = store::retag(&db, account, &targets, &add, &remove, false)?;
-            Ok(json!({ "ok": true, "tags": tags }))
-        }
-
         "messages.markAllRead" => {
             let folder = canon_local(p);
             let db = archive.db.lock().unwrap();
@@ -439,24 +415,6 @@ fn write_private(path: &std::path::Path, bytes: &[u8]) -> anyhow::Result<()> {
 /// under (see `store::normalize_local_folder_name`).
 fn canon_local(p: &Value) -> String {
     store::canon_local_folder(&req_str(p, "folder").unwrap_or_default())
-}
-
-/// Tag counts in local folders, for the tag list.
-pub(crate) fn tag_counts(main: &Arc<Engine>) -> std::collections::BTreeMap<String, u32> {
-    let counts = archive(main)
-        .and_then(|archive| store::tag_counts(&archive.db.lock().unwrap(), Some(LOCAL_ACCOUNT_ID)));
-    counts.unwrap_or_default()
-}
-
-/// Rename or delete a tag in local folders. See [`store::replace_tag`]. Nothing
-/// to do without local folders, and the archive is not created for it.
-pub(crate) fn replace_tag(main: &Arc<Engine>, tag: &str, to: Option<&str>) -> anyhow::Result<()> {
-    if !store::has_local_account(&main.db.lock().unwrap())? {
-        return Ok(());
-    }
-    let archive = archive(main)?;
-    store::replace_tag(&archive.db.lock().unwrap(), tag, to, false)?;
-    Ok(())
 }
 
 /// Starred threads kept in local folders, for the cross-account Starred view.

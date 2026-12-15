@@ -326,6 +326,18 @@ var coreCommands = map[string]func(a *App, payload map[string]any) (any, error){
 	"scheduled.sendNow":    waitsForCore,
 	"scheduled.cancel":     waitsForCore,
 	"scheduled.dismiss":    waitsForCore,
+	// Tags are the core's: none to list without it, and none to change.
+	"mail.tagList": answer(map[string]any{"tags": []any{}}),
+	"mail.setTags": func(_ *App, payload map[string]any) (any, error) {
+		threadID, _ := payload["thread_id"].(string)
+		if _, ok := parseImapThreadID(threadID); !ok {
+			return nil, fmt.Errorf("not a mail thread: %s", threadID)
+		}
+		return nil, errors.New("mail core is not running")
+	},
+	"mail.replaceTag": func(*App, map[string]any) (any, error) {
+		return nil, errors.New("mail core is not running")
+	},
 	// Mail that names nothing to move stays put; any other waits.
 	"mail.delete":  movesNothingWithout("thread_id"),
 	"mail.archive": movesNothingWithout("thread_id"),
@@ -755,12 +767,6 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 		return a.mailSaveDraft(payload)
 	case "mail.discardDraft":
 		return a.mailDiscardDraft(payload)
-	case "mail.setTags":
-		return a.setTags(payload)
-	case "mail.tagList":
-		return a.tagList()
-	case "mail.replaceTag":
-		return a.replaceTag(payload)
 	case "mail.rules":
 		return a.rules()
 	case "mail.parseRule":

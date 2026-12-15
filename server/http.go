@@ -46,6 +46,9 @@ var allowedMethods = map[string]bool{
 	"mail.move":         true,
 	"mail.copy":         true,
 	"mail.archive":      true,
+	"mail.setTags":      true,
+	"mail.tagList":      true,
+	"mail.replaceTag":   true,
 }
 
 // callTimeout is how long the gateway waits for a worker's answer. A send

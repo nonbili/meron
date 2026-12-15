@@ -1,31 +1,6 @@
 {
   "cases": [
     {
-      "core_method": "messages.setTags",
-      "core_params": {
-        "account": "grace@example.org",
-        "add": [
-          "Seedlings"
-        ],
-        "folder": "INBOX",
-        "remove": null,
-        "thread_key": "<m10@example.com>#Greenhouse plans"
-      },
-      "core_result": {
-        "ok": true,
-        "tags": [
-          "garden",
-          "seedlings"
-        ]
-      },
-      "core_state": [
-        "grace@example.org m10@example.com garden",
-        "grace@example.org m10@example.com seedlings",
-        "grace@example.org m11@example.com garden",
-        "grace@example.org m11@example.com seedlings",
-        "grace@example.org m12@example.com invoice",
-        "local r1042@garden.example invoice"
-      ],
       "name": "add to a thread",
       "params": {
         "add": [
@@ -39,27 +14,17 @@
           "garden",
           "seedlings"
         ]
-      }
-    },
-    {
-      "core_method": "messages.setTags",
-      "core_params": {
-        "account": "grace@example.org",
-        "add": null,
-        "folder": "INBOX",
-        "remove": [
-          "garden"
-        ],
-        "thread_key": "<m10@example.com>#Greenhouse plans"
       },
-      "core_result": {
-        "ok": true,
-        "tags": []
-      },
-      "core_state": [
+      "state": [
+        "grace@example.org m10@example.com garden",
+        "grace@example.org m10@example.com seedlings",
+        "grace@example.org m11@example.com garden",
+        "grace@example.org m11@example.com seedlings",
         "grace@example.org m12@example.com invoice",
         "local r1042@garden.example invoice"
-      ],
+      ]
+    },
+    {
       "name": "remove from a thread",
       "params": {
         "remove": [
@@ -70,33 +35,13 @@
       "result": {
         "ok": true,
         "tags": []
-      }
+      },
+      "state": [
+        "grace@example.org m12@example.com invoice",
+        "local r1042@garden.example invoice"
+      ]
     },
     {
-      "core_method": "messages.setTags",
-      "core_params": {
-        "account": "grace@example.org",
-        "add": [
-          "#Paid"
-        ],
-        "folder": "INBOX",
-        "remove": [
-          "invoice"
-        ],
-        "uid": 12
-      },
-      "core_result": {
-        "ok": true,
-        "tags": [
-          "paid"
-        ]
-      },
-      "core_state": [
-        "grace@example.org m10@example.com garden",
-        "grace@example.org m11@example.com garden",
-        "grace@example.org m12@example.com paid",
-        "local r1042@garden.example invoice"
-      ],
       "name": "one message",
       "params": {
         "add": [
@@ -112,34 +57,15 @@
         "tags": [
           "paid"
         ]
-      }
+      },
+      "state": [
+        "grace@example.org m10@example.com garden",
+        "grace@example.org m11@example.com garden",
+        "grace@example.org m12@example.com paid",
+        "local r1042@garden.example invoice"
+      ]
     },
     {
-      "core_method": "messages.setTags",
-      "core_params": {
-        "account": "grace@example.org",
-        "add": [
-          "layout"
-        ],
-        "folder": "INBOX",
-        "remove": null,
-        "thread_key": "<m10@example.com>#Greenhouse plans"
-      },
-      "core_result": {
-        "ok": true,
-        "tags": [
-          "garden",
-          "layout"
-        ]
-      },
-      "core_state": [
-        "grace@example.org m10@example.com garden",
-        "grace@example.org m10@example.com layout",
-        "grace@example.org m11@example.com garden",
-        "grace@example.org m11@example.com layout",
-        "grace@example.org m12@example.com invoice",
-        "local r1042@garden.example invoice"
-      ],
       "name": "messages of a thread",
       "params": {
         "add": [
@@ -156,34 +82,17 @@
           "garden",
           "layout"
         ]
-      }
-    },
-    {
-      "core_method": "messages.setTags",
-      "core_params": {
-        "account": "grace@example.org",
-        "add": [
-          "seedlings"
-        ],
-        "folder": "Archive",
-        "remove": null,
-        "thread_key": "<m10@example.com>#Greenhouse plans"
       },
-      "core_result": {
-        "ok": true,
-        "tags": [
-          "garden",
-          "seedlings"
-        ]
-      },
-      "core_state": [
+      "state": [
         "grace@example.org m10@example.com garden",
-        "grace@example.org m10@example.com seedlings",
+        "grace@example.org m10@example.com layout",
         "grace@example.org m11@example.com garden",
-        "grace@example.org m11@example.com seedlings",
+        "grace@example.org m11@example.com layout",
         "grace@example.org m12@example.com invoice",
         "local r1042@garden.example invoice"
-      ],
+      ]
+    },
+    {
       "name": "viewed in another folder",
       "params": {
         "add": [
@@ -198,27 +107,18 @@
           "garden",
           "seedlings"
         ]
-      }
-    },
-    {
-      "core_error": "invalid tag: no way!",
-      "core_method": "messages.setTags",
-      "core_params": {
-        "account": "grace@example.org",
-        "add": [
-          "no way!"
-        ],
-        "folder": "INBOX",
-        "remove": null,
-        "thread_key": "<m10@example.com>#Greenhouse plans"
       },
-      "core_state": [
+      "state": [
         "grace@example.org m10@example.com garden",
+        "grace@example.org m10@example.com seedlings",
         "grace@example.org m11@example.com garden",
+        "grace@example.org m11@example.com seedlings",
         "grace@example.org m12@example.com invoice",
         "local r1042@garden.example invoice"
-      ],
-      "error": "sidecar messages.setTags error: invalid tag: no way!",
+      ]
+    },
+    {
+      "error": "invalid tag: no way!",
       "name": "an invalid tag",
       "params": {
         "add": [
@@ -226,29 +126,15 @@
         ],
         "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
       },
-      "result": null
-    },
-    {
-      "core_method": "messages.setTags",
-      "core_params": {
-        "account": "grace@example.org",
-        "add": "seedlings",
-        "folder": "INBOX",
-        "remove": null,
-        "thread_key": "<m10@example.com>#Greenhouse plans"
-      },
-      "core_result": {
-        "ok": true,
-        "tags": [
-          "garden"
-        ]
-      },
-      "core_state": [
+      "result": null,
+      "state": [
         "grace@example.org m10@example.com garden",
         "grace@example.org m11@example.com garden",
         "grace@example.org m12@example.com invoice",
         "local r1042@garden.example invoice"
-      ],
+      ]
+    },
+    {
       "name": "tags that are not a list",
       "params": {
         "add": "seedlings",
@@ -259,27 +145,15 @@
         "tags": [
           "garden"
         ]
-      }
-    },
-    {
-      "core_error": "Local folders are not set up",
-      "core_method": "messages.setTags",
-      "core_params": {
-        "account": "local",
-        "add": [
-          "kept"
-        ],
-        "folder": "Receipts",
-        "remove": null,
-        "uid": 1
       },
-      "core_state": [
+      "state": [
         "grace@example.org m10@example.com garden",
         "grace@example.org m11@example.com garden",
         "grace@example.org m12@example.com invoice",
         "local r1042@garden.example invoice"
-      ],
-      "error": "sidecar messages.setTags error: Local folders are not set up",
+      ]
+    },
+    {
       "name": "a local message",
       "params": {
         "add": [
@@ -287,7 +161,20 @@
         ],
         "thread_id": "local#Receipts#1"
       },
-      "result": null
+      "result": {
+        "ok": true,
+        "tags": [
+          "invoice",
+          "kept"
+        ]
+      },
+      "state": [
+        "grace@example.org m10@example.com garden",
+        "grace@example.org m11@example.com garden",
+        "grace@example.org m12@example.com invoice",
+        "local r1042@garden.example invoice",
+        "local r1042@garden.example kept"
+      ]
     },
     {
       "error": "not a mail thread: rss-news#rss#feed-garden",
@@ -298,7 +185,13 @@
         ],
         "thread_id": "rss-news#rss#feed-garden"
       },
-      "result": null
+      "result": null,
+      "state": [
+        "grace@example.org m10@example.com garden",
+        "grace@example.org m11@example.com garden",
+        "grace@example.org m12@example.com invoice",
+        "local r1042@garden.example invoice"
+      ]
     },
     {
       "error": "not a mail thread: nonsense",
@@ -309,7 +202,13 @@
         ],
         "thread_id": "nonsense"
       },
-      "result": null
+      "result": null,
+      "state": [
+        "grace@example.org m10@example.com garden",
+        "grace@example.org m11@example.com garden",
+        "grace@example.org m12@example.com invoice",
+        "local r1042@garden.example invoice"
+      ]
     },
     {
       "error": "not a mail thread: ",
@@ -319,7 +218,13 @@
           "seedlings"
         ]
       },
-      "result": null
+      "result": null,
+      "state": [
+        "grace@example.org m10@example.com garden",
+        "grace@example.org m11@example.com garden",
+        "grace@example.org m12@example.com invoice",
+        "local r1042@garden.example invoice"
+      ]
     }
   ],
   "command": "mail.setTags"

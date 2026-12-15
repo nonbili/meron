@@ -4,7 +4,6 @@ use std::sync::Arc;
 use meron_core::engine::Engine;
 use meron_core::engine::*;
 use meron_core::protocol::Request;
-use meron_core::tags::{parse_tag_list, parse_tag_replacement, renamed_queries};
 use meron_core::{imap, mail_model, store};
 
 use crate::Writer;
@@ -22,40 +21,8 @@ pub(crate) async fn dispatch(
         "messages.markRead" => meron_core::commands::mark_read(engine, p).await,
         "messages.markStarred" => meron_core::commands::mark_starred(engine, p).await,
 
-        "messages.setTags" => {
-            let account = req_str(p, "account")?;
-            let folder =
-                canon_folder(&req_str(p, "folder").unwrap_or_else(|_| "INBOX".to_string()));
-            let add = parse_tag_list(p.get("add")).map_err(anyhow::Error::msg)?;
-            let remove = parse_tag_list(p.get("remove")).map_err(anyhow::Error::msg)?;
-            let tags = {
-                let db = engine.db.lock().unwrap();
-                let targets = store::tag_targets(
-                    &db,
-                    &account,
-                    &folder,
-                    &req_str(p, "thread_key").unwrap_or_default(),
-                    &tag_uids(p),
-                )?;
-                store::retag(&db, &account, &targets, &add, &remove, true)?
-            };
-            spawn_tag_push(&engine, &account);
-            Ok(json!({ "ok": true, "tags": tags }))
-        }
-
-        // Rename a tag everywhere, or delete it. The archive goes first, as
-        // opening it reads the store.
-        "tags.replace" => {
-            let (tag, to) = parse_tag_replacement(p).map_err(anyhow::Error::msg)?;
-            crate::sidecar::local::replace_tag(engine, &tag, to.as_deref())?;
-            let (accounts, rules) =
-                store::replace_tag_and_rules(&engine.db.lock().unwrap(), &tag, to.as_deref())?;
-            for account in &accounts {
-                spawn_tag_push(&engine, account);
-            }
-            let queries = renamed_queries(p, &tag, to.as_deref());
-            Ok(json!({ "ok": true, "tag": to, "rules": rules, "queries": queries }))
-        }
+        "messages.setTags" => meron_core::commands::set_tags(engine, p).await,
+        "tags.replace" => meron_core::commands::replace_tag(engine, p),
 
         "messages.delete" => meron_core::commands::delete_messages(engine, p).await,
 

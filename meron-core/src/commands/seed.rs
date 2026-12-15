@@ -26,6 +26,13 @@ impl meron_core::engine::EngineHost for SeedHost {
     ) -> anyhow::Result<()> {
         Ok(())
     }
+    fn has_local_folders(&self, _main: &meron_core::engine::Engine) -> anyhow::Result<bool> {
+        Ok(true)
+    }
+    /// A scratch folder, never the user's attachment cache.
+    fn media_root(&self) -> std::path::PathBuf {
+        std::env::temp_dir().join("meron-contract-media")
+    }
     fn local_archive(
         &self,
         _main: &meron_core::engine::Engine,
@@ -487,17 +494,9 @@ fn outbox_state(engine: &meron_core::engine::Engine) -> serde_json::Value {
     list
 }
 
-/// Two receipts kept in the local folder `Receipts` (UIDs 1 and 2), with
-/// attachment files under a scratch folder, never the user's cache.
+/// Two receipts kept in the local folder `Receipts` (UIDs 1 and 2).
 #[allow(dead_code)] // Used by the placement fixtures only.
 fn seed_local_mail(engine: &meron_core::engine::Engine) {
-    static MEDIA: std::sync::Once = std::sync::Once::new();
-    MEDIA.call_once(|| {
-        let media = std::env::temp_dir().join("meron-contract-media");
-        // SAFETY: set once, before the fixtures read it; other tests only
-        // ever point it at scratch folders too.
-        unsafe { std::env::set_var("MERON_MEDIA_DIR", &media) };
-    });
     let archive = engine.host.local_archive(engine).unwrap();
     let db = archive.db.lock().unwrap();
     let raws: Vec<String> = [(1042, "Thu, 1 Jan 2026 10:00:00 +0000"), (1043, "Fri, 2 Jan 2026 10:00:00 +0000")]
@@ -525,7 +524,7 @@ fn seed_local_mail(engine: &meron_core::engine::Engine) {
         &db,
         "Receipts",
         &inputs,
-        &meron_core::parse::media_root(),
+        &meron_core::engine::EngineHost::media_root(&*engine.host),
     )
     .unwrap();
     assert_eq!(uids, [1, 2]);

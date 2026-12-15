@@ -82,11 +82,20 @@ async fn commands_answer_as_the_contracts_record() {
         for case in &mut cases {
             let engine = seeded_engine().await;
             let placing = PLACEMENTS.contains(&command);
-            if mutation || ONLINE.contains(&command) || OUTBOX.contains(&command) || placing {
+            let tagging = TAGS.contains(&command);
+            if mutation
+                || ONLINE.contains(&command)
+                || OUTBOX.contains(&command)
+                || placing
+                || tagging
+            {
                 prepare_mutations(&engine);
             }
-            if placing {
+            if placing || tagging {
                 seed_local_mail(&engine);
+            }
+            if tagging {
+                seed_tags(&engine);
             }
             if OUTBOX.contains(&command) {
                 seed_outbox(&engine);
@@ -103,6 +112,8 @@ async fn commands_answer_as_the_contracts_record() {
                 outbox_state(&engine)
             } else if placing {
                 placement_state(&engine)
+            } else if tagging {
+                tag_state(&engine)
             } else {
                 Value::Null
             };
@@ -161,6 +172,10 @@ const OUTBOX: &[&str] = &[
     "scheduled.cancel",
     "scheduled.dismiss",
 ];
+
+/// The tag commands, run with tags on mail in the store and the local
+/// folders, whose tags after each are recorded (`state`).
+const TAGS: &[&str] = &["mail.setTags", "mail.tagList", "mail.replaceTag"];
 
 /// The commands that place mail, run with mail in the local folders too, and
 /// where all of it is after each recorded (`state`).
