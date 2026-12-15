@@ -192,8 +192,8 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 			}
 		}
 		for command, payload := range refused {
-			if _, err := app.InvokeContext(context.Background(), command, payload); err == nil || err.Error() != "mail core is not running" {
-				t.Fatalf("%s error = %v, want the core not running", command, err)
+			if _, err := app.InvokeContext(context.Background(), command, payload); err == nil || err.Error() != app.engineUnavailable().Error() {
+				t.Fatalf("%s error = %v, want engine unavailable", command, err)
 			}
 		}
 		if _, err := app.InvokeContext(context.Background(), "mail.setTags", map[string]any{"thread_id": "nonsense"}); err == nil || err.Error() != "not a mail thread: nonsense" {

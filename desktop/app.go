@@ -331,12 +331,12 @@ var coreCommands = map[string]func(a *App, payload map[string]any) (any, error){
 	// Rules are the core's: none to show without it, and none to change or run.
 	"mail.rules":       answer(map[string]any{"rules": []any{}}),
 	"mail.ruleStatus":  answer(map[string]any{"log": []any{}, "running": map[string]any{}}),
-	"mail.parseRule":   coreNotRunning,
-	"mail.ruleSource":  coreNotRunning,
-	"mail.setRules":    coreNotRunning,
-	"mail.ruleMatches": coreNotRunning,
-	"mail.runRule":     coreNotRunning,
-	"mail.stopRule":    coreNotRunning,
+	"mail.parseRule":   waitsForCore,
+	"mail.ruleSource":  waitsForCore,
+	"mail.setRules":    waitsForCore,
+	"mail.ruleMatches": waitsForCore,
+	"mail.runRule":     waitsForCore,
+	"mail.stopRule":    waitsForCore,
 	// Settings read as none and are not kept without the core.
 	"app.prefsGet": answer(map[string]any{"prefs": map[string]any{}}),
 	"app.prefsSet": answer(map[string]any{"ok": true}),
@@ -380,14 +380,14 @@ var coreCommands = map[string]func(a *App, payload map[string]any) (any, error){
 	"tasks.restore":        waitsForCore,
 	// Tags are the core's: none to list without it, and none to change.
 	"mail.tagList": answer(map[string]any{"tags": []any{}}),
-	"mail.setTags": func(_ *App, payload map[string]any) (any, error) {
+	"mail.setTags": func(a *App, payload map[string]any) (any, error) {
 		threadID, _ := payload["thread_id"].(string)
 		if _, ok := parseImapThreadID(threadID); !ok {
 			return nil, fmt.Errorf("not a mail thread: %s", threadID)
 		}
-		return nil, errors.New("mail core is not running")
+		return waitsForCore(a, payload)
 	},
-	"mail.replaceTag": coreNotRunning,
+	"mail.replaceTag": waitsForCore,
 	// Mail that names nothing to move stays put; any other waits.
 	"mail.delete":  movesNothingWithout("thread_id"),
 	"mail.archive": movesNothingWithout("thread_id"),
@@ -416,12 +416,6 @@ func movesNothingWithout(fields ...string) func(*App, map[string]any) (any, erro
 		}
 		return nil, a.engineUnavailable()
 	}
-}
-
-// coreNotRunning is the offline answer of a core command that changes what
-// only the core keeps.
-func coreNotRunning(*App, map[string]any) (any, error) {
-	return nil, errors.New("mail core is not running")
 }
 
 // waitsForCore is the offline answer of a core command that has none
