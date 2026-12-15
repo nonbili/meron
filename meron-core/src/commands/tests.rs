@@ -71,6 +71,18 @@ impl CommandHost for Refreshes {
     fn serves_many_frontends(&self) -> bool {
         false
     }
+    fn folder_notify_changed(&self, account: &str, folder: &str, enabled: bool) {
+        self.0
+            .lock()
+            .unwrap()
+            .push(format!("notify {account} {folder} {enabled}"));
+    }
+    fn folders_gone(&self, account: &str, folders: &[String]) {
+        self.0
+            .lock()
+            .unwrap()
+            .push(format!("gone {account} {folders:?}"));
+    }
 }
 
 fn fixture_path(command: &str) -> String {
@@ -141,6 +153,11 @@ async fn commands_answer_as_the_contracts_record() {
             if FEEDS.contains(&command) {
                 seed_feeds(&engine);
             }
+            if FOLDERS.contains(&command) {
+                prepare_mutations(&engine);
+                seed_local_mail(&engine);
+                seed_folders(&engine);
+            }
             if EVENTS.contains(&command) {
                 prepare_mutations(&engine);
                 seed_events(&engine);
@@ -175,6 +192,8 @@ async fn commands_answer_as_the_contracts_record() {
                 event_state(&engine)
             } else if FEEDS.contains(&command) {
                 feed_state(&engine)
+            } else if FOLDERS.contains(&command) {
+                folder_state(&engine)
             } else {
                 Value::Null
             };
@@ -307,9 +326,25 @@ const EVENTS: &[&str] = &[
     "invite.respond",
 ];
 
+/// The folder commands, and those over a whole folder, run with more
+/// folders (Trash, Junk, a feed folder, local folders), every account's
+/// folders after each recorded (`state`).
+const FOLDERS: &[&str] = &[
+    "mail.folderCreate",
+    "mail.folderSetNotify",
+    "mail.folderDelete",
+    "mail.folderRename",
+    "mail.emptyFolder",
+    "mail.markAllRead",
+    "mail.starredItems",
+];
+
 /// The commands whose background work is recorded too (`refreshes`, the
 /// host's calls in order).
 const REFRESHES: &[&str] = &[
+    "mail.folderSetNotify",
+    "mail.folderDelete",
+    "mail.folderRename",
     "mail.sync",
     "mail.send",
     "scheduled.reschedule",

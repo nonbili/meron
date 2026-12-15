@@ -7,16 +7,8 @@
       },
       "result": {
         "ok": true
-      }
-    },
-    {
-      "core_error": "offline",
-      "core_method": "messages.markAllRead",
-      "core_params": {
-        "account": "grace@example.org",
-        "folder": "inbox"
       },
-      "core_state": [
+      "state": [
         "ada@example.com Archive archive false 0/0",
         "ada@example.com Entw&APw-rfe drafts false 0/0",
         "ada@example.com INBOX inbox false 1/2",
@@ -34,49 +26,16 @@
         "local Receipts folder false 2/2",
         "local Trips folder false 0/0",
         "local Trips/Kyoto folder false 0/0"
-      ],
-      "error": "sidecar messages.markAllRead error: offline",
+      ]
+    },
+    {
+      "error": "offline",
       "name": "an inbox with unread mail",
       "params": {
         "account_id": "grace@example.org"
       },
-      "result": null
-    },
-    {
-      "core_method": "messages.markAllRead",
-      "core_params": {
-        "account": "grace@example.org",
-        "folder": "Archive"
-      },
-      "core_result": {
-        "change": {
-          "account_id": "grace@example.org",
-          "removed": false,
-          "source_folder": "Archive",
-          "source_role": "archive",
-          "starred": null,
-          "target_folder": null,
-          "target_role": null,
-          "thread_id": "",
-          "unread": false
-        },
-        "folder": "Archive",
-        "folder_counts": [
-          {
-            "account_id": "grace@example.org",
-            "folder_id": "Archive",
-            "unread": 0
-          }
-        ],
-        "folder_unreads": {
-          "grace@example.org": {
-            "Archive": 0
-          }
-        },
-        "ok": true,
-        "updated": 0
-      },
-      "core_state": [
+      "result": null,
+      "state": [
         "ada@example.com Archive archive false 0/0",
         "ada@example.com Entw&APw-rfe drafts false 0/0",
         "ada@example.com INBOX inbox false 1/2",
@@ -94,7 +53,9 @@
         "local Receipts folder false 2/2",
         "local Trips folder false 0/0",
         "local Trips/Kyoto folder false 0/0"
-      ],
+      ]
+    },
+    {
       "name": "a folder with none",
       "params": {
         "account_id": "grace@example.org",
@@ -127,30 +88,8 @@
         },
         "ok": true,
         "updated": 0
-      }
-    },
-    {
-      "core_method": "rss.markAllRead",
-      "core_params": {
-        "account": "rss-news"
       },
-      "core_result": {
-        "folder_counts": [
-          {
-            "account_id": "rss-news",
-            "folder_id": "inbox",
-            "unread": 0
-          }
-        ],
-        "folder_unreads": {
-          "rss-news": {
-            "inbox": 0
-          }
-        },
-        "ok": true,
-        "updated": 2
-      },
-      "core_state": [
+      "state": [
         "ada@example.com Archive archive false 0/0",
         "ada@example.com Entw&APw-rfe drafts false 0/0",
         "ada@example.com INBOX inbox false 1/2",
@@ -163,12 +102,14 @@
         "grace@example.org Old/Inner folder false 0/0",
         "grace@example.org Sent sent false 0/1",
         "grace@example.org Trash trash false 1/2",
-        "rss-news \"inbox\" 0",
-        "rss-news \"Gardening\" 0",
+        "rss-news \"inbox\" 2",
+        "rss-news \"Gardening\" 2",
         "local Receipts folder false 2/2",
         "local Trips folder false 0/0",
         "local Trips/Kyoto folder false 0/0"
-      ],
+      ]
+    },
+    {
       "name": "a feed account",
       "params": {
         "account_id": "rss-news"
@@ -188,39 +129,8 @@
         },
         "ok": true,
         "updated": 2
-      }
-    },
-    {
-      "core_method": "messages.markAllReadUnified",
-      "core_params": {
-        "folder": "archive"
       },
-      "core_result": {
-        "failures": [],
-        "folder_counts": [
-          {
-            "account_id": "ada@example.com",
-            "folder_id": "Archive",
-            "unread": 0
-          },
-          {
-            "account_id": "grace@example.org",
-            "folder_id": "Archive",
-            "unread": 0
-          }
-        ],
-        "folder_unreads": {
-          "ada@example.com": {
-            "Archive": 0
-          },
-          "grace@example.org": {
-            "Archive": 0
-          }
-        },
-        "ok": true,
-        "updated": 0
-      },
-      "core_state": [
+      "state": [
         "ada@example.com Archive archive false 0/0",
         "ada@example.com Entw&APw-rfe drafts false 0/0",
         "ada@example.com INBOX inbox false 1/2",
@@ -233,12 +143,14 @@
         "grace@example.org Old/Inner folder false 0/0",
         "grace@example.org Sent sent false 0/1",
         "grace@example.org Trash trash false 1/2",
-        "rss-news \"inbox\" 2",
-        "rss-news \"Gardening\" 2",
+        "rss-news \"inbox\" 0",
+        "rss-news \"Gardening\" 0",
         "local Receipts folder false 2/2",
         "local Trips folder false 0/0",
         "local Trips/Kyoto folder false 0/0"
-      ],
+      ]
+    },
+    {
       "name": "every account's archive",
       "params": {
         "account_id": "unified",
@@ -268,36 +180,8 @@
         },
         "ok": true,
         "updated": 0
-      }
-    },
-    {
-      "core_method": "messages.markAllReadUnified",
-      "core_params": {
-        "folder": "junk"
       },
-      "core_result": {
-        "failures": [
-          {
-            "account_id": "grace@example.org",
-            "message": "offline"
-          }
-        ],
-        "folder_counts": [
-          {
-            "account_id": "ada@example.com",
-            "folder_id": "Quarantine",
-            "unread": 0
-          }
-        ],
-        "folder_unreads": {
-          "ada@example.com": {
-            "Quarantine": 0
-          }
-        },
-        "ok": false,
-        "updated": 0
-      },
-      "core_state": [
+      "state": [
         "ada@example.com Archive archive false 0/0",
         "ada@example.com Entw&APw-rfe drafts false 0/0",
         "ada@example.com INBOX inbox false 1/2",
@@ -315,7 +199,9 @@
         "local Receipts folder false 2/2",
         "local Trips folder false 0/0",
         "local Trips/Kyoto folder false 0/0"
-      ],
+      ]
+    },
+    {
       "name": "every account's junk",
       "params": {
         "account_id": "unified",
@@ -342,16 +228,8 @@
         },
         "ok": false,
         "updated": 0
-      }
-    },
-    {
-      "core_error": "Local folders are not set up",
-      "core_method": "messages.markAllRead",
-      "core_params": {
-        "account": "local",
-        "folder": "Receipts"
       },
-      "core_state": [
+      "state": [
         "ada@example.com Archive archive false 0/0",
         "ada@example.com Entw&APw-rfe drafts false 0/0",
         "ada@example.com INBOX inbox false 1/2",
@@ -369,14 +247,61 @@
         "local Receipts folder false 2/2",
         "local Trips folder false 0/0",
         "local Trips/Kyoto folder false 0/0"
-      ],
-      "error": "sidecar messages.markAllRead error: Local folders are not set up",
+      ]
+    },
+    {
       "name": "a local folder",
       "params": {
         "account_id": "local",
         "folder_id": "Receipts"
       },
-      "result": null
+      "result": {
+        "change": {
+          "account_id": "local",
+          "removed": false,
+          "source_folder": "Receipts",
+          "source_role": "folder",
+          "starred": null,
+          "target_folder": null,
+          "target_role": null,
+          "thread_id": "",
+          "unread": false
+        },
+        "folder": "Receipts",
+        "folder_counts": [
+          {
+            "account_id": "local",
+            "folder_id": "Receipts",
+            "unread": 0
+          }
+        ],
+        "folder_unreads": {
+          "local": {
+            "Receipts": 0
+          }
+        },
+        "ok": true,
+        "updated": 2
+      },
+      "state": [
+        "ada@example.com Archive archive false 0/0",
+        "ada@example.com Entw&APw-rfe drafts false 0/0",
+        "ada@example.com INBOX inbox false 1/2",
+        "ada@example.com Projects/Garden folder true 0/0",
+        "ada@example.com Quarantine junk false 0/0",
+        "grace@example.org Archive archive false 0/0",
+        "grace@example.org INBOX inbox false 2/4",
+        "grace@example.org Junk junk false 1/1",
+        "grace@example.org Old folder false 0/0",
+        "grace@example.org Old/Inner folder false 0/0",
+        "grace@example.org Sent sent false 0/1",
+        "grace@example.org Trash trash false 1/2",
+        "rss-news \"inbox\" 2",
+        "rss-news \"Gardening\" 2",
+        "local Receipts folder false 0/2",
+        "local Trips folder false 0/0",
+        "local Trips/Kyoto folder false 0/0"
+      ]
     }
   ],
   "command": "mail.markAllRead"

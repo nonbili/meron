@@ -144,6 +144,10 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 		"app.prefsGet":         map[string]any{"prefs": map[string]any{}},
 		"app.prefsSet":         map[string]any{"ok": true},
 		"mail.suggestContacts": map[string]any{"contacts": []any{}},
+		// Nothing is emptied, marked read or starred without the core.
+		"mail.emptyFolder":  map[string]any{"ok": true},
+		"mail.markAllRead":  map[string]any{"ok": true},
+		"mail.starredItems": map[string]any{"items": []any{}},
 	}
 	// Tags change only in the core.
 	refused := map[string]map[string]any{
@@ -165,6 +169,8 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 		"mail.contactThreads", "contacts.noteGet", "contacts.noteSet",
 		// So are the calendar and invitations.
 		"calendar.events", "calendar.get", "calendar.create", "calendar.update", "calendar.delete", "calendar.restore", "invite.addToCalendar", "invite.removeFromCalendar", "invite.respond",
+		// So are the folders.
+		"mail.folderCreate", "mail.folderDelete", "mail.folderRename", "mail.folderSetNotify",
 		// So are the boards.
 		"tasks.lists", "tasks.items", "tasks.forThread", "tasks.listCreate", "tasks.listRename", "tasks.listDelete", "tasks.listReorder", "tasks.create", "tasks.update", "tasks.setDone", "tasks.delete", "tasks.reorder", "tasks.clearCompleted", "tasks.restore"}
 	if len(want)+len(unavailable)+len(refused) != len(coreCommands) {
@@ -213,7 +219,7 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 // sidecar contract tests). UPDATE_COMMAND_FIXTURES=1 records them: run it
 // here, then in meron-core (cargo test sidecar::dispatch::contract_tests),
 // then here again.
-var bridgedCommands = []string{"mail.folderCreate", "mail.folderSetNotify", "mail.folderDelete", "mail.folderRename", "mail.emptyFolder", "mail.markAllRead", "mail.starredItems"}
+var bridgedCommands = []string{}
 
 type bridgedContractCase struct {
 	Name       string         `json:"name"`

@@ -31,6 +31,8 @@ const sessionCookie = "meron_session"
 // runs no scheduler, so mail kept to send later would never go.
 // avatar.resolve is not offered yet either: it would have the server look
 // up its users' correspondents at Gravatar and DuckDuckGo.
+// Nor is mail.folderSetNotify: a worker watches no folder and notifies
+// nobody, so opting one in would promise live mail that never comes.
 var allowedMethods = map[string]bool{
 	"ping":              true,
 	"account.list":      true,
@@ -59,6 +61,13 @@ var allowedMethods = map[string]bool{
 	"mail.runRule":      true,
 	"mail.ruleStatus":   true,
 	"mail.stopRule":     true,
+	// Folders, and the commands over a whole one.
+	"mail.folderCreate": true,
+	"mail.folderDelete": true,
+	"mail.folderRename": true,
+	"mail.emptyFolder":  true,
+	"mail.markAllRead":  true,
+	"mail.starredItems": true,
 	// Boards: the user's own task lists. A worker has no CalDAV or Google
 	// account to sync them with.
 	"tasks.lists":          true,

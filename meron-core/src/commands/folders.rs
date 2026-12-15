@@ -37,7 +37,7 @@ pub struct FolderList {
 impl Folder {
     /// `item` for the frontend, filed under the account it was asked for;
     /// none for a folder without a name.
-    fn from_item(account_id: &str, item: FolderItem) -> Option<Self> {
+    pub(super) fn from_item(account_id: &str, item: FolderItem) -> Option<Self> {
         if item.name.is_empty() {
             return None;
         }

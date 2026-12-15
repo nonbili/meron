@@ -123,28 +123,6 @@ type AddOAuthRequest struct {
 	ExpiresIn    int64  `json:"expires_in"`
 }
 
-type FolderCreateRequest struct {
-	AccountID string `json:"account_id"`
-	Name      string `json:"name"`
-}
-
-type FolderDeleteRequest struct {
-	AccountID string `json:"account_id"`
-	FolderID  string `json:"folder_id"`
-}
-
-type FolderRenameRequest struct {
-	AccountID string `json:"account_id"`
-	FolderID  string `json:"folder_id"`
-	Name      string `json:"name"`
-}
-
-type FolderSetNotifyRequest struct {
-	AccountID string `json:"account_id"`
-	FolderID  string `json:"folder_id"`
-	Enabled   bool   `json:"enabled"`
-}
-
 type AttachmentInput struct {
 	Filename string `json:"filename"`
 	Mime     string `json:"mime"`

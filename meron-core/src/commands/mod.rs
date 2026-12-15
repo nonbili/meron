@@ -14,6 +14,7 @@ mod calendar;
 mod contacts;
 mod drafts;
 mod feeds;
+mod folder_ops;
 mod folders;
 mod labels;
 mod marks;
@@ -35,6 +36,10 @@ use std::sync::Arc;
 
 use crate::engine::Engine;
 
+pub use folder_ops::{
+    create_folder, delete_folder, empty_folder, mark_all_read, mark_all_read_unified,
+    mark_feeds_read, rename_folder, set_folder_notify, starred_items,
+};
 pub use folders::{Folder, FolderList, read as read_folders};
 pub use labels::{replace_tag, set_tags, tag_list};
 pub use marks::{mark_read, mark_starred};
@@ -86,12 +91,25 @@ pub trait CommandHost: Send + Sync {
     /// tabs on a multi-user server's worker), rather than one window that
     /// replaces itself on a reload.
     fn serves_many_frontends(&self) -> bool;
+    /// Folder `folder` of `account` was opted in to (`enabled`) or out of
+    /// live sync and notifications: start or stop its watch to match.
+    fn folder_notify_changed(&self, account: &str, folder: &str, enabled: bool);
+    /// `account`'s `folders` are gone (deleted, or renamed away): stop
+    /// watching them.
+    fn folders_gone(&self, account: &str, folders: &[String]);
 }
 
 /// The commands answered here.
 pub const COMMANDS: &[&str] = &[
     "account.list",
     "mail.folderList",
+    "mail.folderCreate",
+    "mail.folderDelete",
+    "mail.folderRename",
+    "mail.folderSetNotify",
+    "mail.emptyFolder",
+    "mail.markAllRead",
+    "mail.starredItems",
     "mail.threadList",
     "mail.search",
     "mail.threadRead",
@@ -176,6 +194,13 @@ pub async fn dispatch(
     match command {
         "account.list" => accounts::list(engine).await,
         "mail.folderList" => folders::list(engine, host, params).await,
+        "mail.folderCreate"
+        | "mail.folderDelete"
+        | "mail.folderRename"
+        | "mail.folderSetNotify"
+        | "mail.emptyFolder"
+        | "mail.markAllRead"
+        | "mail.starredItems" => folder_ops::dispatch(engine, host, command, params).await,
         // A search is a thread list with a query.
         "mail.threadList" | "mail.search" => threads::list(engine, host, params).await,
         "mail.threadRead" => read::read(engine, host, params).await,

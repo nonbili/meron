@@ -200,12 +200,12 @@ func TestCallAnswersSystemCheckAndAllowsListedCommands(t *testing.T) {
 		t.Fatalf("system.check = %s", out["result"])
 	}
 	// Passed on to the worker, which this gateway can't start.
-	for _, method := range []string{"account.list", "mail.folderList", "mail.threadList", "mail.search", "mail.threadRead", "mail.markRead", "mail.markStarred", "mail.sync", "mail.send", "mail.saveDraft", "mail.discardDraft", "mail.delete", "mail.move", "mail.copy", "mail.archive", "mail.setTags", "mail.tagList", "mail.replaceTag", "mail.rules", "mail.parseRule", "mail.ruleSource", "mail.setRules", "mail.ruleMatches", "mail.runRule", "mail.ruleStatus", "mail.stopRule", "tasks.lists", "tasks.create", "app.prefsGet", "app.prefsSet", "mail.contactThreads", "contacts.noteSet", "calendar.events", "invite.respond"} {
+	for _, method := range []string{"account.list", "mail.folderList", "mail.threadList", "mail.search", "mail.threadRead", "mail.markRead", "mail.markStarred", "mail.sync", "mail.send", "mail.saveDraft", "mail.discardDraft", "mail.delete", "mail.move", "mail.copy", "mail.archive", "mail.setTags", "mail.tagList", "mail.replaceTag", "mail.rules", "mail.parseRule", "mail.ruleSource", "mail.setRules", "mail.ruleMatches", "mail.runRule", "mail.ruleStatus", "mail.stopRule", "mail.folderCreate", "mail.folderDelete", "mail.folderRename", "mail.emptyFolder", "mail.markAllRead", "mail.starredItems", "tasks.lists", "tasks.create", "app.prefsGet", "app.prefsSet", "mail.contactThreads", "contacts.noteSet", "calendar.events", "invite.respond"} {
 		if status, _ := g.call(client, method, nil); status == http.StatusForbidden || status == http.StatusOK {
 			t.Errorf("%s: %d, want it passed to the worker", method, status)
 		}
 	}
-	for _, method := range []string{"mail.folderCreate", "account.addPassword", "system.serverMode", "scheduled.create", "avatar.resolve", "calendar.importIcs", "calendar.exportIcs", "rss.addFeed", "rss.feedSettings"} {
+	for _, method := range []string{"account.remove", "mail.folderSetNotify", "account.addPassword", "system.serverMode", "scheduled.create", "avatar.resolve", "calendar.importIcs", "calendar.exportIcs", "rss.addFeed", "rss.feedSettings"} {
 		if status, _ := g.call(client, method, nil); status != http.StatusForbidden {
 			t.Errorf("%s: %d, want refused", method, status)
 		}

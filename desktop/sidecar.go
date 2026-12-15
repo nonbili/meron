@@ -572,8 +572,9 @@ func sidecarCallTimeout(method string) time.Duration {
 	// A probe dials the server and shakes hands; the core caps that at 15s.
 	case "account.probeCert":
 		return 20 * time.Second
-	// A full-folder STORE + EXPUNGE on a large Trash can take a while.
-	case "messages.emptyFolder", "mcp.prepareDelete", "mcp.delete", "mcp.organize":
+	// A full-folder STORE + EXPUNGE on a large Trash can take a while, asked
+	// for by the core's name or the frontend's.
+	case "messages.emptyFolder", "mail.emptyFolder", "mcp.prepareDelete", "mcp.delete", "mcp.organize":
 		return 60 * time.Second
 	// Autodiscover asks all its sources at once, then checks the servers
 	// found (4s): the slowest is the MX lookup (5s), then Thunderbird's entry

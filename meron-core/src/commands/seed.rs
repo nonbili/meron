@@ -678,9 +678,14 @@ fn stable(value: &mut serde_json::Value) {
                 if let Some(prefix) = made_up_id(text) {
                     *text = format!("{prefix}-new");
                 } else if key == "message"
-                    && ["Connection refused", "Operation not permitted"]
-                        .iter()
-                        .any(|closed| text.contains(closed))
+                    && [
+                        "Connection refused",
+                        "actively refused",
+                        "Operation not permitted",
+                        "Permission denied",
+                    ]
+                    .iter()
+                    .any(|closed| text.contains(closed))
                 {
                     // A failure an answer lists, worded by the platform: as
                     // `fixture_error` records one.
@@ -979,7 +984,8 @@ fn feed_state(engine: &meron_core::engine::Engine) -> serde_json::Value {
 
 /// Beside the seed's folders: Grace's Trash (two messages, one unread),
 /// Junk (one unread) and an ordinary `Old` holding `Old/Inner`; the feed
-/// account's folder `Gardening`, holding its feed.
+/// account's folder `Gardening`, holding its feed, whose read `item-frost`
+/// is starred.
 #[allow(dead_code)] // Used by the folder fixtures only.
 fn seed_folders(engine: &meron_core::engine::Engine) {
     use meron_core::imap::Folder;
@@ -1016,6 +1022,14 @@ fn seed_folders(engine: &meron_core::engine::Engine) {
     meron_core::store::upsert_messages(&db, grace, "Junk", &[junk]).unwrap();
     meron_core::rss::create_feed_folder(&db, "rss-news", "Gardening").unwrap();
     meron_core::rss::set_feed_folder(&db, "rss-news#rss#feed-garden", "Gardening").unwrap();
+    // Read, and starred: what the Starred view's unread filter leaves out.
+    meron_core::rss::mark_items_starred(
+        &db,
+        "rss-news#rss#feed-garden",
+        &["item-frost".to_string()],
+        true,
+    )
+    .unwrap();
 }
 
 /// Every account's folders, as `account folder role notify unread/total`

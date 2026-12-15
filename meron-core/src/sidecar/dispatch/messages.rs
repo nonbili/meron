@@ -4,7 +4,7 @@ use std::sync::Arc;
 use meron_core::engine::Engine;
 use meron_core::engine::*;
 use meron_core::protocol::Request;
-use meron_core::{mail_model, rss, store};
+use meron_core::{mail_model, store};
 
 use crate::Writer;
 use crate::sidecar::params::*;
@@ -109,25 +109,7 @@ pub(crate) async fn dispatch(
         "rules.matches" => meron_core::commands::rule_matches(engine, p),
         "rules.run" => meron_core::commands::run_rule(engine, p).await,
 
-        "starred.items" => {
-            let limit = req_u32(p, "limit").unwrap_or(200);
-            // Before taking the store lock: opening the archive reads the store.
-            let local = crate::sidecar::local::starred_cards(engine, 2_000);
-            let db = engine.db.lock().unwrap();
-            let mut cards = mail_model::starred_thread_cards(&db, 2_000)?;
-            cards.extend(local);
-            let feeds = rss::starred_items(&db, 2_000)?;
-            Ok(json!(mail_model::starred_page(
-                mail_model::starred_items(cards, feeds),
-                &req_str(p, "query").unwrap_or_default(),
-                &req_str(p, "filter").unwrap_or_else(|_| "all".to_string()),
-                p.get("attachments")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false),
-                limit as usize,
-                p.get("before_cursor").and_then(Value::as_str),
-            )))
-        }
+        "starred.items" => meron_core::commands::starred_items(engine, p),
 
         "identity.allocate" => Ok(json!({
             "message_id": mail_model::allocate_message_id(

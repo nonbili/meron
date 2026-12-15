@@ -13,15 +13,7 @@ use meron_core::protocol::Request;
 include!("../../commands/seed.rs");
 
 /// The commands the bridge translates.
-const BRIDGED: &[&str] = &[
-    "mail.folderCreate",
-    "mail.folderSetNotify",
-    "mail.folderDelete",
-    "mail.folderRename",
-    "mail.emptyFolder",
-    "mail.markAllRead",
-    "mail.starredItems",
-];
+const BRIDGED: &[&str] = &[];
 
 /// The commands whose effect on the store is recorded too (`core_state`).
 const MUTATIONS: &[&str] = &[];
@@ -48,15 +40,7 @@ const PLACEMENTS: &[&str] = &[];
 /// The folder commands, and those over a whole folder, run with more
 /// folders (Trash, Junk, a feed folder, local folders), every account's
 /// folders after each recorded (`core_state`).
-const FOLDERS: &[&str] = &[
-    "mail.folderCreate",
-    "mail.folderSetNotify",
-    "mail.folderDelete",
-    "mail.folderRename",
-    "mail.emptyFolder",
-    "mail.markAllRead",
-    "mail.starredItems",
-];
+const FOLDERS: &[&str] = &[];
 
 fn fixture_path(command: &str) -> String {
     format!(

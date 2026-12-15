@@ -8,56 +8,6 @@ import (
 	"strings"
 )
 
-func foldersJSON(accountID string, raw any) any {
-	list := decodeProtocol[FolderList](raw)
-	if list == nil {
-		list = &FolderList{}
-	}
-	folders := make([]Folder, 0, len(list.Folders))
-	for _, item := range list.Folders {
-		name := item.Name
-		if name == "" {
-			continue
-		}
-		// The core decodes modified UTF-7 for us: `name` addresses the mailbox
-		// (SELECT, cached rows, saved Kanban columns), `display_name` is what the
-		// user reads. Older cores omit it, so fall back to the wire name.
-		label := item.DisplayName
-		if label == "" {
-			label = name
-		}
-		role := item.Role
-		if role == "" {
-			role = "folder"
-			if strings.EqualFold(name, "INBOX") {
-				role = "inbox"
-			} else if looksLikeArchiveFolder(name) {
-				role = "archive"
-			}
-		}
-		folders = append(folders, Folder{
-			ID:         name,
-			AccountID:  accountID,
-			Name:       label,
-			Role:       role,
-			SpecialUse: deref(item.SpecialUse),
-			Delimiter:  item.Delimiter,
-			Unread:     item.Unread,
-			Notify:     item.Notify,
-		})
-	}
-	return map[string]any{"folders": folders}
-}
-
-func looksLikeArchiveFolder(name string) bool {
-	switch strings.ToLower(name) {
-	case "archive", "archives", "all mail", "inbox.archive", "inbox.archives", "[gmail]/all mail", "[google mail]/all mail":
-		return true
-	default:
-		return false
-	}
-}
-
 // jsonStrings reads a JSON array of strings, skipping anything else.
 // decodeProtocol reads a value the core sent, already decoded into maps, as
 // one of the protocol types generated from meron-core (protocol_gen.go); nil

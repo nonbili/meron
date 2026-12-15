@@ -326,6 +326,15 @@ var coreCommands = map[string]func(a *App, payload map[string]any) (any, error){
 	"scheduled.sendNow":    waitsForCore,
 	"scheduled.cancel":     waitsForCore,
 	"scheduled.dismiss":    waitsForCore,
+	// Folders are the core's: none to change without it. Nothing is marked
+	// read or emptied, and nothing is starred, while it is down.
+	"mail.folderCreate":    waitsForCore,
+	"mail.folderDelete":    waitsForCore,
+	"mail.folderRename":    waitsForCore,
+	"mail.folderSetNotify": waitsForCore,
+	"mail.emptyFolder":     answer(map[string]any{"ok": true}),
+	"mail.markAllRead":     answer(map[string]any{"ok": true}),
+	"mail.starredItems":    answer(map[string]any{"items": []any{}}),
 	// No picture without the core to look one up.
 	"avatar.resolve": answer(map[string]any{"src": "", "kind": ""}),
 	// Rules are the core's: none to show without it, and none to change or run.
@@ -752,10 +761,6 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 		return a.connectGoogleService(ctx, payload, "google_contacts", "carddav.addGoogle")
 	case "watch.start", "watch.stop":
 		return a.watchFolder(command, payload)
-	case "mail.folderCreate":
-		return a.folderCreate(payload)
-	case "mail.starredItems":
-		return a.starredItems(payload)
 	case "mail.allocateIdentity":
 		if a.sidecar == nil || !a.sidecar.Started() {
 			return nil, a.engineUnavailable()
@@ -769,16 +774,6 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 		return a.mailSaveDraft(payload)
 	case "mail.discardDraft":
 		return a.mailDiscardDraft(payload)
-	case "mail.markAllRead":
-		return a.markAllRead(payload)
-	case "mail.emptyFolder":
-		return a.emptyFolder(payload)
-	case "mail.folderDelete":
-		return a.folderDelete(payload)
-	case "mail.folderRename":
-		return a.folderRename(payload)
-	case "mail.folderSetNotify":
-		return a.folderSetNotify(payload)
 	case "mail.dragAttachment":
 		return dragAttachment(payload)
 	case "mail.saveAttachment":

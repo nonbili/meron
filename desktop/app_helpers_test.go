@@ -103,6 +103,7 @@ func TestSidecarCallTimeouts(t *testing.T) {
 		"mail.copy":               2 * time.Minute,
 		"mail.archive":            2 * time.Minute,
 		"mail.delete":             30 * time.Second,
+		"mail.emptyFolder":        60 * time.Second,
 		"eml.read":                2 * time.Minute,
 		"send":                    30 * time.Second,
 		"sync.status":             5 * time.Second,

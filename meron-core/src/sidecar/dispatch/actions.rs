@@ -1,19 +1,16 @@
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::sync::Arc;
 
 use meron_core::engine::Engine;
-use meron_core::engine::*;
 use meron_core::protocol::Request;
-use meron_core::{imap, mail_model, store};
 
 use crate::Writer;
-use crate::sidecar::params::*;
 
 /// Handle message flag and placement changes: read, starred, delete, move, copy.
 pub(crate) async fn dispatch(
     engine: &Arc<Engine>,
     req: &Request,
-    out: &Writer,
+    _out: &Writer,
 ) -> anyhow::Result<Value> {
     let p = &req.params;
     match req.method.as_str() {
@@ -32,112 +29,10 @@ pub(crate) async fn dispatch(
 
         "messages.copy" => meron_core::commands::copy_messages(engine, p).await,
 
-        // Mark every message in a folder as read: set \Seen on the server for the
-        // currently-unseen UIDs, then flip the whole folder seen in the store.
-        "messages.markAllRead" => {
-            let account = req_str(p, "account")?;
-            let folder =
-                canon_folder(&req_str(p, "folder").unwrap_or_else(|_| "INBOX".to_string()));
-
-            let uids = {
-                let db = engine.db.lock().unwrap();
-                store::get_unseen_uids(&db, &account, &folder)?
-            };
-
-            let _noted = engine.local_flag_writes.writing(&account, &folder, &uids);
-            if !uids.is_empty() {
-                engine
-                    .with_flag_write_session(
-                        &account,
-                        |session| {
-                            let folder = folder.clone();
-                            Box::pin(
-                                async move { imap::prepare_flag_update(session, &folder).await },
-                            )
-                        },
-                        |session| {
-                            let uids = uids.clone();
-                            Box::pin(async move { imap::store_seen(session, &uids, true).await })
-                        },
-                    )
-                    .await?;
-            }
-
-            {
-                let db = engine.db.lock().unwrap();
-                store::mark_folder_seen(&db, &account, &folder, true)?;
-            }
-            mail_model::mutation_result(
-                json!({ "ok": true, "updated": uids.len(), "folder": folder }),
-                &engine.db.lock().unwrap(),
-                &account,
-                "",
-                &folder,
-                None,
-                Some(false),
-                None,
-                false,
-            )
-        }
+        "messages.markAllRead" => meron_core::commands::mark_all_read(engine, p).await,
 
         "messages.markAllReadUnified" => {
-            let role = req_str(p, "folder").unwrap_or_else(|_| "inbox".to_string());
-            let account_folders = {
-                let db = engine.db.lock().unwrap();
-                store::list_accounts(&db)?
-                    .into_iter()
-                    .filter(|account| {
-                        account
-                            .get("included_in_unified")
-                            .and_then(Value::as_bool)
-                            .unwrap_or(true)
-                    })
-                    .filter(|account| {
-                        account.get("auth_type").and_then(Value::as_str) != Some("rss")
-                    })
-                    .filter_map(|account| {
-                        account
-                            .get("id")
-                            .and_then(Value::as_str)
-                            .map(str::to_string)
-                    })
-                    .map(|account| {
-                        let folder = store::folder_for_role(&db, &account, &role)?;
-                        Ok(folder.map(|folder| (account, folder)))
-                    })
-                    .collect::<anyhow::Result<Vec<_>>>()?
-                    .into_iter()
-                    .flatten()
-                    .collect::<Vec<_>>()
-            };
-            let mut updated = 0_u64;
-            let mut failures = Vec::new();
-            let mut counts = mail_model::UnreadCounts::default();
-            for (account, folder) in account_folders {
-                let request = Request {
-                    id: req.id,
-                    method: "messages.markAllRead".to_string(),
-                    params: json!({ "account": account, "folder": folder }),
-                };
-                match Box::pin(dispatch(engine, &request, out)).await {
-                    Ok(result) => {
-                        updated += result
-                            .get("updated")
-                            .and_then(Value::as_u64)
-                            .unwrap_or_default();
-                        counts.absorb(meron_core::mail_model::UnreadCounts::of(&result));
-                    }
-                    Err(err) => failures
-                        .push(json!({ "account_id": account, "message": format!("{err:#}") })),
-                }
-            }
-            let mut result = json!({
-                "ok": failures.is_empty(),
-                "updated": updated,
-                "failures": failures,
-            });
-            counts.write(&mut result);
-            Ok(result)
+            meron_core::commands::mark_all_read_unified(engine, p).await
         }
 
         other => Err(anyhow::anyhow!("unknown method: {other}")),

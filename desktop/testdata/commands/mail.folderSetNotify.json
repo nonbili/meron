@@ -7,120 +7,15 @@
         "enabled": true,
         "folder_id": "Archive"
       },
-      "result": null
-    },
-    {
-      "error": "folder_id is required",
-      "name": "no folder",
-      "params": {
-        "account_id": "grace@example.org",
-        "enabled": true,
-        "folder_id": " "
-      },
-      "result": null
-    },
-    {
-      "error": "RSS accounts do not support folders",
-      "name": "a feed account",
-      "params": {
-        "account_id": "rss-news",
-        "enabled": true,
-        "folder_id": "Gardening"
-      },
-      "result": null
-    },
-    {
-      "error": "Pick a single account to change folder notifications",
-      "name": "the unified view",
-      "params": {
-        "account_id": "unified",
-        "enabled": true,
-        "folder_id": "inbox"
-      },
-      "result": null
-    },
-    {
-      "core_method": "folders.setNotify",
-      "core_params": {
-        "account": "grace@example.org",
-        "enabled": true,
-        "folder": "Archive"
-      },
-      "core_result": {
-        "folders": [
-          {
-            "delimiter": "/",
-            "display_name": "Archive",
-            "name": "Archive",
-            "notify": true,
-            "role": "archive",
-            "special_use": "archive",
-            "unread": 0
-          },
-          {
-            "delimiter": "/",
-            "display_name": "INBOX",
-            "name": "INBOX",
-            "notify": false,
-            "role": "inbox",
-            "special_use": null,
-            "unread": 2
-          },
-          {
-            "delimiter": "/",
-            "display_name": "Junk",
-            "name": "Junk",
-            "notify": false,
-            "role": "junk",
-            "special_use": "junk",
-            "unread": 1
-          },
-          {
-            "delimiter": "/",
-            "display_name": "Old",
-            "name": "Old",
-            "notify": false,
-            "role": "folder",
-            "special_use": null,
-            "unread": 0
-          },
-          {
-            "delimiter": "/",
-            "display_name": "Old/Inner",
-            "name": "Old/Inner",
-            "notify": false,
-            "role": "folder",
-            "special_use": null,
-            "unread": 0
-          },
-          {
-            "delimiter": "/",
-            "display_name": "Sent",
-            "name": "Sent",
-            "notify": false,
-            "role": "sent",
-            "special_use": "sent",
-            "unread": 0
-          },
-          {
-            "delimiter": "/",
-            "display_name": "Trash",
-            "name": "Trash",
-            "notify": false,
-            "role": "trash",
-            "special_use": "trash",
-            "unread": 1
-          }
-        ],
-        "ok": true
-      },
-      "core_state": [
+      "refreshes": [],
+      "result": null,
+      "state": [
         "ada@example.com Archive archive false 0/0",
         "ada@example.com Entw&APw-rfe drafts false 0/0",
         "ada@example.com INBOX inbox false 1/2",
         "ada@example.com Projects/Garden folder true 0/0",
         "ada@example.com Quarantine junk false 0/0",
-        "grace@example.org Archive archive true 0/0",
+        "grace@example.org Archive archive false 0/0",
         "grace@example.org INBOX inbox false 2/4",
         "grace@example.org Junk junk false 1/1",
         "grace@example.org Old folder false 0/0",
@@ -132,13 +27,108 @@
         "local Receipts folder false 2/2",
         "local Trips folder false 0/0",
         "local Trips/Kyoto folder false 0/0"
-      ],
+      ]
+    },
+    {
+      "error": "folder_id is required",
+      "name": "no folder",
+      "params": {
+        "account_id": "grace@example.org",
+        "enabled": true,
+        "folder_id": " "
+      },
+      "refreshes": [],
+      "result": null,
+      "state": [
+        "ada@example.com Archive archive false 0/0",
+        "ada@example.com Entw&APw-rfe drafts false 0/0",
+        "ada@example.com INBOX inbox false 1/2",
+        "ada@example.com Projects/Garden folder true 0/0",
+        "ada@example.com Quarantine junk false 0/0",
+        "grace@example.org Archive archive false 0/0",
+        "grace@example.org INBOX inbox false 2/4",
+        "grace@example.org Junk junk false 1/1",
+        "grace@example.org Old folder false 0/0",
+        "grace@example.org Old/Inner folder false 0/0",
+        "grace@example.org Sent sent false 0/1",
+        "grace@example.org Trash trash false 1/2",
+        "rss-news \"inbox\" 2",
+        "rss-news \"Gardening\" 2",
+        "local Receipts folder false 2/2",
+        "local Trips folder false 0/0",
+        "local Trips/Kyoto folder false 0/0"
+      ]
+    },
+    {
+      "error": "RSS accounts do not support folders",
+      "name": "a feed account",
+      "params": {
+        "account_id": "rss-news",
+        "enabled": true,
+        "folder_id": "Gardening"
+      },
+      "refreshes": [],
+      "result": null,
+      "state": [
+        "ada@example.com Archive archive false 0/0",
+        "ada@example.com Entw&APw-rfe drafts false 0/0",
+        "ada@example.com INBOX inbox false 1/2",
+        "ada@example.com Projects/Garden folder true 0/0",
+        "ada@example.com Quarantine junk false 0/0",
+        "grace@example.org Archive archive false 0/0",
+        "grace@example.org INBOX inbox false 2/4",
+        "grace@example.org Junk junk false 1/1",
+        "grace@example.org Old folder false 0/0",
+        "grace@example.org Old/Inner folder false 0/0",
+        "grace@example.org Sent sent false 0/1",
+        "grace@example.org Trash trash false 1/2",
+        "rss-news \"inbox\" 2",
+        "rss-news \"Gardening\" 2",
+        "local Receipts folder false 2/2",
+        "local Trips folder false 0/0",
+        "local Trips/Kyoto folder false 0/0"
+      ]
+    },
+    {
+      "error": "Pick a single account to change folder notifications",
+      "name": "the unified view",
+      "params": {
+        "account_id": "unified",
+        "enabled": true,
+        "folder_id": "inbox"
+      },
+      "refreshes": [],
+      "result": null,
+      "state": [
+        "ada@example.com Archive archive false 0/0",
+        "ada@example.com Entw&APw-rfe drafts false 0/0",
+        "ada@example.com INBOX inbox false 1/2",
+        "ada@example.com Projects/Garden folder true 0/0",
+        "ada@example.com Quarantine junk false 0/0",
+        "grace@example.org Archive archive false 0/0",
+        "grace@example.org INBOX inbox false 2/4",
+        "grace@example.org Junk junk false 1/1",
+        "grace@example.org Old folder false 0/0",
+        "grace@example.org Old/Inner folder false 0/0",
+        "grace@example.org Sent sent false 0/1",
+        "grace@example.org Trash trash false 1/2",
+        "rss-news \"inbox\" 2",
+        "rss-news \"Gardening\" 2",
+        "local Receipts folder false 2/2",
+        "local Trips folder false 0/0",
+        "local Trips/Kyoto folder false 0/0"
+      ]
+    },
+    {
       "name": "on",
       "params": {
         "account_id": "grace@example.org",
         "enabled": true,
         "folder_id": "Archive"
       },
+      "refreshes": [
+        "notify grace@example.org Archive true"
+      ],
       "result": {
         "folders": [
           {
@@ -209,72 +199,14 @@
             "unread": 1
           }
         ]
-      }
-    },
-    {
-      "core_method": "folders.setNotify",
-      "core_params": {
-        "account": "ada@example.com",
-        "enabled": false,
-        "folder": "Projects/Garden"
       },
-      "core_result": {
-        "folders": [
-          {
-            "delimiter": "/",
-            "display_name": "Archive",
-            "name": "Archive",
-            "notify": false,
-            "role": "archive",
-            "special_use": null,
-            "unread": 0
-          },
-          {
-            "delimiter": "/",
-            "display_name": "Entwürfe",
-            "name": "Entw&APw-rfe",
-            "notify": false,
-            "role": "drafts",
-            "special_use": "drafts",
-            "unread": 0
-          },
-          {
-            "delimiter": "/",
-            "display_name": "INBOX",
-            "name": "INBOX",
-            "notify": false,
-            "role": "inbox",
-            "special_use": null,
-            "unread": 1
-          },
-          {
-            "delimiter": "/",
-            "display_name": "Projects/Garden",
-            "name": "Projects/Garden",
-            "notify": false,
-            "role": "folder",
-            "special_use": null,
-            "unread": 0
-          },
-          {
-            "delimiter": "/",
-            "display_name": "Quarantine",
-            "name": "Quarantine",
-            "notify": false,
-            "role": "junk",
-            "special_use": "junk",
-            "unread": 0
-          }
-        ],
-        "ok": true
-      },
-      "core_state": [
+      "state": [
         "ada@example.com Archive archive false 0/0",
         "ada@example.com Entw&APw-rfe drafts false 0/0",
         "ada@example.com INBOX inbox false 1/2",
-        "ada@example.com Projects/Garden folder false 0/0",
+        "ada@example.com Projects/Garden folder true 0/0",
         "ada@example.com Quarantine junk false 0/0",
-        "grace@example.org Archive archive false 0/0",
+        "grace@example.org Archive archive true 0/0",
         "grace@example.org INBOX inbox false 2/4",
         "grace@example.org Junk junk false 1/1",
         "grace@example.org Old folder false 0/0",
@@ -286,13 +218,18 @@
         "local Receipts folder false 2/2",
         "local Trips folder false 0/0",
         "local Trips/Kyoto folder false 0/0"
-      ],
+      ]
+    },
+    {
       "name": "off",
       "params": {
         "account_id": "ada@example.com",
         "enabled": false,
         "folder_id": "Projects/Garden"
       },
+      "refreshes": [
+        "notify ada@example.com Projects/Garden false"
+      ],
       "result": {
         "folders": [
           {
@@ -343,88 +280,12 @@
             "unread": 0
           }
         ]
-      }
-    },
-    {
-      "core_method": "folders.setNotify",
-      "core_params": {
-        "account": "grace@example.org",
-        "enabled": false,
-        "folder": "Archive"
       },
-      "core_result": {
-        "folders": [
-          {
-            "delimiter": "/",
-            "display_name": "Archive",
-            "name": "Archive",
-            "notify": false,
-            "role": "archive",
-            "special_use": "archive",
-            "unread": 0
-          },
-          {
-            "delimiter": "/",
-            "display_name": "INBOX",
-            "name": "INBOX",
-            "notify": false,
-            "role": "inbox",
-            "special_use": null,
-            "unread": 2
-          },
-          {
-            "delimiter": "/",
-            "display_name": "Junk",
-            "name": "Junk",
-            "notify": false,
-            "role": "junk",
-            "special_use": "junk",
-            "unread": 1
-          },
-          {
-            "delimiter": "/",
-            "display_name": "Old",
-            "name": "Old",
-            "notify": false,
-            "role": "folder",
-            "special_use": null,
-            "unread": 0
-          },
-          {
-            "delimiter": "/",
-            "display_name": "Old/Inner",
-            "name": "Old/Inner",
-            "notify": false,
-            "role": "folder",
-            "special_use": null,
-            "unread": 0
-          },
-          {
-            "delimiter": "/",
-            "display_name": "Sent",
-            "name": "Sent",
-            "notify": false,
-            "role": "sent",
-            "special_use": "sent",
-            "unread": 0
-          },
-          {
-            "delimiter": "/",
-            "display_name": "Trash",
-            "name": "Trash",
-            "notify": false,
-            "role": "trash",
-            "special_use": "trash",
-            "unread": 1
-          }
-        ],
-        "ok": true
-      },
-      "core_state": [
+      "state": [
         "ada@example.com Archive archive false 0/0",
         "ada@example.com Entw&APw-rfe drafts false 0/0",
         "ada@example.com INBOX inbox false 1/2",
-        "ada@example.com Projects/Garden folder true 0/0",
+        "ada@example.com Projects/Garden folder false 0/0",
         "ada@example.com Quarantine junk false 0/0",
         "grace@example.org Archive archive false 0/0",
         "grace@example.org INBOX inbox false 2/4",
@@ -438,12 +299,17 @@
         "local Receipts folder false 2/2",
         "local Trips folder false 0/0",
         "local Trips/Kyoto folder false 0/0"
-      ],
+      ]
+    },
+    {
       "name": "off when never asked for",
       "params": {
         "account_id": "grace@example.org",
         "folder_id": "Archive"
       },
+      "refreshes": [
+        "notify grace@example.org Archive false"
+      ],
       "result": {
         "folders": [
           {
@@ -514,17 +380,8 @@
             "unread": 1
           }
         ]
-      }
-    },
-    {
-      "core_error": "Folder not found: Nowhere",
-      "core_method": "folders.setNotify",
-      "core_params": {
-        "account": "grace@example.org",
-        "enabled": true,
-        "folder": "Nowhere"
       },
-      "core_state": [
+      "state": [
         "ada@example.com Archive archive false 0/0",
         "ada@example.com Entw&APw-rfe drafts false 0/0",
         "ada@example.com INBOX inbox false 1/2",
@@ -542,25 +399,19 @@
         "local Receipts folder false 2/2",
         "local Trips folder false 0/0",
         "local Trips/Kyoto folder false 0/0"
-      ],
-      "error": "sidecar folders.setNotify error: Folder not found: Nowhere",
+      ]
+    },
+    {
+      "error": "Folder not found: Nowhere",
       "name": "a folder that is not there",
       "params": {
         "account_id": "grace@example.org",
         "enabled": true,
         "folder_id": "Nowhere"
       },
-      "result": null
-    },
-    {
-      "core_error": "Local folders are not set up",
-      "core_method": "folders.setNotify",
-      "core_params": {
-        "account": "local",
-        "enabled": true,
-        "folder": "Receipts"
-      },
-      "core_state": [
+      "refreshes": [],
+      "result": null,
+      "state": [
         "ada@example.com Archive archive false 0/0",
         "ada@example.com Entw&APw-rfe drafts false 0/0",
         "ada@example.com INBOX inbox false 1/2",
@@ -578,15 +429,37 @@
         "local Receipts folder false 2/2",
         "local Trips folder false 0/0",
         "local Trips/Kyoto folder false 0/0"
-      ],
-      "error": "sidecar folders.setNotify error: Local folders are not set up",
+      ]
+    },
+    {
+      "error": "Local folders get no new mail to notify about",
       "name": "a local folder",
       "params": {
         "account_id": "local",
         "enabled": true,
         "folder_id": "Receipts"
       },
-      "result": null
+      "refreshes": [],
+      "result": null,
+      "state": [
+        "ada@example.com Archive archive false 0/0",
+        "ada@example.com Entw&APw-rfe drafts false 0/0",
+        "ada@example.com INBOX inbox false 1/2",
+        "ada@example.com Projects/Garden folder true 0/0",
+        "ada@example.com Quarantine junk false 0/0",
+        "grace@example.org Archive archive false 0/0",
+        "grace@example.org INBOX inbox false 2/4",
+        "grace@example.org Junk junk false 1/1",
+        "grace@example.org Old folder false 0/0",
+        "grace@example.org Old/Inner folder false 0/0",
+        "grace@example.org Sent sent false 0/1",
+        "grace@example.org Trash trash false 1/2",
+        "rss-news \"inbox\" 2",
+        "rss-news \"Gardening\" 2",
+        "local Receipts folder false 2/2",
+        "local Trips folder false 0/0",
+        "local Trips/Kyoto folder false 0/0"
+      ]
     }
   ],
   "command": "mail.folderSetNotify"

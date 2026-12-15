@@ -301,6 +301,32 @@ impl meron_core::commands::CommandHost for CommandHost {
     fn serves_many_frontends(&self) -> bool {
         crate::sidecar::worker::enabled()
     }
+    fn folder_notify_changed(&self, account: &str, folder: &str, enabled: bool) {
+        use crate::sidecar::idle::{start_notify_folder_watches, stop_idle_watch, view_watches};
+        // INBOX is always watched, whatever the flag says; a folder a view
+        // (a kanban column showing it) still wants stays watched too.
+        if !enabled && !folder.eq_ignore_ascii_case("INBOX") && !view_watches(account, folder) {
+            stop_idle_watch(&self.engine, account, folder);
+        }
+        // The first few opted in are watched over IDLE and the rest polled
+        // (`store::notify_folder_plan`); a change may move one between them.
+        if !self.engine.is_paused(account) {
+            start_notify_folder_watches(&self.engine, &self.out, account);
+        }
+    }
+    fn folders_gone(&self, account: &str, folders: &[String]) {
+        use crate::sidecar::idle::{set_view_watch, start_notify_folder_watches, stop_idle_watch};
+        // A watcher would only fail to SELECT a folder that is gone and
+        // reconnect forever.
+        for folder in folders {
+            set_view_watch(account, folder, false);
+            stop_idle_watch(&self.engine, account, folder);
+        }
+        // One opted in may have freed a live slot.
+        if !folders.is_empty() && !self.engine.is_paused(account) {
+            start_notify_folder_watches(&self.engine, &self.out, account);
+        }
+    }
     fn reads_local_files(&self) -> bool {
         // A worker's requests come from a browser through the gateway; the
         // desktop's from its own bridge, which resolves the composer's files.

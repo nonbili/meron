@@ -7,7 +7,26 @@
       },
       "result": {
         "ok": true
-      }
+      },
+      "state": [
+        "ada@example.com Archive archive false 0/0",
+        "ada@example.com Entw&APw-rfe drafts false 0/0",
+        "ada@example.com INBOX inbox false 1/2",
+        "ada@example.com Projects/Garden folder true 0/0",
+        "ada@example.com Quarantine junk false 0/0",
+        "grace@example.org Archive archive false 0/0",
+        "grace@example.org INBOX inbox false 2/4",
+        "grace@example.org Junk junk false 1/1",
+        "grace@example.org Old folder false 0/0",
+        "grace@example.org Old/Inner folder false 0/0",
+        "grace@example.org Sent sent false 0/1",
+        "grace@example.org Trash trash false 1/2",
+        "rss-news \"inbox\" 2",
+        "rss-news \"Gardening\" 2",
+        "local Receipts folder false 2/2",
+        "local Trips folder false 0/0",
+        "local Trips/Kyoto folder false 0/0"
+      ]
     },
     {
       "name": "no folder",
@@ -16,7 +35,26 @@
       },
       "result": {
         "ok": true
-      }
+      },
+      "state": [
+        "ada@example.com Archive archive false 0/0",
+        "ada@example.com Entw&APw-rfe drafts false 0/0",
+        "ada@example.com INBOX inbox false 1/2",
+        "ada@example.com Projects/Garden folder true 0/0",
+        "ada@example.com Quarantine junk false 0/0",
+        "grace@example.org Archive archive false 0/0",
+        "grace@example.org INBOX inbox false 2/4",
+        "grace@example.org Junk junk false 1/1",
+        "grace@example.org Old folder false 0/0",
+        "grace@example.org Old/Inner folder false 0/0",
+        "grace@example.org Sent sent false 0/1",
+        "grace@example.org Trash trash false 1/2",
+        "rss-news \"inbox\" 2",
+        "rss-news \"Gardening\" 2",
+        "local Receipts folder false 2/2",
+        "local Trips folder false 0/0",
+        "local Trips/Kyoto folder false 0/0"
+      ]
     },
     {
       "name": "a feed account",
@@ -26,7 +64,26 @@
       },
       "result": {
         "ok": true
-      }
+      },
+      "state": [
+        "ada@example.com Archive archive false 0/0",
+        "ada@example.com Entw&APw-rfe drafts false 0/0",
+        "ada@example.com INBOX inbox false 1/2",
+        "ada@example.com Projects/Garden folder true 0/0",
+        "ada@example.com Quarantine junk false 0/0",
+        "grace@example.org Archive archive false 0/0",
+        "grace@example.org INBOX inbox false 2/4",
+        "grace@example.org Junk junk false 1/1",
+        "grace@example.org Old folder false 0/0",
+        "grace@example.org Old/Inner folder false 0/0",
+        "grace@example.org Sent sent false 0/1",
+        "grace@example.org Trash trash false 1/2",
+        "rss-news \"inbox\" 2",
+        "rss-news \"Gardening\" 2",
+        "local Receipts folder false 2/2",
+        "local Trips folder false 0/0",
+        "local Trips/Kyoto folder false 0/0"
+      ]
     },
     {
       "name": "the unified view",
@@ -36,16 +93,8 @@
       },
       "result": {
         "ok": true
-      }
-    },
-    {
-      "core_error": "Only Trash and Junk folders can be emptied",
-      "core_method": "messages.emptyFolder",
-      "core_params": {
-        "account": "grace@example.org",
-        "folder": "INBOX"
       },
-      "core_state": [
+      "state": [
         "ada@example.com Archive archive false 0/0",
         "ada@example.com Entw&APw-rfe drafts false 0/0",
         "ada@example.com INBOX inbox false 1/2",
@@ -63,23 +112,17 @@
         "local Receipts folder false 2/2",
         "local Trips folder false 0/0",
         "local Trips/Kyoto folder false 0/0"
-      ],
-      "error": "sidecar messages.emptyFolder error: Only Trash and Junk folders can be emptied",
+      ]
+    },
+    {
+      "error": "Only Trash and Junk folders can be emptied",
       "name": "not Trash or Junk",
       "params": {
         "account_id": "grace@example.org",
         "folder_id": "INBOX"
       },
-      "result": null
-    },
-    {
-      "core_error": "offline",
-      "core_method": "messages.emptyFolder",
-      "core_params": {
-        "account": "grace@example.org",
-        "folder": "Trash"
-      },
-      "core_state": [
+      "result": null,
+      "state": [
         "ada@example.com Archive archive false 0/0",
         "ada@example.com Entw&APw-rfe drafts false 0/0",
         "ada@example.com INBOX inbox false 1/2",
@@ -97,23 +140,17 @@
         "local Receipts folder false 2/2",
         "local Trips folder false 0/0",
         "local Trips/Kyoto folder false 0/0"
-      ],
-      "error": "sidecar messages.emptyFolder error: offline",
+      ]
+    },
+    {
+      "error": "offline",
       "name": "Trash",
       "params": {
         "account_id": "grace@example.org",
         "folder_id": "Trash"
       },
-      "result": null
-    },
-    {
-      "core_error": "Local folders are not set up",
-      "core_method": "messages.emptyFolder",
-      "core_params": {
-        "account": "local",
-        "folder": "Receipts"
-      },
-      "core_state": [
+      "result": null,
+      "state": [
         "ada@example.com Archive archive false 0/0",
         "ada@example.com Entw&APw-rfe drafts false 0/0",
         "ada@example.com INBOX inbox false 1/2",
@@ -131,14 +168,35 @@
         "local Receipts folder false 2/2",
         "local Trips folder false 0/0",
         "local Trips/Kyoto folder false 0/0"
-      ],
-      "error": "sidecar messages.emptyFolder error: Local folders are not set up",
+      ]
+    },
+    {
+      "error": "Only Trash and Junk folders can be emptied",
       "name": "a local folder",
       "params": {
         "account_id": "local",
         "folder_id": "Receipts"
       },
-      "result": null
+      "result": null,
+      "state": [
+        "ada@example.com Archive archive false 0/0",
+        "ada@example.com Entw&APw-rfe drafts false 0/0",
+        "ada@example.com INBOX inbox false 1/2",
+        "ada@example.com Projects/Garden folder true 0/0",
+        "ada@example.com Quarantine junk false 0/0",
+        "grace@example.org Archive archive false 0/0",
+        "grace@example.org INBOX inbox false 2/4",
+        "grace@example.org Junk junk false 1/1",
+        "grace@example.org Old folder false 0/0",
+        "grace@example.org Old/Inner folder false 0/0",
+        "grace@example.org Sent sent false 0/1",
+        "grace@example.org Trash trash false 1/2",
+        "rss-news \"inbox\" 2",
+        "rss-news \"Gardening\" 2",
+        "local Receipts folder false 2/2",
+        "local Trips folder false 0/0",
+        "local Trips/Kyoto folder false 0/0"
+      ]
     }
   ],
   "command": "mail.emptyFolder"

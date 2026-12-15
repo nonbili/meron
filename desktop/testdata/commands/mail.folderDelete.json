@@ -6,7 +6,27 @@
       "params": {
         "folder_id": "Old"
       },
-      "result": null
+      "refreshes": [],
+      "result": null,
+      "state": [
+        "ada@example.com Archive archive false 0/0",
+        "ada@example.com Entw&APw-rfe drafts false 0/0",
+        "ada@example.com INBOX inbox false 1/2",
+        "ada@example.com Projects/Garden folder true 0/0",
+        "ada@example.com Quarantine junk false 0/0",
+        "grace@example.org Archive archive false 0/0",
+        "grace@example.org INBOX inbox false 2/4",
+        "grace@example.org Junk junk false 1/1",
+        "grace@example.org Old folder false 0/0",
+        "grace@example.org Old/Inner folder false 0/0",
+        "grace@example.org Sent sent false 0/1",
+        "grace@example.org Trash trash false 1/2",
+        "rss-news \"inbox\" 2",
+        "rss-news \"Gardening\" 2",
+        "local Receipts folder false 2/2",
+        "local Trips folder false 0/0",
+        "local Trips/Kyoto folder false 0/0"
+      ]
     },
     {
       "error": "folder_id is required",
@@ -14,7 +34,27 @@
       "params": {
         "account_id": "grace@example.org"
       },
-      "result": null
+      "refreshes": [],
+      "result": null,
+      "state": [
+        "ada@example.com Archive archive false 0/0",
+        "ada@example.com Entw&APw-rfe drafts false 0/0",
+        "ada@example.com INBOX inbox false 1/2",
+        "ada@example.com Projects/Garden folder true 0/0",
+        "ada@example.com Quarantine junk false 0/0",
+        "grace@example.org Archive archive false 0/0",
+        "grace@example.org INBOX inbox false 2/4",
+        "grace@example.org Junk junk false 1/1",
+        "grace@example.org Old folder false 0/0",
+        "grace@example.org Old/Inner folder false 0/0",
+        "grace@example.org Sent sent false 0/1",
+        "grace@example.org Trash trash false 1/2",
+        "rss-news \"inbox\" 2",
+        "rss-news \"Gardening\" 2",
+        "local Receipts folder false 2/2",
+        "local Trips folder false 0/0",
+        "local Trips/Kyoto folder false 0/0"
+      ]
     },
     {
       "error": "Pick a single account to delete a folder",
@@ -23,16 +63,9 @@
         "account_id": "unified",
         "folder_id": "Old"
       },
-      "result": null
-    },
-    {
-      "core_error": "Archive is a special folder and cannot be deleted",
-      "core_method": "folders.delete",
-      "core_params": {
-        "account": "grace@example.org",
-        "folder": "Archive"
-      },
-      "core_state": [
+      "refreshes": [],
+      "result": null,
+      "state": [
         "ada@example.com Archive archive false 0/0",
         "ada@example.com Entw&APw-rfe drafts false 0/0",
         "ada@example.com INBOX inbox false 1/2",
@@ -50,23 +83,18 @@
         "local Receipts folder false 2/2",
         "local Trips folder false 0/0",
         "local Trips/Kyoto folder false 0/0"
-      ],
-      "error": "sidecar folders.delete error: Archive is a special folder and cannot be deleted",
+      ]
+    },
+    {
+      "error": "Archive is a special folder and cannot be deleted",
       "name": "a special folder",
       "params": {
         "account_id": "grace@example.org",
         "folder_id": "Archive"
       },
-      "result": null
-    },
-    {
-      "core_error": "INBOX is a special folder and cannot be deleted",
-      "core_method": "folders.delete",
-      "core_params": {
-        "account": "grace@example.org",
-        "folder": "INBOX"
-      },
-      "core_state": [
+      "refreshes": [],
+      "result": null,
+      "state": [
         "ada@example.com Archive archive false 0/0",
         "ada@example.com Entw&APw-rfe drafts false 0/0",
         "ada@example.com INBOX inbox false 1/2",
@@ -84,23 +112,18 @@
         "local Receipts folder false 2/2",
         "local Trips folder false 0/0",
         "local Trips/Kyoto folder false 0/0"
-      ],
-      "error": "sidecar folders.delete error: INBOX is a special folder and cannot be deleted",
+      ]
+    },
+    {
+      "error": "INBOX is a special folder and cannot be deleted",
       "name": "the inbox",
       "params": {
         "account_id": "grace@example.org",
         "folder_id": "INBOX"
       },
-      "result": null
-    },
-    {
-      "core_error": "Nowhere is not in the synchronized folder list",
-      "core_method": "folders.delete",
-      "core_params": {
-        "account": "grace@example.org",
-        "folder": "Nowhere"
-      },
-      "core_state": [
+      "refreshes": [],
+      "result": null,
+      "state": [
         "ada@example.com Archive archive false 0/0",
         "ada@example.com Entw&APw-rfe drafts false 0/0",
         "ada@example.com INBOX inbox false 1/2",
@@ -118,23 +141,18 @@
         "local Receipts folder false 2/2",
         "local Trips folder false 0/0",
         "local Trips/Kyoto folder false 0/0"
-      ],
-      "error": "sidecar folders.delete error: Nowhere is not in the synchronized folder list",
+      ]
+    },
+    {
+      "error": "Nowhere is not in the synchronized folder list",
       "name": "a folder that is not there",
       "params": {
         "account_id": "grace@example.org",
         "folder_id": "Nowhere"
       },
-      "result": null
-    },
-    {
-      "core_error": "offline",
-      "core_method": "folders.delete",
-      "core_params": {
-        "account": "grace@example.org",
-        "folder": "Old"
-      },
-      "core_state": [
+      "refreshes": [],
+      "result": null,
+      "state": [
         "ada@example.com Archive archive false 0/0",
         "ada@example.com Entw&APw-rfe drafts false 0/0",
         "ada@example.com INBOX inbox false 1/2",
@@ -152,40 +170,18 @@
         "local Receipts folder false 2/2",
         "local Trips folder false 0/0",
         "local Trips/Kyoto folder false 0/0"
-      ],
-      "error": "sidecar folders.delete error: offline",
+      ]
+    },
+    {
+      "error": "offline",
       "name": "on a server",
       "params": {
         "account_id": "grace@example.org",
         "folder_id": "Old"
       },
-      "result": null
-    },
-    {
-      "core_method": "folders.delete",
-      "core_params": {
-        "account": "rss-news",
-        "folder": "Gardening"
-      },
-      "core_result": {
-        "deleted": 1,
-        "folder": "Gardening",
-        "folders": [
-          {
-            "account_id": "rss-news",
-            "id": "inbox",
-            "name": "All feeds",
-            "role": "inbox",
-            "unread": 2
-          }
-        ],
-        "ok": true,
-        "removed": [
-          "Gardening"
-        ],
-        "warning": null
-      },
-      "core_state": [
+      "refreshes": [],
+      "result": null,
+      "state": [
         "ada@example.com Archive archive false 0/0",
         "ada@example.com Entw&APw-rfe drafts false 0/0",
         "ada@example.com INBOX inbox false 1/2",
@@ -199,15 +195,19 @@
         "grace@example.org Sent sent false 0/1",
         "grace@example.org Trash trash false 1/2",
         "rss-news \"inbox\" 2",
+        "rss-news \"Gardening\" 2",
         "local Receipts folder false 2/2",
         "local Trips folder false 0/0",
         "local Trips/Kyoto folder false 0/0"
-      ],
+      ]
+    },
+    {
       "name": "a feed folder",
       "params": {
         "account_id": "rss-news",
         "folder_id": "Gardening"
       },
+      "refreshes": [],
       "result": {
         "deleted": 1,
         "folder": "Gardening",
@@ -225,16 +225,8 @@
           "Gardening"
         ],
         "warning": null
-      }
-    },
-    {
-      "core_error": "Local folders are not set up",
-      "core_method": "folders.delete",
-      "core_params": {
-        "account": "local",
-        "folder": "Receipts"
       },
-      "core_state": [
+      "state": [
         "ada@example.com Archive archive false 0/0",
         "ada@example.com Entw&APw-rfe drafts false 0/0",
         "ada@example.com INBOX inbox false 1/2",
@@ -248,27 +240,49 @@
         "grace@example.org Sent sent false 0/1",
         "grace@example.org Trash trash false 1/2",
         "rss-news \"inbox\" 2",
-        "rss-news \"Gardening\" 2",
         "local Receipts folder false 2/2",
         "local Trips folder false 0/0",
         "local Trips/Kyoto folder false 0/0"
-      ],
-      "error": "sidecar folders.delete error: Local folders are not set up",
+      ]
+    },
+    {
       "name": "a local folder with mail",
       "params": {
         "account_id": "local",
         "folder_id": "Receipts"
       },
-      "result": null
-    },
-    {
-      "core_error": "Local folders are not set up",
-      "core_method": "folders.delete",
-      "core_params": {
-        "account": "local",
-        "folder": "Trips/Kyoto"
+      "refreshes": [],
+      "result": {
+        "deleted": 2,
+        "folder": "Receipts",
+        "folders": [
+          {
+            "account_id": "local",
+            "delimiter": "/",
+            "id": "Trips",
+            "name": "Trips",
+            "notify": false,
+            "role": "folder",
+            "special_use": "local",
+            "unread": 0
+          },
+          {
+            "account_id": "local",
+            "delimiter": "/",
+            "id": "Trips/Kyoto",
+            "name": "Trips/Kyoto",
+            "notify": false,
+            "role": "folder",
+            "special_use": "local",
+            "unread": 0
+          }
+        ],
+        "ok": true,
+        "removed": [
+          "Receipts"
+        ]
       },
-      "core_state": [
+      "state": [
         "ada@example.com Archive archive false 0/0",
         "ada@example.com Entw&APw-rfe drafts false 0/0",
         "ada@example.com INBOX inbox false 1/2",
@@ -283,26 +297,76 @@
         "grace@example.org Trash trash false 1/2",
         "rss-news \"inbox\" 2",
         "rss-news \"Gardening\" 2",
-        "local Receipts folder false 2/2",
         "local Trips folder false 0/0",
         "local Trips/Kyoto folder false 0/0"
-      ],
-      "error": "sidecar folders.delete error: Local folders are not set up",
+      ]
+    },
+    {
       "name": "a nested local folder",
       "params": {
         "account_id": "local",
         "folder_id": "Trips/Kyoto"
       },
-      "result": null
+      "refreshes": [],
+      "result": {
+        "deleted": 0,
+        "folder": "Trips/Kyoto",
+        "folders": [
+          {
+            "account_id": "local",
+            "delimiter": "/",
+            "id": "Receipts",
+            "name": "Receipts",
+            "notify": false,
+            "role": "folder",
+            "special_use": "local",
+            "unread": 2
+          },
+          {
+            "account_id": "local",
+            "delimiter": "/",
+            "id": "Trips",
+            "name": "Trips",
+            "notify": false,
+            "role": "folder",
+            "special_use": "local",
+            "unread": 0
+          }
+        ],
+        "ok": true,
+        "removed": [
+          "Trips/Kyoto"
+        ]
+      },
+      "state": [
+        "ada@example.com Archive archive false 0/0",
+        "ada@example.com Entw&APw-rfe drafts false 0/0",
+        "ada@example.com INBOX inbox false 1/2",
+        "ada@example.com Projects/Garden folder true 0/0",
+        "ada@example.com Quarantine junk false 0/0",
+        "grace@example.org Archive archive false 0/0",
+        "grace@example.org INBOX inbox false 2/4",
+        "grace@example.org Junk junk false 1/1",
+        "grace@example.org Old folder false 0/0",
+        "grace@example.org Old/Inner folder false 0/0",
+        "grace@example.org Sent sent false 0/1",
+        "grace@example.org Trash trash false 1/2",
+        "rss-news \"inbox\" 2",
+        "rss-news \"Gardening\" 2",
+        "local Receipts folder false 2/2",
+        "local Trips folder false 0/0"
+      ]
     },
     {
-      "core_error": "Local folders are not set up",
-      "core_method": "folders.delete",
-      "core_params": {
-        "account": "local",
-        "folder": "Taxes"
+      "error": "Folder not found: Taxes",
+      "name": "a local folder that is not there",
+      "params": {
+        "account_id": "local",
+        "folder_id": "Taxes"
       },
-      "core_state": [
+      "refreshes": [],
+      "result": null,
+      "state": [
         "ada@example.com Archive archive false 0/0",
         "ada@example.com Entw&APw-rfe drafts false 0/0",
         "ada@example.com INBOX inbox false 1/2",
@@ -320,14 +384,7 @@
         "local Receipts folder false 2/2",
         "local Trips folder false 0/0",
         "local Trips/Kyoto folder false 0/0"
-      ],
-      "error": "sidecar folders.delete error: Local folders are not set up",
-      "name": "a local folder that is not there",
-      "params": {
-        "account_id": "local",
-        "folder_id": "Taxes"
-      },
-      "result": null
+      ]
     }
   ],
   "command": "mail.folderDelete"

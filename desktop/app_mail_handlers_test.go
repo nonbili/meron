@@ -108,104 +108,34 @@ func uint32sFromRPCParam(t *testing.T, value any) []uint32 {
 	}
 }
 
-func TestFolderRenamePassesTheNewNameAndRefusesBadTargets(t *testing.T) {
-	app, writer := newMailHandlerTestApp(t, sidecarResponsePlan{Result: map[string]any{
-		"ok":      true,
-		"folder":  "Work",
-		"renamed": []any{[]any{"Work", "Jobs"}, []any{"Work/Reports", "Jobs/Reports"}},
-		"folders": []any{map[string]any{"name": "Jobs", "delimiter": "/"}},
-	}})
-
-	out, err := app.folderRename(map[string]any{"account_id": "acc", "folder_id": "Work", "name": "Jobs"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(writer.calls) != 1 {
-		t.Fatalf("sidecar calls = %d, want 1", len(writer.calls))
-	}
-	assertCall(t, writer.calls[0], "folders.rename", map[string]any{"account": "acc", "folder": "Work", "name": "Jobs"})
-
-	result, _ := out.(map[string]any)
-	if renamed, _ := result["renamed"].([]any); len(renamed) != 2 {
-		t.Fatalf("renamed = %#v, want the sidecar's subtree", result["renamed"])
-	}
-	folders, _ := result["folders"].([]Folder)
-	if len(folders) != 1 || folders[0].ID != "Jobs" {
-		t.Fatalf("folders = %#v, want the reshaped Jobs row", result["folders"])
-	}
-
-	app, writer = newMailHandlerTestApp(t)
-	if _, err := app.folderRename(map[string]any{"account_id": "acc", "folder_id": "Work", "name": " "}); err == nil {
-		t.Fatal("folderRename without a name succeeded, want an error")
-	}
-	if _, err := app.folderRename(map[string]any{"account_id": "unified", "folder_id": "Work", "name": "Jobs"}); err == nil {
-		t.Fatal("folderRename on the unified view succeeded, want an error")
-	}
-	if len(writer.calls) != 0 {
-		t.Fatalf("sidecar calls = %d, want the bad payloads refused locally", len(writer.calls))
+// Folder commands, and those over a whole folder, are the core's: the bridge
+// hands them over as they are and their answers back.
+func TestFolderCommandsGoToTheCore(t *testing.T) {
+	for command, payload := range map[string]map[string]any{
+		"mail.folderCreate":    {"account_id": "acc", "name": "Plans"},
+		"mail.folderDelete":    {"account_id": "acc", "folder_id": "Plans"},
+		"mail.folderRename":    {"account_id": "acc", "folder_id": "Plans", "name": "Ideas"},
+		"mail.folderSetNotify": {"account_id": "acc", "folder_id": "Plans", "enabled": true},
+		"mail.emptyFolder":     {"account_id": "acc", "folder_id": "Trash"},
+		"mail.markAllRead":     {"account_id": "acc", "folder_id": "INBOX"},
+		"mail.starredItems":    {"filter": "mail"},
+	} {
+		reply := map[string]any{"ok": true, "folders": []any{}}
+		app, writer := newMailHandlerTestApp(t, sidecarResponsePlan{Result: reply})
+		out, err := app.InvokeContext(context.Background(), command, payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(writer.calls) != 1 {
+			t.Fatalf("%s sidecar calls = %#v, want one", command, writer.calls)
+		}
+		assertCall(t, writer.calls[0], command, asJSON(t, payload).(map[string]any))
+		if !reflect.DeepEqual(asJSON(t, out), asJSON(t, reply)) {
+			t.Fatalf("%s = %#v, want the core's answer", command, out)
+		}
 	}
 }
 
-func TestFolderDeleteReshapesFoldersAndRefusesBadTargets(t *testing.T) {
-	app, writer := newMailHandlerTestApp(t, sidecarResponsePlan{Result: map[string]any{
-		"ok":      true,
-		"folder":  "Work",
-		"deleted": float64(3),
-		"removed": []any{"Work/Reports", "Work"},
-		"folders": []any{map[string]any{"name": "INBOX", "delimiter": "/"}},
-	}})
-
-	out, err := app.folderDelete(map[string]any{"account_id": "acc", "folder_id": "Work"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(writer.calls) != 1 {
-		t.Fatalf("sidecar calls = %d, want 1", len(writer.calls))
-	}
-	assertCall(t, writer.calls[0], "folders.delete", map[string]any{"account": "acc", "folder": "Work"})
-
-	result, _ := out.(map[string]any)
-	if result["deleted"] != float64(3) {
-		t.Fatalf("deleted = %#v, want the sidecar's count", result["deleted"])
-	}
-	if removed, _ := result["removed"].([]any); len(removed) != 2 {
-		t.Fatalf("removed = %#v, want the sidecar's subtree", result["removed"])
-	}
-	// The remaining folders come back in bridge shape, with ids and roles filled in.
-	folders, _ := result["folders"].([]Folder)
-	if len(folders) != 1 || folders[0].ID != "INBOX" || folders[0].Role != "inbox" {
-		t.Fatalf("folders = %#v, want the reshaped INBOX row", result["folders"])
-	}
-
-	app, _ = newMailHandlerTestApp(t, sidecarResponsePlan{Result: map[string]any{
-		"ok":      false,
-		"warning": "one child was deleted before DELETE failed",
-		"removed": []any{"Work/Reports"},
-		"folders": []any{map[string]any{"name": "Work", "delimiter": "/"}},
-	}})
-	out, err = app.folderDelete(map[string]any{"account_id": "acc", "folder_id": "Work"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, _ = out.(map[string]any)
-	if result["ok"] != false || result["warning"] != "one child was deleted before DELETE failed" {
-		t.Fatalf("partial delete result = %#v", result)
-	}
-
-	app, writer = newMailHandlerTestApp(t)
-	if _, err := app.folderDelete(map[string]any{"account_id": "acc"}); err == nil {
-		t.Fatal("folderDelete without folder_id succeeded, want an error")
-	}
-	if _, err := app.folderDelete(map[string]any{"account_id": "unified", "folder_id": "Work"}); err == nil {
-		t.Fatal("folderDelete on the unified view succeeded, want an error")
-	}
-	if len(writer.calls) != 0 {
-		t.Fatalf("sidecar calls = %d, want the bad payloads refused locally", len(writer.calls))
-	}
-}
-
-// The core moves mail: the bridge hands the frontend's commands through as
-// they are, and the core's answers back.
 func TestMailPlacementGoesToTheCore(t *testing.T) {
 	threadID := formatImapThreadID("acc", "INBOX", "k1#Todo")
 	for command, payload := range map[string]map[string]any{
@@ -385,46 +315,6 @@ func TestOpenAttachmentRefusesTraversalAndUnlistedTypes(t *testing.T) {
 
 // An encrypted send that reached To/Cc but not every Bcc succeeds (a retry
 // would deliver it twice) and names who didn't get it.
-// A feed folder is renamed or deleted in the core, and the folders it returns
-// are already in bridge shape: the RSS Inbox keeps its "inbox" id.
-func TestFeedFolderRenameAndDeletePassTheCoreResultThrough(t *testing.T) {
-	folders := []any{map[string]any{"id": "inbox", "name": "Inbox", "role": "inbox"}}
-	app, writer := newMailHandlerTestApp(t,
-		sidecarResponsePlan{Result: map[string]any{"ok": true, "renamed": []any{[]any{"Work", "Jobs"}}, "folders": folders}},
-		sidecarResponsePlan{Result: map[string]any{"ok": true, "removed": []any{"Jobs"}, "folders": folders}},
-	)
-	out, err := app.folderRename(map[string]any{"account_id": "rss-feeds", "folder_id": "Work", "name": "Jobs"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertCall(t, writer.calls[0], "folders.rename", map[string]any{"account": "rss-feeds", "folder": "Work", "name": "Jobs"})
-	result, _ := out.(map[string]any)
-	listed, _ := result["folders"].([]any)
-	if first, _ := listed[0].(map[string]any); first["id"] != "inbox" {
-		t.Fatalf("folders = %#v, want the core's own", result["folders"])
-	}
-	if _, err := app.folderDelete(map[string]any{"account_id": "rss-feeds", "folder_id": "Jobs"}); err != nil {
-		t.Fatal(err)
-	}
-	assertCall(t, writer.calls[1], "folders.delete", map[string]any{"account": "rss-feeds", "folder": "Jobs"})
-}
-
-// A feed folder is made in the core, which returns it already in bridge shape.
-func TestFeedFolderCreatePassesTheCoreResultThrough(t *testing.T) {
-	created := map[string]any{"id": "News", "name": "News", "role": "folder", "account_id": "rss-feeds"}
-	app, writer := newMailHandlerTestApp(t, sidecarResponsePlan{Result: map[string]any{"folders": []any{created}}})
-	out, err := app.folderCreate(map[string]any{"account_id": "rss-feeds", "name": "News"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertCall(t, writer.calls[0], "folders.create", map[string]any{"account": "rss-feeds", "name": "News"})
-	result, _ := out.(map[string]any)
-	listed, _ := result["folders"].([]any)
-	if len(listed) != 1 || listed[0].(map[string]any)["id"] != "News" {
-		t.Fatalf("folders = %#v, want the core's own", result["folders"])
-	}
-}
-
 // held says which draft or sent message holds key, if any.
 func held(key string) string {
 	composerFiles.mu.Lock()

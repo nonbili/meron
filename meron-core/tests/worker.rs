@@ -350,6 +350,18 @@ fn a_worker_never_opens_local_folders() {
             json!({ "thread_id": "local#Receipts#1", "target_folder_id": "Old" }),
         ),
         ("mail.delete", json!({ "thread_id": "local#Receipts#1" })),
+        (
+            "mail.folderCreate",
+            json!({ "account_id": "local", "name": "Seeds" }),
+        ),
+        (
+            "mail.folderRename",
+            json!({ "account_id": "local", "folder_id": "Receipts", "name": "Bills" }),
+        ),
+        (
+            "mail.markAllRead",
+            json!({ "account_id": "local", "folder_id": "Receipts" }),
+        ),
     ]
     .into_iter()
     .enumerate()
@@ -367,7 +379,7 @@ fn a_worker_never_opens_local_folders() {
         .iter()
         .filter(|line| line["error"]["message"] == "Local folders are unavailable on this device")
         .count();
-    assert_eq!(refused, 3, "{lines:?}");
+    assert_eq!(refused, 6, "{lines:?}");
     assert!(!dir.join("archive.db").exists());
     let _ = std::fs::remove_dir_all(dir);
 }

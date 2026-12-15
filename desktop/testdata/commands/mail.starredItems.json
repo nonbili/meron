@@ -1,136 +1,6 @@
 {
   "cases": [
     {
-      "core_method": "starred.items",
-      "core_result": {
-        "items": [
-          {
-            "account_id": "grace@example.org",
-            "body": "",
-            "date": 1767229200,
-            "encrypted": null,
-            "files": [
-              {
-                "filename": "layout.pdf",
-                "mime": "application/pdf"
-              }
-            ],
-            "folder_id": "INBOX",
-            "folder_role": "inbox",
-            "from_addr": "linus@example.net",
-            "from_name": "Linus Field",
-            "has_attachments": true,
-            "has_draft": false,
-            "id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
-            "message_count": 2,
-            "preview": "Yes, and here is a layout. Shall we put the greenhouse by the shed?",
-            "recipient_overflow": 0,
-            "senders": [
-              {
-                "me": false,
-                "name": "Ada"
-              },
-              {
-                "me": false,
-                "name": "Linus"
-              }
-            ],
-            "senders_truncated": false,
-            "starred": true,
-            "subject": "Greenhouse plans",
-            "tags": [],
-            "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
-            "to": "",
-            "unread": true,
-            "unread_count": 1
-          },
-          {
-            "account_id": "rss-news",
-            "attachments": [],
-            "bcc": "",
-            "body": "",
-            "body_html": "",
-            "body_links": [],
-            "body_missing": false,
-            "body_quote_start": null,
-            "cc": "",
-            "crypto": null,
-            "date": 1767139200,
-            "draft_sign": null,
-            "feed_thread_id": "rss-news#rss#feed-garden",
-            "folder_id": "inbox",
-            "from_addr": "garden.example",
-            "from_name": "Garden Notes",
-            "has_attachments": false,
-            "id": "rss-news#rss#feed-garden#item-mulch",
-            "in_reply_to": "",
-            "link": "https://garden.example/item-mulch",
-            "message_id": "",
-            "outgoing": false,
-            "preview": "",
-            "references": "",
-            "reply_to": "",
-            "starred": true,
-            "subject": "Mulching in winter",
-            "tags": [],
-            "thread_id": "rss-news#rss#feed-garden",
-            "to": "",
-            "unread": true
-          },
-          {
-            "account_id": "rss-news",
-            "attachments": [],
-            "bcc": "",
-            "body": "",
-            "body_html": "",
-            "body_links": [],
-            "body_missing": false,
-            "body_quote_start": null,
-            "cc": "",
-            "crypto": null,
-            "date": 1767052800,
-            "draft_sign": null,
-            "feed_thread_id": "rss-news#rss#feed-garden",
-            "folder_id": "inbox",
-            "from_addr": "garden.example",
-            "from_name": "Garden Notes",
-            "has_attachments": false,
-            "id": "rss-news#rss#feed-garden#item-bulbs",
-            "in_reply_to": "",
-            "link": "https://garden.example/item-bulbs",
-            "message_id": "",
-            "outgoing": false,
-            "preview": "",
-            "references": "",
-            "reply_to": "",
-            "starred": true,
-            "subject": "Planting bulbs late",
-            "tags": [],
-            "thread_id": "rss-news#rss#feed-garden",
-            "to": "",
-            "unread": true
-          }
-        ]
-      },
-      "core_state": [
-        "ada@example.com Archive archive false 0/0",
-        "ada@example.com Entw&APw-rfe drafts false 0/0",
-        "ada@example.com INBOX inbox false 1/2",
-        "ada@example.com Projects/Garden folder true 0/0",
-        "ada@example.com Quarantine junk false 0/0",
-        "grace@example.org Archive archive false 0/0",
-        "grace@example.org INBOX inbox false 2/4",
-        "grace@example.org Junk junk false 1/1",
-        "grace@example.org Old folder false 0/0",
-        "grace@example.org Old/Inner folder false 0/0",
-        "grace@example.org Sent sent false 0/1",
-        "grace@example.org Trash trash false 1/2",
-        "rss-news \"inbox\" 2",
-        "rss-news \"Gardening\" 2",
-        "local Receipts folder false 2/2",
-        "local Trips folder false 0/0",
-        "local Trips/Kyoto folder false 0/0"
-      ],
       "name": "everything",
       "params": {},
       "result": {
@@ -179,117 +49,34 @@
             "account_id": "rss-news",
             "attachments": [],
             "bcc": "",
-            "body": "",
+            "body": "When to plant out this spring.",
             "body_html": "",
             "body_links": [],
             "body_missing": false,
             "body_quote_start": null,
             "cc": "",
             "crypto": null,
-            "date": 1767139200,
+            "date": 1767225600,
             "draft_sign": null,
             "feed_thread_id": "rss-news#rss#feed-garden",
             "folder_id": "inbox",
             "from_addr": "garden.example",
             "from_name": "Garden Notes",
             "has_attachments": false,
-            "id": "rss-news#rss#feed-garden#item-mulch",
+            "id": "rss-news#rss#feed-garden#item-frost",
             "in_reply_to": "",
-            "link": "https://garden.example/item-mulch",
+            "link": "https://garden.example/frost",
             "message_id": "",
             "outgoing": false,
-            "preview": "",
+            "preview": "When to plant out this spring.",
             "references": "",
             "reply_to": "",
             "starred": true,
-            "subject": "Mulching in winter",
+            "subject": "Frost dates for 2026",
             "tags": [],
             "thread_id": "rss-news#rss#feed-garden",
             "to": "",
-            "unread": true
-          },
-          {
-            "account_id": "rss-news",
-            "attachments": [],
-            "bcc": "",
-            "body": "",
-            "body_html": "",
-            "body_links": [],
-            "body_missing": false,
-            "body_quote_start": null,
-            "cc": "",
-            "crypto": null,
-            "date": 1767052800,
-            "draft_sign": null,
-            "feed_thread_id": "rss-news#rss#feed-garden",
-            "folder_id": "inbox",
-            "from_addr": "garden.example",
-            "from_name": "Garden Notes",
-            "has_attachments": false,
-            "id": "rss-news#rss#feed-garden#item-bulbs",
-            "in_reply_to": "",
-            "link": "https://garden.example/item-bulbs",
-            "message_id": "",
-            "outgoing": false,
-            "preview": "",
-            "references": "",
-            "reply_to": "",
-            "starred": true,
-            "subject": "Planting bulbs late",
-            "tags": [],
-            "thread_id": "rss-news#rss#feed-garden",
-            "to": "",
-            "unread": true
-          }
-        ]
-      }
-    },
-    {
-      "core_method": "starred.items",
-      "core_params": {
-        "filter": "mail"
-      },
-      "core_result": {
-        "items": [
-          {
-            "account_id": "grace@example.org",
-            "body": "",
-            "date": 1767229200,
-            "encrypted": null,
-            "files": [
-              {
-                "filename": "layout.pdf",
-                "mime": "application/pdf"
-              }
-            ],
-            "folder_id": "INBOX",
-            "folder_role": "inbox",
-            "from_addr": "linus@example.net",
-            "from_name": "Linus Field",
-            "has_attachments": true,
-            "has_draft": false,
-            "id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
-            "message_count": 2,
-            "preview": "Yes, and here is a layout. Shall we put the greenhouse by the shed?",
-            "recipient_overflow": 0,
-            "senders": [
-              {
-                "me": false,
-                "name": "Ada"
-              },
-              {
-                "me": false,
-                "name": "Linus"
-              }
-            ],
-            "senders_truncated": false,
-            "starred": true,
-            "subject": "Greenhouse plans",
-            "tags": [],
-            "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
-            "to": "",
-            "unread": true,
-            "unread_count": 1
+            "unread": false
           },
           {
             "account_id": "rss-news",
@@ -359,7 +146,7 @@
           }
         ]
       },
-      "core_state": [
+      "state": [
         "ada@example.com Archive archive false 0/0",
         "ada@example.com Entw&APw-rfe drafts false 0/0",
         "ada@example.com INBOX inbox false 1/2",
@@ -377,10 +164,12 @@
         "local Receipts folder false 2/2",
         "local Trips folder false 0/0",
         "local Trips/Kyoto folder false 0/0"
-      ],
-      "name": "mail only",
+      ]
+    },
+    {
+      "name": "unread only",
       "params": {
-        "filter": "mail"
+        "filter": "unread"
       },
       "result": {
         "items": [
@@ -491,124 +280,8 @@
             "unread": true
           }
         ]
-      }
-    },
-    {
-      "core_method": "starred.items",
-      "core_params": {
-        "filter": "feeds"
       },
-      "core_result": {
-        "items": [
-          {
-            "account_id": "grace@example.org",
-            "body": "",
-            "date": 1767229200,
-            "encrypted": null,
-            "files": [
-              {
-                "filename": "layout.pdf",
-                "mime": "application/pdf"
-              }
-            ],
-            "folder_id": "INBOX",
-            "folder_role": "inbox",
-            "from_addr": "linus@example.net",
-            "from_name": "Linus Field",
-            "has_attachments": true,
-            "has_draft": false,
-            "id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
-            "message_count": 2,
-            "preview": "Yes, and here is a layout. Shall we put the greenhouse by the shed?",
-            "recipient_overflow": 0,
-            "senders": [
-              {
-                "me": false,
-                "name": "Ada"
-              },
-              {
-                "me": false,
-                "name": "Linus"
-              }
-            ],
-            "senders_truncated": false,
-            "starred": true,
-            "subject": "Greenhouse plans",
-            "tags": [],
-            "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
-            "to": "",
-            "unread": true,
-            "unread_count": 1
-          },
-          {
-            "account_id": "rss-news",
-            "attachments": [],
-            "bcc": "",
-            "body": "",
-            "body_html": "",
-            "body_links": [],
-            "body_missing": false,
-            "body_quote_start": null,
-            "cc": "",
-            "crypto": null,
-            "date": 1767139200,
-            "draft_sign": null,
-            "feed_thread_id": "rss-news#rss#feed-garden",
-            "folder_id": "inbox",
-            "from_addr": "garden.example",
-            "from_name": "Garden Notes",
-            "has_attachments": false,
-            "id": "rss-news#rss#feed-garden#item-mulch",
-            "in_reply_to": "",
-            "link": "https://garden.example/item-mulch",
-            "message_id": "",
-            "outgoing": false,
-            "preview": "",
-            "references": "",
-            "reply_to": "",
-            "starred": true,
-            "subject": "Mulching in winter",
-            "tags": [],
-            "thread_id": "rss-news#rss#feed-garden",
-            "to": "",
-            "unread": true
-          },
-          {
-            "account_id": "rss-news",
-            "attachments": [],
-            "bcc": "",
-            "body": "",
-            "body_html": "",
-            "body_links": [],
-            "body_missing": false,
-            "body_quote_start": null,
-            "cc": "",
-            "crypto": null,
-            "date": 1767052800,
-            "draft_sign": null,
-            "feed_thread_id": "rss-news#rss#feed-garden",
-            "folder_id": "inbox",
-            "from_addr": "garden.example",
-            "from_name": "Garden Notes",
-            "has_attachments": false,
-            "id": "rss-news#rss#feed-garden#item-bulbs",
-            "in_reply_to": "",
-            "link": "https://garden.example/item-bulbs",
-            "message_id": "",
-            "outgoing": false,
-            "preview": "",
-            "references": "",
-            "reply_to": "",
-            "starred": true,
-            "subject": "Planting bulbs late",
-            "tags": [],
-            "thread_id": "rss-news#rss#feed-garden",
-            "to": "",
-            "unread": true
-          }
-        ]
-      },
-      "core_state": [
+      "state": [
         "ada@example.com Archive archive false 0/0",
         "ada@example.com Entw&APw-rfe drafts false 0/0",
         "ada@example.com INBOX inbox false 1/2",
@@ -626,8 +299,10 @@
         "local Receipts folder false 2/2",
         "local Trips folder false 0/0",
         "local Trips/Kyoto folder false 0/0"
-      ],
-      "name": "feeds only",
+      ]
+    },
+    {
+      "name": "a filter it does not know, as all",
       "params": {
         "filter": "feeds"
       },
@@ -677,6 +352,39 @@
             "account_id": "rss-news",
             "attachments": [],
             "bcc": "",
+            "body": "When to plant out this spring.",
+            "body_html": "",
+            "body_links": [],
+            "body_missing": false,
+            "body_quote_start": null,
+            "cc": "",
+            "crypto": null,
+            "date": 1767225600,
+            "draft_sign": null,
+            "feed_thread_id": "rss-news#rss#feed-garden",
+            "folder_id": "inbox",
+            "from_addr": "garden.example",
+            "from_name": "Garden Notes",
+            "has_attachments": false,
+            "id": "rss-news#rss#feed-garden#item-frost",
+            "in_reply_to": "",
+            "link": "https://garden.example/frost",
+            "message_id": "",
+            "outgoing": false,
+            "preview": "When to plant out this spring.",
+            "references": "",
+            "reply_to": "",
+            "starred": true,
+            "subject": "Frost dates for 2026",
+            "tags": [],
+            "thread_id": "rss-news#rss#feed-garden",
+            "to": "",
+            "unread": false
+          },
+          {
+            "account_id": "rss-news",
+            "attachments": [],
+            "bcc": "",
             "body": "",
             "body_html": "",
             "body_links": [],
@@ -740,58 +448,8 @@
             "unread": true
           }
         ]
-      }
-    },
-    {
-      "core_method": "starred.items",
-      "core_params": {
-        "attachments": true
       },
-      "core_result": {
-        "items": [
-          {
-            "account_id": "grace@example.org",
-            "body": "",
-            "date": 1767229200,
-            "encrypted": null,
-            "files": [
-              {
-                "filename": "layout.pdf",
-                "mime": "application/pdf"
-              }
-            ],
-            "folder_id": "INBOX",
-            "folder_role": "inbox",
-            "from_addr": "linus@example.net",
-            "from_name": "Linus Field",
-            "has_attachments": true,
-            "has_draft": false,
-            "id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
-            "message_count": 2,
-            "preview": "Yes, and here is a layout. Shall we put the greenhouse by the shed?",
-            "recipient_overflow": 0,
-            "senders": [
-              {
-                "me": false,
-                "name": "Ada"
-              },
-              {
-                "me": false,
-                "name": "Linus"
-              }
-            ],
-            "senders_truncated": false,
-            "starred": true,
-            "subject": "Greenhouse plans",
-            "tags": [],
-            "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
-            "to": "",
-            "unread": true,
-            "unread_count": 1
-          }
-        ]
-      },
-      "core_state": [
+      "state": [
         "ada@example.com Archive archive false 0/0",
         "ada@example.com Entw&APw-rfe drafts false 0/0",
         "ada@example.com INBOX inbox false 1/2",
@@ -809,7 +467,9 @@
         "local Receipts folder false 2/2",
         "local Trips folder false 0/0",
         "local Trips/Kyoto folder false 0/0"
-      ],
+      ]
+    },
+    {
       "name": "with attachments",
       "params": {
         "attachments": true
@@ -857,58 +517,8 @@
             "unread_count": 1
           }
         ]
-      }
-    },
-    {
-      "core_method": "starred.items",
-      "core_params": {
-        "query": "layout"
       },
-      "core_result": {
-        "items": [
-          {
-            "account_id": "grace@example.org",
-            "body": "",
-            "date": 1767229200,
-            "encrypted": null,
-            "files": [
-              {
-                "filename": "layout.pdf",
-                "mime": "application/pdf"
-              }
-            ],
-            "folder_id": "INBOX",
-            "folder_role": "inbox",
-            "from_addr": "linus@example.net",
-            "from_name": "Linus Field",
-            "has_attachments": true,
-            "has_draft": false,
-            "id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
-            "message_count": 2,
-            "preview": "Yes, and here is a layout. Shall we put the greenhouse by the shed?",
-            "recipient_overflow": 0,
-            "senders": [
-              {
-                "me": false,
-                "name": "Ada"
-              },
-              {
-                "me": false,
-                "name": "Linus"
-              }
-            ],
-            "senders_truncated": false,
-            "starred": true,
-            "subject": "Greenhouse plans",
-            "tags": [],
-            "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
-            "to": "",
-            "unread": true,
-            "unread_count": 1
-          }
-        ]
-      },
-      "core_state": [
+      "state": [
         "ada@example.com Archive archive false 0/0",
         "ada@example.com Entw&APw-rfe drafts false 0/0",
         "ada@example.com INBOX inbox false 1/2",
@@ -926,7 +536,9 @@
         "local Receipts folder false 2/2",
         "local Trips folder false 0/0",
         "local Trips/Kyoto folder false 0/0"
-      ],
+      ]
+    },
+    {
       "name": "a search",
       "params": {
         "query": "layout"
@@ -974,59 +586,8 @@
             "unread_count": 1
           }
         ]
-      }
-    },
-    {
-      "core_method": "starred.items",
-      "core_params": {
-        "limit": 1
       },
-      "core_result": {
-        "items": [
-          {
-            "account_id": "grace@example.org",
-            "body": "",
-            "date": 1767229200,
-            "encrypted": null,
-            "files": [
-              {
-                "filename": "layout.pdf",
-                "mime": "application/pdf"
-              }
-            ],
-            "folder_id": "INBOX",
-            "folder_role": "inbox",
-            "from_addr": "linus@example.net",
-            "from_name": "Linus Field",
-            "has_attachments": true,
-            "has_draft": false,
-            "id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
-            "message_count": 2,
-            "preview": "Yes, and here is a layout. Shall we put the greenhouse by the shed?",
-            "recipient_overflow": 0,
-            "senders": [
-              {
-                "me": false,
-                "name": "Ada"
-              },
-              {
-                "me": false,
-                "name": "Linus"
-              }
-            ],
-            "senders_truncated": false,
-            "starred": true,
-            "subject": "Greenhouse plans",
-            "tags": [],
-            "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
-            "to": "",
-            "unread": true,
-            "unread_count": 1
-          }
-        ],
-        "next_cursor": "starred:eyJkYXRlIjoxNzY3MjI5MjAwLCJpZCI6ImdyYWNlQGV4YW1wbGUub3JnI0lOQk9YI3QuUEcweE1FQmxlR0Z0Y0d4bExtTnZiVDRqUjNKbFpXNW9iM1Z6WlNCd2JHRnVjdyJ9"
-      },
-      "core_state": [
+      "state": [
         "ada@example.com Archive archive false 0/0",
         "ada@example.com Entw&APw-rfe drafts false 0/0",
         "ada@example.com INBOX inbox false 1/2",
@@ -1044,7 +605,9 @@
         "local Receipts folder false 2/2",
         "local Trips folder false 0/0",
         "local Trips/Kyoto folder false 0/0"
-      ],
+      ]
+    },
+    {
       "name": "one at a time",
       "params": {
         "limit": 1
@@ -1093,60 +656,8 @@
           }
         ],
         "next_cursor": "starred:eyJkYXRlIjoxNzY3MjI5MjAwLCJpZCI6ImdyYWNlQGV4YW1wbGUub3JnI0lOQk9YI3QuUEcweE1FQmxlR0Z0Y0d4bExtTnZiVDRqUjNKbFpXNW9iM1Z6WlNCd2JHRnVjdyJ9"
-      }
-    },
-    {
-      "core_method": "starred.items",
-      "core_params": {
-        "before_cursor": "nonsense",
-        "limit": 1
       },
-      "core_result": {
-        "items": [
-          {
-            "account_id": "grace@example.org",
-            "body": "",
-            "date": 1767229200,
-            "encrypted": null,
-            "files": [
-              {
-                "filename": "layout.pdf",
-                "mime": "application/pdf"
-              }
-            ],
-            "folder_id": "INBOX",
-            "folder_role": "inbox",
-            "from_addr": "linus@example.net",
-            "from_name": "Linus Field",
-            "has_attachments": true,
-            "has_draft": false,
-            "id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
-            "message_count": 2,
-            "preview": "Yes, and here is a layout. Shall we put the greenhouse by the shed?",
-            "recipient_overflow": 0,
-            "senders": [
-              {
-                "me": false,
-                "name": "Ada"
-              },
-              {
-                "me": false,
-                "name": "Linus"
-              }
-            ],
-            "senders_truncated": false,
-            "starred": true,
-            "subject": "Greenhouse plans",
-            "tags": [],
-            "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
-            "to": "",
-            "unread": true,
-            "unread_count": 1
-          }
-        ],
-        "next_cursor": "starred:eyJkYXRlIjoxNzY3MjI5MjAwLCJpZCI6ImdyYWNlQGV4YW1wbGUub3JnI0lOQk9YI3QuUEcweE1FQmxlR0Z0Y0d4bExtTnZiVDRqUjNKbFpXNW9iM1Z6WlNCd2JHRnVjdyJ9"
-      },
-      "core_state": [
+      "state": [
         "ada@example.com Archive archive false 0/0",
         "ada@example.com Entw&APw-rfe drafts false 0/0",
         "ada@example.com INBOX inbox false 1/2",
@@ -1164,8 +675,74 @@
         "local Receipts folder false 2/2",
         "local Trips folder false 0/0",
         "local Trips/Kyoto folder false 0/0"
-      ],
-      "name": "after a cursor",
+      ]
+    },
+    {
+      "name": "the next page",
+      "params": {
+        "before_cursor": "starred:eyJkYXRlIjoxNzY3MjI5MjAwLCJpZCI6ImdyYWNlQGV4YW1wbGUub3JnI0lOQk9YI3QuUEcweE1FQmxlR0Z0Y0d4bExtTnZiVDRqUjNKbFpXNW9iM1Z6WlNCd2JHRnVjdyJ9",
+        "limit": 1
+      },
+      "result": {
+        "items": [
+          {
+            "account_id": "rss-news",
+            "attachments": [],
+            "bcc": "",
+            "body": "When to plant out this spring.",
+            "body_html": "",
+            "body_links": [],
+            "body_missing": false,
+            "body_quote_start": null,
+            "cc": "",
+            "crypto": null,
+            "date": 1767225600,
+            "draft_sign": null,
+            "feed_thread_id": "rss-news#rss#feed-garden",
+            "folder_id": "inbox",
+            "from_addr": "garden.example",
+            "from_name": "Garden Notes",
+            "has_attachments": false,
+            "id": "rss-news#rss#feed-garden#item-frost",
+            "in_reply_to": "",
+            "link": "https://garden.example/frost",
+            "message_id": "",
+            "outgoing": false,
+            "preview": "When to plant out this spring.",
+            "references": "",
+            "reply_to": "",
+            "starred": true,
+            "subject": "Frost dates for 2026",
+            "tags": [],
+            "thread_id": "rss-news#rss#feed-garden",
+            "to": "",
+            "unread": false
+          }
+        ],
+        "next_cursor": "starred:eyJkYXRlIjoxNzY3MjI1NjAwLCJpZCI6InJzcy1uZXdzI3JzcyNmZWVkLWdhcmRlbiNpdGVtLWZyb3N0In0"
+      },
+      "state": [
+        "ada@example.com Archive archive false 0/0",
+        "ada@example.com Entw&APw-rfe drafts false 0/0",
+        "ada@example.com INBOX inbox false 1/2",
+        "ada@example.com Projects/Garden folder true 0/0",
+        "ada@example.com Quarantine junk false 0/0",
+        "grace@example.org Archive archive false 0/0",
+        "grace@example.org INBOX inbox false 2/4",
+        "grace@example.org Junk junk false 1/1",
+        "grace@example.org Old folder false 0/0",
+        "grace@example.org Old/Inner folder false 0/0",
+        "grace@example.org Sent sent false 0/1",
+        "grace@example.org Trash trash false 1/2",
+        "rss-news \"inbox\" 2",
+        "rss-news \"Gardening\" 2",
+        "local Receipts folder false 2/2",
+        "local Trips folder false 0/0",
+        "local Trips/Kyoto folder false 0/0"
+      ]
+    },
+    {
+      "name": "after a cursor it cannot read, the first page",
       "params": {
         "before_cursor": "nonsense",
         "limit": 1
@@ -1214,7 +791,26 @@
           }
         ],
         "next_cursor": "starred:eyJkYXRlIjoxNzY3MjI5MjAwLCJpZCI6ImdyYWNlQGV4YW1wbGUub3JnI0lOQk9YI3QuUEcweE1FQmxlR0Z0Y0d4bExtTnZiVDRqUjNKbFpXNW9iM1Z6WlNCd2JHRnVjdyJ9"
-      }
+      },
+      "state": [
+        "ada@example.com Archive archive false 0/0",
+        "ada@example.com Entw&APw-rfe drafts false 0/0",
+        "ada@example.com INBOX inbox false 1/2",
+        "ada@example.com Projects/Garden folder true 0/0",
+        "ada@example.com Quarantine junk false 0/0",
+        "grace@example.org Archive archive false 0/0",
+        "grace@example.org INBOX inbox false 2/4",
+        "grace@example.org Junk junk false 1/1",
+        "grace@example.org Old folder false 0/0",
+        "grace@example.org Old/Inner folder false 0/0",
+        "grace@example.org Sent sent false 0/1",
+        "grace@example.org Trash trash false 1/2",
+        "rss-news \"inbox\" 2",
+        "rss-news \"Gardening\" 2",
+        "local Receipts folder false 2/2",
+        "local Trips folder false 0/0",
+        "local Trips/Kyoto folder false 0/0"
+      ]
     }
   ],
   "command": "mail.starredItems"

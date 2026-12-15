@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use meron_core::engine::{Engine, EngineHost};
 use meron_core::protocol::Request;
 use meron_core::store::LOCAL_ACCOUNT_ID;
-use meron_core::{imap, mail_model, parse, secrets, store};
+use meron_core::{imap, parse, secrets, store};
 
 use crate::Writer;
 use crate::sidecar::params::*;
@@ -22,14 +22,8 @@ use crate::sidecar::params::*;
 /// ordinary account row in the store.
 const LOCAL_MAIL_METHODS: &[&str] = &[
     "folders.list",
-    "folders.create",
-    "folders.delete",
-    "folders.rename",
-    "folders.setNotify",
-    "messages.emptyFolder",
     "messages.sync",
     "messages.threadHeaders",
-    "messages.markAllRead",
     "messages.exportUids",
     "messages.saveRaw",
     "messages.saveRawBatch",
@@ -248,11 +242,6 @@ fn request_uids(conn: &rusqlite::Connection, p: &Value, folder: &str) -> anyhow:
     )
 }
 
-fn request_folder(p: &Value) -> anyhow::Result<String> {
-    let folder = req_str(p, "folder").or_else(|_| req_str(p, "name"))?;
-    store::normalize_local_folder_name(&folder)
-}
-
 async fn local_mail(
     main: &Arc<Engine>,
     archive: &Arc<Engine>,
@@ -260,57 +249,12 @@ async fn local_mail(
     out: &Writer,
 ) -> anyhow::Result<Value> {
     let p = &req.params;
-    let account = LOCAL_ACCOUNT_ID;
-    let media_root = parse::media_root();
     match req.method.as_str() {
         "folders.list" => {
-            let folders = store::get_folders(&archive.db.lock().unwrap(), account)?;
+            let folders = store::get_folders(&archive.db.lock().unwrap(), LOCAL_ACCOUNT_ID)?;
             Ok(json!({ "folders": serde_json::to_value(folders)? }))
         }
 
-        "folders.create" => {
-            let folder =
-                store::create_local_folder(&archive.db.lock().unwrap(), &req_str(p, "name")?)?;
-            Ok(json!({ "folders": serde_json::to_value(vec![folder])? }))
-        }
-
-        "folders.delete" => {
-            let folder = request_folder(p)?;
-            let _transfer = main.archive_transfers.edit(&folder, true)?;
-            let db = archive.db.lock().unwrap();
-            let (removed, deleted) = store::delete_local_folder(&db, &folder)?;
-            for target in &removed {
-                parse::remove_folder_media(&media_root, account, target);
-            }
-            Ok(json!({
-                "ok": true,
-                "folder": folder,
-                "removed": removed,
-                "deleted": deleted,
-                "folders": serde_json::to_value(store::get_folders(&db, account)?)?,
-            }))
-        }
-
-        "folders.rename" => {
-            let folder = request_folder(p)?;
-            let _transfer = main.archive_transfers.edit(&folder, true)?;
-            let db = archive.db.lock().unwrap();
-            let renamed =
-                store::rename_local_folder(&db, &folder, &req_str(p, "name")?, &media_root)?;
-            Ok(json!({
-                "ok": true,
-                "folder": folder,
-                "renamed": renamed,
-                "folders": serde_json::to_value(store::get_folders(&db, account)?)?,
-            }))
-        }
-
-        "folders.setNotify" => Err(anyhow::anyhow!(
-            "Local folders get no new mail to notify about"
-        )),
-        "messages.emptyFolder" => Err(anyhow::anyhow!(
-            "Only Trash and Junk folders can be emptied"
-        )),
         // .eml export: the kept originals, byte for byte.
         "messages.exportUids" => {
             let folder = canon_local(p);
@@ -372,23 +316,6 @@ async fn local_mail(
             .await
         }
 
-        "messages.markAllRead" => {
-            let folder = canon_local(p);
-            let db = archive.db.lock().unwrap();
-            let updated = store::set_local_folder_seen(&db, &folder, true)?;
-            mail_model::mutation_result(
-                json!({ "ok": true, "updated": updated, "folder": folder }),
-                &db,
-                account,
-                "",
-                &folder,
-                None,
-                Some(false),
-                None,
-                false,
-            )
-        }
-
         other => Err(anyhow::anyhow!("unknown method: {other}")),
     }
 }
@@ -415,22 +342,6 @@ fn write_private(path: &std::path::Path, bytes: &[u8]) -> anyhow::Result<()> {
 /// under (see `store::normalize_local_folder_name`).
 fn canon_local(p: &Value) -> String {
     store::canon_local_folder(&req_str(p, "folder").unwrap_or_default())
-}
-
-/// Starred threads kept in local folders, for the cross-account Starred view.
-/// Empty when there are no local folders; the archive is not created for it.
-pub(crate) fn starred_cards(main: &Arc<Engine>, max_threads: u32) -> Vec<mail_model::ThreadCard> {
-    let has_local = store::has_local_account(&main.db.lock().unwrap()).unwrap_or(false);
-    if !has_local {
-        return Vec::new();
-    }
-    let cards = archive(main).and_then(|archive| {
-        mail_model::starred_thread_cards(&archive.db.lock().unwrap(), max_threads)
-    });
-    cards.unwrap_or_else(|err| {
-        eprintln!("meron-core: local starred threads: {err:#}");
-        Vec::new()
-    })
 }
 
 /// Keep the archive's view of the user's addresses and the local account's
