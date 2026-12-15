@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 mod account_tests;
+mod contract_tests;
 mod folder_tests;
 mod invoke_tests;
 mod mail_tests;

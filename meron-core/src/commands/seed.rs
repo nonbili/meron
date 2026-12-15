@@ -8,6 +8,9 @@ struct SeedHost {
     archive: std::sync::Mutex<Option<std::sync::Arc<meron_core::engine::Engine>>>,
     /// This host's engine is the local folders' own.
     is_archive: bool,
+    /// The store in this file instead of in memory, so another host (the
+    /// mobile core's, opening `meron.db` in its data folder) can read it.
+    file: Option<std::path::PathBuf>,
 }
 
 impl meron_core::engine::EngineHost for SeedHost {
@@ -15,7 +18,10 @@ impl meron_core::engine::EngineHost for SeedHost {
         if self.is_archive {
             return meron_core::store::open_archive_at(":memory:", None);
         }
-        meron_core::store::open_at(":memory:")
+        match &self.file {
+            Some(file) => meron_core::store::open_at(file),
+            None => meron_core::store::open_at(":memory:"),
+        }
     }
     fn apply_secret(&self, _: &rusqlite::Connection, _: &str, _: &mut meron_core::imap::Creds) {}
     fn store_secret(
@@ -103,12 +109,26 @@ fn seed_message(
 
 /// An engine over a fresh store: Ada's mail account, signed in; Grace's,
 /// whose password is missing, holding a few threads; and a feed account.
+#[allow(dead_code)] // The mobile fixtures seed through `seeded_engine_in`.
 async fn seeded_engine() -> std::sync::Arc<meron_core::engine::Engine> {
+    seeded_engine_with(SeedHost::default()).await
+}
+
+/// [`seeded_engine`], its store kept in `dir/meron.db`, where the mobile
+/// core looks for it.
+#[allow(dead_code)] // Used by the mobile fixtures only.
+async fn seeded_engine_in(dir: &std::path::Path) -> std::sync::Arc<meron_core::engine::Engine> {
+    seeded_engine_with(SeedHost {
+        file: Some(dir.join("meron.db")),
+        ..Default::default()
+    })
+    .await
+}
+
+async fn seeded_engine_with(host: SeedHost) -> std::sync::Arc<meron_core::engine::Engine> {
     use meron_core::imap::{Folder, MessageHeader};
     use meron_core::store;
-    let engine = std::sync::Arc::new(
-        meron_core::engine::Engine::new(Box::new(SeedHost::default())).unwrap(),
-    );
+    let engine = std::sync::Arc::new(meron_core::engine::Engine::new(Box::new(host)).unwrap());
     {
         let db = engine.db.lock().unwrap();
         for (id, name) in [
