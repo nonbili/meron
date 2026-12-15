@@ -247,6 +247,30 @@ fn a_worker_refuses_what_the_server_manages() {
 }
 
 #[test]
+fn a_worker_leaves_calendar_contact_and_task_servers_alone() {
+    let dir = profile("refuse-dav");
+    let requests: Vec<Value> = [
+        "caldav.accounts",
+        "caldav.add",
+        "caldav.sync",
+        "carddav.accounts",
+        "carddav.contacts",
+        "googleTasks.sync",
+    ]
+    .iter()
+    .enumerate()
+    .map(|(id, method)| json!({ "id": id, "method": method, "params": {} }))
+    .collect();
+    let lines = run_worker(&dir, json!({}), &requests);
+    let refused = lines
+        .iter()
+        .filter(|line| line["error"]["message"] == "not available in a worker")
+        .count();
+    assert_eq!(refused, requests.len(), "{lines:?}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn a_worker_takes_settings_but_not_a_proxy() {
     let dir = profile("settings");
     let lines = run_worker(

@@ -56,8 +56,18 @@ pub(crate) fn refusal(req: &Request) -> Option<&'static str> {
     }
     let method = req.method.as_str();
     let refused = crate::sidecar::local::handles(req)
-        // A worker runs no scheduler: send-later mail would never go.
-        || ["sync.", "watch.", "backup.", "store.", "scheduled."]
+        // A worker runs no scheduler: send-later mail would never go. Nor
+        // does it reach the calendar, contact and task servers a user names.
+        || [
+            "sync.",
+            "watch.",
+            "backup.",
+            "store.",
+            "scheduled.",
+            "caldav.",
+            "carddav.",
+            "googleTasks.",
+        ]
             .iter()
             .any(|prefix| method.starts_with(prefix))
         || matches!(
