@@ -28,145 +28,70 @@ fn watch_for_sent_copy(
     });
 }
 
+/// What mobile asked for, as the engine reads a message: the text fields
+/// mobile read (anything but text as none), `encrypt` and `plain` as given
+/// or off, and `sign` only when given. Attachments go to the engine as
+/// mobile read them, not copied through here.
+fn engine_message(params: &Value, account_id: &str, fields: &[(&str, String)]) -> Value {
+    let mut request = json!({
+        "account": account_id,
+        "encrypt": params.get("encrypt").and_then(Value::as_bool).unwrap_or(false),
+        "plain": params.get("plain").and_then(Value::as_bool).unwrap_or(false),
+    });
+    for (field, value) in fields {
+        request[*field] = json!(value);
+    }
+    if let Some(sign) = params.get("sign").and_then(Value::as_bool) {
+        request["sign"] = json!(sign);
+    }
+    request
+}
+
+/// Send through the engine's
+/// [`send_message_checked`](crate::engine::send_message_checked), the send
+/// under the shared `mail.send`: it reuses the warm session pool while
+/// foreground and resolves the sender, transport and encryption as desktop
+/// does. Mobile refuses an account whose fresh credentials need reconnecting,
+/// files the Sent copy before it answers, and answers in its own shape.
 pub(crate) fn send_mobile_message(data_dir: &str, params: &Value) -> Result<Value, String> {
     let account_id = req_account_id(params)?;
     let to = req_str(params, "to")?;
-    let cc = opt_str(params, "cc");
-    let bcc = opt_str(params, "bcc");
-    let subject = opt_str(params, "subject");
-    let body = opt_str(params, "body");
-    let html = opt_str(params, "html");
-    let in_reply_to = opt_str(params, "in_reply_to");
-    let references = opt_str(params, "references");
-    let reply_to = opt_str(params, "reply_to");
-    let message_id = opt_str(params, "message_id");
-    let requested_from = opt_str(params, "from");
     let attachments = parse_mobile_attachments(params)?;
-
-    // Route through the shared Engine: reuses the warm session pool while
-    // foreground (no per-send TLS+LOGIN) and runs the same Sent finalization as
-    // desktop. Provider defaults decide whether this APPENDs or only refreshes
-    // the server-created Sent copy.
-    let engine = crate::ffi::engine_for(data_dir)?;
-    let creds = crate::ffi::engine_block_on(engine.ensure_valid_creds(&account_id))?;
-    if account_needs_reconnect(&creds) {
-        return Err(format!("account needs reconnect: {account_id}"));
+    let mut fields = vec![("to", to)];
+    for field in [
+        "cc",
+        "bcc",
+        "subject",
+        "body",
+        "html",
+        "in_reply_to",
+        "references",
+        "reply_to",
+        "message_id",
+        "from",
+    ] {
+        fields.push((field, opt_str(params, field)));
     }
-    let (from_addr, sender_name) = {
-        let conn = engine.db.lock().unwrap();
-        resolve_mobile_send_from(&conn, &account_id, &creds, &requested_from)?
+    let request = engine_message(params, &account_id, &fields);
+    let engine = crate::ffi::engine_for(data_dir)?;
+    let check_creds = |creds: &Creds| {
+        if account_needs_reconnect(creds) {
+            anyhow::bail!("account needs reconnect: {account_id}");
+        }
+        Ok(())
     };
-    // The alias may send through its own server or another account's.
-    let transport = crate::ffi::engine_block_on(crate::engine::transport_creds(
+    let sent = crate::ffi::engine_block_on(crate::engine::send_message_checked(
         &engine,
-        &account_id,
-        creds,
-        &from_addr,
+        &request,
+        attachments,
+        &check_creds,
     ))?;
-    let (encrypt, implicit) = {
-        let conn = engine.db.lock().unwrap();
-        crate::openpgp::store::reply_protection(
-            &conn,
-            &account_id,
-            &in_reply_to,
-            params
-                .get("encrypt")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-            params
-                .get("plain")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-        )
-        .map_err(|err| format!("{err:#}"))?
-    };
-    let ring = crate::openpgp::keyring::current();
-    let mut undelivered = Vec::new();
-    let mut unconfirmed = Vec::new();
-    let raw = if encrypt {
-        let keys = crate::openpgp::outgoing::resolve(
-            &ring,
-            &account_id,
-            &from_addr,
-            &to,
-            &cc,
-            &bcc,
-        )
-        .map_err(|err| {
-            if implicit {
-                format!("this replies to encrypted mail, so it can only be sent encrypted: {err:#}")
-            } else {
-                format!("{err:#}")
-            }
-        })?;
-        let sent = crate::ffi::engine_block_on(async {
-            smtp::send_encrypted(
-                &transport.creds,
-                &from_addr,
-                &sender_name,
-                &to,
-                &cc,
-                &bcc,
-                &subject,
-                &body,
-                &html,
-                &attachments,
-                &in_reply_to,
-                &references,
-                &reply_to,
-                &message_id,
-                &keys,
-            )
-            .await
-            .map_err(|err| transport.own_error(err))
-        })?;
-        let recipients = [&to, &cc, &bcc]
-            .iter()
-            .flat_map(|field| crate::openpgp::outgoing::split_recipients(field))
-            .collect::<Vec<_>>();
-        let used = crate::openpgp::outgoing::chosen_peer_keys(&ring, &recipients);
-        // Delivery already succeeded: a bookkeeping error must not invite a resend.
-        let _ = crate::openpgp::store::record_used(&engine.db.lock().unwrap(), &used);
-        undelivered = sent.undelivered;
-        unconfirmed = sent.unconfirmed;
-        sent.raw
-    } else {
-        let extra = crate::openpgp::outgoing::autocrypt_for(&ring, &account_id, &from_addr)
-            .map(|value| vec![("Autocrypt", value)])
-            .unwrap_or_default();
-        let sign = params.get("sign").and_then(Value::as_bool);
-        let signer = crate::openpgp::outgoing::plain_signer(&ring, &account_id, sign)
-            .map_err(|err| format!("{err:#}"))?;
-        crate::ffi::engine_block_on(async {
-            smtp::send(
-                &transport.creds,
-                &from_addr,
-                &sender_name,
-                &to,
-                &cc,
-                &bcc,
-                &subject,
-                &body,
-                &html,
-                &attachments,
-                &in_reply_to,
-                &references,
-                &reply_to,
-                &message_id,
-                &extra,
-                signer,
-            )
-            .await
-            .map_err(|err| transport.own_error(err))
-        })?
-    };
-    let sent_bytes = raw.len();
-    let _ = finish_mobile_sent(&engine, &account_id, &raw);
+    let _ = finish_mobile_sent(&engine, &account_id, &sent.raw);
     Ok(json!({
         "ok": true,
-        "sent_bytes": sent_bytes,
-        "undelivered": undelivered,
-        "unconfirmed": unconfirmed,
+        "sent_bytes": sent.raw.len(),
+        "undelivered": sent.undelivered,
+        "unconfirmed": sent.unconfirmed,
     }))
 }
 
@@ -229,20 +154,31 @@ pub(crate) fn respond_mobile_invite(data_dir: &str, params: &Value) -> Result<Va
     }))
 }
 
+/// Save a draft: built, signed and encrypted by the engine's
+/// [`draft_message`](crate::engine::draft_message), as desktop's are, then
+/// written over its earlier copy in Drafts and the folder refreshed, mobile's
+/// way. Mobile checks the stored credentials first, and answers with the id
+/// and size of what it saved.
 pub(crate) fn save_mobile_draft(data_dir: &str, params: &Value) -> Result<Value, String> {
     let account_id = req_account_id(params)?;
-    let to = opt_str(params, "to");
-    let cc = opt_str(params, "cc");
-    let bcc = opt_str(params, "bcc");
-    let subject = opt_str(params, "subject");
-    let body = opt_str(params, "body");
-    let html = opt_str(params, "html");
-    let in_reply_to = opt_str(params, "in_reply_to");
-    let references = opt_str(params, "references");
-    let reply_to = opt_str(params, "reply_to");
     let draft_id = req_str(params, "draft_id")?;
-    let requested_from = opt_str(params, "from");
     let attachments = parse_mobile_attachments(params)?;
+    let mut fields = vec![("draft_id", draft_id.clone())];
+    for field in [
+        "to",
+        "cc",
+        "bcc",
+        "subject",
+        "body",
+        "html",
+        "in_reply_to",
+        "references",
+        "reply_to",
+        "from",
+    ] {
+        fields.push((field, opt_str(params, field)));
+    }
+    let request = engine_message(params, &account_id, &fields);
 
     let engine = crate::ffi::engine_for(data_dir)?;
     with_mobile_db(data_dir, |conn| {
@@ -250,64 +186,8 @@ pub(crate) fn save_mobile_draft(data_dir: &str, params: &Value) -> Result<Value,
         if account_needs_reconnect(&creds) {
             return Err(format!("account needs reconnect: {account_id}"));
         }
-        let (from_addr, sender_name) =
-            resolve_mobile_send_from(&conn, &account_id, &creds, &requested_from)?;
-        let raw = smtp::build_message(
-            &sender_name,
-            &from_addr,
-            &to,
-            &cc,
-            &bcc,
-            true,
-            &subject,
-            &body,
-            &html,
-            &attachments,
-            &in_reply_to,
-            &references,
-            &reply_to,
-            &draft_id,
-        )
-        .map_err(|err| format!("{err:#}"))?;
-        // The composer's sign switch travels with the draft.
-        let raw = crate::openpgp::outgoing::with_draft_sign(
-            &raw,
-            params.get("sign").and_then(Value::as_bool),
-        );
-        let encrypt = params
-            .get("encrypt")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        let plain = params
-            .get("plain")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        let (encrypt, _) = crate::openpgp::store::reply_protection(
-            &conn,
-            &account_id,
-            &in_reply_to,
-            encrypt,
-            plain,
-        )
-        .map_err(|err| format!("{err:#}"))?;
-        let encrypted_draft = !plain
-            && crate::openpgp::store::answers_encrypted(&conn, &account_id, &draft_id)
-                .map_err(|err| format!("{err:#}"))?;
-        let raw = if encrypt || encrypted_draft {
-            let ring = crate::openpgp::keyring::current();
-            let own = ring.default_key(&account_id).ok_or_else(|| {
-                "can't save this draft encrypted: this account has no encryption key".to_string()
-            })?;
-            let autocrypt = crate::openpgp::autocrypt::header_value(
-                &crate::openpgp::outgoing::bare_addr(&from_addr),
-                &own.public,
-            )
+        let raw = crate::engine::draft_message(&engine, &request, &attachments, &creds)
             .map_err(|err| format!("{err:#}"))?;
-            crate::openpgp::outgoing::wrap(&raw, &[&own.public], &own.secret, &autocrypt)
-                .map_err(|err| format!("{err:#}"))?
-        } else {
-            raw
-        };
         let saved_id = draft_id.clone();
         let local_draft_id = draft_id.clone();
         let saved_bytes = raw.len();
@@ -373,6 +253,10 @@ pub(crate) fn save_mobile_draft(data_dir: &str, params: &Value) -> Result<Value,
     })
 }
 
+/// Discard a draft through the engine's
+/// [`discard_draft`](crate::engine::discard_draft), the discard under the
+/// shared `mail.discardDraft`, once mobile has checked the stored
+/// credentials. Mobile names no thread, so no quick replies go with it.
 pub(crate) fn discard_mobile_draft(data_dir: &str, params: &Value) -> Result<Value, String> {
     let account_id = req_account_id(params)?;
     let draft_id = opt_str(params, "draft_id");
@@ -385,39 +269,13 @@ pub(crate) fn discard_mobile_draft(data_dir: &str, params: &Value) -> Result<Val
         if account_needs_reconnect(&creds) {
             return Err(format!("account needs reconnect: {account_id}"));
         }
-        let local_draft_id = draft_id.clone();
-        // The LIST that finds the folder changes nothing and is where a dead
-        // pooled session gives out — likely right after a long send — so it
-        // preflights the delete that follows, as the desktop discard does.
-        let drafts_slot: std::sync::Arc<std::sync::Mutex<Option<String>>> =
-            std::sync::Arc::new(std::sync::Mutex::new(None));
-        let preflight_slot = std::sync::Arc::clone(&drafts_slot);
-        let (drafts, deleted) =
-            crate::ffi::engine_block_on(engine.with_preflighted_write_session(
-                &account_id,
-                move |session| {
-                    let slot = std::sync::Arc::clone(&preflight_slot);
-                    Box::pin(async move {
-                        let drafts = imap::find_drafts_folder(session)
-                            .await?
-                            .ok_or_else(|| anyhow::anyhow!("no Drafts folder found"))?;
-                        *slot.lock().unwrap() = Some(drafts);
-                        anyhow::Ok(())
-                    })
-                },
-                move |session| {
-                    let draft_id = draft_id.clone();
-                    let slot = std::sync::Arc::clone(&drafts_slot);
-                    Box::pin(async move {
-                        let drafts = { slot.lock().unwrap().clone() }
-                            .ok_or_else(|| anyhow::anyhow!("no Drafts folder found"))?;
-                        let deleted = imap::discard_draft(session, &drafts, &draft_id).await?;
-                        anyhow::Ok((drafts, deleted))
-                    })
-                },
-            ))?;
-        store::delete_draft_copies(&conn, &account_id, &drafts, &local_draft_id, None)
-            .map_err(|err| err.to_string())?;
-        Ok(json!({ "ok": true, "deleted": deleted, "permanent": true }))
-    })
+        Ok(())
+    })?;
+    let deleted = crate::ffi::engine_block_on(crate::engine::discard_draft(
+        &engine,
+        &account_id,
+        &draft_id,
+        None,
+    ))?;
+    Ok(json!({ "ok": true, "deleted": deleted, "permanent": true }))
 }

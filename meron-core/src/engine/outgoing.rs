@@ -292,6 +292,25 @@ fn reply_protection(
 /// Submit through the account's SMTP server. The result keeps SMTP errors
 /// intact so scheduled mail can distinguish rejection from uncertain delivery.
 pub async fn send_message(engine: &Arc<Engine>, p: &Value) -> Result<SentMessage> {
+    req_str(p, "account")?;
+    req_str(p, "to")?;
+    let attachments = opt_attachments(p)?;
+    send_message_checked(engine, p, attachments, &|_| Ok(())).await
+}
+
+/// What a host asks of the account's credentials, once they are fresh,
+/// before anything is sent with them.
+pub type CredsCheck<'a> = &'a (dyn Fn(&imap::Creds) -> Result<()> + Send + Sync);
+
+/// [`send_message`] with `attachments` read already (not from `p`), asking
+/// `check_creds` of the account's credentials once they are fresh, before the
+/// message is built or sent.
+pub async fn send_message_checked(
+    engine: &Arc<Engine>,
+    p: &Value,
+    attachments: Vec<smtp::AttachmentInput>,
+    check_creds: CredsCheck<'_>,
+) -> Result<SentMessage> {
     let account = req_str(p, "account")?;
     let to = req_str(p, "to")?;
     let cc = req_str(p, "cc").unwrap_or_default();
@@ -305,7 +324,6 @@ pub async fn send_message(engine: &Arc<Engine>, p: &Value) -> Result<SentMessage
     // Client-generated Message-ID so the optimistic bubble and a quick
     // follow-up reply share the id the Sent copy will carry.
     let message_id = req_str(p, "message_id").unwrap_or_default();
-    let attachments = opt_attachments(p)?;
     let requested_from = req_str(p, "from").unwrap_or_default();
     // End-to-end encryption is decided in the composer; here it is
     // enforced: an encrypted send never goes out unencrypted, and a reply
@@ -313,6 +331,7 @@ pub async fn send_message(engine: &Arc<Engine>, p: &Value) -> Result<SentMessage
     // for plain (MCP, or a composer path that lost the flag).
     let (encrypt, implicit) = reply_protection(engine, p, &account, &in_reply_to)?;
     let creds = engine.ensure_valid_creds(&account).await?;
+    check_creds(&creds)?;
     let (from_addr, sender_name) = resolve_send_from(engine, &account, &creds, &requested_from)?;
     let transport = transport_creds(engine, &account, creds, &from_addr).await?;
     let creds = &transport.creds;
@@ -407,6 +426,28 @@ pub async fn send_message(engine: &Arc<Engine>, p: &Value) -> Result<SentMessage
 
 pub async fn save_draft(engine: &Arc<Engine>, p: &Value) -> Result<()> {
     let account = req_str(p, "account")?;
+    // A draft that cannot be read is refused before the account is asked.
+    let attachments = opt_attachments(p)?;
+    let creds = engine.ensure_valid_creds(&account).await?;
+    let raw = draft_message(engine, p, &attachments, &creds)?;
+    // Stable per-draft Message-ID: each autosave reuses it so the IMAP
+    // layer can find and prune the prior copy instead of piling up dups.
+    let draft_id = req_str(p, "draft_id").unwrap_or_default();
+    append_to_drafts(engine, &account, &raw, &draft_id).await?;
+    Ok(())
+}
+
+/// The draft `p` describes, with `attachments`, as it is kept in Drafts, sent
+/// from an address of the account `creds` sign in to: built with its sign
+/// switch, and encrypted to the account's own key when it is an encrypted
+/// message's, answers encrypted mail, or replaces a draft saved encrypted.
+pub fn draft_message(
+    engine: &Arc<Engine>,
+    p: &Value,
+    attachments: &[smtp::AttachmentInput],
+    creds: &imap::Creds,
+) -> Result<Vec<u8>> {
+    let account = req_str(p, "account")?;
     let to = req_str(p, "to").unwrap_or_default();
     let cc = req_str(p, "cc").unwrap_or_default();
     let bcc = req_str(p, "bcc").unwrap_or_default();
@@ -416,12 +457,8 @@ pub async fn save_draft(engine: &Arc<Engine>, p: &Value) -> Result<()> {
     let in_reply_to = req_str(p, "in_reply_to").unwrap_or_default();
     let references = req_str(p, "references").unwrap_or_default();
     let reply_to = req_str(p, "reply_to").unwrap_or_default();
-    let attachments = opt_attachments(p)?;
     let requested_from = req_str(p, "from").unwrap_or_default();
-    let creds = engine.ensure_valid_creds(&account).await?;
-    let (from_addr, sender_name) = resolve_send_from(engine, &account, &creds, &requested_from)?;
-    // Stable per-draft Message-ID: each autosave reuses it so the IMAP
-    // layer can find and prune the prior copy instead of piling up dups.
+    let (from_addr, sender_name) = resolve_send_from(engine, &account, creds, &requested_from)?;
     let draft_id = req_str(p, "draft_id").unwrap_or_default();
     let raw = smtp::build_message(
         &sender_name,
@@ -433,7 +470,7 @@ pub async fn save_draft(engine: &Arc<Engine>, p: &Value) -> Result<()> {
         &subject,
         &body,
         &html,
-        &attachments,
+        attachments,
         &in_reply_to,
         &references,
         &reply_to,
@@ -469,8 +506,7 @@ pub async fn save_draft(engine: &Arc<Engine>, p: &Value) -> Result<()> {
     } else {
         raw
     };
-    append_to_drafts(engine, &account, &raw, &draft_id).await?;
-    Ok(())
+    Ok(raw)
 }
 
 pub async fn discard_draft(

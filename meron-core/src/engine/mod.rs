@@ -29,8 +29,8 @@ pub use append::*;
 pub use background_sync::{BackgroundSyncCancelled, BackgroundSyncTimedOut, retry_background_sync};
 pub use folders::*;
 pub use outgoing::{
-    SendTransport, SentMessage, discard_draft, save_draft, send_message, set_alias_smtp,
-    transport_creds,
+    CredsCheck, SendTransport, SentMessage, discard_draft, draft_message, save_draft, send_message,
+    send_message_checked, set_alias_smtp, transport_creds,
 };
 pub use prefetch::*;
 pub use read::*;

@@ -146,19 +146,6 @@ pub(crate) fn parse_mobile_attachments(params: &Value) -> Result<Vec<AttachmentI
     }
 }
 
-/// The mobile send/draft paths' view of the shared send-as rule; an address the
-/// account doesn't own fails the call instead of going out under a substituted
-/// sender.
-pub(crate) fn resolve_mobile_send_from(
-    conn: &rusqlite::Connection,
-    account_id: &str,
-    creds: &Creds,
-    requested_from: &str,
-) -> Result<(String, String), String> {
-    store::resolve_send_from(conn, account_id, &creds.user, requested_from)
-        .map_err(|err| format!("{err:#}"))
-}
-
 pub(crate) fn with_mobile_db<F, T>(data_dir: &str, f: F) -> Result<T, String>
 where
     F: FnOnce(rusqlite::Connection) -> Result<T, String>,

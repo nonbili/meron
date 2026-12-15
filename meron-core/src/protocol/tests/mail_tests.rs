@@ -5,9 +5,10 @@ fn mobile_protocol_scheduled_mail_runs_only_when_due_and_sends_once() {
     let data_dir = unique_data_dir("scheduled-send");
     let account = "sender@example.com";
     seed_mobile_account(&data_dir, account);
-    let (port, seen) =
-        crate::ffi::engine_block_on(async { Ok(smtp::encrypted_send_tests::fake_smtp("").await) })
-            .unwrap();
+    let (port, seen) = crate::ffi::engine_block_on(async {
+        Ok(crate::smtp::encrypted_send_tests::fake_smtp("").await)
+    })
+    .unwrap();
     {
         let conn = store::open_at(data_dir.join("meron.db")).unwrap();
         let mut creds = store::load_account(&conn, account).unwrap().unwrap();
