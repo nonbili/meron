@@ -21,7 +21,11 @@
     "After a step, `body` is \"folded\" (\"… N more lines\" shown), \"open\" (\"Show",
     "less\" shown) or \"whole\" (short enough, no button), and `quote` is \"open\" or",
     "\"closed\". A step or scenario listing `frontends` applies to those only;",
-    "`why` says why the others differ."
+    "`why` says why the others differ.",
+    "",
+    "All of this is the default. The reader may instead choose to scroll a",
+    "long body inside its capped bubble, as before folding, or to show it in",
+    "full; then nothing folds, and none of these scenarios apply."
   ],
   "scenarios": [
     {

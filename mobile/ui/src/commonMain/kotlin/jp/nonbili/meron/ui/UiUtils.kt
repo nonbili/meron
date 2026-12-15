@@ -429,6 +429,15 @@ internal fun SendShortcutMode.next(): SendShortcutMode =
 
 @Composable
 @ReadOnlyComposable
+internal fun LongMessages.label(): String =
+    when (this) {
+        LongMessages.Fold -> tr("settings.appearance.chatLongMessagesFold")
+        LongMessages.Scroll -> tr("settings.appearance.chatLongMessagesScroll")
+        LongMessages.Full -> tr("settings.appearance.chatLongMessagesFull")
+    }
+
+@Composable
+@ReadOnlyComposable
 internal fun ConversationLayout.label(): String =
     when (this) {
         ConversationLayout.Chat -> tr("settings.appearance.conversationLayoutChat")

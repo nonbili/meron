@@ -41,6 +41,7 @@ const APPEARANCE_SETTINGS: &[&str] = &[
     "auto_fit_messages",
     "calendar_week_numbers",
     "chat_full_messages",
+    "chat_scroll_long_messages",
     "conversation_footer",
     "conversation_layout",
     "conversation_toolbar",
@@ -57,6 +58,7 @@ const APPEARANCE_SETTINGS: &[&str] = &[
     "mobile.app.auto_fit_messages_v1",
     "mobile.app.calendar_week_numbers_v1",
     "mobile.app.chat_full_messages_v1",
+    "mobile.app.chat_scroll_long_messages_v1",
     "mobile.app.conversation_footer_v1",
     "mobile.app.conversation_layout_v1",
     "mobile.app.conversation_toolbar_v1",
@@ -241,6 +243,11 @@ const PAIRS: &[(&str, &str, Format)] = &[
     (
         "chat_full_messages",
         "mobile.app.chat_full_messages_v1",
+        Same,
+    ),
+    (
+        "chat_scroll_long_messages",
+        "mobile.app.chat_scroll_long_messages_v1",
         Same,
     ),
     ("auto_fit_messages", "mobile.app.auto_fit_messages_v1", Same),

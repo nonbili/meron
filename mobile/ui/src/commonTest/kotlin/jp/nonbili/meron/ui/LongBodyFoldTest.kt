@@ -44,4 +44,13 @@ class LongBodyFoldTest {
         returned.searchArrived()
         assertFalse(returned.folded(long = true, searching = true))
     }
+
+    // Full wins over scrolling inside, which the reader leaves set under it.
+    @Test
+    fun testLongMessagesFromItsTwoSettings() {
+        assertEquals(LongMessages.Fold, longMessages(full = false, scroll = false))
+        assertEquals(LongMessages.Scroll, longMessages(full = false, scroll = true))
+        assertEquals(LongMessages.Full, longMessages(full = true, scroll = false))
+        assertEquals(LongMessages.Full, longMessages(full = true, scroll = true))
+    }
 }

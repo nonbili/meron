@@ -43,6 +43,14 @@ const CONVERSATION_LAYOUT_OPTIONS = (
   { value: 'traditional', label: t('settings.appearance.conversationLayoutTraditional') },
 ]
 
+type LongMessages = 'fold' | 'scroll' | 'full'
+
+const LONG_MESSAGES_OPTIONS = (t: ReturnType<typeof useTranslation>['t']): { value: LongMessages; label: string }[] => [
+  { value: 'fold', label: t('settings.appearance.chatLongMessagesFold') },
+  { value: 'scroll', label: t('settings.appearance.chatLongMessagesScroll') },
+  { value: 'full', label: t('settings.appearance.chatLongMessagesFull') },
+]
+
 const CONVERSATION_FOOTER_OPTIONS = (
   t: ReturnType<typeof useTranslation>['t'],
 ): { value: ConversationFooter; label: string }[] => [
@@ -89,6 +97,8 @@ export function SettingsMessagesSection() {
   const markAsReadAfter = useValue(settings$.markAsReadAfter)
   const conversationLayout = useValue(settings$.conversationLayout)
   const chatFullMessages = useValue(settings$.chatFullMessages)
+  const chatScrollLongMessages = useValue(settings$.chatScrollLongMessages)
+  const longMessages: LongMessages = chatFullMessages ? 'full' : chatScrollLongMessages ? 'scroll' : 'fold'
   const darkMessageBodies = useValue(settings$.darkMessageBodies)
   const autoFitMessages = useValue(settings$.autoFitMessages)
   const conversationFooter = useValue(settings$.conversationFooter)
@@ -165,12 +175,18 @@ export function SettingsMessagesSection() {
           onChange={(value) => settings$.markAsReadAfter.set(Number(value))}
         />
         {conversationLayout === 'chat' && (
-          <ToggleRow
+          <SegmentedRow
             icon={<UnfoldVertical size={15} />}
-            title={t('settings.appearance.chatFullMessages')}
-            hint={t('settings.appearance.chatFullMessagesHint')}
-            checked={chatFullMessages}
-            onChange={() => settings$.chatFullMessages.set(!chatFullMessages)}
+            title={t('settings.appearance.chatLongMessages')}
+            hint={t('settings.appearance.chatLongMessagesHint')}
+            value={longMessages}
+            options={LONG_MESSAGES_OPTIONS(t)}
+            onChange={(value) => {
+              // Two settings, so versions that know only the first still
+              // show full messages to a reader who chose them.
+              settings$.chatFullMessages.set(value === 'full')
+              if (value !== 'full') settings$.chatScrollLongMessages.set(value === 'scroll')
+            }}
           />
         )}
         <ToggleRow
