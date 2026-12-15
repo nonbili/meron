@@ -92,6 +92,8 @@ export function unifiedFolders(t: (key: string) => string, inboxUnread = 0): Fol
     account_id: UNIFIED_ACCOUNT,
     name: t(ROLE_LABEL_KEYS[role]),
     role,
+    delimiter: '',
     unread: role === 'inbox' ? inboxUnread : 0,
+    notify: false,
   }))
 }

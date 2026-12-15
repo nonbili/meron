@@ -622,13 +622,62 @@ pub fn tag_counts(conn: &Connection, account: Option<&str>) -> Result<BTreeMap<S
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// [`tag_counts`] as the `tags.list` answer.
+/// A tag in use, and on how many messages.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct TagCount {
+    pub tag: String,
+    pub count: u32,
+}
+
+/// Every tag in use, by tag: the `mail.tagList` answer.
+#[derive(Debug, Default, serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct TagCounts {
+    pub tags: Vec<TagCount>,
+}
+
+impl From<BTreeMap<String, u32>> for TagCounts {
+    fn from(counts: BTreeMap<String, u32>) -> Self {
+        let tags = counts
+            .into_iter()
+            .map(|(tag, count)| TagCount { tag, count })
+            .collect();
+        Self { tags }
+    }
+}
+
+/// [`tag_counts`] as the `mail.tagList` answer.
 pub fn tag_counts_json(counts: BTreeMap<String, u32>) -> serde_json::Value {
-    let tags: Vec<_> = counts
-        .into_iter()
-        .map(|(tag, count)| serde_json::json!({ "tag": tag, "count": count }))
-        .collect();
-    serde_json::json!({ "tags": tags })
+    serde_json::json!(TagCounts::from(counts))
+}
+
+/// The tags a thread's messages carry after a tag change: the `mail.setTags`
+/// answer.
+#[derive(Debug, serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct TagsSet {
+    pub ok: bool,
+    pub tags: Vec<String>,
+}
+
+impl TagsSet {
+    pub fn new(tags: Vec<String>) -> Self {
+        Self { ok: true, tags }
+    }
+}
+
+/// A tag renamed or deleted everywhere: the `mail.replaceTag` answer.
+#[derive(Debug, serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct TagReplacement {
+    pub ok: bool,
+    /// The tag's new name, or null when it was deleted.
+    pub tag: Option<String>,
+    /// Every rule as it reads now, the tag replaced in each.
+    pub rules: Vec<super::Rule>,
+    /// Each saved search the request named, as it reads now, in its order.
+    pub queries: Vec<String>,
 }
 
 /// Rename `tag` on every message of this store, or take it off with no `to`, and

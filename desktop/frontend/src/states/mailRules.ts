@@ -67,7 +67,8 @@ export type Rule = Omit<ProtocolRule, 'conditions' | 'move_to' | DraftDefaults> 
     move_to: RuleMove
   }
 
-function editableRule(rule: ProtocolRule): Rule {
+/** A rule as the core answers it, narrowed to what the editor offers. */
+export function editableRule(rule: ProtocolRule): Rule {
   return {
     ...rule,
     conditions: (rule.conditions ?? []).map((condition) => ({ ...condition, field: condition.field as RuleField })),

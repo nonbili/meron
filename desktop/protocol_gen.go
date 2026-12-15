@@ -400,6 +400,29 @@ const (
 	DiscoverySignInOutlook DiscoverySignIn = "outlook"
 )
 
+// A folder as the desktop and web frontends read it (`mail.folderList`
+// and the folder commands): `id` is the wire name and `name` the name to
+// show. Mobile reads `FolderItem` instead, the same folder with other
+// meanings: there `name` is the wire name and `display_name` the one to
+// show.
+type Folder struct {
+	// The wire name, which every other command names the folder by.
+	ID        string `json:"id"`
+	AccountID string `json:"account_id"`
+	// The name to show (a `FolderItem`'s `display_name`), not the wire
+	// name.
+	Name string `json:"name"`
+	// `inbox`, `sent`, `drafts`, `trash`, `junk`, `archive`, `all` or
+	// `folder`.
+	Role      string `json:"role"`
+	Delimiter string `json:"delimiter"`
+	Unread    uint32 `json:"unread"`
+	// The user opted this folder in to live sync and new-mail notifications.
+	Notify bool `json:"notify"`
+	// The RFC 6154 role the server advertises, when it does.
+	SpecialUse *string `json:"special_use,omitempty"`
+}
+
 // One folder's unread count after an action.
 type FolderCount struct {
 	AccountID string `json:"account_id"`
@@ -407,7 +430,10 @@ type FolderCount struct {
 	Unread    uint32 `json:"unread"`
 }
 
-// A folder, as the folder lists answer it.
+// A folder, as mobile's folder lists (and the sidecar's own
+// `folders.list`) answer it: `name` is the wire name and `display_name` the
+// name to show. The desktop and web frontends read `Folder` instead, the
+// same folder with other meanings: its `name` is the name to show.
 type FolderItem struct {
 	// What every other command names the folder by: its wire name.
 	ID        string `json:"id"`
@@ -431,7 +457,8 @@ type FolderItem struct {
 	NotifyLive *bool `json:"notify_live,omitempty"`
 }
 
-// An account's folders.
+// An account's folders, as mobile reads them; the desktop and web
+// frontends read `Folders`, of `Folder`s.
 type FolderList struct {
 	Folders []FolderItem `json:"folders"`
 }
@@ -440,6 +467,12 @@ type FolderList struct {
 type FolderRef struct {
 	AccountID string `json:"account_id"`
 	FolderID  string `json:"folder_id"`
+}
+
+// An account's folders as the desktop and web frontends read them; mobile
+// reads a `FolderList` of `FolderItem`s.
+type Folders struct {
+	Folders []Folder `json:"folders"`
 }
 
 // What `import` changed, for the "restored N accounts" confirmation.
@@ -740,6 +773,27 @@ type SearchFields struct {
 	HasAttachment bool   `json:"has_attachment"`
 }
 
+// The `mail.send` answer: the message went out, though maybe not to everyone.
+type SendResult struct {
+	Ok bool `json:"ok"`
+	// Always false: `mail.send` sends now; `scheduled.create` queues.
+	Queued bool `json:"queued"`
+	// The Bcc recipients of encrypted mail whose copy the server refused.
+	Undelivered []string `json:"undelivered,omitempty"`
+	// The Bcc recipients of encrypted mail whose copy the server may have
+	// taken without confirming: sending it again could deliver it twice.
+	Unconfirmed []string `json:"unconfirmed,omitempty"`
+}
+
+// A sender's picture: the `avatar.resolve` answer.
+type SenderImage struct {
+	// The picture as a data URL, empty when none was found.
+	Src string `json:"src"`
+	// Where it came from: `gravatar` or `favicon`, empty when none was
+	// found.
+	Kind string `json:"kind"`
+}
+
 type SignatureMode string
 
 const (
@@ -760,6 +814,46 @@ type StarredPage struct {
 type StorageUsage struct {
 	CacheBytes int64 `json:"cacheBytes"`
 	DbBytes    int64 `json:"dbBytes"`
+}
+
+// The `mail.sync` answer. The sync itself goes on after it.
+type SyncResult struct {
+	Ok bool `json:"ok"`
+	// Always `now`: the sync was asked for, not finished.
+	SyncedAt string `json:"synced_at"`
+	// `rss` for a feed account, by its id, else `meron_mail`.
+	Engine string `json:"engine"`
+	// Whether the sync could start.
+	Online bool `json:"online"`
+}
+
+// A tag in use, and on how many messages.
+type TagCount struct {
+	Tag   string `json:"tag"`
+	Count uint32 `json:"count"`
+}
+
+// Every tag in use, by tag: the `mail.tagList` answer.
+type TagCounts struct {
+	Tags []TagCount `json:"tags"`
+}
+
+// A tag renamed or deleted everywhere: the `mail.replaceTag` answer.
+type TagReplacement struct {
+	Ok bool `json:"ok"`
+	// The tag's new name, or null when it was deleted.
+	Tag *string `json:"tag"`
+	// Every rule as it reads now, the tag replaced in each.
+	Rules []Rule `json:"rules"`
+	// Each saved search the request named, as it reads now, in its order.
+	Queries []string `json:"queries"`
+}
+
+// The tags a thread's messages carry after a tag change: the `mail.setTags`
+// answer.
+type TagsSet struct {
+	Ok   bool     `json:"ok"`
+	Tags []string `json:"tags"`
 }
 
 // One task. Times are epoch seconds, 0 for unset.

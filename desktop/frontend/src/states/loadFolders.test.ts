@@ -45,8 +45,16 @@ describe('loadFolders', () => {
 
   it('keeps server folder roles available to reply and draft readers', async () => {
     const folders: Folder[] = [
-      { id: 'received', account_id: 'acc', name: 'Received', role: 'inbox', unread: 2 },
-      { id: 'unfinished', account_id: 'acc', name: 'Unfinished', role: 'drafts', unread: 0 },
+      { id: 'received', account_id: 'acc', name: 'Received', role: 'inbox', unread: 2, delimiter: '', notify: false },
+      {
+        id: 'unfinished',
+        account_id: 'acc',
+        name: 'Unfinished',
+        role: 'drafts',
+        unread: 0,
+        delimiter: '',
+        notify: false,
+      },
     ]
     ;(window as any).go = {
       main: { App: { Invoke: async () => ({ folders }) } },
@@ -61,8 +69,12 @@ describe('loadFolders', () => {
   })
 
   it('leaves the visible list alone when refreshing another account', async () => {
-    const visible: Folder[] = [{ id: 'c', account_id: 'acc', name: 'a/b/c', role: '', unread: 0 }]
-    const other: Folder[] = [{ id: 'INBOX', account_id: 'other', name: 'INBOX', role: 'inbox', unread: 1 }]
+    const visible: Folder[] = [
+      { id: 'c', account_id: 'acc', name: 'a/b/c', role: '', unread: 0, delimiter: '', notify: false },
+    ]
+    const other: Folder[] = [
+      { id: 'INBOX', account_id: 'other', name: 'INBOX', role: 'inbox', unread: 1, delimiter: '', notify: false },
+    ]
     mail$.folders.set(visible)
     ;(window as any).go = {
       main: { App: { Invoke: async () => ({ folders: other }) } },

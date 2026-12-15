@@ -3,7 +3,7 @@ import type { Account, Folder } from '../types'
 import { boardBadgeAccountIds, boardBadgeSyncTargets, boardUnreadCount } from './boardUnread'
 
 function folder(account_id: string, id: string, unread: number, role = ''): Folder {
-  return { id, account_id, name: id, role, unread }
+  return { id, account_id, name: id, role, unread, delimiter: '', notify: false }
 }
 
 const foldersByAccount: Record<string, Folder[]> = {

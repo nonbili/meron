@@ -1,5 +1,6 @@
 import { useState, useEffect, type ReactNode } from 'react'
 import { useValue } from '@legendapp/state/react'
+import type { SenderImage } from '../../generated/protocol'
 import { invoke } from '../../lib/bridge'
 import { settings$ } from '../../states/settings'
 
@@ -34,6 +35,12 @@ export function initials(value: string) {
 type SourceKind = 'manual' | 'gravatar' | 'favicon' | 'none'
 
 type ResolvedImage = { src: string; kind: SourceKind }
+
+/** The core's answer as the avatar shows it: no picture is `none`. */
+function resolvedImage({ src, kind }: SenderImage): ResolvedImage {
+  return { src, kind: src && (kind === 'gravatar' || kind === 'favicon') ? kind : 'none' }
+}
+
 const avatarCache = new Map<string, { image: ResolvedImage; expires: number }>()
 const avatarKey = (email: string, size: number) => `${email.trim().toLowerCase()}@${size}`
 
@@ -141,12 +148,13 @@ export function Avatar({ name, email, src, size = 40, className = '', fallback }
     if (!nearView) return
     let cancelled = false
     const cancelIdle = onIdle(() => {
-      invoke<ResolvedImage>('avatar.resolve', { email, size: size * 2 })
+      invoke<SenderImage>('avatar.resolve', { email, size: size * 2 })
+        .then(resolvedImage)
         .then((image) => {
           rememberAvatar(key, image)
           if (cancelled) return
           setResolvedSrc(image.src || undefined)
-          setSourceKind(image.src ? image.kind : 'none')
+          setSourceKind(image.kind)
         })
         .catch(() => {
           // The initials remain visible if the core is unavailable.

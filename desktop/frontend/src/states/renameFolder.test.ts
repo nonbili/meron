@@ -17,6 +17,7 @@ const folder = (id: string, name = id): Folder => ({
   role: 'folder',
   delimiter: '/',
   unread: 0,
+  notify: false,
 })
 
 describe('renameFolder', () => {

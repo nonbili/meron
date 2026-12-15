@@ -72,7 +72,7 @@ pub async fn set_tags(engine: &Arc<Engine>, p: &Value) -> anyhow::Result<Value> 
         let db = archive.db.lock().unwrap();
         let targets = store::tag_targets(&db, account, &folder, thread_key, &uids)?;
         let tags = store::retag(&db, account, &targets, &add, &remove, false)?;
-        return Ok(json!({ "ok": true, "tags": tags }));
+        return Ok(json!(store::TagsSet::new(tags)));
     }
     // INBOX only when none is named: an empty folder names no message.
     let folder = canon_folder(p.get("folder").and_then(Value::as_str).unwrap_or("INBOX"));
@@ -82,7 +82,7 @@ pub async fn set_tags(engine: &Arc<Engine>, p: &Value) -> anyhow::Result<Value> 
         store::retag(&db, account, &targets, &add, &remove, true)?
     };
     spawn_tag_push(engine, account);
-    Ok(json!({ "ok": true, "tags": tags }))
+    Ok(json!(store::TagsSet::new(tags)))
 }
 
 /// The explicit uids of a tag change, or none when it names a whole thread.
@@ -142,7 +142,12 @@ pub fn replace_tag(engine: &Arc<Engine>, p: &Value) -> anyhow::Result<Value> {
         spawn_tag_push(engine, account);
     }
     let queries = renamed_queries(p, &tag, to.as_deref());
-    Ok(json!({ "ok": true, "tag": to, "rules": rules, "queries": queries }))
+    Ok(json!(store::TagReplacement {
+        ok: true,
+        tag: to,
+        rules,
+        queries,
+    }))
 }
 
 #[cfg(test)]

@@ -40,7 +40,7 @@ pub use folder_ops::{
     create_folder, delete_folder, empty_folder, mark_all_read, mark_all_read_unified,
     mark_feeds_read, rename_folder, set_folder_notify, starred_items,
 };
-pub use folders::{Folder, FolderList, read as read_folders};
+pub use folders::{Folder, Folders, read as read_folders};
 pub use labels::{replace_tag, set_tags, tag_list};
 pub use marks::{mark_read, mark_starred};
 pub use placement::{archive_messages, copy_messages, delete_messages, move_messages};
@@ -49,6 +49,8 @@ pub use read::{ThreadRequest, read_message, read_thread};
 pub use rules::{
     parse_rule, rule_list, rule_matches, rule_source, rule_status, run_rule, set_rules, stop_rule,
 };
+pub use send::SendResult;
+pub use sync::SyncResult;
 pub use threads::{recent, unified_recent};
 
 /// What a command needs from the host beyond the engine.

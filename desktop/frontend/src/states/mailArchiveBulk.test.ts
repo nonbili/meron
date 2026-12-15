@@ -55,13 +55,13 @@ describe('archiveThread undo', () => {
     mail$.threads.set([thread({ thread_id: 'acc#inbox#t.MQ' })])
     mail$.messages.set([])
     mail$.folders.set([
-      { id: 'inbox', account_id: 'acc', name: 'Inbox', role: 'inbox', unread: 0 },
-      { id: 'Archive', account_id: 'acc', name: 'Archive', role: 'archive', unread: 0 },
+      { id: 'inbox', account_id: 'acc', name: 'Inbox', role: 'inbox', unread: 0, delimiter: '', notify: false },
+      { id: 'Archive', account_id: 'acc', name: 'Archive', role: 'archive', unread: 0, delimiter: '', notify: false },
     ])
     mail$.foldersByAccount.set({
       acc: [
-        { id: 'inbox', account_id: 'acc', name: 'Inbox', role: 'inbox', unread: 0 },
-        { id: 'Archive', account_id: 'acc', name: 'Archive', role: 'archive', unread: 0 },
+        { id: 'inbox', account_id: 'acc', name: 'Inbox', role: 'inbox', unread: 0, delimiter: '', notify: false },
+        { id: 'Archive', account_id: 'acc', name: 'Archive', role: 'archive', unread: 0, delimiter: '', notify: false },
       ],
     })
     kanban$.threads.set({})
@@ -143,8 +143,16 @@ describe('archiveThread undo', () => {
 
     mail$.foldersByAccount.set({
       acc: [
-        { id: 'inbox', account_id: 'acc', name: 'Inbox', role: 'inbox', unread: 0 },
-        { id: '[Gmail]/All Mail', account_id: 'acc', name: 'All Mail', role: 'archive', unread: 0 },
+        { id: 'inbox', account_id: 'acc', name: 'Inbox', role: 'inbox', unread: 0, delimiter: '', notify: false },
+        {
+          id: '[Gmail]/All Mail',
+          account_id: 'acc',
+          name: 'All Mail',
+          role: 'archive',
+          unread: 0,
+          delimiter: '',
+          notify: false,
+        },
       ],
     })
     // The card stays put the whole time: it is still in All Mail afterwards,
@@ -242,7 +250,17 @@ describe('archiveThread undo', () => {
     const allMailThread = 'acc#[Gmail]/All Mail#t.MQ'
     const inboxThread = 'acc#INBOX#t.MQ'
     mail$.foldersByAccount.set({
-      acc: [{ id: '[Gmail]/All Mail', account_id: 'acc', name: 'All Mail', role: 'archive', unread: 0 }],
+      acc: [
+        {
+          id: '[Gmail]/All Mail',
+          account_id: 'acc',
+          name: 'All Mail',
+          role: 'archive',
+          unread: 0,
+          delimiter: '',
+          notify: false,
+        },
+      ],
     })
     mail$.threads.set([
       thread({ thread_id: allMailThread, folder_id: '[Gmail]/All Mail' }),
@@ -299,13 +317,13 @@ describe('bulk thread actions', () => {
     mail$.threads.set([thread({ thread_id: 'acc#inbox#t.MQ' })])
     mail$.messages.set([])
     mail$.folders.set([
-      { id: 'inbox', account_id: 'acc', name: 'Inbox', role: 'inbox', unread: 0 },
-      { id: 'Trash', account_id: 'acc', name: 'Trash', role: 'trash', unread: 0 },
+      { id: 'inbox', account_id: 'acc', name: 'Inbox', role: 'inbox', unread: 0, delimiter: '', notify: false },
+      { id: 'Trash', account_id: 'acc', name: 'Trash', role: 'trash', unread: 0, delimiter: '', notify: false },
     ])
     mail$.foldersByAccount.set({
       acc: [
-        { id: 'inbox', account_id: 'acc', name: 'Inbox', role: 'inbox', unread: 0 },
-        { id: 'Trash', account_id: 'acc', name: 'Trash', role: 'trash', unread: 0 },
+        { id: 'inbox', account_id: 'acc', name: 'Inbox', role: 'inbox', unread: 0, delimiter: '', notify: false },
+        { id: 'Trash', account_id: 'acc', name: 'Trash', role: 'trash', unread: 0, delimiter: '', notify: false },
       ],
     })
     kanban$.threads.set({})
@@ -363,7 +381,17 @@ describe('bulk thread actions', () => {
   it('leaves already archived threads listed in a bulk archive', async () => {
     const allMail = thread({ id: 'm2', thread_id: 'acc#[Gmail]/All Mail#t.NQ', folder_id: '[Gmail]/All Mail' })
     mail$.foldersByAccount.set({
-      acc: [{ id: '[Gmail]/All Mail', account_id: 'acc', name: 'All Mail', role: 'archive', unread: 0 }],
+      acc: [
+        {
+          id: '[Gmail]/All Mail',
+          account_id: 'acc',
+          name: 'All Mail',
+          role: 'archive',
+          unread: 0,
+          delimiter: '',
+          notify: false,
+        },
+      ],
     })
     mail$.threads.set([thread({ thread_id: 'acc#inbox#t.MQ' }), allMail])
     responses['mail.archive'] = [

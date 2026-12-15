@@ -1,11 +1,12 @@
-import type { Rule } from './mailRules'
+import type { TagCount, TagCounts, TagReplacement, TagsSet } from '../generated/protocol'
+import { editableRule, type Rule } from './mailRules'
 import { invoke } from '../lib/bridge'
 import { columnReadsTags, loadKanbanColumn } from '../lib/kanbanData'
 import { getKanbanColumns, kanban$, kanbanColumnKey, kanbanColumnQueries, renameKanbanColumnQueries } from './kanban'
 import { loadThreads, mail$, updateKanbanThread } from './mail'
 import { ui$ } from './ui'
 
-export type TagCount = { tag: string; count: number }
+export type { TagCount }
 
 export function openTagDialog(threadId: string) {
   ui$.tagThreadId.set(threadId)
@@ -26,7 +27,7 @@ export function threadTags(threadId: string): string[] {
 // The core saves a tag without touching the network and rejects one it cannot
 // store, so views update from its answer rather than optimistically.
 export async function setThreadTags(threadId: string, add: string[], remove: string[]): Promise<string[]> {
-  const { tags } = await invoke<{ tags: string[] }>('mail.setTags', { thread_id: threadId, add, remove })
+  const { tags } = await invoke<TagsSet>('mail.setTags', { thread_id: threadId, add, remove })
   mail$.threads.set(mail$.threads.get().map((thread) => (thread.thread_id === threadId ? { ...thread, tags } : thread)))
   mail$.messages.set(
     mail$.messages.get().map((message) => (message.thread_id === threadId ? { ...message, tags } : message)),
@@ -82,7 +83,7 @@ function reloadTagColumns(every = false) {
 // on screen follows, as no sync announces this either.
 export async function replaceTag(tag: string, to?: string): Promise<Rule[]> {
   const queries = kanbanColumnQueries()
-  const result = await invoke<{ tag?: string | null; rules?: Rule[]; queries?: string[] }>('mail.replaceTag', {
+  const result = await invoke<TagReplacement>('mail.replaceTag', {
     tag,
     to,
     queries,
@@ -104,10 +105,10 @@ export async function replaceTag(tag: string, to?: string): Promise<Rule[]> {
   // search may gain or lose results, so it runs fresh: a background refresh keeps
   // rows it does not find.
   void loadThreads(ui$.query.peek().trim() !== '')
-  return result.rules ?? []
+  return (result.rules ?? []).map(editableRule)
 }
 
 export async function loadTagCounts(): Promise<TagCount[]> {
-  const { tags } = await invoke<{ tags: TagCount[] }>('mail.tagList', {})
+  const { tags } = await invoke<TagCounts>('mail.tagList', {})
   return tags ?? []
 }

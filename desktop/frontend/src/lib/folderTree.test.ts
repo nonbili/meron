@@ -9,6 +9,7 @@ const folder = (id: string): Folder => ({
   role: '',
   unread: 0,
   delimiter: '/',
+  notify: false,
 })
 
 describe('folder tree selection', () => {
@@ -33,13 +34,14 @@ describe('folder tree selection', () => {
 })
 
 describe('folderLeafName', () => {
-  const named = (name: string, delimiter?: string): Folder => ({
+  const named = (name: string, delimiter = ''): Folder => ({
     id: name,
     account_id: 'account',
     name,
     role: '',
     unread: 0,
     delimiter,
+    notify: false,
   })
 
   it('names a nested folder by its last segment', () => {

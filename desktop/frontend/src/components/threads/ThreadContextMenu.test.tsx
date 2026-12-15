@@ -14,7 +14,9 @@ it('moves to the thread account’s server-designated Junk folder even when a fo
     name: id,
     role: 'junk',
     special_use: specialUse,
+    delimiter: '',
     unread: 0,
+    notify: false,
   })
   const previousGo = (window as any).go
   const tasksEnabled = settings$.tasksEnabled.peek()

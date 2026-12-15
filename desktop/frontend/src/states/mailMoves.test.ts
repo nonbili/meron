@@ -337,8 +337,16 @@ describe('undo after moving a thread', () => {
     responses['mail.delete'] = new Error('sidecar messages.delete timeout after 30s')
     mail$.foldersByAccount.set({
       acc: [
-        { id: 'Personal/Receipts', account_id: 'acc', name: 'Personal/Receipts', role: '', unread: 0 },
-        { id: 'Trash', account_id: 'acc', name: 'Trash', role: '', unread: 0 },
+        {
+          id: 'Personal/Receipts',
+          account_id: 'acc',
+          name: 'Personal/Receipts',
+          role: '',
+          unread: 0,
+          delimiter: '',
+          notify: false,
+        },
+        { id: 'Trash', account_id: 'acc', name: 'Trash', role: '', unread: 0, delimiter: '', notify: false },
       ],
     })
     const receipts = 'acc#Personal/Receipts#t.dG9waWM'

@@ -52,5 +52,23 @@ pub(super) async fn sync(
             Err(_) => false,
         }
     };
-    Ok(json!({ "ok": true, "synced_at": "now", "engine": kind, "online": online }))
+    Ok(json!(SyncResult {
+        ok: true,
+        synced_at: "now",
+        engine: kind,
+        online,
+    }))
+}
+
+/// The `mail.sync` answer. The sync itself goes on after it.
+#[derive(Debug, serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct SyncResult {
+    pub ok: bool,
+    /// Always `now`: the sync was asked for, not finished.
+    pub synced_at: &'static str,
+    /// `rss` for a feed account, by its id, else `meron_mail`.
+    pub engine: &'static str,
+    /// Whether the sync could start.
+    pub online: bool,
 }

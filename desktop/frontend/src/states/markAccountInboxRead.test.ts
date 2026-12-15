@@ -67,10 +67,16 @@ describe('markAccountInboxRead', () => {
       }),
     ])
     ui$.selectedAccount.set('unified')
-    mail$.folders.set([{ id: 'inbox', account_id: 'unified', name: 'Inbox', role: 'inbox', unread: 57 }])
+    mail$.folders.set([
+      { id: 'inbox', account_id: 'unified', name: 'Inbox', role: 'inbox', unread: 57, delimiter: '', notify: false },
+    ])
     mail$.foldersByAccount.set({
-      'acc-1': [{ id: 'INBOX', account_id: 'acc-1', name: 'Inbox', role: 'inbox', unread: 50 }],
-      'acc-2': [{ id: 'INBOX', account_id: 'acc-2', name: 'Inbox', role: 'inbox', unread: 7 }],
+      'acc-1': [
+        { id: 'INBOX', account_id: 'acc-1', name: 'Inbox', role: 'inbox', unread: 50, delimiter: '', notify: false },
+      ],
+      'acc-2': [
+        { id: 'INBOX', account_id: 'acc-2', name: 'Inbox', role: 'inbox', unread: 7, delimiter: '', notify: false },
+      ],
     })
     mail$.threads.set([
       message(),
@@ -181,7 +187,9 @@ describe('markAccountInboxRead', () => {
     expect(kanban$.unreadCounts['unified\ninbox'].get()).toBe(0)
 
     const archive = message({ id: 'archive', account_id: 'acc-2', folder_id: 'Archive' })
-    const archiveFolders = [{ id: 'Archive', account_id: 'acc-2', name: 'Archive', role: '', unread: 1 }]
+    const archiveFolders = [
+      { id: 'Archive', account_id: 'acc-2', name: 'Archive', role: '', unread: 1, delimiter: '', notify: false },
+    ]
     ui$.selectedAccount.set('acc-2')
     mail$.threads.set([archive])
     mail$.messages.set([archive])
@@ -453,9 +461,9 @@ describe('markAccountInboxRead on a feed account', () => {
   let previousGo: unknown
   const folders = () => [
     // The Inbox ("All feeds") counts the articles filed in its folders too.
-    { id: 'inbox', account_id: 'rss-1', name: 'All feeds', role: 'inbox', unread: 5 },
-    { id: 'News', account_id: 'rss-1', name: 'News', role: 'folder', unread: 3 },
-    { id: 'Tech', account_id: 'rss-1', name: 'Tech', role: 'folder', unread: 2 },
+    { id: 'inbox', account_id: 'rss-1', name: 'All feeds', role: 'inbox', unread: 5, delimiter: '', notify: false },
+    { id: 'News', account_id: 'rss-1', name: 'News', role: 'folder', unread: 3, delimiter: '', notify: false },
+    { id: 'Tech', account_id: 'rss-1', name: 'Tech', role: 'folder', unread: 2, delimiter: '', notify: false },
   ]
   const article = (folder: string, n: number) =>
     message({

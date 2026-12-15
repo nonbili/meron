@@ -1,4 +1,4 @@
-import type { StarredPage } from '../generated/protocol'
+import type { StarredPage, SyncResult } from '../generated/protocol'
 import { useRef } from 'react'
 import { useValue } from '@legendapp/state/react'
 import { invoke } from './bridge'
@@ -853,7 +853,7 @@ export async function syncFolderAndWait(accountId: string, folder: string) {
   const completion = waitForKanbanSync([accountId], folder)
   try {
     await Promise.all([
-      invoke<{ online?: boolean }>('mail.sync', { account_id: accountId, folder }).then((result) => {
+      invoke<SyncResult>('mail.sync', { account_id: accountId, folder }).then((result) => {
         if (result?.online === false) throw new Error('Mail engine unavailable')
       }),
       completion.promise,
@@ -906,7 +906,7 @@ export async function syncKanbanColumn(column: KanbanColumn) {
   )
   try {
     const requests = targets.map((target) =>
-      invoke<{ online?: boolean }>('mail.sync', { account_id: target.id, folder: target.folder }).then((result) => {
+      invoke<SyncResult>('mail.sync', { account_id: target.id, folder: target.folder }).then((result) => {
         if (result?.online === false) throw new Error('Mail engine unavailable')
       }),
     )

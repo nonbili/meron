@@ -708,7 +708,9 @@ describe('kanban column loading filters', () => {
   it('asks for a unified column by role and keeps its unreads out of the inbox badge', async () => {
     const calls: { command: string; payload: unknown }[] = []
     accounts$.set([account('acc1')])
-    mail$.foldersByAccount.acc1.set([{ account_id: 'acc1', id: 'INBOX', name: 'Inbox', role: 'inbox', unread: 7 }])
+    mail$.foldersByAccount.acc1.set([
+      { account_id: 'acc1', id: 'INBOX', name: 'Inbox', role: 'inbox', unread: 7, delimiter: '', notify: false },
+    ])
     ;(window as any).go = {
       main: {
         App: {
@@ -741,10 +743,20 @@ describe('kanban column loading filters', () => {
     accounts$.set([account('acc1'), account('acc2')])
     // acc1 has a Sent folder; acc2's server does not, so it sits the sync out.
     mail$.foldersByAccount.acc1.set([
-      { account_id: 'acc1', id: 'INBOX', name: 'Inbox', role: 'inbox', unread: 0 },
-      { account_id: 'acc1', id: '[Gmail]/Sent Mail', name: 'Sent', role: 'sent', unread: 0 },
+      { account_id: 'acc1', id: 'INBOX', name: 'Inbox', role: 'inbox', unread: 0, delimiter: '', notify: false },
+      {
+        account_id: 'acc1',
+        id: '[Gmail]/Sent Mail',
+        name: 'Sent',
+        role: 'sent',
+        unread: 0,
+        delimiter: '',
+        notify: false,
+      },
     ])
-    mail$.foldersByAccount.acc2.set([{ account_id: 'acc2', id: 'INBOX', name: 'Inbox', role: 'inbox', unread: 0 }])
+    mail$.foldersByAccount.acc2.set([
+      { account_id: 'acc2', id: 'INBOX', name: 'Inbox', role: 'inbox', unread: 0, delimiter: '', notify: false },
+    ])
     const handlers = new Map<string, (detail: unknown) => void>()
     ;(window as any).runtime = {
       EventsOn: (name: string, handler: (detail: unknown) => void) => {
@@ -1188,7 +1200,9 @@ describe('subscribeKanbanMailReloads', () => {
     const { calls, cleanup, handlers } = setup()
     try {
       handlers.get('mail.newMessages')?.({ account: 'acc1', folder: 'inbox' })
-      mail$.foldersByAccount.acc1.set([{ account_id: 'acc1', id: 'INBOX', name: 'Inbox', role: 'inbox', unread: 1 }])
+      mail$.foldersByAccount.acc1.set([
+        { account_id: 'acc1', id: 'INBOX', name: 'Inbox', role: 'inbox', unread: 1, delimiter: '', notify: false },
+      ])
       await Bun.sleep(275)
 
       expect(calls.filter((call) => call.command === 'mail.threadList').map((call) => call.payload)).toEqual([
@@ -1267,7 +1281,15 @@ describe('subscribeKanbanMailReloads', () => {
         { id: 'board-b', name: 'B', columns: [{ accountId: 'unified', folderId: 'archive' }] },
       ])
       mail$.foldersByAccount.acc2.set([
-        { account_id: 'acc2', id: 'All Mail', name: 'Archive', role: 'archive', unread: 0 },
+        {
+          account_id: 'acc2',
+          id: 'All Mail',
+          name: 'Archive',
+          role: 'archive',
+          unread: 0,
+          delimiter: '',
+          notify: false,
+        },
       ])
 
       handlers.get('mail.synced')?.({ account: 'acc2', folder: 'All Mail' })
@@ -1512,13 +1534,21 @@ describe('foreignFolderLabel', () => {
   const accs = [account('a1'), account('a2')]
   const foldersByAccount: Record<string, Folder[]> = {
     a1: [
-      { id: 'INBOX', account_id: 'a1', name: 'INBOX', role: 'inbox', unread: 0 },
-      { id: 'Archive', account_id: 'a1', name: 'Archive', role: 'archive', unread: 0 },
-      { id: '[Gmail]/Sent Mail', account_id: 'a1', name: '[Gmail]/Sent Mail', delimiter: '/', role: 'sent', unread: 0 },
+      { id: 'INBOX', account_id: 'a1', name: 'INBOX', role: 'inbox', unread: 0, delimiter: '', notify: false },
+      { id: 'Archive', account_id: 'a1', name: 'Archive', role: 'archive', unread: 0, delimiter: '', notify: false },
+      {
+        id: '[Gmail]/Sent Mail',
+        account_id: 'a1',
+        name: '[Gmail]/Sent Mail',
+        delimiter: '/',
+        role: 'sent',
+        unread: 0,
+        notify: false,
+      },
     ],
     a2: [
-      { id: 'INBOX', account_id: 'a2', name: 'INBOX', role: 'inbox', unread: 0 },
-      { id: 'Sent', account_id: 'a2', name: 'Sent', role: 'sent', unread: 0 },
+      { id: 'INBOX', account_id: 'a2', name: 'INBOX', role: 'inbox', unread: 0, delimiter: '', notify: false },
+      { id: 'Sent', account_id: 'a2', name: 'Sent', role: 'sent', unread: 0, delimiter: '', notify: false },
     ],
   }
 

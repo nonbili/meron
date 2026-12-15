@@ -153,8 +153,16 @@ describe('KanbanThreadCard folder chip', () => {
     mail$.folders.set([])
     mail$.foldersByAccount.set({
       'acc-1': [
-        { id: 'INBOX', account_id: 'acc-1', name: 'INBOX', role: 'inbox', unread: 0 },
-        { id: 'Archive', account_id: 'acc-1', name: 'Archive', role: 'archive', unread: 0 },
+        { id: 'INBOX', account_id: 'acc-1', name: 'INBOX', role: 'inbox', unread: 0, delimiter: '', notify: false },
+        {
+          id: 'Archive',
+          account_id: 'acc-1',
+          name: 'Archive',
+          role: 'archive',
+          unread: 0,
+          delimiter: '',
+          notify: false,
+        },
         {
           id: '[Gmail]/Sent Mail',
           account_id: 'acc-1',
@@ -162,6 +170,7 @@ describe('KanbanThreadCard folder chip', () => {
           delimiter: '/',
           role: 'sent',
           unread: 0,
+          notify: false,
         },
       ],
     })

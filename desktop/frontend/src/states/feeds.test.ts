@@ -48,7 +48,9 @@ describe('removeFeed', () => {
     mail$.threads.set([feed()])
     mail$.threadsCursor.set('older-page')
     mail$.threadAccountCursors.set({})
-    mail$.folders.set([{ id: 'rss', account_id: 'rss-account', name: 'Feeds', role: 'inbox', unread: 1 }])
+    mail$.folders.set([
+      { id: 'rss', account_id: 'rss-account', name: 'Feeds', role: 'inbox', unread: 1, delimiter: '', notify: false },
+    ])
     mail$.foldersByAccount.set({})
     ui$.selectedAccount.set('rss-account')
     ui$.selectedFolder.set('rss')

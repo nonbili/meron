@@ -577,7 +577,18 @@ export function updateCachedFolderUnread(
       return folder.unread === count ? folder : { ...folder, unread: count }
     })
     if (matched || folderId.toLowerCase() !== 'inbox') return next
-    return [...next, { id: folderId, account_id: accountId, name: 'Inbox', role: 'inbox', unread: count }]
+    return [
+      ...next,
+      {
+        id: folderId,
+        account_id: accountId,
+        name: 'Inbox',
+        role: 'inbox',
+        delimiter: '',
+        unread: count,
+        notify: false,
+      },
+    ]
   }
 
   const byAccount = mail$.foldersByAccount.get()

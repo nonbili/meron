@@ -30,7 +30,15 @@ it('marks participating inboxes read from the Unified Inbox menu with unread bad
       smtp_port: 465,
       tls: true,
     })
-  const inbox = (id: string): Folder => ({ id: 'INBOX', account_id: id, name: 'Inbox', role: 'inbox', unread: 3 })
+  const inbox = (id: string): Folder => ({
+    id: 'INBOX',
+    account_id: id,
+    name: 'Inbox',
+    role: 'inbox',
+    unread: 3,
+    delimiter: '',
+    notify: false,
+  })
   settings$.showUnifiedInboxInSideNav.set(true)
   settings$.showUnreadAccountBadge.set(false)
   accounts$.set([account('personal'), account('studio'), { ...account('other'), included_in_unified: false }])
@@ -131,8 +139,8 @@ describe('board unread badge', () => {
   beforeEach(() => {
     mail$.foldersByAccount.set({
       'acc-1': [
-        { id: 'INBOX', account_id: 'acc-1', name: 'INBOX', role: 'inbox', unread: 3 },
-        { id: 'Later', account_id: 'acc-1', name: 'Later', role: '', unread: 4 },
+        { id: 'INBOX', account_id: 'acc-1', name: 'INBOX', role: 'inbox', unread: 3, delimiter: '', notify: false },
+        { id: 'Later', account_id: 'acc-1', name: 'Later', role: '', unread: 4, delimiter: '', notify: false },
       ],
     })
   })
@@ -156,7 +164,7 @@ describe('board unread badge', () => {
     expect(view.getByTitle('Work', { exact: false }).textContent).toBe('7')
     act(() =>
       mail$.foldersByAccount['acc-1'].set([
-        { id: 'INBOX', account_id: 'acc-1', name: 'INBOX', role: 'inbox', unread: 1 },
+        { id: 'INBOX', account_id: 'acc-1', name: 'INBOX', role: 'inbox', unread: 1, delimiter: '', notify: false },
       ]),
     )
     expect(view.getByTitle('Work', { exact: false }).textContent).toBe('1')

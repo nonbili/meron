@@ -830,7 +830,10 @@ pub fn starred_page(
     StarredPage { items, next_cursor }
 }
 
-/// A folder, as the folder lists answer it.
+/// A folder, as mobile's folder lists (and the sidecar's own
+/// `folders.list`) answer it: `name` is the wire name and `display_name` the
+/// name to show. The desktop and web frontends read `Folder` instead, the
+/// same folder with other meanings: its `name` is the name to show.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct FolderItem {
@@ -858,7 +861,8 @@ pub struct FolderItem {
     pub notify_live: Option<bool>,
 }
 
-/// An account's folders.
+/// An account's folders, as mobile reads them; the desktop and web
+/// frontends read `Folders`, of `Folder`s.
 #[derive(Debug, Default, serde::Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct FolderList {

@@ -1,3 +1,4 @@
+import type { SendResult } from '../generated/protocol'
 import { t } from '../lib/i18n'
 import { showToast } from './ui'
 
@@ -14,7 +15,8 @@ const addresses = (list: unknown): string[] =>
   Array.isArray(list) ? list.filter((addr): addr is string => typeof addr === 'string') : []
 
 export function deliveryOf(result: unknown): Delivery {
-  const r = result as { undelivered?: unknown; unconfirmed?: unknown } | null | undefined
+  // A scheduled send answers otherwise, and has missed no one yet.
+  const r = result as Partial<SendResult> | null | undefined
   return { undelivered: addresses(r?.undelivered), unconfirmed: addresses(r?.unconfirmed) }
 }
 

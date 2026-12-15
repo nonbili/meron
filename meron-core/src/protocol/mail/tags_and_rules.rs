@@ -26,7 +26,7 @@ pub(crate) fn set_mobile_thread_tags(data_dir: &str, params: &Value) -> Result<V
             .map_err(|err| err.to_string())?;
         let tags = store::retag(&conn, &parsed.account, &targets, &add, &remove, true)
             .map_err(|err| err.to_string())?;
-        Ok(json!({ "ok": true, "tags": tags }))
+        Ok(json!(store::TagsSet::new(tags)))
     })?;
     crate::ffi::spawn_tag_push(data_dir, &parsed.account);
     Ok(result)
@@ -50,7 +50,12 @@ pub(crate) fn replace_mobile_tag(data_dir: &str, params: &Value) -> Result<Value
             .map_err(|err| err.to_string())?;
         accounts = changed;
         let queries = crate::tags::renamed_queries(params, &tag, to.as_deref());
-        Ok(json!({ "ok": true, "tag": to, "rules": rules, "queries": queries }))
+        Ok(json!(store::TagReplacement {
+            ok: true,
+            tag: to,
+            rules,
+            queries,
+        }))
     })?;
     for account in &accounts {
         crate::ffi::spawn_tag_push(data_dir, account);

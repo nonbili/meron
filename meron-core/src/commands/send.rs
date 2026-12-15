@@ -43,13 +43,28 @@ pub(super) async fn send(
 /// would duplicate it), but the composer says who didn't get it, and who may
 /// have it already.
 fn sent_result(undelivered: &[String], unconfirmed: &[String]) -> Value {
-    let mut result = json!({ "ok": true, "queued": false });
-    for (key, addresses) in [("undelivered", undelivered), ("unconfirmed", unconfirmed)] {
-        if !addresses.is_empty() {
-            result[key] = json!(addresses);
-        }
-    }
-    result
+    json!(SendResult {
+        ok: true,
+        queued: false,
+        undelivered: undelivered.to_vec(),
+        unconfirmed: unconfirmed.to_vec(),
+    })
+}
+
+/// The `mail.send` answer: the message went out, though maybe not to everyone.
+#[derive(Debug, serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct SendResult {
+    pub ok: bool,
+    /// Always false: `mail.send` sends now; `scheduled.create` queues.
+    pub queued: bool,
+    /// The Bcc recipients of encrypted mail whose copy the server refused.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub undelivered: Vec<String>,
+    /// The Bcc recipients of encrypted mail whose copy the server may have
+    /// taken without confirming: sending it again could deliver it twice.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unconfirmed: Vec<String>,
 }
 
 /// The core's send request for the frontend's.

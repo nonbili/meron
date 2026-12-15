@@ -600,6 +600,38 @@ enum class DiscoverySignIn {
     OUTLOOK,
 }
 
+/**
+ * A folder as the desktop and web frontends read it (`mail.folderList`
+ * and the folder commands): `id` is the wire name and `name` the name to
+ * show. Mobile reads `FolderItem` instead, the same folder with other
+ * meanings: there `name` is the wire name and `display_name` the one to
+ * show.
+ */
+@Serializable
+data class Folder(
+    /** The wire name, which every other command names the folder by. */
+    val id: String = "",
+    @SerialName("account_id")
+    val accountId: String = "",
+    /**
+     * The name to show (a `FolderItem`'s `display_name`), not the wire
+     * name.
+     */
+    val name: String = "",
+    /**
+     * `inbox`, `sent`, `drafts`, `trash`, `junk`, `archive`, `all` or
+     * `folder`.
+     */
+    val role: String = "",
+    val delimiter: String = "",
+    val unread: Long = 0L,
+    /** The user opted this folder in to live sync and new-mail notifications. */
+    val notify: Boolean = false,
+    /** The RFC 6154 role the server advertises, when it does. */
+    @SerialName("special_use")
+    val specialUse: String? = null,
+)
+
 /** One folder's unread count after an action. */
 @Serializable
 data class FolderCount(
@@ -610,7 +642,12 @@ data class FolderCount(
     val unread: Long = 0L,
 )
 
-/** A folder, as the folder lists answer it. */
+/**
+ * A folder, as mobile's folder lists (and the sidecar's own
+ * `folders.list`) answer it: `name` is the wire name and `display_name` the
+ * name to show. The desktop and web frontends read `Folder` instead, the
+ * same folder with other meanings: its `name` is the name to show.
+ */
 @Serializable
 data class FolderItem(
     /** What every other command names the folder by: its wire name. */
@@ -643,7 +680,10 @@ data class FolderItem(
     val notifyLive: Boolean? = null,
 )
 
-/** An account's folders. */
+/**
+ * An account's folders, as mobile reads them; the desktop and web
+ * frontends read `Folders`, of `Folder`s.
+ */
 @Serializable
 data class FolderList(
     val folders: List<FolderItem> = emptyList(),
@@ -656,6 +696,15 @@ data class FolderRef(
     val accountId: String = "",
     @SerialName("folder_id")
     val folderId: String = "",
+)
+
+/**
+ * An account's folders as the desktop and web frontends read them; mobile
+ * reads a `FolderList` of `FolderItem`s.
+ */
+@Serializable
+data class Folders(
+    val folders: List<Folder> = emptyList(),
 )
 
 /** What `import` changed, for the "restored N accounts" confirmation. */
@@ -1057,6 +1106,33 @@ data class SearchFields(
     val hasAttachment: Boolean = false,
 )
 
+/** The `mail.send` answer: the message went out, though maybe not to everyone. */
+@Serializable
+data class SendResult(
+    val ok: Boolean = false,
+    /** Always false: `mail.send` sends now; `scheduled.create` queues. */
+    val queued: Boolean = false,
+    /** The Bcc recipients of encrypted mail whose copy the server refused. */
+    val undelivered: List<String> = emptyList(),
+    /**
+     * The Bcc recipients of encrypted mail whose copy the server may have
+     * taken without confirming: sending it again could deliver it twice.
+     */
+    val unconfirmed: List<String> = emptyList(),
+)
+
+/** A sender's picture: the `avatar.resolve` answer. */
+@Serializable
+data class SenderImage(
+    /** The picture as a data URL, empty when none was found. */
+    val src: String = "",
+    /**
+     * Where it came from: `gravatar` or `favicon`, empty when none was
+     * found.
+     */
+    val kind: String = "",
+)
+
 @Serializable
 enum class SignatureMode {
     @SerialName("global")
@@ -1245,6 +1321,54 @@ data class StarredPage(
 data class StorageUsage(
     val cacheBytes: Long = 0L,
     val dbBytes: Long = 0L,
+)
+
+/** The `mail.sync` answer. The sync itself goes on after it. */
+@Serializable
+data class SyncResult(
+    val ok: Boolean = false,
+    /** Always `now`: the sync was asked for, not finished. */
+    @SerialName("synced_at")
+    val syncedAt: String = "",
+    /** `rss` for a feed account, by its id, else `meron_mail`. */
+    val engine: String = "",
+    /** Whether the sync could start. */
+    val online: Boolean = false,
+)
+
+/** A tag in use, and on how many messages. */
+@Serializable
+data class TagCount(
+    val tag: String = "",
+    val count: Long = 0L,
+)
+
+/** Every tag in use, by tag: the `mail.tagList` answer. */
+@Serializable
+data class TagCounts(
+    val tags: List<TagCount> = emptyList(),
+)
+
+/** A tag renamed or deleted everywhere: the `mail.replaceTag` answer. */
+@Serializable
+data class TagReplacement(
+    val ok: Boolean = false,
+    /** The tag's new name, or null when it was deleted. */
+    val tag: String? = null,
+    /** Every rule as it reads now, the tag replaced in each. */
+    val rules: List<Rule> = emptyList(),
+    /** Each saved search the request named, as it reads now, in its order. */
+    val queries: List<String> = emptyList(),
+)
+
+/**
+ * The tags a thread's messages carry after a tag change: the `mail.setTags`
+ * answer.
+ */
+@Serializable
+data class TagsSet(
+    val ok: Boolean = false,
+    val tags: List<String> = emptyList(),
 )
 
 /** One task. Times are epoch seconds, 0 for unset. */

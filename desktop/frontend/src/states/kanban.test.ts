@@ -235,7 +235,15 @@ describe('markColumnAllRead', () => {
   })
 
   it('keeps navigation counts cleared when stale folder and thread refreshes race a write', async () => {
-    const folder = { id: 'INBOX', account_id: 'acc1', name: 'Inbox', role: 'inbox', unread: 6 }
+    const folder = {
+      id: 'INBOX',
+      account_id: 'acc1',
+      name: 'Inbox',
+      role: 'inbox',
+      unread: 6,
+      delimiter: '',
+      notify: false,
+    }
     mail$.foldersByAccount.set({ acc1: [folder] })
     settings$.kanbanBoards.set([{ id: 'board', name: 'Board', columns: [{ accountId: 'acc1', folderId: 'INBOX' }] }])
     let releaseWrite = () => {}
@@ -409,8 +417,12 @@ describe('markColumnAllRead', () => {
 
   it('clears the side navigation folder badges before the backend answers', async () => {
     mail$.foldersByAccount.set({
-      acc1: [{ id: 'INBOX', account_id: 'acc1', name: 'Inbox', role: 'inbox', unread: 5 }],
-      acc2: [{ id: 'INBOX', account_id: 'acc2', name: 'Inbox', role: 'inbox', unread: 2 }],
+      acc1: [
+        { id: 'INBOX', account_id: 'acc1', name: 'Inbox', role: 'inbox', unread: 5, delimiter: '', notify: false },
+      ],
+      acc2: [
+        { id: 'INBOX', account_id: 'acc2', name: 'Inbox', role: 'inbox', unread: 2, delimiter: '', notify: false },
+      ],
     })
     kanban$.threads['unified\ninbox'].set([message()])
     kanban$.unreadCounts['unified\ninbox'].set(7)
@@ -432,7 +444,9 @@ describe('markColumnAllRead', () => {
 
   it('puts the side navigation folder badges back when the write fails', async () => {
     mail$.foldersByAccount.set({
-      acc1: [{ id: 'INBOX', account_id: 'acc1', name: 'Inbox', role: 'inbox', unread: 5 }],
+      acc1: [
+        { id: 'INBOX', account_id: 'acc1', name: 'Inbox', role: 'inbox', unread: 5, delimiter: '', notify: false },
+      ],
     })
     kanban$.threads['acc1\nINBOX'].set([message()])
     kanban$.unreadCounts['acc1\nINBOX'].set(5)
@@ -464,7 +478,9 @@ describe('markColumnAllRead', () => {
       },
     ])
     mail$.foldersByAccount.set({
-      acc1: [{ id: 'INBOX', account_id: 'acc1', name: 'Inbox', role: 'inbox', unread: 5 }],
+      acc1: [
+        { id: 'INBOX', account_id: 'acc1', name: 'Inbox', role: 'inbox', unread: 5, delimiter: '', notify: false },
+      ],
     })
     kanban$.threads['unified\ninbox'].set([message()])
     kanban$.threads['acc1\nINBOX'].set([message()])
@@ -484,8 +500,12 @@ describe('markColumnAllRead', () => {
   // rolled back with the column that failed.
   it('keeps the refreshed count for a folder the failed column did not leave unread', async () => {
     mail$.foldersByAccount.set({
-      acc1: [{ id: 'INBOX', account_id: 'acc1', name: 'Inbox', role: 'inbox', unread: 5 }],
-      acc2: [{ id: 'INBOX', account_id: 'acc2', name: 'Inbox', role: 'inbox', unread: 3 }],
+      acc1: [
+        { id: 'INBOX', account_id: 'acc1', name: 'Inbox', role: 'inbox', unread: 5, delimiter: '', notify: false },
+      ],
+      acc2: [
+        { id: 'INBOX', account_id: 'acc2', name: 'Inbox', role: 'inbox', unread: 3, delimiter: '', notify: false },
+      ],
     })
     kanban$.threads['unified\ninbox'].set([message()])
     ;(window as any).go.main.App.Invoke = async (command: string, payload: any) => {

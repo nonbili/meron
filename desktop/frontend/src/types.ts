@@ -30,17 +30,9 @@ export type {
 
 export type AuthType = 'password' | 'gmail_oauth' | 'outlook_oauth' | 'rss' | 'local'
 
-export type Folder = {
-  id: string
-  account_id: string
-  name: string
-  role: string
-  special_use?: string
-  delimiter?: string
-  unread: number
-  /** The user opted this folder in to live sync and new-mail notifications. */
-  notify?: boolean
-}
+/** A folder: `id` is its wire name, `name` the name to show. */
+import type { Folder } from './generated/protocol'
+export type { Folder }
 
 /** A correspondent surfaced for recipient autocomplete. */
 export type { Contact } from './generated/protocol'

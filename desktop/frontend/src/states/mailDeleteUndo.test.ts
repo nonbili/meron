@@ -39,13 +39,13 @@ describe('deleteThread', () => {
     mail$.threads.set([thread()])
     mail$.messages.set([])
     mail$.folders.set([
-      { id: 'inbox', account_id: 'acc', name: 'Inbox', role: 'inbox', unread: 0 },
-      { id: 'Trash', account_id: 'acc', name: 'Trash', role: 'trash', unread: 0 },
+      { id: 'inbox', account_id: 'acc', name: 'Inbox', role: 'inbox', unread: 0, delimiter: '', notify: false },
+      { id: 'Trash', account_id: 'acc', name: 'Trash', role: 'trash', unread: 0, delimiter: '', notify: false },
     ])
     mail$.foldersByAccount.set({
       acc: [
-        { id: 'inbox', account_id: 'acc', name: 'Inbox', role: 'inbox', unread: 0 },
-        { id: 'Trash', account_id: 'acc', name: 'Trash', role: 'trash', unread: 0 },
+        { id: 'inbox', account_id: 'acc', name: 'Inbox', role: 'inbox', unread: 0, delimiter: '', notify: false },
+        { id: 'Trash', account_id: 'acc', name: 'Trash', role: 'trash', unread: 0, delimiter: '', notify: false },
       ],
     })
     kanban$.threads.set({})
@@ -774,13 +774,13 @@ describe('deleteThread trash undo', () => {
     mail$.threads.set([thread({ thread_id: 'acc#inbox#t.MQ' })])
     mail$.messages.set([])
     mail$.folders.set([
-      { id: 'inbox', account_id: 'acc', name: 'Inbox', role: 'inbox', unread: 0 },
-      { id: 'Trash', account_id: 'acc', name: 'Trash', role: 'trash', unread: 0 },
+      { id: 'inbox', account_id: 'acc', name: 'Inbox', role: 'inbox', unread: 0, delimiter: '', notify: false },
+      { id: 'Trash', account_id: 'acc', name: 'Trash', role: 'trash', unread: 0, delimiter: '', notify: false },
     ])
     mail$.foldersByAccount.set({
       acc: [
-        { id: 'inbox', account_id: 'acc', name: 'Inbox', role: 'inbox', unread: 0 },
-        { id: 'Trash', account_id: 'acc', name: 'Trash', role: 'trash', unread: 0 },
+        { id: 'inbox', account_id: 'acc', name: 'Inbox', role: 'inbox', unread: 0, delimiter: '', notify: false },
+        { id: 'Trash', account_id: 'acc', name: 'Trash', role: 'trash', unread: 0, delimiter: '', notify: false },
       ],
     })
     kanban$.threads.set({})

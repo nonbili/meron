@@ -9,13 +9,19 @@ use crate::mail_model::FolderItem;
 use crate::rss;
 use crate::store::{self, LOCAL_ACCOUNT_ID};
 
-/// A folder as the frontend reads it.
+/// A folder as the desktop and web frontends read it (`mail.folderList`
+/// and the folder commands): `id` is the wire name and `name` the name to
+/// show. Mobile reads [`FolderItem`] instead, the same folder with other
+/// meanings: there `name` is the wire name and `display_name` the one to
+/// show.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Folder {
     /// The wire name, which every other command names the folder by.
     pub id: String,
     pub account_id: String,
-    /// The name to show.
+    /// The name to show (a [`FolderItem`]'s `display_name`), not the wire
+    /// name.
     pub name: String,
     /// `inbox`, `sent`, `drafts`, `trash`, `junk`, `archive`, `all` or
     /// `folder`.
@@ -29,8 +35,11 @@ pub struct Folder {
     pub special_use: String,
 }
 
+/// An account's folders as the desktop and web frontends read them; mobile
+/// reads a `FolderList` of [`FolderItem`]s.
 #[derive(Debug, Default, serde::Serialize)]
-pub struct FolderList {
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Folders {
     pub folders: Vec<Folder>,
 }
 
@@ -111,7 +120,7 @@ pub(super) async fn list(
         .into_iter()
         .filter_map(|item| Folder::from_item(&account, item))
         .collect();
-    Ok(serde_json::to_value(FolderList { folders })?)
+    Ok(serde_json::to_value(Folders { folders })?)
 }
 
 /// An account's folders as the store keeps them, and whether it is a feed

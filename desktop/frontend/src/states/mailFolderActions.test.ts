@@ -30,7 +30,9 @@ describe('deletableFolder', () => {
     account_id: 'acc',
     name: id,
     role: 'folder',
+    delimiter: '',
     unread: 0,
+    notify: false,
     ...overrides,
   })
 
@@ -87,8 +89,8 @@ describe('deleteFolder', () => {
     }
     mail$.threads.set([])
     mail$.folders.set([
-      { id: 'inbox', account_id: 'acc', name: 'Inbox', role: 'inbox', unread: 0 },
-      { id: 'Work', account_id: 'acc', name: 'Work', role: 'folder', unread: 0 },
+      { id: 'inbox', account_id: 'acc', name: 'Inbox', role: 'inbox', unread: 0, delimiter: '', notify: false },
+      { id: 'Work', account_id: 'acc', name: 'Work', role: 'folder', unread: 0, delimiter: '', notify: false },
     ])
     mail$.foldersByAccount.set({ acc: mail$.folders.get() })
     kanban$.threads.set({})
@@ -240,8 +242,8 @@ describe('ensureAccountFolders', () => {
     calls.length = 0
     mail$.foldersByAccount.set({
       acc: [
-        { id: 'INBOX', account_id: 'acc', name: 'Inbox', role: 'inbox', unread: 0 },
-        { id: 'Work', account_id: 'acc', name: 'Work', role: 'folder', unread: 0 },
+        { id: 'INBOX', account_id: 'acc', name: 'Inbox', role: 'inbox', unread: 0, delimiter: '', notify: false },
+        { id: 'Work', account_id: 'acc', name: 'Work', role: 'folder', unread: 0, delimiter: '', notify: false },
       ],
     })
     ;(window as any).go = {

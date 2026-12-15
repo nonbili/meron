@@ -48,7 +48,9 @@ describe('markAllRead', () => {
     ])
     mail$.threads.set([])
     mail$.messages.set([])
-    mail$.folders.set([{ id: 'inbox', account_id: 'acc', name: 'Inbox', role: 'inbox', unread: 12 }])
+    mail$.folders.set([
+      { id: 'inbox', account_id: 'acc', name: 'Inbox', role: 'inbox', unread: 12, delimiter: '', notify: false },
+    ])
     mail$.foldersByAccount.set({})
     ui$.selectedAccount.set('acc')
     ui$.selectedFolder.set('inbox')
@@ -87,7 +89,9 @@ describe('thread read state', () => {
     mail$.threads.set([thread({ unread: true, unread_count: 2 })])
     mail$.messages.set([])
     mail$.readThreads.set({})
-    mail$.folders.set([{ id: 'inbox', account_id: 'acc', name: 'Inbox', role: 'inbox', unread: 2 }])
+    mail$.folders.set([
+      { id: 'inbox', account_id: 'acc', name: 'Inbox', role: 'inbox', unread: 2, delimiter: '', notify: false },
+    ])
     mail$.foldersByAccount.set({})
     kanban$.threads.set({})
     kanban$.unreadCounts.set({})
@@ -195,8 +199,8 @@ describe('thread read state', () => {
 
   it('marks a cross-folder thread read per folder without touching the other mailbox', async () => {
     mail$.folders.set([
-      { id: 'inbox', account_id: 'acc', name: 'Inbox', role: 'inbox', unread: 2 },
-      { id: 'sent', account_id: 'acc', name: 'Sent', role: 'sent', unread: 1 },
+      { id: 'inbox', account_id: 'acc', name: 'Inbox', role: 'inbox', unread: 2, delimiter: '', notify: false },
+      { id: 'sent', account_id: 'acc', name: 'Sent', role: 'sent', unread: 1, delimiter: '', notify: false },
     ])
     mail$.threads.set([thread({ unread: true, unread_count: 2 })])
     mail$.messages.set([
@@ -250,8 +254,10 @@ describe('thread read state', () => {
     kanban$.threads.set({ [columnKey]: [thread({ unread: true, unread_count: 2 })], [otherColumnKey]: [] })
     kanban$.unreadCounts.set({ [columnKey]: 2, [otherColumnKey]: 0 })
     mail$.foldersByAccount.set({
-      acc: [{ id: 'inbox', account_id: 'acc', name: 'Inbox', role: 'inbox', unread: 2 }],
-      other: [{ id: 'inbox', account_id: 'other', name: 'Inbox', role: 'inbox', unread: 5 }],
+      acc: [{ id: 'inbox', account_id: 'acc', name: 'Inbox', role: 'inbox', unread: 2, delimiter: '', notify: false }],
+      other: [
+        { id: 'inbox', account_id: 'other', name: 'Inbox', role: 'inbox', unread: 5, delimiter: '', notify: false },
+      ],
     })
 
     await loadThread('acc:inbox:thread:1')
@@ -259,7 +265,9 @@ describe('thread read state', () => {
     ;(window as any).go.main.App.Invoke = async (command: string, payload: unknown) => {
       if (command !== 'mail.markRead') return invoke(command, payload)
       // Writes that land while the mutation is in flight.
-      mail$.foldersByAccount.other.set([{ id: 'inbox', account_id: 'other', name: 'Inbox', role: 'inbox', unread: 9 }])
+      mail$.foldersByAccount.other.set([
+        { id: 'inbox', account_id: 'other', name: 'Inbox', role: 'inbox', unread: 9, delimiter: '', notify: false },
+      ])
       kanban$.threads[otherColumnKey].set([otherCard])
       kanban$.unreadCounts[otherColumnKey].set(4)
       throw new Error('offline')

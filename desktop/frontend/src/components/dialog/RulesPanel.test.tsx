@@ -279,7 +279,7 @@ it('offers local folders for both actions and explains what happens to the serve
     { id: 'local', email: '', display_name: 'Local Folders', provider: 'local', auth_type: 'local' },
   ] as Account[])
   mail$.foldersByAccount.local.set([
-    { id: 'Receipts', name: 'Receipts', account_id: 'local', role: 'folder', unread: 0 },
+    { id: 'Receipts', name: 'Receipts', account_id: 'local', role: 'folder', unread: 0, delimiter: '', notify: false },
   ])
   const saved = stubCore([])
   const view = render(<RulesPanel />)
@@ -623,7 +623,9 @@ it('moves sent mail only to another account, from the accounts chosen', async ()
     { id: 'a', email: 'a@x.test', provider: 'imap' },
     { id: 'b', email: 'b@x.test', provider: 'imap' },
   ] as Account[])
-  mail$.foldersByAccount.b.set([{ id: 'Sent', name: 'Sent', account_id: 'b', role: 'sent', unread: 0 }])
+  mail$.foldersByAccount.b.set([
+    { id: 'Sent', name: 'Sent', account_id: 'b', role: 'sent', unread: 0, delimiter: '', notify: false },
+  ])
   const saved = stubCore([{ ...bills, mark_read: false, move_to: '', sent: true }])
   try {
     const view = render(<RulesPanel />)

@@ -449,6 +449,35 @@ export type DiscoverySecurity = 'tls' | 'starttls'
 
 export type DiscoverySignIn = 'gmail' | 'outlook'
 
+/**
+ * A folder as the desktop and web frontends read it (`mail.folderList`
+ * and the folder commands): `id` is the wire name and `name` the name to
+ * show. Mobile reads `FolderItem` instead, the same folder with other
+ * meanings: there `name` is the wire name and `display_name` the one to
+ * show.
+ */
+export type Folder = {
+  /** The wire name, which every other command names the folder by. */
+  id: string
+  account_id: string
+  /**
+   * The name to show (a `FolderItem`'s `display_name`), not the wire
+   * name.
+   */
+  name: string
+  /**
+   * `inbox`, `sent`, `drafts`, `trash`, `junk`, `archive`, `all` or
+   * `folder`.
+   */
+  role: string
+  delimiter: string
+  unread: number
+  /** The user opted this folder in to live sync and new-mail notifications. */
+  notify: boolean
+  /** The RFC 6154 role the server advertises, when it does. */
+  special_use?: string
+}
+
 /** One folder's unread count after an action. */
 export type FolderCount = {
   account_id: string
@@ -456,7 +485,12 @@ export type FolderCount = {
   unread: number
 }
 
-/** A folder, as the folder lists answer it. */
+/**
+ * A folder, as mobile's folder lists (and the sidecar's own
+ * `folders.list`) answer it: `name` is the wire name and `display_name` the
+ * name to show. The desktop and web frontends read `Folder` instead, the
+ * same folder with other meanings: its `name` is the name to show.
+ */
 export type FolderItem = {
   /** What every other command names the folder by: its wire name. */
   id: string
@@ -484,7 +518,10 @@ export type FolderItem = {
   notify_live?: boolean
 }
 
-/** An account's folders. */
+/**
+ * An account's folders, as mobile reads them; the desktop and web
+ * frontends read `Folders`, of `Folder`s.
+ */
 export type FolderList = {
   folders: FolderItem[]
 }
@@ -493,6 +530,14 @@ export type FolderList = {
 export type FolderRef = {
   account_id: string
   folder_id: string
+}
+
+/**
+ * An account's folders as the desktop and web frontends read them; mobile
+ * reads a `FolderList` of `FolderItem`s.
+ */
+export type Folders = {
+  folders: Folder[]
 }
 
 /** What `import` changed, for the "restored N accounts" confirmation. */
@@ -823,6 +868,31 @@ export type SearchFields = {
   has_attachment: boolean
 }
 
+/** The `mail.send` answer: the message went out, though maybe not to everyone. */
+export type SendResult = {
+  ok: boolean
+  /** Always false: `mail.send` sends now; `scheduled.create` queues. */
+  queued: boolean
+  /** The Bcc recipients of encrypted mail whose copy the server refused. */
+  undelivered?: string[]
+  /**
+   * The Bcc recipients of encrypted mail whose copy the server may have
+   * taken without confirming: sending it again could deliver it twice.
+   */
+  unconfirmed?: string[]
+}
+
+/** A sender's picture: the `avatar.resolve` answer. */
+export type SenderImage = {
+  /** The picture as a data URL, empty when none was found. */
+  src: string
+  /**
+   * Where it came from: `gravatar` or `favicon`, empty when none was
+   * found.
+   */
+  kind: string
+}
+
 export type SignatureMode = 'global' | 'none' | 'custom'
 
 /**
@@ -839,6 +909,48 @@ export type StarredPage = {
 export type StorageUsage = {
   cacheBytes: number
   dbBytes: number
+}
+
+/** The `mail.sync` answer. The sync itself goes on after it. */
+export type SyncResult = {
+  ok: boolean
+  /** Always `now`: the sync was asked for, not finished. */
+  synced_at: string
+  /** `rss` for a feed account, by its id, else `meron_mail`. */
+  engine: string
+  /** Whether the sync could start. */
+  online: boolean
+}
+
+/** A tag in use, and on how many messages. */
+export type TagCount = {
+  tag: string
+  count: number
+}
+
+/** Every tag in use, by tag: the `mail.tagList` answer. */
+export type TagCounts = {
+  tags: TagCount[]
+}
+
+/** A tag renamed or deleted everywhere: the `mail.replaceTag` answer. */
+export type TagReplacement = {
+  ok: boolean
+  /** The tag's new name, or null when it was deleted. */
+  tag: string | null
+  /** Every rule as it reads now, the tag replaced in each. */
+  rules: Rule[]
+  /** Each saved search the request named, as it reads now, in its order. */
+  queries: string[]
+}
+
+/**
+ * The tags a thread's messages carry after a tag change: the `mail.setTags`
+ * answer.
+ */
+export type TagsSet = {
+  ok: boolean
+  tags: string[]
 }
 
 /** One task. Times are epoch seconds, 0 for unset. */

@@ -17,7 +17,15 @@ it('lists up to three valid, account-scoped recent targets of each action inside
     { id: 'acc', email: 'me@example.com' },
     { id: 'other', email: 'other@example.com' },
   ] as Account[])
-  const folder = (id: string): Folder => ({ id, name: id, account_id: 'acc', role: '', unread: 0 })
+  const folder = (id: string): Folder => ({
+    id,
+    name: id,
+    account_id: 'acc',
+    role: '',
+    unread: 0,
+    delimiter: '',
+    notify: false,
+  })
   mail$.foldersByAccount.set({ acc: ['INBOX', 'Work', 'Receipts', 'Older', 'A', 'B', 'C'].map(folder) })
   recentThreadTransfers$.set([
     { action: 'move', sourceAccountId: 'other', targetAccountId: 'other', targetFolderId: 'Work' },
@@ -51,7 +59,7 @@ it('nests every account in Move to and forwards the selected account', async () 
     { id: 'other', email: 'other@example.com' },
   ] as Account[])
   const folders = (account_id: string): Folder[] =>
-    ['INBOX', 'Work'].map((id) => ({ id, name: id, account_id, role: '', unread: 0 }))
+    ['INBOX', 'Work'].map((id) => ({ id, name: id, account_id, role: '', unread: 0, delimiter: '', notify: false }))
   mail$.foldersByAccount.set({ acc: folders('acc'), other: folders('other') })
   const moves: string[][] = []
   const view = render(

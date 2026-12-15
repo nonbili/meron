@@ -336,7 +336,7 @@ var coreCommands = map[string]func(a *App, payload map[string]any) (any, error){
 	"mail.markAllRead":     answer(map[string]any{"ok": true}),
 	"mail.starredItems":    answer(map[string]any{"items": []any{}}),
 	// No picture without the core to look one up.
-	"avatar.resolve": answer(map[string]any{"src": "", "kind": ""}),
+	"avatar.resolve": answer(SenderImage{}),
 	// Rules are the core's: none to show without it, and none to change or run.
 	"mail.rules":       answer(map[string]any{"rules": []any{}}),
 	"mail.ruleStatus":  answer(map[string]any{"log": []any{}, "running": map[string]any{}}),
@@ -388,7 +388,7 @@ var coreCommands = map[string]func(a *App, payload map[string]any) (any, error){
 	"tasks.clearCompleted": waitsForCore,
 	"tasks.restore":        waitsForCore,
 	// Tags are the core's: none to list without it, and none to change.
-	"mail.tagList": answer(map[string]any{"tags": []any{}}),
+	"mail.tagList": answer(TagCounts{Tags: []TagCount{}}),
 	"mail.setTags": func(a *App, payload map[string]any) (any, error) {
 		threadID, _ := payload["thread_id"].(string)
 		if _, ok := parseImapThreadID(threadID); !ok {
@@ -409,7 +409,7 @@ var coreCommands = map[string]func(a *App, payload map[string]any) (any, error){
 		if isRSSAccountID(accountID) {
 			engine = "rss"
 		}
-		return map[string]any{"ok": true, "synced_at": "now", "engine": engine, "online": false}, nil
+		return SyncResult{Ok: true, SyncedAt: "now", Engine: engine, Online: false}, nil
 	},
 }
 
@@ -434,7 +434,7 @@ func waitsForCore(a *App, _ map[string]any) (any, error) {
 }
 
 // answer is a core command's offline answer that is always the same.
-func answer(result map[string]any) func(*App, map[string]any) (any, error) {
+func answer(result any) func(*App, map[string]any) (any, error) {
 	return func(*App, map[string]any) (any, error) { return result, nil }
 }
 

@@ -24,6 +24,10 @@ fn main() {
     generator.subschema_for::<meron_core::tasks::TaskLists>();
     generator.subschema_for::<meron_core::tasks::TaskPage>();
     generator.subschema_for::<meron_core::mail_model::FolderList>();
+    generator.subschema_for::<meron_core::commands::Folders>();
+    generator.subschema_for::<meron_core::commands::SyncResult>();
+    generator.subschema_for::<meron_core::commands::SendResult>();
+    generator.subschema_for::<meron_core::avatar::SenderImage>();
     generator.subschema_for::<meron_core::store::ContactList>();
     generator.subschema_for::<meron_core::engine::scheduled::ScheduledList>();
     generator.subschema_for::<meron_core::engine::scheduled::ScheduledContent>();
@@ -36,6 +40,9 @@ fn main() {
     generator.subschema_for::<meron_core::store::RuleSource>();
     generator.subschema_for::<meron_core::store::RuleCount>();
     generator.subschema_for::<meron_core::store::RuleStatus>();
+    generator.subschema_for::<meron_core::store::TagCounts>();
+    generator.subschema_for::<meron_core::store::TagsSet>();
+    generator.subschema_for::<meron_core::store::TagReplacement>();
     generator.subschema_for::<meron_core::backup::BackupExport>();
     generator.subschema_for::<meron_core::backup::BackupImport>();
     generator.subschema_for::<meron_core::protocol::StorageUsage>();

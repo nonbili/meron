@@ -17,8 +17,16 @@ afterEach(() => {
 })
 
 const folders = (accountId: string, inboxId: string, inboxUnread = 0): Folder[] => [
-  { id: inboxId, account_id: accountId, name: 'Inbox', role: 'inbox', unread: inboxUnread },
-  { id: 'News', account_id: accountId, name: 'News', role: 'folder', unread: 4 },
+  {
+    id: inboxId,
+    account_id: accountId,
+    name: 'Inbox',
+    role: 'inbox',
+    unread: inboxUnread,
+    delimiter: '',
+    notify: false,
+  },
+  { id: 'News', account_id: accountId, name: 'News', role: 'folder', unread: 4, delimiter: '', notify: false },
 ]
 
 const markAllRead = (account: ReturnType<typeof testAccount>) => {

@@ -2,19 +2,6 @@ package meron
 
 // Account, Alias and AliasSMTP are generated from meron-core (protocol_gen.go).
 
-type Folder struct {
-	ID        string `json:"id"`
-	AccountID string `json:"account_id"`
-	Name      string `json:"name"`
-	Role      string `json:"role"`
-	Delimiter string `json:"delimiter"`
-	Unread    uint32 `json:"unread"`
-	// The user opted this folder in to live sync and new-mail notifications.
-	Notify bool `json:"notify"`
-	// The role advertised by the server. Role can also be inferred from the folder name.
-	SpecialUse string `json:"special_use,omitempty"`
-}
-
 type Message struct {
 	ID         string `json:"id"`
 	AccountID  string `json:"account_id"`

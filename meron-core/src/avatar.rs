@@ -19,9 +19,14 @@ const CACHE_SUBDIR: &str = "_sender-avatars";
 #[cfg(target_os = "android")]
 static ANDROID_CACHE_DIR: OnceLock<std::path::PathBuf> = OnceLock::new();
 
+/// A sender's picture: the `avatar.resolve` answer.
 #[derive(Clone, Default, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct SenderImage {
+    /// The picture as a data URL, empty when none was found.
     pub src: String,
+    /// Where it came from: `gravatar` or `favicon`, empty when none was
+    /// found.
     pub kind: &'static str,
 }
 

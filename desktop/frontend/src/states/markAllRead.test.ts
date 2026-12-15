@@ -51,10 +51,16 @@ describe('markAllRead', () => {
     accounts$.set([account('acc-1'), account('acc-2')] as any)
     ui$.selectedAccount.set('unified')
     ui$.selectedFolder.set('inbox')
-    mail$.folders.set([{ id: 'inbox', account_id: 'unified', name: 'Inbox', role: 'inbox', unread: 57 }])
+    mail$.folders.set([
+      { id: 'inbox', account_id: 'unified', name: 'Inbox', role: 'inbox', unread: 57, delimiter: '', notify: false },
+    ])
     mail$.foldersByAccount.set({
-      'acc-1': [{ id: 'INBOX', account_id: 'acc-1', name: 'Inbox', role: 'inbox', unread: 50 }],
-      'acc-2': [{ id: 'INBOX', account_id: 'acc-2', name: 'Inbox', role: 'inbox', unread: 7 }],
+      'acc-1': [
+        { id: 'INBOX', account_id: 'acc-1', name: 'Inbox', role: 'inbox', unread: 50, delimiter: '', notify: false },
+      ],
+      'acc-2': [
+        { id: 'INBOX', account_id: 'acc-2', name: 'Inbox', role: 'inbox', unread: 7, delimiter: '', notify: false },
+      ],
     })
     mail$.threads.set([
       message(),
@@ -134,8 +140,8 @@ describe('markAllRead', () => {
       subject: 'Other',
     })
     const acc1Folders = [
-      { id: 'INBOX', account_id: 'acc-1', name: 'Inbox', role: 'inbox', unread: 50 },
-      { id: 'Archive', account_id: 'acc-1', name: 'Archive', role: 'archive', unread: 0 },
+      { id: 'INBOX', account_id: 'acc-1', name: 'Inbox', role: 'inbox', unread: 50, delimiter: '', notify: false },
+      { id: 'Archive', account_id: 'acc-1', name: 'Archive', role: 'archive', unread: 0, delimiter: '', notify: false },
     ]
     ui$.selectedAccount.set('acc-1')
     ui$.selectedFolder.set('Archive')
