@@ -1,0 +1,245 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+type gateway struct {
+	t      *testing.T
+	cfg    Config
+	pool   *Pool
+	server *httptest.Server
+}
+
+// newGateway runs a gateway whose sign-in takes password "user1password" for
+// any address, and whose workers run core (skipped when it isn't built).
+func newGateway(t *testing.T, core string) *gateway {
+	t.Helper()
+	cfg := Config{
+		Data:            t.TempDir(),
+		Core:            core,
+		IMAP:            Endpoint{Host: "127.0.0.1", Port: 9, Security: "none"},
+		SMTP:            Endpoint{Host: "127.0.0.1", Port: 9, Security: "none"},
+		MaxWorkers:      4,
+		WorkerIdle:      200 * time.Millisecond,
+		InsecureCookies: true,
+	}
+	keys, err := loadKeys(filepath.Join(cfg.Data, "master.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := newHub()
+	pool := newPool(cfg, keys, events)
+	srv := newServer(cfg, newSessions(time.Hour), pool, events)
+	srv.login = func(_ context.Context, _, password string) error {
+		if password != "user1password" {
+			return errBadCredentials
+		}
+		return nil
+	}
+	server := httptest.NewServer(srv.routes())
+	t.Cleanup(func() {
+		server.Close()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		pool.Close(ctx)
+	})
+	return &gateway{t: t, cfg: cfg, pool: pool, server: server}
+}
+
+func (g *gateway) client() *http.Client {
+	jar, _ := cookiejar.New(nil)
+	return &http.Client{
+		Jar: jar,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+}
+
+func (g *gateway) signIn(client *http.Client, email, password string) *http.Response {
+	g.t.Helper()
+	request, _ := http.NewRequest("POST", g.server.URL+"/sign-in", strings.NewReader(url.Values{
+		"email": {email}, "password": {password},
+	}.Encode()))
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	request.Header.Set("Origin", g.server.URL)
+	response, err := client.Do(request)
+	if err != nil {
+		g.t.Fatal(err)
+	}
+	response.Body.Close()
+	return response
+}
+
+// call posts method as the page does, with header edits from tweak.
+func (g *gateway) call(client *http.Client, method string, tweak func(*http.Request)) (int, map[string]json.RawMessage) {
+	g.t.Helper()
+	body, _ := json.Marshal(map[string]any{"method": method, "params": map[string]any{}})
+	request, _ := http.NewRequest("POST", g.server.URL+"/api/call", strings.NewReader(string(body)))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("X-Meron-Request", "1")
+	request.Header.Set("Origin", g.server.URL)
+	if tweak != nil {
+		tweak(request)
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		g.t.Fatal(err)
+	}
+	defer response.Body.Close()
+	var out map[string]json.RawMessage
+	_ = json.NewDecoder(response.Body).Decode(&out)
+	return response.StatusCode, out
+}
+
+func TestSignIn(t *testing.T) {
+	g := newGateway(t, "/nonexistent")
+	client := g.client()
+	if response := g.signIn(client, "user1@mail.localhost", "wrong"); response.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("wrong password: %d", response.StatusCode)
+	}
+	response := g.signIn(client, "user1@mail.localhost", "user1password")
+	if response.StatusCode != http.StatusSeeOther || response.Header.Get("Location") != "/" {
+		t.Fatalf("sign-in: %d %q", response.StatusCode, response.Header.Get("Location"))
+	}
+	var cookie *http.Cookie
+	for _, c := range response.Cookies() {
+		if c.Name == sessionCookie {
+			cookie = c
+		}
+	}
+	if cookie == nil || !cookie.HttpOnly || cookie.SameSite != http.SameSiteLaxMode {
+		t.Fatalf("session cookie: %+v", cookie)
+	}
+
+	// Another site's form can't sign anyone in.
+	request, _ := http.NewRequest("POST", g.server.URL+"/sign-in", strings.NewReader("email=a%40b.c&password=user1password"))
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	request.Header.Set("Origin", "https://evil.example")
+	cross, err := g.client().Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cross.Body.Close()
+	if cross.StatusCode != http.StatusForbidden {
+		t.Fatalf("cross-site sign-in: %d", cross.StatusCode)
+	}
+}
+
+func TestSignInIsRateLimited(t *testing.T) {
+	g := newGateway(t, "/nonexistent")
+	client := g.client()
+	var last int
+	for range 11 {
+		last = g.signIn(client, "user2@mail.localhost", "wrong").StatusCode
+	}
+	if last != http.StatusTooManyRequests {
+		t.Fatalf("11th attempt: %d", last)
+	}
+}
+
+func TestCallNeedsSessionAndSameOrigin(t *testing.T) {
+	g := newGateway(t, "/nonexistent")
+	client := g.client()
+	if status, _ := g.call(client, "ping", nil); status != http.StatusUnauthorized {
+		t.Fatalf("signed out: %d", status)
+	}
+	g.signIn(client, "user1@mail.localhost", "user1password")
+	cases := map[string]func(*http.Request){
+		"no header":    func(r *http.Request) { r.Header.Del("X-Meron-Request") },
+		"cross origin": func(r *http.Request) { r.Header.Set("Origin", "https://evil.example") },
+		"cross site": func(r *http.Request) {
+			r.Header.Del("Origin")
+			r.Header.Set("Sec-Fetch-Site", "cross-site")
+		},
+	}
+	for name, tweak := range cases {
+		if status, _ := g.call(client, "ping", tweak); status != http.StatusForbidden {
+			t.Errorf("%s: %d", name, status)
+		}
+	}
+	if status, _ := g.call(client, "account.remove", nil); status != http.StatusForbidden {
+		t.Errorf("account.remove: %d", status)
+	}
+}
+
+func TestSignedOutPagesGoToSignIn(t *testing.T) {
+	g := newGateway(t, "/nonexistent")
+	response, err := g.client().Get(g.server.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusSeeOther || response.Header.Get("Location") != "/sign-in" {
+		t.Fatalf("/: %d %q", response.StatusCode, response.Header.Get("Location"))
+	}
+}
+
+func coreBinary(t *testing.T) string {
+	core, _ := filepath.Abs("../meron-core/target/release/meron-core")
+	if _, err := os.Stat(core); err != nil {
+		t.Skip("meron-core isn't built: cargo build --release in meron-core")
+	}
+	return core
+}
+
+// Two users, each with a worker on a store of their own holding the one
+// account the gateway provides; each worker exits once idle.
+func TestWorkersPerUser(t *testing.T) {
+	g := newGateway(t, coreBinary(t))
+	emails := []string{"user1@mail.localhost", "user2@mail.localhost"}
+	for _, email := range emails {
+		client := g.client()
+		g.signIn(client, email, "user1password")
+		status, out := g.call(client, "account.list", nil)
+		if status != http.StatusOK {
+			t.Fatalf("%s account.list: %d %s", email, status, out["error"])
+		}
+		var result struct {
+			Accounts []struct {
+				ID    string `json:"id"`
+				Email string `json:"email"`
+			} `json:"accounts"`
+		}
+		if err := json.Unmarshal(out["result"], &result); err != nil {
+			t.Fatal(err)
+		}
+		if len(result.Accounts) != 1 || result.Accounts[0].ID != mailAccount || result.Accounts[0].Email != email {
+			t.Fatalf("%s accounts: %+v", email, result.Accounts)
+		}
+		if _, err := os.Stat(filepath.Join(profileDir(g.cfg.Data, userID(email)), "meron.db")); err != nil {
+			t.Fatalf("%s store: %v", email, err)
+		}
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		g.pool.mu.Lock()
+		live := len(g.pool.live)
+		g.pool.mu.Unlock()
+		if live == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d workers still running after their idle time", live)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	// A worker started again finds the store it left, under the same key.
+	client := g.client()
+	g.signIn(client, emails[0], "user1password")
+	if status, out := g.call(client, "account.list", nil); status != http.StatusOK {
+		t.Fatalf("second worker: %d %s", status, out["error"])
+	}
+}

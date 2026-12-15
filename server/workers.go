@@ -1,0 +1,433 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+// The account id a user's mail account has in their store: each user signs in
+// with one address, so each store holds one account.
+const mailAccount = "mail"
+
+// startTimeout bounds a worker's start, from launch to ready.
+const startTimeout = 30 * time.Second
+
+var (
+	// errWorkerGone is a worker that closed or died before answering.
+	errWorkerGone = errors.New("worker gone")
+	// errNotSent is a request a closing worker never got: safe to send again.
+	errNotSent = errors.New("worker closing")
+	errBusy    = errors.New("server busy, try again")
+)
+
+// Pool runs each signed-in user's requests in a meron-core worker of their own
+// (meron-core/src/sidecar/worker.rs): at most one per user, at most
+// cfg.MaxWorkers at once, each closed after cfg.WorkerIdle without a request.
+type Pool struct {
+	cfg    Config
+	keys   *Keys
+	events *Hub
+	slots  chan struct{}
+
+	mu   sync.Mutex
+	live map[string]*worker
+	// closed stops new workers once the gateway shuts down.
+	closed bool
+	all    sync.WaitGroup
+}
+
+func newPool(cfg Config, keys *Keys, events *Hub) *Pool {
+	return &Pool{
+		cfg:    cfg,
+		keys:   keys,
+		events: events,
+		slots:  make(chan struct{}, cfg.MaxWorkers),
+		live:   map[string]*worker{},
+	}
+}
+
+// Call runs method for the session's user and returns the core's result.
+// A core error comes back as a *CoreError.
+func (p *Pool) Call(ctx context.Context, s *Session, method string, params json.RawMessage) (json.RawMessage, error) {
+	for range 3 {
+		w, err := p.worker(ctx, s)
+		if err != nil {
+			return nil, err
+		}
+		result, err := w.call(ctx, method, params)
+		// Closed for idleness between being found and being called: start
+		// another rather than fail a request that was never sent.
+		if errors.Is(err, errNotSent) {
+			continue
+		}
+		return result, err
+	}
+	return nil, errBusy
+}
+
+// CoreError is an error the core answered a request with.
+type CoreError struct{ Message string }
+
+func (e *CoreError) Error() string { return e.Message }
+
+// worker returns the user's running worker, starting one if there is none.
+func (p *Pool) worker(ctx context.Context, s *Session) (*worker, error) {
+	p.mu.Lock()
+	for {
+		if p.closed {
+			p.mu.Unlock()
+			return nil, errBusy
+		}
+		w, ok := p.live[s.User]
+		if !ok || !w.isClosing() {
+			break
+		}
+		// One worker per profile: a closing one finishes its work on the
+		// store before the next opens it.
+		p.mu.Unlock()
+		select {
+		case <-w.exited:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		p.mu.Lock()
+	}
+	w, ok := p.live[s.User]
+	if !ok {
+		w = &worker{pool: p, user: s.User, ready: make(chan struct{}), exited: make(chan struct{}), pending: map[uint64]chan reply{}}
+		p.live[s.User] = w
+		p.all.Add(1)
+		go w.run(s)
+	}
+	p.mu.Unlock()
+	select {
+	case <-w.ready:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	if w.startErr != nil {
+		return nil, w.startErr
+	}
+	return w, nil
+}
+
+func (w *worker) isClosing() bool { return w.closing.Load() }
+
+// forget drops w from the live workers, if it is still the user's: once it
+// has exited, or failed to start.
+func (p *Pool) forget(w *worker) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.live[w.user] == w {
+		delete(p.live, w.user)
+	}
+}
+
+// Close lets every worker finish what it was asked and waits for them.
+func (p *Pool) Close(ctx context.Context) {
+	p.mu.Lock()
+	p.closed = true
+	workers := make([]*worker, 0, len(p.live))
+	for _, w := range p.live {
+		workers = append(workers, w)
+	}
+	p.mu.Unlock()
+	for _, w := range workers {
+		select {
+		case <-w.ready:
+			w.close(true)
+		case <-ctx.Done():
+		}
+	}
+	done := make(chan struct{})
+	go func() { p.all.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
+}
+
+type reply struct {
+	result json.RawMessage
+	err    error
+}
+
+type worker struct {
+	pool *Pool
+	user string
+	// ready closes once the worker answered its bootstrap, or failed to start
+	// (startErr).
+	ready    chan struct{}
+	startErr error
+	exited   chan struct{}
+
+	mu       sync.Mutex
+	stdin    io.WriteCloser
+	nextID   uint64
+	pending  map[uint64]chan reply
+	inflight int
+	// closing is read under the pool's lock, which never waits on mu.
+	closing atomic.Bool
+	idle    *time.Timer
+}
+
+func (w *worker) run(s *Session) {
+	defer w.pool.all.Done()
+	defer close(w.exited)
+	fail := func(err error) {
+		w.startErr = err
+		w.pool.forget(w)
+		close(w.ready)
+	}
+	select {
+	case w.pool.slots <- struct{}{}:
+	case <-time.After(30 * time.Second):
+		fail(errBusy)
+		return
+	}
+	defer func() { <-w.pool.slots }()
+
+	profile := profileDir(w.pool.cfg.Data, w.user)
+	if err := os.MkdirAll(profile, 0o700); err != nil {
+		fail(err)
+		return
+	}
+	cmd := exec.Command(w.pool.cfg.Core)
+	cmd.Env = workerEnv(profile)
+	cmd.Stderr = &prefixWriter{prefix: "worker " + w.user[:8] + ": "}
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		fail(err)
+		return
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		fail(err)
+		return
+	}
+	if err := cmd.Start(); err != nil {
+		fail(fmt.Errorf("start worker: %w", err))
+		return
+	}
+	w.stdin = stdin
+	// A worker that neither starts nor fails would hold its slot, and its
+	// user's requests, for good.
+	stalled := time.AfterFunc(startTimeout, func() { _ = cmd.Process.Kill() })
+	defer stalled.Stop()
+	bootstrap, _ := json.Marshal(map[string]any{"bootstrap": map[string]any{
+		"db_key": w.pool.keys.storeKey(w.user),
+		"accounts": []any{map[string]any{
+			"id":    mailAccount,
+			"email": s.Email,
+			"name":  s.Email,
+			"imap":  w.pool.cfg.IMAP,
+			"smtp":  w.pool.cfg.SMTP,
+		}},
+		"secrets": map[string]any{mailAccount: map[string]string{"password": s.Password}},
+	}})
+	_, _ = stdin.Write(append(bootstrap, '\n'))
+
+	lines := bufio.NewScanner(stdout)
+	lines.Buffer(make([]byte, 64*1024), 64*1024*1024)
+	started := false
+	for lines.Scan() {
+		var line struct {
+			ID     *uint64         `json:"id"`
+			Result json.RawMessage `json:"result"`
+			Error  *struct {
+				Message string `json:"message"`
+			} `json:"error"`
+			Event  string          `json:"event"`
+			Detail json.RawMessage `json:"detail"`
+		}
+		if err := json.Unmarshal(lines.Bytes(), &line); err != nil {
+			continue
+		}
+		switch {
+		case line.ID != nil:
+			w.answer(*line.ID, line.Result, line.Error)
+		case line.Event == "ready" && !started:
+			started = true
+			stalled.Stop()
+			// Idle from the start: the request it was started for may have
+			// been given up on while it started.
+			w.mu.Lock()
+			w.idle = time.AfterFunc(w.pool.cfg.WorkerIdle, func() { w.close(false) })
+			w.mu.Unlock()
+			close(w.ready)
+		case line.Event == "core.fatal" && !started:
+			var detail struct{ Message string }
+			_ = json.Unmarshal(line.Detail, &detail)
+			started = true
+			w.startErr = fmt.Errorf("worker: %s", detail.Message)
+			w.pool.forget(w)
+			close(w.ready)
+		case line.Event == "worker.secrets":
+			// Credentials stay out of the browser. A password account's never
+			// change; refreshed tokens will matter once OAuth accounts do.
+		case line.Event != "":
+			w.pool.events.publish(w.user, lines.Bytes())
+		}
+	}
+	if err := lines.Err(); err != nil {
+		// Too long a line, or a broken pipe: either way nothing more can be
+		// read, and a worker left writing would never exit.
+		log.Printf("worker %s: %v", w.user[:8], err)
+		_ = cmd.Process.Kill()
+	}
+	_ = cmd.Wait()
+	// The worker empties it on exit; a worker that crashed couldn't.
+	_ = os.RemoveAll(filepath.Join(profile, "secure-media"))
+	w.pool.forget(w)
+	w.mu.Lock()
+	w.closing.Store(true)
+	pending := w.pending
+	w.pending = map[uint64]chan reply{}
+	if w.idle != nil {
+		w.idle.Stop()
+	}
+	w.mu.Unlock()
+	for _, ch := range pending {
+		ch <- reply{err: errWorkerGone}
+	}
+	if !started {
+		w.startErr = errors.New("worker exited before it was ready")
+		close(w.ready)
+	}
+}
+
+func (w *worker) answer(id uint64, result json.RawMessage, coreErr *struct {
+	Message string `json:"message"`
+}) {
+	w.mu.Lock()
+	ch, ok := w.pending[id]
+	delete(w.pending, id)
+	w.mu.Unlock()
+	if !ok {
+		return
+	}
+	if coreErr != nil {
+		ch <- reply{err: &CoreError{Message: coreErr.Message}}
+		return
+	}
+	ch <- reply{result: result}
+}
+
+func (w *worker) call(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, error) {
+	if len(params) == 0 {
+		params = json.RawMessage("{}")
+	}
+	w.mu.Lock()
+	if w.closing.Load() {
+		w.mu.Unlock()
+		return nil, errNotSent
+	}
+	w.nextID++
+	id := w.nextID
+	ch := make(chan reply, 1)
+	w.pending[id] = ch
+	w.inflight++
+	if w.idle != nil {
+		w.idle.Stop()
+	}
+	line, _ := json.Marshal(map[string]any{"id": id, "method": method, "params": params})
+	_, err := w.stdin.Write(append(line, '\n'))
+	if err != nil {
+		delete(w.pending, id)
+	}
+	w.mu.Unlock()
+	defer w.done()
+	if err != nil {
+		// A write that failed is a worker that exited: whatever reached it
+		// was cut short, so this request isn't sent again.
+		return nil, errWorkerGone
+	}
+	select {
+	case r := <-ch:
+		return r.result, r.err
+	case <-ctx.Done():
+		w.mu.Lock()
+		delete(w.pending, id)
+		w.mu.Unlock()
+		return nil, ctx.Err()
+	}
+}
+
+// done ends one call, and starts the idle countdown once none is left.
+func (w *worker) done() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.inflight--
+	if w.inflight == 0 && !w.closing.Load() {
+		w.idle = time.AfterFunc(w.pool.cfg.WorkerIdle, func() { w.close(false) })
+	}
+}
+
+// close closes the worker's stdin: it finishes what it was asked, then exits.
+// Unless forced, a worker that got a request meanwhile stays.
+func (w *worker) close(force bool) {
+	w.mu.Lock()
+	if w.closing.Load() || (!force && w.inflight > 0) {
+		w.mu.Unlock()
+		return
+	}
+	w.closing.Store(true)
+	w.mu.Unlock()
+	if w.stdin != nil {
+		_ = w.stdin.Close()
+	}
+}
+
+// workerEnv points a worker at the user's profile, and at nothing else of the
+// gateway's environment.
+func workerEnv(profile string) []string {
+	return []string{
+		"PATH=/usr/bin:/bin",
+		"HOME=" + profile,
+		"XDG_CONFIG_HOME=" + filepath.Join(profile, "config"),
+		"XDG_CACHE_HOME=" + filepath.Join(profile, "cache"),
+		"MERON_CORE_DB=" + filepath.Join(profile, "meron.db"),
+		"MERON_ARCHIVE_DB=" + filepath.Join(profile, "archive.db"),
+		"MERON_MEDIA_DIR=" + filepath.Join(profile, "media"),
+		"MERON_SECURE_MEDIA_DIR=" + filepath.Join(profile, "secure-media"),
+		"MERON_KEYRING=off",
+		"MERON_WORKER=1",
+	}
+}
+
+type prefixWriter struct{ prefix string }
+
+func (p *prefixWriter) Write(b []byte) (int, error) {
+	for _, line := range splitLines(b) {
+		log.Print(p.prefix + line)
+	}
+	return len(b), nil
+}
+
+func splitLines(b []byte) []string {
+	var out []string
+	start := 0
+	for i, c := range b {
+		if c == '\n' {
+			if i > start {
+				out = append(out, string(b[start:i]))
+			}
+			start = i + 1
+		}
+	}
+	if start < len(b) {
+		out = append(out, string(b[start:]))
+	}
+	return out
+}
