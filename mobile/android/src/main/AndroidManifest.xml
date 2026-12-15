@@ -75,6 +75,31 @@
                 android:resource="@xml/unread_list_widget_info" />
         </receiver>
 
+        <!-- Agenda home-screen widget: events, tasks and the latest feed articles. -->
+        <receiver
+            android:name=".AndroidAgendaWidgetProvider"
+            android:exported="false"
+            android:label="@string/mobile_android_agenda_widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/agenda_widget_info" />
+        </receiver>
+
+        <!-- Exported, like the unread widgets' below: the launcher starts it
+             when the widget is placed or reconfigured. -->
+        <activity
+            android:name=".AndroidAgendaWidgetConfigureActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:theme="@style/AppTheme">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
         <!-- Exported: the launcher starts it when a widget is placed or
              reconfigured. -->
         <activity

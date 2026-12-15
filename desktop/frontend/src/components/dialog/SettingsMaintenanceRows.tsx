@@ -7,7 +7,8 @@ import { X, Upload, Download, Trash2, ScrollText, Archive } from 'lucide-react'
 import { exportBackup, importBackup, backupErrorMessage, isWrongPassphrase } from '../../states/backup'
 import { BackupPassphraseDialog, type BackupPassphraseMode } from './BackupPassphraseDialog'
 import { showToast } from '../../states/ui'
-import { accounts$ } from '../../states/accounts'
+import { useValue } from '@legendapp/state/react'
+import { accounts$, accountsLocked } from '../../states/accounts'
 import { IconButton } from '../button/IconButton'
 import { SettingRow } from './AccountSettingsRows'
 import { invoke } from '../../lib/bridge'
@@ -20,6 +21,8 @@ import { invoke } from '../../lib/bridge'
 // bridge reports back with the path, so the file dialog isn't shown twice).
 export function SettingsBackupRow() {
   const { t } = useTranslation()
+  // Restoring brings back the backup's accounts: not in a shared demo.
+  const locked = useValue(accountsLocked)
   const [prompt, setPrompt] = useState<BackupPassphraseMode | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -100,14 +103,16 @@ export function SettingsBackupRow() {
         hint={t('settings.backup.fileHint')}
         control={
           <div className="flex items-center gap-2">
-            <button
-              onClick={() => runImport('', '')}
-              disabled={busy}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-hover hover:bg-active text-primary font-bold text-[0.625rem] cursor-pointer transition-colors disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <Upload size={12} />
-              {t('settings.backup.restoreAction')}
-            </button>
+            {!locked && (
+              <button
+                onClick={() => runImport('', '')}
+                disabled={busy}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-hover hover:bg-active text-primary font-bold text-[0.625rem] cursor-pointer transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Upload size={12} />
+                {t('settings.backup.restoreAction')}
+              </button>
+            )}
             <button
               onClick={() => {
                 setError('')

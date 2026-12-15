@@ -54,6 +54,7 @@ export function MessageBubbleBody({
   normalizedSearchQuery,
   activeSearchOffset,
   fullHeight = false,
+  scrollInside = false,
   onNaturalWidth,
 }: {
   message: Message
@@ -76,6 +77,9 @@ export function MessageBubbleBody({
   /** Always show the whole body instead of folding a long one — the
    *  traditional layout, or the reader asking for full messages in chat. */
   fullHeight?: boolean
+  /** Scroll a long body inside a capped box instead of folding it, as the
+   *  reader may choose for chat. Ignored with `fullHeight`. */
+  scrollInside?: boolean
   /** HTML body only: the width a plain-text-like document needs, null when it should fill the bubble. */
   onNaturalWidth?: (width: number | null) => void
 }) {
@@ -87,11 +91,14 @@ export function MessageBubbleBody({
   // only knows which message to bring into view, and its own effect runs a
   // render before this body has moved its highlight. (The HTML frame does the
   // same for the marks it places inside its document.)
+  // Also when the body is built anew around it (the reader switched to
+  // scrolling inside, which starts at the top).
+  const scrolls = scrollInside && !fullHeight
   useEffect(() => {
     if (!active || activeSearchOffset < 0) return
     const mark = bodyRef.current?.querySelector<HTMLElement>('[data-search-active="true"]')
     mark?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-  }, [activeSearchOffset, normalizedSearchQuery, message.id])
+  }, [activeSearchOffset, normalizedSearchQuery, message.id, scrolls])
 
   // The plain body's quoted tail folds behind a toggle (see quoteFold).
   const quoteKey = bodyContentKey(message.body)
@@ -109,9 +116,10 @@ export function MessageBubbleBody({
     fullHeight,
     searchFocus: activeSearchOffset >= 0 ? `${normalizedSearchQuery}\n${activeSearchOffset}` : null,
   }
+  const Body = scrolls ? ScrollingBody : FoldableBody
   if (useHtmlBody && !translatedBody) {
     return (
-      <FoldableBody {...foldProps}>
+      <Body {...foldProps}>
         <BubbleHtmlFrame
           html={message.body_html!}
           attachments={message.attachments}
@@ -123,12 +131,13 @@ export function MessageBubbleBody({
           searchQuery={normalizedSearchQuery}
           activeSearchOffset={activeSearchOffset}
           onLinkHover={setHoveredLink}
-          // The body never scrolls itself, so the wheel always moves the pane.
-          onUserScrollIntent={releasePinForUserScroll}
+          // A folded or full body never scrolls itself, so the wheel always
+          // moves the pane; one that scrolls inside leaves the pane where it is.
+          onUserScrollIntent={scrolls ? undefined : releasePinForUserScroll}
           onNaturalWidth={onNaturalWidth}
           ownSignature={ownSignature}
         />
-      </FoldableBody>
+      </Body>
     )
   }
 
@@ -286,7 +295,7 @@ export function MessageBubbleBody({
       ? t('chat.hideQuotedText')
       : t('chat.showQuotedText')
   return (
-    <FoldableBody
+    <Body
       {...foldProps}
       boxRef={bodyRef}
       className="font-message text-[calc(0.9375rem*var(--me-message-scale))] leading-relaxed break-words whitespace-pre-wrap select-text font-normal tracking-[0.01em]"
@@ -305,7 +314,52 @@ export function MessageBubbleBody({
           {showQuote && renderSection(quote, 'quote')}
         </>
       )}
-    </FoldableBody>
+    </Body>
+  )
+}
+
+// A long body in a capped box that scrolls inside the bubble, for readers who
+// chose that over folding: no fold, so a quote or a search opens nothing around it.
+function ScrollingBody({ boxRef, className = '', children }: Parameters<typeof FoldableBody>[0]) {
+  // The bottom fades out while there is more to scroll to, as a folded body's
+  // does: an overlay scrollbar shows nothing until the reader scrolls.
+  const ownRef = useRef<HTMLDivElement | null>(null)
+  const [more, setMore] = useState(false)
+  const setRefs = useCallback(
+    (node: HTMLDivElement | null) => {
+      ownRef.current = node
+      if (typeof boxRef === 'function') boxRef(node)
+      else if (boxRef) (boxRef as { current: HTMLDivElement | null }).current = node
+    },
+    [boxRef],
+  )
+  const measure = useCallback(() => {
+    const box = ownRef.current
+    if (box) setMore(box.scrollHeight - box.scrollTop - box.clientHeight > 1)
+  }, [])
+  useLayoutEffect(() => {
+    const box = ownRef.current
+    if (!box) return
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    // The content grows as images and the HTML frame load.
+    const observer = new ResizeObserver(measure)
+    observer.observe(box)
+    if (box.firstElementChild) observer.observe(box.firstElementChild)
+    return () => observer.disconnect()
+  }, [measure])
+  return (
+    <div
+      ref={setRefs}
+      onScroll={measure}
+      className={`relative -mr-3.5 overflow-y-auto pr-3.5 ${className}`}
+      style={{
+        maxHeight: MESSAGE_BODY_MAX_HEIGHT,
+        ...(more ? { maskImage: FOLDED_BODY_MASK, WebkitMaskImage: FOLDED_BODY_MASK } : {}),
+      }}
+    >
+      <div>{children}</div>
+    </div>
   )
 }
 

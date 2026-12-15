@@ -330,4 +330,6 @@ export type SystemCheck = {
   outlook_oauth_configured: boolean
   database_path: string
   log_path?: string
+  /** A shared demo: accounts can't be added, removed or reconnected. */
+  accounts_locked?: boolean
 }

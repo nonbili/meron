@@ -36,7 +36,7 @@ import { appIconSupported$, selectTheme, settings$ } from '../../states/settings
 import { update$ } from '../../states/update'
 import { windowChrome$ } from '../../lib/windowChrome'
 import { useChosenThemeIds } from '../../lib/useThemeChoice'
-import { accounts$ } from '../../states/accounts'
+import { accounts$, accountsLocked } from '../../states/accounts'
 import { leaveNarrowContacts } from '../../states/contacts'
 import { BUILTIN_THEMES } from '../../lib/themes'
 import {
@@ -84,6 +84,7 @@ export function useCommandList(): Command[] {
   const selectedFolder = useValue(ui$.selectedFolder)
   const selectedThread = useValue(ui$.selectedThread)
   const accounts = useValue(accounts$)
+  const locked = useValue(accountsLocked)
   const folders = useValue(mail$.folders)
   const activeTab = useValue(compose$.activeTab)
   const replyAll = useValue(canReplyAllToThread)
@@ -387,6 +388,7 @@ export function useCommandList(): Command[] {
     // Individual settings: typed-for only, each opening Settings at its row.
     for (const entry of SETTINGS_INDEX) {
       if (entry.available && !entry.available()) continue
+      if (locked && entry.page === 'sync') continue
       const title = t(entry.titleKey)
       list.push({
         id: `setting.${entry.titleKey}`,
@@ -449,9 +451,10 @@ export function useCommandList(): Command[] {
       }
     }
 
-    return list
+    return locked ? list.filter((command) => command.id !== 'account.add') : list
   }, [
     t,
+    locked,
     boards,
     activeBoardId,
     chosenThemeIds,

@@ -5,6 +5,8 @@ import { invoke } from '../../lib/bridge'
 import { formatThreadDate } from '../../lib/date'
 import { errorMessage } from '../../lib/errors'
 import { t as translate, useTranslation } from '../../lib/i18n'
+import { useValue } from '@legendapp/state/react'
+import { accountsLocked } from '../../states/accounts'
 import { confirmAction, showToast } from '../../states/ui'
 import { Button } from '../button/Button'
 import { Switch } from './AccountSettingsRows'
@@ -100,7 +102,9 @@ export function GoogleTasksSwitch({
   const { t } = useTranslation()
   const account = tasks.find(email)
   const status = useGoogleTasksStatus(account)
-  if (!account && !canConnect) return null
+  // In a shared demo, the switch could only connect or disconnect.
+  const locked = useValue(accountsLocked)
+  if (locked || (!account && !canConnect)) return null
   return (
     <div className="border-t border-border/40 px-1.5 py-1.5">
       <h3 className="px-2 pb-1 pt-1 text-[0.6875rem] font-semibold text-secondary">{t('tasks.title')}</h3>
@@ -178,6 +182,7 @@ function OrphanRow({
 }) {
   const { t } = useTranslation()
   const status = useGoogleTasksStatus(account)
+  const locked = useValue(accountsLocked)
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-raised px-3 py-2">
       <div className="min-w-0">
@@ -187,7 +192,7 @@ function OrphanRow({
         </div>
       </div>
       <div className="flex flex-wrap gap-2">
-        {canConnect && account.last_error && (
+        {canConnect && !locked && account.last_error && (
           <Button
             size="sm"
             disabled={tasks.busy}
@@ -204,22 +209,24 @@ function OrphanRow({
         >
           {t('settings.calendars.syncNow')}
         </Button>
-        <Button
-          size="sm"
-          disabled={tasks.busy}
-          leftIcon={Trash2}
-          onClick={async () => {
-            const remove = await confirmAction({
-              title: t('settings.account.removeAccountTitle'),
-              message: t('settings.tasks.removeGoogleConfirm', { email: account.email }),
-              confirmLabel: t('settings.calendars.remove'),
-              tone: 'danger',
-            })
-            if (remove) await tasks.run('googleTasks.remove', { email: account.email })
-          }}
-        >
-          {t('settings.calendars.remove')}
-        </Button>
+        {!locked && (
+          <Button
+            size="sm"
+            disabled={tasks.busy}
+            leftIcon={Trash2}
+            onClick={async () => {
+              const remove = await confirmAction({
+                title: t('settings.account.removeAccountTitle'),
+                message: t('settings.tasks.removeGoogleConfirm', { email: account.email }),
+                confirmLabel: t('settings.calendars.remove'),
+                tone: 'danger',
+              })
+              if (remove) await tasks.run('googleTasks.remove', { email: account.email })
+            }}
+          >
+            {t('settings.calendars.remove')}
+          </Button>
+        )}
       </div>
     </div>
   )

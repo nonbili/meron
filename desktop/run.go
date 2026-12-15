@@ -49,6 +49,7 @@ func Run() {
 		return
 	}
 	serverOptions := webServerOptions(os.Getenv)
+	readWebDemoPassword()
 	if serverMode {
 		if cliOptionRequested(os.Args[1:], "--set-password") {
 			if err := setWebPassword(os.Stdin, os.Stdout); err != nil {

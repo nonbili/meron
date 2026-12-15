@@ -75,6 +75,7 @@ describe('MessageBubble long messages', () => {
   afterEach(() => {
     cleanup()
     settings$.chatFullMessages.set(false)
+    settings$.chatScrollLongMessages.set(false)
   })
 
   // happy-dom has no layout: give every element the height of a long mail.
@@ -97,6 +98,43 @@ describe('MessageBubble long messages', () => {
   })
 
   it('shows the body in full when full message content is on', () => {
+    settings$.chatFullMessages.set(true)
+    expect(bodyBox()?.style.maxHeight ?? '').toBe('')
+  })
+
+  it('scrolls a long body inside the capped box, without folding it, when chosen', () => {
+    settings$.chatScrollLongMessages.set(true)
+    const box = bodyBox()
+    expect(box?.style.maxHeight).toBe('360px')
+    expect(box?.classList.contains('overflow-y-auto')).toBe(true)
+    expect(document.body.textContent).not.toContain('more lines')
+  })
+
+  it('fades the bottom of a scrolling body while there is more below, and not at its end', () => {
+    settings$.chatScrollLongMessages.set(true)
+    const proto = HTMLElement.prototype
+    const saved = (['scrollHeight', 'clientHeight'] as const).map(
+      (key) => [key, Object.getOwnPropertyDescriptor(proto, key)] as const,
+    )
+    Object.defineProperty(proto, 'scrollHeight', { configurable: true, get: () => 5000 })
+    Object.defineProperty(proto, 'clientHeight', { configurable: true, get: () => 360 })
+    try {
+      const box = bodyBox()!
+      expect(box.style.maskImage).toContain('linear-gradient')
+
+      box.scrollTop = 5000 - 360
+      fireEvent.scroll(box)
+      expect(box.style.maskImage).toBe('')
+    } finally {
+      for (const [key, descriptor] of saved) {
+        if (descriptor) Object.defineProperty(proto, key, descriptor)
+        else delete (proto as unknown as Record<string, unknown>)[key]
+      }
+    }
+  })
+
+  it('shows the body in full over scrolling inside', () => {
+    settings$.chatScrollLongMessages.set(true)
     settings$.chatFullMessages.set(true)
     expect(bodyBox()?.style.maxHeight ?? '').toBe('')
   })

@@ -19,7 +19,7 @@ import {
 } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
 import { ui$, type SetupMode } from '../../states/ui'
-import { accounts$, addLocalAccount, isLocalAccountId } from '../../states/accounts'
+import { accounts$, accountsLocked, addLocalAccount, isLocalAccountId } from '../../states/accounts'
 import { settings$, type KanbanBoard } from '../../states/settings'
 import { createKanbanBoard } from '../../states/kanban'
 import type { Account } from '../../types'
@@ -53,6 +53,7 @@ const PAGE_IDS = new Set<string>(['messages', 'composer', 'rules', 'sync', 'mcp'
 export function SettingsDialog() {
   const { t } = useTranslation()
   const accounts = useValue(accounts$)
+  const locked = useValue(accountsLocked)
   const boards = useValue(settings$.kanbanBoards)
   // The selected account or board id ("" = General; account, board, and section
   // ids never collide). Kept in shared state so flows outside the dialog (e.g.
@@ -64,7 +65,10 @@ export function SettingsDialog() {
   const selectedAccount = accounts.find((acc) => acc.id === selected)
   const selectedBoard = !selectedAccount ? boards.find((board) => board.id === selected) : undefined
   // A removed account/board (or a stale id) falls back to General.
-  const activeKey: string = selectedAccount || selectedBoard || PAGE_IDS.has(selected) ? selected : 'general'
+  const activeKey: string =
+    selectedAccount || selectedBoard || (PAGE_IDS.has(selected) && !(locked && selected === 'sync'))
+      ? selected
+      : 'general'
 
   const mailAccounts = accounts.filter((acc) => !isRssAccount(acc) && !isLocalAccountId(acc.id))
   const feedAccounts = accounts.filter(isRssAccount)
@@ -127,10 +131,13 @@ export function SettingsDialog() {
             <Lock size={15} className="shrink-0" />
             <span>{t('crypto.peers.nav')}</span>
           </NavItem>
-          <NavItem active={activeKey === 'sync'} onClick={() => selectAccount('sync')}>
-            <RefreshCw size={15} className="shrink-0" />
-            <span>{t('sync.title')}</span>
-          </NavItem>
+          {/* Syncing devices would bring a shared demo other accounts. */}
+          {!locked && (
+            <NavItem active={activeKey === 'sync'} onClick={() => selectAccount('sync')}>
+              <RefreshCw size={15} className="shrink-0" />
+              <span>{t('sync.title')}</span>
+            </NavItem>
+          )}
           <NavItem active={activeKey === 'mcp'} onClick={() => selectAccount('mcp')}>
             <Server size={15} className="shrink-0" />
             <span>{t('mcp.title')}</span>
@@ -141,7 +148,7 @@ export function SettingsDialog() {
             accounts={mailAccounts}
             activeKey={activeKey}
             onSelect={selectAccount}
-            onAdd={() => onAddAccount('gmail')}
+            onAdd={locked ? undefined : () => onAddAccount('gmail')}
             emptyLabel={t('settings.sections.noMailAccounts')}
           />
           <AccountGroup
@@ -149,7 +156,7 @@ export function SettingsDialog() {
             accounts={feedAccounts}
             activeKey={activeKey}
             onSelect={selectAccount}
-            onAdd={() => onAddAccount('rss')}
+            onAdd={locked ? undefined : () => onAddAccount('rss')}
             emptyLabel={t('settings.sections.noFeedAccounts')}
           />
           <AccountGroup
@@ -158,7 +165,7 @@ export function SettingsDialog() {
             activeKey={activeKey}
             onSelect={selectAccount}
             // There is one set of local folders: once added, nothing to add.
-            onAdd={localAccounts.length === 0 ? () => void addLocalAccount() : undefined}
+            onAdd={localAccounts.length === 0 && !locked ? () => void addLocalAccount() : undefined}
             emptyLabel={t('settings.sections.noLocalFolders')}
           />
         </nav>
@@ -171,7 +178,7 @@ export function SettingsDialog() {
             <BoardPanel board={selectedBoard} />
           ) : selected === 'mcp' ? (
             <McpSettingsPanel />
-          ) : selected === 'sync' ? (
+          ) : activeKey === 'sync' ? (
             <SyncSettingsPanel />
           ) : selected === 'encryption' ? (
             <EncryptionSettingsPage />

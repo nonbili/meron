@@ -149,10 +149,15 @@ internal fun SettingsRouteContent(
                 darkMailBodies = !darkMailBodies
                 saveAppBoolean(prefs, DARK_MAIL_BODIES_PREF, darkMailBodies)
             },
-            chatFullMessages = chatFullMessages,
-            onToggleChatFullMessages = {
-                chatFullMessages = !chatFullMessages
+            longMessages = longMessages(chatFullMessages, chatScrollLongMessages),
+            onLongMessagesChange = { choice ->
+                chatFullMessages = choice == LongMessages.Full
                 saveAppBoolean(prefs, CHAT_FULL_MESSAGES_PREF, chatFullMessages)
+                // Left as it was under Full, which wins over it.
+                if (choice != LongMessages.Full) {
+                    chatScrollLongMessages = choice == LongMessages.Scroll
+                    saveAppBoolean(prefs, CHAT_SCROLL_LONG_MESSAGES_PREF, chatScrollLongMessages)
+                }
             },
             pullToClose = pullToClose,
             onTogglePullToClose = {

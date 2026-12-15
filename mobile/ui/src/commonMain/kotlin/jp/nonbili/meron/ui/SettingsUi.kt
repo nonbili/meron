@@ -188,8 +188,8 @@ internal fun SettingsScreen(
     onToggleThreadPreviewLine: () -> Unit,
     darkMailBodies: Boolean,
     onToggleDarkMailBodies: () -> Unit,
-    chatFullMessages: Boolean,
-    onToggleChatFullMessages: () -> Unit,
+    longMessages: LongMessages,
+    onLongMessagesChange: (LongMessages) -> Unit,
     pullToClose: Boolean,
     onTogglePullToClose: () -> Unit,
     autoFitMessages: Boolean,
@@ -479,8 +479,8 @@ internal fun SettingsScreen(
                     onOpenMessageTextSize = { showMessageTextSize = true },
                     darkMailBodies = darkMailBodies,
                     onToggleDarkMailBodies = onToggleDarkMailBodies,
-                    chatFullMessages = chatFullMessages,
-                    onToggleChatFullMessages = onToggleChatFullMessages,
+                    longMessages = longMessages,
+                    onLongMessagesChange = onLongMessagesChange,
                     pullToClose = pullToClose,
                     onTogglePullToClose = onTogglePullToClose,
                     autoFitMessages = autoFitMessages,
@@ -1298,8 +1298,8 @@ internal fun SettingsMessagesPage(
     onOpenMessageTextSize: () -> Unit,
     darkMailBodies: Boolean,
     onToggleDarkMailBodies: () -> Unit,
-    chatFullMessages: Boolean,
-    onToggleChatFullMessages: () -> Unit,
+    longMessages: LongMessages,
+    onLongMessagesChange: (LongMessages) -> Unit,
     pullToClose: Boolean,
     onTogglePullToClose: () -> Unit,
     autoFitMessages: Boolean,
@@ -1358,13 +1358,27 @@ internal fun SettingsMessagesPage(
         }
         if (conversationLayout == ConversationLayout.Chat) {
             item {
-                SettingsToggleRow(
-                    icon = Icons.Filled.UnfoldMore,
-                    title = tr("settings.appearance.chatFullMessages"),
-                    hint = tr("settings.appearance.chatFullMessagesHint"),
-                    checked = chatFullMessages,
-                    onToggle = onToggleChatFullMessages,
-                )
+                var menu by remember { mutableStateOf(false) }
+                Box {
+                    SettingsRow(
+                        icon = Icons.Filled.UnfoldMore,
+                        title = tr("settings.appearance.chatLongMessages"),
+                        hint = tr("settings.appearance.chatLongMessagesHint"),
+                        onClick = { menu = true },
+                        trailing = { Text(longMessages.label(), color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                    )
+                    MeronDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        LongMessages.entries.forEach { choice ->
+                            DropdownMenuItem(
+                                text = { Text(choice.label()) },
+                                onClick = {
+                                    menu = false
+                                    onLongMessagesChange(choice)
+                                },
+                            )
+                        }
+                    }
+                }
             }
         }
         item {

@@ -47,6 +47,7 @@ export function MessageBubble({ message, galleryOffset }: MessageBubbleProps) {
   const [naturalWidth, setNaturalWidth] = useState<number | null | undefined>(undefined)
   const view = useMessageView(message)
   const fullHeight = useValue(settings$.chatFullMessages)
+  const scrollInside = useValue(settings$.chatScrollLongMessages)
   const {
     outgoing,
     isDraft,
@@ -242,6 +243,7 @@ export function MessageBubble({ message, galleryOffset }: MessageBubbleProps) {
           view={view}
           galleryOffset={galleryOffset}
           fullHeight={fullHeight}
+          scrollInside={scrollInside}
           surface={isDraft ? 'draft' : 'bubble'}
           onNaturalWidth={hugsText ? setNaturalWidth : undefined}
         />

@@ -102,8 +102,8 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   { page: 'messages', titleKey: 'settings.appearance.conversationLayout', keywords: 'chat traditional bubbles' },
   {
     page: 'messages',
-    titleKey: 'settings.appearance.chatFullMessages',
-    keywords: 'expand',
+    titleKey: 'settings.appearance.chatLongMessages',
+    keywords: 'expand fold scroll full more lines',
     available: () => settings$.conversationLayout.peek() === 'chat',
   },
   { page: 'messages', titleKey: 'settings.messages.markAsReadAfter', keywords: 'unread delay timer' },

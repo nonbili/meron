@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
+import { useValue } from '@legendapp/state/react'
 import { useTranslation } from '../../lib/i18n'
 import { Upload, Download, Trash2, Camera, KeyRound, Server } from 'lucide-react'
 import { importOpml, exportOpml } from '../../states/feeds'
 import { BackupPassphraseDialog } from './BackupPassphraseDialog'
 import { showToast, ui$, type SetupMode } from '../../states/ui'
-import { deleteAccount, isLocalAccountId, LOCAL_ACCOUNT_ID } from '../../states/accounts'
+import { accountsLocked, deleteAccount, isLocalAccountId, LOCAL_ACCOUNT_ID } from '../../states/accounts'
 import { loadFolders } from '../../states/mailFolders'
 import type { Account } from '../../types'
 import { AccountAvatar } from '../avatar/AccountAvatar'
@@ -88,6 +89,7 @@ function OpmlGroup({ account }: { account: string }) {
 export function AccountPanel({ account }: { account: Account }) {
   const { t } = useTranslation()
   const { isRSS, isLocal, displayName, subtitle } = accountMeta(account, t)
+  const locked = useValue(accountsLocked)
   const [avatarFile, setAvatarFile] = useState<File | null>(null)
   const { avatarBusy, persistAvatarFile, persistAvatarUrl } = useAccountAvatar(account.id)
 
@@ -162,7 +164,7 @@ export function AccountPanel({ account }: { account: Account }) {
         </div>
       </div>
 
-      {!isRSS && account.auth_type === 'password' && !account.needs_reconnect && (
+      {!isRSS && account.auth_type === 'password' && !account.needs_reconnect && !locked && (
         <SettingsGroup title={t('settings.account.serverTitle', { defaultValue: 'Server settings' })}>
           <SettingRow
             title={t('settings.account.serverAccount', { defaultValue: 'Incoming and outgoing servers' })}
@@ -185,6 +187,7 @@ export function AccountPanel({ account }: { account: Account }) {
 
       {account.needs_reconnect &&
         !isRSS &&
+        !locked &&
         (() => {
           const syncedOAuth =
             account.from_sync && (account.auth_type === 'gmail_oauth' || account.auth_type === 'outlook_oauth')
@@ -232,19 +235,21 @@ export function AccountPanel({ account }: { account: Account }) {
       </SettingsGroup>
       <AccountTogglesSection account={account} isRSS={isRSS} isLocal={isLocal} />
       {!isRSS && !isLocal && <AccountEncryptionCard account={account} />}
-      {!isRSS && !isLocal && <AccountProxyCard account={account} />}
+      {!isRSS && !isLocal && !locked && <AccountProxyCard account={account} />}
       {!isRSS && !isLocal && <AccountAliasesCard account={account} />}
       {!isRSS && !isLocal && <AccountSignatureCard account={account} />}
       {isRSS && <OpmlGroup account={account.id} />}
 
-      <button
-        type="button"
-        onClick={() => void deleteAccount(account.id)}
-        className="mt-1 self-start flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-semibold text-secondary hover:text-rose-500 transition-colors cursor-pointer"
-      >
-        <Trash2 size={12} />
-        {isLocal ? t('accounts.local.removeConfirm') : t('settings.account.removeAccount')}
-      </button>
+      {!locked && (
+        <button
+          type="button"
+          onClick={() => void deleteAccount(account.id)}
+          className="mt-1 self-start flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-semibold text-secondary hover:text-rose-500 transition-colors cursor-pointer"
+        >
+          <Trash2 size={12} />
+          {isLocal ? t('accounts.local.removeConfirm') : t('settings.account.removeAccount')}
+        </button>
+      )}
     </div>
   )
 }
@@ -257,6 +262,7 @@ type LocalStats = { messages: number; message_bytes: number; file_bytes: number;
 // would miss what is still in its WAL.
 function LocalStorageGroup() {
   const { t } = useTranslation()
+  const locked = useValue(accountsLocked)
   const [stats, setStats] = useState<LocalStats | null>(null)
   const [prompt, setPrompt] = useState<'localExport' | 'restore' | null>(null)
   const [busy, setBusy] = useState(false)
@@ -342,20 +348,22 @@ function LocalStorageGroup() {
           </button>
         }
       />
-      <SettingRow
-        title={t('settings.backup.restoreTitle')}
-        hint={t('settings.local.restoreHint')}
-        control={
-          <button
-            type="button"
-            onClick={() => setPrompt('restore')}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-hover hover:bg-active text-primary font-bold text-[0.625rem] cursor-pointer transition-colors"
-          >
-            <Upload size={12} />
-            {t('settings.backup.restoreAction')}
-          </button>
-        }
-      />
+      {!locked && (
+        <SettingRow
+          title={t('settings.backup.restoreTitle')}
+          hint={t('settings.local.restoreHint')}
+          control={
+            <button
+              type="button"
+              onClick={() => setPrompt('restore')}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-hover hover:bg-active text-primary font-bold text-[0.625rem] cursor-pointer transition-colors"
+            >
+              <Upload size={12} />
+              {t('settings.backup.restoreAction')}
+            </button>
+          }
+        />
+      )}
       {prompt && (
         <BackupPassphraseDialog
           mode={prompt}

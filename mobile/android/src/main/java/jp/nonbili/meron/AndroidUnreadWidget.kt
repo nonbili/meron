@@ -117,8 +117,9 @@ object AndroidUnreadWidget {
             }.apply()
     }
 
-    /** Recounts off the calling thread. Every place that changes unread state
-     *  outside the widgets calls this; it is a no-op when none is placed. */
+    /** Recounts off the calling thread, and redraws the agenda widget too.
+     *  Every place that changes unread state outside the widgets calls this;
+     *  it is a no-op when no widget is placed. */
     fun refreshAsync(
         context: Context,
         pending: BroadcastReceiver.PendingResult? = null,
@@ -126,9 +127,8 @@ object AndroidUnreadWidget {
         val app = context.applicationContext
         executor.execute {
             try {
-                refresh(app)
-            } catch (error: RuntimeException) {
-                Log.w(TAG, "widget refresh failed: ${error.message}")
+                runCatchingRefresh { refresh(app) }
+                runCatchingRefresh { AndroidAgendaWidget.refresh(app) }
             } finally {
                 pending?.finish()
             }
@@ -141,6 +141,15 @@ object AndroidUnreadWidget {
         val response = MeronCoreNative.invokeJson(requestJson(1, "account.list"))
         if (coreErrorMessage(response) != null) return emptyList()
         return parseAccountListResponse(response)
+    }
+
+    /** One widget kind failing must not keep the other from redrawing. */
+    private inline fun runCatchingRefresh(block: () -> Unit) {
+        try {
+            block()
+        } catch (error: RuntimeException) {
+            Log.w(TAG, "widget refresh failed: ${error.message}")
+        }
     }
 
     private fun refresh(context: Context) {
@@ -345,7 +354,7 @@ object AndroidUnreadWidget {
         return DateUtils.formatDateTime(context, millis, flags)
     }
 
-    private fun ensureCore(context: Context): Boolean {
+    internal fun ensureCore(context: Context): Boolean {
         if (!MeronCoreNative.isLoaded()) return false
         MeronCoreNative.initJson(context.filesDir.absolutePath, MeronDbKey.get(context))
         return true
@@ -364,7 +373,7 @@ object AndroidUnreadWidget {
 
     private fun lastCountKey(appWidgetId: Int) = "last_count_$appWidgetId"
 
-    private fun requestJson(
+    internal fun requestJson(
         id: Long,
         method: String,
         params: JSONObject = JSONObject(),

@@ -145,6 +145,21 @@ internal enum class ConversationLayout { Chat, Traditional }
  *  reply/forward/delete buttons, or nothing. */
 internal enum class ConversationFooter { Reply, Actions, None }
 
+/** How a chat bubble shows a long body: folded to its first lines, scrolling
+ *  inside the bubble, or in full. Stored as two settings, so versions that
+ *  know only "full messages" still honor it. */
+internal enum class LongMessages { Fold, Scroll, Full }
+
+internal fun longMessages(
+    full: Boolean,
+    scroll: Boolean,
+): LongMessages =
+    when {
+        full -> LongMessages.Full
+        scroll -> LongMessages.Scroll
+        else -> LongMessages.Fold
+    }
+
 /** What swiping a row of the mail list one way does. */
 internal enum class SwipeAction { Archive, Delete, None }
 
@@ -197,6 +212,7 @@ internal const val SCROLL_LONG_HTML_MESSAGES_PREF = "scroll_long_html_messages_v
 /** Whether chat bubbles grow to fit long bodies instead of scrolling inside a
  *  capped box, so only the conversation scrolls. Off by default. */
 internal const val CHAT_FULL_MESSAGES_PREF = "chat_full_messages_v1"
+internal const val CHAT_SCROLL_LONG_MESSAGES_PREF = "chat_scroll_long_messages_v1"
 
 /** Whether a drag past either end of a conversation or the message reader,
  *  or down from the reader's top bar, pulls the view to close it. On by

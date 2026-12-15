@@ -415,7 +415,7 @@ describe('chat full messages setting', () => {
     settings$.chatFullMessages.set(false)
   })
 
-  it('scrolls long messages inside the bubble by default', () => {
+  it('does not show long messages in full by default', () => {
     expect(settings$.chatFullMessages.get()).toBe(false)
   })
 
@@ -431,6 +431,15 @@ describe('chat full messages setting', () => {
     settings$.chatFullMessages.set(true)
     hydrateSettings({ chat_full_messages: 'false' })
     expect(settings$.chatFullMessages.get()).toBe(true)
+  })
+
+  it('folds long messages rather than scrolling them by default, and hydrates the choice', () => {
+    expect(settings$.chatScrollLongMessages.get()).toBe(false)
+    hydrateSettings({ chat_scroll_long_messages: true })
+    expect(settings$.chatScrollLongMessages.get()).toBe(true)
+    hydrateSettings({ chat_scroll_long_messages: 'yes' })
+    expect(settings$.chatScrollLongMessages.get()).toBe(true)
+    settings$.chatScrollLongMessages.set(false)
   })
 })
 

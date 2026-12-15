@@ -495,6 +495,7 @@ internal class MeronMobileState(
     var autoFitMessages by mutableStateOf(loadAppBoolean(prefs, AUTO_FIT_MESSAGES_PREF, false))
     var scrollLongHtmlMessages by mutableStateOf(loadAppBoolean(prefs, SCROLL_LONG_HTML_MESSAGES_PREF, false))
     var chatFullMessages by mutableStateOf(loadAppBoolean(prefs, CHAT_FULL_MESSAGES_PREF, false))
+    var chatScrollLongMessages by mutableStateOf(loadAppBoolean(prefs, CHAT_SCROLL_LONG_MESSAGES_PREF, false))
     var pullToClose by mutableStateOf(loadAppBoolean(prefs, PULL_TO_CLOSE_PREF, true))
     var quoteReplies by mutableStateOf(loadAppBoolean(prefs, QUOTE_REPLIES_PREF, false))
     var suggestContactsFrom by mutableStateOf(prefs.getString(SUGGEST_CONTACTS_FROM_PREF, "everyone"))

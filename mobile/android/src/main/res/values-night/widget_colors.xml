@@ -3,4 +3,5 @@
     <color name="widget_background">#1F2937</color>
     <color name="widget_foreground">#F8FAFC</color>
     <color name="widget_foreground_secondary">#94A3B8</color>
+    <color name="widget_overdue">#F87171</color>
 </resources>

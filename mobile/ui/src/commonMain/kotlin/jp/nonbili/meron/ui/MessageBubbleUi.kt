@@ -10,9 +10,12 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Edit
@@ -212,8 +215,9 @@ internal fun MessageBubble(
         }
     val themedBubbleColor = if (outgoing) chat.bubbleOut else chat.bubbleIn
     val textColor = if (outgoing) chat.bubbleOutText else chat.bubbleInText
-    // Capped, a long body scrolls inside its bubble; uncapped (the full
-    // messages setting), it grows to fit and only the conversation scrolls.
+    // Capped, a long body folds to its first lines or scrolls inside its
+    // bubble (see LongMessages); uncapped (full messages), it grows to fit and
+    // only the conversation scrolls.
     val bodyMaxHeight = if (LocalChatFullMessages.current) Dp.Unspecified else 360.dp
     val visibleTranslations = LocalMessageTranslations.current.takeIf { searchQuery.isBlank() }
     val translated = visibleTranslations?.state(message)?.translatedBody != null
@@ -636,6 +640,7 @@ internal fun ColumnScope.MessageBodyContent(
                 onNaturalWidth = onHtmlNaturalWidth ?: {},
                 darkSurface = surface,
                 foldColor = textColor,
+                scrollInside = LocalChatScrollLongMessages.current,
             )
         }
     } else if (message.bodyMissing) {
@@ -721,12 +726,17 @@ internal fun ColumnScope.MessageBodyContent(
                 }
             }
         }
-        if (bodyMaxHeight == Dp.Unspecified) {
+        val scrollInside = LocalChatScrollLongMessages.current
+        // Scrolling inside, a body the search is parked on shows whole: the
+        // conversation scrolls to the message, never inside it to the match.
+        if (bodyMaxHeight == Dp.Unspecified || (scrollInside && activeSearchMatch)) {
             // Uncapped (the traditional layout, or full chat messages): the
             // message is as tall as it needs to be and the conversation list
             // scrolls it. A nested scroller here would be measured with an
             // infinite height by the lazy list and throw.
             Box(Modifier.padding(horizontal = chromeInset)) { bodyText() }
+        } else if (scrollInside) {
+            ScrollingPlainBody(chromeInset, bodyMaxHeight, textColor) { bodyText() }
         } else {
             FoldablePlainBody(
                 key = foldKey,
@@ -893,3 +903,30 @@ internal fun RemoteContentButton(
 internal val MailBodyMaxReportedHeight = 20_000.dp
 
 internal fun clampMailBodyHeight(reported: Dp): Dp = reported.coerceIn(0.dp, MailBodyMaxReportedHeight)
+
+/** A plain body scrolled inside its capped bubble. */
+@Composable
+private fun ScrollingPlainBody(
+    chromeInset: Dp,
+    maxHeight: Dp,
+    textColor: Color,
+    content: @Composable () -> Unit,
+) {
+    val bodyScrollState = rememberScrollState()
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = chromeInset)
+            .heightIn(max = maxHeight)
+            // Fades out at the bottom while there is more below, as a
+            // folded body does: the scrollbar shows only while scrolling.
+            .then(if (bodyScrollState.canScrollForward) Modifier.foldFade() else Modifier)
+            .appScrollbar(
+                bodyScrollState,
+                color = textColor.copy(alpha = 0.4f),
+                endOffset = BubbleHorizontalPadding,
+            ).verticalScroll(bodyScrollState),
+    ) {
+        content()
+    }
+}

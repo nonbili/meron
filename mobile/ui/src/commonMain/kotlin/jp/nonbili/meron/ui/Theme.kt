@@ -447,6 +447,10 @@ internal val LocalScrollLongHtmlMessages = compositionLocalOf { false }
  *  capped box (see MessageBubble). */
 val LocalChatFullMessages = staticCompositionLocalOf { false }
 
+/** Whether a long body in a capped chat bubble scrolls inside it instead of
+ *  folding to its first lines (see LongMessages). */
+val LocalChatScrollLongMessages = staticCompositionLocalOf { false }
+
 /** Whether a drag past either end of a conversation or the message reader,
  *  or down from the reader's top bar, pulls the view to close it (see
  *  pullToDismiss). */
@@ -493,6 +497,7 @@ fun MeronTheme(
     autoFitMessages: Boolean = false,
     scrollLongHtmlMessages: Boolean = false,
     chatFullMessages: Boolean = false,
+    chatScrollLongMessages: Boolean = false,
     pullToClose: Boolean = true,
     content: @Composable () -> Unit,
 ) {
@@ -507,6 +512,7 @@ fun MeronTheme(
         LocalAutoFitMessages provides autoFitMessages,
         LocalScrollLongHtmlMessages provides scrollLongHtmlMessages,
         LocalChatFullMessages provides chatFullMessages,
+        LocalChatScrollLongMessages provides chatScrollLongMessages,
         LocalPullToClose provides pullToClose,
     ) {
         MaterialTheme(colorScheme = resolved.scheme ?: materialColors(spec)) {

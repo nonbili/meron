@@ -341,6 +341,10 @@ internal fun MeronMobileState.applyHydratedSettings(changed: Map<String, Any>) {
                 chatFullMessages = loadAppBoolean(prefs, CHAT_FULL_MESSAGES_PREF, false)
             }
 
+            settingKeyFor(CHAT_SCROLL_LONG_MESSAGES_PREF) -> {
+                chatScrollLongMessages = loadAppBoolean(prefs, CHAT_SCROLL_LONG_MESSAGES_PREF, false)
+            }
+
             settingKeyFor(PULL_TO_CLOSE_PREF) -> {
                 pullToClose = loadAppBoolean(prefs, PULL_TO_CLOSE_PREF, true)
             }

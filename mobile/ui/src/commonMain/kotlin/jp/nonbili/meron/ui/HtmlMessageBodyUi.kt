@@ -1,5 +1,6 @@
 package jp.nonbili.meron.ui
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -62,6 +63,48 @@ internal fun darkenedFloor(surface: Color): Color {
     return Color(r, g, b)
 }
 
+/** How tall a web view that scrolls a long mail itself may grow (see
+ *  HtmlMessageBody), or unspecified where it never scrolls itself. [atCap]: the
+ *  body is folded, or scrolls inside its cap. */
+@Composable
+private fun selfScrollHeight(
+    atCap: Boolean,
+    maxHeight: Dp,
+): Dp {
+    if (!MailWebViewScrollsItself || !LocalScrollLongHtmlMessages.current) return Dp.Unspecified
+    if (atCap) return maxHeight
+    // Never smaller than the fold, which a low window (a phone held
+    // sideways) would otherwise make it: opening would shrink the mail.
+    val tall =
+        with(LocalDensity.current) {
+            LocalWindowInfo.current.containerSize.height
+                .toDp()
+        } * 0.75f
+    return if (maxHeight != Dp.Unspecified) tall.coerceAtLeast(maxHeight) else tall
+}
+
+/** A measured body taller than its cap; never true without a cap. */
+private fun overflowsCap(
+    contentHeight: Dp,
+    maxHeight: Dp,
+): Boolean = maxHeight != Dp.Unspecified && contentHeight > 0.dp && contentHeight > maxHeight
+
+/** A folded body: cut off at the cap by a scroller the reader can't move. */
+private fun Modifier.foldedCap(
+    maxHeight: Dp,
+    state: ScrollState,
+): Modifier = height(maxHeight).verticalScroll(state, enabled = false)
+
+/** A body sized to the whole mail, scrolled inside the cap. */
+@Composable
+private fun Modifier.scrollingCap(
+    maxHeight: Dp,
+    state: ScrollState,
+): Modifier =
+    height(maxHeight)
+        .appScrollbar(state, endOffset = HtmlBubbleHorizontalPadding)
+        .verticalScroll(state)
+
 @Composable
 internal fun HtmlMessageBody(
     html: String,
@@ -85,6 +128,9 @@ internal fun HtmlMessageBody(
     darkSurface: Color = Color.Black,
     // The color of the fold's button under a capped body.
     foldColor: Color = Color.Black,
+    // A capped body scrolls a long mail inside the cap instead of folding it,
+    // as the reader may choose for chat.
+    scrollInside: Boolean = false,
 ) {
     // The WebView can't tell Compose how tall its content is, so a tiny script
     // reports document height through a platform bridge and we size the view to
@@ -879,32 +925,23 @@ internal fun HtmlMessageBody(
     // A capped body (the chat bubble) folds a long mail to its first lines,
     // and unfolded lets it grow like an uncapped one (see LongBodyFold).
     val fold = remember(quoteKey) { LongBodyFold(quoteKey) }
-    val hiddenLines = if (maxHeight != Dp.Unspecified && measured) foldedLineCount(contentHeight, maxHeight, scaledFoldLineHeight()) else 0
-    val folded = fold.folded(long = maxHeight != Dp.Unspecified && (!measured || hiddenLines > 0), searching = false)
+    val foldable = maxHeight != Dp.Unspecified && !scrollInside
+    val hiddenLines = if (foldable && measured) foldedLineCount(contentHeight, maxHeight, scaledFoldLineHeight()) else 0
+    val folded = fold.folded(long = foldable && (!measured || hiddenLines > 0), searching = false)
     // Where the web view scrolls a long mail itself (Android, see
     // MailWebViewScrollsItself), it is never made taller than most of the
     // window, so the conversation can still bring its header and the next
     // message into view around it. Folded, it is no taller than the fold
     // either, and doesn't scroll at all: a view the mail's full height is what
-    // that setting keeps a very long mail from building.
-    val selfScrollHeight =
-        if (!MailWebViewScrollsItself || !LocalScrollLongHtmlMessages.current) {
-            Dp.Unspecified
-        } else if (folded) {
-            maxHeight
-        } else {
-            // Never smaller than the fold, which a low window (a phone held
-            // sideways) would otherwise make it: opening would shrink the mail.
-            (
-                with(LocalDensity.current) {
-                    LocalWindowInfo.current.containerSize.height
-                        .toDp()
-                } * 0.75f
-            ).let { if (maxHeight != Dp.Unspecified) it.coerceAtLeast(maxHeight) else it }
-        }
+    // that setting keeps a very long mail from building. Scrolling inside the
+    // cap, it is the cap's height.
+    val selfScrollHeight = selfScrollHeight(folded || (scrollInside && maxHeight != Dp.Unspecified), maxHeight)
     val heightLimited = measured && selfScrollHeight != Dp.Unspecified && selfScrollHeight > 0.dp && contentHeight > selfScrollHeight
     val scrollsItself = heightLimited && !folded
     val capped = !heightLimited && folded && measured
+    // Sized to the whole mail, the web view scrolls inside the cap in a Compose
+    // scroller instead.
+    val scrollCapped = scrollInside && !heightLimited && overflowsCap(contentHeight, maxHeight)
     val webViewModifier =
         Modifier
             .fillMaxWidth()
@@ -948,17 +985,18 @@ internal fun HtmlMessageBody(
     // so the web view keeps its full height and is cut off at the cap; no fade
     // is drawn over it, since iOS paints the web view outside Compose.
     val htmlScrollState = rememberScrollState()
+    // Its own, so a fold never starts where the reader scrolled inside the cap
+    // before switching to folding.
+    val foldedScrollState = rememberScrollState()
     Column(Modifier.fillMaxWidth().bringIntoViewRequester(bringIntoView)) {
         Box(
             Modifier
                 .fillMaxWidth()
                 .then(
-                    if (capped) {
-                        Modifier
-                            .height(maxHeight)
-                            .verticalScroll(htmlScrollState, enabled = false)
-                    } else {
-                        Modifier
+                    when {
+                        capped -> Modifier.foldedCap(maxHeight, foldedScrollState)
+                        scrollCapped -> Modifier.scrollingCap(maxHeight, htmlScrollState)
+                        else -> Modifier
                     },
                 ),
         ) {
@@ -976,9 +1014,9 @@ internal fun HtmlMessageBody(
                 onQuoteToggle = { open ->
                     QuoteFoldMemory.setOpen(quoteKey, open)
                     // The mail grows to show the quote the reader opened. An
-                    // uncapped view (the reader) has no fold to open, and must
-                    // not open the chat bubble's.
-                    if (open && maxHeight != Dp.Unspecified) fold.quoteOpened()
+                    // uncapped view (the reader) or one scrolling inside has no
+                    // fold to open, and must not open the chat bubble's.
+                    if (open && foldable) fold.quoteOpened()
                 },
                 closeQuoteRequests = closeQuoteRequests,
                 onNaturalWidth = onNaturalWidth,

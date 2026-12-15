@@ -18,6 +18,11 @@ export function unifiedAccounts() {
   return accounts$.get().filter((account) => account.included_in_unified !== false)
 }
 
+/** In a shared demo, accounts stay as its host set them up (web_demo.go). */
+export function accountsLocked() {
+  return ui$.system.get()?.accounts_locked === true
+}
+
 export function getActiveAccount() {
   const accounts = accounts$.get()
   const selected = ui$.selectedAccount.get()

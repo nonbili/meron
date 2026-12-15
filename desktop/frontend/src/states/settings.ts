@@ -172,6 +172,9 @@ export type Settings = {
   /** Whether chat bubbles grow to fit long bodies instead of scrolling inside a
    *  capped box, so only the conversation scrolls (desktop only). */
   chatFullMessages: boolean
+  /** Whether a long body in a chat bubble scrolls inside a capped box instead
+   *  of folding to its first lines. Ignored with `chatFullMessages`. */
+  chatScrollLongMessages: boolean
   /** Whether native spell checking is requested in composer prose fields. */
   spellCheck: boolean
   /** Whether replies carry the message they answer, quoted under the reply text. */
@@ -302,6 +305,7 @@ const DB_KEY = {
   conversationFooter: 'conversation_footer',
   conversationToolbar: 'conversation_toolbar',
   chatFullMessages: 'chat_full_messages',
+  chatScrollLongMessages: 'chat_scroll_long_messages',
   spellCheck: 'spell_check',
   quoteReplies: 'quote_replies',
   suggestContactsFrom: 'suggest_contacts_from',
@@ -537,6 +541,7 @@ export const settings$ = observable<Settings>({
   conversationFooter: 'reply',
   conversationToolbar: DEFAULT_CONVERSATION_TOOLBAR,
   chatFullMessages: false,
+  chatScrollLongMessages: false,
   spellCheck: true,
   quoteReplies: false,
   suggestContactsFrom: 'everyone',
@@ -1119,6 +1124,9 @@ export function hydrateSettings(prefs: Record<string, unknown>) {
 
     if (typeof prefs[DB_KEY.chatFullMessages] === 'boolean') {
       settings$.chatFullMessages.set(prefs[DB_KEY.chatFullMessages] as boolean)
+    }
+    if (typeof prefs[DB_KEY.chatScrollLongMessages] === 'boolean') {
+      settings$.chatScrollLongMessages.set(prefs[DB_KEY.chatScrollLongMessages] as boolean)
     }
 
     if (typeof prefs[DB_KEY.spellCheck] === 'boolean') {
