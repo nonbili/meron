@@ -1,69 +1,23 @@
 {
   "cases": [
     {
-      "core_method": "account.setPaused",
-      "core_params": {
-        "account": "ada@example.com",
-        "enabled": true
-      },
-      "core_result": {
-        "ok": true
-      },
-      "core_state": [
-        {
-          "avatar_url": "",
-          "display_name": "Ada Example",
-          "id": "ada@example.com",
-          "prefs": {
-            "paused": true
-          },
-          "sender_name": "",
-          "sort_order": 0
-        },
-        {
-          "avatar_url": "",
-          "display_name": "Grace Sample",
-          "id": "grace@example.org",
-          "prefs": {
-            "color": "#3366cc",
-            "paused": true
-          },
-          "sender_name": "",
-          "sort_order": 1
-        },
-        {
-          "avatar_url": "",
-          "display_name": "News",
-          "id": "rss-news",
-          "prefs": {},
-          "sender_name": "",
-          "sort_order": 5
-        }
-      ],
       "name": "paused, ada",
       "params": {
         "enabled": true,
         "id": "ada@example.com"
       },
+      "refreshes": [],
       "result": {
         "ok": true
-      }
-    },
-    {
-      "core_method": "account.setPaused",
-      "core_params": {
-        "account": "grace@example.org",
-        "enabled": false
       },
-      "core_result": {
-        "ok": true
-      },
-      "core_state": [
+      "state": [
         {
           "avatar_url": "",
           "display_name": "Ada Example",
           "id": "ada@example.com",
-          "prefs": {},
+          "prefs": {
+            "paused": true
+          },
           "sender_name": "",
           "sort_order": 0
         },
@@ -73,7 +27,7 @@
           "id": "grace@example.org",
           "prefs": {
             "color": "#3366cc",
-            "paused": false
+            "paused": true
           },
           "sender_name": "",
           "sort_order": 1
@@ -86,26 +40,21 @@
           "sender_name": "",
           "sort_order": 5
         }
-      ],
+      ]
+    },
+    {
       "name": "resumed, by account_id",
       "params": {
         "account_id": "grace@example.org",
         "enabled": false
       },
+      "refreshes": [
+        "resumed grace@example.org"
+      ],
       "result": {
         "ok": true
-      }
-    },
-    {
-      "core_method": "account.setPaused",
-      "core_params": {
-        "account": "grace@example.org",
-        "enabled": false
       },
-      "core_result": {
-        "ok": true
-      },
-      "core_state": [
+      "state": [
         {
           "avatar_url": "",
           "display_name": "Ada Example",
@@ -133,25 +82,20 @@
           "sender_name": "",
           "sort_order": 5
         }
-      ],
+      ]
+    },
+    {
       "name": "no enabled resumes",
       "params": {
         "id": "grace@example.org"
       },
+      "refreshes": [
+        "resumed grace@example.org"
+      ],
       "result": {
         "ok": true
-      }
-    },
-    {
-      "core_method": "account.setPaused",
-      "core_params": {
-        "account": "grace@example.org",
-        "enabled": false
       },
-      "core_result": {
-        "ok": true
-      },
-      "core_state": [
+      "state": [
         {
           "avatar_url": "",
           "display_name": "Ada Example",
@@ -179,26 +123,61 @@
           "sender_name": "",
           "sort_order": 5
         }
-      ],
+      ]
+    },
+    {
       "name": "an enabled that is not true or false",
       "params": {
         "enabled": "yes",
         "id": "grace@example.org"
       },
+      "refreshes": [
+        "resumed grace@example.org"
+      ],
       "result": {
         "ok": true
-      }
+      },
+      "state": [
+        {
+          "avatar_url": "",
+          "display_name": "Ada Example",
+          "id": "ada@example.com",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 0
+        },
+        {
+          "avatar_url": "",
+          "display_name": "Grace Sample",
+          "id": "grace@example.org",
+          "prefs": {
+            "color": "#3366cc",
+            "paused": false
+          },
+          "sender_name": "",
+          "sort_order": 1
+        },
+        {
+          "avatar_url": "",
+          "display_name": "News",
+          "id": "rss-news",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 5
+        }
+      ]
     },
     {
-      "core_method": "account.setPaused",
-      "core_params": {
-        "account": "rss-news",
-        "enabled": false
+      "name": "a feed account resumed",
+      "params": {
+        "enabled": false,
+        "id": "rss-news"
       },
-      "core_result": {
+      "refreshes": [],
+      "result": {
         "ok": true
       },
-      "core_state": [
+      "state": [
         {
           "avatar_url": "",
           "display_name": "Ada Example",
@@ -228,15 +207,7 @@
           "sender_name": "",
           "sort_order": 5
         }
-      ],
-      "name": "a feed account resumed",
-      "params": {
-        "enabled": false,
-        "id": "rss-news"
-      },
-      "result": {
-        "ok": true
-      }
+      ]
     },
     {
       "error": "account id required",
@@ -244,7 +215,37 @@
       "params": {
         "enabled": true
       },
-      "result": null
+      "refreshes": [],
+      "result": null,
+      "state": [
+        {
+          "avatar_url": "",
+          "display_name": "Ada Example",
+          "id": "ada@example.com",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 0
+        },
+        {
+          "avatar_url": "",
+          "display_name": "Grace Sample",
+          "id": "grace@example.org",
+          "prefs": {
+            "color": "#3366cc",
+            "paused": true
+          },
+          "sender_name": "",
+          "sort_order": 1
+        },
+        {
+          "avatar_url": "",
+          "display_name": "News",
+          "id": "rss-news",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 5
+        }
+      ]
     }
   ],
   "command": "account.setPaused"

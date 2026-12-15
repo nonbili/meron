@@ -1,6 +1,6 @@
 //! An account's settings: `account.setName`, `account.setColor`, the
 //! toggles, the signature, the aliases, the feed schedule, and the order of
-//! the accounts.
+//! the accounts, and pausing automatic checking.
 
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -8,12 +8,13 @@ use std::sync::Arc;
 use crate::engine::Engine;
 use crate::store;
 
-use super::{bool_param, str_param};
+use super::{CommandHost, bool_param, str_param};
 
 /// Change one setting of the account the request names (`id`, or
 /// `account_id`); `account.reorder` sorts all of them instead.
 pub(super) async fn dispatch(
     engine: &Arc<Engine>,
+    host: &dyn CommandHost,
     command: &str,
     p: &Value,
 ) -> anyhow::Result<Value> {
@@ -39,6 +40,23 @@ pub(super) async fn dispatch(
         "account.setUnified" => set_toggle(engine, id, "included_in_unified", p)?,
         // Whether its new mail raises a notification; the watcher still runs.
         "account.setMuted" => set_toggle(engine, id, "muted", p)?,
+        // Pause automatic checking (anything but true resumes it). A paused
+        // account's watchers stop and it holds no connections; resuming a
+        // mail account has the host start its watchers again.
+        "account.setPaused" => {
+            let paused = bool_param(p, "enabled");
+            let feeds = {
+                let db = engine.db.lock().unwrap();
+                store::set_account_pref(&db, id, "paused", paused)?;
+                store::account_engine(&db, id)?.as_deref() == Some("rss")
+            };
+            if paused {
+                engine.pause_signal.notify_waiters();
+                engine.clear_pool(id);
+            } else if !feeds {
+                host.account_resumed(id);
+            }
+        }
         // A `#rrggbb` colour for its rows in mixed lists, or none.
         "account.setColor" => {
             store::set_account_color(&engine.db.lock().unwrap(), id, Some(str_param(p, "color")))?

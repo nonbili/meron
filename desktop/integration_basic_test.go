@@ -331,8 +331,8 @@ func (f *mailFlow) failedImapWriteDoesNotFalselyMarkReadLocally(t *testing.T) {
 		// the outage above. Pause/resume forces the engine to drop pooled
 		// sessions, so later subtests in this shared run don't inherit them.
 		for _, account := range []string{"alice", "bob"} {
-			callMap(t, sidecar, "account.setPaused", map[string]any{"account": account, "enabled": true})
-			callMap(t, sidecar, "account.setPaused", map[string]any{"account": account, "enabled": false})
+			callMap(t, sidecar, "account.setPaused", map[string]any{"id": account, "enabled": true})
+			callMap(t, sidecar, "account.setPaused", map[string]any{"id": account, "enabled": false})
 		}
 	}
 	defer reconnect()

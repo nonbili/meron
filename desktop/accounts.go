@@ -235,27 +235,6 @@ func (a *App) accountRemove(payload map[string]any) (any, error) {
 	return map[string]any{"ok": true}, nil
 }
 
-// accountSetPaused pauses or resumes automatic checking; the sidecar stops or
-// restarts the account's watchers.
-func (a *App) accountSetPaused(payload map[string]any) (any, error) {
-	id, _ := payload["id"].(string)
-	if id == "" {
-		id, _ = payload["account_id"].(string)
-	}
-	if id == "" {
-		return nil, errors.New("account id required")
-	}
-	enabled, _ := payload["enabled"].(bool)
-	if a.sidecar == nil || !a.sidecar.Started() {
-		return nil, a.engineUnavailable()
-	}
-	if _, err := a.sidecar.Call("account.setPaused", map[string]any{"account": id, "enabled": enabled}); err != nil {
-		return nil, err
-	}
-	a.logf("account.setPaused: account=%s enabled=%t", id, enabled)
-	return map[string]any{"ok": true}, nil
-}
-
 // accountSetProxy points one account at its own proxy, at the app-wide one, or
 // at a direct connection. The shape of "proxy" is validated in the engine.
 func (a *App) accountSetProxy(payload map[string]any) (any, error) {

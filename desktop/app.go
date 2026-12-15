@@ -381,6 +381,7 @@ var coreCommands = map[string]func(a *App, payload map[string]any) (any, error){
 	"account.setRSSRetention":     waitsForCore,
 	"account.setAliases":          waitsForCore,
 	"account.reorder":             waitsForCore,
+	"account.setPaused":           waitsForCore,
 	// So are a feed account's feeds.
 	"rss.addFeed":       waitsForCore,
 	"rss.removeFeed":    waitsForCore,
@@ -718,8 +719,6 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 		return a.accountSetAvatar(payload)
 	case "account.setAliasSmtp":
 		return a.accountSetAliasSMTP(payload)
-	case "account.setPaused":
-		return a.accountSetPaused(payload)
 	case "oauth.gmailBegin":
 		return a.beginOAuth(ctx, "gmail")
 	case "oauth.outlookBegin":

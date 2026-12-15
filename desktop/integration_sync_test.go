@@ -280,7 +280,7 @@ func (f *mailFlow) unifiedMarkAllReadReportsAPartialFailure(t *testing.T) {
 		"validate":  false,
 	})
 	// Drop any authenticated connection retained from the initial sync.
-	callMap(t, sidecar, "account.setPaused", map[string]any{"account": broken, "enabled": true})
+	callMap(t, sidecar, "account.setPaused", map[string]any{"id": broken, "enabled": true})
 
 	result := callMap(t, sidecar, "messages.markAllReadUnified", map[string]any{"folder": "INBOX"})
 	if boolValue(result, "ok") {
@@ -624,8 +624,8 @@ func (f *mailFlow) syncRecoversAfterAServerRestart(t *testing.T) {
 	// pooled sockets both accounts may still hold from before the restart
 	// rather than leaving them for later subtests.
 	for _, account := range []string{"alice", "bob"} {
-		callMap(t, sidecar, "account.setPaused", map[string]any{"account": account, "enabled": true})
-		callMap(t, sidecar, "account.setPaused", map[string]any{"account": account, "enabled": false})
+		callMap(t, sidecar, "account.setPaused", map[string]any{"id": account, "enabled": true})
+		callMap(t, sidecar, "account.setPaused", map[string]any{"id": account, "enabled": false})
 	}
 }
 

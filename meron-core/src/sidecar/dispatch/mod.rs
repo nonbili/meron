@@ -145,8 +145,7 @@ pub(crate) async fn dispatch(
         | "account.setProxy"
         | "account.setCertPin"
         | "account.setAvatar"
-        | "account.setAliasSmtp"
-        | "account.setPaused" => accounts::dispatch(engine, req, out).await,
+        | "account.setAliasSmtp" => accounts::dispatch(engine, req, out).await,
 
         "account.addRss" | "rss.exportOpml" | "rss.importOpml" | "rss.thread" | "rss.markRead"
         | "rss.markAllRead" | "rss.markStarred" => feeds::dispatch(engine, req, out).await,
@@ -311,6 +310,27 @@ impl meron_core::commands::CommandHost for CommandHost {
         if !folders.is_empty() && !self.engine.is_paused(account) {
             start_notify_folder_watches(&self.engine, &self.out, account);
         }
+    }
+    fn account_resumed(&self, account: &str) {
+        use crate::sidecar::idle::{start_idle_watch, start_notify_folder_watches};
+        // A worker watches no folder: its mail syncs when the user asks.
+        if crate::sidecar::worker::enabled() {
+            return;
+        }
+        // Restart the IDLE watcher (deduped) and warm the inbox.
+        if start_idle_watch(
+            self.engine.clone(),
+            self.out.clone(),
+            account.to_string(),
+            "INBOX".to_string(),
+        ) {
+            meron_core::engine::spawn_body_prefetch(
+                self.engine.clone(),
+                account.to_string(),
+                "INBOX".to_string(),
+            );
+        }
+        start_notify_folder_watches(&self.engine, &self.out, account);
     }
     fn reads_local_files(&self) -> bool {
         // A worker's requests come from a browser through the gateway; the

@@ -312,27 +312,6 @@ pub(crate) async fn dispatch(
             Ok(json!({ "ok": true }))
         }
 
-        // Pause/resume automatic checking. Pausing stops the IDLE watcher and
-        // gates background syncs; resuming restarts the watcher for mail accounts.
-        "account.setPaused" => {
-            let id = req_str(p, "account").or_else(|_| req_str(p, "id"))?;
-            let enabled = req_bool(p, "enabled")?;
-            store::set_account_pref(&engine.db.lock().unwrap(), &id, "paused", enabled)?;
-            if enabled {
-                // Wake live watchers so the just-paused one shuts down promptly,
-                // and drop warm sessions so a paused account holds no connections.
-                engine.pause_signal.notify_waiters();
-                engine.clear_pool(&id);
-            } else if !is_rss(engine, &id)? {
-                // Resume: restart the IDLE watcher (deduped) and warm the inbox.
-                if start_idle_watch(engine.clone(), out.clone(), id.clone(), "INBOX".to_string()) {
-                    spawn_body_prefetch(engine.clone(), id.clone(), "INBOX".to_string());
-                }
-                start_notify_folder_watches(engine, out, &id);
-            }
-            Ok(json!({ "ok": true }))
-        }
-
         other => Err(anyhow::anyhow!("unknown method: {other}")),
     }
 }

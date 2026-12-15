@@ -13,7 +13,7 @@ use meron_core::protocol::Request;
 include!("../../commands/seed.rs");
 
 /// The commands the bridge translates.
-const BRIDGED: &[&str] = &["account.setPaused"];
+const BRIDGED: &[&str] = &[];
 
 /// The commands whose effect on the store is recorded too (`core_state`).
 const MUTATIONS: &[&str] = &[];
@@ -41,10 +41,6 @@ const PLACEMENTS: &[&str] = &[];
 /// folders (Trash, Junk, a feed folder, local folders), every account's
 /// folders after each recorded (`core_state`).
 const FOLDERS: &[&str] = &[];
-
-/// Pausing and resuming, with Grace paused, whose accounts after each are
-/// recorded (`core_state`).
-const PAUSES: &[&str] = &["account.setPaused"];
 
 fn fixture_path(command: &str) -> String {
     format!(
@@ -92,9 +88,6 @@ async fn sidecar_answers_the_recorded_core_calls() {
             if RULES.contains(&command) {
                 seed_rules(&engine);
             }
-            if PAUSES.contains(&command) {
-                seed_paused(&engine);
-            }
             let out = std::sync::Arc::new(tokio::sync::Mutex::new(tokio::io::stdout()));
             let request = Request {
                 id: 1,
@@ -121,8 +114,6 @@ async fn sidecar_answers_the_recorded_core_calls() {
                 rule_state(&engine)
             } else if FOLDERS.contains(&command) {
                 folder_state(&engine)
-            } else if PAUSES.contains(&command) {
-                account_state(&engine)
             } else {
                 Value::Null
             };

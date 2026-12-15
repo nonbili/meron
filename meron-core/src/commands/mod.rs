@@ -106,6 +106,9 @@ pub trait CommandHost: Send + Sync {
     /// `account`'s `folders` are gone (deleted, or renamed away): stop
     /// watching them.
     fn folders_gone(&self, account: &str, folders: &[String]);
+    /// Automatic checking of mail account `account` resumed: start its
+    /// watchers again, where the host runs any.
+    fn account_resumed(&self, account: &str);
 }
 
 /// The commands answered here.
@@ -126,6 +129,7 @@ pub const COMMANDS: &[&str] = &[
     "account.setRSSRetention",
     "account.setAliases",
     "account.reorder",
+    "account.setPaused",
     "mail.folderList",
     "mail.folderCreate",
     "mail.folderDelete",
@@ -218,7 +222,7 @@ pub async fn dispatch(
     match command {
         "account.list" => accounts::list(engine).await,
         command if command.starts_with("account.") => {
-            account_settings::dispatch(engine, command, params).await
+            account_settings::dispatch(engine, host, command, params).await
         }
         "mail.folderList" => folders::list(engine, host, params).await,
         "mail.folderCreate"

@@ -149,6 +149,9 @@ impl crate::commands::CommandHost for MobileCommandHost<'_> {
     fn outbox_changed(&self) {}
     fn tasks_changed(&self, _command: &str) {}
     fn sync_calendars(&self, _calendars: Option<Vec<String>>) {}
+    /// Mobile pauses accounts through its own command; its watchers are
+    /// Android's.
+    fn account_resumed(&self, _account: &str) {}
     fn calendar_changed(&self, command: &str) {
         self.calendar_changes
             .lock()

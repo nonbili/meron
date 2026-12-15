@@ -77,6 +77,9 @@ impl CommandHost for Refreshes {
             .unwrap()
             .push(format!("notify {account} {folder} {enabled}"));
     }
+    fn account_resumed(&self, account: &str) {
+        self.0.lock().unwrap().push(format!("resumed {account}"));
+    }
     fn folders_gone(&self, account: &str, folders: &[String]) {
         self.0
             .lock()
@@ -156,6 +159,9 @@ async fn commands_answer_as_the_contracts_record() {
             if ACCOUNTS.contains(&command) {
                 seed_account_settings(&engine);
             }
+            if PAUSES.contains(&command) {
+                seed_paused(&engine);
+            }
             if FOLDERS.contains(&command) {
                 prepare_mutations(&engine);
                 seed_local_mail(&engine);
@@ -195,7 +201,7 @@ async fn commands_answer_as_the_contracts_record() {
                 event_state(&engine)
             } else if FEEDS.contains(&command) {
                 feed_state(&engine)
-            } else if ACCOUNTS.contains(&command) {
+            } else if ACCOUNTS.contains(&command) || PAUSES.contains(&command) {
                 account_state(&engine)
             } else if FOLDERS.contains(&command) {
                 folder_state(&engine)
@@ -337,6 +343,10 @@ const ACCOUNTS: &[&str] = &[
     "account.reorder",
 ];
 
+/// Pausing and resuming, with Grace paused, whose accounts after each are
+/// recorded (`state`).
+const PAUSES: &[&str] = &["account.setPaused"];
+
 /// The calendar commands, run with events (and, for the agenda, tasks) in
 /// the store, whose events after each are recorded (`state`).
 const EVENTS: &[&str] = &[
@@ -395,6 +405,7 @@ const REFRESHES: &[&str] = &[
     "invite.addToCalendar",
     "invite.removeFromCalendar",
     "invite.respond",
+    "account.setPaused",
 ];
 
 /// Only a mail account's folders sync, and only when asked.

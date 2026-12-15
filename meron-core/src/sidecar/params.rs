@@ -1,8 +1,4 @@
 use serde_json::Value;
-use std::sync::Arc;
-
-use meron_core::engine::Engine;
-use meron_core::store;
 
 /// Decode an opaque RSS pagination cursor `"ts:<i64>:<item_key>"`.
 pub(crate) fn parse_rss_cursor(raw: &str) -> Option<(i64, String)> {
@@ -11,24 +7,12 @@ pub(crate) fn parse_rss_cursor(raw: &str) -> Option<(i64, String)> {
     Some((ts.parse().ok()?, key.to_string()))
 }
 
-/// Whether an account is RSS-backed (vs mail), per its row in the unified DB.
-pub(crate) fn is_rss(engine: &Arc<Engine>, account: &str) -> anyhow::Result<bool> {
-    Ok(store::account_engine(&engine.db.lock().unwrap(), account)?.as_deref() == Some("rss"))
-}
-
 pub(crate) fn req_str(params: &Value, key: &str) -> anyhow::Result<String> {
     params
         .get(key)
         .and_then(Value::as_str)
         .map(str::to_string)
         .ok_or_else(|| anyhow::anyhow!("missing string param: {key}"))
-}
-
-pub(crate) fn req_bool(params: &Value, key: &str) -> anyhow::Result<bool> {
-    params
-        .get(key)
-        .and_then(Value::as_bool)
-        .ok_or_else(|| anyhow::anyhow!("missing bool param: {key}"))
 }
 
 pub(crate) fn req_u16(params: &Value, key: &str) -> anyhow::Result<u16> {
