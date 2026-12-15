@@ -46,70 +46,44 @@ pub(crate) fn replace_mobile_tag(data_dir: &str, params: &Value) -> Result<Value
     crate::ffi::engine_block_on(async { crate::commands::replace_tag(&engine, params) })
 }
 
+// The rule commands, through the shared command layer's rule functions.
+// Mobile checks `id` itself, and asks for neither `expected_rule` (the
+// version a match count or run must still be) nor `only` (a run's scope):
+// its rules are run whole, as they stand.
+
+fn core_error(err: anyhow::Error) -> String {
+    format!("{err:#}")
+}
+
 pub(crate) fn mobile_rules(data_dir: &str) -> Result<Value, String> {
-    with_mobile_db(data_dir, |conn| {
-        let rules = store::rules_for_editing(&conn).map_err(|err| err.to_string())?;
-        Ok(json!(store::RuleList::new(rules)))
-    })
+    let engine = crate::ffi::engine_for(data_dir)?;
+    crate::commands::rule_list(&engine).map_err(core_error)
 }
 
 pub(crate) fn set_mobile_rules(data_dir: &str, params: &Value) -> Result<Value, String> {
-    let rules = serde_json::from_value(params.get("rules").cloned().unwrap_or_default())
-        .map_err(|err| err.to_string())?;
-    with_mobile_db(data_dir, |conn| {
-        if let Some(expected) = params
-            .get("expected_rules")
-            .filter(|value| !value.is_null())
-        {
-            let expected = serde_json::from_value::<Vec<store::Rule>>(expected.clone())
-                .map_err(|err| err.to_string())?;
-            let (rules, saved) = store::set_rules_if_current(&conn, &expected, rules)
-                .map_err(|err| err.to_string())?;
-            return Ok(json!(store::RuleList {
-                rules,
-                conflict: Some(!saved)
-            }));
-        }
-        let rules = store::set_rules(&conn, rules).map_err(|err| err.to_string())?;
-        Ok(json!(store::RuleList::new(rules)))
-    })
+    let engine = crate::ffi::engine_for(data_dir)?;
+    crate::commands::set_rules(&engine, params).map_err(core_error)
 }
 
 pub(crate) fn mobile_rule_matches(data_dir: &str, params: &Value) -> Result<Value, String> {
     let id = req_str(params, "id")?;
-    with_mobile_db(data_dir, |conn| {
-        let count =
-            store::count_existing_rule_matches(&conn, &id).map_err(|err| err.to_string())?;
-        let without_body =
-            store::count_existing_rule_without_body(&conn, &id).map_err(|err| err.to_string())?;
-        Ok(json!(store::RuleCount {
-            count,
-            without_body: Some(without_body)
-        }))
-    })
+    let engine = crate::ffi::engine_for(data_dir)?;
+    crate::commands::rule_matches(&engine, &json!({ "id": id })).map_err(core_error)
 }
 
 pub(crate) fn mobile_rule_status(data_dir: &str) -> Result<Value, String> {
-    with_mobile_db(data_dir, |conn| {
-        let status = store::rule_status(&conn).map_err(|err| err.to_string())?;
-        Ok(json!(status))
-    })
+    let engine = crate::ffi::engine_for(data_dir)?;
+    crate::commands::rule_status(&engine).map_err(core_error)
 }
 
 pub(crate) fn stop_mobile_rule(data_dir: &str, params: &Value) -> Result<Value, String> {
     let id = req_str(params, "id")?;
-    with_mobile_db(data_dir, |conn| {
-        store::stop_rule(&conn, &id).map_err(|err| err.to_string())?;
-        Ok(json!({ "ok": true }))
-    })
+    let engine = crate::ffi::engine_for(data_dir)?;
+    crate::commands::stop_rule(&engine, &json!({ "id": id })).map_err(core_error)
 }
 
 pub(crate) fn run_mobile_rule(data_dir: &str, params: &Value) -> Result<Value, String> {
     let id = req_str(params, "id")?;
     let engine = crate::ffi::engine_for(data_dir)?;
-    let count = crate::ffi::engine_block_on(crate::engine::run_rule_on_existing(&engine, &id))?;
-    Ok(json!(store::RuleCount {
-        count,
-        without_body: None
-    }))
+    crate::ffi::engine_block_on(crate::commands::run_rule(&engine, &json!({ "id": id })))
 }

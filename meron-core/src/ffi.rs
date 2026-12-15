@@ -103,6 +103,12 @@ pub(crate) fn evict_engine_account(account_id: &str) {
 /// foreground transition). Either way the command path is identical, so there is
 /// only one implementation to maintain.
 pub(crate) fn engine_for(data_dir: &str) -> Result<Arc<Engine>, String> {
+    // As the store itself refuses one: no folder named, no store to open.
+    if data_dir.trim().is_empty() {
+        return Err("mobile core is not initialized".to_string());
+    }
+    // The hosted engine when there is one: a mobile process keeps one store,
+    // the one its engine was started on, whatever folder a call names.
     if let Some(engine) = current_engine() {
         return Ok(engine);
     }
