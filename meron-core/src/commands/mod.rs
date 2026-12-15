@@ -43,7 +43,10 @@ pub use folder_ops::{
 pub use folders::{Folder, Folders, read as read_folders};
 pub use labels::{replace_tag, set_tags, tag_list};
 pub use marks::{BeforeWrite, mark_read, mark_read_checked, mark_starred, mark_starred_checked};
-pub use placement::{archive_messages, copy_messages, delete_messages, move_messages};
+pub use placement::{
+    archive_messages, copy_messages, copy_messages_checked, delete_messages,
+    delete_messages_checked, move_messages, move_messages_checked,
+};
 pub use prefs::activate_pref_session;
 pub use read::{ThreadRequest, read_message, read_thread};
 pub use rules::{

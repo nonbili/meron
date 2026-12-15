@@ -6,6 +6,7 @@
 use serde_json::{Value, json};
 use std::sync::Arc;
 
+use super::BeforeWrite;
 use crate::engine::{self, Engine, *};
 use crate::store::{self, LOCAL_ACCOUNT_ID};
 use crate::{imap, mail_model, parse};
@@ -18,22 +19,52 @@ const ARCHIVE_BATCH: usize = 25;
 /// Delete messages: `account`, `folder` (INBOX unless named), and `uids`,
 /// else `thread_key`, else `uid`.
 pub async fn delete_messages(engine: &Arc<Engine>, p: &Value) -> anyhow::Result<Value> {
+    delete_messages_checked(engine, p, &|| Ok(())).await
+}
+
+/// [`delete_messages`], with `before_write` checked before a server
+/// account's messages are touched.
+pub async fn delete_messages_checked(
+    engine: &Arc<Engine>,
+    p: &Value,
+    before_write: BeforeWrite<'_>,
+) -> anyhow::Result<Value> {
     if req_str(p, "account").ok().as_deref() == Some(LOCAL_ACCOUNT_ID) {
         return delete_local(engine, p).await;
     }
-    delete_on_server(engine, p).await
+    delete_on_server(engine, p, before_write).await
 }
 
 /// Move messages to `target_folder`, of `target_account` when given: named
 /// as for [`delete_messages`].
 pub async fn move_messages(engine: &Arc<Engine>, p: &Value) -> anyhow::Result<Value> {
-    place(engine, p, true).await
+    place(engine, p, true, &|| Ok(())).await
+}
+
+/// [`move_messages`], with `before_write` checked before a server account's
+/// messages are touched.
+pub async fn move_messages_checked(
+    engine: &Arc<Engine>,
+    p: &Value,
+    before_write: BeforeWrite<'_>,
+) -> anyhow::Result<Value> {
+    place(engine, p, true, before_write).await
 }
 
 /// Copy messages to `target_folder` of `target_account`: named as for
 /// [`delete_messages`].
 pub async fn copy_messages(engine: &Arc<Engine>, p: &Value) -> anyhow::Result<Value> {
-    place(engine, p, false).await
+    place(engine, p, false, &|| Ok(())).await
+}
+
+/// [`copy_messages`], with `before_write` checked before a server account's
+/// messages are touched.
+pub async fn copy_messages_checked(
+    engine: &Arc<Engine>,
+    p: &Value,
+    before_write: BeforeWrite<'_>,
+) -> anyhow::Result<Value> {
+    place(engine, p, false, before_write).await
 }
 
 /// Archive the thread viewed in `folder` (`thread_key`, or one message by
@@ -45,17 +76,22 @@ pub async fn archive_messages(engine: &Arc<Engine>, p: &Value) -> anyhow::Result
     archive_on_server(engine, p).await
 }
 
-async fn place(engine: &Arc<Engine>, p: &Value, moving: bool) -> anyhow::Result<Value> {
+async fn place(
+    engine: &Arc<Engine>,
+    p: &Value,
+    moving: bool,
+    before_write: BeforeWrite<'_>,
+) -> anyhow::Result<Value> {
     if req_str(p, "account").ok().as_deref() == Some(LOCAL_ACCOUNT_ID) {
-        return move_local(engine, p, moving).await;
+        return move_local(engine, p, moving, before_write).await;
     }
     if req_str(p, "target_account").ok().as_deref() == Some(LOCAL_ACCOUNT_ID) {
-        return archive_from_server(engine, p, moving).await;
+        return archive_from_server(engine, p, moving, before_write).await;
     }
     if moving {
-        move_on_server(engine, p).await
+        move_on_server(engine, p, before_write).await
     } else {
-        copy_on_server(engine, p).await
+        copy_on_server(engine, p, before_write).await
     }
 }
 
@@ -68,7 +104,11 @@ fn req_str(params: &Value, key: &str) -> anyhow::Result<String> {
 }
 
 /// `messages.delete` on a server account: to Trash, or for good from Trash.
-async fn delete_on_server(engine: &Arc<Engine>, p: &Value) -> anyhow::Result<Value> {
+async fn delete_on_server(
+    engine: &Arc<Engine>,
+    p: &Value,
+    before_write: BeforeWrite<'_>,
+) -> anyhow::Result<Value> {
     let account = req_str(p, "account")?;
     let folder = canon_folder(&req_str(p, "folder").unwrap_or_else(|_| "INBOX".to_string()));
     let (thread_key, subject_filter) =
@@ -123,6 +163,7 @@ async fn delete_on_server(engine: &Arc<Engine>, p: &Value) -> anyhow::Result<Val
         );
     }
 
+    before_write()?;
     let cached_ids =
         store::cached_message_ids(&engine.db.lock().unwrap(), &account, &folder, &uids)?;
     let moved_ids = moved_message_ids(engine, &account, &folder, &uids, cached_ids).await;
@@ -184,7 +225,11 @@ async fn delete_on_server(engine: &Arc<Engine>, p: &Value) -> anyhow::Result<Val
 
 /// `messages.move`: move a thread (or the given `uids`) to `target_folder`,
 /// possibly in another account.
-async fn move_on_server(engine: &Arc<Engine>, p: &Value) -> anyhow::Result<Value> {
+async fn move_on_server(
+    engine: &Arc<Engine>,
+    p: &Value,
+    before_write: BeforeWrite<'_>,
+) -> anyhow::Result<Value> {
     let account = req_str(p, "account")?;
     let folder = canon_folder(&req_str(p, "folder").unwrap_or_else(|_| "INBOX".to_string()));
     let target_folder = canon_folder(&req_str(p, "target_folder")?);
@@ -255,6 +300,7 @@ async fn move_on_server(engine: &Arc<Engine>, p: &Value) -> anyhow::Result<Value
         );
     }
 
+    before_write()?;
     if target_account != account {
         return move_between_accounts(
             engine,
@@ -293,7 +339,11 @@ async fn move_on_server(engine: &Arc<Engine>, p: &Value) -> anyhow::Result<Value
 }
 
 /// `messages.copy` between server accounts or folders.
-async fn copy_on_server(engine: &Arc<Engine>, p: &Value) -> anyhow::Result<Value> {
+async fn copy_on_server(
+    engine: &Arc<Engine>,
+    p: &Value,
+    before_write: BeforeWrite<'_>,
+) -> anyhow::Result<Value> {
     let account = req_str(p, "account")?;
     let folder = canon_folder(&req_str(p, "folder").unwrap_or_else(|_| "INBOX".to_string()));
     let target_account = req_str(p, "target_account")?;
@@ -336,6 +386,7 @@ async fn copy_on_server(engine: &Arc<Engine>, p: &Value) -> anyhow::Result<Value
         }));
     }
 
+    before_write()?;
     let raw_messages = engine
         .with_read_session(&account, |session| {
             let folder = folder.clone();
@@ -443,7 +494,7 @@ async fn archive_on_server(engine: &Arc<Engine>, p: &Value) -> anyhow::Result<Va
                 params.remove("target_account");
                 params.remove("uids");
             }
-            let moved = move_on_server(engine, &params).await?;
+            let moved = move_on_server(engine, &params, &|| Ok(())).await?;
             Ok(mail_model::archive_result(
                 moved,
                 &archive_folder,
@@ -483,7 +534,12 @@ async fn delete_local(main: &Arc<Engine>, p: &Value) -> anyhow::Result<Value> {
 
 /// `messages.move` or `messages.copy` (`moving`) from local folders: to
 /// another local folder, or back to a server.
-async fn move_local(main: &Arc<Engine>, p: &Value, moving: bool) -> anyhow::Result<Value> {
+async fn move_local(
+    main: &Arc<Engine>,
+    p: &Value,
+    moving: bool,
+    before_write: BeforeWrite<'_>,
+) -> anyhow::Result<Value> {
     let archive = main.host.local_archive(main)?;
     let account = LOCAL_ACCOUNT_ID;
     let media_root = main.host.media_root();
@@ -546,6 +602,7 @@ async fn move_local(main: &Arc<Engine>, p: &Value, moving: bool) -> anyhow::Resu
     if messages.is_empty() {
         return Ok(json!({ "ok": true, "moved": 0, "copied": 0 }));
     }
+    before_write()?;
     main.with_write_session(&target_account, |session| {
         let target_folder = target_folder.clone();
         let messages = messages.clone();
@@ -613,7 +670,12 @@ async fn move_local(main: &Arc<Engine>, p: &Value, moving: bool) -> anyhow::Resu
 /// Move (or copy) server mail into a local folder: download each original, keep
 /// it in the archive and read it back, and only then move the server copy to
 /// Trash. Runs in rounds of [`ARCHIVE_BATCH`], each complete before the next.
-async fn archive_from_server(main: &Arc<Engine>, p: &Value, moving: bool) -> anyhow::Result<Value> {
+async fn archive_from_server(
+    main: &Arc<Engine>,
+    p: &Value,
+    moving: bool,
+    before_write: BeforeWrite<'_>,
+) -> anyhow::Result<Value> {
     let account = req_str(p, "account")?;
     let folder =
         engine::canon_folder(&req_str(p, "folder").unwrap_or_else(|_| "INBOX".to_string()));
@@ -631,6 +693,9 @@ async fn archive_from_server(main: &Arc<Engine>, p: &Value, moving: bool) -> any
         return Err(anyhow::anyhow!("Folder not found: {target_folder}"));
     }
     let uids = request_uids(&main.db.lock().unwrap(), p, &folder)?;
+    if !uids.is_empty() {
+        before_write()?;
+    }
     let mut target_uids = Vec::with_capacity(uids.len());
     let mut trash_folder = None;
     for chunk in uids.chunks(ARCHIVE_BATCH) {

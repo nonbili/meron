@@ -89,6 +89,46 @@ pub(crate) fn requested_mobile_uids(
     cached_thread_uids(conn, parsed)
 }
 
+/// Mobile's check before a server write: each account's stored credentials
+/// must be usable. Read through the engine's own connection to the store,
+/// which the shared commands do not hold while they ask.
+pub(crate) fn mobile_write_check(
+    engine: &crate::engine::Engine,
+    accounts: &[&str],
+) -> anyhow::Result<()> {
+    for account in accounts {
+        let creds = load_mobile_account_creds(&engine.db.lock().unwrap(), account)
+            .map_err(anyhow::Error::msg)?;
+        if account_needs_reconnect(&creds) {
+            anyhow::bail!("account needs reconnect: {account}");
+        }
+    }
+    Ok(())
+}
+
+/// Mobile has no local folders: when any of `accounts` is theirs, the
+/// request answers as one naming an account mobile does not know (or cannot
+/// sign in to), by its write check, before the shared commands find no
+/// local folders either.
+pub(crate) fn refuse_mobile_local(
+    accounts: &[&str],
+    write_check: &dyn Fn() -> anyhow::Result<()>,
+) -> Result<(), String> {
+    if accounts.contains(&store::LOCAL_ACCOUNT_ID) {
+        write_check().map_err(|err| format!("{err:#}"))?;
+    }
+    Ok(())
+}
+
+/// `result`'s change named by the thread id mobile asked about, as it
+/// always was, rather than as the shared commands spell it.
+pub(crate) fn with_change_id(mut result: Value, thread_id: &str) -> Value {
+    if result.get("change").is_some_and(Value::is_object) {
+        result["change"]["thread_id"] = json!(thread_id);
+    }
+    result
+}
+
 pub(crate) fn mobile_message_id_uid(value: &str) -> Option<u32> {
     value
         .trim()

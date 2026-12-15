@@ -10,8 +10,8 @@
 
 use super::super::*;
 use super::{
-    ParsedThreadId, has_requested_mobile_message_ids, mobile_message_id_uid,
-    parse_thread_id_with_request_folder,
+    ParsedThreadId, has_requested_mobile_message_ids, mobile_message_id_uid, mobile_write_check,
+    parse_thread_id_with_request_folder, refuse_mobile_local, with_change_id,
 };
 
 pub(crate) fn mark_mobile_thread_read(data_dir: &str, params: &Value) -> Result<Value, String> {
@@ -27,8 +27,8 @@ pub(crate) fn mark_mobile_thread_read(data_dir: &str, params: &Value) -> Result<
     // every folder it spans; unread: its newest message); named messages or a
     // single-message id by their uids.
     let request = core_request(&parsed, params, "seen", seen);
-    let before_write = || reconnect_check(&engine, &parsed.account);
-    local_check(&parsed, &before_write)?;
+    let before_write = || mobile_write_check(&engine, &[&parsed.account]);
+    refuse_mobile_local(&[&parsed.account], &before_write)?;
     let result = crate::ffi::engine_block_on(crate::commands::mark_read_checked(
         &engine,
         &request,
@@ -47,8 +47,8 @@ pub(crate) fn mark_mobile_thread_starred(data_dir: &str, params: &Value) -> Resu
         .ok_or_else(|| "invalid thread_id".to_string())?;
     let engine = crate::ffi::engine_for(data_dir)?;
     let request = core_request(&parsed, params, "starred", starred);
-    let before_write = || reconnect_check(&engine, &parsed.account);
-    local_check(&parsed, &before_write)?;
+    let before_write = || mobile_write_check(&engine, &[&parsed.account]);
+    refuse_mobile_local(&[&parsed.account], &before_write)?;
     let result = crate::ffi::engine_block_on(crate::commands::mark_starred_checked(
         &engine,
         &request,
@@ -84,39 +84,6 @@ fn core_request(parsed: &ParsedThreadId, params: &Value, flag: &str, value: bool
         );
     }
     request
-}
-
-/// Mobile's check before a server write: the account's stored credentials
-/// must be usable. Read through the engine's own connection to the store,
-/// which the core does not hold while it asks.
-fn reconnect_check(engine: &crate::engine::Engine, account: &str) -> anyhow::Result<()> {
-    let creds = load_mobile_account_creds(&engine.db.lock().unwrap(), account)
-        .map_err(anyhow::Error::msg)?;
-    if account_needs_reconnect(&creds) {
-        anyhow::bail!("account needs reconnect: {account}");
-    }
-    Ok(())
-}
-
-/// Mobile has no local folders: a local id answers as an account it does
-/// not know (or cannot sign in to) before the core finds none either.
-fn local_check(
-    parsed: &ParsedThreadId,
-    before_write: &dyn Fn() -> anyhow::Result<()>,
-) -> Result<(), String> {
-    if parsed.account == store::LOCAL_ACCOUNT_ID {
-        before_write().map_err(|err| format!("{err:#}"))?;
-    }
-    Ok(())
-}
-
-/// `result`'s change named by the thread id mobile asked about, as it
-/// always was, rather than as the core spells it.
-fn with_change_id(mut result: Value, thread_id: &str) -> Value {
-    if result.get("change").is_some_and(Value::is_object) {
-        result["change"]["thread_id"] = json!(thread_id);
-    }
-    result
 }
 
 #[cfg(test)]
