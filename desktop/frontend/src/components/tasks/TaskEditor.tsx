@@ -154,7 +154,11 @@ export function TaskEditor({
       onKeyDown={(event) => {
         // Esc, or Ctrl+Enter (Cmd+Enter on a Mac) as Done does: plain Enter in
         // the details is a new line.
-        const done = event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing
+        const done =
+          event.key === 'Enter' &&
+          (event.ctrlKey || event.metaKey) &&
+          !event.nativeEvent.isComposing &&
+          event.keyCode !== 229
         if (event.key !== 'Escape' && !done) return
         // No new line from Ctrl+Enter in WebKit's textarea.
         if (done) event.preventDefault()
