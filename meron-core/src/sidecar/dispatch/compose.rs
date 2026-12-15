@@ -123,18 +123,7 @@ pub(crate) async fn dispatch(
             let uid = req_u32(p, "uid")?;
             let path = req_str(p, "path")?;
 
-            let raw_messages = engine
-                .with_read_session(&account, |session| {
-                    let folder = folder.clone();
-                    Box::pin(async move {
-                        imap::fetch_raw_messages_for_copy(session, &folder, &[uid]).await
-                    })
-                })
-                .await?;
-            let message = raw_messages
-                .into_iter()
-                .next()
-                .with_context(|| format!("message {uid} not found in {folder}"))?;
+            let raw = meron_core::engine::raw_message(engine, &account, &folder, uid).await?;
             let mut options = std::fs::OpenOptions::new();
             options.write(true).create(true).truncate(true);
             #[cfg(unix)]
@@ -146,9 +135,9 @@ pub(crate) async fn dispatch(
                 .open(&path)
                 .with_context(|| format!("open message export {path}"))?;
             output
-                .write_all(&message.raw)
+                .write_all(&raw)
                 .with_context(|| format!("write message export {path}"))?;
-            Ok(json!({ "saved": true, "size": message.raw.len() }))
+            Ok(json!({ "saved": true, "size": raw.len() }))
         }
 
         // Resolve what a bulk .eml export covers into source UIDs: a thread
