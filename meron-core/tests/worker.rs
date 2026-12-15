@@ -283,6 +283,33 @@ fn a_worker_takes_settings_but_not_a_proxy() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// A tab's boot read names its settings session; its stamped writes then
+/// still count, and so do another tab's.
+#[test]
+fn a_worker_keeps_every_tabs_settings_writes() {
+    let dir = profile("tabs");
+    let set = |id: u64, session: &str| {
+        json!({ "id": id, "method": "app.prefsSet", "params": {
+            "key": "theme_id", "value": session, "session": session, "seq": 1,
+        } })
+    };
+    let lines = run_worker(
+        &dir,
+        json!({}),
+        &[
+            json!({ "id": 1, "method": "app.prefsGet", "params": { "keys": [], "session": "tab-a" } }),
+            json!({ "id": 2, "method": "app.prefsGet", "params": { "keys": [], "session": "tab-b" } }),
+            set(3, "tab-a"),
+            set(4, "tab-b"),
+        ],
+    );
+    for id in [3, 4] {
+        let answer = lines.iter().find(|line| line["id"] == id).unwrap();
+        assert_eq!(answer["result"], json!({ "ok": true }), "{lines:?}");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn a_worker_never_opens_local_folders() {
     let dir = profile("local");

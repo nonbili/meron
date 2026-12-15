@@ -324,8 +324,9 @@ async fn serve(
                 // Claiming write ordering happens here, in arrival order, and
                 // not on the spawned task: two boot reads racing as tasks could
                 // otherwise activate out of order, leaving the reloaded window's
-                // writes rejected in favour of the session it replaced.
-                if req.method == "app.prefsGet" {
+                // writes rejected in favour of the session it replaced. A
+                // worker's tabs each keep their own order instead.
+                if req.method == "app.prefsGet" && !sidecar::worker::enabled() {
                     activate_pref_session(
                         req.params
                             .get("session")
