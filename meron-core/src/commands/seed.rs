@@ -403,3 +403,73 @@ fn fixture_error(err: &anyhow::Error) -> String {
     }
     format!("{err:#}")
 }
+
+/// A send time far ahead, so a seeded or created message stays queued.
+#[allow(dead_code)] // Used by the outbox fixtures only.
+const LATER: i64 = 4_102_444_800;
+
+/// Grace's outbox: a message of each state the outbox shows.
+#[allow(dead_code)] // Used by the outbox fixtures only.
+fn seed_outbox(engine: &meron_core::engine::Engine) {
+    let db = engine.db.lock().unwrap();
+    for (id, status, detail, subject) in [
+        ("s-greenhouse", "queued", "", "Greenhouse opening"),
+        (
+            "s-frost",
+            "failed",
+            "the server refused the message",
+            "Frost warning",
+        ),
+        (
+            "s-mulch",
+            "uncertain",
+            "the server did not confirm delivery",
+            "Mulch order",
+        ),
+        ("s-bulbs", "cancelled", "", "Bulb swap"),
+        (
+            "s-compost",
+            "partial",
+            "lin@example.net did not get it",
+            "Compost rota",
+        ),
+    ] {
+        let payload = serde_json::json!({
+            "account": "grace@example.org",
+            "to": "ada@example.com",
+            "cc": "",
+            "bcc": "",
+            "from": "",
+            "subject": subject,
+            "body": format!("{subject}: details inside."),
+            "html": format!("<p>{subject}</p><img src=\"cid:leaf\">"),
+            "draft_id": format!("<{id}-draft@example.org>"),
+            "message_id": format!("<{id}@example.org>"),
+            "attachments": [
+                { "filename": "rota.txt", "mime": "text/plain", "data": "cm90YQ==", "inline_id": "" },
+                { "filename": "leaf.png", "mime": "image/png", "data": "bGVhZg==", "inline_id": "leaf" },
+            ],
+        });
+        db.execute(
+            "INSERT INTO scheduled_mail(id, send_at, account, recipients, subject, payload, status, detail)
+             VALUES(?1, ?2, 'grace@example.org', 'ada@example.com', ?3, ?4, ?5, ?6)",
+            rusqlite::params![id, LATER, subject, payload.to_string(), status, detail],
+        )
+        .unwrap();
+    }
+}
+
+/// The outbox as the fixtures record it: a time already past (sent now) as
+/// `now`, and only whether there is a detail, whose wording varies.
+#[allow(dead_code)] // Used by the outbox fixtures only.
+fn outbox_state(engine: &meron_core::engine::Engine) -> serde_json::Value {
+    let mut list = meron_core::engine::scheduled::list(engine).unwrap();
+    for item in list["items"].as_array_mut().unwrap() {
+        if item["send_at"].as_i64().unwrap() < 2_000_000_000 {
+            item["send_at"] = "now".into();
+        }
+        let detailed = !item["detail"].as_str().unwrap().is_empty();
+        item["detail"] = detailed.into();
+    }
+    list
+}

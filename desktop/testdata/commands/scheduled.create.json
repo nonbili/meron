@@ -1,0 +1,842 @@
+{
+  "cases": [
+    {
+      "core_method": "scheduled.create",
+      "core_params": {
+        "account": "grace@example.org",
+        "attachments": null,
+        "bcc": "",
+        "body": "Bring seeds on Saturday.",
+        "cc": "",
+        "encrypt": false,
+        "from": "",
+        "html": "<p>Bring seeds on Saturday.</p>",
+        "id": "s-new",
+        "in_reply_to": "",
+        "message_id": "",
+        "plain": false,
+        "references": "",
+        "reply_to": "",
+        "send_at": 4102444800,
+        "source_draft_id": "draft-7",
+        "subject": "Seed swap",
+        "to": "ada@example.com"
+      },
+      "core_result": {
+        "ok": true
+      },
+      "core_state": {
+        "items": [
+          {
+            "account": "grace@example.org",
+            "detail": false,
+            "id": "s-bulbs",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "cancelled",
+            "subject": "Bulb swap",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": true,
+            "id": "s-compost",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "partial",
+            "subject": "Compost rota",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": true,
+            "id": "s-frost",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "failed",
+            "subject": "Frost warning",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": false,
+            "id": "s-greenhouse",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "queued",
+            "subject": "Greenhouse opening",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": true,
+            "id": "s-mulch",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "uncertain",
+            "subject": "Mulch order",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": false,
+            "id": "s-new",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "queued",
+            "subject": "Seed swap",
+            "to": "ada@example.com"
+          }
+        ]
+      },
+      "name": "a message for later",
+      "params": {
+        "account_id": "grace@example.org",
+        "body": "Bring seeds on Saturday.",
+        "draft_id": "draft-7",
+        "html": "<p>Bring seeds on Saturday.</p>",
+        "id": "s-new",
+        "send_at": 4102444800,
+        "subject": "Seed swap",
+        "to": "ada@example.com"
+      },
+      "result": {
+        "ok": true
+      }
+    },
+    {
+      "core_error": "choose a future send time",
+      "core_method": "scheduled.create",
+      "core_params": {
+        "account": "grace@example.org",
+        "attachments": null,
+        "bcc": "",
+        "body": "Bring seeds on Saturday.",
+        "cc": "",
+        "encrypt": false,
+        "from": "",
+        "html": "<p>Bring seeds on Saturday.</p>",
+        "id": "s-new",
+        "in_reply_to": "",
+        "message_id": "",
+        "plain": false,
+        "references": "",
+        "reply_to": "",
+        "send_at": 1000,
+        "source_draft_id": "draft-7",
+        "subject": "Seed swap",
+        "to": "ada@example.com"
+      },
+      "core_state": {
+        "items": [
+          {
+            "account": "grace@example.org",
+            "detail": false,
+            "id": "s-bulbs",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "cancelled",
+            "subject": "Bulb swap",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": true,
+            "id": "s-compost",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "partial",
+            "subject": "Compost rota",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": true,
+            "id": "s-frost",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "failed",
+            "subject": "Frost warning",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": false,
+            "id": "s-greenhouse",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "queued",
+            "subject": "Greenhouse opening",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": true,
+            "id": "s-mulch",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "uncertain",
+            "subject": "Mulch order",
+            "to": "ada@example.com"
+          }
+        ]
+      },
+      "error": "sidecar scheduled.create error: choose a future send time",
+      "name": "a time already past",
+      "params": {
+        "account_id": "grace@example.org",
+        "body": "Bring seeds on Saturday.",
+        "draft_id": "draft-7",
+        "html": "<p>Bring seeds on Saturday.</p>",
+        "id": "s-new",
+        "send_at": 1000,
+        "subject": "Seed swap",
+        "to": "ada@example.com"
+      },
+      "result": null
+    },
+    {
+      "error": "invalid message",
+      "name": "no recipient",
+      "params": {
+        "account_id": "grace@example.org",
+        "body": "Bring seeds on Saturday.",
+        "draft_id": "draft-7",
+        "html": "<p>Bring seeds on Saturday.</p>",
+        "id": "s-new",
+        "send_at": 4102444800,
+        "subject": "Seed swap",
+        "to": ""
+      },
+      "result": null
+    },
+    {
+      "core_error": "invalid scheduled message",
+      "core_method": "scheduled.create",
+      "core_params": {
+        "account": "grace@example.org",
+        "attachments": null,
+        "bcc": "",
+        "body": "Bring seeds on Saturday.",
+        "cc": "",
+        "encrypt": false,
+        "from": "",
+        "html": "<p>Bring seeds on Saturday.</p>",
+        "id": "",
+        "in_reply_to": "",
+        "message_id": "",
+        "plain": false,
+        "references": "",
+        "reply_to": "",
+        "send_at": 4102444800,
+        "source_draft_id": "draft-7",
+        "subject": "Seed swap",
+        "to": "ada@example.com"
+      },
+      "core_state": {
+        "items": [
+          {
+            "account": "grace@example.org",
+            "detail": false,
+            "id": "s-bulbs",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "cancelled",
+            "subject": "Bulb swap",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": true,
+            "id": "s-compost",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "partial",
+            "subject": "Compost rota",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": true,
+            "id": "s-frost",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "failed",
+            "subject": "Frost warning",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": false,
+            "id": "s-greenhouse",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "queued",
+            "subject": "Greenhouse opening",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": true,
+            "id": "s-mulch",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "uncertain",
+            "subject": "Mulch order",
+            "to": "ada@example.com"
+          }
+        ]
+      },
+      "error": "sidecar scheduled.create error: invalid scheduled message",
+      "name": "no id",
+      "params": {
+        "account_id": "grace@example.org",
+        "body": "Bring seeds on Saturday.",
+        "draft_id": "draft-7",
+        "html": "<p>Bring seeds on Saturday.</p>",
+        "id": "",
+        "send_at": 4102444800,
+        "subject": "Seed swap",
+        "to": "ada@example.com"
+      },
+      "result": null
+    },
+    {
+      "core_error": "this draft is already scheduled or its account is unavailable",
+      "core_method": "scheduled.create",
+      "core_params": {
+        "account": "grace@example.org",
+        "attachments": null,
+        "bcc": "",
+        "body": "Bring seeds on Saturday.",
+        "cc": "",
+        "encrypt": false,
+        "from": "",
+        "html": "<p>Bring seeds on Saturday.</p>",
+        "id": "s-greenhouse",
+        "in_reply_to": "",
+        "message_id": "",
+        "plain": false,
+        "references": "",
+        "reply_to": "",
+        "send_at": 4102444800,
+        "source_draft_id": "draft-7",
+        "subject": "Seed swap",
+        "to": "ada@example.com"
+      },
+      "core_state": {
+        "items": [
+          {
+            "account": "grace@example.org",
+            "detail": false,
+            "id": "s-bulbs",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "cancelled",
+            "subject": "Bulb swap",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": true,
+            "id": "s-compost",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "partial",
+            "subject": "Compost rota",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": true,
+            "id": "s-frost",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "failed",
+            "subject": "Frost warning",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": false,
+            "id": "s-greenhouse",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "queued",
+            "subject": "Greenhouse opening",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": true,
+            "id": "s-mulch",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "uncertain",
+            "subject": "Mulch order",
+            "to": "ada@example.com"
+          }
+        ]
+      },
+      "error": "sidecar scheduled.create error: this draft is already scheduled or its account is unavailable",
+      "name": "an id already in the outbox",
+      "params": {
+        "account_id": "grace@example.org",
+        "body": "Bring seeds on Saturday.",
+        "draft_id": "draft-7",
+        "html": "<p>Bring seeds on Saturday.</p>",
+        "id": "s-greenhouse",
+        "send_at": 4102444800,
+        "subject": "Seed swap",
+        "to": "ada@example.com"
+      },
+      "result": null
+    },
+    {
+      "core_error": "this draft is already scheduled or its account is unavailable",
+      "core_method": "scheduled.create",
+      "core_params": {
+        "account": "nobody@example.net",
+        "attachments": null,
+        "bcc": "",
+        "body": "Bring seeds on Saturday.",
+        "cc": "",
+        "encrypt": false,
+        "from": "",
+        "html": "<p>Bring seeds on Saturday.</p>",
+        "id": "s-new",
+        "in_reply_to": "",
+        "message_id": "",
+        "plain": false,
+        "references": "",
+        "reply_to": "",
+        "send_at": 4102444800,
+        "source_draft_id": "draft-7",
+        "subject": "Seed swap",
+        "to": "ada@example.com"
+      },
+      "core_state": {
+        "items": [
+          {
+            "account": "grace@example.org",
+            "detail": false,
+            "id": "s-bulbs",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "cancelled",
+            "subject": "Bulb swap",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": true,
+            "id": "s-compost",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "partial",
+            "subject": "Compost rota",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": true,
+            "id": "s-frost",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "failed",
+            "subject": "Frost warning",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": false,
+            "id": "s-greenhouse",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "queued",
+            "subject": "Greenhouse opening",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": true,
+            "id": "s-mulch",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "uncertain",
+            "subject": "Mulch order",
+            "to": "ada@example.com"
+          }
+        ]
+      },
+      "error": "sidecar scheduled.create error: this draft is already scheduled or its account is unavailable",
+      "name": "an unknown account",
+      "params": {
+        "account_id": "nobody@example.net",
+        "body": "Bring seeds on Saturday.",
+        "draft_id": "draft-7",
+        "html": "<p>Bring seeds on Saturday.</p>",
+        "id": "s-new",
+        "send_at": 4102444800,
+        "subject": "Seed swap",
+        "to": "ada@example.com"
+      },
+      "result": null
+    },
+    {
+      "core_error": "this draft is already scheduled or its account is unavailable",
+      "core_method": "scheduled.create",
+      "core_params": {
+        "account": "rss-news",
+        "attachments": null,
+        "bcc": "",
+        "body": "Bring seeds on Saturday.",
+        "cc": "",
+        "encrypt": false,
+        "from": "",
+        "html": "<p>Bring seeds on Saturday.</p>",
+        "id": "s-new",
+        "in_reply_to": "",
+        "message_id": "",
+        "plain": false,
+        "references": "",
+        "reply_to": "",
+        "send_at": 4102444800,
+        "source_draft_id": "draft-7",
+        "subject": "Seed swap",
+        "to": "ada@example.com"
+      },
+      "core_state": {
+        "items": [
+          {
+            "account": "grace@example.org",
+            "detail": false,
+            "id": "s-bulbs",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "cancelled",
+            "subject": "Bulb swap",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": true,
+            "id": "s-compost",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "partial",
+            "subject": "Compost rota",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": true,
+            "id": "s-frost",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "failed",
+            "subject": "Frost warning",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": false,
+            "id": "s-greenhouse",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "queued",
+            "subject": "Greenhouse opening",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": true,
+            "id": "s-mulch",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "uncertain",
+            "subject": "Mulch order",
+            "to": "ada@example.com"
+          }
+        ]
+      },
+      "error": "sidecar scheduled.create error: this draft is already scheduled or its account is unavailable",
+      "name": "a feed account",
+      "params": {
+        "account_id": "rss-news",
+        "body": "Bring seeds on Saturday.",
+        "draft_id": "draft-7",
+        "html": "<p>Bring seeds on Saturday.</p>",
+        "id": "s-new",
+        "send_at": 4102444800,
+        "subject": "Seed swap",
+        "to": "ada@example.com"
+      },
+      "result": null
+    },
+    {
+      "core_method": "scheduled.create",
+      "core_params": {
+        "account": "grace@example.org",
+        "attachments": [
+          {
+            "data": "c2VlZHM=",
+            "filename": "seeds.txt",
+            "inline_id": "",
+            "mime": "text/plain"
+          }
+        ],
+        "bcc": "",
+        "body": "Bring seeds on Saturday.",
+        "cc": "",
+        "encrypt": false,
+        "from": "",
+        "html": "<p>Bring seeds on Saturday.</p>",
+        "id": "s-new",
+        "in_reply_to": "",
+        "message_id": "",
+        "plain": false,
+        "references": "",
+        "reply_to": "",
+        "send_at": 4102444800,
+        "source_draft_id": "draft-7",
+        "subject": "Seed swap",
+        "to": "ada@example.com"
+      },
+      "core_result": {
+        "ok": true
+      },
+      "core_state": {
+        "items": [
+          {
+            "account": "grace@example.org",
+            "detail": false,
+            "id": "s-bulbs",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "cancelled",
+            "subject": "Bulb swap",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": true,
+            "id": "s-compost",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "partial",
+            "subject": "Compost rota",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": true,
+            "id": "s-frost",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "failed",
+            "subject": "Frost warning",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": false,
+            "id": "s-greenhouse",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "queued",
+            "subject": "Greenhouse opening",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": true,
+            "id": "s-mulch",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "uncertain",
+            "subject": "Mulch order",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": false,
+            "id": "s-new",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "queued",
+            "subject": "Seed swap",
+            "to": "ada@example.com"
+          }
+        ]
+      },
+      "name": "an attachment as data",
+      "params": {
+        "account_id": "grace@example.org",
+        "attachments": [
+          {
+            "data": "c2VlZHM=",
+            "filename": "seeds.txt",
+            "inline_id": "",
+            "mime": "text/plain"
+          }
+        ],
+        "body": "Bring seeds on Saturday.",
+        "draft_id": "draft-7",
+        "html": "<p>Bring seeds on Saturday.</p>",
+        "id": "s-new",
+        "send_at": 4102444800,
+        "subject": "Seed swap",
+        "to": "ada@example.com"
+      },
+      "result": {
+        "ok": true
+      }
+    },
+    {
+      "error": "attachment \"plan.pdf\" is no longer available",
+      "name": "a composer file that is gone",
+      "params": {
+        "account_id": "grace@example.org",
+        "attachments": [
+          {
+            "filename": "plan.pdf",
+            "key": "outgoing/3f2b8c1e-7d4a-4f6b-9a2e-1c5d8e9f0a7b.pdf",
+            "mime": "application/pdf"
+          }
+        ],
+        "body": "Bring seeds on Saturday.",
+        "draft_id": "draft-7",
+        "html": "<p>Bring seeds on Saturday.</p>",
+        "id": "s-new",
+        "send_at": 4102444800,
+        "subject": "Seed swap",
+        "to": "ada@example.com"
+      },
+      "result": null
+    },
+    {
+      "error": "json: cannot unmarshal string into Go struct field SendMailRequest.encrypt of type bool",
+      "name": "a mistyped flag",
+      "params": {
+        "account_id": "grace@example.org",
+        "body": "Bring seeds on Saturday.",
+        "draft_id": "draft-7",
+        "encrypt": "true",
+        "html": "<p>Bring seeds on Saturday.</p>",
+        "id": "s-new",
+        "send_at": 4102444800,
+        "subject": "Seed swap",
+        "to": "ada@example.com"
+      },
+      "result": null
+    },
+    {
+      "core_method": "scheduled.create",
+      "core_params": {
+        "account": "grace@example.org",
+        "attachments": null,
+        "bcc": "",
+        "body": "Bring seeds on Saturday.",
+        "cc": "",
+        "encrypt": false,
+        "from": "",
+        "html": "<p>Bring seeds on Saturday.</p>",
+        "id": "s-new",
+        "in_reply_to": "",
+        "message_id": "",
+        "plain": false,
+        "references": "",
+        "reply_to": "",
+        "send_at": 4102444800,
+        "sign": true,
+        "source_draft_id": "draft-7",
+        "subject": "Seed swap",
+        "to": "ada@example.com"
+      },
+      "core_result": {
+        "ok": true
+      },
+      "core_state": {
+        "items": [
+          {
+            "account": "grace@example.org",
+            "detail": false,
+            "id": "s-bulbs",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "cancelled",
+            "subject": "Bulb swap",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": true,
+            "id": "s-compost",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "partial",
+            "subject": "Compost rota",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": true,
+            "id": "s-frost",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "failed",
+            "subject": "Frost warning",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": false,
+            "id": "s-greenhouse",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "queued",
+            "subject": "Greenhouse opening",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": true,
+            "id": "s-mulch",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "uncertain",
+            "subject": "Mulch order",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": false,
+            "id": "s-new",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "queued",
+            "subject": "Seed swap",
+            "to": "ada@example.com"
+          }
+        ]
+      },
+      "name": "signed",
+      "params": {
+        "account_id": "grace@example.org",
+        "body": "Bring seeds on Saturday.",
+        "draft_id": "draft-7",
+        "html": "<p>Bring seeds on Saturday.</p>",
+        "id": "s-new",
+        "send_at": 4102444800,
+        "sign": true,
+        "subject": "Seed swap",
+        "to": "ada@example.com"
+      },
+      "result": {
+        "ok": true
+      }
+    }
+  ],
+  "command": "scheduled.create"
+}

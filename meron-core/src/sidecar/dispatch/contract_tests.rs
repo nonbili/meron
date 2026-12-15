@@ -13,13 +13,41 @@ use meron_core::protocol::Request;
 include!("../../commands/seed.rs");
 
 /// The commands the bridge translates.
-const BRIDGED: &[&str] = &[];
+const BRIDGED: &[&str] = &[
+    "scheduled.create",
+    "scheduled.list",
+    "scheduled.read",
+    "scheduled.reschedule",
+    "scheduled.sendNow",
+    "scheduled.cancel",
+    "scheduled.dismiss",
+];
 
 /// The commands whose effect on the store is recorded too (`core_state`).
 const MUTATIONS: &[&str] = &[];
 
 /// The commands that go online, whose servers the seed takes offline.
-const ONLINE: &[&str] = &[];
+const ONLINE: &[&str] = &[
+    "scheduled.create",
+    "scheduled.list",
+    "scheduled.read",
+    "scheduled.reschedule",
+    "scheduled.sendNow",
+    "scheduled.cancel",
+    "scheduled.dismiss",
+];
+
+/// The outbox commands, run against a seeded outbox whose state after each
+/// is recorded too (`core_state`).
+const OUTBOX: &[&str] = &[
+    "scheduled.create",
+    "scheduled.list",
+    "scheduled.read",
+    "scheduled.reschedule",
+    "scheduled.sendNow",
+    "scheduled.cancel",
+    "scheduled.dismiss",
+];
 
 fn fixture_path(command: &str) -> String {
     format!(
@@ -48,6 +76,9 @@ async fn sidecar_answers_the_recorded_core_calls() {
             if MUTATIONS.contains(&command) || ONLINE.contains(&command) {
                 prepare_mutations(&engine);
             }
+            if OUTBOX.contains(&command) {
+                seed_outbox(&engine);
+            }
             let out = std::sync::Arc::new(tokio::sync::Mutex::new(tokio::io::stdout()));
             let request = Request {
                 id: 1,
@@ -61,6 +92,8 @@ async fn sidecar_answers_the_recorded_core_calls() {
             };
             let state = if MUTATIONS.contains(&command) {
                 flag_state(&engine)
+            } else if OUTBOX.contains(&command) {
+                outbox_state(&engine)
             } else {
                 Value::Null
             };

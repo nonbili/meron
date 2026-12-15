@@ -156,7 +156,7 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 // sidecar contract tests). UPDATE_COMMAND_FIXTURES=1 records them: run it
 // here, then in meron-core (cargo test sidecar::dispatch::contract_tests),
 // then here again.
-var bridgedCommands = []string{}
+var bridgedCommands = []string{"scheduled.create", "scheduled.list", "scheduled.read", "scheduled.reschedule", "scheduled.sendNow", "scheduled.cancel", "scheduled.dismiss"}
 
 type bridgedContractCase struct {
 	Name       string         `json:"name"`
@@ -231,7 +231,11 @@ func TestBridgedCommandContracts(t *testing.T) {
 					if len(writer.calls) != 1 {
 						t.Fatalf("core calls = %#v, want one", writer.calls)
 					}
-					assertCall(t, writer.calls[0], tc.CoreMethod, asJSON(t, tc.CoreParams).(map[string]any))
+					want, _ := asJSON(t, tc.CoreParams).(map[string]any)
+					if want == nil {
+						want = map[string]any{}
+					}
+					assertCall(t, writer.calls[0], tc.CoreMethod, want)
 				}
 				if want := asJSON(t, tc.Result); !reflect.DeepEqual(asJSON(t, got), want) {
 					gotJSON, _ := json.MarshalIndent(got, "", "  ")
