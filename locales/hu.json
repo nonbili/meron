@@ -1438,7 +1438,7 @@
   "rules.invalidPattern": "Ez a minta nem érvényes reguláris kifejezés.",
   "rules.changedElsewhere": "A szabályok máshol módosultak. A lista frissítve lett.",
   "rules.editConflict": "Ez a szabály megváltozott, miközben szerkesztette. Az újbóli mentés lecseréli az újabb verziót a piszkozatára.",
-  "rules.lastFailed": "Nem sikerült futtatni a legutolsó parancsot",
+  "rules.lastFailed": "Nem sikerült végrehajtani a legutóbbi szabályfuttatást",
   "rules.localMoveHint": "A Meron elmenti a levelet ezen a számítógépen, majd a kiszolgálón lévő eredetit a kukába helyezi.",
   "rules.moveDown": "Mozgatás lefelé",
   "rules.moveTo": "Áthelyezés ide",
