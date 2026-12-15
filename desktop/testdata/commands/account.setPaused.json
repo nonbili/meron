@@ -1,0 +1,251 @@
+{
+  "cases": [
+    {
+      "core_method": "account.setPaused",
+      "core_params": {
+        "account": "ada@example.com",
+        "enabled": true
+      },
+      "core_result": {
+        "ok": true
+      },
+      "core_state": [
+        {
+          "avatar_url": "",
+          "display_name": "Ada Example",
+          "id": "ada@example.com",
+          "prefs": {
+            "paused": true
+          },
+          "sender_name": "",
+          "sort_order": 0
+        },
+        {
+          "avatar_url": "",
+          "display_name": "Grace Sample",
+          "id": "grace@example.org",
+          "prefs": {
+            "color": "#3366cc",
+            "paused": true
+          },
+          "sender_name": "",
+          "sort_order": 1
+        },
+        {
+          "avatar_url": "",
+          "display_name": "News",
+          "id": "rss-news",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 5
+        }
+      ],
+      "name": "paused, ada",
+      "params": {
+        "enabled": true,
+        "id": "ada@example.com"
+      },
+      "result": {
+        "ok": true
+      }
+    },
+    {
+      "core_method": "account.setPaused",
+      "core_params": {
+        "account": "grace@example.org",
+        "enabled": false
+      },
+      "core_result": {
+        "ok": true
+      },
+      "core_state": [
+        {
+          "avatar_url": "",
+          "display_name": "Ada Example",
+          "id": "ada@example.com",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 0
+        },
+        {
+          "avatar_url": "",
+          "display_name": "Grace Sample",
+          "id": "grace@example.org",
+          "prefs": {
+            "color": "#3366cc",
+            "paused": false
+          },
+          "sender_name": "",
+          "sort_order": 1
+        },
+        {
+          "avatar_url": "",
+          "display_name": "News",
+          "id": "rss-news",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 5
+        }
+      ],
+      "name": "resumed, by account_id",
+      "params": {
+        "account_id": "grace@example.org",
+        "enabled": false
+      },
+      "result": {
+        "ok": true
+      }
+    },
+    {
+      "core_method": "account.setPaused",
+      "core_params": {
+        "account": "grace@example.org",
+        "enabled": false
+      },
+      "core_result": {
+        "ok": true
+      },
+      "core_state": [
+        {
+          "avatar_url": "",
+          "display_name": "Ada Example",
+          "id": "ada@example.com",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 0
+        },
+        {
+          "avatar_url": "",
+          "display_name": "Grace Sample",
+          "id": "grace@example.org",
+          "prefs": {
+            "color": "#3366cc",
+            "paused": false
+          },
+          "sender_name": "",
+          "sort_order": 1
+        },
+        {
+          "avatar_url": "",
+          "display_name": "News",
+          "id": "rss-news",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 5
+        }
+      ],
+      "name": "no enabled resumes",
+      "params": {
+        "id": "grace@example.org"
+      },
+      "result": {
+        "ok": true
+      }
+    },
+    {
+      "core_method": "account.setPaused",
+      "core_params": {
+        "account": "grace@example.org",
+        "enabled": false
+      },
+      "core_result": {
+        "ok": true
+      },
+      "core_state": [
+        {
+          "avatar_url": "",
+          "display_name": "Ada Example",
+          "id": "ada@example.com",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 0
+        },
+        {
+          "avatar_url": "",
+          "display_name": "Grace Sample",
+          "id": "grace@example.org",
+          "prefs": {
+            "color": "#3366cc",
+            "paused": false
+          },
+          "sender_name": "",
+          "sort_order": 1
+        },
+        {
+          "avatar_url": "",
+          "display_name": "News",
+          "id": "rss-news",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 5
+        }
+      ],
+      "name": "an enabled that is not true or false",
+      "params": {
+        "enabled": "yes",
+        "id": "grace@example.org"
+      },
+      "result": {
+        "ok": true
+      }
+    },
+    {
+      "core_method": "account.setPaused",
+      "core_params": {
+        "account": "rss-news",
+        "enabled": false
+      },
+      "core_result": {
+        "ok": true
+      },
+      "core_state": [
+        {
+          "avatar_url": "",
+          "display_name": "Ada Example",
+          "id": "ada@example.com",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 0
+        },
+        {
+          "avatar_url": "",
+          "display_name": "Grace Sample",
+          "id": "grace@example.org",
+          "prefs": {
+            "color": "#3366cc",
+            "paused": true
+          },
+          "sender_name": "",
+          "sort_order": 1
+        },
+        {
+          "avatar_url": "",
+          "display_name": "News",
+          "id": "rss-news",
+          "prefs": {
+            "paused": false
+          },
+          "sender_name": "",
+          "sort_order": 5
+        }
+      ],
+      "name": "a feed account resumed",
+      "params": {
+        "enabled": false,
+        "id": "rss-news"
+      },
+      "result": {
+        "ok": true
+      }
+    },
+    {
+      "error": "account id required",
+      "name": "no account",
+      "params": {
+        "enabled": true
+      },
+      "result": null
+    }
+  ],
+  "command": "account.setPaused"
+}

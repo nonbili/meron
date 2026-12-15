@@ -1083,6 +1083,18 @@ fn seed_account_settings(engine: &meron_core::engine::Engine) {
         .unwrap();
 }
 
+/// Grace with automatic checking paused.
+#[allow(dead_code)] // Used by the pause fixtures only.
+fn seed_paused(engine: &meron_core::engine::Engine) {
+    meron_core::store::set_account_pref(
+        &engine.db.lock().unwrap(),
+        "grace@example.org",
+        "paused",
+        true,
+    )
+    .unwrap();
+}
+
 /// Every account's names, picture, place and settings.
 #[allow(dead_code)] // Used by the desktop account-settings fixtures only.
 fn account_state(engine: &meron_core::engine::Engine) -> serde_json::Value {
