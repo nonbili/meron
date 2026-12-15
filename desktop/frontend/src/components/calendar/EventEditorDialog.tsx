@@ -344,7 +344,8 @@ function NotesField({
         if (window.getSelection()?.isCollapsed !== false) setEditing(true)
       }}
       onKeyDown={(event) => {
-        if (event.key === 'Enter' && event.target === event.currentTarget) {
+        // Ctrl+Enter is left to the form, which saves the event.
+        if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey && event.target === event.currentTarget) {
           event.preventDefault()
           setEditing(true)
         }

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'bun:test'
 import { cleanup, fireEvent, render } from '@testing-library/react'
 import { readdirSync, readFileSync } from 'node:fs'
-import { join, relative } from 'node:path'
+import { join, relative, sep } from 'node:path'
 
 import { submitOnShortcut } from '../../lib/submitShortcut'
 import { Form } from './Form'
@@ -119,7 +119,7 @@ const components = join(import.meta.dir, '..')
 const sources = (readdirSync(components, { recursive: true }) as string[])
   .filter((file) => file.endsWith('.tsx') && !file.includes('.test.'))
   .map((file) => ({
-    file: relative(components, join(components, file)),
+    file: relative(components, join(components, file)).split(sep).join('/'),
     text: readFileSync(join(components, file), 'utf8'),
   }))
 

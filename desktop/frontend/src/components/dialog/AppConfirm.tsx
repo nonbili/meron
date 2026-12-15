@@ -1,4 +1,5 @@
 import { AlertTriangle, Pencil } from 'lucide-react'
+import { useId } from 'react'
 import { useValue } from '@legendapp/state/react'
 import { Dialog } from './Dialog'
 import { settleConfirm, ui$ } from '../../states/ui'
@@ -8,6 +9,7 @@ import { Form } from '../field/Form'
 
 export function AppConfirm() {
   const confirm = useValue(ui$.confirm)
+  const formId = useId()
 
   if (!confirm) return null
 
@@ -45,6 +47,7 @@ export function AppConfirm() {
       </div>
       {input && (
         <Form
+          id={formId}
           className="mb-3"
           onSubmit={(event) => {
             event.preventDefault()
@@ -76,7 +79,9 @@ export function AppConfirm() {
           disabled={!!input && !input.value.trim()}
           variant={isDanger ? 'danger' : 'primary'}
           size="sm"
-          onClick={() => settleConfirm(true)}
+          // With a field, the button submits its form, so Enter and Ctrl+Enter
+          // there press it too.
+          {...(input ? { type: 'submit' as const, form: formId } : { onClick: () => settleConfirm(true) })}
         >
           {confirm.confirmLabel}
         </Button>
