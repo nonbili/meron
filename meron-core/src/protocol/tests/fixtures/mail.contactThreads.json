@@ -1,0 +1,689 @@
+{
+  "cases": [
+    {
+      "name": "a correspondent",
+      "params": {
+        "addr": "ada@example.com",
+        "before_cursor": "",
+        "limit": 25
+      },
+      "result": {
+        "folder_unread": 0,
+        "threads": [
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767236400,
+            "encrypted": null,
+            "files": [],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "ada@example.com",
+            "from_name": "Ada Example",
+            "has_attachments": false,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#13",
+            "message_count": 1,
+            "preview": "",
+            "recipient_overflow": 0,
+            "senders": [],
+            "senders_truncated": false,
+            "starred": false,
+            "subject": "Seed swap",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#13",
+            "to": "",
+            "unread": true,
+            "unread_count": 1
+          },
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767225600,
+            "encrypted": null,
+            "files": [
+              {
+                "filename": "layout.pdf",
+                "mime": "application/pdf"
+              }
+            ],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "ada@example.com",
+            "from_name": "Ada Example",
+            "has_attachments": true,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "message_count": 2,
+            "preview": "Shall we put the greenhouse by the shed?",
+            "recipient_overflow": 0,
+            "senders": [
+              {
+                "me": false,
+                "name": "Ada"
+              },
+              {
+                "me": false,
+                "name": "Linus"
+              }
+            ],
+            "senders_truncated": false,
+            "starred": false,
+            "subject": "Greenhouse plans",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "to": "",
+            "unread": true,
+            "unread_count": 1
+          }
+        ]
+      },
+      "state": {
+        "grace@example.org INBOX 10": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 11": [
+          true,
+          true
+        ],
+        "grace@example.org INBOX 12": [
+          true,
+          false
+        ],
+        "grace@example.org INBOX 13": [
+          false,
+          false
+        ],
+        "grace@example.org Sent 1": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-bulbs": [
+          false,
+          true
+        ],
+        "rss-news feed-garden item-compost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-frost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-mulch": [
+          false,
+          true
+        ]
+      }
+    },
+    {
+      "name": "a page of one",
+      "params": {
+        "addr": "ada@example.com",
+        "limit": 1
+      },
+      "result": {
+        "folder_unread": 0,
+        "next_cursor": "[1767236400,\"grace@example.org\\nINBOX\\nuid:13\"]",
+        "threads": [
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767236400,
+            "encrypted": null,
+            "files": [],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "ada@example.com",
+            "from_name": "Ada Example",
+            "has_attachments": false,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#13",
+            "message_count": 1,
+            "preview": "",
+            "recipient_overflow": 0,
+            "senders": [],
+            "senders_truncated": false,
+            "starred": false,
+            "subject": "Seed swap",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#13",
+            "to": "",
+            "unread": true,
+            "unread_count": 1
+          }
+        ]
+      },
+      "state": {
+        "grace@example.org INBOX 10": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 11": [
+          true,
+          true
+        ],
+        "grace@example.org INBOX 12": [
+          true,
+          false
+        ],
+        "grace@example.org INBOX 13": [
+          false,
+          false
+        ],
+        "grace@example.org Sent 1": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-bulbs": [
+          false,
+          true
+        ],
+        "rss-news feed-garden item-compost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-frost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-mulch": [
+          false,
+          true
+        ]
+      }
+    },
+    {
+      "name": "a stranger",
+      "params": {
+        "addr": "nobody@example.net"
+      },
+      "result": {
+        "folder_unread": 0,
+        "threads": []
+      },
+      "state": {
+        "grace@example.org INBOX 10": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 11": [
+          true,
+          true
+        ],
+        "grace@example.org INBOX 12": [
+          true,
+          false
+        ],
+        "grace@example.org INBOX 13": [
+          false,
+          false
+        ],
+        "grace@example.org Sent 1": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-bulbs": [
+          false,
+          true
+        ],
+        "rss-news feed-garden item-compost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-frost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-mulch": [
+          false,
+          true
+        ]
+      }
+    },
+    {
+      "error": "addr required",
+      "name": "no address",
+      "params": {
+        "addr": "  "
+      },
+      "state": {
+        "grace@example.org INBOX 10": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 11": [
+          true,
+          true
+        ],
+        "grace@example.org INBOX 12": [
+          true,
+          false
+        ],
+        "grace@example.org INBOX 13": [
+          false,
+          false
+        ],
+        "grace@example.org Sent 1": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-bulbs": [
+          false,
+          true
+        ],
+        "rss-news feed-garden item-compost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-frost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-mulch": [
+          false,
+          true
+        ]
+      }
+    },
+    {
+      "error": "addr required",
+      "name": "no address at all",
+      "params": {},
+      "state": {
+        "grace@example.org INBOX 10": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 11": [
+          true,
+          true
+        ],
+        "grace@example.org INBOX 12": [
+          true,
+          false
+        ],
+        "grace@example.org INBOX 13": [
+          false,
+          false
+        ],
+        "grace@example.org Sent 1": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-bulbs": [
+          false,
+          true
+        ],
+        "rss-news feed-garden item-compost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-frost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-mulch": [
+          false,
+          true
+        ]
+      }
+    },
+    {
+      "name": "a limit past the most",
+      "params": {
+        "addr": "ada@example.com",
+        "limit": 500
+      },
+      "result": {
+        "folder_unread": 0,
+        "threads": [
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767236400,
+            "encrypted": null,
+            "files": [],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "ada@example.com",
+            "from_name": "Ada Example",
+            "has_attachments": false,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#13",
+            "message_count": 1,
+            "preview": "",
+            "recipient_overflow": 0,
+            "senders": [],
+            "senders_truncated": false,
+            "starred": false,
+            "subject": "Seed swap",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#13",
+            "to": "",
+            "unread": true,
+            "unread_count": 1
+          },
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767225600,
+            "encrypted": null,
+            "files": [
+              {
+                "filename": "layout.pdf",
+                "mime": "application/pdf"
+              }
+            ],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "ada@example.com",
+            "from_name": "Ada Example",
+            "has_attachments": true,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "message_count": 2,
+            "preview": "Shall we put the greenhouse by the shed?",
+            "recipient_overflow": 0,
+            "senders": [
+              {
+                "me": false,
+                "name": "Ada"
+              },
+              {
+                "me": false,
+                "name": "Linus"
+              }
+            ],
+            "senders_truncated": false,
+            "starred": false,
+            "subject": "Greenhouse plans",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "to": "",
+            "unread": true,
+            "unread_count": 1
+          }
+        ]
+      },
+      "state": {
+        "grace@example.org INBOX 10": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 11": [
+          true,
+          true
+        ],
+        "grace@example.org INBOX 12": [
+          true,
+          false
+        ],
+        "grace@example.org INBOX 13": [
+          false,
+          false
+        ],
+        "grace@example.org Sent 1": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-bulbs": [
+          false,
+          true
+        ],
+        "rss-news feed-garden item-compost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-frost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-mulch": [
+          false,
+          true
+        ]
+      }
+    },
+    {
+      "name": "a limit of none",
+      "params": {
+        "addr": "ada@example.com",
+        "limit": 0
+      },
+      "result": {
+        "folder_unread": 0,
+        "next_cursor": "[1767236400,\"grace@example.org\\nINBOX\\nuid:13\"]",
+        "threads": [
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767236400,
+            "encrypted": null,
+            "files": [],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "ada@example.com",
+            "from_name": "Ada Example",
+            "has_attachments": false,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#13",
+            "message_count": 1,
+            "preview": "",
+            "recipient_overflow": 0,
+            "senders": [],
+            "senders_truncated": false,
+            "starred": false,
+            "subject": "Seed swap",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#13",
+            "to": "",
+            "unread": true,
+            "unread_count": 1
+          }
+        ]
+      },
+      "state": {
+        "grace@example.org INBOX 10": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 11": [
+          true,
+          true
+        ],
+        "grace@example.org INBOX 12": [
+          true,
+          false
+        ],
+        "grace@example.org INBOX 13": [
+          false,
+          false
+        ],
+        "grace@example.org Sent 1": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-bulbs": [
+          false,
+          true
+        ],
+        "rss-news feed-garden item-compost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-frost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-mulch": [
+          false,
+          true
+        ]
+      }
+    },
+    {
+      "name": "mixed case",
+      "params": {
+        "addr": "Ada@Example.com"
+      },
+      "result": {
+        "folder_unread": 0,
+        "threads": [
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767236400,
+            "encrypted": null,
+            "files": [],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "ada@example.com",
+            "from_name": "Ada Example",
+            "has_attachments": false,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#13",
+            "message_count": 1,
+            "preview": "",
+            "recipient_overflow": 0,
+            "senders": [],
+            "senders_truncated": false,
+            "starred": false,
+            "subject": "Seed swap",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#13",
+            "to": "",
+            "unread": true,
+            "unread_count": 1
+          },
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767225600,
+            "encrypted": null,
+            "files": [
+              {
+                "filename": "layout.pdf",
+                "mime": "application/pdf"
+              }
+            ],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "ada@example.com",
+            "from_name": "Ada Example",
+            "has_attachments": true,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "message_count": 2,
+            "preview": "Shall we put the greenhouse by the shed?",
+            "recipient_overflow": 0,
+            "senders": [
+              {
+                "me": false,
+                "name": "Ada"
+              },
+              {
+                "me": false,
+                "name": "Linus"
+              }
+            ],
+            "senders_truncated": false,
+            "starred": false,
+            "subject": "Greenhouse plans",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "to": "",
+            "unread": true,
+            "unread_count": 1
+          }
+        ]
+      },
+      "state": {
+        "grace@example.org INBOX 10": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 11": [
+          true,
+          true
+        ],
+        "grace@example.org INBOX 12": [
+          true,
+          false
+        ],
+        "grace@example.org INBOX 13": [
+          false,
+          false
+        ],
+        "grace@example.org Sent 1": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-bulbs": [
+          false,
+          true
+        ],
+        "rss-news feed-garden item-compost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-frost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-mulch": [
+          false,
+          true
+        ]
+      }
+    },
+    {
+      "error": "expected ident at line 1 column 2",
+      "name": "a cursor it cannot read",
+      "params": {
+        "addr": "ada@example.com",
+        "before_cursor": "nonsense"
+      },
+      "state": {
+        "grace@example.org INBOX 10": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 11": [
+          true,
+          true
+        ],
+        "grace@example.org INBOX 12": [
+          true,
+          false
+        ],
+        "grace@example.org INBOX 13": [
+          false,
+          false
+        ],
+        "grace@example.org Sent 1": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-bulbs": [
+          false,
+          true
+        ],
+        "rss-news feed-garden item-compost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-frost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-mulch": [
+          false,
+          true
+        ]
+      }
+    }
+  ],
+  "command": "mail.contactThreads"
+}

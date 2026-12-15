@@ -1,0 +1,1104 @@
+{
+  "cases": [
+    {
+      "name": "everything",
+      "params": {},
+      "result": {
+        "items": [
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767229200,
+            "encrypted": null,
+            "files": [
+              {
+                "filename": "layout.pdf",
+                "mime": "application/pdf"
+              }
+            ],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "linus@example.net",
+            "from_name": "Linus Field",
+            "has_attachments": true,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "message_count": 2,
+            "preview": "Yes, and here is a layout. Shall we put the greenhouse by the shed?",
+            "recipient_overflow": 0,
+            "senders": [
+              {
+                "me": false,
+                "name": "Ada"
+              },
+              {
+                "me": false,
+                "name": "Linus"
+              }
+            ],
+            "senders_truncated": false,
+            "starred": true,
+            "subject": "Greenhouse plans",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "to": "",
+            "unread": true,
+            "unread_count": 1
+          },
+          {
+            "account_id": "rss-news",
+            "attachments": [],
+            "bcc": "",
+            "body": "",
+            "body_html": "",
+            "body_links": [],
+            "body_missing": false,
+            "body_quote_start": null,
+            "cc": "",
+            "crypto": null,
+            "date": 1767139200,
+            "draft_sign": null,
+            "feed_thread_id": "rss-news#rss#feed-garden",
+            "folder_id": "inbox",
+            "from_addr": "garden.example",
+            "from_name": "Garden Notes",
+            "has_attachments": false,
+            "id": "rss-news#rss#feed-garden#item-mulch",
+            "in_reply_to": "",
+            "link": "https://garden.example/item-mulch",
+            "message_id": "",
+            "outgoing": false,
+            "preview": "",
+            "references": "",
+            "reply_to": "",
+            "starred": true,
+            "subject": "Mulching in winter",
+            "tags": [],
+            "thread_id": "rss-news#rss#feed-garden",
+            "to": "",
+            "unread": true
+          },
+          {
+            "account_id": "rss-news",
+            "attachments": [],
+            "bcc": "",
+            "body": "",
+            "body_html": "",
+            "body_links": [],
+            "body_missing": false,
+            "body_quote_start": null,
+            "cc": "",
+            "crypto": null,
+            "date": 1767052800,
+            "draft_sign": null,
+            "feed_thread_id": "rss-news#rss#feed-garden",
+            "folder_id": "inbox",
+            "from_addr": "garden.example",
+            "from_name": "Garden Notes",
+            "has_attachments": false,
+            "id": "rss-news#rss#feed-garden#item-bulbs",
+            "in_reply_to": "",
+            "link": "https://garden.example/item-bulbs",
+            "message_id": "",
+            "outgoing": false,
+            "preview": "",
+            "references": "",
+            "reply_to": "",
+            "starred": true,
+            "subject": "Planting bulbs late",
+            "tags": [],
+            "thread_id": "rss-news#rss#feed-garden",
+            "to": "",
+            "unread": true
+          }
+        ]
+      },
+      "state": {
+        "grace@example.org INBOX 10": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 11": [
+          true,
+          true
+        ],
+        "grace@example.org INBOX 12": [
+          true,
+          false
+        ],
+        "grace@example.org INBOX 13": [
+          false,
+          false
+        ],
+        "grace@example.org Sent 1": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-bulbs": [
+          false,
+          true
+        ],
+        "rss-news feed-garden item-compost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-frost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-mulch": [
+          false,
+          true
+        ]
+      }
+    },
+    {
+      "name": "unread only",
+      "params": {
+        "filter": "unread"
+      },
+      "result": {
+        "items": [
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767229200,
+            "encrypted": null,
+            "files": [
+              {
+                "filename": "layout.pdf",
+                "mime": "application/pdf"
+              }
+            ],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "linus@example.net",
+            "from_name": "Linus Field",
+            "has_attachments": true,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "message_count": 2,
+            "preview": "Yes, and here is a layout. Shall we put the greenhouse by the shed?",
+            "recipient_overflow": 0,
+            "senders": [
+              {
+                "me": false,
+                "name": "Ada"
+              },
+              {
+                "me": false,
+                "name": "Linus"
+              }
+            ],
+            "senders_truncated": false,
+            "starred": true,
+            "subject": "Greenhouse plans",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "to": "",
+            "unread": true,
+            "unread_count": 1
+          },
+          {
+            "account_id": "rss-news",
+            "attachments": [],
+            "bcc": "",
+            "body": "",
+            "body_html": "",
+            "body_links": [],
+            "body_missing": false,
+            "body_quote_start": null,
+            "cc": "",
+            "crypto": null,
+            "date": 1767139200,
+            "draft_sign": null,
+            "feed_thread_id": "rss-news#rss#feed-garden",
+            "folder_id": "inbox",
+            "from_addr": "garden.example",
+            "from_name": "Garden Notes",
+            "has_attachments": false,
+            "id": "rss-news#rss#feed-garden#item-mulch",
+            "in_reply_to": "",
+            "link": "https://garden.example/item-mulch",
+            "message_id": "",
+            "outgoing": false,
+            "preview": "",
+            "references": "",
+            "reply_to": "",
+            "starred": true,
+            "subject": "Mulching in winter",
+            "tags": [],
+            "thread_id": "rss-news#rss#feed-garden",
+            "to": "",
+            "unread": true
+          },
+          {
+            "account_id": "rss-news",
+            "attachments": [],
+            "bcc": "",
+            "body": "",
+            "body_html": "",
+            "body_links": [],
+            "body_missing": false,
+            "body_quote_start": null,
+            "cc": "",
+            "crypto": null,
+            "date": 1767052800,
+            "draft_sign": null,
+            "feed_thread_id": "rss-news#rss#feed-garden",
+            "folder_id": "inbox",
+            "from_addr": "garden.example",
+            "from_name": "Garden Notes",
+            "has_attachments": false,
+            "id": "rss-news#rss#feed-garden#item-bulbs",
+            "in_reply_to": "",
+            "link": "https://garden.example/item-bulbs",
+            "message_id": "",
+            "outgoing": false,
+            "preview": "",
+            "references": "",
+            "reply_to": "",
+            "starred": true,
+            "subject": "Planting bulbs late",
+            "tags": [],
+            "thread_id": "rss-news#rss#feed-garden",
+            "to": "",
+            "unread": true
+          }
+        ]
+      },
+      "state": {
+        "grace@example.org INBOX 10": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 11": [
+          true,
+          true
+        ],
+        "grace@example.org INBOX 12": [
+          true,
+          false
+        ],
+        "grace@example.org INBOX 13": [
+          false,
+          false
+        ],
+        "grace@example.org Sent 1": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-bulbs": [
+          false,
+          true
+        ],
+        "rss-news feed-garden item-compost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-frost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-mulch": [
+          false,
+          true
+        ]
+      }
+    },
+    {
+      "name": "a filter it does not know, as all",
+      "params": {
+        "filter": "feeds"
+      },
+      "result": {
+        "items": [
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767229200,
+            "encrypted": null,
+            "files": [
+              {
+                "filename": "layout.pdf",
+                "mime": "application/pdf"
+              }
+            ],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "linus@example.net",
+            "from_name": "Linus Field",
+            "has_attachments": true,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "message_count": 2,
+            "preview": "Yes, and here is a layout. Shall we put the greenhouse by the shed?",
+            "recipient_overflow": 0,
+            "senders": [
+              {
+                "me": false,
+                "name": "Ada"
+              },
+              {
+                "me": false,
+                "name": "Linus"
+              }
+            ],
+            "senders_truncated": false,
+            "starred": true,
+            "subject": "Greenhouse plans",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "to": "",
+            "unread": true,
+            "unread_count": 1
+          },
+          {
+            "account_id": "rss-news",
+            "attachments": [],
+            "bcc": "",
+            "body": "",
+            "body_html": "",
+            "body_links": [],
+            "body_missing": false,
+            "body_quote_start": null,
+            "cc": "",
+            "crypto": null,
+            "date": 1767139200,
+            "draft_sign": null,
+            "feed_thread_id": "rss-news#rss#feed-garden",
+            "folder_id": "inbox",
+            "from_addr": "garden.example",
+            "from_name": "Garden Notes",
+            "has_attachments": false,
+            "id": "rss-news#rss#feed-garden#item-mulch",
+            "in_reply_to": "",
+            "link": "https://garden.example/item-mulch",
+            "message_id": "",
+            "outgoing": false,
+            "preview": "",
+            "references": "",
+            "reply_to": "",
+            "starred": true,
+            "subject": "Mulching in winter",
+            "tags": [],
+            "thread_id": "rss-news#rss#feed-garden",
+            "to": "",
+            "unread": true
+          },
+          {
+            "account_id": "rss-news",
+            "attachments": [],
+            "bcc": "",
+            "body": "",
+            "body_html": "",
+            "body_links": [],
+            "body_missing": false,
+            "body_quote_start": null,
+            "cc": "",
+            "crypto": null,
+            "date": 1767052800,
+            "draft_sign": null,
+            "feed_thread_id": "rss-news#rss#feed-garden",
+            "folder_id": "inbox",
+            "from_addr": "garden.example",
+            "from_name": "Garden Notes",
+            "has_attachments": false,
+            "id": "rss-news#rss#feed-garden#item-bulbs",
+            "in_reply_to": "",
+            "link": "https://garden.example/item-bulbs",
+            "message_id": "",
+            "outgoing": false,
+            "preview": "",
+            "references": "",
+            "reply_to": "",
+            "starred": true,
+            "subject": "Planting bulbs late",
+            "tags": [],
+            "thread_id": "rss-news#rss#feed-garden",
+            "to": "",
+            "unread": true
+          }
+        ]
+      },
+      "state": {
+        "grace@example.org INBOX 10": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 11": [
+          true,
+          true
+        ],
+        "grace@example.org INBOX 12": [
+          true,
+          false
+        ],
+        "grace@example.org INBOX 13": [
+          false,
+          false
+        ],
+        "grace@example.org Sent 1": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-bulbs": [
+          false,
+          true
+        ],
+        "rss-news feed-garden item-compost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-frost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-mulch": [
+          false,
+          true
+        ]
+      }
+    },
+    {
+      "name": "with attachments",
+      "params": {
+        "attachments": true
+      },
+      "result": {
+        "items": [
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767229200,
+            "encrypted": null,
+            "files": [
+              {
+                "filename": "layout.pdf",
+                "mime": "application/pdf"
+              }
+            ],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "linus@example.net",
+            "from_name": "Linus Field",
+            "has_attachments": true,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "message_count": 2,
+            "preview": "Yes, and here is a layout. Shall we put the greenhouse by the shed?",
+            "recipient_overflow": 0,
+            "senders": [
+              {
+                "me": false,
+                "name": "Ada"
+              },
+              {
+                "me": false,
+                "name": "Linus"
+              }
+            ],
+            "senders_truncated": false,
+            "starred": true,
+            "subject": "Greenhouse plans",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "to": "",
+            "unread": true,
+            "unread_count": 1
+          }
+        ]
+      },
+      "state": {
+        "grace@example.org INBOX 10": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 11": [
+          true,
+          true
+        ],
+        "grace@example.org INBOX 12": [
+          true,
+          false
+        ],
+        "grace@example.org INBOX 13": [
+          false,
+          false
+        ],
+        "grace@example.org Sent 1": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-bulbs": [
+          false,
+          true
+        ],
+        "rss-news feed-garden item-compost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-frost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-mulch": [
+          false,
+          true
+        ]
+      }
+    },
+    {
+      "name": "a search",
+      "params": {
+        "query": "layout"
+      },
+      "result": {
+        "items": [
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767229200,
+            "encrypted": null,
+            "files": [
+              {
+                "filename": "layout.pdf",
+                "mime": "application/pdf"
+              }
+            ],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "linus@example.net",
+            "from_name": "Linus Field",
+            "has_attachments": true,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "message_count": 2,
+            "preview": "Yes, and here is a layout. Shall we put the greenhouse by the shed?",
+            "recipient_overflow": 0,
+            "senders": [
+              {
+                "me": false,
+                "name": "Ada"
+              },
+              {
+                "me": false,
+                "name": "Linus"
+              }
+            ],
+            "senders_truncated": false,
+            "starred": true,
+            "subject": "Greenhouse plans",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "to": "",
+            "unread": true,
+            "unread_count": 1
+          }
+        ]
+      },
+      "state": {
+        "grace@example.org INBOX 10": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 11": [
+          true,
+          true
+        ],
+        "grace@example.org INBOX 12": [
+          true,
+          false
+        ],
+        "grace@example.org INBOX 13": [
+          false,
+          false
+        ],
+        "grace@example.org Sent 1": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-bulbs": [
+          false,
+          true
+        ],
+        "rss-news feed-garden item-compost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-frost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-mulch": [
+          false,
+          true
+        ]
+      }
+    },
+    {
+      "name": "one at a time",
+      "params": {
+        "limit": 1
+      },
+      "result": {
+        "items": [
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767229200,
+            "encrypted": null,
+            "files": [
+              {
+                "filename": "layout.pdf",
+                "mime": "application/pdf"
+              }
+            ],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "linus@example.net",
+            "from_name": "Linus Field",
+            "has_attachments": true,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "message_count": 2,
+            "preview": "Yes, and here is a layout. Shall we put the greenhouse by the shed?",
+            "recipient_overflow": 0,
+            "senders": [
+              {
+                "me": false,
+                "name": "Ada"
+              },
+              {
+                "me": false,
+                "name": "Linus"
+              }
+            ],
+            "senders_truncated": false,
+            "starred": true,
+            "subject": "Greenhouse plans",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "to": "",
+            "unread": true,
+            "unread_count": 1
+          }
+        ],
+        "next_cursor": "starred:eyJkYXRlIjoxNzY3MjI5MjAwLCJpZCI6ImdyYWNlQGV4YW1wbGUub3JnI0lOQk9YI3QuUEcweE1FQmxlR0Z0Y0d4bExtTnZiVDRqUjNKbFpXNW9iM1Z6WlNCd2JHRnVjdyJ9"
+      },
+      "state": {
+        "grace@example.org INBOX 10": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 11": [
+          true,
+          true
+        ],
+        "grace@example.org INBOX 12": [
+          true,
+          false
+        ],
+        "grace@example.org INBOX 13": [
+          false,
+          false
+        ],
+        "grace@example.org Sent 1": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-bulbs": [
+          false,
+          true
+        ],
+        "rss-news feed-garden item-compost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-frost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-mulch": [
+          false,
+          true
+        ]
+      }
+    },
+    {
+      "name": "the next page",
+      "params": {
+        "before_cursor": "starred:eyJkYXRlIjoxNzY3MjI5MjAwLCJpZCI6ImdyYWNlQGV4YW1wbGUub3JnI0lOQk9YI3QuUEcweE1FQmxlR0Z0Y0d4bExtTnZiVDRqUjNKbFpXNW9iM1Z6WlNCd2JHRnVjdyJ9",
+        "limit": 1
+      },
+      "result": {
+        "items": [
+          {
+            "account_id": "rss-news",
+            "attachments": [],
+            "bcc": "",
+            "body": "",
+            "body_html": "",
+            "body_links": [],
+            "body_missing": false,
+            "body_quote_start": null,
+            "cc": "",
+            "crypto": null,
+            "date": 1767139200,
+            "draft_sign": null,
+            "feed_thread_id": "rss-news#rss#feed-garden",
+            "folder_id": "inbox",
+            "from_addr": "garden.example",
+            "from_name": "Garden Notes",
+            "has_attachments": false,
+            "id": "rss-news#rss#feed-garden#item-mulch",
+            "in_reply_to": "",
+            "link": "https://garden.example/item-mulch",
+            "message_id": "",
+            "outgoing": false,
+            "preview": "",
+            "references": "",
+            "reply_to": "",
+            "starred": true,
+            "subject": "Mulching in winter",
+            "tags": [],
+            "thread_id": "rss-news#rss#feed-garden",
+            "to": "",
+            "unread": true
+          }
+        ],
+        "next_cursor": "starred:eyJkYXRlIjoxNzY3MTM5MjAwLCJpZCI6InJzcy1uZXdzI3JzcyNmZWVkLWdhcmRlbiNpdGVtLW11bGNoIn0"
+      },
+      "state": {
+        "grace@example.org INBOX 10": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 11": [
+          true,
+          true
+        ],
+        "grace@example.org INBOX 12": [
+          true,
+          false
+        ],
+        "grace@example.org INBOX 13": [
+          false,
+          false
+        ],
+        "grace@example.org Sent 1": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-bulbs": [
+          false,
+          true
+        ],
+        "rss-news feed-garden item-compost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-frost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-mulch": [
+          false,
+          true
+        ]
+      }
+    },
+    {
+      "name": "after a cursor it cannot read, the first page",
+      "params": {
+        "before_cursor": "nonsense",
+        "limit": 1
+      },
+      "result": {
+        "items": [
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767229200,
+            "encrypted": null,
+            "files": [
+              {
+                "filename": "layout.pdf",
+                "mime": "application/pdf"
+              }
+            ],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "linus@example.net",
+            "from_name": "Linus Field",
+            "has_attachments": true,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "message_count": 2,
+            "preview": "Yes, and here is a layout. Shall we put the greenhouse by the shed?",
+            "recipient_overflow": 0,
+            "senders": [
+              {
+                "me": false,
+                "name": "Ada"
+              },
+              {
+                "me": false,
+                "name": "Linus"
+              }
+            ],
+            "senders_truncated": false,
+            "starred": true,
+            "subject": "Greenhouse plans",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "to": "",
+            "unread": true,
+            "unread_count": 1
+          }
+        ],
+        "next_cursor": "starred:eyJkYXRlIjoxNzY3MjI5MjAwLCJpZCI6ImdyYWNlQGV4YW1wbGUub3JnI0lOQk9YI3QuUEcweE1FQmxlR0Z0Y0d4bExtTnZiVDRqUjNKbFpXNW9iM1Z6WlNCd2JHRnVjdyJ9"
+      },
+      "state": {
+        "grace@example.org INBOX 10": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 11": [
+          true,
+          true
+        ],
+        "grace@example.org INBOX 12": [
+          true,
+          false
+        ],
+        "grace@example.org INBOX 13": [
+          false,
+          false
+        ],
+        "grace@example.org Sent 1": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-bulbs": [
+          false,
+          true
+        ],
+        "rss-news feed-garden item-compost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-frost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-mulch": [
+          false,
+          true
+        ]
+      }
+    },
+    {
+      "name": "a limit of none",
+      "params": {
+        "limit": 0
+      },
+      "result": {
+        "items": []
+      },
+      "state": {
+        "grace@example.org INBOX 10": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 11": [
+          true,
+          true
+        ],
+        "grace@example.org INBOX 12": [
+          true,
+          false
+        ],
+        "grace@example.org INBOX 13": [
+          false,
+          false
+        ],
+        "grace@example.org Sent 1": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-bulbs": [
+          false,
+          true
+        ],
+        "rss-news feed-garden item-compost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-frost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-mulch": [
+          false,
+          true
+        ]
+      }
+    },
+    {
+      "name": "a limit that is not a number",
+      "params": {
+        "limit": "5"
+      },
+      "result": {
+        "items": [
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767229200,
+            "encrypted": null,
+            "files": [
+              {
+                "filename": "layout.pdf",
+                "mime": "application/pdf"
+              }
+            ],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "linus@example.net",
+            "from_name": "Linus Field",
+            "has_attachments": true,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "message_count": 2,
+            "preview": "Yes, and here is a layout. Shall we put the greenhouse by the shed?",
+            "recipient_overflow": 0,
+            "senders": [
+              {
+                "me": false,
+                "name": "Ada"
+              },
+              {
+                "me": false,
+                "name": "Linus"
+              }
+            ],
+            "senders_truncated": false,
+            "starred": true,
+            "subject": "Greenhouse plans",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "to": "",
+            "unread": true,
+            "unread_count": 1
+          },
+          {
+            "account_id": "rss-news",
+            "attachments": [],
+            "bcc": "",
+            "body": "",
+            "body_html": "",
+            "body_links": [],
+            "body_missing": false,
+            "body_quote_start": null,
+            "cc": "",
+            "crypto": null,
+            "date": 1767139200,
+            "draft_sign": null,
+            "feed_thread_id": "rss-news#rss#feed-garden",
+            "folder_id": "inbox",
+            "from_addr": "garden.example",
+            "from_name": "Garden Notes",
+            "has_attachments": false,
+            "id": "rss-news#rss#feed-garden#item-mulch",
+            "in_reply_to": "",
+            "link": "https://garden.example/item-mulch",
+            "message_id": "",
+            "outgoing": false,
+            "preview": "",
+            "references": "",
+            "reply_to": "",
+            "starred": true,
+            "subject": "Mulching in winter",
+            "tags": [],
+            "thread_id": "rss-news#rss#feed-garden",
+            "to": "",
+            "unread": true
+          },
+          {
+            "account_id": "rss-news",
+            "attachments": [],
+            "bcc": "",
+            "body": "",
+            "body_html": "",
+            "body_links": [],
+            "body_missing": false,
+            "body_quote_start": null,
+            "cc": "",
+            "crypto": null,
+            "date": 1767052800,
+            "draft_sign": null,
+            "feed_thread_id": "rss-news#rss#feed-garden",
+            "folder_id": "inbox",
+            "from_addr": "garden.example",
+            "from_name": "Garden Notes",
+            "has_attachments": false,
+            "id": "rss-news#rss#feed-garden#item-bulbs",
+            "in_reply_to": "",
+            "link": "https://garden.example/item-bulbs",
+            "message_id": "",
+            "outgoing": false,
+            "preview": "",
+            "references": "",
+            "reply_to": "",
+            "starred": true,
+            "subject": "Planting bulbs late",
+            "tags": [],
+            "thread_id": "rss-news#rss#feed-garden",
+            "to": "",
+            "unread": true
+          }
+        ]
+      },
+      "state": {
+        "grace@example.org INBOX 10": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 11": [
+          true,
+          true
+        ],
+        "grace@example.org INBOX 12": [
+          true,
+          false
+        ],
+        "grace@example.org INBOX 13": [
+          false,
+          false
+        ],
+        "grace@example.org Sent 1": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-bulbs": [
+          false,
+          true
+        ],
+        "rss-news feed-garden item-compost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-frost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-mulch": [
+          false,
+          true
+        ]
+      }
+    }
+  ],
+  "command": "mail.starredItems"
+}

@@ -23,6 +23,11 @@ include!("../../commands/seed.rs");
 const MARKS: &[&str] = &["mail.markRead", "mail.markStarred"];
 const PLACEMENTS: &[&str] = &["mail.move", "mail.copy", "mail.archive", "mail.delete"];
 const TAGS: &[&str] = &["mail.setTags", "mail.tagList", "mail.replaceTag"];
+const READS: &[&str] = &[
+    "mail.threadRead",
+    "mail.contactThreads",
+    "mail.starredItems",
+];
 const FOLDERS: &[&str] = &[
     "mail.folderCreate",
     "mail.folderDelete",
@@ -106,7 +111,9 @@ fn check(command: &str) {
         let (got, error) = match dispatch_mobile_protocol_request(&request, dir.to_str().unwrap()) {
             Ok(mut got) => {
                 stable(&mut got);
-                (got, Value::Null)
+                // Files kept under the data folder, wherever this run made it.
+                let text = got.to_string().replace(dir.to_str().unwrap(), "$DATA");
+                (serde_json::from_str(&text).unwrap(), Value::Null)
             }
             Err(message) => (Value::Null, Value::String(mobile_error(&message))),
         };
@@ -158,6 +165,13 @@ fn mobile_tags_answer_as_pinned() {
 #[test]
 fn mobile_folder_commands_answer_as_pinned() {
     for &command in FOLDERS {
+        check(command);
+    }
+}
+
+#[test]
+fn mobile_reads_answer_as_pinned() {
+    for &command in READS {
         check(command);
     }
 }
