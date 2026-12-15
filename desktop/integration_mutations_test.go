@@ -181,7 +181,7 @@ func (f *mailFlow) contactsSuggestFromHistory(t *testing.T) {
 	sidecar := f.sidecar
 	// bob's mailbox holds messages from alice, so a prefix query against
 	// bob's history must surface alice's address.
-	result := callMap(t, sidecar, "contacts.suggest", map[string]any{
+	result := callMap(t, sidecar, "mail.suggestContacts", map[string]any{
 		"account": "bob",
 		"query":   "alice",
 		"limit":   8,
