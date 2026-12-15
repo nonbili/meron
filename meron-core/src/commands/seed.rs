@@ -1,0 +1,217 @@
+// The store the frontend command contracts (`desktop/testdata/commands/`) are
+// recorded against, included by the library's and the sidecar's tests alike;
+// so only fully qualified paths. Every name and address in it is fictional.
+
+/// A store in memory, and local folders in another.
+#[derive(Default)]
+struct SeedHost {
+    archive: std::sync::Mutex<Option<std::sync::Arc<meron_core::engine::Engine>>>,
+}
+
+impl meron_core::engine::EngineHost for SeedHost {
+    fn open_db(&self) -> anyhow::Result<rusqlite::Connection> {
+        meron_core::store::open_at(":memory:")
+    }
+    fn apply_secret(&self, _: &rusqlite::Connection, _: &str, _: &mut meron_core::imap::Creds) {}
+    fn store_secret(
+        &self,
+        _: &rusqlite::Connection,
+        _: &str,
+        _: &meron_core::secrets::Secrets,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn local_archive(
+        &self,
+        _main: &meron_core::engine::Engine,
+    ) -> anyhow::Result<std::sync::Arc<meron_core::engine::Engine>> {
+        let mut slot = self.archive.lock().unwrap();
+        if let Some(archive) = slot.as_ref() {
+            return Ok(archive.clone());
+        }
+        let archive = std::sync::Arc::new(meron_core::engine::Engine::for_archive(Box::new(
+            SeedHost::default(),
+        ))?);
+        {
+            let db = archive.db.lock().unwrap();
+            meron_core::store::create_local_folder(&db, "Receipts")?;
+            meron_core::store::create_local_folder(&db, "Trips/Kyoto")?;
+        }
+        *slot = Some(archive.clone());
+        Ok(archive)
+    }
+}
+
+fn seed_creds(email: &str, password: &str) -> meron_core::imap::Creds {
+    meron_core::imap::Creds {
+        host: "imap.example.com".into(),
+        port: 993,
+        user: email.into(),
+        password: password.into(),
+        tls: true,
+        starttls: false,
+        smtp_host: "smtp.example.com".into(),
+        smtp_port: 465,
+        smtp_tls: true,
+        smtp_starttls: false,
+        auth_type: "password".into(),
+        access_token: None,
+        refresh_token: None,
+        token_expires_at: 0,
+        oauth_client_id: String::new(),
+        oauth_client_secret: String::new(),
+        oauth_token_url: String::new(),
+        oauth_scope: String::new(),
+        proxy: meron_core::proxy::ProxyChoice::Global,
+        cert_pin: None,
+        smtp_cert_pin: None,
+        rejected_grant: None,
+    }
+}
+
+fn seed_message(
+    uid: u32,
+    subject: &str,
+    from: (&str, &str),
+    date: i64,
+) -> meron_core::imap::MessageHeader {
+    meron_core::imap::MessageHeader {
+        uid,
+        subject: subject.into(),
+        from_name: from.0.into(),
+        from_addr: from.1.into(),
+        date,
+        message_id: format!("<m{uid}@example.com>"),
+        ..Default::default()
+    }
+}
+
+/// An engine over a fresh store: Ada's mail account, signed in; Grace's,
+/// whose password is missing, holding a few threads; and a feed account.
+async fn seeded_engine() -> std::sync::Arc<meron_core::engine::Engine> {
+    use meron_core::imap::{Folder, MessageHeader};
+    use meron_core::store;
+    let engine = std::sync::Arc::new(
+        meron_core::engine::Engine::new(Box::new(SeedHost::default())).unwrap(),
+    );
+    {
+        let db = engine.db.lock().unwrap();
+        for (id, name) in [
+            ("ada@example.com", "Ada Example"),
+            ("grace@example.org", "Grace Sample"),
+        ] {
+            let meta = store::AccountMeta {
+                engine: "mail".into(),
+                provider: "custom".into(),
+                email: id.into(),
+                display_name: name.into(),
+                avatar_url: String::new(),
+                sender_name: String::new(),
+            };
+            store::upsert_account(&db, id, &meta, &seed_creds(id, "")).unwrap();
+        }
+        store::set_account_color(&db, "grace@example.org", Some("#3366cc")).unwrap();
+        db.execute(
+            "INSERT INTO accounts(id, engine, provider, email, display_name, config, sort_order)
+                 VALUES('rss-news', 'rss', 'rss', 'rss-news.local', 'News', '{}', 5)",
+            [],
+        )
+        .unwrap();
+        let folder = |name: &str, special_use: Option<&str>| Folder {
+            name: name.into(),
+            delimiter: Some("/".into()),
+            special_use: special_use.map(str::to_string),
+            ..Default::default()
+        };
+        store::upsert_folders(
+            &db,
+            "ada@example.com",
+            &[
+                folder("INBOX", None),
+                folder("Archive", None),
+                // "Entwürfe" in modified UTF-7.
+                folder("Entw&APw-rfe", Some("drafts")),
+                folder("Quarantine", Some("junk")),
+                folder("Projects/Garden", None),
+            ],
+        )
+        .unwrap();
+        store::upsert_messages(
+            &db,
+            "ada@example.com",
+            "INBOX",
+            &[
+                MessageHeader {
+                    uid: 1,
+                    subject: "Seed order".into(),
+                    seen: false,
+                    ..Default::default()
+                },
+                MessageHeader {
+                    uid: 2,
+                    subject: "Read already".into(),
+                    seen: true,
+                    ..Default::default()
+                },
+            ],
+        )
+        .unwrap();
+        assert!(store::set_folder_notify(&db, "ada@example.com", "Projects/Garden", true).unwrap());
+
+        let grace = "grace@example.org";
+        store::upsert_folders(
+            &db,
+            grace,
+            &[
+                folder("INBOX", None),
+                folder("Sent", Some("sent")),
+                folder("Archive", Some("archive")),
+            ],
+        )
+        .unwrap();
+        let day = 1_767_225_600; // 2026-01-01
+        let ada = ("Ada Example", "ada@example.com");
+        let linus = ("Linus Field", "linus@example.net");
+        let mut reply = seed_message(11, "Re: Greenhouse plans", linus, day + 3_600);
+        reply.in_reply_to = "<m10@example.com>".into();
+        reply.thread_key = "<m10@example.com>".into();
+        reply.seen = true;
+        reply.starred = true;
+        reply.files = Some(vec![store::CardFile {
+            filename: "layout.pdf".into(),
+            mime: "application/pdf".into(),
+        }]);
+        let mut invoice = seed_message(
+            12,
+            "Invoice 2026-01",
+            ("Garden Supply", "billing@garden.example"),
+            day + 7_200,
+        );
+        invoice.seen = true;
+        store::upsert_messages(
+            &db,
+            grace,
+            "INBOX",
+            &[
+                meron_core::imap::MessageHeader {
+                    thread_key: "<m10@example.com>".into(),
+                    ..seed_message(10, "Greenhouse plans", ada, day)
+                },
+                reply,
+                invoice,
+                seed_message(13, "Seed swap", ada, day + 10_800),
+            ],
+        )
+        .unwrap();
+        store::set_folder_state(&db, grace, "INBOX", 1, 14).unwrap();
+        let mut sent = seed_message(1, "Re: Seed swap", ("Grace Sample", grace), day + 12_000);
+        sent.in_reply_to = "<m13@example.com>".into();
+        sent.seen = true;
+        store::upsert_messages(&db, grace, "Sent", &[sent]).unwrap();
+    }
+    engine.accounts.lock().await.insert(
+        "ada@example.com".into(),
+        seed_creds("ada@example.com", "fictional-password"),
+    );
+    engine
+}

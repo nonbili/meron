@@ -1,0 +1,1554 @@
+{
+  "cases": [
+    {
+      "core_method": "messages.recent",
+      "core_params": {
+        "account": "grace@example.org",
+        "attachments": false,
+        "before_cursor": "",
+        "filter": "",
+        "folder": "INBOX",
+        "folder_role": "",
+        "group": true,
+        "limit": 2,
+        "query": "",
+        "refresh": false,
+        "scope": ""
+      },
+      "core_result": {
+        "folder_synced": true,
+        "folder_unread": 2,
+        "next_cursor": "date:1767232800:12",
+        "threads": [
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767236400,
+            "encrypted": null,
+            "files": [],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "ada@example.com",
+            "from_name": "Ada Example",
+            "has_attachments": false,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#13",
+            "message_count": 1,
+            "preview": "",
+            "recipient_overflow": 0,
+            "senders": [],
+            "senders_truncated": false,
+            "starred": false,
+            "subject": "Seed swap",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#13",
+            "to": "",
+            "unread": true,
+            "unread_count": 1
+          },
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767232800,
+            "encrypted": null,
+            "files": [],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "billing@garden.example",
+            "from_name": "Garden Supply",
+            "has_attachments": false,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#12",
+            "message_count": 1,
+            "preview": "",
+            "recipient_overflow": 0,
+            "senders": [],
+            "senders_truncated": false,
+            "starred": false,
+            "subject": "Invoice 2026-01",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#12",
+            "to": "",
+            "unread": false,
+            "unread_count": 0
+          }
+        ]
+      },
+      "name": "inbox page",
+      "params": {
+        "account_id": "grace@example.org",
+        "folder_id": "INBOX",
+        "limit": 2
+      },
+      "result": {
+        "folder_synced": true,
+        "folder_unread": 2,
+        "next_cursor": "date:1767232800:12",
+        "threads": [
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767236400,
+            "encrypted": null,
+            "files": [],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "ada@example.com",
+            "from_name": "Ada Example",
+            "has_attachments": false,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#13",
+            "message_count": 1,
+            "preview": "",
+            "recipient_overflow": 0,
+            "senders": [],
+            "senders_truncated": false,
+            "starred": false,
+            "subject": "Seed swap",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#13",
+            "to": "",
+            "unread": true,
+            "unread_count": 1
+          },
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767232800,
+            "encrypted": null,
+            "files": [],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "billing@garden.example",
+            "from_name": "Garden Supply",
+            "has_attachments": false,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#12",
+            "message_count": 1,
+            "preview": "",
+            "recipient_overflow": 0,
+            "senders": [],
+            "senders_truncated": false,
+            "starred": false,
+            "subject": "Invoice 2026-01",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#12",
+            "to": "",
+            "unread": false,
+            "unread_count": 0
+          }
+        ]
+      }
+    },
+    {
+      "core_method": "messages.recent",
+      "core_params": {
+        "account": "grace@example.org",
+        "attachments": false,
+        "before_cursor": "date:1767232800:12",
+        "filter": "",
+        "folder": "INBOX",
+        "folder_role": "",
+        "group": true,
+        "limit": 2,
+        "query": "",
+        "refresh": false,
+        "scope": ""
+      },
+      "core_result": {
+        "folder_synced": true,
+        "folder_unread": 2,
+        "threads": [
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767229200,
+            "encrypted": null,
+            "files": [
+              {
+                "filename": "layout.pdf",
+                "mime": "application/pdf"
+              }
+            ],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "linus@example.net",
+            "from_name": "Linus Field",
+            "has_attachments": true,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "message_count": 2,
+            "preview": "",
+            "recipient_overflow": 0,
+            "senders": [
+              {
+                "me": false,
+                "name": "Ada"
+              },
+              {
+                "me": false,
+                "name": "Linus"
+              }
+            ],
+            "senders_truncated": false,
+            "starred": true,
+            "subject": "Greenhouse plans",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "to": "",
+            "unread": true,
+            "unread_count": 1
+          }
+        ]
+      },
+      "name": "next page",
+      "params": {
+        "account_id": "grace@example.org",
+        "before_cursor": "date:1767232800:12",
+        "folder_id": "INBOX",
+        "limit": 2
+      },
+      "result": {
+        "folder_synced": true,
+        "folder_unread": 2,
+        "threads": [
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767229200,
+            "encrypted": null,
+            "files": [
+              {
+                "filename": "layout.pdf",
+                "mime": "application/pdf"
+              }
+            ],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "linus@example.net",
+            "from_name": "Linus Field",
+            "has_attachments": true,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "message_count": 2,
+            "preview": "",
+            "recipient_overflow": 0,
+            "senders": [
+              {
+                "me": false,
+                "name": "Ada"
+              },
+              {
+                "me": false,
+                "name": "Linus"
+              }
+            ],
+            "senders_truncated": false,
+            "starred": true,
+            "subject": "Greenhouse plans",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "to": "",
+            "unread": true,
+            "unread_count": 1
+          }
+        ]
+      }
+    },
+    {
+      "core_method": "messages.recent",
+      "core_params": {
+        "account": "grace@example.org",
+        "attachments": false,
+        "before_cursor": "",
+        "filter": "",
+        "folder": "inbox",
+        "folder_role": "",
+        "group": true,
+        "limit": 50,
+        "query": "",
+        "refresh": false,
+        "scope": ""
+      },
+      "core_result": {
+        "folder_synced": true,
+        "folder_unread": 2,
+        "threads": [
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767236400,
+            "encrypted": null,
+            "files": [],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "ada@example.com",
+            "from_name": "Ada Example",
+            "has_attachments": false,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#13",
+            "message_count": 1,
+            "preview": "",
+            "recipient_overflow": 0,
+            "senders": [],
+            "senders_truncated": false,
+            "starred": false,
+            "subject": "Seed swap",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#13",
+            "to": "",
+            "unread": true,
+            "unread_count": 1
+          },
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767232800,
+            "encrypted": null,
+            "files": [],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "billing@garden.example",
+            "from_name": "Garden Supply",
+            "has_attachments": false,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#12",
+            "message_count": 1,
+            "preview": "",
+            "recipient_overflow": 0,
+            "senders": [],
+            "senders_truncated": false,
+            "starred": false,
+            "subject": "Invoice 2026-01",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#12",
+            "to": "",
+            "unread": false,
+            "unread_count": 0
+          },
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767229200,
+            "encrypted": null,
+            "files": [
+              {
+                "filename": "layout.pdf",
+                "mime": "application/pdf"
+              }
+            ],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "linus@example.net",
+            "from_name": "Linus Field",
+            "has_attachments": true,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "message_count": 2,
+            "preview": "",
+            "recipient_overflow": 0,
+            "senders": [
+              {
+                "me": false,
+                "name": "Ada"
+              },
+              {
+                "me": false,
+                "name": "Linus"
+              }
+            ],
+            "senders_truncated": false,
+            "starred": true,
+            "subject": "Greenhouse plans",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "to": "",
+            "unread": true,
+            "unread_count": 1
+          }
+        ]
+      },
+      "name": "folder left out",
+      "params": {
+        "account_id": "grace@example.org"
+      },
+      "result": {
+        "folder_synced": true,
+        "folder_unread": 2,
+        "threads": [
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767236400,
+            "encrypted": null,
+            "files": [],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "ada@example.com",
+            "from_name": "Ada Example",
+            "has_attachments": false,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#13",
+            "message_count": 1,
+            "preview": "",
+            "recipient_overflow": 0,
+            "senders": [],
+            "senders_truncated": false,
+            "starred": false,
+            "subject": "Seed swap",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#13",
+            "to": "",
+            "unread": true,
+            "unread_count": 1
+          },
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767232800,
+            "encrypted": null,
+            "files": [],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "billing@garden.example",
+            "from_name": "Garden Supply",
+            "has_attachments": false,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#12",
+            "message_count": 1,
+            "preview": "",
+            "recipient_overflow": 0,
+            "senders": [],
+            "senders_truncated": false,
+            "starred": false,
+            "subject": "Invoice 2026-01",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#12",
+            "to": "",
+            "unread": false,
+            "unread_count": 0
+          },
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767229200,
+            "encrypted": null,
+            "files": [
+              {
+                "filename": "layout.pdf",
+                "mime": "application/pdf"
+              }
+            ],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "linus@example.net",
+            "from_name": "Linus Field",
+            "has_attachments": true,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "message_count": 2,
+            "preview": "",
+            "recipient_overflow": 0,
+            "senders": [
+              {
+                "me": false,
+                "name": "Ada"
+              },
+              {
+                "me": false,
+                "name": "Linus"
+              }
+            ],
+            "senders_truncated": false,
+            "starred": true,
+            "subject": "Greenhouse plans",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "to": "",
+            "unread": true,
+            "unread_count": 1
+          }
+        ]
+      }
+    },
+    {
+      "core_method": "messages.recent",
+      "core_params": {
+        "account": "grace@example.org",
+        "attachments": false,
+        "before_cursor": "",
+        "filter": "starred",
+        "folder": "INBOX",
+        "folder_role": "",
+        "group": true,
+        "limit": 50,
+        "query": "",
+        "refresh": false,
+        "scope": ""
+      },
+      "core_result": {
+        "folder_synced": true,
+        "folder_unread": 2,
+        "threads": [
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767229200,
+            "encrypted": null,
+            "files": [
+              {
+                "filename": "layout.pdf",
+                "mime": "application/pdf"
+              }
+            ],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "linus@example.net",
+            "from_name": "Linus Field",
+            "has_attachments": true,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "message_count": 2,
+            "preview": "",
+            "recipient_overflow": 0,
+            "senders": [
+              {
+                "me": false,
+                "name": "Ada"
+              },
+              {
+                "me": false,
+                "name": "Linus"
+              }
+            ],
+            "senders_truncated": false,
+            "starred": true,
+            "subject": "Greenhouse plans",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "to": "",
+            "unread": false,
+            "unread_count": 0
+          }
+        ]
+      },
+      "name": "starred",
+      "params": {
+        "account_id": "grace@example.org",
+        "filter": "starred",
+        "folder_id": "INBOX"
+      },
+      "result": {
+        "folder_synced": true,
+        "folder_unread": 2,
+        "threads": [
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767229200,
+            "encrypted": null,
+            "files": [
+              {
+                "filename": "layout.pdf",
+                "mime": "application/pdf"
+              }
+            ],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "linus@example.net",
+            "from_name": "Linus Field",
+            "has_attachments": true,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "message_count": 2,
+            "preview": "",
+            "recipient_overflow": 0,
+            "senders": [
+              {
+                "me": false,
+                "name": "Ada"
+              },
+              {
+                "me": false,
+                "name": "Linus"
+              }
+            ],
+            "senders_truncated": false,
+            "starred": true,
+            "subject": "Greenhouse plans",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "to": "",
+            "unread": false,
+            "unread_count": 0
+          }
+        ]
+      }
+    },
+    {
+      "core_method": "messages.recent",
+      "core_params": {
+        "account": "grace@example.org",
+        "attachments": false,
+        "before_cursor": "",
+        "filter": "unread",
+        "folder": "INBOX",
+        "folder_role": "",
+        "group": true,
+        "limit": 50,
+        "query": "",
+        "refresh": false,
+        "scope": ""
+      },
+      "core_result": {
+        "folder_synced": true,
+        "folder_unread": 2,
+        "threads": [
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767236400,
+            "encrypted": null,
+            "files": [],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "ada@example.com",
+            "from_name": "Ada Example",
+            "has_attachments": false,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#13",
+            "message_count": 1,
+            "preview": "",
+            "recipient_overflow": 0,
+            "senders": [],
+            "senders_truncated": false,
+            "starred": false,
+            "subject": "Seed swap",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#13",
+            "to": "",
+            "unread": true,
+            "unread_count": 1
+          },
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767225600,
+            "encrypted": null,
+            "files": [
+              {
+                "filename": "layout.pdf",
+                "mime": "application/pdf"
+              }
+            ],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "ada@example.com",
+            "from_name": "Ada Example",
+            "has_attachments": true,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "message_count": 2,
+            "preview": "",
+            "recipient_overflow": 0,
+            "senders": [
+              {
+                "me": false,
+                "name": "Ada"
+              },
+              {
+                "me": false,
+                "name": "Linus"
+              }
+            ],
+            "senders_truncated": false,
+            "starred": false,
+            "subject": "Greenhouse plans",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "to": "",
+            "unread": true,
+            "unread_count": 1
+          }
+        ]
+      },
+      "name": "unread",
+      "params": {
+        "account_id": "grace@example.org",
+        "filter": "unread",
+        "folder_id": "INBOX"
+      },
+      "result": {
+        "folder_synced": true,
+        "folder_unread": 2,
+        "threads": [
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767236400,
+            "encrypted": null,
+            "files": [],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "ada@example.com",
+            "from_name": "Ada Example",
+            "has_attachments": false,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#13",
+            "message_count": 1,
+            "preview": "",
+            "recipient_overflow": 0,
+            "senders": [],
+            "senders_truncated": false,
+            "starred": false,
+            "subject": "Seed swap",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#13",
+            "to": "",
+            "unread": true,
+            "unread_count": 1
+          },
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767225600,
+            "encrypted": null,
+            "files": [
+              {
+                "filename": "layout.pdf",
+                "mime": "application/pdf"
+              }
+            ],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "ada@example.com",
+            "from_name": "Ada Example",
+            "has_attachments": true,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "message_count": 2,
+            "preview": "",
+            "recipient_overflow": 0,
+            "senders": [
+              {
+                "me": false,
+                "name": "Ada"
+              },
+              {
+                "me": false,
+                "name": "Linus"
+              }
+            ],
+            "senders_truncated": false,
+            "starred": false,
+            "subject": "Greenhouse plans",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "to": "",
+            "unread": true,
+            "unread_count": 1
+          }
+        ]
+      }
+    },
+    {
+      "core_method": "messages.recent",
+      "core_params": {
+        "account": "grace@example.org",
+        "attachments": true,
+        "before_cursor": "",
+        "filter": "",
+        "folder": "INBOX",
+        "folder_role": "",
+        "group": true,
+        "limit": 50,
+        "query": "",
+        "refresh": false,
+        "scope": ""
+      },
+      "core_result": {
+        "folder_synced": true,
+        "folder_unread": 2,
+        "threads": [
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767229200,
+            "encrypted": null,
+            "files": [
+              {
+                "filename": "layout.pdf",
+                "mime": "application/pdf"
+              }
+            ],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "linus@example.net",
+            "from_name": "Linus Field",
+            "has_attachments": true,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "message_count": 2,
+            "preview": "",
+            "recipient_overflow": 0,
+            "senders": [
+              {
+                "me": false,
+                "name": "Ada"
+              },
+              {
+                "me": false,
+                "name": "Linus"
+              }
+            ],
+            "senders_truncated": false,
+            "starred": true,
+            "subject": "Greenhouse plans",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "to": "",
+            "unread": true,
+            "unread_count": 1
+          }
+        ]
+      },
+      "name": "with attachments",
+      "params": {
+        "account_id": "grace@example.org",
+        "attachments": true,
+        "folder_id": "INBOX"
+      },
+      "result": {
+        "folder_synced": true,
+        "folder_unread": 2,
+        "threads": [
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767229200,
+            "encrypted": null,
+            "files": [
+              {
+                "filename": "layout.pdf",
+                "mime": "application/pdf"
+              }
+            ],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "linus@example.net",
+            "from_name": "Linus Field",
+            "has_attachments": true,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "message_count": 2,
+            "preview": "",
+            "recipient_overflow": 0,
+            "senders": [
+              {
+                "me": false,
+                "name": "Ada"
+              },
+              {
+                "me": false,
+                "name": "Linus"
+              }
+            ],
+            "senders_truncated": false,
+            "starred": true,
+            "subject": "Greenhouse plans",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "to": "",
+            "unread": true,
+            "unread_count": 1
+          }
+        ]
+      }
+    },
+    {
+      "core_method": "messages.recent",
+      "core_params": {
+        "account": "grace@example.org",
+        "attachments": false,
+        "before_cursor": "",
+        "filter": "",
+        "folder": "INBOX",
+        "folder_role": "",
+        "group": true,
+        "limit": 50,
+        "query": "greenhouse",
+        "refresh": false,
+        "scope": ""
+      },
+      "core_result": {
+        "folder_synced": true,
+        "folder_unread": 2,
+        "threads": [
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767229200,
+            "encrypted": null,
+            "files": [
+              {
+                "filename": "layout.pdf",
+                "mime": "application/pdf"
+              }
+            ],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "linus@example.net",
+            "from_name": "Linus Field",
+            "has_attachments": true,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "message_count": 2,
+            "preview": "",
+            "recipient_overflow": 0,
+            "senders": [
+              {
+                "me": false,
+                "name": "Ada"
+              },
+              {
+                "me": false,
+                "name": "Linus"
+              }
+            ],
+            "senders_truncated": false,
+            "starred": true,
+            "subject": "Greenhouse plans",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "to": "",
+            "unread": true,
+            "unread_count": 1
+          }
+        ]
+      },
+      "name": "cached search",
+      "params": {
+        "account_id": "grace@example.org",
+        "folder_id": "INBOX",
+        "query": "greenhouse",
+        "refresh": false
+      },
+      "result": {
+        "folder_synced": true,
+        "folder_unread": 2,
+        "threads": [
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767229200,
+            "encrypted": null,
+            "files": [
+              {
+                "filename": "layout.pdf",
+                "mime": "application/pdf"
+              }
+            ],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "linus@example.net",
+            "from_name": "Linus Field",
+            "has_attachments": true,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "message_count": 2,
+            "preview": "",
+            "recipient_overflow": 0,
+            "senders": [
+              {
+                "me": false,
+                "name": "Ada"
+              },
+              {
+                "me": false,
+                "name": "Linus"
+              }
+            ],
+            "senders_truncated": false,
+            "starred": true,
+            "subject": "Greenhouse plans",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "to": "",
+            "unread": true,
+            "unread_count": 1
+          }
+        ]
+      }
+    },
+    {
+      "core_method": "messages.recent",
+      "core_params": {
+        "account": "grace@example.org",
+        "attachments": false,
+        "before_cursor": "",
+        "filter": "",
+        "folder": "Sent",
+        "folder_role": "",
+        "group": true,
+        "limit": 50,
+        "query": "seed",
+        "refresh": false,
+        "scope": "folder"
+      },
+      "core_result": {
+        "folder_synced": false,
+        "folder_unread": 0,
+        "threads": [
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767237600,
+            "encrypted": null,
+            "files": [],
+            "folder_id": "Sent",
+            "folder_role": "sent",
+            "from_addr": "grace@example.org",
+            "from_name": "Grace Sample",
+            "has_attachments": false,
+            "has_draft": false,
+            "id": "grace@example.org#Sent#1",
+            "message_count": 1,
+            "preview": "",
+            "recipient_overflow": 0,
+            "senders": [],
+            "senders_truncated": false,
+            "starred": false,
+            "subject": "Re: Seed swap",
+            "tags": [],
+            "thread_id": "grace@example.org#Sent#1",
+            "to": "",
+            "unread": false,
+            "unread_count": 0
+          }
+        ]
+      },
+      "name": "search in one folder",
+      "params": {
+        "account_id": "grace@example.org",
+        "folder_id": "Sent",
+        "query": "seed",
+        "scope": "folder"
+      },
+      "result": {
+        "folder_synced": false,
+        "folder_unread": 0,
+        "threads": [
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767237600,
+            "encrypted": null,
+            "files": [],
+            "folder_id": "Sent",
+            "folder_role": "sent",
+            "from_addr": "grace@example.org",
+            "from_name": "Grace Sample",
+            "has_attachments": false,
+            "has_draft": false,
+            "id": "grace@example.org#Sent#1",
+            "message_count": 1,
+            "preview": "",
+            "recipient_overflow": 0,
+            "senders": [],
+            "senders_truncated": false,
+            "starred": false,
+            "subject": "Re: Seed swap",
+            "tags": [],
+            "thread_id": "grace@example.org#Sent#1",
+            "to": "",
+            "unread": false,
+            "unread_count": 0
+          }
+        ]
+      }
+    },
+    {
+      "core_method": "messages.unifiedRecent",
+      "core_params": {
+        "account": "unified",
+        "attachments": false,
+        "before_cursor": "",
+        "filter": "",
+        "folder": "inbox",
+        "folder_role": "inbox",
+        "group": true,
+        "limit": 50,
+        "query": "",
+        "refresh": false,
+        "scope": ""
+      },
+      "core_result": {
+        "failures": [],
+        "folder_unread": 3,
+        "folder_unreads": {
+          "ada@example.com": 1,
+          "grace@example.org": 2,
+          "rss-news": 0
+        },
+        "threads": [
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767236400,
+            "encrypted": null,
+            "files": [],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "ada@example.com",
+            "from_name": "Ada Example",
+            "has_attachments": false,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#13",
+            "message_count": 1,
+            "preview": "",
+            "recipient_overflow": 0,
+            "senders": [],
+            "senders_truncated": false,
+            "starred": false,
+            "subject": "Seed swap",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#13",
+            "to": "",
+            "unread": true,
+            "unread_count": 1
+          },
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767232800,
+            "encrypted": null,
+            "files": [],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "billing@garden.example",
+            "from_name": "Garden Supply",
+            "has_attachments": false,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#12",
+            "message_count": 1,
+            "preview": "",
+            "recipient_overflow": 0,
+            "senders": [],
+            "senders_truncated": false,
+            "starred": false,
+            "subject": "Invoice 2026-01",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#12",
+            "to": "",
+            "unread": false,
+            "unread_count": 0
+          },
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767229200,
+            "encrypted": null,
+            "files": [
+              {
+                "filename": "layout.pdf",
+                "mime": "application/pdf"
+              }
+            ],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "linus@example.net",
+            "from_name": "Linus Field",
+            "has_attachments": true,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "message_count": 2,
+            "preview": "",
+            "recipient_overflow": 0,
+            "senders": [
+              {
+                "me": false,
+                "name": "Ada"
+              },
+              {
+                "me": false,
+                "name": "Linus"
+              }
+            ],
+            "senders_truncated": false,
+            "starred": true,
+            "subject": "Greenhouse plans",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "to": "",
+            "unread": true,
+            "unread_count": 1
+          },
+          {
+            "account_id": "ada@example.com",
+            "body": "",
+            "date": 0,
+            "encrypted": null,
+            "files": [],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "",
+            "from_name": "",
+            "has_attachments": false,
+            "has_draft": false,
+            "id": "ada@example.com#INBOX#2",
+            "message_count": 1,
+            "preview": "",
+            "recipient_overflow": 0,
+            "senders": [],
+            "senders_truncated": false,
+            "starred": false,
+            "subject": "Read already",
+            "tags": [],
+            "thread_id": "ada@example.com#INBOX#2",
+            "to": "",
+            "unread": false,
+            "unread_count": 0
+          },
+          {
+            "account_id": "ada@example.com",
+            "body": "",
+            "date": 0,
+            "encrypted": null,
+            "files": [],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "",
+            "from_name": "",
+            "has_attachments": false,
+            "has_draft": false,
+            "id": "ada@example.com#INBOX#1",
+            "message_count": 1,
+            "preview": "",
+            "recipient_overflow": 0,
+            "senders": [],
+            "senders_truncated": false,
+            "starred": false,
+            "subject": "Seed order",
+            "tags": [],
+            "thread_id": "ada@example.com#INBOX#1",
+            "to": "",
+            "unread": true,
+            "unread_count": 1
+          }
+        ]
+      },
+      "name": "unified inbox",
+      "params": {
+        "account_id": "unified",
+        "folder_id": "inbox"
+      },
+      "result": {
+        "folder_unread": 3,
+        "folder_unreads": {
+          "ada@example.com": 1,
+          "grace@example.org": 2,
+          "rss-news": 0
+        },
+        "threads": [
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767236400,
+            "encrypted": null,
+            "files": [],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "ada@example.com",
+            "from_name": "Ada Example",
+            "has_attachments": false,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#13",
+            "message_count": 1,
+            "preview": "",
+            "recipient_overflow": 0,
+            "senders": [],
+            "senders_truncated": false,
+            "starred": false,
+            "subject": "Seed swap",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#13",
+            "to": "",
+            "unread": true,
+            "unread_count": 1
+          },
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767232800,
+            "encrypted": null,
+            "files": [],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "billing@garden.example",
+            "from_name": "Garden Supply",
+            "has_attachments": false,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#12",
+            "message_count": 1,
+            "preview": "",
+            "recipient_overflow": 0,
+            "senders": [],
+            "senders_truncated": false,
+            "starred": false,
+            "subject": "Invoice 2026-01",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#12",
+            "to": "",
+            "unread": false,
+            "unread_count": 0
+          },
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767229200,
+            "encrypted": null,
+            "files": [
+              {
+                "filename": "layout.pdf",
+                "mime": "application/pdf"
+              }
+            ],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "linus@example.net",
+            "from_name": "Linus Field",
+            "has_attachments": true,
+            "has_draft": false,
+            "id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "message_count": 2,
+            "preview": "",
+            "recipient_overflow": 0,
+            "senders": [
+              {
+                "me": false,
+                "name": "Ada"
+              },
+              {
+                "me": false,
+                "name": "Linus"
+              }
+            ],
+            "senders_truncated": false,
+            "starred": true,
+            "subject": "Greenhouse plans",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "to": "",
+            "unread": true,
+            "unread_count": 1
+          },
+          {
+            "account_id": "ada@example.com",
+            "body": "",
+            "date": 0,
+            "encrypted": null,
+            "files": [],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "",
+            "from_name": "",
+            "has_attachments": false,
+            "has_draft": false,
+            "id": "ada@example.com#INBOX#2",
+            "message_count": 1,
+            "preview": "",
+            "recipient_overflow": 0,
+            "senders": [],
+            "senders_truncated": false,
+            "starred": false,
+            "subject": "Read already",
+            "tags": [],
+            "thread_id": "ada@example.com#INBOX#2",
+            "to": "",
+            "unread": false,
+            "unread_count": 0
+          },
+          {
+            "account_id": "ada@example.com",
+            "body": "",
+            "date": 0,
+            "encrypted": null,
+            "files": [],
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "",
+            "from_name": "",
+            "has_attachments": false,
+            "has_draft": false,
+            "id": "ada@example.com#INBOX#1",
+            "message_count": 1,
+            "preview": "",
+            "recipient_overflow": 0,
+            "senders": [],
+            "senders_truncated": false,
+            "starred": false,
+            "subject": "Seed order",
+            "tags": [],
+            "thread_id": "ada@example.com#INBOX#1",
+            "to": "",
+            "unread": true,
+            "unread_count": 1
+          }
+        ]
+      }
+    },
+    {
+      "core_method": "messages.unifiedRecent",
+      "core_params": {
+        "account": "unified",
+        "attachments": false,
+        "before_cursor": "",
+        "filter": "",
+        "folder": "Sent",
+        "folder_role": "sent",
+        "group": true,
+        "limit": 10,
+        "query": "",
+        "refresh": false,
+        "scope": ""
+      },
+      "core_result": {
+        "failures": [],
+        "folder_unread": 0,
+        "folder_unreads": {
+          "grace@example.org": 0
+        },
+        "threads": [
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767237600,
+            "encrypted": null,
+            "files": [],
+            "folder_id": "Sent",
+            "folder_role": "sent",
+            "from_addr": "grace@example.org",
+            "from_name": "Grace Sample",
+            "has_attachments": false,
+            "has_draft": false,
+            "id": "grace@example.org#Sent#1",
+            "message_count": 1,
+            "preview": "",
+            "recipient_overflow": 0,
+            "senders": [],
+            "senders_truncated": false,
+            "starred": false,
+            "subject": "Re: Seed swap",
+            "tags": [],
+            "thread_id": "grace@example.org#Sent#1",
+            "to": "",
+            "unread": false,
+            "unread_count": 0
+          }
+        ]
+      },
+      "name": "unified sent",
+      "params": {
+        "account_id": "unified",
+        "folder_id": "Sent",
+        "folder_role": "sent",
+        "limit": 10
+      },
+      "result": {
+        "folder_unread": 0,
+        "folder_unreads": {
+          "grace@example.org": 0
+        },
+        "threads": [
+          {
+            "account_id": "grace@example.org",
+            "body": "",
+            "date": 1767237600,
+            "encrypted": null,
+            "files": [],
+            "folder_id": "Sent",
+            "folder_role": "sent",
+            "from_addr": "grace@example.org",
+            "from_name": "Grace Sample",
+            "has_attachments": false,
+            "has_draft": false,
+            "id": "grace@example.org#Sent#1",
+            "message_count": 1,
+            "preview": "",
+            "recipient_overflow": 0,
+            "senders": [],
+            "senders_truncated": false,
+            "starred": false,
+            "subject": "Re: Seed swap",
+            "tags": [],
+            "thread_id": "grace@example.org#Sent#1",
+            "to": "",
+            "unread": false,
+            "unread_count": 0
+          }
+        ]
+      }
+    },
+    {
+      "core_method": "messages.recent",
+      "core_params": {
+        "account": "rss-news",
+        "attachments": false,
+        "before_cursor": "",
+        "filter": "",
+        "folder": "inbox",
+        "folder_role": "",
+        "group": true,
+        "limit": 50,
+        "query": "",
+        "refresh": false,
+        "scope": ""
+      },
+      "core_result": {
+        "folder_unread": 0,
+        "threads": []
+      },
+      "name": "feed account",
+      "params": {
+        "account_id": "rss-news",
+        "folder_id": "inbox"
+      },
+      "result": {
+        "folder_unread": 0,
+        "threads": []
+      }
+    },
+    {
+      "core_method": "messages.recent",
+      "core_params": {
+        "account": "nobody@example.net",
+        "attachments": false,
+        "before_cursor": "",
+        "filter": "",
+        "folder": "INBOX",
+        "folder_role": "",
+        "group": true,
+        "limit": 50,
+        "query": "",
+        "refresh": false,
+        "scope": ""
+      },
+      "core_result": {
+        "folder_synced": false,
+        "folder_unread": 0,
+        "threads": []
+      },
+      "name": "unknown account",
+      "params": {
+        "account_id": "nobody@example.net",
+        "folder_id": "INBOX"
+      },
+      "result": {
+        "folder_synced": false,
+        "folder_unread": 0,
+        "threads": []
+      }
+    }
+  ],
+  "command": "mail.threadList"
+}

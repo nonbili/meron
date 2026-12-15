@@ -45,6 +45,9 @@ pub mod tags;
 pub mod tasks;
 #[cfg(test)]
 mod test_support;
+// Lets test code shared with the sidecar binary name this crate as it does.
+#[cfg(test)]
+extern crate self as meron_core;
 pub mod thread_list;
 pub mod thread_read;
 pub mod tls;
