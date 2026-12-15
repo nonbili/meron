@@ -37,8 +37,9 @@ use std::sync::Arc;
 use crate::engine::Engine;
 
 pub use folder_ops::{
-    create_folder, delete_folder, empty_folder, mark_all_read, mark_all_read_unified,
-    mark_feeds_read, rename_folder, set_folder_notify, starred_items,
+    create_folder, create_folder_listed, delete_folder, delete_server_folder, empty_folder,
+    empty_server_folder, mark_all_read, mark_all_read_unified, mark_feeds_read,
+    mark_server_folder_read, rename_folder, rename_server_folder, set_folder_notify, starred_items,
 };
 pub use folders::{Folder, Folders, read as read_folders};
 pub use labels::{replace_tag, set_tags, tag_list};

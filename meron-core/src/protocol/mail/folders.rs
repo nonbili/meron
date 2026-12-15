@@ -1,5 +1,11 @@
+//! Mobile's folder commands: its own checks, error texts and answer shapes
+//! (the folder list it decodes, live-watch slots included) on top of the
+//! shared command layer's folder functions, which write to the server and
+//! settle the store. Mobile refuses a write to an account whose stored
+//! credentials need reconnecting before the server is asked.
+
 use super::super::*;
-use super::canon_folder;
+use super::{canon_folder, mobile_write_check};
 use crate::mail_model::{FolderItem, FolderList};
 
 pub(crate) fn list_mobile_folders(data_dir: &str, params: &Value) -> Result<Value, String> {
@@ -31,6 +37,70 @@ pub(crate) fn list_mobile_folders(data_dir: &str, params: &Value) -> Result<Valu
     })
 }
 
+/// The shared folder commands' host hooks, as mobile keeps its watches:
+/// the rest of what a command host does is for hosts with a frontend to
+/// tell, which mobile's dispatch answers instead.
+struct MobileFolderHost<'a> {
+    data_dir: &'a str,
+}
+
+impl crate::commands::CommandHost for MobileFolderHost<'_> {
+    /// Not asked for: mobile's next folder sync picks up what a rename made.
+    fn refresh_folders(&self, _account: &str) {}
+    fn refresh_messages(&self, _account: &str, _folder: &str, _limit: u32) {}
+    fn refresh_feeds(&self, _account: &str) {}
+    fn fill_thread_gaps(&self, _account: &str, _thread_key: &str) {}
+    fn thread_bodies_fetched(&self, _account: &str) -> crate::thread_read::BodiesFetchedHook {
+        Box::new(|| {})
+    }
+    fn sent(&self, _account: String, _raw: Vec<u8>) {}
+    fn reads_local_files(&self) -> bool {
+        false
+    }
+    fn outbox_changed(&self) {}
+    fn tasks_changed(&self, _command: &str) {}
+    fn sync_calendars(&self, _calendars: Option<Vec<String>>) {}
+    fn calendar_changed(&self, _command: &str) {}
+    fn sync_google_tasks(&self) {}
+    fn serves_many_frontends(&self) -> bool {
+        false
+    }
+    fn folder_notify_changed(&self, account: &str, folder: &str, enabled: bool) {
+        crate::ffi::sync_foreground_notify_watch(self.data_dir, account, folder, enabled);
+    }
+    fn folders_gone(&self, account: &str, folders: &[String]) {
+        for folder in folders {
+            // Nothing is left to watch; a watcher would only fail to SELECT
+            // the mailbox and reconnect forever.
+            crate::ffi::forget_deleted_folder_watch(account, folder);
+        }
+        // A folder gone (or renamed, its opt-in kept under the new name) may
+        // have freed a live slot.
+        if !folders.is_empty() {
+            crate::ffi::start_live_notify_watches(self.data_dir, account);
+        }
+    }
+}
+
+fn is_feed_account(data_dir: &str, account_id: &str) -> Result<bool, String> {
+    with_mobile_db(data_dir, |conn| is_rss_account(&conn, account_id))
+}
+
+/// Mobile's folder list, with `keys` of a shared folder command's answer:
+/// how mobile answers a folder change.
+fn with_mobile_folders(
+    data_dir: &str,
+    params: &Value,
+    result: &Value,
+    keys: &[&str],
+) -> Result<Value, String> {
+    let mut response = list_mobile_folders(data_dir, params)?;
+    for key in keys {
+        response[*key] = result[*key].clone();
+    }
+    Ok(response)
+}
+
 /// Opt a folder in to (or out of) background sync and new-mail notifications.
 /// Answers with the refreshed folder list, like the other folder mutations.
 pub(crate) fn set_mobile_folder_notify(data_dir: &str, params: &Value) -> Result<Value, String> {
@@ -40,55 +110,43 @@ pub(crate) fn set_mobile_folder_notify(data_dir: &str, params: &Value) -> Result
         .get("enabled")
         .and_then(Value::as_bool)
         .ok_or_else(|| "enabled is required".to_string())?;
-    with_mobile_db(data_dir, |conn| {
-        if is_rss_account(&conn, &account_id)? {
-            return Err("RSS accounts do not support folders".to_string());
-        }
-        if !store::set_folder_notify(&conn, &account_id, &folder, enabled)
-            .map_err(|err| err.to_string())?
-        {
-            return Err(format!("Folder not found: {folder}"));
-        }
-        Ok(json!({ "ok": true }))
-    })?;
-    crate::ffi::sync_foreground_notify_watch(data_dir, &account_id, &folder, enabled);
+    // Mobile's store keeps no local folders to find.
+    if account_id == store::LOCAL_ACCOUNT_ID {
+        return Err(format!("Folder not found: {folder}"));
+    }
+    let engine = crate::ffi::engine_for(data_dir)?;
+    let request = json!({ "account": account_id, "folder": folder, "enabled": enabled });
+    crate::commands::set_folder_notify(&engine, &MobileFolderHost { data_dir }, &request)
+        .map_err(|err| format!("{err:#}"))?;
     list_mobile_folders(data_dir, params)
 }
 
+/// Create a folder: on the server, which then lists the account's folders
+/// (its own delimiter and special use for the new one), or a feed folder.
+/// Answers with the refreshed folder list, or the feed folder made.
 pub(crate) fn create_mobile_folder(data_dir: &str, params: &Value) -> Result<Value, String> {
     let account_id = req_str(params, "account_id")?;
     let display_name = req_str(params, "name")?.trim().to_string();
     if display_name.is_empty() {
         return Err("Folder name is required".to_string());
     }
-    // Servers without UTF8=ACCEPT address mailboxes in modified UTF-7.
-    let name = crate::utf7::encode(&display_name);
     let engine = crate::ffi::engine_for(data_dir)?;
-    with_mobile_db(data_dir, |conn| {
-        if is_rss_account(&conn, &account_id)? {
-            let folder = rss::create_feed_folder(&conn, &account_id, &display_name)
-                .map_err(|err| format!("{err:#}"))?;
-            return Ok(json!(FolderList {
-                folders: vec![FolderItem::feed(&folder)]
-            }));
-        }
-        let creds = load_mobile_account_creds(&conn, &account_id)?;
-        if account_needs_reconnect(&creds) {
-            return Err(format!("account needs reconnect: {account_id}"));
-        }
-        // Go through Engine so browser-flow OAuth is refreshed before opening a
-        // new IMAP connection and the foreground session pool is reused.
-        let folders =
-            crate::ffi::engine_block_on(engine.with_write_session(&account_id, move |session| {
-                let name = name.clone();
-                Box::pin(async move {
-                    imap::create_folder(session, &name).await?;
-                    imap::list_folders(session).await
-                })
-            }))?;
-        store::upsert_folders(&conn, &account_id, &folders).map_err(|err| err.to_string())?;
-        list_mobile_folders(data_dir, params)
-    })
+    let request = json!({ "account": account_id, "name": display_name });
+    if is_feed_account(data_dir, &account_id)? {
+        let created =
+            crate::ffi::engine_block_on(crate::commands::create_folder(&engine, &request))?;
+        let folders = created["folders"].as_array().into_iter().flatten();
+        return Ok(json!(FolderList {
+            folders: folders.map(FolderItem::feed).collect(),
+        }));
+    }
+    let write_check = || mobile_write_check(&engine, &[&account_id]);
+    crate::ffi::engine_block_on(crate::commands::create_folder_listed(
+        &engine,
+        &request,
+        &write_check,
+    ))?;
+    list_mobile_folders(data_dir, params)
 }
 
 // Delete a folder and everything nested under it on the server, then drop the
@@ -96,8 +154,15 @@ pub(crate) fn create_mobile_folder(data_dir: &str, params: &Value) -> Result<Val
 // trusted from the caller: the delete takes the folders' mail with it.
 pub(crate) fn delete_mobile_folder(data_dir: &str, params: &Value) -> Result<Value, String> {
     let account_id = req_account_id(params)?;
-    if let Some(response) = delete_rss_folder(data_dir, &account_id, params)? {
-        return Ok(response);
+    const ANSWER: &[&str] = &["ok", "folder", "removed", "deleted", "warning"];
+    let host = MobileFolderHost { data_dir };
+    if is_feed_account(data_dir, &account_id)? {
+        // A feed folder's id is its name, taken as given.
+        let request = json!({ "account": account_id, "folder": raw_folder_param(params)? });
+        let engine = crate::ffi::engine_for(data_dir)?;
+        let result =
+            crate::ffi::engine_block_on(crate::commands::delete_folder(&engine, &host, &request))?;
+        return with_mobile_folders(data_dir, params, &result, ANSWER);
     }
     let folder = params
         .get("folder_id")
@@ -110,61 +175,18 @@ pub(crate) fn delete_mobile_folder(data_dir: &str, params: &Value) -> Result<Val
     if account_id == "unified" {
         return Err("Pick a single account to delete a folder".to_string());
     }
-
     let engine = crate::ffi::engine_for(data_dir)?;
-    with_mobile_db(data_dir, |conn| {
-        if is_rss_account(&conn, &account_id)? {
-            return Err("RSS accounts do not support folders".to_string());
-        }
-        crate::mail_model::check_folder_deletable(&conn, &account_id, &folder)?;
-        let targets = crate::mail_model::folder_delete_targets(&conn, &account_id, &folder)?;
-        let creds = load_mobile_account_creds(&conn, &account_id)?;
-        if account_needs_reconnect(&creds) {
-            return Err(format!("account needs reconnect: {account_id}"));
-        }
-        let server_result = {
-            let targets = targets.clone();
-            crate::ffi::engine_block_on_anyhow(engine.with_preflighted_write_session(
-                &account_id,
-                |session| Box::pin(imap::prepare_folder_delete(session)),
-                move |session| {
-                    let targets = targets.clone();
-                    Box::pin(async move { imap::delete_folders(session, &targets).await })
-                },
-            ))
-        };
-        let (removed, warning) = match server_result {
-            Ok(removed) => (removed, None),
-            Err(err) => match err.downcast::<imap::PartialFolderDelete>() {
-                Ok(partial) => {
-                    let (removed, warning) = partial.into_parts();
-                    (removed, Some(warning))
-                }
-                Err(err) => return Err(err.to_string()),
-            },
-        };
-        let mut deleted = 0;
-        for target in &removed {
-            deleted +=
-                store::delete_folder(&conn, &account_id, target).map_err(|err| err.to_string())?;
-            // Nothing is left to watch; a watcher would only fail to SELECT
-            // the mailbox and reconnect forever.
-            crate::ffi::forget_deleted_folder_watch(&account_id, target);
-        }
-        // A deleted opted-in folder may have freed a live slot.
-        if !removed.is_empty() {
-            crate::ffi::start_live_notify_watches(data_dir, &account_id);
-        }
-        let mut response = list_mobile_folders(data_dir, params)?;
-        response["ok"] = json!(warning.is_none());
-        response["folder"] = json!(folder);
-        // Every folder that went with it, so the caller can clear the views and
-        // caches keyed on a nested folder as well.
-        response["removed"] = json!(removed);
-        response["deleted"] = json!(deleted);
-        response["warning"] = json!(warning);
-        Ok(response)
-    })
+    let write_check = || mobile_write_check(&engine, &[&account_id]);
+    let request = json!({ "account": account_id, "folder": folder });
+    // Worded as mobile always worded a failed delete: its outermost reason.
+    let result = crate::ffi::engine_block_on_anyhow(crate::commands::delete_server_folder(
+        &engine,
+        &host,
+        &request,
+        &write_check,
+    ))
+    .map_err(|err| err.to_string())?;
+    with_mobile_folders(data_dir, params, &result, ANSWER)
 }
 
 // Rename a folder, and everything nested under it, on the server. `name` is the
@@ -172,8 +194,18 @@ pub(crate) fn delete_mobile_folder(data_dir: &str, params: &Value) -> Result<Val
 // here rather than trusted from the caller, like a delete.
 pub(crate) fn rename_mobile_folder(data_dir: &str, params: &Value) -> Result<Value, String> {
     let account_id = req_account_id(params)?;
-    if let Some(response) = rename_rss_folder(data_dir, &account_id, params)? {
-        return Ok(response);
+    const ANSWER: &[&str] = &["ok", "folder", "renamed"];
+    let host = MobileFolderHost { data_dir };
+    if is_feed_account(data_dir, &account_id)? {
+        let request = json!({
+            "account": account_id,
+            "folder": raw_folder_param(params)?,
+            "name": opt_str(params, "name"),
+        });
+        let engine = crate::ffi::engine_for(data_dir)?;
+        let result =
+            crate::ffi::engine_block_on(crate::commands::rename_folder(&engine, &host, &request))?;
+        return with_mobile_folders(data_dir, params, &result, ANSWER);
     }
     let folder = params
         .get("folder_id")
@@ -194,69 +226,16 @@ pub(crate) fn rename_mobile_folder(data_dir: &str, params: &Value) -> Result<Val
     if account_id == "unified" {
         return Err("Pick a single account to rename a folder".to_string());
     }
-    // Addressed by its wire form, as `mail.folderCreate` stores it.
-    let name = crate::utf7::encode(&display_name);
-
     let engine = crate::ffi::engine_for(data_dir)?;
-    with_mobile_db(data_dir, |conn| {
-        if is_rss_account(&conn, &account_id)? {
-            return Err("RSS accounts do not support folders".to_string());
-        }
-        crate::mail_model::check_folder_renamable(&conn, &account_id, &folder)?;
-        if name == folder {
-            let mut response = list_mobile_folders(data_dir, params)?;
-            response["ok"] = json!(true);
-            response["folder"] = json!(folder);
-            response["renamed"] = json!([]);
-            return Ok(response);
-        }
-        let delimiter = store::get_folders(&conn, &account_id)
-            .map_err(|err| err.to_string())?
-            .into_iter()
-            .find(|item| item.name == folder)
-            .and_then(|item| item.delimiter)
-            .filter(|delimiter| !delimiter.is_empty());
-        if delimiter.is_some_and(|delimiter| name.starts_with(&format!("{folder}{delimiter}"))) {
-            return Err("A folder cannot be moved inside itself".to_string());
-        }
-        if store::folder_exists(&conn, &account_id, &name).map_err(|err| err.to_string())? {
-            return Err(format!("A folder named {display_name} already exists"));
-        }
-        let pairs = store::folder_rename_pairs(&conn, &account_id, &folder, &name)
-            .map_err(|err| err.to_string())?;
-        let creds = load_mobile_account_creds(&conn, &account_id)?;
-        if account_needs_reconnect(&creds) {
-            return Err(format!("account needs reconnect: {account_id}"));
-        }
-        // EXAMINE is a read-only preflight and may retry on a stale pooled
-        // socket. RENAME itself is never retried.
-        {
-            let (folder, name) = (folder.clone(), name.clone());
-            crate::ffi::engine_block_on(engine.with_preflighted_write_session(
-                &account_id,
-                |session| Box::pin(imap::prepare_folder_delete(session)),
-                move |session| {
-                    let (folder, name) = (folder.clone(), name.clone());
-                    Box::pin(async move { imap::rename_folder(session, &folder, &name).await })
-                },
-            ))?;
-        }
-        store::rename_folder(&conn, &account_id, &pairs).map_err(|err| err.to_string())?;
-        for (from, _) in &pairs {
-            // The old name is gone; a watcher would only fail to SELECT it and
-            // reconnect forever.
-            crate::ffi::forget_deleted_folder_watch(&account_id, from);
-        }
-        // Opted-in folders keep their opt-in under the new names.
-        crate::ffi::start_live_notify_watches(data_dir, &account_id);
-        let mut response = list_mobile_folders(data_dir, params)?;
-        response["ok"] = json!(true);
-        response["folder"] = json!(folder);
-        // Every folder that moved, as [old, new] pairs, so the caller can
-        // repoint the views and caches keyed on a nested folder as well.
-        response["renamed"] = json!(pairs);
-        Ok(response)
-    })
+    let write_check = || mobile_write_check(&engine, &[&account_id]);
+    let request = json!({ "account": account_id, "folder": folder, "name": display_name });
+    let result = crate::ffi::engine_block_on(crate::commands::rename_server_folder(
+        &engine,
+        &host,
+        &request,
+        &write_check,
+    ))?;
+    with_mobile_folders(data_dir, params, &result, ANSWER)
 }
 
 pub(crate) fn mark_mobile_folder_all_read(data_dir: &str, params: &Value) -> Result<Value, String> {
@@ -334,54 +313,17 @@ pub(crate) fn mark_mobile_folder_all_read(data_dir: &str, params: &Value) -> Res
         return Ok(result);
     }
 
+    if is_feed_account(data_dir, &account_id)? {
+        return Ok(json!({ "ok": true, "updated": 0, "rss": true }));
+    }
     let engine = crate::ffi::engine_for(data_dir)?;
-    with_mobile_db(data_dir, |conn| {
-        if is_rss_account(&conn, &account_id)? {
-            return Ok(json!({ "ok": true, "updated": 0, "rss": true }));
-        }
-        let uids =
-            store::get_unseen_uids(&conn, &account_id, &folder).map_err(|err| err.to_string())?;
-        let updated = uids.len();
-        let noted_uids = uids.clone();
-        let _noted = engine
-            .local_flag_writes
-            .writing(&account_id, &folder, &noted_uids);
-        if !uids.is_empty() {
-            let creds = load_mobile_account_creds(&conn, &account_id)?;
-            if account_needs_reconnect(&creds) {
-                return Err(format!("account needs reconnect: {account_id}"));
-            }
-            let select_folder = folder.clone();
-            crate::ffi::engine_block_on(engine.with_flag_write_session(
-                &account_id,
-                move |session| {
-                    let folder = select_folder.clone();
-                    Box::pin(async move { imap::prepare_flag_update(session, &folder).await })
-                },
-                move |session| {
-                    let uids = uids.clone();
-                    Box::pin(async move {
-                        imap::store_seen(session, &uids, true).await?;
-                        anyhow::Ok(())
-                    })
-                },
-            ))?;
-        }
-        store::mark_folder_seen(&conn, &account_id, &folder, true)
-            .map_err(|err| err.to_string())?;
-        crate::mail_model::mutation_result(
-            json!({ "ok": true, "updated": updated, "folder": folder }),
-            &conn,
-            &account_id,
-            "",
-            &folder,
-            None,
-            Some(false),
-            None,
-            false,
-        )
-        .map_err(|err| err.to_string())
-    })
+    let write_check = || mobile_write_check(&engine, &[&account_id]);
+    let request = json!({ "account": account_id, "folder": folder });
+    crate::ffi::engine_block_on(crate::commands::mark_server_folder_read(
+        &engine,
+        &request,
+        &write_check,
+    ))
 }
 
 // Permanently delete every message in a folder, server side and in the store.
@@ -400,52 +342,19 @@ pub(crate) fn empty_mobile_folder(data_dir: &str, params: &Value) -> Result<Valu
         return Err("Only Trash and Junk folders can be emptied".to_string());
     }
 
+    if is_feed_account(data_dir, &account_id)? {
+        return Err("Only Trash and Junk folders can be emptied".to_string());
+    }
     let engine = crate::ffi::engine_for(data_dir)?;
-    with_mobile_db(data_dir, |conn| {
-        if is_rss_account(&conn, &account_id)? {
-            return Err("Only Trash and Junk folders can be emptied".to_string());
-        }
-        let role =
-            store::folder_role(&conn, &account_id, &folder).map_err(|err| err.to_string())?;
-        if role != "trash" && role != "junk" {
-            return Err("Only Trash and Junk folders can be emptied".to_string());
-        }
-        let creds = load_mobile_account_creds(&conn, &account_id)?;
-        if account_needs_reconnect(&creds) {
-            return Err(format!("account needs reconnect: {account_id}"));
-        }
-        let expunged = {
-            let folder = folder.clone();
-            crate::ffi::engine_block_on(engine.with_write_session(&account_id, move |session| {
-                let folder = folder.clone();
-                Box::pin(async move { imap::empty_folder(session, &folder).await })
-            }))?
-        };
-        let deleted = store::delete_folder_messages(&conn, &account_id, &folder)
-            .map_err(|err| err.to_string())?;
-        crate::mail_model::mutation_result(
-            json!({
-                "ok": true,
-                "deleted": deleted,
-                "expunged": expunged,
-                "folder": folder,
-                "role": role,
-            }),
-            &conn,
-            &account_id,
-            "",
-            &folder,
-            None,
-            None,
-            None,
-            true,
-        )
-        .map_err(|err| err.to_string())
-    })
+    let write_check = || mobile_write_check(&engine, &[&account_id]);
+    let request = json!({ "account": account_id, "folder": folder });
+    crate::ffi::engine_block_on(crate::commands::empty_server_folder(
+        &engine,
+        &request,
+        &write_check,
+    ))
 }
 
-/// A feed folder as mobile reads one: addressed by `name`, which is its id
-/// (the Inbox's "inbox" under any name it goes by), and shown by `display_name`.
 /// The folder a folder call names, as given: a feed folder's id is its name.
 fn raw_folder_param(params: &Value) -> Result<String, String> {
     params
@@ -455,55 +364,4 @@ fn raw_folder_param(params: &Value) -> Result<String, String> {
         .filter(|value| !value.trim().is_empty())
         .map(str::to_string)
         .ok_or_else(|| "folder_id is required".to_string())
-}
-
-/// Remove a feed folder, leaving its feeds in no folder, when `account_id` is
-/// an RSS account; `None` for any other.
-fn delete_rss_folder(
-    data_dir: &str,
-    account_id: &str,
-    params: &Value,
-) -> Result<Option<Value>, String> {
-    let is_rss = with_mobile_db(data_dir, |conn| {
-        Ok(json!(is_rss_account(&conn, account_id)?))
-    })?;
-    if is_rss != json!(true) {
-        return Ok(None);
-    }
-    let folder = raw_folder_param(params)?;
-    with_mobile_db(data_dir, |conn| {
-        rss::delete_feed_folder(&conn, account_id, &folder).map_err(|err| format!("{err:#}"))
-    })?;
-    let mut response = list_mobile_folders(data_dir, params)?;
-    response["ok"] = json!(true);
-    response["folder"] = json!(folder);
-    response["removed"] = json!([folder]);
-    response["deleted"] = json!(1);
-    response["warning"] = Value::Null;
-    Ok(Some(response))
-}
-
-/// Rename a feed folder when `account_id` is an RSS account; `None` for any
-/// other.
-fn rename_rss_folder(
-    data_dir: &str,
-    account_id: &str,
-    params: &Value,
-) -> Result<Option<Value>, String> {
-    let is_rss = with_mobile_db(data_dir, |conn| {
-        Ok(json!(is_rss_account(&conn, account_id)?))
-    })?;
-    if is_rss != json!(true) {
-        return Ok(None);
-    }
-    let folder = raw_folder_param(params)?;
-    let name = opt_str(params, "name");
-    let renamed = with_mobile_db(data_dir, |conn| {
-        rss::rename_feed_folder(&conn, account_id, &folder, &name).map_err(|err| format!("{err:#}"))
-    })?;
-    let mut response = list_mobile_folders(data_dir, params)?;
-    response["ok"] = json!(true);
-    response["folder"] = json!(folder);
-    response["renamed"] = renamed["renamed"].clone();
-    Ok(Some(response))
 }

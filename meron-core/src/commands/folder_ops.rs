@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 
 use super::folders::Folder;
-use super::{CommandHost, str_param};
+use super::{BeforeWrite, CommandHost, str_param};
 use crate::engine::{Engine, canon_folder};
 use crate::mail_model::{self, FolderItem};
 use crate::store::{self, LOCAL_ACCOUNT_ID};
@@ -212,13 +212,7 @@ pub async fn create_folder(engine: &Arc<Engine>, p: &Value) -> anyhow::Result<Va
         let folder = rss::create_feed_folder(&db, &account, &name)?;
         return Ok(json!({ "folders": [folder] }));
     }
-    let display_name = req_str(p, "name")?.trim().to_string();
-    if display_name.is_empty() {
-        anyhow::bail!("Folder name is required");
-    }
-    // The user types UTF-8; servers without UTF8=ACCEPT want modified
-    // UTF-7, and the wire form is what we store and address it by.
-    let name = crate::utf7::encode(&display_name);
+    let (display_name, name) = server_folder_name(p)?;
     engine
         .with_write_session(&account, |session| {
             let name = name.clone();
@@ -239,6 +233,45 @@ pub async fn create_folder(engine: &Arc<Engine>, p: &Value) -> anyhow::Result<Va
         folder.role = store::folder_role(&db, &account, &folder.name)?;
     }
     Ok(json!({ "folders": [folder] }))
+}
+
+/// The folder name `p` asks for, as the user typed it (trimmed) and in the
+/// wire form a server is addressed by.
+fn server_folder_name(p: &Value) -> anyhow::Result<(String, String)> {
+    let display_name = req_str(p, "name")?.trim().to_string();
+    if display_name.is_empty() {
+        anyhow::bail!("Folder name is required");
+    }
+    // The user types UTF-8; servers without UTF8=ACCEPT want modified
+    // UTF-7, and the wire form is what we store and address it by.
+    let name = crate::utf7::encode(&display_name);
+    Ok((display_name, name))
+}
+
+/// Create folder `name` on `account`'s server, then list the account's
+/// folders in the same session and store them all: `{ folders }`, every
+/// folder the server lists. For a host that takes the new folder's
+/// delimiter and special use from the server rather than guessing them.
+/// `before_write` is asked before the server is.
+pub async fn create_folder_listed(
+    engine: &Arc<Engine>,
+    p: &Value,
+    before_write: BeforeWrite<'_>,
+) -> anyhow::Result<Value> {
+    let account = req_str(p, "account")?;
+    let (_, name) = server_folder_name(p)?;
+    before_write()?;
+    let folders = engine
+        .with_write_session(&account, |session| {
+            let name = name.clone();
+            Box::pin(async move {
+                imap::create_folder(session, &name).await?;
+                imap::list_folders(session).await
+            })
+        })
+        .await?;
+    store::upsert_folders(&engine.db.lock().unwrap(), &account, &folders)?;
+    Ok(json!({ "folders": folders }))
 }
 
 /// Opt folder `folder` of `account` in to (or, `enabled` false, out of) live
@@ -313,12 +346,25 @@ pub async fn delete_folder(
             "warning": null,
         }));
     }
+    delete_server_folder(engine, host, p, &|| Ok(())).await
+}
+
+/// [`delete_folder`] for a folder of a mail account's server, asking
+/// `before_write` once the folder is found deletable, before the server.
+pub async fn delete_server_folder(
+    engine: &Arc<Engine>,
+    host: &dyn CommandHost,
+    p: &Value,
+    before_write: BeforeWrite<'_>,
+) -> anyhow::Result<Value> {
+    let account = req_str(p, "account")?;
     let folder = canon_folder(&req_str(p, "folder").or_else(|_| req_str(p, "name"))?);
     let targets = {
         let db = engine.db.lock().unwrap();
         mail_model::check_folder_deletable(&db, &account, &folder).map_err(anyhow::Error::msg)?;
         mail_model::folder_delete_targets(&db, &account, &folder).map_err(anyhow::Error::msg)?
     };
+    before_write()?;
     // EXAMINE is a read-only preflight and may retry on a stale pooled
     // socket. DELETE itself starts only after that succeeds and is never
     // retried.
@@ -405,13 +451,21 @@ pub async fn rename_folder(
             "folders": rss::folders(&db, &account)?,
         }));
     }
+    rename_server_folder(engine, host, p, &|| Ok(())).await
+}
+
+/// [`rename_folder`] for a folder of a mail account's server, asking
+/// `before_write` once the new name is found free, before the server.
+pub async fn rename_server_folder(
+    engine: &Arc<Engine>,
+    host: &dyn CommandHost,
+    p: &Value,
+    before_write: BeforeWrite<'_>,
+) -> anyhow::Result<Value> {
+    let account = req_str(p, "account")?;
     let folder = canon_folder(&req_str(p, "folder")?);
-    let display_name = req_str(p, "name")?.trim().to_string();
-    if display_name.is_empty() {
-        anyhow::bail!("Folder name is required");
-    }
     // Addressed by its wire form, as `create_folder` stores it.
-    let name = crate::utf7::encode(&display_name);
+    let (display_name, name) = server_folder_name(p)?;
     let pairs = {
         let db = engine.db.lock().unwrap();
         mail_model::check_folder_renamable(&db, &account, &folder).map_err(anyhow::Error::msg)?;
@@ -436,6 +490,7 @@ pub async fn rename_folder(
         }
         store::folder_rename_pairs(&db, &account, &folder, &name)?
     };
+    before_write()?;
     // EXAMINE is a read-only preflight and may retry on a stale pooled
     // socket. RENAME itself is never retried.
     engine
@@ -477,11 +532,23 @@ pub async fn empty_folder(engine: &Arc<Engine>, p: &Value) -> anyhow::Result<Val
         // Local folders have neither.
         anyhow::bail!("Only Trash and Junk folders can be emptied");
     }
+    empty_server_folder(engine, p, &|| Ok(())).await
+}
+
+/// [`empty_folder`] for a folder of a mail account's server, asking
+/// `before_write` once the folder is found to be Trash or Junk.
+pub async fn empty_server_folder(
+    engine: &Arc<Engine>,
+    p: &Value,
+    before_write: BeforeWrite<'_>,
+) -> anyhow::Result<Value> {
+    let account = req_str(p, "account")?;
     let folder = canon_folder(&req_str(p, "folder")?);
     let role = store::folder_role(&engine.db.lock().unwrap(), &account, &folder)?;
     if role != "trash" && role != "junk" {
         anyhow::bail!("Only Trash and Junk folders can be emptied");
     }
+    before_write()?;
     // Mutating, so it never auto-retries.
     let expunged = engine
         .with_write_session(&account, |session| {
@@ -532,10 +599,22 @@ pub async fn mark_all_read(engine: &Arc<Engine>, p: &Value) -> anyhow::Result<Va
             false,
         );
     }
+    mark_server_folder_read(engine, p, &|| Ok(())).await
+}
+
+/// [`mark_all_read`] for a folder of a mail account's server, asking
+/// `before_write` when some of its mail is unread, before the server.
+pub async fn mark_server_folder_read(
+    engine: &Arc<Engine>,
+    p: &Value,
+    before_write: BeforeWrite<'_>,
+) -> anyhow::Result<Value> {
+    let account = req_str(p, "account")?;
     let folder = canon_folder(&req_str(p, "folder").unwrap_or_else(|_| "INBOX".to_string()));
     let uids = store::get_unseen_uids(&engine.db.lock().unwrap(), &account, &folder)?;
     let _noted = engine.local_flag_writes.writing(&account, &folder, &uids);
     if !uids.is_empty() {
+        before_write()?;
         engine
             .with_flag_write_session(
                 &account,
