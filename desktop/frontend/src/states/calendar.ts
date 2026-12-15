@@ -316,6 +316,7 @@ export async function loadCalendar() {
       from,
       to,
       include_tasks: settings$.tasksEnabled.peek(),
+      time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       hidden_calendars: calendar$.hiddenCalendars.peek().map((key) => (key === LOCAL_CALENDAR ? '' : key)),
     })
     if (seq === loadSeq) calendar$.items.set(res?.events ?? [])

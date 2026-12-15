@@ -949,7 +949,7 @@ pub fn event_item(event: &CalendarEvent) -> CalendarItem {
 /// there and, with `include_tasks`, the open tasks due in it, soonest first.
 /// Each item has a `key` unique within the answer, for list identity.
 pub fn events_payload(conn: &Connection, from: i64, to: i64, include_tasks: bool) -> Result<Value> {
-    events_view_payload(conn, from, to, include_tasks, &[])
+    events_view_payload(conn, from, to, include_tasks, &[], None)
 }
 
 /// Calendar feed with the view's calendar selection applied before hiding
@@ -960,6 +960,7 @@ pub fn events_view_payload(
     to: i64,
     include_tasks: bool,
     hidden_calendars: &[&str],
+    time_zone: Option<&str>,
 ) -> Result<Value> {
     if to <= from {
         return Ok(json!(CalendarItems::default()));
@@ -1092,9 +1093,13 @@ pub fn events_view_payload(
     }
     if include_tasks {
         // A due date is a local day (see `fromDateInputValue`), so look a day
-        // either side and keep the ones whose day falls in the range.
+        // either side and keep the ones whose day falls in the range. The
+        // client's zone, when it names one this machine knows, is the local
+        // one: a browser needn't share its worker's.
         for task in store::tasks_due_between(conn, from - DAY, to + DAY)? {
-            let day = local_day_as_utc(task.due_at);
+            let day = time_zone
+                .and_then(|zone| zone_day_as_utc(task.due_at, zone))
+                .unwrap_or_else(|| local_day_as_utc(task.due_at));
             if task.due_has_time {
                 if task.due_at >= from && task.due_at < to {
                     items.push((task.due_at, task_item(&task, day)));
@@ -1134,6 +1139,23 @@ fn task_item(task: &Task, day: i64) -> CalendarItem {
         message_id: task.message_id.clone(),
         ..Default::default()
     }
+}
+
+/// The calendar day `at` falls on in the time zone `zone` (an IANA name), as
+/// that date's UTC midnight; `None` for a zone this machine doesn't know.
+fn zone_day_as_utc(at: i64, zone: &str) -> Option<i64> {
+    let date = jiff::Timestamp::from_second(at)
+        .ok()?
+        .in_tz(zone)
+        .ok()?
+        .date();
+    NaiveDate::from_ymd_opt(
+        i32::from(date.year()),
+        u32::try_from(date.month()).ok()?,
+        u32::try_from(date.day()).ok()?,
+    )
+    .and_then(|date| date.and_hms_opt(0, 0, 0))
+    .map(|midnight| midnight.and_utc().timestamp())
 }
 
 /// The local calendar day `at` falls on, as that date's UTC midnight — how

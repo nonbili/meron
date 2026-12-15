@@ -31,12 +31,15 @@ pub(super) async fn dispatch(
                 .flatten()
                 .filter_map(Value::as_str)
                 .collect::<Vec<_>>();
+            // The client's IANA zone, which a browser's needn't be the host's.
+            let time_zone = p.get("time_zone").and_then(Value::as_str);
             return events::events_view_payload(
                 &engine.db.lock().unwrap(),
                 from,
                 to,
                 include_tasks,
                 &hidden_calendars,
+                time_zone,
             );
         }
         "calendar.get" => {

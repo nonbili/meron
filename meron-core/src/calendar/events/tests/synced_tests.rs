@@ -888,7 +888,7 @@ fn a_hidden_local_invitation_leaves_the_synced_copy_visible_with_its_answer() {
     assert!(filed.calendar.is_empty());
 
     let feed = |hidden: &[&str]| {
-        events_view_payload(&conn, OCT_1, OCT_1 + 30 * DAY, false, hidden).unwrap()
+        events_view_payload(&conn, OCT_1, OCT_1 + 30 * DAY, false, hidden, None).unwrap()
     };
     for (hidden, expected) in [
         (&[][..], &filed),

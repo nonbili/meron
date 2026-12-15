@@ -175,6 +175,29 @@ fn open_tasks_due_in_the_range_sit_on_their_day() {
 }
 
 #[test]
+fn a_tasks_day_is_the_clients_when_it_names_its_zone() {
+    let conn = conn();
+    let list = crate::tasks::create_list(&conn, "Work").unwrap();
+    let list_id = list["list"]["id"].as_str().unwrap().to_string();
+    // Midnight of 5 October in Tokyo, which is still 4 October in UTC.
+    let due = OCT_1 + 4 * DAY - 9 * 3600;
+    crate::tasks::create_task(&conn, &list_id, "File report", "", due, "", "", "").unwrap();
+    let view = |zone| events_view_payload(&conn, OCT_1, OCT_1 + 31 * DAY, true, &[], zone);
+    let tokyo = view(Some("Asia/Tokyo")).unwrap();
+    assert_eq!(tokyo["events"][0]["start"], OCT_1 + 4 * DAY);
+    // Anywhere west of it, that instant is on 4 October.
+    let honolulu = view(Some("Pacific/Honolulu")).unwrap();
+    assert_eq!(honolulu["events"][0]["start"], OCT_1 + 3 * DAY);
+    // A deadline in the afternoon far east is still that day there.
+    let auckland = view(Some("Pacific/Auckland")).unwrap();
+    assert_eq!(auckland["events"][0]["start"], OCT_1 + 4 * DAY);
+    // A zone this machine doesn't know is its own.
+    let unknown = view(Some("Atlantis/Lost")).unwrap();
+    let local = view(None).unwrap();
+    assert_eq!(unknown["events"][0]["start"], local["events"][0]["start"]);
+}
+
+#[test]
 fn an_accepted_invitation_is_filed_updated_and_declined_away() {
     let conn = conn();
     let mut invite = crate::calendar::parse_invite(
