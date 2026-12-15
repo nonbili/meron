@@ -650,8 +650,8 @@ fn rule_state(engine: &meron_core::engine::Engine) -> serde_json::Value {
 }
 
 /// A value as the fixtures record it: an id the core just made up (a prefix,
-/// a dash and 16 random characters) as `<prefix>-new`, and a time within a
-/// minute of the clock as `now`, so a recording doesn't change from run to
+/// a dash and 16 random characters) as `<prefix>-new`, and a time
+/// (`…_at`, `…_after`) within a minute of the clock as `now`, so a recording doesn't change from run to
 /// run.
 #[allow(dead_code)] // Used by fixtures with made-up ids or times only.
 fn stable(value: &mut serde_json::Value) {
@@ -677,7 +677,7 @@ fn stable(value: &mut serde_json::Value) {
                 }
             }
             serde_json::Value::Number(number)
-                if key.ends_with("_at")
+                if (key.ends_with("_at") || key.ends_with("_after"))
                     && number.as_i64().is_some_and(|at| (at - now).abs() <= 60) =>
             {
                 *value = "now".into();
@@ -813,4 +813,66 @@ fn contact_note_state(engine: &meron_core::engine::Engine) -> serde_json::Value 
     ]
     .map(String::from);
     meron_core::store::settings_get(&engine.db.lock().unwrap(), &keys).unwrap()
+}
+
+/// Two events in the local calendar: `event-picnic`, two hours by the river,
+/// and `event-market`, an all-day market every week.
+#[allow(dead_code)] // Used by the calendar fixtures only.
+fn seed_events(engine: &meron_core::engine::Engine) {
+    let db = engine.db.lock().unwrap();
+    let event = |id: &str, params: serde_json::Value| {
+        let input = meron_core::calendar::events::EventInput::from_params(&params);
+        let made = meron_core::calendar::events::create_event(&db, &input).unwrap();
+        db.execute(
+            "UPDATE events SET id = ?1 WHERE id = ?2",
+            [id, made["event"]["id"].as_str().unwrap()],
+        )
+        .unwrap();
+    };
+    event(
+        "event-picnic",
+        serde_json::json!({
+            "title": "Picnic", "location": "Riverside park",
+            "start": 1_900_000_000, "end": 1_900_007_200,
+        }),
+    );
+    event(
+        "event-market",
+        serde_json::json!({
+            "title": "Farmers market", "start": 1_899_936_000, "end": 1_899_936_000,
+            "all_day": true, "repeat": "weekly",
+        }),
+    );
+}
+
+/// Every event in the local calendar, as
+/// `[id, title, location, start, end, all day, repeat]`: what a calendar
+/// command changed.
+#[allow(dead_code)] // Used by the calendar fixtures only.
+fn event_state(engine: &meron_core::engine::Engine) -> serde_json::Value {
+    let db = engine.db.lock().unwrap();
+    let mut rows = db
+        .prepare(
+            "SELECT id, title, location, start_at, end_at, all_day, rrule FROM events
+             ORDER BY start_at, id",
+        )
+        .unwrap();
+    let rows: Vec<serde_json::Value> = rows
+        .query_map([], |row| {
+            Ok(serde_json::json!([
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, i64>(3)?,
+                row.get::<_, i64>(4)?,
+                row.get::<_, bool>(5)?,
+                row.get::<_, String>(6)?,
+            ]))
+        })
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    let mut state = serde_json::json!(rows);
+    stable(&mut state);
+    state
 }

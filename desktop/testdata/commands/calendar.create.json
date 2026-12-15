@@ -1,0 +1,283 @@
+{
+  "cases": [
+    {
+      "core_method": "calendar.create",
+      "core_params": {
+        "alerts": [
+          15
+        ],
+        "end": 1900103600,
+        "location": "Library",
+        "start": 1900100000,
+        "title": "Seed swap"
+      },
+      "core_result": {
+        "event": {
+          "account": "",
+          "alerts": [
+            15
+          ],
+          "alerts_all_day": false,
+          "all_day": false,
+          "calendar": "",
+          "created_at": "now",
+          "end": 1900103600,
+          "id": "event-new",
+          "invite_occurrence": false,
+          "key": "",
+          "location": "Library",
+          "message_id": "",
+          "notes": "",
+          "recurring": false,
+          "reminder_after": "now",
+          "repeat": "",
+          "response": "",
+          "series_date": "",
+          "series_zone": "",
+          "source": "event",
+          "start": 1900100000,
+          "thread_id": "",
+          "title": "Seed swap"
+        }
+      },
+      "core_state": [
+        [
+          "event-market",
+          "Farmers market",
+          "",
+          1899936000,
+          1900022400,
+          true,
+          "weekly"
+        ],
+        [
+          "event-picnic",
+          "Picnic",
+          "Riverside park",
+          1900000000,
+          1900007200,
+          false,
+          ""
+        ],
+        [
+          "event-new",
+          "Seed swap",
+          "Library",
+          1900100000,
+          1900103600,
+          false,
+          ""
+        ]
+      ],
+      "name": "a timed event",
+      "params": {
+        "alerts": [
+          15
+        ],
+        "end": 1900103600,
+        "location": "Library",
+        "start": 1900100000,
+        "title": "Seed swap"
+      },
+      "result": {
+        "event": {
+          "account": "",
+          "alerts": [
+            15
+          ],
+          "alerts_all_day": false,
+          "all_day": false,
+          "calendar": "",
+          "created_at": "now",
+          "end": 1900103600,
+          "id": "event-new",
+          "invite_occurrence": false,
+          "key": "",
+          "location": "Library",
+          "message_id": "",
+          "notes": "",
+          "recurring": false,
+          "reminder_after": "now",
+          "repeat": "",
+          "response": "",
+          "series_date": "",
+          "series_zone": "",
+          "source": "event",
+          "start": 1900100000,
+          "thread_id": "",
+          "title": "Seed swap"
+        }
+      }
+    },
+    {
+      "core_method": "calendar.create",
+      "core_params": {
+        "all_day": true,
+        "end": 1900200000,
+        "start": 1900200000,
+        "title": "Harvest"
+      },
+      "core_result": {
+        "event": {
+          "account": "",
+          "alerts": null,
+          "alerts_all_day": true,
+          "all_day": true,
+          "calendar": "",
+          "created_at": "now",
+          "end": 1900281600,
+          "id": "event-new",
+          "invite_occurrence": false,
+          "key": "",
+          "location": "",
+          "message_id": "",
+          "notes": "",
+          "recurring": false,
+          "reminder_after": "now",
+          "repeat": "",
+          "response": "",
+          "series_date": "",
+          "series_zone": "",
+          "source": "event",
+          "start": 1900195200,
+          "thread_id": "",
+          "title": "Harvest"
+        }
+      },
+      "core_state": [
+        [
+          "event-market",
+          "Farmers market",
+          "",
+          1899936000,
+          1900022400,
+          true,
+          "weekly"
+        ],
+        [
+          "event-picnic",
+          "Picnic",
+          "Riverside park",
+          1900000000,
+          1900007200,
+          false,
+          ""
+        ],
+        [
+          "event-new",
+          "Harvest",
+          "",
+          1900195200,
+          1900281600,
+          true,
+          ""
+        ]
+      ],
+      "name": "an all-day event",
+      "params": {
+        "all_day": true,
+        "end": 1900200000,
+        "start": 1900200000,
+        "title": "Harvest"
+      },
+      "result": {
+        "event": {
+          "account": "",
+          "alerts": null,
+          "alerts_all_day": true,
+          "all_day": true,
+          "calendar": "",
+          "created_at": "now",
+          "end": 1900281600,
+          "id": "event-new",
+          "invite_occurrence": false,
+          "key": "",
+          "location": "",
+          "message_id": "",
+          "notes": "",
+          "recurring": false,
+          "reminder_after": "now",
+          "repeat": "",
+          "response": "",
+          "series_date": "",
+          "series_zone": "",
+          "source": "event",
+          "start": 1900195200,
+          "thread_id": "",
+          "title": "Harvest"
+        }
+      }
+    },
+    {
+      "core_error": "an event needs a start",
+      "core_method": "calendar.create",
+      "core_params": {
+        "title": "Someday"
+      },
+      "core_state": [
+        [
+          "event-market",
+          "Farmers market",
+          "",
+          1899936000,
+          1900022400,
+          true,
+          "weekly"
+        ],
+        [
+          "event-picnic",
+          "Picnic",
+          "Riverside park",
+          1900000000,
+          1900007200,
+          false,
+          ""
+        ]
+      ],
+      "error": "sidecar calendar.create error: an event needs a start",
+      "name": "without a start",
+      "params": {
+        "title": "Someday"
+      },
+      "result": null
+    },
+    {
+      "core_error": "unknown repeat: fortnightly-ish",
+      "core_method": "calendar.create",
+      "core_params": {
+        "repeat": "fortnightly-ish",
+        "start": 1900100000,
+        "title": "Odd"
+      },
+      "core_state": [
+        [
+          "event-market",
+          "Farmers market",
+          "",
+          1899936000,
+          1900022400,
+          true,
+          "weekly"
+        ],
+        [
+          "event-picnic",
+          "Picnic",
+          "Riverside park",
+          1900000000,
+          1900007200,
+          false,
+          ""
+        ]
+      ],
+      "error": "sidecar calendar.create error: unknown repeat: fortnightly-ish",
+      "name": "an unknown repeat",
+      "params": {
+        "repeat": "fortnightly-ish",
+        "start": 1900100000,
+        "title": "Odd"
+      },
+      "result": null
+    }
+  ],
+  "command": "calendar.create"
+}

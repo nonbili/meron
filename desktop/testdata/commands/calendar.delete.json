@@ -1,0 +1,241 @@
+{
+  "cases": [
+    {
+      "core_method": "calendar.delete",
+      "core_params": {
+        "event_id": "event-picnic"
+      },
+      "core_result": {
+        "ok": true,
+        "restore": {
+          "account": "",
+          "alerts": null,
+          "all_day": false,
+          "calendar": "",
+          "created_at": "now",
+          "end_at": 1900007200,
+          "ics": "",
+          "id": "event-picnic",
+          "invite_uid": "",
+          "location": "Riverside park",
+          "message_id": "",
+          "notes": "",
+          "recurrence_id": 0,
+          "recurring": false,
+          "response": "",
+          "rrule": "",
+          "start_at": 1900000000,
+          "thread_id": "",
+          "title": "Picnic",
+          "tzid": "",
+          "updated_at": "now"
+        }
+      },
+      "core_state": [
+        [
+          "event-market",
+          "Farmers market",
+          "",
+          1899936000,
+          1900022400,
+          true,
+          "weekly"
+        ]
+      ],
+      "name": "an event",
+      "params": {
+        "event_id": "event-picnic"
+      },
+      "result": {
+        "ok": true,
+        "restore": {
+          "account": "",
+          "alerts": null,
+          "all_day": false,
+          "calendar": "",
+          "created_at": "now",
+          "end_at": 1900007200,
+          "ics": "",
+          "id": "event-picnic",
+          "invite_uid": "",
+          "location": "Riverside park",
+          "message_id": "",
+          "notes": "",
+          "recurrence_id": 0,
+          "recurring": false,
+          "response": "",
+          "rrule": "",
+          "start_at": 1900000000,
+          "thread_id": "",
+          "title": "Picnic",
+          "tzid": "",
+          "updated_at": "now"
+        }
+      }
+    },
+    {
+      "core_method": "calendar.delete",
+      "core_params": {
+        "event_id": "event-market",
+        "recurrence_id": 1900540800
+      },
+      "core_result": {
+        "event": {
+          "account": "",
+          "alerts": null,
+          "alerts_all_day": true,
+          "all_day": true,
+          "calendar": "",
+          "created_at": "now",
+          "end": 1900022400,
+          "id": "event-market",
+          "invite_occurrence": false,
+          "key": "",
+          "location": "",
+          "message_id": "",
+          "notes": "",
+          "recurring": true,
+          "reminder_after": "now",
+          "repeat": "weekly",
+          "response": "",
+          "series_date": "2030-03-17",
+          "series_zone": "",
+          "source": "event",
+          "start": 1899936000,
+          "thread_id": "",
+          "title": "Farmers market"
+        },
+        "ok": true,
+        "restore": {
+          "calendar": "",
+          "ics": "",
+          "occurrence_of": "event-market",
+          "recurrence_id": 1900540800
+        }
+      },
+      "core_state": [
+        [
+          "event-market",
+          "Farmers market",
+          "",
+          1899936000,
+          1900022400,
+          true,
+          "weekly"
+        ],
+        [
+          "event-picnic",
+          "Picnic",
+          "Riverside park",
+          1900000000,
+          1900007200,
+          false,
+          ""
+        ]
+      ],
+      "name": "one market of the series",
+      "params": {
+        "event_id": "event-market",
+        "recurrence_id": 1900540800
+      },
+      "result": {
+        "event": {
+          "account": "",
+          "alerts": null,
+          "alerts_all_day": true,
+          "all_day": true,
+          "calendar": "",
+          "created_at": "now",
+          "end": 1900022400,
+          "id": "event-market",
+          "invite_occurrence": false,
+          "key": "",
+          "location": "",
+          "message_id": "",
+          "notes": "",
+          "recurring": true,
+          "reminder_after": "now",
+          "repeat": "weekly",
+          "response": "",
+          "series_date": "2030-03-17",
+          "series_zone": "",
+          "source": "event",
+          "start": 1899936000,
+          "thread_id": "",
+          "title": "Farmers market"
+        },
+        "ok": true,
+        "restore": {
+          "calendar": "",
+          "ics": "",
+          "occurrence_of": "event-market",
+          "recurrence_id": 1900540800
+        }
+      }
+    },
+    {
+      "core_error": "invalid recurrence_id",
+      "core_method": "calendar.delete",
+      "core_params": {
+        "event_id": "event-market",
+        "recurrence_id": "soon"
+      },
+      "core_state": [
+        [
+          "event-market",
+          "Farmers market",
+          "",
+          1899936000,
+          1900022400,
+          true,
+          "weekly"
+        ],
+        [
+          "event-picnic",
+          "Picnic",
+          "Riverside park",
+          1900000000,
+          1900007200,
+          false,
+          ""
+        ]
+      ],
+      "error": "sidecar calendar.delete error: invalid recurrence_id",
+      "name": "a recurrence that is not a number",
+      "params": {
+        "event_id": "event-market",
+        "recurrence_id": "soon"
+      },
+      "result": null
+    },
+    {
+      "core_error": "missing string param: event_id",
+      "core_method": "calendar.delete",
+      "core_state": [
+        [
+          "event-market",
+          "Farmers market",
+          "",
+          1899936000,
+          1900022400,
+          true,
+          "weekly"
+        ],
+        [
+          "event-picnic",
+          "Picnic",
+          "Riverside park",
+          1900000000,
+          1900007200,
+          false,
+          ""
+        ]
+      ],
+      "error": "sidecar calendar.delete error: missing string param: event_id",
+      "name": "no event named",
+      "params": {},
+      "result": null
+    }
+  ],
+  "command": "calendar.delete"
+}

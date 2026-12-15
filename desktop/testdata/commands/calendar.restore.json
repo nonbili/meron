@@ -1,0 +1,146 @@
+{
+  "cases": [
+    {
+      "core_method": "calendar.restore",
+      "core_params": {
+        "restore": {
+          "all_day": false,
+          "end_at": 1900303600,
+          "id": "event-concert",
+          "location": "Bandstand",
+          "notes": "",
+          "recurring": false,
+          "rrule": "",
+          "start_at": 1900300000,
+          "title": "Concert"
+        }
+      },
+      "core_result": {
+        "event": {
+          "account": "",
+          "alerts": null,
+          "alerts_all_day": false,
+          "all_day": false,
+          "calendar": "",
+          "created_at": "now",
+          "end": 1900303600,
+          "id": "event-concert",
+          "invite_occurrence": false,
+          "key": "",
+          "location": "Bandstand",
+          "message_id": "",
+          "notes": "",
+          "recurring": false,
+          "reminder_after": "now",
+          "repeat": "",
+          "response": "",
+          "series_date": "",
+          "series_zone": "",
+          "source": "event",
+          "start": 1900300000,
+          "thread_id": "",
+          "title": "Concert"
+        }
+      },
+      "core_state": [
+        [
+          "event-market",
+          "Farmers market",
+          "",
+          1899936000,
+          1900022400,
+          true,
+          "weekly"
+        ],
+        [
+          "event-picnic",
+          "Picnic",
+          "Riverside park",
+          1900000000,
+          1900007200,
+          false,
+          ""
+        ],
+        [
+          "event-concert",
+          "Concert",
+          "Bandstand",
+          1900300000,
+          1900303600,
+          false,
+          ""
+        ]
+      ],
+      "name": "a deleted event",
+      "params": {
+        "restore": {
+          "all_day": false,
+          "end_at": 1900303600,
+          "id": "event-concert",
+          "location": "Bandstand",
+          "notes": "",
+          "recurring": false,
+          "rrule": "",
+          "start_at": 1900300000,
+          "title": "Concert"
+        }
+      },
+      "result": {
+        "event": {
+          "account": "",
+          "alerts": null,
+          "alerts_all_day": false,
+          "all_day": false,
+          "calendar": "",
+          "created_at": "now",
+          "end": 1900303600,
+          "id": "event-concert",
+          "invite_occurrence": false,
+          "key": "",
+          "location": "Bandstand",
+          "message_id": "",
+          "notes": "",
+          "recurring": false,
+          "reminder_after": "now",
+          "repeat": "",
+          "response": "",
+          "series_date": "",
+          "series_zone": "",
+          "source": "event",
+          "start": 1900300000,
+          "thread_id": "",
+          "title": "Concert"
+        }
+      }
+    },
+    {
+      "core_error": "not an event to restore: invalid type: null, expected struct CalendarEvent",
+      "core_method": "calendar.restore",
+      "core_state": [
+        [
+          "event-market",
+          "Farmers market",
+          "",
+          1899936000,
+          1900022400,
+          true,
+          "weekly"
+        ],
+        [
+          "event-picnic",
+          "Picnic",
+          "Riverside park",
+          1900000000,
+          1900007200,
+          false,
+          ""
+        ]
+      ],
+      "error": "sidecar calendar.restore error: not an event to restore: invalid type: null, expected struct CalendarEvent",
+      "name": "nothing to restore",
+      "params": {},
+      "result": null
+    }
+  ],
+  "command": "calendar.restore"
+}

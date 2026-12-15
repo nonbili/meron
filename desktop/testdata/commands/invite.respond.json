@@ -1,0 +1,110 @@
+{
+  "cases": [
+    {
+      "core_error": "message has no invitation",
+      "core_method": "invite.respond",
+      "core_params": {
+        "message": "grace@example.org#INBOX#10",
+        "response": "accepted",
+        "thread_id": "grace@example.org#INBOX#10"
+      },
+      "core_state": [
+        [
+          "event-market",
+          "Farmers market",
+          "",
+          1899936000,
+          1900022400,
+          true,
+          "weekly"
+        ],
+        [
+          "event-picnic",
+          "Picnic",
+          "Riverside park",
+          1900000000,
+          1900007200,
+          false,
+          ""
+        ]
+      ],
+      "error": "sidecar invite.respond error: message has no invitation",
+      "name": "a message without an invitation",
+      "params": {
+        "message": "grace@example.org#INBOX#10",
+        "response": "accepted",
+        "thread_id": "grace@example.org#INBOX#10"
+      },
+      "result": null
+    },
+    {
+      "core_error": "unknown invitation response: perhaps",
+      "core_method": "invite.respond",
+      "core_params": {
+        "message": "grace@example.org#INBOX#10",
+        "response": "perhaps"
+      },
+      "core_state": [
+        [
+          "event-market",
+          "Farmers market",
+          "",
+          1899936000,
+          1900022400,
+          true,
+          "weekly"
+        ],
+        [
+          "event-picnic",
+          "Picnic",
+          "Riverside park",
+          1900000000,
+          1900007200,
+          false,
+          ""
+        ]
+      ],
+      "error": "sidecar invite.respond error: unknown invitation response: perhaps",
+      "name": "an unknown response",
+      "params": {
+        "message": "grace@example.org#INBOX#10",
+        "response": "perhaps"
+      },
+      "result": null
+    },
+    {
+      "core_error": "missing string param: response",
+      "core_method": "invite.respond",
+      "core_params": {
+        "message": "grace@example.org#INBOX#10"
+      },
+      "core_state": [
+        [
+          "event-market",
+          "Farmers market",
+          "",
+          1899936000,
+          1900022400,
+          true,
+          "weekly"
+        ],
+        [
+          "event-picnic",
+          "Picnic",
+          "Riverside park",
+          1900000000,
+          1900007200,
+          false,
+          ""
+        ]
+      ],
+      "error": "sidecar invite.respond error: missing string param: response",
+      "name": "no response",
+      "params": {
+        "message": "grace@example.org#INBOX#10"
+      },
+      "result": null
+    }
+  ],
+  "command": "invite.respond"
+}

@@ -1,0 +1,71 @@
+{
+  "cases": [
+    {
+      "core_error": "message has no invitation",
+      "core_method": "invite.removeFromCalendar",
+      "core_params": {
+        "message": "grace@example.org#INBOX#10"
+      },
+      "core_state": [
+        [
+          "event-market",
+          "Farmers market",
+          "",
+          1899936000,
+          1900022400,
+          true,
+          "weekly"
+        ],
+        [
+          "event-picnic",
+          "Picnic",
+          "Riverside park",
+          1900000000,
+          1900007200,
+          false,
+          ""
+        ]
+      ],
+      "error": "sidecar invite.removeFromCalendar error: message has no invitation",
+      "name": "a message without an invitation",
+      "params": {
+        "message": "grace@example.org#INBOX#10"
+      },
+      "result": null
+    },
+    {
+      "core_error": "invalid message id: nonsense",
+      "core_method": "invite.removeFromCalendar",
+      "core_params": {
+        "message": "nonsense"
+      },
+      "core_state": [
+        [
+          "event-market",
+          "Farmers market",
+          "",
+          1899936000,
+          1900022400,
+          true,
+          "weekly"
+        ],
+        [
+          "event-picnic",
+          "Picnic",
+          "Riverside park",
+          1900000000,
+          1900007200,
+          false,
+          ""
+        ]
+      ],
+      "error": "sidecar invite.removeFromCalendar error: invalid message id: nonsense",
+      "name": "not a message",
+      "params": {
+        "message": "nonsense"
+      },
+      "result": null
+    }
+  ],
+  "command": "invite.removeFromCalendar"
+}

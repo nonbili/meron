@@ -1,0 +1,220 @@
+{
+  "cases": [
+    {
+      "core_method": "calendar.update",
+      "core_params": {
+        "end": 1900007200,
+        "event_id": "event-picnic",
+        "start": 1900000000,
+        "title": "Picnic and games"
+      },
+      "core_result": {
+        "event": {
+          "account": "",
+          "alerts": null,
+          "alerts_all_day": false,
+          "all_day": false,
+          "calendar": "",
+          "created_at": "now",
+          "end": 1900007200,
+          "id": "event-picnic",
+          "invite_occurrence": false,
+          "key": "",
+          "location": "",
+          "message_id": "",
+          "notes": "",
+          "recurring": false,
+          "reminder_after": "now",
+          "repeat": "",
+          "response": "",
+          "series_date": "",
+          "series_zone": "",
+          "source": "event",
+          "start": 1900000000,
+          "thread_id": "",
+          "title": "Picnic and games"
+        }
+      },
+      "core_state": [
+        [
+          "event-market",
+          "Farmers market",
+          "",
+          1899936000,
+          1900022400,
+          true,
+          "weekly"
+        ],
+        [
+          "event-picnic",
+          "Picnic and games",
+          "",
+          1900000000,
+          1900007200,
+          false,
+          ""
+        ]
+      ],
+      "name": "a new title",
+      "params": {
+        "end": 1900007200,
+        "event_id": "event-picnic",
+        "start": 1900000000,
+        "title": "Picnic and games"
+      },
+      "result": {
+        "event": {
+          "account": "",
+          "alerts": null,
+          "alerts_all_day": false,
+          "all_day": false,
+          "calendar": "",
+          "created_at": "now",
+          "end": 1900007200,
+          "id": "event-picnic",
+          "invite_occurrence": false,
+          "key": "",
+          "location": "",
+          "message_id": "",
+          "notes": "",
+          "recurring": false,
+          "reminder_after": "now",
+          "repeat": "",
+          "response": "",
+          "series_date": "",
+          "series_zone": "",
+          "source": "event",
+          "start": 1900000000,
+          "thread_id": "",
+          "title": "Picnic and games"
+        }
+      }
+    },
+    {
+      "core_method": "calendar.update",
+      "core_params": {
+        "end": 1900010800,
+        "event_id": "event-picnic",
+        "start": 1900003600,
+        "title": "Picnic"
+      },
+      "core_result": {
+        "event": {
+          "account": "",
+          "alerts": null,
+          "alerts_all_day": false,
+          "all_day": false,
+          "calendar": "",
+          "created_at": "now",
+          "end": 1900010800,
+          "id": "event-picnic",
+          "invite_occurrence": false,
+          "key": "",
+          "location": "",
+          "message_id": "",
+          "notes": "",
+          "recurring": false,
+          "reminder_after": "now",
+          "repeat": "",
+          "response": "",
+          "series_date": "",
+          "series_zone": "",
+          "source": "event",
+          "start": 1900003600,
+          "thread_id": "",
+          "title": "Picnic"
+        }
+      },
+      "core_state": [
+        [
+          "event-market",
+          "Farmers market",
+          "",
+          1899936000,
+          1900022400,
+          true,
+          "weekly"
+        ],
+        [
+          "event-picnic",
+          "Picnic",
+          "",
+          1900003600,
+          1900010800,
+          false,
+          ""
+        ]
+      ],
+      "name": "moved an hour",
+      "params": {
+        "end": 1900010800,
+        "event_id": "event-picnic",
+        "start": 1900003600,
+        "title": "Picnic"
+      },
+      "result": {
+        "event": {
+          "account": "",
+          "alerts": null,
+          "alerts_all_day": false,
+          "all_day": false,
+          "calendar": "",
+          "created_at": "now",
+          "end": 1900010800,
+          "id": "event-picnic",
+          "invite_occurrence": false,
+          "key": "",
+          "location": "",
+          "message_id": "",
+          "notes": "",
+          "recurring": false,
+          "reminder_after": "now",
+          "repeat": "",
+          "response": "",
+          "series_date": "",
+          "series_zone": "",
+          "source": "event",
+          "start": 1900003600,
+          "thread_id": "",
+          "title": "Picnic"
+        }
+      }
+    },
+    {
+      "core_error": "missing string param: event_id",
+      "core_method": "calendar.update",
+      "core_params": {
+        "start": 1900000000,
+        "title": "Nothing"
+      },
+      "core_state": [
+        [
+          "event-market",
+          "Farmers market",
+          "",
+          1899936000,
+          1900022400,
+          true,
+          "weekly"
+        ],
+        [
+          "event-picnic",
+          "Picnic",
+          "Riverside park",
+          1900000000,
+          1900007200,
+          false,
+          ""
+        ]
+      ],
+      "error": "sidecar calendar.update error: missing string param: event_id",
+      "name": "no event named",
+      "params": {
+        "start": 1900000000,
+        "title": "Nothing"
+      },
+      "result": null
+    }
+  ],
+  "command": "calendar.update"
+}

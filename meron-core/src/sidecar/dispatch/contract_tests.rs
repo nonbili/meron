@@ -22,6 +22,15 @@ const BRIDGED: &[&str] = &[
     "mail.runRule",
     "mail.ruleStatus",
     "mail.stopRule",
+    "calendar.events",
+    "calendar.get",
+    "calendar.create",
+    "calendar.update",
+    "calendar.delete",
+    "calendar.restore",
+    "invite.addToCalendar",
+    "invite.removeFromCalendar",
+    "invite.respond",
 ];
 
 /// The commands whose effect on the store is recorded too (`core_state`).
@@ -64,6 +73,20 @@ const TAGS: &[&str] = &[];
 /// where all of it is after each recorded (`core_state`).
 const PLACEMENTS: &[&str] = &[];
 
+/// The calendar commands, run with events (and, for the agenda, tasks) in
+/// the store, whose events after each are recorded (`core_state`).
+const EVENTS: &[&str] = &[
+    "calendar.events",
+    "calendar.get",
+    "calendar.create",
+    "calendar.update",
+    "calendar.delete",
+    "calendar.restore",
+    "invite.addToCalendar",
+    "invite.removeFromCalendar",
+    "invite.respond",
+];
+
 fn fixture_path(command: &str) -> String {
     format!(
         "{}/../desktop/testdata/commands/{command}.json",
@@ -103,6 +126,11 @@ async fn sidecar_answers_the_recorded_core_calls() {
             if RULES.contains(&command) {
                 seed_rules(&engine);
             }
+            if EVENTS.contains(&command) {
+                prepare_mutations(&engine);
+                seed_events(&engine);
+                seed_tasks(&engine);
+            }
             let out = std::sync::Arc::new(tokio::sync::Mutex::new(tokio::io::stdout()));
             let request = Request {
                 id: 1,
@@ -127,6 +155,8 @@ async fn sidecar_answers_the_recorded_core_calls() {
                 tag_state(&engine)
             } else if RULES.contains(&command) {
                 rule_state(&engine)
+            } else if EVENTS.contains(&command) {
+                event_state(&engine)
             } else {
                 Value::Null
             };
