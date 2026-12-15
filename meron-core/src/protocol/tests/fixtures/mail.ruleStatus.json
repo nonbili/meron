@@ -1,0 +1,189 @@
+{
+  "cases": [
+    {
+      "name": "a run waiting",
+      "params": {},
+      "result": {
+        "log": [
+          {
+            "account": "grace@example.org",
+            "at": "now",
+            "count": 2,
+            "detail": "",
+            "failed": false,
+            "rule_id": "r-greenhouse",
+            "subject": ""
+          }
+        ],
+        "running": {
+          "r-greenhouse": 2
+        }
+      },
+      "state": {
+        "flags": {
+          "grace@example.org INBOX 10": [
+            false,
+            false
+          ],
+          "grace@example.org INBOX 11": [
+            true,
+            true
+          ],
+          "grace@example.org INBOX 12": [
+            true,
+            false
+          ],
+          "grace@example.org INBOX 13": [
+            false,
+            false
+          ],
+          "grace@example.org Sent 1": [
+            true,
+            false
+          ],
+          "rss-news feed-garden item-bulbs": [
+            false,
+            true
+          ],
+          "rss-news feed-garden item-compost": [
+            true,
+            false
+          ],
+          "rss-news feed-garden item-frost": [
+            true,
+            false
+          ],
+          "rss-news feed-garden item-mulch": [
+            false,
+            true
+          ]
+        },
+        "status": {
+          "log": [
+            {
+              "account": "grace@example.org",
+              "at": "now",
+              "count": 2,
+              "detail": "",
+              "failed": false,
+              "rule_id": "r-greenhouse",
+              "subject": ""
+            }
+          ],
+          "running": {
+            "r-greenhouse": 2
+          }
+        },
+        "tags": {
+          "rules": [
+            [
+              "r-invoices",
+              [
+                "invoice"
+              ]
+            ],
+            [
+              "r-greenhouse",
+              []
+            ]
+          ],
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "params ignored",
+      "params": {
+        "id": "r-invoices"
+      },
+      "result": {
+        "log": [
+          {
+            "account": "grace@example.org",
+            "at": "now",
+            "count": 2,
+            "detail": "",
+            "failed": false,
+            "rule_id": "r-greenhouse",
+            "subject": ""
+          }
+        ],
+        "running": {
+          "r-greenhouse": 2
+        }
+      },
+      "state": {
+        "flags": {
+          "grace@example.org INBOX 10": [
+            false,
+            false
+          ],
+          "grace@example.org INBOX 11": [
+            true,
+            true
+          ],
+          "grace@example.org INBOX 12": [
+            true,
+            false
+          ],
+          "grace@example.org INBOX 13": [
+            false,
+            false
+          ],
+          "grace@example.org Sent 1": [
+            true,
+            false
+          ],
+          "rss-news feed-garden item-bulbs": [
+            false,
+            true
+          ],
+          "rss-news feed-garden item-compost": [
+            true,
+            false
+          ],
+          "rss-news feed-garden item-frost": [
+            true,
+            false
+          ],
+          "rss-news feed-garden item-mulch": [
+            false,
+            true
+          ]
+        },
+        "status": {
+          "log": [
+            {
+              "account": "grace@example.org",
+              "at": "now",
+              "count": 2,
+              "detail": "",
+              "failed": false,
+              "rule_id": "r-greenhouse",
+              "subject": ""
+            }
+          ],
+          "running": {
+            "r-greenhouse": 2
+          }
+        },
+        "tags": {
+          "rules": [
+            [
+              "r-invoices",
+              [
+                "invoice"
+              ]
+            ],
+            [
+              "r-greenhouse",
+              []
+            ]
+          ],
+          "tags": []
+        }
+      }
+    }
+  ],
+  "command": "mail.ruleStatus"
+}

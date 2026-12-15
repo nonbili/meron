@@ -1,0 +1,426 @@
+{
+  "cases": [
+    {
+      "name": "a rule",
+      "params": {
+        "id": "r-invoices"
+      },
+      "result": {
+        "count": 1,
+        "without_body": 0
+      },
+      "state": {
+        "flags": {
+          "grace@example.org INBOX 10": [
+            false,
+            false
+          ],
+          "grace@example.org INBOX 11": [
+            true,
+            true
+          ],
+          "grace@example.org INBOX 12": [
+            true,
+            false
+          ],
+          "grace@example.org INBOX 13": [
+            false,
+            false
+          ],
+          "grace@example.org Sent 1": [
+            true,
+            false
+          ],
+          "rss-news feed-garden item-bulbs": [
+            false,
+            true
+          ],
+          "rss-news feed-garden item-compost": [
+            true,
+            false
+          ],
+          "rss-news feed-garden item-frost": [
+            true,
+            false
+          ],
+          "rss-news feed-garden item-mulch": [
+            false,
+            true
+          ]
+        },
+        "status": {
+          "log": [],
+          "running": {}
+        },
+        "tags": {
+          "rules": [
+            [
+              "r-invoices",
+              [
+                "invoice"
+              ]
+            ],
+            [
+              "r-greenhouse",
+              []
+            ]
+          ],
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "expecting another version",
+      "params": {
+        "expected_rule": {
+          "id": "r-invoices",
+          "tags": [
+            "bill"
+          ]
+        },
+        "id": "r-invoices"
+      },
+      "result": {
+        "count": 1,
+        "without_body": 0
+      },
+      "state": {
+        "flags": {
+          "grace@example.org INBOX 10": [
+            false,
+            false
+          ],
+          "grace@example.org INBOX 11": [
+            true,
+            true
+          ],
+          "grace@example.org INBOX 12": [
+            true,
+            false
+          ],
+          "grace@example.org INBOX 13": [
+            false,
+            false
+          ],
+          "grace@example.org Sent 1": [
+            true,
+            false
+          ],
+          "rss-news feed-garden item-bulbs": [
+            false,
+            true
+          ],
+          "rss-news feed-garden item-compost": [
+            true,
+            false
+          ],
+          "rss-news feed-garden item-frost": [
+            true,
+            false
+          ],
+          "rss-news feed-garden item-mulch": [
+            false,
+            true
+          ]
+        },
+        "status": {
+          "log": [],
+          "running": {}
+        },
+        "tags": {
+          "rules": [
+            [
+              "r-invoices",
+              [
+                "invoice"
+              ]
+            ],
+            [
+              "r-greenhouse",
+              []
+            ]
+          ],
+          "tags": []
+        }
+      }
+    },
+    {
+      "error": "no such rule: r-unknown",
+      "name": "an unknown rule",
+      "params": {
+        "id": "r-unknown"
+      },
+      "state": {
+        "flags": {
+          "grace@example.org INBOX 10": [
+            false,
+            false
+          ],
+          "grace@example.org INBOX 11": [
+            true,
+            true
+          ],
+          "grace@example.org INBOX 12": [
+            true,
+            false
+          ],
+          "grace@example.org INBOX 13": [
+            false,
+            false
+          ],
+          "grace@example.org Sent 1": [
+            true,
+            false
+          ],
+          "rss-news feed-garden item-bulbs": [
+            false,
+            true
+          ],
+          "rss-news feed-garden item-compost": [
+            true,
+            false
+          ],
+          "rss-news feed-garden item-frost": [
+            true,
+            false
+          ],
+          "rss-news feed-garden item-mulch": [
+            false,
+            true
+          ]
+        },
+        "status": {
+          "log": [],
+          "running": {}
+        },
+        "tags": {
+          "rules": [
+            [
+              "r-invoices",
+              [
+                "invoice"
+              ]
+            ],
+            [
+              "r-greenhouse",
+              []
+            ]
+          ],
+          "tags": []
+        }
+      }
+    },
+    {
+      "error": "id required",
+      "name": "no id",
+      "params": {},
+      "state": {
+        "flags": {
+          "grace@example.org INBOX 10": [
+            false,
+            false
+          ],
+          "grace@example.org INBOX 11": [
+            true,
+            true
+          ],
+          "grace@example.org INBOX 12": [
+            true,
+            false
+          ],
+          "grace@example.org INBOX 13": [
+            false,
+            false
+          ],
+          "grace@example.org Sent 1": [
+            true,
+            false
+          ],
+          "rss-news feed-garden item-bulbs": [
+            false,
+            true
+          ],
+          "rss-news feed-garden item-compost": [
+            true,
+            false
+          ],
+          "rss-news feed-garden item-frost": [
+            true,
+            false
+          ],
+          "rss-news feed-garden item-mulch": [
+            false,
+            true
+          ]
+        },
+        "status": {
+          "log": [],
+          "running": {}
+        },
+        "tags": {
+          "rules": [
+            [
+              "r-invoices",
+              [
+                "invoice"
+              ]
+            ],
+            [
+              "r-greenhouse",
+              []
+            ]
+          ],
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "expecting this version",
+      "params": {
+        "expected_rule": {
+          "conditions": [
+            {
+              "field": "from",
+              "value": "billing@garden.example"
+            }
+          ],
+          "id": "r-invoices",
+          "tags": [
+            "invoice"
+          ]
+        },
+        "id": "r-invoices"
+      },
+      "result": {
+        "count": 1,
+        "without_body": 0
+      },
+      "state": {
+        "flags": {
+          "grace@example.org INBOX 10": [
+            false,
+            false
+          ],
+          "grace@example.org INBOX 11": [
+            true,
+            true
+          ],
+          "grace@example.org INBOX 12": [
+            true,
+            false
+          ],
+          "grace@example.org INBOX 13": [
+            false,
+            false
+          ],
+          "grace@example.org Sent 1": [
+            true,
+            false
+          ],
+          "rss-news feed-garden item-bulbs": [
+            false,
+            true
+          ],
+          "rss-news feed-garden item-compost": [
+            true,
+            false
+          ],
+          "rss-news feed-garden item-frost": [
+            true,
+            false
+          ],
+          "rss-news feed-garden item-mulch": [
+            false,
+            true
+          ]
+        },
+        "status": {
+          "log": [],
+          "running": {}
+        },
+        "tags": {
+          "rules": [
+            [
+              "r-invoices",
+              [
+                "invoice"
+              ]
+            ],
+            [
+              "r-greenhouse",
+              []
+            ]
+          ],
+          "tags": []
+        }
+      }
+    },
+    {
+      "error": "id required",
+      "name": "an id that is not text",
+      "params": {
+        "id": 7
+      },
+      "state": {
+        "flags": {
+          "grace@example.org INBOX 10": [
+            false,
+            false
+          ],
+          "grace@example.org INBOX 11": [
+            true,
+            true
+          ],
+          "grace@example.org INBOX 12": [
+            true,
+            false
+          ],
+          "grace@example.org INBOX 13": [
+            false,
+            false
+          ],
+          "grace@example.org Sent 1": [
+            true,
+            false
+          ],
+          "rss-news feed-garden item-bulbs": [
+            false,
+            true
+          ],
+          "rss-news feed-garden item-compost": [
+            true,
+            false
+          ],
+          "rss-news feed-garden item-frost": [
+            true,
+            false
+          ],
+          "rss-news feed-garden item-mulch": [
+            false,
+            true
+          ]
+        },
+        "status": {
+          "log": [],
+          "running": {}
+        },
+        "tags": {
+          "rules": [
+            [
+              "r-invoices",
+              [
+                "invoice"
+              ]
+            ],
+            [
+              "r-greenhouse",
+              []
+            ]
+          ],
+          "tags": []
+        }
+      }
+    }
+  ],
+  "command": "mail.ruleMatches"
+}

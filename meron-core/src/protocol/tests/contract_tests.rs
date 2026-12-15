@@ -23,6 +23,14 @@ include!("../../commands/seed.rs");
 const MARKS: &[&str] = &["mail.markRead", "mail.markStarred"];
 const PLACEMENTS: &[&str] = &["mail.move", "mail.copy", "mail.archive", "mail.delete"];
 const TAGS: &[&str] = &["mail.setTags", "mail.tagList", "mail.replaceTag"];
+const RULES: &[&str] = &[
+    "mail.rules",
+    "mail.setRules",
+    "mail.ruleMatches",
+    "mail.runRule",
+    "mail.ruleStatus",
+    "mail.stopRule",
+];
 const COMPOSE: &[&str] = &["mail.send", "mail.saveDraft", "mail.discardDraft"];
 const READS: &[&str] = &[
     "mail.threadRead",
@@ -80,10 +88,19 @@ fn check(command: &str) {
         if placing || filing {
             seed_folders(&engine);
         }
+        let ruling = RULES.contains(&command);
         let tagging = TAGS.contains(&command);
         if tagging {
             seed_tags(&engine);
+        }
+        // Rules alone for the rule commands: a run's tags must be its own.
+        if tagging || ruling {
             seed_rules(&engine);
+        }
+        // A run queued and waiting, with no worker to take it: what the
+        // status reports and a stop takes away.
+        if ["mail.ruleStatus", "mail.stopRule"].contains(&command) {
+            crate::store::queue_existing_rule(&engine.db.lock().unwrap(), "r-greenhouse").unwrap();
         }
         if case["server"] == Value::Bool(true) {
             let port = FakeImap::port();
@@ -106,6 +123,8 @@ fn check(command: &str) {
             crate::store::upsert_secret(&engine.db.lock().unwrap(), "grace@example.org", secret)
                 .unwrap();
         }
+        // The ids this case minted, in the order its answer and state name them.
+        let mut minted = Vec::new();
         let request = Request {
             id: 1,
             method: command.into(),
@@ -117,6 +136,7 @@ fn check(command: &str) {
                 // Files kept under the data folder, wherever this run made it.
                 let text = got.to_string().replace(dir.to_str().unwrap(), "$DATA");
                 let mut got: Value = serde_json::from_str(&text).unwrap();
+                made_now(&mut got, &mut minted);
                 // A message's size, which its Date header (written as the
                 // day falls) and MIME boundaries vary: there or not.
                 for key in ["sent_bytes", "saved_bytes"] {
@@ -132,11 +152,24 @@ fn check(command: &str) {
             folders_state(&engine)
         } else if placing || COMPOSE.contains(&command) {
             mail_state(&engine)
+        } else if command == "mail.runRule" {
+            // A run hands its server writes to a background worker, which
+            // changes the flags and the run log in its own time: only what
+            // the run wrote before answering is pinned.
+            tags_state(&engine)
+        } else if ruling {
+            serde_json::json!({
+                "tags": tags_state(&engine),
+                "flags": flag_state(&engine),
+                "status": crate::store::rule_status(&engine.db.lock().unwrap()).unwrap(),
+            })
         } else if tagging {
             tags_state(&engine)
         } else {
             flag_state(&engine)
         };
+        let mut state = state;
+        made_now(&mut state, &mut minted);
         if updating() {
             let case = case.as_object_mut().unwrap();
             for (key, value) in [("result", got), ("error", error), ("state", state)] {
@@ -188,6 +221,13 @@ fn mobile_reads_answer_as_pinned() {
 }
 
 #[test]
+fn mobile_rules_answer_as_pinned() {
+    for &command in RULES {
+        check(command);
+    }
+}
+
+#[test]
 fn mobile_compose_answers_as_pinned() {
     for &command in COMPOSE {
         check(command);
@@ -217,6 +257,51 @@ fn mail_state(engine: &crate::engine::Engine) -> Value {
         .collect::<rusqlite::Result<_>>()
         .unwrap();
     serde_json::json!(rows)
+}
+
+/// What a run made up as it went, as the fixtures record it: an id minted
+/// for a rule saved without one (a v4 UUID; any other stays as it is) as `uuid-<n>`, numbered as
+/// `minted` first met it, so the answer and the store must agree on it; and
+/// a log entry's time (`at`, within a minute of now) as `now`.
+fn made_now(value: &mut Value, minted: &mut Vec<String>) {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    fn walk(value: &mut Value, key: &str, now: i64, minted: &mut Vec<String>) {
+        match value {
+            Value::Object(fields) => {
+                for (key, value) in fields {
+                    walk(value, key, now, minted);
+                }
+            }
+            Value::Array(items) => {
+                for item in items {
+                    walk(item, key, now, minted);
+                }
+            }
+            Value::String(text)
+                if text.len() == 36
+                    && uuid::Uuid::parse_str(text).is_ok_and(|id| id.get_version_num() == 4) =>
+            {
+                let n = match minted.iter().position(|id| id == text) {
+                    Some(n) => n,
+                    None => {
+                        minted.push(text.clone());
+                        minted.len() - 1
+                    }
+                };
+                *text = format!("uuid-{}", n + 1);
+            }
+            Value::Number(number)
+                if key == "at" && number.as_i64().is_some_and(|at| (at - now).abs() <= 60) =>
+            {
+                *value = "now".into();
+            }
+            _ => {}
+        }
+    }
+    walk(value, "", now, minted);
 }
 
 /// Every mail account's folders, as `account name special_use notify`, its

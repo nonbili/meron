@@ -1,0 +1,209 @@
+{
+  "cases": [
+    {
+      "name": "a rule that tags",
+      "params": {
+        "id": "r-invoices"
+      },
+      "result": {
+        "count": 1
+      },
+      "state": {
+        "rules": [
+          [
+            "r-invoices",
+            [
+              "invoice"
+            ]
+          ],
+          [
+            "r-greenhouse",
+            []
+          ]
+        ],
+        "tags": [
+          "grace@example.org m12@example.com invoice"
+        ]
+      }
+    },
+    {
+      "name": "a rule that stars",
+      "params": {
+        "id": "r-greenhouse"
+      },
+      "result": {
+        "count": 2
+      },
+      "state": {
+        "rules": [
+          [
+            "r-invoices",
+            [
+              "invoice"
+            ]
+          ],
+          [
+            "r-greenhouse",
+            []
+          ]
+        ],
+        "tags": []
+      }
+    },
+    {
+      "name": "expecting another version",
+      "params": {
+        "expected_rule": {
+          "id": "r-invoices",
+          "tags": [
+            "bill"
+          ]
+        },
+        "id": "r-invoices"
+      },
+      "result": {
+        "count": 1
+      },
+      "state": {
+        "rules": [
+          [
+            "r-invoices",
+            [
+              "invoice"
+            ]
+          ],
+          [
+            "r-greenhouse",
+            []
+          ]
+        ],
+        "tags": [
+          "grace@example.org m12@example.com invoice"
+        ]
+      }
+    },
+    {
+      "error": "no such rule: r-unknown",
+      "name": "an unknown rule",
+      "params": {
+        "id": "r-unknown"
+      },
+      "state": {
+        "rules": [
+          [
+            "r-invoices",
+            [
+              "invoice"
+            ]
+          ],
+          [
+            "r-greenhouse",
+            []
+          ]
+        ],
+        "tags": []
+      }
+    },
+    {
+      "error": "id required",
+      "name": "no id",
+      "params": {},
+      "state": {
+        "rules": [
+          [
+            "r-invoices",
+            [
+              "invoice"
+            ]
+          ],
+          [
+            "r-greenhouse",
+            []
+          ]
+        ],
+        "tags": []
+      }
+    },
+    {
+      "name": "a rule that stars, needing reconnect",
+      "params": {
+        "id": "r-greenhouse"
+      },
+      "result": {
+        "count": 2
+      },
+      "secret": false,
+      "state": {
+        "rules": [
+          [
+            "r-invoices",
+            [
+              "invoice"
+            ]
+          ],
+          [
+            "r-greenhouse",
+            []
+          ]
+        ],
+        "tags": []
+      }
+    },
+    {
+      "name": "a rule that stars, only some of its mail",
+      "params": {
+        "id": "r-greenhouse",
+        "only": [
+          {
+            "account": "grace@example.org",
+            "folder": "INBOX",
+            "uids": [
+              10
+            ]
+          }
+        ]
+      },
+      "result": {
+        "count": 2
+      },
+      "state": {
+        "rules": [
+          [
+            "r-invoices",
+            [
+              "invoice"
+            ]
+          ],
+          [
+            "r-greenhouse",
+            []
+          ]
+        ],
+        "tags": []
+      }
+    },
+    {
+      "error": "id required",
+      "name": "an id that is not text",
+      "params": {
+        "id": 7
+      },
+      "state": {
+        "rules": [
+          [
+            "r-invoices",
+            [
+              "invoice"
+            ]
+          ],
+          [
+            "r-greenhouse",
+            []
+          ]
+        ],
+        "tags": []
+      }
+    }
+  ],
+  "command": "mail.runRule"
+}
