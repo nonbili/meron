@@ -96,6 +96,22 @@ it('saves the focused title when Enter closes the row', async () => {
   await waitFor(() => expect(updates).toEqual([{ task_id: task.id, title: 'New title' }]))
 })
 
+it('saves the focused notes when Ctrl+Enter closes the row, as Done does', async () => {
+  const view = render(<EditableEditor />)
+  const notes = view.getAllByRole('textbox')[1]
+  notes.focus()
+  fireEvent.change(notes, { target: { value: 'Updated\nnotes' } })
+  fireEvent.keyDown(notes, { key: 'Enter', ctrlKey: true })
+  expect(view.queryAllByRole('textbox')).toHaveLength(0)
+  await waitFor(() => expect(updates).toEqual([{ task_id: task.id, notes: 'Updated\nnotes' }]))
+})
+
+it('closes the row on Cmd+Enter in the title too', () => {
+  const view = render(<EditableEditor />)
+  fireEvent.keyDown(view.getAllByRole('textbox')[0], { key: 'Enter', metaKey: true })
+  expect(view.queryAllByRole('textbox')).toHaveLength(0)
+})
+
 it('keeps the row open for Enter in the notes and while composing the title', () => {
   const view = render(<EditableEditor />)
   const [title, notes] = view.getAllByRole('textbox')
