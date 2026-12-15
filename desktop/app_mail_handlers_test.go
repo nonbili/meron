@@ -107,51 +107,6 @@ func uint32sFromRPCParam(t *testing.T, value any) []uint32 {
 	}
 }
 
-// The sidecar splits branch-compound keys, filters the thread to the subject
-// branch itself, and shapes final bridge-ready message JSON; the bridge passes
-// the key (and the exact thread id, for the messages' id fields) through and
-// returns the response untouched.
-func TestThreadReadPassesBranchKeyThrough(t *testing.T) {
-	threadID := formatImapThreadID("acc", "INBOX", "k1#Todo")
-	app, writer := newMailHandlerTestApp(t, sidecarResponsePlan{Result: map[string]any{
-		"messages": []any{
-			map[string]any{
-				"id":        threadID + "#11",
-				"thread_id": threadID,
-				"subject":   "Re: Todo",
-				"from_name": "Ann",
-				"unread":    true,
-			},
-		},
-	}})
-
-	out, err := app.threadRead(map[string]any{"thread_id": threadID, "limit": float64(20), "before_cursor": "c1", "for_print": true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(writer.calls) != 1 {
-		t.Fatalf("sidecar calls = %d, want 1", len(writer.calls))
-	}
-	assertCall(t, writer.calls[0], "messages.thread", map[string]any{
-		"account":       "acc",
-		"folder":        "INBOX",
-		"thread_key":    "k1#Todo",
-		"thread_id":     threadID,
-		"limit":         float64(20),
-		"before_cursor": "c1",
-		"for_print":     true,
-	})
-
-	messages, _ := out.(map[string]any)["messages"].([]any)
-	if len(messages) != 1 {
-		t.Fatalf("messages = %#v, want the sidecar's rows unmodified", messages)
-	}
-	first, _ := messages[0].(map[string]any)
-	if first["id"] != threadID+"#11" || first["from_name"] != "Ann" || first["unread"] != true {
-		t.Fatalf("passed-through message = %#v", first)
-	}
-}
-
 func TestFolderRenamePassesTheNewNameAndRefusesBadTargets(t *testing.T) {
 	app, writer := newMailHandlerTestApp(t, sidecarResponsePlan{Result: map[string]any{
 		"ok":      true,

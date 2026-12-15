@@ -109,40 +109,6 @@ func threadsJSON(raw any) *ThreadList {
 	return page
 }
 
-func messageJSON(accountID, threadID, folder string, raw any) any {
-	object, _ := raw.(map[string]any)
-	msg, _ := object["message"].(map[string]any)
-	var attachments []Attachment
-	if list := decodeProtocol[[]Attachment](msg["attachments"]); list != nil {
-		attachments = *list
-	}
-	return map[string]any{"messages": []Message{{
-		ID:             threadID,
-		AccountID:      accountID,
-		FolderID:       folder,
-		ThreadID:       threadID,
-		Outgoing:       jsonBool(object["outgoing"]),
-		FromName:       jsonString(msg["from_name"]),
-		FromAddr:       jsonString(msg["from_addr"]),
-		To:             jsonString(msg["to"]),
-		ReplyTo:        jsonString(msg["reply_to"]),
-		Cc:             jsonString(msg["cc"]),
-		Bcc:            jsonString(msg["bcc"]),
-		MessageID:      jsonString(msg["message_id"]),
-		References:     jsonString(msg["references"]),
-		Subject:        jsonString(msg["subject"]),
-		Preview:        jsonString(msg["preview"]),
-		Body:           jsonString(msg["body"]),
-		BodyHTML:       jsonString(msg["body_html"]),
-		Date:           jsonNumber(msg["date"]),
-		HasAttachments: len(attachments) > 0,
-		Attachments:    attachments,
-		Reply:          decodeProtocol[MessageReply](object["reply"]),
-		Invite:         decodeProtocol[MessageInvite](object["invite"]),
-		Crypto:         decodeProtocol[MessageCrypto](object["crypto"]),
-	}}}
-}
-
 func parseImapThreadID(threadID string) (ImapThreadIDs, bool) {
 	first := strings.Index(threadID, "#")
 	last := strings.LastIndex(threadID, "#")

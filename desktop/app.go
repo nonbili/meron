@@ -310,6 +310,7 @@ var coreCommands = map[string]func() any{
 	// No page: no folder_unread either, so the cached badge stays.
 	"mail.threadList": func() any { return map[string]any{"threads": []ThreadCard{}} },
 	"mail.search":     func() any { return map[string]any{"threads": []ThreadCard{}} },
+	"mail.threadRead": func() any { return map[string]any{"messages": []Message{}} },
 }
 
 // coreCommand passes one of the coreCommands to the core.
@@ -694,8 +695,6 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 			return nil, err
 		}
 		return threadsJSON(res), nil
-	case "mail.threadRead":
-		return a.threadRead(payload)
 	case "mail.send":
 		return a.mailSend(payload)
 	case "scheduled.create":

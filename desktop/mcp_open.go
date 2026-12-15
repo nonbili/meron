@@ -58,7 +58,7 @@ func (s *mcpService) openMessage(a mcpOpenArgs) (any, error) {
 		if cursor != "" {
 			params["before_cursor"] = cursor
 		}
-		res, err := s.app.threadRead(params)
+		res, err := s.app.coreCommand("mail.threadRead", params)
 		if err != nil {
 			return nil, err
 		}

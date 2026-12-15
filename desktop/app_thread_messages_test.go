@@ -5,40 +5,6 @@ import (
 	"testing"
 )
 
-// messagesOf pulls the []Message out of a messageJSON result. (Thread reads
-// are shaped in the sidecar's shared thread_read module and pass through the
-// bridge untouched.)
-func messagesOf(t *testing.T, out any) []Message {
-	t.Helper()
-	obj, ok := out.(map[string]any)
-	if !ok {
-		t.Fatalf("result is %T, want map[string]any", out)
-	}
-	list, ok := obj["messages"].([]Message)
-	if !ok {
-		t.Fatalf("messages field is %T, want []Message", obj["messages"])
-	}
-	return list
-}
-
-func TestMessageJSONShapesSingleMessage(t *testing.T) {
-	raw := map[string]any{
-		"message": map[string]any{
-			"from_name": "Ann",
-			"subject":   "Hello",
-			"body":      "hi there",
-		},
-	}
-	got := messagesOf(t, messageJSON("acc", "tid", "INBOX", raw))
-	if len(got) != 1 {
-		t.Fatalf("got %d messages, want 1", len(got))
-	}
-	m := got[0]
-	if m.ID != "tid" || m.ThreadID != "tid" || m.FolderID != "INBOX" || m.FromName != "Ann" || m.Subject != "Hello" {
-		t.Errorf("unexpected message shape: %#v", m)
-	}
-}
-
 func TestImapUIDsFromPayload(t *testing.T) {
 	tid := formatImapThreadID("acc", "INBOX", "k1#Topic")
 	payload := map[string]any{

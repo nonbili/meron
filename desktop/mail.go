@@ -235,67 +235,6 @@ func (a *App) starredItems(payload map[string]any) (any, error) {
 	return page, nil
 }
 
-func (a *App) threadRead(payload map[string]any) (any, error) {
-	threadID, _ := payload["thread_id"].(string)
-	if a.sidecar == nil || !a.sidecar.Started() {
-		return map[string]any{"messages": []Message{}}, nil
-	}
-	// Pagination is opt-in from the frontend: when `limit` is omitted the
-	// engine returns the full thread (used by markRead's scan path).
-	limit, hasLimit := payload["limit"]
-	beforeCursor, _ := payload["before_cursor"].(string)
-	if _, _, ok := parseRSSThreadID(threadID); ok {
-		params := map[string]any{"thread_id": threadID}
-		if hasLimit {
-			params["limit"] = limit
-		}
-		if beforeCursor != "" {
-			params["before_cursor"] = beforeCursor
-		}
-		res, err := a.sidecar.Call("rss.thread", params)
-		if err != nil {
-			return nil, err
-		}
-		// Already final bridge-shaped Message JSON.
-		return res, nil
-	}
-	if ids, ok := parseImapThreadID(threadID); ok {
-		method := "messages.thread"
-		// The sidecar splits branch-compound keys and scopes the thread to the
-		// subject branch itself; the bridge passes the key through untouched.
-		params := map[string]any{"account": ids.Account, "folder": ids.Folder, "thread_key": ids.ThreadKey}
-		if ids.ThreadKey == "" && ids.UID > 0 {
-			method = "messages.read"
-			params = map[string]any{"account": ids.Account, "folder": ids.Folder, "uid": ids.UID}
-		}
-		if method == "messages.thread" {
-			// The sidecar shapes final bridge-ready message JSON and needs the
-			// frontend's exact thread id for the messages' id/thread_id fields.
-			params["thread_id"] = threadID
-			if forPrint, _ := payload["for_print"].(bool); forPrint {
-				params["for_print"] = true
-			}
-			if hasLimit {
-				params["limit"] = limit
-			}
-			if beforeCursor != "" {
-				params["before_cursor"] = beforeCursor
-			}
-		}
-		res, err := a.sidecar.Call(method, params)
-		if err != nil {
-			return nil, err
-		}
-		if method == "messages.thread" {
-			// Already final bridge-shaped Message JSON (same contract as
-			// rss.thread above).
-			return res, nil
-		}
-		return messageJSON(ids.Account, threadID, ids.Folder, res), nil
-	}
-	return map[string]any{"messages": []Message{}}, nil
-}
-
 func (a *App) mailDelete(payload map[string]any) (any, error) {
 	threadID, _ := payload["thread_id"].(string)
 	if threadID == "" {

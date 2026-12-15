@@ -38,10 +38,7 @@ pub(crate) async fn dispatch(
             .await
             .map(|result| typed_result(req, result));
     }
-    let host = CommandHost {
-        engine: engine.clone(),
-        out: out.clone(),
-    };
+    let host = CommandHost::new(engine, out);
     if meron_core::commands::handles(&req.method) {
         return meron_core::commands::dispatch(engine, &host, &req.method, p).await;
     }
@@ -275,9 +272,18 @@ pub(crate) async fn dispatch(
 
 /// The sidecar's side of the shared frontend commands: refreshes report
 /// through its events.
-struct CommandHost {
+pub(crate) struct CommandHost {
     engine: Arc<Engine>,
     out: Writer,
+}
+
+impl CommandHost {
+    pub(crate) fn new(engine: &Arc<Engine>, out: &Writer) -> Self {
+        Self {
+            engine: engine.clone(),
+            out: out.clone(),
+        }
+    }
 }
 
 impl meron_core::commands::CommandHost for CommandHost {
@@ -303,6 +309,32 @@ impl meron_core::commands::CommandHost for CommandHost {
             self.out.clone(),
             account.to_string(),
         );
+    }
+    fn fill_thread_gaps(&self, account: &str, thread_key: &str) {
+        crate::sidecar::spawn::maybe_spawn_fill_thread_gaps(
+            &self.engine,
+            &self.out,
+            account,
+            thread_key,
+        );
+    }
+    fn thread_bodies_fetched(&self, account: &str) -> meron_core::thread_read::BodiesFetchedHook {
+        // The desktop frontend already answers `mail.synced` by re-reading the
+        // open thread.
+        let out = self.out.clone();
+        let account = account.to_string();
+        Box::new(move || {
+            let out = out.clone();
+            let account = account.clone();
+            tokio::spawn(async move {
+                crate::emit(
+                    &out,
+                    "mail.synced",
+                    serde_json::json!({ "account": account, "folder": "inbox", "synced": 0 }),
+                )
+                .await;
+            });
+        })
     }
 }
 

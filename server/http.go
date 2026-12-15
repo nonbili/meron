@@ -22,24 +22,17 @@ import (
 
 const sessionCookie = "meron_session"
 
-// allowedMethods are the core methods a browser may call. Everything else,
-// account management above all, is the gateway's to decide. The frontend
-// commands the core answers itself (meron-core/src/commands) are listed one
-// by one as they move there, like any other method.
+// allowedMethods are the frontend commands a browser may have a worker run:
+// those the core answers itself (meron-core/src/commands), listed one by one
+// as they move there. Everything else, account management above all, is the
+// gateway's to decide.
 var allowedMethods = map[string]bool{
-	"ping":                    true,
-	"account.list":            true,
-	"mail.folderList":         true,
-	"mail.threadList":         true,
-	"mail.search":             true,
-	"folders.list":            true,
-	"messages.recent":         true,
-	"messages.unifiedRecent":  true,
-	"messages.thread":         true,
-	"messages.threadHeaders":  true,
-	"messages.sync":           true,
-	"messages.search":         true,
-	"messages.markThreadSeen": true,
+	"ping":            true,
+	"account.list":    true,
+	"mail.folderList": true,
+	"mail.threadList": true,
+	"mail.search":     true,
+	"mail.threadRead": true,
 }
 
 // gatewayAnswers are the frontend commands the gateway answers itself: what

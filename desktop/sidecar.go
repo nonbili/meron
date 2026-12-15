@@ -611,7 +611,7 @@ func sidecarCallTimeout(method string) time.Duration {
 		return 10 * time.Minute
 	// Reads the app cannot start without, served from the local store and
 	// retried on timeout (invokeRetryingTimeout), so a busy core is noticed fast.
-	case "account.list", "app.prefsGet", "rss.thread", "tasks.lists", "tasks.items", "sync.status", "sync.get_choices":
+	case "account.list", "app.prefsGet", "tasks.lists", "tasks.items", "sync.status", "sync.get_choices":
 		return 5 * time.Second
 	// Anything else may go to a mail, calendar or feed server. The core bounds
 	// its own network I/O (20s connect, 20s+ per protocol step), so the bridge

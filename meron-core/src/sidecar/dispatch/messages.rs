@@ -4,11 +4,11 @@ use std::sync::Arc;
 use meron_core::engine::Engine;
 use meron_core::engine::*;
 use meron_core::protocol::Request;
-use meron_core::{mail_model, parse, rss, store, thread_read};
+use meron_core::{mail_model, rss, store};
 
+use crate::Writer;
 use crate::sidecar::params::*;
 use crate::sidecar::spawn::*;
-use crate::{Writer, emit};
 
 /// Handle mailbox and thread reads: listing, sync, thread reads, contacts.
 pub(crate) async fn dispatch(
@@ -269,148 +269,32 @@ pub(crate) async fn dispatch(
 
         "messages.read" => {
             let account = req_str(p, "account")?;
-            let folder =
-                canon_folder(&req_str(p, "folder").unwrap_or_else(|_| "INBOX".to_string()));
-            let uid = req_u32(p, "uid")?;
-
-            let mut message = read_cached_or_fetch(engine, &account, &folder, uid).await?;
-            let (mine, ours, others, in_sent) = {
-                let db = engine.db.lock().unwrap();
-                (
-                    store::self_addrs(&db, &account),
-                    store::all_self_addrs(&db),
-                    store::other_self_addrs(&db, &account),
-                    store::in_sent_mailbox(&db, &account, &folder),
-                )
-            };
-            // Shaped like the thread read's, without the calendar text.
-            let invite = message
-                .invite
-                .take()
-                .or_else(|| {
-                    meron_core::calendar::invite_from_attachments(
-                        &parse::media_root(),
-                        &message.attachments,
-                    )
-                })
-                .map(|invite| {
-                    meron_core::calendar::invite_json_for(
-                        &engine.db.lock().unwrap(),
-                        &account,
-                        &invite,
-                        &mine,
-                    )
-                });
-            let outgoing = in_sent
-                || store::account_message_is_outgoing(
-                    &account,
-                    &mine,
-                    &folder,
-                    &message.from_addr,
-                    message.delivered,
-                );
-            // The same reply rule the thread read ships with every message, so a
-            // single-message read seeds a reply identically.
-            let reply = meron_core::reply::message_reply(
-                &meron_core::reply::ReplyTarget {
-                    from_name: &message.from_name,
-                    from_addr: &message.from_addr,
-                    reply_to: &message.reply_to,
-                    to: &message.to,
-                    cc: &message.cc,
-                    in_sent,
-                    delivered: Some(message.delivered),
-                },
-                &meron_core::reply::OwnAddrs {
-                    account: &mine,
-                    all: &ours,
-                    others: &others,
-                },
-            );
-            // The OpenPGP state as the thread read ships it (trust from the
-            // current keys): without it a decrypted message would look plain,
-            // and a reply to it wouldn't be guarded as one to encrypted mail.
-            let crypto = message
-                .crypto
-                .as_ref()
-                .filter(|c| !c.is_empty())
-                .map(|status| {
-                    meron_core::openpgp::mime::view_json(
-                        status,
-                        &meron_core::openpgp::keyring::current(),
-                        &account,
-                        &message.from_addr,
-                        outgoing,
-                    )
-                });
-            Ok(json!({
-                "outgoing": outgoing,
-                "reply": reply,
-                "invite": invite,
-                "crypto": crypto,
-                "message": serde_json::to_value(message)?
-            }))
+            let folder = req_str(p, "folder").unwrap_or_else(|_| "INBOX".to_string());
+            meron_core::commands::read_message(engine, &account, &folder, req_u32(p, "uid")?).await
         }
 
         "messages.thread" => {
             let account = req_str(p, "account")?;
-            let folder =
-                canon_folder(&req_str(p, "folder").unwrap_or_else(|_| "INBOX".to_string()));
-            // Card ids carry a branch subject suffix; the store queries use the
-            // root key and the branch filter narrows the rows afterwards.
-            let (thread_key, subject_filter) = store::split_thread_key(&req_str(p, "thread_key")?);
-            // Pagination is opt-in: callers that don't pass `limit` get the
-            // full thread (preserves the markRead full-scan path in app.go).
-            let limit = p.get("limit").and_then(Value::as_u64).map(|n| n as u32);
-            let before_cursor = p.get("before_cursor").and_then(Value::as_str);
-            // The bridge passes the frontend's exact thread id so message ids
-            // match what the UI keys on; direct callers (tests) may omit it.
-            let thread_id = req_str(p, "thread_id")
-                .unwrap_or_else(|_| mail_model::format_thread_id(&account, &folder, &thread_key));
-
-            // For UI reads (limit present), pull in any referenced ancestor
-            // messages missing from the local cache so the reader shows the
-            // full conversation instead of just the synced tail or a lone
-            // draft. Runs in the background; if the fill finds anything it
-            // emits `mail.synced` and the reader re-reads. The markRead
-            // full-scan path (no limit) skips this entirely.
-            if limit.is_some() {
-                maybe_spawn_fill_thread_gaps(engine, out, &account, &thread_key);
-            }
-
-            // The background body fill announces itself with `mail.synced`,
-            // which the desktop frontend already answers by re-reading the
-            // open thread.
-            let on_bodies_fetched: thread_read::BodiesFetchedHook = {
-                let out = out.clone();
-                let account = account.clone();
-                Box::new(move || {
-                    let out = out.clone();
-                    let account = account.clone();
-                    tokio::spawn(async move {
-                        emit(
-                            &out,
-                            "mail.synced",
-                            json!({ "account": account, "folder": "inbox", "synced": 0 }),
-                        )
-                        .await;
-                    });
-                })
-            };
-            thread_read::read_thread_page(
+            let folder = req_str(p, "folder").unwrap_or_else(|_| "INBOX".to_string());
+            let key = req_str(p, "thread_key")?;
+            // The frontend's exact thread id, so message ids match what the UI
+            // keys on; direct callers (tests) may omit it.
+            let thread_id = req_str(p, "thread_id").unwrap_or_else(|_| {
+                mail_model::format_thread_id(&account, &canon_folder(&folder), &key)
+            });
+            meron_core::commands::read_thread(
                 engine,
-                thread_read::ThreadReadArgs {
+                &super::CommandHost::new(engine, out),
+                meron_core::commands::ThreadRequest {
                     account: &account,
                     folder: &folder,
                     thread_id: &thread_id,
-                    thread_key: &thread_key,
-                    subject_filter: subject_filter.as_deref(),
-                    limit,
+                    key: &key,
+                    // Pagination is opt-in: without `limit`, the whole thread.
+                    limit: p.get("limit").and_then(Value::as_u64).map(|n| n as u32),
+                    before_cursor: p.get("before_cursor").and_then(Value::as_str),
                     for_print: p.get("for_print").and_then(Value::as_bool).unwrap_or(false),
-                    before_cursor,
-                    media_root: parse::media_root(),
                 },
-                Some(on_bodies_fetched),
             )
             .await
         }

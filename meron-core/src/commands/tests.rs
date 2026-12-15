@@ -29,6 +29,15 @@ impl CommandHost for Refreshes {
     fn refresh_feeds(&self, account: &str) {
         self.0.lock().unwrap().push(format!("feeds {account}"));
     }
+    fn fill_thread_gaps(&self, account: &str, thread_key: &str) {
+        self.0
+            .lock()
+            .unwrap()
+            .push(format!("gaps {account} {thread_key}"));
+    }
+    fn thread_bodies_fetched(&self, _account: &str) -> crate::thread_read::BodiesFetchedHook {
+        Box::new(|| {})
+    }
 }
 
 fn fixture_path(command: &str) -> String {
@@ -139,4 +148,27 @@ async fn unknown_commands_are_refused() {
         .await
         .unwrap_err();
     assert_eq!(err.to_string(), "unknown command: mail.nope");
+}
+
+/// Only a page for the reader brings in a thread's missing messages; a full
+/// scan, a single message, a feed and local folders never do.
+#[tokio::test]
+async fn thread_read_fills_gaps_only_for_a_page() {
+    let engine = seeded_engine().await;
+    let host = Refreshes::default();
+    let thread = "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4";
+    for params in [
+        json!({ "thread_id": thread, "limit": 20 }),
+        json!({ "thread_id": thread }),
+        json!({ "thread_id": "grace@example.org#INBOX#12", "limit": 20 }),
+        json!({ "thread_id": "rss-news#rss#feed-garden", "limit": 20 }),
+    ] {
+        dispatch(&engine, &host, "mail.threadRead", &params)
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        *host.0.lock().unwrap(),
+        ["gaps grace@example.org <m10@example.com>"]
+    );
 }

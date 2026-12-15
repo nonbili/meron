@@ -12,7 +12,7 @@ use meron_core::protocol::Request;
 include!("../../commands/seed.rs");
 
 /// The commands the bridge translates.
-const BRIDGED: &[&str] = &["mail.threadRead"];
+const BRIDGED: &[&str] = &[];
 
 fn fixture_path(command: &str) -> String {
     format!(

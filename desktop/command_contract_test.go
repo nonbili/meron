@@ -92,6 +92,7 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 		"mail.folderList": map[string]any{"folders": []any{}},
 		"mail.threadList": map[string]any{"threads": []any{}},
 		"mail.search":     map[string]any{"threads": []any{}},
+		"mail.threadRead": map[string]any{"messages": []any{}},
 	}
 	if len(want) != len(coreCommands) {
 		t.Fatalf("core commands = %d, want an answer for each of %d", len(coreCommands), len(want))
@@ -115,7 +116,7 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 // sidecar contract tests). UPDATE_COMMAND_FIXTURES=1 records them: run it
 // here, then in meron-core (cargo test sidecar::dispatch::contract_tests),
 // then here again.
-var bridgedCommands = []string{"mail.threadRead"}
+var bridgedCommands = []string{}
 
 type bridgedContractCase struct {
 	Name       string         `json:"name"`

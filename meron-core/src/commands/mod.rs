@@ -10,6 +10,7 @@
 
 mod accounts;
 mod folders;
+mod read;
 #[cfg(test)]
 mod tests;
 mod threads;
@@ -20,6 +21,7 @@ use std::sync::Arc;
 use crate::engine::Engine;
 
 pub use folders::{Folder, FolderList, read as read_folders};
+pub use read::{ThreadRequest, read_message, read_thread};
 pub use threads::{recent, unified_recent};
 
 /// What a command needs from the host beyond the engine.
@@ -32,6 +34,12 @@ pub trait CommandHost: Send + Sync {
     fn refresh_messages(&self, account: &str, folder: &str, limit: u32);
     /// Fetch a feed account's feeds in the background. Returns at once.
     fn refresh_feeds(&self, account: &str);
+    /// Bring in the messages a thread refers to that the store is missing, in
+    /// the background, telling the frontend if any arrive. Returns at once.
+    fn fill_thread_gaps(&self, account: &str, thread_key: &str);
+    /// What to call once bodies a thread read left downloading are stored, so
+    /// the frontend reads the thread again.
+    fn thread_bodies_fetched(&self, account: &str) -> crate::thread_read::BodiesFetchedHook;
 }
 
 /// The commands answered here.
@@ -40,6 +48,7 @@ pub const COMMANDS: &[&str] = &[
     "mail.folderList",
     "mail.threadList",
     "mail.search",
+    "mail.threadRead",
 ];
 
 /// Whether `command` is answered here.
@@ -59,6 +68,7 @@ pub async fn dispatch(
         "mail.folderList" => folders::list(engine, host, params).await,
         // A search is a thread list with a query.
         "mail.threadList" | "mail.search" => threads::list(engine, host, params).await,
+        "mail.threadRead" => read::read(engine, host, params).await,
         other => Err(anyhow::anyhow!("unknown command: {other}")),
     }
 }

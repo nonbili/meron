@@ -88,7 +88,6 @@ func TestSidecarCallTimeouts(t *testing.T) {
 	tests := map[string]time.Duration{
 		"account.list":            5 * time.Second,
 		"app.prefsGet":            5 * time.Second,
-		"rss.thread":              5 * time.Second,
 		"tasks.lists":             5 * time.Second,
 		"tasks.items":             5 * time.Second,
 		"account.connect":         45 * time.Second,

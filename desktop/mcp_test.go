@@ -307,7 +307,7 @@ func TestMCPReadDoesNotMarkRead(t *testing.T) {
 	if result.IsError {
 		t.Fatal(result)
 	}
-	if len(writer.calls) != 1 || writer.calls[0].Method != "messages.thread" || writer.calls[0].Params["account"] != "allowed" || writer.calls[0].Params["limit"] != float64(50) {
+	if len(writer.calls) != 1 || writer.calls[0].Method != "mail.threadRead" || writer.calls[0].Params["thread_id"] != id || writer.calls[0].Params["limit"] != float64(50) {
 		t.Fatal(writer.calls)
 	}
 }
@@ -346,7 +346,7 @@ func TestMCPOpenMessageShowsOnlyWhatIsStillThere(t *testing.T) {
 		t.Fatalf("opened=%v", opened)
 	}
 	for _, call := range writer.calls {
-		if call.Method != "messages.thread" {
+		if call.Method != "mail.threadRead" {
 			t.Fatalf("open_message changed the mailbox: %v", writer.calls)
 		}
 	}

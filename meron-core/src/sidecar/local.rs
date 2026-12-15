@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use meron_core::engine::{Engine, EngineHost};
 use meron_core::protocol::Request;
 use meron_core::store::LOCAL_ACCOUNT_ID;
-use meron_core::{engine, imap, mail_model, parse, secrets, store, thread_read};
+use meron_core::{engine, imap, mail_model, parse, secrets, store};
 
 use crate::Writer;
 use crate::sidecar::params::*;
@@ -34,8 +34,6 @@ const LOCAL_MAIL_METHODS: &[&str] = &[
     "messages.archive",
     "messages.emptyFolder",
     "messages.sync",
-    "messages.read",
-    "messages.thread",
     "messages.threadHeaders",
     "messages.markRead",
     "messages.markStarred",
@@ -409,70 +407,11 @@ async fn local_mail(
         // Nothing to sync or watch: a local folder changes only through Meron.
         "messages.sync" | "watch.start" | "watch.stop" => Ok(json!({ "ok": true })),
 
-        "messages.read" | "messages.threadHeaders" => {
-            if req.method == "messages.read" {
-                let folder = canon_local(p);
-                let uid = req_u32(p, "uid")?;
-                store::restore_local_media(
-                    &archive.db.lock().unwrap(),
-                    &[(folder, uid)],
-                    &media_root,
-                )?;
-            }
+        "messages.threadHeaders" => {
             refresh_identity(main, archive);
             Box::pin(crate::sidecar::dispatch::messages::dispatch(
                 archive, req, out,
             ))
-            .await
-        }
-
-        "messages.thread" => {
-            let folder = canon_local(p);
-            let (thread_key, subject_filter) = store::split_thread_key(&req_str(p, "thread_key")?);
-            let limit = p.get("limit").and_then(Value::as_u64).map(|n| n as u32);
-            let thread_id = req_str(p, "thread_id")
-                .unwrap_or_else(|_| mail_model::format_thread_id(account, &folder, &thread_key));
-            // Only the page being read: an old conversation may be long.
-            {
-                let db = archive.db.lock().unwrap();
-                let (headers, _) = thread_read::thread_page_headers(
-                    &db,
-                    account,
-                    &folder,
-                    &thread_key,
-                    subject_filter.as_deref(),
-                    limit,
-                    p.get("before_cursor").and_then(Value::as_str),
-                )?;
-                let messages = headers
-                    .into_iter()
-                    .map(|header| {
-                        let folder = if header.folder.is_empty() {
-                            folder.clone()
-                        } else {
-                            header.folder
-                        };
-                        (folder, header.uid)
-                    })
-                    .collect::<Vec<_>>();
-                store::restore_local_media(&db, &messages, &media_root)?;
-            }
-            refresh_identity(main, archive);
-            thread_read::read_thread_page(
-                archive,
-                thread_read::ThreadReadArgs {
-                    account,
-                    folder: &folder,
-                    thread_id: &thread_id,
-                    thread_key: &thread_key,
-                    subject_filter: subject_filter.as_deref(),
-                    limit,
-                    for_print: p.get("for_print").and_then(Value::as_bool).unwrap_or(false),
-                    before_cursor: p.get("before_cursor").and_then(Value::as_str),
-                    media_root,
-                },
-                None,
-            )
             .await
         }
 
