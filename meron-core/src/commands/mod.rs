@@ -211,6 +211,9 @@ pub const COMMANDS: &[&str] = &[
     "rss.renameFeed",
     "rss.setFeedFolder",
     "rss.feedSettings",
+    "search.parse",
+    "search.build",
+    "mail.allocateIdentity",
 ];
 
 /// Whether `command` is answered here.
@@ -289,6 +292,17 @@ pub async fn dispatch(
         | "rss.setFeedFolder" | "rss.feedSettings" => {
             feeds::dispatch(engine, command, params).await
         }
+        // Between a search's text and the search form's fields.
+        "search.parse" | "search.build" => crate::search_query::handle_request(command, params)
+            .ok_or_else(|| anyhow::anyhow!("bad {command} request")),
+        // A Message-ID for a message about to be written, on the account's
+        // domain, so a reply can name it before it is sent.
+        "mail.allocateIdentity" => Ok(serde_json::json!({
+            "message_id": crate::mail_model::allocate_message_id(
+                str_param(params, "account_id"),
+                bool_param(params, "draft"),
+            )
+        })),
         other => Err(anyhow::anyhow!("unknown command: {other}")),
     }
 }

@@ -167,6 +167,8 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 		"account.setImages", "account.setConversationHtml", "account.setUnified", "account.setMuted", "account.setColor", "account.setName", "account.setSenderName", "account.setSignature", "account.setSaveSentCopy", "account.setInviteCalendar", "account.setChatWallpaper", "account.setRSSSyncInterval", "account.setRSSRetention", "account.setAliases", "account.reorder", "account.setPaused",
 		// So are how accounts connect.
 		"account.setProxy", "account.setCertPin", "account.probeCert", "account.setAliasSmtp", "account.autodiscover",
+		// So are searches' conversions and new messages' ids.
+		"search.parse", "search.build", "mail.allocateIdentity",
 		// So are a feed account's feeds.
 		"rss.addFeed", "rss.removeFeed", "rss.moveFeed", "rss.renameFeed", "rss.setFeedFolder", "rss.feedSettings",
 		// So are contacts' threads and notes.
@@ -223,7 +225,7 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 // sidecar contract tests). UPDATE_COMMAND_FIXTURES=1 records them: run it
 // here, then in meron-core (cargo test sidecar::dispatch::contract_tests),
 // then here again.
-var bridgedCommands = []string{"search.parse", "search.build", "mail.allocateIdentity"}
+var bridgedCommands = []string{}
 
 type bridgedContractCase struct {
 	Name       string         `json:"name"`

@@ -389,6 +389,11 @@ var coreCommands = map[string]func(a *App, payload map[string]any) (any, error){
 	"account.probeCert":    waitsForCore,
 	"account.setAliasSmtp": waitsForCore,
 	"account.autodiscover": waitsForCore,
+	// Searches' text and fields convert in the core, and new messages' ids
+	// come from it.
+	"search.parse":          waitsForCore,
+	"search.build":          waitsForCore,
+	"mail.allocateIdentity": waitsForCore,
 	// So are a feed account's feeds.
 	"rss.addFeed":       waitsForCore,
 	"rss.removeFeed":    waitsForCore,
@@ -658,8 +663,6 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 		return a.setNativeLabels(payload)
 	case "changelog.fetch":
 		return a.changelogFetch()
-	case "search.parse", "search.build":
-		return a.searchQuery(command, payload)
 	case "update.status":
 		return a.updateStatus()
 	case "update.check":
@@ -739,11 +742,6 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 		return a.connectGoogleService(ctx, payload, "google_contacts", "carddav.addGoogle")
 	case "watch.start", "watch.stop":
 		return a.watchFolder(command, payload)
-	case "mail.allocateIdentity":
-		if a.sidecar == nil || !a.sidecar.Started() {
-			return nil, a.engineUnavailable()
-		}
-		return a.sidecar.Call("identity.allocate", payload)
 	case "mail.send":
 		return a.mailSend(payload)
 	case "scheduled.create":

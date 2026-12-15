@@ -65,8 +65,6 @@ pub(crate) async fn dispatch(
             })
             .await
         }
-        "search.parse" | "search.build" => meron_core::search_query::handle_request(&req.method, p)
-            .ok_or_else(|| anyhow::anyhow!("bad {} request", req.method)),
 
         // Fetch the in-app changelog from the GitHub releases atom feed. The
         // network call runs on the blocking pool.
@@ -155,7 +153,6 @@ pub(crate) async fn dispatch(
         "messages.unifiedRecent" => meron_core::commands::unified_recent(engine, &host, p).await,
         "starred.items"
         | "messages.stillUnread"
-        | "identity.allocate"
         | "messages.sync"
         | "messages.read"
         | "messages.thread"

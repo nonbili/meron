@@ -111,13 +111,6 @@ pub(crate) async fn dispatch(
 
         "starred.items" => meron_core::commands::starred_items(engine, p),
 
-        "identity.allocate" => Ok(json!({
-            "message_id": mail_model::allocate_message_id(
-                &req_str(p, "account_id").unwrap_or_default(),
-                p.get("draft").and_then(Value::as_bool).unwrap_or(false),
-            )
-        })),
-
         // Fire-and-forget background sync; the result arrives via mail.synced.
         "messages.sync" => {
             let account = req_str(p, "account")?;
