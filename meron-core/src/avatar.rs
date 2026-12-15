@@ -114,11 +114,11 @@ pub(crate) fn mobile_cache_dir() -> Option<&'static Path> {
     }
 }
 
-pub fn resolve_desktop(params: &serde_json::Value) -> SenderImage {
-    let cache = std::env::var_os("MERON_MEDIA_DIR")
-        .filter(|path| !path.is_empty())
-        .map(|path| PathBuf::from(path).join(CACHE_SUBDIR));
-    resolve_with_disk(params, cache.as_deref())
+/// [`resolve`] with its disk cache under `media_root`, the host's attachment
+/// folder; in memory only when that is empty (none set).
+pub fn resolve_in(params: &serde_json::Value, media_root: &Path) -> SenderImage {
+    let disk = (!media_root.as_os_str().is_empty()).then(|| media_root.join(CACHE_SUBDIR));
+    resolve_with_disk(params, disk.as_deref())
 }
 
 fn resolve_with_disk(params: &serde_json::Value, disk: Option<&Path>) -> SenderImage {

@@ -1,11 +1,6 @@
 {
   "cases": [
     {
-      "core_method": "avatar.resolve",
-      "core_result": {
-        "kind": "",
-        "src": ""
-      },
       "name": "no email",
       "params": {},
       "result": {
@@ -14,14 +9,6 @@
       }
     },
     {
-      "core_method": "avatar.resolve",
-      "core_params": {
-        "email": "ada example.com"
-      },
-      "core_result": {
-        "kind": "",
-        "src": ""
-      },
       "name": "not an address",
       "params": {
         "email": "ada example.com"
@@ -32,15 +19,6 @@
       }
     },
     {
-      "core_method": "avatar.resolve",
-      "core_params": {
-        "email": "@example.com",
-        "size": 48
-      },
-      "core_result": {
-        "kind": "",
-        "src": ""
-      },
       "name": "no local part",
       "params": {
         "email": "@example.com",
@@ -52,14 +30,6 @@
       }
     },
     {
-      "core_method": "avatar.resolve",
-      "core_params": {
-        "email": "ada@127.0.0.1"
-      },
-      "core_result": {
-        "kind": "",
-        "src": ""
-      },
       "name": "an address at an IP",
       "params": {
         "email": "ada@127.0.0.1"
@@ -70,14 +40,6 @@
       }
     },
     {
-      "core_method": "avatar.resolve",
-      "core_params": {
-        "email": "ada@garden_supply.example"
-      },
-      "core_result": {
-        "kind": "",
-        "src": ""
-      },
       "name": "a domain that is not one",
       "params": {
         "email": "ada@garden_supply.example"
@@ -88,14 +50,6 @@
       }
     },
     {
-      "core_method": "avatar.resolve",
-      "core_params": {
-        "email": "ada@lab@example.com"
-      },
-      "core_result": {
-        "kind": "",
-        "src": ""
-      },
       "name": "two at signs",
       "params": {
         "email": "ada@lab@example.com"
@@ -106,15 +60,6 @@
       }
     },
     {
-      "core_method": "avatar.resolve",
-      "core_params": {
-        "email": "ada@127.0.0.1",
-        "size": "large"
-      },
-      "core_result": {
-        "kind": "",
-        "src": ""
-      },
       "name": "a size that is not a number",
       "params": {
         "email": "ada@127.0.0.1",

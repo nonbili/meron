@@ -29,6 +29,8 @@ const sessionCookie = "meron_session"
 //
 // The outbox (scheduled.*) is answered there too but not offered: a worker
 // runs no scheduler, so mail kept to send later would never go.
+// avatar.resolve is not offered yet either: it would have the server look
+// up its users' correspondents at Gravatar and DuckDuckGo.
 var allowedMethods = map[string]bool{
 	"ping":              true,
 	"account.list":      true,

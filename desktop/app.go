@@ -326,6 +326,8 @@ var coreCommands = map[string]func(a *App, payload map[string]any) (any, error){
 	"scheduled.sendNow":    waitsForCore,
 	"scheduled.cancel":     waitsForCore,
 	"scheduled.dismiss":    waitsForCore,
+	// No picture without the core to look one up.
+	"avatar.resolve": answer(map[string]any{"src": "", "kind": ""}),
 	// Rules are the core's: none to show without it, and none to change or run.
 	"mail.rules":       answer(map[string]any{"rules": []any{}}),
 	"mail.ruleStatus":  answer(map[string]any{"log": []any{}, "running": map[string]any{}}),
@@ -815,8 +817,6 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 		return a.attachmentDigest(payload)
 	case "composer.openAttachment":
 		return a.openComposerAttachment(ctx, payload)
-	case "avatar.resolve":
-		return a.sidecar.Call("avatar.resolve", payload)
 	case "account.writeAvatarFile":
 		return a.writeAvatarFile(payload)
 	case "account.writeChatWallpaperFile":

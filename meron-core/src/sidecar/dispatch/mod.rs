@@ -74,13 +74,6 @@ pub(crate) async fn dispatch(
         }
         "search.parse" | "search.build" => meron_core::search_query::handle_request(&req.method, p)
             .ok_or_else(|| anyhow::anyhow!("bad {} request", req.method)),
-        "avatar.resolve" => {
-            let params = p.clone();
-            let image =
-                tokio::task::spawn_blocking(move || meron_core::avatar::resolve_desktop(&params))
-                    .await?;
-            Ok(serde_json::to_value(image)?)
-        }
 
         // Fetch the in-app changelog from the GitHub releases atom feed. The
         // network call runs on the blocking pool.

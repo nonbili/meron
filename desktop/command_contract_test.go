@@ -140,6 +140,7 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 		"mail.tagList":         map[string]any{"tags": []any{}},
 		"mail.rules":           map[string]any{"rules": []any{}},
 		"mail.ruleStatus":      map[string]any{"log": []any{}, "running": map[string]any{}},
+		"avatar.resolve":       map[string]any{"src": "", "kind": ""},
 		"app.prefsGet":         map[string]any{"prefs": map[string]any{}},
 		"app.prefsSet":         map[string]any{"ok": true},
 		"mail.suggestContacts": map[string]any{"contacts": []any{}},
@@ -212,7 +213,7 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 // sidecar contract tests). UPDATE_COMMAND_FIXTURES=1 records them: run it
 // here, then in meron-core (cargo test sidecar::dispatch::contract_tests),
 // then here again.
-var bridgedCommands = []string{"avatar.resolve"}
+var bridgedCommands = []string{}
 
 type bridgedContractCase struct {
 	Name       string         `json:"name"`
