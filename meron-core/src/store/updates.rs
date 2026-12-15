@@ -187,7 +187,7 @@ pub fn update_thread_seen(
 ) -> Result<()> {
     conn.execute(
         "UPDATE messages SET seen = ?4
-         WHERE account = ?1 AND folder = ?2
+         WHERE account = ?1 AND +folder = ?2
            AND COALESCE(NULLIF(thread_key, ''), 'uid:' || uid) = ?3",
         params![account, folder, thread_key, seen as i64],
     )?;
@@ -203,7 +203,7 @@ pub fn update_thread_starred(
 ) -> Result<()> {
     conn.execute(
         "UPDATE messages SET starred = ?4
-         WHERE account = ?1 AND folder = ?2
+         WHERE account = ?1 AND +folder = ?2
            AND COALESCE(NULLIF(thread_key, ''), 'uid:' || uid) = ?3",
         params![account, folder, thread_key, starred as i64],
     )?;

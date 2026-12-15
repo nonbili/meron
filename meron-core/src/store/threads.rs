@@ -246,8 +246,8 @@ pub fn card_keys_in_folder(
             .join(", ");
         let mut stmt = conn.prepare(&format!(
             "SELECT thread_key, subject FROM messages
-             WHERE account = ?1 AND folder = ?2 AND uid <> 0
-               AND thread_key IN ({placeholders})"
+             WHERE account = ?1 AND +folder = ?2 AND uid <> 0
+               AND COALESCE(NULLIF(thread_key, ''), 'uid:' || uid) IN ({placeholders})"
         ))?;
         let mut args: Vec<&str> = vec![account, folder];
         args.extend(chunk.iter().map(String::as_str));
@@ -376,7 +376,7 @@ pub(super) fn collect_root_candidates(
             .collect::<Vec<_>>()
             .join(", ");
         let folder_clause = if folder.is_some() {
-            "folder = ?2 AND "
+            "+folder = ?2 AND "
         } else {
             ""
         };
@@ -670,9 +670,9 @@ fn for_each_card_row(
     use std::collections::{HashMap, hash_map::Entry};
 
     // Message-ID duplicates are folded in Rust rather than with the correlated
-    // NOT EXISTS that reading a single thread uses: with a page of keys and no
-    // index on thread_key, that subquery would re-scan the account's messages
-    // once per row, where one pass plus a set of seen ids is linear.
+    // NOT EXISTS that reading a single thread uses: that subquery would look the
+    // thread up again once per row, where one pass plus a set of seen ids is
+    // linear in the page's rows.
     let mut seen_ids: HashMap<(String, String), usize> = HashMap::new();
     let mut visits: Vec<(String, CardRow)> = Vec::new();
     // SQLite caps bound parameters per statement; a page of cards stays well
@@ -684,7 +684,7 @@ fn for_each_card_row(
             .collect::<Vec<_>>()
             .join(", ");
         let folder_clause = if folder.is_some() {
-            "folder = ?2 AND "
+            "+folder = ?2 AND "
         } else {
             ""
         };

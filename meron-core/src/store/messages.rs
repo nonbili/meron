@@ -738,7 +738,7 @@ pub fn get_thread_headers(
     let mut stmt = conn.prepare(&format!(
         "SELECT uid, subject, from_name, from_addr, date, seen, starred, thread_key,
                 json_extract(json, '$.in_reply_to'), {ENCRYPTED_COLUMN} FROM messages
-         WHERE account = ?1 AND folder = ?2 AND COALESCE(NULLIF(thread_key, ''), 'uid:' || uid) = ?3
+         WHERE account = ?1 AND +folder = ?2 AND COALESCE(NULLIF(thread_key, ''), 'uid:' || uid) = ?3
          ORDER BY date ASC, uid ASC"
     ))?;
     let rows = stmt.query_map(params![account, folder, thread_key], |row| {
@@ -842,24 +842,36 @@ pub fn thread_uids_by_folder(
 /// any thread and would collide with an unrelated message that happens to hold
 /// that UID in another mailbox (UIDs are unique only within one).
 pub fn draft_thread_keys(conn: &Connection, account: &str) -> Result<HashSet<String>> {
-    let mut stmt = conn.prepare(
-        "SELECT DISTINCT m.thread_key, m.folder, f.special_use
-           FROM messages m
-           LEFT JOIN folders f ON f.account = m.account AND f.name = m.folder
-          WHERE m.account = ?1 AND m.uid <> 0 AND m.thread_key <> ''",
+    // The account's folders that hold messages, one index seek each (a skip
+    // scan of `messages_list_idx`), so only the drafts folders' rows are read
+    // rather than every message the account has.
+    let mut folders = conn.prepare_cached(
+        "WITH RECURSIVE f(name) AS (
+             SELECT (SELECT min(folder) FROM messages WHERE account = ?1)
+             UNION ALL
+             SELECT (SELECT min(folder) FROM messages WHERE account = ?1 AND folder > f.name)
+               FROM f WHERE f.name IS NOT NULL)
+         SELECT f.name, fo.special_use FROM f
+           LEFT JOIN folders fo ON fo.account = ?1 AND fo.name = f.name
+          WHERE f.name IS NOT NULL",
     )?;
-    let rows = stmt.query_map(params![account], |row| {
-        Ok((
-            row.get::<_, String>(0)?,
-            row.get::<_, String>(1)?,
-            row.get::<_, Option<String>>(2)?,
-        ))
-    })?;
-    let mut out = HashSet::new();
-    for row in rows {
-        let (thread_key, folder, special_use) = row?;
+    let mut drafts = Vec::new();
+    for row in folders.query_map(params![account], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+    })? {
+        let (folder, special_use) = row?;
         if classify_folder_role(&folder, special_use.as_deref()) == "drafts" {
-            out.insert(thread_key);
+            drafts.push(folder);
+        }
+    }
+    let mut keys = conn.prepare_cached(
+        "SELECT DISTINCT thread_key FROM messages
+          WHERE account = ?1 AND folder = ?2 AND uid <> 0 AND thread_key <> ''",
+    )?;
+    let mut out = HashSet::new();
+    for folder in drafts {
+        for key in keys.query_map(params![account, folder], |row| row.get::<_, String>(0))? {
+            out.insert(key?);
         }
     }
     Ok(out)

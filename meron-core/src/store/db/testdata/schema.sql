@@ -1,4 +1,4 @@
-PRAGMA user_version = 42;
+PRAGMA user_version = 43;
 
 -- table account_secrets
 CREATE TABLE account_secrets (
@@ -582,6 +582,10 @@ CREATE INDEX mail_search_snapshots_created_idx
 
 -- index message_tags_tag_idx
 CREATE INDEX message_tags_tag_idx ON message_tags(account, tag);
+
+-- index messages_card_key_idx
+CREATE INDEX messages_card_key_idx
+  ON messages(account, COALESCE(NULLIF(thread_key, ''), 'uid:' || uid));
 
 -- index messages_date_idx
 CREATE INDEX messages_date_idx    ON messages(account, folder, date, uid);
