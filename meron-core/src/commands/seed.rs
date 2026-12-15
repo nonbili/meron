@@ -897,3 +897,71 @@ fn event_state(engine: &meron_core::engine::Engine) -> serde_json::Value {
     stable(&mut state);
     state
 }
+
+/// A second feed account, Reading, with a folder of its own; and the garden
+/// feed filed under News's Outdoors folder.
+#[allow(dead_code)] // Used by the feed fixtures only.
+fn seed_feeds(engine: &meron_core::engine::Engine) {
+    let db = engine.db.lock().unwrap();
+    db.execute(
+        "INSERT INTO accounts(id, engine, provider, email, display_name, config, prefs, sort_order)
+             VALUES('rss-reading', 'rss', 'rss', 'rss-reading.local', 'Reading', '{}',
+                    '{\"feed_folders\":[\"Essays\"]}', 6)",
+        [],
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE accounts SET prefs = '{\"feed_folders\":[\"Outdoors\"]}' WHERE id = 'rss-news'",
+        [],
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE subscriptions SET folder = 'Outdoors', json = '{\"settings\":{\"title_blocklist\":\"sale\"}}'
+          WHERE id = 'feed-garden'",
+        [],
+    )
+    .unwrap();
+}
+
+/// Each feed as `[id, account, title, folder]`, its settings, how many items
+/// each feed account holds, and the folders each keeps: what a feed command
+/// changed.
+#[allow(dead_code)] // Used by the feed fixtures only.
+fn feed_state(engine: &meron_core::engine::Engine) -> serde_json::Value {
+    let db = engine.db.lock().unwrap();
+    let query = |sql: &str| -> Vec<serde_json::Value> {
+        let mut stmt = db.prepare(sql).unwrap();
+        let columns = stmt.column_count();
+        stmt.query_map([], |row| {
+            (0..columns)
+                .map(|i| {
+                    Ok(match row.get_ref(i)? {
+                        rusqlite::types::ValueRef::Integer(n) => serde_json::json!(n),
+                        rusqlite::types::ValueRef::Text(text) => {
+                            serde_json::json!(String::from_utf8_lossy(text))
+                        }
+                        _ => serde_json::Value::Null,
+                    })
+                })
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .map(serde_json::Value::Array)
+        })
+        .unwrap()
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .unwrap()
+    };
+    serde_json::json!({
+        "feeds": query(
+            "SELECT id, account, title, folder, json_extract(json, '$.settings')
+               FROM subscriptions ORDER BY id"
+        ),
+        "items": query(
+            "SELECT account, folder, COUNT(*) FROM messages
+              WHERE account LIKE 'rss-%' GROUP BY account, folder ORDER BY account, folder"
+        ),
+        "folders": query(
+            "SELECT id, json_extract(prefs, '$.feed_folders') FROM accounts
+              WHERE engine = 'rss' ORDER BY id"
+        ),
+    })
+}

@@ -1,0 +1,144 @@
+{
+  "cases": [
+    {
+      "core_method": "feed.rename",
+      "core_params": {
+        "thread_id": "rss-news#rss#feed-garden",
+        "title": "  Kitchen\n Garden "
+      },
+      "core_result": {
+        "ok": true,
+        "title": "Kitchen Garden"
+      },
+      "core_state": {
+        "feeds": [
+          [
+            "feed-garden",
+            "rss-news",
+            "Kitchen Garden",
+            "Outdoors",
+            "{\"title_blocklist\":\"sale\"}"
+          ]
+        ],
+        "folders": [
+          [
+            "rss-news",
+            "[\"Outdoors\"]"
+          ],
+          [
+            "rss-reading",
+            "[\"Essays\"]"
+          ]
+        ],
+        "items": [
+          [
+            "rss-news",
+            "feed-garden",
+            1
+          ]
+        ]
+      },
+      "name": "a name on one line",
+      "params": {
+        "thread_id": "rss-news#rss#feed-garden",
+        "title": "  Kitchen\n Garden "
+      },
+      "result": {
+        "ok": true,
+        "title": "Kitchen Garden"
+      }
+    },
+    {
+      "core_method": "feed.rename",
+      "core_params": {
+        "thread_id": "rss-news#rss#feed-garden",
+        "title": ""
+      },
+      "core_result": {
+        "ok": true,
+        "title": "Garden Notes"
+      },
+      "core_state": {
+        "feeds": [
+          [
+            "feed-garden",
+            "rss-news",
+            "Garden Notes",
+            "Outdoors",
+            "{\"title_blocklist\":\"sale\"}"
+          ]
+        ],
+        "folders": [
+          [
+            "rss-news",
+            "[\"Outdoors\"]"
+          ],
+          [
+            "rss-reading",
+            "[\"Essays\"]"
+          ]
+        ],
+        "items": [
+          [
+            "rss-news",
+            "feed-garden",
+            1
+          ]
+        ]
+      },
+      "name": "the feed's own name back",
+      "params": {
+        "thread_id": "rss-news#rss#feed-garden",
+        "title": ""
+      },
+      "result": {
+        "ok": true,
+        "title": "Garden Notes"
+      }
+    },
+    {
+      "core_error": "unknown feed: rss-news#rss#feed-gone",
+      "core_method": "feed.rename",
+      "core_params": {
+        "thread_id": "rss-news#rss#feed-gone",
+        "title": "Orchard"
+      },
+      "core_state": {
+        "feeds": [
+          [
+            "feed-garden",
+            "rss-news",
+            "Garden Notes",
+            "Outdoors",
+            "{\"title_blocklist\":\"sale\"}"
+          ]
+        ],
+        "folders": [
+          [
+            "rss-news",
+            "[\"Outdoors\"]"
+          ],
+          [
+            "rss-reading",
+            "[\"Essays\"]"
+          ]
+        ],
+        "items": [
+          [
+            "rss-news",
+            "feed-garden",
+            1
+          ]
+        ]
+      },
+      "error": "sidecar feed.rename error: unknown feed: rss-news#rss#feed-gone",
+      "name": "an unknown feed",
+      "params": {
+        "thread_id": "rss-news#rss#feed-gone",
+        "title": "Orchard"
+      },
+      "result": null
+    }
+  ],
+  "command": "rss.renameFeed"
+}

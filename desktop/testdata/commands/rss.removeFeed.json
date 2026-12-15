@@ -1,0 +1,117 @@
+{
+  "cases": [
+    {
+      "core_method": "feed.remove",
+      "core_params": {
+        "thread_id": "rss-news#rss#feed-garden"
+      },
+      "core_result": {
+        "ok": true
+      },
+      "core_state": {
+        "feeds": [],
+        "folders": [
+          [
+            "rss-news",
+            "[\"Outdoors\"]"
+          ],
+          [
+            "rss-reading",
+            "[\"Essays\"]"
+          ]
+        ],
+        "items": []
+      },
+      "name": "a feed",
+      "params": {
+        "thread_id": "rss-news#rss#feed-garden"
+      },
+      "result": {
+        "ok": true
+      }
+    },
+    {
+      "core_error": "not a feed: rss-news#rss#all",
+      "core_method": "feed.remove",
+      "core_params": {
+        "thread_id": "rss-news#rss#all"
+      },
+      "core_state": {
+        "feeds": [
+          [
+            "feed-garden",
+            "rss-news",
+            "Garden Notes",
+            "Outdoors",
+            "{\"title_blocklist\":\"sale\"}"
+          ]
+        ],
+        "folders": [
+          [
+            "rss-news",
+            "[\"Outdoors\"]"
+          ],
+          [
+            "rss-reading",
+            "[\"Essays\"]"
+          ]
+        ],
+        "items": [
+          [
+            "rss-news",
+            "feed-garden",
+            1
+          ]
+        ]
+      },
+      "error": "sidecar feed.remove error: not a feed: rss-news#rss#all",
+      "name": "all feeds",
+      "params": {
+        "thread_id": "rss-news#rss#all"
+      },
+      "result": null
+    },
+    {
+      "core_error": "invalid RSS thread id: garden",
+      "core_method": "feed.remove",
+      "core_params": {
+        "thread_id": "garden"
+      },
+      "core_state": {
+        "feeds": [
+          [
+            "feed-garden",
+            "rss-news",
+            "Garden Notes",
+            "Outdoors",
+            "{\"title_blocklist\":\"sale\"}"
+          ]
+        ],
+        "folders": [
+          [
+            "rss-news",
+            "[\"Outdoors\"]"
+          ],
+          [
+            "rss-reading",
+            "[\"Essays\"]"
+          ]
+        ],
+        "items": [
+          [
+            "rss-news",
+            "feed-garden",
+            1
+          ]
+        ]
+      },
+      "error": "sidecar feed.remove error: invalid RSS thread id: garden",
+      "name": "a thread that is not a feed's",
+      "params": {
+        "thread_id": "garden"
+      },
+      "result": null
+    }
+  ],
+  "command": "rss.removeFeed"
+}
