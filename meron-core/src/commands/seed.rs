@@ -677,6 +677,14 @@ fn stable(value: &mut serde_json::Value) {
             serde_json::Value::String(text) => {
                 if let Some(prefix) = made_up_id(text) {
                     *text = format!("{prefix}-new");
+                } else if key == "message"
+                    && ["Connection refused", "Operation not permitted"]
+                        .iter()
+                        .any(|closed| text.contains(closed))
+                {
+                    // A failure an answer lists, worded by the platform: as
+                    // `fixture_error` records one.
+                    *text = "offline".into();
                 }
             }
             serde_json::Value::Number(number)
@@ -967,4 +975,87 @@ fn feed_state(engine: &meron_core::engine::Engine) -> serde_json::Value {
               WHERE engine = 'rss' ORDER BY id"
         ),
     })
+}
+
+/// Beside the seed's folders: Grace's Trash (two messages, one unread),
+/// Junk (one unread) and an ordinary `Old` holding `Old/Inner`; the feed
+/// account's folder `Gardening`, holding its feed.
+#[allow(dead_code)] // Used by the folder fixtures only.
+fn seed_folders(engine: &meron_core::engine::Engine) {
+    use meron_core::imap::Folder;
+    let db = engine.db.lock().unwrap();
+    let grace = "grace@example.org";
+    let folder = |name: &str, special_use: Option<&str>| Folder {
+        name: name.into(),
+        delimiter: Some("/".into()),
+        special_use: special_use.map(str::to_string),
+        ..Default::default()
+    };
+    meron_core::store::upsert_folders(
+        &db,
+        grace,
+        &[
+            folder("Trash", Some("trash")),
+            folder("Junk", Some("junk")),
+            folder("Old", None),
+            folder("Old/Inner", None),
+        ],
+    )
+    .unwrap();
+    let day = 1_767_225_600;
+    let mut kept = seed_message(21, "Old seed list", ("Ada Example", "ada@example.com"), day);
+    kept.seen = true;
+    let dropped = seed_message(22, "Spare pots", ("Ada Example", "ada@example.com"), day);
+    meron_core::store::upsert_messages(&db, grace, "Trash", &[kept, dropped]).unwrap();
+    let junk = seed_message(
+        31,
+        "You have won a tractor",
+        ("Prize Desk", "prize@spam.example"),
+        day,
+    );
+    meron_core::store::upsert_messages(&db, grace, "Junk", &[junk]).unwrap();
+    meron_core::rss::create_feed_folder(&db, "rss-news", "Gardening").unwrap();
+    meron_core::rss::set_feed_folder(&db, "rss-news#rss#feed-garden", "Gardening").unwrap();
+}
+
+/// Every account's folders, as `account folder role notify unread/total`
+/// (local folders' and feed folders' too): what a folder command changed.
+#[allow(dead_code)] // Used by the folder fixtures only.
+fn folder_state(engine: &meron_core::engine::Engine) -> serde_json::Value {
+    fn rows(db: &rusqlite::Connection, accounts: &[&str]) -> Vec<String> {
+        let mut out = Vec::new();
+        for &account in accounts {
+            for folder in meron_core::store::get_folders(db, account).unwrap() {
+                let total: i64 = db
+                    .query_row(
+                        "SELECT COUNT(*) FROM messages WHERE account = ?1 AND folder = ?2",
+                        [account, folder.name.as_str()],
+                        |row| row.get(0),
+                    )
+                    .unwrap();
+                out.push(format!(
+                    "{account} {} {} {} {}/{total}",
+                    folder.name,
+                    meron_core::store::folder_role(db, account, &folder.name).unwrap(),
+                    folder.notify,
+                    folder.unread
+                ));
+            }
+        }
+        out
+    }
+    let mut folders = {
+        let db = engine.db.lock().unwrap();
+        let mut folders = rows(&db, &["ada@example.com", "grace@example.org"]);
+        for folder in meron_core::rss::folders(&db, "rss-news").unwrap() {
+            folders.push(format!("rss-news {} {}", folder["id"], folder["unread"]));
+        }
+        folders
+    };
+    let archive = engine.host.local_archive(engine).unwrap();
+    folders.extend(rows(
+        &archive.db.lock().unwrap(),
+        &[meron_core::store::LOCAL_ACCOUNT_ID],
+    ));
+    serde_json::json!(folders)
 }

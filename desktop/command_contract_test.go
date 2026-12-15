@@ -213,7 +213,7 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 // sidecar contract tests). UPDATE_COMMAND_FIXTURES=1 records them: run it
 // here, then in meron-core (cargo test sidecar::dispatch::contract_tests),
 // then here again.
-var bridgedCommands = []string{}
+var bridgedCommands = []string{"mail.folderCreate", "mail.folderSetNotify", "mail.folderDelete", "mail.folderRename", "mail.emptyFolder", "mail.markAllRead", "mail.starredItems"}
 
 type bridgedContractCase struct {
 	Name       string         `json:"name"`

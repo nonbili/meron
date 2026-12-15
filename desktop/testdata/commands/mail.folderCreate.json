@@ -1,0 +1,212 @@
+{
+  "cases": [
+    {
+      "error": "account_id is required",
+      "name": "no account",
+      "params": {
+        "name": "Plans"
+      },
+      "result": null
+    },
+    {
+      "error": "Folder name is required",
+      "name": "a blank name",
+      "params": {
+        "account_id": "grace@example.org",
+        "name": "   "
+      },
+      "result": null
+    },
+    {
+      "core_error": "offline",
+      "core_method": "folders.create",
+      "core_params": {
+        "account": "grace@example.org",
+        "name": "Plans"
+      },
+      "core_state": [
+        "ada@example.com Archive archive false 0/0",
+        "ada@example.com Entw&APw-rfe drafts false 0/0",
+        "ada@example.com INBOX inbox false 1/2",
+        "ada@example.com Projects/Garden folder true 0/0",
+        "ada@example.com Quarantine junk false 0/0",
+        "grace@example.org Archive archive false 0/0",
+        "grace@example.org INBOX inbox false 2/4",
+        "grace@example.org Junk junk false 1/1",
+        "grace@example.org Old folder false 0/0",
+        "grace@example.org Old/Inner folder false 0/0",
+        "grace@example.org Sent sent false 0/1",
+        "grace@example.org Trash trash false 1/2",
+        "rss-news \"inbox\" 2",
+        "rss-news \"Gardening\" 2",
+        "local Receipts folder false 2/2",
+        "local Trips folder false 0/0",
+        "local Trips/Kyoto folder false 0/0"
+      ],
+      "error": "sidecar folders.create error: offline",
+      "name": "on a server",
+      "params": {
+        "account_id": "grace@example.org",
+        "name": "Plans"
+      },
+      "result": null
+    },
+    {
+      "core_error": "Local folders are not set up",
+      "core_method": "folders.create",
+      "core_params": {
+        "account": "local",
+        "name": "Seeds"
+      },
+      "core_state": [
+        "ada@example.com Archive archive false 0/0",
+        "ada@example.com Entw&APw-rfe drafts false 0/0",
+        "ada@example.com INBOX inbox false 1/2",
+        "ada@example.com Projects/Garden folder true 0/0",
+        "ada@example.com Quarantine junk false 0/0",
+        "grace@example.org Archive archive false 0/0",
+        "grace@example.org INBOX inbox false 2/4",
+        "grace@example.org Junk junk false 1/1",
+        "grace@example.org Old folder false 0/0",
+        "grace@example.org Old/Inner folder false 0/0",
+        "grace@example.org Sent sent false 0/1",
+        "grace@example.org Trash trash false 1/2",
+        "rss-news \"inbox\" 2",
+        "rss-news \"Gardening\" 2",
+        "local Receipts folder false 2/2",
+        "local Trips folder false 0/0",
+        "local Trips/Kyoto folder false 0/0"
+      ],
+      "error": "sidecar folders.create error: Local folders are not set up",
+      "name": "a local folder",
+      "params": {
+        "account_id": "local",
+        "name": "Seeds"
+      },
+      "result": null
+    },
+    {
+      "core_error": "Local folders are not set up",
+      "core_method": "folders.create",
+      "core_params": {
+        "account": "local",
+        "name": "Receipts"
+      },
+      "core_state": [
+        "ada@example.com Archive archive false 0/0",
+        "ada@example.com Entw&APw-rfe drafts false 0/0",
+        "ada@example.com INBOX inbox false 1/2",
+        "ada@example.com Projects/Garden folder true 0/0",
+        "ada@example.com Quarantine junk false 0/0",
+        "grace@example.org Archive archive false 0/0",
+        "grace@example.org INBOX inbox false 2/4",
+        "grace@example.org Junk junk false 1/1",
+        "grace@example.org Old folder false 0/0",
+        "grace@example.org Old/Inner folder false 0/0",
+        "grace@example.org Sent sent false 0/1",
+        "grace@example.org Trash trash false 1/2",
+        "rss-news \"inbox\" 2",
+        "rss-news \"Gardening\" 2",
+        "local Receipts folder false 2/2",
+        "local Trips folder false 0/0",
+        "local Trips/Kyoto folder false 0/0"
+      ],
+      "error": "sidecar folders.create error: Local folders are not set up",
+      "name": "a local folder already there",
+      "params": {
+        "account_id": "local",
+        "name": "Receipts"
+      },
+      "result": null
+    },
+    {
+      "core_method": "folders.create",
+      "core_params": {
+        "account": "rss-news",
+        "name": "Orchard"
+      },
+      "core_result": {
+        "folders": [
+          {
+            "account_id": "rss-news",
+            "id": "Orchard",
+            "name": "Orchard",
+            "role": "folder",
+            "unread": 0
+          }
+        ]
+      },
+      "core_state": [
+        "ada@example.com Archive archive false 0/0",
+        "ada@example.com Entw&APw-rfe drafts false 0/0",
+        "ada@example.com INBOX inbox false 1/2",
+        "ada@example.com Projects/Garden folder true 0/0",
+        "ada@example.com Quarantine junk false 0/0",
+        "grace@example.org Archive archive false 0/0",
+        "grace@example.org INBOX inbox false 2/4",
+        "grace@example.org Junk junk false 1/1",
+        "grace@example.org Old folder false 0/0",
+        "grace@example.org Old/Inner folder false 0/0",
+        "grace@example.org Sent sent false 0/1",
+        "grace@example.org Trash trash false 1/2",
+        "rss-news \"inbox\" 2",
+        "rss-news \"Gardening\" 2",
+        "rss-news \"Orchard\" 0",
+        "local Receipts folder false 2/2",
+        "local Trips folder false 0/0",
+        "local Trips/Kyoto folder false 0/0"
+      ],
+      "name": "a feed folder",
+      "params": {
+        "account_id": "rss-news",
+        "name": "Orchard"
+      },
+      "result": {
+        "folders": [
+          {
+            "account_id": "rss-news",
+            "id": "Orchard",
+            "name": "Orchard",
+            "role": "folder",
+            "unread": 0
+          }
+        ]
+      }
+    },
+    {
+      "core_error": "account needs reconnect: unified",
+      "core_method": "folders.create",
+      "core_params": {
+        "account": "unified",
+        "name": "Plans"
+      },
+      "core_state": [
+        "ada@example.com Archive archive false 0/0",
+        "ada@example.com Entw&APw-rfe drafts false 0/0",
+        "ada@example.com INBOX inbox false 1/2",
+        "ada@example.com Projects/Garden folder true 0/0",
+        "ada@example.com Quarantine junk false 0/0",
+        "grace@example.org Archive archive false 0/0",
+        "grace@example.org INBOX inbox false 2/4",
+        "grace@example.org Junk junk false 1/1",
+        "grace@example.org Old folder false 0/0",
+        "grace@example.org Old/Inner folder false 0/0",
+        "grace@example.org Sent sent false 0/1",
+        "grace@example.org Trash trash false 1/2",
+        "rss-news \"inbox\" 2",
+        "rss-news \"Gardening\" 2",
+        "local Receipts folder false 2/2",
+        "local Trips folder false 0/0",
+        "local Trips/Kyoto folder false 0/0"
+      ],
+      "error": "sidecar folders.create error: account needs reconnect: unified",
+      "name": "the unified view",
+      "params": {
+        "account_id": "unified",
+        "name": "Plans"
+      },
+      "result": null
+    }
+  ],
+  "command": "mail.folderCreate"
+}
