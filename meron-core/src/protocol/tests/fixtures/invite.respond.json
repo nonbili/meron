@@ -1,0 +1,200 @@
+{
+  "cases": [
+    {
+      "error": "message has no invitation",
+      "name": "a message without an invitation",
+      "params": {
+        "message": "grace@example.org#INBOX#11",
+        "response": "accepted",
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4"
+      },
+      "state": {
+        "events": [],
+        "responses": []
+      }
+    },
+    {
+      "error": "unknown invitation response: perhaps",
+      "name": "an unknown response",
+      "params": {
+        "message": "grace@example.org#INBOX#10",
+        "response": "perhaps"
+      },
+      "state": {
+        "events": [],
+        "responses": []
+      }
+    },
+    {
+      "error": "response required",
+      "name": "no response",
+      "params": {
+        "message": "grace@example.org#INBOX#10"
+      },
+      "state": {
+        "events": [],
+        "responses": []
+      }
+    },
+    {
+      "error": "offline",
+      "name": "accept",
+      "params": {
+        "message": "grace@example.org#INBOX#10",
+        "response": "accepted",
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4"
+      },
+      "state": {
+        "events": [],
+        "responses": []
+      }
+    },
+    {
+      "name": "accept, served",
+      "params": {
+        "message": "grace@example.org#INBOX#10",
+        "response": "accepted",
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4"
+      },
+      "result": {
+        "event_id": "event-new",
+        "ok": true,
+        "response": "accepted"
+      },
+      "server": true,
+      "state": {
+        "events": [
+          "grace@example.org Build the greenhouse greenhouse-build@example.com accepted grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4 <m10@example.com> 1799575200"
+        ],
+        "responses": [
+          "grace@example.org greenhouse-build@example.com 0 accepted 0"
+        ]
+      }
+    },
+    {
+      "name": "tentative, served",
+      "params": {
+        "message": "grace@example.org#INBOX#10",
+        "response": "Tentative",
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4"
+      },
+      "result": {
+        "event_id": "event-new",
+        "ok": true,
+        "response": "tentative"
+      },
+      "server": true,
+      "state": {
+        "events": [
+          "grace@example.org Build the greenhouse greenhouse-build@example.com tentative grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4 <m10@example.com> 1799575200"
+        ],
+        "responses": [
+          "grace@example.org greenhouse-build@example.com 0 tentative 0"
+        ]
+      }
+    },
+    {
+      "name": "decline, served",
+      "params": {
+        "message": "grace@example.org#INBOX#10",
+        "response": "decline",
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4"
+      },
+      "result": {
+        "event_id": "",
+        "ok": true,
+        "response": "declined"
+      },
+      "server": true,
+      "state": {
+        "events": [],
+        "responses": [
+          "grace@example.org greenhouse-build@example.com 0 declined 0"
+        ]
+      }
+    },
+    {
+      "name": "with no thread, served",
+      "params": {
+        "message": "grace@example.org#INBOX#10",
+        "response": "accepted"
+      },
+      "result": {
+        "event_id": "event-new",
+        "ok": true,
+        "response": "accepted"
+      },
+      "server": true,
+      "state": {
+        "events": [
+          "grace@example.org Build the greenhouse greenhouse-build@example.com accepted  <m10@example.com> 1799575200"
+        ],
+        "responses": [
+          "grace@example.org greenhouse-build@example.com 0 accepted 0"
+        ]
+      }
+    },
+    {
+      "error": "offline",
+      "name": "needing reconnect",
+      "params": {
+        "message": "grace@example.org#INBOX#10",
+        "response": "accepted",
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4"
+      },
+      "secret": false,
+      "state": {
+        "events": [],
+        "responses": []
+      }
+    },
+    {
+      "error": "message is not downloaded",
+      "name": "a message not downloaded",
+      "params": {
+        "message": "grace@example.org#INBOX#99",
+        "response": "accepted"
+      },
+      "state": {
+        "events": [],
+        "responses": []
+      }
+    },
+    {
+      "error": "invalid message id: nonsense",
+      "name": "not a message id",
+      "params": {
+        "message": "nonsense",
+        "response": "accepted"
+      },
+      "state": {
+        "events": [],
+        "responses": []
+      }
+    },
+    {
+      "error": "message required",
+      "name": "no message",
+      "params": {
+        "response": "accepted"
+      },
+      "state": {
+        "events": [],
+        "responses": []
+      }
+    },
+    {
+      "error": "response required",
+      "name": "a response that is not text",
+      "params": {
+        "message": "grace@example.org#INBOX#10",
+        "response": 1
+      },
+      "state": {
+        "events": [],
+        "responses": []
+      }
+    }
+  ],
+  "command": "invite.respond"
+}

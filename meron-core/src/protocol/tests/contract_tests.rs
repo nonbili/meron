@@ -31,6 +31,7 @@ const RULES: &[&str] = &[
     "mail.ruleStatus",
     "mail.stopRule",
 ];
+const INVITES: &[&str] = &["invite.respond"];
 const COMPOSE: &[&str] = &["mail.send", "mail.saveDraft", "mail.discardDraft"];
 const READS: &[&str] = &[
     "mail.threadRead",
@@ -97,6 +98,10 @@ fn check(command: &str) {
         if tagging || ruling {
             seed_rules(&engine);
         }
+        let inviting = INVITES.contains(&command);
+        if inviting {
+            seed_invite(&engine);
+        }
         // A run queued and waiting, with no worker to take it: what the
         // status reports and a stop takes away.
         if ["mail.ruleStatus", "mail.stopRule"].contains(&command) {
@@ -148,7 +153,9 @@ fn check(command: &str) {
             }
             Err(message) => (Value::Null, Value::String(mobile_error(&message))),
         };
-        let state = if filing {
+        let state = if inviting {
+            invite_state(&engine)
+        } else if filing {
             folders_state(&engine)
         } else if placing || COMPOSE.contains(&command) {
             mail_state(&engine)
@@ -228,6 +235,13 @@ fn mobile_rules_answer_as_pinned() {
 }
 
 #[test]
+fn mobile_invites_answer_as_pinned() {
+    for &command in INVITES {
+        check(command);
+    }
+}
+
+#[test]
 fn mobile_compose_answers_as_pinned() {
     for &command in COMPOSE {
         check(command);
@@ -302,6 +316,51 @@ fn made_now(value: &mut Value, minted: &mut Vec<String>) {
         }
     }
     walk(value, "", now, minted);
+}
+
+/// Ada's invitation to Grace, in the Greenhouse plans message (INBOX 10).
+fn seed_invite(engine: &crate::engine::Engine) {
+    let ics = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Fixture//EN\r\nMETHOD:REQUEST\r\n\
+               BEGIN:VEVENT\r\nUID:greenhouse-build@example.com\r\nSEQUENCE:0\r\n\
+               DTSTAMP:20260101T090000Z\r\nDTSTART:20270110T100000Z\r\n\
+               DTEND:20270110T120000Z\r\nSUMMARY:Build the greenhouse\r\n\
+               LOCATION:Allotment 4\r\nORGANIZER;CN=Ada Example:mailto:ada@example.com\r\n\
+               ATTENDEE;CN=Grace;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:grace@example.org\r\n\
+               END:VEVENT\r\nEND:VCALENDAR\r\n";
+    let invite = crate::calendar::parse_invite(ics).expect("the fixture invitation parses");
+    engine
+        .db
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE messages SET json = json_set(json, '$.invite', json(?1))
+              WHERE account = 'grace@example.org' AND folder = 'INBOX' AND uid = 10",
+            [serde_json::to_string(&invite).unwrap()],
+        )
+        .unwrap();
+}
+
+/// How Grace answered invitations, and the calendar's events from mail.
+fn invite_state(engine: &crate::engine::Engine) -> Value {
+    let db = engine.db.lock().unwrap();
+    let rows = |sql: &str| -> Vec<String> {
+        let mut stmt = db.prepare(sql).unwrap();
+        stmt.query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    };
+    serde_json::json!({
+        "responses": rows(
+            "SELECT account || ' ' || uid || ' ' || recurrence_id || ' ' || response || ' ' || sequence
+               FROM invite_responses ORDER BY 1",
+        ),
+        "events": rows(
+            "SELECT account || ' ' || title || ' ' || invite_uid || ' ' || response || ' '
+                    || thread_id || ' ' || message_id || ' ' || start_at
+               FROM events WHERE invite_uid != '' ORDER BY 1",
+        ),
+    })
 }
 
 /// Every mail account's folders, as `account name special_use notify`, its
