@@ -269,6 +269,9 @@ export async function openTaskMail(threadId: string) {
 export async function setTaskDone(taskId: string, done: boolean) {
   await invoke('tasks.setDone', { task_id: taskId, done })
   await loadTasks(ui$.activeTaskList.peek(), true)
+  // Ticked off, the task drops into the folded Completed section, out of
+  // sight: say so, and offer it back, as a delete does (spec/tasks.json).
+  if (done) offerUndo(t('tasks.taskCompleted'), () => invoke('tasks.setDone', { task_id: taskId, done: false }))
 }
 
 export async function updateTask(
@@ -289,25 +292,26 @@ export async function deleteTask(taskId: string) {
   const res = await invoke<{ restore?: unknown }>('tasks.delete', { task_id: taskId })
   if (tasks$.editingId.peek() === taskId) tasks$.editingId.set('')
   await loadTasks(ui$.activeTaskList.peek(), true)
-  offerUndo(t('tasks.taskDeleted'), res?.restore)
+  offerUndo(t('tasks.taskDeleted'), restoring(res?.restore))
 }
 
 /**
- * Pair a toast with an Undo that hands the core back what it just removed.
+ * Pair a toast over the Tasks panel with an Undo that takes the change back.
  *
  * Tasks exist nowhere but this device, so a delete with no way back is the one
- * action here that can lose work outright. The restore blob is opaque to us —
- * whatever the delete returned goes back verbatim.
+ * action here that can lose work outright. A delete's restore blob is opaque to
+ * us — whatever the delete returned goes back verbatim. Without a way back, the
+ * toast only says what happened.
  */
-function offerUndo(message: string, restore: unknown) {
-  if (!restore) {
+function offerUndo(message: string, undo: (() => Promise<unknown>) | null) {
+  if (!undo) {
     showToast(message, 'success', undefined, 'tasks')
     return
   }
   showUndoToast(
     message,
     () => {
-      void invoke('tasks.restore', { restore })
+      void undo()
         .then(async () => {
           await refreshTaskLists()
           await loadTasks(ui$.activeTaskList.peek(), true)
@@ -318,6 +322,11 @@ function offerUndo(message: string, restore: unknown) {
     },
     'tasks',
   )
+}
+
+/** The way back from a removal: the core's restore blob, if it gave one. */
+function restoring(restore: unknown) {
+  return restore ? () => invoke('tasks.restore', { restore }) : null
 }
 
 async function refreshTaskLists() {
@@ -339,7 +348,7 @@ export async function clearCompletedTasks() {
     list_id: listId,
   })
   await loadTasks(listId, true)
-  if (res?.removed) offerUndo(t('tasks.completedCleared'), res.restore)
+  if (res?.removed) offerUndo(t('tasks.completedCleared'), restoring(res.restore))
 }
 
 export async function createTaskList(title: string) {
@@ -374,5 +383,5 @@ export async function deleteTaskList(listId: string) {
   ui$.activeTaskList.set(next)
   if (next) await loadTasks(next, true)
   else tasks$.items.set([])
-  offerUndo(t('tasks.listDeleted', { name: list.title }), res?.restore)
+  offerUndo(t('tasks.listDeleted', { name: list.title }), restoring(res?.restore))
 }

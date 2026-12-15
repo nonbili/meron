@@ -127,8 +127,13 @@ internal suspend fun MeronMobileState.setTaskDone(
     taskId: String,
     done: Boolean,
 ) {
-    onCore { requireCoreOk(it.setTaskDone(TaskSetDoneParams(taskId, done))) }
+    val changed = onCore { requireCoreOk(it.setTaskDone(TaskSetDoneParams(taskId, done))) }
     loadTasks()
+    // Ticked off, the task drops into the folded Completed section, out of
+    // sight: say so, and offer it back, as a delete does (spec/tasks.json).
+    if (done && changed != null) {
+        offerTaskUndo(trs("tasks.taskCompleted")) { requireCoreOk(it.setTaskDone(TaskSetDoneParams(taskId, false))) }
+    }
 }
 
 internal suspend fun MeronMobileState.updateTask(
@@ -145,22 +150,21 @@ internal suspend fun MeronMobileState.updateTask(
 internal suspend fun MeronMobileState.deleteTask(taskId: String) {
     val response = onCore { requireCoreOk(it.deleteTask(TaskDeleteParams(taskId))) }
     loadTasks()
-    offerTaskUndo(trs("tasks.taskDeleted"), response)
+    offerTaskUndo(trs("tasks.taskDeleted"), restoring(response))
 }
 
 /**
- * Pair a message with an Undo that hands the core back what it just removed.
+ * Pair a message with an Undo that takes the change back.
  *
  * Tasks live only on this device — no server holds a copy — so a delete with no
- * way back is the one action here that can lose work outright. The restore blob
- * is opaque: whatever the delete returned goes back untouched.
+ * way back is the one action here that can lose work outright. Without a way
+ * back, the message only says what happened.
  */
 private fun MeronMobileState.offerTaskUndo(
     message: String,
-    deleteResponse: String?,
+    undo: (suspend (MobileMailCommandClient) -> String)?,
 ) {
-    val restore = deleteResponse?.let(::parseTaskRestorePayload)
-    if (restore == null) {
+    if (undo == null) {
         status = message
         return
     }
@@ -172,7 +176,7 @@ private fun MeronMobileState.offerTaskUndo(
                 duration = SnackbarDuration.Long,
             )
         if (result != SnackbarResult.ActionPerformed) return@launch
-        onCore { requireCoreOk(it.restoreTasks(TaskRestoreParams(restore))) }
+        onCore { undo(it) }
         // A restored list has to reappear in the picker, not just its tasks.
         refreshTaskLists()
         if (activeTaskListId.isBlank()) {
@@ -180,6 +184,15 @@ private fun MeronMobileState.offerTaskUndo(
         }
         loadTasks()
     }
+}
+
+/**
+ * The way back from a removal: the core's restore blob, if it gave one. The blob
+ * is opaque — whatever the removal returned goes back untouched.
+ */
+private fun restoring(response: String?): (suspend (MobileMailCommandClient) -> String)? {
+    val restore = response?.let(::parseTaskRestorePayload) ?: return null
+    return { requireCoreOk(it.restoreTasks(TaskRestoreParams(restore))) }
 }
 
 /**
@@ -198,7 +211,7 @@ internal suspend fun MeronMobileState.clearCompletedTasks() {
     if (listId.isBlank()) return
     val cleared = onCore { requireCoreOk(it.clearCompletedTasks(TaskClearCompletedParams(listId))) }
     loadTasks(listId)
-    offerTaskUndo(trs("tasks.completedCleared"), cleared)
+    offerTaskUndo(trs("tasks.completedCleared"), restoring(cleared))
 }
 
 internal suspend fun MeronMobileState.createTaskList(title: String) {
@@ -226,7 +239,7 @@ internal suspend fun MeronMobileState.deleteTaskList(listId: String) {
     val next = taskLists.firstOrNull()?.id.orEmpty()
     activeTaskListId = next
     if (next.isBlank()) tasks = emptyList() else loadTasks(next)
-    offerTaskUndo(trs("tasks.listDeleted", mapOf("name" to name)), response)
+    offerTaskUndo(trs("tasks.listDeleted", mapOf("name" to name)), restoring(response))
 }
 
 /**

@@ -1,0 +1,86 @@
+{
+  "about": [
+    "What My Tasks says when a task is ticked off or deleted, in every",
+    "frontend. Each frontend's tests replay these scenarios, so a change here is",
+    "a change for all of them. \"desktop\" is the desktop app and the web version,",
+    "which share their code; \"mobile\" is the Android and iOS app; \"gnome\" is the",
+    "GNOME app in meron-lab.",
+    "",
+    "`start` lists a list's open and its completed tasks by title. In the core,",
+    "a task keeps its place, so a task taken back or restored returns to where",
+    "it was.",
+    "",
+    "Steps: tick = tick off the open task `task`; untick = take back the",
+    "completed task `task`; delete = delete the task `task`; undo = press Undo on",
+    "the notice. A scenario with `undoable` false has a core that can't restore",
+    "what it deletes.",
+    "",
+    "After a step, `open` and `completed` list the tasks as `start` does, and",
+    "`notice` is what the step shows: its `text` and whether it offers `undo`,",
+    "or null for no notice. Notices about tasks show over the My Tasks panel,",
+    "not across the whole window."
+  ],
+  "scenarios": [
+    {
+      "name": "ticking a task off says so and offers it back",
+      "start": { "open": ["Call Ann", "Buy milk"], "completed": [] },
+      "steps": [
+        {
+          "do": "tick",
+          "task": "Call Ann",
+          "open": ["Buy milk"],
+          "completed": ["Call Ann"],
+          "notice": { "text": "Task completed", "undo": true }
+        },
+        { "do": "undo", "open": ["Call Ann", "Buy milk"], "completed": [], "notice": null }
+      ]
+    },
+    {
+      "name": "taking a completed task back says nothing",
+      "start": { "open": [], "completed": ["Call Ann"] },
+      "steps": [{ "do": "untick", "task": "Call Ann", "open": ["Call Ann"], "completed": [], "notice": null }]
+    },
+    {
+      "name": "deleting a task says so and offers it back",
+      "start": { "open": ["Call Ann", "Buy milk"], "completed": [] },
+      "steps": [
+        {
+          "do": "delete",
+          "task": "Call Ann",
+          "open": ["Buy milk"],
+          "completed": [],
+          "notice": { "text": "Task deleted", "undo": true }
+        },
+        { "do": "undo", "open": ["Call Ann", "Buy milk"], "completed": [], "notice": null }
+      ]
+    },
+    {
+      "name": "deleting a completed task says so and offers it back",
+      "start": { "open": [], "completed": ["Call Ann"] },
+      "steps": [
+        {
+          "do": "delete",
+          "task": "Call Ann",
+          "open": [],
+          "completed": [],
+          "notice": { "text": "Task deleted", "undo": true }
+        },
+        { "do": "undo", "open": [], "completed": ["Call Ann"], "notice": null }
+      ]
+    },
+    {
+      "name": "a delete that can't be taken back says so without Undo",
+      "undoable": false,
+      "start": { "open": ["Call Ann"], "completed": [] },
+      "steps": [
+        {
+          "do": "delete",
+          "task": "Call Ann",
+          "open": [],
+          "completed": [],
+          "notice": { "text": "Task deleted", "undo": false }
+        }
+      ]
+    }
+  ]
+}
