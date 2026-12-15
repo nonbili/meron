@@ -331,7 +331,8 @@ fn flag_state(engine: &meron_core::engine::Engine) -> serde_json::Value {
 fn prepare_mutations(engine: &meron_core::engine::Engine) {
     let db = engine.db.lock().unwrap();
     db.execute(
-        "UPDATE accounts SET config = json_set(config, '$.host', '127.0.0.1', '$.port', 1)
+        "UPDATE accounts SET config = json_set(config, '$.host', '127.0.0.1', '$.port', 1,
+                '$.smtp_host', '127.0.0.1', '$.smtp_port', 1)
           WHERE id = 'grace@example.org'",
         [],
     )
@@ -384,14 +385,18 @@ fn prepare_mutations(engine: &meron_core::engine::Engine) {
     }
 }
 
-/// An error as the fixtures record it: `offline` when Grace's server refused
-/// the connection (whose wording varies by platform); any other as it is.
-#[allow(dead_code)] // Used by the mutation fixtures only.
+/// An error as the fixtures record it: `offline` when the connection to the
+/// closed port was refused, or not allowed at all in a sandbox without
+/// loopback (wordings vary by platform); any other as it is.
+#[allow(dead_code)] // Used by the fixtures of commands that go online only.
 fn fixture_error(err: &anyhow::Error) -> String {
     let refused = err.chain().any(|cause| {
-        cause
-            .downcast_ref::<std::io::Error>()
-            .is_some_and(|io| io.kind() == std::io::ErrorKind::ConnectionRefused)
+        cause.downcast_ref::<std::io::Error>().is_some_and(|io| {
+            matches!(
+                io.kind(),
+                std::io::ErrorKind::ConnectionRefused | std::io::ErrorKind::PermissionDenied
+            )
+        })
     });
     if refused {
         return "offline".into();
