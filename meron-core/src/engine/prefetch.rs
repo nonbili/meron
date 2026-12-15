@@ -486,7 +486,11 @@ pub async fn fetch_bodies_for_uids(
 /// surfacing as UI error toasts. The stored data it fills is observed lazily when the
 /// user opens a message.
 pub fn spawn_body_prefetch(engine: Arc<Engine>, account: String, folder: String) {
-    if engine.is_paused(&account) {
+    if !engine
+        .prefetch_bodies
+        .load(std::sync::atomic::Ordering::Relaxed)
+        || engine.is_paused(&account)
+    {
         return;
     }
     let key = format!("body:{account}/{folder}");

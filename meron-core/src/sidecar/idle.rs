@@ -35,11 +35,18 @@ pub(crate) async fn new_messages_detail(
         .take(mail_model::NEW_MESSAGES_DETAIL_MAX)
         .map(|header| header.uid)
         .collect();
-    let fetch = fetch_bodies_for_uids(engine, account, folder, &uids, parse::media_root());
-    match tokio::time::timeout(NOTIFY_PREVIEW_TIMEOUT, fetch).await {
-        Ok(Ok(_)) => {}
-        Ok(Err(err)) => eprintln!("meron-core: notification bodies for {account}: {err:#}"),
-        Err(_) => eprintln!("meron-core: notification bodies for {account}: timed out"),
+    // Previews read the bodies, so fetch them first, unless this engine keeps
+    // headers only (a worker): then the event carries what is cached.
+    if engine
+        .prefetch_bodies
+        .load(std::sync::atomic::Ordering::Relaxed)
+    {
+        let fetch = fetch_bodies_for_uids(engine, account, folder, &uids, parse::media_root());
+        match tokio::time::timeout(NOTIFY_PREVIEW_TIMEOUT, fetch).await {
+            Ok(Ok(_)) => {}
+            Ok(Err(err)) => eprintln!("meron-core: notification bodies for {account}: {err:#}"),
+            Err(_) => eprintln!("meron-core: notification bodies for {account}: timed out"),
+        }
     }
     let account_name = account_label(engine, account);
     let muted = engine.is_muted(account);
@@ -63,6 +70,10 @@ pub(crate) fn start_idle_watch(
     account: String,
     folder: String,
 ) -> bool {
+    // A worker holds no connection open past its requests.
+    if crate::sidecar::worker::enabled() {
+        return false;
+    }
     let key = watch_key(&account, &folder);
     {
         let mut watched = engine.watched.lock().unwrap();
@@ -118,6 +129,9 @@ pub(crate) fn stop_idle_watch(engine: &Engine, account: &str, folder: &str) -> b
 /// Safe to call again after the opt-ins change: running watches are kept, and
 /// a folder promoted into the live set gets one.
 pub(crate) fn start_notify_folder_watches(engine: &Arc<Engine>, out: &Writer, account: &str) {
+    if crate::sidecar::worker::enabled() {
+        return;
+    }
     let plan = store::notify_folder_plan(&engine.db.lock().unwrap(), account).unwrap_or_default();
     for folder in plan.live {
         start_idle_watch(engine.clone(), out.clone(), account.to_string(), folder);

@@ -165,6 +165,9 @@ pub struct Engine {
     /// Hears the account and folder when rules changed mail with no sync around
     /// to say so. Set once by the host, which knows how to tell its clients.
     pub rule_progress: std::sync::OnceLock<Arc<dyn Fn(&str, &str) + Send + Sync>>,
+    /// Whether syncs warm message bodies in the background. A multi-user
+    /// server's worker keeps headers only and fetches a body when it is opened.
+    pub prefetch_bodies: std::sync::atomic::AtomicBool,
     /// Receives sync.applied once the local caches have been refreshed.
     pub sync_applied: std::sync::OnceLock<crate::sync::AppliedCallback>,
     pub sync_service: std::sync::OnceLock<crate::sync::SyncService>,
@@ -530,6 +533,7 @@ impl Engine {
             rule_workers: std::sync::Mutex::new(Default::default()),
             rule_forwards: std::sync::Mutex::new(HashMap::new()),
             rule_progress: std::sync::OnceLock::new(),
+            prefetch_bodies: std::sync::atomic::AtomicBool::new(true),
             sync_applied: std::sync::OnceLock::new(),
             sync_service: std::sync::OnceLock::new(),
             archive_transfers: ArchiveTransfers::default(),

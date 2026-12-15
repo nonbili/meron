@@ -139,12 +139,17 @@ async fn main() {
     // Sign-in with Google and Microsoft uses Meron's own clients.
     meron_core::engine::set_oauth_defaults(meron_core::app::oauth_clients::defaults());
     let out: Writer = Arc::new(Mutex::new(tokio::io::stdout()));
+    // One user's short-lived core for a multi-user server (sidecar/worker.rs).
+    if sidecar::worker::enabled() {
+        sidecar::worker::run(out).await;
+        return;
+    }
     secrets::on_keychain_wait(announce_keychain_wait);
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     // Before anything opens the store: another Meron app may have it open
     // already, in which case this one says so and waits for it to close.
     // Held until the process ends.
-    let (_store_lock, mut early) = match store_lock(&out, &mut lines).await {
+    let (_store_lock, early) = match store_lock(&out, &mut lines).await {
         Ok(locked) => {
             serve_quit_requests(out.clone());
             // Only now: an app still waiting would delete the decrypted
@@ -264,12 +269,30 @@ async fn main() {
         out.clone(),
     ));
 
+    // stdin closed: the bridge is gone. Requests still running end with the
+    // process, as they always have for the desktop app.
+    drop(serve(&engine, &out, &mut lines, early).await);
+}
+
+/// Read requests until stdin closes, each handled on its own task so a slow
+/// IMAP call (sync, thread read) can't block the read loop and stall unrelated
+/// requests like account.connect behind it. `early` holds lines read before
+/// the engine was up. Returns the tasks of the requests still running.
+async fn serve(
+    engine: &Arc<Engine>,
+    out: &Writer,
+    lines: &mut StdinLines,
+    mut early: std::collections::VecDeque<String>,
+) -> tokio::task::JoinSet<()> {
+    let mut tasks = tokio::task::JoinSet::new();
     loop {
+        // Reap finished requests so the set holds only running ones.
+        while tasks.try_join_next().is_some() {}
         let line = match early.pop_front() {
             Some(line) => line,
             None => match lines.next_line().await {
                 Ok(Some(line)) => line,
-                Ok(None) | Err(_) => break, // stdin closed: bridge is gone, exit.
+                Ok(None) | Err(_) => return tasks,
             },
         };
         let line = line.trim();
@@ -277,10 +300,11 @@ async fn main() {
             continue;
         }
         match serde_json::from_str::<Request>(line) {
-            // Handle each request on its own task so a slow IMAP call (sync,
-            // thread read) can't block the read loop and stall unrelated
-            // requests like account.connect behind it.
             Ok(req) => {
+                if let Some(reason) = sidecar::worker::refusal(&req) {
+                    respond_error(out, req.id, reason).await;
+                    continue;
+                }
                 // Claiming write ordering happens here, in arrival order, and
                 // not on the spawned task: two boot reads racing as tasks could
                 // otherwise activate out of order, leaving the reloaded window's
@@ -295,11 +319,11 @@ async fn main() {
                 }
                 let engine = engine.clone();
                 let out = out.clone();
-                tokio::spawn(async move { handle(engine, req, &out).await });
+                tasks.spawn(async move { handle(engine, req, &out).await });
             }
             Err(e) => {
                 emit(
-                    &out,
+                    out,
                     "error",
                     json!({ "message": format!("bad request: {e}") }),
                 )
