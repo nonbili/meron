@@ -32,6 +32,7 @@ const RULES: &[&str] = &[
     "mail.stopRule",
 ];
 const INVITES: &[&str] = &["invite.respond"];
+const SOURCES: &[&str] = &["mail.messageSource"];
 const COMPOSE: &[&str] = &["mail.send", "mail.saveDraft", "mail.discardDraft"];
 const READS: &[&str] = &[
     "mail.threadRead",
@@ -230,6 +231,13 @@ fn mobile_reads_answer_as_pinned() {
 #[test]
 fn mobile_rules_answer_as_pinned() {
     for &command in RULES {
+        check(command);
+    }
+}
+
+#[test]
+fn mobile_message_source_answers_as_pinned() {
+    for &command in SOURCES {
         check(command);
     }
 }
@@ -511,6 +519,16 @@ impl FakeImap {
                 )
                 .into(),
                 ("SEARCH", _) | ("UID", "SEARCH") => "* SEARCH\r\n".into(),
+                // The one message it holds, for the message source: UID 77,
+                // unread, which no other fixture names.
+                ("UID", "FETCH")
+                    if rest.split(' ').nth(2) == Some("77") && rest.contains("BODY.PEEK[]") =>
+                {
+                    format!(
+                        "* 1 FETCH (UID 77 FLAGS () BODY[] {{{}}}\r\n{SOURCE_MESSAGE})\r\n",
+                        SOURCE_MESSAGE.len()
+                    )
+                }
                 ("ID", _) => "* ID NIL\r\n".into(),
                 ("LOGOUT", _) => "* BYE fake leaving\r\n".into(),
                 _ => String::new(),
@@ -591,6 +609,17 @@ impl FakeSmtp {
         }
     }
 }
+
+/// The message [`FakeImap`] holds, as its server keeps it.
+const SOURCE_MESSAGE: &str = "From: Ada Example <ada@example.com>\r\n\
+To: Grace Sample <grace@example.org>\r\n\
+Subject: Seed list\r\n\
+Date: Thu, 1 Jan 2026 09:00:00 +0000\r\n\
+Message-ID: <m77@example.com>\r\n\
+MIME-Version: 1.0\r\n\
+Content-Type: text/plain; charset=utf-8\r\n\
+\r\n\
+Tomatoes, beans and marigolds.\r\n";
 
 /// The size of the literal a command line ends with (`{12}` or `{12+}`).
 fn literal_size(line: &str) -> Option<usize> {
