@@ -1175,54 +1175,6 @@ fn cached_thread_uids_uid_style_survives_thread_key_backfill() {
 }
 
 #[test]
-fn update_mobile_read_state_scopes_branched_threads_to_their_uids() {
-    let data_dir = unique_data_dir("branch-read-scope");
-    seed_mobile_account(&data_dir, "me@example.com");
-    let conn = store::open_at(data_dir.join("meron.db")).unwrap();
-    store::ensure_folder(&conn, "me@example.com", "INBOX").unwrap();
-    store::upsert_messages(
-        &conn,
-        "me@example.com",
-        "INBOX",
-        &[
-            MessageHeader {
-                uid: 1,
-                subject: "Topic".to_string(),
-                thread_key: "root@host".to_string(),
-                ..Default::default()
-            },
-            MessageHeader {
-                uid: 2,
-                subject: "New topic".to_string(),
-                thread_key: "root@host".to_string(),
-                ..Default::default()
-            },
-        ],
-    )
-    .unwrap();
-    let parsed = ParsedThreadId {
-        account: "me@example.com".to_string(),
-        folder: "INBOX".to_string(),
-        thread_key: "root@host".to_string(),
-        uid: None,
-        subject_filter: Some("New topic".to_string()),
-    };
-    let uids = cached_thread_uids(&conn, &parsed).unwrap();
-    assert_eq!(uids, vec![2]);
-    update_mobile_read_state(&conn, &parsed, &json!({}), &uids, true).unwrap();
-
-    // Only the acted-on branch flips; the sibling branch keeps its unread state.
-    let headers = store::get_thread_headers(&conn, "me@example.com", "INBOX", "root@host").unwrap();
-    let seen_by_uid: std::collections::HashMap<u32, bool> = headers
-        .iter()
-        .map(|header| (header.uid, header.seen))
-        .collect();
-    assert!(seen_by_uid[&2]);
-    assert!(!seen_by_uid[&1]);
-    let _ = std::fs::remove_dir_all(data_dir);
-}
-
-#[test]
 fn parse_thread_id_with_request_folder_overrides_encoded_folder() {
     let parsed = parse_thread_id_with_request_folder(
         "me@example.com#INBOX#t.dG9waWM",

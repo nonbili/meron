@@ -89,38 +89,6 @@ pub(crate) fn requested_mobile_uids(
     cached_thread_uids(conn, parsed)
 }
 
-pub(crate) fn update_mobile_read_state(
-    conn: &rusqlite::Connection,
-    parsed: &ParsedThreadId,
-    params: &Value,
-    uids: &[u32],
-    seen: bool,
-) -> Result<(), String> {
-    if has_requested_mobile_message_ids(params) || parsed.subject_filter.is_some() || !seen {
-        // Explicit message ids, or a subject-branched card: `uids` is already
-        // scoped to exactly the acted-on messages. The whole-thread update
-        // below would flip sibling branches sharing the root thread_key.
-        // Marking unread is per-uid too — only the newest message was flagged.
-        for uid in uids {
-            store::update_message_seen(conn, &parsed.account, &parsed.folder, *uid, seen)
-                .map_err(|err| err.to_string())?;
-        }
-    } else if let Some(uid) = parsed.uid {
-        store::update_message_seen(conn, &parsed.account, &parsed.folder, uid, seen)
-            .map_err(|err| err.to_string())?;
-    } else {
-        store::update_thread_seen(
-            conn,
-            &parsed.account,
-            &parsed.folder,
-            &parsed.thread_key,
-            seen,
-        )
-        .map_err(|err| err.to_string())?;
-    }
-    Ok(())
-}
-
 pub(crate) fn mobile_message_id_uid(value: &str) -> Option<u32> {
     value
         .trim()

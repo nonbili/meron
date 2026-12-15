@@ -1,7 +1,17 @@
+//! `mail.markRead` and `mail.markStarred` for mobile: its own checks, error
+//! texts and answer shapes on top of the shared command layer's
+//! [`mark_read_checked`](crate::commands::mark_read_checked) and
+//! [`mark_starred_checked`](crate::commands::mark_starred_checked).
+//!
+//! Mobile requires `seen` or `starred`, reads message ids its own way (the
+//! last `#` segment, trimmed, as a number), and refuses a write to an account
+//! whose stored credentials need reconnecting before it connects. Feed ids
+//! keep mobile's own feed handling.
+
 use super::super::*;
 use super::{
-    has_requested_mobile_message_ids, parse_thread_id_with_request_folder, requested_mobile_uids,
-    update_mobile_read_state,
+    ParsedThreadId, has_requested_mobile_message_ids, mobile_message_id_uid,
+    parse_thread_id_with_request_folder,
 };
 
 pub(crate) fn mark_mobile_thread_read(data_dir: &str, params: &Value) -> Result<Value, String> {
@@ -13,87 +23,18 @@ pub(crate) fn mark_mobile_thread_read(data_dir: &str, params: &Value) -> Result<
     let parsed = parse_thread_id_with_request_folder(&thread_id, params)
         .ok_or_else(|| "invalid thread_id".to_string())?;
     let engine = crate::ffi::engine_for(data_dir)?;
-    with_mobile_db(data_dir, |conn| {
-        let explicit_ids = has_requested_mobile_message_ids(params);
-        // Marking a whole thread read reaches every folder it spans and only the
-        // messages still unread; everything else acts on the requested folder.
-        let whole_thread_read = seen && !explicit_ids && parsed.uid.is_none();
-        let by_folder = if whole_thread_read {
-            store::thread_uids_by_folder(
-                &conn,
-                &parsed.account,
-                &parsed.folder,
-                &parsed.thread_key,
-                parsed.subject_filter.as_deref(),
-                true,
-            )
-            .map_err(|err| err.to_string())?
-        } else {
-            let uids = if !seen && !explicit_ids && parsed.uid.is_none() {
-                // Marking a whole thread unread flags its newest message only.
-                store::newest_thread_uids(
-                    &conn,
-                    &parsed.account,
-                    &parsed.folder,
-                    &parsed.thread_key,
-                    parsed.subject_filter.as_deref(),
-                )
-                .map_err(|err| err.to_string())?
-            } else {
-                requested_mobile_uids(&conn, &parsed, params)?
-            };
-            std::collections::BTreeMap::from([(parsed.folder.clone(), uids)])
-        };
-        // The server first, the store once it took the change — as markStarred
-        // and markAllRead do. A store marked ahead of a failed write keeps the
-        // messages read on the next reload although the server still has them
-        // unread, and leaves a retry nothing to send.
-        if by_folder.values().any(|uids| !uids.is_empty()) {
-            let creds = load_mobile_account_creds(&conn, &parsed.account)?;
-            if account_needs_reconnect(&creds) {
-                return Err(format!("account needs reconnect: {}", parsed.account));
-            }
-            crate::ffi::engine_block_on(engine.store_seen_by_folder(
-                &parsed.account,
-                &by_folder,
-                seen,
-            ))?;
-        }
-        for (folder, uids) in by_folder
-            .iter()
-            .filter(|(folder, _)| **folder != parsed.folder)
-        {
-            for uid in uids {
-                store::update_message_seen(&conn, &parsed.account, folder, *uid, seen)
-                    .map_err(|err| err.to_string())?;
-            }
-        }
-        let own_uids = by_folder
-            .get(&parsed.folder)
-            .map(Vec::as_slice)
-            .unwrap_or_default();
-        update_mobile_read_state(&conn, &parsed, params, own_uids, seen)?;
-        let mut result = crate::mail_model::mutation_result(
-            json!({ "ok": true }),
-            &conn,
-            &parsed.account,
-            &thread_id,
-            &parsed.folder,
-            None,
-            Some(!seen),
-            None,
-            false,
-        )
-        .map_err(|err| err.to_string())?;
-        crate::mail_model::add_folder_unreads(
-            &mut result,
-            &conn,
-            &parsed.account,
-            by_folder.keys(),
-        )
-        .map_err(|err| err.to_string())?;
-        Ok(result)
-    })
+    // Whole-thread marks go by the thread (read: every unread message in
+    // every folder it spans; unread: its newest message); named messages or a
+    // single-message id by their uids.
+    let request = core_request(&parsed, params, "seen", seen);
+    let before_write = || reconnect_check(&engine, &parsed.account);
+    local_check(&parsed, &before_write)?;
+    let result = crate::ffi::engine_block_on(crate::commands::mark_read_checked(
+        &engine,
+        &request,
+        &before_write,
+    ))?;
+    Ok(with_change_id(result, &thread_id))
 }
 
 pub(crate) fn mark_mobile_thread_starred(data_dir: &str, params: &Value) -> Result<Value, String> {
@@ -105,46 +46,122 @@ pub(crate) fn mark_mobile_thread_starred(data_dir: &str, params: &Value) -> Resu
     let parsed = parse_thread_id_with_request_folder(&thread_id, params)
         .ok_or_else(|| "invalid thread_id".to_string())?;
     let engine = crate::ffi::engine_for(data_dir)?;
-    with_mobile_db(data_dir, |conn| {
-        let uids = requested_mobile_uids(&conn, &parsed, params)?;
-        let key = parsed
-            .subject_filter
-            .as_deref()
-            .map(|subject| store::branch_compound_key(&parsed.thread_key, subject))
-            .unwrap_or_else(|| parsed.thread_key.clone());
-        let message_scoped = has_requested_mobile_message_ids(params) || parsed.uid.is_some();
-        let targets = store::starred_mutation_targets(
-            &conn,
-            &parsed.account,
-            &parsed.folder,
-            (!message_scoped).then_some(key.as_str()),
-            &uids,
-            starred,
-        )
-        .map_err(|err| err.to_string())?;
-        if !targets.is_empty() {
-            let creds = load_mobile_account_creds(&conn, &parsed.account)?;
-            if account_needs_reconnect(&creds) {
-                return Err(format!("account needs reconnect: {}", parsed.account));
-            }
-            crate::ffi::engine_block_on(crate::engine::mark_starred_copies(
-                &engine,
-                &parsed.account,
-                &targets,
-                starred,
-            ))?;
+    let request = core_request(&parsed, params, "starred", starred);
+    let before_write = || reconnect_check(&engine, &parsed.account);
+    local_check(&parsed, &before_write)?;
+    let result = crate::ffi::engine_block_on(crate::commands::mark_starred_checked(
+        &engine,
+        &request,
+        &before_write,
+    ))?;
+    Ok(with_change_id(result, &thread_id))
+}
+
+/// The core's mark request for a mobile one: its account and folder, with
+/// the uids mobile reads from `message_ids` (else a single-message id's),
+/// else the thread's key, its subject branch included.
+fn core_request(parsed: &ParsedThreadId, params: &Value, flag: &str, value: bool) -> Value {
+    let mut request = json!({ "account": parsed.account, "folder": parsed.folder });
+    request[flag] = Value::Bool(value);
+    if has_requested_mobile_message_ids(params) {
+        let uids: Vec<u32> = params["message_ids"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .filter_map(mobile_message_id_uid)
+            .collect();
+        request["uids"] = json!(uids);
+    } else if let Some(uid) = parsed.uid {
+        request["uids"] = json!([uid]);
+    } else {
+        request["thread_key"] = json!(
+            parsed
+                .subject_filter
+                .as_deref()
+                .map(|subject| store::branch_compound_key(&parsed.thread_key, subject))
+                .unwrap_or_else(|| parsed.thread_key.clone())
+        );
+    }
+    request
+}
+
+/// Mobile's check before a server write: the account's stored credentials
+/// must be usable. Read through the engine's own connection to the store,
+/// which the core does not hold while it asks.
+fn reconnect_check(engine: &crate::engine::Engine, account: &str) -> anyhow::Result<()> {
+    let creds = load_mobile_account_creds(&engine.db.lock().unwrap(), account)
+        .map_err(anyhow::Error::msg)?;
+    if account_needs_reconnect(&creds) {
+        anyhow::bail!("account needs reconnect: {account}");
+    }
+    Ok(())
+}
+
+/// Mobile has no local folders: a local id answers as an account it does
+/// not know (or cannot sign in to) before the core finds none either.
+fn local_check(
+    parsed: &ParsedThreadId,
+    before_write: &dyn Fn() -> anyhow::Result<()>,
+) -> Result<(), String> {
+    if parsed.account == store::LOCAL_ACCOUNT_ID {
+        before_write().map_err(|err| format!("{err:#}"))?;
+    }
+    Ok(())
+}
+
+/// `result`'s change named by the thread id mobile asked about, as it
+/// always was, rather than as the core spells it.
+fn with_change_id(mut result: Value, thread_id: &str) -> Value {
+    if result.get("change").is_some_and(Value::is_object) {
+        result["change"]["thread_id"] = json!(thread_id);
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parsed(subject_filter: Option<&str>, uid: Option<u32>) -> ParsedThreadId {
+        ParsedThreadId {
+            account: "me@example.com".into(),
+            folder: "INBOX".into(),
+            thread_key: "root@host".into(),
+            uid,
+            subject_filter: subject_filter.map(str::to_string),
         }
-        crate::mail_model::mutation_result(
-            json!({ "ok": true }),
-            &conn,
-            &parsed.account,
-            &thread_id,
-            &parsed.folder,
-            None,
-            None,
-            Some(starred),
-            false,
-        )
-        .map_err(|err| err.to_string())
-    })
+    }
+
+    /// A subject-branched card marks its branch alone: the core is asked by
+    /// the branch's compound key, never the root the sibling branches share.
+    #[test]
+    fn a_branched_card_marks_by_its_compound_key() {
+        let request = core_request(&parsed(Some("New topic"), None), &json!({}), "seen", true);
+        assert_eq!(
+            request,
+            json!({
+                "account": "me@example.com",
+                "folder": "INBOX",
+                "seen": true,
+                "thread_key": store::branch_compound_key("root@host", "New topic"),
+            })
+        );
+        assert_eq!(
+            store::split_thread_key(request["thread_key"].as_str().unwrap()),
+            ("root@host".to_string(), Some("New topic".to_string()))
+        );
+    }
+
+    /// Named messages, or a single-message id, go by uid as mobile reads
+    /// them: the last segment, trimmed, `+` and `0` included.
+    #[test]
+    fn named_messages_go_by_mobile_uids() {
+        let ids = json!({ "message_ids": ["a#INBOX#t.x#+11", " 12 ", "a#INBOX#0", "bogus"] });
+        let request = core_request(&parsed(None, None), &ids, "starred", false);
+        assert_eq!(request["uids"], json!([11, 12, 0]));
+        assert!(request.get("thread_key").is_none());
+        let single = core_request(&parsed(None, Some(7)), &json!({}), "seen", false);
+        assert_eq!(single["uids"], json!([7]));
+    }
 }

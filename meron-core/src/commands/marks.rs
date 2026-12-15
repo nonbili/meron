@@ -249,10 +249,23 @@ fn core_params(p: &Value) -> anyhow::Result<CoreTarget> {
     Ok((account, folder, thread_key, subject_filter, uid))
 }
 
+/// A host's check before a mark writes to the server, run only when there
+/// is something to write: its error is the mark's, and nothing is changed.
+pub type BeforeWrite<'a> = &'a (dyn Fn() -> anyhow::Result<()> + Send + Sync);
+
 /// Mark messages read or unread: `uids` (only those; none for an empty
 /// list), else `thread_key` (read: every unread message of the thread, in
 /// every folder it spans; unread: its newest message), else `uid`.
 pub async fn mark_read(engine: &Arc<Engine>, p: &Value) -> anyhow::Result<Value> {
+    mark_read_checked(engine, p, &|| Ok(())).await
+}
+
+/// [`mark_read`], with `before_write` checked before the server write.
+pub async fn mark_read_checked(
+    engine: &Arc<Engine>,
+    p: &Value,
+    before_write: BeforeWrite<'_>,
+) -> anyhow::Result<Value> {
     let (account, folder, thread_key, subject_filter, uid) = core_params(p)?;
     if account == LOCAL_ACCOUNT_ID {
         return mark_local(engine, Flag::Seen, p, &folder).await;
@@ -288,22 +301,28 @@ pub async fn mark_read(engine: &Arc<Engine>, p: &Value) -> anyhow::Result<Value>
         BTreeMap::from([(folder.clone(), uids)])
     };
 
+    if by_folder.values().any(|uids| !uids.is_empty()) {
+        before_write()?;
+    }
     engine
         .store_seen_by_folder(&account, &by_folder, seen)
         .await?;
 
     let db = engine.db.lock().unwrap();
-    // Per uid: a whole-thread update would flip sibling subject branches
-    // sharing the root thread_key, and marking unread only flagged the
-    // newest message.
+    // Per uid, as written to the server, so a sync that re-keyed the thread
+    // meanwhile still finds them: a whole-thread update would also flip
+    // sibling subject branches sharing the root thread_key, and marking
+    // unread only flagged the newest message. One transaction, however many.
+    let tx = db.unchecked_transaction()?;
     for (marked_folder, uids) in &by_folder {
         for marked_uid in uids {
-            store::update_message_seen(&db, &account, marked_folder, *marked_uid, seen)?;
+            store::update_message_seen(&tx, &account, marked_folder, *marked_uid, seen)?;
         }
     }
     if whole_thread_read && subject_filter.is_none() {
-        store::update_thread_seen(&db, &account, &folder, &thread_key, seen)?;
+        store::update_thread_seen(&tx, &account, &folder, &thread_key, seen)?;
     }
+    tx.commit()?;
     let changed = changed_thread_id(
         &account,
         &folder,
@@ -329,6 +348,15 @@ pub async fn mark_read(engine: &Arc<Engine>, p: &Value) -> anyhow::Result<Value>
 /// Star or unstar messages: `uids` (only those; none for an empty list),
 /// else `thread_key` (the thread), else `uid`.
 pub async fn mark_starred(engine: &Arc<Engine>, p: &Value) -> anyhow::Result<Value> {
+    mark_starred_checked(engine, p, &|| Ok(())).await
+}
+
+/// [`mark_starred`], with `before_write` checked before the server write.
+pub async fn mark_starred_checked(
+    engine: &Arc<Engine>,
+    p: &Value,
+    before_write: BeforeWrite<'_>,
+) -> anyhow::Result<Value> {
     let (account, folder, thread_key, subject_filter, uid) = core_params(p)?;
     if account == LOCAL_ACCOUNT_ID {
         return mark_local(engine, Flag::Starred, p, &folder).await;
@@ -352,6 +380,9 @@ pub async fn mark_starred(engine: &Arc<Engine>, p: &Value) -> anyhow::Result<Val
             starred,
         )?
     };
+    if !targets.is_empty() {
+        before_write()?;
+    }
     mark_starred_copies(engine, &account, &targets, starred).await?;
     let changed = changed_thread_id(
         &account,
