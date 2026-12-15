@@ -52,7 +52,7 @@
             "has_draft": false,
             "id": "grace@example.org#INBOX#12",
             "message_count": 1,
-            "preview": "",
+            "preview": "Your invoice for January is attached.",
             "recipient_overflow": 0,
             "senders": [],
             "senders_truncated": false,
@@ -98,7 +98,7 @@
             "has_draft": false,
             "id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
             "message_count": 2,
-            "preview": "",
+            "preview": "Yes, and here is a layout. Shall we put the greenhouse by the shed?",
             "recipient_overflow": 0,
             "senders": [
               {
@@ -171,7 +171,7 @@
             "has_draft": false,
             "id": "grace@example.org#INBOX#12",
             "message_count": 1,
-            "preview": "",
+            "preview": "Your invoice for January is attached.",
             "recipient_overflow": 0,
             "senders": [],
             "senders_truncated": false,
@@ -202,7 +202,7 @@
             "has_draft": false,
             "id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
             "message_count": 2,
-            "preview": "",
+            "preview": "Yes, and here is a layout. Shall we put the greenhouse by the shed?",
             "recipient_overflow": 0,
             "senders": [
               {
@@ -256,7 +256,7 @@
             "has_draft": false,
             "id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
             "message_count": 2,
-            "preview": "",
+            "preview": "Yes, and here is a layout. Shall we put the greenhouse by the shed?",
             "recipient_overflow": 0,
             "senders": [
               {
@@ -336,7 +336,7 @@
             "has_draft": false,
             "id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
             "message_count": 2,
-            "preview": "",
+            "preview": "Shall we put the greenhouse by the shed?",
             "recipient_overflow": 0,
             "senders": [
               {
@@ -390,7 +390,7 @@
             "has_draft": false,
             "id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
             "message_count": 2,
-            "preview": "",
+            "preview": "Yes, and here is a layout. Shall we put the greenhouse by the shed?",
             "recipient_overflow": 0,
             "senders": [
               {
@@ -445,7 +445,7 @@
             "has_draft": false,
             "id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
             "message_count": 2,
-            "preview": "",
+            "preview": "Yes, and here is a layout. Shall we put the greenhouse by the shed?",
             "recipient_overflow": 0,
             "senders": [
               {
@@ -564,7 +564,7 @@
             "has_draft": false,
             "id": "grace@example.org#INBOX#12",
             "message_count": 1,
-            "preview": "",
+            "preview": "Your invoice for January is attached.",
             "recipient_overflow": 0,
             "senders": [],
             "senders_truncated": false,
@@ -595,7 +595,7 @@
             "has_draft": false,
             "id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
             "message_count": 2,
-            "preview": "",
+            "preview": "Yes, and here is a layout. Shall we put the greenhouse by the shed?",
             "recipient_overflow": 0,
             "senders": [
               {
@@ -615,6 +615,32 @@
             "to": "",
             "unread": true,
             "unread_count": 1
+          },
+          {
+            "account_id": "rss-news",
+            "body": "",
+            "date": 1767225600,
+            "encrypted": null,
+            "feed_icon": "",
+            "feed_url": "https://garden.example/feed",
+            "files": [],
+            "folder_id": "inbox",
+            "from_addr": "garden.example",
+            "from_name": "Garden Notes",
+            "has_attachments": false,
+            "has_draft": false,
+            "id": "rss-news#rss#feed-garden",
+            "preview": "Frost dates for 2026 - When to plant out this spring.",
+            "recipient_overflow": 0,
+            "senders": [],
+            "senders_truncated": false,
+            "starred": false,
+            "subject": "Garden Notes",
+            "tags": [],
+            "thread_id": "rss-news#rss#feed-garden",
+            "to": "",
+            "unread": false,
+            "unread_count": 0
           },
           {
             "account_id": "ada@example.com",
@@ -722,7 +748,34 @@
       },
       "result": {
         "folder_unread": 0,
-        "threads": []
+        "threads": [
+          {
+            "account_id": "rss-news",
+            "body": "",
+            "date": 1767225600,
+            "encrypted": null,
+            "feed_icon": "",
+            "feed_url": "https://garden.example/feed",
+            "files": [],
+            "folder_id": "inbox",
+            "from_addr": "garden.example",
+            "from_name": "Garden Notes",
+            "has_attachments": false,
+            "has_draft": false,
+            "id": "rss-news#rss#feed-garden",
+            "preview": "Frost dates for 2026 - When to plant out this spring.",
+            "recipient_overflow": 0,
+            "senders": [],
+            "senders_truncated": false,
+            "starred": false,
+            "subject": "Garden Notes",
+            "tags": [],
+            "thread_id": "rss-news#rss#feed-garden",
+            "to": "",
+            "unread": false,
+            "unread_count": 0
+          }
+        ]
       }
     },
     {

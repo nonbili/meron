@@ -117,6 +117,33 @@ async fn seeded_engine() -> std::sync::Arc<meron_core::engine::Engine> {
             [],
         )
         .unwrap();
+        db.execute(
+            "INSERT INTO subscriptions(id, account, url, title, feed_title, enabled)
+                 VALUES('feed-garden', 'rss-news', 'https://garden.example/feed', 'Garden Notes', 'Garden Notes', 1)",
+            [],
+        )
+        .unwrap();
+        store::upsert_rss_item(
+            &db,
+            "rss-news",
+            "feed-garden",
+            "item-frost",
+            "Frost dates for 2026",
+            false,
+            None,
+            &store::RssItemExtra {
+                author: "Garden Notes".into(),
+                link: "https://garden.example/frost".into(),
+                summary: "When to plant out this spring.".into(),
+                content: String::new(),
+                images: vec![],
+                videos: vec![],
+                published_at: 1_767_225_600,
+                updated_at: 0,
+                fetched_at: 1_767_225_700,
+            },
+        )
+        .unwrap();
         let folder = |name: &str, special_use: Option<&str>| Folder {
             name: name.into(),
             delimiter: Some("/".into()),
@@ -204,6 +231,61 @@ async fn seeded_engine() -> std::sync::Arc<meron_core::engine::Engine> {
         )
         .unwrap();
         store::set_folder_state(&db, grace, "INBOX", 1, 14).unwrap();
+        // Bodies already downloaded, so reading the thread needs no server.
+        for (uid, subject, from, to, body) in [
+            (
+                10,
+                "Greenhouse plans",
+                ada,
+                "Grace Sample <grace@example.org>",
+                "Shall we put the greenhouse by the shed?",
+            ),
+            (
+                11,
+                "Re: Greenhouse plans",
+                linus,
+                "Grace Sample <grace@example.org>, Ada Example <ada@example.com>",
+                "Yes, and here is a layout.\n\n> Shall we put the greenhouse by the shed?",
+            ),
+            (
+                12,
+                "Invoice 2026-01",
+                ("Garden Supply", "billing@garden.example"),
+                "grace@example.org",
+                "Your invoice for January is attached.",
+            ),
+        ] {
+            store::save_cached_message(
+                &db,
+                grace,
+                "INBOX",
+                uid,
+                &meron_core::parse::Message {
+                    subject: subject.into(),
+                    from_name: from.0.into(),
+                    from_addr: from.1.into(),
+                    to: to.into(),
+                    message_id: format!("<m{uid}@example.com>"),
+                    body: body.into(),
+                    // The layout the reply's card lists, too big to keep, so
+                    // no read downloads the message again for it.
+                    attachments: if uid == 11 {
+                        vec![meron_core::parse::Attachment {
+                            filename: "layout.pdf".into(),
+                            mime: "application/pdf".into(),
+                            size: 52_000,
+                            key: None,
+                            oversized: true,
+                            url: None,
+                        }]
+                    } else {
+                        vec![]
+                    },
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        }
         let mut sent = seed_message(1, "Re: Seed swap", ("Grace Sample", grace), day + 12_000);
         sent.in_reply_to = "<m13@example.com>".into();
         sent.seen = true;

@@ -1,6 +1,7 @@
 package meron
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"os"
@@ -103,6 +104,98 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 			}
 			if !reflect.DeepEqual(asJSON(t, got), result) {
 				t.Fatalf("%s = %#v, want %#v", command, got, result)
+			}
+		}
+	}
+}
+
+// The commands the bridge still translates into core methods. Their cases
+// also record the core call (core_method, core_params; none when the bridge
+// answers alone) and the core's answer (core_result, checked by the core's
+// sidecar contract tests). UPDATE_COMMAND_FIXTURES=1 records them: run it
+// here, then in meron-core (cargo test sidecar::dispatch::contract_tests),
+// then here again.
+var bridgedCommands = []string{"mail.threadRead"}
+
+type bridgedContractCase struct {
+	Name       string         `json:"name"`
+	Params     map[string]any `json:"params"`
+	CoreMethod string         `json:"core_method,omitempty"`
+	CoreParams map[string]any `json:"core_params,omitempty"`
+	CoreResult any            `json:"core_result,omitempty"`
+	Result     any            `json:"result"`
+}
+
+func TestBridgedCommandContracts(t *testing.T) {
+	update := os.Getenv("UPDATE_COMMAND_FIXTURES") == "1"
+	for _, command := range bridgedCommands {
+		path := filepath.Join("testdata", "commands", command+".json")
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var contract struct {
+			Command string                `json:"command"`
+			Cases   []bridgedContractCase `json:"cases"`
+		}
+		if err := json.Unmarshal(data, &contract); err != nil {
+			t.Fatal(err)
+		}
+		if contract.Command != command || len(contract.Cases) == 0 {
+			t.Fatalf("fixture for %q = %#v", command, contract)
+		}
+		for i, tc := range contract.Cases {
+			t.Run(command+"/"+tc.Name, func(t *testing.T) {
+				coreResult := tc.CoreResult
+				if coreResult == nil {
+					// Not recorded yet: the core's tests record it from the call.
+					coreResult = map[string]any{"messages": []any{}}
+				}
+				app, writer := newMailHandlerTestApp(t, sidecarResponsePlan{Result: asJSON(t, coreResult)})
+				got, err := app.InvokeContext(context.Background(), command, tc.Params)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(writer.calls) > 1 {
+					t.Fatalf("core calls = %#v, want at most one", writer.calls)
+				}
+				if update {
+					contract.Cases[i].CoreMethod, contract.Cases[i].CoreParams = "", nil
+					if len(writer.calls) == 1 {
+						contract.Cases[i].CoreMethod = writer.calls[0].Method
+						contract.Cases[i].CoreParams = writer.calls[0].Params
+					} else {
+						contract.Cases[i].CoreResult = nil
+					}
+					contract.Cases[i].Result = asJSON(t, got)
+					return
+				}
+				if tc.CoreMethod == "" {
+					if len(writer.calls) != 0 {
+						t.Fatalf("core calls = %#v, want none", writer.calls)
+					}
+				} else {
+					if len(writer.calls) != 1 {
+						t.Fatalf("core calls = %#v, want one", writer.calls)
+					}
+					assertCall(t, writer.calls[0], tc.CoreMethod, asJSON(t, tc.CoreParams).(map[string]any))
+				}
+				if want := asJSON(t, tc.Result); !reflect.DeepEqual(asJSON(t, got), want) {
+					gotJSON, _ := json.MarshalIndent(got, "", "  ")
+					t.Fatalf("result =\n%s", gotJSON)
+				}
+			})
+		}
+		if update {
+			var buf bytes.Buffer
+			enc := json.NewEncoder(&buf)
+			enc.SetEscapeHTML(false)
+			enc.SetIndent("", "  ")
+			if err := enc.Encode(asJSON(t, contract)); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+				t.Fatal(err)
 			}
 		}
 	}
