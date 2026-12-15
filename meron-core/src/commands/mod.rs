@@ -36,6 +36,7 @@ use std::sync::Arc;
 
 use crate::engine::Engine;
 
+pub use calendar::respond_invite;
 pub use contacts::contact_threads;
 pub use folder_ops::{
     create_folder, create_folder_listed, delete_folder, delete_server_folder, empty_folder,

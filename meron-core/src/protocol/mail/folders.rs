@@ -71,7 +71,7 @@ pub(crate) fn set_mobile_folder_notify(data_dir: &str, params: &Value) -> Result
     }
     let engine = crate::ffi::engine_for(data_dir)?;
     let request = json!({ "account": account_id, "folder": folder, "enabled": enabled });
-    crate::commands::set_folder_notify(&engine, &MobileCommandHost { data_dir }, &request)
+    crate::commands::set_folder_notify(&engine, &MobileCommandHost::new(data_dir), &request)
         .map_err(|err| format!("{err:#}"))?;
     list_mobile_folders(data_dir, params)
 }
@@ -110,7 +110,7 @@ pub(crate) fn create_mobile_folder(data_dir: &str, params: &Value) -> Result<Val
 pub(crate) fn delete_mobile_folder(data_dir: &str, params: &Value) -> Result<Value, String> {
     let account_id = req_account_id(params)?;
     const ANSWER: &[&str] = &["ok", "folder", "removed", "deleted", "warning"];
-    let host = MobileCommandHost { data_dir };
+    let host = MobileCommandHost::new(data_dir);
     if is_feed_account(data_dir, &account_id)? {
         // A feed folder's id is its name, taken as given.
         let request = json!({ "account": account_id, "folder": raw_folder_param(params)? });
@@ -150,7 +150,7 @@ pub(crate) fn delete_mobile_folder(data_dir: &str, params: &Value) -> Result<Val
 pub(crate) fn rename_mobile_folder(data_dir: &str, params: &Value) -> Result<Value, String> {
     let account_id = req_account_id(params)?;
     const ANSWER: &[&str] = &["ok", "folder", "renamed"];
-    let host = MobileCommandHost { data_dir };
+    let host = MobileCommandHost::new(data_dir);
     if is_feed_account(data_dir, &account_id)? {
         let request = json!({
             "account": account_id,

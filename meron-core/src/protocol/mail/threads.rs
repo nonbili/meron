@@ -425,7 +425,7 @@ pub(crate) fn read_mobile_thread(data_dir: &str, params: &Value) -> Result<Value
     let before_cursor = params.get("before_cursor").and_then(Value::as_str);
     crate::ffi::engine_block_on(crate::commands::read_thread(
         &engine,
-        &MobileCommandHost { data_dir },
+        &MobileCommandHost::new(data_dir),
         crate::commands::ThreadRequest {
             account: &parsed.account,
             folder: &parsed.folder,

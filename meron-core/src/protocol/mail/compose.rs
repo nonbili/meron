@@ -130,28 +130,23 @@ pub(crate) fn finish_mobile_sent(
     }
 }
 
-/// Answer a calendar invitation from its card: see [`crate::calendar::respond`].
+/// Answer a calendar invitation from its card, through the shared
+/// [`respond_invite`](crate::commands::respond_invite): mobile checks the
+/// request itself, files the reply's Sent copy before it answers, then says
+/// the calendar changed.
 pub(crate) fn respond_mobile_invite(data_dir: &str, params: &Value) -> Result<Value, String> {
     let message = req_str(params, "message")?;
     let thread_id = opt_str(params, "thread_id");
     let response = req_str(params, "response")?;
-    let response = crate::calendar::Response::parse(&response)
+    crate::calendar::Response::parse(&response)
         .ok_or_else(|| format!("unknown invitation response: {response}"))?;
     let engine = crate::ffi::engine_for(data_dir)?;
-    let responded = crate::ffi::engine_block_on(crate::calendar::respond(
-        &engine,
-        &message,
-        &thread_id,
-        response,
-        &std::path::PathBuf::from(data_dir).join("attachments"),
-    ))?;
-    let _ = finish_mobile_sent(&engine, &responded.account, &responded.raw);
-    crate::ffi::emit_event("calendar.changed", json!({ "method": "invite.respond" }));
-    Ok(json!({
-        "ok": true,
-        "response": response.as_str(),
-        "event_id": responded.event_id,
-    }))
+    let host = super::MobileCommandHost::new(data_dir);
+    let request = json!({ "message": message, "thread_id": thread_id, "response": response });
+    let answer =
+        crate::ffi::engine_block_on(crate::commands::respond_invite(&engine, &host, &request))?;
+    host.finish(&engine);
+    Ok(answer)
 }
 
 /// Save a draft: built, signed and encrypted by the engine's

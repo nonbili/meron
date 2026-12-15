@@ -94,7 +94,35 @@ pub(crate) fn requested_mobile_uids(
 /// what a command host does is for hosts with a frontend to tell, which
 /// mobile's dispatch answers instead.
 pub(crate) struct MobileCommandHost<'a> {
-    pub(crate) data_dir: &'a str,
+    data_dir: &'a str,
+    /// Messages a command sent, for the caller to file in Sent once the
+    /// command is done, as mobile files every send's copy before answering.
+    sent: std::sync::Mutex<Vec<(String, Vec<u8>)>>,
+    /// The calendar commands that changed the calendar, for the caller to
+    /// announce after the Sent copy is filed.
+    calendar_changes: std::sync::Mutex<Vec<String>>,
+}
+
+impl<'a> MobileCommandHost<'a> {
+    pub(crate) fn new(data_dir: &'a str) -> Self {
+        Self {
+            data_dir,
+            sent: Default::default(),
+            calendar_changes: Default::default(),
+        }
+    }
+
+    /// File what the command sent in Sent, then tell the UI the calendar
+    /// changed: after the command, outside the engine's runtime, which
+    /// filing blocks on.
+    pub(crate) fn finish(&self, engine: &std::sync::Arc<crate::engine::Engine>) {
+        for (account, raw) in self.sent.lock().unwrap().drain(..) {
+            let _ = finish_mobile_sent(engine, &account, &raw);
+        }
+        for method in self.calendar_changes.lock().unwrap().drain(..) {
+            crate::ffi::emit_event("calendar.changed", json!({ "method": method }));
+        }
+    }
 }
 
 impl crate::commands::CommandHost for MobileCommandHost<'_> {
@@ -112,14 +140,21 @@ impl crate::commands::CommandHost for MobileCommandHost<'_> {
             let _ = crate::ffi::emit_event("mail.tailSynced", json!({ "account": account }));
         })
     }
-    fn sent(&self, _account: String, _raw: Vec<u8>) {}
+    fn sent(&self, account: String, raw: Vec<u8>) {
+        self.sent.lock().unwrap().push((account, raw));
+    }
     fn reads_local_files(&self) -> bool {
         false
     }
     fn outbox_changed(&self) {}
     fn tasks_changed(&self, _command: &str) {}
     fn sync_calendars(&self, _calendars: Option<Vec<String>>) {}
-    fn calendar_changed(&self, _command: &str) {}
+    fn calendar_changed(&self, command: &str) {
+        self.calendar_changes
+            .lock()
+            .unwrap()
+            .push(command.to_string());
+    }
     fn sync_google_tasks(&self) {}
     fn serves_many_frontends(&self) -> bool {
         false

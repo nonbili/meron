@@ -98,7 +98,7 @@ pub(super) async fn dispatch(
             )?;
             json!({ "ok": true })
         }
-        "invite.respond" => return respond(engine, host, p).await,
+        "invite.respond" => return respond_invite(engine, host, p).await,
         other => return Err(anyhow::anyhow!("unknown command: {other}")),
     };
     // Only changes reach here: any surface showing the calendar reads again.
@@ -125,7 +125,11 @@ pub(super) async fn dispatch(
 /// Answer an invitation in mail (`response`: accepted, tentative or
 /// declined): the reply goes to the organizer and its copy to Sent, and the
 /// calendar follows.
-async fn respond(engine: &Arc<Engine>, host: &dyn CommandHost, p: &Value) -> anyhow::Result<Value> {
+pub async fn respond_invite(
+    engine: &Arc<Engine>,
+    host: &dyn CommandHost,
+    p: &Value,
+) -> anyhow::Result<Value> {
     let message = req_str(p, "message")?;
     let thread_id = req_str(p, "thread_id").unwrap_or_default();
     let response = req_str(p, "response")?;
@@ -136,7 +140,7 @@ async fn respond(engine: &Arc<Engine>, host: &dyn CommandHost, p: &Value) -> any
         &message,
         &thread_id,
         response,
-        &crate::parse::media_root(),
+        &engine.host.media_root(),
     )
     .await?;
     host.sent(responded.account, responded.raw);
