@@ -312,6 +312,9 @@ impl meron_core::commands::CommandHost for CommandHost {
     fn sync_google_tasks(&self) {
         google_tasks::spawn_sync(self.engine.clone(), self.out.clone());
     }
+    fn serves_many_frontends(&self) -> bool {
+        crate::sidecar::worker::enabled()
+    }
     fn reads_local_files(&self) -> bool {
         // A worker's requests come from a browser through the gateway; the
         // desktop's from its own bridge, which resolves the composer's files.

@@ -84,6 +84,18 @@ pub(crate) fn record_pref_write(
     order.seq.insert(key.to_string(), seq);
 }
 
+/// What a write is ordered by: its key in its session. Where several
+/// frontends share the core (a user's browser tabs on one worker), each
+/// session's writes are ordered on their own, so none retires another's as a
+/// reload does on the desktop.
+fn write_order<'a>(key: &str, session: &'a str, many_frontends: bool) -> (String, &'a str) {
+    if many_frontends {
+        (format!("{session}\n{key}"), "")
+    } else {
+        (key.to_string(), session)
+    }
+}
+
 /// Answer one settings command.
 pub(super) async fn dispatch(
     engine: &Arc<Engine>,
@@ -118,17 +130,18 @@ pub(super) async fn dispatch(
             // value the user just replaced.
             let seq = p.get("seq").and_then(Value::as_u64);
             let session = p.get("session").and_then(Value::as_str).unwrap_or_default();
+            let (ordered, session) = write_order(&key, session, host.serves_many_frontends());
             {
                 // Both locks span the write, so a straggler that passed the
                 // stamp check cannot slip its value in after the newer one's,
                 // and a write that fails leaves the stamps as they were.
                 let db = engine.db.lock().unwrap();
                 let mut order = PREF_WRITES.lock().unwrap();
-                if !pref_write_is_current(&order, &key, seq, session) {
+                if !pref_write_is_current(&order, &ordered, seq, session) {
                     return Ok(json!({ "ok": true, "stale": true }));
                 }
                 store::setting_set(&db, &key, &value)?;
-                record_pref_write(&mut order, &key, seq, session);
+                record_pref_write(&mut order, &ordered, seq, session);
                 // The proxy lives in a process-global slot that socket code
                 // reads without a DB handle, so republish it as soon as it
                 // changes — inside this section, or a straggler could publish
@@ -152,7 +165,10 @@ pub(super) async fn dispatch(
 
 #[cfg(test)]
 mod tests {
-    use super::{PREF_WRITES, activate_pref_session, pref_write_is_current, record_pref_write};
+    use super::{
+        PREF_WRITES, PrefWriteOrder, activate_pref_session, pref_write_is_current,
+        record_pref_write, write_order,
+    };
 
     /// One write, as the handler does it: check, "persist", record. `stored`
     /// says whether the database write succeeded.
@@ -169,6 +185,27 @@ mod tests {
 
     fn apply_pref(key: &str, seq: Option<u64>, session: &str) -> bool {
         write_pref(key, seq, session, true)
+    }
+
+    /// Browser tabs sharing a worker: each tab's stamped writes stay in
+    /// order, and no tab's makes another's look stale.
+    #[test]
+    fn tabs_sharing_a_core_keep_their_own_order() {
+        let mut order = PrefWriteOrder::default();
+        let mut write = |session: &str, seq: u64| {
+            let (key, session) = write_order("theme_id", session, true);
+            if !pref_write_is_current(&order, &key, Some(seq), session) {
+                return false;
+            }
+            record_pref_write(&mut order, &key, Some(seq), session);
+            true
+        };
+        assert!(write("tab-a", 5));
+        assert!(write("tab-b", 1));
+        assert!(!write("tab-a", 4));
+        assert!(write("tab-a", 6));
+        assert!(write("tab-b", 2));
+        assert!(!write("tab-b", 2));
     }
 
     #[test]

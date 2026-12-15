@@ -62,6 +62,9 @@ impl CommandHost for Refreshes {
     fn sync_google_tasks(&self) {
         self.0.lock().unwrap().push("sync google tasks".into());
     }
+    fn serves_many_frontends(&self) -> bool {
+        false
+    }
 }
 
 fn fixture_path(command: &str) -> String {

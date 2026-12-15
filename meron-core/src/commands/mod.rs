@@ -72,6 +72,10 @@ pub trait CommandHost: Send + Sync {
     fn sync_calendars(&self, calendars: Option<Vec<String>>);
     /// Sync Google Tasks in the background. Returns at once.
     fn sync_google_tasks(&self);
+    /// Whether several frontends share this core at once (a user's browser
+    /// tabs on a multi-user server's worker), rather than one window that
+    /// replaces itself on a reload.
+    fn serves_many_frontends(&self) -> bool;
 }
 
 /// The commands answered here.

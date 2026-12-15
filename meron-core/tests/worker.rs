@@ -255,14 +255,28 @@ fn a_worker_takes_settings_but_not_a_proxy() {
         &[
             json!({ "id": 1, "method": "app.prefsSet", "params": { "key": "theme_id", "value": "dusk" } }),
             json!({ "id": 2, "method": "app.prefsSet", "params": { "key": "proxy", "value": { "url": "socks5://10.0.0.9:1080" } } }),
+        ],
+    );
+    let answer = |lines: &[Value], id: u64| lines.iter().find(|line| line["id"] == id).cloned();
+    assert_eq!(
+        answer(&lines, 1).unwrap()["result"],
+        json!({ "ok": true }),
+        "{lines:?}"
+    );
+    assert_eq!(
+        answer(&lines, 2).unwrap()["error"]["message"],
+        "not available in a worker"
+    );
+    // Read by the next worker, once the first has stored what it took.
+    let lines = run_worker(
+        &dir,
+        json!({}),
+        &[
             json!({ "id": 3, "method": "app.prefsGet", "params": { "keys": ["theme_id", "proxy"] } }),
         ],
     );
-    let answer = |id: u64| lines.iter().find(|line| line["id"] == id).unwrap();
-    assert_eq!(answer(1)["result"], json!({ "ok": true }), "{lines:?}");
-    assert_eq!(answer(2)["error"]["message"], "not available in a worker");
     assert_eq!(
-        answer(3)["result"],
+        answer(&lines, 3).unwrap()["result"],
         json!({ "prefs": { "theme_id": "dusk" } }),
         "{lines:?}"
     );
