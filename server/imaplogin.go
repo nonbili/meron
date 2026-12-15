@@ -28,7 +28,7 @@ func checkIMAPLogin(ctx context.Context, server Endpoint, user, password string)
 	if err != nil {
 		return fmt.Errorf("mail server unreachable: %w", err)
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	if deadline, ok := ctx.Deadline(); ok {
 		_ = conn.SetDeadline(deadline)
 	}

@@ -19,7 +19,7 @@ func fakeIMAP(t *testing.T, user, password string) Endpoint {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { listener.Close() })
+	t.Cleanup(func() { _ = listener.Close() })
 	go func() {
 		for {
 			conn, err := listener.Accept()
@@ -34,9 +34,9 @@ func fakeIMAP(t *testing.T, user, password string) Endpoint {
 }
 
 func serveFakeIMAP(conn net.Conn, user, password string) {
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	reader := bufio.NewReader(conn)
-	fmt.Fprint(conn, "* OK fake ready\r\n")
+	_, _ = fmt.Fprint(conn, "* OK fake ready\r\n")
 	literal := func(line string) (string, bool) {
 		var n int
 		open := strings.LastIndex(line, "{")
@@ -46,7 +46,7 @@ func serveFakeIMAP(conn net.Conn, user, password string) {
 		if _, err := fmt.Sscanf(line[open:], "{%d}", &n); err != nil {
 			return "", false
 		}
-		fmt.Fprint(conn, "+ go ahead\r\n")
+		_, _ = fmt.Fprint(conn, "+ go ahead\r\n")
 		buf := make([]byte, n)
 		if _, err := io.ReadFull(reader, buf); err != nil {
 			return "", false
@@ -72,17 +72,17 @@ func serveFakeIMAP(conn net.Conn, user, password string) {
 			if !ok {
 				return
 			}
-			reader.ReadString('\n')
+			_, _ = reader.ReadString('\n')
 			if gotUser == user && gotPassword == password {
-				fmt.Fprintf(conn, "%s OK logged in\r\n", tag)
+				_, _ = fmt.Fprintf(conn, "%s OK logged in\r\n", tag)
 			} else {
-				fmt.Fprintf(conn, "%s NO [AUTHENTICATIONFAILED] nope\r\n", tag)
+				_, _ = fmt.Fprintf(conn, "%s NO [AUTHENTICATIONFAILED] nope\r\n", tag)
 			}
 		case command == "LOGOUT":
-			fmt.Fprintf(conn, "* BYE\r\n%s OK bye\r\n", tag)
+			_, _ = fmt.Fprintf(conn, "* BYE\r\n%s OK bye\r\n", tag)
 			return
 		default:
-			fmt.Fprintf(conn, "%s BAD unknown\r\n", tag)
+			_, _ = fmt.Fprintf(conn, "%s BAD unknown\r\n", tag)
 		}
 	}
 }

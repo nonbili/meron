@@ -79,7 +79,7 @@ func (g *gateway) signIn(client *http.Client, email, password string) *http.Resp
 	if err != nil {
 		g.t.Fatal(err)
 	}
-	response.Body.Close()
+	_ = response.Body.Close()
 	return response
 }
 
@@ -98,7 +98,7 @@ func (g *gateway) call(client *http.Client, method string, tweak func(*http.Requ
 	if err != nil {
 		g.t.Fatal(err)
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	var out map[string]json.RawMessage
 	_ = json.NewDecoder(response.Body).Decode(&out)
 	return response.StatusCode, out
@@ -132,7 +132,7 @@ func TestSignIn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cross.Body.Close()
+	_ = cross.Body.Close()
 	if cross.StatusCode != http.StatusForbidden {
 		t.Fatalf("cross-site sign-in: %d", cross.StatusCode)
 	}
@@ -219,7 +219,7 @@ func TestSignedOutPagesGoToSignIn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	head.Body.Close()
+	_ = head.Body.Close()
 	if head.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("HEAD /: %d", head.StatusCode)
 	}
@@ -229,7 +229,7 @@ func TestSignedOutPagesGoToSignIn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	response.Body.Close()
+	_ = response.Body.Close()
 	if response.StatusCode != http.StatusSeeOther || response.Header.Get("Location") != "/sign-in" {
 		t.Fatalf("/: %d %q", response.StatusCode, response.Header.Get("Location"))
 	}
@@ -296,8 +296,14 @@ func TestWorkersPerUser(t *testing.T) {
 func TestAppPageIsMarkedAsTheGateways(t *testing.T) {
 	g := newGateway(t, "/nonexistent")
 	static := t.TempDir()
-	os.WriteFile(filepath.Join(static, "index.html"), []byte("<!doctype html><html><head><title>Meron</title></head></html>"), 0o600)
-	os.WriteFile(filepath.Join(static, "app.js"), []byte("console.log(1)"), 0o600)
+	for name, body := range map[string]string{
+		"index.html": "<!doctype html><html><head><title>Meron</title></head></html>",
+		"app.js":     "console.log(1)",
+	} {
+		if err := os.WriteFile(filepath.Join(static, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	g.cfg.Static = static
 	srv := newServer(g.cfg, newSessions(time.Hour), g.pool, newHub())
 	srv.login = func(context.Context, string, string) error { return nil }
@@ -317,7 +323,7 @@ func TestAppPageIsMarkedAsTheGateways(t *testing.T) {
 			t.Fatal(err)
 		}
 		body, _ := io.ReadAll(response.Body)
-		response.Body.Close()
+		_ = response.Body.Close()
 		if !strings.Contains(string(body), want) {
 			t.Errorf("%s: %s", path, body)
 		}

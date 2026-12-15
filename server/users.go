@@ -55,7 +55,7 @@ func loadKeys(path string) (*Keys, error) {
 			return nil, err
 		}
 		if _, err := file.Write(key); err != nil {
-			file.Close()
+			_ = file.Close()
 			return nil, err
 		}
 		if err := file.Close(); err != nil {
