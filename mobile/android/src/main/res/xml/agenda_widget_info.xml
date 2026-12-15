@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Redrawn by the unread widgets' triggers (sync, push, leaving the app), at
+     midnight (AndroidAgendaWidget.scheduleMidnight), and every half hour, the
+     shortest period allowed, so events drop off as they end. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:configure="jp.nonbili.meron.AndroidAgendaWidgetConfigureActivity"
+    android:description="@string/mobile_android_agenda_widget_description"
+    android:initialLayout="@layout/agenda_widget"
+    android:minWidth="180dp"
+    android:minHeight="110dp"
+    android:minResizeWidth="110dp"
+    android:minResizeHeight="80dp"
+    android:previewLayout="@layout/agenda_widget"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellWidth="4"
+    android:targetCellHeight="3"
+    android:updatePeriodMillis="1800000"
+    android:widgetCategory="home_screen"
+    android:widgetFeatures="reconfigurable|configuration_optional" />
