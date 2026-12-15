@@ -65,6 +65,9 @@ var allowedMethods = map[string]bool{
 	"tasks.reorder":        true,
 	"tasks.clearCompleted": true,
 	"tasks.restore":        true,
+	// Settings. A worker refuses a proxy of the user's choosing.
+	"app.prefsGet": true,
+	"app.prefsSet": true,
 }
 
 // callTimeout is how long the gateway waits for a worker's answer. A send

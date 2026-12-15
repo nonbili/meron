@@ -22,8 +22,6 @@ const BRIDGED: &[&str] = &[
     "mail.runRule",
     "mail.ruleStatus",
     "mail.stopRule",
-    "app.prefsGet",
-    "app.prefsSet",
 ];
 
 /// The commands whose effect on the store is recorded too (`core_state`).
@@ -66,10 +64,6 @@ const TAGS: &[&str] = &[];
 /// where all of it is after each recorded (`core_state`).
 const PLACEMENTS: &[&str] = &[];
 
-/// The settings commands, run with settings in the store, whose settings
-/// after each are recorded (`core_state`).
-const PREFS: &[&str] = &["app.prefsGet", "app.prefsSet"];
-
 fn fixture_path(command: &str) -> String {
     format!(
         "{}/../desktop/testdata/commands/{command}.json",
@@ -109,9 +103,6 @@ async fn sidecar_answers_the_recorded_core_calls() {
             if RULES.contains(&command) {
                 seed_rules(&engine);
             }
-            if PREFS.contains(&command) {
-                seed_prefs(&engine);
-            }
             let out = std::sync::Arc::new(tokio::sync::Mutex::new(tokio::io::stdout()));
             let request = Request {
                 id: 1,
@@ -136,8 +127,6 @@ async fn sidecar_answers_the_recorded_core_calls() {
                 tag_state(&engine)
             } else if RULES.contains(&command) {
                 rule_state(&engine)
-            } else if PREFS.contains(&command) {
-                pref_state(&engine)
             } else {
                 Value::Null
             };

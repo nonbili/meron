@@ -16,6 +16,7 @@ mod marks;
 mod organize;
 mod outbox;
 mod placement;
+mod prefs;
 mod read;
 mod send;
 mod sync;
@@ -33,6 +34,7 @@ pub use folders::{Folder, FolderList, read as read_folders};
 pub use labels::{replace_tag, set_tags, tag_list};
 pub use marks::{mark_read, mark_starred};
 pub use placement::{archive_messages, copy_messages, delete_messages, move_messages};
+pub use prefs::activate_pref_session;
 pub use read::{ThreadRequest, read_message, read_thread};
 pub use threads::{recent, unified_recent};
 
@@ -112,6 +114,8 @@ pub const COMMANDS: &[&str] = &[
     "tasks.reorder",
     "tasks.clearCompleted",
     "tasks.restore",
+    "app.prefsGet",
+    "app.prefsSet",
 ];
 
 /// Whether `command` is answered here.
@@ -151,6 +155,7 @@ pub async fn dispatch(
         command if command.starts_with("tasks.") => {
             tasks::dispatch(engine, host, command, params).await
         }
+        "app.prefsGet" | "app.prefsSet" => prefs::dispatch(engine, host, command, params).await,
         other => Err(anyhow::anyhow!("unknown command: {other}")),
     }
 }

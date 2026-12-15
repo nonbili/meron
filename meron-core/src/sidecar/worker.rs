@@ -76,7 +76,11 @@ pub(crate) fn refusal(req: &Request) -> Option<&'static str> {
                 | "account.addLocal"
                 | "account.localBackup"
                 | "account.localRestore"
-        );
+        )
+        // Nor a proxy of the user's choosing, set as a setting.
+        || (method == "app.prefsSet"
+            && req.params.get("key").and_then(serde_json::Value::as_str)
+                == Some(meron_core::proxy::SETTING_KEY));
     refused.then_some("not available in a worker")
 }
 

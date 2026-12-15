@@ -274,7 +274,7 @@ func (s *translateService) loadPrefsLocked() {
 		return
 	}
 	s.prefsLoaded = true
-	res, err := s.app.appPrefsGet(map[string]any{
+	res, err := s.app.coreCommand("app.prefsGet", map[string]any{
 		"keys": []string{prefKeyMeronpanPort, prefKeyMeronpanPath, prefKeyMeronpanWasPaired},
 	})
 	if err != nil {
@@ -372,7 +372,7 @@ func (s *translateService) storeToken(token string) error {
 		_ = oldSess.Close()
 	}
 	if s.app != nil && s.app.sidecar != nil && s.app.sidecar.Started() {
-		_, _ = s.app.appPrefsSet(map[string]any{
+		_, _ = s.app.coreCommand("app.prefsSet", map[string]any{
 			"key":   prefKeyMeronpanWasPaired,
 			"value": true,
 		})
@@ -425,7 +425,7 @@ func (s *translateService) setPort(port int) error {
 		_ = oldSess.Close()
 	}
 	if s.app != nil && s.app.sidecar != nil && s.app.sidecar.Started() {
-		_, err := s.app.appPrefsSet(map[string]any{
+		_, err := s.app.coreCommand("app.prefsSet", map[string]any{
 			"key":   prefKeyMeronpanPort,
 			"value": port,
 		})

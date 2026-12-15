@@ -138,6 +138,8 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 		"mail.copy":    map[string]any{"ok": true},
 		"mail.archive": map[string]any{"ok": true},
 		"mail.tagList": map[string]any{"tags": []any{}},
+		"app.prefsGet": map[string]any{"prefs": map[string]any{}},
+		"app.prefsSet": map[string]any{"ok": true},
 	}
 	// Tags change only in the core.
 	refused := map[string]map[string]any{
@@ -194,7 +196,7 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 // sidecar contract tests). UPDATE_COMMAND_FIXTURES=1 records them: run it
 // here, then in meron-core (cargo test sidecar::dispatch::contract_tests),
 // then here again.
-var bridgedCommands = []string{"mail.rules", "mail.parseRule", "mail.ruleSource", "mail.setRules", "mail.ruleMatches", "mail.runRule", "mail.ruleStatus", "mail.stopRule", "app.prefsGet", "app.prefsSet"}
+var bridgedCommands = []string{"mail.rules", "mail.parseRule", "mail.ruleSource", "mail.setRules", "mail.ruleMatches", "mail.runRule", "mail.ruleStatus", "mail.stopRule"}
 
 type bridgedContractCase struct {
 	Name       string         `json:"name"`

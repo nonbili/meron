@@ -22,13 +22,13 @@ mod sidecar;
 
 // The binary shares the library crate's modules (rather than recompiling its own
 // copies) so the desktop Engine and the mobile FFI operate on identical types.
+use meron_core::commands::activate_pref_session;
 use meron_core::engine::*;
 use meron_core::engine::{Engine, EngineHost};
 use meron_core::protocol::{Request, ping_response, ready_event};
 use meron_core::{imap, secrets, store};
 use sidecar::dispatch::dispatch;
 use sidecar::idle::{poll_notify_folders, start_idle_watch, start_notify_folder_watches};
-use sidecar::prefs::activate_pref_session;
 
 /// Shared, serialized writer so responses and events never interleave on stdout.
 type Writer = Arc<Mutex<Stdout>>;

@@ -428,7 +428,7 @@ func (s *mcpService) registerConfigurationTools(server *mcp.Server, c mcpClient)
 			for key := range mcpAppSettings {
 				keys = append(keys, key)
 			}
-			return s.app.appPrefsGet(map[string]any{"keys": keys})
+			return s.app.coreCommand("app.prefsGet", map[string]any{"keys": keys})
 		})
 		mcpRegister(s, server, c, "set_app_setting", "Set one supported app-wide preference. Discover keys and allowed values with configuration_capabilities. Applies immediately in Meron.", mcpManageSettings, func(mcpSetSettingArgs) string { return "" }, func(args mcpSetSettingArgs, _ mcpClient) (any, error) {
 			if err := mcpValidateSetting(mcpAppSettings, args.Key, args.Value); err != nil {
@@ -438,7 +438,7 @@ func (s *mcpService) registerConfigurationTools(server *mcp.Server, c mcpClient)
 			if s.app.sidecar == nil || !s.app.sidecar.Started() {
 				return nil, s.app.engineUnavailable()
 			}
-			result, err := s.app.appPrefsSet(map[string]any{"key": args.Key, "value": args.Value})
+			result, err := s.app.coreCommand("app.prefsSet", map[string]any{"key": args.Key, "value": args.Value})
 			if err == nil {
 				s.notifyConfigurationChanged(args.Key)
 			}

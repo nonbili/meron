@@ -1,12 +1,12 @@
+//! Settings (`app.prefsGet`, `app.prefsSet`): the app's preferences, kept in
+//! the store's `settings` table.
+
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-use meron_core::engine::Engine;
-use meron_core::protocol::Request;
-use meron_core::{proxy, store};
-
-use crate::Writer;
-use crate::sidecar::params::*;
+use super::{CommandHost, req_str};
+use crate::engine::Engine;
+use crate::{proxy, store};
 
 /// Ordering state for `app.prefsSet`: the client session whose writes count, and
 /// the highest sequence that session has applied per settings key.
@@ -31,7 +31,7 @@ pub(crate) static PREF_WRITES: std::sync::LazyLock<std::sync::Mutex<PrefWriteOrd
 /// requests arrived rather than in whatever order their tasks get scheduled: a
 /// boot read that was already on the wire cannot retire the session that booted
 /// after it.
-pub(crate) fn activate_pref_session(session: &str) {
+pub fn activate_pref_session(session: &str) {
     if session.is_empty() {
         return;
     }
@@ -84,14 +84,14 @@ pub(crate) fn record_pref_write(
     order.seq.insert(key.to_string(), seq);
 }
 
-/// Handle the `app.prefs*` requests.
-pub(crate) async fn dispatch(
+/// Answer one settings command.
+pub(super) async fn dispatch(
     engine: &Arc<Engine>,
-    req: &Request,
-    out: &Writer,
+    host: &dyn CommandHost,
+    command: &str,
+    p: &Value,
 ) -> anyhow::Result<Value> {
-    let p = &req.params;
-    match req.method.as_str() {
+    match command {
         "app.prefsGet" => {
             let keys = p
                 .get("keys")
@@ -140,13 +140,13 @@ pub(crate) async fn dispatch(
             }
             // Tasks sync rests while Tasks is off: catch up when it is back.
             if key == "tasks_enabled" && value == Value::Bool(true) {
-                crate::sidecar::dispatch::google_tasks::spawn_sync(engine.clone(), out.clone());
-                crate::sidecar::dispatch::caldav::spawn_sync(engine.clone(), out.clone(), None);
+                host.sync_google_tasks();
+                host.sync_calendars(None);
             }
             Ok(json!({ "ok": true }))
         }
 
-        other => Err(anyhow::anyhow!("unknown method: {other}")),
+        other => Err(anyhow::anyhow!("unknown command: {other}")),
     }
 }
 

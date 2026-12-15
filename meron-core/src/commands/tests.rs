@@ -118,6 +118,9 @@ async fn commands_answer_as_the_contracts_record() {
             if TASKS.contains(&command) {
                 seed_tasks(&engine);
             }
+            if PREFS.contains(&command) {
+                seed_prefs(&engine);
+            }
             let host = Refreshes::default();
             // An error is recorded as the host sends it on.
             let (got, error) = match dispatch(&engine, &host, command, &case["params"]).await {
@@ -137,6 +140,8 @@ async fn commands_answer_as_the_contracts_record() {
                 tag_state(&engine)
             } else if TASKS.contains(&command) {
                 task_state(&engine)
+            } else if PREFS.contains(&command) {
+                pref_state(&engine)
             } else {
                 Value::Null
             };
@@ -223,6 +228,10 @@ const TASKS: &[&str] = &[
     "tasks.restore",
 ];
 
+/// The settings commands, run with settings in the store, whose settings
+/// after each are recorded (`state`).
+const PREFS: &[&str] = &["app.prefsGet", "app.prefsSet"];
+
 /// The commands whose background work is recorded too (`refreshes`, the
 /// host's calls in order).
 const REFRESHES: &[&str] = &[
@@ -243,6 +252,7 @@ const REFRESHES: &[&str] = &[
     "tasks.reorder",
     "tasks.clearCompleted",
     "tasks.restore",
+    "app.prefsSet",
 ];
 
 /// Only a mail account's folders sync, and only when asked.

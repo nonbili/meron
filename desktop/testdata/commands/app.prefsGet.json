@@ -1,24 +1,6 @@
 {
   "cases": [
     {
-      "core_method": "app.prefsGet",
-      "core_params": {
-        "keys": [
-          "theme_id",
-          "signature",
-          "density"
-        ]
-      },
-      "core_result": {
-        "prefs": {
-          "signature": "Grace\nGreenhouse",
-          "theme_id": "meadow"
-        }
-      },
-      "core_state": {
-        "signature": "Grace\nGreenhouse",
-        "theme_id": "meadow"
-      },
       "name": "set and unset keys",
       "params": {
         "keys": [
@@ -32,41 +14,34 @@
           "signature": "Grace\nGreenhouse",
           "theme_id": "meadow"
         }
+      },
+      "state": {
+        "signature": "Grace\nGreenhouse",
+        "theme_id": "meadow"
       }
     },
     {
-      "core_method": "app.prefsGet",
-      "core_result": {
-        "prefs": {}
-      },
-      "core_state": {
-        "signature": "Grace\nGreenhouse",
-        "theme_id": "meadow"
-      },
       "name": "no keys",
       "params": {},
       "result": {
         "prefs": {}
+      },
+      "state": {
+        "signature": "Grace\nGreenhouse",
+        "theme_id": "meadow"
       }
     },
     {
-      "core_method": "app.prefsGet",
-      "core_params": {
-        "keys": "theme_id"
-      },
-      "core_result": {
-        "prefs": {}
-      },
-      "core_state": {
-        "signature": "Grace\nGreenhouse",
-        "theme_id": "meadow"
-      },
       "name": "keys that are not a list",
       "params": {
         "keys": "theme_id"
       },
       "result": {
         "prefs": {}
+      },
+      "state": {
+        "signature": "Grace\nGreenhouse",
+        "theme_id": "meadow"
       }
     }
   ],

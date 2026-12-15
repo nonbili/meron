@@ -24,7 +24,6 @@ use meron_core::engine::Engine;
 use meron_core::protocol::{Request, ping_response};
 
 use crate::Writer;
-use crate::sidecar::prefs;
 
 pub(crate) async fn dispatch(
     engine: &Arc<Engine>,
@@ -96,8 +95,6 @@ pub(crate) async fn dispatch(
             let releases = tokio::task::spawn_blocking(move || changelog::fetch(variant)).await??;
             Ok(releases)
         }
-
-        "app.prefsGet" | "app.prefsSet" => prefs::dispatch(engine, req, out).await,
 
         "translate.tokenGet" => {
             let token = tokio::task::spawn_blocking(meron_core::secrets::load_meronpan_token)

@@ -247,6 +247,29 @@ fn a_worker_refuses_what_the_server_manages() {
 }
 
 #[test]
+fn a_worker_takes_settings_but_not_a_proxy() {
+    let dir = profile("settings");
+    let lines = run_worker(
+        &dir,
+        json!({}),
+        &[
+            json!({ "id": 1, "method": "app.prefsSet", "params": { "key": "theme_id", "value": "dusk" } }),
+            json!({ "id": 2, "method": "app.prefsSet", "params": { "key": "proxy", "value": { "url": "socks5://10.0.0.9:1080" } } }),
+            json!({ "id": 3, "method": "app.prefsGet", "params": { "keys": ["theme_id", "proxy"] } }),
+        ],
+    );
+    let answer = |id: u64| lines.iter().find(|line| line["id"] == id).unwrap();
+    assert_eq!(answer(1)["result"], json!({ "ok": true }), "{lines:?}");
+    assert_eq!(answer(2)["error"]["message"], "not available in a worker");
+    assert_eq!(
+        answer(3)["result"],
+        json!({ "prefs": { "theme_id": "dusk" } }),
+        "{lines:?}"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn a_worker_never_opens_local_folders() {
     let dir = profile("local");
     let mut child = worker(&dir, true);

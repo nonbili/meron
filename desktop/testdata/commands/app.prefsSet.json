@@ -1,111 +1,82 @@
 {
   "cases": [
     {
-      "core_method": "app.prefsSet",
-      "core_params": {
-        "key": "theme_id",
-        "value": "dusk"
-      },
-      "core_result": {
-        "ok": true
-      },
-      "core_state": {
-        "signature": "Grace\nGreenhouse",
-        "theme_id": "dusk"
-      },
       "name": "a new value",
       "params": {
         "key": "theme_id",
         "value": "dusk"
       },
+      "refreshes": [],
       "result": {
         "ok": true
+      },
+      "state": {
+        "signature": "Grace\nGreenhouse",
+        "theme_id": "dusk"
       }
     },
     {
-      "core_method": "app.prefsSet",
-      "core_params": {
-        "key": "density",
-        "value": "compact"
-      },
-      "core_result": {
-        "ok": true
-      },
-      "core_state": {
-        "density": "compact",
-        "signature": "Grace\nGreenhouse",
-        "theme_id": "meadow"
-      },
       "name": "a new key",
       "params": {
         "key": "density",
         "value": "compact"
       },
+      "refreshes": [],
       "result": {
         "ok": true
+      },
+      "state": {
+        "density": "compact",
+        "signature": "Grace\nGreenhouse",
+        "theme_id": "meadow"
       }
     },
     {
-      "core_method": "app.prefsSet",
-      "core_params": {
-        "key": "signature",
-        "value": null
-      },
-      "core_result": {
-        "ok": true
-      },
-      "core_state": {
-        "signature": null,
-        "theme_id": "meadow"
-      },
       "name": "clearing a value",
       "params": {
         "key": "signature",
         "value": null
       },
+      "refreshes": [],
       "result": {
         "ok": true
+      },
+      "state": {
+        "signature": null,
+        "theme_id": "meadow"
       }
     },
     {
-      "core_method": "app.prefsSet",
-      "core_params": {
-        "key": "tasks_enabled",
-        "value": true
-      },
-      "core_result": {
-        "ok": true
-      },
-      "core_state": {
-        "signature": "Grace\nGreenhouse",
-        "tasks_enabled": true,
-        "theme_id": "meadow"
-      },
       "name": "turning Tasks on",
       "params": {
         "key": "tasks_enabled",
         "value": true
       },
+      "refreshes": [
+        "sync google tasks",
+        "sync calendars None"
+      ],
       "result": {
         "ok": true
+      },
+      "state": {
+        "signature": "Grace\nGreenhouse",
+        "tasks_enabled": true,
+        "theme_id": "meadow"
       }
     },
     {
-      "core_error": "missing string param: key",
-      "core_method": "app.prefsSet",
-      "core_params": {
-        "value": "dusk"
-      },
-      "core_state": {
-        "signature": "Grace\nGreenhouse",
-        "theme_id": "meadow"
-      },
-      "error": "sidecar app.prefsSet error: missing string param: key",
+      "error": "missing string param: key",
       "name": "no key",
       "params": {
         "value": "dusk"
       },
-      "result": null
+      "refreshes": [],
+      "result": null,
+      "state": {
+        "signature": "Grace\nGreenhouse",
+        "theme_id": "meadow"
+      }
     }
   ],
   "command": "app.prefsSet"

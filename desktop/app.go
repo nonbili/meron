@@ -326,6 +326,9 @@ var coreCommands = map[string]func(a *App, payload map[string]any) (any, error){
 	"scheduled.sendNow":    waitsForCore,
 	"scheduled.cancel":     waitsForCore,
 	"scheduled.dismiss":    waitsForCore,
+	// Settings read as none and are not kept without the core.
+	"app.prefsGet": answer(map[string]any{"prefs": map[string]any{}}),
+	"app.prefsSet": answer(map[string]any{"ok": true}),
 	// The boards are the core's too.
 	"tasks.lists":          waitsForCore,
 	"tasks.items":          waitsForCore,
@@ -553,10 +556,6 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 	case "app.openNotificationSettings":
 		openSystemNotificationSettings()
 		return map[string]any{"ok": true}, nil
-	case "app.prefsGet":
-		return a.appPrefsGet(payload)
-	case "app.prefsSet":
-		return a.appPrefsSet(payload)
 	case "contacts.noteGet", "contacts.noteSet":
 		if a.sidecar == nil || !a.sidecar.Started() {
 			return nil, a.engineUnavailable()
@@ -919,20 +918,6 @@ func (a *App) pgpExport(ctx context.Context, command string, payload map[string]
 		return nil, fmt.Errorf("write key: %w", err)
 	}
 	return map[string]any{"saved": true}, nil
-}
-
-func (a *App) appPrefsGet(payload map[string]any) (any, error) {
-	if a.sidecar == nil || !a.sidecar.Started() {
-		return map[string]any{"prefs": map[string]any{}}, nil
-	}
-	return a.sidecar.Call("app.prefsGet", payload)
-}
-
-func (a *App) appPrefsSet(payload map[string]any) (any, error) {
-	if a.sidecar == nil || !a.sidecar.Started() {
-		return map[string]any{"ok": true}, nil
-	}
-	return a.sidecar.Call("app.prefsSet", payload)
 }
 
 func (a *App) systemCheck() (any, error) {
