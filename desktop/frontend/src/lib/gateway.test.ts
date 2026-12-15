@@ -1,0 +1,81 @@
+import { afterEach, beforeEach, expect, it } from 'bun:test'
+import { GatewayError, installGatewayRuntime, servedByGateway } from './gateway'
+
+type Sent = { url: string; init: RequestInit }
+const sent: Sent[] = []
+let reply: { status: number; body: unknown }
+const realFetch = globalThis.fetch
+
+class FakeEventSource {
+  static last: FakeEventSource
+  onmessage: ((message: { data: string }) => void) | null = null
+  constructor(readonly url: string) {
+    FakeEventSource.last = this
+  }
+}
+
+beforeEach(() => {
+  sent.length = 0
+  reply = { status: 200, body: { result: { ok: true } } }
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    sent.push({ url, init })
+    return new Response(JSON.stringify(reply.body), { status: reply.status })
+  }) as typeof fetch
+  ;(globalThis as any).EventSource = FakeEventSource
+})
+
+afterEach(() => {
+  globalThis.fetch = realFetch
+  document.head.innerHTML = ''
+})
+
+it('knows the page by the meta tag the gateway adds', () => {
+  expect(servedByGateway()).toBe(false)
+  document.head.innerHTML = '<meta name="meron-gateway" content="1">'
+  expect(servedByGateway()).toBe(true)
+})
+
+it('posts commands with the header that marks them as the page’s own', async () => {
+  installGatewayRuntime()
+  const result = await (window as any).go.main.App.Invoke('account.list', { a: 1 })
+  expect(result).toEqual({ ok: true })
+  expect(sent[0].url).toBe('/api/call')
+  expect((sent[0].init.headers as Record<string, string>)['X-Meron-Request']).toBe('1')
+  expect(JSON.parse(sent[0].init.body as string)).toEqual({ method: 'account.list', params: { a: 1 } })
+})
+
+it('turns a refusal into an error carrying the gateway’s message', async () => {
+  installGatewayRuntime()
+  reply = { status: 403, body: { error: 'not available' } }
+  const error = await (window as any).go.main.App.Invoke('account.remove', {}).catch((e: unknown) => e)
+  expect(error).toBeInstanceOf(GatewayError)
+  expect((error as GatewayError).message).toBe('not available')
+  expect((error as GatewayError).status).toBe(403)
+})
+
+it('hands each event to the listeners of its name until they unsubscribe', () => {
+  installGatewayRuntime()
+  const got: unknown[] = []
+  const off = (window as any).runtime.EventsOn('mail.synced', (detail: unknown) => got.push(detail))
+  ;(window as any).runtime.EventsOn('other', () => got.push('wrong'))
+  const source = FakeEventSource.last
+  expect(source.url).toBe('/api/events')
+  source.onmessage!({ data: JSON.stringify({ event: 'mail.synced', detail: { account: 'mail' } }) })
+  off()
+  source.onmessage!({ data: JSON.stringify({ event: 'mail.synced', detail: { account: 'again' } }) })
+  expect(got).toEqual([{ account: 'mail' }])
+})
+
+it('keeps what one user left in the browser from the next', async () => {
+  const { claimStorageForGatewayUser } = await import('./gatewayUser')
+  localStorage.clear()
+  document.head.innerHTML = '<meta name="meron-gateway" content="u1">'
+  claimStorageForGatewayUser()
+  localStorage.setItem('meron.tabs', 'u1 mail')
+  claimStorageForGatewayUser()
+  expect(localStorage.getItem('meron.tabs')).toBe('u1 mail')
+  document.head.innerHTML = '<meta name="meron-gateway" content="u2">'
+  claimStorageForGatewayUser()
+  expect(localStorage.getItem('meron.tabs')).toBeNull()
+  expect(localStorage.getItem('meron.gatewayUser')).toBe('u2')
+})

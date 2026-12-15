@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"html/template"
 	"io"
 	"log"
@@ -381,7 +383,14 @@ var signedInTemplate = template.Must(template.New("signed-in").Parse(`<!DOCTYPE 
 func (s *Server) app(w http.ResponseWriter, r *http.Request) {
 	session, ok := s.session(r)
 	if !ok {
-		http.Redirect(w, r, "/sign-in", http.StatusSeeOther)
+		// A page load goes to sign in; the app asking whether it is still
+		// signed in (lib/webSignOut.ts) gets its answer.
+		if r.Method == http.MethodGet && strings.Contains(r.Header.Get("Accept"), "text/html") {
+			http.Redirect(w, r, "/sign-in", http.StatusSeeOther)
+		} else {
+			w.Header().Set("Cache-Control", "no-store")
+			http.Error(w, "signed out", http.StatusUnauthorized)
+		}
 		return
 	}
 	if s.cfg.Static == "" {
@@ -392,10 +401,21 @@ func (s *Server) app(w http.ResponseWriter, r *http.Request) {
 	}
 	name := path.Clean("/" + r.URL.Path)
 	file := filepath.Join(s.cfg.Static, filepath.FromSlash(name))
-	if info, err := os.Stat(file); err != nil || info.IsDir() {
-		// A route of the app, not a file: the app itself.
-		file = filepath.Join(s.cfg.Static, "index.html")
-		w.Header().Set("Cache-Control", "no-store")
+	if info, err := os.Stat(file); err == nil && !info.IsDir() && name != "/index.html" {
+		http.ServeFile(w, r, file)
+		return
 	}
-	http.ServeFile(w, r, file)
+	// A route of the app, not a file: the app itself, marked as the
+	// gateway's so it talks to /api rather than to a desktop app.
+	page, err := os.ReadFile(filepath.Join(s.cfg.Static, "index.html"))
+	if err != nil {
+		http.Error(w, "the web app isn't installed", http.StatusNotFound)
+		return
+	}
+	// It names the user, so the page clears what another left in the browser.
+	marker := fmt.Sprintf(`<head><meta name="meron-gateway" content="%s">`, session.User)
+	page = bytes.Replace(page, []byte("<head>"), []byte(marker), 1)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(page)
 }

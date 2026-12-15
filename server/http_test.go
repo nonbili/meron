@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -176,7 +177,18 @@ func TestCallNeedsSessionAndSameOrigin(t *testing.T) {
 
 func TestSignedOutPagesGoToSignIn(t *testing.T) {
 	g := newGateway(t, "/nonexistent")
-	response, err := g.client().Get(g.server.URL + "/")
+	// The app asking whether it is signed in.
+	head, err := g.client().Head(g.server.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	head.Body.Close()
+	if head.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("HEAD /: %d", head.StatusCode)
+	}
+	request, _ := http.NewRequest("GET", g.server.URL+"/", nil)
+	request.Header.Set("Accept", "text/html,application/xhtml+xml")
+	response, err := g.client().Do(request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,5 +253,36 @@ func TestWorkersPerUser(t *testing.T) {
 	g.signIn(client, emails[0], "user1password")
 	if status, out := g.call(client, "account.list", nil); status != http.StatusOK {
 		t.Fatalf("second worker: %d %s", status, out["error"])
+	}
+}
+
+func TestAppPageIsMarkedAsTheGateways(t *testing.T) {
+	g := newGateway(t, "/nonexistent")
+	static := t.TempDir()
+	os.WriteFile(filepath.Join(static, "index.html"), []byte("<!doctype html><html><head><title>Meron</title></head></html>"), 0o600)
+	os.WriteFile(filepath.Join(static, "app.js"), []byte("console.log(1)"), 0o600)
+	g.cfg.Static = static
+	srv := newServer(g.cfg, newSessions(time.Hour), g.pool, newHub())
+	srv.login = func(context.Context, string, string) error { return nil }
+	server := httptest.NewServer(srv.routes())
+	defer server.Close()
+	g.server = server
+	client := g.client()
+	g.signIn(client, "user1@mail.localhost", "user1password")
+	for path, want := range map[string]string{
+		"/":           `<meta name="meron-gateway" content="` + userID("user1@mail.localhost") + `">`,
+		"/index.html": `<meta name="meron-gateway" content="` + userID("user1@mail.localhost") + `">`,
+		"/thread/abc": `<meta name="meron-gateway" content="` + userID("user1@mail.localhost") + `">`,
+		"/app.js":     "console.log(1)",
+	} {
+		response, err := client.Get(server.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(response.Body)
+		response.Body.Close()
+		if !strings.Contains(string(body), want) {
+			t.Errorf("%s: %s", path, body)
+		}
 	}
 }

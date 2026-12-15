@@ -1,3 +1,4 @@
+import './lib/gatewayUser'
 import { StrictMode, useEffect, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './lib/i18n'
@@ -16,10 +17,19 @@ import { usesNativeScrollbars } from './lib/nativeScrollbars'
 import './index.css'
 import { installDesktopRuntime } from './lib/wails'
 import { isServedToWebBrowser } from './lib/servedToWebBrowser'
+import { installGatewayRuntime, servedByGateway } from './lib/gateway'
 
-installDesktopRuntime()
+const gateway = servedByGateway()
+if (gateway) installGatewayRuntime()
+else installDesktopRuntime()
 void isServedToWebBrowser().then(async (web) => {
   if (!web) return
+  if (gateway) {
+    // The gateway's sign-in, transfers and notifications are its own; signing
+    // out works as in the single-user web version.
+    ;(await import('./lib/webSignOut')).installWebSignOut()
+    return
+  }
   ;(await import('./lib/webTransfer')).installWebTransfer()
   ;(await import('./lib/webSignIn')).installWebSignIn()
   ;(await import('./lib/webSignOut')).installWebSignOut()
