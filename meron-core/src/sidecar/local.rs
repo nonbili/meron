@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use meron_core::engine::{Engine, EngineHost};
 use meron_core::protocol::Request;
 use meron_core::store::LOCAL_ACCOUNT_ID;
-use meron_core::{engine, imap, mail_model, parse, secrets, store, thread_list, thread_read};
+use meron_core::{engine, imap, mail_model, parse, secrets, store, thread_read};
 
 use crate::Writer;
 use crate::sidecar::params::*;
@@ -33,7 +33,6 @@ const LOCAL_MAIL_METHODS: &[&str] = &[
     "folders.setNotify",
     "messages.archive",
     "messages.emptyFolder",
-    "messages.recent",
     "messages.sync",
     "messages.read",
     "messages.thread",
@@ -409,52 +408,6 @@ async fn local_mail(
 
         // Nothing to sync or watch: a local folder changes only through Meron.
         "messages.sync" | "watch.start" | "watch.stop" => Ok(json!({ "ok": true })),
-
-        "messages.recent" => {
-            let request = thread_list::ThreadListQuery::from_params(p, "folder");
-            let folder = request.folder.clone();
-            let db = archive.db.lock().unwrap();
-            let (messages, next_cursor) = match request.source() {
-                thread_list::MailSource::Starred => (
-                    store::get_starred(&db, account, &folder, request.limit)?,
-                    None,
-                ),
-                thread_list::MailSource::Recent { filter } => store::get_recent_page(
-                    &db,
-                    account,
-                    &folder,
-                    request.limit,
-                    request.before_cursor,
-                    filter,
-                )?,
-                thread_list::MailSource::Search => {
-                    let folders =
-                        engine::query_folders(&db, account, &folder, &request.query, request.scope);
-                    let mut messages = store::search_messages_in_folders(
-                        &db,
-                        account,
-                        &folders,
-                        &request.query,
-                        request.limit,
-                        request.search_before_cursor.as_ref(),
-                    )?;
-                    let next_cursor = store::search_next_cursor(&messages, request.limit, 0);
-                    store::dedupe_search_hits(&mut messages, &folders);
-                    (messages, next_cursor)
-                }
-            };
-            let mut page = thread_list::mail_page(
-                &db,
-                account,
-                &folder,
-                messages,
-                next_cursor,
-                p.get("group").and_then(Value::as_bool).unwrap_or(false),
-            )?;
-            page["folder_synced"] = Value::Bool(true);
-            request.retain_attachment_threads(&mut page);
-            Ok(page)
-        }
 
         "messages.read" | "messages.threadHeaders" => {
             if req.method == "messages.read" {

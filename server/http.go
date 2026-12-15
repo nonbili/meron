@@ -30,6 +30,8 @@ var allowedMethods = map[string]bool{
 	"ping":                    true,
 	"account.list":            true,
 	"mail.folderList":         true,
+	"mail.threadList":         true,
+	"mail.search":             true,
 	"folders.list":            true,
 	"messages.recent":         true,
 	"messages.unifiedRecent":  true,

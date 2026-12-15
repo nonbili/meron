@@ -215,62 +215,6 @@ func (a *App) folderRename(payload map[string]any) (any, error) {
 	return out, nil
 }
 
-func (a *App) threadList(payload map[string]any) (any, error) {
-	var req ThreadListRequest
-	_ = decode(payload, &req)
-	if req.AccountID == "" {
-		req.AccountID, _ = payload["account_id"].(string)
-	}
-	if req.FolderID == "" {
-		req.FolderID = "inbox"
-	}
-	if a.sidecar == nil || !a.sidecar.Started() {
-		// No page: no folder_unread either, so the cached badge stays.
-		return map[string]any{"threads": []ThreadCard{}}, nil
-	}
-	if req.Filter == "starred" {
-		a.logf("threadList starred: account=%s folder=%s query=%t refresh=%t", req.AccountID, req.FolderID, req.Query != "", req.Refresh)
-	}
-	method := "messages.recent"
-	// The unified fan-out resolves a *role* per account, not a folder id. The
-	// frontend sends the role alongside the folder; without forwarding it the
-	// core falls back to "inbox" and every unified folder shows the inbox.
-	folderRole := req.FolderRole
-	if req.AccountID == "unified" {
-		method = "messages.unifiedRecent"
-		if strings.TrimSpace(folderRole) == "" {
-			folderRole = req.FolderID
-		}
-	}
-	limit := req.Limit
-	if limit <= 0 {
-		limit = 50
-	}
-	res, err := a.sidecar.Call(method, map[string]any{
-		"account":       req.AccountID,
-		"folder":        req.FolderID,
-		"folder_role":   folderRole,
-		"query":         req.Query,
-		"scope":         req.Scope,
-		"filter":        req.Filter,
-		"attachments":   req.Attachments,
-		"before_cursor": req.BeforeCursor,
-		"limit":         limit,
-		"refresh":       req.Refresh,
-		// Thread grouping (subject branching, root titles, unread counts)
-		// runs in the core, shared with mobile; the bridge only mints ids.
-		"group": true,
-	})
-	if err != nil {
-		return nil, err
-	}
-	out := threadsJSON(res)
-	if req.Filter == "starred" {
-		a.logf("threadList starred: threads=%d", len(out.Threads))
-	}
-	return out, nil
-}
-
 // starredItems passes through the core's final cross-account item model. The
 // bridge only decodes it into its typed transport struct.
 func (a *App) starredItems(payload map[string]any) (any, error) {

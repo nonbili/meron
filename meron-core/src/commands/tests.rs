@@ -12,13 +12,22 @@ use super::{CommandHost, dispatch};
 // The fixtures' store, shared with the sidecar's contract tests.
 include!("seed.rs");
 
-/// The accounts a command asked to refresh.
+/// The refreshes a command asked for.
 #[derive(Default)]
 struct Refreshes(Mutex<Vec<String>>);
 
 impl CommandHost for Refreshes {
     fn refresh_folders(&self, account: &str) {
-        self.0.lock().unwrap().push(account.to_string());
+        self.0.lock().unwrap().push(format!("folders {account}"));
+    }
+    fn refresh_messages(&self, account: &str, folder: &str, limit: u32) {
+        self.0
+            .lock()
+            .unwrap()
+            .push(format!("messages {account} {folder} {limit}"));
+    }
+    fn refresh_feeds(&self, account: &str) {
+        self.0.lock().unwrap().push(format!("feeds {account}"));
     }
 }
 
@@ -91,7 +100,36 @@ async fn folder_list_refreshes_mail_accounts_when_asked() {
             .await
             .unwrap();
     }
-    assert_eq!(*host.0.lock().unwrap(), ["ada@example.com"]);
+    assert_eq!(*host.0.lock().unwrap(), ["folders ada@example.com"]);
+}
+
+/// A thread list refreshes the folder (or feeds) it shows only when asked;
+/// local folders never sync, and the unified view refreshes each account.
+#[tokio::test]
+async fn thread_list_refreshes_what_it_shows_when_asked() {
+    let engine = seeded_engine().await;
+    let host = Refreshes::default();
+    for params in [
+        json!({ "account_id": "grace@example.org", "folder_id": "INBOX", "refresh": true }),
+        json!({ "account_id": "grace@example.org", "folder_id": "Sent", "limit": 10 }),
+        json!({ "account_id": "rss-news", "folder_id": "inbox", "refresh": true }),
+        json!({ "account_id": "local", "folder_id": "Receipts", "refresh": true }),
+        json!({ "account_id": "unified", "folder_id": "inbox", "refresh": true, "limit": 20 }),
+    ] {
+        dispatch(&engine, &host, "mail.threadList", &params)
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        *host.0.lock().unwrap(),
+        [
+            "messages grace@example.org INBOX 50",
+            "feeds rss-news",
+            "messages ada@example.com INBOX 20",
+            "messages grace@example.org INBOX 20",
+            "feeds rss-news",
+        ]
+    );
 }
 
 #[tokio::test]

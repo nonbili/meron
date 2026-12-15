@@ -119,7 +119,7 @@ func (s *mcpService) searchApprovedAccounts(a mcpSearchArgs, grant mcpClient) (a
 			continue
 		}
 		report := map[string]any{"account_id": account.ID, "source": mcpSearchSource(account.ID, a.ServerSearch)}
-		page, err := s.app.threadList(map[string]any{"account_id": account.ID, "query": a.Query, "filter": a.Filter, "refresh": a.ServerSearch})
+		page, err := s.app.coreCommand("mail.threadList", map[string]any{"account_id": account.ID, "query": a.Query, "filter": a.Filter, "refresh": a.ServerSearch})
 		if err != nil {
 			// One unreachable account must not hide the mail the others found.
 			report["error"] = err.Error()
@@ -402,7 +402,7 @@ func (s *mcpService) tools(c mcpClient) *mcp.Server {
 		if strings.TrimSpace(a.FolderID) != "" {
 			scope = "folder"
 		}
-		res, err := s.app.threadList(map[string]any{"account_id": a.AccountID, "folder_id": a.FolderID, "query": a.Query, "scope": scope, "filter": a.Filter, "before_cursor": a.BeforeCursor, "refresh": a.ServerSearch})
+		res, err := s.app.coreCommand("mail.threadList", map[string]any{"account_id": a.AccountID, "folder_id": a.FolderID, "query": a.Query, "scope": scope, "filter": a.Filter, "before_cursor": a.BeforeCursor, "refresh": a.ServerSearch})
 		if err != nil {
 			return nil, err
 		}

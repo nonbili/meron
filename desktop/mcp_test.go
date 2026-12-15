@@ -248,7 +248,7 @@ func TestMCPUnscopedSearchMergesOnlyApprovedAccounts(t *testing.T) {
 		t.Fatal(writer.calls)
 	}
 	search := writer.calls[1]
-	if search.Method != "messages.recent" || search.Params["account"] != "allowed" || search.Params["filter"] != "unread" {
+	if search.Method != "mail.threadList" || search.Params["account_id"] != "allowed" || search.Params["filter"] != "unread" {
 		t.Fatal(search)
 	}
 	data, _ := json.Marshal(result)
@@ -456,7 +456,7 @@ func TestMCPSearchScopesAndSources(t *testing.T) {
 			if result.IsError {
 				t.Fatal(result)
 			}
-			if len(writer.calls) != 1 || writer.calls[0].Method != "messages.recent" || writer.calls[0].Params["account"] != "allowed" || writer.calls[0].Params["folder"] != "Archive" || writer.calls[0].Params["scope"] != "folder" || writer.calls[0].Params["refresh"] != online {
+			if len(writer.calls) != 1 || writer.calls[0].Method != "mail.threadList" || writer.calls[0].Params["account_id"] != "allowed" || writer.calls[0].Params["folder_id"] != "Archive" || writer.calls[0].Params["scope"] != "folder" || writer.calls[0].Params["refresh"] != online {
 				t.Fatal(writer.calls)
 			}
 			encoded, _ := json.Marshal(result)

@@ -12,6 +12,7 @@ mod accounts;
 mod folders;
 #[cfg(test)]
 mod tests;
+mod threads;
 
 use serde_json::Value;
 use std::sync::Arc;
@@ -19,16 +20,27 @@ use std::sync::Arc;
 use crate::engine::Engine;
 
 pub use folders::{Folder, FolderList, read as read_folders};
+pub use threads::{recent, unified_recent};
 
 /// What a command needs from the host beyond the engine.
 pub trait CommandHost: Send + Sync {
     /// Refresh an account's folder list from its server in the background,
     /// telling the frontend when it changes. Returns at once.
     fn refresh_folders(&self, account: &str);
+    /// Sync the newest `limit` messages of an account's folder in the
+    /// background. Returns at once.
+    fn refresh_messages(&self, account: &str, folder: &str, limit: u32);
+    /// Fetch a feed account's feeds in the background. Returns at once.
+    fn refresh_feeds(&self, account: &str);
 }
 
 /// The commands answered here.
-pub const COMMANDS: &[&str] = &["account.list", "mail.folderList"];
+pub const COMMANDS: &[&str] = &[
+    "account.list",
+    "mail.folderList",
+    "mail.threadList",
+    "mail.search",
+];
 
 /// Whether `command` is answered here.
 pub fn handles(command: &str) -> bool {
@@ -45,6 +57,8 @@ pub async fn dispatch(
     match command {
         "account.list" => accounts::list(engine).await,
         "mail.folderList" => folders::list(engine, host, params).await,
+        // A search is a thread list with a query.
+        "mail.threadList" | "mail.search" => threads::list(engine, host, params).await,
         other => Err(anyhow::anyhow!("unknown command: {other}")),
     }
 }

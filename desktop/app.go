@@ -307,6 +307,9 @@ func (a *App) Shutdown(ctx context.Context) {
 var coreCommands = map[string]func() any{
 	"account.list":    func() any { return map[string]any{"accounts": []Account{}} },
 	"mail.folderList": func() any { return map[string]any{"folders": []Folder{}} },
+	// No page: no folder_unread either, so the cached badge stays.
+	"mail.threadList": func() any { return map[string]any{"threads": []ThreadCard{}} },
+	"mail.search":     func() any { return map[string]any{"threads": []ThreadCard{}} },
 }
 
 // coreCommand passes one of the coreCommands to the core.
@@ -673,8 +676,6 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 		return a.watchFolder(command, payload)
 	case "mail.folderCreate":
 		return a.folderCreate(payload)
-	case "mail.threadList", "mail.search":
-		return a.threadList(payload)
 	case "mail.starredItems":
 		return a.starredItems(payload)
 	case "mail.allocateIdentity":

@@ -38,11 +38,11 @@ pub(crate) async fn dispatch(
             .await
             .map(|result| typed_result(req, result));
     }
+    let host = CommandHost {
+        engine: engine.clone(),
+        out: out.clone(),
+    };
     if meron_core::commands::handles(&req.method) {
-        let host = CommandHost {
-            engine: engine.clone(),
-            out: out.clone(),
-        };
         return meron_core::commands::dispatch(engine, &host, &req.method, p).await;
     }
     match req.method.as_str() {
@@ -219,11 +219,12 @@ pub(crate) async fn dispatch(
         | "folders.setNotify"
         | "messages.emptyFolder" => folders::dispatch(engine, req, out).await,
 
-        "messages.unifiedRecent" | "messages.recent" | "contacts.threads" => {
-            messages::dispatch(engine, req, out)
-                .await
-                .map(|result| typed_result(req, result))
-        }
+        // The shared thread lists under the core's own parameter names.
+        "messages.recent" => meron_core::commands::recent(engine, &host, p).await,
+        "messages.unifiedRecent" => meron_core::commands::unified_recent(engine, &host, p).await,
+        "contacts.threads" => messages::dispatch(engine, req, out)
+            .await
+            .map(|result| typed_result(req, result)),
         "starred.items"
         | "messages.stillUnread"
         | "identity.allocate"
@@ -287,21 +288,32 @@ impl meron_core::commands::CommandHost for CommandHost {
             account.to_string(),
         );
     }
+    fn refresh_messages(&self, account: &str, folder: &str, limit: u32) {
+        crate::sidecar::spawn::spawn_message_sync(
+            self.engine.clone(),
+            self.out.clone(),
+            account.to_string(),
+            folder.to_string(),
+            limit,
+        );
+    }
+    fn refresh_feeds(&self, account: &str) {
+        crate::sidecar::spawn::spawn_rss_sync(
+            self.engine.clone(),
+            self.out.clone(),
+            account.to_string(),
+        );
+    }
 }
 
 /// A result as the generated protocol types describe it, for the commands
 /// that have one.
 fn typed_result(req: &Request, result: Value) -> Value {
     match req.method.as_str() {
-        "messages.unifiedRecent" | "messages.recent" | "contacts.threads" => {
-            meron_core::thread_list::typed_page(result)
-        }
+        "contacts.threads" => meron_core::thread_list::typed_page(result),
         _ => result,
     }
 }
-
-#[cfg(test)]
-mod contract_tests;
 
 #[cfg(test)]
 mod contention_tests {
