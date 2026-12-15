@@ -1,80 +1,6 @@
 {
   "cases": [
     {
-      "core_method": "scheduled.read",
-      "core_params": {
-        "id": "s-greenhouse"
-      },
-      "core_result": {
-        "attachments": [
-          {
-            "filename": "rota.txt",
-            "mime": "text/plain",
-            "size": 4
-          }
-        ],
-        "bcc": "",
-        "body": "Greenhouse opening: details inside.",
-        "cc": "",
-        "from": "",
-        "html": "<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'; img-src 'self' data:; media-src 'self' data: blob:; style-src 'unsafe-inline'; font-src 'self' data:;\"><style>img,video{max-width:100%;height:auto}img{cursor:zoom-in}a[data-meron-url]{word-break:break-all}</style></head><body><p>Greenhouse opening</p><img src=\"data:image/png;base64,bGVhZg==\"></body></html>",
-        "subject": "Greenhouse opening",
-        "to": "ada@example.com"
-      },
-      "core_state": {
-        "items": [
-          {
-            "account": "grace@example.org",
-            "detail": false,
-            "id": "s-bulbs",
-            "retry_at": 0,
-            "send_at": 4102444800,
-            "status": "cancelled",
-            "subject": "Bulb swap",
-            "to": "ada@example.com"
-          },
-          {
-            "account": "grace@example.org",
-            "detail": true,
-            "id": "s-compost",
-            "retry_at": 0,
-            "send_at": 4102444800,
-            "status": "partial",
-            "subject": "Compost rota",
-            "to": "ada@example.com"
-          },
-          {
-            "account": "grace@example.org",
-            "detail": true,
-            "id": "s-frost",
-            "retry_at": 0,
-            "send_at": 4102444800,
-            "status": "failed",
-            "subject": "Frost warning",
-            "to": "ada@example.com"
-          },
-          {
-            "account": "grace@example.org",
-            "detail": false,
-            "id": "s-greenhouse",
-            "retry_at": 0,
-            "send_at": 4102444800,
-            "status": "queued",
-            "subject": "Greenhouse opening",
-            "to": "ada@example.com"
-          },
-          {
-            "account": "grace@example.org",
-            "detail": true,
-            "id": "s-mulch",
-            "retry_at": 0,
-            "send_at": 4102444800,
-            "status": "uncertain",
-            "subject": "Mulch order",
-            "to": "ada@example.com"
-          }
-        ]
-      },
       "name": "a queued message",
       "params": {
         "id": "s-greenhouse"
@@ -94,30 +20,8 @@
         "html": "<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'; img-src 'self' data:; media-src 'self' data: blob:; style-src 'unsafe-inline'; font-src 'self' data:;\"><style>img,video{max-width:100%;height:auto}img{cursor:zoom-in}a[data-meron-url]{word-break:break-all}</style></head><body><p>Greenhouse opening</p><img src=\"data:image/png;base64,bGVhZg==\"></body></html>",
         "subject": "Greenhouse opening",
         "to": "ada@example.com"
-      }
-    },
-    {
-      "core_method": "scheduled.read",
-      "core_params": {
-        "id": "s-frost"
       },
-      "core_result": {
-        "attachments": [
-          {
-            "filename": "rota.txt",
-            "mime": "text/plain",
-            "size": 4
-          }
-        ],
-        "bcc": "",
-        "body": "Frost warning: details inside.",
-        "cc": "",
-        "from": "",
-        "html": "<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'; img-src 'self' data:; media-src 'self' data: blob:; style-src 'unsafe-inline'; font-src 'self' data:;\"><style>img,video{max-width:100%;height:auto}img{cursor:zoom-in}a[data-meron-url]{word-break:break-all}</style></head><body><p>Frost warning</p><img src=\"data:image/png;base64,bGVhZg==\"></body></html>",
-        "subject": "Frost warning",
-        "to": "ada@example.com"
-      },
-      "core_state": {
+      "state": {
         "items": [
           {
             "account": "grace@example.org",
@@ -170,7 +74,9 @@
             "to": "ada@example.com"
           }
         ]
-      },
+      }
+    },
+    {
       "name": "a failed message",
       "params": {
         "id": "s-frost"
@@ -190,15 +96,8 @@
         "html": "<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'; img-src 'self' data:; media-src 'self' data: blob:; style-src 'unsafe-inline'; font-src 'self' data:;\"><style>img,video{max-width:100%;height:auto}img{cursor:zoom-in}a[data-meron-url]{word-break:break-all}</style></head><body><p>Frost warning</p><img src=\"data:image/png;base64,bGVhZg==\"></body></html>",
         "subject": "Frost warning",
         "to": "ada@example.com"
-      }
-    },
-    {
-      "core_error": "Query returned no rows",
-      "core_method": "scheduled.read",
-      "core_params": {
-        "id": "s-gone"
       },
-      "core_state": {
+      "state": {
         "items": [
           {
             "account": "grace@example.org",
@@ -251,18 +150,16 @@
             "to": "ada@example.com"
           }
         ]
-      },
-      "error": "sidecar scheduled.read error: Query returned no rows",
+      }
+    },
+    {
+      "error": "Query returned no rows",
       "name": "an unknown id",
       "params": {
         "id": "s-gone"
       },
-      "result": null
-    },
-    {
-      "core_error": "missing string param: id",
-      "core_method": "scheduled.read",
-      "core_state": {
+      "result": null,
+      "state": {
         "items": [
           {
             "account": "grace@example.org",
@@ -315,11 +212,67 @@
             "to": "ada@example.com"
           }
         ]
-      },
-      "error": "sidecar scheduled.read error: missing string param: id",
+      }
+    },
+    {
+      "error": "missing string param: id",
       "name": "no id",
       "params": {},
-      "result": null
+      "result": null,
+      "state": {
+        "items": [
+          {
+            "account": "grace@example.org",
+            "detail": false,
+            "id": "s-bulbs",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "cancelled",
+            "subject": "Bulb swap",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": true,
+            "id": "s-compost",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "partial",
+            "subject": "Compost rota",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": true,
+            "id": "s-frost",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "failed",
+            "subject": "Frost warning",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": false,
+            "id": "s-greenhouse",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "queued",
+            "subject": "Greenhouse opening",
+            "to": "ada@example.com"
+          },
+          {
+            "account": "grace@example.org",
+            "detail": true,
+            "id": "s-mulch",
+            "retry_at": 0,
+            "send_at": 4102444800,
+            "status": "uncertain",
+            "subject": "Mulch order",
+            "to": "ada@example.com"
+          }
+        ]
+      }
     }
   ],
   "command": "scheduled.read"

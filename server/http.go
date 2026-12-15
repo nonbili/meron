@@ -26,6 +26,9 @@ const sessionCookie = "meron_session"
 // those the core answers itself (meron-core/src/commands), listed one by one
 // as they move there. Everything else, account management above all, is the
 // gateway's to decide.
+//
+// The outbox (scheduled.*) is answered there too but not offered: a worker
+// runs no scheduler, so mail kept to send later would never go.
 var allowedMethods = map[string]bool{
 	"ping":              true,
 	"account.list":      true,

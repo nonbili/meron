@@ -459,13 +459,18 @@ fn seed_outbox(engine: &meron_core::engine::Engine) {
     }
 }
 
-/// The outbox as the fixtures record it: a time already past (sent now) as
-/// `now`, and only whether there is a detail, whose wording varies.
+/// The outbox as the fixtures record it: a send time within a minute of the
+/// clock (sent now) as `now`, and only whether there is a detail, whose
+/// wording varies.
 #[allow(dead_code)] // Used by the outbox fixtures only.
 fn outbox_state(engine: &meron_core::engine::Engine) -> serde_json::Value {
     let mut list = meron_core::engine::scheduled::list(engine).unwrap();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
     for item in list["items"].as_array_mut().unwrap() {
-        if item["send_at"].as_i64().unwrap() < 2_000_000_000 {
+        if (item["send_at"].as_i64().unwrap() - now).abs() <= 60 {
             item["send_at"] = "now".into();
         }
         let detailed = !item["detail"].as_str().unwrap().is_empty();

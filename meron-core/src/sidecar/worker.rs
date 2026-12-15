@@ -49,14 +49,15 @@ pub(crate) fn enabled() -> bool {
 /// Why a worker refuses `req`, if it does: what the server manages itself
 /// (adding, reconnecting and removing accounts, whose credentials it holds,
 /// and where they connect) or doesn't offer (local folders, backups, IDLE
-/// watches, device sync).
+/// watches, device sync, the outbox, which needs a scheduler).
 pub(crate) fn refusal(req: &Request) -> Option<&'static str> {
     if !enabled() {
         return None;
     }
     let method = req.method.as_str();
     let refused = crate::sidecar::local::handles(req)
-        || ["sync.", "watch.", "backup.", "store."]
+        // A worker runs no scheduler: send-later mail would never go.
+        || ["sync.", "watch.", "backup.", "store.", "scheduled."]
             .iter()
             .any(|prefix| method.starts_with(prefix))
         || matches!(

@@ -319,6 +319,13 @@ var coreCommands = map[string]func(a *App, payload map[string]any) (any, error){
 		return nil, a.engineUnavailable()
 	},
 	"mail.markStarred": answer(map[string]any{"ok": true}),
+	// The outbox is the core's: nothing to show or change without it.
+	"scheduled.list":       waitsForCore,
+	"scheduled.read":       waitsForCore,
+	"scheduled.reschedule": waitsForCore,
+	"scheduled.sendNow":    waitsForCore,
+	"scheduled.cancel":     waitsForCore,
+	"scheduled.dismiss":    waitsForCore,
 	// Nothing synced: the frontend keeps what it shows.
 	"mail.sync": func(_ *App, payload map[string]any) (any, error) {
 		accountID, _ := payload["account_id"].(string)
@@ -328,6 +335,12 @@ var coreCommands = map[string]func(a *App, payload map[string]any) (any, error){
 		}
 		return map[string]any{"ok": true, "synced_at": "now", "engine": engine, "online": false}, nil
 	},
+}
+
+// waitsForCore is the offline answer of a core command that has none
+// without the core.
+func waitsForCore(a *App, _ map[string]any) (any, error) {
+	return nil, a.engineUnavailable()
 }
 
 // answer is a core command's offline answer that is always the same.
@@ -719,11 +732,6 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 		return a.mailSend(payload)
 	case "scheduled.create":
 		return a.mailSchedule(payload)
-	case "scheduled.list", "scheduled.reschedule", "scheduled.sendNow", "scheduled.cancel", "scheduled.read", "scheduled.dismiss":
-		if a.sidecar == nil || !a.sidecar.Started() {
-			return nil, a.engineUnavailable()
-		}
-		return a.sidecar.Call(command, payload)
 	case "mail.saveDraft":
 		return a.mailSaveDraft(payload)
 	case "mail.discardDraft":

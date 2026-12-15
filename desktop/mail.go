@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -855,15 +856,20 @@ func withComposerFiles(payload map[string]any) (map[string]any, []string, error)
 // composerAttachments reads payload's list of attachments; none for
 // anything but a list, which is left for the core to refuse.
 func composerAttachments(payload map[string]any) ([]AttachmentInput, error) {
-	list, ok := payload["attachments"].([]any)
-	if !ok {
+	if !isList(payload["attachments"]) {
 		return nil, nil
 	}
 	var req SendMailRequest
-	if err := decode(map[string]any{"attachments": list}, &req); err != nil {
+	if err := decode(map[string]any{"attachments": payload["attachments"]}, &req); err != nil {
 		return nil, err
 	}
 	return req.Attachments, nil
+}
+
+// isList says whether value is a list: from the page always []any, from
+// the bridge's own callers any slice.
+func isList(value any) bool {
+	return value != nil && reflect.ValueOf(value).Kind() == reflect.Slice
 }
 
 // withFilesInPlace is a copy of payload whose attachments (read from it by
@@ -873,7 +879,7 @@ func withFilesInPlace(payload map[string]any, attachments []AttachmentInput) (ma
 	for key, value := range payload {
 		call[key] = value
 	}
-	if _, ok := payload["attachments"].([]any); !ok {
+	if !isList(payload["attachments"]) {
 		return call, nil
 	}
 	resolved, err := sidecarAttachments(attachments)
@@ -884,46 +890,20 @@ func withFilesInPlace(payload map[string]any, attachments []AttachmentInput) (ma
 	return call, nil
 }
 
-// mailSchedule keeps a message to be sent later by the core.
+// mailSchedule has the core keep a message to be sent later. The bridge
+// puts the composer's files in place; the core keeps its own copy of them.
 func (a *App) mailSchedule(payload map[string]any) (any, error) {
-	var req SendMailRequest
-	if err := decode(payload, &req); err != nil {
-		return nil, err
-	}
-	if req.To == "" {
-		return nil, errors.New("invalid message")
-	}
 	if a.sidecar == nil || !a.sidecar.Started() {
+		if to, _ := payload["to"].(string); to == "" {
+			return nil, errors.New("invalid message")
+		}
 		return nil, a.engineUnavailable()
 	}
-	attachments, err := sidecarAttachments(req.Attachments)
+	call, _, err := withComposerFiles(payload)
 	if err != nil {
 		return nil, err
 	}
-	params := map[string]any{
-		"account":     req.AccountID,
-		"to":          req.To,
-		"cc":          req.Cc,
-		"bcc":         req.Bcc,
-		"subject":     req.Subject,
-		"body":        req.Body,
-		"html":        req.Html,
-		"in_reply_to": req.InReplyTo,
-		"references":  req.References,
-		"reply_to":    req.ReplyTo,
-		"from":        req.From,
-		"message_id":  req.MessageID,
-		"attachments": attachments,
-		"encrypt":     req.Encrypt,
-		"plain":       req.Plain,
-	}
-	if req.Sign != nil {
-		params["sign"] = *req.Sign
-	}
-	params["id"] = payload["id"]
-	params["send_at"] = payload["send_at"]
-	params["source_draft_id"] = req.DraftID
-	return a.sidecar.Call("scheduled.create", params)
+	return a.sidecar.Call("scheduled.create", call)
 }
 
 // mailSaveDraft hands the draft to the core, which keeps it in Drafts. The

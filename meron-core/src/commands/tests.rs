@@ -44,6 +44,9 @@ impl CommandHost for Refreshes {
     fn reads_local_files(&self) -> bool {
         true
     }
+    fn outbox_changed(&self) {
+        self.0.lock().unwrap().push("outbox changed".into());
+    }
 }
 
 fn fixture_path(command: &str) -> String {
@@ -78,8 +81,11 @@ async fn commands_answer_as_the_contracts_record() {
         let mut cases = fixture(command);
         for case in &mut cases {
             let engine = seeded_engine().await;
-            if mutation || ONLINE.contains(&command) {
+            if mutation || ONLINE.contains(&command) || OUTBOX.contains(&command) {
                 prepare_mutations(&engine);
+            }
+            if OUTBOX.contains(&command) {
+                seed_outbox(&engine);
             }
             let host = Refreshes::default();
             // An error is recorded as the host sends it on.
@@ -89,6 +95,8 @@ async fn commands_answer_as_the_contracts_record() {
             };
             let state = if mutation {
                 flag_state(&engine)
+            } else if OUTBOX.contains(&command) {
+                outbox_state(&engine)
             } else {
                 Value::Null
             };
@@ -136,9 +144,28 @@ const ONLINE: &[&str] = &[
     "mail.discardDraft",
 ];
 
+/// The outbox commands, run against a seeded outbox whose state after each
+/// is recorded too (`state`).
+const OUTBOX: &[&str] = &[
+    "scheduled.create",
+    "scheduled.list",
+    "scheduled.read",
+    "scheduled.reschedule",
+    "scheduled.sendNow",
+    "scheduled.cancel",
+    "scheduled.dismiss",
+];
+
 /// The commands whose background work is recorded too (`refreshes`, the
 /// host's calls in order).
-const REFRESHES: &[&str] = &["mail.sync", "mail.send"];
+const REFRESHES: &[&str] = &[
+    "mail.sync",
+    "mail.send",
+    "scheduled.reschedule",
+    "scheduled.sendNow",
+    "scheduled.cancel",
+    "scheduled.dismiss",
+];
 
 /// Only a mail account's folders sync, and only when asked.
 #[tokio::test]

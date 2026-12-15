@@ -222,6 +222,9 @@ fn a_worker_refuses_what_the_server_manages() {
         "watch.start",
         "backup.import",
         "sync.enable",
+        // No scheduler runs in a worker: send-later mail would never go.
+        "scheduled.create",
+        "scheduled.list",
     ]
     .iter()
     .enumerate()
@@ -239,7 +242,7 @@ fn a_worker_refuses_what_the_server_manages() {
         .iter()
         .filter(|line| line["error"]["message"] == "not available in a worker")
         .count();
-    assert_eq!(refused, 8, "{lines:?}");
+    assert_eq!(refused, 10, "{lines:?}");
     let _ = std::fs::remove_dir_all(dir);
 }
 

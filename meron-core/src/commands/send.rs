@@ -8,7 +8,7 @@ use super::{CommandHost, str_param};
 use crate::engine::{Engine, send_message};
 
 /// The frontend's fields the core reads by the same name.
-const FIELDS: &[&str] = &[
+pub(super) const FIELDS: &[&str] = &[
     "to",
     "cc",
     "bcc",

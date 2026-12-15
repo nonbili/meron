@@ -64,7 +64,7 @@ func asJSON(t *testing.T, value any) any {
 // (the composer's files, kept by key: put in place for a send or a draft,
 // claimed by a draft, let go once it is sent or discarded). Cases
 // that name such files are left to their own tests; the rest pass through.
-var hostedCoreCommands = []string{"mail.send", "mail.saveDraft", "mail.discardDraft"}
+var hostedCoreCommands = []string{"mail.send", "mail.saveDraft", "mail.discardDraft", "scheduled.create"}
 
 func TestCommandContracts(t *testing.T) {
 	commands := slices.Clone(hostedCoreCommands)
@@ -133,7 +133,9 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 		"mail.markStarred": map[string]any{"ok": true},
 		"mail.sync":        map[string]any{"ok": true, "synced_at": "now", "engine": "meron_mail", "online": false},
 	}
-	if len(want) != len(coreCommands) {
+	// The outbox is the core's alone.
+	unavailable := []string{"scheduled.list", "scheduled.read", "scheduled.reschedule", "scheduled.sendNow", "scheduled.cancel", "scheduled.dismiss"}
+	if len(want)+len(unavailable) != len(coreCommands) {
 		t.Fatalf("core commands = %d, want an answer for each of %d", len(coreCommands), len(want))
 	}
 	for _, app := range []*App{{}, {sidecar: &Sidecar{}}} {
@@ -147,6 +149,11 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 				t.Fatalf("%s = %#v, want %#v", command, got, result)
 			}
 		}
+		for _, command := range unavailable {
+			if _, err := app.InvokeContext(context.Background(), command, map[string]any{"id": "s-greenhouse"}); err == nil || err.Error() != app.engineUnavailable().Error() {
+				t.Fatalf("%s error = %v, want engine unavailable", command, err)
+			}
+		}
 	}
 }
 
@@ -156,7 +163,7 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 // sidecar contract tests). UPDATE_COMMAND_FIXTURES=1 records them: run it
 // here, then in meron-core (cargo test sidecar::dispatch::contract_tests),
 // then here again.
-var bridgedCommands = []string{"scheduled.create", "scheduled.list", "scheduled.read", "scheduled.reschedule", "scheduled.sendNow", "scheduled.cancel", "scheduled.dismiss"}
+var bridgedCommands = []string{}
 
 type bridgedContractCase struct {
 	Name       string         `json:"name"`

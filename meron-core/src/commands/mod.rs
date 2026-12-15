@@ -12,6 +12,7 @@ mod accounts;
 mod drafts;
 mod folders;
 mod marks;
+mod outbox;
 mod read;
 mod send;
 mod sync;
@@ -52,6 +53,8 @@ pub trait CommandHost: Send + Sync {
     /// `path`): only when the host's own bridge put them there, never when
     /// the request comes from a browser.
     fn reads_local_files(&self) -> bool;
+    /// Tell the frontend the outbox changed, so it reads it again.
+    fn outbox_changed(&self);
 }
 
 /// The commands answered here.
@@ -67,6 +70,13 @@ pub const COMMANDS: &[&str] = &[
     "mail.send",
     "mail.saveDraft",
     "mail.discardDraft",
+    "scheduled.create",
+    "scheduled.list",
+    "scheduled.read",
+    "scheduled.reschedule",
+    "scheduled.sendNow",
+    "scheduled.cancel",
+    "scheduled.dismiss",
 ];
 
 /// Whether `command` is answered here.
@@ -93,6 +103,9 @@ pub async fn dispatch(
         "mail.send" => send::send(engine, host, params).await,
         "mail.saveDraft" => drafts::save(engine, host, params).await,
         "mail.discardDraft" => drafts::discard(engine, params).await,
+        command if command.starts_with("scheduled.") => {
+            outbox::dispatch(engine, host, command, params).await
+        }
         other => Err(anyhow::anyhow!("unknown command: {other}")),
     }
 }
