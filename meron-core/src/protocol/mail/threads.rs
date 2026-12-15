@@ -1,18 +1,21 @@
 use super::super::*;
-use super::parse_thread_id;
+use super::{MobileCommandHost, mobile_thread_key, parse_thread_id};
 
 /// Cached threads involving an exact address, across all accounts and folders.
 /// The store builds ordinary thread-list cards, including actionable identities.
+/// Mobile checks the address is there, and reads the page through the
+/// shared [`contact_threads`](crate::commands::contact_threads).
 pub(crate) fn list_mobile_contact_threads(data_dir: &str, params: &Value) -> Result<Value, String> {
     let addr = req_str(params, "addr")?;
-    if addr.trim().is_empty() {
-        return Err("addr is required".to_string());
+    let mut request = json!({ "addr": addr });
+    if let Some(limit) = opt_u32(params, "limit") {
+        request["limit"] = json!(limit);
     }
-    let limit = opt_u32(params, "limit").unwrap_or(50).clamp(1, 200) as usize;
-    let cursor = params.get("before_cursor").and_then(Value::as_str);
-    with_mobile_db(data_dir, |conn| {
-        store::contact_thread_page(&conn, &addr, cursor, limit).map_err(|err| format!("{err:#}"))
-    })
+    if let Some(cursor) = params.get("before_cursor").and_then(Value::as_str) {
+        request["before_cursor"] = json!(cursor);
+    }
+    let engine = crate::ffi::engine_for(data_dir)?;
+    crate::commands::contact_threads(&engine, &request).map_err(|err| format!("{err:#}"))
 }
 
 pub(crate) fn list_mobile_threads(data_dir: &str, params: &Value) -> Result<Value, String> {
@@ -397,77 +400,58 @@ fn search_live_mobile_mail_messages(
     ))
 }
 
+/// A page of a thread, through the shared
+/// [`read_thread`](crate::commands::read_thread): mobile reads a message
+/// with no thread key as a thread of its own (`uid:<uid>`), and asks no
+/// background fill of the messages a thread refers to.
 pub(crate) fn read_mobile_thread(data_dir: &str, params: &Value) -> Result<Value, String> {
     let thread_id = req_str(params, "thread_id")?;
     if is_rss_thread_id(&thread_id) {
         return read_mobile_rss_thread(data_dir, params);
     }
     let parsed = parse_thread_id(&thread_id).ok_or_else(|| "invalid thread_id".to_string())?;
+    // Mobile's store holds no local mail: the thread reads as empty.
+    if parsed.account == store::LOCAL_ACCOUNT_ID {
+        return Ok(json!({ "messages": [] }));
+    }
     let engine = crate::ffi::engine_for(data_dir)?;
     // Mobile sync stores headers only, so opening a thread routinely finds
     // uncached bodies; the shared reader pulls the newest one inline and fills
-    // the rest in the background. `mail.tailSynced` is the body-only refresh
-    // signal: the mobile UI answers it by re-reading just the open thread.
-    let thread_key = match parsed.uid {
+    // the rest in the background, then says so with `mail.tailSynced`.
+    let key = match parsed.uid {
         Some(uid) => format!("uid:{uid}"),
-        None => parsed.thread_key.clone(),
+        None => mobile_thread_key(&parsed),
     };
-    let limit = opt_u32(params, "limit");
-    let before_cursor = params
-        .get("before_cursor")
-        .and_then(Value::as_str)
-        .map(str::to_string);
-    let on_bodies_fetched: crate::thread_read::BodiesFetchedHook = {
-        let account = parsed.account.clone();
-        Box::new(move || {
-            let _ = crate::ffi::emit_event(
-                "mail.tailSynced",
-                serde_json::json!({ "account": account }),
-            );
-        })
-    };
-    crate::ffi::engine_block_on(crate::thread_read::read_thread_page(
+    let before_cursor = params.get("before_cursor").and_then(Value::as_str);
+    crate::ffi::engine_block_on(crate::commands::read_thread(
         &engine,
-        crate::thread_read::ThreadReadArgs {
+        &MobileCommandHost { data_dir },
+        crate::commands::ThreadRequest {
             account: &parsed.account,
             folder: &parsed.folder,
             thread_id: &thread_id,
-            thread_key: &thread_key,
-            subject_filter: parsed.subject_filter.as_deref(),
-            limit,
+            key: &key,
+            limit: opt_u32(params, "limit"),
+            before_cursor,
             for_print: params
                 .get("for_print")
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
-            before_cursor: before_cursor.as_deref(),
-            media_root: std::path::PathBuf::from(data_dir).join("attachments"),
         },
-        Some(on_bodies_fetched),
     ))
 }
 
+/// The Starred view, through the shared
+/// [`starred_items`](crate::commands::starred_items): mobile has no local
+/// folders for it to read.
 pub(crate) fn list_mobile_starred_items(data_dir: &str, params: &Value) -> Result<Value, String> {
-    let limit = opt_u32(params, "limit").unwrap_or(200);
-    with_mobile_db(data_dir, |conn| {
-        let cards = crate::mail_model::starred_thread_cards(&conn, 2_000)
-            .map_err(|err| format!("{err:#}"))?;
-        let feeds = rss::starred_items(&conn, 2_000).map_err(|err| format!("{err:#}"))?;
-        Ok(json!(crate::mail_model::starred_page(
-            crate::mail_model::starred_items(cards, feeds),
-            params
-                .get("query")
-                .and_then(Value::as_str)
-                .unwrap_or_default(),
-            params
-                .get("filter")
-                .and_then(Value::as_str)
-                .unwrap_or("all"),
-            params
-                .get("attachments")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-            limit as usize,
-            params.get("before_cursor").and_then(Value::as_str),
-        )))
-    })
+    let mut request = params.clone();
+    if let Some(fields) = request.as_object_mut() {
+        fields.insert(
+            "limit".into(),
+            json!(opt_u32(params, "limit").unwrap_or(200)),
+        );
+    }
+    let engine = crate::ffi::engine_for(data_dir)?;
+    crate::commands::starred_items(&engine, &request).map_err(|err| format!("{err:#}"))
 }

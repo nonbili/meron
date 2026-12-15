@@ -252,8 +252,9 @@ pub fn dispatch_mobile_protocol_request(req: &Request, data_dir: &str) -> Result
         "contacts.suggest" | "mail.suggestContacts" => {
             suggest_mobile_contacts(data_dir, &req.params)
         }
+        // Typed by the shared command already.
         "contacts.threads" | "mail.contactThreads" => {
-            list_mobile_contact_threads(data_dir, &req.params).map(crate::thread_list::typed_page)
+            list_mobile_contact_threads(data_dir, &req.params)
         }
         "feed.settings" => with_mobile_db(data_dir, |conn| {
             rss::feed_settings(&conn, &req.params).map_err(|err| format!("{err:#}"))

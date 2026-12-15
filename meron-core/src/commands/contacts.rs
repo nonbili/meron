@@ -46,7 +46,7 @@ pub(super) fn suggest(engine: &Arc<Engine>, p: &Value) -> anyhow::Result<Value> 
 
 /// A page of the threads with the correspondent `addr`, newest first, from
 /// `before_cursor`: `limit` of them (50 by default, at most 200).
-pub(super) fn threads(engine: &Arc<Engine>, p: &Value) -> anyhow::Result<Value> {
+pub fn contact_threads(engine: &Arc<Engine>, p: &Value) -> anyhow::Result<Value> {
     let addr = req_str(p, "addr")?;
     anyhow::ensure!(!addr.trim().is_empty(), "addr is required");
     let limit = p

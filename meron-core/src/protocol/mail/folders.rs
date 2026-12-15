@@ -5,7 +5,7 @@
 //! credentials need reconnecting before the server is asked.
 
 use super::super::*;
-use super::{canon_folder, mobile_write_check};
+use super::{MobileCommandHost, canon_folder, mobile_write_check};
 use crate::mail_model::{FolderItem, FolderList};
 
 pub(crate) fn list_mobile_folders(data_dir: &str, params: &Value) -> Result<Value, String> {
@@ -35,51 +35,6 @@ pub(crate) fn list_mobile_folders(data_dir: &str, params: &Value) -> Result<Valu
             .collect();
         Ok(json!(FolderList { folders }))
     })
-}
-
-/// The shared folder commands' host hooks, as mobile keeps its watches:
-/// the rest of what a command host does is for hosts with a frontend to
-/// tell, which mobile's dispatch answers instead.
-struct MobileFolderHost<'a> {
-    data_dir: &'a str,
-}
-
-impl crate::commands::CommandHost for MobileFolderHost<'_> {
-    /// Not asked for: mobile's next folder sync picks up what a rename made.
-    fn refresh_folders(&self, _account: &str) {}
-    fn refresh_messages(&self, _account: &str, _folder: &str, _limit: u32) {}
-    fn refresh_feeds(&self, _account: &str) {}
-    fn fill_thread_gaps(&self, _account: &str, _thread_key: &str) {}
-    fn thread_bodies_fetched(&self, _account: &str) -> crate::thread_read::BodiesFetchedHook {
-        Box::new(|| {})
-    }
-    fn sent(&self, _account: String, _raw: Vec<u8>) {}
-    fn reads_local_files(&self) -> bool {
-        false
-    }
-    fn outbox_changed(&self) {}
-    fn tasks_changed(&self, _command: &str) {}
-    fn sync_calendars(&self, _calendars: Option<Vec<String>>) {}
-    fn calendar_changed(&self, _command: &str) {}
-    fn sync_google_tasks(&self) {}
-    fn serves_many_frontends(&self) -> bool {
-        false
-    }
-    fn folder_notify_changed(&self, account: &str, folder: &str, enabled: bool) {
-        crate::ffi::sync_foreground_notify_watch(self.data_dir, account, folder, enabled);
-    }
-    fn folders_gone(&self, account: &str, folders: &[String]) {
-        for folder in folders {
-            // Nothing is left to watch; a watcher would only fail to SELECT
-            // the mailbox and reconnect forever.
-            crate::ffi::forget_deleted_folder_watch(account, folder);
-        }
-        // A folder gone (or renamed, its opt-in kept under the new name) may
-        // have freed a live slot.
-        if !folders.is_empty() {
-            crate::ffi::start_live_notify_watches(self.data_dir, account);
-        }
-    }
 }
 
 fn is_feed_account(data_dir: &str, account_id: &str) -> Result<bool, String> {
@@ -116,7 +71,7 @@ pub(crate) fn set_mobile_folder_notify(data_dir: &str, params: &Value) -> Result
     }
     let engine = crate::ffi::engine_for(data_dir)?;
     let request = json!({ "account": account_id, "folder": folder, "enabled": enabled });
-    crate::commands::set_folder_notify(&engine, &MobileFolderHost { data_dir }, &request)
+    crate::commands::set_folder_notify(&engine, &MobileCommandHost { data_dir }, &request)
         .map_err(|err| format!("{err:#}"))?;
     list_mobile_folders(data_dir, params)
 }
@@ -155,7 +110,7 @@ pub(crate) fn create_mobile_folder(data_dir: &str, params: &Value) -> Result<Val
 pub(crate) fn delete_mobile_folder(data_dir: &str, params: &Value) -> Result<Value, String> {
     let account_id = req_account_id(params)?;
     const ANSWER: &[&str] = &["ok", "folder", "removed", "deleted", "warning"];
-    let host = MobileFolderHost { data_dir };
+    let host = MobileCommandHost { data_dir };
     if is_feed_account(data_dir, &account_id)? {
         // A feed folder's id is its name, taken as given.
         let request = json!({ "account": account_id, "folder": raw_folder_param(params)? });
@@ -195,7 +150,7 @@ pub(crate) fn delete_mobile_folder(data_dir: &str, params: &Value) -> Result<Val
 pub(crate) fn rename_mobile_folder(data_dir: &str, params: &Value) -> Result<Value, String> {
     let account_id = req_account_id(params)?;
     const ANSWER: &[&str] = &["ok", "folder", "renamed"];
-    let host = MobileFolderHost { data_dir };
+    let host = MobileCommandHost { data_dir };
     if is_feed_account(data_dir, &account_id)? {
         let request = json!({
             "account": account_id,

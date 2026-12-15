@@ -222,7 +222,7 @@ async fn thread(
             limit: page.limit,
             for_print: page.for_print,
             before_cursor: page.before_cursor,
-            media_root: parse::media_root(),
+            media_root: engine.host.media_root(),
         },
         Some(host.thread_bodies_fetched(account)),
     )

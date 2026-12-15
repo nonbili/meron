@@ -36,6 +36,7 @@ use std::sync::Arc;
 
 use crate::engine::Engine;
 
+pub use contacts::contact_threads;
 pub use folder_ops::{
     create_folder, create_folder_listed, delete_folder, delete_server_folder, empty_folder,
     empty_server_folder, mark_all_read, mark_all_read_unified, mark_feeds_read,
@@ -236,7 +237,7 @@ pub async fn dispatch(
         }
         "app.prefsGet" | "app.prefsSet" => prefs::dispatch(engine, host, command, params).await,
         "mail.suggestContacts" => contacts::suggest(engine, params),
-        "mail.contactThreads" => contacts::threads(engine, params),
+        "mail.contactThreads" => contacts::contact_threads(engine, params),
         "contacts.noteGet" | "contacts.noteSet" => {
             contacts::note(engine, host, command, params).await
         }
