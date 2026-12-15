@@ -116,7 +116,7 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 // sidecar contract tests). UPDATE_COMMAND_FIXTURES=1 records them: run it
 // here, then in meron-core (cargo test sidecar::dispatch::contract_tests),
 // then here again.
-var bridgedCommands = []string{}
+var bridgedCommands = []string{"mail.markRead", "mail.markStarred"}
 
 type bridgedContractCase struct {
 	Name       string         `json:"name"`
@@ -124,7 +124,11 @@ type bridgedContractCase struct {
 	CoreMethod string         `json:"core_method,omitempty"`
 	CoreParams map[string]any `json:"core_params,omitempty"`
 	CoreResult any            `json:"core_result,omitempty"`
-	Result     any            `json:"result"`
+	CoreError  string         `json:"core_error,omitempty"`
+	// The core's tests record it; the bridge does not see it.
+	CoreState any    `json:"core_state,omitempty"`
+	Result    any    `json:"result"`
+	Error     string `json:"error,omitempty"`
 }
 
 func TestBridgedCommandContracts(t *testing.T) {
@@ -147,15 +151,19 @@ func TestBridgedCommandContracts(t *testing.T) {
 		}
 		for i, tc := range contract.Cases {
 			t.Run(command+"/"+tc.Name, func(t *testing.T) {
-				coreResult := tc.CoreResult
-				if coreResult == nil {
+				plan := sidecarResponsePlan{Result: asJSON(t, tc.CoreResult)}
+				switch {
+				case tc.CoreError != "":
+					plan = sidecarResponsePlan{Error: map[string]any{"message": tc.CoreError}}
+				case tc.CoreResult == nil:
 					// Not recorded yet: the core's tests record it from the call.
-					coreResult = map[string]any{"messages": []any{}}
+					plan.Result = map[string]any{"ok": true}
 				}
-				app, writer := newMailHandlerTestApp(t, sidecarResponsePlan{Result: asJSON(t, coreResult)})
+				app, writer := newMailHandlerTestApp(t, plan)
 				got, err := app.InvokeContext(context.Background(), command, tc.Params)
+				gotError := ""
 				if err != nil {
-					t.Fatal(err)
+					gotError = err.Error()
 				}
 				if len(writer.calls) > 1 {
 					t.Fatalf("core calls = %#v, want at most one", writer.calls)
@@ -166,10 +174,14 @@ func TestBridgedCommandContracts(t *testing.T) {
 						contract.Cases[i].CoreMethod = writer.calls[0].Method
 						contract.Cases[i].CoreParams = writer.calls[0].Params
 					} else {
-						contract.Cases[i].CoreResult = nil
+						contract.Cases[i].CoreResult, contract.Cases[i].CoreError, contract.Cases[i].CoreState = nil, "", nil
 					}
 					contract.Cases[i].Result = asJSON(t, got)
+					contract.Cases[i].Error = gotError
 					return
+				}
+				if gotError != tc.Error {
+					t.Fatalf("error = %q, want %q", gotError, tc.Error)
 				}
 				if tc.CoreMethod == "" {
 					if len(writer.calls) != 0 {

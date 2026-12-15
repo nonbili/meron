@@ -1,0 +1,776 @@
+{
+  "cases": [
+    {
+      "core_error": "offline",
+      "core_method": "messages.markRead",
+      "core_params": {
+        "account": "grace@example.org",
+        "folder": "INBOX",
+        "seen": true,
+        "thread_key": "<m10@example.com>#Greenhouse plans"
+      },
+      "core_state": {
+        "grace@example.org INBOX 10": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 11": [
+          true,
+          true
+        ],
+        "grace@example.org INBOX 12": [
+          true,
+          false
+        ],
+        "grace@example.org INBOX 13": [
+          false,
+          false
+        ],
+        "grace@example.org Sent 1": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-bulbs": [
+          false,
+          true
+        ],
+        "rss-news feed-garden item-compost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-frost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-mulch": [
+          false,
+          true
+        ]
+      },
+      "error": "sidecar messages.markRead error: offline",
+      "name": "whole thread",
+      "params": {
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "result": null
+    },
+    {
+      "core_error": "offline",
+      "core_method": "messages.markRead",
+      "core_params": {
+        "account": "grace@example.org",
+        "folder": "INBOX",
+        "seen": false,
+        "thread_key": "<m10@example.com>#Greenhouse plans"
+      },
+      "core_state": {
+        "grace@example.org INBOX 10": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 11": [
+          true,
+          true
+        ],
+        "grace@example.org INBOX 12": [
+          true,
+          false
+        ],
+        "grace@example.org INBOX 13": [
+          false,
+          false
+        ],
+        "grace@example.org Sent 1": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-bulbs": [
+          false,
+          true
+        ],
+        "rss-news feed-garden item-compost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-frost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-mulch": [
+          false,
+          true
+        ]
+      },
+      "error": "sidecar messages.markRead error: offline",
+      "name": "whole thread unread",
+      "params": {
+        "seen": false,
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "result": null
+    },
+    {
+      "name": "no thread",
+      "params": {},
+      "result": {
+        "ok": true
+      }
+    },
+    {
+      "name": "malformed thread id",
+      "params": {
+        "thread_id": "nonsense"
+      },
+      "result": {
+        "ok": true
+      }
+    },
+    {
+      "core_error": "offline",
+      "core_method": "messages.markRead",
+      "core_params": {
+        "account": "grace@example.org",
+        "folder": "INBOX",
+        "seen": true,
+        "uids": [
+          11
+        ]
+      },
+      "core_state": {
+        "grace@example.org INBOX 10": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 11": [
+          true,
+          true
+        ],
+        "grace@example.org INBOX 12": [
+          true,
+          false
+        ],
+        "grace@example.org INBOX 13": [
+          false,
+          false
+        ],
+        "grace@example.org Sent 1": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-bulbs": [
+          false,
+          true
+        ],
+        "rss-news feed-garden item-compost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-frost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-mulch": [
+          false,
+          true
+        ]
+      },
+      "error": "sidecar messages.markRead error: offline",
+      "name": "one message by its id",
+      "params": {
+        "message_ids": [
+          "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw#11"
+        ],
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "result": null
+    },
+    {
+      "core_error": "offline",
+      "core_method": "messages.markRead",
+      "core_params": {
+        "account": "grace@example.org",
+        "folder": "INBOX",
+        "seen": true,
+        "uids": [
+          11
+        ]
+      },
+      "core_state": {
+        "grace@example.org INBOX 10": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 11": [
+          true,
+          true
+        ],
+        "grace@example.org INBOX 12": [
+          true,
+          false
+        ],
+        "grace@example.org INBOX 13": [
+          false,
+          false
+        ],
+        "grace@example.org Sent 1": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-bulbs": [
+          false,
+          true
+        ],
+        "rss-news feed-garden item-compost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-frost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-mulch": [
+          false,
+          true
+        ]
+      },
+      "error": "sidecar messages.markRead error: offline",
+      "name": "one message by its mail id",
+      "params": {
+        "message_ids": [
+          "grace@example.org#INBOX#11"
+        ],
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "result": null
+    },
+    {
+      "core_error": "offline",
+      "core_method": "messages.markRead",
+      "core_params": {
+        "account": "grace@example.org",
+        "folder": "INBOX",
+        "seen": true,
+        "thread_key": "<m10@example.com>#Greenhouse plans"
+      },
+      "core_state": {
+        "grace@example.org INBOX 10": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 11": [
+          true,
+          true
+        ],
+        "grace@example.org INBOX 12": [
+          true,
+          false
+        ],
+        "grace@example.org INBOX 13": [
+          false,
+          false
+        ],
+        "grace@example.org Sent 1": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-bulbs": [
+          false,
+          true
+        ],
+        "rss-news feed-garden item-compost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-frost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-mulch": [
+          false,
+          true
+        ]
+      },
+      "error": "sidecar messages.markRead error: offline",
+      "name": "unparseable message ids",
+      "params": {
+        "message_ids": [
+          "bogus",
+          "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw#x"
+        ],
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "result": null
+    },
+    {
+      "core_error": "offline",
+      "core_method": "messages.markRead",
+      "core_params": {
+        "account": "grace@example.org",
+        "folder": "INBOX",
+        "seen": true,
+        "thread_key": "<m10@example.com>#Greenhouse plans"
+      },
+      "core_state": {
+        "grace@example.org INBOX 10": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 11": [
+          true,
+          true
+        ],
+        "grace@example.org INBOX 12": [
+          true,
+          false
+        ],
+        "grace@example.org INBOX 13": [
+          false,
+          false
+        ],
+        "grace@example.org Sent 1": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-bulbs": [
+          false,
+          true
+        ],
+        "rss-news feed-garden item-compost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-frost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-mulch": [
+          false,
+          true
+        ]
+      },
+      "error": "sidecar messages.markRead error: offline",
+      "name": "blank message ids",
+      "params": {
+        "message_ids": [
+          ""
+        ],
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "result": null
+    },
+    {
+      "core_error": "offline",
+      "core_method": "messages.markRead",
+      "core_params": {
+        "account": "grace@example.org",
+        "folder": "INBOX",
+        "seen": true,
+        "uids": [
+          10
+        ]
+      },
+      "core_state": {
+        "grace@example.org INBOX 10": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 11": [
+          true,
+          true
+        ],
+        "grace@example.org INBOX 12": [
+          true,
+          false
+        ],
+        "grace@example.org INBOX 13": [
+          false,
+          false
+        ],
+        "grace@example.org Sent 1": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-bulbs": [
+          false,
+          true
+        ],
+        "rss-news feed-garden item-compost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-frost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-mulch": [
+          false,
+          true
+        ]
+      },
+      "error": "sidecar messages.markRead error: offline",
+      "name": "some message ids parse",
+      "params": {
+        "message_ids": [
+          "bogus",
+          "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw#10"
+        ],
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "result": null
+    },
+    {
+      "core_error": "offline",
+      "core_method": "messages.markRead",
+      "core_params": {
+        "account": "grace@example.org",
+        "folder": "Archive",
+        "seen": true,
+        "uids": [
+          11
+        ]
+      },
+      "core_state": {
+        "grace@example.org INBOX 10": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 11": [
+          true,
+          true
+        ],
+        "grace@example.org INBOX 12": [
+          true,
+          false
+        ],
+        "grace@example.org INBOX 13": [
+          false,
+          false
+        ],
+        "grace@example.org Sent 1": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-bulbs": [
+          false,
+          true
+        ],
+        "rss-news feed-garden item-compost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-frost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-mulch": [
+          false,
+          true
+        ]
+      },
+      "error": "sidecar messages.markRead error: offline",
+      "name": "explicit folder",
+      "params": {
+        "folder": "Archive",
+        "message_ids": [
+          "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw#11"
+        ],
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "result": null
+    },
+    {
+      "core_error": "offline",
+      "core_method": "messages.markRead",
+      "core_params": {
+        "account": "grace@example.org",
+        "folder": "INBOX",
+        "seen": true,
+        "uid": 12
+      },
+      "core_state": {
+        "grace@example.org INBOX 10": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 11": [
+          true,
+          true
+        ],
+        "grace@example.org INBOX 12": [
+          true,
+          false
+        ],
+        "grace@example.org INBOX 13": [
+          false,
+          false
+        ],
+        "grace@example.org Sent 1": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-bulbs": [
+          false,
+          true
+        ],
+        "rss-news feed-garden item-compost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-frost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-mulch": [
+          false,
+          true
+        ]
+      },
+      "error": "sidecar messages.markRead error: offline",
+      "name": "single message thread",
+      "params": {
+        "thread_id": "grace@example.org#INBOX#12"
+      },
+      "result": null
+    },
+    {
+      "core_method": "rss.markRead",
+      "core_params": {
+        "item_keys": [
+          "item-frost"
+        ],
+        "seen": false,
+        "thread_id": "rss-news#rss#feed-garden"
+      },
+      "core_result": {
+        "ok": true
+      },
+      "core_state": {
+        "grace@example.org INBOX 10": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 11": [
+          true,
+          true
+        ],
+        "grace@example.org INBOX 12": [
+          true,
+          false
+        ],
+        "grace@example.org INBOX 13": [
+          false,
+          false
+        ],
+        "grace@example.org Sent 1": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-bulbs": [
+          false,
+          true
+        ],
+        "rss-news feed-garden item-compost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-frost": [
+          false,
+          false
+        ],
+        "rss-news feed-garden item-mulch": [
+          false,
+          true
+        ]
+      },
+      "name": "feed item unread",
+      "params": {
+        "message_ids": [
+          "rss-news#rss#feed-garden#item-frost"
+        ],
+        "seen": false,
+        "thread_id": "rss-news#rss#feed-garden"
+      },
+      "result": {
+        "ok": true
+      }
+    },
+    {
+      "core_method": "rss.markRead",
+      "core_params": {
+        "seen": false,
+        "thread_id": "rss-news#rss#feed-garden"
+      },
+      "core_result": {
+        "ok": true
+      },
+      "core_state": {
+        "grace@example.org INBOX 10": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 11": [
+          true,
+          true
+        ],
+        "grace@example.org INBOX 12": [
+          true,
+          false
+        ],
+        "grace@example.org INBOX 13": [
+          false,
+          false
+        ],
+        "grace@example.org Sent 1": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-bulbs": [
+          false,
+          true
+        ],
+        "rss-news feed-garden item-compost": [
+          false,
+          false
+        ],
+        "rss-news feed-garden item-frost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-mulch": [
+          false,
+          true
+        ]
+      },
+      "name": "whole feed unread",
+      "params": {
+        "seen": false,
+        "thread_id": "rss-news#rss#feed-garden"
+      },
+      "result": {
+        "ok": true
+      }
+    },
+    {
+      "core_method": "rss.markRead",
+      "core_params": {
+        "seen": false,
+        "thread_id": "rss-news#rss#feed-garden"
+      },
+      "core_result": {
+        "ok": true
+      },
+      "core_state": {
+        "grace@example.org INBOX 10": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 11": [
+          true,
+          true
+        ],
+        "grace@example.org INBOX 12": [
+          true,
+          false
+        ],
+        "grace@example.org INBOX 13": [
+          false,
+          false
+        ],
+        "grace@example.org Sent 1": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-bulbs": [
+          false,
+          true
+        ],
+        "rss-news feed-garden item-compost": [
+          false,
+          false
+        ],
+        "rss-news feed-garden item-frost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-mulch": [
+          false,
+          true
+        ]
+      },
+      "name": "feed with unmatched message ids",
+      "params": {
+        "message_ids": [
+          "rss-news#rss#other#item-frost",
+          "item-frost"
+        ],
+        "seen": false,
+        "thread_id": "rss-news#rss#feed-garden"
+      },
+      "result": {
+        "ok": true
+      }
+    },
+    {
+      "core_method": "rss.markRead",
+      "core_params": {
+        "item_keys": [
+          "item-mulch"
+        ],
+        "seen": true,
+        "thread_id": "rss-news#rss#feed-garden"
+      },
+      "core_result": {
+        "ok": true
+      },
+      "core_state": {
+        "grace@example.org INBOX 10": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 11": [
+          true,
+          true
+        ],
+        "grace@example.org INBOX 12": [
+          true,
+          false
+        ],
+        "grace@example.org INBOX 13": [
+          false,
+          false
+        ],
+        "grace@example.org Sent 1": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-bulbs": [
+          false,
+          true
+        ],
+        "rss-news feed-garden item-compost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-frost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-mulch": [
+          true,
+          true
+        ]
+      },
+      "name": "feed item read",
+      "params": {
+        "message_ids": [
+          "rss-news#rss#feed-garden#item-mulch"
+        ],
+        "thread_id": "rss-news#rss#feed-garden"
+      },
+      "result": {
+        "ok": true
+      }
+    }
+  ],
+  "command": "mail.markRead"
+}

@@ -297,3 +297,98 @@ async fn seeded_engine() -> std::sync::Arc<meron_core::engine::Engine> {
     );
     engine
 }
+
+/// Grace's mail and the feed items, each as `[seen, starred]` by
+/// `account folder id`: what a mutation changed in the store.
+#[allow(dead_code)] // Used by the mutation fixtures only.
+fn flag_state(engine: &meron_core::engine::Engine) -> serde_json::Value {
+    let db = engine.db.lock().unwrap();
+    let mut stmt = db
+        .prepare(
+            "SELECT account || ' ' || folder || ' ' || msg_id, seen <> 0, starred <> 0
+               FROM messages WHERE account IN ('grace@example.org', 'rss-news')
+              ORDER BY 1",
+        )
+        .unwrap();
+    let rows = stmt
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                serde_json::json!([row.get::<_, bool>(1)?, row.get::<_, bool>(2)?]),
+            ))
+        })
+        .unwrap()
+        .collect::<rusqlite::Result<serde_json::Map<_, _>>>()
+        .unwrap();
+    serde_json::Value::Object(rows)
+}
+
+/// Points Grace's account at a closed port on this machine, so a command that
+/// writes to her server fails at once without the network; and gives the
+/// feed more items, so marking one item shows the others left alone.
+#[allow(dead_code)] // Used by the mutation fixtures only.
+fn prepare_mutations(engine: &meron_core::engine::Engine) {
+    let db = engine.db.lock().unwrap();
+    db.execute(
+        "UPDATE accounts SET config = json_set(config, '$.host', '127.0.0.1', '$.port', 1)
+          WHERE id = 'grace@example.org'",
+        [],
+    )
+    .unwrap();
+    // Beside the read, unstarred `item-frost`: `item-mulch`, unread and
+    // starred, so every mark changes an item; another of each, so a mark of
+    // one item that reached the whole feed shows. `item-compost` is the
+    // newest, which marking the whole feed unread flags.
+    for (key, title, published_at, unread_starred) in [
+        ("item-mulch", "Mulching in winter", 1_767_139_200, true),
+        ("item-bulbs", "Planting bulbs late", 1_767_052_800, true),
+        (
+            "item-compost",
+            "Compost through the cold",
+            1_767_312_000,
+            false,
+        ),
+    ] {
+        meron_core::store::upsert_rss_item(
+            &db,
+            "rss-news",
+            "feed-garden",
+            key,
+            title,
+            unread_starred,
+            None,
+            &meron_core::store::RssItemExtra {
+                author: "Garden Notes".into(),
+                link: format!("https://garden.example/{key}"),
+                summary: String::new(),
+                content: String::new(),
+                images: vec![],
+                videos: vec![],
+                published_at,
+                updated_at: 0,
+                fetched_at: 1_767_312_100,
+            },
+        )
+        .unwrap();
+        db.execute(
+            "UPDATE messages SET starred = ?2 WHERE account = 'rss-news' AND msg_id = ?1",
+            rusqlite::params![key, unread_starred],
+        )
+        .unwrap();
+    }
+}
+
+/// An error as the fixtures record it: `offline` when Grace's server refused
+/// the connection (whose wording varies by platform); any other as it is.
+#[allow(dead_code)] // Used by the mutation fixtures only.
+fn fixture_error(err: &anyhow::Error) -> String {
+    let refused = err.chain().any(|cause| {
+        cause
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(|io| io.kind() == std::io::ErrorKind::ConnectionRefused)
+    });
+    if refused {
+        return "offline".into();
+    }
+    format!("{err:#}")
+}

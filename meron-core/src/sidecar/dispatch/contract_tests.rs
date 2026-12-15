@@ -1,7 +1,8 @@
 //! The frontend command contracts in `desktop/testdata/commands/` that the
 //! desktop bridge still translates into core methods: each case records what
 //! the bridge asks the core (`core_method`, `core_params`) and what the core
-//! answers (`core_result`), checked here; `desktop/command_contract_test.go`
+//! answers (`core_result`, or `core_error`), with the flags it left in the
+//! store for a mutation (`core_state`), checked here; `desktop/command_contract_test.go`
 //! checks the rest. `UPDATE_COMMAND_FIXTURES=1` records them instead.
 
 use serde_json::Value;
@@ -12,7 +13,10 @@ use meron_core::protocol::Request;
 include!("../../commands/seed.rs");
 
 /// The commands the bridge translates.
-const BRIDGED: &[&str] = &[];
+const BRIDGED: &[&str] = &["mail.markRead", "mail.markStarred"];
+
+/// The commands whose effect on the store is recorded too (`core_state`).
+const MUTATIONS: &[&str] = &["mail.markRead", "mail.markStarred"];
 
 fn fixture_path(command: &str) -> String {
     format!(
@@ -38,24 +42,44 @@ async fn sidecar_answers_the_recorded_core_calls() {
                 continue;
             }
             let engine = seeded_engine().await;
+            if MUTATIONS.contains(&command) {
+                prepare_mutations(&engine);
+            }
             let out = std::sync::Arc::new(tokio::sync::Mutex::new(tokio::io::stdout()));
             let request = Request {
                 id: 1,
                 method: case["core_method"].as_str().unwrap().into(),
                 params: case["core_params"].clone(),
             };
-            let got = dispatch(&engine, &request, &out).await.unwrap();
+            // An error is answered as the sidecar sends it.
+            let (got, error) = match dispatch(&engine, &request, &out).await {
+                Ok(got) => (got, Value::Null),
+                Err(err) => (Value::Null, Value::String(fixture_error(&err))),
+            };
+            let state = if MUTATIONS.contains(&command) {
+                flag_state(&engine)
+            } else {
+                Value::Null
+            };
             if updating() {
-                case["core_result"] = got;
+                let case = case.as_object_mut().unwrap();
+                for (key, value) in [
+                    ("core_result", got),
+                    ("core_error", error),
+                    ("core_state", state),
+                ] {
+                    if value.is_null() {
+                        case.remove(key);
+                    } else {
+                        case.insert(key.into(), value);
+                    }
+                }
                 continue;
             }
-            assert_eq!(
-                got,
-                case["core_result"],
-                "{command} / {}:\n{}",
-                case["name"],
-                serde_json::to_string_pretty(&got).unwrap()
-            );
+            let name = &case["name"];
+            assert_eq!(got, case["core_result"], "{command} / {name}:\n{got:#}");
+            assert_eq!(error, case["core_error"], "{command} / {name}");
+            assert_eq!(state, case["core_state"], "{command} / {name}:\n{state:#}");
         }
         if updating() {
             let text = serde_json::to_string_pretty(&fixture).unwrap() + "\n";
