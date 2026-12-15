@@ -13,13 +13,13 @@ use meron_core::protocol::Request;
 include!("../../commands/seed.rs");
 
 /// The commands the bridge translates.
-const BRIDGED: &[&str] = &["mail.move", "mail.copy", "mail.archive", "mail.delete"];
+const BRIDGED: &[&str] = &[];
 
 /// The commands whose effect on the store is recorded too (`core_state`).
 const MUTATIONS: &[&str] = &[];
 
 /// The commands that go online, whose servers the seed takes offline.
-const ONLINE: &[&str] = &["mail.move", "mail.copy", "mail.archive", "mail.delete"];
+const ONLINE: &[&str] = &[];
 
 /// The outbox commands, run against a seeded outbox whose state after each
 /// is recorded too (`core_state`).
@@ -27,7 +27,7 @@ const OUTBOX: &[&str] = &[];
 
 /// The commands that place mail, run with mail in the local folders too, and
 /// where all of it is after each recorded (`core_state`).
-const PLACEMENTS: &[&str] = &["mail.move", "mail.copy", "mail.archive", "mail.delete"];
+const PLACEMENTS: &[&str] = &[];
 
 fn fixture_path(command: &str) -> String {
     format!(

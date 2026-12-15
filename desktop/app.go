@@ -326,6 +326,11 @@ var coreCommands = map[string]func(a *App, payload map[string]any) (any, error){
 	"scheduled.sendNow":    waitsForCore,
 	"scheduled.cancel":     waitsForCore,
 	"scheduled.dismiss":    waitsForCore,
+	// Mail that names nothing to move stays put; any other waits.
+	"mail.delete":  movesNothingWithout("thread_id"),
+	"mail.archive": movesNothingWithout("thread_id"),
+	"mail.move":    movesNothingWithout("thread_id", "target_folder_id"),
+	"mail.copy":    movesNothingWithout("thread_id", "target_account_id", "target_folder_id"),
 	// Nothing synced: the frontend keeps what it shows.
 	"mail.sync": func(_ *App, payload map[string]any) (any, error) {
 		accountID, _ := payload["account_id"].(string)
@@ -335,6 +340,20 @@ var coreCommands = map[string]func(a *App, payload map[string]any) (any, error){
 		}
 		return map[string]any{"ok": true, "synced_at": "now", "engine": engine, "online": false}, nil
 	},
+}
+
+// movesNothingWithout is the offline answer of a command that moves mail:
+// done when any of fields is missing, as the core answers it; otherwise it
+// waits for the core.
+func movesNothingWithout(fields ...string) func(*App, map[string]any) (any, error) {
+	return func(a *App, payload map[string]any) (any, error) {
+		for _, field := range fields {
+			if value, _ := payload[field].(string); value == "" {
+				return map[string]any{"ok": true}, nil
+			}
+		}
+		return nil, a.engineUnavailable()
+	}
 }
 
 // waitsForCore is the offline answer of a core command that has none
@@ -768,10 +787,6 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 		return a.folderRename(payload)
 	case "mail.folderSetNotify":
 		return a.folderSetNotify(payload)
-	case "mail.move":
-		return a.mailMove(payload)
-	case "mail.copy":
-		return a.mailCopy(payload)
 	case "mail.dragAttachment":
 		return dragAttachment(payload)
 	case "mail.saveAttachment":
@@ -816,10 +831,6 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 		return a.claimComposerFiles(payload)
 	case "composer.sweepFiles":
 		return a.sweepComposerFiles(payload)
-	case "mail.archive":
-		return a.mailArchive(payload)
-	case "mail.delete":
-		return a.mailDelete(payload)
 	default:
 		// End-to-end encryption settings and keys go straight to the core;
 		// payloads (passphrases, key files) are never logged (Invoke logs

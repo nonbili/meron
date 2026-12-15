@@ -12,7 +12,9 @@ mod accounts;
 mod drafts;
 mod folders;
 mod marks;
+mod organize;
 mod outbox;
+mod placement;
 mod read;
 mod send;
 mod sync;
@@ -27,6 +29,7 @@ use crate::engine::Engine;
 
 pub use folders::{Folder, FolderList, read as read_folders};
 pub use marks::{mark_read, mark_starred};
+pub use placement::{archive_messages, copy_messages, delete_messages, move_messages};
 pub use read::{ThreadRequest, read_message, read_thread};
 pub use threads::{recent, unified_recent};
 
@@ -70,6 +73,10 @@ pub const COMMANDS: &[&str] = &[
     "mail.send",
     "mail.saveDraft",
     "mail.discardDraft",
+    "mail.delete",
+    "mail.move",
+    "mail.copy",
+    "mail.archive",
     "scheduled.create",
     "scheduled.list",
     "scheduled.read",
@@ -103,6 +110,10 @@ pub async fn dispatch(
         "mail.send" => send::send(engine, host, params).await,
         "mail.saveDraft" => drafts::save(engine, host, params).await,
         "mail.discardDraft" => drafts::discard(engine, params).await,
+        "mail.delete" => organize::delete(engine, params).await,
+        "mail.move" => organize::move_to(engine, params).await,
+        "mail.copy" => organize::copy(engine, params).await,
+        "mail.archive" => organize::archive(engine, params).await,
         command if command.starts_with("scheduled.") => {
             outbox::dispatch(engine, host, command, params).await
         }

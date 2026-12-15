@@ -12,15 +12,10 @@ use std::sync::{Arc, Mutex};
 use meron_core::engine::{Engine, EngineHost};
 use meron_core::protocol::Request;
 use meron_core::store::LOCAL_ACCOUNT_ID;
-use meron_core::{engine, imap, mail_model, parse, secrets, store};
+use meron_core::{imap, mail_model, parse, secrets, store};
 
 use crate::Writer;
 use crate::sidecar::params::*;
-
-/// Messages fetched, archived and removed from the server per round, so a large
-/// move holds a bounded amount of mail in memory and an interruption leaves
-/// every finished round complete.
-const ARCHIVE_BATCH: usize = 25;
 
 /// Methods that act on one account's mail. Addressed to the local account,
 /// they are served here; everything else about it (preferences, order) is an
@@ -31,16 +26,12 @@ const LOCAL_MAIL_METHODS: &[&str] = &[
     "folders.delete",
     "folders.rename",
     "folders.setNotify",
-    "messages.archive",
     "messages.emptyFolder",
     "messages.sync",
     "messages.threadHeaders",
     "messages.setTags",
     "tags.list",
     "messages.markAllRead",
-    "messages.delete",
-    "messages.move",
-    "messages.copy",
     "messages.exportUids",
     "messages.saveRaw",
     "messages.saveRawBatch",
@@ -106,11 +97,6 @@ pub(crate) fn handles(req: &Request) -> bool {
         | "account.localRestore" => true,
         "account.remove" => {
             account.or_else(|| p.get("id").and_then(Value::as_str)) == Some(LOCAL_ACCOUNT_ID)
-        }
-        "messages.move" | "messages.copy"
-            if p.get("target_account").and_then(Value::as_str) == Some(LOCAL_ACCOUNT_ID) =>
-        {
-            true
         }
         method => account == Some(LOCAL_ACCOUNT_ID) && LOCAL_MAIL_METHODS.contains(&method),
     }
@@ -221,12 +207,6 @@ pub(crate) async fn dispatch(
             Ok(json!({ "ok": true }))
         }
 
-        "messages.move" | "messages.copy"
-            if req_str(p, "account").ok().as_deref() != Some(LOCAL_ACCOUNT_ID) =>
-        {
-            archive_from_server(main, req).await
-        }
-
         _ => {
             let archive = archive(main)?;
             local_mail(main, &archive, req, out).await
@@ -268,24 +248,6 @@ fn request_uids(conn: &rusqlite::Connection, p: &Value, folder: &str) -> anyhow:
         uid,
         &explicit_uids,
     )
-}
-
-/// The thread id a mutation reports as changed, built as the server path does.
-fn changed_thread_id(p: &Value, account: &str, folder: &str) -> String {
-    let (thread_key, subject_filter) =
-        store::split_thread_key(&req_str(p, "thread_key").unwrap_or_default());
-    if thread_key.is_empty() {
-        return p
-            .get("uid")
-            .and_then(Value::as_u64)
-            .map(|uid| format!("{account}#{folder}#{uid}"))
-            .unwrap_or_default();
-    }
-    let key = subject_filter
-        .as_deref()
-        .map(|subject| store::branch_compound_key(&thread_key, subject))
-        .unwrap_or(thread_key);
-    mail_model::format_thread_id(account, folder, &key)
 }
 
 fn request_folder(p: &Value) -> anyhow::Result<String> {
@@ -348,7 +310,6 @@ async fn local_mail(
         "folders.setNotify" => Err(anyhow::anyhow!(
             "Local folders get no new mail to notify about"
         )),
-        "messages.archive" => Err(anyhow::anyhow!("Local folders have no Archive folder")),
         "messages.emptyFolder" => Err(anyhow::anyhow!(
             "Only Trash and Junk folders can be emptied"
         )),
@@ -452,160 +413,6 @@ async fn local_mail(
             )
         }
 
-        // Local folders have no Trash: a delete is permanent, and the UI says so.
-        "messages.delete" => {
-            let folder = canon_local(p);
-            let _transfer = main.archive_transfers.edit(&folder, false)?;
-            let db = archive.db.lock().unwrap();
-            let uids = request_uids(&db, p, &folder)?;
-            let deleted = store::delete_local_messages(&db, &folder, &uids)?;
-            for uid in &uids {
-                parse::remove_message_media(&media_root, account, &folder, *uid);
-            }
-            mail_model::mutation_result(
-                json!({ "ok": true, "deleted": deleted, "permanent": true }),
-                &db,
-                account,
-                &changed_thread_id(p, account, &folder),
-                &folder,
-                None,
-                None,
-                None,
-                true,
-            )
-        }
-
-        "messages.move" | "messages.copy" => {
-            let moving = req.method == "messages.move";
-            let folder = canon_local(p);
-            let _transfer = moving
-                .then(|| main.archive_transfers.edit(&folder, false))
-                .transpose()?;
-            let target_account =
-                req_str(p, "target_account").unwrap_or_else(|_| account.to_string());
-            let target_folder = req_str(p, "target_folder")?;
-            let thread_id = changed_thread_id(p, account, &folder);
-            if target_account == account {
-                let target_folder = store::normalize_local_folder_name(&target_folder)?;
-                let db = archive.db.lock().unwrap();
-                let uids = request_uids(&db, p, &folder)?;
-                if target_folder == folder {
-                    return Ok(json!({ "ok": true, "moved": 0 }));
-                }
-                let target_uids = if moving {
-                    store::move_local_messages(&db, &folder, &target_folder, &uids, &media_root)?
-                } else {
-                    store::copy_local_messages(&db, &folder, &target_folder, &uids, &media_root)?
-                };
-                if moving {
-                    for uid in &uids {
-                        parse::remove_message_media(&media_root, account, &folder, *uid);
-                    }
-                }
-                let count = target_uids.len();
-                return mail_model::mutation_result(
-                    json!({
-                        "ok": true,
-                        "moved": if moving { count } else { 0 },
-                        "copied": if moving { 0 } else { count },
-                        "source_folder": folder,
-                        "target_account": account,
-                        "target_folder": target_folder,
-                        "target_uids": target_uids,
-                    }),
-                    &db,
-                    account,
-                    &thread_id,
-                    &folder,
-                    Some(&target_folder),
-                    None,
-                    None,
-                    moving,
-                );
-            }
-
-            // Back to a server: upload the originals, then forget the local
-            // copies only once every APPEND was acknowledged.
-            let target_folder = engine::canon_folder(&target_folder);
-            let (uids, messages) = {
-                let db = archive.db.lock().unwrap();
-                let uids = request_uids(&db, p, &folder)?;
-                let messages = store::raw_messages_for_copy(&db, &folder, &uids)?;
-                (uids, messages)
-            };
-            engine::require_complete_fetch(&uids, &messages)?;
-            if messages.is_empty() {
-                return Ok(json!({ "ok": true, "moved": 0, "copied": 0 }));
-            }
-            main.with_write_session(&target_account, |session| {
-                let target_folder = target_folder.clone();
-                let messages = messages.clone();
-                Box::pin(async move {
-                    imap::append_copied_messages(session, &target_folder, &messages).await
-                })
-            })
-            .await?;
-            let copies = std::collections::BTreeMap::from([(folder.clone(), uids.clone())]);
-            let tags = store::carried_tags(&archive.db.lock().unwrap(), account, &copies)?;
-            store::apply_carried_tags(&main.db.lock().unwrap(), &target_account, tags, true)?;
-            if moving {
-                let db = archive.db.lock().unwrap();
-                store::delete_local_messages(&db, &folder, &uids)?;
-                for uid in &uids {
-                    parse::remove_message_media(&media_root, account, &folder, *uid);
-                }
-            }
-            // Best effort: the uploads are done either way.
-            if let Some(refresh) = engine::refresh_written_folder(
-                main,
-                &target_account,
-                &target_folder,
-                50.max(messages.len() as u32),
-            )
-            .await
-            {
-                let batch = &refresh.batch;
-                let db = main.db.lock().unwrap();
-                let _ = store::ensure_folder(&db, &target_account, &target_folder)
-                    .and_then(|_| {
-                        store::upsert_messages(
-                            &db,
-                            &target_account,
-                            &target_folder,
-                            &batch.messages,
-                        )
-                    })
-                    .and_then(|_| {
-                        store::set_folder_state(
-                            &db,
-                            &target_account,
-                            &target_folder,
-                            batch.uidvalidity,
-                            batch.uid_next,
-                        )
-                    });
-            }
-            let count = messages.len();
-            mail_model::mutation_result(
-                json!({
-                    "ok": true,
-                    "moved": if moving { count } else { 0 },
-                    "copied": if moving { 0 } else { count },
-                    "source_folder": folder,
-                    "target_account": target_account,
-                    "target_folder": target_folder,
-                }),
-                &archive.db.lock().unwrap(),
-                account,
-                &thread_id,
-                &folder,
-                None,
-                None,
-                None,
-                moving,
-            )
-        }
-
         other => Err(anyhow::anyhow!("unknown method: {other}")),
     }
 }
@@ -675,107 +482,4 @@ fn refresh_identity(main: &Arc<Engine>, archive: &Arc<Engine>) {
     if let Err(err) = result {
         eprintln!("meron-core: local identity sync failed: {err:#}");
     }
-}
-
-/// Move (or copy) server mail into a local folder: download each original, keep
-/// it in the archive and read it back, and only then move the server copy to
-/// Trash. Runs in rounds of [`ARCHIVE_BATCH`], each complete before the next.
-async fn archive_from_server(main: &Arc<Engine>, req: &Request) -> anyhow::Result<Value> {
-    let p = &req.params;
-    let moving = req.method == "messages.move";
-    let account = req_str(p, "account")?;
-    let folder =
-        engine::canon_folder(&req_str(p, "folder").unwrap_or_else(|_| "INBOX".to_string()));
-    let target_folder = store::normalize_local_folder_name(&req_str(p, "target_folder")?)?;
-    let thread_id = changed_thread_id(p, &account, &folder);
-    let _transfer = moving
-        .then(|| main.archive_transfers.move_into(&target_folder))
-        .transpose()?;
-    let archive = archive(main)?;
-    if !store::folder_exists(
-        &archive.db.lock().unwrap(),
-        LOCAL_ACCOUNT_ID,
-        &target_folder,
-    )? {
-        return Err(anyhow::anyhow!("Folder not found: {target_folder}"));
-    }
-    let uids = request_uids(&main.db.lock().unwrap(), p, &folder)?;
-    let mut target_uids = Vec::with_capacity(uids.len());
-    let mut trash_folder = None;
-    for chunk in uids.chunks(ARCHIVE_BATCH) {
-        let messages = main
-            .with_read_session(&account, |session| {
-                let folder = folder.clone();
-                let uids = chunk.to_vec();
-                Box::pin(
-                    async move { imap::fetch_raw_messages_for_copy(session, &folder, &uids).await },
-                )
-            })
-            .await?;
-        engine::require_complete_fetch(chunk, &messages)?;
-        let stored = engine::archive_server_messages(
-            main,
-            &archive,
-            &account,
-            &folder,
-            &target_folder,
-            messages,
-        )
-        .await?;
-        target_uids.extend(stored);
-        if moving {
-            let removed = engine::delete_to_trash(main, &account, &folder, chunk)
-                .await
-                .map_err(|err| {
-                    err.context("Kept the messages in the local folder but could not remove them from the server")
-                })?;
-            store::delete_messages_by_uid(&main.db.lock().unwrap(), &account, &folder, chunk)?;
-            if let Some(trash) = removed {
-                trash_folder = Some(trash.folder);
-            }
-        }
-    }
-
-    // The Trash copies are on the server now; show them without a full sync.
-    if let Some(trash) = &trash_folder
-        && let Some(refresh) =
-            engine::refresh_written_folder(main, &account, trash, 50.max(uids.len() as u32)).await
-    {
-        let batch = &refresh.batch;
-        let db = main.db.lock().unwrap();
-        let _ = store::ensure_folder(&db, &account, trash)
-            .and_then(|_| store::upsert_messages(&db, &account, trash, &batch.messages))
-            .and_then(|_| {
-                store::set_folder_state(&db, &account, trash, batch.uidvalidity, batch.uid_next)
-            });
-    }
-
-    let count = target_uids.len();
-    let mut result = mail_model::mutation_result(
-        json!({
-            "ok": true,
-            "moved": if moving { count } else { 0 },
-            "copied": if moving { 0 } else { count },
-            "source_folder": folder,
-            "target_account": LOCAL_ACCOUNT_ID,
-            "target_folder": target_folder,
-        }),
-        &main.db.lock().unwrap(),
-        &account,
-        &thread_id,
-        &folder,
-        trash_folder.as_deref(),
-        None,
-        None,
-        moving,
-    )?;
-    let local_unread = store::get_folder_unread(
-        &archive.db.lock().unwrap(),
-        LOCAL_ACCOUNT_ID,
-        &target_folder,
-    )?;
-    let mut counts = mail_model::UnreadCounts::of(&result);
-    counts.add(LOCAL_ACCOUNT_ID, &target_folder, local_unread);
-    counts.write(&mut result);
-    Ok(result)
 }

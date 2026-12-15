@@ -81,8 +81,12 @@ async fn commands_answer_as_the_contracts_record() {
         let mut cases = fixture(command);
         for case in &mut cases {
             let engine = seeded_engine().await;
-            if mutation || ONLINE.contains(&command) || OUTBOX.contains(&command) {
+            let placing = PLACEMENTS.contains(&command);
+            if mutation || ONLINE.contains(&command) || OUTBOX.contains(&command) || placing {
                 prepare_mutations(&engine);
+            }
+            if placing {
+                seed_local_mail(&engine);
             }
             if OUTBOX.contains(&command) {
                 seed_outbox(&engine);
@@ -97,6 +101,8 @@ async fn commands_answer_as_the_contracts_record() {
                 flag_state(&engine)
             } else if OUTBOX.contains(&command) {
                 outbox_state(&engine)
+            } else if placing {
+                placement_state(&engine)
             } else {
                 Value::Null
             };
@@ -155,6 +161,10 @@ const OUTBOX: &[&str] = &[
     "scheduled.cancel",
     "scheduled.dismiss",
 ];
+
+/// The commands that place mail, run with mail in the local folders too, and
+/// where all of it is after each recorded (`state`).
+const PLACEMENTS: &[&str] = &["mail.move", "mail.copy", "mail.archive", "mail.delete"];
 
 /// The commands whose background work is recorded too (`refreshes`, the
 /// host's calls in order).

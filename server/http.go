@@ -42,6 +42,10 @@ var allowedMethods = map[string]bool{
 	"mail.send":         true,
 	"mail.saveDraft":    true,
 	"mail.discardDraft": true,
+	"mail.delete":       true,
+	"mail.move":         true,
+	"mail.copy":         true,
+	"mail.archive":      true,
 }
 
 // callTimeout is how long the gateway waits for a worker's answer. A send

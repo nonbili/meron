@@ -204,61 +204,29 @@ func TestFolderDeleteReshapesFoldersAndRefusesBadTargets(t *testing.T) {
 	}
 }
 
-func TestMailMovePassesBranchKeyThrough(t *testing.T) {
+// The core moves mail: the bridge hands the frontend's commands through as
+// they are, and the core's answers back.
+func TestMailPlacementGoesToTheCore(t *testing.T) {
 	threadID := formatImapThreadID("acc", "INBOX", "k1#Todo")
-	app, writer := newMailHandlerTestApp(t,
-		sidecarResponsePlan{Result: map[string]any{"ok": true, "moved": float64(2)}},
-	)
-
-	out, err := app.mailMove(map[string]any{"thread_id": threadID, "target_folder_id": "Archive"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := out.(map[string]any)["moved"]; got != float64(2) {
-		t.Fatalf("moved = %v, want 2", got)
-	}
-	if len(writer.calls) != 1 {
-		t.Fatalf("sidecar calls = %#v, want one move", writer.calls)
-	}
-	assertCall(t, writer.calls[0], "messages.move", map[string]any{
-		"account":       "acc",
-		"folder":        "INBOX",
-		"target_folder": "Archive",
-		"thread_key":    "k1#Todo",
-	})
-}
-
-func TestMailDeleteWithExplicitMessageIDsUsesUIDsAndMovedLocation(t *testing.T) {
-	threadID := formatImapThreadID("acc", "INBOX", "k1#Todo")
-	app, writer := newMailHandlerTestApp(t, sidecarResponsePlan{Result: map[string]any{
-		"ok":      true,
-		"deleted": float64(2),
-		"trash":   "Trash",
-	}})
-
-	out, err := app.mailDelete(map[string]any{
-		"thread_id":   threadID,
-		"message_ids": []any{threadID + "#11", "12"},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(writer.calls) != 1 {
-		t.Fatalf("sidecar calls = %#v, want one delete", writer.calls)
-	}
-	if writer.calls[0].Method != "messages.delete" {
-		t.Fatalf("method = %q, want messages.delete", writer.calls[0].Method)
-	}
-	if writer.calls[0].Params["account"] != "acc" || writer.calls[0].Params["folder"] != "INBOX" {
-		t.Fatalf("delete params = %#v", writer.calls[0].Params)
-	}
-	if got, want := uint32sFromRPCParam(t, writer.calls[0].Params["uids"]), []uint32{11, 12}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("delete uids = %#v, want %#v", got, want)
-	}
-
-	obj := out.(map[string]any)
-	if obj["thread_id"] != formatImapThreadID("acc", "Trash", "k1#Todo") {
-		t.Fatalf("thread_id = %v, want trash thread location", obj["thread_id"])
+	for command, payload := range map[string]map[string]any{
+		"mail.delete":  {"thread_id": threadID, "message_ids": []any{threadID + "#11"}},
+		"mail.move":    {"thread_id": threadID, "target_folder_id": "Archive"},
+		"mail.copy":    {"thread_id": threadID, "target_account_id": "other", "target_folder_id": "INBOX"},
+		"mail.archive": {"thread_id": threadID},
+	} {
+		reply := map[string]any{"ok": true, "moved": float64(1)}
+		app, writer := newMailHandlerTestApp(t, sidecarResponsePlan{Result: reply})
+		out, err := app.InvokeContext(context.Background(), command, payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(writer.calls) != 1 {
+			t.Fatalf("%s sidecar calls = %#v, want one", command, writer.calls)
+		}
+		assertCall(t, writer.calls[0], command, asJSON(t, payload).(map[string]any))
+		if !reflect.DeepEqual(asJSON(t, out), asJSON(t, reply)) {
+			t.Fatalf("%s = %#v, want the core's answer", command, out)
+		}
 	}
 }
 
@@ -415,71 +383,8 @@ func TestOpenAttachmentRefusesTraversalAndUnlistedTypes(t *testing.T) {
 	}
 }
 
-func TestMailMoveAcrossAccountsPassesDestinationAndExactSource(t *testing.T) {
-	for _, explicit := range []bool{false, true} {
-		t.Run(map[bool]string{false: "thread", true: "explicit-uids"}[explicit], func(t *testing.T) {
-			threadID := formatImapThreadID("acc", "INBOX", "k1#Todo")
-			app, writer := newMailHandlerTestApp(t, sidecarResponsePlan{Result: map[string]any{"ok": true, "moved": float64(2)}})
-			payload := map[string]any{"thread_id": threadID, "target_account_id": "other", "target_folder_id": "INBOX"}
-			if explicit {
-				payload["message_ids"] = []any{"11", "12"}
-			}
-			if _, err := app.mailMove(payload); err != nil {
-				t.Fatal(err)
-			}
-			if len(writer.calls) != 1 {
-				t.Fatalf("sidecar calls = %#v, want one cross-account move", writer.calls)
-			}
-			want := map[string]any{"account": "acc", "folder": "INBOX", "target_account": "other", "target_folder": "INBOX"}
-			if explicit {
-				want["uids"] = []any{float64(11), float64(12)}
-			} else {
-				want["thread_key"] = "k1#Todo"
-			}
-			assertCall(t, writer.calls[0], "messages.move", want)
-		})
-	}
-}
-
 // An encrypted send that reached To/Cc but not every Bcc succeeds (a retry
 // would deliver it twice) and names who didn't get it.
-// Archive is one core call: the core decides what archiving means where the
-// thread is viewed (mail_model::archive_plan), and its reply goes back as is.
-func TestMailArchiveAsksTheCoreWithTheThreadKey(t *testing.T) {
-	threadID := formatImapThreadID("acc", "[Gmail]/All Mail", "<root@example.com>")
-	reply := map[string]any{"ok": true, "moved": float64(0), "already_archived": true, "thread_id": threadID}
-	app, writer := newMailHandlerTestApp(t, sidecarResponsePlan{Result: reply})
-
-	out, err := app.mailArchive(map[string]any{"thread_id": threadID})
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertCall(t, writer.calls[0], "messages.archive", map[string]any{
-		"account":    "acc",
-		"folder":     "[Gmail]/All Mail",
-		"thread_key": "<root@example.com>",
-	})
-	if len(writer.calls) != 1 {
-		t.Fatalf("sidecar calls = %#v, want one messages.archive", writer.calls)
-	}
-	if result := out.(map[string]any); result["already_archived"] != true || result["thread_id"] != threadID {
-		t.Fatalf("archive result = %#v, want the core's reply", result)
-	}
-}
-
-func TestMailArchiveAsksTheCoreWithTheUID(t *testing.T) {
-	app, writer := newMailHandlerTestApp(t, sidecarResponsePlan{Result: map[string]any{"ok": true}})
-
-	if _, err := app.mailArchive(map[string]any{"thread_id": "acc#INBOX#7"}); err != nil {
-		t.Fatal(err)
-	}
-	assertCall(t, writer.calls[0], "messages.archive", map[string]any{
-		"account": "acc",
-		"folder":  "INBOX",
-		"uid":     float64(7),
-	})
-}
-
 // A feed folder is renamed or deleted in the core, and the folders it returns
 // are already in bridge shape: the RSS Inbox keeps its "inbox" id.
 func TestFeedFolderRenameAndDeletePassTheCoreResultThrough(t *testing.T) {

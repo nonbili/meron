@@ -132,6 +132,11 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 		"mail.markRead":    map[string]any{"ok": true},
 		"mail.markStarred": map[string]any{"ok": true},
 		"mail.sync":        map[string]any{"ok": true, "synced_at": "now", "engine": "meron_mail", "online": false},
+		// Naming no thread, they move nothing; one that does waits for the core.
+		"mail.delete":  map[string]any{"ok": true},
+		"mail.move":    map[string]any{"ok": true},
+		"mail.copy":    map[string]any{"ok": true},
+		"mail.archive": map[string]any{"ok": true},
 	}
 	// The outbox is the core's alone.
 	unavailable := []string{"scheduled.list", "scheduled.read", "scheduled.reschedule", "scheduled.sendNow", "scheduled.cancel", "scheduled.dismiss"}
@@ -149,6 +154,16 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 				t.Fatalf("%s = %#v, want %#v", command, got, result)
 			}
 		}
+		for command, payload := range map[string]map[string]any{
+			"mail.delete":  {"thread_id": "grace@example.org#INBOX#12"},
+			"mail.archive": {"thread_id": "grace@example.org#INBOX#12"},
+			"mail.move":    {"thread_id": "grace@example.org#INBOX#12", "target_folder_id": "Archive"},
+			"mail.copy":    {"thread_id": "grace@example.org#INBOX#12", "target_folder_id": "Archive", "target_account_id": "grace@example.org"},
+		} {
+			if _, err := app.InvokeContext(context.Background(), command, payload); err == nil || err.Error() != app.engineUnavailable().Error() {
+				t.Fatalf("%s error = %v, want engine unavailable", command, err)
+			}
+		}
 		for _, command := range unavailable {
 			if _, err := app.InvokeContext(context.Background(), command, map[string]any{"id": "s-greenhouse"}); err == nil || err.Error() != app.engineUnavailable().Error() {
 				t.Fatalf("%s error = %v, want engine unavailable", command, err)
@@ -163,7 +178,7 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 // sidecar contract tests). UPDATE_COMMAND_FIXTURES=1 records them: run it
 // here, then in meron-core (cargo test sidecar::dispatch::contract_tests),
 // then here again.
-var bridgedCommands = []string{"mail.move", "mail.copy", "mail.archive", "mail.delete"}
+var bridgedCommands = []string{}
 
 type bridgedContractCase struct {
 	Name       string         `json:"name"`
