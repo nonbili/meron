@@ -219,6 +219,9 @@ fn a_worker_refuses_what_the_server_manages() {
         "account.remove",
         "account.setProxy",
         "account.setAliasSmtp",
+        "account.setCertPin",
+        "account.probeCert",
+        "account.autodiscover",
         "watch.start",
         "backup.import",
         "sync.enable",
@@ -242,7 +245,7 @@ fn a_worker_refuses_what_the_server_manages() {
         .iter()
         .filter(|line| line["error"]["message"] == "not available in a worker")
         .count();
-    assert_eq!(refused, 10, "{lines:?}");
+    assert_eq!(refused, 13, "{lines:?}");
     let _ = std::fs::remove_dir_all(dir);
 }
 

@@ -1,73 +1,6 @@
 {
   "cases": [
     {
-      "core_method": "account.probeCert",
-      "core_params": {
-        "host": "127.0.0.1",
-        "port": 64993,
-        "protocol": "imap",
-        "proxy": null,
-        "starttls": false
-      },
-      "core_result": {
-        "certificate": {
-          "fingerprint": "c329930a77107a593c7c2e381c6dc4ddb2a08fae57cbdfab25bff5d2d1900418",
-          "issuer": "CN=mail.fixture.test, O=Fixture Mail",
-          "not_after": "Thu, 21 Nov 2126 21:12:50 +0000",
-          "not_before": "Tue, 15 Dec 2026 21:12:50 +0000",
-          "self_signed": true,
-          "subject": "CN=mail.fixture.test, O=Fixture Mail"
-        }
-      },
-      "core_state": [
-        {
-          "aliases": null,
-          "cert_pin": null,
-          "id": "ada@example.com",
-          "live": {
-            "cert_pin": null,
-            "proxy": {
-              "mode": "global"
-            },
-            "smtp_cert_pin": null
-          },
-          "proxy": {
-            "mode": "global"
-          },
-          "smtp_cert_pin": null
-        },
-        {
-          "aliases": [
-            {
-              "email": "grace@studio.example",
-              "name": ""
-            },
-            {
-              "email": "grace@old.example",
-              "name": "",
-              "smtp": {
-                "host": "127.0.0.1",
-                "port": 64025,
-                "security": "none",
-                "user": ""
-              }
-            }
-          ],
-          "cert_pin": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-          "id": "grace@example.org",
-          "live": {
-            "cert_pin": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            "proxy": {
-              "mode": "direct"
-            },
-            "smtp_cert_pin": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-          },
-          "proxy": {
-            "mode": "direct"
-          },
-          "smtp_cert_pin": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-        }
-      ],
       "name": "IMAP over TLS",
       "params": {
         "host": "127.0.0.1",
@@ -84,28 +17,8 @@
           "self_signed": true,
           "subject": "CN=mail.fixture.test, O=Fixture Mail"
         }
-      }
-    },
-    {
-      "core_method": "account.probeCert",
-      "core_params": {
-        "host": "127.0.0.1",
-        "port": 64143,
-        "protocol": "imap",
-        "proxy": null,
-        "starttls": true
       },
-      "core_result": {
-        "certificate": {
-          "fingerprint": "c329930a77107a593c7c2e381c6dc4ddb2a08fae57cbdfab25bff5d2d1900418",
-          "issuer": "CN=mail.fixture.test, O=Fixture Mail",
-          "not_after": "Thu, 21 Nov 2126 21:12:50 +0000",
-          "not_before": "Tue, 15 Dec 2026 21:12:50 +0000",
-          "self_signed": true,
-          "subject": "CN=mail.fixture.test, O=Fixture Mail"
-        }
-      },
-      "core_state": [
+      "state": [
         {
           "aliases": null,
           "cert_pin": null,
@@ -153,7 +66,9 @@
           },
           "smtp_cert_pin": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
         }
-      ],
+      ]
+    },
+    {
       "name": "IMAP with STARTTLS",
       "params": {
         "host": "127.0.0.1",
@@ -170,28 +85,8 @@
           "self_signed": true,
           "subject": "CN=mail.fixture.test, O=Fixture Mail"
         }
-      }
-    },
-    {
-      "core_method": "account.probeCert",
-      "core_params": {
-        "host": "127.0.0.1",
-        "port": 64587,
-        "protocol": "smtp",
-        "proxy": null,
-        "starttls": true
       },
-      "core_result": {
-        "certificate": {
-          "fingerprint": "c329930a77107a593c7c2e381c6dc4ddb2a08fae57cbdfab25bff5d2d1900418",
-          "issuer": "CN=mail.fixture.test, O=Fixture Mail",
-          "not_after": "Thu, 21 Nov 2126 21:12:50 +0000",
-          "not_before": "Tue, 15 Dec 2026 21:12:50 +0000",
-          "self_signed": true,
-          "subject": "CN=mail.fixture.test, O=Fixture Mail"
-        }
-      },
-      "core_state": [
+      "state": [
         {
           "aliases": null,
           "cert_pin": null,
@@ -239,7 +134,9 @@
           },
           "smtp_cert_pin": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
         }
-      ],
+      ]
+    },
+    {
       "name": "SMTP with STARTTLS",
       "params": {
         "host": "127.0.0.1",
@@ -256,30 +153,8 @@
           "self_signed": true,
           "subject": "CN=mail.fixture.test, O=Fixture Mail"
         }
-      }
-    },
-    {
-      "core_method": "account.probeCert",
-      "core_params": {
-        "host": "localhost",
-        "port": 64993,
-        "protocol": "smtp",
-        "proxy": {
-          "mode": "direct"
-        },
-        "starttls": false
       },
-      "core_result": {
-        "certificate": {
-          "fingerprint": "c329930a77107a593c7c2e381c6dc4ddb2a08fae57cbdfab25bff5d2d1900418",
-          "issuer": "CN=mail.fixture.test, O=Fixture Mail",
-          "not_after": "Thu, 21 Nov 2126 21:12:50 +0000",
-          "not_before": "Tue, 15 Dec 2026 21:12:50 +0000",
-          "self_signed": true,
-          "subject": "CN=mail.fixture.test, O=Fixture Mail"
-        }
-      },
-      "core_state": [
+      "state": [
         {
           "aliases": null,
           "cert_pin": null,
@@ -327,7 +202,9 @@
           },
           "smtp_cert_pin": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
         }
-      ],
+      ]
+    },
+    {
       "name": "by name, directly",
       "params": {
         "host": "localhost",
@@ -346,19 +223,8 @@
           "self_signed": true,
           "subject": "CN=mail.fixture.test, O=Fixture Mail"
         }
-      }
-    },
-    {
-      "core_error": "offline",
-      "core_method": "account.probeCert",
-      "core_params": {
-        "host": "127.0.0.1",
-        "port": 1,
-        "protocol": "imap",
-        "proxy": null,
-        "starttls": false
       },
-      "core_state": [
+      "state": [
         {
           "aliases": null,
           "cert_pin": null,
@@ -406,27 +272,82 @@
           },
           "smtp_cert_pin": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
         }
-      ],
-      "error": "sidecar account.probeCert error: offline",
+      ]
+    },
+    {
+      "error": "offline",
+      "name": "through a proxy that is not there",
+      "params": {
+        "host": "127.0.0.1",
+        "port": 64993,
+        "protocol": "imap",
+        "proxy": {
+          "host": "127.0.0.1",
+          "mode": "socks5",
+          "port": 1
+        }
+      },
+      "result": null,
+      "state": [
+        {
+          "aliases": null,
+          "cert_pin": null,
+          "id": "ada@example.com",
+          "live": {
+            "cert_pin": null,
+            "proxy": {
+              "mode": "global"
+            },
+            "smtp_cert_pin": null
+          },
+          "proxy": {
+            "mode": "global"
+          },
+          "smtp_cert_pin": null
+        },
+        {
+          "aliases": [
+            {
+              "email": "grace@studio.example",
+              "name": ""
+            },
+            {
+              "email": "grace@old.example",
+              "name": "",
+              "smtp": {
+                "host": "127.0.0.1",
+                "port": 64025,
+                "security": "none",
+                "user": ""
+              }
+            }
+          ],
+          "cert_pin": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "id": "grace@example.org",
+          "live": {
+            "cert_pin": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "proxy": {
+              "mode": "direct"
+            },
+            "smtp_cert_pin": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "proxy": {
+            "mode": "direct"
+          },
+          "smtp_cert_pin": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ]
+    },
+    {
+      "error": "offline",
       "name": "nothing listening",
       "params": {
         "host": "127.0.0.1",
         "port": 1,
         "protocol": "imap"
       },
-      "result": null
-    },
-    {
-      "core_error": "offline",
-      "core_method": "account.probeCert",
-      "core_params": {
-        "host": "127.0.0.1",
-        "port": 0,
-        "protocol": "imap",
-        "proxy": null,
-        "starttls": false
-      },
-      "core_state": [
+      "result": null,
+      "state": [
         {
           "aliases": null,
           "cert_pin": null,
@@ -474,14 +395,65 @@
           },
           "smtp_cert_pin": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
         }
-      ],
-      "error": "sidecar account.probeCert error: offline",
+      ]
+    },
+    {
+      "error": "offline",
       "name": "no port",
       "params": {
         "host": "127.0.0.1",
         "protocol": "imap"
       },
-      "result": null
+      "result": null,
+      "state": [
+        {
+          "aliases": null,
+          "cert_pin": null,
+          "id": "ada@example.com",
+          "live": {
+            "cert_pin": null,
+            "proxy": {
+              "mode": "global"
+            },
+            "smtp_cert_pin": null
+          },
+          "proxy": {
+            "mode": "global"
+          },
+          "smtp_cert_pin": null
+        },
+        {
+          "aliases": [
+            {
+              "email": "grace@studio.example",
+              "name": ""
+            },
+            {
+              "email": "grace@old.example",
+              "name": "",
+              "smtp": {
+                "host": "127.0.0.1",
+                "port": 64025,
+                "security": "none",
+                "user": ""
+              }
+            }
+          ],
+          "cert_pin": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "id": "grace@example.org",
+          "live": {
+            "cert_pin": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "proxy": {
+              "mode": "direct"
+            },
+            "smtp_cert_pin": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "proxy": {
+            "mode": "direct"
+          },
+          "smtp_cert_pin": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ]
     },
     {
       "error": "server required",
@@ -489,7 +461,56 @@
       "params": {
         "port": 993
       },
-      "result": null
+      "result": null,
+      "state": [
+        {
+          "aliases": null,
+          "cert_pin": null,
+          "id": "ada@example.com",
+          "live": {
+            "cert_pin": null,
+            "proxy": {
+              "mode": "global"
+            },
+            "smtp_cert_pin": null
+          },
+          "proxy": {
+            "mode": "global"
+          },
+          "smtp_cert_pin": null
+        },
+        {
+          "aliases": [
+            {
+              "email": "grace@studio.example",
+              "name": ""
+            },
+            {
+              "email": "grace@old.example",
+              "name": "",
+              "smtp": {
+                "host": "127.0.0.1",
+                "port": 64025,
+                "security": "none",
+                "user": ""
+              }
+            }
+          ],
+          "cert_pin": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "id": "grace@example.org",
+          "live": {
+            "cert_pin": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "proxy": {
+              "mode": "direct"
+            },
+            "smtp_cert_pin": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "proxy": {
+            "mode": "direct"
+          },
+          "smtp_cert_pin": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ]
     },
     {
       "error": "server required",
@@ -498,7 +519,56 @@
         "host": "  ",
         "port": 993
       },
-      "result": null
+      "result": null,
+      "state": [
+        {
+          "aliases": null,
+          "cert_pin": null,
+          "id": "ada@example.com",
+          "live": {
+            "cert_pin": null,
+            "proxy": {
+              "mode": "global"
+            },
+            "smtp_cert_pin": null
+          },
+          "proxy": {
+            "mode": "global"
+          },
+          "smtp_cert_pin": null
+        },
+        {
+          "aliases": [
+            {
+              "email": "grace@studio.example",
+              "name": ""
+            },
+            {
+              "email": "grace@old.example",
+              "name": "",
+              "smtp": {
+                "host": "127.0.0.1",
+                "port": 64025,
+                "security": "none",
+                "user": ""
+              }
+            }
+          ],
+          "cert_pin": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "id": "grace@example.org",
+          "live": {
+            "cert_pin": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "proxy": {
+              "mode": "direct"
+            },
+            "smtp_cert_pin": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "proxy": {
+            "mode": "direct"
+          },
+          "smtp_cert_pin": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ]
     }
   ],
   "command": "account.probeCert"

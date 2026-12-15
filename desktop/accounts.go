@@ -133,68 +133,6 @@ func (a *App) accountSaveID(existingID, email string) (string, *Account, error) 
 	return id, nil, nil
 }
 
-// accountProbeCert fetches the certificate a mail server presents so the
-// account dialog can show it and let the user pin it. Servers with a
-// self-signed certificate (Proton Mail Bridge on 127.0.0.1, for one) are
-// unreachable until their exact certificate is accepted.
-func (a *App) accountProbeCert(payload map[string]any) (any, error) {
-	var req struct {
-		Host     string `json:"host"`
-		Port     uint16 `json:"port"`
-		Protocol string `json:"protocol"`
-		StartTLS bool   `json:"starttls"`
-		// The account's proxy choice, passed through untyped like everywhere
-		// else. Absent follows the app-wide proxy, which is also what a
-		// connection with no account override does.
-		Proxy any `json:"proxy"`
-	}
-	if err := decode(payload, &req); err != nil {
-		return nil, err
-	}
-	if strings.TrimSpace(req.Host) == "" {
-		return nil, errors.New("server required")
-	}
-	if a.sidecar == nil || !a.sidecar.Started() {
-		return nil, a.engineUnavailable()
-	}
-	return a.sidecar.Call("account.probeCert", map[string]any{
-		"host":     req.Host,
-		"port":     req.Port,
-		"protocol": req.Protocol,
-		"starttls": req.StartTLS,
-		"proxy":    req.Proxy,
-	})
-}
-
-// accountSetCertPin stores a certificate the user accepted for an account that
-// already exists — a send refused by a submission server whose certificate
-// cannot be validated, say. Only the server named by the payload is pinned; an
-// omitted key leaves that server's stored pin alone.
-func (a *App) accountSetCertPin(payload map[string]any) (any, error) {
-	var req struct {
-		ID          string `json:"id"`
-		CertPin     string `json:"cert_pin"`
-		SMTPCertPin string `json:"smtp_cert_pin"`
-	}
-	if err := decode(payload, &req); err != nil {
-		return nil, err
-	}
-	if strings.TrimSpace(req.ID) == "" {
-		return nil, errors.New("account required")
-	}
-	if a.sidecar == nil || !a.sidecar.Started() {
-		return nil, a.engineUnavailable()
-	}
-	params := map[string]any{"id": req.ID}
-	if pin := strings.TrimSpace(req.CertPin); pin != "" {
-		params["cert_pin"] = pin
-	}
-	if pin := strings.TrimSpace(req.SMTPCertPin); pin != "" {
-		params["smtp_cert_pin"] = pin
-	}
-	return a.sidecar.Call("account.setCertPin", params)
-}
-
 func selectedTLSMode(legacyTLS bool, explicitTLS, explicitStartTLS *bool, port uint16) (bool, bool) {
 	// A lone false STARTTLS flag does not identify the intended alternative;
 	// retain legacy port inference unless its paired TLS flag is also present.
@@ -235,28 +173,6 @@ func (a *App) accountRemove(payload map[string]any) (any, error) {
 	return map[string]any{"ok": true}, nil
 }
 
-// accountSetProxy points one account at its own proxy, at the app-wide one, or
-// at a direct connection. The shape of "proxy" is validated in the engine.
-func (a *App) accountSetProxy(payload map[string]any) (any, error) {
-	id, _ := payload["id"].(string)
-	if id == "" {
-		id, _ = payload["account_id"].(string)
-	}
-	if id == "" {
-		return nil, errors.New("account id required")
-	}
-	proxy, _ := payload["proxy"].(map[string]any)
-	if a.sidecar == nil || !a.sidecar.Started() {
-		return nil, a.engineUnavailable()
-	}
-	if _, err := a.sidecar.Call("account.setProxy", map[string]any{"account": id, "proxy": proxy}); err != nil {
-		return nil, err
-	}
-	// Credentials are never logged; the mode alone is enough to debug routing.
-	a.logf("account.setProxy: account=%s mode=%v", id, proxy["mode"])
-	return map[string]any{"ok": true}, nil
-}
-
 func (a *App) accountSetAvatar(payload map[string]any) (any, error) {
 	id, _ := payload["id"].(string)
 	if id == "" {
@@ -274,31 +190,6 @@ func (a *App) accountSetAvatar(payload map[string]any) (any, error) {
 		return nil, err
 	}
 	a.logf("account.setAvatar: account=%s", id)
-	return map[string]any{"ok": true}, nil
-}
-
-// accountSetAliasSMTP gives one alias its own SMTP server, or takes it away
-// with a nil "smtp". The engine signs in with the password before saving it
-// to the secret store; an empty password keeps the saved one for an unchanged
-// server.
-func (a *App) accountSetAliasSMTP(payload map[string]any) (any, error) {
-	id, _ := payload["id"].(string)
-	if id == "" {
-		id, _ = payload["account_id"].(string)
-	}
-	email, _ := payload["email"].(string)
-	if id == "" || strings.TrimSpace(email) == "" {
-		return nil, errors.New("account id and alias email required")
-	}
-	if a.sidecar == nil || !a.sidecar.Started() {
-		return nil, a.engineUnavailable()
-	}
-	password, _ := payload["password"].(string)
-	params := map[string]any{"account": id, "email": email, "smtp": payload["smtp"], "password": password}
-	if _, err := a.sidecar.Call("account.setAliasSmtp", params); err != nil {
-		return nil, err
-	}
-	a.logf("account.setAliasSmtp: account=%s", id)
 	return map[string]any{"ok": true}, nil
 }
 

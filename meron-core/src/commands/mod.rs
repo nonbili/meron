@@ -12,6 +12,7 @@ mod account_settings;
 mod accounts;
 mod avatar;
 mod calendar;
+mod connection_settings;
 mod contacts;
 mod drafts;
 mod feeds;
@@ -130,6 +131,11 @@ pub const COMMANDS: &[&str] = &[
     "account.setAliases",
     "account.reorder",
     "account.setPaused",
+    "account.setProxy",
+    "account.setCertPin",
+    "account.probeCert",
+    "account.setAliasSmtp",
+    "account.autodiscover",
     "mail.folderList",
     "mail.folderCreate",
     "mail.folderDelete",
@@ -221,6 +227,11 @@ pub async fn dispatch(
 ) -> anyhow::Result<Value> {
     match command {
         "account.list" => accounts::list(engine).await,
+        "account.setProxy"
+        | "account.setCertPin"
+        | "account.probeCert"
+        | "account.setAliasSmtp"
+        | "account.autodiscover" => connection_settings::dispatch(engine, command, params).await,
         command if command.starts_with("account.") => {
             account_settings::dispatch(engine, host, command, params).await
         }

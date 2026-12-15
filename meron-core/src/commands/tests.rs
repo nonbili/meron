@@ -162,6 +162,12 @@ async fn commands_answer_as_the_contracts_record() {
             if PAUSES.contains(&command) {
                 seed_paused(&engine);
             }
+            if CONNECTIONS.contains(&command) {
+                seed_connections(&engine);
+                if command == "account.setProxy" {
+                    seed_socks_proxy(&engine);
+                }
+            }
             if FOLDERS.contains(&command) {
                 prepare_mutations(&engine);
                 seed_local_mail(&engine);
@@ -174,7 +180,11 @@ async fn commands_answer_as_the_contracts_record() {
             }
             let host = Refreshes::default();
             // An error is recorded as the host sends it on.
-            let (got, error) = match dispatch(&engine, &host, command, &case["params"]).await {
+            let mut params = case["params"].clone();
+            if CONNECTIONS.contains(&command) {
+                swap_fake_ports(&mut params, true);
+            }
+            let (got, error) = match dispatch(&engine, &host, command, &params).await {
                 Ok(mut got) => {
                     stable(&mut got);
                     (got, Value::Null)
@@ -203,6 +213,8 @@ async fn commands_answer_as_the_contracts_record() {
                 feed_state(&engine)
             } else if ACCOUNTS.contains(&command) || PAUSES.contains(&command) {
                 account_state(&engine)
+            } else if CONNECTIONS.contains(&command) {
+                connection_state(&engine)
             } else if FOLDERS.contains(&command) {
                 folder_state(&engine)
             } else {
@@ -346,6 +358,18 @@ const ACCOUNTS: &[&str] = &[
 /// Pausing and resuming, with Grace paused, whose accounts after each are
 /// recorded (`state`).
 const PAUSES: &[&str] = &["account.setPaused"];
+
+/// The connection settings, run with Grace signed in with her pins and
+/// aliases, reaching only the fake servers on this machine (which fixtures
+/// name by fixed ports), whose connections after each are recorded
+/// (`state`).
+const CONNECTIONS: &[&str] = &[
+    "account.setProxy",
+    "account.setCertPin",
+    "account.probeCert",
+    "account.setAliasSmtp",
+    "account.autodiscover",
+];
 
 /// The calendar commands, run with events (and, for the agenda, tasks) in
 /// the store, whose events after each are recorded (`state`).

@@ -113,59 +113,6 @@ func TestAccountAddPasswordOmitsEmptyCertificatePin(t *testing.T) {
 	}
 }
 
-// Accepting a certificate for an existing account must pin only the server the
-// user was shown; the other server keeps whatever it already trusted.
-func TestAccountSetCertPinForwardsOnlyTheAcceptedServer(t *testing.T) {
-	app, writer := newMailHandlerTestApp(t, sidecarResponsePlan{Result: map[string]any{"ok": true}})
-
-	if _, err := app.accountSetCertPin(map[string]any{
-		"id":            "acc",
-		"smtp_cert_pin": " 6f69d6a7 ",
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	if got := writer.calls[0].Params["smtp_cert_pin"]; got != "6f69d6a7" {
-		t.Fatalf("smtp_cert_pin = %#v, want the trimmed pin", got)
-	}
-	if _, ok := writer.calls[0].Params["cert_pin"]; ok {
-		t.Fatalf("params = %#v, want no cert_pin key", writer.calls[0].Params)
-	}
-}
-
-func TestAccountSetCertPinRequiresAnAccount(t *testing.T) {
-	app, _ := newMailHandlerTestApp(t)
-
-	if _, err := app.accountSetCertPin(map[string]any{"cert_pin": "abc"}); err == nil {
-		t.Fatal("want an error for a pin with no account")
-	}
-}
-
-// The probe must take the same route as the connection that failed: an account
-// on its own proxy is otherwise reached over a different path, or not at all.
-func TestAccountProbeCertForwardsTheAccountProxy(t *testing.T) {
-	app, writer := newMailHandlerTestApp(t, sidecarResponsePlan{Result: map[string]any{"certificate": map[string]any{}}})
-
-	if _, err := app.accountProbeCert(map[string]any{
-		"host":     "127.0.0.1",
-		"port":     1025,
-		"protocol": "smtp",
-		"starttls": true,
-		"proxy":    map[string]any{"mode": "socks5", "host": "127.0.0.1", "port": 9050},
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	params := writer.calls[0].Params
-	proxy, _ := params["proxy"].(map[string]any)
-	if proxy["mode"] != "socks5" || proxy["port"] != float64(9050) {
-		t.Fatalf("proxy = %#v, want the account's own proxy", params["proxy"])
-	}
-	if params["protocol"] != "smtp" || params["starttls"] != true {
-		t.Fatalf("params = %#v, want the submission server with STARTTLS", params)
-	}
-}
-
 func TestAccountAddPasswordOmittedPassword(t *testing.T) {
 	for _, tc := range []struct {
 		name      string

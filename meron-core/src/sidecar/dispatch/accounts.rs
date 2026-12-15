@@ -187,28 +187,6 @@ pub(crate) async fn dispatch(
             Ok(json!({ "ok": true, "account": id }))
         }
 
-        // Fetch the certificate a mail server presents, so the account dialog
-        // can show it and let the user pin it. Needed for local bridges (Proton
-        // Mail Bridge) whose self-signed leaf webpki refuses outright; nothing
-        // is sent over the probe connection.
-        "account.probeCert" => {
-            let host = req_str(p, "host")?;
-            let port = req_u16(p, "port").unwrap_or(993);
-            let protocol = p
-                .get("protocol")
-                .and_then(Value::as_str)
-                .unwrap_or("imap")
-                .to_string();
-            let starttls = p.get("starttls").and_then(Value::as_bool).unwrap_or(false);
-            let proxy = proxy::ProxyChoice::from_json(p.get("proxy").unwrap_or(&Value::Null));
-            let info =
-                meron_core::tls::probe(&host, port, &protocol, starttls, proxy.resolve().as_ref())
-                    .await?;
-            Ok(json!(meron_core::tls::CertificateProbe {
-                certificate: info
-            }))
-        }
-
         // Forget an account: drop its in-memory creds, cached state, and the
         // keychain secret. The IDLE watcher notices the account is gone on its
         // next loop and exits.
@@ -234,52 +212,6 @@ pub(crate) async fn dispatch(
             Ok(json!({ "ok": true }))
         }
 
-        // Set the account's display name.
-        // Point one account at a different proxy than the app-wide setting (or
-        // at none). Live sessions keep their sockets; the choice applies as
-        // they reconnect.
-        "account.setProxy" => {
-            let id = req_str(p, "account").or_else(|_| req_str(p, "id"))?;
-            let choice = proxy::ProxyChoice::from_json(p.get("proxy").unwrap_or(&Value::Null));
-            store::set_account_proxy(&engine.db.lock().unwrap(), &id, &choice)?;
-            if let Some(creds) = engine.accounts.lock().await.get_mut(&id) {
-                creds.proxy = choice;
-            }
-            Ok(json!({ "ok": true }))
-        }
-
-        // Store certificate pins the user accepted for an account that already
-        // exists — a server whose certificate rotated, or one whose failure only
-        // showed up on a later sync or send. Omitting a key leaves that server's
-        // pin alone; an explicit null clears it.
-        "account.setCertPin" => {
-            let id = req_str(p, "account").or_else(|_| req_str(p, "id"))?;
-            let mut accounts = engine.accounts.lock().await;
-            let existing = accounts.get(&id);
-            let cert_pin = match p.get("cert_pin") {
-                Some(_) => cert_pin_param(p, "cert_pin"),
-                None => existing.and_then(|creds| creds.cert_pin.clone()),
-            };
-            let smtp_cert_pin = match p.get("smtp_cert_pin") {
-                Some(_) => cert_pin_param(p, "smtp_cert_pin"),
-                None => existing.and_then(|creds| creds.smtp_cert_pin.clone()),
-            };
-            store::set_account_cert_pins(
-                &engine.db.lock().unwrap(),
-                &id,
-                cert_pin.as_deref(),
-                smtp_cert_pin.as_deref(),
-            )?;
-            if let Some(creds) = accounts.get_mut(&id) {
-                creds.cert_pin = cert_pin;
-                creds.smtp_cert_pin = smtp_cert_pin;
-            }
-            drop(accounts);
-            // Pooled sessions were built with the old trust decision.
-            engine.clear_pool(&id);
-            Ok(json!({ "ok": true }))
-        }
-
         // Set or clear the account's UI avatar URL/path.
         "account.setAvatar" => {
             let id = req_str(p, "account").or_else(|_| req_str(p, "id"))?;
@@ -291,24 +223,6 @@ pub(crate) async fn dispatch(
                     rusqlite::params![avatar_url.trim(), id],
                 )?;
             }
-            Ok(json!({ "ok": true }))
-        }
-
-        // Give an alias its own SMTP server (after signing in to it with the
-        // password given) or take it away (a null `smtp`). The only way an
-        // alias's server changes: see `store::Alias::smtp`.
-        "account.setAliasSmtp" => {
-            let id = req_str(p, "account").or_else(|_| req_str(p, "id"))?;
-            let email = req_str(p, "email")?;
-            let smtp = match p.get("smtp") {
-                None | Some(Value::Null) => None,
-                Some(value) => Some(
-                    serde_json::from_value::<store::AliasSmtp>(value.clone())
-                        .map_err(|err| anyhow::anyhow!("invalid SMTP server: {err}"))?,
-                ),
-            };
-            let password = req_str(p, "password").unwrap_or_default();
-            set_alias_smtp(engine, &id, &email, smtp, &password).await?;
             Ok(json!({ "ok": true }))
         }
 

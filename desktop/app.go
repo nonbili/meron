@@ -382,6 +382,13 @@ var coreCommands = map[string]func(a *App, payload map[string]any) (any, error){
 	"account.setAliases":          waitsForCore,
 	"account.reorder":             waitsForCore,
 	"account.setPaused":           waitsForCore,
+	// So are how accounts connect: their proxies, pinned certificates,
+	// aliases' servers, and the settings an address suggests.
+	"account.setProxy":     waitsForCore,
+	"account.setCertPin":   waitsForCore,
+	"account.probeCert":    waitsForCore,
+	"account.setAliasSmtp": waitsForCore,
+	"account.autodiscover": waitsForCore,
 	// So are a feed account's feeds.
 	"rss.addFeed":       waitsForCore,
 	"rss.removeFeed":    waitsForCore,
@@ -671,16 +678,6 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 		return a.storageClearCache()
 	case "account.addPassword":
 		return afterAccountAdded(a.accountAddPassword(payload))
-	case "account.autodiscover":
-		// Server settings for an address; the core looks them up for every app.
-		if a.sidecar == nil || !a.sidecar.Started() {
-			return nil, a.engineUnavailable()
-		}
-		return a.sidecar.Call(command, payload)
-	case "account.probeCert":
-		return a.accountProbeCert(payload)
-	case "account.setCertPin":
-		return a.accountSetCertPin(payload)
 	case "account.addGmailOAuth", "oauth.gmailComplete":
 		return afterAccountAdded(a.accountAddOAuth("gmail", payload))
 	case "account.addOutlookOAuth", "oauth.outlookComplete":
@@ -713,12 +710,8 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 		return a.importBackup(ctx, payload)
 	case "account.remove":
 		return a.accountRemove(payload)
-	case "account.setProxy":
-		return a.accountSetProxy(payload)
 	case "account.setAvatar":
 		return a.accountSetAvatar(payload)
-	case "account.setAliasSmtp":
-		return a.accountSetAliasSMTP(payload)
 	case "oauth.gmailBegin":
 		return a.beginOAuth(ctx, "gmail")
 	case "oauth.outlookBegin":

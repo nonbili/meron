@@ -44,13 +44,6 @@ pub(crate) async fn dispatch(
         "mcp.delete" => meron_core::mcp_mail::delete(engine, p.clone()).await,
         "mcp.organize" => meron_core::mcp_mail::organize(engine, p.clone()).await,
         "ping" => Ok(ping_response()),
-        // Network lookups, so on the blocking pool.
-        "account.autodiscover" => {
-            let params = p.clone();
-            tokio::task::spawn_blocking(move || meron_core::protocol::autodiscover_account(&params))
-                .await?
-                .map_err(anyhow::Error::msg)
-        }
         "eml.read" => {
             let path = crate::sidecar::params::req_str(p, "path")?;
             let session = crate::sidecar::params::req_str(p, "session")?;
@@ -139,13 +132,9 @@ pub(crate) async fn dispatch(
             Ok(result)
         }
 
-        "account.connect"
-        | "account.probeCert"
-        | "account.remove"
-        | "account.setProxy"
-        | "account.setCertPin"
-        | "account.setAvatar"
-        | "account.setAliasSmtp" => accounts::dispatch(engine, req, out).await,
+        "account.connect" | "account.remove" | "account.setAvatar" => {
+            accounts::dispatch(engine, req, out).await
+        }
 
         "account.addRss" | "rss.exportOpml" | "rss.importOpml" | "rss.thread" | "rss.markRead"
         | "rss.markAllRead" | "rss.markStarred" => feeds::dispatch(engine, req, out).await,
