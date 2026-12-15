@@ -1,0 +1,818 @@
+{
+  "cases": [
+    {
+      "name": "rename",
+      "params": {
+        "queries": [
+          "tag:invoice is:unread",
+          "from:ada@example.com"
+        ],
+        "tag": "invoice",
+        "to": "Bill"
+      },
+      "result": {
+        "ok": true,
+        "queries": [
+          "tag:bill is:unread",
+          "from:ada@example.com"
+        ],
+        "rules": [
+          {
+            "accounts": [],
+            "conditions": [
+              {
+                "field": "from",
+                "negate": false,
+                "value": "billing@garden.example"
+              }
+            ],
+            "copy_account": "",
+            "copy_folder": "",
+            "delay_seconds": 0,
+            "disabled": false,
+            "folder": "",
+            "folder_account": "",
+            "forward_to": "",
+            "id": "r-invoices",
+            "mark_read": false,
+            "match_any": false,
+            "move_to": "",
+            "sent": false,
+            "star": false,
+            "tags": [
+              "bill"
+            ],
+            "trigger": "arrival"
+          },
+          {
+            "accounts": [
+              "grace@example.org"
+            ],
+            "conditions": [
+              {
+                "field": "subject",
+                "negate": false,
+                "value": "greenhouse"
+              }
+            ],
+            "copy_account": "",
+            "copy_folder": "",
+            "delay_seconds": 0,
+            "disabled": false,
+            "folder": "",
+            "folder_account": "",
+            "forward_to": "",
+            "id": "r-greenhouse",
+            "mark_read": false,
+            "match_any": false,
+            "move_to": "",
+            "sent": false,
+            "star": true,
+            "tags": [],
+            "trigger": "arrival"
+          }
+        ],
+        "tag": "bill"
+      },
+      "state": {
+        "rules": [
+          [
+            "r-invoices",
+            [
+              "bill"
+            ]
+          ],
+          [
+            "r-greenhouse",
+            []
+          ]
+        ],
+        "tags": [
+          "grace@example.org m10@example.com garden",
+          "grace@example.org m11@example.com garden",
+          "grace@example.org m12@example.com bill"
+        ]
+      }
+    },
+    {
+      "name": "delete",
+      "params": {
+        "tag": "garden"
+      },
+      "result": {
+        "ok": true,
+        "queries": [],
+        "rules": [
+          {
+            "accounts": [],
+            "conditions": [
+              {
+                "field": "from",
+                "negate": false,
+                "value": "billing@garden.example"
+              }
+            ],
+            "copy_account": "",
+            "copy_folder": "",
+            "delay_seconds": 0,
+            "disabled": false,
+            "folder": "",
+            "folder_account": "",
+            "forward_to": "",
+            "id": "r-invoices",
+            "mark_read": false,
+            "match_any": false,
+            "move_to": "",
+            "sent": false,
+            "star": false,
+            "tags": [
+              "invoice"
+            ],
+            "trigger": "arrival"
+          },
+          {
+            "accounts": [
+              "grace@example.org"
+            ],
+            "conditions": [
+              {
+                "field": "subject",
+                "negate": false,
+                "value": "greenhouse"
+              }
+            ],
+            "copy_account": "",
+            "copy_folder": "",
+            "delay_seconds": 0,
+            "disabled": false,
+            "folder": "",
+            "folder_account": "",
+            "forward_to": "",
+            "id": "r-greenhouse",
+            "mark_read": false,
+            "match_any": false,
+            "move_to": "",
+            "sent": false,
+            "star": true,
+            "tags": [],
+            "trigger": "arrival"
+          }
+        ],
+        "tag": null
+      },
+      "state": {
+        "rules": [
+          [
+            "r-invoices",
+            [
+              "invoice"
+            ]
+          ],
+          [
+            "r-greenhouse",
+            []
+          ]
+        ],
+        "tags": [
+          "grace@example.org m12@example.com invoice"
+        ]
+      }
+    },
+    {
+      "name": "delete by null",
+      "params": {
+        "tag": "#Garden",
+        "to": null
+      },
+      "result": {
+        "ok": true,
+        "queries": [],
+        "rules": [
+          {
+            "accounts": [],
+            "conditions": [
+              {
+                "field": "from",
+                "negate": false,
+                "value": "billing@garden.example"
+              }
+            ],
+            "copy_account": "",
+            "copy_folder": "",
+            "delay_seconds": 0,
+            "disabled": false,
+            "folder": "",
+            "folder_account": "",
+            "forward_to": "",
+            "id": "r-invoices",
+            "mark_read": false,
+            "match_any": false,
+            "move_to": "",
+            "sent": false,
+            "star": false,
+            "tags": [
+              "invoice"
+            ],
+            "trigger": "arrival"
+          },
+          {
+            "accounts": [
+              "grace@example.org"
+            ],
+            "conditions": [
+              {
+                "field": "subject",
+                "negate": false,
+                "value": "greenhouse"
+              }
+            ],
+            "copy_account": "",
+            "copy_folder": "",
+            "delay_seconds": 0,
+            "disabled": false,
+            "folder": "",
+            "folder_account": "",
+            "forward_to": "",
+            "id": "r-greenhouse",
+            "mark_read": false,
+            "match_any": false,
+            "move_to": "",
+            "sent": false,
+            "star": true,
+            "tags": [],
+            "trigger": "arrival"
+          }
+        ],
+        "tag": null
+      },
+      "state": {
+        "rules": [
+          [
+            "r-invoices",
+            [
+              "invoice"
+            ]
+          ],
+          [
+            "r-greenhouse",
+            []
+          ]
+        ],
+        "tags": [
+          "grace@example.org m12@example.com invoice"
+        ]
+      }
+    },
+    {
+      "error": "invalid tag: no way!",
+      "name": "a name that spells no tag",
+      "params": {
+        "tag": "invoice",
+        "to": "no way!"
+      },
+      "state": {
+        "rules": [
+          [
+            "r-invoices",
+            [
+              "invoice"
+            ]
+          ],
+          [
+            "r-greenhouse",
+            []
+          ]
+        ],
+        "tags": [
+          "grace@example.org m10@example.com garden",
+          "grace@example.org m11@example.com garden",
+          "grace@example.org m12@example.com invoice"
+        ]
+      }
+    },
+    {
+      "error": "invalid tag: 5",
+      "name": "a name that is not text",
+      "params": {
+        "tag": "invoice",
+        "to": 5
+      },
+      "state": {
+        "rules": [
+          [
+            "r-invoices",
+            [
+              "invoice"
+            ]
+          ],
+          [
+            "r-greenhouse",
+            []
+          ]
+        ],
+        "tags": [
+          "grace@example.org m10@example.com garden",
+          "grace@example.org m11@example.com garden",
+          "grace@example.org m12@example.com invoice"
+        ]
+      }
+    },
+    {
+      "error": "invalid tag: ",
+      "name": "no tag",
+      "params": {
+        "to": "bill"
+      },
+      "state": {
+        "rules": [
+          [
+            "r-invoices",
+            [
+              "invoice"
+            ]
+          ],
+          [
+            "r-greenhouse",
+            []
+          ]
+        ],
+        "tags": [
+          "grace@example.org m10@example.com garden",
+          "grace@example.org m11@example.com garden",
+          "grace@example.org m12@example.com invoice"
+        ]
+      }
+    },
+    {
+      "name": "a tag in use nowhere",
+      "params": {
+        "tag": "compost",
+        "to": "humus"
+      },
+      "result": {
+        "ok": true,
+        "queries": [],
+        "rules": [
+          {
+            "accounts": [],
+            "conditions": [
+              {
+                "field": "from",
+                "negate": false,
+                "value": "billing@garden.example"
+              }
+            ],
+            "copy_account": "",
+            "copy_folder": "",
+            "delay_seconds": 0,
+            "disabled": false,
+            "folder": "",
+            "folder_account": "",
+            "forward_to": "",
+            "id": "r-invoices",
+            "mark_read": false,
+            "match_any": false,
+            "move_to": "",
+            "sent": false,
+            "star": false,
+            "tags": [
+              "invoice"
+            ],
+            "trigger": "arrival"
+          },
+          {
+            "accounts": [
+              "grace@example.org"
+            ],
+            "conditions": [
+              {
+                "field": "subject",
+                "negate": false,
+                "value": "greenhouse"
+              }
+            ],
+            "copy_account": "",
+            "copy_folder": "",
+            "delay_seconds": 0,
+            "disabled": false,
+            "folder": "",
+            "folder_account": "",
+            "forward_to": "",
+            "id": "r-greenhouse",
+            "mark_read": false,
+            "match_any": false,
+            "move_to": "",
+            "sent": false,
+            "star": true,
+            "tags": [],
+            "trigger": "arrival"
+          }
+        ],
+        "tag": "humus"
+      },
+      "state": {
+        "rules": [
+          [
+            "r-invoices",
+            [
+              "invoice"
+            ]
+          ],
+          [
+            "r-greenhouse",
+            []
+          ]
+        ],
+        "tags": [
+          "grace@example.org m10@example.com garden",
+          "grace@example.org m11@example.com garden",
+          "grace@example.org m12@example.com invoice"
+        ]
+      }
+    },
+    {
+      "name": "merge into a tag in use",
+      "params": {
+        "tag": "garden",
+        "to": "invoice"
+      },
+      "result": {
+        "ok": true,
+        "queries": [],
+        "rules": [
+          {
+            "accounts": [],
+            "conditions": [
+              {
+                "field": "from",
+                "negate": false,
+                "value": "billing@garden.example"
+              }
+            ],
+            "copy_account": "",
+            "copy_folder": "",
+            "delay_seconds": 0,
+            "disabled": false,
+            "folder": "",
+            "folder_account": "",
+            "forward_to": "",
+            "id": "r-invoices",
+            "mark_read": false,
+            "match_any": false,
+            "move_to": "",
+            "sent": false,
+            "star": false,
+            "tags": [
+              "invoice"
+            ],
+            "trigger": "arrival"
+          },
+          {
+            "accounts": [
+              "grace@example.org"
+            ],
+            "conditions": [
+              {
+                "field": "subject",
+                "negate": false,
+                "value": "greenhouse"
+              }
+            ],
+            "copy_account": "",
+            "copy_folder": "",
+            "delay_seconds": 0,
+            "disabled": false,
+            "folder": "",
+            "folder_account": "",
+            "forward_to": "",
+            "id": "r-greenhouse",
+            "mark_read": false,
+            "match_any": false,
+            "move_to": "",
+            "sent": false,
+            "star": true,
+            "tags": [],
+            "trigger": "arrival"
+          }
+        ],
+        "tag": "invoice"
+      },
+      "state": {
+        "rules": [
+          [
+            "r-invoices",
+            [
+              "invoice"
+            ]
+          ],
+          [
+            "r-greenhouse",
+            []
+          ]
+        ],
+        "tags": [
+          "grace@example.org m10@example.com invoice",
+          "grace@example.org m11@example.com invoice",
+          "grace@example.org m12@example.com invoice"
+        ]
+      }
+    },
+    {
+      "name": "rename to itself",
+      "params": {
+        "tag": "invoice",
+        "to": "Invoice"
+      },
+      "result": {
+        "ok": true,
+        "queries": [],
+        "rules": [
+          {
+            "accounts": [],
+            "conditions": [
+              {
+                "field": "from",
+                "negate": false,
+                "value": "billing@garden.example"
+              }
+            ],
+            "copy_account": "",
+            "copy_folder": "",
+            "delay_seconds": 0,
+            "disabled": false,
+            "folder": "",
+            "folder_account": "",
+            "forward_to": "",
+            "id": "r-invoices",
+            "mark_read": false,
+            "match_any": false,
+            "move_to": "",
+            "sent": false,
+            "star": false,
+            "tags": [
+              "invoice"
+            ],
+            "trigger": "arrival"
+          },
+          {
+            "accounts": [
+              "grace@example.org"
+            ],
+            "conditions": [
+              {
+                "field": "subject",
+                "negate": false,
+                "value": "greenhouse"
+              }
+            ],
+            "copy_account": "",
+            "copy_folder": "",
+            "delay_seconds": 0,
+            "disabled": false,
+            "folder": "",
+            "folder_account": "",
+            "forward_to": "",
+            "id": "r-greenhouse",
+            "mark_read": false,
+            "match_any": false,
+            "move_to": "",
+            "sent": false,
+            "star": true,
+            "tags": [],
+            "trigger": "arrival"
+          }
+        ],
+        "tag": "invoice"
+      },
+      "state": {
+        "rules": [
+          [
+            "r-invoices",
+            [
+              "invoice"
+            ]
+          ],
+          [
+            "r-greenhouse",
+            []
+          ]
+        ],
+        "tags": [
+          "grace@example.org m10@example.com garden",
+          "grace@example.org m11@example.com garden",
+          "grace@example.org m12@example.com invoice"
+        ]
+      }
+    },
+    {
+      "name": "queries that are not a list",
+      "params": {
+        "queries": "tag:invoice",
+        "tag": "invoice",
+        "to": "bill"
+      },
+      "result": {
+        "ok": true,
+        "queries": [],
+        "rules": [
+          {
+            "accounts": [],
+            "conditions": [
+              {
+                "field": "from",
+                "negate": false,
+                "value": "billing@garden.example"
+              }
+            ],
+            "copy_account": "",
+            "copy_folder": "",
+            "delay_seconds": 0,
+            "disabled": false,
+            "folder": "",
+            "folder_account": "",
+            "forward_to": "",
+            "id": "r-invoices",
+            "mark_read": false,
+            "match_any": false,
+            "move_to": "",
+            "sent": false,
+            "star": false,
+            "tags": [
+              "bill"
+            ],
+            "trigger": "arrival"
+          },
+          {
+            "accounts": [
+              "grace@example.org"
+            ],
+            "conditions": [
+              {
+                "field": "subject",
+                "negate": false,
+                "value": "greenhouse"
+              }
+            ],
+            "copy_account": "",
+            "copy_folder": "",
+            "delay_seconds": 0,
+            "disabled": false,
+            "folder": "",
+            "folder_account": "",
+            "forward_to": "",
+            "id": "r-greenhouse",
+            "mark_read": false,
+            "match_any": false,
+            "move_to": "",
+            "sent": false,
+            "star": true,
+            "tags": [],
+            "trigger": "arrival"
+          }
+        ],
+        "tag": "bill"
+      },
+      "state": {
+        "rules": [
+          [
+            "r-invoices",
+            [
+              "bill"
+            ]
+          ],
+          [
+            "r-greenhouse",
+            []
+          ]
+        ],
+        "tags": [
+          "grace@example.org m10@example.com garden",
+          "grace@example.org m11@example.com garden",
+          "grace@example.org m12@example.com bill"
+        ]
+      }
+    },
+    {
+      "name": "queries that are not text",
+      "params": {
+        "queries": [
+          7,
+          "tag:invoice"
+        ],
+        "tag": "invoice",
+        "to": "bill"
+      },
+      "result": {
+        "ok": true,
+        "queries": [
+          "",
+          "tag:bill"
+        ],
+        "rules": [
+          {
+            "accounts": [],
+            "conditions": [
+              {
+                "field": "from",
+                "negate": false,
+                "value": "billing@garden.example"
+              }
+            ],
+            "copy_account": "",
+            "copy_folder": "",
+            "delay_seconds": 0,
+            "disabled": false,
+            "folder": "",
+            "folder_account": "",
+            "forward_to": "",
+            "id": "r-invoices",
+            "mark_read": false,
+            "match_any": false,
+            "move_to": "",
+            "sent": false,
+            "star": false,
+            "tags": [
+              "bill"
+            ],
+            "trigger": "arrival"
+          },
+          {
+            "accounts": [
+              "grace@example.org"
+            ],
+            "conditions": [
+              {
+                "field": "subject",
+                "negate": false,
+                "value": "greenhouse"
+              }
+            ],
+            "copy_account": "",
+            "copy_folder": "",
+            "delay_seconds": 0,
+            "disabled": false,
+            "folder": "",
+            "folder_account": "",
+            "forward_to": "",
+            "id": "r-greenhouse",
+            "mark_read": false,
+            "match_any": false,
+            "move_to": "",
+            "sent": false,
+            "star": true,
+            "tags": [],
+            "trigger": "arrival"
+          }
+        ],
+        "tag": "bill"
+      },
+      "state": {
+        "rules": [
+          [
+            "r-invoices",
+            [
+              "bill"
+            ]
+          ],
+          [
+            "r-greenhouse",
+            []
+          ]
+        ],
+        "tags": [
+          "grace@example.org m10@example.com garden",
+          "grace@example.org m11@example.com garden",
+          "grace@example.org m12@example.com bill"
+        ]
+      }
+    },
+    {
+      "error": "invalid tag: no way!",
+      "name": "an invalid tag",
+      "params": {
+        "tag": "no way!",
+        "to": "bill"
+      },
+      "state": {
+        "rules": [
+          [
+            "r-invoices",
+            [
+              "invoice"
+            ]
+          ],
+          [
+            "r-greenhouse",
+            []
+          ]
+        ],
+        "tags": [
+          "grace@example.org m10@example.com garden",
+          "grace@example.org m11@example.com garden",
+          "grace@example.org m12@example.com invoice"
+        ]
+      }
+    }
+  ],
+  "command": "mail.replaceTag"
+}

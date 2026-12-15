@@ -22,6 +22,7 @@ include!("../../commands/seed.rs");
 /// The commands pinned, with what their cases need seeded.
 const MARKS: &[&str] = &["mail.markRead", "mail.markStarred"];
 const PLACEMENTS: &[&str] = &["mail.move", "mail.copy", "mail.archive", "mail.delete"];
+const TAGS: &[&str] = &["mail.setTags", "mail.tagList", "mail.replaceTag"];
 
 fn fixture_path(command: &str) -> String {
     format!(
@@ -75,6 +76,11 @@ fn check(command: &str) {
         if placing {
             seed_folders(&engine);
         }
+        let tagging = TAGS.contains(&command);
+        if tagging {
+            seed_tags(&engine);
+            seed_rules(&engine);
+        }
         if case["server"] == Value::Bool(true) {
             let port = FakeImap::port();
             engine
@@ -108,6 +114,8 @@ fn check(command: &str) {
         };
         let state = if placing {
             mail_state(&engine)
+        } else if tagging {
+            tags_state(&engine)
         } else {
             flag_state(&engine)
         };
@@ -141,6 +149,13 @@ fn mobile_marks_answer_as_pinned() {
 }
 
 #[test]
+fn mobile_tags_answer_as_pinned() {
+    for &command in TAGS {
+        check(command);
+    }
+}
+
+#[test]
 fn mobile_placements_answer_as_pinned() {
     for &command in PLACEMENTS {
         check(command);
@@ -163,6 +178,29 @@ fn mail_state(engine: &crate::engine::Engine) -> Value {
         .collect::<rusqlite::Result<_>>()
         .unwrap();
     serde_json::json!(rows)
+}
+
+/// The tags in mobile's store, as `account tag_key tag`, and its rules'
+/// tags: where a tag change reached. (Mobile has no local folders.)
+fn tags_state(engine: &crate::engine::Engine) -> Value {
+    let db = engine.db.lock().unwrap();
+    let mut stmt = db
+        .prepare(
+            "SELECT account || ' ' || tag_key || ' ' || tag FROM message_tags
+              WHERE state IN (0, 1) ORDER BY 1",
+        )
+        .unwrap();
+    let tags: Vec<String> = stmt
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    let rules: Vec<Value> = crate::store::rules_for_editing(&db)
+        .unwrap()
+        .into_iter()
+        .map(|rule| serde_json::json!([rule.id, rule.tags]))
+        .collect();
+    serde_json::json!({ "tags": tags, "rules": rules })
 }
 
 /// An IMAP server on this machine that takes every command and holds no
