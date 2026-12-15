@@ -7,6 +7,7 @@ import { confirmAction, showToast } from '../../states/ui'
 import { Button } from '../button/Button'
 import { IconButton } from '../button/IconButton'
 import { SelectInput, TextInput } from '../field/Field'
+import { Form } from '../field/Form'
 
 /** A contact saved in a synced address book (see `carddav.cardsFor`). */
 export type BookCard = {
@@ -163,7 +164,7 @@ export function ContactEditor({
   }
 
   return (
-    <form
+    <Form
       className="flex min-h-0 flex-1 flex-col"
       onSubmit={(event) => {
         event.preventDefault()
@@ -273,7 +274,7 @@ export function ContactEditor({
           {busy ? t('Saving') : translate('buttons.save')}
         </Button>
       </div>
-    </form>
+    </Form>
   )
 }
 

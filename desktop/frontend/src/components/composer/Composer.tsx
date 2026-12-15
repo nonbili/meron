@@ -15,6 +15,7 @@ import { DropOverlay } from '../chat/DropOverlay'
 import { KeyChangeNote } from '../crypto/KeyChangeNote'
 import { routeComposerDrop, useFileDrop } from '../../lib/useFileDrop'
 import { isTyping } from '../../lib/shortcuts'
+import { isSubmitShortcut } from '../../lib/submitShortcut'
 import { SendTimeDialog } from '../scheduled/SendTimeDialog'
 
 export function Composer({ tabId }: { tabId: string }) {
@@ -101,7 +102,8 @@ export function Composer({ tabId }: { tabId: string }) {
   // every Esc in the rich-text body.
   const handleSendShortcut = (e: React.KeyboardEvent) => {
     if (scheduling) return
-    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.shiftKey) {
+    // The same shortcut as every form's (see spec/forms.json).
+    if (isSubmitShortcut(e)) {
       e.preventDefault()
       void submit()
       return

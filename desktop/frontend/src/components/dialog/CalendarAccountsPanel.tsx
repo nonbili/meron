@@ -40,6 +40,7 @@ import { CalendarPickerDialog } from './CalendarPickerDialog'
 import { CalendarColorEditor } from '../calendar/CalendarColorEditor'
 import { PlainHttpWarning } from '../field/PlainHttpWarning'
 import { GoogleTasksSwitch, OrphanGoogleTasksAccounts, useGoogleTasks, type GoogleTasks } from './GoogleTasksAccounts'
+import { Form } from '../field/Form'
 
 type CalendarFormValues = { server?: string; email: string }
 
@@ -165,7 +166,7 @@ export function CalendarAccountsPanel() {
         <SettingsGroup title={t('accounts.oauth.signInWith', { provider: 'Google' })}>
           {/* The address comes first so the sign-in can keep the access its
               other services (Contacts, Tasks) already have. */}
-          <form
+          <Form
             className="flex flex-wrap items-center gap-2 p-3.5"
             onSubmit={(event) => {
               event.preventDefault()
@@ -192,7 +193,7 @@ export function CalendarAccountsPanel() {
             <Button type="submit" size="sm" disabled={busy || !googleEmail.trim()}>
               {t('accounts.oauth.signInWith', { provider: 'Google' })}
             </Button>
-          </form>
+          </Form>
         </SettingsGroup>
       )}
       {connectingGoogle && (
@@ -207,7 +208,7 @@ export function CalendarAccountsPanel() {
       )}
       {mailbox && !adding && !locked && (
         <SettingsGroup title={t('settings.calendars.findForMailbox')}>
-          <form
+          <Form
             className="flex flex-wrap items-center gap-2 p-3.5"
             onSubmit={(event) => {
               event.preventDefault()
@@ -234,7 +235,7 @@ export function CalendarAccountsPanel() {
                   ? t('settings.calendars.connecting')
                   : t(googleAccount ? 'settings.calendars.choose' : 'settings.calendars.find')}
             </Button>
-          </form>
+          </Form>
         </SettingsGroup>
       )}
       {adding && (
@@ -349,7 +350,7 @@ export function CalendarAccountForm({
   }
 
   return (
-    <form
+    <Form
       className={optional ? 'mt-4 flex flex-col gap-3' : 'flex flex-col gap-3 p-3.5'}
       onSubmit={(event) => {
         event.preventDefault()
@@ -418,7 +419,7 @@ export function CalendarAccountForm({
           {busy ? t('settings.calendars.connecting') : t('settings.calendars.connect')}
         </Button>
       </div>
-    </form>
+    </Form>
   )
 }
 
@@ -593,7 +594,7 @@ function AccountCard({
           />
         </div>
         {password !== null && (
-          <form
+          <Form
             className="flex flex-col gap-2 border-t border-border/40 px-3.5 py-2.5"
             onSubmit={(event) => {
               event.preventDefault()
@@ -618,7 +619,7 @@ function AccountCard({
               </Button>
             </div>
             {passwordError && <p className="text-xs text-rose-500 select-text">{passwordError}</p>}
-          </form>
+          </Form>
         )}
         <div className="flex flex-wrap items-center gap-1.5 border-t border-border/40 bg-hover/40 px-3.5 py-2">
           <Button variant="secondary" size="sm" leftIcon={RefreshCw} disabled={syncing} onClick={() => void sync()}>
@@ -725,7 +726,7 @@ function CalendarEditor({ calendar, onDone }: { calendar: CalendarAccountCalenda
   const [name, setName] = useState(calendar.name)
   const [error, setError] = useState('')
   return (
-    <form
+    <Form
       className="flex flex-col gap-2.5 px-2 pb-2.5 pt-1"
       onSubmit={(event) => {
         event.preventDefault()
@@ -756,7 +757,7 @@ function CalendarEditor({ calendar, onDone }: { calendar: CalendarAccountCalenda
           {t('settings.calendars.deleteCalendar')}
         </Button>
       </div>
-    </form>
+    </Form>
   )
 }
 
@@ -787,7 +788,7 @@ function NewCalendar({ accountId }: { accountId: string }) {
     setError('')
   }
   return (
-    <form
+    <Form
       className="flex flex-col gap-2.5 px-2 pb-2.5 pt-1"
       onSubmit={(event) => {
         event.preventDefault()
@@ -817,6 +818,6 @@ function NewCalendar({ accountId }: { accountId: string }) {
           {t('settings.calendars.create')}
         </Button>
       </div>
-    </form>
+    </Form>
   )
 }

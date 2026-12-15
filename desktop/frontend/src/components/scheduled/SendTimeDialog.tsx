@@ -5,6 +5,7 @@ import { Dialog } from '../dialog/Dialog'
 import { TextInput } from '../field/Field'
 import { TimeInput } from '../field/TimeInput'
 import { useScheduledTranslation } from './labels'
+import { Form } from '../field/Form'
 
 const SLOT = 30 * 60_000
 
@@ -51,7 +52,7 @@ export function SendTimeDialog({
 
   return (
     <Dialog aria-labelledby={heading} onClose={onClose} className="w-96 max-w-[calc(100%-2rem)] p-5">
-      <form
+      <Form
         onSubmit={(event) => {
           event.preventDefault()
           const local = localMoment(date, time)
@@ -105,7 +106,7 @@ export function SendTimeDialog({
             {title}
           </button>
         </div>
-      </form>
+      </Form>
     </Dialog>
   )
 }

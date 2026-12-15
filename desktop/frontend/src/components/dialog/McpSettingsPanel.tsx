@@ -9,6 +9,7 @@ import { copyText } from '../../lib/native'
 import { Button } from '../button/Button'
 import { TextInput } from '../field/Field'
 import { NumberRow, SegmentedRow, SettingRow, SettingsGroup, ToggleRow } from './AccountSettingsRows'
+import { Form } from '../field/Form'
 
 type Client = {
   id: string
@@ -202,7 +203,7 @@ export function McpSettingsPanel() {
   // list stays an overview, and a long account list has room to breathe.
   if (editor) {
     return (
-      <form
+      <Form
         className="flex flex-col gap-4"
         onSubmit={(event) => {
           event.preventDefault()
@@ -378,7 +379,7 @@ export function McpSettingsPanel() {
             {editor.id ? t('mcp.save') : t('mcp.approve')}
           </Button>
         </div>
-      </form>
+      </Form>
     )
   }
 

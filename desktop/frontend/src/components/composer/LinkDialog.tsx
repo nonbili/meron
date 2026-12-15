@@ -9,6 +9,7 @@ import { Button } from '../button/Button'
 import { IconButton } from '../button/IconButton'
 import { Dialog } from '../dialog/Dialog'
 import { LINK_DIALOG_META } from './composerLink'
+import { Form } from '../field/Form'
 
 export function LinkDialog({
   editor,
@@ -135,7 +136,7 @@ export function LinkUrlDialog({
         if (event.key !== 'Tab') event.stopPropagation()
       }}
     >
-      <form
+      <Form
         className="flex flex-col gap-4"
         onSubmit={(event) => {
           event.preventDefault()
@@ -197,7 +198,7 @@ export function LinkUrlDialog({
             {t('buttons.save')}
           </Button>
         </div>
-      </form>
+      </Form>
     </Dialog>
   )
 }

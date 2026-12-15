@@ -48,6 +48,7 @@ import { TextInput } from '../field/Field'
 import { accountLabel } from '../threads/ThreadMoveCopyItems'
 import { SegmentedRow, SelectRow, SettingRow, SettingsGroup, Switch, ToggleRow } from './AccountSettingsRows'
 import { SyncAddDeviceDialog } from './SyncAddDeviceDialog'
+import { Form } from '../field/Form'
 
 type SyncAccountOption = {
   naturalId: string
@@ -393,7 +394,7 @@ export function SyncSettingsPanel() {
 
   if (joinOpen && !status.enabled) {
     return (
-      <form
+      <Form
         className="flex flex-col gap-4"
         onSubmit={(event) => {
           event.preventDefault()
@@ -479,7 +480,7 @@ export function SyncSettingsPanel() {
             {t('sync.join.action')}
           </Button>
         </div>
-      </form>
+      </Form>
     )
   }
 
@@ -553,7 +554,7 @@ export function SyncSettingsPanel() {
                 <SettingRow
                   title={t('sync.webdav.updatePassword')}
                   control={
-                    <form
+                    <Form
                       className="flex items-center gap-2"
                       onSubmit={(event) => {
                         event.preventDefault()
@@ -574,7 +575,7 @@ export function SyncSettingsPanel() {
                       <Button type="submit" size="sm" variant="secondary" disabled={busy || !newPassword}>
                         {t('buttons.save')}
                       </Button>
-                    </form>
+                    </Form>
                   }
                 />
                 <SegmentedRow

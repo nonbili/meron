@@ -8,6 +8,7 @@ import { TIME_SLOTS_ATTRIBUTE, TimeInput } from '../field/TimeInput'
 
 import { useTranslation } from '../../lib/i18n'
 import { taskDueAt, taskDueTime, toDateInputValue } from '../../lib/date'
+import { submitOnShortcut } from '../../lib/submitShortcut'
 import { tasks$, updateTask, type Task, type TaskList } from '../../states/tasks'
 
 function measureNotes(textarea: HTMLTextAreaElement) {
@@ -152,9 +153,13 @@ export function TaskEditor({
       ref={rootRef}
       className="flex min-w-0 flex-col gap-1 py-0.5"
       onKeyDown={(event) => {
-        if (event.key !== 'Escape') return
-        event.stopPropagation()
-        finishEditing()
+        if (event.key === 'Escape') {
+          event.stopPropagation()
+          finishEditing()
+          return
+        }
+        // As Done does: plain Enter in the details is a new line.
+        submitOnShortcut(finishEditing)(event)
       }}
     >
       <div className="flex min-w-0 items-start gap-1.5">

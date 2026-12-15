@@ -43,6 +43,7 @@ import {
   useConditionSummary,
   type DraftCondition,
 } from './RuleConditions'
+import { Form } from '../field/Form'
 
 type Timing = 'now' | RuleTrigger
 type Unit = 'minutes' | 'hours' | 'days'
@@ -805,7 +806,7 @@ export function RulesPanel() {
         </Button>
       </div>
       {importText !== null && (
-        <form
+        <Form
           className="flex flex-col gap-1"
           onSubmit={(event) => {
             event.preventDefault()
@@ -824,13 +825,6 @@ export function RulesPanel() {
               setImportText(event.target.value)
               setImportInvalid(false)
             }}
-            // Enter starts a new line in the rule; Ctrl or Cmd with it imports.
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-                event.preventDefault()
-                void importRule()
-              }
-            }}
             className={`w-full resize-y rounded-lg border bg-chats px-2.5 py-2 font-mono text-[0.6875rem] leading-relaxed text-primary placeholder-secondary outline-none transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
               importInvalid ? 'border-rose-400 focus:border-rose-500' : 'border-border focus:border-accent'
             }`}
@@ -845,7 +839,7 @@ export function RulesPanel() {
               {t('common.import')}
             </Button>
           </div>
-        </form>
+        </Form>
       )}
 
       {status.log.length > 0 && (

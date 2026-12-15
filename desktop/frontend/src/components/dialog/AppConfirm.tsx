@@ -4,6 +4,7 @@ import { Dialog } from './Dialog'
 import { settleConfirm, ui$ } from '../../states/ui'
 import { Button } from '../button/Button'
 import { TextInput } from '../field/Field'
+import { Form } from '../field/Form'
 
 export function AppConfirm() {
   const confirm = useValue(ui$.confirm)
@@ -43,7 +44,7 @@ export function AppConfirm() {
         </div>
       </div>
       {input && (
-        <form
+        <Form
           className="mb-3"
           onSubmit={(event) => {
             event.preventDefault()
@@ -59,7 +60,7 @@ export function AppConfirm() {
             onFocus={(event) => event.currentTarget.select()}
             className="h-8 w-full rounded-lg px-2"
           />
-        </form>
+        </Form>
       )}
       <div className="flex justify-end gap-2">
         <Button variant="ghost" size="sm" onClick={() => settleConfirm(false)}>

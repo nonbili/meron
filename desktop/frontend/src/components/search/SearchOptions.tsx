@@ -195,7 +195,7 @@ export function SearchOptions({
         createPortal(
           // data-no-drag: in the title bar, a press inside the form must not move the window.
           // Focusable, so a press between its fields keeps focus inside the box.
-          <form
+          <Form
             data-search-options
             data-no-drag
             tabIndex={-1}
@@ -276,7 +276,7 @@ export function SearchOptions({
                 {submitLabel ?? t('kanban.actions.search')}
               </Button>
             </div>
-          </form>,
+          </Form>,
           anchor,
         )}
     </>
@@ -434,3 +434,4 @@ function ScopeText({ label }: { label: { folder: string; account: string } }) {
   )
 }
 import { MenuSurface } from '../menu/MenuSurface'
+import { Form } from '../field/Form'

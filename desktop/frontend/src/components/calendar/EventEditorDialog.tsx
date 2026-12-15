@@ -36,6 +36,7 @@ import { SelectInput, TextInput } from '../field/Field'
 import { TimeInput } from '../field/TimeInput'
 import { alignRepeat, describeRepeat, isPlainRepeat, parseRepeat } from '../../lib/repeatRule'
 import { CustomRepeatDialog } from './CustomRepeatDialog'
+import { Form } from '../field/Form'
 
 /** An event's own rule, which none of the editor's choices represents. */
 const SERVER_REPEAT = 'custom'
@@ -531,7 +532,7 @@ export function EventEditorDialog({ editor }: { editor: EventEditor }) {
 
   return (
     <Dialog onClose={close} dismissible={!saving} aria-labelledby="event-editor-title" className="max-w-md p-6">
-      <form
+      <Form
         className="flex flex-col gap-4"
         onSubmit={(event) => {
           event.preventDefault()
@@ -700,7 +701,7 @@ export function EventEditorDialog({ editor }: { editor: EventEditor }) {
             {t('buttons.save')}
           </Button>
         </div>
-      </form>
+      </Form>
       {customizing && (
         <CustomRepeatDialog
           // A server's rule cannot be opened; the editor starts afresh.

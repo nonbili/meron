@@ -13,6 +13,7 @@ import { IconButton } from '../button/IconButton'
 import { SelectInput, TextInput } from '../field/Field'
 import { Switch } from '../dialog/AccountSettingsRows'
 import { PlainHttpWarning } from '../field/PlainHttpWarning'
+import { Form } from '../field/Form'
 
 type Account = {
   id: string
@@ -200,7 +201,7 @@ export function AddressBooks({ onChange }: { onChange: () => void }) {
             ) : (
               <>
                 {mailbox ? (
-                  <form
+                  <Form
                     className="flex flex-col gap-2"
                     onSubmit={(event) => {
                       event.preventDefault()
@@ -223,7 +224,7 @@ export function AddressBooks({ onChange }: { onChange: () => void }) {
                     <Button type="submit" leftIcon={Search} disabled={busy}>
                       {busy ? translate('settings.calendars.connecting') : t('Find')}
                     </Button>
-                  </form>
+                  </Form>
                 ) : (
                   <p className="text-xs text-secondary">{t('NoMailbox')}</p>
                 )}
@@ -277,7 +278,7 @@ function ServerForm({
   const canSubmit = !!server.trim() && !!login && (!!password || !!mailAccount) && !disabled
 
   return (
-    <form
+    <Form
       className="flex flex-col gap-2.5"
       onSubmit={(event) => {
         event.preventDefault()
@@ -335,7 +336,7 @@ function ServerForm({
           {disabled ? translate('settings.calendars.connecting') : t('Connect')}
         </Button>
       </div>
-    </form>
+    </Form>
   )
 }
 

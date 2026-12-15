@@ -21,6 +21,7 @@ import { clsx } from '../../lib/utils'
 import { Button } from '../button/Button'
 import { SelectInput, TextInput } from '../field/Field'
 import { Dialog } from '../dialog/Dialog'
+import { Form } from '../field/Form'
 
 const UNITS: { freq: RepeatFreq; key: string }[] = [
   { freq: 'daily', key: 'calendar.repeat.unitDays' },
@@ -146,7 +147,7 @@ export function CustomRepeatDialog({
 
   return (
     <Dialog onClose={onClose} aria-labelledby={`${id}-title`} className="max-w-sm p-6">
-      <form
+      <Form
         className="flex flex-col gap-4"
         onSubmit={(event) => {
           event.preventDefault()
@@ -286,7 +287,7 @@ export function CustomRepeatDialog({
             {t('buttons.done')}
           </Button>
         </div>
-      </form>
+      </Form>
     </Dialog>
   )
 }

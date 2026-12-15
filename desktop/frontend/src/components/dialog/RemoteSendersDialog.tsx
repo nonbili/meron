@@ -7,6 +7,7 @@ import { normalizeSenderAddr, settings$, setRemoteImageSender } from '../../stat
 import { Button } from '../button/Button'
 import { IconButton } from '../button/IconButton'
 import { TextInput } from '../field/Field'
+import { Form } from '../field/Form'
 
 export function RemoteSendersDialog({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation()
@@ -38,7 +39,7 @@ export function RemoteSendersDialog({ onClose }: { onClose: () => void }) {
 
       <div className="flex flex-1 flex-col gap-3 overflow-hidden px-6 py-4">
         <p className="text-[0.75rem] text-secondary">{t('settings.privacy.remoteSendersHint')}</p>
-        <form
+        <Form
           className="flex items-center gap-2"
           onSubmit={(event) => {
             event.preventDefault()
@@ -66,7 +67,7 @@ export function RemoteSendersDialog({ onClose }: { onClose: () => void }) {
           >
             {t('common.add')}
           </Button>
-        </form>
+        </Form>
         {senders.length > 0 && (
           <TextInput
             type="search"

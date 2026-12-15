@@ -8,6 +8,7 @@ import { webSignIn$, type WebSignIn } from '../../states/webSignIn'
 import { Button } from '../button/Button'
 import { TextInput } from '../field/Field'
 import { Dialog } from './Dialog'
+import { Form } from '../field/Form'
 
 /** The web version's last step of signing in with Google or Microsoft: the
  *  provider sends the browser to a 127.0.0.1 address it can't open, and the
@@ -62,7 +63,7 @@ function WebSignInForm({ signIn }: { signIn: WebSignIn }) {
       >
         {t('web.signIn.open')}
       </Button>
-      <form
+      <Form
         className="flex flex-col gap-3"
         onSubmit={(event) => {
           event.preventDefault()
@@ -86,7 +87,7 @@ function WebSignInForm({ signIn }: { signIn: WebSignIn }) {
             {t('web.signIn.finish')}
           </Button>
         </div>
-      </form>
+      </Form>
     </Dialog>
   )
 }
