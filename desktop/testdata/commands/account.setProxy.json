@@ -1,0 +1,448 @@
+{
+  "cases": [
+    {
+      "core_method": "account.setProxy",
+      "core_params": {
+        "account": "grace@example.org",
+        "proxy": {
+          "host": "proxy.fixture.test",
+          "mode": "http",
+          "password": "fictional-proxy-password",
+          "port": 3128,
+          "username": "grace"
+        }
+      },
+      "core_result": {
+        "ok": true
+      },
+      "core_state": [
+        {
+          "aliases": null,
+          "cert_pin": null,
+          "id": "ada@example.com",
+          "live": {
+            "cert_pin": null,
+            "proxy": {
+              "mode": "global"
+            },
+            "smtp_cert_pin": null
+          },
+          "proxy": {
+            "mode": "global"
+          },
+          "smtp_cert_pin": null
+        },
+        {
+          "aliases": [
+            {
+              "email": "grace@studio.example",
+              "name": ""
+            },
+            {
+              "email": "grace@old.example",
+              "name": "",
+              "smtp": {
+                "host": "127.0.0.1",
+                "port": 64025,
+                "security": "none",
+                "user": ""
+              }
+            }
+          ],
+          "cert_pin": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "id": "grace@example.org",
+          "live": {
+            "cert_pin": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "proxy": {
+              "host": "proxy.fixture.test",
+              "mode": "http",
+              "password": "fictional-proxy-password",
+              "port": 3128,
+              "username": "grace"
+            },
+            "smtp_cert_pin": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "proxy": {
+            "host": "proxy.fixture.test",
+            "mode": "http",
+            "password": "fictional-proxy-password",
+            "port": 3128,
+            "username": "grace"
+          },
+          "smtp_cert_pin": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "name": "its own HTTP proxy",
+      "params": {
+        "id": "grace@example.org",
+        "proxy": {
+          "host": "proxy.fixture.test",
+          "mode": "http",
+          "password": "fictional-proxy-password",
+          "port": 3128,
+          "username": "grace"
+        }
+      },
+      "result": {
+        "ok": true
+      }
+    },
+    {
+      "core_method": "account.setProxy",
+      "core_params": {
+        "account": "grace@example.org",
+        "proxy": {
+          "mode": "direct"
+        }
+      },
+      "core_result": {
+        "ok": true
+      },
+      "core_state": [
+        {
+          "aliases": null,
+          "cert_pin": null,
+          "id": "ada@example.com",
+          "live": {
+            "cert_pin": null,
+            "proxy": {
+              "mode": "global"
+            },
+            "smtp_cert_pin": null
+          },
+          "proxy": {
+            "mode": "global"
+          },
+          "smtp_cert_pin": null
+        },
+        {
+          "aliases": [
+            {
+              "email": "grace@studio.example",
+              "name": ""
+            },
+            {
+              "email": "grace@old.example",
+              "name": "",
+              "smtp": {
+                "host": "127.0.0.1",
+                "port": 64025,
+                "security": "none",
+                "user": ""
+              }
+            }
+          ],
+          "cert_pin": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "id": "grace@example.org",
+          "live": {
+            "cert_pin": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "proxy": {
+              "mode": "direct"
+            },
+            "smtp_cert_pin": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "proxy": {
+            "mode": "direct"
+          },
+          "smtp_cert_pin": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "name": "direct, by account_id",
+      "params": {
+        "account_id": "grace@example.org",
+        "proxy": {
+          "mode": "direct"
+        }
+      },
+      "result": {
+        "ok": true
+      }
+    },
+    {
+      "core_method": "account.setProxy",
+      "core_params": {
+        "account": "grace@example.org",
+        "proxy": {
+          "mode": "global"
+        }
+      },
+      "core_result": {
+        "ok": true
+      },
+      "core_state": [
+        {
+          "aliases": null,
+          "cert_pin": null,
+          "id": "ada@example.com",
+          "live": {
+            "cert_pin": null,
+            "proxy": {
+              "mode": "global"
+            },
+            "smtp_cert_pin": null
+          },
+          "proxy": {
+            "mode": "global"
+          },
+          "smtp_cert_pin": null
+        },
+        {
+          "aliases": [
+            {
+              "email": "grace@studio.example",
+              "name": ""
+            },
+            {
+              "email": "grace@old.example",
+              "name": "",
+              "smtp": {
+                "host": "127.0.0.1",
+                "port": 64025,
+                "security": "none",
+                "user": ""
+              }
+            }
+          ],
+          "cert_pin": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "id": "grace@example.org",
+          "live": {
+            "cert_pin": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "proxy": {
+              "mode": "global"
+            },
+            "smtp_cert_pin": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "proxy": {
+            "mode": "global"
+          },
+          "smtp_cert_pin": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "name": "the app's proxy",
+      "params": {
+        "id": "grace@example.org",
+        "proxy": {
+          "mode": "global"
+        }
+      },
+      "result": {
+        "ok": true
+      }
+    },
+    {
+      "core_method": "account.setProxy",
+      "core_params": {
+        "account": "grace@example.org",
+        "proxy": null
+      },
+      "core_result": {
+        "ok": true
+      },
+      "core_state": [
+        {
+          "aliases": null,
+          "cert_pin": null,
+          "id": "ada@example.com",
+          "live": {
+            "cert_pin": null,
+            "proxy": {
+              "mode": "global"
+            },
+            "smtp_cert_pin": null
+          },
+          "proxy": {
+            "mode": "global"
+          },
+          "smtp_cert_pin": null
+        },
+        {
+          "aliases": [
+            {
+              "email": "grace@studio.example",
+              "name": ""
+            },
+            {
+              "email": "grace@old.example",
+              "name": "",
+              "smtp": {
+                "host": "127.0.0.1",
+                "port": 64025,
+                "security": "none",
+                "user": ""
+              }
+            }
+          ],
+          "cert_pin": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "id": "grace@example.org",
+          "live": {
+            "cert_pin": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "proxy": {
+              "mode": "global"
+            },
+            "smtp_cert_pin": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "proxy": {
+            "mode": "global"
+          },
+          "smtp_cert_pin": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "name": "no proxy follows the app",
+      "params": {
+        "id": "grace@example.org"
+      },
+      "result": {
+        "ok": true
+      }
+    },
+    {
+      "core_method": "account.setProxy",
+      "core_params": {
+        "account": "grace@example.org",
+        "proxy": null
+      },
+      "core_result": {
+        "ok": true
+      },
+      "core_state": [
+        {
+          "aliases": null,
+          "cert_pin": null,
+          "id": "ada@example.com",
+          "live": {
+            "cert_pin": null,
+            "proxy": {
+              "mode": "global"
+            },
+            "smtp_cert_pin": null
+          },
+          "proxy": {
+            "mode": "global"
+          },
+          "smtp_cert_pin": null
+        },
+        {
+          "aliases": [
+            {
+              "email": "grace@studio.example",
+              "name": ""
+            },
+            {
+              "email": "grace@old.example",
+              "name": "",
+              "smtp": {
+                "host": "127.0.0.1",
+                "port": 64025,
+                "security": "none",
+                "user": ""
+              }
+            }
+          ],
+          "cert_pin": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "id": "grace@example.org",
+          "live": {
+            "cert_pin": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "proxy": {
+              "mode": "global"
+            },
+            "smtp_cert_pin": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "proxy": {
+            "mode": "global"
+          },
+          "smtp_cert_pin": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "name": "a proxy that is not an object",
+      "params": {
+        "id": "grace@example.org",
+        "proxy": "direct"
+      },
+      "result": {
+        "ok": true
+      }
+    },
+    {
+      "core_method": "account.setProxy",
+      "core_params": {
+        "account": "grace@example.org",
+        "proxy": {
+          "mode": "socks5"
+        }
+      },
+      "core_result": {
+        "ok": true
+      },
+      "core_state": [
+        {
+          "aliases": null,
+          "cert_pin": null,
+          "id": "ada@example.com",
+          "live": {
+            "cert_pin": null,
+            "proxy": {
+              "mode": "global"
+            },
+            "smtp_cert_pin": null
+          },
+          "proxy": {
+            "mode": "global"
+          },
+          "smtp_cert_pin": null
+        },
+        {
+          "aliases": [
+            {
+              "email": "grace@studio.example",
+              "name": ""
+            },
+            {
+              "email": "grace@old.example",
+              "name": "",
+              "smtp": {
+                "host": "127.0.0.1",
+                "port": 64025,
+                "security": "none",
+                "user": ""
+              }
+            }
+          ],
+          "cert_pin": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "id": "grace@example.org",
+          "live": {
+            "cert_pin": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "proxy": {
+              "mode": "global"
+            },
+            "smtp_cert_pin": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "proxy": {
+            "mode": "global"
+          },
+          "smtp_cert_pin": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "name": "a custom proxy with no server",
+      "params": {
+        "id": "grace@example.org",
+        "proxy": {
+          "mode": "socks5"
+        }
+      },
+      "result": {
+        "ok": true
+      }
+    },
+    {
+      "error": "account id required",
+      "name": "no account",
+      "params": {
+        "proxy": {
+          "mode": "direct"
+        }
+      },
+      "result": null
+    }
+  ],
+  "command": "account.setProxy"
+}

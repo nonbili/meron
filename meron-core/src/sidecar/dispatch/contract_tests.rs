@@ -13,7 +13,13 @@ use meron_core::protocol::Request;
 include!("../../commands/seed.rs");
 
 /// The commands the bridge translates.
-const BRIDGED: &[&str] = &[];
+const BRIDGED: &[&str] = &[
+    "account.setProxy",
+    "account.setCertPin",
+    "account.probeCert",
+    "account.setAliasSmtp",
+    "account.autodiscover",
+];
 
 /// The commands whose effect on the store is recorded too (`core_state`).
 const MUTATIONS: &[&str] = &[];
@@ -41,6 +47,18 @@ const PLACEMENTS: &[&str] = &[];
 /// folders (Trash, Junk, a feed folder, local folders), every account's
 /// folders after each recorded (`core_state`).
 const FOLDERS: &[&str] = &[];
+
+/// The connection settings, run with Grace signed in with her own proxy,
+/// pins and aliases, reaching only the fake servers on this machine (which
+/// fixtures name by fixed ports), whose connections after each are recorded
+/// (`core_state`).
+const CONNECTIONS: &[&str] = &[
+    "account.setProxy",
+    "account.setCertPin",
+    "account.probeCert",
+    "account.setAliasSmtp",
+    "account.autodiscover",
+];
 
 fn fixture_path(command: &str) -> String {
     format!(
@@ -88,11 +106,19 @@ async fn sidecar_answers_the_recorded_core_calls() {
             if RULES.contains(&command) {
                 seed_rules(&engine);
             }
+            let mut params = case["core_params"].clone();
+            if CONNECTIONS.contains(&command) {
+                seed_connections(&engine);
+                if command == "account.setProxy" {
+                    seed_socks_proxy(&engine);
+                }
+                swap_fake_ports(&mut params, true);
+            }
             let out = std::sync::Arc::new(tokio::sync::Mutex::new(tokio::io::stdout()));
             let request = Request {
                 id: 1,
                 method: case["core_method"].as_str().unwrap().into(),
-                params: case["core_params"].clone(),
+                params,
             };
             // An error is answered as the sidecar sends it.
             let (got, error) = match dispatch(&engine, &request, &out).await {
@@ -114,6 +140,8 @@ async fn sidecar_answers_the_recorded_core_calls() {
                 rule_state(&engine)
             } else if FOLDERS.contains(&command) {
                 folder_state(&engine)
+            } else if CONNECTIONS.contains(&command) {
+                connection_state(&engine)
             } else {
                 Value::Null
             };
