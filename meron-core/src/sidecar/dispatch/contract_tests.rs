@@ -13,17 +13,48 @@ use meron_core::protocol::Request;
 include!("../../commands/seed.rs");
 
 /// The commands the bridge translates.
-const BRIDGED: &[&str] = &[];
+const BRIDGED: &[&str] = &[
+    "mail.rules",
+    "mail.parseRule",
+    "mail.ruleSource",
+    "mail.setRules",
+    "mail.ruleMatches",
+    "mail.runRule",
+    "mail.ruleStatus",
+    "mail.stopRule",
+];
 
 /// The commands whose effect on the store is recorded too (`core_state`).
 const MUTATIONS: &[&str] = &[];
 
 /// The commands that go online, whose servers the seed takes offline.
-const ONLINE: &[&str] = &[];
+const ONLINE: &[&str] = &[
+    "mail.rules",
+    "mail.parseRule",
+    "mail.ruleSource",
+    "mail.setRules",
+    "mail.ruleMatches",
+    "mail.runRule",
+    "mail.ruleStatus",
+    "mail.stopRule",
+];
 
 /// The outbox commands, run against a seeded outbox whose state after each
 /// is recorded too (`core_state`).
 const OUTBOX: &[&str] = &[];
+
+/// The rule commands, run with rules in the store, whose rules and runs
+/// after each are recorded (`core_state`).
+const RULES: &[&str] = &[
+    "mail.rules",
+    "mail.parseRule",
+    "mail.ruleSource",
+    "mail.setRules",
+    "mail.ruleMatches",
+    "mail.runRule",
+    "mail.ruleStatus",
+    "mail.stopRule",
+];
 
 /// The tag commands, run with tags on mail in the store and the local
 /// folders, whose tags after each are recorded (`core_state`).
@@ -69,6 +100,9 @@ async fn sidecar_answers_the_recorded_core_calls() {
             if TAGS.contains(&command) {
                 seed_tags(&engine);
             }
+            if RULES.contains(&command) {
+                seed_rules(&engine);
+            }
             let out = std::sync::Arc::new(tokio::sync::Mutex::new(tokio::io::stdout()));
             let request = Request {
                 id: 1,
@@ -88,6 +122,8 @@ async fn sidecar_answers_the_recorded_core_calls() {
                 placement_state(&engine)
             } else if TAGS.contains(&command) {
                 tag_state(&engine)
+            } else if RULES.contains(&command) {
+                rule_state(&engine)
             } else {
                 Value::Null
             };

@@ -1,0 +1,280 @@
+{
+  "cases": [
+    {
+      "core_method": "rules.parse",
+      "core_params": {
+        "source": "{\"meron_rule\": 1, \"rule\": {\"star\": true, \"conditions\": [{\"field\": \"from\", \"value\": \"ada@example.com\"}]}}"
+      },
+      "core_result": {
+        "rules": [
+          {
+            "accounts": [],
+            "conditions": [
+              {
+                "field": "from",
+                "negate": false,
+                "value": "ada@example.com"
+              }
+            ],
+            "copy_account": "",
+            "copy_folder": "",
+            "delay_seconds": 0,
+            "disabled": true,
+            "folder": "",
+            "folder_account": "",
+            "forward_to": "",
+            "id": "",
+            "mark_read": false,
+            "match_any": false,
+            "move_to": "",
+            "sent": false,
+            "star": true,
+            "tags": [],
+            "trigger": "arrival"
+          }
+        ]
+      },
+      "core_state": {
+        "rules": [
+          {
+            "accounts": [],
+            "conditions": [
+              {
+                "field": "from",
+                "negate": false,
+                "value": "billing@garden.example"
+              }
+            ],
+            "copy_account": "",
+            "copy_folder": "",
+            "delay_seconds": 0,
+            "disabled": false,
+            "folder": "",
+            "folder_account": "",
+            "forward_to": "",
+            "id": "r-invoices",
+            "mark_read": false,
+            "match_any": false,
+            "move_to": "",
+            "sent": false,
+            "star": false,
+            "tags": [
+              "invoice"
+            ],
+            "trigger": "arrival"
+          },
+          {
+            "accounts": [
+              "grace@example.org"
+            ],
+            "conditions": [
+              {
+                "field": "subject",
+                "negate": false,
+                "value": "greenhouse"
+              }
+            ],
+            "copy_account": "",
+            "copy_folder": "",
+            "delay_seconds": 0,
+            "disabled": false,
+            "folder": "",
+            "folder_account": "",
+            "forward_to": "",
+            "id": "r-greenhouse",
+            "mark_read": false,
+            "match_any": false,
+            "move_to": "",
+            "sent": false,
+            "star": true,
+            "tags": [],
+            "trigger": "arrival"
+          }
+        ],
+        "status": {
+          "log": [],
+          "running": {}
+        }
+      },
+      "name": "a shared rule",
+      "params": {
+        "source": "{\"meron_rule\": 1, \"rule\": {\"star\": true, \"conditions\": [{\"field\": \"from\", \"value\": \"ada@example.com\"}]}}"
+      },
+      "result": {
+        "rules": [
+          {
+            "accounts": [],
+            "conditions": [
+              {
+                "field": "from",
+                "negate": false,
+                "value": "ada@example.com"
+              }
+            ],
+            "copy_account": "",
+            "copy_folder": "",
+            "delay_seconds": 0,
+            "disabled": true,
+            "folder": "",
+            "folder_account": "",
+            "forward_to": "",
+            "id": "",
+            "mark_read": false,
+            "match_any": false,
+            "move_to": "",
+            "sent": false,
+            "star": true,
+            "tags": [],
+            "trigger": "arrival"
+          }
+        ]
+      }
+    },
+    {
+      "core_error": "expected value at line 1 column 1",
+      "core_method": "rules.parse",
+      "core_params": {
+        "source": "light,#f0f2f1,#ffffff"
+      },
+      "core_state": {
+        "rules": [
+          {
+            "accounts": [],
+            "conditions": [
+              {
+                "field": "from",
+                "negate": false,
+                "value": "billing@garden.example"
+              }
+            ],
+            "copy_account": "",
+            "copy_folder": "",
+            "delay_seconds": 0,
+            "disabled": false,
+            "folder": "",
+            "folder_account": "",
+            "forward_to": "",
+            "id": "r-invoices",
+            "mark_read": false,
+            "match_any": false,
+            "move_to": "",
+            "sent": false,
+            "star": false,
+            "tags": [
+              "invoice"
+            ],
+            "trigger": "arrival"
+          },
+          {
+            "accounts": [
+              "grace@example.org"
+            ],
+            "conditions": [
+              {
+                "field": "subject",
+                "negate": false,
+                "value": "greenhouse"
+              }
+            ],
+            "copy_account": "",
+            "copy_folder": "",
+            "delay_seconds": 0,
+            "disabled": false,
+            "folder": "",
+            "folder_account": "",
+            "forward_to": "",
+            "id": "r-greenhouse",
+            "mark_read": false,
+            "match_any": false,
+            "move_to": "",
+            "sent": false,
+            "star": true,
+            "tags": [],
+            "trigger": "arrival"
+          }
+        ],
+        "status": {
+          "log": [],
+          "running": {}
+        }
+      },
+      "error": "sidecar rules.parse error: expected value at line 1 column 1",
+      "name": "not a rule",
+      "params": {
+        "source": "light,#f0f2f1,#ffffff"
+      },
+      "result": null
+    },
+    {
+      "core_error": "missing string param: source",
+      "core_method": "rules.parse",
+      "core_state": {
+        "rules": [
+          {
+            "accounts": [],
+            "conditions": [
+              {
+                "field": "from",
+                "negate": false,
+                "value": "billing@garden.example"
+              }
+            ],
+            "copy_account": "",
+            "copy_folder": "",
+            "delay_seconds": 0,
+            "disabled": false,
+            "folder": "",
+            "folder_account": "",
+            "forward_to": "",
+            "id": "r-invoices",
+            "mark_read": false,
+            "match_any": false,
+            "move_to": "",
+            "sent": false,
+            "star": false,
+            "tags": [
+              "invoice"
+            ],
+            "trigger": "arrival"
+          },
+          {
+            "accounts": [
+              "grace@example.org"
+            ],
+            "conditions": [
+              {
+                "field": "subject",
+                "negate": false,
+                "value": "greenhouse"
+              }
+            ],
+            "copy_account": "",
+            "copy_folder": "",
+            "delay_seconds": 0,
+            "disabled": false,
+            "folder": "",
+            "folder_account": "",
+            "forward_to": "",
+            "id": "r-greenhouse",
+            "mark_read": false,
+            "match_any": false,
+            "move_to": "",
+            "sent": false,
+            "star": true,
+            "tags": [],
+            "trigger": "arrival"
+          }
+        ],
+        "status": {
+          "log": [],
+          "running": {}
+        }
+      },
+      "error": "sidecar rules.parse error: missing string param: source",
+      "name": "no source",
+      "params": {},
+      "result": null
+    }
+  ],
+  "command": "mail.parseRule"
+}

@@ -602,3 +602,49 @@ fn tag_state(engine: &meron_core::engine::Engine) -> serde_json::Value {
     tags.extend(rows(&archive.db.lock().unwrap()));
     serde_json::json!(tags)
 }
+
+/// Two rules: `r-invoices` tags what Garden Supply sends `invoice`, and
+/// `r-greenhouse` stars greenhouse mail in Grace's account.
+#[allow(dead_code)] // Used by the rule fixtures only.
+fn seed_rules(engine: &meron_core::engine::Engine) {
+    let rules = serde_json::from_value(serde_json::json!([
+        {
+            "id": "r-invoices",
+            "conditions": [{ "field": "from", "value": "billing@garden.example" }],
+            "tags": ["invoice"],
+        },
+        {
+            "id": "r-greenhouse",
+            "conditions": [{ "field": "subject", "value": "greenhouse" }],
+            "star": true,
+            "accounts": ["grace@example.org"],
+        },
+    ]))
+    .unwrap();
+    meron_core::store::set_rules(&engine.db.lock().unwrap(), rules).unwrap();
+}
+
+/// The rules as the editor reads them, and what is running or was logged
+/// (a log entry of a minute ago or less `at` "now"): what a rule command
+/// changed.
+#[allow(dead_code)] // Used by the rule fixtures only.
+fn rule_state(engine: &meron_core::engine::Engine) -> serde_json::Value {
+    let db = engine.db.lock().unwrap();
+    let mut status = serde_json::json!(meron_core::store::rule_status(&db).unwrap());
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    for entry in status["log"].as_array_mut().into_iter().flatten() {
+        if entry["at"]
+            .as_i64()
+            .is_some_and(|at| (at - now).abs() <= 60)
+        {
+            entry["at"] = "now".into();
+        }
+    }
+    serde_json::json!({
+        "rules": meron_core::store::rules_for_editing(&db).unwrap(),
+        "status": status,
+    })
+}

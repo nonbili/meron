@@ -1,0 +1,531 @@
+{
+  "cases": [
+    {
+      "core_method": "rules.set",
+      "core_params": {
+        "expected_rules": null,
+        "rules": [
+          {
+            "conditions": [
+              {
+                "field": "subject",
+                "value": "seed swap"
+              }
+            ],
+            "id": "r-swap",
+            "tags": [
+              "seed-swap"
+            ]
+          }
+        ]
+      },
+      "core_result": {
+        "rules": [
+          {
+            "accounts": [],
+            "conditions": [
+              {
+                "field": "subject",
+                "negate": false,
+                "value": "seed swap"
+              }
+            ],
+            "copy_account": "",
+            "copy_folder": "",
+            "delay_seconds": 0,
+            "disabled": false,
+            "folder": "",
+            "folder_account": "",
+            "forward_to": "",
+            "id": "r-swap",
+            "mark_read": false,
+            "match_any": false,
+            "move_to": "",
+            "sent": false,
+            "star": false,
+            "tags": [
+              "seed-swap"
+            ],
+            "trigger": "arrival"
+          }
+        ]
+      },
+      "core_state": {
+        "rules": [
+          {
+            "accounts": [],
+            "conditions": [
+              {
+                "field": "subject",
+                "negate": false,
+                "value": "seed swap"
+              }
+            ],
+            "copy_account": "",
+            "copy_folder": "",
+            "delay_seconds": 0,
+            "disabled": false,
+            "folder": "",
+            "folder_account": "",
+            "forward_to": "",
+            "id": "r-swap",
+            "mark_read": false,
+            "match_any": false,
+            "move_to": "",
+            "sent": false,
+            "star": false,
+            "tags": [
+              "seed-swap"
+            ],
+            "trigger": "arrival"
+          }
+        ],
+        "status": {
+          "log": [],
+          "running": {}
+        }
+      },
+      "name": "replace them",
+      "params": {
+        "rules": [
+          {
+            "conditions": [
+              {
+                "field": "subject",
+                "value": "seed swap"
+              }
+            ],
+            "id": "r-swap",
+            "tags": [
+              "seed-swap"
+            ]
+          }
+        ]
+      },
+      "result": {
+        "rules": [
+          {
+            "accounts": [],
+            "conditions": [
+              {
+                "field": "subject",
+                "negate": false,
+                "value": "seed swap"
+              }
+            ],
+            "copy_account": "",
+            "copy_folder": "",
+            "delay_seconds": 0,
+            "disabled": false,
+            "folder": "",
+            "folder_account": "",
+            "forward_to": "",
+            "id": "r-swap",
+            "mark_read": false,
+            "match_any": false,
+            "move_to": "",
+            "sent": false,
+            "star": false,
+            "tags": [
+              "seed-swap"
+            ],
+            "trigger": "arrival"
+          }
+        ]
+      }
+    },
+    {
+      "core_method": "rules.set",
+      "core_params": {
+        "expected_rules": null,
+        "rules": []
+      },
+      "core_result": {
+        "rules": []
+      },
+      "core_state": {
+        "rules": [],
+        "status": {
+          "log": [],
+          "running": {}
+        }
+      },
+      "name": "none",
+      "params": {
+        "rules": []
+      },
+      "result": {
+        "rules": []
+      }
+    },
+    {
+      "core_method": "rules.set",
+      "core_params": {
+        "expected_rules": [],
+        "rules": [
+          {
+            "conditions": [
+              {
+                "field": "subject",
+                "value": "seed swap"
+              }
+            ],
+            "id": "r-swap",
+            "tags": [
+              "seed-swap"
+            ]
+          }
+        ]
+      },
+      "core_result": {
+        "conflict": true,
+        "rules": [
+          {
+            "accounts": [],
+            "conditions": [
+              {
+                "field": "from",
+                "negate": false,
+                "value": "billing@garden.example"
+              }
+            ],
+            "copy_account": "",
+            "copy_folder": "",
+            "delay_seconds": 0,
+            "disabled": false,
+            "folder": "",
+            "folder_account": "",
+            "forward_to": "",
+            "id": "r-invoices",
+            "mark_read": false,
+            "match_any": false,
+            "move_to": "",
+            "sent": false,
+            "star": false,
+            "tags": [
+              "invoice"
+            ],
+            "trigger": "arrival"
+          },
+          {
+            "accounts": [
+              "grace@example.org"
+            ],
+            "conditions": [
+              {
+                "field": "subject",
+                "negate": false,
+                "value": "greenhouse"
+              }
+            ],
+            "copy_account": "",
+            "copy_folder": "",
+            "delay_seconds": 0,
+            "disabled": false,
+            "folder": "",
+            "folder_account": "",
+            "forward_to": "",
+            "id": "r-greenhouse",
+            "mark_read": false,
+            "match_any": false,
+            "move_to": "",
+            "sent": false,
+            "star": true,
+            "tags": [],
+            "trigger": "arrival"
+          }
+        ]
+      },
+      "core_state": {
+        "rules": [
+          {
+            "accounts": [],
+            "conditions": [
+              {
+                "field": "from",
+                "negate": false,
+                "value": "billing@garden.example"
+              }
+            ],
+            "copy_account": "",
+            "copy_folder": "",
+            "delay_seconds": 0,
+            "disabled": false,
+            "folder": "",
+            "folder_account": "",
+            "forward_to": "",
+            "id": "r-invoices",
+            "mark_read": false,
+            "match_any": false,
+            "move_to": "",
+            "sent": false,
+            "star": false,
+            "tags": [
+              "invoice"
+            ],
+            "trigger": "arrival"
+          },
+          {
+            "accounts": [
+              "grace@example.org"
+            ],
+            "conditions": [
+              {
+                "field": "subject",
+                "negate": false,
+                "value": "greenhouse"
+              }
+            ],
+            "copy_account": "",
+            "copy_folder": "",
+            "delay_seconds": 0,
+            "disabled": false,
+            "folder": "",
+            "folder_account": "",
+            "forward_to": "",
+            "id": "r-greenhouse",
+            "mark_read": false,
+            "match_any": false,
+            "move_to": "",
+            "sent": false,
+            "star": true,
+            "tags": [],
+            "trigger": "arrival"
+          }
+        ],
+        "status": {
+          "log": [],
+          "running": {}
+        }
+      },
+      "name": "expecting other rules",
+      "params": {
+        "expected_rules": [],
+        "rules": [
+          {
+            "conditions": [
+              {
+                "field": "subject",
+                "value": "seed swap"
+              }
+            ],
+            "id": "r-swap",
+            "tags": [
+              "seed-swap"
+            ]
+          }
+        ]
+      },
+      "result": {
+        "conflict": true,
+        "rules": [
+          {
+            "accounts": [],
+            "conditions": [
+              {
+                "field": "from",
+                "negate": false,
+                "value": "billing@garden.example"
+              }
+            ],
+            "copy_account": "",
+            "copy_folder": "",
+            "delay_seconds": 0,
+            "disabled": false,
+            "folder": "",
+            "folder_account": "",
+            "forward_to": "",
+            "id": "r-invoices",
+            "mark_read": false,
+            "match_any": false,
+            "move_to": "",
+            "sent": false,
+            "star": false,
+            "tags": [
+              "invoice"
+            ],
+            "trigger": "arrival"
+          },
+          {
+            "accounts": [
+              "grace@example.org"
+            ],
+            "conditions": [
+              {
+                "field": "subject",
+                "negate": false,
+                "value": "greenhouse"
+              }
+            ],
+            "copy_account": "",
+            "copy_folder": "",
+            "delay_seconds": 0,
+            "disabled": false,
+            "folder": "",
+            "folder_account": "",
+            "forward_to": "",
+            "id": "r-greenhouse",
+            "mark_read": false,
+            "match_any": false,
+            "move_to": "",
+            "sent": false,
+            "star": true,
+            "tags": [],
+            "trigger": "arrival"
+          }
+        ]
+      }
+    },
+    {
+      "core_error": "invalid type: string \"r-swap\", expected a sequence",
+      "core_method": "rules.set",
+      "core_params": {
+        "expected_rules": null,
+        "rules": "r-swap"
+      },
+      "core_state": {
+        "rules": [
+          {
+            "accounts": [],
+            "conditions": [
+              {
+                "field": "from",
+                "negate": false,
+                "value": "billing@garden.example"
+              }
+            ],
+            "copy_account": "",
+            "copy_folder": "",
+            "delay_seconds": 0,
+            "disabled": false,
+            "folder": "",
+            "folder_account": "",
+            "forward_to": "",
+            "id": "r-invoices",
+            "mark_read": false,
+            "match_any": false,
+            "move_to": "",
+            "sent": false,
+            "star": false,
+            "tags": [
+              "invoice"
+            ],
+            "trigger": "arrival"
+          },
+          {
+            "accounts": [
+              "grace@example.org"
+            ],
+            "conditions": [
+              {
+                "field": "subject",
+                "negate": false,
+                "value": "greenhouse"
+              }
+            ],
+            "copy_account": "",
+            "copy_folder": "",
+            "delay_seconds": 0,
+            "disabled": false,
+            "folder": "",
+            "folder_account": "",
+            "forward_to": "",
+            "id": "r-greenhouse",
+            "mark_read": false,
+            "match_any": false,
+            "move_to": "",
+            "sent": false,
+            "star": true,
+            "tags": [],
+            "trigger": "arrival"
+          }
+        ],
+        "status": {
+          "log": [],
+          "running": {}
+        }
+      },
+      "error": "sidecar rules.set error: invalid type: string \"r-swap\", expected a sequence",
+      "name": "rules that are not a list",
+      "params": {
+        "rules": "r-swap"
+      },
+      "result": null
+    },
+    {
+      "core_error": "invalid type: null, expected a sequence",
+      "core_method": "rules.set",
+      "core_params": {
+        "expected_rules": null,
+        "rules": null
+      },
+      "core_state": {
+        "rules": [
+          {
+            "accounts": [],
+            "conditions": [
+              {
+                "field": "from",
+                "negate": false,
+                "value": "billing@garden.example"
+              }
+            ],
+            "copy_account": "",
+            "copy_folder": "",
+            "delay_seconds": 0,
+            "disabled": false,
+            "folder": "",
+            "folder_account": "",
+            "forward_to": "",
+            "id": "r-invoices",
+            "mark_read": false,
+            "match_any": false,
+            "move_to": "",
+            "sent": false,
+            "star": false,
+            "tags": [
+              "invoice"
+            ],
+            "trigger": "arrival"
+          },
+          {
+            "accounts": [
+              "grace@example.org"
+            ],
+            "conditions": [
+              {
+                "field": "subject",
+                "negate": false,
+                "value": "greenhouse"
+              }
+            ],
+            "copy_account": "",
+            "copy_folder": "",
+            "delay_seconds": 0,
+            "disabled": false,
+            "folder": "",
+            "folder_account": "",
+            "forward_to": "",
+            "id": "r-greenhouse",
+            "mark_read": false,
+            "match_any": false,
+            "move_to": "",
+            "sent": false,
+            "star": true,
+            "tags": [],
+            "trigger": "arrival"
+          }
+        ],
+        "status": {
+          "log": [],
+          "running": {}
+        }
+      },
+      "error": "sidecar rules.set error: invalid type: null, expected a sequence",
+      "name": "no rules",
+      "params": {},
+      "result": null
+    }
+  ],
+  "command": "mail.setRules"
+}
