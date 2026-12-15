@@ -278,6 +278,9 @@ fn typed_result(req: &Request, result: Value) -> Value {
 }
 
 #[cfg(test)]
+pub(crate) mod contract_tests;
+
+#[cfg(test)]
 mod contention_tests {
     use super::*;
     use meron_core::{engine::EngineHost, imap, secrets, store};
