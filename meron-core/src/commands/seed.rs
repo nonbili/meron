@@ -6,10 +6,15 @@
 #[derive(Default)]
 struct SeedHost {
     archive: std::sync::Mutex<Option<std::sync::Arc<meron_core::engine::Engine>>>,
+    /// This host's engine is the local folders' own.
+    is_archive: bool,
 }
 
 impl meron_core::engine::EngineHost for SeedHost {
     fn open_db(&self) -> anyhow::Result<rusqlite::Connection> {
+        if self.is_archive {
+            return meron_core::store::open_archive_at(":memory:", None);
+        }
         meron_core::store::open_at(":memory:")
     }
     fn apply_secret(&self, _: &rusqlite::Connection, _: &str, _: &mut meron_core::imap::Creds) {}
@@ -30,7 +35,10 @@ impl meron_core::engine::EngineHost for SeedHost {
             return Ok(archive.clone());
         }
         let archive = std::sync::Arc::new(meron_core::engine::Engine::for_archive(Box::new(
-            SeedHost::default(),
+            SeedHost {
+                is_archive: true,
+                ..Default::default()
+            },
         ))?);
         {
             let db = archive.db.lock().unwrap();
@@ -477,4 +485,73 @@ fn outbox_state(engine: &meron_core::engine::Engine) -> serde_json::Value {
         item["detail"] = detailed.into();
     }
     list
+}
+
+/// Two receipts kept in the local folder `Receipts` (UIDs 1 and 2), with
+/// attachment files under a scratch folder, never the user's cache.
+#[allow(dead_code)] // Used by the placement fixtures only.
+fn seed_local_mail(engine: &meron_core::engine::Engine) {
+    static MEDIA: std::sync::Once = std::sync::Once::new();
+    MEDIA.call_once(|| {
+        let media = std::env::temp_dir().join("meron-contract-media");
+        // SAFETY: set once, before the fixtures read it; other tests only
+        // ever point it at scratch folders too.
+        unsafe { std::env::set_var("MERON_MEDIA_DIR", &media) };
+    });
+    let archive = engine.host.local_archive(engine).unwrap();
+    let db = archive.db.lock().unwrap();
+    let raws: Vec<String> = [(1042, "Thu, 1 Jan 2026 10:00:00 +0000"), (1043, "Fri, 2 Jan 2026 10:00:00 +0000")]
+        .iter()
+        .map(|(number, date)| {
+            format!(
+                "From: Garden Supply <billing@garden.example>\r\nTo: grace@example.org\r\n\
+                 Subject: Receipt {number}\r\nDate: {date}\r\nMessage-ID: <r{number}@garden.example>\r\n\
+                 \r\nThank you for your order.\r\n"
+            )
+        })
+        .collect();
+    let inputs: Vec<_> = raws
+        .iter()
+        .map(|raw| meron_core::store::ArchiveInput {
+            raw: raw.as_bytes(),
+            seen: false,
+            starred: false,
+            thread_key: String::new(),
+            date_fallback: 0,
+            source: "grace@example.org/INBOX".into(),
+        })
+        .collect();
+    let uids = meron_core::store::archive_messages(
+        &db,
+        "Receipts",
+        &inputs,
+        &meron_core::parse::media_root(),
+    )
+    .unwrap();
+    assert_eq!(uids, [1, 2]);
+}
+
+/// Where Grace's mail and the local folders' mail is, as
+/// `account folder uid subject`: what a move, copy or delete changed.
+#[allow(dead_code)] // Used by the placement fixtures only.
+fn placement_state(engine: &meron_core::engine::Engine) -> serde_json::Value {
+    fn rows(db: &rusqlite::Connection, account: &str) -> Vec<String> {
+        let mut stmt = db
+            .prepare(
+                "SELECT account || ' ' || folder || ' ' || uid || ' ' || subject
+                   FROM messages WHERE account = ?1 ORDER BY folder, uid",
+            )
+            .unwrap();
+        stmt.query_map([account], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+    let mut placed = rows(&engine.db.lock().unwrap(), "grace@example.org");
+    let archive = engine.host.local_archive(engine).unwrap();
+    placed.extend(rows(
+        &archive.db.lock().unwrap(),
+        meron_core::store::LOCAL_ACCOUNT_ID,
+    ));
+    serde_json::json!(placed)
 }

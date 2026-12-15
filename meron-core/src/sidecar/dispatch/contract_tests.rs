@@ -13,41 +13,21 @@ use meron_core::protocol::Request;
 include!("../../commands/seed.rs");
 
 /// The commands the bridge translates.
-const BRIDGED: &[&str] = &[
-    "scheduled.create",
-    "scheduled.list",
-    "scheduled.read",
-    "scheduled.reschedule",
-    "scheduled.sendNow",
-    "scheduled.cancel",
-    "scheduled.dismiss",
-];
+const BRIDGED: &[&str] = &["mail.move", "mail.copy", "mail.archive", "mail.delete"];
 
 /// The commands whose effect on the store is recorded too (`core_state`).
 const MUTATIONS: &[&str] = &[];
 
 /// The commands that go online, whose servers the seed takes offline.
-const ONLINE: &[&str] = &[
-    "scheduled.create",
-    "scheduled.list",
-    "scheduled.read",
-    "scheduled.reschedule",
-    "scheduled.sendNow",
-    "scheduled.cancel",
-    "scheduled.dismiss",
-];
+const ONLINE: &[&str] = &["mail.move", "mail.copy", "mail.archive", "mail.delete"];
 
 /// The outbox commands, run against a seeded outbox whose state after each
 /// is recorded too (`core_state`).
-const OUTBOX: &[&str] = &[
-    "scheduled.create",
-    "scheduled.list",
-    "scheduled.read",
-    "scheduled.reschedule",
-    "scheduled.sendNow",
-    "scheduled.cancel",
-    "scheduled.dismiss",
-];
+const OUTBOX: &[&str] = &[];
+
+/// The commands that place mail, run with mail in the local folders too, and
+/// where all of it is after each recorded (`core_state`).
+const PLACEMENTS: &[&str] = &["mail.move", "mail.copy", "mail.archive", "mail.delete"];
 
 fn fixture_path(command: &str) -> String {
     format!(
@@ -79,6 +59,9 @@ async fn sidecar_answers_the_recorded_core_calls() {
             if OUTBOX.contains(&command) {
                 seed_outbox(&engine);
             }
+            if PLACEMENTS.contains(&command) {
+                seed_local_mail(&engine);
+            }
             let out = std::sync::Arc::new(tokio::sync::Mutex::new(tokio::io::stdout()));
             let request = Request {
                 id: 1,
@@ -94,6 +77,8 @@ async fn sidecar_answers_the_recorded_core_calls() {
                 flag_state(&engine)
             } else if OUTBOX.contains(&command) {
                 outbox_state(&engine)
+            } else if PLACEMENTS.contains(&command) {
+                placement_state(&engine)
             } else {
                 Value::Null
             };

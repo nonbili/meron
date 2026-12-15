@@ -1,0 +1,249 @@
+{
+  "cases": [
+    {
+      "name": "no target account",
+      "params": {
+        "target_folder_id": "Archive",
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "result": {
+        "ok": true
+      }
+    },
+    {
+      "error": "feed items cannot be copied between folders",
+      "name": "a feed item",
+      "params": {
+        "target_account_id": "grace@example.org",
+        "target_folder_id": "Archive",
+        "thread_id": "rss-news#rss#feed-garden"
+      },
+      "result": null
+    },
+    {
+      "core_error": "offline",
+      "core_method": "messages.copy",
+      "core_params": {
+        "account": "grace@example.org",
+        "folder": "INBOX",
+        "target_account": "ada@example.com",
+        "target_folder": "INBOX",
+        "thread_key": "<m10@example.com>#Greenhouse plans"
+      },
+      "core_state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "local Receipts 1 Receipt 1042",
+        "local Receipts 2 Receipt 1043"
+      ],
+      "error": "sidecar messages.copy error: offline",
+      "name": "a thread",
+      "params": {
+        "target_account_id": "ada@example.com",
+        "target_folder_id": "INBOX",
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "result": null
+    },
+    {
+      "core_error": "offline",
+      "core_method": "messages.copy",
+      "core_params": {
+        "account": "grace@example.org",
+        "folder": "INBOX",
+        "target_account": "ada@example.com",
+        "target_folder": "INBOX",
+        "uid": 13
+      },
+      "core_state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "local Receipts 1 Receipt 1042",
+        "local Receipts 2 Receipt 1043"
+      ],
+      "error": "sidecar messages.copy error: offline",
+      "name": "one message",
+      "params": {
+        "target_account_id": "ada@example.com",
+        "target_folder_id": "INBOX",
+        "thread_id": "grace@example.org#INBOX#13"
+      },
+      "result": null
+    },
+    {
+      "core_error": "offline",
+      "core_method": "messages.copy",
+      "core_params": {
+        "account": "grace@example.org",
+        "folder": "INBOX",
+        "target_account": "grace@example.org",
+        "target_folder": "Archive",
+        "uids": [
+          11
+        ]
+      },
+      "core_state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "local Receipts 1 Receipt 1042",
+        "local Receipts 2 Receipt 1043"
+      ],
+      "error": "sidecar messages.copy error: offline",
+      "name": "messages of a thread",
+      "params": {
+        "message_ids": [
+          "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw#11"
+        ],
+        "target_account_id": "grace@example.org",
+        "target_folder_id": "Archive",
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "result": null
+    },
+    {
+      "core_method": "messages.copy",
+      "core_params": {
+        "account": "grace@example.org",
+        "folder": "INBOX",
+        "target_account": "grace@example.org",
+        "target_folder": "Archive",
+        "thread_key": "<missing@example.com>"
+      },
+      "core_result": {
+        "copied": 0,
+        "ok": true,
+        "source_folder": "INBOX",
+        "target_account": "grace@example.org",
+        "target_folder": "Archive"
+      },
+      "core_state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "local Receipts 1 Receipt 1042",
+        "local Receipts 2 Receipt 1043"
+      ],
+      "name": "a thread with nothing cached",
+      "params": {
+        "target_account_id": "grace@example.org",
+        "target_folder_id": "Archive",
+        "thread_id": "grace@example.org#INBOX#t.PG1pc3NpbmdAZXhhbXBsZS5jb20-"
+      },
+      "result": {
+        "copied": 0,
+        "ok": true,
+        "source_folder": "INBOX",
+        "target_account": "grace@example.org",
+        "target_folder": "Archive",
+        "target_thread_id": "grace@example.org#Archive#t.PG1pc3NpbmdAZXhhbXBsZS5jb20-"
+      }
+    },
+    {
+      "core_error": "Local folders are not set up",
+      "core_method": "messages.copy",
+      "core_params": {
+        "account": "grace@example.org",
+        "folder": "INBOX",
+        "target_account": "local",
+        "target_folder": "Receipts",
+        "thread_key": "<m10@example.com>#Greenhouse plans"
+      },
+      "core_state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "local Receipts 1 Receipt 1042",
+        "local Receipts 2 Receipt 1043"
+      ],
+      "error": "sidecar messages.copy error: Local folders are not set up",
+      "name": "into local folders",
+      "params": {
+        "target_account_id": "local",
+        "target_folder_id": "Receipts",
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "result": null
+    },
+    {
+      "core_error": "Local folders are not set up",
+      "core_method": "messages.copy",
+      "core_params": {
+        "account": "local",
+        "folder": "Receipts",
+        "target_account": "local",
+        "target_folder": "Trips/Kyoto",
+        "uid": 1
+      },
+      "core_state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "local Receipts 1 Receipt 1042",
+        "local Receipts 2 Receipt 1043"
+      ],
+      "error": "sidecar messages.copy error: Local folders are not set up",
+      "name": "between local folders",
+      "params": {
+        "target_account_id": "local",
+        "target_folder_id": "Trips/Kyoto",
+        "thread_id": "local#Receipts#1"
+      },
+      "result": null
+    },
+    {
+      "core_error": "Local folders are not set up",
+      "core_method": "messages.copy",
+      "core_params": {
+        "account": "local",
+        "folder": "Receipts",
+        "target_account": "grace@example.org",
+        "target_folder": "INBOX",
+        "uid": 2
+      },
+      "core_state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "local Receipts 1 Receipt 1042",
+        "local Receipts 2 Receipt 1043"
+      ],
+      "error": "sidecar messages.copy error: Local folders are not set up",
+      "name": "from local folders to a server",
+      "params": {
+        "target_account_id": "grace@example.org",
+        "target_folder_id": "INBOX",
+        "thread_id": "local#Receipts#2"
+      },
+      "result": null
+    },
+    {
+      "name": "not a mail id",
+      "params": {
+        "target_account_id": "grace@example.org",
+        "target_folder_id": "Archive",
+        "thread_id": "nonsense"
+      },
+      "result": {
+        "ok": true
+      }
+    }
+  ],
+  "command": "mail.copy"
+}
