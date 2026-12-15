@@ -91,12 +91,19 @@ var allowedMethods = map[string]bool{
 // giving up early would only report as failed (and invite a resend of) a
 // message the core goes on to deliver. The core bounds each SMTP step
 // itself (60s per command, 300s for DATA), and an encrypted send makes one
-// delivery per Bcc.
+// delivery per Bcc. An invitation reply is mailed the same way.
 func callTimeout(method string) time.Duration {
-	if method == "mail.send" {
+	if delivers[method] {
 		return 30 * time.Minute
 	}
 	return 2 * time.Minute
+}
+
+// delivers are the commands that hand a message to SMTP, which can't take it
+// back once it starts.
+var delivers = map[string]bool{
+	"mail.send":      true,
+	"invite.respond": true,
 }
 
 // gatewayAnswers are the frontend commands the gateway answers itself: what
@@ -396,7 +403,7 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	parent := r.Context()
-	if request.Method == "mail.send" {
+	if delivers[request.Method] {
 		// A closed tab must not cut the wait short either: the worker would go
 		// idle and stop in the middle of the delivery.
 		parent = context.WithoutCancel(parent)

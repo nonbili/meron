@@ -334,6 +334,9 @@ func TestSendsWaitForTheCore(t *testing.T) {
 	if got := callTimeout("mail.send"); got < 10*time.Minute {
 		t.Fatalf("mail.send waits %s, want long enough for SMTP", got)
 	}
+	if got := callTimeout("invite.respond"); got < 10*time.Minute {
+		t.Fatalf("invite.respond waits %s, want long enough for SMTP", got)
+	}
 	if got := callTimeout("mail.threadList"); got != 2*time.Minute {
 		t.Fatalf("mail.threadList waits %s", got)
 	}
