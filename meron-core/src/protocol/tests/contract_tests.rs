@@ -8,7 +8,7 @@
 //! Grace's server is out of reach, so a write to it fails as `offline`,
 //! unless a case says `"server": true`: then she is served by [`FakeImap`],
 //! which takes every command and holds no mail, so writes succeed and find
-//! no copies. She has a password stored unless a case says
+//! no copies, and [`FakeSmtp`], which takes every message. She has a password stored unless a case says
 //! `"secret": false`. `UPDATE_COMMAND_FIXTURES=1` records the answers
 //! instead.
 
@@ -23,6 +23,7 @@ include!("../../commands/seed.rs");
 const MARKS: &[&str] = &["mail.markRead", "mail.markStarred"];
 const PLACEMENTS: &[&str] = &["mail.move", "mail.copy", "mail.archive", "mail.delete"];
 const TAGS: &[&str] = &["mail.setTags", "mail.tagList", "mail.replaceTag"];
+const COMPOSE: &[&str] = &["mail.send", "mail.saveDraft", "mail.discardDraft"];
 const READS: &[&str] = &[
     "mail.threadRead",
     "mail.contactThreads",
@@ -91,9 +92,11 @@ fn check(command: &str) {
                 .lock()
                 .unwrap()
                 .execute(
-                    "UPDATE accounts SET config = json_set(config, '$.port', ?1, '$.tls', json('false'))
+                    "UPDATE accounts SET config = json_set(config, '$.port', ?1, '$.tls', json('false'),
+                            '$.smtp_port', ?2, '$.smtp_tls', json('false'),
+                            '$.smtp_starttls', json('false'))
                       WHERE id = 'grace@example.org'",
-                    [port],
+                    [port, FakeSmtp::port()],
                 )
                 .unwrap();
         }
@@ -113,13 +116,21 @@ fn check(command: &str) {
                 stable(&mut got);
                 // Files kept under the data folder, wherever this run made it.
                 let text = got.to_string().replace(dir.to_str().unwrap(), "$DATA");
-                (serde_json::from_str(&text).unwrap(), Value::Null)
+                let mut got: Value = serde_json::from_str(&text).unwrap();
+                // A message's size, which its Date header (written as the
+                // day falls) and MIME boundaries vary: there or not.
+                for key in ["sent_bytes", "saved_bytes"] {
+                    if let Some(size) = got.get_mut(key).filter(|size| size.as_u64() > Some(0)) {
+                        *size = "some".into();
+                    }
+                }
+                (got, Value::Null)
             }
             Err(message) => (Value::Null, Value::String(mobile_error(&message))),
         };
         let state = if filing {
             folders_state(&engine)
-        } else if placing {
+        } else if placing || COMPOSE.contains(&command) {
             mail_state(&engine)
         } else if tagging {
             tags_state(&engine)
@@ -172,6 +183,13 @@ fn mobile_folder_commands_answer_as_pinned() {
 #[test]
 fn mobile_reads_answer_as_pinned() {
     for &command in READS {
+        check(command);
+    }
+}
+
+#[test]
+fn mobile_compose_answers_as_pinned() {
+    for &command in COMPOSE {
         check(command);
     }
 }
@@ -345,6 +363,7 @@ impl FakeImap {
                     "* LIST (\\Trash) \"/\" Trash\r\n",
                     "* LIST (\\Junk) \"/\" Junk\r\n",
                     "* LIST (\\Sent) \"/\" Sent\r\n",
+                    "* LIST (\\Drafts) \"/\" Drafts\r\n",
                 )
                 .into(),
                 ("SEARCH", _) | ("UID", "SEARCH") => "* SEARCH\r\n".into(),
@@ -353,6 +372,76 @@ impl FakeImap {
                 _ => String::new(),
             };
             if !send(&mut writer, &format!("{untagged}{tag} OK done\r\n")) || verb == "LOGOUT" {
+                return;
+            }
+        }
+    }
+}
+
+/// An SMTP server on this machine that signs anyone in and takes every
+/// message, keeping none.
+struct FakeSmtp;
+
+impl FakeSmtp {
+    /// The port it serves on, started on first use.
+    fn port() -> u16 {
+        static PORT: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
+        *PORT.get_or_init(|| {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            std::thread::spawn(move || {
+                for socket in listener.incoming().flatten() {
+                    std::thread::spawn(move || Self::serve(socket));
+                }
+            });
+            port
+        })
+    }
+
+    fn serve(socket: std::net::TcpStream) {
+        use std::io::{BufRead, BufReader, Write};
+        let mut writer = socket.try_clone().unwrap();
+        let mut reader = BufReader::new(socket);
+        if writer.write_all(b"220 fake ready\r\n").is_err() {
+            return;
+        }
+        let mut line = String::new();
+        loop {
+            line.clear();
+            if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                return;
+            }
+            let verb = line
+                .split_whitespace()
+                .next()
+                .unwrap_or("")
+                .to_ascii_uppercase();
+            let answer: &[u8] = match verb.as_str() {
+                "EHLO" => b"250-fake\r\n250 AUTH PLAIN LOGIN\r\n",
+                "AUTH" => b"235 welcome\r\n",
+                "DATA" => {
+                    if writer.write_all(b"354 go on\r\n").is_err() {
+                        return;
+                    }
+                    // The message, to its lone dot.
+                    loop {
+                        line.clear();
+                        if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                            return;
+                        }
+                        if line.trim_end_matches(['\r', '\n']) == "." {
+                            break;
+                        }
+                    }
+                    b"250 taken\r\n"
+                }
+                "QUIT" => {
+                    let _ = writer.write_all(b"221 bye\r\n");
+                    return;
+                }
+                _ => b"250 ok\r\n",
+            };
+            if writer.write_all(answer).is_err() {
                 return;
             }
         }

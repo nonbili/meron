@@ -365,6 +365,18 @@
           {
             "account_id": "grace@example.org",
             "delimiter": "/",
+            "display_name": "Drafts",
+            "id": "Drafts",
+            "name": "Drafts",
+            "notify": false,
+            "notify_live": false,
+            "role": "drafts",
+            "special_use": "drafts",
+            "unread": 0
+          },
+          {
+            "account_id": "grace@example.org",
+            "delimiter": "/",
             "display_name": "INBOX",
             "id": "INBOX",
             "name": "INBOX",
@@ -449,6 +461,7 @@
           "ada@example.com Projects/Garden - 1",
           "ada@example.com Quarantine junk 0",
           "grace@example.org Archive archive 0",
+          "grace@example.org Drafts drafts 0",
           "grace@example.org INBOX - 0",
           "grace@example.org Junk junk 0",
           "grace@example.org Old - 0",
@@ -497,6 +510,18 @@
           {
             "account_id": "grace@example.org",
             "delimiter": "/",
+            "display_name": "Drafts",
+            "id": "Drafts",
+            "name": "Drafts",
+            "notify": false,
+            "notify_live": false,
+            "role": "drafts",
+            "special_use": "drafts",
+            "unread": 0
+          },
+          {
+            "account_id": "grace@example.org",
+            "delimiter": "/",
             "display_name": "INBOX",
             "id": "INBOX",
             "name": "INBOX",
@@ -581,6 +606,7 @@
           "ada@example.com Projects/Garden - 1",
           "ada@example.com Quarantine junk 0",
           "grace@example.org Archive archive 0",
+          "grace@example.org Drafts drafts 0",
           "grace@example.org INBOX - 0",
           "grace@example.org Junk junk 0",
           "grace@example.org Old - 0",

@@ -1,0 +1,631 @@
+{
+  "cases": [
+    {
+      "error": "to required",
+      "name": "no recipient",
+      "params": {
+        "account_id": "grace@example.org",
+        "subject": "Greenhouse"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap"
+      ]
+    },
+    {
+      "error": "offline",
+      "name": "a plain message",
+      "params": {
+        "account_id": "grace@example.org",
+        "body": "See you at the greenhouse.",
+        "html": "<p>See you at the greenhouse.</p>",
+        "subject": "Greenhouse",
+        "to": "ada@example.com"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap"
+      ]
+    },
+    {
+      "error": "offline",
+      "name": "every header",
+      "params": {
+        "account_id": "grace@example.org",
+        "bcc": "kai@example.net",
+        "body": "See you at the greenhouse.",
+        "cc": "lin@example.net",
+        "from": "grace@example.org",
+        "html": "<p>See you at the greenhouse.</p>",
+        "in_reply_to": "<m10@example.com>",
+        "message_id": "<reply-1@example.org>",
+        "references": "<m10@example.com>",
+        "reply_to": "grace+garden@example.org",
+        "subject": "Greenhouse",
+        "to": "ada@example.com"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap"
+      ]
+    },
+    {
+      "error": "Lin <lin@example.net> is not an address this account can send from",
+      "name": "a from address the account cannot send from",
+      "params": {
+        "account_id": "grace@example.org",
+        "bcc": "kai@example.net",
+        "body": "See you at the greenhouse.",
+        "cc": "lin@example.net",
+        "from": "Lin <lin@example.net>",
+        "html": "<p>See you at the greenhouse.</p>",
+        "in_reply_to": "<m10@example.com>",
+        "message_id": "<reply-1@example.org>",
+        "references": "<m10@example.com>",
+        "reply_to": "grace+garden@example.org",
+        "subject": "Greenhouse",
+        "to": "ada@example.com"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap"
+      ]
+    },
+    {
+      "error": "can't sign this message: end-to-end encryption is not set up for this account",
+      "name": "signed",
+      "params": {
+        "account_id": "grace@example.org",
+        "body": "See you at the greenhouse.",
+        "html": "<p>See you at the greenhouse.</p>",
+        "sign": true,
+        "subject": "Greenhouse",
+        "to": "ada@example.com"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap"
+      ]
+    },
+    {
+      "error": "offline",
+      "name": "not signed",
+      "params": {
+        "account_id": "grace@example.org",
+        "body": "See you at the greenhouse.",
+        "html": "<p>See you at the greenhouse.</p>",
+        "sign": false,
+        "subject": "Greenhouse",
+        "to": "ada@example.com"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap"
+      ]
+    },
+    {
+      "error": "end-to-end encryption is not set up for this account",
+      "name": "encrypted to a recipient without a key",
+      "params": {
+        "account_id": "grace@example.org",
+        "body": "See you at the greenhouse.",
+        "encrypt": true,
+        "html": "<p>See you at the greenhouse.</p>",
+        "subject": "Greenhouse",
+        "to": "ada@example.com"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap"
+      ]
+    },
+    {
+      "error": "offline",
+      "name": "a plain reply to encrypted mail",
+      "params": {
+        "account_id": "grace@example.org",
+        "body": "See you at the greenhouse.",
+        "html": "<p>See you at the greenhouse.</p>",
+        "in_reply_to": "<m10@example.com>",
+        "plain": true,
+        "subject": "Greenhouse",
+        "to": "ada@example.com"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap"
+      ]
+    },
+    {
+      "error": "offline",
+      "name": "an attachment as data",
+      "params": {
+        "account_id": "grace@example.org",
+        "attachments": [
+          {
+            "data": "aGVsbG8=",
+            "filename": "notes.txt",
+            "inline_id": "",
+            "mime": "text/plain"
+          }
+        ],
+        "body": "See you at the greenhouse.",
+        "html": "<p>See you at the greenhouse.</p>",
+        "subject": "Greenhouse",
+        "to": "ada@example.com"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap"
+      ]
+    },
+    {
+      "error": "offline",
+      "name": "an inline image as data",
+      "params": {
+        "account_id": "grace@example.org",
+        "attachments": [
+          {
+            "data": "aGVsbG8=",
+            "filename": "leaf.png",
+            "inline_id": "leaf",
+            "mime": "image/png"
+          }
+        ],
+        "body": "See you at the greenhouse.",
+        "html": "<p>See you at the greenhouse.</p>",
+        "subject": "Greenhouse",
+        "to": "ada@example.com"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap"
+      ]
+    },
+    {
+      "error": "offline",
+      "name": "a composer file that is gone",
+      "params": {
+        "account_id": "grace@example.org",
+        "attachments": [
+          {
+            "filename": "plan.pdf",
+            "key": "outgoing/3f2b8c1e-7d4a-4f6b-9a2e-1c5d8e9f0a7b.pdf",
+            "mime": "application/pdf"
+          }
+        ],
+        "body": "See you at the greenhouse.",
+        "html": "<p>See you at the greenhouse.</p>",
+        "subject": "Greenhouse",
+        "to": "ada@example.com"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap"
+      ]
+    },
+    {
+      "error": "offline",
+      "name": "a quoted image whose copy is gone",
+      "params": {
+        "account_id": "grace@example.org",
+        "attachments": [
+          {
+            "data": "aGVsbG8=",
+            "filename": "notes.txt",
+            "inline_id": "",
+            "mime": "text/plain"
+          },
+          {
+            "filename": "photo.jpg",
+            "inline_id": "photo",
+            "key": "att/grace/photo.jpg",
+            "mime": "image/jpeg"
+          }
+        ],
+        "body": "See you at the greenhouse.",
+        "html": "<p>See you at the greenhouse.</p>",
+        "subject": "Greenhouse",
+        "to": "ada@example.com"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap"
+      ]
+    },
+    {
+      "error": "offline",
+      "name": "draft and preview ids",
+      "params": {
+        "account_id": "grace@example.org",
+        "body": "See you at the greenhouse.",
+        "draft_id": "draft-7",
+        "html": "<p>See you at the greenhouse.</p>",
+        "previous_draft_id": "draft-6",
+        "sent_preview": "preview-3",
+        "subject": "Greenhouse",
+        "to": "ada@example.com"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap"
+      ]
+    },
+    {
+      "error": "account needs reconnect: nobody@example.net",
+      "name": "an unknown account",
+      "params": {
+        "account_id": "nobody@example.net",
+        "body": "See you at the greenhouse.",
+        "html": "<p>See you at the greenhouse.</p>",
+        "subject": "Greenhouse",
+        "to": "ada@example.com"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap"
+      ]
+    },
+    {
+      "error": "account required",
+      "name": "no account",
+      "params": {
+        "body": "See you at the greenhouse.",
+        "html": "<p>See you at the greenhouse.</p>",
+        "subject": "Greenhouse",
+        "to": "ada@example.com"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap"
+      ]
+    },
+    {
+      "error": "attachments must be an array",
+      "name": "attachments that are not a list",
+      "params": {
+        "account_id": "grace@example.org",
+        "attachments": "notes.txt",
+        "body": "See you at the greenhouse.",
+        "html": "<p>See you at the greenhouse.</p>",
+        "subject": "Greenhouse",
+        "to": "ada@example.com"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap"
+      ]
+    },
+    {
+      "name": "a plain message, served",
+      "params": {
+        "account_id": "grace@example.org",
+        "body": "See you at the greenhouse.",
+        "message_id": "<send-1@example.org>",
+        "subject": "Greenhouse",
+        "to": "ada@example.com"
+      },
+      "result": {
+        "ok": true,
+        "sent_bytes": "some",
+        "unconfirmed": [],
+        "undelivered": []
+      },
+      "server": true,
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap"
+      ]
+    },
+    {
+      "name": "every header, served",
+      "params": {
+        "account_id": "grace@example.org",
+        "bcc": "kai@example.net",
+        "body": "See you at the greenhouse.",
+        "cc": "lin@example.net",
+        "html": "<p>See you.</p>",
+        "in_reply_to": "<m10@example.com>",
+        "message_id": "<send-1@example.org>",
+        "references": "<m10@example.com>",
+        "reply_to": "grace@example.org",
+        "subject": "Greenhouse",
+        "to": "ada@example.com"
+      },
+      "result": {
+        "ok": true,
+        "sent_bytes": "some",
+        "unconfirmed": [],
+        "undelivered": []
+      },
+      "server": true,
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap"
+      ]
+    },
+    {
+      "name": "an attachment as data, served",
+      "params": {
+        "account_id": "grace@example.org",
+        "attachments": [
+          {
+            "data": "aGVsbG8=",
+            "filename": "notes.txt",
+            "mime": "text/plain"
+          }
+        ],
+        "body": "See you at the greenhouse.",
+        "message_id": "<send-1@example.org>",
+        "subject": "Greenhouse",
+        "to": "ada@example.com"
+      },
+      "result": {
+        "ok": true,
+        "sent_bytes": "some",
+        "unconfirmed": [],
+        "undelivered": []
+      },
+      "server": true,
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap"
+      ]
+    },
+    {
+      "error": "can't sign this message: end-to-end encryption is not set up for this account",
+      "name": "signed, served",
+      "params": {
+        "account_id": "grace@example.org",
+        "body": "See you at the greenhouse.",
+        "message_id": "<send-1@example.org>",
+        "sign": true,
+        "subject": "Greenhouse",
+        "to": "ada@example.com"
+      },
+      "server": true,
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap"
+      ]
+    },
+    {
+      "error": "end-to-end encryption is not set up for this account",
+      "name": "encrypted, served",
+      "params": {
+        "account_id": "grace@example.org",
+        "body": "See you at the greenhouse.",
+        "encrypt": true,
+        "message_id": "<send-1@example.org>",
+        "subject": "Greenhouse",
+        "to": "ada@example.com"
+      },
+      "server": true,
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap"
+      ]
+    },
+    {
+      "error": "account needs reconnect: grace@example.org",
+      "name": "needing reconnect",
+      "params": {
+        "account_id": "grace@example.org",
+        "body": "See you at the greenhouse.",
+        "message_id": "<send-1@example.org>",
+        "subject": "Greenhouse",
+        "to": "ada@example.com"
+      },
+      "secret": false,
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap"
+      ]
+    },
+    {
+      "error": "to required",
+      "name": "no recipient at all",
+      "params": {
+        "account_id": "grace@example.org",
+        "body": "x"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap"
+      ]
+    },
+    {
+      "error": "to required",
+      "name": "a recipient that is not text",
+      "params": {
+        "account_id": "grace@example.org",
+        "body": "See you at the greenhouse.",
+        "message_id": "<send-1@example.org>",
+        "subject": "Greenhouse",
+        "to": 5
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap"
+      ]
+    },
+    {
+      "name": "a mistyped flag, served",
+      "params": {
+        "account_id": "grace@example.org",
+        "body": "See you at the greenhouse.",
+        "encrypt": "true",
+        "message_id": "<send-1@example.org>",
+        "subject": "Greenhouse",
+        "to": "ada@example.com"
+      },
+      "result": {
+        "ok": true,
+        "sent_bytes": "some",
+        "unconfirmed": [],
+        "undelivered": []
+      },
+      "server": true,
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap"
+      ]
+    },
+    {
+      "error": "invalid attachment: invalid type: string \"notes.txt\", expected struct AttachmentInput",
+      "name": "an attachment that is not an object",
+      "params": {
+        "account_id": "grace@example.org",
+        "attachments": [
+          "notes.txt"
+        ],
+        "body": "See you at the greenhouse.",
+        "message_id": "<send-1@example.org>",
+        "subject": "Greenhouse",
+        "to": "ada@example.com"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap"
+      ]
+    },
+    {
+      "error": "invalid attachment: missing field `mime`",
+      "name": "an attachment named by key only, served",
+      "params": {
+        "account_id": "grace@example.org",
+        "attachments": [
+          {
+            "filename": "plan.pdf",
+            "key": "outgoing/plan"
+          }
+        ],
+        "body": "See you at the greenhouse.",
+        "message_id": "<send-1@example.org>",
+        "subject": "Greenhouse",
+        "to": "ada@example.com"
+      },
+      "server": true,
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap"
+      ]
+    },
+    {
+      "error": "offline",
+      "name": "core account name",
+      "params": {
+        "account": "grace@example.org",
+        "body": "x",
+        "to": "ada@example.com"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap"
+      ]
+    },
+    {
+      "error": "account needs reconnect: local",
+      "name": "a local account",
+      "params": {
+        "account_id": "local",
+        "body": "See you at the greenhouse.",
+        "message_id": "<send-1@example.org>",
+        "subject": "Greenhouse",
+        "to": "ada@example.com"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap"
+      ]
+    }
+  ],
+  "command": "mail.send"
+}
