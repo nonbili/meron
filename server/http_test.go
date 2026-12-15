@@ -200,7 +200,7 @@ func TestCallAnswersSystemCheckAndAllowsListedCommands(t *testing.T) {
 		t.Fatalf("system.check = %s", out["result"])
 	}
 	// Passed on to the worker, which this gateway can't start.
-	for _, method := range []string{"account.list", "mail.folderList", "mail.threadList", "mail.search", "mail.threadRead", "mail.markRead", "mail.markStarred", "mail.sync", "mail.send", "mail.saveDraft", "mail.discardDraft", "mail.delete", "mail.move", "mail.copy", "mail.archive", "mail.setTags", "mail.tagList", "mail.replaceTag", "tasks.lists", "tasks.create", "app.prefsGet", "app.prefsSet", "mail.contactThreads", "contacts.noteSet", "calendar.events", "invite.respond"} {
+	for _, method := range []string{"account.list", "mail.folderList", "mail.threadList", "mail.search", "mail.threadRead", "mail.markRead", "mail.markStarred", "mail.sync", "mail.send", "mail.saveDraft", "mail.discardDraft", "mail.delete", "mail.move", "mail.copy", "mail.archive", "mail.setTags", "mail.tagList", "mail.replaceTag", "mail.rules", "mail.parseRule", "mail.ruleSource", "mail.setRules", "mail.ruleMatches", "mail.runRule", "mail.ruleStatus", "mail.stopRule", "tasks.lists", "tasks.create", "app.prefsGet", "app.prefsSet", "mail.contactThreads", "contacts.noteSet", "calendar.events", "invite.respond"} {
 		if status, _ := g.call(client, method, nil); status == http.StatusForbidden || status == http.StatusOK {
 			t.Errorf("%s: %d, want it passed to the worker", method, status)
 		}

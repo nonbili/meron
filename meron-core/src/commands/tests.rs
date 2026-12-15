@@ -107,11 +107,13 @@ async fn commands_answer_as_the_contracts_record() {
             let engine = seeded_engine().await;
             let placing = PLACEMENTS.contains(&command);
             let tagging = TAGS.contains(&command);
+            let ruling = RULES.contains(&command);
             if mutation
                 || ONLINE.contains(&command)
                 || OUTBOX.contains(&command)
                 || placing
                 || tagging
+                || ruling
             {
                 prepare_mutations(&engine);
             }
@@ -120,6 +122,9 @@ async fn commands_answer_as_the_contracts_record() {
             }
             if tagging {
                 seed_tags(&engine);
+            }
+            if ruling {
+                seed_rules(&engine);
             }
             if OUTBOX.contains(&command) {
                 seed_outbox(&engine);
@@ -158,6 +163,8 @@ async fn commands_answer_as_the_contracts_record() {
                 placement_state(&engine)
             } else if tagging {
                 tag_state(&engine)
+            } else if ruling {
+                rule_state(&engine)
             } else if TASKS.contains(&command) {
                 task_state(&engine)
             } else if PREFS.contains(&command) {
@@ -225,6 +232,19 @@ const OUTBOX: &[&str] = &[
     "scheduled.sendNow",
     "scheduled.cancel",
     "scheduled.dismiss",
+];
+
+/// The rule commands, run with rules in the store, whose rules and runs
+/// after each are recorded (`state`).
+const RULES: &[&str] = &[
+    "mail.rules",
+    "mail.parseRule",
+    "mail.ruleSource",
+    "mail.setRules",
+    "mail.ruleMatches",
+    "mail.runRule",
+    "mail.ruleStatus",
+    "mail.stopRule",
 ];
 
 /// The tag commands, run with tags on mail in the store and the local

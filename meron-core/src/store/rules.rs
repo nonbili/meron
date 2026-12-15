@@ -716,6 +716,21 @@ pub fn parse_rule_source(source: &str) -> Result<Rule> {
     Ok(rule)
 }
 
+/// Whether `rule`, as it would be saved, reads message bodies: then syncs download the bodies of the
+/// mail it is due to check. False for a rule that would not save.
+pub fn rule_reads_body(rule: &Rule) -> bool {
+    clean_rule(rule.clone()).is_ok_and(|rule| rule.reads_body())
+}
+
+/// Whether `rule`, as it would be saved, copies or moves mail into local
+/// folders. False for a rule that would not save.
+pub fn rule_uses_local_folders(rule: &Rule) -> bool {
+    clean_rule(rule.clone()).is_ok_and(|rule| {
+        rule.copy_account == super::LOCAL_ACCOUNT_ID
+            || (rule.move_to == "folder" && rule.folder_account == super::LOCAL_ACCOUNT_ID)
+    })
+}
+
 fn clean_rule(rule: Rule) -> Result<Rule> {
     let mut rule = clean_rule_conditions(rule)?;
     anyhow::ensure!(

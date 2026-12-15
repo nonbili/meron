@@ -30,18 +30,9 @@ pub(crate) async fn dispatch(
         }
         "tags.list" => meron_core::commands::tag_list(engine, p),
 
-        "rules.list" => Ok(json!(store::RuleList::new(store::rules_for_editing(
-            &engine.db.lock().unwrap()
-        )?))),
-        "rules.parse" => Ok(json!(store::RuleList::new(vec![store::parse_rule_source(
-            &req_str(p, "source")?
-        )?]))),
-        "rules.source" => {
-            let rule = serde_json::from_value(p.get("rule").cloned().unwrap_or_default())?;
-            Ok(json!(store::RuleSource {
-                source: store::rule_source(&rule)?
-            }))
-        }
+        "rules.list" => meron_core::commands::rule_list(engine),
+        "rules.parse" => meron_core::commands::parse_rule(p),
+        "rules.source" => meron_core::commands::rule_source(p),
         "rules.targets" => {
             let mut targets = store::rule_targets(&engine.db.lock().unwrap())?;
             if let Some(folders) = local_rule_folders(engine) {
@@ -53,20 +44,7 @@ pub(crate) async fn dispatch(
             }
             Ok(targets)
         }
-        "rules.set" => {
-            let rules = serde_json::from_value(p.get("rules").cloned().unwrap_or_default())?;
-            let db = engine.db.lock().unwrap();
-            if let Some(expected) = p.get("expected_rules").filter(|value| !value.is_null()) {
-                let expected: Vec<store::Rule> = serde_json::from_value(expected.clone())?;
-                let (rules, saved) = store::set_rules_if_current(&db, &expected, rules)?;
-                return Ok(json!(store::RuleList {
-                    rules,
-                    conflict: Some(!saved)
-                }));
-            }
-            let rules = store::set_rules(&db, rules)?;
-            Ok(json!(store::RuleList::new(rules)))
-        }
+        "rules.set" => meron_core::commands::set_rules(engine, p),
         "rules.create" | "rules.update" | "rules.delete" => {
             let read_rule = || serde_json::from_value::<store::Rule>(p["rule"].clone());
             let edit = match req.method.as_str() {
@@ -126,44 +104,10 @@ pub(crate) async fn dispatch(
                 with_uids,
             )?)
         }
-        "rules.status" => {
-            let db = engine.db.lock().unwrap();
-            Ok(json!(store::rule_status(&db)?))
-        }
-        "rules.stop" => {
-            store::stop_rule(&engine.db.lock().unwrap(), &req_str(p, "id")?)?;
-            Ok(json!({ "ok": true }))
-        }
-        "rules.matches" => {
-            let id = req_str(p, "id")?;
-            let db = engine.db.lock().unwrap();
-            let expected: Option<store::Rule> = serde_json::from_value(p["expected_rule"].clone())?;
-            if let Some(rule) = expected.as_ref() {
-                store::require_current_rule(&db, &id, rule)?;
-            }
-            let count = store::count_existing_rule_matches(&db, &id)?;
-            let without_body = store::count_existing_rule_without_body(&db, &id)?;
-            Ok(json!(store::RuleCount {
-                count,
-                without_body: Some(without_body)
-            }))
-        }
-        "rules.run" => {
-            let id = req_str(p, "id")?;
-            let expected: Option<store::Rule> = serde_json::from_value(p["expected_rule"].clone())?;
-            let only: Option<Vec<store::RuleRunScope>> = p
-                .get("only")
-                .filter(|only| !only.is_null())
-                .map(|only| serde_json::from_value(only.clone()))
-                .transpose()?;
-            let count =
-                run_rule_on_existing_if_current(engine, &id, expected.as_ref(), only.as_deref())
-                    .await?;
-            Ok(json!(store::RuleCount {
-                count,
-                without_body: None
-            }))
-        }
+        "rules.status" => meron_core::commands::rule_status(engine),
+        "rules.stop" => meron_core::commands::stop_rule(engine, p),
+        "rules.matches" => meron_core::commands::rule_matches(engine, p),
+        "rules.run" => meron_core::commands::run_rule(engine, p).await,
 
         "starred.items" => {
             let limit = req_u32(p, "limit").unwrap_or(200);

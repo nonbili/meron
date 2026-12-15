@@ -326,6 +326,15 @@ var coreCommands = map[string]func(a *App, payload map[string]any) (any, error){
 	"scheduled.sendNow":    waitsForCore,
 	"scheduled.cancel":     waitsForCore,
 	"scheduled.dismiss":    waitsForCore,
+	// Rules are the core's: none to show without it, and none to change or run.
+	"mail.rules":       answer(map[string]any{"rules": []any{}}),
+	"mail.ruleStatus":  answer(map[string]any{"log": []any{}, "running": map[string]any{}}),
+	"mail.parseRule":   coreNotRunning,
+	"mail.ruleSource":  coreNotRunning,
+	"mail.setRules":    coreNotRunning,
+	"mail.ruleMatches": coreNotRunning,
+	"mail.runRule":     coreNotRunning,
+	"mail.stopRule":    coreNotRunning,
 	// Settings read as none and are not kept without the core.
 	"app.prefsGet": answer(map[string]any{"prefs": map[string]any{}}),
 	"app.prefsSet": answer(map[string]any{"ok": true}),
@@ -376,9 +385,7 @@ var coreCommands = map[string]func(a *App, payload map[string]any) (any, error){
 		}
 		return nil, errors.New("mail core is not running")
 	},
-	"mail.replaceTag": func(*App, map[string]any) (any, error) {
-		return nil, errors.New("mail core is not running")
-	},
+	"mail.replaceTag": coreNotRunning,
 	// Mail that names nothing to move stays put; any other waits.
 	"mail.delete":  movesNothingWithout("thread_id"),
 	"mail.archive": movesNothingWithout("thread_id"),
@@ -407,6 +414,12 @@ func movesNothingWithout(fields ...string) func(*App, map[string]any) (any, erro
 		}
 		return nil, a.engineUnavailable()
 	}
+}
+
+// coreNotRunning is the offline answer of a core command that changes what
+// only the core keeps.
+func coreNotRunning(*App, map[string]any) (any, error) {
+	return nil, errors.New("mail core is not running")
 }
 
 // waitsForCore is the offline answer of a core command that has none
@@ -760,22 +773,6 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 		return a.mailSaveDraft(payload)
 	case "mail.discardDraft":
 		return a.mailDiscardDraft(payload)
-	case "mail.rules":
-		return a.rules()
-	case "mail.parseRule":
-		return a.parseRule(payload)
-	case "mail.ruleSource":
-		return a.ruleSource(payload)
-	case "mail.setRules":
-		return a.setRules(payload)
-	case "mail.ruleMatches":
-		return a.ruleMatches(payload)
-	case "mail.runRule":
-		return a.runRule(payload)
-	case "mail.ruleStatus":
-		return a.ruleStatus()
-	case "mail.stopRule":
-		return a.stopRule(payload)
 	case "mail.markAllRead":
 		return a.markAllRead(payload)
 	case "mail.emptyFolder":

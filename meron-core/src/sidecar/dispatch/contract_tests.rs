@@ -13,31 +13,13 @@ use meron_core::protocol::Request;
 include!("../../commands/seed.rs");
 
 /// The commands the bridge translates.
-const BRIDGED: &[&str] = &[
-    "mail.rules",
-    "mail.parseRule",
-    "mail.ruleSource",
-    "mail.setRules",
-    "mail.ruleMatches",
-    "mail.runRule",
-    "mail.ruleStatus",
-    "mail.stopRule",
-];
+const BRIDGED: &[&str] = &[];
 
 /// The commands whose effect on the store is recorded too (`core_state`).
 const MUTATIONS: &[&str] = &[];
 
 /// The commands that go online, whose servers the seed takes offline.
-const ONLINE: &[&str] = &[
-    "mail.rules",
-    "mail.parseRule",
-    "mail.ruleSource",
-    "mail.setRules",
-    "mail.ruleMatches",
-    "mail.runRule",
-    "mail.ruleStatus",
-    "mail.stopRule",
-];
+const ONLINE: &[&str] = &[];
 
 /// The outbox commands, run against a seeded outbox whose state after each
 /// is recorded too (`core_state`).
@@ -45,16 +27,7 @@ const OUTBOX: &[&str] = &[];
 
 /// The rule commands, run with rules in the store, whose rules and runs
 /// after each are recorded (`core_state`).
-const RULES: &[&str] = &[
-    "mail.rules",
-    "mail.parseRule",
-    "mail.ruleSource",
-    "mail.setRules",
-    "mail.ruleMatches",
-    "mail.runRule",
-    "mail.ruleStatus",
-    "mail.stopRule",
-];
+const RULES: &[&str] = &[];
 
 /// The tag commands, run with tags on mail in the store and the local
 /// folders, whose tags after each are recorded (`core_state`).

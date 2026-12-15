@@ -1,16 +1,14 @@
 {
   "cases": [
     {
-      "core_method": "rules.run",
-      "core_params": {
-        "expected_rule": null,
-        "id": "r-invoices",
-        "only": null
+      "name": "a rule that tags",
+      "params": {
+        "id": "r-invoices"
       },
-      "core_result": {
+      "result": {
         "count": 1
       },
-      "core_state": {
+      "state": {
         "rules": [
           {
             "accounts": [],
@@ -81,26 +79,17 @@
           ],
           "running": {}
         }
-      },
-      "name": "a rule that tags",
-      "params": {
-        "id": "r-invoices"
-      },
-      "result": {
-        "count": 1
       }
     },
     {
-      "core_method": "rules.run",
-      "core_params": {
-        "expected_rule": null,
-        "id": "r-greenhouse",
-        "only": null
+      "name": "a rule that stars",
+      "params": {
+        "id": "r-greenhouse"
       },
-      "core_result": {
+      "result": {
         "count": 2
       },
-      "core_state": {
+      "state": {
         "rules": [
           {
             "accounts": [],
@@ -173,91 +162,10 @@
             "r-greenhouse": 2
           }
         }
-      },
-      "name": "a rule that stars",
-      "params": {
-        "id": "r-greenhouse"
-      },
-      "result": {
-        "count": 2
       }
     },
     {
-      "core_error": "review the changed rule before running it",
-      "core_method": "rules.run",
-      "core_params": {
-        "expected_rule": {
-          "id": "r-invoices",
-          "tags": [
-            "bill"
-          ]
-        },
-        "id": "r-invoices",
-        "only": null
-      },
-      "core_state": {
-        "rules": [
-          {
-            "accounts": [],
-            "conditions": [
-              {
-                "field": "from",
-                "negate": false,
-                "value": "billing@garden.example"
-              }
-            ],
-            "copy_account": "",
-            "copy_folder": "",
-            "delay_seconds": 0,
-            "disabled": false,
-            "folder": "",
-            "folder_account": "",
-            "forward_to": "",
-            "id": "r-invoices",
-            "mark_read": false,
-            "match_any": false,
-            "move_to": "",
-            "sent": false,
-            "star": false,
-            "tags": [
-              "invoice"
-            ],
-            "trigger": "arrival"
-          },
-          {
-            "accounts": [
-              "grace@example.org"
-            ],
-            "conditions": [
-              {
-                "field": "subject",
-                "negate": false,
-                "value": "greenhouse"
-              }
-            ],
-            "copy_account": "",
-            "copy_folder": "",
-            "delay_seconds": 0,
-            "disabled": false,
-            "folder": "",
-            "folder_account": "",
-            "forward_to": "",
-            "id": "r-greenhouse",
-            "mark_read": false,
-            "match_any": false,
-            "move_to": "",
-            "sent": false,
-            "star": true,
-            "tags": [],
-            "trigger": "arrival"
-          }
-        ],
-        "status": {
-          "log": [],
-          "running": {}
-        }
-      },
-      "error": "sidecar rules.run error: review the changed rule before running it",
+      "error": "review the changed rule before running it",
       "name": "expecting another version",
       "params": {
         "expected_rule": {
@@ -268,17 +176,8 @@
         },
         "id": "r-invoices"
       },
-      "result": null
-    },
-    {
-      "core_error": "no such rule: r-unknown",
-      "core_method": "rules.run",
-      "core_params": {
-        "expected_rule": null,
-        "id": "r-unknown",
-        "only": null
-      },
-      "core_state": {
+      "result": null,
+      "state": {
         "rules": [
           {
             "accounts": [],
@@ -339,23 +238,16 @@
           "log": [],
           "running": {}
         }
-      },
-      "error": "sidecar rules.run error: no such rule: r-unknown",
+      }
+    },
+    {
+      "error": "no such rule: r-unknown",
       "name": "an unknown rule",
       "params": {
         "id": "r-unknown"
       },
-      "result": null
-    },
-    {
-      "core_error": "missing string param: id",
-      "core_method": "rules.run",
-      "core_params": {
-        "expected_rule": null,
-        "id": null,
-        "only": null
-      },
-      "core_state": {
+      "result": null,
+      "state": {
         "rules": [
           {
             "accounts": [],
@@ -416,11 +308,75 @@
           "log": [],
           "running": {}
         }
-      },
-      "error": "sidecar rules.run error: missing string param: id",
+      }
+    },
+    {
+      "error": "missing string param: id",
       "name": "no id",
       "params": {},
-      "result": null
+      "result": null,
+      "state": {
+        "rules": [
+          {
+            "accounts": [],
+            "conditions": [
+              {
+                "field": "from",
+                "negate": false,
+                "value": "billing@garden.example"
+              }
+            ],
+            "copy_account": "",
+            "copy_folder": "",
+            "delay_seconds": 0,
+            "disabled": false,
+            "folder": "",
+            "folder_account": "",
+            "forward_to": "",
+            "id": "r-invoices",
+            "mark_read": false,
+            "match_any": false,
+            "move_to": "",
+            "sent": false,
+            "star": false,
+            "tags": [
+              "invoice"
+            ],
+            "trigger": "arrival"
+          },
+          {
+            "accounts": [
+              "grace@example.org"
+            ],
+            "conditions": [
+              {
+                "field": "subject",
+                "negate": false,
+                "value": "greenhouse"
+              }
+            ],
+            "copy_account": "",
+            "copy_folder": "",
+            "delay_seconds": 0,
+            "disabled": false,
+            "folder": "",
+            "folder_account": "",
+            "forward_to": "",
+            "id": "r-greenhouse",
+            "mark_read": false,
+            "match_any": false,
+            "move_to": "",
+            "sent": false,
+            "star": true,
+            "tags": [],
+            "trigger": "arrival"
+          }
+        ],
+        "status": {
+          "log": [],
+          "running": {}
+        }
+      }
     }
   ],
   "command": "mail.runRule"

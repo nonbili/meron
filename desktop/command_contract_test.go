@@ -138,6 +138,8 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 		"mail.copy":            map[string]any{"ok": true},
 		"mail.archive":         map[string]any{"ok": true},
 		"mail.tagList":         map[string]any{"tags": []any{}},
+		"mail.rules":           map[string]any{"rules": []any{}},
+		"mail.ruleStatus":      map[string]any{"log": []any{}, "running": map[string]any{}},
 		"app.prefsGet":         map[string]any{"prefs": map[string]any{}},
 		"app.prefsSet":         map[string]any{"ok": true},
 		"mail.suggestContacts": map[string]any{"contacts": []any{}},
@@ -146,6 +148,13 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 	refused := map[string]map[string]any{
 		"mail.setTags":    {"thread_id": "grace@example.org#INBOX#12", "add": []any{"paid"}},
 		"mail.replaceTag": {"tag": "invoice", "to": "bill"},
+		// Rules change and run only in the core.
+		"mail.parseRule":   {"source": "{}"},
+		"mail.ruleSource":  {"rule": map[string]any{}},
+		"mail.setRules":    {"rules": []any{}},
+		"mail.ruleMatches": {"id": "r-invoices"},
+		"mail.runRule":     {"id": "r-invoices"},
+		"mail.stopRule":    {"id": "r-invoices"},
 	}
 	// The outbox is the core's alone.
 	unavailable := []string{"scheduled.list", "scheduled.read", "scheduled.reschedule", "scheduled.sendNow", "scheduled.cancel", "scheduled.dismiss",
@@ -203,7 +212,7 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 // sidecar contract tests). UPDATE_COMMAND_FIXTURES=1 records them: run it
 // here, then in meron-core (cargo test sidecar::dispatch::contract_tests),
 // then here again.
-var bridgedCommands = []string{"mail.rules", "mail.parseRule", "mail.ruleSource", "mail.setRules", "mail.ruleMatches", "mail.runRule", "mail.ruleStatus", "mail.stopRule"}
+var bridgedCommands = []string{}
 
 type bridgedContractCase struct {
 	Name       string         `json:"name"`

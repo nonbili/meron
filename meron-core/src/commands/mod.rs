@@ -21,6 +21,7 @@ mod outbox;
 mod placement;
 mod prefs;
 mod read;
+mod rules;
 mod send;
 mod sync;
 mod tasks;
@@ -39,6 +40,9 @@ pub use marks::{mark_read, mark_starred};
 pub use placement::{archive_messages, copy_messages, delete_messages, move_messages};
 pub use prefs::activate_pref_session;
 pub use read::{ThreadRequest, read_message, read_thread};
+pub use rules::{
+    parse_rule, rule_list, rule_matches, rule_source, rule_status, run_rule, set_rules, stop_rule,
+};
 pub use threads::{recent, unified_recent};
 
 /// What a command needs from the host beyond the engine.
@@ -96,6 +100,14 @@ pub const COMMANDS: &[&str] = &[
     "mail.send",
     "mail.saveDraft",
     "mail.discardDraft",
+    "mail.rules",
+    "mail.parseRule",
+    "mail.ruleSource",
+    "mail.setRules",
+    "mail.ruleMatches",
+    "mail.runRule",
+    "mail.ruleStatus",
+    "mail.stopRule",
     "mail.setTags",
     "mail.tagList",
     "mail.replaceTag",
@@ -171,6 +183,10 @@ pub async fn dispatch(
         "mail.send" => send::send(engine, host, params).await,
         "mail.saveDraft" => drafts::save(engine, host, params).await,
         "mail.discardDraft" => drafts::discard(engine, params).await,
+        "mail.rules" | "mail.parseRule" | "mail.ruleSource" | "mail.setRules"
+        | "mail.ruleMatches" | "mail.runRule" | "mail.ruleStatus" | "mail.stopRule" => {
+            rules::dispatch(engine, host, command, params).await
+        }
         "mail.setTags" => labels::set(engine, params).await,
         "mail.tagList" => tag_list(engine, &serde_json::json!({})),
         "mail.replaceTag" => replace_tag(engine, params),

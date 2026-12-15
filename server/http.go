@@ -49,6 +49,14 @@ var allowedMethods = map[string]bool{
 	"mail.setTags":      true,
 	"mail.tagList":      true,
 	"mail.replaceTag":   true,
+	"mail.rules":        true,
+	"mail.parseRule":    true,
+	"mail.ruleSource":   true,
+	"mail.setRules":     true,
+	"mail.ruleMatches":  true,
+	"mail.runRule":      true,
+	"mail.ruleStatus":   true,
+	"mail.stopRule":     true,
 	// Boards: the user's own task lists. A worker has no CalDAV or Google
 	// account to sync them with.
 	"tasks.lists":          true,

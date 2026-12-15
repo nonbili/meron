@@ -1,77 +1,6 @@
 {
   "cases": [
     {
-      "core_method": "rules.matches",
-      "core_params": {
-        "expected_rule": null,
-        "id": "r-invoices"
-      },
-      "core_result": {
-        "count": 1,
-        "without_body": 0
-      },
-      "core_state": {
-        "rules": [
-          {
-            "accounts": [],
-            "conditions": [
-              {
-                "field": "from",
-                "negate": false,
-                "value": "billing@garden.example"
-              }
-            ],
-            "copy_account": "",
-            "copy_folder": "",
-            "delay_seconds": 0,
-            "disabled": false,
-            "folder": "",
-            "folder_account": "",
-            "forward_to": "",
-            "id": "r-invoices",
-            "mark_read": false,
-            "match_any": false,
-            "move_to": "",
-            "sent": false,
-            "star": false,
-            "tags": [
-              "invoice"
-            ],
-            "trigger": "arrival"
-          },
-          {
-            "accounts": [
-              "grace@example.org"
-            ],
-            "conditions": [
-              {
-                "field": "subject",
-                "negate": false,
-                "value": "greenhouse"
-              }
-            ],
-            "copy_account": "",
-            "copy_folder": "",
-            "delay_seconds": 0,
-            "disabled": false,
-            "folder": "",
-            "folder_account": "",
-            "forward_to": "",
-            "id": "r-greenhouse",
-            "mark_read": false,
-            "match_any": false,
-            "move_to": "",
-            "sent": false,
-            "star": true,
-            "tags": [],
-            "trigger": "arrival"
-          }
-        ],
-        "status": {
-          "log": [],
-          "running": {}
-        }
-      },
       "name": "a rule",
       "params": {
         "id": "r-invoices"
@@ -79,21 +8,8 @@
       "result": {
         "count": 1,
         "without_body": 0
-      }
-    },
-    {
-      "core_error": "review the changed rule before running it",
-      "core_method": "rules.matches",
-      "core_params": {
-        "expected_rule": {
-          "id": "r-invoices",
-          "tags": [
-            "bill"
-          ]
-        },
-        "id": "r-invoices"
       },
-      "core_state": {
+      "state": {
         "rules": [
           {
             "accounts": [],
@@ -154,8 +70,10 @@
           "log": [],
           "running": {}
         }
-      },
-      "error": "sidecar rules.matches error: review the changed rule before running it",
+      }
+    },
+    {
+      "error": "review the changed rule before running it",
       "name": "expecting another version",
       "params": {
         "expected_rule": {
@@ -166,16 +84,8 @@
         },
         "id": "r-invoices"
       },
-      "result": null
-    },
-    {
-      "core_error": "no such rule: r-unknown",
-      "core_method": "rules.matches",
-      "core_params": {
-        "expected_rule": null,
-        "id": "r-unknown"
-      },
-      "core_state": {
+      "result": null,
+      "state": {
         "rules": [
           {
             "accounts": [],
@@ -236,22 +146,16 @@
           "log": [],
           "running": {}
         }
-      },
-      "error": "sidecar rules.matches error: no such rule: r-unknown",
+      }
+    },
+    {
+      "error": "no such rule: r-unknown",
       "name": "an unknown rule",
       "params": {
         "id": "r-unknown"
       },
-      "result": null
-    },
-    {
-      "core_error": "missing string param: id",
-      "core_method": "rules.matches",
-      "core_params": {
-        "expected_rule": null,
-        "id": null
-      },
-      "core_state": {
+      "result": null,
+      "state": {
         "rules": [
           {
             "accounts": [],
@@ -312,11 +216,75 @@
           "log": [],
           "running": {}
         }
-      },
-      "error": "sidecar rules.matches error: missing string param: id",
+      }
+    },
+    {
+      "error": "missing string param: id",
       "name": "no id",
       "params": {},
-      "result": null
+      "result": null,
+      "state": {
+        "rules": [
+          {
+            "accounts": [],
+            "conditions": [
+              {
+                "field": "from",
+                "negate": false,
+                "value": "billing@garden.example"
+              }
+            ],
+            "copy_account": "",
+            "copy_folder": "",
+            "delay_seconds": 0,
+            "disabled": false,
+            "folder": "",
+            "folder_account": "",
+            "forward_to": "",
+            "id": "r-invoices",
+            "mark_read": false,
+            "match_any": false,
+            "move_to": "",
+            "sent": false,
+            "star": false,
+            "tags": [
+              "invoice"
+            ],
+            "trigger": "arrival"
+          },
+          {
+            "accounts": [
+              "grace@example.org"
+            ],
+            "conditions": [
+              {
+                "field": "subject",
+                "negate": false,
+                "value": "greenhouse"
+              }
+            ],
+            "copy_account": "",
+            "copy_folder": "",
+            "delay_seconds": 0,
+            "disabled": false,
+            "folder": "",
+            "folder_account": "",
+            "forward_to": "",
+            "id": "r-greenhouse",
+            "mark_read": false,
+            "match_any": false,
+            "move_to": "",
+            "sent": false,
+            "star": true,
+            "tags": [],
+            "trigger": "arrival"
+          }
+        ],
+        "status": {
+          "log": [],
+          "running": {}
+        }
+      }
     }
   ],
   "command": "mail.ruleMatches"

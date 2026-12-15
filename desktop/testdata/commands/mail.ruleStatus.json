@@ -1,12 +1,13 @@
 {
   "cases": [
     {
-      "core_method": "rules.status",
-      "core_result": {
+      "name": "nothing running",
+      "params": {},
+      "result": {
         "log": [],
         "running": {}
       },
-      "core_state": {
+      "state": {
         "rules": [
           {
             "accounts": [],
@@ -67,12 +68,6 @@
           "log": [],
           "running": {}
         }
-      },
-      "name": "nothing running",
-      "params": {},
-      "result": {
-        "log": [],
-        "running": {}
       }
     }
   ],

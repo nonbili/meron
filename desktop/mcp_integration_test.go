@@ -105,11 +105,11 @@ func TestIntegrationMCPRules(t *testing.T) {
 	if _, err := app.runRule(map[string]any{"id": id, "expected_rule": first}); err == nil {
 		t.Fatal("ran a changed rule using its old definition")
 	}
-	if _, err := app.ruleMatches(map[string]any{"id": id, "expected_rule": first}); err == nil {
+	if _, err := app.InvokeContext(context.Background(), "mail.ruleMatches", map[string]any{"id": id, "expected_rule": first}); err == nil {
 		t.Fatal("counted matches for a changed rule using its old definition")
 	}
 	call("delete_rule", map[string]any{"rule_id": id})
-	visible, err := app.rules()
+	visible, err := app.InvokeContext(context.Background(), "mail.rules", map[string]any{})
 	if err != nil || !reflect.DeepEqual(visible.(map[string]any)["rules"], []any{second}) {
 		t.Fatalf("desktop rules after deletion = %v (%v)", visible, err)
 	}
