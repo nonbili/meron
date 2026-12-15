@@ -1059,6 +1059,59 @@ fn seed_folders(engine: &meron_core::engine::Engine) {
     .unwrap();
 }
 
+/// Settings on Grace for the account settings to change or clear: a sender
+/// name, a signature, a wallpaper, a Sent-copy and an invitation-calendar
+/// choice, an alias, and muted.
+#[allow(dead_code)] // Used by the desktop account-settings fixtures only.
+fn seed_account_settings(engine: &meron_core::engine::Engine) {
+    engine
+        .db
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE accounts SET sender_name = 'Grace Sample',
+                    prefs = json_set(prefs,
+                        '$.signature', json('{\"mode\":\"custom\",\"html\":\"<p>G.</p>\"}'),
+                        '$.chat_wallpaper', json('{\"kind\":\"preset\",\"presetId\":\"dunes\"}'),
+                        '$.save_sent_copy', json('false'),
+                        '$.invite_calendar', 'cal-work',
+                        '$.aliases', json('[{\"email\":\"grace@old.example\",\"name\":\"\"}]'),
+                        '$.muted', json('true'))
+              WHERE id = 'grace@example.org'",
+            [],
+        )
+        .unwrap();
+}
+
+/// Every account's names, picture, place and settings.
+#[allow(dead_code)] // Used by the desktop account-settings fixtures only.
+fn account_state(engine: &meron_core::engine::Engine) -> serde_json::Value {
+    let db = engine.db.lock().unwrap();
+    let mut stmt = db
+        .prepare(
+            "SELECT id, display_name, sender_name, avatar_url, sort_order, prefs
+               FROM accounts ORDER BY id",
+        )
+        .unwrap();
+    let rows = stmt
+        .query_map([], |row| {
+            let prefs: String = row.get(5)?;
+            Ok(serde_json::json!({
+                "id": row.get::<_, String>(0)?,
+                "display_name": row.get::<_, String>(1)?,
+                "sender_name": row.get::<_, String>(2)?,
+                "avatar_url": row.get::<_, String>(3)?,
+                "sort_order": row.get::<_, i64>(4)?,
+                "prefs": serde_json::from_str::<serde_json::Value>(&prefs)
+                    .unwrap_or(serde_json::Value::String(prefs)),
+            }))
+        })
+        .unwrap()
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .unwrap();
+    serde_json::Value::Array(rows)
+}
+
 /// Every account's folders, as `account folder role notify unread/total`
 /// (local folders' and feed folders' too): what a folder command changed.
 #[allow(dead_code)] // Used by the folder fixtures only.

@@ -1,0 +1,210 @@
+{
+  "cases": [
+    {
+      "core_method": "account.setInviteCalendar",
+      "core_params": {
+        "account": "grace@example.org",
+        "value": "cal-home"
+      },
+      "core_result": {
+        "ok": true
+      },
+      "core_state": [
+        {
+          "avatar_url": "",
+          "display_name": "Ada Example",
+          "id": "ada@example.com",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 0
+        },
+        {
+          "avatar_url": "",
+          "display_name": "Grace Sample",
+          "id": "grace@example.org",
+          "prefs": {
+            "aliases": [
+              {
+                "email": "grace@old.example",
+                "name": ""
+              }
+            ],
+            "chat_wallpaper": {
+              "kind": "preset",
+              "presetId": "dunes"
+            },
+            "color": "#3366cc",
+            "invite_calendar": "cal-home",
+            "muted": true,
+            "save_sent_copy": false,
+            "signature": {
+              "html": "<p>G.</p>",
+              "mode": "custom"
+            }
+          },
+          "sender_name": "Grace Sample",
+          "sort_order": 1
+        },
+        {
+          "avatar_url": "",
+          "display_name": "News",
+          "id": "rss-news",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 5
+        }
+      ],
+      "name": "a synced calendar",
+      "params": {
+        "id": "grace@example.org",
+        "value": "cal-home"
+      },
+      "result": {
+        "ok": true
+      }
+    },
+    {
+      "core_method": "account.setInviteCalendar",
+      "core_params": {
+        "account": "grace@example.org",
+        "value": ""
+      },
+      "core_result": {
+        "ok": true
+      },
+      "core_state": [
+        {
+          "avatar_url": "",
+          "display_name": "Ada Example",
+          "id": "ada@example.com",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 0
+        },
+        {
+          "avatar_url": "",
+          "display_name": "Grace Sample",
+          "id": "grace@example.org",
+          "prefs": {
+            "aliases": [
+              {
+                "email": "grace@old.example",
+                "name": ""
+              }
+            ],
+            "chat_wallpaper": {
+              "kind": "preset",
+              "presetId": "dunes"
+            },
+            "color": "#3366cc",
+            "invite_calendar": "",
+            "muted": true,
+            "save_sent_copy": false,
+            "signature": {
+              "html": "<p>G.</p>",
+              "mode": "custom"
+            }
+          },
+          "sender_name": "Grace Sample",
+          "sort_order": 1
+        },
+        {
+          "avatar_url": "",
+          "display_name": "News",
+          "id": "rss-news",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 5
+        }
+      ],
+      "name": "this device",
+      "params": {
+        "account_id": "grace@example.org",
+        "value": ""
+      },
+      "result": {
+        "ok": true
+      }
+    },
+    {
+      "core_method": "account.setInviteCalendar",
+      "core_params": {
+        "account": "grace@example.org",
+        "value": null
+      },
+      "core_result": {
+        "ok": true
+      },
+      "core_state": [
+        {
+          "avatar_url": "",
+          "display_name": "Ada Example",
+          "id": "ada@example.com",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 0
+        },
+        {
+          "avatar_url": "",
+          "display_name": "Grace Sample",
+          "id": "grace@example.org",
+          "prefs": {
+            "aliases": [
+              {
+                "email": "grace@old.example",
+                "name": ""
+              }
+            ],
+            "chat_wallpaper": {
+              "kind": "preset",
+              "presetId": "dunes"
+            },
+            "color": "#3366cc",
+            "muted": true,
+            "save_sent_copy": false,
+            "signature": {
+              "html": "<p>G.</p>",
+              "mode": "custom"
+            }
+          },
+          "sender_name": "Grace Sample",
+          "sort_order": 1
+        },
+        {
+          "avatar_url": "",
+          "display_name": "News",
+          "id": "rss-news",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 5
+        }
+      ],
+      "name": "follow the app",
+      "params": {
+        "id": "grace@example.org",
+        "value": null
+      },
+      "result": {
+        "ok": true
+      }
+    },
+    {
+      "error": "value must be a calendar id, \"\", or null",
+      "name": "a value that is not a calendar",
+      "params": {
+        "id": "grace@example.org",
+        "value": 5
+      },
+      "result": null
+    },
+    {
+      "error": "account id required",
+      "name": "no account",
+      "params": {
+        "value": ""
+      },
+      "result": null
+    }
+  ],
+  "command": "account.setInviteCalendar"
+}

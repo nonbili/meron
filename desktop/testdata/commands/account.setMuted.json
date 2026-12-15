@@ -1,0 +1,202 @@
+{
+  "cases": [
+    {
+      "core_method": "account.setMuted",
+      "core_params": {
+        "account": "grace@example.org",
+        "enabled": true
+      },
+      "core_result": {
+        "ok": true
+      },
+      "core_state": [
+        {
+          "avatar_url": "",
+          "display_name": "Ada Example",
+          "id": "ada@example.com",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 0
+        },
+        {
+          "avatar_url": "",
+          "display_name": "Grace Sample",
+          "id": "grace@example.org",
+          "prefs": {
+            "aliases": [
+              {
+                "email": "grace@old.example",
+                "name": ""
+              }
+            ],
+            "chat_wallpaper": {
+              "kind": "preset",
+              "presetId": "dunes"
+            },
+            "color": "#3366cc",
+            "invite_calendar": "cal-work",
+            "muted": true,
+            "save_sent_copy": false,
+            "signature": {
+              "html": "<p>G.</p>",
+              "mode": "custom"
+            }
+          },
+          "sender_name": "Grace Sample",
+          "sort_order": 1
+        },
+        {
+          "avatar_url": "",
+          "display_name": "News",
+          "id": "rss-news",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 5
+        }
+      ],
+      "name": "muted",
+      "params": {
+        "enabled": true,
+        "id": "grace@example.org"
+      },
+      "result": {
+        "ok": true
+      }
+    },
+    {
+      "core_method": "account.setMuted",
+      "core_params": {
+        "account": "grace@example.org",
+        "enabled": false
+      },
+      "core_result": {
+        "ok": true
+      },
+      "core_state": [
+        {
+          "avatar_url": "",
+          "display_name": "Ada Example",
+          "id": "ada@example.com",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 0
+        },
+        {
+          "avatar_url": "",
+          "display_name": "Grace Sample",
+          "id": "grace@example.org",
+          "prefs": {
+            "aliases": [
+              {
+                "email": "grace@old.example",
+                "name": ""
+              }
+            ],
+            "chat_wallpaper": {
+              "kind": "preset",
+              "presetId": "dunes"
+            },
+            "color": "#3366cc",
+            "invite_calendar": "cal-work",
+            "muted": false,
+            "save_sent_copy": false,
+            "signature": {
+              "html": "<p>G.</p>",
+              "mode": "custom"
+            }
+          },
+          "sender_name": "Grace Sample",
+          "sort_order": 1
+        },
+        {
+          "avatar_url": "",
+          "display_name": "News",
+          "id": "rss-news",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 5
+        }
+      ],
+      "name": "by account_id, unmuted",
+      "params": {
+        "account_id": "grace@example.org",
+        "enabled": false
+      },
+      "result": {
+        "ok": true
+      }
+    },
+    {
+      "core_method": "account.setMuted",
+      "core_params": {
+        "account": "grace@example.org",
+        "enabled": false
+      },
+      "core_result": {
+        "ok": true
+      },
+      "core_state": [
+        {
+          "avatar_url": "",
+          "display_name": "Ada Example",
+          "id": "ada@example.com",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 0
+        },
+        {
+          "avatar_url": "",
+          "display_name": "Grace Sample",
+          "id": "grace@example.org",
+          "prefs": {
+            "aliases": [
+              {
+                "email": "grace@old.example",
+                "name": ""
+              }
+            ],
+            "chat_wallpaper": {
+              "kind": "preset",
+              "presetId": "dunes"
+            },
+            "color": "#3366cc",
+            "invite_calendar": "cal-work",
+            "muted": false,
+            "save_sent_copy": false,
+            "signature": {
+              "html": "<p>G.</p>",
+              "mode": "custom"
+            }
+          },
+          "sender_name": "Grace Sample",
+          "sort_order": 1
+        },
+        {
+          "avatar_url": "",
+          "display_name": "News",
+          "id": "rss-news",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 5
+        }
+      ],
+      "name": "an enabled that is not true or false",
+      "params": {
+        "enabled": "yes",
+        "id": "grace@example.org"
+      },
+      "result": {
+        "ok": true
+      }
+    },
+    {
+      "error": "account id required",
+      "name": "no account",
+      "params": {
+        "enabled": true
+      },
+      "result": null
+    }
+  ],
+  "command": "account.setMuted"
+}

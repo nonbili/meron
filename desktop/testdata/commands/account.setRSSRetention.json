@@ -1,0 +1,168 @@
+{
+  "cases": [
+    {
+      "core_method": "account.setRSSRetention",
+      "core_params": {
+        "account": "rss-news",
+        "limit": 1
+      },
+      "core_result": {
+        "limit": 1,
+        "ok": true,
+        "removed": 0
+      },
+      "core_state": [
+        {
+          "avatar_url": "",
+          "display_name": "Ada Example",
+          "id": "ada@example.com",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 0
+        },
+        {
+          "avatar_url": "",
+          "display_name": "Grace Sample",
+          "id": "grace@example.org",
+          "prefs": {
+            "aliases": [
+              {
+                "email": "grace@old.example",
+                "name": ""
+              }
+            ],
+            "chat_wallpaper": {
+              "kind": "preset",
+              "presetId": "dunes"
+            },
+            "color": "#3366cc",
+            "invite_calendar": "cal-work",
+            "muted": true,
+            "save_sent_copy": false,
+            "signature": {
+              "html": "<p>G.</p>",
+              "mode": "custom"
+            }
+          },
+          "sender_name": "Grace Sample",
+          "sort_order": 1
+        },
+        {
+          "avatar_url": "",
+          "display_name": "News",
+          "id": "rss-news",
+          "prefs": {
+            "rss_retention_limit": 1
+          },
+          "sender_name": "",
+          "sort_order": 5
+        }
+      ],
+      "name": "keep 1",
+      "params": {
+        "id": "rss-news",
+        "limit": 1
+      },
+      "result": {
+        "limit": 1,
+        "ok": true,
+        "removed": 0
+      }
+    },
+    {
+      "core_method": "account.setRSSRetention",
+      "core_params": {
+        "account": "rss-news",
+        "limit": 0
+      },
+      "core_result": {
+        "limit": 0,
+        "ok": true,
+        "removed": 0
+      },
+      "core_state": [
+        {
+          "avatar_url": "",
+          "display_name": "Ada Example",
+          "id": "ada@example.com",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 0
+        },
+        {
+          "avatar_url": "",
+          "display_name": "Grace Sample",
+          "id": "grace@example.org",
+          "prefs": {
+            "aliases": [
+              {
+                "email": "grace@old.example",
+                "name": ""
+              }
+            ],
+            "chat_wallpaper": {
+              "kind": "preset",
+              "presetId": "dunes"
+            },
+            "color": "#3366cc",
+            "invite_calendar": "cal-work",
+            "muted": true,
+            "save_sent_copy": false,
+            "signature": {
+              "html": "<p>G.</p>",
+              "mode": "custom"
+            }
+          },
+          "sender_name": "Grace Sample",
+          "sort_order": 1
+        },
+        {
+          "avatar_url": "",
+          "display_name": "News",
+          "id": "rss-news",
+          "prefs": {
+            "rss_retention_limit": 0
+          },
+          "sender_name": "",
+          "sort_order": 5
+        }
+      ],
+      "name": "keep all, by account_id",
+      "params": {
+        "account_id": "rss-news",
+        "limit": 0
+      },
+      "result": {
+        "limit": 0,
+        "ok": true,
+        "removed": 0
+      }
+    },
+    {
+      "error": "limit required",
+      "name": "below zero",
+      "params": {
+        "id": "rss-news",
+        "limit": -1
+      },
+      "result": null
+    },
+    {
+      "error": "limit required",
+      "name": "no limit",
+      "params": {
+        "id": "rss-news"
+      },
+      "result": null
+    },
+    {
+      "error": "account id required",
+      "name": "no account",
+      "params": {
+        "limit": 5
+      },
+      "result": null
+    }
+  ],
+  "command": "account.setRSSRetention"
+}

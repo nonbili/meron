@@ -1,0 +1,271 @@
+{
+  "cases": [
+    {
+      "core_method": "account.setSaveSentCopy",
+      "core_params": {
+        "account": "grace@example.org",
+        "value": true
+      },
+      "core_result": {
+        "ok": true
+      },
+      "core_state": [
+        {
+          "avatar_url": "",
+          "display_name": "Ada Example",
+          "id": "ada@example.com",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 0
+        },
+        {
+          "avatar_url": "",
+          "display_name": "Grace Sample",
+          "id": "grace@example.org",
+          "prefs": {
+            "aliases": [
+              {
+                "email": "grace@old.example",
+                "name": ""
+              }
+            ],
+            "chat_wallpaper": {
+              "kind": "preset",
+              "presetId": "dunes"
+            },
+            "color": "#3366cc",
+            "invite_calendar": "cal-work",
+            "muted": true,
+            "save_sent_copy": true,
+            "signature": {
+              "html": "<p>G.</p>",
+              "mode": "custom"
+            }
+          },
+          "sender_name": "Grace Sample",
+          "sort_order": 1
+        },
+        {
+          "avatar_url": "",
+          "display_name": "News",
+          "id": "rss-news",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 5
+        }
+      ],
+      "name": "always",
+      "params": {
+        "id": "grace@example.org",
+        "value": true
+      },
+      "result": {
+        "ok": true
+      }
+    },
+    {
+      "core_method": "account.setSaveSentCopy",
+      "core_params": {
+        "account": "grace@example.org",
+        "value": false
+      },
+      "core_result": {
+        "ok": true
+      },
+      "core_state": [
+        {
+          "avatar_url": "",
+          "display_name": "Ada Example",
+          "id": "ada@example.com",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 0
+        },
+        {
+          "avatar_url": "",
+          "display_name": "Grace Sample",
+          "id": "grace@example.org",
+          "prefs": {
+            "aliases": [
+              {
+                "email": "grace@old.example",
+                "name": ""
+              }
+            ],
+            "chat_wallpaper": {
+              "kind": "preset",
+              "presetId": "dunes"
+            },
+            "color": "#3366cc",
+            "invite_calendar": "cal-work",
+            "muted": true,
+            "save_sent_copy": false,
+            "signature": {
+              "html": "<p>G.</p>",
+              "mode": "custom"
+            }
+          },
+          "sender_name": "Grace Sample",
+          "sort_order": 1
+        },
+        {
+          "avatar_url": "",
+          "display_name": "News",
+          "id": "rss-news",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 5
+        }
+      ],
+      "name": "never",
+      "params": {
+        "account_id": "grace@example.org",
+        "value": false
+      },
+      "result": {
+        "ok": true
+      }
+    },
+    {
+      "core_method": "account.setSaveSentCopy",
+      "core_params": {
+        "account": "grace@example.org",
+        "value": null
+      },
+      "core_result": {
+        "ok": true
+      },
+      "core_state": [
+        {
+          "avatar_url": "",
+          "display_name": "Ada Example",
+          "id": "ada@example.com",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 0
+        },
+        {
+          "avatar_url": "",
+          "display_name": "Grace Sample",
+          "id": "grace@example.org",
+          "prefs": {
+            "aliases": [
+              {
+                "email": "grace@old.example",
+                "name": ""
+              }
+            ],
+            "chat_wallpaper": {
+              "kind": "preset",
+              "presetId": "dunes"
+            },
+            "color": "#3366cc",
+            "invite_calendar": "cal-work",
+            "muted": true,
+            "signature": {
+              "html": "<p>G.</p>",
+              "mode": "custom"
+            }
+          },
+          "sender_name": "Grace Sample",
+          "sort_order": 1
+        },
+        {
+          "avatar_url": "",
+          "display_name": "News",
+          "id": "rss-news",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 5
+        }
+      ],
+      "name": "the provider default",
+      "params": {
+        "id": "grace@example.org",
+        "value": null
+      },
+      "result": {
+        "ok": true
+      }
+    },
+    {
+      "core_method": "account.setSaveSentCopy",
+      "core_params": {
+        "account": "grace@example.org",
+        "value": null
+      },
+      "core_result": {
+        "ok": true
+      },
+      "core_state": [
+        {
+          "avatar_url": "",
+          "display_name": "Ada Example",
+          "id": "ada@example.com",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 0
+        },
+        {
+          "avatar_url": "",
+          "display_name": "Grace Sample",
+          "id": "grace@example.org",
+          "prefs": {
+            "aliases": [
+              {
+                "email": "grace@old.example",
+                "name": ""
+              }
+            ],
+            "chat_wallpaper": {
+              "kind": "preset",
+              "presetId": "dunes"
+            },
+            "color": "#3366cc",
+            "invite_calendar": "cal-work",
+            "muted": true,
+            "signature": {
+              "html": "<p>G.</p>",
+              "mode": "custom"
+            }
+          },
+          "sender_name": "Grace Sample",
+          "sort_order": 1
+        },
+        {
+          "avatar_url": "",
+          "display_name": "News",
+          "id": "rss-news",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 5
+        }
+      ],
+      "name": "no value",
+      "params": {
+        "id": "grace@example.org"
+      },
+      "result": {
+        "ok": true
+      }
+    },
+    {
+      "error": "value must be true, false, or null",
+      "name": "a value that is not true, false or null",
+      "params": {
+        "id": "grace@example.org",
+        "value": "yes"
+      },
+      "result": null
+    },
+    {
+      "error": "account id required",
+      "name": "no account",
+      "params": {
+        "value": true
+      },
+      "result": null
+    }
+  ],
+  "command": "account.setSaveSentCopy"
+}
