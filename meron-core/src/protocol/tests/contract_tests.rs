@@ -5,9 +5,12 @@
 //! or `error`) and what it left in the store (`state`). Mobile keeps its own
 //! checks, error texts and answer shapes, which its Kotlin models decode.
 //!
-//! Grace's server is out of reach, so a write to it fails as `offline`. She
-//! has a password stored unless a case says `"secret": false`.
-//! `UPDATE_COMMAND_FIXTURES=1` records the answers instead.
+//! Grace's server is out of reach, so a write to it fails as `offline`,
+//! unless a case says `"server": true`: then she is served by [`FakeImap`],
+//! which takes every command and holds no mail, so writes succeed and find
+//! no copies. She has a password stored unless a case says
+//! `"secret": false`. `UPDATE_COMMAND_FIXTURES=1` records the answers
+//! instead.
 
 use serde_json::Value;
 
@@ -18,6 +21,7 @@ include!("../../commands/seed.rs");
 
 /// The commands pinned, with what their cases need seeded.
 const MARKS: &[&str] = &["mail.markRead", "mail.markStarred"];
+const PLACEMENTS: &[&str] = &["mail.move", "mail.copy", "mail.archive", "mail.delete"];
 
 fn fixture_path(command: &str) -> String {
     format!(
@@ -67,6 +71,23 @@ fn check(command: &str) {
         let dir = TempDir::new("mobile-contract");
         let engine = runtime.block_on(seeded_engine_in(&dir));
         prepare_mutations(&engine);
+        let placing = PLACEMENTS.contains(&command);
+        if placing {
+            seed_folders(&engine);
+        }
+        if case["server"] == Value::Bool(true) {
+            let port = FakeImap::port();
+            engine
+                .db
+                .lock()
+                .unwrap()
+                .execute(
+                    "UPDATE accounts SET config = json_set(config, '$.port', ?1, '$.tls', json('false'))
+                      WHERE id = 'grace@example.org'",
+                    [port],
+                )
+                .unwrap();
+        }
         if case["secret"] != Value::Bool(false) {
             // As mobile keeps it: `Secrets` as JSON, in the store.
             let secret = r#"{"password":"fixture-password"}"#;
@@ -85,7 +106,11 @@ fn check(command: &str) {
             }
             Err(message) => (Value::Null, Value::String(mobile_error(&message))),
         };
-        let state = flag_state(&engine);
+        let state = if placing {
+            mail_state(&engine)
+        } else {
+            flag_state(&engine)
+        };
         if updating() {
             let case = case.as_object_mut().unwrap();
             for (key, value) in [("result", got), ("error", error), ("state", state)] {
@@ -113,4 +138,141 @@ fn mobile_marks_answer_as_pinned() {
     for &command in MARKS {
         check(command);
     }
+}
+
+#[test]
+fn mobile_placements_answer_as_pinned() {
+    for &command in PLACEMENTS {
+        check(command);
+    }
+}
+
+/// Grace's mail, as `account folder uid subject`: where a placement left
+/// it. (Mobile has no local folders to look in.)
+fn mail_state(engine: &crate::engine::Engine) -> Value {
+    let db = engine.db.lock().unwrap();
+    let mut stmt = db
+        .prepare(
+            "SELECT account || ' ' || folder || ' ' || uid || ' ' || subject
+               FROM messages WHERE account = 'grace@example.org' ORDER BY folder, uid",
+        )
+        .unwrap();
+    let rows: Vec<String> = stmt
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    serde_json::json!(rows)
+}
+
+/// An IMAP server on this machine that takes every command and holds no
+/// mail: folders select empty-handed, searches and fetches find nothing, and
+/// every change is accepted. Its folders are Grace's: INBOX, Archive, Trash,
+/// Junk and Sent. It keeps nothing between commands, so one serves every
+/// case.
+struct FakeImap;
+
+impl FakeImap {
+    /// The port it serves on, started on first use.
+    fn port() -> u16 {
+        static PORT: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
+        *PORT.get_or_init(Self::start)
+    }
+
+    /// Serve on a free port, for as long as the tests run; the port.
+    fn start() -> u16 {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for socket in listener.incoming().flatten() {
+                std::thread::spawn(move || Self::serve(socket));
+            }
+        });
+        port
+    }
+
+    fn serve(socket: std::net::TcpStream) {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let mut writer = socket.try_clone().unwrap();
+        let mut reader = BufReader::new(socket);
+        let send = |writer: &mut std::net::TcpStream, text: &str| {
+            writer.write_all(text.as_bytes()).is_ok()
+        };
+        if !send(
+            &mut writer,
+            "* OK [CAPABILITY IMAP4rev1 MOVE UIDPLUS ID] fake ready\r\n",
+        ) {
+            return;
+        }
+        let mut line = String::new();
+        loop {
+            line.clear();
+            if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                return;
+            }
+            // A literal follows its line: take it (and the rest of the
+            // command) before answering.
+            let mut command = line.trim_end().to_string();
+            while let Some(size) = literal_size(&command) {
+                if !command.ends_with("+}") && !send(&mut writer, "+ go on\r\n") {
+                    return;
+                }
+                let mut literal = vec![0; size];
+                if reader.read_exact(&mut literal).is_err() {
+                    return;
+                }
+                let mut rest = String::new();
+                if reader.read_line(&mut rest).unwrap_or(0) == 0 {
+                    return;
+                }
+                command = rest.trim_end().to_string();
+            }
+            let line = line.trim_end();
+            let (tag, rest) = line.split_once(' ').unwrap_or((line, ""));
+            let verb = rest.split(' ').next().unwrap_or("").to_ascii_uppercase();
+            let sub = rest.split(' ').nth(1).unwrap_or("").to_ascii_uppercase();
+            let untagged = match (verb.as_str(), sub.as_str()) {
+                ("CAPABILITY", _) => "* CAPABILITY IMAP4rev1 MOVE UIDPLUS ID\r\n".to_string(),
+                ("AUTHENTICATE", _) => {
+                    if !send(&mut writer, "+ \r\n") {
+                        return;
+                    }
+                    let mut answer = String::new();
+                    if reader.read_line(&mut answer).unwrap_or(0) == 0 {
+                        return;
+                    }
+                    String::new()
+                }
+                ("SELECT" | "EXAMINE", _) => {
+                    "* 0 EXISTS\r\n* OK [UIDVALIDITY 7] ok\r\n* OK [UIDNEXT 40] ok\r\n".into()
+                }
+                ("STATUS", _) => {
+                    let folder = rest.split(' ').nth(1).unwrap_or("INBOX");
+                    format!("* STATUS {folder} (MESSAGES 0 UIDNEXT 40 UIDVALIDITY 7 UNSEEN 0)\r\n")
+                }
+                ("LIST" | "LSUB", _) => concat!(
+                    "* LIST () \"/\" INBOX\r\n",
+                    "* LIST (\\Archive) \"/\" Archive\r\n",
+                    "* LIST (\\Trash) \"/\" Trash\r\n",
+                    "* LIST (\\Junk) \"/\" Junk\r\n",
+                    "* LIST (\\Sent) \"/\" Sent\r\n",
+                )
+                .into(),
+                ("SEARCH", _) | ("UID", "SEARCH") => "* SEARCH\r\n".into(),
+                ("ID", _) => "* ID NIL\r\n".into(),
+                ("LOGOUT", _) => "* BYE fake leaving\r\n".into(),
+                _ => String::new(),
+            };
+            if !send(&mut writer, &format!("{untagged}{tag} OK done\r\n")) || verb == "LOGOUT" {
+                return;
+            }
+        }
+    }
+}
+
+/// The size of the literal a command line ends with (`{12}` or `{12+}`).
+fn literal_size(line: &str) -> Option<usize> {
+    let open = line.rfind('{')?;
+    let size = line[open + 1..].strip_suffix('}')?;
+    size.strip_suffix('+').unwrap_or(size).parse().ok()
 }

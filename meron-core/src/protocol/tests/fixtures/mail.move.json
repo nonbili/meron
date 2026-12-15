@@ -1,0 +1,713 @@
+{
+  "cases": [
+    {
+      "error": "target_folder_id required",
+      "name": "no target",
+      "params": {
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Junk 31 You have won a tractor",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "grace@example.org Trash 21 Old seed list",
+        "grace@example.org Trash 22 Spare pots"
+      ]
+    },
+    {
+      "error": "thread_id required",
+      "name": "no thread",
+      "params": {
+        "target_folder_id": "Archive"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Junk 31 You have won a tractor",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "grace@example.org Trash 21 Old seed list",
+        "grace@example.org Trash 22 Spare pots"
+      ]
+    },
+    {
+      "error": "invalid thread_id",
+      "name": "a feed item",
+      "params": {
+        "target_folder_id": "Archive",
+        "thread_id": "rss-news#rss#feed-garden"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Junk 31 You have won a tractor",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "grace@example.org Trash 21 Old seed list",
+        "grace@example.org Trash 22 Spare pots"
+      ]
+    },
+    {
+      "name": "the folder it is in",
+      "params": {
+        "target_folder_id": "inbox",
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "result": {
+        "folder": "INBOX",
+        "moved": 0,
+        "ok": true,
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Junk 31 You have won a tractor",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "grace@example.org Trash 21 Old seed list",
+        "grace@example.org Trash 22 Spare pots"
+      ]
+    },
+    {
+      "error": "account needs reconnect: ada@example.com",
+      "name": "the same folder of another account",
+      "params": {
+        "target_account_id": "ada@example.com",
+        "target_folder_id": "INBOX",
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Junk 31 You have won a tractor",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "grace@example.org Trash 21 Old seed list",
+        "grace@example.org Trash 22 Spare pots"
+      ]
+    },
+    {
+      "error": "offline",
+      "name": "a thread",
+      "params": {
+        "target_folder_id": "Archive",
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Junk 31 You have won a tractor",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "grace@example.org Trash 21 Old seed list",
+        "grace@example.org Trash 22 Spare pots"
+      ]
+    },
+    {
+      "error": "offline",
+      "name": "one message",
+      "params": {
+        "target_folder_id": "Archive",
+        "thread_id": "grace@example.org#INBOX#13"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Junk 31 You have won a tractor",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "grace@example.org Trash 21 Old seed list",
+        "grace@example.org Trash 22 Spare pots"
+      ]
+    },
+    {
+      "error": "offline",
+      "name": "messages of a thread",
+      "params": {
+        "message_ids": [
+          "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw#11"
+        ],
+        "target_folder_id": "Archive",
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Junk 31 You have won a tractor",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "grace@example.org Trash 21 Old seed list",
+        "grace@example.org Trash 22 Spare pots"
+      ]
+    },
+    {
+      "name": "unparseable message ids",
+      "params": {
+        "message_ids": [
+          "bogus"
+        ],
+        "target_folder_id": "Archive",
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "result": {
+        "folder": "Archive",
+        "moved": 0,
+        "ok": true,
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Junk 31 You have won a tractor",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "grace@example.org Trash 21 Old seed list",
+        "grace@example.org Trash 22 Spare pots"
+      ]
+    },
+    {
+      "name": "a thread with nothing cached",
+      "params": {
+        "target_folder_id": "Archive",
+        "thread_id": "grace@example.org#INBOX#t.PG1pc3NpbmdAZXhhbXBsZS5jb20-"
+      },
+      "result": {
+        "folder": "Archive",
+        "moved": 0,
+        "ok": true,
+        "thread_id": "grace@example.org#INBOX#t.PG1pc3NpbmdAZXhhbXBsZS5jb20-"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Junk 31 You have won a tractor",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "grace@example.org Trash 21 Old seed list",
+        "grace@example.org Trash 22 Spare pots"
+      ]
+    },
+    {
+      "error": "account needs reconnect: ada@example.com",
+      "name": "to another account",
+      "params": {
+        "target_account_id": "ada@example.com",
+        "target_folder_id": "INBOX",
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Junk 31 You have won a tractor",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "grace@example.org Trash 21 Old seed list",
+        "grace@example.org Trash 22 Spare pots"
+      ]
+    },
+    {
+      "error": "account not found: local",
+      "name": "into local folders",
+      "params": {
+        "target_account_id": "local",
+        "target_folder_id": "Receipts",
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Junk 31 You have won a tractor",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "grace@example.org Trash 21 Old seed list",
+        "grace@example.org Trash 22 Spare pots"
+      ]
+    },
+    {
+      "error": "account not found: local",
+      "name": "into a local folder that is not there",
+      "params": {
+        "target_account_id": "local",
+        "target_folder_id": "Taxes",
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Junk 31 You have won a tractor",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "grace@example.org Trash 21 Old seed list",
+        "grace@example.org Trash 22 Spare pots"
+      ]
+    },
+    {
+      "error": "account not found: local",
+      "name": "between local folders",
+      "params": {
+        "target_folder_id": "Trips/Kyoto",
+        "thread_id": "local#Receipts#1"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Junk 31 You have won a tractor",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "grace@example.org Trash 21 Old seed list",
+        "grace@example.org Trash 22 Spare pots"
+      ]
+    },
+    {
+      "name": "within a local folder",
+      "params": {
+        "target_folder_id": "Receipts",
+        "thread_id": "local#Receipts#1"
+      },
+      "result": {
+        "folder": "Receipts",
+        "moved": 0,
+        "ok": true,
+        "thread_id": "local#Receipts#1"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Junk 31 You have won a tractor",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "grace@example.org Trash 21 Old seed list",
+        "grace@example.org Trash 22 Spare pots"
+      ]
+    },
+    {
+      "error": "account not found: local",
+      "name": "local messages by id",
+      "params": {
+        "message_ids": [
+          "local#Receipts#2"
+        ],
+        "target_account_id": "local",
+        "target_folder_id": "Trips/Kyoto",
+        "thread_id": "local#Receipts#1"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Junk 31 You have won a tractor",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "grace@example.org Trash 21 Old seed list",
+        "grace@example.org Trash 22 Spare pots"
+      ]
+    },
+    {
+      "error": "account not found: local",
+      "name": "from local folders to a server",
+      "params": {
+        "target_account_id": "grace@example.org",
+        "target_folder_id": "INBOX",
+        "thread_id": "local#Receipts#1"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Junk 31 You have won a tractor",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "grace@example.org Trash 21 Old seed list",
+        "grace@example.org Trash 22 Spare pots"
+      ]
+    },
+    {
+      "error": "invalid thread_id",
+      "name": "not a mail id",
+      "params": {
+        "target_folder_id": "Archive",
+        "thread_id": "nonsense"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Junk 31 You have won a tractor",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "grace@example.org Trash 21 Old seed list",
+        "grace@example.org Trash 22 Spare pots"
+      ]
+    },
+    {
+      "error": "target_folder_id required",
+      "name": "no target folder",
+      "params": {
+        "target_account_id": "grace@example.org",
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Junk 31 You have won a tractor",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "grace@example.org Trash 21 Old seed list",
+        "grace@example.org Trash 22 Spare pots"
+      ]
+    },
+    {
+      "error": "account needs reconnect: grace@example.org",
+      "name": "a thread without a password",
+      "params": {
+        "target_folder_id": "Archive",
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "secret": false,
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Junk 31 You have won a tractor",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "grace@example.org Trash 21 Old seed list",
+        "grace@example.org Trash 22 Spare pots"
+      ]
+    },
+    {
+      "error": "account needs reconnect: grace@example.org",
+      "name": "to another account without a password",
+      "params": {
+        "target_account_id": "ada@example.com",
+        "target_folder_id": "INBOX",
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "secret": false,
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Junk 31 You have won a tractor",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "grace@example.org Trash 21 Old seed list",
+        "grace@example.org Trash 22 Spare pots"
+      ]
+    },
+    {
+      "name": "nothing cached to another account",
+      "params": {
+        "target_account_id": "ada@example.com",
+        "target_folder_id": "INBOX",
+        "thread_id": "grace@example.org#INBOX#t.PG1pc3NpbmdAZXhhbXBsZS5jb20-"
+      },
+      "result": {
+        "moved": 0,
+        "ok": true
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Junk 31 You have won a tractor",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "grace@example.org Trash 21 Old seed list",
+        "grace@example.org Trash 22 Spare pots"
+      ]
+    },
+    {
+      "error": "offline",
+      "name": "signed message id",
+      "params": {
+        "message_ids": [
+          "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw#+11"
+        ],
+        "target_folder_id": "Archive",
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Junk 31 You have won a tractor",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "grace@example.org Trash 21 Old seed list",
+        "grace@example.org Trash 22 Spare pots"
+      ]
+    },
+    {
+      "error": "offline",
+      "name": "a request folder is not read",
+      "params": {
+        "folder": "Archive",
+        "target_folder_id": "Archive",
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Junk 31 You have won a tractor",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "grace@example.org Trash 21 Old seed list",
+        "grace@example.org Trash 22 Spare pots"
+      ]
+    },
+    {
+      "error": "account not found: nobody@example.net",
+      "name": "unknown account",
+      "params": {
+        "target_folder_id": "Archive",
+        "thread_id": "nobody@example.net#INBOX#12"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Junk 31 You have won a tractor",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "grace@example.org Trash 21 Old seed list",
+        "grace@example.org Trash 22 Spare pots"
+      ]
+    },
+    {
+      "name": "a thread, served",
+      "params": {
+        "target_folder_id": "Archive",
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "result": {
+        "change": {
+          "account_id": "grace@example.org",
+          "removed": true,
+          "source_folder": "INBOX",
+          "source_role": "inbox",
+          "starred": null,
+          "target_folder": "Archive",
+          "target_role": "archive",
+          "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+          "unread": null
+        },
+        "folder": "Archive",
+        "folder_counts": [
+          {
+            "account_id": "grace@example.org",
+            "folder_id": "INBOX",
+            "unread": 1
+          },
+          {
+            "account_id": "grace@example.org",
+            "folder_id": "Archive",
+            "unread": 0
+          }
+        ],
+        "folder_unreads": {
+          "grace@example.org": {
+            "Archive": 0,
+            "INBOX": 1
+          }
+        },
+        "moved": 2,
+        "ok": true,
+        "target_uids": [],
+        "thread_id": "grace@example.org#Archive#t.PG0xMEBleGFtcGxlLmNvbT4"
+      },
+      "server": true,
+      "state": [
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Junk 31 You have won a tractor",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "grace@example.org Trash 21 Old seed list",
+        "grace@example.org Trash 22 Spare pots"
+      ]
+    },
+    {
+      "name": "one message, served",
+      "params": {
+        "target_folder_id": "Junk",
+        "thread_id": "grace@example.org#INBOX#13"
+      },
+      "result": {
+        "change": {
+          "account_id": "grace@example.org",
+          "removed": true,
+          "source_folder": "INBOX",
+          "source_role": "inbox",
+          "starred": null,
+          "target_folder": "Junk",
+          "target_role": "junk",
+          "thread_id": "grace@example.org#INBOX#13",
+          "unread": null
+        },
+        "folder": "Junk",
+        "folder_counts": [
+          {
+            "account_id": "grace@example.org",
+            "folder_id": "INBOX",
+            "unread": 1
+          },
+          {
+            "account_id": "grace@example.org",
+            "folder_id": "Junk",
+            "unread": 1
+          }
+        ],
+        "folder_unreads": {
+          "grace@example.org": {
+            "INBOX": 1,
+            "Junk": 1
+          }
+        },
+        "moved": 1,
+        "ok": true,
+        "target_uids": [],
+        "thread_id": "grace@example.org#Junk#13"
+      },
+      "server": true,
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org Junk 31 You have won a tractor",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "grace@example.org Trash 21 Old seed list",
+        "grace@example.org Trash 22 Spare pots"
+      ]
+    },
+    {
+      "name": "messages of a thread, served",
+      "params": {
+        "message_ids": [
+          "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw#11"
+        ],
+        "target_folder_id": "Archive",
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "result": {
+        "change": {
+          "account_id": "grace@example.org",
+          "removed": true,
+          "source_folder": "INBOX",
+          "source_role": "inbox",
+          "starred": null,
+          "target_folder": "Archive",
+          "target_role": "archive",
+          "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+          "unread": null
+        },
+        "folder": "Archive",
+        "folder_counts": [
+          {
+            "account_id": "grace@example.org",
+            "folder_id": "INBOX",
+            "unread": 2
+          },
+          {
+            "account_id": "grace@example.org",
+            "folder_id": "Archive",
+            "unread": 0
+          }
+        ],
+        "folder_unreads": {
+          "grace@example.org": {
+            "Archive": 0,
+            "INBOX": 2
+          }
+        },
+        "moved": 1,
+        "ok": true,
+        "target_uids": [],
+        "thread_id": "grace@example.org#Archive#t.PG0xMEBleGFtcGxlLmNvbT4"
+      },
+      "server": true,
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Junk 31 You have won a tractor",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "grace@example.org Trash 21 Old seed list",
+        "grace@example.org Trash 22 Spare pots"
+      ]
+    },
+    {
+      "name": "out of Trash, served",
+      "params": {
+        "target_folder_id": "INBOX",
+        "thread_id": "grace@example.org#Trash#21"
+      },
+      "result": {
+        "change": {
+          "account_id": "grace@example.org",
+          "removed": true,
+          "source_folder": "Trash",
+          "source_role": "trash",
+          "starred": null,
+          "target_folder": "INBOX",
+          "target_role": "inbox",
+          "thread_id": "grace@example.org#Trash#21",
+          "unread": null
+        },
+        "folder": "INBOX",
+        "folder_counts": [
+          {
+            "account_id": "grace@example.org",
+            "folder_id": "Trash",
+            "unread": 1
+          },
+          {
+            "account_id": "grace@example.org",
+            "folder_id": "INBOX",
+            "unread": 2
+          }
+        ],
+        "folder_unreads": {
+          "grace@example.org": {
+            "INBOX": 2,
+            "Trash": 1
+          }
+        },
+        "moved": 1,
+        "ok": true,
+        "target_uids": [],
+        "thread_id": "grace@example.org#INBOX#21"
+      },
+      "server": true,
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Junk 31 You have won a tractor",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "grace@example.org Trash 22 Spare pots"
+      ]
+    }
+  ],
+  "command": "mail.move"
+}
