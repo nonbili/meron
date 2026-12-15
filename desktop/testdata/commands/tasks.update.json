@@ -1,0 +1,312 @@
+{
+  "cases": [
+    {
+      "core_method": "tasks.update",
+      "core_params": {
+        "task_id": "task-seeds",
+        "title": "Order more seeds"
+      },
+      "core_result": {
+        "task": {
+          "account": "",
+          "completed_at": 0,
+          "created_at": "now",
+          "done": false,
+          "due_at": 1900000000,
+          "due_has_time": false,
+          "id": "task-seeds",
+          "list_id": "tasklist-garden",
+          "message_id": "",
+          "notes": "Tomatoes and beans",
+          "sort_order": -1,
+          "thread_id": "",
+          "title": "Order more seeds",
+          "updated_at": "now"
+        }
+      },
+      "core_state": [
+        [
+          "tasklist-garden",
+          "Garden"
+        ],
+        [
+          "tasklist-garden",
+          "task-greenhouse",
+          "Answer Grace about the greenhouse",
+          "",
+          0,
+          false,
+          "grace@example.org#INBOX#12"
+        ],
+        [
+          "tasklist-garden",
+          "task-seeds",
+          "Order more seeds",
+          "Tomatoes and beans",
+          1900000000,
+          false,
+          ""
+        ],
+        [
+          "tasklist-garden",
+          "task-shed",
+          "Paint the shed",
+          "",
+          0,
+          true,
+          ""
+        ],
+        [
+          "tasklist-home",
+          "Home"
+        ]
+      ],
+      "name": "a new title",
+      "params": {
+        "task_id": "task-seeds",
+        "title": "Order more seeds"
+      },
+      "result": {
+        "task": {
+          "account": "",
+          "completed_at": 0,
+          "created_at": "now",
+          "done": false,
+          "due_at": 1900000000,
+          "due_has_time": false,
+          "id": "task-seeds",
+          "list_id": "tasklist-garden",
+          "message_id": "",
+          "notes": "Tomatoes and beans",
+          "sort_order": -1,
+          "thread_id": "",
+          "title": "Order more seeds",
+          "updated_at": "now"
+        }
+      }
+    },
+    {
+      "core_method": "tasks.update",
+      "core_params": {
+        "list_id": "tasklist-home",
+        "task_id": "task-seeds"
+      },
+      "core_result": {
+        "task": {
+          "account": "",
+          "completed_at": 0,
+          "created_at": "now",
+          "done": false,
+          "due_at": 1900000000,
+          "due_has_time": false,
+          "id": "task-seeds",
+          "list_id": "tasklist-home",
+          "message_id": "",
+          "notes": "Tomatoes and beans",
+          "sort_order": -1,
+          "thread_id": "",
+          "title": "Order seeds",
+          "updated_at": "now"
+        }
+      },
+      "core_state": [
+        [
+          "tasklist-garden",
+          "Garden"
+        ],
+        [
+          "tasklist-garden",
+          "task-greenhouse",
+          "Answer Grace about the greenhouse",
+          "",
+          0,
+          false,
+          "grace@example.org#INBOX#12"
+        ],
+        [
+          "tasklist-garden",
+          "task-shed",
+          "Paint the shed",
+          "",
+          0,
+          true,
+          ""
+        ],
+        [
+          "tasklist-home",
+          "Home"
+        ],
+        [
+          "tasklist-home",
+          "task-seeds",
+          "Order seeds",
+          "Tomatoes and beans",
+          1900000000,
+          false,
+          ""
+        ]
+      ],
+      "name": "to another list",
+      "params": {
+        "list_id": "tasklist-home",
+        "task_id": "task-seeds"
+      },
+      "result": {
+        "task": {
+          "account": "",
+          "completed_at": 0,
+          "created_at": "now",
+          "done": false,
+          "due_at": 1900000000,
+          "due_has_time": false,
+          "id": "task-seeds",
+          "list_id": "tasklist-home",
+          "message_id": "",
+          "notes": "Tomatoes and beans",
+          "sort_order": -1,
+          "thread_id": "",
+          "title": "Order seeds",
+          "updated_at": "now"
+        }
+      }
+    },
+    {
+      "core_method": "tasks.update",
+      "core_params": {
+        "due_at": 1900003600,
+        "due_has_time": true,
+        "task_id": "task-seeds"
+      },
+      "core_result": {
+        "task": {
+          "account": "",
+          "completed_at": 0,
+          "created_at": "now",
+          "done": false,
+          "due_at": 1900003600,
+          "due_has_time": true,
+          "id": "task-seeds",
+          "list_id": "tasklist-garden",
+          "message_id": "",
+          "notes": "Tomatoes and beans",
+          "sort_order": -1,
+          "thread_id": "",
+          "title": "Order seeds",
+          "updated_at": "now"
+        }
+      },
+      "core_state": [
+        [
+          "tasklist-garden",
+          "Garden"
+        ],
+        [
+          "tasklist-garden",
+          "task-greenhouse",
+          "Answer Grace about the greenhouse",
+          "",
+          0,
+          false,
+          "grace@example.org#INBOX#12"
+        ],
+        [
+          "tasklist-garden",
+          "task-seeds",
+          "Order seeds",
+          "Tomatoes and beans",
+          1900003600,
+          false,
+          ""
+        ],
+        [
+          "tasklist-garden",
+          "task-shed",
+          "Paint the shed",
+          "",
+          0,
+          true,
+          ""
+        ],
+        [
+          "tasklist-home",
+          "Home"
+        ]
+      ],
+      "name": "a due time",
+      "params": {
+        "due_at": 1900003600,
+        "due_has_time": true,
+        "task_id": "task-seeds"
+      },
+      "result": {
+        "task": {
+          "account": "",
+          "completed_at": 0,
+          "created_at": "now",
+          "done": false,
+          "due_at": 1900003600,
+          "due_has_time": true,
+          "id": "task-seeds",
+          "list_id": "tasklist-garden",
+          "message_id": "",
+          "notes": "Tomatoes and beans",
+          "sort_order": -1,
+          "thread_id": "",
+          "title": "Order seeds",
+          "updated_at": "now"
+        }
+      }
+    },
+    {
+      "core_error": "missing string param: task_id",
+      "core_method": "tasks.update",
+      "core_params": {
+        "title": "Nothing"
+      },
+      "core_state": [
+        [
+          "tasklist-garden",
+          "Garden"
+        ],
+        [
+          "tasklist-garden",
+          "task-greenhouse",
+          "Answer Grace about the greenhouse",
+          "",
+          0,
+          false,
+          "grace@example.org#INBOX#12"
+        ],
+        [
+          "tasklist-garden",
+          "task-seeds",
+          "Order seeds",
+          "Tomatoes and beans",
+          1900000000,
+          false,
+          ""
+        ],
+        [
+          "tasklist-garden",
+          "task-shed",
+          "Paint the shed",
+          "",
+          0,
+          true,
+          ""
+        ],
+        [
+          "tasklist-home",
+          "Home"
+        ]
+      ],
+      "error": "sidecar tasks.update error: missing string param: task_id",
+      "name": "no task named",
+      "params": {
+        "title": "Nothing"
+      },
+      "result": null
+    }
+  ],
+  "command": "tasks.update"
+}

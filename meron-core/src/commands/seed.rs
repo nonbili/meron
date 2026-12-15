@@ -648,3 +648,120 @@ fn rule_state(engine: &meron_core::engine::Engine) -> serde_json::Value {
         "status": status,
     })
 }
+
+/// A value as the fixtures record it: an id the core just made up (a prefix,
+/// a dash and 16 random characters) as `<prefix>-new`, and a time within a
+/// minute of the clock as `now`, so a recording doesn't change from run to
+/// run.
+#[allow(dead_code)] // Used by fixtures with made-up ids or times only.
+fn stable(value: &mut serde_json::Value) {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    fn walk(value: &mut serde_json::Value, key: &str, now: i64) {
+        match value {
+            serde_json::Value::Object(map) => {
+                for (key, value) in map.iter_mut() {
+                    walk(value, key, now);
+                }
+            }
+            serde_json::Value::Array(items) => {
+                for item in items {
+                    walk(item, key, now);
+                }
+            }
+            serde_json::Value::String(text) => {
+                if let Some((prefix, rest)) = text.split_once('-')
+                    && !prefix.is_empty()
+                    && prefix.bytes().all(|b| b.is_ascii_lowercase())
+                    && rest.len() == 16
+                    && rest
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+                {
+                    *text = format!("{prefix}-new");
+                }
+            }
+            serde_json::Value::Number(number) => {
+                if key.ends_with("_at") && number.as_i64().is_some_and(|at| (at - now).abs() <= 60)
+                {
+                    *value = "now".into();
+                }
+            }
+            _ => {}
+        }
+    }
+    walk(value, "", now);
+}
+
+/// Two task lists: `tasklist-garden`, with seeds to order (due), a shed
+/// already painted, and Grace's greenhouse thread to answer; and
+/// `tasklist-home`, empty.
+#[allow(dead_code)] // Used by the task fixtures only.
+fn seed_tasks(engine: &meron_core::engine::Engine) {
+    let db = engine.db.lock().unwrap();
+    meron_core::store::insert_task_list(&db, "tasklist-garden", "Garden").unwrap();
+    meron_core::store::insert_task_list(&db, "tasklist-home", "Home").unwrap();
+    let task = |id: &str, title: &str, notes: &str, due_at: i64, thread_id: &str| {
+        let account = if thread_id.is_empty() {
+            ""
+        } else {
+            "grace@example.org"
+        };
+        meron_core::store::insert_task(
+            &db,
+            id,
+            "tasklist-garden",
+            title,
+            notes,
+            due_at,
+            account,
+            thread_id,
+            "",
+        )
+        .unwrap();
+    };
+    task(
+        "task-seeds",
+        "Order seeds",
+        "Tomatoes and beans",
+        1_900_000_000,
+        "",
+    );
+    task("task-shed", "Paint the shed", "", 0, "");
+    task(
+        "task-greenhouse",
+        "Answer Grace about the greenhouse",
+        "",
+        0,
+        "grace@example.org#INBOX#12",
+    );
+    meron_core::tasks::set_done(&db, "task-shed", true).unwrap();
+}
+
+/// Every task list and task, in order, as `[list, title]` and
+/// `[list, task, title, notes, due, done, thread]`: what a task command
+/// changed.
+#[allow(dead_code)] // Used by the task fixtures only.
+fn task_state(engine: &meron_core::engine::Engine) -> serde_json::Value {
+    let db = engine.db.lock().unwrap();
+    let mut rows = Vec::new();
+    for list in meron_core::store::task_lists(&db).unwrap() {
+        rows.push(serde_json::json!([list.id, list.title]));
+        for task in meron_core::store::tasks_for_list(&db, &list.id, true).unwrap() {
+            rows.push(serde_json::json!([
+                list.id,
+                task.id,
+                task.title,
+                task.notes,
+                task.due_at,
+                task.completed_at > 0,
+                task.thread_id,
+            ]));
+        }
+    }
+    let mut state = serde_json::json!(rows);
+    stable(&mut state);
+    state
+}

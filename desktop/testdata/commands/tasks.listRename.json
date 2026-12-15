@@ -1,0 +1,110 @@
+{
+  "cases": [
+    {
+      "core_method": "tasks.listRename",
+      "core_params": {
+        "list_id": "tasklist-garden",
+        "title": "Allotment"
+      },
+      "core_result": {
+        "ok": true
+      },
+      "core_state": [
+        [
+          "tasklist-garden",
+          "Allotment"
+        ],
+        [
+          "tasklist-garden",
+          "task-greenhouse",
+          "Answer Grace about the greenhouse",
+          "",
+          0,
+          false,
+          "grace@example.org#INBOX#12"
+        ],
+        [
+          "tasklist-garden",
+          "task-seeds",
+          "Order seeds",
+          "Tomatoes and beans",
+          1900000000,
+          false,
+          ""
+        ],
+        [
+          "tasklist-garden",
+          "task-shed",
+          "Paint the shed",
+          "",
+          0,
+          true,
+          ""
+        ],
+        [
+          "tasklist-home",
+          "Home"
+        ]
+      ],
+      "name": "a new title",
+      "params": {
+        "list_id": "tasklist-garden",
+        "title": "Allotment"
+      },
+      "result": {
+        "ok": true
+      }
+    },
+    {
+      "core_error": "missing string param: title",
+      "core_method": "tasks.listRename",
+      "core_params": {
+        "list_id": "tasklist-garden"
+      },
+      "core_state": [
+        [
+          "tasklist-garden",
+          "Garden"
+        ],
+        [
+          "tasklist-garden",
+          "task-greenhouse",
+          "Answer Grace about the greenhouse",
+          "",
+          0,
+          false,
+          "grace@example.org#INBOX#12"
+        ],
+        [
+          "tasklist-garden",
+          "task-seeds",
+          "Order seeds",
+          "Tomatoes and beans",
+          1900000000,
+          false,
+          ""
+        ],
+        [
+          "tasklist-garden",
+          "task-shed",
+          "Paint the shed",
+          "",
+          0,
+          true,
+          ""
+        ],
+        [
+          "tasklist-home",
+          "Home"
+        ]
+      ],
+      "error": "sidecar tasks.listRename error: missing string param: title",
+      "name": "no title",
+      "params": {
+        "list_id": "tasklist-garden"
+      },
+      "result": null
+    }
+  ],
+  "command": "tasks.listRename"
+}

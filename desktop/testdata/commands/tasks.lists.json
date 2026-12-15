@@ -1,0 +1,85 @@
+{
+  "cases": [
+    {
+      "core_method": "tasks.lists",
+      "core_result": {
+        "default_list_id": "tasklist-garden",
+        "lists": [
+          {
+            "created_at": "now",
+            "id": "tasklist-garden",
+            "sort_order": 0,
+            "title": "Garden",
+            "updated_at": "now"
+          },
+          {
+            "created_at": "now",
+            "id": "tasklist-home",
+            "sort_order": 1,
+            "title": "Home",
+            "updated_at": "now"
+          }
+        ]
+      },
+      "core_state": [
+        [
+          "tasklist-garden",
+          "Garden"
+        ],
+        [
+          "tasklist-garden",
+          "task-greenhouse",
+          "Answer Grace about the greenhouse",
+          "",
+          0,
+          false,
+          "grace@example.org#INBOX#12"
+        ],
+        [
+          "tasklist-garden",
+          "task-seeds",
+          "Order seeds",
+          "Tomatoes and beans",
+          1900000000,
+          false,
+          ""
+        ],
+        [
+          "tasklist-garden",
+          "task-shed",
+          "Paint the shed",
+          "",
+          0,
+          true,
+          ""
+        ],
+        [
+          "tasklist-home",
+          "Home"
+        ]
+      ],
+      "name": "every list",
+      "params": {},
+      "result": {
+        "default_list_id": "tasklist-garden",
+        "lists": [
+          {
+            "created_at": "now",
+            "id": "tasklist-garden",
+            "sort_order": 0,
+            "title": "Garden",
+            "updated_at": "now"
+          },
+          {
+            "created_at": "now",
+            "id": "tasklist-home",
+            "sort_order": 1,
+            "title": "Home",
+            "updated_at": "now"
+          }
+        ]
+      }
+    }
+  ],
+  "command": "tasks.lists"
+}

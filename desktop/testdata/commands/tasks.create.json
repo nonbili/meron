@@ -1,0 +1,389 @@
+{
+  "cases": [
+    {
+      "core_method": "tasks.create",
+      "core_params": {
+        "due_at": 1900000000,
+        "list_id": "tasklist-home",
+        "notes": "Hinge is loose",
+        "title": "Fix the gate"
+      },
+      "core_result": {
+        "task": {
+          "account": "",
+          "completed_at": 0,
+          "created_at": "now",
+          "done": false,
+          "due_at": 1900000000,
+          "due_has_time": false,
+          "id": "task-new",
+          "list_id": "tasklist-home",
+          "message_id": "",
+          "notes": "Hinge is loose",
+          "sort_order": -1,
+          "thread_id": "",
+          "title": "Fix the gate",
+          "updated_at": "now"
+        }
+      },
+      "core_state": [
+        [
+          "tasklist-garden",
+          "Garden"
+        ],
+        [
+          "tasklist-garden",
+          "task-greenhouse",
+          "Answer Grace about the greenhouse",
+          "",
+          0,
+          false,
+          "grace@example.org#INBOX#12"
+        ],
+        [
+          "tasklist-garden",
+          "task-seeds",
+          "Order seeds",
+          "Tomatoes and beans",
+          1900000000,
+          false,
+          ""
+        ],
+        [
+          "tasklist-garden",
+          "task-shed",
+          "Paint the shed",
+          "",
+          0,
+          true,
+          ""
+        ],
+        [
+          "tasklist-home",
+          "Home"
+        ],
+        [
+          "tasklist-home",
+          "task-new",
+          "Fix the gate",
+          "Hinge is loose",
+          1900000000,
+          false,
+          ""
+        ]
+      ],
+      "name": "in a list",
+      "params": {
+        "due_at": 1900000000,
+        "list_id": "tasklist-home",
+        "notes": "Hinge is loose",
+        "title": "Fix the gate"
+      },
+      "result": {
+        "task": {
+          "account": "",
+          "completed_at": 0,
+          "created_at": "now",
+          "done": false,
+          "due_at": 1900000000,
+          "due_has_time": false,
+          "id": "task-new",
+          "list_id": "tasklist-home",
+          "message_id": "",
+          "notes": "Hinge is loose",
+          "sort_order": -1,
+          "thread_id": "",
+          "title": "Fix the gate",
+          "updated_at": "now"
+        }
+      }
+    },
+    {
+      "core_method": "tasks.create",
+      "core_params": {
+        "account": "grace@example.org",
+        "thread_id": "grace@example.org#INBOX#12",
+        "title": "Reply to Grace"
+      },
+      "core_result": {
+        "task": {
+          "account": "grace@example.org",
+          "completed_at": 0,
+          "created_at": "now",
+          "done": false,
+          "due_at": 0,
+          "due_has_time": false,
+          "id": "task-new",
+          "list_id": "tasklist-garden",
+          "message_id": "",
+          "notes": "",
+          "sort_order": -4,
+          "thread_id": "grace@example.org#INBOX#12",
+          "title": "Reply to Grace",
+          "updated_at": "now"
+        }
+      },
+      "core_state": [
+        [
+          "tasklist-garden",
+          "Garden"
+        ],
+        [
+          "tasklist-garden",
+          "task-new",
+          "Reply to Grace",
+          "",
+          0,
+          false,
+          "grace@example.org#INBOX#12"
+        ],
+        [
+          "tasklist-garden",
+          "task-greenhouse",
+          "Answer Grace about the greenhouse",
+          "",
+          0,
+          false,
+          "grace@example.org#INBOX#12"
+        ],
+        [
+          "tasklist-garden",
+          "task-seeds",
+          "Order seeds",
+          "Tomatoes and beans",
+          1900000000,
+          false,
+          ""
+        ],
+        [
+          "tasklist-garden",
+          "task-shed",
+          "Paint the shed",
+          "",
+          0,
+          true,
+          ""
+        ],
+        [
+          "tasklist-home",
+          "Home"
+        ]
+      ],
+      "name": "from a thread into the default list",
+      "params": {
+        "account": "grace@example.org",
+        "thread_id": "grace@example.org#INBOX#12",
+        "title": "Reply to Grace"
+      },
+      "result": {
+        "task": {
+          "account": "grace@example.org",
+          "completed_at": 0,
+          "created_at": "now",
+          "done": false,
+          "due_at": 0,
+          "due_has_time": false,
+          "id": "task-new",
+          "list_id": "tasklist-garden",
+          "message_id": "",
+          "notes": "",
+          "sort_order": -4,
+          "thread_id": "grace@example.org#INBOX#12",
+          "title": "Reply to Grace",
+          "updated_at": "now"
+        }
+      }
+    },
+    {
+      "core_method": "tasks.create",
+      "core_params": {
+        "due_at": 1900003600,
+        "due_has_time": true,
+        "list_id": "tasklist-home",
+        "title": "Call the plumber"
+      },
+      "core_result": {
+        "task": {
+          "account": "",
+          "completed_at": 0,
+          "created_at": "now",
+          "done": false,
+          "due_at": 1900003600,
+          "due_has_time": true,
+          "id": "task-new",
+          "list_id": "tasklist-home",
+          "message_id": "",
+          "notes": "",
+          "sort_order": -1,
+          "thread_id": "",
+          "title": "Call the plumber",
+          "updated_at": "now"
+        }
+      },
+      "core_state": [
+        [
+          "tasklist-garden",
+          "Garden"
+        ],
+        [
+          "tasklist-garden",
+          "task-greenhouse",
+          "Answer Grace about the greenhouse",
+          "",
+          0,
+          false,
+          "grace@example.org#INBOX#12"
+        ],
+        [
+          "tasklist-garden",
+          "task-seeds",
+          "Order seeds",
+          "Tomatoes and beans",
+          1900000000,
+          false,
+          ""
+        ],
+        [
+          "tasklist-garden",
+          "task-shed",
+          "Paint the shed",
+          "",
+          0,
+          true,
+          ""
+        ],
+        [
+          "tasklist-home",
+          "Home"
+        ],
+        [
+          "tasklist-home",
+          "task-new",
+          "Call the plumber",
+          "",
+          1900003600,
+          false,
+          ""
+        ]
+      ],
+      "name": "with a due time",
+      "params": {
+        "due_at": 1900003600,
+        "due_has_time": true,
+        "list_id": "tasklist-home",
+        "title": "Call the plumber"
+      },
+      "result": {
+        "task": {
+          "account": "",
+          "completed_at": 0,
+          "created_at": "now",
+          "done": false,
+          "due_at": 1900003600,
+          "due_has_time": true,
+          "id": "task-new",
+          "list_id": "tasklist-home",
+          "message_id": "",
+          "notes": "",
+          "sort_order": -1,
+          "thread_id": "",
+          "title": "Call the plumber",
+          "updated_at": "now"
+        }
+      }
+    },
+    {
+      "core_method": "tasks.create",
+      "core_params": {
+        "list_id": "tasklist-home"
+      },
+      "core_result": {
+        "task": {
+          "account": "",
+          "completed_at": 0,
+          "created_at": "now",
+          "done": false,
+          "due_at": 0,
+          "due_has_time": false,
+          "id": "task-new",
+          "list_id": "tasklist-home",
+          "message_id": "",
+          "notes": "",
+          "sort_order": -1,
+          "thread_id": "",
+          "title": "Untitled",
+          "updated_at": "now"
+        }
+      },
+      "core_state": [
+        [
+          "tasklist-garden",
+          "Garden"
+        ],
+        [
+          "tasklist-garden",
+          "task-greenhouse",
+          "Answer Grace about the greenhouse",
+          "",
+          0,
+          false,
+          "grace@example.org#INBOX#12"
+        ],
+        [
+          "tasklist-garden",
+          "task-seeds",
+          "Order seeds",
+          "Tomatoes and beans",
+          1900000000,
+          false,
+          ""
+        ],
+        [
+          "tasklist-garden",
+          "task-shed",
+          "Paint the shed",
+          "",
+          0,
+          true,
+          ""
+        ],
+        [
+          "tasklist-home",
+          "Home"
+        ],
+        [
+          "tasklist-home",
+          "task-new",
+          "Untitled",
+          "",
+          0,
+          false,
+          ""
+        ]
+      ],
+      "name": "untitled",
+      "params": {
+        "list_id": "tasklist-home"
+      },
+      "result": {
+        "task": {
+          "account": "",
+          "completed_at": 0,
+          "created_at": "now",
+          "done": false,
+          "due_at": 0,
+          "due_has_time": false,
+          "id": "task-new",
+          "list_id": "tasklist-home",
+          "message_id": "",
+          "notes": "",
+          "sort_order": -1,
+          "thread_id": "",
+          "title": "Untitled",
+          "updated_at": "now"
+        }
+      }
+    }
+  ],
+  "command": "tasks.create"
+}

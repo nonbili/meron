@@ -1,0 +1,144 @@
+{
+  "cases": [
+    {
+      "core_method": "tasks.delete",
+      "core_params": {
+        "task_id": "task-seeds"
+      },
+      "core_result": {
+        "ok": true,
+        "restore": {
+          "tasks": [
+            {
+              "account": "",
+              "completed_at": 0,
+              "created_at": "now",
+              "done": false,
+              "due_at": 1900000000,
+              "due_has_time": false,
+              "id": "task-seeds",
+              "list_id": "tasklist-garden",
+              "message_id": "",
+              "notes": "Tomatoes and beans",
+              "sort_order": -1,
+              "thread_id": "",
+              "title": "Order seeds",
+              "updated_at": "now"
+            }
+          ]
+        }
+      },
+      "core_state": [
+        [
+          "tasklist-garden",
+          "Garden"
+        ],
+        [
+          "tasklist-garden",
+          "task-greenhouse",
+          "Answer Grace about the greenhouse",
+          "",
+          0,
+          false,
+          "grace@example.org#INBOX#12"
+        ],
+        [
+          "tasklist-garden",
+          "task-shed",
+          "Paint the shed",
+          "",
+          0,
+          true,
+          ""
+        ],
+        [
+          "tasklist-home",
+          "Home"
+        ]
+      ],
+      "name": "a task",
+      "params": {
+        "task_id": "task-seeds"
+      },
+      "result": {
+        "ok": true,
+        "restore": {
+          "tasks": [
+            {
+              "account": "",
+              "completed_at": 0,
+              "created_at": "now",
+              "done": false,
+              "due_at": 1900000000,
+              "due_has_time": false,
+              "id": "task-seeds",
+              "list_id": "tasklist-garden",
+              "message_id": "",
+              "notes": "Tomatoes and beans",
+              "sort_order": -1,
+              "thread_id": "",
+              "title": "Order seeds",
+              "updated_at": "now"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "core_method": "tasks.delete",
+      "core_params": {
+        "task_id": "task-gone"
+      },
+      "core_result": {
+        "ok": true,
+        "restore": null
+      },
+      "core_state": [
+        [
+          "tasklist-garden",
+          "Garden"
+        ],
+        [
+          "tasklist-garden",
+          "task-greenhouse",
+          "Answer Grace about the greenhouse",
+          "",
+          0,
+          false,
+          "grace@example.org#INBOX#12"
+        ],
+        [
+          "tasklist-garden",
+          "task-seeds",
+          "Order seeds",
+          "Tomatoes and beans",
+          1900000000,
+          false,
+          ""
+        ],
+        [
+          "tasklist-garden",
+          "task-shed",
+          "Paint the shed",
+          "",
+          0,
+          true,
+          ""
+        ],
+        [
+          "tasklist-home",
+          "Home"
+        ]
+      ],
+      "name": "a task that is gone",
+      "params": {
+        "task_id": "task-gone"
+      },
+      "result": {
+        "ok": true,
+        "restore": null
+      }
+    }
+  ],
+  "command": "tasks.delete"
+}

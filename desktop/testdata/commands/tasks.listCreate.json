@@ -1,0 +1,143 @@
+{
+  "cases": [
+    {
+      "core_method": "tasks.listCreate",
+      "core_params": {
+        "title": "Orchard"
+      },
+      "core_result": {
+        "list": {
+          "created_at": "now",
+          "id": "tasklist-new",
+          "sort_order": 2,
+          "title": "Orchard",
+          "updated_at": "now"
+        }
+      },
+      "core_state": [
+        [
+          "tasklist-garden",
+          "Garden"
+        ],
+        [
+          "tasklist-garden",
+          "task-greenhouse",
+          "Answer Grace about the greenhouse",
+          "",
+          0,
+          false,
+          "grace@example.org#INBOX#12"
+        ],
+        [
+          "tasklist-garden",
+          "task-seeds",
+          "Order seeds",
+          "Tomatoes and beans",
+          1900000000,
+          false,
+          ""
+        ],
+        [
+          "tasklist-garden",
+          "task-shed",
+          "Paint the shed",
+          "",
+          0,
+          true,
+          ""
+        ],
+        [
+          "tasklist-home",
+          "Home"
+        ],
+        [
+          "tasklist-new",
+          "Orchard"
+        ]
+      ],
+      "name": "a titled list",
+      "params": {
+        "title": "Orchard"
+      },
+      "result": {
+        "list": {
+          "created_at": "now",
+          "id": "tasklist-new",
+          "sort_order": 2,
+          "title": "Orchard",
+          "updated_at": "now"
+        }
+      }
+    },
+    {
+      "core_method": "tasks.listCreate",
+      "core_params": {
+        "title": "  "
+      },
+      "core_result": {
+        "list": {
+          "created_at": "now",
+          "id": "tasklist-new",
+          "sort_order": 2,
+          "title": "My Tasks",
+          "updated_at": "now"
+        }
+      },
+      "core_state": [
+        [
+          "tasklist-garden",
+          "Garden"
+        ],
+        [
+          "tasklist-garden",
+          "task-greenhouse",
+          "Answer Grace about the greenhouse",
+          "",
+          0,
+          false,
+          "grace@example.org#INBOX#12"
+        ],
+        [
+          "tasklist-garden",
+          "task-seeds",
+          "Order seeds",
+          "Tomatoes and beans",
+          1900000000,
+          false,
+          ""
+        ],
+        [
+          "tasklist-garden",
+          "task-shed",
+          "Paint the shed",
+          "",
+          0,
+          true,
+          ""
+        ],
+        [
+          "tasklist-home",
+          "Home"
+        ],
+        [
+          "tasklist-new",
+          "My Tasks"
+        ]
+      ],
+      "name": "an untitled one",
+      "params": {
+        "title": "  "
+      },
+      "result": {
+        "list": {
+          "created_at": "now",
+          "id": "tasklist-new",
+          "sort_order": 2,
+          "title": "My Tasks",
+          "updated_at": "now"
+        }
+      }
+    }
+  ],
+  "command": "tasks.listCreate"
+}

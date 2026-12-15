@@ -1,0 +1,118 @@
+{
+  "cases": [
+    {
+      "core_method": "tasks.reorder",
+      "core_params": {
+        "list_id": "tasklist-garden",
+        "task_ids": [
+          "task-seeds",
+          "task-greenhouse",
+          "task-shed"
+        ]
+      },
+      "core_result": {
+        "ok": true
+      },
+      "core_state": [
+        [
+          "tasklist-garden",
+          "Garden"
+        ],
+        [
+          "tasklist-garden",
+          "task-seeds",
+          "Order seeds",
+          "Tomatoes and beans",
+          1900000000,
+          false,
+          ""
+        ],
+        [
+          "tasklist-garden",
+          "task-greenhouse",
+          "Answer Grace about the greenhouse",
+          "",
+          0,
+          false,
+          "grace@example.org#INBOX#12"
+        ],
+        [
+          "tasklist-garden",
+          "task-shed",
+          "Paint the shed",
+          "",
+          0,
+          true,
+          ""
+        ],
+        [
+          "tasklist-home",
+          "Home"
+        ]
+      ],
+      "name": "seeds first",
+      "params": {
+        "list_id": "tasklist-garden",
+        "task_ids": [
+          "task-seeds",
+          "task-greenhouse",
+          "task-shed"
+        ]
+      },
+      "result": {
+        "ok": true
+      }
+    },
+    {
+      "core_error": "missing array param: task_ids",
+      "core_method": "tasks.reorder",
+      "core_params": {
+        "list_id": "tasklist-garden"
+      },
+      "core_state": [
+        [
+          "tasklist-garden",
+          "Garden"
+        ],
+        [
+          "tasklist-garden",
+          "task-greenhouse",
+          "Answer Grace about the greenhouse",
+          "",
+          0,
+          false,
+          "grace@example.org#INBOX#12"
+        ],
+        [
+          "tasklist-garden",
+          "task-seeds",
+          "Order seeds",
+          "Tomatoes and beans",
+          1900000000,
+          false,
+          ""
+        ],
+        [
+          "tasklist-garden",
+          "task-shed",
+          "Paint the shed",
+          "",
+          0,
+          true,
+          ""
+        ],
+        [
+          "tasklist-home",
+          "Home"
+        ]
+      ],
+      "error": "sidecar tasks.reorder error: missing array param: task_ids",
+      "name": "no order",
+      "params": {
+        "list_id": "tasklist-garden"
+      },
+      "result": null
+    }
+  ],
+  "command": "tasks.reorder"
+}

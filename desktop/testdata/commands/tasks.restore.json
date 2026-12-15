@@ -1,0 +1,273 @@
+{
+  "cases": [
+    {
+      "core_method": "tasks.restore",
+      "core_params": {
+        "restore": {
+          "tasks": [
+            {
+              "account": "",
+              "completed_at": 0,
+              "created_at": 1700000000,
+              "due_at": 0,
+              "due_has_time": false,
+              "id": "task-compost",
+              "list_id": "tasklist-home",
+              "message_id": "",
+              "notes": "",
+              "sort_order": 0,
+              "thread_id": "",
+              "title": "Turn the compost",
+              "updated_at": 1700000000
+            }
+          ]
+        }
+      },
+      "core_result": {
+        "ok": true,
+        "restored": 1
+      },
+      "core_state": [
+        [
+          "tasklist-garden",
+          "Garden"
+        ],
+        [
+          "tasklist-garden",
+          "task-greenhouse",
+          "Answer Grace about the greenhouse",
+          "",
+          0,
+          false,
+          "grace@example.org#INBOX#12"
+        ],
+        [
+          "tasklist-garden",
+          "task-seeds",
+          "Order seeds",
+          "Tomatoes and beans",
+          1900000000,
+          false,
+          ""
+        ],
+        [
+          "tasklist-garden",
+          "task-shed",
+          "Paint the shed",
+          "",
+          0,
+          true,
+          ""
+        ],
+        [
+          "tasklist-home",
+          "Home"
+        ],
+        [
+          "tasklist-home",
+          "task-compost",
+          "Turn the compost",
+          "",
+          0,
+          false,
+          ""
+        ]
+      ],
+      "name": "a deleted task",
+      "params": {
+        "restore": {
+          "tasks": [
+            {
+              "account": "",
+              "completed_at": 0,
+              "created_at": 1700000000,
+              "due_at": 0,
+              "due_has_time": false,
+              "id": "task-compost",
+              "list_id": "tasklist-home",
+              "message_id": "",
+              "notes": "",
+              "sort_order": 0,
+              "thread_id": "",
+              "title": "Turn the compost",
+              "updated_at": 1700000000
+            }
+          ]
+        }
+      },
+      "result": {
+        "ok": true,
+        "restored": 1
+      }
+    },
+    {
+      "core_method": "tasks.restore",
+      "core_params": {
+        "restore": {
+          "list": {
+            "created_at": 1700000000,
+            "id": "tasklist-orchard",
+            "sort_order": 5,
+            "title": "Orchard",
+            "updated_at": 1700000000
+          },
+          "tasks": [
+            {
+              "account": "",
+              "completed_at": 0,
+              "created_at": 1700000000,
+              "due_at": 0,
+              "due_has_time": false,
+              "id": "task-prune",
+              "list_id": "tasklist-orchard",
+              "message_id": "",
+              "notes": "",
+              "sort_order": 0,
+              "thread_id": "",
+              "title": "Prune the apples",
+              "updated_at": 1700000000
+            }
+          ]
+        }
+      },
+      "core_result": {
+        "ok": true,
+        "restored": 1
+      },
+      "core_state": [
+        [
+          "tasklist-garden",
+          "Garden"
+        ],
+        [
+          "tasklist-garden",
+          "task-greenhouse",
+          "Answer Grace about the greenhouse",
+          "",
+          0,
+          false,
+          "grace@example.org#INBOX#12"
+        ],
+        [
+          "tasklist-garden",
+          "task-seeds",
+          "Order seeds",
+          "Tomatoes and beans",
+          1900000000,
+          false,
+          ""
+        ],
+        [
+          "tasklist-garden",
+          "task-shed",
+          "Paint the shed",
+          "",
+          0,
+          true,
+          ""
+        ],
+        [
+          "tasklist-home",
+          "Home"
+        ],
+        [
+          "tasklist-orchard",
+          "Orchard"
+        ],
+        [
+          "tasklist-orchard",
+          "task-prune",
+          "Prune the apples",
+          "",
+          0,
+          false,
+          ""
+        ]
+      ],
+      "name": "a deleted list with its task",
+      "params": {
+        "restore": {
+          "list": {
+            "created_at": 1700000000,
+            "id": "tasklist-orchard",
+            "sort_order": 5,
+            "title": "Orchard",
+            "updated_at": 1700000000
+          },
+          "tasks": [
+            {
+              "account": "",
+              "completed_at": 0,
+              "created_at": 1700000000,
+              "due_at": 0,
+              "due_has_time": false,
+              "id": "task-prune",
+              "list_id": "tasklist-orchard",
+              "message_id": "",
+              "notes": "",
+              "sort_order": 0,
+              "thread_id": "",
+              "title": "Prune the apples",
+              "updated_at": 1700000000
+            }
+          ]
+        }
+      },
+      "result": {
+        "ok": true,
+        "restored": 1
+      }
+    },
+    {
+      "core_method": "tasks.restore",
+      "core_result": {
+        "ok": true,
+        "restored": 0
+      },
+      "core_state": [
+        [
+          "tasklist-garden",
+          "Garden"
+        ],
+        [
+          "tasklist-garden",
+          "task-greenhouse",
+          "Answer Grace about the greenhouse",
+          "",
+          0,
+          false,
+          "grace@example.org#INBOX#12"
+        ],
+        [
+          "tasklist-garden",
+          "task-seeds",
+          "Order seeds",
+          "Tomatoes and beans",
+          1900000000,
+          false,
+          ""
+        ],
+        [
+          "tasklist-garden",
+          "task-shed",
+          "Paint the shed",
+          "",
+          0,
+          true,
+          ""
+        ],
+        [
+          "tasklist-home",
+          "Home"
+        ]
+      ],
+      "name": "nothing to restore",
+      "params": {},
+      "result": {
+        "ok": true,
+        "restored": 0
+      }
+    }
+  ],
+  "command": "tasks.restore"
+}
