@@ -1,0 +1,855 @@
+{
+  "cases": [
+    {
+      "error": "account_id required",
+      "name": "no account",
+      "params": {
+        "enabled": true,
+        "folder_id": "Archive"
+      },
+      "state": {
+        "feed_folders": [
+          "inbox",
+          "Gardening"
+        ],
+        "feeds": [
+          "feed-garden Gardening"
+        ],
+        "folders": [
+          "ada@example.com Archive - 0",
+          "ada@example.com Entw&APw-rfe drafts 0",
+          "ada@example.com INBOX - 0",
+          "ada@example.com Projects/Garden - 1",
+          "ada@example.com Quarantine junk 0",
+          "grace@example.org Archive archive 0",
+          "grace@example.org INBOX - 0",
+          "grace@example.org Junk junk 0",
+          "grace@example.org Old - 0",
+          "grace@example.org Old/Inner - 0",
+          "grace@example.org Sent sent 0",
+          "grace@example.org Trash trash 0"
+        ],
+        "mail": [
+          "ada@example.com INBOX 1 1 0",
+          "ada@example.com INBOX 2 2 1",
+          "grace@example.org INBOX 10 10 0",
+          "grace@example.org INBOX 11 11 1",
+          "grace@example.org INBOX 12 12 1",
+          "grace@example.org INBOX 13 13 0",
+          "grace@example.org Junk 31 31 0",
+          "grace@example.org Sent 1 1 1",
+          "grace@example.org Trash 21 21 1",
+          "grace@example.org Trash 22 22 0",
+          "rss-news feed-garden 0 item-bulbs 0",
+          "rss-news feed-garden 0 item-compost 1",
+          "rss-news feed-garden 0 item-frost 1",
+          "rss-news feed-garden 0 item-mulch 0"
+        ]
+      }
+    },
+    {
+      "error": "folder_id required",
+      "name": "no folder",
+      "params": {
+        "account_id": "grace@example.org",
+        "enabled": true,
+        "folder_id": " "
+      },
+      "state": {
+        "feed_folders": [
+          "inbox",
+          "Gardening"
+        ],
+        "feeds": [
+          "feed-garden Gardening"
+        ],
+        "folders": [
+          "ada@example.com Archive - 0",
+          "ada@example.com Entw&APw-rfe drafts 0",
+          "ada@example.com INBOX - 0",
+          "ada@example.com Projects/Garden - 1",
+          "ada@example.com Quarantine junk 0",
+          "grace@example.org Archive archive 0",
+          "grace@example.org INBOX - 0",
+          "grace@example.org Junk junk 0",
+          "grace@example.org Old - 0",
+          "grace@example.org Old/Inner - 0",
+          "grace@example.org Sent sent 0",
+          "grace@example.org Trash trash 0"
+        ],
+        "mail": [
+          "ada@example.com INBOX 1 1 0",
+          "ada@example.com INBOX 2 2 1",
+          "grace@example.org INBOX 10 10 0",
+          "grace@example.org INBOX 11 11 1",
+          "grace@example.org INBOX 12 12 1",
+          "grace@example.org INBOX 13 13 0",
+          "grace@example.org Junk 31 31 0",
+          "grace@example.org Sent 1 1 1",
+          "grace@example.org Trash 21 21 1",
+          "grace@example.org Trash 22 22 0",
+          "rss-news feed-garden 0 item-bulbs 0",
+          "rss-news feed-garden 0 item-compost 1",
+          "rss-news feed-garden 0 item-frost 1",
+          "rss-news feed-garden 0 item-mulch 0"
+        ]
+      }
+    },
+    {
+      "error": "RSS accounts do not support folders",
+      "name": "a feed account",
+      "params": {
+        "account_id": "rss-news",
+        "enabled": true,
+        "folder_id": "Gardening"
+      },
+      "state": {
+        "feed_folders": [
+          "inbox",
+          "Gardening"
+        ],
+        "feeds": [
+          "feed-garden Gardening"
+        ],
+        "folders": [
+          "ada@example.com Archive - 0",
+          "ada@example.com Entw&APw-rfe drafts 0",
+          "ada@example.com INBOX - 0",
+          "ada@example.com Projects/Garden - 1",
+          "ada@example.com Quarantine junk 0",
+          "grace@example.org Archive archive 0",
+          "grace@example.org INBOX - 0",
+          "grace@example.org Junk junk 0",
+          "grace@example.org Old - 0",
+          "grace@example.org Old/Inner - 0",
+          "grace@example.org Sent sent 0",
+          "grace@example.org Trash trash 0"
+        ],
+        "mail": [
+          "ada@example.com INBOX 1 1 0",
+          "ada@example.com INBOX 2 2 1",
+          "grace@example.org INBOX 10 10 0",
+          "grace@example.org INBOX 11 11 1",
+          "grace@example.org INBOX 12 12 1",
+          "grace@example.org INBOX 13 13 0",
+          "grace@example.org Junk 31 31 0",
+          "grace@example.org Sent 1 1 1",
+          "grace@example.org Trash 21 21 1",
+          "grace@example.org Trash 22 22 0",
+          "rss-news feed-garden 0 item-bulbs 0",
+          "rss-news feed-garden 0 item-compost 1",
+          "rss-news feed-garden 0 item-frost 1",
+          "rss-news feed-garden 0 item-mulch 0"
+        ]
+      }
+    },
+    {
+      "error": "Folder not found: INBOX",
+      "name": "the unified view",
+      "params": {
+        "account_id": "unified",
+        "enabled": true,
+        "folder_id": "inbox"
+      },
+      "state": {
+        "feed_folders": [
+          "inbox",
+          "Gardening"
+        ],
+        "feeds": [
+          "feed-garden Gardening"
+        ],
+        "folders": [
+          "ada@example.com Archive - 0",
+          "ada@example.com Entw&APw-rfe drafts 0",
+          "ada@example.com INBOX - 0",
+          "ada@example.com Projects/Garden - 1",
+          "ada@example.com Quarantine junk 0",
+          "grace@example.org Archive archive 0",
+          "grace@example.org INBOX - 0",
+          "grace@example.org Junk junk 0",
+          "grace@example.org Old - 0",
+          "grace@example.org Old/Inner - 0",
+          "grace@example.org Sent sent 0",
+          "grace@example.org Trash trash 0"
+        ],
+        "mail": [
+          "ada@example.com INBOX 1 1 0",
+          "ada@example.com INBOX 2 2 1",
+          "grace@example.org INBOX 10 10 0",
+          "grace@example.org INBOX 11 11 1",
+          "grace@example.org INBOX 12 12 1",
+          "grace@example.org INBOX 13 13 0",
+          "grace@example.org Junk 31 31 0",
+          "grace@example.org Sent 1 1 1",
+          "grace@example.org Trash 21 21 1",
+          "grace@example.org Trash 22 22 0",
+          "rss-news feed-garden 0 item-bulbs 0",
+          "rss-news feed-garden 0 item-compost 1",
+          "rss-news feed-garden 0 item-frost 1",
+          "rss-news feed-garden 0 item-mulch 0"
+        ]
+      }
+    },
+    {
+      "name": "on",
+      "params": {
+        "account_id": "grace@example.org",
+        "enabled": true,
+        "folder_id": "Archive"
+      },
+      "result": {
+        "folders": [
+          {
+            "account_id": "grace@example.org",
+            "delimiter": "/",
+            "display_name": "Archive",
+            "id": "Archive",
+            "name": "Archive",
+            "notify": true,
+            "notify_live": true,
+            "role": "archive",
+            "special_use": "archive",
+            "unread": 0
+          },
+          {
+            "account_id": "grace@example.org",
+            "delimiter": "/",
+            "display_name": "INBOX",
+            "id": "INBOX",
+            "name": "INBOX",
+            "notify": false,
+            "notify_live": false,
+            "role": "inbox",
+            "unread": 2
+          },
+          {
+            "account_id": "grace@example.org",
+            "delimiter": "/",
+            "display_name": "Junk",
+            "id": "Junk",
+            "name": "Junk",
+            "notify": false,
+            "notify_live": false,
+            "role": "junk",
+            "special_use": "junk",
+            "unread": 1
+          },
+          {
+            "account_id": "grace@example.org",
+            "delimiter": "/",
+            "display_name": "Old",
+            "id": "Old",
+            "name": "Old",
+            "notify": false,
+            "notify_live": false,
+            "role": "folder",
+            "unread": 0
+          },
+          {
+            "account_id": "grace@example.org",
+            "delimiter": "/",
+            "display_name": "Old/Inner",
+            "id": "Old/Inner",
+            "name": "Old/Inner",
+            "notify": false,
+            "notify_live": false,
+            "role": "folder",
+            "unread": 0
+          },
+          {
+            "account_id": "grace@example.org",
+            "delimiter": "/",
+            "display_name": "Sent",
+            "id": "Sent",
+            "name": "Sent",
+            "notify": false,
+            "notify_live": false,
+            "role": "sent",
+            "special_use": "sent",
+            "unread": 0
+          },
+          {
+            "account_id": "grace@example.org",
+            "delimiter": "/",
+            "display_name": "Trash",
+            "id": "Trash",
+            "name": "Trash",
+            "notify": false,
+            "notify_live": false,
+            "role": "trash",
+            "special_use": "trash",
+            "unread": 1
+          }
+        ]
+      },
+      "state": {
+        "feed_folders": [
+          "inbox",
+          "Gardening"
+        ],
+        "feeds": [
+          "feed-garden Gardening"
+        ],
+        "folders": [
+          "ada@example.com Archive - 0",
+          "ada@example.com Entw&APw-rfe drafts 0",
+          "ada@example.com INBOX - 0",
+          "ada@example.com Projects/Garden - 1",
+          "ada@example.com Quarantine junk 0",
+          "grace@example.org Archive archive 1",
+          "grace@example.org INBOX - 0",
+          "grace@example.org Junk junk 0",
+          "grace@example.org Old - 0",
+          "grace@example.org Old/Inner - 0",
+          "grace@example.org Sent sent 0",
+          "grace@example.org Trash trash 0"
+        ],
+        "mail": [
+          "ada@example.com INBOX 1 1 0",
+          "ada@example.com INBOX 2 2 1",
+          "grace@example.org INBOX 10 10 0",
+          "grace@example.org INBOX 11 11 1",
+          "grace@example.org INBOX 12 12 1",
+          "grace@example.org INBOX 13 13 0",
+          "grace@example.org Junk 31 31 0",
+          "grace@example.org Sent 1 1 1",
+          "grace@example.org Trash 21 21 1",
+          "grace@example.org Trash 22 22 0",
+          "rss-news feed-garden 0 item-bulbs 0",
+          "rss-news feed-garden 0 item-compost 1",
+          "rss-news feed-garden 0 item-frost 1",
+          "rss-news feed-garden 0 item-mulch 0"
+        ]
+      }
+    },
+    {
+      "name": "off",
+      "params": {
+        "account_id": "ada@example.com",
+        "enabled": false,
+        "folder_id": "Projects/Garden"
+      },
+      "result": {
+        "folders": [
+          {
+            "account_id": "ada@example.com",
+            "delimiter": "/",
+            "display_name": "Archive",
+            "id": "Archive",
+            "name": "Archive",
+            "notify": false,
+            "notify_live": false,
+            "role": "archive",
+            "unread": 0
+          },
+          {
+            "account_id": "ada@example.com",
+            "delimiter": "/",
+            "display_name": "Entwürfe",
+            "id": "Entw&APw-rfe",
+            "name": "Entw&APw-rfe",
+            "notify": false,
+            "notify_live": false,
+            "role": "drafts",
+            "special_use": "drafts",
+            "unread": 0
+          },
+          {
+            "account_id": "ada@example.com",
+            "delimiter": "/",
+            "display_name": "INBOX",
+            "id": "INBOX",
+            "name": "INBOX",
+            "notify": false,
+            "notify_live": false,
+            "role": "inbox",
+            "unread": 1
+          },
+          {
+            "account_id": "ada@example.com",
+            "delimiter": "/",
+            "display_name": "Projects/Garden",
+            "id": "Projects/Garden",
+            "name": "Projects/Garden",
+            "notify": false,
+            "notify_live": false,
+            "role": "folder",
+            "unread": 0
+          },
+          {
+            "account_id": "ada@example.com",
+            "delimiter": "/",
+            "display_name": "Quarantine",
+            "id": "Quarantine",
+            "name": "Quarantine",
+            "notify": false,
+            "notify_live": false,
+            "role": "junk",
+            "special_use": "junk",
+            "unread": 0
+          }
+        ]
+      },
+      "state": {
+        "feed_folders": [
+          "inbox",
+          "Gardening"
+        ],
+        "feeds": [
+          "feed-garden Gardening"
+        ],
+        "folders": [
+          "ada@example.com Archive - 0",
+          "ada@example.com Entw&APw-rfe drafts 0",
+          "ada@example.com INBOX - 0",
+          "ada@example.com Projects/Garden - 0",
+          "ada@example.com Quarantine junk 0",
+          "grace@example.org Archive archive 0",
+          "grace@example.org INBOX - 0",
+          "grace@example.org Junk junk 0",
+          "grace@example.org Old - 0",
+          "grace@example.org Old/Inner - 0",
+          "grace@example.org Sent sent 0",
+          "grace@example.org Trash trash 0"
+        ],
+        "mail": [
+          "ada@example.com INBOX 1 1 0",
+          "ada@example.com INBOX 2 2 1",
+          "grace@example.org INBOX 10 10 0",
+          "grace@example.org INBOX 11 11 1",
+          "grace@example.org INBOX 12 12 1",
+          "grace@example.org INBOX 13 13 0",
+          "grace@example.org Junk 31 31 0",
+          "grace@example.org Sent 1 1 1",
+          "grace@example.org Trash 21 21 1",
+          "grace@example.org Trash 22 22 0",
+          "rss-news feed-garden 0 item-bulbs 0",
+          "rss-news feed-garden 0 item-compost 1",
+          "rss-news feed-garden 0 item-frost 1",
+          "rss-news feed-garden 0 item-mulch 0"
+        ]
+      }
+    },
+    {
+      "error": "enabled is required",
+      "name": "off when never asked for",
+      "params": {
+        "account_id": "grace@example.org",
+        "folder_id": "Archive"
+      },
+      "state": {
+        "feed_folders": [
+          "inbox",
+          "Gardening"
+        ],
+        "feeds": [
+          "feed-garden Gardening"
+        ],
+        "folders": [
+          "ada@example.com Archive - 0",
+          "ada@example.com Entw&APw-rfe drafts 0",
+          "ada@example.com INBOX - 0",
+          "ada@example.com Projects/Garden - 1",
+          "ada@example.com Quarantine junk 0",
+          "grace@example.org Archive archive 0",
+          "grace@example.org INBOX - 0",
+          "grace@example.org Junk junk 0",
+          "grace@example.org Old - 0",
+          "grace@example.org Old/Inner - 0",
+          "grace@example.org Sent sent 0",
+          "grace@example.org Trash trash 0"
+        ],
+        "mail": [
+          "ada@example.com INBOX 1 1 0",
+          "ada@example.com INBOX 2 2 1",
+          "grace@example.org INBOX 10 10 0",
+          "grace@example.org INBOX 11 11 1",
+          "grace@example.org INBOX 12 12 1",
+          "grace@example.org INBOX 13 13 0",
+          "grace@example.org Junk 31 31 0",
+          "grace@example.org Sent 1 1 1",
+          "grace@example.org Trash 21 21 1",
+          "grace@example.org Trash 22 22 0",
+          "rss-news feed-garden 0 item-bulbs 0",
+          "rss-news feed-garden 0 item-compost 1",
+          "rss-news feed-garden 0 item-frost 1",
+          "rss-news feed-garden 0 item-mulch 0"
+        ]
+      }
+    },
+    {
+      "error": "Folder not found: Nowhere",
+      "name": "a folder that is not there",
+      "params": {
+        "account_id": "grace@example.org",
+        "enabled": true,
+        "folder_id": "Nowhere"
+      },
+      "state": {
+        "feed_folders": [
+          "inbox",
+          "Gardening"
+        ],
+        "feeds": [
+          "feed-garden Gardening"
+        ],
+        "folders": [
+          "ada@example.com Archive - 0",
+          "ada@example.com Entw&APw-rfe drafts 0",
+          "ada@example.com INBOX - 0",
+          "ada@example.com Projects/Garden - 1",
+          "ada@example.com Quarantine junk 0",
+          "grace@example.org Archive archive 0",
+          "grace@example.org INBOX - 0",
+          "grace@example.org Junk junk 0",
+          "grace@example.org Old - 0",
+          "grace@example.org Old/Inner - 0",
+          "grace@example.org Sent sent 0",
+          "grace@example.org Trash trash 0"
+        ],
+        "mail": [
+          "ada@example.com INBOX 1 1 0",
+          "ada@example.com INBOX 2 2 1",
+          "grace@example.org INBOX 10 10 0",
+          "grace@example.org INBOX 11 11 1",
+          "grace@example.org INBOX 12 12 1",
+          "grace@example.org INBOX 13 13 0",
+          "grace@example.org Junk 31 31 0",
+          "grace@example.org Sent 1 1 1",
+          "grace@example.org Trash 21 21 1",
+          "grace@example.org Trash 22 22 0",
+          "rss-news feed-garden 0 item-bulbs 0",
+          "rss-news feed-garden 0 item-compost 1",
+          "rss-news feed-garden 0 item-frost 1",
+          "rss-news feed-garden 0 item-mulch 0"
+        ]
+      }
+    },
+    {
+      "error": "Folder not found: Receipts",
+      "name": "a local folder",
+      "params": {
+        "account_id": "local",
+        "enabled": true,
+        "folder_id": "Receipts"
+      },
+      "state": {
+        "feed_folders": [
+          "inbox",
+          "Gardening"
+        ],
+        "feeds": [
+          "feed-garden Gardening"
+        ],
+        "folders": [
+          "ada@example.com Archive - 0",
+          "ada@example.com Entw&APw-rfe drafts 0",
+          "ada@example.com INBOX - 0",
+          "ada@example.com Projects/Garden - 1",
+          "ada@example.com Quarantine junk 0",
+          "grace@example.org Archive archive 0",
+          "grace@example.org INBOX - 0",
+          "grace@example.org Junk junk 0",
+          "grace@example.org Old - 0",
+          "grace@example.org Old/Inner - 0",
+          "grace@example.org Sent sent 0",
+          "grace@example.org Trash trash 0"
+        ],
+        "mail": [
+          "ada@example.com INBOX 1 1 0",
+          "ada@example.com INBOX 2 2 1",
+          "grace@example.org INBOX 10 10 0",
+          "grace@example.org INBOX 11 11 1",
+          "grace@example.org INBOX 12 12 1",
+          "grace@example.org INBOX 13 13 0",
+          "grace@example.org Junk 31 31 0",
+          "grace@example.org Sent 1 1 1",
+          "grace@example.org Trash 21 21 1",
+          "grace@example.org Trash 22 22 0",
+          "rss-news feed-garden 0 item-bulbs 0",
+          "rss-news feed-garden 0 item-compost 1",
+          "rss-news feed-garden 0 item-frost 1",
+          "rss-news feed-garden 0 item-mulch 0"
+        ]
+      }
+    },
+    {
+      "error": "enabled is required",
+      "name": "enabled that is not a bool",
+      "params": {
+        "account_id": "grace@example.org",
+        "enabled": "yes",
+        "folder_id": "Archive"
+      },
+      "state": {
+        "feed_folders": [
+          "inbox",
+          "Gardening"
+        ],
+        "feeds": [
+          "feed-garden Gardening"
+        ],
+        "folders": [
+          "ada@example.com Archive - 0",
+          "ada@example.com Entw&APw-rfe drafts 0",
+          "ada@example.com INBOX - 0",
+          "ada@example.com Projects/Garden - 1",
+          "ada@example.com Quarantine junk 0",
+          "grace@example.org Archive archive 0",
+          "grace@example.org INBOX - 0",
+          "grace@example.org Junk junk 0",
+          "grace@example.org Old - 0",
+          "grace@example.org Old/Inner - 0",
+          "grace@example.org Sent sent 0",
+          "grace@example.org Trash trash 0"
+        ],
+        "mail": [
+          "ada@example.com INBOX 1 1 0",
+          "ada@example.com INBOX 2 2 1",
+          "grace@example.org INBOX 10 10 0",
+          "grace@example.org INBOX 11 11 1",
+          "grace@example.org INBOX 12 12 1",
+          "grace@example.org INBOX 13 13 0",
+          "grace@example.org Junk 31 31 0",
+          "grace@example.org Sent 1 1 1",
+          "grace@example.org Trash 21 21 1",
+          "grace@example.org Trash 22 22 0",
+          "rss-news feed-garden 0 item-bulbs 0",
+          "rss-news feed-garden 0 item-compost 1",
+          "rss-news feed-garden 0 item-frost 1",
+          "rss-news feed-garden 0 item-mulch 0"
+        ]
+      }
+    },
+    {
+      "name": "lowercase inbox",
+      "params": {
+        "account_id": "grace@example.org",
+        "enabled": true,
+        "folder_id": "inbox"
+      },
+      "result": {
+        "folders": [
+          {
+            "account_id": "grace@example.org",
+            "delimiter": "/",
+            "display_name": "Archive",
+            "id": "Archive",
+            "name": "Archive",
+            "notify": false,
+            "notify_live": false,
+            "role": "archive",
+            "special_use": "archive",
+            "unread": 0
+          },
+          {
+            "account_id": "grace@example.org",
+            "delimiter": "/",
+            "display_name": "INBOX",
+            "id": "INBOX",
+            "name": "INBOX",
+            "notify": true,
+            "notify_live": false,
+            "role": "inbox",
+            "unread": 2
+          },
+          {
+            "account_id": "grace@example.org",
+            "delimiter": "/",
+            "display_name": "Junk",
+            "id": "Junk",
+            "name": "Junk",
+            "notify": false,
+            "notify_live": false,
+            "role": "junk",
+            "special_use": "junk",
+            "unread": 1
+          },
+          {
+            "account_id": "grace@example.org",
+            "delimiter": "/",
+            "display_name": "Old",
+            "id": "Old",
+            "name": "Old",
+            "notify": false,
+            "notify_live": false,
+            "role": "folder",
+            "unread": 0
+          },
+          {
+            "account_id": "grace@example.org",
+            "delimiter": "/",
+            "display_name": "Old/Inner",
+            "id": "Old/Inner",
+            "name": "Old/Inner",
+            "notify": false,
+            "notify_live": false,
+            "role": "folder",
+            "unread": 0
+          },
+          {
+            "account_id": "grace@example.org",
+            "delimiter": "/",
+            "display_name": "Sent",
+            "id": "Sent",
+            "name": "Sent",
+            "notify": false,
+            "notify_live": false,
+            "role": "sent",
+            "special_use": "sent",
+            "unread": 0
+          },
+          {
+            "account_id": "grace@example.org",
+            "delimiter": "/",
+            "display_name": "Trash",
+            "id": "Trash",
+            "name": "Trash",
+            "notify": false,
+            "notify_live": false,
+            "role": "trash",
+            "special_use": "trash",
+            "unread": 1
+          }
+        ]
+      },
+      "state": {
+        "feed_folders": [
+          "inbox",
+          "Gardening"
+        ],
+        "feeds": [
+          "feed-garden Gardening"
+        ],
+        "folders": [
+          "ada@example.com Archive - 0",
+          "ada@example.com Entw&APw-rfe drafts 0",
+          "ada@example.com INBOX - 0",
+          "ada@example.com Projects/Garden - 1",
+          "ada@example.com Quarantine junk 0",
+          "grace@example.org Archive archive 0",
+          "grace@example.org INBOX - 1",
+          "grace@example.org Junk junk 0",
+          "grace@example.org Old - 0",
+          "grace@example.org Old/Inner - 0",
+          "grace@example.org Sent sent 0",
+          "grace@example.org Trash trash 0"
+        ],
+        "mail": [
+          "ada@example.com INBOX 1 1 0",
+          "ada@example.com INBOX 2 2 1",
+          "grace@example.org INBOX 10 10 0",
+          "grace@example.org INBOX 11 11 1",
+          "grace@example.org INBOX 12 12 1",
+          "grace@example.org INBOX 13 13 0",
+          "grace@example.org Junk 31 31 0",
+          "grace@example.org Sent 1 1 1",
+          "grace@example.org Trash 21 21 1",
+          "grace@example.org Trash 22 22 0",
+          "rss-news feed-garden 0 item-bulbs 0",
+          "rss-news feed-garden 0 item-compost 1",
+          "rss-news feed-garden 0 item-frost 1",
+          "rss-news feed-garden 0 item-mulch 0"
+        ]
+      }
+    },
+    {
+      "error": "Folder not found: INBOX",
+      "name": "an unknown account",
+      "params": {
+        "account_id": "nobody@example.net",
+        "enabled": true,
+        "folder_id": "INBOX"
+      },
+      "state": {
+        "feed_folders": [
+          "inbox",
+          "Gardening"
+        ],
+        "feeds": [
+          "feed-garden Gardening"
+        ],
+        "folders": [
+          "ada@example.com Archive - 0",
+          "ada@example.com Entw&APw-rfe drafts 0",
+          "ada@example.com INBOX - 0",
+          "ada@example.com Projects/Garden - 1",
+          "ada@example.com Quarantine junk 0",
+          "grace@example.org Archive archive 0",
+          "grace@example.org INBOX - 0",
+          "grace@example.org Junk junk 0",
+          "grace@example.org Old - 0",
+          "grace@example.org Old/Inner - 0",
+          "grace@example.org Sent sent 0",
+          "grace@example.org Trash trash 0"
+        ],
+        "mail": [
+          "ada@example.com INBOX 1 1 0",
+          "ada@example.com INBOX 2 2 1",
+          "grace@example.org INBOX 10 10 0",
+          "grace@example.org INBOX 11 11 1",
+          "grace@example.org INBOX 12 12 1",
+          "grace@example.org INBOX 13 13 0",
+          "grace@example.org Junk 31 31 0",
+          "grace@example.org Sent 1 1 1",
+          "grace@example.org Trash 21 21 1",
+          "grace@example.org Trash 22 22 0",
+          "rss-news feed-garden 0 item-bulbs 0",
+          "rss-news feed-garden 0 item-compost 1",
+          "rss-news feed-garden 0 item-frost 1",
+          "rss-news feed-garden 0 item-mulch 0"
+        ]
+      }
+    },
+    {
+      "error": "account_id required",
+      "name": "core names",
+      "params": {
+        "account": "grace@example.org",
+        "enabled": true,
+        "folder": "Archive"
+      },
+      "state": {
+        "feed_folders": [
+          "inbox",
+          "Gardening"
+        ],
+        "feeds": [
+          "feed-garden Gardening"
+        ],
+        "folders": [
+          "ada@example.com Archive - 0",
+          "ada@example.com Entw&APw-rfe drafts 0",
+          "ada@example.com INBOX - 0",
+          "ada@example.com Projects/Garden - 1",
+          "ada@example.com Quarantine junk 0",
+          "grace@example.org Archive archive 0",
+          "grace@example.org INBOX - 0",
+          "grace@example.org Junk junk 0",
+          "grace@example.org Old - 0",
+          "grace@example.org Old/Inner - 0",
+          "grace@example.org Sent sent 0",
+          "grace@example.org Trash trash 0"
+        ],
+        "mail": [
+          "ada@example.com INBOX 1 1 0",
+          "ada@example.com INBOX 2 2 1",
+          "grace@example.org INBOX 10 10 0",
+          "grace@example.org INBOX 11 11 1",
+          "grace@example.org INBOX 12 12 1",
+          "grace@example.org INBOX 13 13 0",
+          "grace@example.org Junk 31 31 0",
+          "grace@example.org Sent 1 1 1",
+          "grace@example.org Trash 21 21 1",
+          "grace@example.org Trash 22 22 0",
+          "rss-news feed-garden 0 item-bulbs 0",
+          "rss-news feed-garden 0 item-compost 1",
+          "rss-news feed-garden 0 item-frost 1",
+          "rss-news feed-garden 0 item-mulch 0"
+        ]
+      }
+    }
+  ],
+  "command": "mail.folderSetNotify"
+}

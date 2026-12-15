@@ -677,6 +677,21 @@ fn rule_state(engine: &meron_core::engine::Engine) -> serde_json::Value {
 /// (`…_at`, `…_after`) within a minute of the clock as `now`, so a recording doesn't change from run to
 /// run.
 #[allow(dead_code)] // Used by fixtures with made-up ids or times only.
+/// Whether `text` is a refused connection, as the platform words it (or,
+/// in its own language, by its OS error number).
+fn offline_text(text: &str) -> bool {
+    let closed = [
+        "Connection refused",
+        "actively refused",
+        "Operation not permitted",
+        "Permission denied",
+    ];
+    closed.iter().any(|closed| text.contains(closed))
+        || [111, 61, 10061, 1, 13]
+            .iter()
+            .any(|code| text.contains(&format!("(os error {code})")))
+}
+
 fn stable(value: &mut serde_json::Value) {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -697,17 +712,9 @@ fn stable(value: &mut serde_json::Value) {
             serde_json::Value::String(text) => {
                 if let Some(prefix) = made_up_id(text) {
                     *text = format!("{prefix}-new");
-                } else if key == "message"
-                    && [
-                        "Connection refused",
-                        "actively refused",
-                        "Operation not permitted",
-                        "Permission denied",
-                    ]
-                    .iter()
-                    .any(|closed| text.contains(closed))
-                {
-                    // A failure an answer lists, worded by the platform: as
+                } else if key == "message" && offline_text(text) {
+                    // A failure an answer lists, worded by the platform (or
+                    // in its language, so its OS error number too): as
                     // `fixture_error` records one.
                     *text = "offline".into();
                 }

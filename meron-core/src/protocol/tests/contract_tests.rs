@@ -23,6 +23,14 @@ include!("../../commands/seed.rs");
 const MARKS: &[&str] = &["mail.markRead", "mail.markStarred"];
 const PLACEMENTS: &[&str] = &["mail.move", "mail.copy", "mail.archive", "mail.delete"];
 const TAGS: &[&str] = &["mail.setTags", "mail.tagList", "mail.replaceTag"];
+const FOLDERS: &[&str] = &[
+    "mail.folderCreate",
+    "mail.folderDelete",
+    "mail.folderRename",
+    "mail.folderSetNotify",
+    "mail.markAllRead",
+    "mail.emptyFolder",
+];
 
 fn fixture_path(command: &str) -> String {
     format!(
@@ -41,18 +49,7 @@ fn updating() -> bool {
 /// ECONNREFUSED on Linux, macOS and Windows, and EPERM or EACCES where a
 /// sandbox refuses the connection.
 fn mobile_error(message: &str) -> String {
-    let closed = [
-        "Connection refused",
-        "actively refused",
-        "Operation not permitted",
-        "Permission denied",
-    ];
-    let codes = [111, 61, 10061, 1, 13];
-    if closed.iter().any(|closed| message.contains(closed))
-        || codes
-            .iter()
-            .any(|code| message.contains(&format!("(os error {code})")))
-    {
+    if offline_text(message) {
         return "offline".into();
     }
     message.to_string()
@@ -73,7 +70,8 @@ fn check(command: &str) {
         let engine = runtime.block_on(seeded_engine_in(&dir));
         prepare_mutations(&engine);
         let placing = PLACEMENTS.contains(&command);
-        if placing {
+        let filing = FOLDERS.contains(&command);
+        if placing || filing {
             seed_folders(&engine);
         }
         let tagging = TAGS.contains(&command);
@@ -112,7 +110,9 @@ fn check(command: &str) {
             }
             Err(message) => (Value::Null, Value::String(mobile_error(&message))),
         };
-        let state = if placing {
+        let state = if filing {
+            folders_state(&engine)
+        } else if placing {
             mail_state(&engine)
         } else if tagging {
             tags_state(&engine)
@@ -156,6 +156,13 @@ fn mobile_tags_answer_as_pinned() {
 }
 
 #[test]
+fn mobile_folder_commands_answer_as_pinned() {
+    for &command in FOLDERS {
+        check(command);
+    }
+}
+
+#[test]
 fn mobile_placements_answer_as_pinned() {
     for &command in PLACEMENTS {
         check(command);
@@ -178,6 +185,36 @@ fn mail_state(engine: &crate::engine::Engine) -> Value {
         .collect::<rusqlite::Result<_>>()
         .unwrap();
     serde_json::json!(rows)
+}
+
+/// Every mail account's folders, as `account name special_use notify`, its
+/// mail, as `account folder uid msg_id seen`, and the feed account's folders
+/// and which feed is filed in which: what a folder command changed.
+fn folders_state(engine: &crate::engine::Engine) -> Value {
+    let db = engine.db.lock().unwrap();
+    let rows = |sql: &str| -> Vec<String> {
+        let mut stmt = db.prepare(sql).unwrap();
+        stmt.query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    };
+    serde_json::json!({
+        "folders": rows(
+            "SELECT account || ' ' || name || ' ' || coalesce(special_use, '-') || ' ' || notify
+               FROM folders ORDER BY account, name",
+        ),
+        "mail": rows(
+            "SELECT account || ' ' || folder || ' ' || uid || ' ' || msg_id || ' ' || seen
+               FROM messages ORDER BY account, folder, uid, msg_id",
+        ),
+        "feed_folders": crate::rss::folders(&db, "rss-news")
+            .unwrap()
+            .iter()
+            .map(|folder| folder["id"].clone())
+            .collect::<Vec<_>>(),
+        "feeds": rows("SELECT id || ' ' || folder FROM subscriptions ORDER BY id"),
+    })
 }
 
 /// The tags in mobile's store, as `account tag_key tag`, and its rules'
