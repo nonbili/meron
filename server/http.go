@@ -23,10 +23,13 @@ import (
 const sessionCookie = "meron_session"
 
 // allowedMethods are the core methods a browser may call. Everything else,
-// account management above all, is the gateway's to decide.
+// account management above all, is the gateway's to decide. The frontend
+// commands the core answers itself (meron-core/src/commands) are listed one
+// by one as they move there, like any other method.
 var allowedMethods = map[string]bool{
 	"ping":                    true,
 	"account.list":            true,
+	"mail.folderList":         true,
 	"folders.list":            true,
 	"messages.recent":         true,
 	"messages.unifiedRecent":  true,
@@ -35,6 +38,28 @@ var allowedMethods = map[string]bool{
 	"messages.sync":           true,
 	"messages.search":         true,
 	"messages.markThreadSeen": true,
+}
+
+// gatewayAnswers are the frontend commands the gateway answers itself: what
+// the desktop app learns from its own machine.
+var gatewayAnswers = map[string]func() any{
+	// Accounts come from sign-in: the page can't add, remove or reconnect
+	// them, and there is no local database, log or core binary to show.
+	"system.check": func() any {
+		return map[string]any{
+			"platform":    "web",
+			"mail_engine": "meron_mail",
+			"meron_mail": map[string]any{
+				"configured":  true,
+				"available":   true,
+				"server_path": "",
+			},
+			"gmail_oauth_configured":   false,
+			"outlook_oauth_configured": false,
+			"database_path":            "",
+			"accounts_locked":          true,
+		}
+	},
 }
 
 type Server struct {
@@ -297,6 +322,10 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 		apiError(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	if answer, ok := gatewayAnswers[request.Method]; ok {
+		writeJSON(w, http.StatusOK, map[string]any{"result": answer()})
 		return
 	}
 	if !allowedMethods[request.Method] {

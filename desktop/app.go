@@ -300,6 +300,23 @@ func (a *App) Shutdown(ctx context.Context) {
 	}
 }
 
+// coreCommands are frontend commands the core answers itself, in the shape
+// the frontend reads (meron-core/src/commands), so the bridge passes them
+// through unchanged. Each gives what the frontend gets while the core is not
+// running.
+var coreCommands = map[string]func() any{
+	"account.list":    func() any { return map[string]any{"accounts": []Account{}} },
+	"mail.folderList": func() any { return map[string]any{"folders": []Folder{}} },
+}
+
+// coreCommand passes one of the coreCommands to the core.
+func (a *App) coreCommand(command string, payload map[string]any) (any, error) {
+	if a.sidecar == nil || !a.sidecar.Started() {
+		return coreCommands[command](), nil
+	}
+	return a.sidecar.Call(command, payload)
+}
+
 // quietCommands are frequent reads and UI updates (the folder list alone is
 // refreshed per account every minute). They are logged only when they fail or
 // take longer than slowInvoke; otherwise they would drown out everything else.
@@ -370,6 +387,9 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 	}
 	if refusedInDemo(command, payload) {
 		return nil, errAccountsLocked
+	}
+	if _, ok := coreCommands[command]; ok {
+		return a.coreCommand(command, payload)
 	}
 	switch command {
 	case "mcp.status", "mcp.enable", "mcp.setPort", "mcp.clientSave", "mcp.clientRegenerate", "mcp.clientRevoke", "mcp.pending", "mcp.resolve":
@@ -516,8 +536,6 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 		return a.storageUsage()
 	case "storage.clearCache":
 		return a.storageClearCache()
-	case "account.list":
-		return a.accountList()
 	case "account.addPassword":
 		return afterAccountAdded(a.accountAddPassword(payload))
 	case "account.autodiscover":
@@ -653,8 +671,6 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 		return a.mailSync(payload)
 	case "watch.start", "watch.stop":
 		return a.watchFolder(command, payload)
-	case "mail.folderList":
-		return a.folderList(payload)
 	case "mail.folderCreate":
 		return a.folderCreate(payload)
 	case "mail.threadList", "mail.search":

@@ -27,25 +27,8 @@ pub(crate) async fn dispatch(
         // Mail and feed accounts answer alike, routed by the account's engine.
         "folders.list" => {
             let account = req_str(p, "account")?;
-            let read_account = account.clone();
             let (folders, rss_account) =
-                crate::sidecar::db::run(&engine.db, "folders.list", move |db| {
-                    let rss_account =
-                        store::account_engine(db, &read_account)?.as_deref() == Some("rss");
-                    let folders: Vec<mail_model::FolderItem> = if rss_account {
-                        rss::folders(db, &read_account)?
-                            .iter()
-                            .map(mail_model::FolderItem::feed)
-                            .collect()
-                    } else {
-                        store::get_folders(db, &read_account)?
-                            .into_iter()
-                            .map(|folder| mail_model::FolderItem::mail(&read_account, folder))
-                            .collect()
-                    };
-                    Ok((folders, rss_account))
-                })
-                .await?;
+                meron_core::commands::read_folders(engine, &account).await?;
             if !rss_account && p.get("refresh").and_then(Value::as_bool).unwrap_or(true) {
                 spawn_folder_sync(engine.clone(), out.clone(), account);
             }

@@ -38,6 +38,13 @@ pub(crate) async fn dispatch(
             .await
             .map(|result| typed_result(req, result));
     }
+    if meron_core::commands::handles(&req.method) {
+        let host = CommandHost {
+            engine: engine.clone(),
+            out: out.clone(),
+        };
+        return meron_core::commands::dispatch(engine, &host, &req.method, p).await;
+    }
     match req.method.as_str() {
         m if m.starts_with("sync.") => sync::dispatch(engine, req).await,
         "mcp.prepareDelete" => meron_core::mcp_mail::prepare_delete(engine, p.clone()).await,
@@ -148,8 +155,7 @@ pub(crate) async fn dispatch(
             Ok(result)
         }
 
-        "account.list"
-        | "account.connect"
+        "account.connect"
         | "account.probeCert"
         | "account.remove"
         | "account.setImages"
@@ -266,6 +272,23 @@ pub(crate) async fn dispatch(
     }
 }
 
+/// The sidecar's side of the shared frontend commands: refreshes report
+/// through its events.
+struct CommandHost {
+    engine: Arc<Engine>,
+    out: Writer,
+}
+
+impl meron_core::commands::CommandHost for CommandHost {
+    fn refresh_folders(&self, account: &str) {
+        crate::sidecar::spawn::spawn_folder_sync(
+            self.engine.clone(),
+            self.out.clone(),
+            account.to_string(),
+        );
+    }
+}
+
 /// A result as the generated protocol types describe it, for the commands
 /// that have one.
 fn typed_result(req: &Request, result: Value) -> Value {
@@ -276,9 +299,6 @@ fn typed_result(req: &Request, result: Value) -> Value {
         _ => result,
     }
 }
-
-#[cfg(test)]
-pub(crate) mod contract_tests;
 
 #[cfg(test)]
 mod contention_tests {

@@ -274,7 +274,7 @@ func TestAccountListDecodesFromSyncFlagFromCore(t *testing.T) {
 		}, nil
 	})
 
-	res, err := app.Invoke("account.list", nil)
+	res, err := app.accountList()
 	if err != nil {
 		t.Fatalf("account.list: %v", err)
 	}

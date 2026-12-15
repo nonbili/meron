@@ -123,11 +123,6 @@ type AddOAuthRequest struct {
 	ExpiresIn    int64  `json:"expires_in"`
 }
 
-type FolderListRequest struct {
-	AccountID string `json:"account_id"`
-	Refresh   bool   `json:"refresh"`
-}
-
 type FolderCreateRequest struct {
 	AccountID string `json:"account_id"`
 	Name      string `json:"name"`

@@ -1,0 +1,60 @@
+//! Frontend commands: the requests the React frontend sends (`account.list`,
+//! `mail.folderList`, ...), answered in the shape it reads, on any host's
+//! [`Engine`]. Hosts keep only what is theirs (windows, dialogs, keychain,
+//! updates) and pass these through unchanged: the desktop bridge, and the
+//! multi-user server's workers.
+//!
+//! Commands move here group by group from the desktop bridge's translation
+//! onto sidecar methods; the desktop contract fixtures
+//! (`desktop/testdata/commands/`) pin each one's shape.
+
+mod accounts;
+mod folders;
+#[cfg(test)]
+mod tests;
+
+use serde_json::Value;
+use std::sync::Arc;
+
+use crate::engine::Engine;
+
+pub use folders::{Folder, FolderList, read as read_folders};
+
+/// What a command needs from the host beyond the engine.
+pub trait CommandHost: Send + Sync {
+    /// Refresh an account's folder list from its server in the background,
+    /// telling the frontend when it changes. Returns at once.
+    fn refresh_folders(&self, account: &str);
+}
+
+/// The commands answered here.
+pub const COMMANDS: &[&str] = &["account.list", "mail.folderList"];
+
+/// Whether `command` is answered here.
+pub fn handles(command: &str) -> bool {
+    COMMANDS.contains(&command)
+}
+
+/// Answer a frontend command; an error for one not answered here.
+pub async fn dispatch(
+    engine: &Arc<Engine>,
+    host: &dyn CommandHost,
+    command: &str,
+    params: &Value,
+) -> anyhow::Result<Value> {
+    match command {
+        "account.list" => accounts::list(engine).await,
+        "mail.folderList" => folders::list(engine, host, params).await,
+        other => Err(anyhow::anyhow!("unknown command: {other}")),
+    }
+}
+
+/// A string parameter, empty when absent or not a string.
+fn str_param<'a>(params: &'a Value, key: &str) -> &'a str {
+    params.get(key).and_then(Value::as_str).unwrap_or_default()
+}
+
+/// A boolean parameter, false when absent or not a boolean.
+fn bool_param(params: &Value, key: &str) -> bool {
+    params.get(key).and_then(Value::as_bool).unwrap_or(false)
+}

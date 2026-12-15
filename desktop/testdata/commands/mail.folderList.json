@@ -1,67 +1,6 @@
 {
   "cases": [
     {
-      "core_method": "folders.list",
-      "core_params": {
-        "account": "ada@example.com",
-        "refresh": false
-      },
-      "core_result": {
-        "folders": [
-          {
-            "account_id": "ada@example.com",
-            "delimiter": "/",
-            "display_name": "Archive",
-            "id": "Archive",
-            "name": "Archive",
-            "notify": false,
-            "role": "archive",
-            "unread": 0
-          },
-          {
-            "account_id": "ada@example.com",
-            "delimiter": "/",
-            "display_name": "Entwürfe",
-            "id": "Entw&APw-rfe",
-            "name": "Entw&APw-rfe",
-            "notify": false,
-            "role": "drafts",
-            "special_use": "drafts",
-            "unread": 0
-          },
-          {
-            "account_id": "ada@example.com",
-            "delimiter": "/",
-            "display_name": "INBOX",
-            "id": "INBOX",
-            "name": "INBOX",
-            "notify": false,
-            "role": "inbox",
-            "unread": 1
-          },
-          {
-            "account_id": "ada@example.com",
-            "delimiter": "/",
-            "display_name": "Projects/Garden",
-            "id": "Projects/Garden",
-            "name": "Projects/Garden",
-            "notify": true,
-            "role": "folder",
-            "unread": 0
-          },
-          {
-            "account_id": "ada@example.com",
-            "delimiter": "/",
-            "display_name": "Quarantine",
-            "id": "Quarantine",
-            "name": "Quarantine",
-            "notify": false,
-            "role": "junk",
-            "special_use": "junk",
-            "unread": 0
-          }
-        ]
-      },
       "name": "mail account",
       "params": {
         "account_id": "ada@example.com",
@@ -120,67 +59,6 @@
       }
     },
     {
-      "core_method": "folders.list",
-      "core_params": {
-        "account": "ada@example.com",
-        "refresh": false
-      },
-      "core_result": {
-        "folders": [
-          {
-            "account_id": "ada@example.com",
-            "delimiter": "/",
-            "display_name": "Archive",
-            "id": "Archive",
-            "name": "Archive",
-            "notify": false,
-            "role": "archive",
-            "unread": 0
-          },
-          {
-            "account_id": "ada@example.com",
-            "delimiter": "/",
-            "display_name": "Entwürfe",
-            "id": "Entw&APw-rfe",
-            "name": "Entw&APw-rfe",
-            "notify": false,
-            "role": "drafts",
-            "special_use": "drafts",
-            "unread": 0
-          },
-          {
-            "account_id": "ada@example.com",
-            "delimiter": "/",
-            "display_name": "INBOX",
-            "id": "INBOX",
-            "name": "INBOX",
-            "notify": false,
-            "role": "inbox",
-            "unread": 1
-          },
-          {
-            "account_id": "ada@example.com",
-            "delimiter": "/",
-            "display_name": "Projects/Garden",
-            "id": "Projects/Garden",
-            "name": "Projects/Garden",
-            "notify": true,
-            "role": "folder",
-            "unread": 0
-          },
-          {
-            "account_id": "ada@example.com",
-            "delimiter": "/",
-            "display_name": "Quarantine",
-            "id": "Quarantine",
-            "name": "Quarantine",
-            "notify": false,
-            "role": "junk",
-            "special_use": "junk",
-            "unread": 0
-          }
-        ]
-      },
       "name": "refresh left out",
       "params": {
         "account_id": "ada@example.com"
@@ -238,25 +116,6 @@
       }
     },
     {
-      "core_method": "folders.list",
-      "core_params": {
-        "account": "rss-news",
-        "refresh": false
-      },
-      "core_result": {
-        "folders": [
-          {
-            "account_id": "rss-news",
-            "delimiter": "",
-            "display_name": "All feeds",
-            "id": "inbox",
-            "name": "inbox",
-            "notify": false,
-            "role": "inbox",
-            "unread": 0
-          }
-        ]
-      },
       "name": "feed account",
       "params": {
         "account_id": "rss-news",
@@ -277,14 +136,6 @@
       }
     },
     {
-      "core_method": "folders.list",
-      "core_params": {
-        "account": "nobody@example.net",
-        "refresh": false
-      },
-      "core_result": {
-        "folders": []
-      },
       "name": "unknown account",
       "params": {
         "account_id": "nobody@example.net",
@@ -292,6 +143,47 @@
       },
       "result": {
         "folders": []
+      }
+    },
+    {
+      "name": "local folders",
+      "params": {
+        "account_id": "local",
+        "refresh": true
+      },
+      "result": {
+        "folders": [
+          {
+            "account_id": "local",
+            "delimiter": "/",
+            "id": "Receipts",
+            "name": "Receipts",
+            "notify": false,
+            "role": "folder",
+            "special_use": "local",
+            "unread": 0
+          },
+          {
+            "account_id": "local",
+            "delimiter": "/",
+            "id": "Trips",
+            "name": "Trips",
+            "notify": false,
+            "role": "folder",
+            "special_use": "local",
+            "unread": 0
+          },
+          {
+            "account_id": "local",
+            "delimiter": "/",
+            "id": "Trips/Kyoto",
+            "name": "Trips/Kyoto",
+            "notify": false,
+            "role": "folder",
+            "special_use": "local",
+            "unread": 0
+          }
+        ]
       }
     }
   ],

@@ -1,22 +1,23 @@
-//! The frontend command contracts in `desktop/testdata/commands/` (under the
-//! Go module, so Go's test cache sees them change), run through the
-//! sidecar. Each case names a frontend command, what the desktop bridge sends
-//! the core for it today (`core_method`, `core_params`) and what the core
-//! answers (`core_result`); the Go bridge tests check the rest of the path
+//! The frontend command contracts in `desktop/testdata/commands/` (kept under
+//! the Go module, so Go's test cache sees them change), answered here. The
+//! desktop bridge tests check it passes them through unchanged
 //! (`desktop/command_contract_test.go`). The data is fictional.
+//! `UPDATE_COMMAND_FIXTURES=1` records the results instead of checking them.
 
-use serde_json::Value;
-use std::sync::Arc;
+use serde_json::{Value, json};
+use std::sync::{Arc, Mutex};
 
-use meron_core::engine::{Engine, EngineHost};
-use meron_core::imap::{Creds, Folder, MessageHeader};
-use meron_core::protocol::Request;
-use meron_core::store::{self, AccountMeta};
-use meron_core::{imap, secrets};
+use super::{CommandHost, dispatch};
+use crate::engine::{Engine, EngineHost};
+use crate::imap::{self, Creds, Folder, MessageHeader};
+use crate::secrets;
+use crate::store::{self, AccountMeta};
 
-use super::dispatch;
-
-struct Host;
+/// A store in memory, and local folders in another.
+#[derive(Default)]
+struct Host {
+    archive: Mutex<Option<Arc<Engine>>>,
+}
 
 impl EngineHost for Host {
     fn open_db(&self) -> anyhow::Result<rusqlite::Connection> {
@@ -31,6 +32,30 @@ impl EngineHost for Host {
     ) -> anyhow::Result<()> {
         Ok(())
     }
+    fn local_archive(&self, _main: &Engine) -> anyhow::Result<Arc<Engine>> {
+        let mut slot = self.archive.lock().unwrap();
+        if let Some(archive) = slot.as_ref() {
+            return Ok(archive.clone());
+        }
+        let archive = Arc::new(Engine::for_archive(Box::new(Host::default()))?);
+        {
+            let db = archive.db.lock().unwrap();
+            store::create_local_folder(&db, "Receipts")?;
+            store::create_local_folder(&db, "Trips/Kyoto")?;
+        }
+        *slot = Some(archive.clone());
+        Ok(archive)
+    }
+}
+
+/// The accounts a command asked to refresh.
+#[derive(Default)]
+struct Refreshes(Mutex<Vec<String>>);
+
+impl CommandHost for Refreshes {
+    fn refresh_folders(&self, account: &str) {
+        self.0.lock().unwrap().push(account.to_string());
+    }
 }
 
 fn fixture_path(command: &str) -> String {
@@ -40,11 +65,11 @@ fn fixture_path(command: &str) -> String {
     )
 }
 
-pub(crate) fn updating() -> bool {
+fn updating() -> bool {
     std::env::var("UPDATE_COMMAND_FIXTURES").as_deref() == Ok("1")
 }
 
-pub(crate) fn fixture(command: &str) -> Vec<Value> {
+fn fixture(command: &str) -> Vec<Value> {
     let path = fixture_path(command);
     let text = std::fs::read_to_string(&path).unwrap_or_else(|err| panic!("{path}: {err}"));
     let fixture: Value = serde_json::from_str(&text).unwrap();
@@ -52,8 +77,8 @@ pub(crate) fn fixture(command: &str) -> Vec<Value> {
     fixture["cases"].as_array().unwrap().clone()
 }
 
-pub(crate) fn write_fixture(command: &str, cases: Vec<Value>) {
-    let fixture = serde_json::json!({ "command": command, "cases": cases });
+fn write_fixture(command: &str, cases: Vec<Value>) {
+    let fixture = json!({ "command": command, "cases": cases });
     let text = serde_json::to_string_pretty(&fixture).unwrap() + "\n";
     std::fs::write(fixture_path(command), text).unwrap();
 }
@@ -78,7 +103,7 @@ fn creds(email: &str, password: &str) -> Creds {
         oauth_client_secret: String::new(),
         oauth_token_url: String::new(),
         oauth_scope: String::new(),
-        proxy: meron_core::proxy::ProxyChoice::Global,
+        proxy: crate::proxy::ProxyChoice::Global,
         cert_pin: None,
         smtp_cert_pin: None,
         rejected_grant: None,
@@ -88,8 +113,8 @@ fn creds(email: &str, password: &str) -> Creds {
 /// An engine over a fresh store holding the fixtures' accounts and folders:
 /// one mail account signed in, one whose password is missing, and a feed
 /// account.
-pub(crate) async fn seeded_engine() -> Arc<Engine> {
-    let engine = Arc::new(Engine::new(Box::new(Host)).unwrap());
+async fn seeded_engine() -> Arc<Engine> {
+    let engine = Arc::new(Engine::new(Box::new(Host::default())).unwrap());
     {
         let db = engine.db.lock().unwrap();
         for (id, name) in [
@@ -161,42 +186,22 @@ pub(crate) async fn seeded_engine() -> Arc<Engine> {
     engine
 }
 
-async fn call(engine: &Arc<Engine>, method: &str, params: Value) -> anyhow::Result<Value> {
-    let out = Arc::new(tokio::sync::Mutex::new(tokio::io::stdout()));
-    dispatch(
-        engine,
-        &Request {
-            id: 1,
-            method: method.into(),
-            params,
-        },
-        &out,
-    )
-    .await
-}
-
-/// The core answers what the desktop bridge asks it today exactly as the
-/// fixtures record. `UPDATE_COMMAND_FIXTURES=1` records them instead.
 #[tokio::test]
-async fn sidecar_answers_the_recorded_core_calls() {
-    for command in ["account.list", "mail.folderList"] {
+async fn commands_answer_as_the_contracts_record() {
+    for &command in super::COMMANDS {
         let mut cases = fixture(command);
         for case in &mut cases {
             let engine = seeded_engine().await;
-            let got = call(
-                &engine,
-                case["core_method"].as_str().unwrap(),
-                case["core_params"].clone(),
-            )
-            .await
-            .unwrap();
+            let got = dispatch(&engine, &Refreshes::default(), command, &case["params"])
+                .await
+                .unwrap();
             if updating() {
-                case["core_result"] = got;
+                case["result"] = got;
                 continue;
             }
             assert_eq!(
                 got,
-                case["core_result"],
+                case["result"],
                 "{command} / {}:\n{}",
                 case["name"],
                 serde_json::to_string_pretty(&got).unwrap()
@@ -206,4 +211,33 @@ async fn sidecar_answers_the_recorded_core_calls() {
             write_fixture(command, cases);
         }
     }
+}
+
+/// Only a mail account's folders sync, and only when asked.
+#[tokio::test]
+async fn folder_list_refreshes_mail_accounts_when_asked() {
+    let engine = seeded_engine().await;
+    let host = Refreshes::default();
+    for params in [
+        json!({ "account_id": "ada@example.com", "refresh": true }),
+        json!({ "account_id": "grace@example.org" }),
+        json!({ "account_id": "grace@example.org", "refresh": false }),
+        json!({ "account_id": "rss-news", "refresh": true }),
+        json!({ "account_id": "local", "refresh": true }),
+        json!({ "refresh": true }),
+    ] {
+        dispatch(&engine, &host, "mail.folderList", &params)
+            .await
+            .unwrap();
+    }
+    assert_eq!(*host.0.lock().unwrap(), ["ada@example.com"]);
+}
+
+#[tokio::test]
+async fn unknown_commands_are_refused() {
+    let engine = seeded_engine().await;
+    let err = dispatch(&engine, &Refreshes::default(), "mail.nope", &json!({}))
+        .await
+        .unwrap_err();
+    assert_eq!(err.to_string(), "unknown command: mail.nope");
 }

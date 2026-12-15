@@ -10,7 +10,8 @@ use crate::sidecar::idle::*;
 use crate::sidecar::params::*;
 use crate::{Writer, emit};
 
-/// Handle `account.*`: listing, connecting, and per-account settings.
+/// Handle `account.*`: connecting and per-account settings (listing is a
+/// shared frontend command, [`meron_core::commands`]).
 pub(crate) async fn dispatch(
     engine: &Arc<Engine>,
     req: &Request,
@@ -18,26 +19,6 @@ pub(crate) async fn dispatch(
 ) -> anyhow::Result<Value> {
     let p = &req.params;
     match req.method.as_str() {
-        // All accounts (mail + rss) as bridge-shaped JSON, from the one DB.
-        "account.list" => {
-            let mut accounts = crate::sidecar::db::run(&engine.db, "account.list", |db| {
-                store::list_account_records(db)
-            })
-            .await?;
-            let live_accounts = engine.accounts.lock().await;
-            for account in &mut accounts {
-                if account.auth_type == "rss" || account.auth_type == "local" {
-                    continue;
-                }
-                account.needs_reconnect = Some(
-                    live_accounts
-                        .get(&account.id)
-                        .is_none_or(|creds| !creds_have_required_secret(creds)),
-                );
-            }
-            Ok(serde_json::to_value(store::AccountList { accounts })?)
-        }
-
         // Store (and validate) IMAP credentials for an account.
         "account.connect" => {
             let id = req_str(p, "account").or_else(|_| req_str(p, "id"))?;

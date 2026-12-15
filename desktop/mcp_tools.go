@@ -375,7 +375,7 @@ func (s *mcpService) tools(c mcpClient) *mcp.Server {
 		if a.AccountID == "" {
 			return nil, errors.New("account_id is required")
 		}
-		return s.app.folderList(map[string]any{"account_id": a.AccountID})
+		return s.app.coreCommand("mail.folderList", map[string]any{"account_id": a.AccountID})
 	})
 	mcpRegister(s, server, c, "list_tags", "List the tags in use in one approved account, with how many messages carry each. Search for one with the tag:name query of search_messages.", mcpRead, func(a mcpAccountArgs) string { return a.AccountID }, func(a mcpAccountArgs, _ mcpClient) (any, error) {
 		if a.AccountID == "" {

@@ -340,6 +340,21 @@ pub fn needs_reconnect_event(
     })
 }
 
+/// Run `work` on the store behind `db` from async code: on the blocking pool,
+/// so neither SQLite nor a wait for its mutex holds up a runtime worker.
+pub async fn run_db<T: Send + 'static>(
+    db: &Arc<std::sync::Mutex<rusqlite::Connection>>,
+    operation: &'static str,
+    work: impl FnOnce(&mut rusqlite::Connection) -> anyhow::Result<T> + Send + 'static,
+) -> anyhow::Result<T> {
+    let db = db.clone();
+    tokio::task::spawn_blocking(move || {
+        let mut guard = crate::log::timed_db_lock(&db, operation);
+        work(&mut guard)
+    })
+    .await?
+}
+
 pub fn creds_have_required_secret(creds: &imap::Creds) -> bool {
     // A secret the provider has refused is as good as none.
     if creds.auth_rejected() {

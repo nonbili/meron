@@ -54,22 +54,6 @@ func (a *App) searchQuery(command string, payload map[string]any) (any, error) {
 	return a.sidecar.Call(command, payload)
 }
 
-func (a *App) folderList(payload map[string]any) (any, error) {
-	var req FolderListRequest
-	_ = decode(payload, &req)
-	if req.AccountID == "" {
-		req.AccountID, _ = payload["account_id"].(string)
-	}
-	if a.sidecar == nil || !a.sidecar.Started() {
-		return map[string]any{"folders": []Folder{}}, nil
-	}
-	res, err := a.sidecar.Call("folders.list", map[string]any{"account": req.AccountID, "refresh": req.Refresh})
-	if err != nil {
-		return nil, err
-	}
-	return foldersJSON(req.AccountID, res), nil
-}
-
 func (a *App) folderCreate(payload map[string]any) (any, error) {
 	var req FolderCreateRequest
 	_ = decode(payload, &req)

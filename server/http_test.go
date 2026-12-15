@@ -175,6 +175,43 @@ func TestCallNeedsSessionAndSameOrigin(t *testing.T) {
 	}
 }
 
+// The page starts with system.check, which no worker answers; the rest of
+// what it may call is listed, and nothing else gets through.
+func TestCallAnswersSystemCheckAndAllowsListedCommands(t *testing.T) {
+	g := newGateway(t, "/nonexistent")
+	client := g.client()
+	if status, _ := g.call(client, "system.check", nil); status != http.StatusUnauthorized {
+		t.Fatalf("signed out system.check: %d", status)
+	}
+	g.signIn(client, "user1@mail.localhost", "user1password")
+	status, out := g.call(client, "system.check", nil)
+	if status != http.StatusOK {
+		t.Fatalf("system.check: %d %s", status, out["error"])
+	}
+	var check struct {
+		Platform       string `json:"platform"`
+		MailEngine     string `json:"mail_engine"`
+		AccountsLocked bool   `json:"accounts_locked"`
+	}
+	if err := json.Unmarshal(out["result"], &check); err != nil {
+		t.Fatal(err)
+	}
+	if check.Platform != "web" || check.MailEngine != "meron_mail" || !check.AccountsLocked {
+		t.Fatalf("system.check = %s", out["result"])
+	}
+	// Passed on to the worker, which this gateway can't start.
+	for _, method := range []string{"account.list", "mail.folderList"} {
+		if status, _ := g.call(client, method, nil); status == http.StatusForbidden || status == http.StatusOK {
+			t.Errorf("%s: %d, want it passed to the worker", method, status)
+		}
+	}
+	for _, method := range []string{"mail.folderCreate", "account.addPassword", "system.serverMode"} {
+		if status, _ := g.call(client, method, nil); status != http.StatusForbidden {
+			t.Errorf("%s: %d, want refused", method, status)
+		}
+	}
+}
+
 func TestSignedOutPagesGoToSignIn(t *testing.T) {
 	g := newGateway(t, "/nonexistent")
 	// The app asking whether it is signed in.
