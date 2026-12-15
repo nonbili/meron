@@ -335,6 +335,16 @@ var coreCommands = map[string]func(a *App, payload map[string]any) (any, error){
 	"mail.contactThreads":  waitsForCore,
 	"contacts.noteGet":     waitsForCore,
 	"contacts.noteSet":     waitsForCore,
+	// So are the calendar and invitations.
+	"calendar.events":           waitsForCore,
+	"calendar.get":              waitsForCore,
+	"calendar.create":           waitsForCore,
+	"calendar.update":           waitsForCore,
+	"calendar.delete":           waitsForCore,
+	"calendar.restore":          waitsForCore,
+	"invite.addToCalendar":      waitsForCore,
+	"invite.removeFromCalendar": waitsForCore,
+	"invite.respond":            waitsForCore,
 	// The boards are the core's too.
 	"tasks.lists":          waitsForCore,
 	"tasks.items":          waitsForCore,
@@ -662,10 +672,6 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 		return a.exportOpml(ctx, payload)
 	case "rss.importOpml":
 		return a.importOpml(ctx, payload)
-	case "invite.respond", "calendar.events", "calendar.get", "calendar.create",
-		"calendar.update", "calendar.delete", "calendar.restore", "invite.removeFromCalendar",
-		"invite.addToCalendar":
-		return a.calendarInvoke(command, payload)
 	case "calendar.previewImport", "calendar.importIcs":
 		return a.importCalendarFile(ctx, command, payload)
 	case "calendar.exportIcs":

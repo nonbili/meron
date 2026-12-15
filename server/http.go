@@ -73,6 +73,17 @@ var allowedMethods = map[string]bool{
 	"mail.contactThreads":  true,
 	"contacts.noteGet":     true,
 	"contacts.noteSet":     true,
+	// The calendar and invitations in mail. Importing and exporting files
+	// stay the desktop's.
+	"calendar.events":           true,
+	"calendar.get":              true,
+	"calendar.create":           true,
+	"calendar.update":           true,
+	"calendar.delete":           true,
+	"calendar.restore":          true,
+	"invite.addToCalendar":      true,
+	"invite.removeFromCalendar": true,
+	"invite.respond":            true,
 }
 
 // callTimeout is how long the gateway waits for a worker's answer. A send

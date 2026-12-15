@@ -62,6 +62,12 @@ impl CommandHost for Refreshes {
     fn sync_google_tasks(&self) {
         self.0.lock().unwrap().push("sync google tasks".into());
     }
+    fn calendar_changed(&self, command: &str) {
+        self.0
+            .lock()
+            .unwrap()
+            .push(format!("calendar changed {command}"));
+    }
     fn serves_many_frontends(&self) -> bool {
         false
     }
@@ -127,6 +133,11 @@ async fn commands_answer_as_the_contracts_record() {
             if NOTES.contains(&command) {
                 seed_contact_notes(&engine);
             }
+            if EVENTS.contains(&command) {
+                prepare_mutations(&engine);
+                seed_events(&engine);
+                seed_agenda_tasks(&engine);
+            }
             let host = Refreshes::default();
             // An error is recorded as the host sends it on.
             let (got, error) = match dispatch(&engine, &host, command, &case["params"]).await {
@@ -150,6 +161,8 @@ async fn commands_answer_as_the_contracts_record() {
                 pref_state(&engine)
             } else if NOTES.contains(&command) {
                 contact_note_state(&engine)
+            } else if EVENTS.contains(&command) {
+                event_state(&engine)
             } else {
                 Value::Null
             };
@@ -244,6 +257,20 @@ const PREFS: &[&str] = &["app.prefsGet", "app.prefsSet"];
 /// after each are recorded (`state`).
 const NOTES: &[&str] = &["contacts.noteGet", "contacts.noteSet"];
 
+/// The calendar commands, run with events (and, for the agenda, tasks) in
+/// the store, whose events after each are recorded (`state`).
+const EVENTS: &[&str] = &[
+    "calendar.events",
+    "calendar.get",
+    "calendar.create",
+    "calendar.update",
+    "calendar.delete",
+    "calendar.restore",
+    "invite.addToCalendar",
+    "invite.removeFromCalendar",
+    "invite.respond",
+];
+
 /// The commands whose background work is recorded too (`refreshes`, the
 /// host's calls in order).
 const REFRESHES: &[&str] = &[
@@ -265,6 +292,13 @@ const REFRESHES: &[&str] = &[
     "tasks.clearCompleted",
     "tasks.restore",
     "app.prefsSet",
+    "calendar.create",
+    "calendar.update",
+    "calendar.delete",
+    "calendar.restore",
+    "invite.addToCalendar",
+    "invite.removeFromCalendar",
+    "invite.respond",
 ];
 
 /// Only a mail account's folders sync, and only when asked.

@@ -845,15 +845,32 @@ fn seed_events(engine: &meron_core::engine::Engine) {
     );
 }
 
+/// The tasks, with the seeds due at noon UTC: the agenda shows a task on
+/// the day it is due where the machine is, which that is on everywhere
+/// from UTC-11 to UTC+11.
+#[allow(dead_code)] // Used by the calendar fixtures only.
+fn seed_agenda_tasks(engine: &meron_core::engine::Engine) {
+    seed_tasks(engine);
+    engine
+        .db
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE tasks SET due_at = 1899979200 WHERE id = 'task-seeds'",
+            [],
+        )
+        .unwrap();
+}
+
 /// Every event in the local calendar, as
-/// `[id, title, location, start, end, all day, repeat]`: what a calendar
-/// command changed.
+/// `[id, title, location, start, end, all day, repeat, dates left out]`
+/// (a series' EXDATE lines): what a calendar command changed.
 #[allow(dead_code)] // Used by the calendar fixtures only.
 fn event_state(engine: &meron_core::engine::Engine) -> serde_json::Value {
     let db = engine.db.lock().unwrap();
     let mut rows = db
         .prepare(
-            "SELECT id, title, location, start_at, end_at, all_day, rrule FROM events
+            "SELECT id, title, location, start_at, end_at, all_day, rrule, ics FROM events
              ORDER BY start_at, id",
         )
         .unwrap();
@@ -867,6 +884,10 @@ fn event_state(engine: &meron_core::engine::Engine) -> serde_json::Value {
                 row.get::<_, i64>(4)?,
                 row.get::<_, bool>(5)?,
                 row.get::<_, String>(6)?,
+                row.get::<_, String>(7)?
+                    .lines()
+                    .filter(|line| line.starts_with("EXDATE"))
+                    .collect::<Vec<_>>(),
             ]))
         })
         .unwrap()

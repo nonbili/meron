@@ -1,114 +1,6 @@
 {
   "cases": [
     {
-      "core_method": "calendar.events",
-      "core_params": {
-        "from": 1899900000,
-        "to": 1901100000
-      },
-      "core_result": {
-        "events": [
-          {
-            "account": "",
-            "alerts": null,
-            "alerts_all_day": true,
-            "all_day": true,
-            "calendar": "",
-            "created_at": "now",
-            "end": 1900022400,
-            "id": "event-market",
-            "invite_occurrence": false,
-            "key": "event-market@1899936000",
-            "location": "",
-            "message_id": "",
-            "notes": "",
-            "occurrence": 1899936000,
-            "occurrence_changed": false,
-            "recurring": true,
-            "reminder_after": "now",
-            "repeat": "weekly",
-            "response": "",
-            "series_date": "2030-03-17",
-            "series_zone": "",
-            "source": "event",
-            "start": 1899936000,
-            "thread_id": "",
-            "title": "Farmers market"
-          },
-          {
-            "account": "",
-            "alerts": null,
-            "alerts_all_day": false,
-            "all_day": false,
-            "calendar": "",
-            "created_at": "now",
-            "end": 1900007200,
-            "id": "event-picnic",
-            "invite_occurrence": false,
-            "key": "event-picnic@1900000000",
-            "location": "Riverside park",
-            "message_id": "",
-            "notes": "",
-            "recurring": false,
-            "reminder_after": "now",
-            "repeat": "",
-            "response": "",
-            "series_date": "",
-            "series_zone": "",
-            "source": "event",
-            "start": 1900000000,
-            "thread_id": "",
-            "title": "Picnic"
-          },
-          {
-            "account": "",
-            "alerts": null,
-            "alerts_all_day": true,
-            "all_day": true,
-            "calendar": "",
-            "created_at": "now",
-            "end": 1900627200,
-            "id": "event-market",
-            "invite_occurrence": false,
-            "key": "event-market@1900540800",
-            "location": "",
-            "message_id": "",
-            "notes": "",
-            "occurrence": 1900540800,
-            "occurrence_changed": false,
-            "recurring": true,
-            "reminder_after": "now",
-            "repeat": "weekly",
-            "response": "",
-            "series_date": "2030-03-17",
-            "series_zone": "",
-            "source": "event",
-            "start": 1900540800,
-            "thread_id": "",
-            "title": "Farmers market"
-          }
-        ]
-      },
-      "core_state": [
-        [
-          "event-market",
-          "Farmers market",
-          "",
-          1899936000,
-          1900022400,
-          true,
-          "weekly"
-        ],
-        [
-          "event-picnic",
-          "Picnic",
-          "Riverside park",
-          1900000000,
-          1900007200,
-          false,
-          ""
-        ]
-      ],
       "name": "a fortnight",
       "params": {
         "from": 1899900000,
@@ -196,118 +88,8 @@
             "title": "Farmers market"
           }
         ]
-      }
-    },
-    {
-      "core_method": "calendar.events",
-      "core_params": {
-        "from": 1899900000,
-        "include_tasks": true,
-        "to": 1901100000
       },
-      "core_result": {
-        "events": [
-          {
-            "account": "",
-            "alerts": null,
-            "alerts_all_day": true,
-            "all_day": true,
-            "calendar": "",
-            "created_at": "now",
-            "end": 1900022400,
-            "id": "event-market",
-            "invite_occurrence": false,
-            "key": "event-market@1899936000",
-            "location": "",
-            "message_id": "",
-            "notes": "",
-            "occurrence": 1899936000,
-            "occurrence_changed": false,
-            "recurring": true,
-            "reminder_after": "now",
-            "repeat": "weekly",
-            "response": "",
-            "series_date": "2030-03-17",
-            "series_zone": "",
-            "source": "event",
-            "start": 1899936000,
-            "thread_id": "",
-            "title": "Farmers market"
-          },
-          {
-            "account": "",
-            "alerts": null,
-            "alerts_all_day": false,
-            "all_day": false,
-            "calendar": "",
-            "created_at": "now",
-            "end": 1900007200,
-            "id": "event-picnic",
-            "invite_occurrence": false,
-            "key": "event-picnic@1900000000",
-            "location": "Riverside park",
-            "message_id": "",
-            "notes": "",
-            "recurring": false,
-            "reminder_after": "now",
-            "repeat": "",
-            "response": "",
-            "series_date": "",
-            "series_zone": "",
-            "source": "event",
-            "start": 1900000000,
-            "thread_id": "",
-            "title": "Picnic"
-          },
-          {
-            "account": "",
-            "alerts": null,
-            "all_day": true,
-            "end": 1900108800,
-            "id": "task-seeds",
-            "key": "task:task-seeds",
-            "list_id": "tasklist-garden",
-            "location": "",
-            "message_id": "",
-            "notes": "Tomatoes and beans",
-            "recurring": false,
-            "repeat": "",
-            "response": "",
-            "source": "task",
-            "start": 1900022400,
-            "thread_id": "",
-            "title": "Order seeds"
-          },
-          {
-            "account": "",
-            "alerts": null,
-            "alerts_all_day": true,
-            "all_day": true,
-            "calendar": "",
-            "created_at": "now",
-            "end": 1900627200,
-            "id": "event-market",
-            "invite_occurrence": false,
-            "key": "event-market@1900540800",
-            "location": "",
-            "message_id": "",
-            "notes": "",
-            "occurrence": 1900540800,
-            "occurrence_changed": false,
-            "recurring": true,
-            "reminder_after": "now",
-            "repeat": "weekly",
-            "response": "",
-            "series_date": "2030-03-17",
-            "series_zone": "",
-            "source": "event",
-            "start": 1900540800,
-            "thread_id": "",
-            "title": "Farmers market"
-          }
-        ]
-      },
-      "core_state": [
+      "state": [
         [
           "event-market",
           "Farmers market",
@@ -315,7 +97,8 @@
           1899936000,
           1900022400,
           true,
-          "weekly"
+          "weekly",
+          []
         ],
         [
           "event-picnic",
@@ -324,9 +107,12 @@
           1900000000,
           1900007200,
           false,
-          ""
+          "",
+          []
         ]
-      ],
+      ]
+    },
+    {
       "name": "with tasks",
       "params": {
         "from": 1899900000,
@@ -365,6 +151,25 @@
           {
             "account": "",
             "alerts": null,
+            "all_day": true,
+            "end": 1900022400,
+            "id": "task-seeds",
+            "key": "task:task-seeds",
+            "list_id": "tasklist-garden",
+            "location": "",
+            "message_id": "",
+            "notes": "Tomatoes and beans",
+            "recurring": false,
+            "repeat": "",
+            "response": "",
+            "source": "task",
+            "start": 1899936000,
+            "thread_id": "",
+            "title": "Order seeds"
+          },
+          {
+            "account": "",
+            "alerts": null,
             "alerts_all_day": false,
             "all_day": false,
             "calendar": "",
@@ -386,25 +191,6 @@
             "start": 1900000000,
             "thread_id": "",
             "title": "Picnic"
-          },
-          {
-            "account": "",
-            "alerts": null,
-            "all_day": true,
-            "end": 1900108800,
-            "id": "task-seeds",
-            "key": "task:task-seeds",
-            "list_id": "tasklist-garden",
-            "location": "",
-            "message_id": "",
-            "notes": "Tomatoes and beans",
-            "recurring": false,
-            "repeat": "",
-            "response": "",
-            "source": "task",
-            "start": 1900022400,
-            "thread_id": "",
-            "title": "Order seeds"
           },
           {
             "account": "",
@@ -434,18 +220,8 @@
             "title": "Farmers market"
           }
         ]
-      }
-    },
-    {
-      "core_method": "calendar.events",
-      "core_params": {
-        "from": 1700000000,
-        "to": 1700086400
       },
-      "core_result": {
-        "events": []
-      },
-      "core_state": [
+      "state": [
         [
           "event-market",
           "Farmers market",
@@ -453,7 +229,8 @@
           1899936000,
           1900022400,
           true,
-          "weekly"
+          "weekly",
+          []
         ],
         [
           "event-picnic",
@@ -462,9 +239,12 @@
           1900000000,
           1900007200,
           false,
-          ""
+          "",
+          []
         ]
-      ],
+      ]
+    },
+    {
       "name": "nothing in range",
       "params": {
         "from": 1700000000,
@@ -472,18 +252,8 @@
       },
       "result": {
         "events": []
-      }
-    },
-    {
-      "core_method": "calendar.events",
-      "core_params": {
-        "from": 1900000000,
-        "to": 1900000000
       },
-      "core_result": {
-        "events": []
-      },
-      "core_state": [
+      "state": [
         [
           "event-market",
           "Farmers market",
@@ -491,7 +261,8 @@
           1899936000,
           1900022400,
           true,
-          "weekly"
+          "weekly",
+          []
         ],
         [
           "event-picnic",
@@ -500,9 +271,12 @@
           1900000000,
           1900007200,
           false,
-          ""
+          "",
+          []
         ]
-      ],
+      ]
+    },
+    {
       "name": "an empty range",
       "params": {
         "from": 1900000000,
@@ -510,7 +284,29 @@
       },
       "result": {
         "events": []
-      }
+      },
+      "state": [
+        [
+          "event-market",
+          "Farmers market",
+          "",
+          1899936000,
+          1900022400,
+          true,
+          "weekly",
+          []
+        ],
+        [
+          "event-picnic",
+          "Picnic",
+          "Riverside park",
+          1900000000,
+          1900007200,
+          false,
+          "",
+          []
+        ]
+      ]
     }
   ],
   "command": "calendar.events"

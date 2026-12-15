@@ -151,6 +151,8 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 	unavailable := []string{"scheduled.list", "scheduled.read", "scheduled.reschedule", "scheduled.sendNow", "scheduled.cancel", "scheduled.dismiss",
 		// So are contacts' threads and notes.
 		"mail.contactThreads", "contacts.noteGet", "contacts.noteSet",
+		// So are the calendar and invitations.
+		"calendar.events", "calendar.get", "calendar.create", "calendar.update", "calendar.delete", "calendar.restore", "invite.addToCalendar", "invite.removeFromCalendar", "invite.respond",
 		// So are the boards.
 		"tasks.lists", "tasks.items", "tasks.forThread", "tasks.listCreate", "tasks.listRename", "tasks.listDelete", "tasks.listReorder", "tasks.create", "tasks.update", "tasks.setDone", "tasks.delete", "tasks.reorder", "tasks.clearCompleted", "tasks.restore"}
 	if len(want)+len(unavailable)+len(refused) != len(coreCommands) {
@@ -199,7 +201,7 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 // sidecar contract tests). UPDATE_COMMAND_FIXTURES=1 records them: run it
 // here, then in meron-core (cargo test sidecar::dispatch::contract_tests),
 // then here again.
-var bridgedCommands = []string{"mail.rules", "mail.parseRule", "mail.ruleSource", "mail.setRules", "mail.ruleMatches", "mail.runRule", "mail.ruleStatus", "mail.stopRule", "calendar.events", "calendar.get", "calendar.create", "calendar.update", "calendar.delete", "calendar.restore", "invite.addToCalendar", "invite.removeFromCalendar", "invite.respond"}
+var bridgedCommands = []string{"mail.rules", "mail.parseRule", "mail.ruleSource", "mail.setRules", "mail.ruleMatches", "mail.runRule", "mail.ruleStatus", "mail.stopRule"}
 
 type bridgedContractCase struct {
 	Name       string         `json:"name"`

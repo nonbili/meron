@@ -176,17 +176,9 @@ pub(crate) async fn dispatch(
             feeds::dispatch(engine, req, out).await
         }
 
-        "calendar.events"
-        | "calendar.get"
-        | "calendar.create"
-        | "calendar.update"
-        | "calendar.delete"
-        | "calendar.restore"
-        | "calendar.previewImport"
-        | "calendar.importIcs"
-        | "calendar.exportIcs"
-        | "invite.removeFromCalendar"
-        | "invite.addToCalendar" => calendar::dispatch(engine, req, out).await,
+        "calendar.previewImport" | "calendar.importIcs" | "calendar.exportIcs" => {
+            calendar::dispatch(engine, req, out).await
+        }
 
         "folders.list"
         | "folders.create"
@@ -207,7 +199,6 @@ pub(crate) async fn dispatch(
         | "messages.threadHeaders" => messages::dispatch(engine, req, out).await,
 
         "send"
-        | "invite.respond"
         | "save_draft"
         | "discard_draft"
         | "messages.saveRaw"
@@ -311,6 +302,11 @@ impl meron_core::commands::CommandHost for CommandHost {
     }
     fn sync_google_tasks(&self) {
         google_tasks::spawn_sync(self.engine.clone(), self.out.clone());
+    }
+    fn calendar_changed(&self, command: &str) {
+        let out = self.out.clone();
+        let detail = serde_json::json!({ "method": command });
+        tokio::spawn(async move { crate::emit(&out, "calendar.changed", detail).await });
     }
     fn serves_many_frontends(&self) -> bool {
         crate::sidecar::worker::enabled()

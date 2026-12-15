@@ -9,6 +9,7 @@
 //! (`desktop/testdata/commands/`) pin each one's shape.
 
 mod accounts;
+mod calendar;
 mod contacts;
 mod drafts;
 mod folders;
@@ -70,6 +71,9 @@ pub trait CommandHost: Send + Sync {
     /// Sync CalDAV calendars with their servers in the background: those
     /// named, or every account's when none are. Returns at once.
     fn sync_calendars(&self, calendars: Option<Vec<String>>);
+    /// Tell the frontend a calendar command (`command`) changed the
+    /// calendar, so it reads it again.
+    fn calendar_changed(&self, command: &str);
     /// Sync Google Tasks in the background. Returns at once.
     fn sync_google_tasks(&self);
     /// Whether several frontends share this core at once (a user's browser
@@ -125,6 +129,15 @@ pub const COMMANDS: &[&str] = &[
     "mail.contactThreads",
     "contacts.noteGet",
     "contacts.noteSet",
+    "calendar.events",
+    "calendar.get",
+    "calendar.create",
+    "calendar.update",
+    "calendar.delete",
+    "calendar.restore",
+    "invite.addToCalendar",
+    "invite.removeFromCalendar",
+    "invite.respond",
 ];
 
 /// Whether `command` is answered here.
@@ -170,6 +183,15 @@ pub async fn dispatch(
         "contacts.noteGet" | "contacts.noteSet" => {
             contacts::note(engine, host, command, params).await
         }
+        "calendar.events"
+        | "calendar.get"
+        | "calendar.create"
+        | "calendar.update"
+        | "calendar.delete"
+        | "calendar.restore"
+        | "invite.addToCalendar"
+        | "invite.removeFromCalendar"
+        | "invite.respond" => calendar::dispatch(engine, host, command, params).await,
         other => Err(anyhow::anyhow!("unknown command: {other}")),
     }
 }
