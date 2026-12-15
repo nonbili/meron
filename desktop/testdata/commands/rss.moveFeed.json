@@ -1,19 +1,19 @@
 {
   "cases": [
     {
-      "core_method": "feed.move",
-      "core_params": {
-        "target_account": "rss-reading",
+      "name": "to another account",
+      "params": {
+        "target_account_id": "rss-reading",
         "thread_id": "rss-news#rss#feed-garden"
       },
-      "core_result": {
+      "result": {
         "moved": 1,
         "ok": true,
         "source_account_id": "rss-news",
         "target_account_id": "rss-reading",
         "thread_id": "rss-reading#rss#feed-garden"
       },
-      "core_state": {
+      "state": {
         "feeds": [
           [
             "feed-garden",
@@ -40,10 +40,13 @@
             1
           ]
         ]
-      },
-      "name": "to another account",
+      }
+    },
+    {
+      "name": "to a folder of another account",
       "params": {
-        "target_account_id": "rss-reading",
+        "folder": "essays",
+        "target_account": "rss-reading",
         "thread_id": "rss-news#rss#feed-garden"
       },
       "result": {
@@ -52,23 +55,8 @@
         "source_account_id": "rss-news",
         "target_account_id": "rss-reading",
         "thread_id": "rss-reading#rss#feed-garden"
-      }
-    },
-    {
-      "core_method": "feed.move",
-      "core_params": {
-        "folder": "essays",
-        "target_account": "rss-reading",
-        "thread_id": "rss-news#rss#feed-garden"
       },
-      "core_result": {
-        "moved": 1,
-        "ok": true,
-        "source_account_id": "rss-news",
-        "target_account_id": "rss-reading",
-        "thread_id": "rss-reading#rss#feed-garden"
-      },
-      "core_state": {
+      "state": {
         "feeds": [
           [
             "feed-garden",
@@ -95,36 +83,23 @@
             1
           ]
         ]
-      },
-      "name": "to a folder of another account",
-      "params": {
-        "folder": "essays",
-        "target_account": "rss-reading",
-        "thread_id": "rss-news#rss#feed-garden"
-      },
-      "result": {
-        "moved": 1,
-        "ok": true,
-        "source_account_id": "rss-news",
-        "target_account_id": "rss-reading",
-        "thread_id": "rss-reading#rss#feed-garden"
       }
     },
     {
-      "core_method": "feed.move",
-      "core_params": {
+      "name": "within its account, to no folder",
+      "params": {
         "folder": "",
-        "target_account": "rss-news",
+        "target_account_id": "rss-news",
         "thread_id": "rss-news#rss#feed-garden"
       },
-      "core_result": {
+      "result": {
         "moved": 0,
         "ok": true,
         "source_account_id": "rss-news",
         "target_account_id": "rss-news",
         "thread_id": "rss-news#rss#feed-garden"
       },
-      "core_state": {
+      "state": {
         "feeds": [
           [
             "feed-garden",
@@ -151,72 +126,17 @@
             1
           ]
         ]
-      },
-      "name": "within its account, to no folder",
-      "params": {
-        "folder": "",
-        "target_account_id": "rss-news",
-        "thread_id": "rss-news#rss#feed-garden"
-      },
-      "result": {
-        "moved": 0,
-        "ok": true,
-        "source_account_id": "rss-news",
-        "target_account_id": "rss-news",
-        "thread_id": "rss-news#rss#feed-garden"
       }
     },
     {
-      "core_error": "account ada@example.com is not RSS (engine=mail)",
-      "core_method": "feed.move",
-      "core_params": {
-        "target_account": "ada@example.com",
-        "thread_id": "rss-news#rss#feed-garden"
-      },
-      "core_state": {
-        "feeds": [
-          [
-            "feed-garden",
-            "rss-news",
-            "Garden Notes",
-            "Outdoors",
-            "{\"title_blocklist\":\"sale\"}"
-          ]
-        ],
-        "folders": [
-          [
-            "rss-news",
-            "[\"Outdoors\"]"
-          ],
-          [
-            "rss-reading",
-            "[\"Essays\"]"
-          ]
-        ],
-        "items": [
-          [
-            "rss-news",
-            "feed-garden",
-            1
-          ]
-        ]
-      },
-      "error": "sidecar feed.move error: account ada@example.com is not RSS (engine=mail)",
+      "error": "account ada@example.com is not RSS (engine=mail)",
       "name": "to a mail account",
       "params": {
         "target_account_id": "ada@example.com",
         "thread_id": "rss-news#rss#feed-garden"
       },
-      "result": null
-    },
-    {
-      "core_error": "target account required",
-      "core_method": "feed.move",
-      "core_params": {
-        "target_account": "",
-        "thread_id": "rss-news#rss#feed-garden"
-      },
-      "core_state": {
+      "result": null,
+      "state": {
         "feeds": [
           [
             "feed-garden",
@@ -243,22 +163,16 @@
             1
           ]
         ]
-      },
-      "error": "sidecar feed.move error: target account required",
+      }
+    },
+    {
+      "error": "target account required",
       "name": "to no account",
       "params": {
         "thread_id": "rss-news#rss#feed-garden"
       },
-      "result": null
-    },
-    {
-      "core_error": "unknown feed: rss-news#rss#feed-gone",
-      "core_method": "feed.move",
-      "core_params": {
-        "target_account": "rss-reading",
-        "thread_id": "rss-news#rss#feed-gone"
-      },
-      "core_state": {
+      "result": null,
+      "state": {
         "feeds": [
           [
             "feed-garden",
@@ -285,14 +199,44 @@
             1
           ]
         ]
-      },
-      "error": "sidecar feed.move error: unknown feed: rss-news#rss#feed-gone",
+      }
+    },
+    {
+      "error": "unknown feed: rss-news#rss#feed-gone",
       "name": "an unknown feed",
       "params": {
         "target_account_id": "rss-reading",
         "thread_id": "rss-news#rss#feed-gone"
       },
-      "result": null
+      "result": null,
+      "state": {
+        "feeds": [
+          [
+            "feed-garden",
+            "rss-news",
+            "Garden Notes",
+            "Outdoors",
+            "{\"title_blocklist\":\"sale\"}"
+          ]
+        ],
+        "folders": [
+          [
+            "rss-news",
+            "[\"Outdoors\"]"
+          ],
+          [
+            "rss-reading",
+            "[\"Essays\"]"
+          ]
+        ],
+        "items": [
+          [
+            "rss-news",
+            "feed-garden",
+            1
+          ]
+        ]
+      }
     }
   ],
   "command": "rss.moveFeed"

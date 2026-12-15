@@ -12,6 +12,7 @@ mod accounts;
 mod calendar;
 mod contacts;
 mod drafts;
+mod feeds;
 mod folders;
 mod labels;
 mod marks;
@@ -138,6 +139,12 @@ pub const COMMANDS: &[&str] = &[
     "invite.addToCalendar",
     "invite.removeFromCalendar",
     "invite.respond",
+    "rss.addFeed",
+    "rss.removeFeed",
+    "rss.moveFeed",
+    "rss.renameFeed",
+    "rss.setFeedFolder",
+    "rss.feedSettings",
 ];
 
 /// Whether `command` is answered here.
@@ -192,6 +199,10 @@ pub async fn dispatch(
         | "invite.addToCalendar"
         | "invite.removeFromCalendar"
         | "invite.respond" => calendar::dispatch(engine, host, command, params).await,
+        "rss.addFeed" | "rss.removeFeed" | "rss.moveFeed" | "rss.renameFeed"
+        | "rss.setFeedFolder" | "rss.feedSettings" => {
+            feeds::dispatch(engine, command, params).await
+        }
         other => Err(anyhow::anyhow!("unknown command: {other}")),
     }
 }

@@ -149,6 +149,8 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 	}
 	// The outbox is the core's alone.
 	unavailable := []string{"scheduled.list", "scheduled.read", "scheduled.reschedule", "scheduled.sendNow", "scheduled.cancel", "scheduled.dismiss",
+		// So are a feed account's feeds.
+		"rss.addFeed", "rss.removeFeed", "rss.moveFeed", "rss.renameFeed", "rss.setFeedFolder", "rss.feedSettings",
 		// So are contacts' threads and notes.
 		"mail.contactThreads", "contacts.noteGet", "contacts.noteSet",
 		// So are the calendar and invitations.
@@ -201,7 +203,7 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 // sidecar contract tests). UPDATE_COMMAND_FIXTURES=1 records them: run it
 // here, then in meron-core (cargo test sidecar::dispatch::contract_tests),
 // then here again.
-var bridgedCommands = []string{"mail.rules", "mail.parseRule", "mail.ruleSource", "mail.setRules", "mail.ruleMatches", "mail.runRule", "mail.ruleStatus", "mail.stopRule", "rss.addFeed", "rss.removeFeed", "rss.moveFeed", "rss.renameFeed", "rss.setFeedFolder", "rss.feedSettings"}
+var bridgedCommands = []string{"mail.rules", "mail.parseRule", "mail.ruleSource", "mail.setRules", "mail.ruleMatches", "mail.runRule", "mail.ruleStatus", "mail.stopRule"}
 
 type bridgedContractCase struct {
 	Name       string         `json:"name"`

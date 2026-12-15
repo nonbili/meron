@@ -1,16 +1,16 @@
 {
   "cases": [
     {
-      "core_method": "feed.setFolder",
-      "core_params": {
+      "name": "a new folder",
+      "params": {
         "folder": "Weekend",
         "thread_id": "rss-news#rss#feed-garden"
       },
-      "core_result": {
+      "result": {
         "folder": "Weekend",
         "ok": true
       },
-      "core_state": {
+      "state": {
         "feeds": [
           [
             "feed-garden",
@@ -37,28 +37,19 @@
             1
           ]
         ]
-      },
-      "name": "a new folder",
-      "params": {
-        "folder": "Weekend",
-        "thread_id": "rss-news#rss#feed-garden"
-      },
-      "result": {
-        "folder": "Weekend",
-        "ok": true
       }
     },
     {
-      "core_method": "feed.setFolder",
-      "core_params": {
+      "name": "a folder named in another case",
+      "params": {
         "folder": "outdoors",
         "thread_id": "rss-news#rss#feed-garden"
       },
-      "core_result": {
+      "result": {
         "folder": "Outdoors",
         "ok": true
       },
-      "core_state": {
+      "state": {
         "feeds": [
           [
             "feed-garden",
@@ -85,28 +76,19 @@
             1
           ]
         ]
-      },
-      "name": "a folder named in another case",
-      "params": {
-        "folder": "outdoors",
-        "thread_id": "rss-news#rss#feed-garden"
-      },
-      "result": {
-        "folder": "Outdoors",
-        "ok": true
       }
     },
     {
-      "core_method": "feed.setFolder",
-      "core_params": {
+      "name": "no folder",
+      "params": {
         "folder": "",
         "thread_id": "rss-news#rss#feed-garden"
       },
-      "core_result": {
+      "result": {
         "folder": "",
         "ok": true
       },
-      "core_state": {
+      "state": {
         "feeds": [
           [
             "feed-garden",
@@ -133,25 +115,17 @@
             1
           ]
         ]
-      },
-      "name": "no folder",
-      "params": {
-        "folder": "",
-        "thread_id": "rss-news#rss#feed-garden"
-      },
-      "result": {
-        "folder": "",
-        "ok": true
       }
     },
     {
-      "core_error": "unknown feed: rss-news#rss#feed-gone",
-      "core_method": "feed.setFolder",
-      "core_params": {
+      "error": "unknown feed: rss-news#rss#feed-gone",
+      "name": "an unknown feed",
+      "params": {
         "folder": "Weekend",
         "thread_id": "rss-news#rss#feed-gone"
       },
-      "core_state": {
+      "result": null,
+      "state": {
         "feeds": [
           [
             "feed-garden",
@@ -178,14 +152,7 @@
             1
           ]
         ]
-      },
-      "error": "sidecar feed.setFolder error: unknown feed: rss-news#rss#feed-gone",
-      "name": "an unknown feed",
-      "params": {
-        "folder": "Weekend",
-        "thread_id": "rss-news#rss#feed-gone"
-      },
-      "result": null
+      }
     }
   ],
   "command": "rss.setFeedFolder"

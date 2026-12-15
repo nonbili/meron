@@ -405,13 +405,16 @@ fn prepare_mutations(engine: &meron_core::engine::Engine) {
 /// loopback (wordings vary by platform); any other as it is.
 #[allow(dead_code)] // Used by the fixtures of commands that go online only.
 fn fixture_error(err: &anyhow::Error) -> String {
+    let closed = |io: &std::io::Error| {
+        matches!(
+            io.kind(),
+            std::io::ErrorKind::ConnectionRefused | std::io::ErrorKind::PermissionDenied
+        )
+    };
+    // A feed's fetch says so as an HTTP client's error.
     let refused = err.chain().any(|cause| {
-        cause.downcast_ref::<std::io::Error>().is_some_and(|io| {
-            matches!(
-                io.kind(),
-                std::io::ErrorKind::ConnectionRefused | std::io::ErrorKind::PermissionDenied
-            )
-        })
+        cause.downcast_ref::<std::io::Error>().is_some_and(closed)
+            || matches!(cause.downcast_ref::<ureq::Error>(), Some(ureq::Error::Io(io)) if closed(io))
     });
     if refused {
         return "offline".into();

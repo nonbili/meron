@@ -170,11 +170,8 @@ pub(crate) async fn dispatch(
         | "account.setRSSRetention"
         | "account.reorder" => accounts::dispatch(engine, req, out).await,
 
-        "account.addRss" | "feed.add" | "feed.remove" | "feed.move" | "feed.rename"
-        | "feed.settings" | "feed.setFolder" | "rss.exportOpml" | "rss.importOpml"
-        | "rss.thread" | "rss.markRead" | "rss.markAllRead" | "rss.markStarred" => {
-            feeds::dispatch(engine, req, out).await
-        }
+        "account.addRss" | "rss.exportOpml" | "rss.importOpml" | "rss.thread" | "rss.markRead"
+        | "rss.markAllRead" | "rss.markStarred" => feeds::dispatch(engine, req, out).await,
 
         "calendar.previewImport" | "calendar.importIcs" | "calendar.exportIcs" => {
             calendar::dispatch(engine, req, out).await

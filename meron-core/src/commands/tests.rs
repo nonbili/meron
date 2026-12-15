@@ -133,6 +133,9 @@ async fn commands_answer_as_the_contracts_record() {
             if NOTES.contains(&command) {
                 seed_contact_notes(&engine);
             }
+            if FEEDS.contains(&command) {
+                seed_feeds(&engine);
+            }
             if EVENTS.contains(&command) {
                 prepare_mutations(&engine);
                 seed_events(&engine);
@@ -163,6 +166,8 @@ async fn commands_answer_as_the_contracts_record() {
                 contact_note_state(&engine)
             } else if EVENTS.contains(&command) {
                 event_state(&engine)
+            } else if FEEDS.contains(&command) {
+                feed_state(&engine)
             } else {
                 Value::Null
             };
@@ -256,6 +261,17 @@ const PREFS: &[&str] = &["app.prefsGet", "app.prefsSet"];
 /// The contact note commands, run with a note in the store, whose notes
 /// after each are recorded (`state`).
 const NOTES: &[&str] = &["contacts.noteGet", "contacts.noteSet"];
+
+/// The feed commands, run with a second feed account and the garden feed in a
+/// folder, whose feeds after each are recorded (`state`).
+const FEEDS: &[&str] = &[
+    "rss.addFeed",
+    "rss.removeFeed",
+    "rss.moveFeed",
+    "rss.renameFeed",
+    "rss.setFeedFolder",
+    "rss.feedSettings",
+];
 
 /// The calendar commands, run with events (and, for the agenda, tasks) in
 /// the store, whose events after each are recorded (`state`).

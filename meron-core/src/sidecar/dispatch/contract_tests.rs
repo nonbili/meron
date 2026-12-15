@@ -22,12 +22,6 @@ const BRIDGED: &[&str] = &[
     "mail.runRule",
     "mail.ruleStatus",
     "mail.stopRule",
-    "rss.addFeed",
-    "rss.removeFeed",
-    "rss.moveFeed",
-    "rss.renameFeed",
-    "rss.setFeedFolder",
-    "rss.feedSettings",
 ];
 
 /// The commands whose effect on the store is recorded too (`core_state`).
@@ -70,17 +64,6 @@ const TAGS: &[&str] = &[];
 /// where all of it is after each recorded (`core_state`).
 const PLACEMENTS: &[&str] = &[];
 
-/// The feed commands, run with a second feed account and the garden feed in a
-/// folder, whose feeds after each are recorded (`core_state`).
-const FEEDS: &[&str] = &[
-    "rss.addFeed",
-    "rss.removeFeed",
-    "rss.moveFeed",
-    "rss.renameFeed",
-    "rss.setFeedFolder",
-    "rss.feedSettings",
-];
-
 fn fixture_path(command: &str) -> String {
     format!(
         "{}/../desktop/testdata/commands/{command}.json",
@@ -120,9 +103,6 @@ async fn sidecar_answers_the_recorded_core_calls() {
             if RULES.contains(&command) {
                 seed_rules(&engine);
             }
-            if FEEDS.contains(&command) {
-                seed_feeds(&engine);
-            }
             let out = std::sync::Arc::new(tokio::sync::Mutex::new(tokio::io::stdout()));
             let request = Request {
                 id: 1,
@@ -147,8 +127,6 @@ async fn sidecar_answers_the_recorded_core_calls() {
                 tag_state(&engine)
             } else if RULES.contains(&command) {
                 rule_state(&engine)
-            } else if FEEDS.contains(&command) {
-                feed_state(&engine)
             } else {
                 Value::Null
             };

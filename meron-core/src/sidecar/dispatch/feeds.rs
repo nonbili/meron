@@ -8,7 +8,8 @@ use meron_core::rss;
 use crate::Writer;
 use crate::sidecar::params::*;
 
-/// Handle RSS accounts and feeds: `account.addRss`, `feed.*`, `rss.*`.
+/// Handle RSS accounts and feeds: `account.addRss` and `rss.*`. A feed's own
+/// commands are the shared command layer's (`meron_core::commands`).
 pub(crate) async fn dispatch(
     engine: &Arc<Engine>,
     req: &Request,
@@ -28,71 +29,6 @@ pub(crate) async fn dispatch(
             })
             .await??;
             Ok(json!({ "account": account }))
-        }
-
-        // Add a feed to an existing RSS account (network on the blocking pool).
-        "feed.add" => {
-            let account = req_str(p, "account")?;
-            let feed_url = req_str(p, "feed_url")?;
-            // The folder to file it in; absent keeps a re-added feed's own.
-            let folder = p.get("folder").and_then(Value::as_str).map(str::to_string);
-            let settings = rss::FeedSettings::from_params(p)?;
-            let engine = engine.clone();
-            let res = tokio::task::spawn_blocking(move || {
-                rss::add_feed(&engine.db, &account, &feed_url, folder.as_deref(), settings)
-            })
-            .await??;
-            Ok(res)
-        }
-
-        "feed.settings" => rss::feed_settings(&engine.db.lock().unwrap(), p),
-
-        // Remove a single feed (subscription) and its items from an RSS account.
-        "feed.remove" => {
-            let thread_id = req_str(p, "thread_id")?;
-            let res = rss::remove_feed(&engine.db.lock().unwrap(), &thread_id)?;
-            Ok(res)
-        }
-
-        // Move a feed subscription between RSS accounts without losing cached
-        // items or per-item read/starred state.
-        "feed.move" => {
-            let thread_id = req_str(p, "thread_id")?;
-            let target_account = req_str(p, "target_account")?;
-            // Absent: the feed keeps its folder within the account, and has
-            // none in another.
-            let folder = p.get("folder").and_then(Value::as_str);
-            let res = rss::move_feed(
-                &engine.db.lock().unwrap(),
-                &thread_id,
-                &target_account,
-                folder,
-            )?;
-            Ok(res)
-        }
-
-        // Name a feed in the list; an empty title restores the feed's own.
-        "feed.rename" => {
-            let thread_id = req_str(p, "thread_id")?;
-            let title = p
-                .get("title")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_string();
-            let res = rss::rename_feed(&engine.db.lock().unwrap(), &thread_id, &title)?;
-            Ok(res)
-        }
-
-        // File a feed under a folder of its account; an empty one for none.
-        "feed.setFolder" => {
-            let thread_id = req_str(p, "thread_id")?;
-            let folder = p
-                .get("folder")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_string();
-            let res = rss::set_feed_folder(&engine.db.lock().unwrap(), &thread_id, &folder)?;
-            Ok(res)
         }
 
         // Serialize one RSS account's feeds to an OPML 2.0 document.

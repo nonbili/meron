@@ -1,17 +1,17 @@
 {
   "cases": [
     {
-      "core_method": "feed.settings",
-      "core_params": {
+      "name": "the feed's settings",
+      "params": {
         "thread_id": "rss-news#rss#feed-garden"
       },
-      "core_result": {
+      "result": {
         "fetch_full_article": false,
         "retention_limit": null,
         "title_allowlist": "",
         "title_blocklist": "sale"
       },
-      "core_state": {
+      "state": {
         "feeds": [
           [
             "feed-garden",
@@ -38,21 +38,11 @@
             1
           ]
         ]
-      },
-      "name": "the feed's settings",
-      "params": {
-        "thread_id": "rss-news#rss#feed-garden"
-      },
-      "result": {
-        "fetch_full_article": false,
-        "retention_limit": null,
-        "title_allowlist": "",
-        "title_blocklist": "sale"
       }
     },
     {
-      "core_method": "feed.settings",
-      "core_params": {
+      "name": "new settings",
+      "params": {
         "settings": {
           "fetch_full_article": true,
           "retention_limit": 1,
@@ -61,13 +51,13 @@
         },
         "thread_id": "rss-news#rss#feed-garden"
       },
-      "core_result": {
+      "result": {
         "fetch_full_article": true,
         "retention_limit": 1,
         "title_allowlist": "frost, seeds",
         "title_blocklist": ""
       },
-      "core_state": {
+      "state": {
         "feeds": [
           [
             "feed-garden",
@@ -94,69 +84,16 @@
             1
           ]
         ]
-      },
-      "name": "new settings",
-      "params": {
-        "settings": {
-          "fetch_full_article": true,
-          "retention_limit": 1,
-          "title_allowlist": "frost, seeds",
-          "title_blocklist": ""
-        },
-        "thread_id": "rss-news#rss#feed-garden"
-      },
-      "result": {
-        "fetch_full_article": true,
-        "retention_limit": 1,
-        "title_allowlist": "frost, seeds",
-        "title_blocklist": ""
       }
     },
     {
-      "core_error": "unknown feed: rss-news#rss#feed-gone",
-      "core_method": "feed.settings",
-      "core_params": {
-        "thread_id": "rss-news#rss#feed-gone"
-      },
-      "core_state": {
-        "feeds": [
-          [
-            "feed-garden",
-            "rss-news",
-            "Garden Notes",
-            "Outdoors",
-            "{\"title_blocklist\":\"sale\"}"
-          ]
-        ],
-        "folders": [
-          [
-            "rss-news",
-            "[\"Outdoors\"]"
-          ],
-          [
-            "rss-reading",
-            "[\"Essays\"]"
-          ]
-        ],
-        "items": [
-          [
-            "rss-news",
-            "feed-garden",
-            1
-          ]
-        ]
-      },
-      "error": "sidecar feed.settings error: unknown feed: rss-news#rss#feed-gone",
+      "error": "unknown feed: rss-news#rss#feed-gone",
       "name": "an unknown feed",
       "params": {
         "thread_id": "rss-news#rss#feed-gone"
       },
-      "result": null
-    },
-    {
-      "core_error": "thread_id required",
-      "core_method": "feed.settings",
-      "core_state": {
+      "result": null,
+      "state": {
         "feeds": [
           [
             "feed-garden",
@@ -183,11 +120,41 @@
             1
           ]
         ]
-      },
-      "error": "sidecar feed.settings error: thread_id required",
+      }
+    },
+    {
+      "error": "thread_id required",
       "name": "no feed",
       "params": {},
-      "result": null
+      "result": null,
+      "state": {
+        "feeds": [
+          [
+            "feed-garden",
+            "rss-news",
+            "Garden Notes",
+            "Outdoors",
+            "{\"title_blocklist\":\"sale\"}"
+          ]
+        ],
+        "folders": [
+          [
+            "rss-news",
+            "[\"Outdoors\"]"
+          ],
+          [
+            "rss-reading",
+            "[\"Essays\"]"
+          ]
+        ],
+        "items": [
+          [
+            "rss-news",
+            "feed-garden",
+            1
+          ]
+        ]
+      }
     }
   ],
   "command": "rss.feedSettings"

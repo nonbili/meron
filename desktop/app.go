@@ -345,6 +345,13 @@ var coreCommands = map[string]func(a *App, payload map[string]any) (any, error){
 	"invite.addToCalendar":      waitsForCore,
 	"invite.removeFromCalendar": waitsForCore,
 	"invite.respond":            waitsForCore,
+	// So are a feed account's feeds.
+	"rss.addFeed":       waitsForCore,
+	"rss.removeFeed":    waitsForCore,
+	"rss.moveFeed":      waitsForCore,
+	"rss.renameFeed":    waitsForCore,
+	"rss.setFeedFolder": waitsForCore,
+	"rss.feedSettings":  waitsForCore,
 	// The boards are the core's too.
 	"tasks.lists":          waitsForCore,
 	"tasks.items":          waitsForCore,
@@ -653,21 +660,6 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 		return a.accountLocalBackup(ctx, payload)
 	case "account.localRestore":
 		return a.accountLocalRestore(ctx, payload)
-	case "rss.addFeed":
-		return a.feedAdd(payload)
-	case "rss.removeFeed":
-		return a.feedRemove(payload)
-	case "rss.moveFeed":
-		return a.feedMove(payload)
-	case "rss.renameFeed":
-		return a.feedRename(payload)
-	case "rss.feedSettings":
-		if a.sidecar == nil || !a.sidecar.Started() {
-			return nil, a.engineUnavailable()
-		}
-		return a.sidecar.Call("feed.settings", payload)
-	case "rss.setFeedFolder":
-		return a.feedSetFolder(payload)
 	case "rss.exportOpml":
 		return a.exportOpml(ctx, payload)
 	case "rss.importOpml":

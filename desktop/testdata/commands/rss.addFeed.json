@@ -1,45 +1,7 @@
 {
   "cases": [
     {
-      "core_error": "HTTP GET http://127.0.0.1:1/orchard: io: Connection refused",
-      "core_method": "feed.add",
-      "core_params": {
-        "account": "rss-news",
-        "feed_url": "http://127.0.0.1:1/orchard",
-        "folder": "Outdoors",
-        "settings": {
-          "title_blocklist": "sale"
-        }
-      },
-      "core_state": {
-        "feeds": [
-          [
-            "feed-garden",
-            "rss-news",
-            "Garden Notes",
-            "Outdoors",
-            "{\"title_blocklist\":\"sale\"}"
-          ]
-        ],
-        "folders": [
-          [
-            "rss-news",
-            "[\"Outdoors\"]"
-          ],
-          [
-            "rss-reading",
-            "[\"Essays\"]"
-          ]
-        ],
-        "items": [
-          [
-            "rss-news",
-            "feed-garden",
-            1
-          ]
-        ]
-      },
-      "error": "sidecar feed.add error: HTTP GET http://127.0.0.1:1/orchard: io: Connection refused",
+      "error": "offline",
       "name": "a feed, filed, that can't be reached",
       "params": {
         "account_id": "rss-news",
@@ -49,16 +11,8 @@
           "title_blocklist": "sale"
         }
       },
-      "result": null
-    },
-    {
-      "core_error": "account ada@example.com is not RSS (engine=mail)",
-      "core_method": "feed.add",
-      "core_params": {
-        "account": "ada@example.com",
-        "feed_url": "http://127.0.0.1:1/orchard"
-      },
-      "core_state": {
+      "result": null,
+      "state": {
         "feeds": [
           [
             "feed-garden",
@@ -85,23 +39,17 @@
             1
           ]
         ]
-      },
-      "error": "sidecar feed.add error: account ada@example.com is not RSS (engine=mail)",
+      }
+    },
+    {
+      "error": "account ada@example.com is not RSS (engine=mail)",
       "name": "an account that is not a feed's",
       "params": {
         "account_id": "ada@example.com",
         "feed_url": "http://127.0.0.1:1/orchard"
       },
-      "result": null
-    },
-    {
-      "core_error": "unknown account: rss-gone",
-      "core_method": "feed.add",
-      "core_params": {
-        "account": "rss-gone",
-        "feed_url": "http://127.0.0.1:1/orchard"
-      },
-      "core_state": {
+      "result": null,
+      "state": {
         "feeds": [
           [
             "feed-garden",
@@ -128,14 +76,44 @@
             1
           ]
         ]
-      },
-      "error": "sidecar feed.add error: unknown account: rss-gone",
+      }
+    },
+    {
+      "error": "unknown account: rss-gone",
       "name": "an unknown account",
       "params": {
         "account_id": "rss-gone",
         "feed_url": "http://127.0.0.1:1/orchard"
       },
-      "result": null
+      "result": null,
+      "state": {
+        "feeds": [
+          [
+            "feed-garden",
+            "rss-news",
+            "Garden Notes",
+            "Outdoors",
+            "{\"title_blocklist\":\"sale\"}"
+          ]
+        ],
+        "folders": [
+          [
+            "rss-news",
+            "[\"Outdoors\"]"
+          ],
+          [
+            "rss-reading",
+            "[\"Essays\"]"
+          ]
+        ],
+        "items": [
+          [
+            "rss-news",
+            "feed-garden",
+            1
+          ]
+        ]
+      }
     }
   ],
   "command": "rss.addFeed"
