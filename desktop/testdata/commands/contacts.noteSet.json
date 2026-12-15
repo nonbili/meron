@@ -1,0 +1,70 @@
+{
+  "cases": [
+    {
+      "core_method": "app.prefsSet",
+      "core_params": {
+        "key": "contact_note:linus@example.net",
+        "value": "Lends us the ladder"
+      },
+      "core_result": {
+        "ok": true
+      },
+      "core_state": {
+        "contact_note:ada@example.com": "Shares seedlings in spring",
+        "contact_note:linus@example.net": "Lends us the ladder"
+      },
+      "name": "a note",
+      "params": {
+        "key": "contact_note:linus@example.net",
+        "value": "Lends us the ladder"
+      },
+      "result": {
+        "ok": true
+      }
+    },
+    {
+      "core_method": "app.prefsSet",
+      "core_params": {
+        "key": "contact_note:ada@example.com",
+        "value": ""
+      },
+      "core_result": {
+        "ok": true
+      },
+      "core_state": {
+        "contact_note:ada@example.com": ""
+      },
+      "name": "an emptied note",
+      "params": {
+        "key": "contact_note:ada@example.com",
+        "value": ""
+      },
+      "result": {
+        "ok": true
+      }
+    },
+    {
+      "core_method": "app.prefsSet",
+      "core_params": {
+        "key": "theme_id",
+        "value": "dusk"
+      },
+      "core_result": {
+        "ok": true
+      },
+      "core_state": {
+        "contact_note:ada@example.com": "Shares seedlings in spring",
+        "theme_id": "dusk"
+      },
+      "name": "a key that is not a note",
+      "params": {
+        "key": "theme_id",
+        "value": "dusk"
+      },
+      "result": {
+        "ok": true
+      }
+    }
+  ],
+  "command": "contacts.noteSet"
+}

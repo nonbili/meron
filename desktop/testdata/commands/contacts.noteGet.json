@@ -1,0 +1,55 @@
+{
+  "cases": [
+    {
+      "core_method": "app.prefsGet",
+      "core_params": {
+        "keys": [
+          "contact_note:ada@example.com"
+        ]
+      },
+      "core_result": {
+        "prefs": {
+          "contact_note:ada@example.com": "Shares seedlings in spring"
+        }
+      },
+      "core_state": {
+        "contact_note:ada@example.com": "Shares seedlings in spring"
+      },
+      "name": "a note",
+      "params": {
+        "keys": [
+          "contact_note:ada@example.com"
+        ]
+      },
+      "result": {
+        "prefs": {
+          "contact_note:ada@example.com": "Shares seedlings in spring"
+        }
+      }
+    },
+    {
+      "core_method": "app.prefsGet",
+      "core_params": {
+        "keys": [
+          "contact_note:linus@example.net"
+        ]
+      },
+      "core_result": {
+        "prefs": {}
+      },
+      "core_state": {
+        "contact_note:ada@example.com": "Shares seedlings in spring"
+      },
+      "name": "no note yet",
+      "params": {
+        "keys": [
+          "contact_note:linus@example.net"
+        ]
+      },
+      "result": {
+        "prefs": {}
+      }
+    }
+  ],
+  "command": "contacts.noteGet"
+}

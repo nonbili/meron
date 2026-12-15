@@ -794,3 +794,23 @@ fn pref_state(engine: &meron_core::engine::Engine) -> serde_json::Value {
     let keys = keys.map(String::from);
     meron_core::store::settings_get(&engine.db.lock().unwrap(), &keys).unwrap()
 }
+
+/// A note on Ada.
+#[allow(dead_code)] // Used by the contact fixtures only.
+fn seed_contact_notes(engine: &meron_core::engine::Engine) {
+    let db = engine.db.lock().unwrap();
+    let note = serde_json::json!("Shares seedlings in spring");
+    meron_core::store::setting_set(&db, "contact_note:ada@example.com", &note).unwrap();
+}
+
+/// The contact notes and the theme: what a note command changed.
+#[allow(dead_code)] // Used by the contact fixtures only.
+fn contact_note_state(engine: &meron_core::engine::Engine) -> serde_json::Value {
+    let keys = [
+        "contact_note:ada@example.com",
+        "contact_note:linus@example.net",
+        "theme_id",
+    ]
+    .map(String::from);
+    meron_core::store::settings_get(&engine.db.lock().unwrap(), &keys).unwrap()
+}
