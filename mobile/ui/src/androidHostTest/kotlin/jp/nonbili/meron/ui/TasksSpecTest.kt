@@ -1,12 +1,16 @@
 package jp.nonbili.meron.ui
 
+import androidx.compose.material3.SnackbarDuration
 import jp.nonbili.meron.shared.CloseableHandle
 import jp.nonbili.meron.shared.CoreEvent
 import jp.nonbili.meron.shared.CoreEventStream
 import jp.nonbili.meron.shared.MeronCore
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
@@ -28,7 +32,7 @@ import kotlin.test.assertEquals
 /**
  * Replays spec/tasks.json, what every frontend's My Tasks says when a task is
  * ticked off or deleted, against [MeronMobileState] the way the Tasks screen
- * drives it. A notice with Undo is the snackbar; one without is the status line.
+ * drives it. A notice is a snackbar, with an Undo action or without one.
  */
 class TasksSpecTest {
     private val spec: JsonObject by lazy {
@@ -54,6 +58,129 @@ class TasksSpecTest {
             replayed++
         }
         assertEquals(scenarios.count { it.appliesToMobile() }, replayed)
+    }
+
+    /** The replay dismisses each notice before the next step; here nothing does. */
+    @Test
+    fun aNewUndoReplacesTheOneOnScreen() {
+        runBlocking {
+            val core = TaskListCore(listOf("Call Ann", "Buy milk"), emptyList(), true)
+            val state = testState(core, this)
+            state.activeTaskListId = "list"
+            state.loadTasks()
+            state.setTaskDone("Call Ann", true)
+            awaitState { state.snackbarHost.currentSnackbarData != null }
+            val first = state.snackbarHost.currentSnackbarData
+            state.setTaskDone("Buy milk", true)
+            // Queued, the second would wait out the first's long timeout.
+            awaitState { state.snackbarHost.currentSnackbarData.let { it != null && it !== first } }
+            state.snackbarHost.currentSnackbarData!!.dismiss()
+            delay(100)
+            assertEquals(null, state.snackbarHost.currentSnackbarData, "no stale Undo left behind")
+            coroutineContext.cancelChildren()
+        }
+    }
+
+    @Test
+    fun aNoticeWithoutUndoClearsTheUndoOnScreen() {
+        runBlocking {
+            val core = TaskListCore(listOf("Call Ann", "Buy milk"), emptyList(), undoable = false)
+            val state = testState(core, this)
+            state.activeTaskListId = "list"
+            state.loadTasks()
+            state.setTaskDone("Call Ann", true)
+            awaitState { state.snackbarHost.currentSnackbarData != null }
+            state.deleteTask("Buy milk")
+            // Left up, its Undo would take back the tick, not the latest change.
+            awaitState {
+                state.snackbarHost.currentSnackbarData
+                    ?.visuals
+                    ?.message == "Task deleted"
+            }
+            assertEquals(
+                null,
+                state.snackbarHost.currentSnackbarData!!
+                    .visuals.actionLabel,
+                "no Undo",
+            )
+            coroutineContext.cancelChildren()
+        }
+    }
+
+    @Test
+    fun anEarlierTickAnsweringLastKeepsTheLatestUndo() {
+        runBlocking {
+            val core = TaskListCore(listOf("Call Ann", "Buy milk"), emptyList(), true)
+            val state = testState(core, this)
+            state.activeTaskListId = "list"
+            state.loadTasks()
+            val annHeld = CompletableDeferred<Unit>()
+            core.hold = { command, id -> if (command == "tasks.setDone" && id == "Call Ann") annHeld.await() }
+            val ann = launch(start = CoroutineStart.UNDISPATCHED) { state.setTaskDone("Call Ann", true) }
+            state.setTaskDone("Buy milk", true)
+            annHeld.complete(Unit)
+            ann.join()
+            awaitState { state.snackbarHost.currentSnackbarData != null }
+            state.snackbarHost.currentSnackbarData!!.performAction()
+            awaitState { core.undone }
+            awaitState { state.openTitles() == listOf("Buy milk") }
+            coroutineContext.cancelChildren()
+        }
+    }
+
+    @Test
+    fun anUndoReplacesAPlainNoticeOnScreen() {
+        runBlocking {
+            val core = TaskListCore(listOf("Call Ann"), emptyList(), true)
+            val state = testState(core, this)
+            state.activeTaskListId = "list"
+            state.loadTasks()
+            // As the app shows `status`: an error stays up until dismissed.
+            launch { state.snackbarHost.showSnackbar("Could not sync", duration = SnackbarDuration.Indefinite) }
+            awaitState { state.snackbarHost.currentSnackbarData != null }
+            state.setTaskDone("Call Ann", true)
+            awaitState {
+                state.snackbarHost.currentSnackbarData
+                    ?.visuals
+                    ?.message == "Task completed"
+            }
+            coroutineContext.cancelChildren()
+        }
+    }
+
+    @Test
+    fun aPlainTaskNoticeReplacesAnotherSnackbarOnScreen() {
+        runBlocking {
+            val core = TaskListCore(listOf("Call Ann"), emptyList(), undoable = false)
+            val state = testState(core, this)
+            state.activeTaskListId = "list"
+            state.loadTasks()
+            // Say, a mail Undo left up when switching to Tasks.
+            launch { state.snackbarHost.showSnackbar("Archived", actionLabel = "Undo", duration = SnackbarDuration.Indefinite) }
+            awaitState { state.snackbarHost.currentSnackbarData != null }
+            state.deleteTask("Call Ann")
+            awaitState {
+                state.snackbarHost.currentSnackbarData
+                    ?.visuals
+                    ?.message == "Task deleted"
+            }
+            coroutineContext.cancelChildren()
+        }
+    }
+
+    @Test
+    fun takingATaskBackClearsTheUndoOnScreen() {
+        runBlocking {
+            val core = TaskListCore(listOf("Call Ann"), listOf("Pay rent"), true)
+            val state = testState(core, this)
+            state.activeTaskListId = "list"
+            state.loadTasks()
+            state.setTaskDone("Call Ann", true)
+            awaitState { state.snackbarHost.currentSnackbarData != null }
+            state.setTaskDone("Pay rent", false)
+            awaitState { state.snackbarHost.currentSnackbarData == null }
+            coroutineContext.cancelChildren()
+        }
     }
 
     private suspend fun CoroutineScope.replay(scenario: JsonObject) {
@@ -91,6 +218,8 @@ class TasksSpecTest {
                 }
 
                 "undo" -> {
+                    // An untick earlier in the scenario also sets it.
+                    core.undone = false
                     shown!!.performAction()
                     awaitState { state.snackbarHost.currentSnackbarData == null && core.undone }
                     core.undone = false
@@ -103,30 +232,22 @@ class TasksSpecTest {
             val notice = step["notice"]
             if (notice == null || notice is JsonNull) {
                 awaitState { state.openTitles() == step.titles("open") && state.completedTitles() == step.titles("completed") }
-                assertEquals(null, state.snackbarHost.currentSnackbarData, "$label: no Undo notice")
-                assertEquals("", state.status, "$label: no notice")
+                assertEquals(null, state.snackbarHost.currentSnackbarData, "$label: no notice")
+                assertEquals("", state.status, "$label: no status")
             } else {
                 val text =
                     notice.jsonObject
                         .getValue("text")
                         .jsonPrimitive.content
-                if (notice.jsonObject
+                val undo =
+                    notice.jsonObject
                         .getValue("undo")
                         .jsonPrimitive.content
                         .toBoolean()
-                ) {
-                    awaitState { state.snackbarHost.currentSnackbarData != null }
-                    assertEquals(
-                        text,
-                        state.snackbarHost.currentSnackbarData
-                            ?.visuals
-                            ?.message,
-                        "$label: notice",
-                    )
-                } else {
-                    assertEquals(null, state.snackbarHost.currentSnackbarData, "$label: no Undo")
-                    assertEquals(text, state.status, "$label: notice")
-                }
+                awaitState { state.snackbarHost.currentSnackbarData != null }
+                val visuals = state.snackbarHost.currentSnackbarData!!.visuals
+                assertEquals(text, visuals.message, "$label: notice")
+                assertEquals(undo, visuals.actionLabel != null, "$label: Undo")
             }
             assertEquals(step.titles("open"), state.openTitles(), "$label: open")
             assertEquals(step.titles("completed"), state.completedTitles(), "$label: completed")
@@ -145,7 +266,11 @@ class TasksSpecTest {
         }
     }
 
-    /** A core holding one list, where a task keeps its place through every change. */
+    /**
+     * A core holding one list, where a task keeps its place through every change.
+     * Like the real one, it lists the open tasks first, then the completed ones,
+     * most recently ticked first.
+     */
     private class TaskListCore(
         open: List<String>,
         completed: List<String>,
@@ -154,11 +279,17 @@ class TasksSpecTest {
         private data class Task(
             val title: String,
             val done: Boolean,
+            val tickedAt: Int = 0,
         )
 
-        private var stored = open.map { Task(it, false) } + completed.map { Task(it, true) }
+        // `start` lists the completed tasks most recent first.
+        private var ticks = completed.size
+        private var stored = open.map { Task(it, false) } + completed.mapIndexed { index, title -> Task(title, true, completed.size - index) }
         private val removed = mutableMapOf<String, Pair<Int, Task>>()
         var undone = false
+
+        /** Runs after a command takes effect, before it answers. */
+        var hold: suspend (command: String, taskId: String) -> Unit = { _, _ -> }
 
         override suspend fun invoke(
             command: String,
@@ -166,7 +297,15 @@ class TasksSpecTest {
         ): String {
             val payload = Json.parseToJsonElement(payloadJson.ifBlank { "{}" }).jsonObject
             val id = payload["task_id"]?.jsonPrimitive?.content.orEmpty()
-            return when (command) {
+            return answer(command, id, payload).also { hold(command, id) }
+        }
+
+        private fun answer(
+            command: String,
+            id: String,
+            payload: JsonObject,
+        ): String =
+            when (command) {
                 "tasks.lists" -> {
                     """{"lists":[{"id":"list","title":"Tasks"}],"default_list_id":"list"}"""
                 }
@@ -181,7 +320,7 @@ class TasksSpecTest {
                             .getValue("done")
                             .jsonPrimitive.content
                             .toBoolean()
-                    stored = stored.map { if (it.title == id) it.copy(done = done) else it }
+                    stored = stored.map { if (it.title == id) it.copy(done = done, tickedAt = if (done) ++ticks else 0) else it }
                     if (!done) undone = true
                     "{}"
                 }
@@ -210,7 +349,6 @@ class TasksSpecTest {
                     "{}"
                 }
             }
-        }
 
         private fun items(): String =
             buildJsonObject {
@@ -218,7 +356,7 @@ class TasksSpecTest {
                 put(
                     "tasks",
                     buildJsonArray {
-                        stored.forEach { task ->
+                        (stored.filter { !it.done } + stored.filter { it.done }.sortedByDescending { it.tickedAt }).forEach { task ->
                             add(
                                 buildJsonObject {
                                     put("id", task.title)

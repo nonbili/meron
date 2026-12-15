@@ -6,9 +6,10 @@
     "which share their code; \"mobile\" is the Android and iOS app; \"gnome\" is the",
     "GNOME app in meron-lab.",
     "",
-    "`start` lists a list's open and its completed tasks by title. In the core,",
-    "a task keeps its place, so a task taken back or restored returns to where",
-    "it was.",
+    "`start` lists a list's open and its completed tasks by title, the",
+    "completed ones most recently ticked first, as the core lists them. In the",
+    "core, a task keeps its place, so a task taken back or restored returns to",
+    "where it was.",
     "",
     "Steps: tick = tick off the open task `task`; untick = take back the",
     "completed task `task`; delete = delete the task `task`; undo = press Undo on",
@@ -18,7 +19,9 @@
     "After a step, `open` and `completed` list the tasks as `start` does, and",
     "`notice` is what the step shows: its `text` and whether it offers `undo`,",
     "or null for no notice. Notices about tasks show over the My Tasks panel,",
-    "not across the whole window."
+    "not across the whole window. A new notice replaces the one on screen, and",
+    "taking a task back clears it, so Undo only ever takes back the latest",
+    "change."
   ],
   "scenarios": [
     {
@@ -33,6 +36,27 @@
           "notice": { "text": "Task completed", "undo": true }
         },
         { "do": "undo", "open": ["Call Ann", "Buy milk"], "completed": [], "notice": null }
+      ]
+    },
+    {
+      "name": "after ticking off several tasks, Undo takes back only the latest",
+      "start": { "open": ["Call Ann", "Buy milk", "Pay rent"], "completed": [] },
+      "steps": [
+        {
+          "do": "tick",
+          "task": "Call Ann",
+          "open": ["Buy milk", "Pay rent"],
+          "completed": ["Call Ann"],
+          "notice": { "text": "Task completed", "undo": true }
+        },
+        {
+          "do": "tick",
+          "task": "Buy milk",
+          "open": ["Pay rent"],
+          "completed": ["Buy milk", "Call Ann"],
+          "notice": { "text": "Task completed", "undo": true }
+        },
+        { "do": "undo", "open": ["Buy milk", "Pay rent"], "completed": ["Call Ann"], "notice": null }
       ]
     },
     {

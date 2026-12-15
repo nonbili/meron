@@ -127,12 +127,18 @@ internal suspend fun MeronMobileState.setTaskDone(
     taskId: String,
     done: Boolean,
 ) {
+    val latest = startTaskChange()
     val changed = onCore { requireCoreOk(it.setTaskDone(TaskSetDoneParams(taskId, done))) }
     loadTasks()
     // Ticked off, the task drops into the folded Completed section, out of
     // sight: say so, and offer it back, as a delete does (spec/tasks.json).
-    if (done && changed != null) {
+    if (changed == null || !latest()) return
+    if (done) {
         offerTaskUndo(trs("tasks.taskCompleted")) { requireCoreOk(it.setTaskDone(TaskSetDoneParams(taskId, false))) }
+    } else {
+        // Taking a task back says nothing, but it is the latest change now: an
+        // Undo still up would answer an earlier one.
+        taskNotice?.cancel()
     }
 }
 
@@ -148,42 +154,57 @@ internal suspend fun MeronMobileState.updateTask(
 }
 
 internal suspend fun MeronMobileState.deleteTask(taskId: String) {
+    val latest = startTaskChange()
     val response = onCore { requireCoreOk(it.deleteTask(TaskDeleteParams(taskId))) }
     loadTasks()
-    offerTaskUndo(trs("tasks.taskDeleted"), restoring(response))
+    if (latest()) offerTaskUndo(trs("tasks.taskDeleted"), restoring(response))
 }
 
 /**
- * Pair a message with an Undo that takes the change back.
+ * Show a message in a snackbar, with an Undo that takes the change back if
+ * there is a way back.
  *
- * Tasks live only on this device — no server holds a copy — so a delete with no
- * way back is the one action here that can lose work outright. Without a way
- * back, the message only says what happened.
+ * Only the latest change keeps its notice: it replaces whatever snackbar is on
+ * screen instead of queuing behind it, so ticking off several tasks in a row
+ * doesn't leave a backlog of stale snackbars.
  */
 private fun MeronMobileState.offerTaskUndo(
     message: String,
     undo: (suspend (MobileMailCommandClient) -> String)?,
 ) {
-    if (undo == null) {
-        status = message
-        return
-    }
-    scope.launch {
-        val result =
-            snackbarHost.showSnackbar(
-                message = message,
-                actionLabel = trs("buttons.undo"),
-                duration = SnackbarDuration.Long,
-            )
-        if (result != SnackbarResult.ActionPerformed) return@launch
-        onCore { undo(it) }
-        // A restored list has to reappear in the picker, not just its tasks.
-        refreshTaskLists()
-        if (activeTaskListId.isBlank()) {
-            taskLists.firstOrNull()?.let { activeTaskListId = it.id }
+    taskNotice?.cancel()
+    taskNotice =
+        scope.launch {
+            snackbarHost.currentSnackbarData?.dismiss()
+            val result =
+                snackbarHost.showSnackbar(
+                    message = message,
+                    actionLabel = undo?.let { trs("buttons.undo") },
+                    duration = if (undo != null) SnackbarDuration.Long else SnackbarDuration.Short,
+                )
+            // Outside this job, so the next change's snackbar can't cancel the undo.
+            if (undo != null && result == SnackbarResult.ActionPerformed) scope.launch { undoTaskChange(undo) }
         }
-        loadTasks()
+}
+
+/**
+ * Start a change that may end in a notice. The returned check is true while no
+ * later change has started: two quick ticks can finish out of order, and the
+ * Undo on screen has to be the one for the latest, not whichever came back last.
+ */
+private fun MeronMobileState.startTaskChange(): () -> Boolean {
+    val change = ++taskChanges
+    return { change == taskChanges }
+}
+
+private suspend fun MeronMobileState.undoTaskChange(undo: suspend (MobileMailCommandClient) -> String) {
+    onCore { undo(it) }
+    // A restored list has to reappear in the picker, not just its tasks.
+    refreshTaskLists()
+    if (activeTaskListId.isBlank()) {
+        taskLists.firstOrNull()?.let { activeTaskListId = it.id }
     }
+    loadTasks()
 }
 
 /**
@@ -209,9 +230,10 @@ internal suspend fun MeronMobileState.reorderTasks(ids: List<String>) {
 internal suspend fun MeronMobileState.clearCompletedTasks() {
     val listId = activeTaskListId
     if (listId.isBlank()) return
+    val latest = startTaskChange()
     val cleared = onCore { requireCoreOk(it.clearCompletedTasks(TaskClearCompletedParams(listId))) }
     loadTasks(listId)
-    offerTaskUndo(trs("tasks.completedCleared"), restoring(cleared))
+    if (latest()) offerTaskUndo(trs("tasks.completedCleared"), restoring(cleared))
 }
 
 internal suspend fun MeronMobileState.createTaskList(title: String) {
@@ -234,12 +256,13 @@ internal suspend fun MeronMobileState.renameTaskList(
 
 internal suspend fun MeronMobileState.deleteTaskList(listId: String) {
     val name = taskLists.firstOrNull { it.id == listId }?.title.orEmpty()
+    val latest = startTaskChange()
     val response = onCore { requireCoreOk(it.deleteTaskList(TaskListDeleteParams(listId))) }
     refreshTaskLists()
     val next = taskLists.firstOrNull()?.id.orEmpty()
     activeTaskListId = next
     if (next.isBlank()) tasks = emptyList() else loadTasks(next)
-    offerTaskUndo(trs("tasks.listDeleted", mapOf("name" to name)), restoring(response))
+    if (latest()) offerTaskUndo(trs("tasks.listDeleted", mapOf("name" to name)), restoring(response))
 }
 
 /**

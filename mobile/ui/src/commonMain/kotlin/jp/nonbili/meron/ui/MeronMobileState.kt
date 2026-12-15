@@ -485,6 +485,13 @@ internal class MeronMobileState(
     var tasks by mutableStateOf(emptyList<TaskSummary>())
     var tasksLoading by mutableStateOf(false)
 
+    /** The snackbar for the latest task change, replaced by the next one
+     *  rather than queued behind it. */
+    internal var taskNotice: Job? = null
+
+    /** Counts task changes that may end in a notice; see startTaskChange. */
+    internal var taskChanges = 0
+
     /** A task the Tasks screen should open for editing once its list is on
      *  screen: the one tapped in the calendar. */
     var pendingTaskEditId by mutableStateOf("")
