@@ -1,18 +1,18 @@
 {
   "cases": [
     {
-      "core_method": "account.reorder",
-      "core_params": {
+      "name": "grace first",
+      "params": {
         "accounts": [
           "grace@example.org",
           "rss-news",
           "ada@example.com"
         ]
       },
-      "core_result": {
+      "result": {
         "ok": true
       },
-      "core_state": [
+      "state": [
         {
           "avatar_url": "",
           "display_name": "Ada Example",
@@ -56,74 +56,9 @@
           "sender_name": "",
           "sort_order": 1
         }
-      ],
-      "name": "grace first",
-      "params": {
-        "accounts": [
-          "grace@example.org",
-          "rss-news",
-          "ada@example.com"
-        ]
-      },
-      "result": {
-        "ok": true
-      }
+      ]
     },
     {
-      "core_method": "account.reorder",
-      "core_params": {
-        "accounts": [
-          "rss-news"
-        ]
-      },
-      "core_result": {
-        "ok": true
-      },
-      "core_state": [
-        {
-          "avatar_url": "",
-          "display_name": "Ada Example",
-          "id": "ada@example.com",
-          "prefs": {},
-          "sender_name": "",
-          "sort_order": 0
-        },
-        {
-          "avatar_url": "",
-          "display_name": "Grace Sample",
-          "id": "grace@example.org",
-          "prefs": {
-            "aliases": [
-              {
-                "email": "grace@old.example",
-                "name": ""
-              }
-            ],
-            "chat_wallpaper": {
-              "kind": "preset",
-              "presetId": "dunes"
-            },
-            "color": "#3366cc",
-            "invite_calendar": "cal-work",
-            "muted": true,
-            "save_sent_copy": false,
-            "signature": {
-              "html": "<p>G.</p>",
-              "mode": "custom"
-            }
-          },
-          "sender_name": "Grace Sample",
-          "sort_order": 1
-        },
-        {
-          "avatar_url": "",
-          "display_name": "News",
-          "id": "rss-news",
-          "prefs": {},
-          "sender_name": "",
-          "sort_order": 0
-        }
-      ],
       "name": "some only",
       "params": {
         "accounts": [
@@ -132,15 +67,8 @@
       },
       "result": {
         "ok": true
-      }
-    },
-    {
-      "core_error": "missing array param: accounts",
-      "core_method": "account.reorder",
-      "core_params": {
-        "accounts": null
       },
-      "core_state": [
+      "state": [
         {
           "avatar_url": "",
           "display_name": "Ada Example",
@@ -182,24 +110,16 @@
           "id": "rss-news",
           "prefs": {},
           "sender_name": "",
-          "sort_order": 5
+          "sort_order": 0
         }
-      ],
-      "error": "sidecar account.reorder error: missing array param: accounts",
+      ]
+    },
+    {
+      "error": "missing array param: accounts",
       "name": "no accounts",
       "params": {},
-      "result": null
-    },
-    {
-      "core_error": "array element is not a string",
-      "core_method": "account.reorder",
-      "core_params": {
-        "accounts": [
-          "grace@example.org",
-          3
-        ]
-      },
-      "core_state": [
+      "result": null,
+      "state": [
         {
           "avatar_url": "",
           "display_name": "Ada Example",
@@ -243,8 +163,10 @@
           "sender_name": "",
           "sort_order": 5
         }
-      ],
-      "error": "sidecar account.reorder error: array element is not a string",
+      ]
+    },
+    {
+      "error": "array element is not a string",
       "name": "not all text",
       "params": {
         "accounts": [
@@ -252,7 +174,52 @@
           3
         ]
       },
-      "result": null
+      "result": null,
+      "state": [
+        {
+          "avatar_url": "",
+          "display_name": "Ada Example",
+          "id": "ada@example.com",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 0
+        },
+        {
+          "avatar_url": "",
+          "display_name": "Grace Sample",
+          "id": "grace@example.org",
+          "prefs": {
+            "aliases": [
+              {
+                "email": "grace@old.example",
+                "name": ""
+              }
+            ],
+            "chat_wallpaper": {
+              "kind": "preset",
+              "presetId": "dunes"
+            },
+            "color": "#3366cc",
+            "invite_calendar": "cal-work",
+            "muted": true,
+            "save_sent_copy": false,
+            "signature": {
+              "html": "<p>G.</p>",
+              "mode": "custom"
+            }
+          },
+          "sender_name": "Grace Sample",
+          "sort_order": 1
+        },
+        {
+          "avatar_url": "",
+          "display_name": "News",
+          "id": "rss-news",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 5
+        }
+      ]
     }
   ],
   "command": "account.reorder"

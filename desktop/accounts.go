@@ -235,7 +235,9 @@ func (a *App) accountRemove(payload map[string]any) (any, error) {
 	return map[string]any{"ok": true}, nil
 }
 
-func (a *App) accountSetImages(payload map[string]any) (any, error) {
+// accountSetPaused pauses or resumes automatic checking; the sidecar stops or
+// restarts the account's watchers.
+func (a *App) accountSetPaused(payload map[string]any) (any, error) {
 	id, _ := payload["id"].(string)
 	if id == "" {
 		id, _ = payload["account_id"].(string)
@@ -247,21 +249,10 @@ func (a *App) accountSetImages(payload map[string]any) (any, error) {
 	if a.sidecar == nil || !a.sidecar.Started() {
 		return nil, a.engineUnavailable()
 	}
-	if _, err := a.sidecar.Call("account.setImages", map[string]any{"account": id, "enabled": enabled}); err != nil {
+	if _, err := a.sidecar.Call("account.setPaused", map[string]any{"account": id, "enabled": enabled}); err != nil {
 		return nil, err
 	}
-	a.logf("account.setImages: account=%s enabled=%t", id, enabled)
-	return map[string]any{"ok": true}, nil
-}
-
-func (a *App) accountReorder(payload map[string]any) (any, error) {
-	accounts, _ := payload["accounts"].([]any)
-	if a.sidecar == nil || !a.sidecar.Started() {
-		return nil, a.engineUnavailable()
-	}
-	if _, err := a.sidecar.Call("account.reorder", map[string]any{"accounts": accounts}); err != nil {
-		return nil, err
-	}
+	a.logf("account.setPaused: account=%s enabled=%t", id, enabled)
 	return map[string]any{"ok": true}, nil
 }
 
@@ -287,44 +278,6 @@ func (a *App) accountSetProxy(payload map[string]any) (any, error) {
 	return map[string]any{"ok": true}, nil
 }
 
-func (a *App) accountSetName(payload map[string]any) (any, error) {
-	id, _ := payload["id"].(string)
-	if id == "" {
-		id, _ = payload["account_id"].(string)
-	}
-	if id == "" {
-		return nil, errors.New("account id required")
-	}
-	name, _ := payload["name"].(string)
-	if a.sidecar == nil || !a.sidecar.Started() {
-		return nil, a.engineUnavailable()
-	}
-	if _, err := a.sidecar.Call("account.setName", map[string]any{"account": id, "name": name}); err != nil {
-		return nil, err
-	}
-	a.logf("account.setName: account=%s", id)
-	return map[string]any{"ok": true}, nil
-}
-
-func (a *App) accountSetSenderName(payload map[string]any) (any, error) {
-	id, _ := payload["id"].(string)
-	if id == "" {
-		id, _ = payload["account_id"].(string)
-	}
-	if id == "" {
-		return nil, errors.New("account id required")
-	}
-	name, _ := payload["name"].(string)
-	if a.sidecar == nil || !a.sidecar.Started() {
-		return nil, a.engineUnavailable()
-	}
-	if _, err := a.sidecar.Call("account.setSenderName", map[string]any{"account": id, "name": name}); err != nil {
-		return nil, err
-	}
-	a.logf("account.setSenderName: account=%s", id)
-	return map[string]any{"ok": true}, nil
-}
-
 func (a *App) accountSetAvatar(payload map[string]any) (any, error) {
 	id, _ := payload["id"].(string)
 	if id == "" {
@@ -342,30 +295,6 @@ func (a *App) accountSetAvatar(payload map[string]any) (any, error) {
 		return nil, err
 	}
 	a.logf("account.setAvatar: account=%s", id)
-	return map[string]any{"ok": true}, nil
-}
-
-// accountSetAliases replaces the whole send-as alias list for an account. The
-// sidecar normalizes entries (trim, drop blank emails, dedupe).
-func (a *App) accountSetAliases(payload map[string]any) (any, error) {
-	id, _ := payload["id"].(string)
-	if id == "" {
-		id, _ = payload["account_id"].(string)
-	}
-	if id == "" {
-		return nil, errors.New("account id required")
-	}
-	if a.sidecar == nil || !a.sidecar.Started() {
-		return nil, a.engineUnavailable()
-	}
-	aliases := payload["aliases"]
-	if aliases == nil {
-		aliases = []any{}
-	}
-	if _, err := a.sidecar.Call("account.setAliases", map[string]any{"account": id, "aliases": aliases}); err != nil {
-		return nil, err
-	}
-	a.logf("account.setAliases: account=%s", id)
 	return map[string]any{"ok": true}, nil
 }
 
@@ -392,216 +321,6 @@ func (a *App) accountSetAliasSMTP(payload map[string]any) (any, error) {
 	}
 	a.logf("account.setAliasSmtp: account=%s", id)
 	return map[string]any{"ok": true}, nil
-}
-
-// accountSetSignature sets or clears one account's signature override. A nil
-// "signature" clears it, so the account follows the app-wide signature; the
-// engine validates the shape.
-func (a *App) accountSetSignature(payload map[string]any) (any, error) {
-	id, _ := payload["id"].(string)
-	if id == "" {
-		id, _ = payload["account_id"].(string)
-	}
-	if id == "" {
-		return nil, errors.New("account id required")
-	}
-	if a.sidecar == nil || !a.sidecar.Started() {
-		return nil, a.engineUnavailable()
-	}
-	signature, _ := payload["signature"].(map[string]any)
-	if _, err := a.sidecar.Call("account.setSignature", map[string]any{"account": id, "signature": signature}); err != nil {
-		return nil, err
-	}
-	// The signature text is user content; only the chosen mode is logged.
-	a.logf("account.setSignature: account=%s mode=%v", id, signature["mode"])
-	return map[string]any{"ok": true}, nil
-}
-
-// accountSetPref forwards a boolean per-account toggle (unified-inbox inclusion,
-// mute, pause) to the sidecar, which persists it and applies any side effects
-// (e.g. pausing stops the IDLE watcher). `method` is the sidecar method name.
-func (a *App) accountSetPref(payload map[string]any, method string) (any, error) {
-	id, _ := payload["id"].(string)
-	if id == "" {
-		id, _ = payload["account_id"].(string)
-	}
-	if id == "" {
-		return nil, errors.New("account id required")
-	}
-	enabled, _ := payload["enabled"].(bool)
-	if a.sidecar == nil || !a.sidecar.Started() {
-		return nil, a.engineUnavailable()
-	}
-	if _, err := a.sidecar.Call(method, map[string]any{"account": id, "enabled": enabled}); err != nil {
-		return nil, err
-	}
-	a.logf("%s: account=%s enabled=%t", method, id, enabled)
-	return map[string]any{"ok": true}, nil
-}
-
-func (a *App) accountSetSaveSentCopy(payload map[string]any) (any, error) {
-	id, _ := payload["id"].(string)
-	if id == "" {
-		id, _ = payload["account_id"].(string)
-	}
-	if id == "" {
-		return nil, errors.New("account id required")
-	}
-	if a.sidecar == nil || !a.sidecar.Started() {
-		return nil, a.engineUnavailable()
-	}
-	value, ok := payload["value"]
-	if !ok {
-		value = nil
-	}
-	switch value.(type) {
-	case nil, bool:
-	default:
-		return nil, errors.New("value must be true, false, or null")
-	}
-	if _, err := a.sidecar.Call("account.setSaveSentCopy", map[string]any{"account": id, "value": value}); err != nil {
-		return nil, err
-	}
-	a.logf("account.setSaveSentCopy: account=%s value=%v", id, value)
-	return map[string]any{"ok": true}, nil
-}
-
-// accountSetInviteCalendar chooses the calendar an account's accepted
-// invitations go in: a synced calendar's id, "" for this device, or null to
-// follow the app-wide choice.
-func (a *App) accountSetInviteCalendar(payload map[string]any) (any, error) {
-	id, _ := payload["id"].(string)
-	if id == "" {
-		id, _ = payload["account_id"].(string)
-	}
-	if id == "" {
-		return nil, errors.New("account id required")
-	}
-	if a.sidecar == nil || !a.sidecar.Started() {
-		return nil, a.engineUnavailable()
-	}
-	value := payload["value"]
-	switch value.(type) {
-	case nil, string:
-	default:
-		return nil, errors.New("value must be a calendar id, \"\", or null")
-	}
-	if _, err := a.sidecar.Call("account.setInviteCalendar", map[string]any{"account": id, "value": value}); err != nil {
-		return nil, err
-	}
-	a.logf("account.setInviteCalendar: account=%s", id)
-	return map[string]any{"ok": true}, nil
-}
-
-func (a *App) accountSetChatWallpaper(payload map[string]any) (any, error) {
-	id, _ := payload["id"].(string)
-	if id == "" {
-		id, _ = payload["account_id"].(string)
-	}
-	if id == "" {
-		return nil, errors.New("account id required")
-	}
-	if a.sidecar == nil || !a.sidecar.Started() {
-		return nil, a.engineUnavailable()
-	}
-	wallpaper, ok := payload["wallpaper"]
-	if !ok {
-		wallpaper = nil
-	}
-	if _, err := a.sidecar.Call("account.setChatWallpaper", map[string]any{"account": id, "wallpaper": wallpaper}); err != nil {
-		return nil, err
-	}
-	a.logf("account.setChatWallpaper: account=%s", id)
-	return map[string]any{"ok": true}, nil
-}
-
-// accountSetColor sets or clears (empty) the account's colour; the engine
-// validates the #rrggbb shape.
-func (a *App) accountSetColor(payload map[string]any) (any, error) {
-	id, _ := payload["id"].(string)
-	if id == "" {
-		id, _ = payload["account_id"].(string)
-	}
-	if id == "" {
-		return nil, errors.New("account id required")
-	}
-	color, _ := payload["color"].(string)
-	if a.sidecar == nil || !a.sidecar.Started() {
-		return nil, a.engineUnavailable()
-	}
-	if _, err := a.sidecar.Call("account.setColor", map[string]any{"account": id, "color": color}); err != nil {
-		return nil, err
-	}
-	a.logf("account.setColor: account=%s color=%s", id, color)
-	return map[string]any{"ok": true}, nil
-}
-
-func (a *App) accountSetRSSSyncInterval(payload map[string]any) (any, error) {
-	id, _ := payload["id"].(string)
-	if id == "" {
-		id, _ = payload["account_id"].(string)
-	}
-	if id == "" {
-		return nil, errors.New("account id required")
-	}
-	minutes, ok := numberPayload(payload["minutes"])
-	if !ok {
-		return nil, errors.New("minutes required")
-	}
-	if minutes < 5 {
-		minutes = 5
-	} else if minutes > 1440 {
-		minutes = 1440
-	}
-	if a.sidecar == nil || !a.sidecar.Started() {
-		return nil, a.engineUnavailable()
-	}
-	if _, err := a.sidecar.Call("account.setRSSSyncInterval", map[string]any{"account": id, "minutes": minutes}); err != nil {
-		return nil, err
-	}
-	a.logf("account.setRSSSyncInterval: account=%s minutes=%d", id, minutes)
-	return map[string]any{"ok": true, "minutes": minutes}, nil
-}
-
-// accountSetRSSRetention sets how many articles an RSS account's feeds keep
-// unless they set their own (0 keeps all). The core prunes at once and reports
-// how many articles that removed.
-func (a *App) accountSetRSSRetention(payload map[string]any) (any, error) {
-	id, _ := payload["id"].(string)
-	if id == "" {
-		id, _ = payload["account_id"].(string)
-	}
-	if id == "" {
-		return nil, errors.New("account id required")
-	}
-	limit, ok := numberPayload(payload["limit"])
-	if !ok || limit < 0 {
-		return nil, errors.New("limit required")
-	}
-	if a.sidecar == nil || !a.sidecar.Started() {
-		return nil, a.engineUnavailable()
-	}
-	res, err := a.sidecar.Call("account.setRSSRetention", map[string]any{"account": id, "limit": limit})
-	if err != nil {
-		return nil, err
-	}
-	a.logf("account.setRSSRetention: account=%s limit=%d", id, limit)
-	return res, nil
-}
-
-func numberPayload(v any) (int, bool) {
-	switch n := v.(type) {
-	case int:
-		return n, true
-	case int64:
-		return int(n), true
-	case float64:
-		return int(n), true
-	case float32:
-		return int(n), true
-	default:
-		return 0, false
-	}
 }
 
 // accountList returns every account (mail + rss) from the sidecar's unified DB,

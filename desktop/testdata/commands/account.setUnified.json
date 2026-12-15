@@ -1,15 +1,15 @@
 {
   "cases": [
     {
-      "core_method": "account.setUnified",
-      "core_params": {
-        "account": "grace@example.org",
-        "enabled": false
+      "name": "left out",
+      "params": {
+        "enabled": false,
+        "id": "grace@example.org"
       },
-      "core_result": {
+      "result": {
         "ok": true
       },
-      "core_state": [
+      "state": [
         {
           "avatar_url": "",
           "display_name": "Ada Example",
@@ -54,26 +54,18 @@
           "sender_name": "",
           "sort_order": 5
         }
-      ],
-      "name": "left out",
+      ]
+    },
+    {
+      "name": "by account_id, in",
       "params": {
-        "enabled": false,
-        "id": "grace@example.org"
+        "account_id": "grace@example.org",
+        "enabled": true
       },
       "result": {
         "ok": true
-      }
-    },
-    {
-      "core_method": "account.setUnified",
-      "core_params": {
-        "account": "grace@example.org",
-        "enabled": true
       },
-      "core_result": {
-        "ok": true
-      },
-      "core_state": [
+      "state": [
         {
           "avatar_url": "",
           "display_name": "Ada Example",
@@ -118,15 +110,7 @@
           "sender_name": "",
           "sort_order": 5
         }
-      ],
-      "name": "by account_id, in",
-      "params": {
-        "account_id": "grace@example.org",
-        "enabled": true
-      },
-      "result": {
-        "ok": true
-      }
+      ]
     },
     {
       "error": "account id required",
@@ -134,7 +118,52 @@
       "params": {
         "enabled": true
       },
-      "result": null
+      "result": null,
+      "state": [
+        {
+          "avatar_url": "",
+          "display_name": "Ada Example",
+          "id": "ada@example.com",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 0
+        },
+        {
+          "avatar_url": "",
+          "display_name": "Grace Sample",
+          "id": "grace@example.org",
+          "prefs": {
+            "aliases": [
+              {
+                "email": "grace@old.example",
+                "name": ""
+              }
+            ],
+            "chat_wallpaper": {
+              "kind": "preset",
+              "presetId": "dunes"
+            },
+            "color": "#3366cc",
+            "invite_calendar": "cal-work",
+            "muted": true,
+            "save_sent_copy": false,
+            "signature": {
+              "html": "<p>G.</p>",
+              "mode": "custom"
+            }
+          },
+          "sender_name": "Grace Sample",
+          "sort_order": 1
+        },
+        {
+          "avatar_url": "",
+          "display_name": "News",
+          "id": "rss-news",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 5
+        }
+      ]
     }
   ],
   "command": "account.setUnified"

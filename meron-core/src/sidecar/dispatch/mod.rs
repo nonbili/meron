@@ -142,26 +142,11 @@ pub(crate) async fn dispatch(
         "account.connect"
         | "account.probeCert"
         | "account.remove"
-        | "account.setImages"
-        | "account.setConversationHtml"
-        | "account.setChatWallpaper"
-        | "account.setColor"
         | "account.setProxy"
         | "account.setCertPin"
-        | "account.setName"
-        | "account.setSenderName"
         | "account.setAvatar"
-        | "account.setAliases"
         | "account.setAliasSmtp"
-        | "account.setSignature"
-        | "account.setUnified"
-        | "account.setMuted"
-        | "account.setPaused"
-        | "account.setSaveSentCopy"
-        | "account.setInviteCalendar"
-        | "account.setRSSSyncInterval"
-        | "account.setRSSRetention"
-        | "account.reorder" => accounts::dispatch(engine, req, out).await,
+        | "account.setPaused" => accounts::dispatch(engine, req, out).await,
 
         "account.addRss" | "rss.exportOpml" | "rss.importOpml" | "rss.thread" | "rss.markRead"
         | "rss.markAllRead" | "rss.markStarred" => feeds::dispatch(engine, req, out).await,

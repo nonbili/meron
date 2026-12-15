@@ -57,19 +57,3 @@ pub(crate) fn cert_pin_param(params: &Value, key: &str) -> Option<String> {
         .filter(|pin| !pin.is_empty())
         .map(|pin| pin.to_ascii_lowercase())
 }
-
-pub(crate) fn req_str_array(params: &Value, key: &str) -> anyhow::Result<Vec<String>> {
-    let arr = params
-        .get(key)
-        .and_then(Value::as_array)
-        .ok_or_else(|| anyhow::anyhow!("missing array param: {key}"))?;
-    let mut out = Vec::new();
-    for v in arr {
-        if let Some(s) = v.as_str() {
-            out.push(s.to_string());
-        } else {
-            return Err(anyhow::anyhow!("array element is not a string"));
-        }
-    }
-    Ok(out)
-}

@@ -583,7 +583,7 @@ fn a_user_named_account_keeps_its_names() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let bootstrap = json!({ "accounts": [provided("u1", "Ada")] });
-    let rename = json!({ "id": 1, "method": "account.setSenderName", "params": { "account": "u1", "name": "Ada L." } });
+    let rename = json!({ "id": 1, "method": "account.setSenderName", "params": { "id": "u1", "name": "Ada L." } });
     run_worker(&dir, bootstrap.clone(), &[rename]);
     let list = json!({ "id": 99, "method": "account.list", "params": {} });
     let after = run_worker(&dir, bootstrap, &[list]);

@@ -205,7 +205,7 @@ func TestCallAnswersSystemCheckAndAllowsListedCommands(t *testing.T) {
 			t.Errorf("%s: %d, want it passed to the worker", method, status)
 		}
 	}
-	for _, method := range []string{"account.remove", "mail.folderSetNotify", "account.addPassword", "system.serverMode", "scheduled.create", "avatar.resolve", "calendar.importIcs", "calendar.exportIcs", "rss.addFeed", "rss.feedSettings"} {
+	for _, method := range []string{"account.remove", "mail.folderSetNotify", "account.addPassword", "system.serverMode", "scheduled.create", "avatar.resolve", "calendar.importIcs", "calendar.exportIcs", "rss.addFeed", "rss.feedSettings", "account.setName", "account.reorder"} {
 		if status, _ := g.call(client, method, nil); status != http.StatusForbidden {
 			t.Errorf("%s: %d, want refused", method, status)
 		}

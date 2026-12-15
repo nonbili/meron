@@ -1,18 +1,18 @@
 {
   "cases": [
     {
-      "core_method": "account.setChatWallpaper",
-      "core_params": {
-        "account": "grace@example.org",
+      "name": "a preset",
+      "params": {
+        "id": "grace@example.org",
         "wallpaper": {
           "kind": "preset",
           "presetId": " meadow "
         }
       },
-      "core_result": {
+      "result": {
         "ok": true
       },
-      "core_state": [
+      "state": [
         {
           "avatar_url": "",
           "display_name": "Ada Example",
@@ -56,32 +56,21 @@
           "sender_name": "",
           "sort_order": 5
         }
-      ],
-      "name": "a preset",
-      "params": {
-        "id": "grace@example.org",
-        "wallpaper": {
-          "kind": "preset",
-          "presetId": " meadow "
-        }
-      },
-      "result": {
-        "ok": true
-      }
+      ]
     },
     {
-      "core_method": "account.setChatWallpaper",
-      "core_params": {
-        "account": "grace@example.org",
+      "name": "a custom picture",
+      "params": {
+        "account_id": "grace@example.org",
         "wallpaper": {
           "kind": "custom",
           "url": "/media/wallpapers/fern.jpg"
         }
       },
-      "core_result": {
+      "result": {
         "ok": true
       },
-      "core_state": [
+      "state": [
         {
           "avatar_url": "",
           "display_name": "Ada Example",
@@ -125,69 +114,9 @@
           "sender_name": "",
           "sort_order": 5
         }
-      ],
-      "name": "a custom picture",
-      "params": {
-        "account_id": "grace@example.org",
-        "wallpaper": {
-          "kind": "custom",
-          "url": "/media/wallpapers/fern.jpg"
-        }
-      },
-      "result": {
-        "ok": true
-      }
+      ]
     },
     {
-      "core_method": "account.setChatWallpaper",
-      "core_params": {
-        "account": "grace@example.org",
-        "wallpaper": null
-      },
-      "core_result": {
-        "ok": true
-      },
-      "core_state": [
-        {
-          "avatar_url": "",
-          "display_name": "Ada Example",
-          "id": "ada@example.com",
-          "prefs": {},
-          "sender_name": "",
-          "sort_order": 0
-        },
-        {
-          "avatar_url": "",
-          "display_name": "Grace Sample",
-          "id": "grace@example.org",
-          "prefs": {
-            "aliases": [
-              {
-                "email": "grace@old.example",
-                "name": ""
-              }
-            ],
-            "color": "#3366cc",
-            "invite_calendar": "cal-work",
-            "muted": true,
-            "save_sent_copy": false,
-            "signature": {
-              "html": "<p>G.</p>",
-              "mode": "custom"
-            }
-          },
-          "sender_name": "Grace Sample",
-          "sort_order": 1
-        },
-        {
-          "avatar_url": "",
-          "display_name": "News",
-          "id": "rss-news",
-          "prefs": {},
-          "sender_name": "",
-          "sort_order": 5
-        }
-      ],
       "name": "cleared",
       "params": {
         "id": "grace@example.org",
@@ -195,18 +124,8 @@
       },
       "result": {
         "ok": true
-      }
-    },
-    {
-      "core_method": "account.setChatWallpaper",
-      "core_params": {
-        "account": "grace@example.org",
-        "wallpaper": null
       },
-      "core_result": {
-        "ok": true
-      },
-      "core_state": [
+      "state": [
         {
           "avatar_url": "",
           "display_name": "Ada Example",
@@ -246,26 +165,17 @@
           "sender_name": "",
           "sort_order": 5
         }
-      ],
+      ]
+    },
+    {
       "name": "no wallpaper clears it",
       "params": {
         "id": "grace@example.org"
       },
       "result": {
         "ok": true
-      }
-    },
-    {
-      "core_error": "custom wallpaper URL must be a Meron wallpaper",
-      "core_method": "account.setChatWallpaper",
-      "core_params": {
-        "account": "grace@example.org",
-        "wallpaper": {
-          "kind": "custom",
-          "url": "https://example.com/a.jpg"
-        }
       },
-      "core_state": [
+      "state": [
         {
           "avatar_url": "",
           "display_name": "Ada Example",
@@ -285,10 +195,6 @@
                 "name": ""
               }
             ],
-            "chat_wallpaper": {
-              "kind": "preset",
-              "presetId": "dunes"
-            },
             "color": "#3366cc",
             "invite_calendar": "cal-work",
             "muted": true,
@@ -309,8 +215,10 @@
           "sender_name": "",
           "sort_order": 5
         }
-      ],
-      "error": "sidecar account.setChatWallpaper error: custom wallpaper URL must be a Meron wallpaper",
+      ]
+    },
+    {
+      "error": "custom wallpaper URL must be a Meron wallpaper",
       "name": "a picture from elsewhere",
       "params": {
         "id": "grace@example.org",
@@ -319,18 +227,8 @@
           "url": "https://example.com/a.jpg"
         }
       },
-      "result": null
-    },
-    {
-      "core_error": "unknown wallpaper kind",
-      "core_method": "account.setChatWallpaper",
-      "core_params": {
-        "account": "grace@example.org",
-        "wallpaper": {
-          "kind": "video"
-        }
-      },
-      "core_state": [
+      "result": null,
+      "state": [
         {
           "avatar_url": "",
           "display_name": "Ada Example",
@@ -374,8 +272,10 @@
           "sender_name": "",
           "sort_order": 5
         }
-      ],
-      "error": "sidecar account.setChatWallpaper error: unknown wallpaper kind",
+      ]
+    },
+    {
+      "error": "unknown wallpaper kind",
       "name": "an unknown kind",
       "params": {
         "id": "grace@example.org",
@@ -383,18 +283,8 @@
           "kind": "video"
         }
       },
-      "result": null
-    },
-    {
-      "core_error": "preset wallpaper requires presetId",
-      "core_method": "account.setChatWallpaper",
-      "core_params": {
-        "account": "grace@example.org",
-        "wallpaper": {
-          "kind": "preset"
-        }
-      },
-      "core_state": [
+      "result": null,
+      "state": [
         {
           "avatar_url": "",
           "display_name": "Ada Example",
@@ -438,8 +328,10 @@
           "sender_name": "",
           "sort_order": 5
         }
-      ],
-      "error": "sidecar account.setChatWallpaper error: preset wallpaper requires presetId",
+      ]
+    },
+    {
+      "error": "preset wallpaper requires presetId",
       "name": "a preset with no id",
       "params": {
         "id": "grace@example.org",
@@ -447,16 +339,8 @@
           "kind": "preset"
         }
       },
-      "result": null
-    },
-    {
-      "core_error": "wallpaper must be an object",
-      "core_method": "account.setChatWallpaper",
-      "core_params": {
-        "account": "grace@example.org",
-        "wallpaper": "meadow"
-      },
-      "core_state": [
+      "result": null,
+      "state": [
         {
           "avatar_url": "",
           "display_name": "Ada Example",
@@ -500,14 +384,61 @@
           "sender_name": "",
           "sort_order": 5
         }
-      ],
-      "error": "sidecar account.setChatWallpaper error: wallpaper must be an object",
+      ]
+    },
+    {
+      "error": "wallpaper must be an object",
       "name": "not an object",
       "params": {
         "id": "grace@example.org",
         "wallpaper": "meadow"
       },
-      "result": null
+      "result": null,
+      "state": [
+        {
+          "avatar_url": "",
+          "display_name": "Ada Example",
+          "id": "ada@example.com",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 0
+        },
+        {
+          "avatar_url": "",
+          "display_name": "Grace Sample",
+          "id": "grace@example.org",
+          "prefs": {
+            "aliases": [
+              {
+                "email": "grace@old.example",
+                "name": ""
+              }
+            ],
+            "chat_wallpaper": {
+              "kind": "preset",
+              "presetId": "dunes"
+            },
+            "color": "#3366cc",
+            "invite_calendar": "cal-work",
+            "muted": true,
+            "save_sent_copy": false,
+            "signature": {
+              "html": "<p>G.</p>",
+              "mode": "custom"
+            }
+          },
+          "sender_name": "Grace Sample",
+          "sort_order": 1
+        },
+        {
+          "avatar_url": "",
+          "display_name": "News",
+          "id": "rss-news",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 5
+        }
+      ]
     },
     {
       "error": "account id required",
@@ -515,7 +446,52 @@
       "params": {
         "wallpaper": null
       },
-      "result": null
+      "result": null,
+      "state": [
+        {
+          "avatar_url": "",
+          "display_name": "Ada Example",
+          "id": "ada@example.com",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 0
+        },
+        {
+          "avatar_url": "",
+          "display_name": "Grace Sample",
+          "id": "grace@example.org",
+          "prefs": {
+            "aliases": [
+              {
+                "email": "grace@old.example",
+                "name": ""
+              }
+            ],
+            "chat_wallpaper": {
+              "kind": "preset",
+              "presetId": "dunes"
+            },
+            "color": "#3366cc",
+            "invite_calendar": "cal-work",
+            "muted": true,
+            "save_sent_copy": false,
+            "signature": {
+              "html": "<p>G.</p>",
+              "mode": "custom"
+            }
+          },
+          "sender_name": "Grace Sample",
+          "sort_order": 1
+        },
+        {
+          "avatar_url": "",
+          "display_name": "News",
+          "id": "rss-news",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 5
+        }
+      ]
     }
   ],
   "command": "account.setChatWallpaper"

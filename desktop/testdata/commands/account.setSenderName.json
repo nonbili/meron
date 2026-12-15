@@ -1,15 +1,15 @@
 {
   "cases": [
     {
-      "core_method": "account.setSenderName",
-      "core_params": {
-        "account": "grace@example.org",
+      "name": "a sender name, trimmed",
+      "params": {
+        "id": "grace@example.org",
         "name": " Grace S. "
       },
-      "core_result": {
+      "result": {
         "ok": true
       },
-      "core_state": [
+      "state": [
         {
           "avatar_url": "",
           "display_name": "Ada Example",
@@ -53,26 +53,17 @@
           "sender_name": "",
           "sort_order": 5
         }
-      ],
-      "name": "a sender name, trimmed",
+      ]
+    },
+    {
+      "name": "no name",
       "params": {
-        "id": "grace@example.org",
-        "name": " Grace S. "
+        "account_id": "grace@example.org"
       },
       "result": {
         "ok": true
-      }
-    },
-    {
-      "core_method": "account.setSenderName",
-      "core_params": {
-        "account": "grace@example.org",
-        "name": ""
       },
-      "core_result": {
-        "ok": true
-      },
-      "core_state": [
+      "state": [
         {
           "avatar_url": "",
           "display_name": "Ada Example",
@@ -116,14 +107,7 @@
           "sender_name": "",
           "sort_order": 5
         }
-      ],
-      "name": "no name",
-      "params": {
-        "account_id": "grace@example.org"
-      },
-      "result": {
-        "ok": true
-      }
+      ]
     },
     {
       "error": "account id required",
@@ -131,7 +115,52 @@
       "params": {
         "name": "Grace"
       },
-      "result": null
+      "result": null,
+      "state": [
+        {
+          "avatar_url": "",
+          "display_name": "Ada Example",
+          "id": "ada@example.com",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 0
+        },
+        {
+          "avatar_url": "",
+          "display_name": "Grace Sample",
+          "id": "grace@example.org",
+          "prefs": {
+            "aliases": [
+              {
+                "email": "grace@old.example",
+                "name": ""
+              }
+            ],
+            "chat_wallpaper": {
+              "kind": "preset",
+              "presetId": "dunes"
+            },
+            "color": "#3366cc",
+            "invite_calendar": "cal-work",
+            "muted": true,
+            "save_sent_copy": false,
+            "signature": {
+              "html": "<p>G.</p>",
+              "mode": "custom"
+            }
+          },
+          "sender_name": "Grace Sample",
+          "sort_order": 1
+        },
+        {
+          "avatar_url": "",
+          "display_name": "News",
+          "id": "rss-news",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 5
+        }
+      ]
     }
   ],
   "command": "account.setSenderName"

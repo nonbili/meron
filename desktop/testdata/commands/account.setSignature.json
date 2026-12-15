@@ -1,18 +1,18 @@
 {
   "cases": [
     {
-      "core_method": "account.setSignature",
-      "core_params": {
-        "account": "grace@example.org",
+      "name": "its own signature",
+      "params": {
+        "id": "grace@example.org",
         "signature": {
           "html": "<p>Grace<br>Greenhouse team</p>",
           "mode": "custom"
         }
       },
-      "core_result": {
+      "result": {
         "ok": true
       },
-      "core_state": [
+      "state": [
         {
           "avatar_url": "",
           "display_name": "Ada Example",
@@ -56,29 +56,18 @@
           "sender_name": "",
           "sort_order": 5
         }
-      ],
-      "name": "its own signature",
+      ]
+    },
+    {
+      "name": "cleared",
       "params": {
-        "id": "grace@example.org",
-        "signature": {
-          "html": "<p>Grace<br>Greenhouse team</p>",
-          "mode": "custom"
-        }
+        "account_id": "grace@example.org",
+        "signature": null
       },
       "result": {
         "ok": true
-      }
-    },
-    {
-      "core_method": "account.setSignature",
-      "core_params": {
-        "account": "grace@example.org",
-        "signature": null
       },
-      "core_result": {
-        "ok": true
-      },
-      "core_state": [
+      "state": [
         {
           "avatar_url": "",
           "display_name": "Ada Example",
@@ -118,26 +107,19 @@
           "sender_name": "",
           "sort_order": 5
         }
-      ],
-      "name": "cleared",
-      "params": {
-        "account_id": "grace@example.org",
-        "signature": null
-      },
-      "result": {
-        "ok": true
-      }
+      ]
     },
     {
-      "core_error": "unknown signature mode",
-      "core_method": "account.setSignature",
-      "core_params": {
-        "account": "grace@example.org",
+      "error": "unknown signature mode",
+      "name": "not a signature",
+      "params": {
+        "id": "grace@example.org",
         "signature": {
           "mode": "sideways"
         }
       },
-      "core_state": [
+      "result": null,
+      "state": [
         {
           "avatar_url": "",
           "display_name": "Ada Example",
@@ -181,16 +163,7 @@
           "sender_name": "",
           "sort_order": 5
         }
-      ],
-      "error": "sidecar account.setSignature error: unknown signature mode",
-      "name": "not a signature",
-      "params": {
-        "id": "grace@example.org",
-        "signature": {
-          "mode": "sideways"
-        }
-      },
-      "result": null
+      ]
     },
     {
       "error": "account id required",
@@ -198,7 +171,52 @@
       "params": {
         "signature": null
       },
-      "result": null
+      "result": null,
+      "state": [
+        {
+          "avatar_url": "",
+          "display_name": "Ada Example",
+          "id": "ada@example.com",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 0
+        },
+        {
+          "avatar_url": "",
+          "display_name": "Grace Sample",
+          "id": "grace@example.org",
+          "prefs": {
+            "aliases": [
+              {
+                "email": "grace@old.example",
+                "name": ""
+              }
+            ],
+            "chat_wallpaper": {
+              "kind": "preset",
+              "presetId": "dunes"
+            },
+            "color": "#3366cc",
+            "invite_calendar": "cal-work",
+            "muted": true,
+            "save_sent_copy": false,
+            "signature": {
+              "html": "<p>G.</p>",
+              "mode": "custom"
+            }
+          },
+          "sender_name": "Grace Sample",
+          "sort_order": 1
+        },
+        {
+          "avatar_url": "",
+          "display_name": "News",
+          "id": "rss-news",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 5
+        }
+      ]
     }
   ],
   "command": "account.setSignature"

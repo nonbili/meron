@@ -234,84 +234,6 @@ pub(crate) async fn dispatch(
             Ok(json!({ "ok": true }))
         }
 
-        // Set the per-account "load remote images" preference.
-        "account.setImages" => {
-            let id = req_str(p, "account").or_else(|_| req_str(p, "id"))?;
-            let enabled = req_bool(p, "enabled")?;
-            store::set_load_remote_images(&engine.db.lock().unwrap(), &id, enabled)?;
-            Ok(json!({ "ok": true }))
-        }
-
-        // Toggle whether conversation bubbles render original HTML when available.
-        "account.setConversationHtml" => {
-            let id = req_str(p, "account").or_else(|_| req_str(p, "id"))?;
-            let enabled = req_bool(p, "enabled")?;
-            store::set_account_pref(
-                &engine.db.lock().unwrap(),
-                &id,
-                "conversation_html",
-                enabled,
-            )?;
-            Ok(json!({ "ok": true }))
-        }
-
-        // Set or clear the per-account chat wallpaper preference. The bridge
-        // owns image-file validation and storage; the sidecar validates the
-        // persisted JSON shape.
-        "account.setChatWallpaper" => {
-            let id = req_str(p, "account").or_else(|_| req_str(p, "id"))?;
-            let wallpaper = match p.get("wallpaper") {
-                Some(Value::Null) | None => None,
-                Some(value) => {
-                    let obj = value
-                        .as_object()
-                        .ok_or_else(|| anyhow::anyhow!("wallpaper must be an object"))?;
-                    let kind = obj.get("kind").and_then(Value::as_str).unwrap_or_default();
-                    match kind {
-                        "preset" => {
-                            let preset_id = obj
-                                .get("presetId")
-                                .and_then(Value::as_str)
-                                .unwrap_or_default()
-                                .trim();
-                            if preset_id.is_empty() {
-                                anyhow::bail!("preset wallpaper requires presetId");
-                            }
-                            Some(json!({ "kind": "preset", "presetId": preset_id }))
-                        }
-                        "custom" => {
-                            let url = obj
-                                .get("url")
-                                .and_then(Value::as_str)
-                                .unwrap_or_default()
-                                .trim();
-                            if !url.starts_with("/media/wallpapers/") {
-                                anyhow::bail!("custom wallpaper URL must be a Meron wallpaper");
-                            }
-                            Some(json!({ "kind": "custom", "url": url }))
-                        }
-                        _ => anyhow::bail!("unknown wallpaper kind"),
-                    }
-                }
-            };
-            store::set_account_pref_json(
-                &engine.db.lock().unwrap(),
-                &id,
-                "chat_wallpaper",
-                wallpaper,
-            )?;
-            Ok(json!({ "ok": true }))
-        }
-
-        // Set or clear (null/empty) the account colour shown on its rows in
-        // mixed-account lists.
-        "account.setColor" => {
-            let id = req_str(p, "account").or_else(|_| req_str(p, "id"))?;
-            let color = p.get("color").and_then(Value::as_str);
-            store::set_account_color(&engine.db.lock().unwrap(), &id, color)?;
-            Ok(json!({ "ok": true }))
-        }
-
         // Set the account's display name.
         // Point one account at a different proxy than the app-wide setting (or
         // at none). Live sessions keep their sockets; the choice applies as
@@ -358,33 +280,6 @@ pub(crate) async fn dispatch(
             Ok(json!({ "ok": true }))
         }
 
-        "account.setName" => {
-            let id = req_str(p, "account").or_else(|_| req_str(p, "id"))?;
-            let name = req_str(p, "name")?;
-            {
-                let db = engine.db.lock().unwrap();
-                db.execute(
-                    "UPDATE accounts SET display_name = ?1, updated_at = strftime('%s', 'now') WHERE id = ?2",
-                    rusqlite::params![name.trim(), id],
-                )?;
-            }
-            Ok(json!({ "ok": true }))
-        }
-
-        // Set the account's sender name.
-        "account.setSenderName" => {
-            let id = req_str(p, "account").or_else(|_| req_str(p, "id"))?;
-            let name = req_str(p, "name")?;
-            {
-                let db = engine.db.lock().unwrap();
-                db.execute(
-                    "UPDATE accounts SET sender_name = ?1, updated_at = strftime('%s', 'now') WHERE id = ?2",
-                    rusqlite::params![name.trim(), id],
-                )?;
-            }
-            Ok(json!({ "ok": true }))
-        }
-
         // Set or clear the account's UI avatar URL/path.
         "account.setAvatar" => {
             let id = req_str(p, "account").or_else(|_| req_str(p, "id"))?;
@@ -395,23 +290,6 @@ pub(crate) async fn dispatch(
                     "UPDATE accounts SET avatar_url = ?1, updated_at = strftime('%s', 'now') WHERE id = ?2",
                     rusqlite::params![avatar_url.trim(), id],
                 )?;
-            }
-            Ok(json!({ "ok": true }))
-        }
-
-        // Replace an account's send-as aliases (the whole list). Entries are
-        // {email, name?}; we trim, drop blank emails, and dedupe by email.
-        "account.setAliases" => {
-            let id = req_str(p, "account").or_else(|_| req_str(p, "id"))?;
-            let aliases: Vec<store::Alias> = match p.get("aliases") {
-                Some(v) => serde_json::from_value(v.clone()).unwrap_or_default(),
-                None => Vec::new(),
-            };
-            let db = engine.db.lock().unwrap();
-            for key in store::replace_account_aliases(&db, &id, aliases)? {
-                if let Err(err) = engine.host.delete_secret(&db, &key) {
-                    eprintln!("meron-core: couldn't forget an alias's SMTP password: {err:#}");
-                }
             }
             Ok(json!({ "ok": true }))
         }
@@ -434,40 +312,6 @@ pub(crate) async fn dispatch(
             Ok(json!({ "ok": true }))
         }
 
-        // Set or clear this account's signature override. A null `signature`
-        // makes the account follow the app-wide signature again, keeping any
-        // named signatures it has.
-        "account.setSignature" => {
-            let id = req_str(p, "account").or_else(|_| req_str(p, "id"))?;
-            store::set_account_signature(&engine.db.lock().unwrap(), &id, p.get("signature"))
-                .map_err(|err| anyhow::anyhow!(err))?;
-            Ok(json!({ "ok": true }))
-        }
-
-        // Toggle whether the account folds into the unified inbox. Purely a stored
-        // pref the UI reads via account.list; no engine side effects.
-        "account.setUnified" => {
-            let id = req_str(p, "account").or_else(|_| req_str(p, "id"))?;
-            let enabled = req_bool(p, "enabled")?;
-            store::set_account_pref(
-                &engine.db.lock().unwrap(),
-                &id,
-                "included_in_unified",
-                enabled,
-            )?;
-            Ok(json!({ "ok": true }))
-        }
-
-        // Toggle whether new mail/feed items raise a desktop notification. The
-        // watcher still runs (mail keeps arriving); the bridge reads the `muted`
-        // flag on each mail.newMessages event to decide whether to notify.
-        "account.setMuted" => {
-            let id = req_str(p, "account").or_else(|_| req_str(p, "id"))?;
-            let enabled = req_bool(p, "enabled")?;
-            store::set_account_pref(&engine.db.lock().unwrap(), &id, "muted", enabled)?;
-            Ok(json!({ "ok": true }))
-        }
-
         // Pause/resume automatic checking. Pausing stops the IDLE watcher and
         // gates background syncs; resuming restarts the watcher for mail accounts.
         "account.setPaused" => {
@@ -486,65 +330,6 @@ pub(crate) async fn dispatch(
                 }
                 start_notify_folder_watches(engine, out, &id);
             }
-            Ok(json!({ "ok": true }))
-        }
-
-        // Override Sent-copy behavior. Null removes the override so provider
-        // defaults apply; true/false force or suppress IMAP APPEND after SMTP.
-        "account.setSaveSentCopy" => {
-            let id = req_str(p, "account").or_else(|_| req_str(p, "id"))?;
-            let value = match p.get("value") {
-                Some(Value::Bool(enabled)) => Some(json!(enabled)),
-                Some(Value::Null) | None => None,
-                _ => return Err(anyhow::anyhow!("value must be true, false, or null")),
-            };
-            store::set_account_pref_json(&engine.db.lock().unwrap(), &id, "save_sent_copy", value)?;
-            Ok(json!({ "ok": true }))
-        }
-
-        // Choose the calendar this account's accepted invitations go in: a
-        // synced calendar's id, "" for this device, or null to follow the
-        // app-wide choice.
-        "account.setInviteCalendar" => {
-            let id = req_str(p, "account").or_else(|_| req_str(p, "id"))?;
-            let value = store::invite_calendar_value(p).map_err(|err| anyhow::anyhow!(err))?;
-            store::set_account_pref_json(
-                &engine.db.lock().unwrap(),
-                &id,
-                "invite_calendar",
-                value,
-            )?;
-            Ok(json!({ "ok": true }))
-        }
-
-        // Set the RSS automatic sync interval. Stored in minutes so the UI and
-        // scheduler can read it from account.list without sidecar state.
-        "account.setRSSSyncInterval" => {
-            let id = req_str(p, "account").or_else(|_| req_str(p, "id"))?;
-            let minutes = req_u32(p, "minutes")?.clamp(5, 1440) as u64;
-            store::set_account_pref_u64(
-                &engine.db.lock().unwrap(),
-                &id,
-                "rss_sync_interval_minutes",
-                minutes,
-            )?;
-            Ok(json!({ "ok": true, "minutes": minutes }))
-        }
-
-        // Set how many articles an RSS account's feeds keep unless they set
-        // their own; applied at once, so it reports what that removed.
-        "account.setRSSRetention" => {
-            let id = req_str(p, "account").or_else(|_| req_str(p, "id"))?;
-            let limit = req_u32(p, "limit")?;
-            let removed =
-                meron_core::rss::set_account_retention(&engine.db.lock().unwrap(), &id, limit)?;
-            Ok(json!({ "ok": true, "limit": limit, "removed": removed }))
-        }
-
-        // Reorder accounts in the database.
-        "account.reorder" => {
-            let ids = req_str_array(p, "accounts")?;
-            store::reorder_accounts(&engine.db.lock().unwrap(), &ids)?;
             Ok(json!({ "ok": true }))
         }
 

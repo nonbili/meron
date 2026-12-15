@@ -298,7 +298,7 @@ func TestMCPAccountSettingPreservesFalse(t *testing.T) {
 	s := testMCPService(t, app, false)
 	s.config.Clients[0].ManageAccounts = true
 	result := callMCP(t, connectTestMCP(t, s), "set_account_setting", map[string]any{"account_id": "other", "key": "included_in_unified", "value": false})
-	if result.IsError || len(writer.calls) != 2 || writer.calls[1].Method != "account.setUnified" || writer.calls[1].Params["enabled"] != false || writer.calls[1].Params["account"] != "other" {
+	if result.IsError || len(writer.calls) != 2 || writer.calls[1].Method != "account.setUnified" || writer.calls[1].Params["enabled"] != false || writer.calls[1].Params["id"] != "other" {
 		t.Fatalf("%v %v", result, writer.calls)
 	}
 }

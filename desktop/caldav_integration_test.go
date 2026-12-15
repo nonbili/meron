@@ -173,7 +173,7 @@ func TestCalDAVTentativeInvitationWithLocalCalendarHidden(t *testing.T) {
 		t.Fatalf("expected one synced calendar, got %v", calendars)
 	}
 	calendarID := calendars[0].(map[string]any)["id"].(string)
-	callMap(t, sidecar, "account.setInviteCalendar", map[string]any{"account": mailAccount, "value": ""})
+	callMap(t, sidecar, "account.setInviteCalendar", map[string]any{"id": mailAccount, "value": ""})
 
 	now := time.Now().UTC()
 	start := now.Truncate(24 * time.Hour).Add(7*24*time.Hour + 15*time.Hour)

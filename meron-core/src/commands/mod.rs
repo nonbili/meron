@@ -8,6 +8,7 @@
 //! onto sidecar methods; the desktop contract fixtures
 //! (`desktop/testdata/commands/`) pin each one's shape.
 
+mod account_settings;
 mod accounts;
 mod avatar;
 mod calendar;
@@ -110,6 +111,21 @@ pub trait CommandHost: Send + Sync {
 /// The commands answered here.
 pub const COMMANDS: &[&str] = &[
     "account.list",
+    "account.setImages",
+    "account.setConversationHtml",
+    "account.setUnified",
+    "account.setMuted",
+    "account.setColor",
+    "account.setName",
+    "account.setSenderName",
+    "account.setSignature",
+    "account.setSaveSentCopy",
+    "account.setInviteCalendar",
+    "account.setChatWallpaper",
+    "account.setRSSSyncInterval",
+    "account.setRSSRetention",
+    "account.setAliases",
+    "account.reorder",
     "mail.folderList",
     "mail.folderCreate",
     "mail.folderDelete",
@@ -201,6 +217,9 @@ pub async fn dispatch(
 ) -> anyhow::Result<Value> {
     match command {
         "account.list" => accounts::list(engine).await,
+        command if command.starts_with("account.") => {
+            account_settings::dispatch(engine, command, params).await
+        }
         "mail.folderList" => folders::list(engine, host, params).await,
         "mail.folderCreate"
         | "mail.folderDelete"

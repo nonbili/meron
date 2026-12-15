@@ -365,6 +365,22 @@ var coreCommands = map[string]func(a *App, payload map[string]any) (any, error){
 	"invite.addToCalendar":      waitsForCore,
 	"invite.removeFromCalendar": waitsForCore,
 	"invite.respond":            waitsForCore,
+	// So are an account's settings, and the accounts' order.
+	"account.setImages":           waitsForCore,
+	"account.setConversationHtml": waitsForCore,
+	"account.setUnified":          waitsForCore,
+	"account.setMuted":            waitsForCore,
+	"account.setColor":            waitsForCore,
+	"account.setName":             waitsForCore,
+	"account.setSenderName":       waitsForCore,
+	"account.setSignature":        waitsForCore,
+	"account.setSaveSentCopy":     waitsForCore,
+	"account.setInviteCalendar":   waitsForCore,
+	"account.setChatWallpaper":    waitsForCore,
+	"account.setRSSSyncInterval":  waitsForCore,
+	"account.setRSSRetention":     waitsForCore,
+	"account.setAliases":          waitsForCore,
+	"account.reorder":             waitsForCore,
 	// So are a feed account's feeds.
 	"rss.addFeed":       waitsForCore,
 	"rss.removeFeed":    waitsForCore,
@@ -696,44 +712,14 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 		return a.importBackup(ctx, payload)
 	case "account.remove":
 		return a.accountRemove(payload)
-	case "account.setImages":
-		return a.accountSetImages(payload)
-	case "account.setConversationHtml":
-		return a.accountSetPref(payload, "account.setConversationHtml")
-	case "account.setChatWallpaper":
-		return a.accountSetChatWallpaper(payload)
-	case "account.setColor":
-		return a.accountSetColor(payload)
 	case "account.setProxy":
 		return a.accountSetProxy(payload)
-	case "account.setName":
-		return a.accountSetName(payload)
-	case "account.setSenderName":
-		return a.accountSetSenderName(payload)
 	case "account.setAvatar":
 		return a.accountSetAvatar(payload)
-	case "account.setAliases":
-		return a.accountSetAliases(payload)
 	case "account.setAliasSmtp":
 		return a.accountSetAliasSMTP(payload)
-	case "account.setSignature":
-		return a.accountSetSignature(payload)
-	case "account.setUnified":
-		return a.accountSetPref(payload, "account.setUnified")
-	case "account.setMuted":
-		return a.accountSetPref(payload, "account.setMuted")
 	case "account.setPaused":
-		return a.accountSetPref(payload, "account.setPaused")
-	case "account.setSaveSentCopy":
-		return a.accountSetSaveSentCopy(payload)
-	case "account.setInviteCalendar":
-		return a.accountSetInviteCalendar(payload)
-	case "account.setRSSSyncInterval":
-		return a.accountSetRSSSyncInterval(payload)
-	case "account.setRSSRetention":
-		return a.accountSetRSSRetention(payload)
-	case "account.reorder":
-		return a.accountReorder(payload)
+		return a.accountSetPaused(payload)
 	case "oauth.gmailBegin":
 		return a.beginOAuth(ctx, "gmail")
 	case "oauth.outlookBegin":

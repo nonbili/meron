@@ -1,16 +1,16 @@
 {
   "cases": [
     {
-      "core_method": "account.setRSSSyncInterval",
-      "core_params": {
-        "account": "rss-news",
+      "name": "an hour",
+      "params": {
+        "id": "rss-news",
         "minutes": 60
       },
-      "core_result": {
+      "result": {
         "minutes": 60,
         "ok": true
       },
-      "core_state": [
+      "state": [
         {
           "avatar_url": "",
           "display_name": "Ada Example",
@@ -56,28 +56,19 @@
           "sender_name": "",
           "sort_order": 5
         }
-      ],
-      "name": "an hour",
-      "params": {
-        "id": "rss-news",
-        "minutes": 60
-      },
-      "result": {
-        "minutes": 60,
-        "ok": true
-      }
+      ]
     },
     {
-      "core_method": "account.setRSSSyncInterval",
-      "core_params": {
-        "account": "rss-news",
-        "minutes": 5
+      "name": "too short, by account_id",
+      "params": {
+        "account_id": "rss-news",
+        "minutes": 2
       },
-      "core_result": {
+      "result": {
         "minutes": 5,
         "ok": true
       },
-      "core_state": [
+      "state": [
         {
           "avatar_url": "",
           "display_name": "Ada Example",
@@ -123,28 +114,19 @@
           "sender_name": "",
           "sort_order": 5
         }
-      ],
-      "name": "too short, by account_id",
-      "params": {
-        "account_id": "rss-news",
-        "minutes": 2
-      },
-      "result": {
-        "minutes": 5,
-        "ok": true
-      }
+      ]
     },
     {
-      "core_method": "account.setRSSSyncInterval",
-      "core_params": {
-        "account": "rss-news",
-        "minutes": 1440
+      "name": "too long",
+      "params": {
+        "id": "rss-news",
+        "minutes": 5000
       },
-      "core_result": {
+      "result": {
         "minutes": 1440,
         "ok": true
       },
-      "core_state": [
+      "state": [
         {
           "avatar_url": "",
           "display_name": "Ada Example",
@@ -190,28 +172,19 @@
           "sender_name": "",
           "sort_order": 5
         }
-      ],
-      "name": "too long",
-      "params": {
-        "id": "rss-news",
-        "minutes": 5000
-      },
-      "result": {
-        "minutes": 1440,
-        "ok": true
-      }
+      ]
     },
     {
-      "core_method": "account.setRSSSyncInterval",
-      "core_params": {
-        "account": "rss-news",
-        "minutes": 5
+      "name": "below zero",
+      "params": {
+        "id": "rss-news",
+        "minutes": -10
       },
-      "core_result": {
+      "result": {
         "minutes": 5,
         "ok": true
       },
-      "core_state": [
+      "state": [
         {
           "avatar_url": "",
           "display_name": "Ada Example",
@@ -257,28 +230,19 @@
           "sender_name": "",
           "sort_order": 5
         }
-      ],
-      "name": "below zero",
-      "params": {
-        "id": "rss-news",
-        "minutes": -10
-      },
-      "result": {
-        "minutes": 5,
-        "ok": true
-      }
+      ]
     },
     {
-      "core_method": "account.setRSSSyncInterval",
-      "core_params": {
-        "account": "rss-news",
-        "minutes": 30
+      "name": "a fraction",
+      "params": {
+        "id": "rss-news",
+        "minutes": 30.7
       },
-      "core_result": {
+      "result": {
         "minutes": 30,
         "ok": true
       },
-      "core_state": [
+      "state": [
         {
           "avatar_url": "",
           "display_name": "Ada Example",
@@ -324,16 +288,7 @@
           "sender_name": "",
           "sort_order": 5
         }
-      ],
-      "name": "a fraction",
-      "params": {
-        "id": "rss-news",
-        "minutes": 30.7
-      },
-      "result": {
-        "minutes": 30,
-        "ok": true
-      }
+      ]
     },
     {
       "error": "minutes required",
@@ -341,7 +296,52 @@
       "params": {
         "id": "rss-news"
       },
-      "result": null
+      "result": null,
+      "state": [
+        {
+          "avatar_url": "",
+          "display_name": "Ada Example",
+          "id": "ada@example.com",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 0
+        },
+        {
+          "avatar_url": "",
+          "display_name": "Grace Sample",
+          "id": "grace@example.org",
+          "prefs": {
+            "aliases": [
+              {
+                "email": "grace@old.example",
+                "name": ""
+              }
+            ],
+            "chat_wallpaper": {
+              "kind": "preset",
+              "presetId": "dunes"
+            },
+            "color": "#3366cc",
+            "invite_calendar": "cal-work",
+            "muted": true,
+            "save_sent_copy": false,
+            "signature": {
+              "html": "<p>G.</p>",
+              "mode": "custom"
+            }
+          },
+          "sender_name": "Grace Sample",
+          "sort_order": 1
+        },
+        {
+          "avatar_url": "",
+          "display_name": "News",
+          "id": "rss-news",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 5
+        }
+      ]
     },
     {
       "error": "minutes required",
@@ -350,7 +350,52 @@
         "id": "rss-news",
         "minutes": "60"
       },
-      "result": null
+      "result": null,
+      "state": [
+        {
+          "avatar_url": "",
+          "display_name": "Ada Example",
+          "id": "ada@example.com",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 0
+        },
+        {
+          "avatar_url": "",
+          "display_name": "Grace Sample",
+          "id": "grace@example.org",
+          "prefs": {
+            "aliases": [
+              {
+                "email": "grace@old.example",
+                "name": ""
+              }
+            ],
+            "chat_wallpaper": {
+              "kind": "preset",
+              "presetId": "dunes"
+            },
+            "color": "#3366cc",
+            "invite_calendar": "cal-work",
+            "muted": true,
+            "save_sent_copy": false,
+            "signature": {
+              "html": "<p>G.</p>",
+              "mode": "custom"
+            }
+          },
+          "sender_name": "Grace Sample",
+          "sort_order": 1
+        },
+        {
+          "avatar_url": "",
+          "display_name": "News",
+          "id": "rss-news",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 5
+        }
+      ]
     },
     {
       "error": "account id required",
@@ -358,7 +403,52 @@
       "params": {
         "minutes": 60
       },
-      "result": null
+      "result": null,
+      "state": [
+        {
+          "avatar_url": "",
+          "display_name": "Ada Example",
+          "id": "ada@example.com",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 0
+        },
+        {
+          "avatar_url": "",
+          "display_name": "Grace Sample",
+          "id": "grace@example.org",
+          "prefs": {
+            "aliases": [
+              {
+                "email": "grace@old.example",
+                "name": ""
+              }
+            ],
+            "chat_wallpaper": {
+              "kind": "preset",
+              "presetId": "dunes"
+            },
+            "color": "#3366cc",
+            "invite_calendar": "cal-work",
+            "muted": true,
+            "save_sent_copy": false,
+            "signature": {
+              "html": "<p>G.</p>",
+              "mode": "custom"
+            }
+          },
+          "sender_name": "Grace Sample",
+          "sort_order": 1
+        },
+        {
+          "avatar_url": "",
+          "display_name": "News",
+          "id": "rss-news",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 5
+        }
+      ]
     }
   ],
   "command": "account.setRSSSyncInterval"

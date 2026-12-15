@@ -475,9 +475,9 @@ func (f *mailFlow) sentCopyHonorsTheAccountOverride(t *testing.T) {
 		t.Fatalf("Sent holds %d copies of the message, want 1: %v", len(uids), uids)
 	}
 
-	callMap(t, sidecar, "account.setSaveSentCopy", map[string]any{"account": "alice", "value": false})
+	callMap(t, sidecar, "account.setSaveSentCopy", map[string]any{"id": "alice", "value": false})
 	// Back to the provider default, so nothing after this inherits it.
-	defer callMap(t, sidecar, "account.setSaveSentCopy", map[string]any{"account": "alice", "value": nil})
+	defer callMap(t, sidecar, "account.setSaveSentCopy", map[string]any{"id": "alice", "value": nil})
 
 	suppressedSubject := "Meron integration sentcopy off " + nonce
 	if _, err := sidecar.Call("send", map[string]any{

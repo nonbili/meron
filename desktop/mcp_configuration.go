@@ -412,7 +412,7 @@ func (s *mcpService) registerConfigurationTools(server *mcp.Server, c mcpClient)
 			case "save_sent_copy":
 				method, field = "account.setSaveSentCopy", "value"
 			}
-			result, err := s.app.sidecar.Call(method, map[string]any{"account": args.AccountID, field: args.Value})
+			result, err := s.app.sidecar.Call(method, map[string]any{"id": args.AccountID, field: args.Value})
 			if err == nil {
 				s.notifyConfigurationChanged()
 			}

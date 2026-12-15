@@ -1,15 +1,15 @@
 {
   "cases": [
     {
-      "core_method": "account.setColor",
-      "core_params": {
-        "account": "ada@example.com",
-        "color": "#AA22CC"
+      "name": "a colour, upper case",
+      "params": {
+        "color": "#AA22CC",
+        "id": "ada@example.com"
       },
-      "core_result": {
+      "result": {
         "ok": true
       },
-      "core_state": [
+      "state": [
         {
           "avatar_url": "",
           "display_name": "Ada Example",
@@ -55,69 +55,9 @@
           "sender_name": "",
           "sort_order": 5
         }
-      ],
-      "name": "a colour, upper case",
-      "params": {
-        "color": "#AA22CC",
-        "id": "ada@example.com"
-      },
-      "result": {
-        "ok": true
-      }
+      ]
     },
     {
-      "core_method": "account.setColor",
-      "core_params": {
-        "account": "grace@example.org",
-        "color": ""
-      },
-      "core_result": {
-        "ok": true
-      },
-      "core_state": [
-        {
-          "avatar_url": "",
-          "display_name": "Ada Example",
-          "id": "ada@example.com",
-          "prefs": {},
-          "sender_name": "",
-          "sort_order": 0
-        },
-        {
-          "avatar_url": "",
-          "display_name": "Grace Sample",
-          "id": "grace@example.org",
-          "prefs": {
-            "aliases": [
-              {
-                "email": "grace@old.example",
-                "name": ""
-              }
-            ],
-            "chat_wallpaper": {
-              "kind": "preset",
-              "presetId": "dunes"
-            },
-            "invite_calendar": "cal-work",
-            "muted": true,
-            "save_sent_copy": false,
-            "signature": {
-              "html": "<p>G.</p>",
-              "mode": "custom"
-            }
-          },
-          "sender_name": "Grace Sample",
-          "sort_order": 1
-        },
-        {
-          "avatar_url": "",
-          "display_name": "News",
-          "id": "rss-news",
-          "prefs": {},
-          "sender_name": "",
-          "sort_order": 5
-        }
-      ],
       "name": "cleared",
       "params": {
         "account_id": "grace@example.org",
@@ -125,18 +65,8 @@
       },
       "result": {
         "ok": true
-      }
-    },
-    {
-      "core_method": "account.setColor",
-      "core_params": {
-        "account": "grace@example.org",
-        "color": ""
       },
-      "core_result": {
-        "ok": true
-      },
-      "core_state": [
+      "state": [
         {
           "avatar_url": "",
           "display_name": "Ada Example",
@@ -179,23 +109,70 @@
           "sender_name": "",
           "sort_order": 5
         }
-      ],
+      ]
+    },
+    {
       "name": "no colour clears it",
       "params": {
         "id": "grace@example.org"
       },
       "result": {
         "ok": true
-      }
+      },
+      "state": [
+        {
+          "avatar_url": "",
+          "display_name": "Ada Example",
+          "id": "ada@example.com",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 0
+        },
+        {
+          "avatar_url": "",
+          "display_name": "Grace Sample",
+          "id": "grace@example.org",
+          "prefs": {
+            "aliases": [
+              {
+                "email": "grace@old.example",
+                "name": ""
+              }
+            ],
+            "chat_wallpaper": {
+              "kind": "preset",
+              "presetId": "dunes"
+            },
+            "invite_calendar": "cal-work",
+            "muted": true,
+            "save_sent_copy": false,
+            "signature": {
+              "html": "<p>G.</p>",
+              "mode": "custom"
+            }
+          },
+          "sender_name": "Grace Sample",
+          "sort_order": 1
+        },
+        {
+          "avatar_url": "",
+          "display_name": "News",
+          "id": "rss-news",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 5
+        }
+      ]
     },
     {
-      "core_error": "account color must be #rrggbb",
-      "core_method": "account.setColor",
-      "core_params": {
-        "account": "grace@example.org",
-        "color": "teal"
+      "error": "account color must be #rrggbb",
+      "name": "not a colour",
+      "params": {
+        "color": "teal",
+        "id": "grace@example.org"
       },
-      "core_state": [
+      "result": null,
+      "state": [
         {
           "avatar_url": "",
           "display_name": "Ada Example",
@@ -239,14 +216,7 @@
           "sender_name": "",
           "sort_order": 5
         }
-      ],
-      "error": "sidecar account.setColor error: account color must be #rrggbb",
-      "name": "not a colour",
-      "params": {
-        "color": "teal",
-        "id": "grace@example.org"
-      },
-      "result": null
+      ]
     },
     {
       "error": "account id required",
@@ -254,7 +224,52 @@
       "params": {
         "color": "#aa22cc"
       },
-      "result": null
+      "result": null,
+      "state": [
+        {
+          "avatar_url": "",
+          "display_name": "Ada Example",
+          "id": "ada@example.com",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 0
+        },
+        {
+          "avatar_url": "",
+          "display_name": "Grace Sample",
+          "id": "grace@example.org",
+          "prefs": {
+            "aliases": [
+              {
+                "email": "grace@old.example",
+                "name": ""
+              }
+            ],
+            "chat_wallpaper": {
+              "kind": "preset",
+              "presetId": "dunes"
+            },
+            "color": "#3366cc",
+            "invite_calendar": "cal-work",
+            "muted": true,
+            "save_sent_copy": false,
+            "signature": {
+              "html": "<p>G.</p>",
+              "mode": "custom"
+            }
+          },
+          "sender_name": "Grace Sample",
+          "sort_order": 1
+        },
+        {
+          "avatar_url": "",
+          "display_name": "News",
+          "id": "rss-news",
+          "prefs": {},
+          "sender_name": "",
+          "sort_order": 5
+        }
+      ]
     }
   ],
   "command": "account.setColor"

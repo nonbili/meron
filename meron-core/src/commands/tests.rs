@@ -153,6 +153,9 @@ async fn commands_answer_as_the_contracts_record() {
             if FEEDS.contains(&command) {
                 seed_feeds(&engine);
             }
+            if ACCOUNTS.contains(&command) {
+                seed_account_settings(&engine);
+            }
             if FOLDERS.contains(&command) {
                 prepare_mutations(&engine);
                 seed_local_mail(&engine);
@@ -192,6 +195,8 @@ async fn commands_answer_as_the_contracts_record() {
                 event_state(&engine)
             } else if FEEDS.contains(&command) {
                 feed_state(&engine)
+            } else if ACCOUNTS.contains(&command) {
+                account_state(&engine)
             } else if FOLDERS.contains(&command) {
                 folder_state(&engine)
             } else {
@@ -310,6 +315,26 @@ const FEEDS: &[&str] = &[
     "rss.renameFeed",
     "rss.setFeedFolder",
     "rss.feedSettings",
+];
+
+/// The account settings, run with settings on Grace to change or clear,
+/// whose accounts after each are recorded (`state`).
+const ACCOUNTS: &[&str] = &[
+    "account.setImages",
+    "account.setConversationHtml",
+    "account.setUnified",
+    "account.setMuted",
+    "account.setColor",
+    "account.setName",
+    "account.setSenderName",
+    "account.setSignature",
+    "account.setSaveSentCopy",
+    "account.setInviteCalendar",
+    "account.setChatWallpaper",
+    "account.setRSSSyncInterval",
+    "account.setRSSRetention",
+    "account.setAliases",
+    "account.reorder",
 ];
 
 /// The calendar commands, run with events (and, for the agenda, tasks) in
