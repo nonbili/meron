@@ -771,3 +771,26 @@ fn task_state(engine: &meron_core::engine::Engine) -> serde_json::Value {
     stable(&mut state);
     state
 }
+
+/// Two settings: the `meadow` theme and Grace's signature.
+#[allow(dead_code)] // Used by the settings fixtures only.
+fn seed_prefs(engine: &meron_core::engine::Engine) {
+    let db = engine.db.lock().unwrap();
+    meron_core::store::setting_set(&db, "theme_id", &serde_json::json!("meadow")).unwrap();
+    meron_core::store::setting_set(&db, "signature", &serde_json::json!("Grace\nGreenhouse"))
+        .unwrap();
+}
+
+/// The settings a settings command may have changed.
+#[allow(dead_code)] // Used by the settings fixtures only.
+fn pref_state(engine: &meron_core::engine::Engine) -> serde_json::Value {
+    let keys = [
+        "theme_id",
+        "signature",
+        "density",
+        "tasks_enabled",
+        "contact_note:ada@example.com",
+    ];
+    let keys = keys.map(String::from);
+    meron_core::store::settings_get(&engine.db.lock().unwrap(), &keys).unwrap()
+}
