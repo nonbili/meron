@@ -1816,6 +1816,7 @@
   "tasks.notesPlaceholder": "Добавить подробности",
   "tasks.openMessage": "Открыть письмо",
   "tasks.renameList": "Переименовать список",
+  "tasks.taskCompleted": "Задача выполнена",
   "tasks.taskDeleted": "Задача удалена",
   "tasks.title": "Задачи",
   "tasks.titlePlaceholder": "Что нужно сделать?",
