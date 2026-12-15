@@ -555,3 +555,51 @@ fn placement_state(engine: &meron_core::engine::Engine) -> serde_json::Value {
     ));
     serde_json::json!(placed)
 }
+
+/// Tags on Grace's mail (`garden` on the greenhouse thread, `invoice` on
+/// the invoice) and on a local receipt (`invoice`), so a rename or delete
+/// shows where it reached.
+#[allow(dead_code)] // Used by the tag fixtures only.
+fn seed_tags(engine: &meron_core::engine::Engine) {
+    use meron_core::store;
+    let tag = |db: &rusqlite::Connection, account: &str, folder: &str, uids: &[u32], tag: &str| {
+        let targets = store::tag_targets(db, account, folder, "", uids).unwrap();
+        store::retag(db, account, &targets, &[tag.to_string()], &[], false).unwrap();
+    };
+    {
+        let db = engine.db.lock().unwrap();
+        tag(&db, "grace@example.org", "INBOX", &[10, 11], "garden");
+        tag(&db, "grace@example.org", "INBOX", &[12], "invoice");
+    }
+    let archive = engine.host.local_archive(engine).unwrap();
+    tag(
+        &archive.db.lock().unwrap(),
+        store::LOCAL_ACCOUNT_ID,
+        "Receipts",
+        &[1],
+        "invoice",
+    );
+}
+
+/// Every tag on a message, as `account message tag` (the message by its
+/// Message-ID, or `uid:folder:uid` without one), in the store and the local
+/// folders: what a tag change reached.
+#[allow(dead_code)] // Used by the tag fixtures only.
+fn tag_state(engine: &meron_core::engine::Engine) -> serde_json::Value {
+    fn rows(db: &rusqlite::Connection) -> Vec<String> {
+        let mut stmt = db
+            .prepare(
+                "SELECT account || ' ' || tag_key || ' ' || tag FROM message_tags
+                  WHERE state IN (0, 1) ORDER BY 1",
+            )
+            .unwrap();
+        stmt.query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+    let mut tags = rows(&engine.db.lock().unwrap());
+    let archive = engine.host.local_archive(engine).unwrap();
+    tags.extend(rows(&archive.db.lock().unwrap()));
+    serde_json::json!(tags)
+}

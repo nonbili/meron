@@ -1,0 +1,202 @@
+{
+  "cases": [
+    {
+      "core_method": "tags.replace",
+      "core_params": {
+        "queries": [
+          "tag:invoice is:unread",
+          "from:ada@example.com"
+        ],
+        "tag": "invoice",
+        "to": "Bill"
+      },
+      "core_result": {
+        "ok": true,
+        "queries": [
+          "tag:bill is:unread",
+          "from:ada@example.com"
+        ],
+        "rules": [],
+        "tag": "bill"
+      },
+      "core_state": [
+        "grace@example.org m10@example.com garden",
+        "grace@example.org m11@example.com garden",
+        "grace@example.org m12@example.com bill",
+        "local r1042@garden.example invoice"
+      ],
+      "name": "rename",
+      "params": {
+        "queries": [
+          "tag:invoice is:unread",
+          "from:ada@example.com"
+        ],
+        "tag": "invoice",
+        "to": "Bill"
+      },
+      "result": {
+        "ok": true,
+        "queries": [
+          "tag:bill is:unread",
+          "from:ada@example.com"
+        ],
+        "rules": [],
+        "tag": "bill"
+      }
+    },
+    {
+      "core_method": "tags.replace",
+      "core_params": {
+        "queries": null,
+        "tag": "garden",
+        "to": null
+      },
+      "core_result": {
+        "ok": true,
+        "queries": [],
+        "rules": [],
+        "tag": null
+      },
+      "core_state": [
+        "grace@example.org m12@example.com invoice",
+        "local r1042@garden.example invoice"
+      ],
+      "name": "delete",
+      "params": {
+        "tag": "garden"
+      },
+      "result": {
+        "ok": true,
+        "queries": [],
+        "rules": [],
+        "tag": null
+      }
+    },
+    {
+      "core_method": "tags.replace",
+      "core_params": {
+        "queries": null,
+        "tag": "#Garden",
+        "to": null
+      },
+      "core_result": {
+        "ok": true,
+        "queries": [],
+        "rules": [],
+        "tag": null
+      },
+      "core_state": [
+        "grace@example.org m12@example.com invoice",
+        "local r1042@garden.example invoice"
+      ],
+      "name": "delete by null",
+      "params": {
+        "tag": "#Garden",
+        "to": null
+      },
+      "result": {
+        "ok": true,
+        "queries": [],
+        "rules": [],
+        "tag": null
+      }
+    },
+    {
+      "core_error": "invalid tag: no way!",
+      "core_method": "tags.replace",
+      "core_params": {
+        "queries": null,
+        "tag": "invoice",
+        "to": "no way!"
+      },
+      "core_state": [
+        "grace@example.org m10@example.com garden",
+        "grace@example.org m11@example.com garden",
+        "grace@example.org m12@example.com invoice",
+        "local r1042@garden.example invoice"
+      ],
+      "error": "sidecar tags.replace error: invalid tag: no way!",
+      "name": "a name that spells no tag",
+      "params": {
+        "tag": "invoice",
+        "to": "no way!"
+      },
+      "result": null
+    },
+    {
+      "core_error": "invalid tag: 5",
+      "core_method": "tags.replace",
+      "core_params": {
+        "queries": null,
+        "tag": "invoice",
+        "to": 5
+      },
+      "core_state": [
+        "grace@example.org m10@example.com garden",
+        "grace@example.org m11@example.com garden",
+        "grace@example.org m12@example.com invoice",
+        "local r1042@garden.example invoice"
+      ],
+      "error": "sidecar tags.replace error: invalid tag: 5",
+      "name": "a name that is not text",
+      "params": {
+        "tag": "invoice",
+        "to": 5
+      },
+      "result": null
+    },
+    {
+      "core_error": "invalid tag: ",
+      "core_method": "tags.replace",
+      "core_params": {
+        "queries": null,
+        "tag": null,
+        "to": "bill"
+      },
+      "core_state": [
+        "grace@example.org m10@example.com garden",
+        "grace@example.org m11@example.com garden",
+        "grace@example.org m12@example.com invoice",
+        "local r1042@garden.example invoice"
+      ],
+      "error": "sidecar tags.replace error: invalid tag: ",
+      "name": "no tag",
+      "params": {
+        "to": "bill"
+      },
+      "result": null
+    },
+    {
+      "core_method": "tags.replace",
+      "core_params": {
+        "queries": null,
+        "tag": "compost",
+        "to": "humus"
+      },
+      "core_result": {
+        "ok": true,
+        "queries": [],
+        "rules": [],
+        "tag": "humus"
+      },
+      "core_state": [
+        "grace@example.org m10@example.com garden",
+        "grace@example.org m11@example.com garden",
+        "grace@example.org m12@example.com invoice",
+        "local r1042@garden.example invoice"
+      ],
+      "name": "a tag in use nowhere",
+      "params": {
+        "tag": "compost",
+        "to": "humus"
+      },
+      "result": {
+        "ok": true,
+        "queries": [],
+        "rules": [],
+        "tag": "humus"
+      }
+    }
+  ],
+  "command": "mail.replaceTag"
+}

@@ -13,17 +13,21 @@ use meron_core::protocol::Request;
 include!("../../commands/seed.rs");
 
 /// The commands the bridge translates.
-const BRIDGED: &[&str] = &[];
+const BRIDGED: &[&str] = &["mail.setTags", "mail.tagList", "mail.replaceTag"];
 
 /// The commands whose effect on the store is recorded too (`core_state`).
 const MUTATIONS: &[&str] = &[];
 
 /// The commands that go online, whose servers the seed takes offline.
-const ONLINE: &[&str] = &[];
+const ONLINE: &[&str] = &["mail.setTags", "mail.tagList", "mail.replaceTag"];
 
 /// The outbox commands, run against a seeded outbox whose state after each
 /// is recorded too (`core_state`).
 const OUTBOX: &[&str] = &[];
+
+/// The tag commands, run with tags on mail in the store and the local
+/// folders, whose tags after each are recorded (`core_state`).
+const TAGS: &[&str] = &["mail.setTags", "mail.tagList", "mail.replaceTag"];
 
 /// The commands that place mail, run with mail in the local folders too, and
 /// where all of it is after each recorded (`core_state`).
@@ -59,8 +63,11 @@ async fn sidecar_answers_the_recorded_core_calls() {
             if OUTBOX.contains(&command) {
                 seed_outbox(&engine);
             }
-            if PLACEMENTS.contains(&command) {
+            if PLACEMENTS.contains(&command) || TAGS.contains(&command) {
                 seed_local_mail(&engine);
+            }
+            if TAGS.contains(&command) {
+                seed_tags(&engine);
             }
             let out = std::sync::Arc::new(tokio::sync::Mutex::new(tokio::io::stdout()));
             let request = Request {
@@ -79,6 +86,8 @@ async fn sidecar_answers_the_recorded_core_calls() {
                 outbox_state(&engine)
             } else if PLACEMENTS.contains(&command) {
                 placement_state(&engine)
+            } else if TAGS.contains(&command) {
+                tag_state(&engine)
             } else {
                 Value::Null
             };
