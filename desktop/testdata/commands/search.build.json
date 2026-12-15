@@ -1,0 +1,90 @@
+{
+  "cases": [
+    {
+      "core_method": "search.build",
+      "core_params": {
+        "fields": {
+          "after": "2026-03-01",
+          "before": "2026-04-01",
+          "from": "ada@example.com",
+          "has_attachment": true,
+          "starred": true,
+          "subject": "greenhouse plans",
+          "tags": "garden",
+          "to": "grace@example.org",
+          "unread": true,
+          "words": "soil"
+        }
+      },
+      "core_result": {
+        "query": "from:ada@example.com to:grace@example.org subject:\"greenhouse plans\" tag:garden is:starred has:attachment after:2026/03/01 before:2026/04/01 soil is:unread"
+      },
+      "name": "every field",
+      "params": {
+        "fields": {
+          "after": "2026-03-01",
+          "before": "2026-04-01",
+          "from": "ada@example.com",
+          "has_attachment": true,
+          "starred": true,
+          "subject": "greenhouse plans",
+          "tags": "garden",
+          "to": "grace@example.org",
+          "unread": true,
+          "words": "soil"
+        }
+      },
+      "result": {
+        "query": "from:ada@example.com to:grace@example.org subject:\"greenhouse plans\" tag:garden is:starred has:attachment after:2026/03/01 before:2026/04/01 soil is:unread"
+      }
+    },
+    {
+      "core_method": "search.build",
+      "core_params": {
+        "fields": {
+          "from": "Ada, Grace"
+        }
+      },
+      "core_result": {
+        "query": "from:{Ada Grace}"
+      },
+      "name": "a field with a comma",
+      "params": {
+        "fields": {
+          "from": "Ada, Grace"
+        }
+      },
+      "result": {
+        "query": "from:{Ada Grace}"
+      }
+    },
+    {
+      "core_method": "search.build",
+      "core_result": {
+        "query": ""
+      },
+      "name": "no fields",
+      "params": {},
+      "result": {
+        "query": ""
+      }
+    },
+    {
+      "core_method": "search.build",
+      "core_params": {
+        "fields": "from:ada"
+      },
+      "core_result": {
+        "query": ""
+      },
+      "name": "fields that are not an object",
+      "params": {
+        "fields": "from:ada"
+      },
+      "result": {
+        "query": ""
+      }
+    }
+  ],
+  "command": "search.build"
+}

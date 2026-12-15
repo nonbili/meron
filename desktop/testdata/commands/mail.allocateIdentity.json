@@ -1,0 +1,68 @@
+{
+  "cases": [
+    {
+      "core_method": "identity.allocate",
+      "core_params": {
+        "account_id": "grace@example.org"
+      },
+      "core_result": {
+        "message_id": "meron-new@example.org"
+      },
+      "name": "a message",
+      "params": {
+        "account_id": "grace@example.org"
+      },
+      "result": {
+        "message_id": "meron-new@example.org"
+      }
+    },
+    {
+      "core_method": "identity.allocate",
+      "core_params": {
+        "account_id": "grace@example.org",
+        "draft": true
+      },
+      "core_result": {
+        "message_id": "meron-draft-new@example.org"
+      },
+      "name": "a draft",
+      "params": {
+        "account_id": "grace@example.org",
+        "draft": true
+      },
+      "result": {
+        "message_id": "meron-draft-new@example.org"
+      }
+    },
+    {
+      "core_method": "identity.allocate",
+      "core_params": {
+        "account_id": "rss-news",
+        "draft": false
+      },
+      "core_result": {
+        "message_id": "meron-new@meron"
+      },
+      "name": "an account with no domain",
+      "params": {
+        "account_id": "rss-news",
+        "draft": false
+      },
+      "result": {
+        "message_id": "meron-new@meron"
+      }
+    },
+    {
+      "core_method": "identity.allocate",
+      "core_result": {
+        "message_id": "meron-new@meron"
+      },
+      "name": "no account",
+      "params": {},
+      "result": {
+        "message_id": "meron-new@meron"
+      }
+    }
+  ],
+  "command": "mail.allocateIdentity"
+}

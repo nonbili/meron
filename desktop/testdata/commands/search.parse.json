@@ -1,0 +1,170 @@
+{
+  "cases": [
+    {
+      "core_method": "search.parse",
+      "core_params": {
+        "query": "from:ada subject:\"greenhouse plans\" is:unread has:attachment soil after:2026-03-01"
+      },
+      "core_result": {
+        "after": "2026-03-01",
+        "before": "",
+        "from": "ada",
+        "has_attachment": true,
+        "starred": false,
+        "subject": "greenhouse plans",
+        "tags": "",
+        "to": "",
+        "unread": true,
+        "words": "soil"
+      },
+      "name": "fields and words",
+      "params": {
+        "query": "from:ada subject:\"greenhouse plans\" is:unread has:attachment soil after:2026-03-01"
+      },
+      "result": {
+        "after": "2026-03-01",
+        "before": "",
+        "from": "ada",
+        "has_attachment": true,
+        "starred": false,
+        "subject": "greenhouse plans",
+        "tags": "",
+        "to": "",
+        "unread": true,
+        "words": "soil"
+      }
+    },
+    {
+      "core_method": "search.parse",
+      "core_params": {
+        "query": "tag:garden,invoice AND is:starred"
+      },
+      "core_result": {
+        "after": "",
+        "before": "",
+        "from": "",
+        "has_attachment": false,
+        "starred": false,
+        "subject": "",
+        "tags": "",
+        "to": "",
+        "unread": false,
+        "words": "tag:garden,invoice AND is:starred"
+      },
+      "name": "tags and an AND",
+      "params": {
+        "query": "tag:garden,invoice AND is:starred"
+      },
+      "result": {
+        "after": "",
+        "before": "",
+        "from": "",
+        "has_attachment": false,
+        "starred": false,
+        "subject": "",
+        "tags": "",
+        "to": "",
+        "unread": false,
+        "words": "tag:garden,invoice AND is:starred"
+      }
+    },
+    {
+      "core_method": "search.parse",
+      "core_params": {
+        "query": ""
+      },
+      "core_result": {
+        "after": "",
+        "before": "",
+        "from": "",
+        "has_attachment": false,
+        "starred": false,
+        "subject": "",
+        "tags": "",
+        "to": "",
+        "unread": false,
+        "words": ""
+      },
+      "name": "empty",
+      "params": {
+        "query": ""
+      },
+      "result": {
+        "after": "",
+        "before": "",
+        "from": "",
+        "has_attachment": false,
+        "starred": false,
+        "subject": "",
+        "tags": "",
+        "to": "",
+        "unread": false,
+        "words": ""
+      }
+    },
+    {
+      "core_method": "search.parse",
+      "core_result": {
+        "after": "",
+        "before": "",
+        "from": "",
+        "has_attachment": false,
+        "starred": false,
+        "subject": "",
+        "tags": "",
+        "to": "",
+        "unread": false,
+        "words": ""
+      },
+      "name": "no query",
+      "params": {},
+      "result": {
+        "after": "",
+        "before": "",
+        "from": "",
+        "has_attachment": false,
+        "starred": false,
+        "subject": "",
+        "tags": "",
+        "to": "",
+        "unread": false,
+        "words": ""
+      }
+    },
+    {
+      "core_method": "search.parse",
+      "core_params": {
+        "query": 5
+      },
+      "core_result": {
+        "after": "",
+        "before": "",
+        "from": "",
+        "has_attachment": false,
+        "starred": false,
+        "subject": "",
+        "tags": "",
+        "to": "",
+        "unread": false,
+        "words": ""
+      },
+      "name": "a query that is not text",
+      "params": {
+        "query": 5
+      },
+      "result": {
+        "after": "",
+        "before": "",
+        "from": "",
+        "has_attachment": false,
+        "starred": false,
+        "subject": "",
+        "tags": "",
+        "to": "",
+        "unread": false,
+        "words": ""
+      }
+    }
+  ],
+  "command": "search.parse"
+}

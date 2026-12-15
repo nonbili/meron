@@ -715,6 +715,8 @@ fn stable(value: &mut serde_json::Value) {
             serde_json::Value::String(text) => {
                 if let Some(prefix) = made_up_id(text) {
                     *text = format!("{prefix}-new");
+                } else if let Some(made) = made_up_message_id(text) {
+                    *text = made;
                 } else if key == "message" && offline_text(text) {
                     // A failure an answer lists, worded by the platform (or
                     // in its language, so its OS error number too): as
@@ -732,6 +734,17 @@ fn stable(value: &mut serde_json::Value) {
         }
     }
     walk(value, "", now);
+}
+
+/// A Message-ID the core made up (`meron-` or `meron-draft-`, 32 random hex
+/// digits, `@` and the domain), with `new` for the random part.
+fn made_up_message_id(text: &str) -> Option<String> {
+    let (local, domain) = text.split_once('@')?;
+    let random = local
+        .strip_prefix("meron-draft-")
+        .or_else(|| local.strip_prefix("meron-"))?;
+    (random.len() == 32 && random.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then(|| format!("{}new@{domain}", &local[..local.len() - 32]))
 }
 
 /// The prefix of an id the core made up: lowercase letters, a dash and 16
