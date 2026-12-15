@@ -1,7 +1,7 @@
 //! Worker mode (`MERON_WORKER=1`, src/sidecar/worker.rs), driven as the
 //! server drives it: the `meron-core` binary, a bootstrap line, then requests.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
@@ -217,6 +217,8 @@ fn a_worker_refuses_what_the_server_manages() {
         "account.connect",
         "account.addRss",
         "account.remove",
+        "account.setProxy",
+        "account.setAliasSmtp",
         "watch.start",
         "backup.import",
         "sync.enable",
@@ -237,7 +239,7 @@ fn a_worker_refuses_what_the_server_manages() {
         .iter()
         .filter(|line| line["error"]["message"] == "not available in a worker")
         .count();
-    assert_eq!(refused, 6, "{lines:?}");
+    assert_eq!(refused, 8, "{lines:?}");
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -291,5 +293,224 @@ fn closing_stdin_waits_for_the_work_a_request_started() {
         true
     );
     assert!(event(&lines, "mail.syncError").is_some(), "{lines:?}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_bootstrap_provides_the_accounts() {
+    // An empty profile: the server's first worker for a new user.
+    let dir = std::env::temp_dir().join(format!("meron-worker-provide-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut child = worker(&dir, true);
+    let mut stdin = child.stdin.take().unwrap();
+    let account = json!({
+        "id": "u1",
+        "email": "ada@example.com",
+        "name": "Ada",
+        "imap": { "host": "127.0.0.1", "port": 9, "security": "starttls" },
+        "smtp": { "host": "127.0.0.1", "port": 9, "security": "none" },
+    });
+    let bootstrap = json!({ "bootstrap": {
+        "accounts": [account],
+        "secrets": { "u1": { "password": "pw" } },
+    } });
+    writeln!(stdin, "{bootstrap}").unwrap();
+    writeln!(
+        stdin,
+        "{}",
+        json!({ "id": 1, "method": "account.list", "params": {} })
+    )
+    .unwrap();
+    drop(stdin);
+    let lines = output(child);
+    let list = lines
+        .iter()
+        .find(|line| line["id"] == 1)
+        .expect("account.list answered");
+    let accounts = list["result"]["accounts"].as_array().unwrap();
+    assert_eq!(accounts.len(), 1, "{list}");
+    assert_eq!(accounts[0]["id"], "u1");
+    assert_eq!(accounts[0]["email"], "ada@example.com");
+    assert_eq!(accounts[0]["needs_reconnect"], false, "{list}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_bootstrap_key_encrypts_the_store() {
+    let dir = std::env::temp_dir().join(format!("meron-worker-key-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let key = "ab".repeat(32);
+    let account = json!({
+        "id": "u1",
+        "email": "ada@example.com",
+        "imap": { "host": "127.0.0.1", "port": 9, "security": "tls" },
+        "smtp": { "host": "127.0.0.1", "port": 9, "security": "tls" },
+    });
+    let run = |key: &str| {
+        let mut child = worker(&dir, true);
+        let mut stdin = child.stdin.take().unwrap();
+        let bootstrap = json!({ "bootstrap": { "db_key": key, "accounts": [account] } });
+        writeln!(stdin, "{bootstrap}").unwrap();
+        writeln!(
+            stdin,
+            "{}",
+            json!({ "id": 1, "method": "account.list", "params": {} })
+        )
+        .unwrap();
+        drop(stdin);
+        output(child)
+    };
+    let first = run(&key);
+    assert!(event(&first, "ready").is_some(), "{first:?}");
+    // Not readable without the key.
+    let header = std::fs::read(dir.join("meron.db")).unwrap();
+    assert!(!header.starts_with(b"SQLite format 3"));
+    let again = run(&key);
+    assert_eq!(
+        again.iter().find(|line| line["id"] == 1).unwrap()["result"]["accounts"][0]["id"],
+        "u1"
+    );
+    let wrong = run(&"cd".repeat(32));
+    assert!(event(&wrong, "core.fatal").is_some(), "{wrong:?}");
+    assert!(event(&wrong, "ready").is_none());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A run of one worker on `dir`: the bootstrap, then `requests`, then close.
+fn run_worker(dir: &Path, bootstrap: Value, requests: &[Value]) -> Vec<Value> {
+    let mut child = worker(dir, true);
+    let mut stdin = child.stdin.take().unwrap();
+    writeln!(stdin, "{}", json!({ "bootstrap": bootstrap })).unwrap();
+    for request in requests {
+        writeln!(stdin, "{request}").unwrap();
+    }
+    drop(stdin);
+    output(child)
+}
+
+fn provided(id: &str, name: &str) -> Value {
+    json!({
+        "id": id,
+        "email": format!("{id}@example.com"),
+        "name": name,
+        "imap": { "host": "127.0.0.1", "port": 9, "security": "tls" },
+        "smtp": { "host": "127.0.0.1", "port": 9, "security": "tls" },
+    })
+}
+
+fn listed(lines: &[Value]) -> Vec<Value> {
+    let list = lines
+        .iter()
+        .find(|line| line["id"] == 99)
+        .expect("account.list answered");
+    list["result"]["accounts"].as_array().unwrap().clone()
+}
+
+#[test]
+fn the_bootstrap_list_is_every_account_the_user_has() {
+    let dir = std::env::temp_dir().join(format!("meron-worker-reconcile-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let list = json!({ "id": 99, "method": "account.list", "params": {} });
+    let both = run_worker(
+        &dir,
+        json!({ "accounts": [provided("u1", "One"), provided("u2", "Two")] }),
+        std::slice::from_ref(&list),
+    );
+    assert_eq!(listed(&both).len(), 2);
+    let one = run_worker(
+        &dir,
+        json!({ "accounts": [provided("u1", "One")] }),
+        std::slice::from_ref(&list),
+    );
+    let ids: Vec<_> = listed(&one)
+        .iter()
+        .map(|account| account["id"].clone())
+        .collect();
+    assert_eq!(ids, vec![json!("u1")]);
+    // No list: the stored accounts stay.
+    let kept = run_worker(&dir, json!({}), &[list]);
+    assert_eq!(listed(&kept).len(), 1);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_user_named_account_keeps_its_names() {
+    let dir = std::env::temp_dir().join(format!("meron-worker-names-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let bootstrap = json!({ "accounts": [provided("u1", "Ada")] });
+    let rename = json!({ "id": 1, "method": "account.setSenderName", "params": { "account": "u1", "name": "Ada L." } });
+    run_worker(&dir, bootstrap.clone(), &[rename]);
+    let list = json!({ "id": 99, "method": "account.list", "params": {} });
+    let after = run_worker(&dir, bootstrap, &[list]);
+    assert_eq!(listed(&after)[0]["sender_name"], "Ada L.", "{after:?}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_provided_account_sends_through_the_servers_smtp_only() {
+    let dir = profile("alias-smtp");
+    {
+        let conn = store::open_at(dir.join("meron.db")).unwrap();
+        let alias = store::Alias {
+            email: "ada.alias@example.com".into(),
+            smtp: Some(store::AliasSmtp {
+                host: "smtp.example.net".into(),
+                port: 465,
+                security: "tls".into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        store::set_account_aliases(&conn, ACCOUNT, &[alias]).unwrap();
+        assert!(
+            store::account_aliases(&conn, ACCOUNT).unwrap()[0]
+                .smtp
+                .is_some()
+        );
+    }
+    let secure = dir.join("secure-media").join("gone");
+    std::fs::create_dir_all(&secure).unwrap();
+    let mut account = provided(ACCOUNT, "Ada");
+    account["email"] = json!("ada@example.com");
+    run_worker(&dir, json!({ "accounts": [account] }), &[]);
+    let conn = store::open_at(dir.join("meron.db")).unwrap();
+    let aliases = store::account_aliases(&conn, ACCOUNT).unwrap();
+    assert_eq!(aliases.len(), 1);
+    assert!(aliases[0].smtp.is_none());
+    assert!(
+        !secure.exists(),
+        "decrypted attachments outlived the worker"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_worker_needs_paths_of_its_profile() {
+    let dir = profile("paths");
+    let child = Command::new(env!("CARGO_BIN_EXE_meron-core"))
+        .env_clear()
+        .env("HOME", &dir)
+        .env("MERON_CORE_DB", dir.join("meron.db"))
+        .env("MERON_MEDIA_DIR", dir.join("media"))
+        .env("MERON_KEYRING", "off")
+        .env("MERON_WORKER", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let lines = output(child);
+    let fatal = event(&lines, "core.fatal").expect("core.fatal");
+    assert!(
+        fatal["detail"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("MERON_SECURE_MEDIA_DIR"),
+        "{lines:?}"
+    );
     let _ = std::fs::remove_dir_all(dir);
 }

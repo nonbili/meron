@@ -5,8 +5,17 @@
 //! still come from the environment the server starts it with. What must not
 //! sit in the environment or on disk comes in the first line on stdin instead:
 //!
-//!   {"bootstrap":{"db_key":<64 hex chars, or null>,"secrets":{<account>:{"password":..}}}}
+//!   {"bootstrap":{"db_key":<64 hex chars, or null>,
+//!                 "accounts":[{"id":..,"email":..,"name":..,
+//!                              "imap":{"host":..,"port":993,"security":"tls"},
+//!                              "smtp":{"host":..,"port":465,"security":"tls"}}],
+//!                 "secrets":{<account>:{"password":..}}}}
 //!
+//! The server decides which mail accounts a user has: the worker writes the
+//! `accounts` it is given into the store before loading them (`security` is
+//! `tls`, `starttls` or `none`), removes stored ones the list leaves out, and
+//! refuses to add or remove any itself. Names are set when an account is
+//! created; after that they are the user's.
 //! The server keeps the credentials, not the worker: when the core changes one
 //! (a refreshed OAuth token), the worker reports it as `worker.secrets`, for the
 //! server to hand the next worker. Nothing runs in the background: no IDLE, body
@@ -38,8 +47,9 @@ pub(crate) fn enabled() -> bool {
 }
 
 /// Why a worker refuses `req`, if it does: what the server manages itself
-/// (adding, reconnecting and removing accounts, whose credentials it holds)
-/// or doesn't offer (local folders, backups, IDLE watches, device sync).
+/// (adding, reconnecting and removing accounts, whose credentials it holds,
+/// and where they connect) or doesn't offer (local folders, backups, IDLE
+/// watches, device sync).
 pub(crate) fn refusal(req: &Request) -> Option<&'static str> {
     if !enabled() {
         return None;
@@ -54,6 +64,14 @@ pub(crate) fn refusal(req: &Request) -> Option<&'static str> {
             "account.connect"
                 | "account.addRss"
                 | "account.remove"
+                // Where the server connects is its administrator's choice: a
+                // user-set proxy, alias server or probe would reach hosts of
+                // the user's choosing from inside the server's network.
+                | "account.setProxy"
+                | "account.setCertPin"
+                | "account.probeCert"
+                | "account.autodiscover"
+                | "account.setAliasSmtp"
                 | "account.addLocal"
                 | "account.localBackup"
                 | "account.localRestore"
@@ -71,8 +89,135 @@ struct Bootstrap {
     /// The raw SQLCipher key of this user's store; none for a plaintext store.
     #[serde(default)]
     db_key: Option<String>,
+    /// When given, every mail account the user has: stored ones not listed
+    /// are removed with their mail. Omitted, the stored accounts stay as they are.
+    #[serde(default)]
+    accounts: Option<Vec<ProvidedAccount>>,
     #[serde(default)]
     secrets: HashMap<String, Secrets>,
+}
+
+/// A mail account as the server provides it.
+#[derive(Deserialize)]
+struct ProvidedAccount {
+    id: String,
+    email: String,
+    #[serde(default)]
+    name: String,
+    imap: Endpoint,
+    smtp: Endpoint,
+}
+
+#[derive(Deserialize)]
+struct Endpoint {
+    host: String,
+    port: u16,
+    security: Security,
+}
+
+#[derive(Deserialize, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+enum Security {
+    Tls,
+    Starttls,
+    None,
+}
+
+impl Security {
+    /// Implicit TLS and STARTTLS, as `Creds` keeps them.
+    fn flags(self) -> (bool, bool) {
+        match self {
+            Security::Tls => (true, false),
+            Security::Starttls => (false, true),
+            Security::None => (false, false),
+        }
+    }
+}
+
+impl ProvidedAccount {
+    fn write(&self, conn: &rusqlite::Connection) -> anyhow::Result<()> {
+        use rusqlite::OptionalExtension;
+        // The server names a new account; renaming it, or the name mail goes
+        // out under, is then the user's to do.
+        let (display_name, sender_name) = conn
+            .query_row(
+                "SELECT display_name, sender_name FROM accounts WHERE id = ?1",
+                [&self.id],
+                |row| {
+                    Ok((
+                        row.get::<_, Option<String>>(0)?.unwrap_or_default(),
+                        row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                    ))
+                },
+            )
+            .optional()?
+            .unwrap_or_else(|| (self.name.clone(), self.name.clone()));
+        let meta = store::AccountMeta {
+            engine: "mail".into(),
+            provider: "imap".into(),
+            email: self.email.clone(),
+            display_name,
+            avatar_url: String::new(),
+            sender_name,
+        };
+        let (tls, starttls) = self.imap.security.flags();
+        let (smtp_tls, smtp_starttls) = self.smtp.security.flags();
+        let creds = imap::Creds {
+            host: self.imap.host.clone(),
+            port: self.imap.port,
+            user: self.email.clone(),
+            password: String::new(),
+            tls,
+            starttls,
+            smtp_host: self.smtp.host.clone(),
+            smtp_port: self.smtp.port,
+            smtp_tls,
+            smtp_starttls,
+            auth_type: "password".into(),
+            access_token: None,
+            refresh_token: None,
+            token_expires_at: 0,
+            oauth_client_id: String::new(),
+            oauth_client_secret: String::new(),
+            oauth_token_url: String::new(),
+            oauth_scope: String::new(),
+            proxy: Default::default(),
+            cert_pin: None,
+            smtp_cert_pin: None,
+            rejected_grant: None,
+        };
+        store::upsert_account(conn, &self.id, &meta, &creds)
+    }
+}
+
+/// Make the store's mail accounts the ones the server provides: write each, and
+/// remove the rest with their mail and media, decrypted attachments included.
+fn provide_accounts(
+    conn: &rusqlite::Connection,
+    accounts: &[ProvidedAccount],
+) -> anyhow::Result<()> {
+    let stored: Vec<String> = conn
+        .prepare("SELECT id FROM accounts WHERE engine = 'mail'")?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    for id in stored {
+        if !accounts.iter().any(|account| account.id == id) {
+            store::delete_account(conn, &id)?;
+            meron_core::parse::remove_account_media(&meron_core::parse::media_root(), &id);
+            meron_core::parse::remove_account_media(&meron_core::parse::secure_media_root(), &id);
+        }
+    }
+    for account in accounts {
+        account.write(conn)?;
+        // Mail leaves through the server's SMTP only: an alias given its own
+        // server before the account was provided loses it.
+        for alias in store::account_aliases(conn, &account.id)? {
+            if alias.smtp.is_some() {
+                store::set_alias_smtp(conn, &account.id, &alias.email, None)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Credentials the core changed, on their way to the server. Counted so a
@@ -96,17 +241,22 @@ impl SecretReports {
 /// the server sent, and the credentials it sent, held in memory only.
 struct WorkerHost {
     db_key: Option<String>,
+    accounts: Option<Vec<ProvidedAccount>>,
     secrets: Mutex<HashMap<String, Secrets>>,
     reports: SecretReports,
 }
 
 impl EngineHost for WorkerHost {
     fn open_db(&self) -> anyhow::Result<rusqlite::Connection> {
-        store::open_at_notifying(
+        let conn = store::open_at_notifying(
             store::store_path(),
             self.db_key.as_deref(),
             announce_store_upgrade,
-        )
+        )?;
+        if let Some(accounts) = &self.accounts {
+            provide_accounts(&conn, accounts)?;
+        }
+        Ok(conn)
     }
 
     fn apply_secret(&self, _conn: &rusqlite::Connection, account: &str, creds: &mut imap::Creds) {
@@ -149,8 +299,18 @@ pub(crate) async fn run(out: Writer) {
     let mut lines: StdinLines = BufReader::new(tokio::io::stdin()).lines();
     // Credentials live in the server and in this process's memory only: no OS
     // keychain, and no key file beside the store.
-    if !std::env::var_os("MERON_KEYRING").is_some_and(|value| value == "off") {
+    if std::env::var_os("MERON_KEYRING").is_none_or(|value| value != "off") {
         return fatal(&out, "worker mode needs MERON_KEYRING=off").await;
+    }
+    // Each path the profile's own: the fallbacks are per OS user, shared by
+    // every profile's workers, and a worker empties its decrypted attachments.
+    for name in ["MERON_CORE_DB", "MERON_MEDIA_DIR", "MERON_SECURE_MEDIA_DIR"] {
+        // `var`, as the paths' readers take them: a value that isn't UTF-8
+        // would leave them on the fallback.
+        if std::env::var(name).is_ok_and(|value| !value.is_empty()) {
+            continue;
+        }
+        return fatal(&out, &format!("worker mode needs {name}")).await;
     }
     let bootstrap = match lines.next_line().await {
         Ok(Some(line)) => match serde_json::from_str::<BootstrapLine>(&line) {
@@ -171,6 +331,10 @@ pub(crate) async fn run(out: Writer) {
         _ => return,
     };
 
+    // Decrypted attachments last as long as the worker: the server runs one
+    // worker per profile at a time, so none other shows them.
+    clear_decrypted_attachments();
+
     let (send, mut receive) = mpsc::unbounded_channel::<Value>();
     let pending = Arc::new(AtomicUsize::new(0));
     let forward = {
@@ -185,6 +349,7 @@ pub(crate) async fn run(out: Writer) {
     };
     let host = WorkerHost {
         db_key: bootstrap.db_key,
+        accounts: bootstrap.accounts,
         secrets: Mutex::new(bootstrap.secrets),
         reports: SecretReports {
             send,
@@ -222,10 +387,20 @@ pub(crate) async fn run(out: Writer) {
         }
     })
     .await;
-    if drained.is_err() {
-        eprintln!("meron-core: worker closed with requests still running");
-    }
     forward.abort();
+    clear_decrypted_attachments();
+    if drained.is_err() {
+        // Exit now, before a request still running writes another decrypted
+        // attachment.
+        eprintln!("meron-core: worker closed with requests still running");
+        std::process::exit(1);
+    }
+}
+
+fn clear_decrypted_attachments() {
+    if let Err(e) = meron_core::parse::reset_secure_media() {
+        eprintln!("meron-core: can't clear decrypted attachments: {e}");
+    }
 }
 
 async fn fatal(out: &Writer, message: &str) {
