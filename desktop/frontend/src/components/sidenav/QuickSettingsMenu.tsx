@@ -5,6 +5,7 @@ import { openEmlFile } from '../../lib/eml'
 import { showToast } from '../../states/ui'
 import { syncMail } from '../../states/mail'
 import { openCommandPalette, ui$ } from '../../states/ui'
+import { accountsLocked } from '../../states/accounts'
 import { formatShortcut, isMac, type ShortcutId } from '../../lib/shortcuts'
 import { MenuItem } from '../menu/MenuItem'
 import { FloatingContextMenu } from '../menu/FloatingContextMenu'
@@ -32,6 +33,7 @@ export function QuickSettingsMenu({
 }) {
   const { t } = useTranslation()
   const busy = useValue(ui$.busy)
+  const locked = useValue(accountsLocked)
 
   return (
     <FloatingContextMenu
@@ -64,14 +66,16 @@ export function QuickSettingsMenu({
           void openEmlFile().catch((error) => showToast(String(error), 'error'))
         }}
       />
-      <MenuItem
-        icon={<Plus size={13} className="text-secondary" />}
-        label={t('accounts.actions.addAccount')}
-        onClick={() => {
-          ui$.setupOpen.set(true)
-          onClose()
-        }}
-      />
+      {!locked && (
+        <MenuItem
+          icon={<Plus size={13} className="text-secondary" />}
+          label={t('accounts.actions.addAccount')}
+          onClick={() => {
+            ui$.setupOpen.set(true)
+            onClose()
+          }}
+        />
+      )}
       {onAddKanbanBoard && (
         <MenuItem
           icon={<Columns3 size={13} className="text-secondary" />}

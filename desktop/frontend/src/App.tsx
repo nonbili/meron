@@ -202,7 +202,7 @@ export default function App() {
         {/* Settings first so the add-account dialog (setupOpen), opened from within
           Settings, layers on top and returns here when closed. */}
         {settingsOpen && <SettingsDialog />}
-        {setupOpen && <AccountDialog />}
+        {setupOpen && !system?.accounts_locked && <AccountDialog />}
         <GoogleCalendarSetupDialog />
         <WebSignInDialog />
         <CaldavSetupDialog />

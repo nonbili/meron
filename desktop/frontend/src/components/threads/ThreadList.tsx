@@ -391,15 +391,17 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
             {!searchExpanded && (
               <>
                 {/* Add account: only reachable here when the side navigation is hidden (narrow). */}
-                <IconButton
-                  icon={Plus}
-                  iconSize={18}
-                  label={t('accounts.actions.addAccount')}
-                  size="md"
-                  radius="lg"
-                  className="min-[769px]:hidden"
-                  onClick={() => ui$.setupOpen.set(true)}
-                />
+                {!system?.accounts_locked && (
+                  <IconButton
+                    icon={Plus}
+                    iconSize={18}
+                    label={t('accounts.actions.addAccount')}
+                    size="md"
+                    radius="lg"
+                    className="min-[769px]:hidden"
+                    onClick={() => ui$.setupOpen.set(true)}
+                  />
+                )}
                 {/* Compose remains in the header when the side navigation is hidden. */}
                 <ScheduledMailButton className="min-[769px]:hidden" />
                 {hasSendableAccount && !isStarredView && !isRSSAccount && (

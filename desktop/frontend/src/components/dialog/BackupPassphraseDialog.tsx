@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { useValue } from '@legendapp/state/react'
+import { accountsLocked } from '../../states/accounts'
 import { X, ShieldCheck, RefreshCw } from 'lucide-react'
 import { useTranslation } from '../../lib/i18n'
 import { Dialog } from './Dialog'
@@ -26,6 +28,8 @@ type Props = {
 
 export function BackupPassphraseDialog({ mode, busy = false, error, onCancel, onSubmit }: Props) {
   const { t } = useTranslation()
+  // A shared demo's backup leaves out the accounts' passwords.
+  const locked = useValue(accountsLocked)
   const [passphrase, setPassphrase] = useState('')
   const [confirmation, setConfirmation] = useState('')
   const [includeSecrets, setIncludeSecrets] = useState(false)
@@ -79,7 +83,7 @@ export function BackupPassphraseDialog({ mode, busy = false, error, onCancel, on
 
       {/* Content */}
       <div className="flex flex-col gap-4">
-        {exporting && !local && (
+        {exporting && !local && !locked && (
           <label className="flex items-start gap-2.5 px-1 cursor-pointer">
             <input
               type="checkbox"

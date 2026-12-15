@@ -259,6 +259,8 @@ type signInGate struct {
 	signIn    *webSignIn
 	signedOut *signedOutSessions
 	next      http.Handler
+	// A demo's password, shown on the sign-in page.
+	demoPassword string
 	// Checks run one at a time: each takes a noticeable moment by design,
 	// which keeps password guessing slow. One that comes in meanwhile is
 	// turned away rather than queued.
@@ -407,7 +409,7 @@ func sessionCookie(r *http.Request, value string, maxAge int) *http.Cookie {
 func (g *signInGate) serveSignIn(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		renderSignInPage(w, http.StatusOK, false)
+		renderSignInPage(w, http.StatusOK, signInPageData{DemoPassword: g.demoPassword})
 	case http.MethodPost:
 		// Only this page's own form signs in, not one on another site.
 		if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" {
@@ -421,7 +423,7 @@ func (g *signInGate) serveSignIn(w http.ResponseWriter, r *http.Request) {
 		matches := g.signIn.passwordMatches(r.PostFormValue("password"))
 		g.checking.Unlock()
 		if !matches {
-			renderSignInPage(w, http.StatusUnauthorized, true)
+			renderSignInPage(w, http.StatusUnauthorized, signInPageData{WrongPassword: true, DemoPassword: g.demoPassword})
 			return
 		}
 		http.SetCookie(w, sessionCookie(r, g.signIn.newSession(time.Now()), int(sessionLifetime/time.Second)))
@@ -443,30 +445,38 @@ var signInPage = template.Must(template.New("sign-in").Parse(`<!doctype html>
   form { display: grid; gap: 0.75rem; width: min(20rem, 90vw); }
   h1 { font-size: 1.5rem; margin: 0 0 0.5rem; }
   input, button { font: inherit; padding: 0.5rem 0.75rem; border-radius: 0.5rem; }
-  p { margin: 0; color: #c01c28; }
+  p { margin: 0; }
+  p[role=alert] { color: #c01c28; }
+  code { user-select: all; }
 </style>
 <form method="post" action="/sign-in">
   <h1>Meron</h1>
-  <input type="password" name="password" placeholder="Password" aria-label="Password" autocomplete="current-password" autofocus required>
-  {{if .}}<p role="alert">Wrong password.</p>{{end}}
+  {{with .DemoPassword}}<p>This demo is shared by everyone who visits. Its password is <code>{{.}}</code>.</p>{{end}}
+  <input type="password" name="password" placeholder="Password" aria-label="Password" autocomplete="current-password" {{with .DemoPassword}}value="{{.}}" {{end}}autofocus required>
+  {{if .WrongPassword}}<p role="alert">Wrong password.</p>{{end}}
   <button type="submit">Sign in</button>
 </form>
 </html>
 `))
 
-func renderSignInPage(w http.ResponseWriter, status int, wrongPassword bool) {
+type signInPageData struct {
+	WrongPassword bool
+	DemoPassword  string
+}
+
+func renderSignInPage(w http.ResponseWriter, status int, data signInPageData) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
-	_ = signInPage.Execute(w, wrongPassword)
+	_ = signInPage.Execute(w, data)
 }
 
 // startWebFront listens where the web version is served (WAILS_SERVER_HOST and
 // WAILS_SERVER_PORT, localhost:8080 by default) and moves Wails to a private
 // port behind it.
 func startWebFront(options *application.ServerOptions) error {
-	signIn, err := loadWebSignIn(webSignInPath())
+	signIn, err := webFrontSignIn()
 	if err != nil {
 		return err
 	}
@@ -493,7 +503,10 @@ func startWebFront(options *application.ServerOptions) error {
 	_ = os.Unsetenv("WAILS_SERVER_PORT")
 
 	server := &http.Server{
-		Handler:           &signInGate{signIn: signIn, signedOut: signedOut, next: webFrontProxy(fmt.Sprintf("127.0.0.1:%d", private))},
+		Handler: &signInGate{
+			signIn: signIn, signedOut: signedOut, demoPassword: webDemoPassword,
+			next: webFrontProxy(fmt.Sprintf("127.0.0.1:%d", private)),
+		},
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
@@ -504,6 +517,15 @@ func startWebFront(options *application.ServerOptions) error {
 		}
 	}()
 	return nil
+}
+
+// webFrontSignIn is the password set with --set-password, or a demo's, which
+// is kept only while it runs: each start signs everyone out.
+func webFrontSignIn() (*webSignIn, error) {
+	if webDemoPassword != "" {
+		return newWebSignIn(webDemoPassword)
+	}
+	return loadWebSignIn(webSignInPath())
 }
 
 func publicWebAddress(getenv func(string) string) string {

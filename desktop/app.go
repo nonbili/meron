@@ -368,6 +368,9 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 	if payload == nil {
 		payload = map[string]any{}
 	}
+	if refusedInDemo(command, payload) {
+		return nil, errAccountsLocked
+	}
 	switch command {
 	case "mcp.status", "mcp.enable", "mcp.setPort", "mcp.clientSave", "mcp.clientRegenerate", "mcp.clientRevoke", "mcp.pending", "mcp.resolve":
 		return a.mcpSettings(command, payload)
@@ -881,5 +884,6 @@ func (a *App) systemCheck() (any, error) {
 		"outlook_oauth_configured": true,
 		"database_path":            dbPath,
 		"log_path":                 filepath.Join(appConfigDir(), "meron.log"),
+		"accounts_locked":          accountsLocked(),
 	}, nil
 }

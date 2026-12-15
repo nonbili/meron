@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Plus, Send, Trash2 } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
 import { useTranslation } from '../../lib/i18n'
-import { accounts$, canSendThrough, setAccountAliases, setAliasSmtp } from '../../states/accounts'
+import { accounts$, accountsLocked, canSendThrough, setAccountAliases, setAliasSmtp } from '../../states/accounts'
 import { showToast } from '../../states/ui'
 import type { Account, Alias } from '../../types'
 import { SelectInput, TextInput } from '../field/Field'
@@ -17,6 +17,9 @@ export function AccountAliasesCard({ account }: { account: Account }) {
   const { t } = useTranslation()
   const [aliasesVal, setAliasesVal] = useState<Alias[]>([])
   const others = useValue(accounts$).filter((other) => other.id !== account.id && canSendThrough(other))
+  // In a shared demo, how an alias sends stays as it is: its own server
+  // would be a new way out.
+  const locked = useValue(accountsLocked)
 
   // Seed when switching accounts only — not on every persist, so a half-typed
   // row isn't wiped by the normalized list coming back.
@@ -84,7 +87,7 @@ export function AccountAliasesCard({ account }: { account: Account }) {
       />
       {aliasesVal.map((alias, i) => {
         const route = sendThroughValue(alias, smtpOpen === i, others)
-        const showRoute = !!alias.email.trim() && (route !== '' || routeOpen === i)
+        const showRoute = !locked && !!alias.email.trim() && (route !== '' || routeOpen === i)
         return (
           <div key={i} className="px-3.5 py-2">
             <div className="flex items-center gap-2">
@@ -117,7 +120,7 @@ export function AccountAliasesCard({ account }: { account: Account }) {
                 onClick={() => setRouteOpen(routeOpen === i ? null : i)}
                 className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full hover:bg-active transition-colors cursor-pointer ${
                   routeOpen === i ? 'text-accent' : 'text-secondary'
-                } ${!alias.email.trim() || route !== '' ? 'invisible' : ''}`}
+                } ${locked || !alias.email.trim() || route !== '' ? 'invisible' : ''}`}
                 title={t('settings.account.aliasSendVia')}
                 aria-label={t('settings.account.aliasSendVia')}
                 aria-expanded={showRoute}

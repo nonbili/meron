@@ -67,6 +67,23 @@ MERON_WEB_ORIGINS=https://mail.example.com web/build/bin/meron-web
 
 Several addresses can be given, separated by commas.
 
+## Run it as a public demo
+
+Started with `MERON_WEB_DEMO_PASSWORD` set, it serves a demo that everyone
+shares:
+
+```sh
+MERON_WEB_DEMO_PASSWORD=try-meron-demo web/build/bin/meron-web
+```
+
+That password, at least 12 characters, replaces the one set with
+`--set-password`. The sign-in page shows it, and every start signs everyone
+out. Accounts stay as the host set them up: nobody can add, remove or sign in
+again to a mail, calendar or address book account, or restore a backup.
+
+The demo at https://demo.meron.im runs this way, with its mail server, its
+accounts and their mail: see [Meron Lab](https://github.com/nonbili/meron-lab/tree/main/demo).
+
 ## What's different from the desktop app
 
 - **Notifications.** New mail and reminders show as browser notifications,

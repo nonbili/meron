@@ -5,7 +5,7 @@ import { invoke } from '../../lib/bridge'
 import { errorMessage } from '../../lib/errors'
 import { isGoogleMailbox } from '../../lib/googleMailbox'
 import { useTranslation } from '../../lib/i18n'
-import { accounts$ } from '../../states/accounts'
+import { accounts$, accountsLocked } from '../../states/accounts'
 import { sync$ } from '../../states/sync'
 import { confirmAction, showToast, ui$ } from '../../states/ui'
 import { Button } from '../button/Button'
@@ -45,6 +45,8 @@ export function AddressBooks({ onChange }: { onChange: () => void }) {
   const [form, setForm] = useState<Form | null>(null)
   const [mailboxId, setMailboxId] = useState('')
   const googleConfigured = !!useValue(ui$.system)?.gmail_oauth_configured
+  // A shared demo's address books stay as they are.
+  const accountsKept = useValue(accountsLocked)
   const activeMailboxId = useValue(ui$.selectedAccount)
   // Mail accounts that could have an address book and do not have one here yet.
   const mailboxes = useValue(accounts$).filter(
@@ -168,75 +170,79 @@ export function AddressBooks({ onChange }: { onChange: () => void }) {
               t={t}
               translate={translate}
               onRun={run}
-              onReconnect={account.google && googleConfigured ? () => connectGoogle({ account }) : undefined}
-              onRemove={() => void remove(account)}
+              onReconnect={
+                account.google && googleConfigured && !accountsKept ? () => connectGoogle({ account }) : undefined
+              }
+              onRemove={accountsKept ? undefined : () => void remove(account)}
             />
           ))}
         </div>
       )}
-      <section>
-        <h3 className="mb-2 px-1 text-[0.75rem] font-semibold text-secondary">{t('Add')}</h3>
-        <div className="flex flex-col gap-3 rounded-2xl border border-border/60 bg-raised/80 p-3.5 shadow-sm shadow-black/[0.03] dark:shadow-black/30">
-          {form ? (
-            <ServerForm
-              key={`${form.email}:${form.server}`}
-              initial={form}
-              disabled={busy}
-              t={t}
-              // While connecting, stop and keep the form to fix it; then close.
-              onCancel={() => (busy ? abandon() : setForm(null))}
-              onSubmit={(input) =>
-                run(async () => {
-                  const result = await invoke<{ account_id: string }>('carddav.add', input)
-                  await invoke('carddav.sync', { account_id: result.account_id })
-                }).then((ok) => ok && setForm(null))
-              }
-            />
-          ) : (
-            <>
-              {mailbox ? (
-                <form
-                  className="flex flex-col gap-2"
-                  onSubmit={(event) => {
-                    event.preventDefault()
-                    find()
-                  }}
-                >
-                  <SelectInput
-                    fieldSize="md"
-                    aria-label={t('Mailbox')}
-                    value={mailbox.id}
-                    disabled={busy}
-                    onChange={(event) => setMailboxId(event.target.value)}
+      {!accountsKept && (
+        <section>
+          <h3 className="mb-2 px-1 text-[0.75rem] font-semibold text-secondary">{t('Add')}</h3>
+          <div className="flex flex-col gap-3 rounded-2xl border border-border/60 bg-raised/80 p-3.5 shadow-sm shadow-black/[0.03] dark:shadow-black/30">
+            {form ? (
+              <ServerForm
+                key={`${form.email}:${form.server}`}
+                initial={form}
+                disabled={busy}
+                t={t}
+                // While connecting, stop and keep the form to fix it; then close.
+                onCancel={() => (busy ? abandon() : setForm(null))}
+                onSubmit={(input) =>
+                  run(async () => {
+                    const result = await invoke<{ account_id: string }>('carddav.add', input)
+                    await invoke('carddav.sync', { account_id: result.account_id })
+                  }).then((ok) => ok && setForm(null))
+                }
+              />
+            ) : (
+              <>
+                {mailbox ? (
+                  <form
+                    className="flex flex-col gap-2"
+                    onSubmit={(event) => {
+                      event.preventDefault()
+                      find()
+                    }}
                   >
-                    {mailboxes.map((account) => (
-                      <option key={account.id} value={account.id}>
-                        {account.email}
-                      </option>
-                    ))}
-                  </SelectInput>
-                  <Button type="submit" leftIcon={Search} disabled={busy}>
-                    {busy ? translate('settings.calendars.connecting') : t('Find')}
+                    <SelectInput
+                      fieldSize="md"
+                      aria-label={t('Mailbox')}
+                      value={mailbox.id}
+                      disabled={busy}
+                      onChange={(event) => setMailboxId(event.target.value)}
+                    >
+                      {mailboxes.map((account) => (
+                        <option key={account.id} value={account.id}>
+                          {account.email}
+                        </option>
+                      ))}
+                    </SelectInput>
+                    <Button type="submit" leftIcon={Search} disabled={busy}>
+                      {busy ? translate('settings.calendars.connecting') : t('Find')}
+                    </Button>
+                  </form>
+                ) : (
+                  <p className="text-xs text-secondary">{t('NoMailbox')}</p>
+                )}
+                <div className="border-t border-border/40 pt-3">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    leftIcon={Plus}
+                    disabled={busy}
+                    onClick={() => setForm({ server: '', email: '', discovered: false })}
+                  >
+                    {t('Manual')}
                   </Button>
-                </form>
-              ) : (
-                <p className="text-xs text-secondary">{t('NoMailbox')}</p>
-              )}
-              <div className="border-t border-border/40 pt-3">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  leftIcon={Plus}
-                  disabled={busy}
-                  onClick={() => setForm({ server: '', email: '', discovered: false })}
-                >
-                  {t('Manual')}
-                </Button>
-              </div>
-            </>
-          )}
-        </div>
-      </section>
+                </div>
+              </>
+            )}
+          </div>
+        </section>
+      )}
     </div>
   )
 }
@@ -447,7 +453,7 @@ function AccountCard({
   translate: ReturnType<typeof useTranslation>['t']
   onRun: (work: () => Promise<unknown>) => Promise<boolean>
   onReconnect?: () => void
-  onRemove: () => void
+  onRemove?: () => void
 }) {
   const id = useId()
 
@@ -519,14 +525,16 @@ function AccountCard({
             {t('ReconnectGoogle')}
           </Button>
         )}
-        <IconButton
-          icon={Trash2}
-          size="sm"
-          label={t('Disconnect')}
-          className="ms-auto text-rose-600 hover:text-rose-600 dark:text-rose-400"
-          disabled={locked}
-          onClick={onRemove}
-        />
+        {onRemove && (
+          <IconButton
+            icon={Trash2}
+            size="sm"
+            label={t('Disconnect')}
+            className="ms-auto text-rose-600 hover:text-rose-600 dark:text-rose-400"
+            disabled={locked}
+            onClick={onRemove}
+          />
+        )}
       </div>
     </section>
   )
