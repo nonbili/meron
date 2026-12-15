@@ -1,83 +1,6 @@
 {
   "cases": [
     {
-      "core_method": "contacts.threads",
-      "core_params": {
-        "addr": "ada@example.com",
-        "before_cursor": "",
-        "limit": 25
-      },
-      "core_result": {
-        "folder_unread": 0,
-        "threads": [
-          {
-            "account_id": "grace@example.org",
-            "body": "",
-            "date": 1767236400,
-            "encrypted": null,
-            "files": [],
-            "folder_id": "INBOX",
-            "folder_role": "inbox",
-            "from_addr": "ada@example.com",
-            "from_name": "Ada Example",
-            "has_attachments": false,
-            "has_draft": false,
-            "id": "grace@example.org#INBOX#13",
-            "message_count": 1,
-            "preview": "",
-            "recipient_overflow": 0,
-            "senders": [],
-            "senders_truncated": false,
-            "starred": false,
-            "subject": "Seed swap",
-            "tags": [],
-            "thread_id": "grace@example.org#INBOX#13",
-            "to": "",
-            "unread": true,
-            "unread_count": 1
-          },
-          {
-            "account_id": "grace@example.org",
-            "body": "",
-            "date": 1767225600,
-            "encrypted": null,
-            "files": [
-              {
-                "filename": "layout.pdf",
-                "mime": "application/pdf"
-              }
-            ],
-            "folder_id": "INBOX",
-            "folder_role": "inbox",
-            "from_addr": "ada@example.com",
-            "from_name": "Ada Example",
-            "has_attachments": true,
-            "has_draft": false,
-            "id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
-            "message_count": 2,
-            "preview": "Shall we put the greenhouse by the shed?",
-            "recipient_overflow": 0,
-            "senders": [
-              {
-                "me": false,
-                "name": "Ada"
-              },
-              {
-                "me": false,
-                "name": "Linus"
-              }
-            ],
-            "senders_truncated": false,
-            "starred": false,
-            "subject": "Greenhouse plans",
-            "tags": [],
-            "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
-            "to": "",
-            "unread": true,
-            "unread_count": 1
-          }
-        ]
-      },
       "name": "a correspondent",
       "params": {
         "addr": "ada@example.com",
@@ -157,43 +80,6 @@
       }
     },
     {
-      "core_method": "contacts.threads",
-      "core_params": {
-        "addr": "ada@example.com",
-        "limit": 1
-      },
-      "core_result": {
-        "folder_unread": 0,
-        "next_cursor": "[1767236400,\"grace@example.org\\nINBOX\\nuid:13\"]",
-        "threads": [
-          {
-            "account_id": "grace@example.org",
-            "body": "",
-            "date": 1767236400,
-            "encrypted": null,
-            "files": [],
-            "folder_id": "INBOX",
-            "folder_role": "inbox",
-            "from_addr": "ada@example.com",
-            "from_name": "Ada Example",
-            "has_attachments": false,
-            "has_draft": false,
-            "id": "grace@example.org#INBOX#13",
-            "message_count": 1,
-            "preview": "",
-            "recipient_overflow": 0,
-            "senders": [],
-            "senders_truncated": false,
-            "starred": false,
-            "subject": "Seed swap",
-            "tags": [],
-            "thread_id": "grace@example.org#INBOX#13",
-            "to": "",
-            "unread": true,
-            "unread_count": 1
-          }
-        ]
-      },
       "name": "a page of one",
       "params": {
         "addr": "ada@example.com",
@@ -233,14 +119,6 @@
       }
     },
     {
-      "core_method": "contacts.threads",
-      "core_params": {
-        "addr": "nobody@example.net"
-      },
-      "core_result": {
-        "folder_unread": 0,
-        "threads": []
-      },
       "name": "a stranger",
       "params": {
         "addr": "nobody@example.net"
@@ -251,12 +129,7 @@
       }
     },
     {
-      "core_error": "addr is required",
-      "core_method": "contacts.threads",
-      "core_params": {
-        "addr": "  "
-      },
-      "error": "sidecar contacts.threads error: addr is required",
+      "error": "addr is required",
       "name": "no address",
       "params": {
         "addr": "  "

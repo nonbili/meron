@@ -32,9 +32,7 @@ pub(crate) async fn dispatch(
 ) -> anyhow::Result<Value> {
     let p = &req.params;
     if crate::sidecar::local::handles(req) {
-        return crate::sidecar::local::dispatch(engine, req, out)
-            .await
-            .map(|result| typed_result(req, result));
+        return crate::sidecar::local::dispatch(engine, req, out).await;
     }
     let host = CommandHost::new(engine, out);
     if meron_core::commands::handles(&req.method) {
@@ -200,13 +198,9 @@ pub(crate) async fn dispatch(
         // The shared thread lists under the core's own parameter names.
         "messages.recent" => meron_core::commands::recent(engine, &host, p).await,
         "messages.unifiedRecent" => meron_core::commands::unified_recent(engine, &host, p).await,
-        "contacts.threads" => messages::dispatch(engine, req, out)
-            .await
-            .map(|result| typed_result(req, result)),
         "starred.items"
         | "messages.stillUnread"
         | "identity.allocate"
-        | "contacts.suggest"
         | "messages.sync"
         | "messages.read"
         | "messages.thread"
@@ -340,15 +334,6 @@ impl meron_core::commands::CommandHost for CommandHost {
                 .await;
             });
         })
-    }
-}
-
-/// A result as the generated protocol types describe it, for the commands
-/// that have one.
-fn typed_result(req: &Request, result: Value) -> Value {
-    match req.method.as_str() {
-        "contacts.threads" => meron_core::thread_list::typed_page(result),
-        _ => result,
     }
 }
 

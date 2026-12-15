@@ -133,13 +133,14 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 		"mail.markStarred": map[string]any{"ok": true},
 		"mail.sync":        map[string]any{"ok": true, "synced_at": "now", "engine": "meron_mail", "online": false},
 		// Naming no thread, they move nothing; one that does waits for the core.
-		"mail.delete":  map[string]any{"ok": true},
-		"mail.move":    map[string]any{"ok": true},
-		"mail.copy":    map[string]any{"ok": true},
-		"mail.archive": map[string]any{"ok": true},
-		"mail.tagList": map[string]any{"tags": []any{}},
-		"app.prefsGet": map[string]any{"prefs": map[string]any{}},
-		"app.prefsSet": map[string]any{"ok": true},
+		"mail.delete":          map[string]any{"ok": true},
+		"mail.move":            map[string]any{"ok": true},
+		"mail.copy":            map[string]any{"ok": true},
+		"mail.archive":         map[string]any{"ok": true},
+		"mail.tagList":         map[string]any{"tags": []any{}},
+		"app.prefsGet":         map[string]any{"prefs": map[string]any{}},
+		"app.prefsSet":         map[string]any{"ok": true},
+		"mail.suggestContacts": map[string]any{"contacts": []any{}},
 	}
 	// Tags change only in the core.
 	refused := map[string]map[string]any{
@@ -148,6 +149,8 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 	}
 	// The outbox is the core's alone.
 	unavailable := []string{"scheduled.list", "scheduled.read", "scheduled.reschedule", "scheduled.sendNow", "scheduled.cancel", "scheduled.dismiss",
+		// So are contacts' threads and notes.
+		"mail.contactThreads", "contacts.noteGet", "contacts.noteSet",
 		// So are the boards.
 		"tasks.lists", "tasks.items", "tasks.forThread", "tasks.listCreate", "tasks.listRename", "tasks.listDelete", "tasks.listReorder", "tasks.create", "tasks.update", "tasks.setDone", "tasks.delete", "tasks.reorder", "tasks.clearCompleted", "tasks.restore"}
 	if len(want)+len(unavailable)+len(refused) != len(coreCommands) {
@@ -196,7 +199,7 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 // sidecar contract tests). UPDATE_COMMAND_FIXTURES=1 records them: run it
 // here, then in meron-core (cargo test sidecar::dispatch::contract_tests),
 // then here again.
-var bridgedCommands = []string{"mail.rules", "mail.parseRule", "mail.ruleSource", "mail.setRules", "mail.ruleMatches", "mail.runRule", "mail.ruleStatus", "mail.stopRule", "mail.suggestContacts", "mail.contactThreads", "contacts.noteGet", "contacts.noteSet"}
+var bridgedCommands = []string{"mail.rules", "mail.parseRule", "mail.ruleSource", "mail.setRules", "mail.ruleMatches", "mail.runRule", "mail.ruleStatus", "mail.stopRule"}
 
 type bridgedContractCase struct {
 	Name       string         `json:"name"`

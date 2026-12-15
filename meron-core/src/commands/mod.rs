@@ -9,6 +9,7 @@
 //! (`desktop/testdata/commands/`) pin each one's shape.
 
 mod accounts;
+mod contacts;
 mod drafts;
 mod folders;
 mod labels;
@@ -116,6 +117,10 @@ pub const COMMANDS: &[&str] = &[
     "tasks.restore",
     "app.prefsGet",
     "app.prefsSet",
+    "mail.suggestContacts",
+    "mail.contactThreads",
+    "contacts.noteGet",
+    "contacts.noteSet",
 ];
 
 /// Whether `command` is answered here.
@@ -156,6 +161,11 @@ pub async fn dispatch(
             tasks::dispatch(engine, host, command, params).await
         }
         "app.prefsGet" | "app.prefsSet" => prefs::dispatch(engine, host, command, params).await,
+        "mail.suggestContacts" => contacts::suggest(engine, params),
+        "mail.contactThreads" => contacts::threads(engine, params),
+        "contacts.noteGet" | "contacts.noteSet" => {
+            contacts::note(engine, host, command, params).await
+        }
         other => Err(anyhow::anyhow!("unknown command: {other}")),
     }
 }

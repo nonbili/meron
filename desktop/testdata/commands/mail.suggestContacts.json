@@ -1,20 +1,6 @@
 {
   "cases": [
     {
-      "core_method": "contacts.suggest",
-      "core_params": {
-        "account": "grace@example.org",
-        "limit": 8,
-        "query": "ada"
-      },
-      "core_result": {
-        "contacts": [
-          {
-            "addr": "ada@example.com",
-            "name": "Ada Example"
-          }
-        ]
-      },
       "name": "autocomplete",
       "params": {
         "account": "grace@example.org",
@@ -31,26 +17,6 @@
       }
     },
     {
-      "core_method": "contacts.suggest",
-      "core_params": {
-        "account": "",
-        "directory": true,
-        "limit": 50,
-        "query": "",
-        "sort": "name"
-      },
-      "core_result": {
-        "contacts": [
-          {
-            "addr": "billing@garden.example",
-            "name": "Garden Supply"
-          },
-          {
-            "addr": "linus@example.net",
-            "name": "Linus Field"
-          }
-        ]
-      },
       "name": "the directory by name",
       "params": {
         "account": "",
@@ -73,26 +39,6 @@
       }
     },
     {
-      "core_method": "contacts.suggest",
-      "core_params": {
-        "account": "",
-        "directory": true,
-        "limit": 50,
-        "query": "",
-        "unsaved": true
-      },
-      "core_result": {
-        "contacts": [
-          {
-            "addr": "billing@garden.example",
-            "name": "Garden Supply"
-          },
-          {
-            "addr": "linus@example.net",
-            "name": "Linus Field"
-          }
-        ]
-      },
       "name": "only unsaved addresses",
       "params": {
         "account": "",
@@ -115,14 +61,6 @@
       }
     },
     {
-      "core_method": "contacts.suggest",
-      "core_params": {
-        "account": "grace@example.org",
-        "query": "zebra"
-      },
-      "core_result": {
-        "contacts": []
-      },
       "name": "no match",
       "params": {
         "account": "grace@example.org",

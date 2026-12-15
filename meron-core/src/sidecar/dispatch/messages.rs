@@ -192,47 +192,6 @@ pub(crate) async fn dispatch(
             )
         })),
 
-        "contacts.threads" => {
-            let addr = req_str(p, "addr")?;
-            anyhow::ensure!(!addr.trim().is_empty(), "addr is required");
-            let db = engine.db.lock().unwrap();
-            let limit = req_u32(p, "limit").unwrap_or(50).clamp(1, 200) as usize;
-            store::contact_thread_page(
-                &db,
-                &addr,
-                p.get("before_cursor").and_then(Value::as_str),
-                limit,
-            )
-        }
-
-        // Recipient autocomplete and the Contacts panel (`directory`):
-        // distinct correspondents from cached messages, matched against
-        // `query`, in the order `sort` names (frequency by default).
-        "contacts.suggest" => {
-            let account = req_str(p, "account").unwrap_or_default();
-            let query = req_str(p, "query").unwrap_or_default();
-            let limit = req_u32(p, "limit").unwrap_or(8);
-            let sort =
-                store::ContactSort::parse(p.get("sort").and_then(Value::as_str).unwrap_or(""));
-            let directory = p.get("directory").and_then(Value::as_bool).unwrap_or(false);
-            // Only addresses no address book holds, or for autocomplete,
-            // which collected addresses it offers (`from`).
-            let source = store::ContactSource::from_params(
-                p.get("unsaved").and_then(Value::as_bool).unwrap_or(false),
-                p.get("from").and_then(Value::as_str).unwrap_or(""),
-            );
-            let contacts = store::list_contacts_in(
-                &engine.db.lock().unwrap(),
-                &account,
-                &query,
-                limit,
-                sort,
-                directory,
-                source,
-            )?;
-            Ok(json!(store::ContactList { contacts }))
-        }
-
         // Fire-and-forget background sync; the result arrives via mail.synced.
         "messages.sync" => {
             let account = req_str(p, "account")?;

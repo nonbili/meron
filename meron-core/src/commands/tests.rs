@@ -121,6 +121,9 @@ async fn commands_answer_as_the_contracts_record() {
             if PREFS.contains(&command) {
                 seed_prefs(&engine);
             }
+            if NOTES.contains(&command) {
+                seed_contact_notes(&engine);
+            }
             let host = Refreshes::default();
             // An error is recorded as the host sends it on.
             let (got, error) = match dispatch(&engine, &host, command, &case["params"]).await {
@@ -142,6 +145,8 @@ async fn commands_answer_as_the_contracts_record() {
                 task_state(&engine)
             } else if PREFS.contains(&command) {
                 pref_state(&engine)
+            } else if NOTES.contains(&command) {
+                contact_note_state(&engine)
             } else {
                 Value::Null
             };
@@ -231,6 +236,10 @@ const TASKS: &[&str] = &[
 /// The settings commands, run with settings in the store, whose settings
 /// after each are recorded (`state`).
 const PREFS: &[&str] = &["app.prefsGet", "app.prefsSet"];
+
+/// The contact note commands, run with a note in the store, whose notes
+/// after each are recorded (`state`).
+const NOTES: &[&str] = &["contacts.noteGet", "contacts.noteSet"];
 
 /// The commands whose background work is recorded too (`refreshes`, the
 /// host's calls in order).

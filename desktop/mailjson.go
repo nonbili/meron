@@ -58,9 +58,6 @@ func looksLikeArchiveFolder(name string) bool {
 	}
 }
 
-// threadsJSON maps the core's ready thread cards (grouping, subject branching,
-// root titles, and unread counts all live in the sidecar, shared with mobile)
-// into bridge Messages; only thread-id minting happens here.
 // jsonStrings reads a JSON array of strings, skipping anything else.
 // decodeProtocol reads a value the core sent, already decoded into maps, as
 // one of the protocol types generated from meron-core (protocol_gen.go); nil
@@ -94,19 +91,6 @@ func deref[T any](value *T) T {
 		return zero
 	}
 	return *value
-}
-
-// threadsJSON passes a thread list page through as the core shaped it, typed
-// as the generated ThreadList.
-func threadsJSON(raw any) *ThreadList {
-	page := decodeProtocol[ThreadList](raw)
-	if page == nil {
-		page = &ThreadList{}
-	}
-	if page.Threads == nil {
-		page.Threads = []ThreadCard{}
-	}
-	return page
 }
 
 func parseImapThreadID(threadID string) (ImapThreadIDs, bool) {

@@ -604,13 +604,6 @@ func numberPayload(v any) (int, bool) {
 	}
 }
 
-func (a *App) suggestContacts(payload map[string]any) (any, error) {
-	if a.sidecar == nil || !a.sidecar.Started() {
-		return map[string]any{"contacts": []any{}}, nil
-	}
-	return a.sidecar.Call("contacts.suggest", payload)
-}
-
 // accountList returns every account (mail + rss) from the sidecar's unified DB,
 // the single source of truth.
 func (a *App) accountList() (any, error) {

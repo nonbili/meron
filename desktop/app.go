@@ -329,6 +329,12 @@ var coreCommands = map[string]func(a *App, payload map[string]any) (any, error){
 	// Settings read as none and are not kept without the core.
 	"app.prefsGet": answer(map[string]any{"prefs": map[string]any{}}),
 	"app.prefsSet": answer(map[string]any{"ok": true}),
+	// No correspondents to suggest without the core; their threads and
+	// notes wait for it.
+	"mail.suggestContacts": answer(map[string]any{"contacts": []any{}}),
+	"mail.contactThreads":  waitsForCore,
+	"contacts.noteGet":     waitsForCore,
+	"contacts.noteSet":     waitsForCore,
 	// The boards are the core's too.
 	"tasks.lists":          waitsForCore,
 	"tasks.items":          waitsForCore,
@@ -556,15 +562,6 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 	case "app.openNotificationSettings":
 		openSystemNotificationSettings()
 		return map[string]any{"ok": true}, nil
-	case "contacts.noteGet", "contacts.noteSet":
-		if a.sidecar == nil || !a.sidecar.Started() {
-			return nil, a.engineUnavailable()
-		}
-		method := "app.prefsGet"
-		if command == "contacts.noteSet" {
-			method = "app.prefsSet"
-		}
-		return a.sidecar.Call(method, payload)
 	case "tray.setUnread":
 		return a.traySetUnread(payload)
 	case "tray.getStyle":
@@ -757,17 +754,6 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 			return nil, a.engineUnavailable()
 		}
 		return a.sidecar.Call("identity.allocate", payload)
-	case "mail.suggestContacts":
-		return a.suggestContacts(payload)
-	case "mail.contactThreads":
-		if a.sidecar == nil || !a.sidecar.Started() {
-			return nil, a.engineUnavailable()
-		}
-		res, err := a.sidecar.Call("contacts.threads", payload)
-		if err != nil {
-			return nil, err
-		}
-		return threadsJSON(res), nil
 	case "mail.send":
 		return a.mailSend(payload)
 	case "scheduled.create":

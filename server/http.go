@@ -68,6 +68,11 @@ var allowedMethods = map[string]bool{
 	// Settings. A worker refuses a proxy of the user's choosing.
 	"app.prefsGet": true,
 	"app.prefsSet": true,
+	// Contacts: correspondents from the user's own mail, and notes on them.
+	"mail.suggestContacts": true,
+	"mail.contactThreads":  true,
+	"contacts.noteGet":     true,
+	"contacts.noteSet":     true,
 }
 
 // callTimeout is how long the gateway waits for a worker's answer. A send

@@ -22,10 +22,6 @@ const BRIDGED: &[&str] = &[
     "mail.runRule",
     "mail.ruleStatus",
     "mail.stopRule",
-    "mail.suggestContacts",
-    "mail.contactThreads",
-    "contacts.noteGet",
-    "contacts.noteSet",
 ];
 
 /// The commands whose effect on the store is recorded too (`core_state`).
@@ -68,10 +64,6 @@ const TAGS: &[&str] = &[];
 /// where all of it is after each recorded (`core_state`).
 const PLACEMENTS: &[&str] = &[];
 
-/// The contact note commands, run with a note in the store, whose notes
-/// after each are recorded (`core_state`).
-const NOTES: &[&str] = &["contacts.noteGet", "contacts.noteSet"];
-
 fn fixture_path(command: &str) -> String {
     format!(
         "{}/../desktop/testdata/commands/{command}.json",
@@ -111,9 +103,6 @@ async fn sidecar_answers_the_recorded_core_calls() {
             if RULES.contains(&command) {
                 seed_rules(&engine);
             }
-            if NOTES.contains(&command) {
-                seed_contact_notes(&engine);
-            }
             let out = std::sync::Arc::new(tokio::sync::Mutex::new(tokio::io::stdout()));
             let request = Request {
                 id: 1,
@@ -138,8 +127,6 @@ async fn sidecar_answers_the_recorded_core_calls() {
                 tag_state(&engine)
             } else if RULES.contains(&command) {
                 rule_state(&engine)
-            } else if NOTES.contains(&command) {
-                contact_note_state(&engine)
             } else {
                 Value::Null
             };
