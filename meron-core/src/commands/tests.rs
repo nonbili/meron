@@ -47,6 +47,21 @@ impl CommandHost for Refreshes {
     fn outbox_changed(&self) {
         self.0.lock().unwrap().push("outbox changed".into());
     }
+    fn tasks_changed(&self, command: &str) {
+        self.0
+            .lock()
+            .unwrap()
+            .push(format!("tasks changed {command}"));
+    }
+    fn sync_calendars(&self, calendars: Option<Vec<String>>) {
+        self.0
+            .lock()
+            .unwrap()
+            .push(format!("sync calendars {calendars:?}"));
+    }
+    fn sync_google_tasks(&self) {
+        self.0.lock().unwrap().push("sync google tasks".into());
+    }
 }
 
 fn fixture_path(command: &str) -> String {
@@ -100,10 +115,16 @@ async fn commands_answer_as_the_contracts_record() {
             if OUTBOX.contains(&command) {
                 seed_outbox(&engine);
             }
+            if TASKS.contains(&command) {
+                seed_tasks(&engine);
+            }
             let host = Refreshes::default();
             // An error is recorded as the host sends it on.
             let (got, error) = match dispatch(&engine, &host, command, &case["params"]).await {
-                Ok(got) => (got, Value::Null),
+                Ok(mut got) => {
+                    stable(&mut got);
+                    (got, Value::Null)
+                }
                 Err(err) => (Value::Null, Value::String(fixture_error(&err))),
             };
             let state = if mutation {
@@ -114,6 +135,8 @@ async fn commands_answer_as_the_contracts_record() {
                 placement_state(&engine)
             } else if tagging {
                 tag_state(&engine)
+            } else if TASKS.contains(&command) {
+                task_state(&engine)
             } else {
                 Value::Null
             };
@@ -181,6 +204,25 @@ const TAGS: &[&str] = &["mail.setTags", "mail.tagList", "mail.replaceTag"];
 /// where all of it is after each recorded (`state`).
 const PLACEMENTS: &[&str] = &["mail.move", "mail.copy", "mail.archive", "mail.delete"];
 
+/// The task commands, run with task lists in the store, whose lists and
+/// tasks after each are recorded (`state`).
+const TASKS: &[&str] = &[
+    "tasks.lists",
+    "tasks.items",
+    "tasks.forThread",
+    "tasks.listCreate",
+    "tasks.listRename",
+    "tasks.listDelete",
+    "tasks.listReorder",
+    "tasks.create",
+    "tasks.update",
+    "tasks.setDone",
+    "tasks.delete",
+    "tasks.reorder",
+    "tasks.clearCompleted",
+    "tasks.restore",
+];
+
 /// The commands whose background work is recorded too (`refreshes`, the
 /// host's calls in order).
 const REFRESHES: &[&str] = &[
@@ -190,6 +232,17 @@ const REFRESHES: &[&str] = &[
     "scheduled.sendNow",
     "scheduled.cancel",
     "scheduled.dismiss",
+    "tasks.listCreate",
+    "tasks.listRename",
+    "tasks.listDelete",
+    "tasks.listReorder",
+    "tasks.create",
+    "tasks.update",
+    "tasks.setDone",
+    "tasks.delete",
+    "tasks.reorder",
+    "tasks.clearCompleted",
+    "tasks.restore",
 ];
 
 /// Only a mail account's folders sync, and only when asked.

@@ -1,8 +1,9 @@
 {
   "cases": [
     {
-      "core_method": "tasks.lists",
-      "core_result": {
+      "name": "every list",
+      "params": {},
+      "result": {
         "default_list_id": "tasklist-garden",
         "lists": [
           {
@@ -21,7 +22,7 @@
           }
         ]
       },
-      "core_state": [
+      "state": [
         [
           "tasklist-garden",
           "Garden"
@@ -57,28 +58,7 @@
           "tasklist-home",
           "Home"
         ]
-      ],
-      "name": "every list",
-      "params": {},
-      "result": {
-        "default_list_id": "tasklist-garden",
-        "lists": [
-          {
-            "created_at": "now",
-            "id": "tasklist-garden",
-            "sort_order": 0,
-            "title": "Garden",
-            "updated_at": "now"
-          },
-          {
-            "created_at": "now",
-            "id": "tasklist-home",
-            "sort_order": 1,
-            "title": "Home",
-            "updated_at": "now"
-          }
-        ]
-      }
+      ]
     }
   ],
   "command": "tasks.lists"

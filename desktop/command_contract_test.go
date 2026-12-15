@@ -145,7 +145,9 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 		"mail.replaceTag": {"tag": "invoice", "to": "bill"},
 	}
 	// The outbox is the core's alone.
-	unavailable := []string{"scheduled.list", "scheduled.read", "scheduled.reschedule", "scheduled.sendNow", "scheduled.cancel", "scheduled.dismiss"}
+	unavailable := []string{"scheduled.list", "scheduled.read", "scheduled.reschedule", "scheduled.sendNow", "scheduled.cancel", "scheduled.dismiss",
+		// So are the boards.
+		"tasks.lists", "tasks.items", "tasks.forThread", "tasks.listCreate", "tasks.listRename", "tasks.listDelete", "tasks.listReorder", "tasks.create", "tasks.update", "tasks.setDone", "tasks.delete", "tasks.reorder", "tasks.clearCompleted", "tasks.restore"}
 	if len(want)+len(unavailable)+len(refused) != len(coreCommands) {
 		t.Fatalf("core commands = %d, want an answer for each of %d", len(coreCommands), len(want))
 	}
@@ -192,7 +194,7 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 // sidecar contract tests). UPDATE_COMMAND_FIXTURES=1 records them: run it
 // here, then in meron-core (cargo test sidecar::dispatch::contract_tests),
 // then here again.
-var bridgedCommands = []string{"mail.rules", "mail.parseRule", "mail.ruleSource", "mail.setRules", "mail.ruleMatches", "mail.runRule", "mail.ruleStatus", "mail.stopRule", "tasks.lists", "tasks.items", "tasks.forThread", "tasks.listCreate", "tasks.listRename", "tasks.listDelete", "tasks.listReorder", "tasks.create", "tasks.update", "tasks.setDone", "tasks.delete", "tasks.reorder", "tasks.clearCompleted", "tasks.restore"}
+var bridgedCommands = []string{"mail.rules", "mail.parseRule", "mail.ruleSource", "mail.setRules", "mail.ruleMatches", "mail.runRule", "mail.ruleStatus", "mail.stopRule"}
 
 type bridgedContractCase struct {
 	Name       string         `json:"name"`

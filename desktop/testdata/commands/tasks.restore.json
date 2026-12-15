@@ -1,8 +1,8 @@
 {
   "cases": [
     {
-      "core_method": "tasks.restore",
-      "core_params": {
+      "name": "a deleted task",
+      "params": {
         "restore": {
           "tasks": [
             {
@@ -23,11 +23,14 @@
           ]
         }
       },
-      "core_result": {
+      "refreshes": [
+        "tasks changed tasks.restore"
+      ],
+      "result": {
         "ok": true,
         "restored": 1
       },
-      "core_state": [
+      "state": [
         [
           "tasklist-garden",
           "Garden"
@@ -72,37 +75,11 @@
           false,
           ""
         ]
-      ],
-      "name": "a deleted task",
-      "params": {
-        "restore": {
-          "tasks": [
-            {
-              "account": "",
-              "completed_at": 0,
-              "created_at": 1700000000,
-              "due_at": 0,
-              "due_has_time": false,
-              "id": "task-compost",
-              "list_id": "tasklist-home",
-              "message_id": "",
-              "notes": "",
-              "sort_order": 0,
-              "thread_id": "",
-              "title": "Turn the compost",
-              "updated_at": 1700000000
-            }
-          ]
-        }
-      },
-      "result": {
-        "ok": true,
-        "restored": 1
-      }
+      ]
     },
     {
-      "core_method": "tasks.restore",
-      "core_params": {
+      "name": "a deleted list with its task",
+      "params": {
         "restore": {
           "list": {
             "created_at": 1700000000,
@@ -130,11 +107,14 @@
           ]
         }
       },
-      "core_result": {
+      "refreshes": [
+        "tasks changed tasks.restore"
+      ],
+      "result": {
         "ok": true,
         "restored": 1
       },
-      "core_state": [
+      "state": [
         [
           "tasklist-garden",
           "Garden"
@@ -183,48 +163,19 @@
           false,
           ""
         ]
-      ],
-      "name": "a deleted list with its task",
-      "params": {
-        "restore": {
-          "list": {
-            "created_at": 1700000000,
-            "id": "tasklist-orchard",
-            "sort_order": 5,
-            "title": "Orchard",
-            "updated_at": 1700000000
-          },
-          "tasks": [
-            {
-              "account": "",
-              "completed_at": 0,
-              "created_at": 1700000000,
-              "due_at": 0,
-              "due_has_time": false,
-              "id": "task-prune",
-              "list_id": "tasklist-orchard",
-              "message_id": "",
-              "notes": "",
-              "sort_order": 0,
-              "thread_id": "",
-              "title": "Prune the apples",
-              "updated_at": 1700000000
-            }
-          ]
-        }
-      },
-      "result": {
-        "ok": true,
-        "restored": 1
-      }
+      ]
     },
     {
-      "core_method": "tasks.restore",
-      "core_result": {
+      "name": "nothing to restore",
+      "params": {},
+      "refreshes": [
+        "tasks changed tasks.restore"
+      ],
+      "result": {
         "ok": true,
         "restored": 0
       },
-      "core_state": [
+      "state": [
         [
           "tasklist-garden",
           "Garden"
@@ -260,13 +211,7 @@
           "tasklist-home",
           "Home"
         ]
-      ],
-      "name": "nothing to restore",
-      "params": {},
-      "result": {
-        "ok": true,
-        "restored": 0
-      }
+      ]
     }
   ],
   "command": "tasks.restore"

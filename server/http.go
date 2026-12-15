@@ -49,6 +49,22 @@ var allowedMethods = map[string]bool{
 	"mail.setTags":      true,
 	"mail.tagList":      true,
 	"mail.replaceTag":   true,
+	// Boards: the user's own task lists. A worker has no CalDAV or Google
+	// account to sync them with.
+	"tasks.lists":          true,
+	"tasks.items":          true,
+	"tasks.forThread":      true,
+	"tasks.listCreate":     true,
+	"tasks.listRename":     true,
+	"tasks.listDelete":     true,
+	"tasks.listReorder":    true,
+	"tasks.create":         true,
+	"tasks.update":         true,
+	"tasks.setDone":        true,
+	"tasks.delete":         true,
+	"tasks.reorder":        true,
+	"tasks.clearCompleted": true,
+	"tasks.restore":        true,
 }
 
 // callTimeout is how long the gateway waits for a worker's answer. A send

@@ -326,6 +326,21 @@ var coreCommands = map[string]func(a *App, payload map[string]any) (any, error){
 	"scheduled.sendNow":    waitsForCore,
 	"scheduled.cancel":     waitsForCore,
 	"scheduled.dismiss":    waitsForCore,
+	// The boards are the core's too.
+	"tasks.lists":          waitsForCore,
+	"tasks.items":          waitsForCore,
+	"tasks.forThread":      waitsForCore,
+	"tasks.listCreate":     waitsForCore,
+	"tasks.listRename":     waitsForCore,
+	"tasks.listDelete":     waitsForCore,
+	"tasks.listReorder":    waitsForCore,
+	"tasks.create":         waitsForCore,
+	"tasks.update":         waitsForCore,
+	"tasks.setDone":        waitsForCore,
+	"tasks.delete":         waitsForCore,
+	"tasks.reorder":        waitsForCore,
+	"tasks.clearCompleted": waitsForCore,
+	"tasks.restore":        waitsForCore,
 	// Tags are the core's: none to list without it, and none to change.
 	"mail.tagList": answer(map[string]any{"tags": []any{}}),
 	"mail.setTags": func(_ *App, payload map[string]any) (any, error) {
@@ -651,11 +666,6 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 		return a.exportOpml(ctx, payload)
 	case "rss.importOpml":
 		return a.importOpml(ctx, payload)
-	case "tasks.lists", "tasks.listCreate", "tasks.listRename", "tasks.listDelete",
-		"tasks.listReorder", "tasks.items", "tasks.create", "tasks.update",
-		"tasks.setDone", "tasks.delete", "tasks.reorder", "tasks.clearCompleted",
-		"tasks.restore", "tasks.forThread":
-		return a.tasksInvoke(command, payload)
 	case "invite.respond", "calendar.events", "calendar.get", "calendar.create",
 		"calendar.update", "calendar.delete", "calendar.restore", "invite.removeFromCalendar",
 		"invite.addToCalendar":

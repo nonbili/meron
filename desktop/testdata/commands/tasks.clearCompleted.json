@@ -1,11 +1,14 @@
 {
   "cases": [
     {
-      "core_method": "tasks.clearCompleted",
-      "core_params": {
+      "name": "the garden",
+      "params": {
         "list_id": "tasklist-garden"
       },
-      "core_result": {
+      "refreshes": [
+        "tasks changed tasks.clearCompleted"
+      ],
+      "result": {
         "ok": true,
         "removed": 1,
         "restore": {
@@ -29,7 +32,7 @@
           ]
         }
       },
-      "core_state": [
+      "state": [
         [
           "tasklist-garden",
           "Garden"
@@ -56,49 +59,24 @@
           "tasklist-home",
           "Home"
         ]
-      ],
-      "name": "the garden",
-      "params": {
-        "list_id": "tasklist-garden"
-      },
-      "result": {
-        "ok": true,
-        "removed": 1,
-        "restore": {
-          "tasks": [
-            {
-              "account": "",
-              "completed_at": "now",
-              "created_at": "now",
-              "done": true,
-              "due_at": 0,
-              "due_has_time": false,
-              "id": "task-shed",
-              "list_id": "tasklist-garden",
-              "message_id": "",
-              "notes": "",
-              "sort_order": -2,
-              "thread_id": "",
-              "title": "Paint the shed",
-              "updated_at": "now"
-            }
-          ]
-        }
-      }
+      ]
     },
     {
-      "core_method": "tasks.clearCompleted",
-      "core_params": {
+      "name": "an empty list",
+      "params": {
         "list_id": "tasklist-home"
       },
-      "core_result": {
+      "refreshes": [
+        "tasks changed tasks.clearCompleted"
+      ],
+      "result": {
         "ok": true,
         "removed": 0,
         "restore": {
           "tasks": []
         }
       },
-      "core_state": [
+      "state": [
         [
           "tasklist-garden",
           "Garden"
@@ -134,18 +112,7 @@
           "tasklist-home",
           "Home"
         ]
-      ],
-      "name": "an empty list",
-      "params": {
-        "list_id": "tasklist-home"
-      },
-      "result": {
-        "ok": true,
-        "removed": 0,
-        "restore": {
-          "tasks": []
-        }
-      }
+      ]
     }
   ],
   "command": "tasks.clearCompleted"

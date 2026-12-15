@@ -672,27 +672,33 @@ fn stable(value: &mut serde_json::Value) {
                 }
             }
             serde_json::Value::String(text) => {
-                if let Some((prefix, rest)) = text.split_once('-')
-                    && !prefix.is_empty()
-                    && prefix.bytes().all(|b| b.is_ascii_lowercase())
-                    && rest.len() == 16
-                    && rest
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-                {
+                if let Some(prefix) = made_up_id(text) {
                     *text = format!("{prefix}-new");
                 }
             }
-            serde_json::Value::Number(number) => {
-                if key.ends_with("_at") && number.as_i64().is_some_and(|at| (at - now).abs() <= 60)
-                {
-                    *value = "now".into();
-                }
+            serde_json::Value::Number(number)
+                if key.ends_with("_at")
+                    && number.as_i64().is_some_and(|at| (at - now).abs() <= 60) =>
+            {
+                *value = "now".into();
             }
             _ => {}
         }
     }
     walk(value, "", now);
+}
+
+/// The prefix of an id the core made up: lowercase letters, a dash and 16
+/// random URL-safe characters.
+#[allow(dead_code)] // Used by fixtures with made-up ids only.
+fn made_up_id(text: &str) -> Option<String> {
+    let (prefix, rest) = text.split_once('-')?;
+    let random = |b: u8| b.is_ascii_alphanumeric() || b == b'-' || b == b'_';
+    (!prefix.is_empty()
+        && prefix.bytes().all(|b| b.is_ascii_lowercase())
+        && rest.len() == 16
+        && rest.bytes().all(random))
+    .then(|| prefix.to_string())
 }
 
 /// Two task lists: `tasklist-garden`, with seeds to order (due), a shed

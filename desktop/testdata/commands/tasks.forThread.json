@@ -1,68 +1,6 @@
 {
   "cases": [
     {
-      "core_method": "tasks.forThread",
-      "core_params": {
-        "thread_id": "grace@example.org#INBOX#12"
-      },
-      "core_result": {
-        "tasks": [
-          {
-            "account": "grace@example.org",
-            "completed_at": 0,
-            "created_at": "now",
-            "done": false,
-            "due_at": 0,
-            "due_has_time": false,
-            "id": "task-greenhouse",
-            "list_id": "tasklist-garden",
-            "message_id": "",
-            "notes": "",
-            "sort_order": -3,
-            "thread_id": "grace@example.org#INBOX#12",
-            "title": "Answer Grace about the greenhouse",
-            "updated_at": "now"
-          }
-        ],
-        "thread_id": "grace@example.org#INBOX#12"
-      },
-      "core_state": [
-        [
-          "tasklist-garden",
-          "Garden"
-        ],
-        [
-          "tasklist-garden",
-          "task-greenhouse",
-          "Answer Grace about the greenhouse",
-          "",
-          0,
-          false,
-          "grace@example.org#INBOX#12"
-        ],
-        [
-          "tasklist-garden",
-          "task-seeds",
-          "Order seeds",
-          "Tomatoes and beans",
-          1900000000,
-          false,
-          ""
-        ],
-        [
-          "tasklist-garden",
-          "task-shed",
-          "Paint the shed",
-          "",
-          0,
-          true,
-          ""
-        ],
-        [
-          "tasklist-home",
-          "Home"
-        ]
-      ],
       "name": "a thread with a task",
       "params": {
         "thread_id": "grace@example.org#INBOX#12"
@@ -87,18 +25,8 @@
           }
         ],
         "thread_id": "grace@example.org#INBOX#12"
-      }
-    },
-    {
-      "core_method": "tasks.forThread",
-      "core_params": {
-        "thread_id": "grace@example.org#INBOX#11"
       },
-      "core_result": {
-        "tasks": [],
-        "thread_id": "grace@example.org#INBOX#11"
-      },
-      "core_state": [
+      "state": [
         [
           "tasklist-garden",
           "Garden"
@@ -134,7 +62,9 @@
           "tasklist-home",
           "Home"
         ]
-      ],
+      ]
+    },
+    {
       "name": "a thread without",
       "params": {
         "thread_id": "grace@example.org#INBOX#11"
@@ -142,12 +72,8 @@
       "result": {
         "tasks": [],
         "thread_id": "grace@example.org#INBOX#11"
-      }
-    },
-    {
-      "core_error": "missing string param: thread_id",
-      "core_method": "tasks.forThread",
-      "core_state": [
+      },
+      "state": [
         [
           "tasklist-garden",
           "Garden"
@@ -183,11 +109,50 @@
           "tasklist-home",
           "Home"
         ]
-      ],
-      "error": "sidecar tasks.forThread error: missing string param: thread_id",
+      ]
+    },
+    {
+      "error": "missing string param: thread_id",
       "name": "no thread named",
       "params": {},
-      "result": null
+      "result": null,
+      "state": [
+        [
+          "tasklist-garden",
+          "Garden"
+        ],
+        [
+          "tasklist-garden",
+          "task-greenhouse",
+          "Answer Grace about the greenhouse",
+          "",
+          0,
+          false,
+          "grace@example.org#INBOX#12"
+        ],
+        [
+          "tasklist-garden",
+          "task-seeds",
+          "Order seeds",
+          "Tomatoes and beans",
+          1900000000,
+          false,
+          ""
+        ],
+        [
+          "tasklist-garden",
+          "task-shed",
+          "Paint the shed",
+          "",
+          0,
+          true,
+          ""
+        ],
+        [
+          "tasklist-home",
+          "Home"
+        ]
+      ]
     }
   ],
   "command": "tasks.forThread"

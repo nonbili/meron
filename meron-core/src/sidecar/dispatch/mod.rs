@@ -14,7 +14,6 @@ mod oauth;
 mod openpgp;
 pub(crate) mod scheduled;
 pub(crate) mod sync;
-mod tasks;
 mod watch;
 
 use serde_json::Value;
@@ -182,21 +181,6 @@ pub(crate) async fn dispatch(
             feeds::dispatch(engine, req, out).await
         }
 
-        "tasks.lists"
-        | "tasks.listCreate"
-        | "tasks.listRename"
-        | "tasks.listDelete"
-        | "tasks.listReorder"
-        | "tasks.items"
-        | "tasks.create"
-        | "tasks.update"
-        | "tasks.setDone"
-        | "tasks.delete"
-        | "tasks.reorder"
-        | "tasks.clearCompleted"
-        | "tasks.restore"
-        | "tasks.forThread" => tasks::dispatch(engine, req, out).await,
-
         "calendar.events"
         | "calendar.get"
         | "calendar.create"
@@ -318,6 +302,24 @@ impl meron_core::commands::CommandHost for CommandHost {
         tokio::spawn(
             async move { crate::emit(&out, "scheduled.changed", serde_json::json!({})).await },
         );
+    }
+    fn tasks_changed(&self, command: &str) {
+        let out = self.out.clone();
+        let detail = serde_json::json!({ "method": command });
+        tokio::spawn(async move { crate::emit(&out, "tasks.changed", detail).await });
+    }
+    fn sync_calendars(&self, calendars: Option<Vec<String>>) {
+        match calendars {
+            Some(calendars) => caldav::spawn_sync_for_calendars(
+                &self.engine,
+                &self.out,
+                &calendars.iter().map(String::as_str).collect::<Vec<_>>(),
+            ),
+            None => caldav::spawn_sync(self.engine.clone(), self.out.clone(), None),
+        }
+    }
+    fn sync_google_tasks(&self) {
+        google_tasks::spawn_sync(self.engine.clone(), self.out.clone());
     }
     fn reads_local_files(&self) -> bool {
         // A worker's requests come from a browser through the gateway; the

@@ -1,15 +1,18 @@
 {
   "cases": [
     {
-      "core_method": "tasks.listRename",
-      "core_params": {
+      "name": "a new title",
+      "params": {
         "list_id": "tasklist-garden",
         "title": "Allotment"
       },
-      "core_result": {
+      "refreshes": [
+        "tasks changed tasks.listRename"
+      ],
+      "result": {
         "ok": true
       },
-      "core_state": [
+      "state": [
         [
           "tasklist-garden",
           "Allotment"
@@ -45,23 +48,17 @@
           "tasklist-home",
           "Home"
         ]
-      ],
-      "name": "a new title",
-      "params": {
-        "list_id": "tasklist-garden",
-        "title": "Allotment"
-      },
-      "result": {
-        "ok": true
-      }
+      ]
     },
     {
-      "core_error": "missing string param: title",
-      "core_method": "tasks.listRename",
-      "core_params": {
+      "error": "missing string param: title",
+      "name": "no title",
+      "params": {
         "list_id": "tasklist-garden"
       },
-      "core_state": [
+      "refreshes": [],
+      "result": null,
+      "state": [
         [
           "tasklist-garden",
           "Garden"
@@ -97,13 +94,7 @@
           "tasklist-home",
           "Home"
         ]
-      ],
-      "error": "sidecar tasks.listRename error: missing string param: title",
-      "name": "no title",
-      "params": {
-        "list_id": "tasklist-garden"
-      },
-      "result": null
+      ]
     }
   ],
   "command": "tasks.listRename"

@@ -1,71 +1,14 @@
 {
   "cases": [
     {
-      "core_method": "tasks.setDone",
-      "core_params": {
-        "done": true,
-        "task_id": "task-seeds"
-      },
-      "core_result": {
-        "task": {
-          "account": "",
-          "completed_at": "now",
-          "created_at": "now",
-          "done": true,
-          "due_at": 1900000000,
-          "due_has_time": false,
-          "id": "task-seeds",
-          "list_id": "tasklist-garden",
-          "message_id": "",
-          "notes": "Tomatoes and beans",
-          "sort_order": -1,
-          "thread_id": "",
-          "title": "Order seeds",
-          "updated_at": "now"
-        }
-      },
-      "core_state": [
-        [
-          "tasklist-garden",
-          "Garden"
-        ],
-        [
-          "tasklist-garden",
-          "task-greenhouse",
-          "Answer Grace about the greenhouse",
-          "",
-          0,
-          false,
-          "grace@example.org#INBOX#12"
-        ],
-        [
-          "tasklist-garden",
-          "task-seeds",
-          "Order seeds",
-          "Tomatoes and beans",
-          1900000000,
-          true,
-          ""
-        ],
-        [
-          "tasklist-garden",
-          "task-shed",
-          "Paint the shed",
-          "",
-          0,
-          true,
-          ""
-        ],
-        [
-          "tasklist-home",
-          "Home"
-        ]
-      ],
       "name": "done",
       "params": {
         "done": true,
         "task_id": "task-seeds"
       },
+      "refreshes": [
+        "tasks changed tasks.setDone"
+      ],
       "result": {
         "task": {
           "account": "",
@@ -83,15 +26,55 @@
           "title": "Order seeds",
           "updated_at": "now"
         }
-      }
+      },
+      "state": [
+        [
+          "tasklist-garden",
+          "Garden"
+        ],
+        [
+          "tasklist-garden",
+          "task-greenhouse",
+          "Answer Grace about the greenhouse",
+          "",
+          0,
+          false,
+          "grace@example.org#INBOX#12"
+        ],
+        [
+          "tasklist-garden",
+          "task-seeds",
+          "Order seeds",
+          "Tomatoes and beans",
+          1900000000,
+          true,
+          ""
+        ],
+        [
+          "tasklist-garden",
+          "task-shed",
+          "Paint the shed",
+          "",
+          0,
+          true,
+          ""
+        ],
+        [
+          "tasklist-home",
+          "Home"
+        ]
+      ]
     },
     {
-      "core_method": "tasks.setDone",
-      "core_params": {
+      "name": "not done again",
+      "params": {
         "done": false,
         "task_id": "task-shed"
       },
-      "core_result": {
+      "refreshes": [
+        "tasks changed tasks.setDone"
+      ],
+      "result": {
         "task": {
           "account": "",
           "completed_at": 0,
@@ -109,7 +92,7 @@
           "updated_at": "now"
         }
       },
-      "core_state": [
+      "state": [
         [
           "tasklist-garden",
           "Garden"
@@ -145,38 +128,17 @@
           "tasklist-home",
           "Home"
         ]
-      ],
-      "name": "not done again",
-      "params": {
-        "done": false,
-        "task_id": "task-shed"
-      },
-      "result": {
-        "task": {
-          "account": "",
-          "completed_at": 0,
-          "created_at": "now",
-          "done": false,
-          "due_at": 0,
-          "due_has_time": false,
-          "id": "task-shed",
-          "list_id": "tasklist-garden",
-          "message_id": "",
-          "notes": "",
-          "sort_order": -2,
-          "thread_id": "",
-          "title": "Paint the shed",
-          "updated_at": "now"
-        }
-      }
+      ]
     },
     {
-      "core_error": "missing bool param: done",
-      "core_method": "tasks.setDone",
-      "core_params": {
+      "error": "missing bool param: done",
+      "name": "no done flag",
+      "params": {
         "task_id": "task-seeds"
       },
-      "core_state": [
+      "refreshes": [],
+      "result": null,
+      "state": [
         [
           "tasklist-garden",
           "Garden"
@@ -212,13 +174,7 @@
           "tasklist-home",
           "Home"
         ]
-      ],
-      "error": "sidecar tasks.setDone error: missing bool param: done",
-      "name": "no done flag",
-      "params": {
-        "task_id": "task-seeds"
-      },
-      "result": null
+      ]
     }
   ],
   "command": "tasks.setDone"

@@ -1,53 +1,6 @@
 {
   "cases": [
     {
-      "core_method": "tasks.listReorder",
-      "core_params": {
-        "list_ids": [
-          "tasklist-home",
-          "tasklist-garden"
-        ]
-      },
-      "core_result": {
-        "ok": true
-      },
-      "core_state": [
-        [
-          "tasklist-home",
-          "Home"
-        ],
-        [
-          "tasklist-garden",
-          "Garden"
-        ],
-        [
-          "tasklist-garden",
-          "task-greenhouse",
-          "Answer Grace about the greenhouse",
-          "",
-          0,
-          false,
-          "grace@example.org#INBOX#12"
-        ],
-        [
-          "tasklist-garden",
-          "task-seeds",
-          "Order seeds",
-          "Tomatoes and beans",
-          1900000000,
-          false,
-          ""
-        ],
-        [
-          "tasklist-garden",
-          "task-shed",
-          "Paint the shed",
-          "",
-          0,
-          true,
-          ""
-        ]
-      ],
       "name": "home first",
       "params": {
         "list_ids": [
@@ -55,14 +8,57 @@
           "tasklist-garden"
         ]
       },
+      "refreshes": [
+        "tasks changed tasks.listReorder"
+      ],
       "result": {
         "ok": true
-      }
+      },
+      "state": [
+        [
+          "tasklist-home",
+          "Home"
+        ],
+        [
+          "tasklist-garden",
+          "Garden"
+        ],
+        [
+          "tasklist-garden",
+          "task-greenhouse",
+          "Answer Grace about the greenhouse",
+          "",
+          0,
+          false,
+          "grace@example.org#INBOX#12"
+        ],
+        [
+          "tasklist-garden",
+          "task-seeds",
+          "Order seeds",
+          "Tomatoes and beans",
+          1900000000,
+          false,
+          ""
+        ],
+        [
+          "tasklist-garden",
+          "task-shed",
+          "Paint the shed",
+          "",
+          0,
+          true,
+          ""
+        ]
+      ]
     },
     {
-      "core_error": "missing array param: list_ids",
-      "core_method": "tasks.listReorder",
-      "core_state": [
+      "error": "missing array param: list_ids",
+      "name": "no order",
+      "params": {},
+      "refreshes": [],
+      "result": null,
+      "state": [
         [
           "tasklist-garden",
           "Garden"
@@ -98,11 +94,7 @@
           "tasklist-home",
           "Home"
         ]
-      ],
-      "error": "sidecar tasks.listReorder error: missing array param: list_ids",
-      "name": "no order",
-      "params": {},
-      "result": null
+      ]
     }
   ],
   "command": "tasks.listReorder"

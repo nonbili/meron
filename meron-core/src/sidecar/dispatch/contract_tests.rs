@@ -22,20 +22,6 @@ const BRIDGED: &[&str] = &[
     "mail.runRule",
     "mail.ruleStatus",
     "mail.stopRule",
-    "tasks.lists",
-    "tasks.items",
-    "tasks.forThread",
-    "tasks.listCreate",
-    "tasks.listRename",
-    "tasks.listDelete",
-    "tasks.listReorder",
-    "tasks.create",
-    "tasks.update",
-    "tasks.setDone",
-    "tasks.delete",
-    "tasks.reorder",
-    "tasks.clearCompleted",
-    "tasks.restore",
 ];
 
 /// The commands whose effect on the store is recorded too (`core_state`).
@@ -78,25 +64,6 @@ const TAGS: &[&str] = &[];
 /// where all of it is after each recorded (`core_state`).
 const PLACEMENTS: &[&str] = &[];
 
-/// The task commands, run with task lists in the store, whose lists and
-/// tasks after each are recorded (`core_state`).
-const TASKS: &[&str] = &[
-    "tasks.lists",
-    "tasks.items",
-    "tasks.forThread",
-    "tasks.listCreate",
-    "tasks.listRename",
-    "tasks.listDelete",
-    "tasks.listReorder",
-    "tasks.create",
-    "tasks.update",
-    "tasks.setDone",
-    "tasks.delete",
-    "tasks.reorder",
-    "tasks.clearCompleted",
-    "tasks.restore",
-];
-
 fn fixture_path(command: &str) -> String {
     format!(
         "{}/../desktop/testdata/commands/{command}.json",
@@ -136,9 +103,6 @@ async fn sidecar_answers_the_recorded_core_calls() {
             if RULES.contains(&command) {
                 seed_rules(&engine);
             }
-            if TASKS.contains(&command) {
-                seed_tasks(&engine);
-            }
             let out = std::sync::Arc::new(tokio::sync::Mutex::new(tokio::io::stdout()));
             let request = Request {
                 id: 1,
@@ -163,8 +127,6 @@ async fn sidecar_answers_the_recorded_core_calls() {
                 tag_state(&engine)
             } else if RULES.contains(&command) {
                 rule_state(&engine)
-            } else if TASKS.contains(&command) {
-                task_state(&engine)
             } else {
                 Value::Null
             };

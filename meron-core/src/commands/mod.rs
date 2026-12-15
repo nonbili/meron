@@ -19,6 +19,7 @@ mod placement;
 mod read;
 mod send;
 mod sync;
+mod tasks;
 #[cfg(test)]
 mod tests;
 mod threads;
@@ -60,6 +61,14 @@ pub trait CommandHost: Send + Sync {
     fn reads_local_files(&self) -> bool;
     /// Tell the frontend the outbox changed, so it reads it again.
     fn outbox_changed(&self);
+    /// Tell the frontend a task command (`command`) changed the boards, so
+    /// it reads them again.
+    fn tasks_changed(&self, command: &str);
+    /// Sync CalDAV calendars with their servers in the background: those
+    /// named, or every account's when none are. Returns at once.
+    fn sync_calendars(&self, calendars: Option<Vec<String>>);
+    /// Sync Google Tasks in the background. Returns at once.
+    fn sync_google_tasks(&self);
 }
 
 /// The commands answered here.
@@ -89,6 +98,20 @@ pub const COMMANDS: &[&str] = &[
     "scheduled.sendNow",
     "scheduled.cancel",
     "scheduled.dismiss",
+    "tasks.lists",
+    "tasks.items",
+    "tasks.forThread",
+    "tasks.listCreate",
+    "tasks.listRename",
+    "tasks.listDelete",
+    "tasks.listReorder",
+    "tasks.create",
+    "tasks.update",
+    "tasks.setDone",
+    "tasks.delete",
+    "tasks.reorder",
+    "tasks.clearCompleted",
+    "tasks.restore",
 ];
 
 /// Whether `command` is answered here.
@@ -125,6 +148,9 @@ pub async fn dispatch(
         command if command.starts_with("scheduled.") => {
             outbox::dispatch(engine, host, command, params).await
         }
+        command if command.starts_with("tasks.") => {
+            tasks::dispatch(engine, host, command, params).await
+        }
         other => Err(anyhow::anyhow!("unknown command: {other}")),
     }
 }
@@ -137,4 +163,36 @@ fn str_param<'a>(params: &'a Value, key: &str) -> &'a str {
 /// A boolean parameter, false when absent or not a boolean.
 fn bool_param(params: &Value, key: &str) -> bool {
     params.get(key).and_then(Value::as_bool).unwrap_or(false)
+}
+
+/// A string parameter the command can't do without.
+fn req_str(params: &Value, key: &str) -> anyhow::Result<String> {
+    params
+        .get(key)
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .ok_or_else(|| anyhow::anyhow!("missing string param: {key}"))
+}
+
+/// A boolean parameter the command can't do without.
+fn req_bool(params: &Value, key: &str) -> anyhow::Result<bool> {
+    params
+        .get(key)
+        .and_then(Value::as_bool)
+        .ok_or_else(|| anyhow::anyhow!("missing bool param: {key}"))
+}
+
+/// A list of strings the command can't do without.
+fn req_str_array(params: &Value, key: &str) -> anyhow::Result<Vec<String>> {
+    params
+        .get(key)
+        .and_then(Value::as_array)
+        .ok_or_else(|| anyhow::anyhow!("missing array param: {key}"))?
+        .iter()
+        .map(|item| {
+            item.as_str()
+                .map(str::to_string)
+                .ok_or_else(|| anyhow::anyhow!("array element is not a string"))
+        })
+        .collect()
 }

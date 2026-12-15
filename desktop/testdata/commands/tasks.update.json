@@ -1,12 +1,15 @@
 {
   "cases": [
     {
-      "core_method": "tasks.update",
-      "core_params": {
+      "name": "a new title",
+      "params": {
         "task_id": "task-seeds",
         "title": "Order more seeds"
       },
-      "core_result": {
+      "refreshes": [
+        "tasks changed tasks.update"
+      ],
+      "result": {
         "task": {
           "account": "",
           "completed_at": 0,
@@ -24,7 +27,7 @@
           "updated_at": "now"
         }
       },
-      "core_state": [
+      "state": [
         [
           "tasklist-garden",
           "Garden"
@@ -60,38 +63,18 @@
           "tasklist-home",
           "Home"
         ]
-      ],
-      "name": "a new title",
-      "params": {
-        "task_id": "task-seeds",
-        "title": "Order more seeds"
-      },
-      "result": {
-        "task": {
-          "account": "",
-          "completed_at": 0,
-          "created_at": "now",
-          "done": false,
-          "due_at": 1900000000,
-          "due_has_time": false,
-          "id": "task-seeds",
-          "list_id": "tasklist-garden",
-          "message_id": "",
-          "notes": "Tomatoes and beans",
-          "sort_order": -1,
-          "thread_id": "",
-          "title": "Order more seeds",
-          "updated_at": "now"
-        }
-      }
+      ]
     },
     {
-      "core_method": "tasks.update",
-      "core_params": {
+      "name": "to another list",
+      "params": {
         "list_id": "tasklist-home",
         "task_id": "task-seeds"
       },
-      "core_result": {
+      "refreshes": [
+        "tasks changed tasks.update"
+      ],
+      "result": {
         "task": {
           "account": "",
           "completed_at": 0,
@@ -109,7 +92,7 @@
           "updated_at": "now"
         }
       },
-      "core_state": [
+      "state": [
         [
           "tasklist-garden",
           "Garden"
@@ -145,39 +128,19 @@
           false,
           ""
         ]
-      ],
-      "name": "to another list",
-      "params": {
-        "list_id": "tasklist-home",
-        "task_id": "task-seeds"
-      },
-      "result": {
-        "task": {
-          "account": "",
-          "completed_at": 0,
-          "created_at": "now",
-          "done": false,
-          "due_at": 1900000000,
-          "due_has_time": false,
-          "id": "task-seeds",
-          "list_id": "tasklist-home",
-          "message_id": "",
-          "notes": "Tomatoes and beans",
-          "sort_order": -1,
-          "thread_id": "",
-          "title": "Order seeds",
-          "updated_at": "now"
-        }
-      }
+      ]
     },
     {
-      "core_method": "tasks.update",
-      "core_params": {
+      "name": "a due time",
+      "params": {
         "due_at": 1900003600,
         "due_has_time": true,
         "task_id": "task-seeds"
       },
-      "core_result": {
+      "refreshes": [
+        "tasks changed tasks.update"
+      ],
+      "result": {
         "task": {
           "account": "",
           "completed_at": 0,
@@ -195,7 +158,7 @@
           "updated_at": "now"
         }
       },
-      "core_state": [
+      "state": [
         [
           "tasklist-garden",
           "Garden"
@@ -231,39 +194,17 @@
           "tasklist-home",
           "Home"
         ]
-      ],
-      "name": "a due time",
-      "params": {
-        "due_at": 1900003600,
-        "due_has_time": true,
-        "task_id": "task-seeds"
-      },
-      "result": {
-        "task": {
-          "account": "",
-          "completed_at": 0,
-          "created_at": "now",
-          "done": false,
-          "due_at": 1900003600,
-          "due_has_time": true,
-          "id": "task-seeds",
-          "list_id": "tasklist-garden",
-          "message_id": "",
-          "notes": "Tomatoes and beans",
-          "sort_order": -1,
-          "thread_id": "",
-          "title": "Order seeds",
-          "updated_at": "now"
-        }
-      }
+      ]
     },
     {
-      "core_error": "missing string param: task_id",
-      "core_method": "tasks.update",
-      "core_params": {
+      "error": "missing string param: task_id",
+      "name": "no task named",
+      "params": {
         "title": "Nothing"
       },
-      "core_state": [
+      "refreshes": [],
+      "result": null,
+      "state": [
         [
           "tasklist-garden",
           "Garden"
@@ -299,13 +240,7 @@
           "tasklist-home",
           "Home"
         ]
-      ],
-      "error": "sidecar tasks.update error: missing string param: task_id",
-      "name": "no task named",
-      "params": {
-        "title": "Nothing"
-      },
-      "result": null
+      ]
     }
   ],
   "command": "tasks.update"

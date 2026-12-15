@@ -15,8 +15,8 @@ import (
 	wailsRuntime "meron/internal/desktopruntime"
 )
 
-// calendarInvoke forwards one calendar command to the core unchanged, like
-// tasksInvoke: the core's method names are the frontend's.
+// calendarInvoke forwards one calendar command to the core unchanged: the
+// core's method names are the frontend's.
 func (a *App) calendarInvoke(command string, payload map[string]any) (any, error) {
 	if a.sidecar == nil || !a.sidecar.Started() {
 		return nil, a.engineUnavailable()

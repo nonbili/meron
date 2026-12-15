@@ -1,11 +1,14 @@
 {
   "cases": [
     {
-      "core_method": "tasks.listCreate",
-      "core_params": {
+      "name": "a titled list",
+      "params": {
         "title": "Orchard"
       },
-      "core_result": {
+      "refreshes": [
+        "tasks changed tasks.listCreate"
+      ],
+      "result": {
         "list": {
           "created_at": "now",
           "id": "tasklist-new",
@@ -14,7 +17,7 @@
           "updated_at": "now"
         }
       },
-      "core_state": [
+      "state": [
         [
           "tasklist-garden",
           "Garden"
@@ -54,27 +57,17 @@
           "tasklist-new",
           "Orchard"
         ]
-      ],
-      "name": "a titled list",
-      "params": {
-        "title": "Orchard"
-      },
-      "result": {
-        "list": {
-          "created_at": "now",
-          "id": "tasklist-new",
-          "sort_order": 2,
-          "title": "Orchard",
-          "updated_at": "now"
-        }
-      }
+      ]
     },
     {
-      "core_method": "tasks.listCreate",
-      "core_params": {
+      "name": "an untitled one",
+      "params": {
         "title": "  "
       },
-      "core_result": {
+      "refreshes": [
+        "tasks changed tasks.listCreate"
+      ],
+      "result": {
         "list": {
           "created_at": "now",
           "id": "tasklist-new",
@@ -83,7 +76,7 @@
           "updated_at": "now"
         }
       },
-      "core_state": [
+      "state": [
         [
           "tasklist-garden",
           "Garden"
@@ -123,20 +116,7 @@
           "tasklist-new",
           "My Tasks"
         ]
-      ],
-      "name": "an untitled one",
-      "params": {
-        "title": "  "
-      },
-      "result": {
-        "list": {
-          "created_at": "now",
-          "id": "tasklist-new",
-          "sort_order": 2,
-          "title": "My Tasks",
-          "updated_at": "now"
-        }
-      }
+      ]
     }
   ],
   "command": "tasks.listCreate"
