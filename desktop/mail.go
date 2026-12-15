@@ -15,28 +15,6 @@ import (
 	wailsRuntime "meron/internal/desktopruntime"
 )
 
-func (a *App) mailSync(payload map[string]any) (any, error) {
-	accountID, _ := payload["account_id"].(string)
-	folder, _ := payload["folder"].(string)
-	if folder == "" {
-		folder = "inbox"
-	}
-	engine := "meron_mail"
-	params := map[string]any{"account": accountID, "folder": folder, "limit": 250}
-	if isRSSAccountID(accountID) {
-		engine = "rss"
-		delete(params, "folder")
-	}
-	online := false
-	if a.sidecar != nil && a.sidecar.Started() {
-		// The sidecar routes messages.sync to the right engine by account.
-		if _, err := a.sidecar.Call("messages.sync", params); err == nil {
-			online = true
-		}
-	}
-	return map[string]any{"ok": true, "synced_at": "now", "engine": engine, "online": online}, nil
-}
-
 func (a *App) watchFolder(command string, payload map[string]any) (any, error) {
 	if a.sidecar == nil || !a.sidecar.Started() {
 		return map[string]any{"ok": true, "online": false}, nil

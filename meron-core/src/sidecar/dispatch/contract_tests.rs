@@ -13,13 +13,13 @@ use meron_core::protocol::Request;
 include!("../../commands/seed.rs");
 
 /// The commands the bridge translates.
-const BRIDGED: &[&str] = &["mail.sync"];
+const BRIDGED: &[&str] = &[];
 
 /// The commands whose effect on the store is recorded too (`core_state`).
 const MUTATIONS: &[&str] = &[];
 
 /// The commands that go online, whose servers the seed takes offline.
-const ONLINE: &[&str] = &["mail.sync"];
+const ONLINE: &[&str] = &[];
 
 fn fixture_path(command: &str) -> String {
     format!(

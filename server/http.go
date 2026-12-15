@@ -35,6 +35,7 @@ var allowedMethods = map[string]bool{
 	"mail.threadRead":  true,
 	"mail.markRead":    true,
 	"mail.markStarred": true,
+	"mail.sync":        true,
 }
 
 // gatewayAnswers are the frontend commands the gateway answers itself: what

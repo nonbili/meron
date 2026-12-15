@@ -1,21 +1,14 @@
 {
   "cases": [
     {
-      "core_method": "messages.sync",
-      "core_params": {
-        "account": "grace@example.org",
-        "folder": "INBOX",
-        "limit": 250
-      },
-      "core_result": {
-        "ok": true,
-        "queued": true
-      },
       "name": "a folder",
       "params": {
         "account_id": "grace@example.org",
         "folder": "INBOX"
       },
+      "refreshes": [
+        "messages grace@example.org INBOX 250"
+      ],
       "result": {
         "engine": "meron_mail",
         "ok": true,
@@ -24,20 +17,13 @@
       }
     },
     {
-      "core_method": "messages.sync",
-      "core_params": {
-        "account": "grace@example.org",
-        "folder": "inbox",
-        "limit": 250
-      },
-      "core_result": {
-        "ok": true,
-        "queued": true
-      },
       "name": "no folder",
       "params": {
         "account_id": "grace@example.org"
       },
+      "refreshes": [
+        "messages grace@example.org INBOX 250"
+      ],
       "result": {
         "engine": "meron_mail",
         "ok": true,
@@ -46,21 +32,14 @@
       }
     },
     {
-      "core_method": "messages.sync",
-      "core_params": {
-        "account": "grace@example.org",
-        "folder": "Sent",
-        "limit": 250
-      },
-      "core_result": {
-        "ok": true,
-        "queued": true
-      },
       "name": "another folder",
       "params": {
         "account_id": "grace@example.org",
         "folder": "Sent"
       },
+      "refreshes": [
+        "messages grace@example.org Sent 250"
+      ],
       "result": {
         "engine": "meron_mail",
         "ok": true,
@@ -69,21 +48,14 @@
       }
     },
     {
-      "core_method": "messages.sync",
-      "core_params": {
-        "account": "grace@example.org",
-        "folder": "inbox",
-        "limit": 250
-      },
-      "core_result": {
-        "ok": true,
-        "queued": true
-      },
       "name": "a lowercase inbox",
       "params": {
         "account_id": "grace@example.org",
         "folder": "inbox"
       },
+      "refreshes": [
+        "messages grace@example.org INBOX 250"
+      ],
       "result": {
         "engine": "meron_mail",
         "ok": true,
@@ -92,19 +64,13 @@
       }
     },
     {
-      "core_method": "messages.sync",
-      "core_params": {
-        "account": "rss-news",
-        "limit": 250
-      },
-      "core_result": {
-        "ok": true,
-        "queued": true
-      },
       "name": "a feed account",
       "params": {
         "account_id": "rss-news"
       },
+      "refreshes": [
+        "feeds rss-news"
+      ],
       "result": {
         "engine": "rss",
         "ok": true,
@@ -113,20 +79,14 @@
       }
     },
     {
-      "core_method": "messages.sync",
-      "core_params": {
-        "account": "rss-news",
-        "limit": 250
-      },
-      "core_result": {
-        "ok": true,
-        "queued": true
-      },
       "name": "a feed account with a folder",
       "params": {
         "account_id": "rss-news",
         "folder": "INBOX"
       },
+      "refreshes": [
+        "feeds rss-news"
+      ],
       "result": {
         "engine": "rss",
         "ok": true,
@@ -135,41 +95,28 @@
       }
     },
     {
-      "core_error": "Local folders are not set up",
-      "core_method": "messages.sync",
-      "core_params": {
-        "account": "local",
-        "folder": "INBOX",
-        "limit": 250
-      },
       "name": "local folders",
       "params": {
         "account_id": "local",
         "folder": "INBOX"
       },
+      "refreshes": [],
       "result": {
         "engine": "meron_mail",
         "ok": true,
-        "online": false,
+        "online": true,
         "synced_at": "now"
       }
     },
     {
-      "core_method": "messages.sync",
-      "core_params": {
-        "account": "unified",
-        "folder": "INBOX",
-        "limit": 250
-      },
-      "core_result": {
-        "ok": true,
-        "queued": true
-      },
       "name": "all accounts",
       "params": {
         "account_id": "unified",
         "folder": "INBOX"
       },
+      "refreshes": [
+        "messages unified INBOX 250"
+      ],
       "result": {
         "engine": "meron_mail",
         "ok": true,
@@ -178,21 +125,14 @@
       }
     },
     {
-      "core_method": "messages.sync",
-      "core_params": {
-        "account": "nobody@example.net",
-        "folder": "INBOX",
-        "limit": 250
-      },
-      "core_result": {
-        "ok": true,
-        "queued": true
-      },
       "name": "an unknown account",
       "params": {
         "account_id": "nobody@example.net",
         "folder": "INBOX"
       },
+      "refreshes": [
+        "messages nobody@example.net INBOX 250"
+      ],
       "result": {
         "engine": "meron_mail",
         "ok": true,
@@ -201,19 +141,13 @@
       }
     },
     {
-      "core_method": "messages.sync",
-      "core_params": {
-        "account": "rss-gone",
-        "limit": 250
-      },
-      "core_result": {
-        "ok": true,
-        "queued": true
-      },
       "name": "an unknown feed account",
       "params": {
         "account_id": "rss-gone"
       },
+      "refreshes": [
+        "messages rss-gone INBOX 250"
+      ],
       "result": {
         "engine": "rss",
         "ok": true,
@@ -222,18 +156,11 @@
       }
     },
     {
-      "core_method": "messages.sync",
-      "core_params": {
-        "account": "",
-        "folder": "inbox",
-        "limit": 250
-      },
-      "core_result": {
-        "ok": true,
-        "queued": true
-      },
       "name": "no account",
       "params": {},
+      "refreshes": [
+        "messages  INBOX 250"
+      ],
       "result": {
         "engine": "meron_mail",
         "ok": true,

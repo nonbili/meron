@@ -319,6 +319,15 @@ var coreCommands = map[string]func(a *App, payload map[string]any) (any, error){
 		return nil, a.engineUnavailable()
 	},
 	"mail.markStarred": answer(map[string]any{"ok": true}),
+	// Nothing synced: the frontend keeps what it shows.
+	"mail.sync": func(_ *App, payload map[string]any) (any, error) {
+		accountID, _ := payload["account_id"].(string)
+		engine := "meron_mail"
+		if isRSSAccountID(accountID) {
+			engine = "rss"
+		}
+		return map[string]any{"ok": true, "synced_at": "now", "engine": engine, "online": false}, nil
+	},
 }
 
 // answer is a core command's offline answer that is always the same.
@@ -684,8 +693,6 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 		return a.calendarInvoke(command, payload)
 	case "carddav.connectGoogle":
 		return a.connectGoogleService(ctx, payload, "google_contacts", "carddav.addGoogle")
-	case "mail.sync":
-		return a.mailSync(payload)
 	case "watch.start", "watch.stop":
 		return a.watchFolder(command, payload)
 	case "mail.folderCreate":

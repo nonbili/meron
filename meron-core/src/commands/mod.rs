@@ -12,6 +12,7 @@ mod accounts;
 mod folders;
 mod marks;
 mod read;
+mod sync;
 #[cfg(test)]
 mod tests;
 mod threads;
@@ -53,6 +54,7 @@ pub const COMMANDS: &[&str] = &[
     "mail.threadRead",
     "mail.markRead",
     "mail.markStarred",
+    "mail.sync",
 ];
 
 /// Whether `command` is answered here.
@@ -75,6 +77,7 @@ pub async fn dispatch(
         "mail.threadRead" => read::read(engine, host, params).await,
         "mail.markRead" => marks::mark(engine, marks::Flag::Seen, params).await,
         "mail.markStarred" => marks::mark(engine, marks::Flag::Starred, params).await,
+        "mail.sync" => sync::sync(engine, host, params).await,
         other => Err(anyhow::anyhow!("unknown command: {other}")),
     }
 }

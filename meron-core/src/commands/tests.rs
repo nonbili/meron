@@ -75,20 +75,30 @@ async fn commands_answer_as_the_contracts_record() {
             if mutation {
                 prepare_mutations(&engine);
             }
+            let host = Refreshes::default();
             // An error is recorded as the host sends it on.
-            let (got, error) =
-                match dispatch(&engine, &Refreshes::default(), command, &case["params"]).await {
-                    Ok(got) => (got, Value::Null),
-                    Err(err) => (Value::Null, Value::String(fixture_error(&err))),
-                };
+            let (got, error) = match dispatch(&engine, &host, command, &case["params"]).await {
+                Ok(got) => (got, Value::Null),
+                Err(err) => (Value::Null, Value::String(fixture_error(&err))),
+            };
             let state = if mutation {
                 flag_state(&engine)
             } else {
                 Value::Null
             };
+            let refreshes = if REFRESHES.contains(&command) {
+                serde_json::json!(*host.0.lock().unwrap())
+            } else {
+                Value::Null
+            };
             if updating() {
                 let case = case.as_object_mut().unwrap();
-                for (key, value) in [("result", got), ("error", error), ("state", state)] {
+                for (key, value) in [
+                    ("result", got),
+                    ("error", error),
+                    ("state", state),
+                    ("refreshes", refreshes),
+                ] {
                     if value.is_null() && key != "result" {
                         case.remove(key);
                     } else {
@@ -101,6 +111,7 @@ async fn commands_answer_as_the_contracts_record() {
             assert_eq!(got, case["result"], "{command} / {name}:\n{got:#}");
             assert_eq!(error, case["error"], "{command} / {name}");
             assert_eq!(state, case["state"], "{command} / {name}:\n{state:#}");
+            assert_eq!(refreshes, case["refreshes"], "{command} / {name}");
         }
         if updating() {
             write_fixture(command, cases);
@@ -110,6 +121,10 @@ async fn commands_answer_as_the_contracts_record() {
 
 /// The commands whose effect on the store is recorded too (`state`).
 const MUTATIONS: &[&str] = &["mail.markRead", "mail.markStarred"];
+
+/// The commands whose background work is recorded too (`refreshes`, the
+/// host's calls in order).
+const REFRESHES: &[&str] = &["mail.sync"];
 
 /// Only a mail account's folders sync, and only when asked.
 #[tokio::test]

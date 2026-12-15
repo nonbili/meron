@@ -106,6 +106,7 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 		"mail.threadRead":  map[string]any{"messages": []any{}},
 		"mail.markRead":    map[string]any{"ok": true},
 		"mail.markStarred": map[string]any{"ok": true},
+		"mail.sync":        map[string]any{"ok": true, "synced_at": "now", "engine": "meron_mail", "online": false},
 	}
 	if len(want) != len(coreCommands) {
 		t.Fatalf("core commands = %d, want an answer for each of %d", len(coreCommands), len(want))
@@ -130,7 +131,7 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 // sidecar contract tests). UPDATE_COMMAND_FIXTURES=1 records them: run it
 // here, then in meron-core (cargo test sidecar::dispatch::contract_tests),
 // then here again.
-var bridgedCommands = []string{"mail.sync"}
+var bridgedCommands = []string{}
 
 type bridgedContractCase struct {
 	Name       string         `json:"name"`
@@ -235,5 +236,17 @@ func TestMarkReadWithoutCoreFails(t *testing.T) {
 	_, err := app.InvokeContext(context.Background(), "mail.markRead", map[string]any{"thread_id": "grace@example.org#INBOX#12"})
 	if err == nil || err.Error() != app.engineUnavailable().Error() {
 		t.Fatalf("error = %v, want engine unavailable", err)
+	}
+}
+
+// A feed account's sync says so even while the core is down.
+func TestFeedSyncWithoutCore(t *testing.T) {
+	got, err := (&App{}).InvokeContext(context.Background(), "mail.sync", map[string]any{"account_id": "rss-news"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{"ok": true, "synced_at": "now", "engine": "rss", "online": false}
+	if !reflect.DeepEqual(asJSON(t, got), want) {
+		t.Fatalf("mail.sync = %#v", got)
 	}
 }
