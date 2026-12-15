@@ -12,6 +12,7 @@ import { IconButton } from '../button/IconButton'
 import { SelectInput, TextInput } from '../field/Field'
 import { MenuSurface } from '../menu/MenuSurface'
 import { useDismissOnOutside } from '../menu/useDismissOnOutside'
+import { Form } from '../field/Form'
 
 const MONTH = new Intl.DateTimeFormat([], { month: 'long', year: 'numeric', calendar: 'gregory' })
 const WEEKDAY = new Intl.DateTimeFormat([], { weekday: 'narrow' })
@@ -191,7 +192,7 @@ function MonthPicker({ month, onJump }: { month: Date; onJump: (day: Date) => vo
       </button>
       {draft && (
         <MenuSurface id={id} role="dialog" aria-label={label} className="absolute start-0 top-full z-20 mt-1 w-48 p-2">
-          <form
+          <Form
             className="flex flex-col gap-2"
             onSubmit={(event) => {
               event.preventDefault()
@@ -251,7 +252,7 @@ function MonthPicker({ month, onJump }: { month: Date; onJump: (day: Date) => vo
             <Button type="submit" size="sm" disabled={!validYear}>
               {t('buttons.select')}
             </Button>
-          </form>
+          </Form>
         </MenuSurface>
       )}
     </div>

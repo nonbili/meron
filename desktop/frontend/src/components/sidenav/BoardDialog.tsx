@@ -5,6 +5,7 @@ import { createKanbanBoard } from '../../states/kanban'
 import { Button } from '../button/Button'
 import { IconButton } from '../button/IconButton'
 import { TextInput } from '../field/Field'
+import { Form } from '../field/Form'
 
 export type BoardDialogState = { mode: 'create'; name: string }
 
@@ -27,7 +28,7 @@ export function BoardDialog({
       backdropClassName="z-[100] dark:bg-black/40 backdrop-blur-none"
       className="max-w-sm rounded-xl p-4"
     >
-      <form
+      <Form
         onSubmit={(event) => {
           event.preventDefault()
           const name = state.name.trim()
@@ -59,7 +60,7 @@ export function BoardDialog({
             {t('kanban.actions.addBoardShort')}
           </Button>
         </div>
-      </form>
+      </Form>
     </Dialog>
   )
 }

@@ -35,6 +35,7 @@ import { FontSettingsSection } from './FontSettingsSection'
 import { ConversationToolbarSettings } from './ConversationToolbarSettings'
 import { TagsSection } from './TagsSection'
 import { RemoteSendersDialog } from './RemoteSendersDialog'
+import { Form } from '../field/Form'
 
 const CONVERSATION_LAYOUT_OPTIONS = (
   t: ReturnType<typeof useTranslation>['t'],
@@ -322,7 +323,7 @@ export function SettingsMessagesSection() {
                   {portError ?? meronpanPortHint(translationStatus, t)}
                 </div>
               </div>
-              <form onSubmit={handleSavePort} className="flex shrink-0 items-center gap-1.5">
+              <Form onSubmit={handleSavePort} className="flex shrink-0 items-center gap-1.5">
                 {translationStatus.portSource === 'manual' && (
                   <button
                     type="button"
@@ -352,7 +353,7 @@ export function SettingsMessagesSection() {
                 >
                   {t('buttons.save')}
                 </button>
-              </form>
+              </Form>
             </div>
           </div>
 

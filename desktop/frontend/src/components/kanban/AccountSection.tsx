@@ -10,6 +10,7 @@ import { TextInput } from '../field/Field'
 import { FolderTreeRow } from './FolderTreeRow'
 import { pickDelimiter } from '../../lib/folderTree'
 import type { AccountGroup, TreeNode } from '../../lib/folderTree'
+import { Form } from '../field/Form'
 
 // One account's collapsible section in the column picker: an inline "new folder"
 // form (for non-RSS accounts) and its folder tree.
@@ -107,7 +108,7 @@ export function AccountSection({
       {expanded && (
         <div>
           {onCreateFolder && createOpen && (
-            <form
+            <Form
               className="mx-2 mb-1 flex flex-col gap-1"
               onSubmit={(event) => {
                 event.preventDefault()
@@ -155,7 +156,7 @@ export function AccountSection({
                   <span>{t('folders.subfolderHint', { delimiter })}</span>
                 </div>
               )}
-            </form>
+            </Form>
           )}
           {group.tree.map((node) => (
             <FolderTreeRow

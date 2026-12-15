@@ -205,6 +205,66 @@ describe('custom repeat', () => {
     expect(update?.payload.repeat).toBe('FREQ=WEEKLY;BYDAY=TU,TH')
   })
 
+  it('saves with Ctrl+Enter from the notes before they are opened', async () => {
+    const start = Date.UTC(2026, 10, 23, 9) / 1000
+    const item = {
+      id: 'e1',
+      key: 'e1@1',
+      source: 'event' as const,
+      title: 'Review',
+      notes: 'Bring the agenda',
+      location: '',
+      start,
+      end: start + 3600,
+      all_day: false,
+      recurring: false,
+      repeat: '',
+      series_date: '',
+      series_zone: '',
+      account: '',
+      thread_id: '',
+      message_id: '',
+      response: '',
+    }
+    render(<EventEditorDialog editor={{ mode: 'edit', item }} />)
+    const notes = screen.getByRole('button', { name: 'Notes' })
+    await act(async () => fireEvent.keyDown(notes, { key: 'Enter', ctrlKey: true, keyCode: 13 }))
+    expect(calls.some(({ method }) => method === 'calendar.update')).toBe(true)
+  })
+
+  it('opens the notes with plain Enter', () => {
+    const start = Date.UTC(2026, 10, 23, 9) / 1000
+    render(
+      <EventEditorDialog
+        editor={{
+          mode: 'edit',
+          item: {
+            id: 'e1',
+            key: 'e1@1',
+            source: 'event' as const,
+            title: 'Review',
+            notes: 'Bring the agenda',
+            location: '',
+            start,
+            end: start + 3600,
+            all_day: false,
+            recurring: false,
+            repeat: '',
+            series_date: '',
+            series_zone: '',
+            account: '',
+            thread_id: '',
+            message_id: '',
+            response: '',
+          },
+        }}
+      />,
+    )
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Notes' }), { key: 'Enter', keyCode: 13 })
+    expect(screen.getByRole('textbox', { name: 'Notes' })).toBeDefined()
+    expect(calls.some(({ method }) => method === 'calendar.update')).toBe(false)
+  })
+
   it('counts a repeat chosen after a move from where the series now starts', async () => {
     const start = Math.floor(new Date(2026, 10, 23, 9).getTime() / 1000)
     const item = {

@@ -7,6 +7,7 @@ import { MarkdownIcon } from '../icons/Icons'
 import { contactKey, contactNotes$, loadContactNote, saveContactNote } from '../../states/contacts'
 import { useTranslation } from '../../lib/i18n'
 import { openExternal } from '../../lib/native'
+import { submitOnShortcut } from '../../lib/submitShortcut'
 import { Button } from '../button/Button'
 
 /** One place a contact is kept (an address book, or this device): a card
@@ -189,10 +190,10 @@ export function ContactNotes({
                   event.preventDefault()
                   event.stopPropagation()
                   cancel()
-                } else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-                  event.preventDefault()
-                  if (!note.saving && dirty) void save()
+                  return
                 }
+                // As Save does, so not while it is disabled.
+                submitOnShortcut(!note.saving && dirty ? () => void save() : undefined)(event)
               }}
             />
           )}
