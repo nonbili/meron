@@ -57,6 +57,17 @@ fn core_request(params: &Value, reads_local_files: bool) -> anyhow::Result<Value
     if str_param(params, "to").is_empty() {
         anyhow::bail!("invalid message");
     }
+    message_request(params, FIELDS, reads_local_files)
+}
+
+/// What the composer wrote, as the core reads a message to send or keep:
+/// `account` for `account_id`, the text `fields` by the same name, the
+/// encryption choices and the attachments.
+pub(super) fn message_request(
+    params: &Value,
+    fields: &[&str],
+    reads_local_files: bool,
+) -> anyhow::Result<Value> {
     // A field of the wrong type is refused rather than read as unset: an
     // `encrypt` of "true" must not send in the clear.
     let typed = |field: &str, ok: fn(&Value) -> bool| {
@@ -64,7 +75,7 @@ fn core_request(params: &Value, reads_local_files: bool) -> anyhow::Result<Value
             .get(field)
             .is_none_or(|value| value.is_null() || ok(value))
     };
-    for &field in FIELDS.iter().chain(&["account_id"]) {
+    for &field in fields.iter().chain(&["account_id"]) {
         if !typed(field, Value::is_string) {
             anyhow::bail!("invalid message: {field} must be text");
         }
@@ -76,7 +87,7 @@ fn core_request(params: &Value, reads_local_files: bool) -> anyhow::Result<Value
     }
     let mut request = Map::new();
     request.insert("account".into(), json!(str_param(params, "account_id")));
-    for &field in FIELDS {
+    for &field in fields {
         request.insert(field.into(), json!(str_param(params, field)));
     }
     for flag in ["encrypt", "plain"] {

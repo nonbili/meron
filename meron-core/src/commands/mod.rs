@@ -9,6 +9,7 @@
 //! (`desktop/testdata/commands/`) pin each one's shape.
 
 mod accounts;
+mod drafts;
 mod folders;
 mod marks;
 mod read;
@@ -64,6 +65,8 @@ pub const COMMANDS: &[&str] = &[
     "mail.markStarred",
     "mail.sync",
     "mail.send",
+    "mail.saveDraft",
+    "mail.discardDraft",
 ];
 
 /// Whether `command` is answered here.
@@ -88,6 +91,8 @@ pub async fn dispatch(
         "mail.markStarred" => marks::mark(engine, marks::Flag::Starred, params).await,
         "mail.sync" => sync::sync(engine, host, params).await,
         "mail.send" => send::send(engine, host, params).await,
+        "mail.saveDraft" => drafts::save(engine, host, params).await,
+        "mail.discardDraft" => drafts::discard(engine, params).await,
         other => Err(anyhow::anyhow!("unknown command: {other}")),
     }
 }

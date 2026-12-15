@@ -129,7 +129,12 @@ async fn commands_answer_as_the_contracts_record() {
 const MUTATIONS: &[&str] = &["mail.markRead", "mail.markStarred"];
 
 /// The commands that go online, whose servers the seed takes offline.
-const ONLINE: &[&str] = &["mail.sync", "mail.send"];
+const ONLINE: &[&str] = &[
+    "mail.sync",
+    "mail.send",
+    "mail.saveDraft",
+    "mail.discardDraft",
+];
 
 /// The commands whose background work is recorded too (`refreshes`, the
 /// host's calls in order).

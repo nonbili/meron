@@ -367,7 +367,7 @@ func TestMCPDraftIsNewAndNeverSends(t *testing.T) {
 		t.Fatal(writer.calls)
 	}
 	for _, call := range writer.calls {
-		if call.Method != "save_draft" || call.Params["account"] != "allowed" || call.Params["from"] != "" || call.Params["attachments"] != nil {
+		if call.Method != "mail.saveDraft" || call.Params["account_id"] != "allowed" || call.Params["from"] != nil || call.Params["attachments"] != nil {
 			t.Fatal(call)
 		}
 	}
@@ -683,7 +683,7 @@ func TestMCPUpdateDraftReplacesDraftInPlace(t *testing.T) {
 		t.Fatal(writer.calls)
 	}
 	update := writer.calls[1]
-	if update.Method != "save_draft" || update.Params["draft_id"] != draftID || update.Params["body"] != "second" || update.Params["subject"] != "Revised" {
+	if update.Method != "mail.saveDraft" || update.Params["draft_id"] != draftID || update.Params["body"] != "second" || update.Params["subject"] != "Revised" {
 		t.Fatal(update)
 	}
 	// A draft the user started in Meron carries its own Message-ID, which

@@ -61,9 +61,10 @@ func asJSON(t *testing.T, value any) any {
 }
 
 // hostedCoreCommands are core commands the bridge does some host work for
-// first (mailSend puts the composer's files, kept by key, in place). Cases
+// (the composer's files, kept by key: put in place for a send or a draft,
+// claimed by a draft, let go once it is sent or discarded). Cases
 // that name such files are left to their own tests; the rest pass through.
-var hostedCoreCommands = []string{"mail.send"}
+var hostedCoreCommands = []string{"mail.send", "mail.saveDraft", "mail.discardDraft"}
 
 func TestCommandContracts(t *testing.T) {
 	commands := slices.Clone(hostedCoreCommands)
@@ -155,7 +156,7 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 // sidecar contract tests). UPDATE_COMMAND_FIXTURES=1 records them: run it
 // here, then in meron-core (cargo test sidecar::dispatch::contract_tests),
 // then here again.
-var bridgedCommands = []string{"mail.saveDraft", "mail.discardDraft"}
+var bridgedCommands = []string{}
 
 type bridgedContractCase struct {
 	Name       string         `json:"name"`
@@ -286,5 +287,23 @@ func TestMailSendWithoutCore(t *testing.T) {
 	_, err = app.InvokeContext(context.Background(), "mail.send", map[string]any{"account_id": "grace@example.org", "to": "ada@example.com"})
 	if err == nil || err.Error() != app.engineUnavailable().Error() {
 		t.Fatalf("error = %v, want engine unavailable", err)
+	}
+}
+
+// Without the core, discarding a draft that names none is done; any other
+// draft change waits for the core.
+func TestDraftsWithoutCore(t *testing.T) {
+	app := &App{}
+	got, err := app.InvokeContext(context.Background(), "mail.discardDraft", map[string]any{"account_id": "grace@example.org"})
+	if err != nil || !reflect.DeepEqual(asJSON(t, got), map[string]any{"ok": true, "deleted": float64(0)}) {
+		t.Fatalf("discard = %#v, %v", got, err)
+	}
+	for command, payload := range map[string]map[string]any{
+		"mail.discardDraft": {"account_id": "grace@example.org", "draft_id": "draft-7"},
+		"mail.saveDraft":    {"account_id": "grace@example.org", "draft_id": "draft-7"},
+	} {
+		if _, err := app.InvokeContext(context.Background(), command, payload); err == nil || err.Error() != app.engineUnavailable().Error() {
+			t.Fatalf("%s error = %v, want engine unavailable", command, err)
+		}
 	}
 }

@@ -825,23 +825,9 @@ func (a *App) mailSend(payload map[string]any) (any, error) {
 		}
 		return nil, a.engineUnavailable()
 	}
-	call := make(map[string]any, len(payload))
-	for key, value := range payload {
-		call[key] = value
-	}
-	var keys []string
-	// Anything but a list of attachments the core refuses itself.
-	if _, ok := payload["attachments"].([]any); ok {
-		var req SendMailRequest
-		if err := decode(map[string]any{"attachments": payload["attachments"]}, &req); err != nil {
-			return nil, err
-		}
-		attachments, err := sidecarAttachments(req.Attachments)
-		if err != nil {
-			return nil, err
-		}
-		call["attachments"] = attachments
-		keys = composerKeys(req.Attachments)
+	call, keys, err := withComposerFiles(payload)
+	if err != nil {
+		return nil, err
 	}
 	res, err := a.sidecar.Call("mail.send", call)
 	if err != nil {
@@ -850,6 +836,52 @@ func (a *App) mailSend(payload map[string]any) (any, error) {
 	preview, _ := payload["sent_preview"].(string)
 	composerFiles.sent(preview, keys)
 	return res, nil
+}
+
+// withComposerFiles is payload with the composer's files, which the bridge
+// keeps by key, put in place for the core to read by path; and their keys.
+func withComposerFiles(payload map[string]any) (map[string]any, []string, error) {
+	attachments, err := composerAttachments(payload)
+	if err != nil {
+		return nil, nil, err
+	}
+	call, err := withFilesInPlace(payload, attachments)
+	if err != nil {
+		return nil, nil, err
+	}
+	return call, composerKeys(attachments), nil
+}
+
+// composerAttachments reads payload's list of attachments; none for
+// anything but a list, which is left for the core to refuse.
+func composerAttachments(payload map[string]any) ([]AttachmentInput, error) {
+	list, ok := payload["attachments"].([]any)
+	if !ok {
+		return nil, nil
+	}
+	var req SendMailRequest
+	if err := decode(map[string]any{"attachments": list}, &req); err != nil {
+		return nil, err
+	}
+	return req.Attachments, nil
+}
+
+// withFilesInPlace is a copy of payload whose attachments (read from it by
+// composerAttachments) name the composer's files by path.
+func withFilesInPlace(payload map[string]any, attachments []AttachmentInput) (map[string]any, error) {
+	call := make(map[string]any, len(payload))
+	for key, value := range payload {
+		call[key] = value
+	}
+	if _, ok := payload["attachments"].([]any); !ok {
+		return call, nil
+	}
+	resolved, err := sidecarAttachments(attachments)
+	if err != nil {
+		return nil, err
+	}
+	call["attachments"] = resolved
+	return call, nil
 }
 
 // mailSchedule keeps a message to be sent later by the core.
@@ -894,73 +926,47 @@ func (a *App) mailSchedule(payload map[string]any) (any, error) {
 	return a.sidecar.Call("scheduled.create", params)
 }
 
+// mailSaveDraft hands the draft to the core, which keeps it in Drafts. The
+// bridge claims the composer's files for the draft and puts them in place.
 func (a *App) mailSaveDraft(payload map[string]any) (any, error) {
-	var req SendMailRequest
-	if err := decode(payload, &req); err != nil {
-		return nil, err
-	}
-	// The draft holds its files from now on, whether or not this save gets
-	// through: the composer keeps them either way.
-	composerFiles.claim(req.DraftID, req.PreviousDraftID, composerKeys(req.Attachments))
-	if a.sidecar == nil || !a.sidecar.Started() {
-		return nil, a.engineUnavailable()
-	}
-	attachments, err := sidecarAttachments(req.Attachments)
+	attachments, err := composerAttachments(payload)
 	if err != nil {
 		return nil, err
 	}
-	params := map[string]any{
-		"account":     req.AccountID,
-		"to":          req.To,
-		"cc":          req.Cc,
-		"bcc":         req.Bcc,
-		"subject":     req.Subject,
-		"body":        req.Body,
-		"html":        req.Html,
-		"in_reply_to": req.InReplyTo,
-		"references":  req.References,
-		"reply_to":    req.ReplyTo,
-		"from":        req.From,
-		"draft_id":    req.DraftID,
-		"attachments": attachments,
-		"encrypt":     req.Encrypt,
-		"plain":       req.Plain,
-	}
-	if req.Sign != nil {
-		params["sign"] = *req.Sign
-	}
-	if _, err := a.sidecar.Call("save_draft", params); err != nil {
-		return nil, err
-	}
-	return map[string]any{"ok": true}, nil
-}
-
-func (a *App) mailDiscardDraft(payload map[string]any) (any, error) {
-	accountID, _ := payload["account_id"].(string)
 	draftID, _ := payload["draft_id"].(string)
-	if accountID == "" || draftID == "" {
-		return map[string]any{"ok": true, "deleted": 0}, nil
-	}
+	previousDraftID, _ := payload["previous_draft_id"].(string)
+	// The draft holds its files from now on, whether or not this save gets
+	// through: the composer keeps them either way. A first save under its
+	// lasting id takes over what the provisional one held.
+	composerFiles.claim(draftID, previousDraftID, composerKeys(attachments))
 	if a.sidecar == nil || !a.sidecar.Started() {
 		return nil, a.engineUnavailable()
 	}
-	params := map[string]any{
-		"account":  accountID,
-		"draft_id": draftID,
+	call, err := withFilesInPlace(payload, attachments)
+	if err != nil {
+		return nil, err
 	}
-	if threadID, _ := payload["thread_id"].(string); threadID != "" {
-		if ids, ok := parseImapThreadID(threadID); ok && ids.Account == accountID {
-			params["thread_key"] = ids.ThreadKey
-			if ids.UID > 0 && ids.ThreadKey == "" {
-				params["thread_key"] = fmt.Sprintf("uid:%d", ids.UID)
-			}
+	return a.sidecar.Call("mail.saveDraft", call)
+}
+
+// mailDiscardDraft has the core take the draft out of Drafts, then lets go
+// of the files it held.
+func (a *App) mailDiscardDraft(payload map[string]any) (any, error) {
+	accountID, _ := payload["account_id"].(string)
+	draftID, _ := payload["draft_id"].(string)
+	if a.sidecar == nil || !a.sidecar.Started() {
+		if accountID == "" || draftID == "" {
+			return map[string]any{"ok": true, "deleted": 0}, nil
 		}
+		return nil, a.engineUnavailable()
 	}
-	res, err := a.sidecar.Call("discard_draft", params)
+	res, err := a.sidecar.Call("mail.discardDraft", payload)
 	if err != nil {
 		return nil, err
 	}
 	// The draft is gone, sent or thrown away: so are the files it held.
-	composerFiles.finish(draftID)
+	if accountID != "" && draftID != "" {
+		composerFiles.finish(draftID)
+	}
 	return res, nil
 }

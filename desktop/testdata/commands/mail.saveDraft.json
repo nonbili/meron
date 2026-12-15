@@ -1,26 +1,7 @@
 {
   "cases": [
     {
-      "core_error": "offline",
-      "core_method": "save_draft",
-      "core_params": {
-        "account": "grace@example.org",
-        "attachments": null,
-        "bcc": "",
-        "body": "Draft about the greenhouse.",
-        "cc": "",
-        "draft_id": "draft-7",
-        "encrypt": false,
-        "from": "",
-        "html": "<p>Draft about the greenhouse.</p>",
-        "in_reply_to": "",
-        "plain": false,
-        "references": "",
-        "reply_to": "",
-        "subject": "Greenhouse",
-        "to": "ada@example.com"
-      },
-      "error": "sidecar save_draft error: offline",
+      "error": "offline",
       "name": "a draft",
       "params": {
         "account_id": "grace@example.org",
@@ -33,26 +14,7 @@
       "result": null
     },
     {
-      "core_error": "offline",
-      "core_method": "save_draft",
-      "core_params": {
-        "account": "grace@example.org",
-        "attachments": null,
-        "bcc": "",
-        "body": "Draft about the greenhouse.",
-        "cc": "",
-        "draft_id": "draft-7",
-        "encrypt": false,
-        "from": "",
-        "html": "<p>Draft about the greenhouse.</p>",
-        "in_reply_to": "",
-        "plain": false,
-        "references": "",
-        "reply_to": "",
-        "subject": "Greenhouse",
-        "to": ""
-      },
-      "error": "sidecar save_draft error: offline",
+      "error": "offline",
       "name": "a draft without a recipient",
       "params": {
         "account_id": "grace@example.org",
@@ -65,26 +27,7 @@
       "result": null
     },
     {
-      "core_error": "offline",
-      "core_method": "save_draft",
-      "core_params": {
-        "account": "grace@example.org",
-        "attachments": null,
-        "bcc": "kai@example.net",
-        "body": "Draft about the greenhouse.",
-        "cc": "lin@example.net",
-        "draft_id": "draft-7",
-        "encrypt": false,
-        "from": "grace@example.org",
-        "html": "<p>Draft about the greenhouse.</p>",
-        "in_reply_to": "<m10@example.com>",
-        "plain": false,
-        "references": "<m10@example.com>",
-        "reply_to": "grace+garden@example.org",
-        "subject": "Greenhouse",
-        "to": "ada@example.com"
-      },
-      "error": "sidecar save_draft error: offline",
+      "error": "offline",
       "name": "every header",
       "params": {
         "account_id": "grace@example.org",
@@ -105,27 +48,7 @@
       "result": null
     },
     {
-      "core_error": "can't save this draft encrypted: this account has no encryption key",
-      "core_method": "save_draft",
-      "core_params": {
-        "account": "grace@example.org",
-        "attachments": null,
-        "bcc": "",
-        "body": "Draft about the greenhouse.",
-        "cc": "",
-        "draft_id": "draft-7",
-        "encrypt": true,
-        "from": "",
-        "html": "<p>Draft about the greenhouse.</p>",
-        "in_reply_to": "",
-        "plain": false,
-        "references": "",
-        "reply_to": "",
-        "sign": true,
-        "subject": "Greenhouse",
-        "to": "ada@example.com"
-      },
-      "error": "sidecar save_draft error: can't save this draft encrypted: this account has no encryption key",
+      "error": "can't save this draft encrypted: this account has no encryption key",
       "name": "signed and encrypted choices",
       "params": {
         "account_id": "grace@example.org",
@@ -141,33 +64,7 @@
       "result": null
     },
     {
-      "core_error": "offline",
-      "core_method": "save_draft",
-      "core_params": {
-        "account": "grace@example.org",
-        "attachments": [
-          {
-            "data": "aGVsbG8=",
-            "filename": "notes.txt",
-            "inline_id": "",
-            "mime": "text/plain"
-          }
-        ],
-        "bcc": "",
-        "body": "Draft about the greenhouse.",
-        "cc": "",
-        "draft_id": "draft-7",
-        "encrypt": false,
-        "from": "",
-        "html": "<p>Draft about the greenhouse.</p>",
-        "in_reply_to": "",
-        "plain": false,
-        "references": "",
-        "reply_to": "",
-        "subject": "Greenhouse",
-        "to": "ada@example.com"
-      },
-      "error": "sidecar save_draft error: offline",
+      "error": "offline",
       "name": "an attachment as data",
       "params": {
         "account_id": "grace@example.org",
@@ -208,33 +105,7 @@
       "result": null
     },
     {
-      "core_error": "offline",
-      "core_method": "save_draft",
-      "core_params": {
-        "account": "grace@example.org",
-        "attachments": [
-          {
-            "data": "aGVsbG8=",
-            "filename": "notes.txt",
-            "inline_id": "",
-            "mime": "text/plain"
-          }
-        ],
-        "bcc": "",
-        "body": "Draft about the greenhouse.",
-        "cc": "",
-        "draft_id": "draft-7",
-        "encrypt": false,
-        "from": "",
-        "html": "<p>Draft about the greenhouse.</p>",
-        "in_reply_to": "",
-        "plain": false,
-        "references": "",
-        "reply_to": "",
-        "subject": "Greenhouse",
-        "to": "ada@example.com"
-      },
-      "error": "sidecar save_draft error: offline",
+      "error": "attachment \"photo.jpg\" is no longer available",
       "name": "a quoted image whose copy is gone",
       "params": {
         "account_id": "grace@example.org",
@@ -261,26 +132,7 @@
       "result": null
     },
     {
-      "core_error": "offline",
-      "core_method": "save_draft",
-      "core_params": {
-        "account": "grace@example.org",
-        "attachments": null,
-        "bcc": "",
-        "body": "Draft about the greenhouse.",
-        "cc": "",
-        "draft_id": "",
-        "encrypt": false,
-        "from": "",
-        "html": "<p>Draft about the greenhouse.</p>",
-        "in_reply_to": "",
-        "plain": false,
-        "references": "",
-        "reply_to": "",
-        "subject": "Greenhouse",
-        "to": "ada@example.com"
-      },
-      "error": "sidecar save_draft error: offline",
+      "error": "offline",
       "name": "no draft id",
       "params": {
         "account_id": "grace@example.org",
@@ -293,26 +145,7 @@
       "result": null
     },
     {
-      "core_error": "account needs reconnect: nobody@example.net",
-      "core_method": "save_draft",
-      "core_params": {
-        "account": "nobody@example.net",
-        "attachments": null,
-        "bcc": "",
-        "body": "Draft about the greenhouse.",
-        "cc": "",
-        "draft_id": "draft-7",
-        "encrypt": false,
-        "from": "",
-        "html": "<p>Draft about the greenhouse.</p>",
-        "in_reply_to": "",
-        "plain": false,
-        "references": "",
-        "reply_to": "",
-        "subject": "Greenhouse",
-        "to": "ada@example.com"
-      },
-      "error": "sidecar save_draft error: account needs reconnect: nobody@example.net",
+      "error": "account needs reconnect: nobody@example.net",
       "name": "an unknown account",
       "params": {
         "account_id": "nobody@example.net",
@@ -325,26 +158,7 @@
       "result": null
     },
     {
-      "core_error": "account needs reconnect: ",
-      "core_method": "save_draft",
-      "core_params": {
-        "account": "",
-        "attachments": null,
-        "bcc": "",
-        "body": "Draft about the greenhouse.",
-        "cc": "",
-        "draft_id": "draft-7",
-        "encrypt": false,
-        "from": "",
-        "html": "<p>Draft about the greenhouse.</p>",
-        "in_reply_to": "",
-        "plain": false,
-        "references": "",
-        "reply_to": "",
-        "subject": "Greenhouse",
-        "to": "ada@example.com"
-      },
-      "error": "sidecar save_draft error: account needs reconnect: ",
+      "error": "account needs reconnect: ",
       "name": "no account",
       "params": {
         "body": "Draft about the greenhouse.",
@@ -356,7 +170,7 @@
       "result": null
     },
     {
-      "error": "json: cannot unmarshal string into Go struct field SendMailRequest.encrypt of type bool",
+      "error": "invalid message: encrypt must be true or false",
       "name": "a mistyped flag",
       "params": {
         "account_id": "grace@example.org",
@@ -370,7 +184,7 @@
       "result": null
     },
     {
-      "error": "json: cannot unmarshal string into Go struct field SendMailRequest.attachments of type []meron.AttachmentInput",
+      "error": "attachments must be a list",
       "name": "attachments that are not a list",
       "params": {
         "account_id": "grace@example.org",

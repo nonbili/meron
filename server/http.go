@@ -27,16 +27,18 @@ const sessionCookie = "meron_session"
 // as they move there. Everything else, account management above all, is the
 // gateway's to decide.
 var allowedMethods = map[string]bool{
-	"ping":             true,
-	"account.list":     true,
-	"mail.folderList":  true,
-	"mail.threadList":  true,
-	"mail.search":      true,
-	"mail.threadRead":  true,
-	"mail.markRead":    true,
-	"mail.markStarred": true,
-	"mail.sync":        true,
-	"mail.send":        true,
+	"ping":              true,
+	"account.list":      true,
+	"mail.folderList":   true,
+	"mail.threadList":   true,
+	"mail.search":       true,
+	"mail.threadRead":   true,
+	"mail.markRead":     true,
+	"mail.markStarred":  true,
+	"mail.sync":         true,
+	"mail.send":         true,
+	"mail.saveDraft":    true,
+	"mail.discardDraft": true,
 }
 
 // callTimeout is how long the gateway waits for a worker's answer. A send

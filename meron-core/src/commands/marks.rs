@@ -182,7 +182,7 @@ fn message_uid(id: &str, thread_prefix: &str) -> Option<u32> {
 
 /// Digits only, as the desktop bridge read uids, and above zero: IMAP
 /// numbers messages from 1.
-fn parse_uid(text: &str) -> Option<u32> {
+pub(super) fn parse_uid(text: &str) -> Option<u32> {
     if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }

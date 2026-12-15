@@ -519,3 +519,66 @@ func TestFeedFolderCreatePassesTheCoreResultThrough(t *testing.T) {
 		t.Fatalf("folders = %#v, want the core's own", result["folders"])
 	}
 }
+
+// held says which draft or sent message holds key, if any.
+func held(key string) string {
+	composerFiles.mu.Lock()
+	defer composerFiles.mu.Unlock()
+	composerFiles.loadLocked()
+	for owner, files := range composerFiles.owners {
+		if _, ok := files[key]; ok {
+			return owner
+		}
+	}
+	return ""
+}
+
+// The core keeps the draft; the bridge claims the composer's files for it
+// (from its provisional id on), puts them in place, and lets them go once
+// the draft is discarded.
+func TestDraftsHoldTheirComposerFiles(t *testing.T) {
+	useTempComposerFiles(t)
+	key := stageText(t, "greenhouse plan")
+	path, err := mediaFilePath(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	attachment := map[string]any{"filename": "note.txt", "mime": "text/plain", "key": key}
+
+	// Saved while the core is down: the provisional draft holds the file.
+	offline := &App{}
+	if _, err := offline.InvokeContext(context.Background(), "mail.saveDraft", map[string]any{
+		"account_id": "grace@example.org", "draft_id": "draft-6", "attachments": []any{attachment},
+	}); err == nil {
+		t.Fatal("saved without the core")
+	}
+	if owner := held(key); owner != "draft-6" {
+		t.Fatalf("held by %q, want draft-6", owner)
+	}
+
+	app, writer := newMailHandlerTestApp(t,
+		sidecarResponsePlan{Result: map[string]any{"ok": true}},
+		sidecarResponsePlan{Result: map[string]any{"ok": true, "deleted": 1, "permanent": true}},
+	)
+	if _, err := app.mailSaveDraft(map[string]any{
+		"account_id": "grace@example.org", "draft_id": "draft-7", "previous_draft_id": "draft-6",
+		"attachments": []any{attachment},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	assertCall(t, writer.calls[0], "mail.saveDraft", map[string]any{
+		"account_id": "grace@example.org", "draft_id": "draft-7", "previous_draft_id": "draft-6",
+		"attachments": []any{map[string]any{"filename": "note.txt", "mime": "text/plain", "inline_id": "", "path": path}},
+	})
+	if owner := held(key); owner != "draft-7" {
+		t.Fatalf("held by %q, want draft-7", owner)
+	}
+
+	if _, err := app.mailDiscardDraft(map[string]any{"account_id": "grace@example.org", "draft_id": "draft-7"}); err != nil {
+		t.Fatal(err)
+	}
+	assertCall(t, writer.calls[1], "mail.discardDraft", map[string]any{"account_id": "grace@example.org", "draft_id": "draft-7"})
+	if owner := held(key); owner != "" {
+		t.Fatalf("still held by %q", owner)
+	}
+}

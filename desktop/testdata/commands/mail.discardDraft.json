@@ -21,15 +21,6 @@
       }
     },
     {
-      "core_method": "discard_draft",
-      "core_params": {
-        "account": "grace@example.org",
-        "draft_id": "  "
-      },
-      "core_result": {
-        "deleted": 0,
-        "ok": true
-      },
       "name": "a blank draft id",
       "params": {
         "account_id": "grace@example.org",
@@ -41,13 +32,7 @@
       }
     },
     {
-      "core_error": "offline",
-      "core_method": "discard_draft",
-      "core_params": {
-        "account": "grace@example.org",
-        "draft_id": "draft-7"
-      },
-      "error": "sidecar discard_draft error: offline",
+      "error": "offline",
       "name": "a draft",
       "params": {
         "account_id": "grace@example.org",
@@ -56,14 +41,7 @@
       "result": null
     },
     {
-      "core_error": "offline",
-      "core_method": "discard_draft",
-      "core_params": {
-        "account": "grace@example.org",
-        "draft_id": "draft-7",
-        "thread_key": "<m10@example.com>#Greenhouse plans"
-      },
-      "error": "sidecar discard_draft error: offline",
+      "error": "offline",
       "name": "a draft in a thread",
       "params": {
         "account_id": "grace@example.org",
@@ -73,14 +51,7 @@
       "result": null
     },
     {
-      "core_error": "offline",
-      "core_method": "discard_draft",
-      "core_params": {
-        "account": "grace@example.org",
-        "draft_id": "draft-7",
-        "thread_key": "uid:12"
-      },
-      "error": "sidecar discard_draft error: offline",
+      "error": "offline",
       "name": "a draft in a single message thread",
       "params": {
         "account_id": "grace@example.org",
@@ -90,13 +61,7 @@
       "result": null
     },
     {
-      "core_error": "offline",
-      "core_method": "discard_draft",
-      "core_params": {
-        "account": "grace@example.org",
-        "draft_id": "draft-7"
-      },
-      "error": "sidecar discard_draft error: offline",
+      "error": "offline",
       "name": "a draft in another account's thread",
       "params": {
         "account_id": "grace@example.org",
@@ -106,13 +71,7 @@
       "result": null
     },
     {
-      "core_error": "offline",
-      "core_method": "discard_draft",
-      "core_params": {
-        "account": "grace@example.org",
-        "draft_id": "draft-7"
-      },
-      "error": "sidecar discard_draft error: offline",
+      "error": "offline",
       "name": "a draft in a feed",
       "params": {
         "account_id": "grace@example.org",
@@ -122,13 +81,7 @@
       "result": null
     },
     {
-      "core_error": "offline",
-      "core_method": "discard_draft",
-      "core_params": {
-        "account": "grace@example.org",
-        "draft_id": "draft-7"
-      },
-      "error": "sidecar discard_draft error: offline",
+      "error": "offline",
       "name": "a malformed thread id",
       "params": {
         "account_id": "grace@example.org",
@@ -138,13 +91,7 @@
       "result": null
     },
     {
-      "core_error": "account needs reconnect: nobody@example.net",
-      "core_method": "discard_draft",
-      "core_params": {
-        "account": "nobody@example.net",
-        "draft_id": "draft-7"
-      },
-      "error": "sidecar discard_draft error: account needs reconnect: nobody@example.net",
+      "error": "account needs reconnect: nobody@example.net",
       "name": "an unknown account",
       "params": {
         "account_id": "nobody@example.net",
