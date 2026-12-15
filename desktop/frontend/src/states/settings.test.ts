@@ -10,6 +10,7 @@ import {
   appIconSupported$,
   SETTINGS_DB_KEYS,
   isProxyUsable,
+  isSendKey,
   normalizeSenderAddr,
   sanitizeKanbanBoards,
   resolveThemeDef,
@@ -42,6 +43,35 @@ it('defaults to immediate read marking and hydrates only supported delays', () =
   } finally {
     hydrateSettings({ mark_as_read_after: 0 })
   }
+})
+
+describe('isSendKey', () => {
+  const key = (over: Partial<Parameters<typeof isSendKey>[0]> = {}) => ({
+    key: 'Enter',
+    shiftKey: false,
+    ctrlKey: false,
+    metaKey: false,
+    keyCode: 13,
+    nativeEvent: { isComposing: false },
+    ...over,
+  })
+
+  it('sends on the chosen shortcut only', () => {
+    expect(isSendKey(key(), 'enter')).toBe(true)
+    expect(isSendKey(key({ shiftKey: true }), 'enter')).toBe(false)
+    expect(isSendKey(key(), 'mod_enter')).toBe(false)
+    expect(isSendKey(key({ ctrlKey: true }), 'mod_enter')).toBe(true)
+    expect(isSendKey(key({ metaKey: true }), 'mod_enter')).toBe(true)
+  })
+
+  it('leaves Enter to an input method that is still composing', () => {
+    for (const shortcut of ['enter', 'mod_enter'] as const) {
+      const modifier = shortcut === 'mod_enter' ? { ctrlKey: true } : {}
+      expect(isSendKey(key({ ...modifier, nativeEvent: { isComposing: true } }), shortcut)).toBe(false)
+      // WebKit: keyCode 229 while composing.
+      expect(isSendKey(key({ ...modifier, keyCode: 229 }), shortcut)).toBe(false)
+    }
+  })
 })
 
 describe('sanitizeKanbanBoards', () => {

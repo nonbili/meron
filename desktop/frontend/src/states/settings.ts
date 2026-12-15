@@ -363,10 +363,20 @@ export function sendShortcutLabel(shortcut: SendShortcut): string {
  * Cmd/Ctrl+Enter mode: Enter inserts a newline, the modifier combo sends.
  */
 export function isSendKey(
-  e: { key: string; shiftKey: boolean; ctrlKey: boolean; metaKey: boolean },
+  e: {
+    key: string
+    shiftKey: boolean
+    ctrlKey: boolean
+    metaKey: boolean
+    keyCode?: number
+    nativeEvent?: { isComposing?: boolean }
+  },
   shortcut: SendShortcut,
 ): boolean {
   if (e.key !== 'Enter') return false
+  // An input method still composing keeps its keys (Enter picks a candidate);
+  // WebKit reports that as keyCode 229.
+  if (e.nativeEvent?.isComposing || e.keyCode === 229) return false
   if (shortcut === 'mod_enter') return (e.metaKey || e.ctrlKey) && !e.shiftKey
   return !e.shiftKey && !e.metaKey && !e.ctrlKey
 }
