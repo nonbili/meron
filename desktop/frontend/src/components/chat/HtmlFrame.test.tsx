@@ -307,3 +307,28 @@ it('never lets a message link navigate its frame', () => {
     ;(window as any).runtime = runtime
   }
 })
+
+it('sends the link along with the text macOS selects when it is right-clicked', () => {
+  const { container } = render(<HtmlFrame html="<p>Message</p>" title="Message" forwardContextMenu />)
+  const frame = container.querySelector('iframe')!
+  const doc = new DOMParser().parseFromString(
+    '<p id="text">Read <a id="link" href="https://example.com/x">the post</a></p>',
+    'text/html',
+  )
+  Object.defineProperty(doc, 'readyState', { value: 'complete' })
+  Object.defineProperty(doc, 'getSelection', { value: () => ({ toString: () => 'the post' }) })
+  Object.defineProperty(frame, 'contentDocument', { get: () => doc })
+  fireEvent.load(frame)
+  const seen: unknown[] = []
+  frame.addEventListener('contextmenu', (event) => {
+    const { meronLinkUrl, meronSelection } = event as any
+    seen.push([meronLinkUrl, meronSelection])
+  })
+  for (const id of ['link', 'text']) {
+    doc.getElementById(id)!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+  }
+  expect(seen).toEqual([
+    ['https://example.com/x', 'the post'],
+    [undefined, 'the post'],
+  ])
+})

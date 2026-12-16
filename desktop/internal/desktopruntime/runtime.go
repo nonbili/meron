@@ -63,8 +63,8 @@ func WindowIsNormal(context.Context) bool {
 }
 func WindowGetSize(context.Context) (int, int) { return Window.Size() }
 
-func Quit(context.Context)                         { App.Quit() }
-func BrowserOpenURL(_ context.Context, url string) { _ = App.Browser.OpenURL(url) }
+func Quit(context.Context)                               { App.Quit() }
+func BrowserOpenURL(_ context.Context, url string) error { return App.Browser.OpenURL(url) }
 
 func OnFileDrop(_ context.Context, callback func(int, int, []string)) {
 	Window.OnWindowEvent(events.Common.WindowFilesDropped, func(event *application.WindowEvent) {

@@ -680,6 +680,16 @@ export function parseAddressList(raw: string | undefined | null): AddressItem[] 
   return results.length > 0 ? results : entries.map((entry) => ({ name: entry, email: entry, original: entry }))
 }
 
+/** The link a right-click is over: one in an email's frame (forwarded by
+ * HtmlFrame), or one in the page itself. */
+export function contextLinkUrl(event: { nativeEvent: Event; target: EventTarget | null }): string | undefined {
+  const framed = (event.nativeEvent as { meronLinkUrl?: string }).meronLinkUrl
+  if (framed) return framed
+  const anchor = (event.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null
+  const rawHref = anchor?.getAttribute('href') ?? ''
+  return rawHref && !rawHref.startsWith('#') ? anchor!.href : undefined
+}
+
 /** The text selected inside `within` that a right-click there is over: the
  * selection of an email's frame (forwarded by HtmlFrame), or the page's own
  * when it lies wholly in this message — one dragged on into the next would

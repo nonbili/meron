@@ -188,12 +188,6 @@ export function HtmlMessageView({
       event.preventDefault()
       event.stopPropagation()
       if (!img.currentSrc && !img.src) return
-      if (
-        !allowRemote &&
-        /^https?:\/\//i.test(img.currentSrc || img.src) &&
-        !mediaKeyFromSrc(img.currentSrc || img.src)
-      )
-        return
       const imgs = Array.from(doc.querySelectorAll<HTMLImageElement>('img')).filter((el) => {
         if (!el.currentSrc && !el.src) return false
         if (!allowRemote && /^https?:\/\//i.test(el.currentSrc || el.src) && !mediaKeyFromSrc(el.currentSrc || el.src))
@@ -222,10 +216,17 @@ export function HtmlMessageView({
       if (!target || typeof target.closest !== 'function') return false
       const img = target.closest('img') as HTMLImageElement | null
       if (!img || !img.src) return false
+      // A blocked picture has nothing to show: its link, if any, is followed.
+      if (
+        !allowRemote &&
+        /^https?:\/\//i.test(img.currentSrc || img.src) &&
+        !mediaKeyFromSrc(img.currentSrc || img.src)
+      )
+        return false
       openImage(doc, img, event)
       return true
     },
-    [openImage],
+    [openImage, allowRemote],
   )
 
   const handleFrameReady = useCallback(

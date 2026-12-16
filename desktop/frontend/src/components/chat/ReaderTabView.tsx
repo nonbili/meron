@@ -30,6 +30,7 @@ import {
   isVideo,
   mediaFilename,
   imageSource,
+  contextLinkUrl,
   messageSelection,
 } from './messageHelpers'
 
@@ -89,10 +90,11 @@ export function ReaderTabView({ tab }: { tab: MessageTab }) {
         // menu itself are not the message.
         if (!event.currentTarget.contains(event.target as Node)) return
         if (!tab.message) return
+        const linkUrl = contextLinkUrl(event)
         const selection = messageSelection(event, event.currentTarget)
         if (selection) {
           event.preventDefault()
-          setMenu({ x: event.clientX, y: event.clientY, tabId: tab.id, selection })
+          setMenu({ x: event.clientX, y: event.clientY, tabId: tab.id, linkUrl, selection })
           return
         }
         if ((event.nativeEvent as { meronSelection?: string }).meronSelection !== undefined) return
@@ -114,9 +116,6 @@ export function ReaderTabView({ tab }: { tab: MessageTab }) {
               mime: tab.attachments?.find((att) => att.key === imageKey)?.mime,
             }
           : frameImage
-        const anchor = (event.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null
-        const linkUrl: string | undefined =
-          (event.nativeEvent as { meronLinkUrl?: string }).meronLinkUrl ?? anchor?.href
         setMenu({ x: event.clientX, y: event.clientY, linkUrl, image, tabId: tab.id })
       }}
     >

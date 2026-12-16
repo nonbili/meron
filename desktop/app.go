@@ -574,6 +574,12 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 		}
 		webNotifications.unsubscribe(webNotificationClient(ctx, payload))
 		return map[string]any{"ok": true}, nil
+	case "system.openURL":
+		// The web version opens links in the browser it runs in.
+		if serverMode {
+			return nil, fmt.Errorf("unknown command: %s", command)
+		}
+		return a.openExternalURL(payload)
 	case "system.appearance":
 		return a.systemAppearance()
 	case "system.pickImageFile":
