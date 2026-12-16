@@ -551,7 +551,7 @@ function RecipientChip({
               : 'border-border bg-hover/60 text-primary',
         )}
       >
-        <span className="truncate">{name || addr}</span>
+        <span className="truncate leading-normal">{name || addr}</span>
         <button
           type="button"
           tabIndex={-1}
