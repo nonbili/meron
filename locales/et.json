@@ -1145,6 +1145,7 @@
   "mobile.android.refreshComplete": "Värskendamine on lõpetatud",
   "mobile.android.syncChannelDesc": "Taustakirjade värskendamise olek",
   "mobile.android.syncChannelName": "Meili sünkroonimine",
+  "mobile.android.widgetColorsApp": "Nagu rakenduses",
   "mobile.android.widgetDescription": "Näitab, mitu lugemata kirja on sinu postkastides",
   "mobile.android.widgetListDescription": "Näitab sinu postkastide lugemata kirju",
   "mobile.android.widgetListEmpty": "Lugemata kirju pole",

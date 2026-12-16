@@ -20,6 +20,9 @@ internal data class AgendaSettings(
     val header: Boolean = true,
     val twoLines: Boolean = false,
     val opacity: Int = AndroidUnreadWidget.DEFAULT_OPACITY,
+    val colors: WidgetColors = WidgetColors.System,
+    /** A percentage of the layouts' text sizes; see [WIDGET_TEXT_SCALES]. */
+    val textScale: Int = DEFAULT_WIDGET_TEXT_SCALE,
 )
 
 internal fun AgendaSettings.toJson(): String =
@@ -33,6 +36,8 @@ internal fun AgendaSettings.toJson(): String =
         .put("header", header)
         .put("two_lines", twoLines)
         .put("opacity", opacity.coerceIn(0, 100))
+        .put("colors", colors.storageValue)
+        .put("text_scale", widgetTextScale(textScale))
         .toString()
 
 /** Settings saved by [toJson]; a missing or unknown value keeps its default. */
@@ -50,6 +55,8 @@ internal fun agendaSettingsFromJson(raw: String): AgendaSettings {
             header = json.optBoolean("header", defaults.header),
             twoLines = json.optBoolean("two_lines", defaults.twoLines),
             opacity = json.optInt("opacity", defaults.opacity).coerceIn(0, 100),
+            colors = WidgetColors.fromStorage(json.optString("colors", defaults.colors.storageValue)),
+            textScale = widgetTextScale(json.optInt("text_scale", defaults.textScale)),
         )
     }.getOrDefault(defaults)
 }

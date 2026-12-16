@@ -1145,6 +1145,7 @@
   "mobile.android.refreshComplete": "Оновлення завершено",
   "mobile.android.syncChannelDesc": "Сповіщення фонової синхронізації пошти",
   "mobile.android.syncChannelName": "Синхронізація пошти",
+  "mobile.android.widgetColorsApp": "Як у застосунку",
   "mobile.android.widgetDescription": "Швидкий перегляд останніх повідомлень і переходів",
   "mobile.android.widgetListDescription": "Віджет зі списком повідомлень для головного екрана",
   "mobile.android.widgetListEmpty": "Немає повідомлень для показу",

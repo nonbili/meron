@@ -946,6 +946,7 @@
   "mobile.android.refreshComplete": "Обновление завершено",
   "mobile.android.syncChannelDesc": "Состояние фонового обновления почты",
   "mobile.android.syncChannelName": "Синхронизация почты",
+  "mobile.android.widgetColorsApp": "Как в приложении",
   "mobile.android.widgetDescription": "Показывает количество непрочитанных писем во входящих",
   "mobile.android.widgetListDescription": "Показывает список непрочитанных входящих писем",
   "mobile.android.widgetListEmpty": "Нет непрочитанных писем",

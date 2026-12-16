@@ -1145,6 +1145,7 @@
   "mobile.android.refreshComplete": "Yenileme tamamlandı",
   "mobile.android.syncChannelDesc": "Arka planda posta yenileme durumu",
   "mobile.android.syncChannelName": "Posta senkronizasyonu",
+  "mobile.android.widgetColorsApp": "Uygulamayla aynı",
   "mobile.android.widgetDescription": "Gelen kutularınızdaki okunmamış ileti sayısını gösterir",
   "mobile.android.widgetListDescription": "Gelen kutularınızdaki okunmamış postaları listeler",
   "mobile.android.widgetListEmpty": "Okunmamış posta yok",

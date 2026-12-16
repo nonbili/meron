@@ -1145,6 +1145,7 @@
   "mobile.android.refreshComplete": "Penyegaran selesai",
   "mobile.android.syncChannelDesc": "Status penyegaran email di latar belakang",
   "mobile.android.syncChannelName": "Sinkronisasi email",
+  "mobile.android.widgetColorsApp": "Sama seperti aplikasi",
   "mobile.android.widgetDescription": "Menampilkan jumlah pesan yang belum dibaca di kotak masuk Anda",
   "mobile.android.widgetListDescription": "Mencantumkan email yang belum dibaca di kotak masuk Anda",
   "mobile.android.widgetListEmpty": "Tidak ada email yang belum dibaca",

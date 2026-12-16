@@ -1145,6 +1145,7 @@
   "mobile.android.refreshComplete": "刷新完成",
   "mobile.android.syncChannelDesc": "后台邮件刷新状态",
   "mobile.android.syncChannelName": "邮件同步",
+  "mobile.android.widgetColorsApp": "与应用相同",
   "mobile.android.widgetDescription": "显示收件箱中的未读邮件数量",
   "mobile.android.widgetListDescription": "列出收件箱中的未读邮件",
   "mobile.android.widgetListEmpty": "没有未读邮件",

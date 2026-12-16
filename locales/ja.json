@@ -1145,6 +1145,7 @@
   "mobile.android.refreshComplete": "リフレッシュが完了しました",
   "mobile.android.syncChannelDesc": "バックグラウンドメール更新ステータス",
   "mobile.android.syncChannelName": "メール同期",
+  "mobile.android.widgetColorsApp": "アプリと同じ",
   "mobile.android.widgetDescription": "受信トレイの未読メッセージ数を表示します",
   "mobile.android.widgetListDescription": "受信トレイの未読メールを一覧表示します",
   "mobile.android.widgetListEmpty": "未読メールはありません",

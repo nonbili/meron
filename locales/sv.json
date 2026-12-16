@@ -1145,6 +1145,7 @@
   "mobile.android.refreshComplete": "Uppdateringen är klar",
   "mobile.android.syncChannelDesc": "Bakgrundsuppdateringsstatus för e-post",
   "mobile.android.syncChannelName": "E-postsynkronisering",
+  "mobile.android.widgetColorsApp": "Samma som appen",
   "mobile.android.widgetDescription": "Visar hur många olästa meddelanden som finns i dina inkorgar",
   "mobile.android.widgetListDescription": "Visar olästa mejl i dina inkorgar",
   "mobile.android.widgetListEmpty": "Inga olästa mejl",

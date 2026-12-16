@@ -1145,6 +1145,7 @@
   "mobile.android.refreshComplete": "اكتمل التحديث",
   "mobile.android.syncChannelDesc": "حالة تحديث البريد في الخلفية",
   "mobile.android.syncChannelName": "مزامنة البريد",
+  "mobile.android.widgetColorsApp": "مثل التطبيق",
   "mobile.android.widgetDescription": "يعرض عدد الرسائل غير المقروءة في صناديق الوارد",
   "mobile.android.widgetListDescription": "يعرض البريد غير المقروء في صناديق الوارد",
   "mobile.android.widgetListEmpty": "لا يوجد بريد غير مقروء",

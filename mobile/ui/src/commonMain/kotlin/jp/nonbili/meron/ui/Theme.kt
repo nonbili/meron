@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 
 /** A theme the app can paint: a built-in [AppAppearanceMode] or an imported [CustomTheme]. */
 sealed interface AppTheme {
@@ -558,6 +559,24 @@ private fun mobileThemeSpec(
 
         AppAppearanceMode.DynamicDark -> MeronDark
     }
+
+/** A theme's colors for a home-screen widget, as ARGB. */
+class WidgetThemeColors(
+    val background: Int,
+    val foreground: Int,
+    val secondary: Int,
+)
+
+/** [theme]'s widget colors: its message list surface and text. Null for a
+ *  Material You theme, whose colors the widget reads from the system palette. */
+fun widgetThemeColors(theme: AppTheme): WidgetThemeColors? {
+    val spec =
+        when (theme) {
+            is CustomTheme -> customThemeSpec(theme.source)
+            is AppAppearanceMode -> if (theme.isDynamic) return null else mobileThemeSpec(theme)
+        }
+    return WidgetThemeColors(spec.bgChats.toArgb(), spec.textPrimary.toArgb(), spec.textSecondary.toArgb())
+}
 
 private class ResolvedTheme(
     val spec: MobileThemeSpec,

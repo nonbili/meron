@@ -1145,6 +1145,7 @@
   "mobile.android.refreshComplete": "重新整理完成",
   "mobile.android.syncChannelDesc": "後台郵件刷新狀態",
   "mobile.android.syncChannelName": "郵件同步",
+  "mobile.android.widgetColorsApp": "與應用程式相同",
   "mobile.android.widgetDescription": "顯示收件匣中的未讀郵件數量",
   "mobile.android.widgetListDescription": "列出收件匣中的未讀郵件",
   "mobile.android.widgetListEmpty": "沒有未讀郵件",

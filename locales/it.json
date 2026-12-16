@@ -1145,6 +1145,7 @@
   "mobile.android.refreshComplete": "Aggiornamento completato",
   "mobile.android.syncChannelDesc": "Stato di aggiornamento della posta in background",
   "mobile.android.syncChannelName": "Sincronizzazione della posta",
+  "mobile.android.widgetColorsApp": "Come l’app",
   "mobile.android.widgetDescription": "Mostra quanti messaggi non letti ci sono nelle tue caselle di posta",
   "mobile.android.widgetListDescription": "Mostra la posta non letta nelle tue caselle di posta",
   "mobile.android.widgetListEmpty": "Nessun messaggio non letto",

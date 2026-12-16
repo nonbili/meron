@@ -14,7 +14,6 @@ import android.text.format.DateUtils
 import android.text.style.StyleSpan
 import android.view.View
 import android.widget.RemoteViews
-import androidx.core.content.ContextCompat
 import androidx.core.widget.RemoteViewsCompat
 import jp.nonbili.meron.shared.AccountSummary
 import jp.nonbili.meron.shared.CalendarItem
@@ -139,7 +138,8 @@ object AndroidAgendaWidget {
         ids.forEach { id ->
             val settings = settings(context, id)
             val agenda = reads.agenda(settings) ?: return@forEach
-            val views = widgetViews(local, settings, agenda)
+            val style = WidgetStyle.of(local, settings.colors, settings.textScale)
+            val views = widgetViews(local, settings, style, agenda)
             RemoteViewsCompat.setRemoteAdapter(
                 local,
                 views,
@@ -149,7 +149,7 @@ object AndroidAgendaWidget {
                     .Builder()
                     .setHasStableIds(true)
                     .setViewTypeCount(VIEW_TYPES)
-                    .apply { rows(local, settings, agenda).forEach { (rowId, row) -> addItem(rowId, row) } }
+                    .apply { rows(local, settings, style, agenda).forEach { (rowId, row) -> addItem(rowId, row) } }
                     .build(),
             )
             manager.updateAppWidget(id, views)
@@ -269,10 +269,16 @@ object AndroidAgendaWidget {
     private fun widgetViews(
         context: Context,
         settings: AgendaSettings,
+        style: WidgetStyle,
         agenda: Agenda,
     ): RemoteViews =
         RemoteViews(context.packageName, R.layout.agenda_widget).apply {
             setInt(R.id.widget_background, "setImageAlpha", settings.opacity * 255 / 100)
+            style.background(this)
+            style.icon(this, R.id.widget_icon) { foreground }
+            style.text(this, R.id.widget_title, 15f) { foreground }
+            style.text(this, R.id.widget_count, 15f) { foreground }
+            style.text(this, R.id.widget_list_empty, 14f) { secondary }
             setViewVisibility(R.id.widget_header, if (settings.header) View.VISIBLE else View.GONE)
             val today = agenda.dayStarts.first() * 1000
             setTextViewText(
@@ -296,25 +302,26 @@ object AndroidAgendaWidget {
     private fun rows(
         context: Context,
         settings: AgendaSettings,
+        style: WidgetStyle,
         agenda: Agenda,
     ): List<Pair<Long, RemoteViews>> =
         buildList {
             fun section(
                 key: String,
                 label: String,
-            ) = add("section:$key".hashCode().toLong() to sectionRow(context, label))
+            ) = add("section:$key".hashCode().toLong() to sectionRow(context, style, label))
             if ((settings.events || settings.tasks) && agenda.days.isEmpty()) {
                 section("day:0", dayLabel(context, agenda.dayStarts, 0))
-                add("nothing".hashCode().toLong() to messageRow(context, context.getString(R.string.calendar_nothing_scheduled)))
+                add("nothing".hashCode().toLong() to messageRow(context, style, context.getString(R.string.calendar_nothing_scheduled)))
             }
 
             fun capped(
                 key: String,
                 entries: List<AgendaEntry>,
             ) {
-                entries.take(GROUP_LIMIT).forEach { add("$key:${it.key}".hashCode().toLong() to entryRow(context, settings, it)) }
+                entries.take(GROUP_LIMIT).forEach { add("$key:${it.key}".hashCode().toLong() to entryRow(context, settings, style, it)) }
                 val more = entries.size - GROUP_LIMIT
-                if (more > 0) add("more:$key".hashCode().toLong() to messageRow(context, "+$more"))
+                if (more > 0) add("more:$key".hashCode().toLong() to messageRow(context, style, "+$more"))
             }
             agenda.days.forEach { day ->
                 section("day:${day.offset}", dayLabel(context, agenda.dayStarts, day.offset))
@@ -326,7 +333,7 @@ object AndroidAgendaWidget {
             }
             if (agenda.articles.isNotEmpty()) {
                 section("feeds", agenda.feedTitle.ifEmpty { context.getString(R.string.feeds_all_feeds) })
-                agenda.articles.forEach { add("article:${it.id}".hashCode().toLong() to articleRow(context, settings, it, agenda.dayStarts.first())) }
+                agenda.articles.forEach { add("article:${it.id}".hashCode().toLong() to articleRow(context, settings, style, it, agenda.dayStarts.first())) }
             }
         }
 
@@ -343,18 +350,24 @@ object AndroidAgendaWidget {
 
     private fun sectionRow(
         context: Context,
+        style: WidgetStyle,
         label: String,
-    ): RemoteViews = RemoteViews(context.packageName, R.layout.agenda_widget_section).apply { setTextViewText(R.id.widget_section_label, label) }
+    ): RemoteViews =
+        RemoteViews(context.packageName, R.layout.agenda_widget_section).apply {
+            setTextViewText(R.id.widget_section_label, label)
+            style.text(this, R.id.widget_section_label, 12f) { secondary }
+        }
 
     private fun messageRow(
         context: Context,
+        style: WidgetStyle,
         text: String,
     ): RemoteViews =
-        itemRow(context, twoLines = false).apply {
+        itemRow(context, style, twoLines = false).apply {
             setViewVisibility(R.id.widget_item_icon, View.INVISIBLE)
             setTextViewText(R.id.widget_item_time, "")
             setTextViewText(R.id.widget_item_title, text)
-            setTextColor(R.id.widget_item_title, ContextCompat.getColor(context, R.color.widget_foreground_secondary))
+            style.color(this, R.id.widget_item_title, "setTextColor") { secondary }
             setTextViewText(R.id.widget_item_detail, "")
             setViewVisibility(R.id.widget_item_detail, View.GONE)
         }
@@ -362,9 +375,10 @@ object AndroidAgendaWidget {
     private fun entryRow(
         context: Context,
         settings: AgendaSettings,
+        style: WidgetStyle,
         entry: AgendaEntry,
     ): RemoteViews =
-        itemRow(context, settings.twoLines).apply {
+        itemRow(context, style, settings.twoLines).apply {
             setImageViewResource(R.id.widget_item_icon, if (entry.kind == AgendaKind.EVENT) R.drawable.ic_widget_event else R.drawable.ic_widget_task)
             val time =
                 when {
@@ -374,7 +388,7 @@ object AndroidAgendaWidget {
                     else -> ""
                 }
             setTextViewText(R.id.widget_item_time, time)
-            if (entry.overdueSince != null) setTextColor(R.id.widget_item_time, ContextCompat.getColor(context, R.color.widget_overdue))
+            if (entry.overdueSince != null) style.color(this, R.id.widget_item_time, "setTextColor") { overdue }
             setTextViewText(R.id.widget_item_title, entry.title)
             setTextViewText(R.id.widget_item_detail, entry.detail)
             if (entry.detail.isEmpty()) setViewVisibility(R.id.widget_item_detail, View.GONE)
@@ -384,10 +398,11 @@ object AndroidAgendaWidget {
     private fun articleRow(
         context: Context,
         settings: AgendaSettings,
+        style: WidgetStyle,
         article: MessageBody,
         todayStart: Long,
     ): RemoteViews =
-        itemRow(context, settings.twoLines).apply {
+        itemRow(context, style, settings.twoLines).apply {
             setImageViewResource(R.id.widget_item_icon, R.drawable.ic_widget_feed)
             val date = article.dateEpochSeconds
             val time =
@@ -415,13 +430,16 @@ object AndroidAgendaWidget {
      *  everything a row may change is set back here first. */
     private fun itemRow(
         context: Context,
+        style: WidgetStyle,
         twoLines: Boolean,
     ): RemoteViews =
         RemoteViews(context.packageName, R.layout.agenda_widget_item).apply {
             setViewVisibility(R.id.widget_item_detail, if (twoLines) View.VISIBLE else View.GONE)
             setViewVisibility(R.id.widget_item_icon, View.VISIBLE)
-            setTextColor(R.id.widget_item_time, ContextCompat.getColor(context, R.color.widget_foreground_secondary))
-            setTextColor(R.id.widget_item_title, ContextCompat.getColor(context, R.color.widget_foreground))
+            style.icon(this, R.id.widget_item_icon) { secondary }
+            style.text(this, R.id.widget_item_time, 13f) { secondary }
+            style.text(this, R.id.widget_item_title, 14f) { foreground }
+            style.text(this, R.id.widget_item_detail, 12f) { secondary }
         }
 
     private fun shortDate(

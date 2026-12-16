@@ -1145,6 +1145,7 @@
   "mobile.android.refreshComplete": "Actualisation terminée",
   "mobile.android.syncChannelDesc": "Statut d'actualisation du courrier en arrière-plan",
   "mobile.android.syncChannelName": "Synchronisation du courrier",
+  "mobile.android.widgetColorsApp": "Comme l’application",
   "mobile.android.widgetDescription": "Affiche le nombre de messages non lus dans vos boîtes de réception",
   "mobile.android.widgetListDescription": "Affiche les courriels non lus de vos boîtes de réception",
   "mobile.android.widgetListEmpty": "Aucun courriel non lu",

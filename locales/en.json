@@ -1137,6 +1137,7 @@
   "mobile.android.refreshComplete": "Refresh complete",
   "mobile.android.syncChannelDesc": "Background mail refresh status",
   "mobile.android.syncChannelName": "Mail sync",
+  "mobile.android.widgetColorsApp": "Same as the app",
   "mobile.android.widgetDescription": "Shows how many unread messages are in your inboxes",
   "mobile.android.widgetListDescription": "Lists the unread mail in your inboxes",
   "mobile.android.widgetListEmpty": "No unread mail",

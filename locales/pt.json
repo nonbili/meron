@@ -1145,6 +1145,7 @@
   "mobile.android.refreshComplete": "Atualização concluída",
   "mobile.android.syncChannelDesc": "Estado de atualização de e-mail em segundo plano",
   "mobile.android.syncChannelName": "Sincronização de correio",
+  "mobile.android.widgetColorsApp": "Igual à aplicação",
   "mobile.android.widgetDescription": "Mostra quantas mensagens não lidas existem nas suas caixas de entrada",
   "mobile.android.widgetListDescription": "Mostra o correio não lido das suas caixas de entrada",
   "mobile.android.widgetListEmpty": "Sem correio não lido",

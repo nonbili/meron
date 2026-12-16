@@ -1137,6 +1137,7 @@
   "mobile.android.refreshComplete": "รีเฟรชเสร็จแล้ว",
   "mobile.android.syncChannelDesc": "สถานะการรีเฟรชอีเมลในเบื้องหลัง",
   "mobile.android.syncChannelName": "การซิงค์อีเมล",
+  "mobile.android.widgetColorsApp": "เหมือนกับแอป",
   "mobile.android.widgetDescription": "แสดงจำนวนข้อความที่ยังไม่ได้อ่านในกล่องจดหมายเข้าของคุณ",
   "mobile.android.widgetListDescription": "แสดงรายการอีเมลที่ยังไม่ได้อ่านในกล่องจดหมายเข้าของคุณ",
   "mobile.android.widgetListEmpty": "ไม่มีอีเมลที่ยังไม่ได้อ่าน",

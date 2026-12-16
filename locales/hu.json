@@ -1137,6 +1137,7 @@
   "mobile.android.refreshComplete": "Frissítés befejezve",
   "mobile.android.syncChannelDesc": "Háttérbeli levélfrissítési állapot",
   "mobile.android.syncChannelName": "Levelek szinkronizálása",
+  "mobile.android.widgetColorsApp": "Az alkalmazással egyező",
   "mobile.android.widgetDescription": "Megjeleníti, hogy hány olvasatlan üzenet van a postaládákban",
   "mobile.android.widgetListDescription": "Kilistázza az olvasatlan leveleket a postaládákban",
   "mobile.android.widgetListEmpty": "Nincsenek olvasatlan levelek",

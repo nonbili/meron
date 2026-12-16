@@ -1145,6 +1145,7 @@
   "mobile.android.refreshComplete": "새로고침 완료",
   "mobile.android.syncChannelDesc": "백그라운드 메일 새로 고침 상태",
   "mobile.android.syncChannelName": "메일 동기화",
+  "mobile.android.widgetColorsApp": "앱과 동일",
   "mobile.android.widgetDescription": "받은편지함의 읽지 않은 메시지 수를 표시합니다",
   "mobile.android.widgetListDescription": "받은편지함의 읽지 않은 메일을 보여줍니다",
   "mobile.android.widgetListEmpty": "읽지 않은 메일이 없습니다",

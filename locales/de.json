@@ -1145,6 +1145,7 @@
   "mobile.android.refreshComplete": "Aktualisierung abgeschlossen",
   "mobile.android.syncChannelDesc": "Status der E-Mail-Aktualisierung im Hintergrund",
   "mobile.android.syncChannelName": "Mail-Synchronisierung",
+  "mobile.android.widgetColorsApp": "Wie die App",
   "mobile.android.widgetDescription": "Zeigt, wie viele ungelesene Nachrichten in deinen Posteingängen liegen",
   "mobile.android.widgetListDescription": "Listet die ungelesenen E-Mails in deinen Posteingängen auf",
   "mobile.android.widgetListEmpty": "Keine ungelesenen E-Mails",

@@ -1145,6 +1145,7 @@
   "mobile.android.refreshComplete": "Vernieuwen voltooid",
   "mobile.android.syncChannelDesc": "Status van e-mailsynchronisatie op de achtergrond",
   "mobile.android.syncChannelName": "E-mailsynchronisatie",
+  "mobile.android.widgetColorsApp": "Zelfde als de app",
   "mobile.android.widgetDescription": "Toont hoeveel ongelezen berichten er in uw postvakken IN staan",
   "mobile.android.widgetListDescription": "Geeft een overzicht van de ongelezen e-mail in uw postvakken IN",
   "mobile.android.widgetListEmpty": "Geen ongelezen e-mail",

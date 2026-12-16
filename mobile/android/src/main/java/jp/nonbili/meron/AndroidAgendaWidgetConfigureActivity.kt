@@ -16,14 +16,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -43,7 +40,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlin.math.roundToInt
 
 /** Picks what the agenda widget lists and how, when it is placed and (Android
  *  12+) whenever the user chooses to reconfigure it. */
@@ -124,7 +120,7 @@ private fun AgendaSettingsScreen(
                             3 -> stringResource(R.string.mobile_android_agenda_range_three_days)
                             else -> stringResource(R.string.mobile_android_agenda_range_week)
                         }
-                    RadioOption(label, settings.days == days) { settings = settings.copy(days = days) }
+                    WidgetRadioOption(label, settings.days == days) { settings = settings.copy(days = days) }
                 }
             }
         }
@@ -137,7 +133,7 @@ private fun AgendaSettingsScreen(
                 // A scope whose account or folder is gone shows as all feeds.
                 val selected = settings.feedScope.takeIf { scope -> feedChoices.any { it.scope == scope } } ?: AGENDA_ALL_FEEDS
                 feedChoices.forEach { choice ->
-                    RadioOption(choice.label, selected == choice.scope) { settings = settings.copy(feedScope = choice.scope) }
+                    WidgetRadioOption(choice.label, selected == choice.scope) { settings = settings.copy(feedScope = choice.scope) }
                 }
             }
         }
@@ -148,15 +144,13 @@ private fun AgendaSettingsScreen(
             SwitchOption(stringResource(R.string.mobile_android_agenda_two_lines), settings.twoLines) { settings = settings.copy(twoLines = it) }
         }
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.mobile_android_widget_opacity), modifier = Modifier.weight(1f))
-            Text("${settings.opacity}%")
-        }
-        Slider(
-            value = settings.opacity.toFloat(),
-            onValueChange = { settings = settings.copy(opacity = it.roundToInt()) },
-            valueRange = 0f..100f,
-            steps = 19,
+        WidgetAppearanceOptions(
+            colors = settings.colors,
+            onColors = { settings = settings.copy(colors = it) },
+            textScale = settings.textScale,
+            onTextScale = { settings = settings.copy(textScale = it) },
+            opacity = settings.opacity,
+            onOpacity = { settings = settings.copy(opacity = it) },
         )
         Button(onClick = { onDone(settings) }, modifier = Modifier.align(Alignment.End)) {
             Text(stringResource(R.string.buttons_done))
@@ -206,24 +200,5 @@ private fun SwitchOption(
     ) {
         Text(label, modifier = Modifier.weight(1f))
         Switch(checked = checked, onCheckedChange = null)
-    }
-}
-
-@Composable
-private fun RadioOption(
-    label: String,
-    selected: Boolean,
-    onSelect: () -> Unit,
-) {
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
-                .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RadioButton(selected = selected, onClick = null)
-        Text(label, modifier = Modifier.padding(start = 12.dp))
     }
 }

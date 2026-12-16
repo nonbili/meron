@@ -22,6 +22,7 @@
         android:orientation="vertical">
 
         <ImageView
+            android:id="@+id/widget_icon"
             android:layout_width="24dp"
             android:layout_height="24dp"
             android:importantForAccessibility="no"

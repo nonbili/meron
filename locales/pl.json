@@ -1145,6 +1145,7 @@
   "mobile.android.refreshComplete": "Odświeżanie zakończone",
   "mobile.android.syncChannelDesc": "Stan odświeżania poczty w tle",
   "mobile.android.syncChannelName": "Synchronizacja poczty",
+  "mobile.android.widgetColorsApp": "Jak w aplikacji",
   "mobile.android.widgetDescription": "Pokazuje liczbę nieprzeczytanych wiadomości w skrzynkach odbiorczych",
   "mobile.android.widgetListDescription": "Wyświetla nieprzeczytane wiadomości ze skrzynek odbiorczych",
   "mobile.android.widgetListEmpty": "Brak nieprzeczytanych wiadomości",

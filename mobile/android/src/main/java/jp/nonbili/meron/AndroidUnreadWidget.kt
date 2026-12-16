@@ -61,7 +61,8 @@ class AndroidUnreadListWidgetProvider : AppWidgetProvider() {
     }
 }
 
-/** Both widgets share their settings (opacity, account) and their refresh:
+/** Both widgets share their settings (account, colors, text size, opacity)
+ *  and their refresh:
  *  every trigger recounts whichever of them are placed. */
 object AndroidUnreadWidget {
     private const val TAG = "MeronWidget"
@@ -89,16 +90,30 @@ object AndroidUnreadWidget {
         appWidgetId: Int,
     ): String = prefs(context).getString(accountKey(appWidgetId), null) ?: UNIFIED
 
-    fun save(
+    internal fun colors(
+        context: Context,
+        appWidgetId: Int,
+    ): WidgetColors = WidgetColors.fromStorage(prefs(context).getString(colorsKey(appWidgetId), null))
+
+    fun textScale(
+        context: Context,
+        appWidgetId: Int,
+    ): Int = widgetTextScale(prefs(context).getInt(textScaleKey(appWidgetId), DEFAULT_WIDGET_TEXT_SCALE))
+
+    internal fun save(
         context: Context,
         appWidgetId: Int,
         opacityPercent: Int,
         accountScope: String,
+        colors: WidgetColors,
+        textScale: Int,
     ) {
         prefs(context)
             .edit()
             .putInt(opacityKey(appWidgetId), opacityPercent.coerceIn(0, 100))
             .putString(accountKey(appWidgetId), accountScope)
+            .putString(colorsKey(appWidgetId), colors.storageValue)
+            .putInt(textScaleKey(appWidgetId), widgetTextScale(textScale))
             .apply()
     }
 
@@ -112,6 +127,8 @@ object AndroidUnreadWidget {
                 appWidgetIds.forEach {
                     remove(opacityKey(it))
                     remove(accountKey(it))
+                    remove(colorsKey(it))
+                    remove(textScaleKey(it))
                     remove(lastCountKey(it))
                 }
             }.apply()
@@ -165,7 +182,7 @@ object AndroidUnreadWidget {
                 snapshot?.unreadCount(accountScope(context, id))
                     ?: prefs(context).getInt(lastCountKey(id), 0)
             prefs(context).edit().putInt(lastCountKey(id), count).apply()
-            manager.updateAppWidget(id, countViews(context, id, count))
+            manager.updateAppWidget(id, countViews(context, id, style(context, id), count))
         }
 
         // A list can't be painted from a remembered count; leave it as it was.
@@ -173,7 +190,8 @@ object AndroidUnreadWidget {
         listIds.forEach { id ->
             val scope = accountScope(context, id)
             val threads = snapshot.unreadThreads(scope) ?: return@forEach
-            val views = listViews(context, id, snapshot.title(context, scope), snapshot.unreadCount(scope) ?: 0)
+            val style = style(context, id)
+            val views = listViews(context, id, style, snapshot.title(context, scope), snapshot.unreadCount(scope) ?: 0)
             RemoteViewsCompat.setRemoteAdapter(
                 context,
                 views,
@@ -183,7 +201,7 @@ object AndroidUnreadWidget {
                     .Builder()
                     .setHasStableIds(true)
                     .setViewTypeCount(1)
-                    .apply { threads.forEach { addItem(it.id.hashCode().toLong(), rowViews(context, it)) } }
+                    .apply { threads.forEach { addItem(it.id.hashCode().toLong(), rowViews(context, style, it)) } }
                     .build(),
             )
             manager.updateAppWidget(id, views)
@@ -270,15 +288,24 @@ object AndroidUnreadWidget {
         }
     }
 
+    private fun style(
+        context: Context,
+        appWidgetId: Int,
+    ): WidgetStyle = WidgetStyle.of(context, colors(context, appWidgetId), textScale(context, appWidgetId))
+
     private fun countViews(
         base: Context,
         appWidgetId: Int,
+        style: WidgetStyle,
         count: Int,
     ): RemoteViews {
         val context = localizedAppContext(base)
         return RemoteViews(context.packageName, R.layout.unread_widget).apply {
             setTextViewText(R.id.widget_count, widgetCountLabel(count))
             setInt(R.id.widget_background, "setImageAlpha", opacityAlpha(context, appWidgetId))
+            style.background(this)
+            style.icon(this, R.id.widget_icon) { foreground }
+            style.text(this, R.id.widget_count, 18f) { foreground }
             setContentDescription(
                 R.id.widget_root,
                 "${context.getString(R.string.mobile_android_widget_name)}: $count",
@@ -290,12 +317,18 @@ object AndroidUnreadWidget {
     private fun listViews(
         base: Context,
         appWidgetId: Int,
+        style: WidgetStyle,
         title: String,
         count: Int,
     ): RemoteViews {
         val context = localizedAppContext(base)
         return RemoteViews(context.packageName, R.layout.unread_list_widget).apply {
             setInt(R.id.widget_background, "setImageAlpha", opacityAlpha(context, appWidgetId))
+            style.background(this)
+            style.icon(this, R.id.widget_icon) { foreground }
+            style.text(this, R.id.widget_title, 15f) { foreground }
+            style.text(this, R.id.widget_count, 15f) { foreground }
+            style.text(this, R.id.widget_list_empty, 14f) { secondary }
             setTextViewText(R.id.widget_title, title)
             setTextViewText(R.id.widget_count, widgetCountLabel(count))
             setTextViewText(R.id.widget_list_empty, context.getString(R.string.mobile_android_widget_list_empty))
@@ -307,9 +340,13 @@ object AndroidUnreadWidget {
 
     private fun rowViews(
         context: Context,
+        style: WidgetStyle,
         thread: ThreadSummary,
     ): RemoteViews =
         RemoteViews(context.packageName, R.layout.unread_list_widget_item).apply {
+            style.text(this, R.id.widget_item_sender, 14f) { foreground }
+            style.text(this, R.id.widget_item_date, 12f) { secondary }
+            style.text(this, R.id.widget_item_subject, 13f) { foreground }
             setTextViewText(R.id.widget_item_sender, thread.sender)
             setTextViewText(R.id.widget_item_subject, thread.subject)
             setTextViewText(R.id.widget_item_date, rowDate(context, thread.dateEpochSeconds))
@@ -370,6 +407,10 @@ object AndroidUnreadWidget {
     private fun opacityKey(appWidgetId: Int) = "opacity_$appWidgetId"
 
     private fun accountKey(appWidgetId: Int) = "account_$appWidgetId"
+
+    private fun colorsKey(appWidgetId: Int) = "colors_$appWidgetId"
+
+    private fun textScaleKey(appWidgetId: Int) = "text_scale_$appWidgetId"
 
     private fun lastCountKey(appWidgetId: Int) = "last_count_$appWidgetId"
 

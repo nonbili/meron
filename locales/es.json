@@ -1145,6 +1145,7 @@
   "mobile.android.refreshComplete": "Actualización completa",
   "mobile.android.syncChannelDesc": "Estado de actualización del correo en segundo plano",
   "mobile.android.syncChannelName": "sincronización de correo",
+  "mobile.android.widgetColorsApp": "Igual que la app",
   "mobile.android.widgetDescription": "Muestra cuántos mensajes sin leer hay en tus bandejas de entrada",
   "mobile.android.widgetListDescription": "Muestra el correo sin leer de tus bandejas de entrada",
   "mobile.android.widgetListEmpty": "No hay correo sin leer",
