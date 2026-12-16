@@ -121,6 +121,10 @@ pub struct Engine {
     /// When each account's access token was last renewed ahead of its expiry
     /// because the server refused it (see [`Engine::connect`]).
     early_renewals: std::sync::Mutex<HashMap<String, std::time::Instant>>,
+    /// One gate per account, held for the whole of an OAuth token refresh so
+    /// each account's token is renewed by one request at a time, while
+    /// `accounts` stays free for everything else (see [`Engine::refresh_creds`]).
+    refresh_gates: Arc<std::sync::Mutex<HashMap<String, Arc<Mutex<()>>>>>,
     /// Messages with an in-flight background body fetch, keyed by
     /// [`message_key`], so re-reads cannot duplicate a download while other
     /// pages and new messages in the thread remain independently fetchable.
@@ -542,6 +546,7 @@ impl Engine {
             syncing: std::sync::Mutex::new(HashSet::new()),
             gap_attempts: std::sync::Mutex::new(HashMap::new()),
             early_renewals: std::sync::Mutex::new(HashMap::new()),
+            refresh_gates: Arc::new(std::sync::Mutex::new(HashMap::new())),
             body_fetches: std::sync::Mutex::new(HashSet::new()),
             body_fetch_failures: std::sync::Mutex::new(HashMap::new()),
             body_fetch_done: Notify::new(),
@@ -645,146 +650,159 @@ impl Engine {
     /// transfer must not cancel a refresh after the provider accepted it.
     pub async fn ensure_valid_creds(&self, account: &str) -> anyhow::Result<imap::Creds> {
         let accounts = self.accounts.clone();
+        let gates = self.refresh_gates.clone();
         let db = self.db.clone();
         let host = self.host.clone();
         let account = account.to_string();
-        tokio::spawn(
-            async move { Self::refresh_creds(&accounts, &db, host.as_ref(), &account).await },
-        )
+        tokio::spawn(async move {
+            // One refresh per account at a time: a second caller waits here
+            // and then finds the token the first one fetched.
+            let gate = gates
+                .lock()
+                .unwrap()
+                .entry(account.clone())
+                .or_default()
+                .clone();
+            let _refreshing = gate.lock().await;
+            Self::refresh_creds(&accounts, &db, host.as_ref(), &account).await
+        })
         .await?
     }
 
+    /// Callers hold the account's refresh gate (see
+    /// [`Engine::ensure_valid_creds`]). `accounts` is held only to read the
+    /// credentials and to write the result back, never while the provider is
+    /// asked: a token endpoint that hangs must not stall `account.list` and
+    /// every other account behind it.
     async fn refresh_creds(
         accounts: &Mutex<HashMap<String, imap::Creds>>,
         db: &std::sync::Mutex<rusqlite::Connection>,
         host: &dyn EngineHost,
         account: &str,
     ) -> anyhow::Result<imap::Creds> {
-        let mut accounts = accounts.lock().await;
+        let mut live = accounts.lock().await;
         // Lazily hydrate accounts added out-of-band (the mobile host adds/edits
         // accounts through the stateless command path, not this Engine, so a
         // long-lived foreground Engine can miss them). A no-op on desktop, where
         // the dispatch loop keeps `accounts` authoritative.
-        if !accounts.contains_key(account) {
+        if !live.contains_key(account) {
             let loaded = store::load_accounts(&db.lock().unwrap())
                 .ok()
                 .and_then(|rows| rows.into_iter().find(|(id, _)| id == account));
             if let Some((id, mut creds)) = loaded {
                 host.apply_secret(&db.lock().unwrap(), &id, &mut creds);
-                accounts.insert(id, creds);
+                live.insert(id, creds);
             }
         }
-        let creds = accounts
-            .get_mut(account)
+        let creds = live
+            .get(account)
             .ok_or_else(|| anyhow::anyhow!("account needs reconnect: {account}"))?;
         // Already refused once: asking again only repeats the answer.
         if creds.auth_rejected() {
             anyhow::bail!("account needs reconnect: {account}");
         }
-
-        if creds.is_oauth() {
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_secs() as i64;
-
-            // If token is expired or expires in less than 5 minutes (300s)
-            if creds.token_expires_at <= now + 300 {
-                let refresh_token = creds.refresh_token.as_deref().unwrap_or("");
-                if refresh_token.is_empty() {
-                    if creds.access_token.as_deref().is_some_and(|s| !s.is_empty()) {
-                        return Ok(creds.clone());
-                    }
-                    anyhow::bail!("account needs reconnect: {account}");
-                }
-                // The account's own client, else the app's. Google needs a client
-                // secret; Microsoft is a public client (PKCE) with no secret but
-                // must request the resource scopes on refresh.
-                let outlook = creds.auth_type == "outlook_oauth";
-                let app = default_oauth_client(if outlook { "outlook" } else { "gmail" });
-                let own = |value: &str| Some(value.trim().to_string()).filter(|v| !v.is_empty());
-                let token_url =
-                    own(&creds.oauth_token_url).unwrap_or_else(|| app.token_url().to_string());
-                let Some(client_id) = own(&creds.oauth_client_id)
-                    .or_else(|| Some(app.client_id.clone()).filter(|id| !id.is_empty()))
-                else {
-                    if outlook {
-                        anyhow::bail!(
-                            "Microsoft sign-in client is missing for Outlook OAuth refresh"
-                        );
-                    }
-                    anyhow::bail!("MERON_GOOGLE_CLIENT_ID is required for Gmail OAuth refresh");
-                };
-                // The app's secret goes only to the app's own endpoint. No secret
-                // anywhere is valid too: mobile's native Google clients are public
-                // (installed-app) clients that refresh with client_id only, and
-                // `refresh_oauth_token` omits the empty field.
-                let client_secret = own(&creds.oauth_client_secret).unwrap_or_else(|| {
-                    if token_url == app.token_url() {
-                        app.client_secret.clone()
-                    } else {
-                        String::new()
-                    }
-                });
-                let owned_scope = creds.oauth_scope.trim().to_string();
-                let scope = if !owned_scope.is_empty() {
-                    Some(owned_scope.as_str())
-                } else if outlook {
-                    Some(OUTLOOK_SCOPES)
-                } else {
-                    None
-                };
-                let refreshed = imap::refresh_oauth_token(
-                    &token_url,
-                    &client_id,
-                    &client_secret,
-                    refresh_token,
-                    scope,
-                    creds.proxy.resolve(),
-                )
-                .await;
-                let refreshed = match refreshed {
-                    Ok(tokens) => tokens,
-                    // The grant is dead, not the network: remember it, so the
-                    // account shows as needing a reconnect and every later sync
-                    // stops here instead of asking the provider again.
-                    //
-                    // The verdict is filed under the token that earned it, so
-                    // an account reconnected while we were asking is unaffected.
-                    Err(err) if imap::oauth_grant_rejected(&err) => {
-                        let fingerprint = imap::grant_fingerprint(refresh_token);
-                        if let Err(save_err) = store::set_account_rejected_grant(
-                            &db.lock().unwrap(),
-                            account,
-                            &fingerprint,
-                        ) {
-                            eprintln!(
-                                "meron-core: could not record rejected sign-in for {account}: {save_err:#}"
-                            );
-                        }
-                        creds.rejected_grant = Some(fingerprint);
-                        return Err(err.context(format!("account needs reconnect: {account}")));
-                    }
-                    Err(err) => return Err(err),
-                };
-                creds.access_token = Some(refreshed.access_token);
-                creds.token_expires_at = now + refreshed.expires_in;
-                // A rotated refresh token replaces the one just used; without
-                // it the old one stays, as for providers that never rotate.
-                if let Some(rotated) = refreshed.refresh_token {
-                    creds.refresh_token = Some(rotated);
-                }
-
-                // Persist: token_expires_at to SQLite, the new tokens to the
-                // host's secret store (keychain on desktop, keyed DB on mobile).
-                {
-                    let db = db.lock().unwrap();
-                    store::save_account_config(&db, account, creds)?;
-                    host.store_secret(&db, account, &secrets::Secrets::from_creds(creds))?;
-                }
-            }
+        if !creds.is_oauth() {
+            return Ok(creds.clone());
         }
 
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        // Still valid for more than 5 minutes (300s): nothing to renew.
+        if creds.token_expires_at > now + 300 {
+            return Ok(creds.clone());
+        }
+        let refresh_token = creds.refresh_token.clone().unwrap_or_default();
+        if refresh_token.is_empty() {
+            if creds.access_token.as_deref().is_some_and(|s| !s.is_empty()) {
+                return Ok(creds.clone());
+            }
+            anyhow::bail!("account needs reconnect: {account}");
+        }
+        // The account's own client, else the app's. Google needs a client
+        // secret; Microsoft is a public client (PKCE) with no secret but
+        // must request the resource scopes on refresh.
+        let outlook = creds.auth_type == "outlook_oauth";
+        let app = default_oauth_client(if outlook { "outlook" } else { "gmail" });
+        let own = |value: &str| Some(value.trim().to_string()).filter(|v| !v.is_empty());
+        let token_url = own(&creds.oauth_token_url).unwrap_or_else(|| app.token_url().to_string());
+        let Some(client_id) = own(&creds.oauth_client_id)
+            .or_else(|| Some(app.client_id.clone()).filter(|id| !id.is_empty()))
+        else {
+            if outlook {
+                anyhow::bail!("Microsoft sign-in client is missing for Outlook OAuth refresh");
+            }
+            anyhow::bail!("MERON_GOOGLE_CLIENT_ID is required for Gmail OAuth refresh");
+        };
+        // The app's secret goes only to the app's own endpoint. No secret
+        // anywhere is valid too: mobile's native Google clients are public
+        // (installed-app) clients that refresh with client_id only, and
+        // `refresh_oauth_token` omits the empty field.
+        let client_secret = own(&creds.oauth_client_secret).unwrap_or_else(|| {
+            if token_url == app.token_url() {
+                app.client_secret.clone()
+            } else {
+                String::new()
+            }
+        });
+        let scope = own(&creds.oauth_scope).or_else(|| outlook.then(|| OUTLOOK_SCOPES.to_string()));
+        let proxy = creds.proxy.resolve();
+        drop(live);
+
+        let refreshed = imap::refresh_oauth_token(
+            &token_url,
+            &client_id,
+            &client_secret,
+            &refresh_token,
+            scope.as_deref(),
+            proxy,
+        )
+        .await;
+
+        let mut live = accounts.lock().await;
+        // Removed while we were asking: there is nothing to renew any more.
+        let creds = live
+            .get_mut(account)
+            .ok_or_else(|| anyhow::anyhow!("account needs reconnect: {account}"))?;
+        // Reconnected while we were asking: the new sign-in wins over an
+        // answer about the grant it replaced.
+        let reconnected = creds.refresh_token.as_deref() != Some(refresh_token.as_str());
+        let refreshed = match refreshed {
+            _ if reconnected => return Ok(creds.clone()),
+            Ok(tokens) => tokens,
+            // The grant is dead, not the network: remember it, so the
+            // account shows as needing a reconnect and every later sync
+            // stops here instead of asking the provider again.
+            Err(err) if imap::oauth_grant_rejected(&err) => {
+                let fingerprint = imap::grant_fingerprint(&refresh_token);
+                if let Err(save_err) =
+                    store::set_account_rejected_grant(&db.lock().unwrap(), account, &fingerprint)
+                {
+                    eprintln!(
+                        "meron-core: could not record rejected sign-in for {account}: {save_err:#}"
+                    );
+                }
+                creds.rejected_grant = Some(fingerprint);
+                return Err(err.context(format!("account needs reconnect: {account}")));
+            }
+            Err(err) => return Err(err),
+        };
+        creds.access_token = Some(refreshed.access_token);
+        creds.token_expires_at = now + refreshed.expires_in;
+        // A rotated refresh token replaces the one just used; without
+        // it the old one stays, as for providers that never rotate.
+        if let Some(rotated) = refreshed.refresh_token {
+            creds.refresh_token = Some(rotated);
+        }
+
+        // Persist: token_expires_at to SQLite, the new tokens to the
+        // host's secret store (keychain on desktop, keyed DB on mobile).
+        {
+            let db = db.lock().unwrap();
+            store::save_account_config(&db, account, creds)?;
+            host.store_secret(&db, account, &secrets::Secrets::from_creds(creds))?;
+        }
         Ok(creds.clone())
     }
 
