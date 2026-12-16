@@ -146,6 +146,7 @@ internal fun FolderSwitcher(
                                 },
                         )
                     },
+                    trailingIcon = folder?.unread?.takeIf { it > 0 }?.let { unread -> { KanbanUnreadBadge(unread) } },
                     // Structural nodes (no folder of their own) are labels only.
                     enabled = folder != null && !taken && !current,
                     onClick = {
@@ -189,10 +190,15 @@ private fun NotifiableFolderRow(
             Spacer(Modifier.width(12.dp))
             Text(
                 label,
+                modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.labelLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (folder.unread > 0) {
+                Spacer(Modifier.width(12.dp))
+                KanbanUnreadBadge(folder.unread)
+            }
         }
         MeronDropdownMenu(expanded = actionsOpen, onDismissRequest = { actionsOpen = false }) {
             DropdownMenuItem(
