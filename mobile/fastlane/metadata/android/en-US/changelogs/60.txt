@@ -1,0 +1,5 @@
+- Agenda home screen widget for events, tasks, and feeds on Android
+- Collapsible long messages in chat with an option to scroll inside the bubble instead
+- Undo toast when completing tasks in My Tasks
+- RSS All feeds view, folder unread counts, and faster thread lists in large mailboxes
+- Scheduled mail localization, Hungarian and Spanish updates, and OAuth token refresh timeout fix
