@@ -345,6 +345,17 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="0.6.7" date="2026-12-16">
+      <description>
+        <ul>
+          <li>Preview tabs for conversations (double-click to keep, middle-click to close) and collapsible long messages in chat with an option to scroll instead.</li>
+          <li>Submit forms and task details with Ctrl+Enter, and an Undo toast when completing tasks in My Tasks.</li>
+          <li>RSS All feeds view, folder unread counts, themed tooltips, and faster thread lists in large mailboxes.</li>
+          <li>Sign out of the web version, plus Hungarian, Spanish, and scheduled-mail localization updates.</li>
+          <li>Fixes for IME Enter in quick reply, cancelled file dialogs, OAuth token refresh timeouts, and hand-typed quotes.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.6.6" date="2026-12-12">
       <description>
         <ul>
