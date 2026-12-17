@@ -512,3 +512,51 @@ async fn thread_read_fills_gaps_only_for_a_page() {
         ["gaps grace@example.org <m10@example.com>"]
     );
 }
+
+/// Gmail's Starred mailbox answers a starred read of any folder for the whole
+/// account; a custom view lists only the stars of its own folders.
+#[tokio::test]
+async fn a_view_lists_the_stars_of_its_folders_only() {
+    let engine = seeded_engine().await;
+    let ada = "ada@example.com";
+    let mut creds = seed_creds(ada, "");
+    creds.auth_type = "gmail_oauth".into();
+    engine.accounts.lock().await.insert(ada.into(), creds);
+    {
+        let db = engine.db.lock().unwrap();
+        let starred = |uid, subject: &str| crate::imap::MessageHeader {
+            starred: true,
+            ..seed_message(uid, subject, ("Grace", "grace@example.org"), 100)
+        };
+        crate::store::ensure_folder(&db, ada, "[Gmail]/Starred").unwrap();
+        for (folder, rows) in [
+            ("Projects/Garden", vec![starred(31, "Garden star")]),
+            (
+                "[Gmail]/Starred",
+                vec![starred(41, "Garden star"), starred(42, "Other star")],
+            ),
+        ] {
+            crate::store::upsert_messages(&db, ada, folder, &rows).unwrap();
+        }
+        let views = json!([{ "id": "v", "name": "Garden", "folders": [
+            { "accountId": ada, "folderId": "Projects/Garden" },
+        ]}]);
+        crate::store::setting_set(&db, crate::store::CUSTOM_VIEWS_KEY, &views).unwrap();
+    }
+    let mut lists = Vec::new();
+    for (account, folder) in [(ada, "Projects/Garden"), ("view:v", "inbox")] {
+        let params = json!({ "account_id": account, "folder_id": folder, "filter": "starred" });
+        let page = dispatch(&engine, &Refreshes::default(), "mail.threadList", &params)
+            .await
+            .unwrap();
+        let threads = page["threads"].as_array().unwrap();
+        let mut subjects: Vec<_> = threads
+            .iter()
+            .map(|thread| thread["subject"].as_str().unwrap().to_string())
+            .collect();
+        subjects.sort();
+        lists.push(subjects);
+    }
+    assert_eq!(lists[0], ["Garden star", "Other star"]);
+    assert_eq!(lists[1], ["Garden star"]);
+}

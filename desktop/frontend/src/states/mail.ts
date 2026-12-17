@@ -11,6 +11,8 @@ import { kanban$, getKanbanColumns, kanbanColumnKey } from './kanban'
 import { columnSearchActive, loadKanbanColumn } from '../lib/kanbanData'
 import { filterThreads, isRssAccount, labelThreads, newestThreadFirst } from '../lib/threadActions'
 import { isUnifiedStarred, unifiedFolderRole } from '../lib/unifiedFolders'
+import { isMergedAccount, isViewAccount } from '../lib/customViews'
+import { viewFoldersOf } from './customViews'
 import { isLocalSendId } from './pendingSends'
 import { releaseComposerFiles } from '../lib/composerMedia'
 import { CONVERSATION_PAGE_SIZE } from '../lib/pagination'
@@ -578,7 +580,7 @@ async function loadThreadsWithRead(refresh: boolean, searchStage: ThreadSearchSt
   // Starred is answered from the local cache, so there is no live stage to run.
   const canSearchLive =
     !isUnifiedStarred(initialAccount, initialFolder) &&
-    (initialAccount === 'unified' || !isRssAccount(activeAccount, initialAccount))
+    (isMergedAccount(initialAccount) || !isRssAccount(activeAccount, initialAccount))
 
   // Paint results from the local FTS index before starting the live IMAP
   // request. RSS search is already local, and background refreshes deliberately
@@ -676,6 +678,12 @@ async function loadThreadsWithRead(refresh: boolean, searchStage: ThreadSearchSt
   let allThreads: Message[] = []
   let readFailed = false
   const failedAccountIds = new Set<string>()
+  // A view can read several folders of an account, and only some may fail.
+  const failedFolders = new Set<string>()
+  const folderKey = (accountId: string, folderId: string) =>
+    `${accountId}\n${folderId.toLowerCase() === 'inbox' ? 'inbox' : folderId}`
+  const readFailedFor = (thread: Message) =>
+    failedAccountIds.has(thread.account_id) || failedFolders.has(folderKey(thread.account_id, thread.folder_id))
 
   // Starred spans every account and every folder, so it is answered by a
   // cross-account cache query rather than the per-account folder fan-out. Its
@@ -707,11 +715,13 @@ async function loadThreadsWithRead(refresh: boolean, searchStage: ThreadSearchSt
         mail$.threadAccountCursors.set({})
       }
     }
-  } else if (selectedAcc === 'unified') {
-    const role = unifiedFolderRole(selectedFol)
+  } else if (isMergedAccount(selectedAcc)) {
+    // A custom view names its own folders: it has no role to pick.
+    const view = isViewAccount(selectedAcc)
+    const role = unifiedFolderRole(view ? 'inbox' : selectedFol)
     try {
       const result = await invoke<ThreadListPage>('mail.threadList', {
-        account_id: 'unified',
+        account_id: selectedAcc,
         folder_id: role,
         folder_role: role,
         query: q,
@@ -724,13 +734,14 @@ async function loadThreadsWithRead(refresh: boolean, searchStage: ThreadSearchSt
       allThreads = labelThreads(result.threads)
       // Only the Inbox totals feed the side-nav badges; the other unified
       // folders have no badge to keep in sync.
-      if (role === 'inbox') {
+      if (role === 'inbox' && !view) {
         for (const [accountId, unread] of Object.entries(result.folder_unreads ?? {})) {
           updateCachedFolderUnread(accountId, 'inbox', unread)
         }
       }
       for (const failure of result.failures ?? []) {
-        failedAccountIds.add(failure.account_id)
+        if (failure.folder_id) failedFolders.add(folderKey(failure.account_id, failure.folder_id))
+        else failedAccountIds.add(failure.account_id)
         console.error(`Failed to load threads for ${failure.account_id}: ${failure.message}`)
       }
       // Failed accounts did not check their cached rows. If every participating
@@ -739,7 +750,15 @@ async function loadThreadsWithRead(refresh: boolean, searchStage: ThreadSearchSt
       const expectedIds = participatingIds.length
         ? participatingIds
         : [...new Set([...previousThreads, ...allThreads].map((thread) => thread.account_id))]
-      readFailed = expectedIds.length > 0 && expectedIds.every((id) => failedAccountIds.has(id))
+      const viewFolders = viewFoldersOf(selectedAcc)
+      readFailed = view
+        ? viewFolders.length > 0 &&
+          viewFolders.every(
+            (folder) =>
+              // A search asks an account once, for all its folders.
+              failedAccountIds.has(folder.accountId) || failedFolders.has(folderKey(folder.accountId, folder.folderId)),
+          )
+        : expectedIds.length > 0 && expectedIds.every((id) => failedAccountIds.has(id))
       if (!readFailed || userInitiated) {
         mail$.threadAccountCursors.set({})
         mail$.threadsCursor.set(result.next_cursor ?? '')
@@ -808,14 +827,17 @@ async function loadThreadsWithRead(refresh: boolean, searchStage: ThreadSearchSt
     // found yet", not gone; keep the results and their pagination.
     const searching = q.trim() !== ''
     for (const thread of previousThreads) {
-      if (searching || failedAccountIds.has(thread.account_id)) pinned[thread.thread_id] = true
+      if (searching || readFailedFor(thread)) pinned[thread.thread_id] = true
     }
     allThreads = mergeRefreshedThreadPage(previousThreads, fetchedThreads, fetchedHasMore, pinned)
     // Preserve loaded pagination depth when it has a cursor; an exhausted old
     // list must adopt the new page's cursor when more mail becomes available.
     // A partial failure cannot establish that the whole unified list is exhausted.
     const exhausted =
-      !searching && fetchedThreads.length < THREAD_LIST_PAGE_SIZE && !fetchedHasMore && failedAccountIds.size === 0
+      !searching &&
+      fetchedThreads.length < THREAD_LIST_PAGE_SIZE &&
+      !fetchedHasMore &&
+      failedAccountIds.size + failedFolders.size === 0
     mail$.threadsCursor.set(exhausted ? '' : previousThreadsCursor || fetchedCursor)
     mail$.threadAccountCursors.set(exhausted || !previousThreadsCursor ? {} : previousAccountCursors)
   }
@@ -982,12 +1004,13 @@ export async function loadMoreThreads() {
       if (!stillCurrent(cursor)) return
       moreThreads = res.items || []
       mail$.threadsCursor.set(res.next_cursor ?? '')
-    } else if (selectedAcc === 'unified') {
+    } else if (isMergedAccount(selectedAcc)) {
       const cursor = mail$.threadsCursor.get()
       if (!cursor) return
-      const role = unifiedFolderRole(selectedFol)
+      const view = isViewAccount(selectedAcc)
+      const role = unifiedFolderRole(view ? 'inbox' : selectedFol)
       const res = await invoke<ThreadListPage>('mail.threadList', {
-        account_id: 'unified',
+        account_id: selectedAcc,
         folder_id: role,
         folder_role: role,
         query: q,
@@ -998,7 +1021,7 @@ export async function loadMoreThreads() {
         refresh: false,
       })
       if (!stillCurrent(cursor)) return
-      if (role === 'inbox') {
+      if (role === 'inbox' && !view) {
         for (const [accountId, unread] of Object.entries(res.folder_unreads ?? {})) {
           updateCachedFolderUnread(accountId, 'inbox', unread)
         }
@@ -1032,7 +1055,7 @@ export async function loadMoreThreads() {
       const existing = mail$.threads.get()
       const seen = new Set(existing.map((thread) => thread.thread_id))
       const merged = read.filter([...existing, ...moreThreads.filter((thread) => !seen.has(thread.thread_id))])
-      if (selectedAcc === 'unified') {
+      if (isMergedAccount(selectedAcc)) {
         merged.sort((a, b) => b.date - a.date)
       }
       mail$.threads.set(merged)
@@ -1298,7 +1321,15 @@ export async function syncMail() {
 
   ui$.busy.set(true)
   try {
-    if (selectedAcc === 'unified') {
+    if (isViewAccount(selectedAcc)) {
+      await Promise.all(
+        viewFoldersOf(selectedAcc).map(({ accountId, folderId }) =>
+          invoke('mail.sync', { account_id: accountId, folder: folderId }).catch((err) =>
+            console.error(`Sync failed for ${folderId}:`, err),
+          ),
+        ),
+      )
+    } else if (selectedAcc === 'unified') {
       const accounts = unifiedAccounts()
       await Promise.all(
         accounts.map((acc) =>

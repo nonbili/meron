@@ -274,27 +274,29 @@ export const HtmlFrame = forwardRef(function HtmlFrame(
           // False once a parent's handler took it (preventDefault).
           return !frame.dispatchEvent(customEvent)
         }
+        const target = event.target as Element | null
+        const anchor = target?.closest?.(LINK_SELECTOR) as FrameLink | null
+        const linkUrl = (anchor && anchorUrl(anchor)) || undefined
+        const link = linkUrl ? { meronLinkUrl: linkUrl } : {}
         // Over selected text the native menu stays, unless a parent menu takes
-        // the selection (the message menu's Copy / Quote in Reply).
+        // the selection (the message menu's Copy / Quote in Reply). The link
+        // goes along: on macOS the right-click itself selects a link's text.
         if (hasFrameSelection(doc)) {
-          if (forward({ meronSelection: doc.getSelection()?.toString() ?? '' })) event.preventDefault()
+          if (forward({ ...link, meronSelection: doc.getSelection()?.toString() ?? '' })) event.preventDefault()
           return
         }
 
-        const target = event.target as Element | null
         const img = target?.closest?.('img') as HTMLImageElement | null
         const source = img ? imageSource(img.currentSrc || img.src) : null
         const blocked = !!source?.url && !allowRemoteImagesRef.current
         const image = blocked ? null : source
         if (forwardContextMenuRef.current === 'except-images' && img && !image && !blocked) return
-        const anchor = target?.closest?.(LINK_SELECTOR) as FrameLink | null
-        const linkUrl = (anchor && anchorUrl(anchor)) || undefined
 
         // Block WebKit's native frame menu and re-fire on the iframe element so
         // a parent-registered onContextMenu (e.g. the message menu) handles it.
         event.preventDefault()
         forward({
-          ...(linkUrl ? { meronLinkUrl: linkUrl } : {}),
+          ...link,
           ...(image ? { meronImageKey: image.key, meronImage: image } : {}),
         })
       })

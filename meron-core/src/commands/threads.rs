@@ -11,7 +11,7 @@ use std::sync::Arc;
 use super::{CommandHost, bool_param, str_param};
 use crate::engine::{
     Engine, query_folders, run_db, search_mail_messages, search_starred_mail_messages,
-    starred_search_folders,
+    starred_search_folders, view_sources, with_view_folders,
 };
 use crate::store::{self, LOCAL_ACCOUNT_ID};
 use crate::{thread_list, unified};
@@ -23,7 +23,7 @@ const UNIFIED: &str = "unified";
 const DEFAULT_LIMIT: i64 = 50;
 
 /// A page of threads, as the frontend asks for it: `account_id` (`unified`
-/// for the unified view), `folder_id` (default `inbox`), `folder_role` (the
+/// for the unified view, `view:<id>` for a custom one), `folder_id` (default `inbox`), `folder_role` (the
 /// unified view's role; default the folder), `query`, `scope`, `filter`,
 /// `attachments`, `before_cursor`, `limit` and `refresh` (default false).
 pub(super) async fn list(
@@ -60,7 +60,7 @@ pub(super) async fn list(
         // Thread grouping (subject branching, root titles, unread counts).
         "group": true,
     });
-    let mut page = if account == UNIFIED {
+    let mut page = if account == UNIFIED || store::view_id(account).is_some() {
         unified_recent(engine, host, &request).await?
     } else {
         recent(engine, host, &request).await?
@@ -82,7 +82,8 @@ pub(super) async fn list(
     Ok(page)
 }
 
-/// Every unified account's page for the folder of `folder_role`, merged.
+/// Every unified account's page for the folder of `folder_role`, merged; or,
+/// when `account` addresses a custom view, the page of each of its folders.
 pub async fn unified_recent(
     engine: &Arc<Engine>,
     host: &dyn CommandHost,
@@ -98,8 +99,16 @@ pub async fn unified_recent(
         .and_then(Value::as_str)
         .unwrap_or("inbox")
         .to_string();
+    let view = store::view_id(str_param(p, "account")).map(str::to_string);
+    let is_view = view.is_some();
+    let search = thread_list::ThreadListQuery::from_params(p, "folder");
     let (folders, cursors) = run_db(&engine.db, "messages.unifiedRecent.folders", move |db| {
         let mut folders = Vec::new();
+        if let Some(view) = view {
+            folders = view_sources(db, &view, &search.query, search.scope)?;
+            folders.retain(|(key, _, _, _)| cursors.is_empty() || cursors.contains_key(key));
+            return Ok((folders, cursors));
+        }
         for account in store::list_accounts(db)? {
             if !account
                 .get("included_in_unified")
@@ -115,7 +124,7 @@ pub async fn unified_recent(
                 continue;
             }
             if let Some(folder) = store::folder_for_role(db, account, &role)? {
-                folders.push((account.to_string(), folder));
+                folders.push((account.to_string(), account.to_string(), folder, Vec::new()));
             }
         }
         Ok((folders, cursors))
@@ -129,8 +138,8 @@ pub async fn unified_recent(
             u32::from(u16::try_from(limit).unwrap_or(u16::MAX))
         });
     let mut pages = Vec::with_capacity(folders.len());
-    for (account, folder) in folders {
-        let from = cursors.get(&account).cloned().unwrap_or_default();
+    for (key, account, folder, covered) in folders {
+        let from = cursors.get(&key).cloned().unwrap_or_default();
         let mut params = json!({
             "account": account.clone(),
             "folder": folder,
@@ -139,6 +148,8 @@ pub async fn unified_recent(
             "filter": str_param(p, "filter"),
             "attachments": bool_param(p, "attachments"),
             "limit": from.fetch_limit(limit),
+            "only_folder": is_view,
+            "view_folders": covered,
             "refresh": p.get("refresh").and_then(Value::as_bool).unwrap_or(true),
             "group": true,
         });
@@ -150,6 +161,7 @@ pub async fn unified_recent(
             .await
             .map_err(|err| format!("{err:#}"));
         pages.push(unified::AccountPage {
+            key,
             account_id: account,
             from,
             result,
@@ -331,7 +343,12 @@ async fn account_page(
     let mut search_incomplete = false;
     let (messages, next_cursor) = match request.source() {
         thread_list::MailSource::Starred => {
-            let folders = starred_search_folders(engine, account, &folder).await;
+            // A view lists its folders' stars, not all of the account's.
+            let folders = if bool_param(p, "only_folder") {
+                vec![folder.clone()]
+            } else {
+                starred_search_folders(engine, account, &folder).await
+            };
             (
                 search_starred_mail_messages(engine, account, &folders, limit, refresh).await?,
                 None,
@@ -346,6 +363,7 @@ async fn account_page(
                 &request.query,
                 request.scope,
             );
+            let folders = with_view_folders(folders, p);
             let (mut messages, next_cursor) =
                 if refresh || request.search_before_cursor.as_ref().is_some() {
                     let page = search_mail_messages(

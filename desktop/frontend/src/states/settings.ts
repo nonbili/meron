@@ -1,3 +1,4 @@
+import { sanitizeCustomViews, type CustomView } from '../lib/customViews'
 import { threadWindowSession } from '../lib/windowSession'
 import { observable } from '@legendapp/state'
 import { invoke } from '../lib/bridge'
@@ -197,6 +198,8 @@ export type Settings = {
   remoteImageSenders: string[]
   /** Ordered user-created kanban boards. */
   kanbanBoards: KanbanBoard[]
+  /** Ordered user-created views, each merging chosen folders into one list. */
+  customViews: CustomView[]
   threadListWidth: number
   kanbanPaneWidth: number
   /** Pixel width used by every expanded kanban column. */
@@ -313,6 +316,7 @@ const DB_KEY = {
   signature: 'signature',
   remoteImageSenders: 'remote_image_senders',
   kanbanBoards: 'kanban_boards',
+  customViews: 'custom_views',
   threadListWidth: 'thread_list_width',
   kanbanPaneWidth: 'kanban_pane_width',
   kanbanColumnWidth: 'kanban_column_width',
@@ -559,6 +563,7 @@ export const settings$ = observable<Settings>({
   signature: '',
   remoteImageSenders: [],
   kanbanBoards: [],
+  customViews: [],
   threadListWidth: 350,
   kanbanPaneWidth: 33,
   kanbanColumnWidth: KANBAN_COLUMN_DEFAULT_WIDTH,
@@ -662,6 +667,14 @@ const writeSeq = new Map<string, number>()
 // before the reload could overwrite them.
 export const WRITE_SESSION = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
 
+const lastWrite = new Map<string, Promise<unknown>>()
+
+/** Settles with the newest write of a setting: for callers whose next request
+ *  has the core read that setting. Rejects when the write failed. */
+export async function settingSaved(field: keyof typeof DB_KEY): Promise<void> {
+  await lastWrite.get(DB_KEY[field])
+}
+
 function persistSetting(key: string, value: unknown) {
   if (threadWindowSession) {
     void invoke('threadWindow.setSetting', { key, value }).catch(console.error)
@@ -669,7 +682,9 @@ function persistSetting(key: string, value: unknown) {
   }
   const seq = (writeSeq.get(key) ?? 0) + 1
   writeSeq.set(key, seq)
-  void invoke('app.prefsSet', { key, value, seq, session: WRITE_SESSION, notify_windows: true }).catch(() => {})
+  const write = invoke('app.prefsSet', { key, value, seq, session: WRITE_SESSION, notify_windows: true })
+  lastWrite.set(key, write)
+  void write.catch(() => {})
 }
 
 // Apply through hydration to validate/normalise the incoming value, then write
@@ -1174,6 +1189,9 @@ export function hydrateSettings(prefs: Record<string, unknown>) {
       storedKanbanBoards = true
       settings$.kanbanBoards.set(boards)
     }
+
+    const customViews = sanitizeCustomViews(prefs[DB_KEY.customViews])
+    if (customViews) settings$.customViews.set(customViews)
 
     const threadListWidth = prefs[DB_KEY.threadListWidth]
     if (typeof threadListWidth === 'number' && Number.isFinite(threadListWidth)) {

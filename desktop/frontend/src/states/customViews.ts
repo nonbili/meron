@@ -1,0 +1,67 @@
+import { invoke } from '../lib/bridge'
+import { viewIdOf, type CustomView, type CustomViewFolder } from '../lib/customViews'
+import { accounts$ } from './accounts'
+import { mail$ } from './mail'
+import { hasOnlyBootstrapInbox } from './mailFolders'
+import { hydrateSettings, settings$, settingSaved } from './settings'
+
+// Custom views: the user's own merged lists of folders.
+
+/** The folders the view `accountId` addresses shows; none when it is not a view.
+ *  Leaves out accounts this device does not have and folders their server no
+ *  longer lists, as the core does. */
+export function viewFoldersOf(accountId: string): CustomViewFolder[] {
+  const id = viewIdOf(accountId)
+  if (!id) return []
+  const known = new Set(accounts$.get().map((account) => account.id))
+  const view = settings$.customViews.get().find((item) => item.id === id)
+  return view?.folders.filter((folder) => known.has(folder.accountId) && !folderGone(folder)) ?? []
+}
+
+/** Whether the account's folders are known and `folder` is not one of them. */
+export function folderGone({ accountId, folderId }: CustomViewFolder): boolean {
+  const folders = mail$.foldersByAccount[accountId].get()
+  if (!folders?.length || hasOnlyBootstrapInbox(folders)) return false
+  return folderId.toLowerCase() !== 'inbox' && !folders.some((folder) => folder.id === folderId)
+}
+
+/** Create a view, or replace the one with the same id. Settles once the core
+ *  has it, as the core resolves a view's folders from its own store. Rejects,
+ *  with the view as it was, when it could not be saved. */
+export async function saveCustomView(view: CustomView): Promise<void> {
+  const next: CustomView = { ...view, name: view.name.trim() }
+  const views = settings$.customViews.peek()
+  const previous = views.find((item) => item.id === view.id)
+  settings$.customViews.set(previous ? views.map((item) => (item === previous ? next : item)) : [...views, next])
+  try {
+    await settingSaved('customViews')
+  } catch (error) {
+    // Only this edit: the list may have changed again meanwhile.
+    const current = settings$.customViews.peek()
+    if (current.includes(next)) {
+      settings$.customViews.set(current.flatMap((item) => (item !== next ? [item] : previous ? [previous] : [])))
+    }
+    throw error
+  }
+}
+
+/** Delete a view. One on screen gives way to the unified inbox (useAppEffects). */
+export function removeCustomView(id: string) {
+  settings$.customViews.set(settings$.customViews.peek().filter((view) => view.id !== id))
+}
+
+export function moveCustomView(from: number, to: number) {
+  const views = [...settings$.customViews.peek()]
+  if (from < 0 || to < 0 || from >= views.length || to >= views.length) return
+  views.splice(to, 0, ...views.splice(from, 1))
+  settings$.customViews.set(views)
+}
+
+/** Read the views again after the core edited them: it follows folder renames
+ *  and deletions and account removals itself, and a later edit here writes the
+ *  whole list, so it must start from what the core has. */
+export async function reloadCustomViews() {
+  if (settings$.customViews.peek().length === 0) return
+  const { prefs } = await invoke<{ prefs?: Record<string, unknown> }>('app.prefsGet', { keys: ['custom_views'] })
+  hydrateSettings(prefs ?? {})
+}

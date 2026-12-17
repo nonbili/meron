@@ -73,9 +73,7 @@ pub fn query_folders(
     query: &str,
     scope: crate::thread_list::SearchScope,
 ) -> Vec<String> {
-    let tagged = !crate::search_query::SearchQuery::parse(query)
-        .tags
-        .is_empty();
+    let tagged = has_tags(query);
     if scope == crate::thread_list::SearchScope::Folder && !tagged {
         return vec![folder.to_string()];
     }
@@ -168,11 +166,128 @@ pub fn canon_folder(folder: &str) -> String {
     crate::mail_model::canon_folder(folder)
 }
 
+fn has_tags(query: &str) -> bool {
+    !crate::search_query::SearchQuery::parse(query)
+        .tags
+        .is_empty()
+}
+
+/// What to read for the custom view `view`: `(cursor key, account, folder,
+/// other folders of the view its search covers)`, see [`with_view_folders`].
+/// That is each of its folders, except that a search spanning the account
+/// ([`query_folders`]) would cover the same mailboxes again from every folder
+/// of it. One such search per account is enough, keyed by the account as it
+/// stands for all its folders; Trash and Junk are searched only when asked
+/// for by name, so those keep their own.
+pub fn view_sources(
+    conn: &Connection,
+    view: &str,
+    query: &str,
+    scope: crate::thread_list::SearchScope,
+) -> anyhow::Result<Vec<(String, String, String, Vec<String>)>> {
+    let query = query.trim();
+    let spans_account =
+        !query.is_empty() && (scope == crate::thread_list::SearchScope::All || has_tags(query));
+    let mut sources: Vec<(String, String, String, Vec<String>)> = Vec::new();
+    for (account, folder) in store::view_folders(conn, view)? {
+        let key = crate::unified::folder_key(&account, &folder);
+        // Local folders have no server to spare.
+        if spans_account && account != store::LOCAL_ACCOUNT_ID {
+            let first = sources.iter_mut().find(|source| source.1 == account);
+            let Some((_, _, _, covered)) = first else {
+                sources.push((account.clone(), account, folder, Vec::new()));
+                continue;
+            };
+            if !store::get_folders(conn, &account)?.iter().any(|known| {
+                known.name.eq_ignore_ascii_case(&folder)
+                    && matches!(known.role.as_str(), "trash" | "junk")
+            }) {
+                covered.push(canon_folder(&folder));
+                continue;
+            }
+        }
+        sources.push((key, account, folder, Vec::new()));
+    }
+    Ok(sources)
+}
+
+/// The folders of one search of a view's account: those of [`query_folders`]
+/// and the view's others (`view_folders` of `params`), right after the first.
+/// With an All Mail mailbox `query_folders` names no other label, and what is
+/// cached of those may not be cached of All Mail.
+pub fn with_view_folders(mut folders: Vec<String>, params: &serde_json::Value) -> Vec<String> {
+    let others = params["view_folders"].as_array().into_iter().flatten();
+    let others: Vec<String> = others
+        .filter_map(serde_json::Value::as_str)
+        .filter(|other| !folders.first().is_some_and(|first| first == other))
+        .map(str::to_string)
+        .collect();
+    folders.retain(|folder| !others.contains(folder));
+    let at = folders.len().min(1);
+    folders.splice(at..at, others);
+    folders
+}
+
 #[cfg(test)]
 mod query_folder_tests {
     use super::*;
     use crate::test_support::TempDir;
     use crate::thread_list::SearchScope;
+
+    #[test]
+    fn a_view_searches_each_account_once_but_trash_by_name() {
+        let dir = TempDir::new("vs");
+        let conn = store::open_at(dir.join("meron.db")).unwrap();
+        conn.execute(
+            "INSERT INTO accounts(id, engine, provider, display_name, config, created_at, updated_at, sort_order)
+             VALUES('a', 'imap', 'custom', 'A', '{}', 0, 0, 0)",
+            [],
+        )
+        .unwrap();
+        for folder in ["One", "Two", "Trash"] {
+            store::ensure_folder(&conn, "a", folder).unwrap();
+        }
+        let folders = ["One", "Two", "Trash"]
+            .map(|folder| serde_json::json!({ "accountId": "a", "folderId": folder }));
+        store::setting_set(
+            &conn,
+            store::CUSTOM_VIEWS_KEY,
+            &serde_json::json!([{ "id": "v", "name": "View", "folders": folders }]),
+        )
+        .unwrap();
+        let keys = |query, scope| {
+            view_sources(&conn, "v", query, scope)
+                .unwrap()
+                .into_iter()
+                .map(|(key, _, folder, _)| (key, folder))
+                .collect::<Vec<_>>()
+        };
+        let pair = |key: &str, folder: &str| (key.to_string(), folder.to_string());
+        let each = [
+            pair("a\nOne", "One"),
+            pair("a\nTwo", "Two"),
+            pair("a\nTrash", "Trash"),
+        ];
+        let once = [pair("a", "One"), pair("a\nTrash", "Trash")];
+        assert_eq!(keys("", SearchScope::All), each);
+        assert_eq!(keys("plain", SearchScope::Folder), each);
+        assert_eq!(keys("plain", SearchScope::All), once);
+        assert_eq!(keys("tag:todo", SearchScope::Folder), once);
+
+        // The one search still reads the labels it stands for.
+        let sources = view_sources(&conn, "v", "plain", SearchScope::All).unwrap();
+        assert_eq!(sources[0].3, ["Two"]);
+        let gmail = ["One", "INBOX", "Sent", "All Mail"].map(str::to_string);
+        let params = serde_json::json!({ "view_folders": sources[0].3 });
+        assert_eq!(
+            with_view_folders(gmail.to_vec(), &params),
+            ["One", "Two", "INBOX", "Sent", "All Mail"]
+        );
+        assert_eq!(
+            with_view_folders(gmail.to_vec(), &serde_json::json!({})),
+            gmail
+        );
+    }
 
     #[test]
     fn scope_controls_folder_vs_all_and_tags_always_span_the_account() {

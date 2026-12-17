@@ -62,9 +62,6 @@ internal data class AgendaFeedChoice(
 object AndroidAgendaWidget {
     private const val PREFS = "meron_agenda_widget"
 
-    /** Articles the feed section lists. */
-    private const val FEED_LIMIT = 10
-
     private const val VIEW_TYPES = 2
 
     /** Entries listed per day, and of undated tasks: the whole collection
@@ -160,9 +157,15 @@ object AndroidAgendaWidget {
     private class Agenda(
         val days: List<AgendaDay>,
         val undated: List<AgendaEntry>,
-        val feedTitle: String,
-        val articles: List<MessageBody>,
+        val feeds: List<FeedSection>,
         val dayStarts: List<Long>,
+    )
+
+    /** One feed source's newest articles; [title] is empty for every feed. */
+    private class FeedSection(
+        val scope: String,
+        val title: String,
+        val articles: List<MessageBody>,
     )
 
     /** The store as one refresh reads it: widgets sharing a source read it once. */
@@ -171,7 +174,8 @@ object AndroidAgendaWidget {
     ) {
         private var events: Pair<Int, List<CalendarItem>>? = null
         private var tasks: Pair<List<TaskSummary>, Map<String, String>>? = null
-        private val feeds = HashMap<String, Pair<String, List<MessageBody>>?>()
+        private val feeds = HashMap<Pair<String, Int>, List<MessageBody>>()
+        private val folders = HashMap<String, List<String>>()
         private val accounts: List<AccountSummary>? by lazy {
             val response = MeronCoreNative.invokeJson(AndroidUnreadWidget.requestJson(1, "account.list"))
             if (coreErrorMessage(response) != null) null else parseAccountListResponse(response)
@@ -185,12 +189,11 @@ object AndroidAgendaWidget {
             val (tasks, listTitles) =
                 if (settings.tasks || settings.undatedTasks) taskRead() ?: return null else emptyList<TaskSummary>() to emptyMap()
             val dated = if (settings.tasks) tasks else emptyList()
-            val (feedTitle, articles) = if (settings.feeds) feedsFor(settings.feedScope) ?: return null else "" to emptyList()
+            val feeds = if (settings.feeds) feedSections(settings) ?: return null else emptyList()
             return Agenda(
                 days = if (settings.events || settings.tasks) agendaDays(events, dated, listTitles, now, dayStarts, utcDates) else emptyList(),
                 undated = if (settings.undatedTasks) agendaUndatedTasks(tasks, listTitles) else emptyList(),
-                feedTitle = feedTitle,
-                articles = articles,
+                feeds = feeds,
                 dayStarts = dayStarts,
             )
         }
@@ -225,31 +228,51 @@ object AndroidAgendaWidget {
             return (items to lists.associate { it.id to it.title }).also { tasks = it }
         }
 
-        /** The section title and newest articles of a feed scope, or null when
-         *  a read failed. One naming an account or folder that is gone falls
-         *  back to every feed, as the configure screen shows it. */
-        private fun feedsFor(scope: String): Pair<String, List<MessageBody>>? {
-            if (scope in feeds) return feeds[scope]
-            val all = accounts ?: return null
-            val rss = all.filter(::accountSummaryIsRss)
-            val named = parseAgendaFeedScope(scope)?.takeIf { (accountId, _) -> rss.any { it.id == accountId } }
-            val target =
-                named?.takeIf { (accountId, folder) ->
-                    folder.isEmpty() || folder in (feedFolders(accountId) ?: return null)
+        /** A section per feed source the widget follows, or null when a read
+         *  failed. Sources whose account or folder is gone are left out; with
+         *  none left it falls back to every feed, as the configure screen
+         *  shows it. */
+        private fun feedSections(settings: AgendaSettings): List<FeedSection>? {
+            val rss = (accounts ?: return null).filter(::accountSummaryIsRss)
+            val targets =
+                settings.feedScopes.mapNotNull { scope ->
+                    val (accountId, folder) = parseAgendaFeedScope(scope) ?: return@mapNotNull null
+                    val account = rss.firstOrNull { it.id == accountId } ?: return@mapNotNull null
+                    if (folder.isNotEmpty() && folder !in (foldersOf(accountId) ?: return null)) return@mapNotNull null
+                    Triple(scope, account, folder)
                 }
-            val sources = if (target == null) rss.map { it.id to "" } else listOf(target)
-            val title =
-                when {
-                    target == null -> ""
-                    target.second.isNotEmpty() -> target.second
-                    else -> rss.firstOrNull { it.id == target.first }?.let(::accountName).orEmpty()
-                }
-            val articles =
-                sources
-                    .flatMap { (accountId, folder) -> latestArticles(accountId, folder) ?: return null }
-                    .sortedByDescending { it.dateEpochSeconds }
-                    .take(FEED_LIMIT)
-            return (title to articles).also { feeds[scope] = it }
+            val limit = agendaFeedLimit(settings.feedCount, targets.size)
+            if (targets.isEmpty()) {
+                val articles = articlesFor(AGENDA_ALL_FEEDS, rss.map { it.id to "" }, limit) ?: return null
+                return listOf(FeedSection(AGENDA_ALL_FEEDS, "", articles))
+            }
+            // Two accounts may have folders of the same name.
+            val named = targets.distinctBy { (_, account) -> account.id }.size > 1
+            return targets.map { (scope, account, folder) ->
+                val title =
+                    when {
+                        folder.isEmpty() -> accountName(account)
+                        named -> "${accountName(account)} / $folder"
+                        else -> folder
+                    }
+                FeedSection(scope, title, articlesFor(scope, listOf(account.id to folder), limit) ?: return null)
+            }
+        }
+
+        private fun foldersOf(accountId: String): List<String>? = folders[accountId] ?: feedFolders(accountId)?.also { folders[accountId] = it }
+
+        /** The [limit] newest articles over [sources], which [scope] names. */
+        private fun articlesFor(
+            scope: String,
+            sources: List<Pair<String, String>>,
+            limit: Int,
+        ): List<MessageBody>? {
+            feeds[scope to limit]?.let { return it }
+            return sources
+                .flatMap { (accountId, folder) -> latestArticles(accountId, folder, limit) ?: return null }
+                .sortedByDescending { it.dateEpochSeconds }
+                .take(limit)
+                .also { feeds[scope to limit] = it }
         }
 
         /** The newest articles of an account's feeds, or of one feed folder's,
@@ -258,8 +281,9 @@ object AndroidAgendaWidget {
         private fun latestArticles(
             accountId: String,
             folder: String,
+            limit: Int,
         ): List<MessageBody>? {
-            val params = JSONObject().put("thread_id", agendaAllFeedsThreadId(accountId, folder)).put("limit", FEED_LIMIT)
+            val params = JSONObject().put("thread_id", agendaAllFeedsThreadId(accountId, folder)).put("limit", limit)
             val page = MeronCoreNative.invokeJson(AndroidUnreadWidget.requestJson(5, "rss.thread", params))
             if (coreErrorMessage(page) != null) return null
             return parseThreadReadPage(page).messages
@@ -331,9 +355,12 @@ object AndroidAgendaWidget {
                 section("undated", context.getString(R.string.tasks_no_due_date))
                 capped("undated", agenda.undated)
             }
-            if (agenda.articles.isNotEmpty()) {
-                section("feeds", agenda.feedTitle.ifEmpty { context.getString(R.string.feeds_all_feeds) })
-                agenda.articles.forEach { add("article:${it.id}".hashCode().toLong() to articleRow(context, settings, style, it, agenda.dayStarts.first())) }
+            agenda.feeds.filter { it.articles.isNotEmpty() }.forEach { feed ->
+                section("feeds:${feed.scope}", feed.title.ifEmpty { context.getString(R.string.feeds_all_feeds) })
+                // An article may be in two sections: an account's and its folder's.
+                feed.articles.forEach {
+                    add("article:${feed.scope}:${it.id}".hashCode().toLong() to articleRow(context, settings, style, it, agenda.dayStarts.first()))
+                }
             }
         }
 

@@ -97,7 +97,7 @@ function FolderNodeRow({
           )}
           <span className="min-w-0 truncate">{feedInbox ? feedInboxName() : node.name}</span>
           {unread > 0 && (
-            <span className="ml-auto shrink-0 pl-2 text-xs font-semibold tabular-nums text-accent">
+            <span className="ml-auto shrink-0 pl-2 text-xs font-normal tabular-nums text-accent">
               {unread > 9999 ? '9999+' : unread}
             </span>
           )}

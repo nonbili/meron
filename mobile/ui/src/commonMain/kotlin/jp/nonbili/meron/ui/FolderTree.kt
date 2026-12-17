@@ -74,7 +74,8 @@ internal fun foreignFolderLabel(
         } else if (thread.folderRole.equals(role, ignoreCase = true) || kanbanFolderIdsEqual(role, thread.folder)) {
             return null
         }
-    } else if (kanbanFolderIdsEqual(viewedFolderId, thread.folder)) {
+    } else if (!isViewAccount(viewedAccountId) && kanbanFolderIdsEqual(viewedFolderId, thread.folder)) {
+        // A custom view merges folders, so each of its rows names its own.
         return null
     }
 

@@ -90,7 +90,7 @@ internal fun MeronMobileState.applyAccounts(
     accountsLoading = false
     val previousAccountId = selectedCoreAccountId
     selectedCoreAccountId = preferEmail?.let { wanted -> parsed.firstOrNull { it.email == wanted }?.id }
-        ?: selectedCoreAccountId.takeIf { sel -> sel == UNIFIED_ACCOUNT_ID || parsed.any { it.id == sel } }
+        ?: selectedCoreAccountId.takeIf(::mailSelectionExists)
         ?: UNIFIED_ACCOUNT_ID
     if (selectedCoreAccountId != previousAccountId) {
         selectedCoreFolder = loadMailFolderForAccount(prefs, selectedCoreAccountId)
@@ -133,6 +133,8 @@ internal fun MeronMobileState.listAccounts(): Job? {
     accountsLoading = true
     return scope.launch {
         runCatching {
+            // First, as the selection applyAccounts settles can be a view.
+            reloadCustomViews()
             withContext(ioDispatcher) { MobileMailCommandClient(core).listAccounts() }
         }.onSuccess {
             if (generation != accountLoadGeneration) return@onSuccess
@@ -1249,7 +1251,7 @@ internal fun nextRssAccountDisplayName(accounts: List<AccountSummary>): String {
 
 internal fun MeronMobileState.exportOpmlForSelectedAccount() {
     val accountId = selectedCoreAccountId
-    if (accountId == UNIFIED_ACCOUNT_ID || accountId.isBlank()) {
+    if (isMergedAccount(accountId) || accountId.isBlank()) {
         status = trs("mobile.status.selectRssAccountFirst")
         return
     }
@@ -1388,6 +1390,7 @@ internal fun MeronMobileState.removeAccount(
             coreThreads = emptyList()
             applyAccounts(it)
             clearMailFolderForAccount(prefs, account.id)
+            reloadCustomViews()
             if (onlyThisDevice) readOrKeep(Unit) { deviceSync.refreshChoices() }
             status = trs("mobile.status.accountRemoved")
             syncCoreThreads(syncFirst = false, successStatus = trs("mobile.status.accountRemoved"))

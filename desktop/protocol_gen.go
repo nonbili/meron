@@ -78,7 +78,9 @@ type Account struct {
 // An account the unified view could not read, and why.
 type AccountFailure struct {
 	AccountID string `json:"account_id"`
-	Message   string `json:"message"`
+	// A custom view: the folder that could not be read, as the view names it.
+	FolderID *string `json:"folder_id,omitempty"`
+	Message  string  `json:"message"`
 }
 
 // The answer to `account.list`.

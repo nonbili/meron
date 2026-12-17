@@ -311,7 +311,7 @@ internal data class MailboxLoadResult(
     // mailbox so switching away and back keeps the pages the user paged in.
     // Loaders leave it at the default; the mailbox sets it when caching.
     val pageDepth: Int = MAILBOX_PAGE_SIZE,
-    val unsyncedFolders: Map<String, String> = emptyMap(),
+    val unsyncedFolders: List<Pair<String, String>> = emptyList(),
 )
 
 internal data class MailboxCacheKey(

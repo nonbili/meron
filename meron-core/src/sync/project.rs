@@ -320,12 +320,12 @@ pub(super) fn translate_refs(kind: Kind, value: &mut Value, lookup: impl Fn(&str
             }
         }
         Kind::Setting => {
-            if let Some(boards) = value.as_array_mut() {
-                for board in boards {
-                    if let Some(columns) = board["columns"].as_array_mut() {
-                        for column in columns {
-                            translate(column, "accountId");
-                        }
+            // Boards list columns, custom views list folders.
+            for item in value.as_array_mut().into_iter().flatten() {
+                for list in ["columns", "folders"] {
+                    let entries = item.get_mut(list).and_then(Value::as_array_mut);
+                    for entry in entries.into_iter().flatten() {
+                        translate(entry, "accountId");
                     }
                 }
             }
@@ -552,7 +552,7 @@ pub(super) fn ordinary(conn: &Connection, platform: Platform) -> Result<Sources>
         let Some((key, mut p)) = settings::encode(platform, &key, p["value"].clone()) else {
             continue;
         };
-        if key == "kanban_boards" {
+        if settings::names_accounts(key) {
             translate_refs(Setting, &mut p, |local| ids.reference(local));
         }
         add(&mut out, "settings", Setting, key.into(), None, p);
@@ -769,4 +769,21 @@ pub(super) fn directory(conn: &Connection) -> Result<Vec<super::AccountDirectory
     }
     entries.sort_by(|a, b| a.id.cmp(&b.id));
     Ok(entries)
+}
+
+#[cfg(test)]
+mod view_tests {
+    use super::*;
+
+    #[test]
+    fn boards_and_custom_views_have_their_accounts_translated() {
+        let lookup = |id: &str| format!("local-{id}");
+        let mut views = json!([{ "id": "v", "folders": [{ "accountId": "a", "folderId": "x" }] }]);
+        translate_refs(Kind::Setting, &mut views, lookup);
+        assert_eq!(views[0]["folders"][0]["accountId"], "local-a");
+        let mut boards = json!([{ "id": "b", "columns": [{ "accountId": "a" }] }, { "id": "c" }]);
+        translate_refs(Kind::Setting, &mut boards, lookup);
+        assert_eq!(boards[0]["columns"][0]["accountId"], "local-a");
+        assert_eq!(boards[1], json!({ "id": "c" }));
+    }
 }

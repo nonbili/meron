@@ -12,7 +12,7 @@ export type MessageContextMenuState = {
   image?: { key: string | null; url?: string; filename: string; mime?: string }
   hideOpenInNewTab?: boolean
   // Text selected in the message, right-clicked: the menu then offers to copy
-  // it or quote it in a reply.
+  // it or quote it in a reply, after what it offers for a link there.
   selection?: string
 }
 

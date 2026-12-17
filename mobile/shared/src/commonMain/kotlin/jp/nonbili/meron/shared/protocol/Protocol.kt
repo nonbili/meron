@@ -123,6 +123,9 @@ data class Account(
 data class AccountFailure(
     @SerialName("account_id")
     val accountId: String = "",
+    /** A custom view: the folder that could not be read, as the view names it. */
+    @SerialName("folder_id")
+    val folderId: String? = null,
     val message: String = "",
 )
 

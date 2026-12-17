@@ -50,16 +50,18 @@ internal fun WidgetAppearanceOptions(
             }
         }
 
-        PercentSlider(
+        WidgetSlider(
             label = stringResource(R.string.settings_appearance_text_size),
             value = textScale,
+            valueLabel = "$textScale%",
             range = WIDGET_TEXT_SCALES,
             step = WIDGET_TEXT_SCALE_STEP,
             onChange = onTextScale,
         )
-        PercentSlider(
+        WidgetSlider(
             label = stringResource(R.string.mobile_android_widget_opacity),
             value = opacity,
+            valueLabel = "$opacity%",
             range = 0..100,
             step = 5,
             onChange = onOpacity,
@@ -68,9 +70,10 @@ internal fun WidgetAppearanceOptions(
 }
 
 @Composable
-private fun PercentSlider(
+internal fun WidgetSlider(
     label: String,
     value: Int,
+    valueLabel: String,
     range: IntRange,
     step: Int,
     onChange: (Int) -> Unit,
@@ -78,7 +81,7 @@ private fun PercentSlider(
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, modifier = Modifier.weight(1f))
-            Text("$value%")
+            Text(valueLabel)
         }
         Slider(
             value = value.toFloat(),

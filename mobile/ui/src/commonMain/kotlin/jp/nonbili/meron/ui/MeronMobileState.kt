@@ -243,6 +243,17 @@ internal class MeronMobileState(
     var previousTopScreen by mutableStateOf(Screen.Mail)
     var composeReturnScreen by mutableStateOf(Screen.Mail)
 
+    // Custom views, in the core `settings` row desktop shares. Read with the
+    // accounts; an edit re-reads the row inside the lock, as it is one list.
+    var customViews by mutableStateOf(emptyList<CustomView>())
+    var customViewsLoaded = false
+    var customViewsGeneration = 0
+    val customViewsWrites = Mutex()
+    var customViewEditor by mutableStateOf<CustomViewEditor?>(null)
+    var customViewSaving by mutableStateOf(false)
+    var customViewError by mutableStateOf("")
+    var pendingDeleteView by mutableStateOf<CustomView?>(null)
+
     // Parse saved boards as-is here; the default board (seeded with the user's
     // accounts) is created later in applyAccounts once accounts are available, so a
     // fresh install gets per-account columns without re-seeding on every restart.

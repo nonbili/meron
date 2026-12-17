@@ -203,7 +203,8 @@ pub(crate) fn mark_mobile_folder_all_read(data_dir: &str, params: &Value) -> Res
         .map(canon_folder)
         .unwrap_or_else(|| "INBOX".to_string());
 
-    if account_id == "unified" {
+    let view = store::view_id(&account_id);
+    if account_id == "unified" || view.is_some() {
         let accounts = with_mobile_db(data_dir, |conn| {
             let accounts = store::list_accounts(&conn).map_err(|err| err.to_string())?;
             Ok(json!(
@@ -231,6 +232,10 @@ pub(crate) fn mark_mobile_folder_all_read(data_dir: &str, params: &Value) -> Res
             .filter_map(|value| value.as_str().map(str::to_string))
             .collect::<Vec<_>>();
         let account_folders = with_mobile_db(data_dir, |conn| {
+            if let Some(view) = view {
+                let folders = store::view_folders(&conn, view).map_err(|err| err.to_string())?;
+                return Ok(json!(folders));
+            }
             let mut resolved = Vec::new();
             for account in accounts {
                 if let Some(account_folder) = store::folder_for_role(&conn, &account, &folder)

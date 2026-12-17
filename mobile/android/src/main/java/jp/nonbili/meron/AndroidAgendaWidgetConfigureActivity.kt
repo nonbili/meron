@@ -130,12 +130,26 @@ private fun AgendaSettingsScreen(
         if (settings.feeds && feedChoices.size > 1) {
             Heading(stringResource(R.string.mobile_android_agenda_feed_source))
             Column {
-                // A scope whose account or folder is gone shows as all feeds.
-                val selected = settings.feedScope.takeIf { scope -> feedChoices.any { it.scope == scope } } ?: AGENDA_ALL_FEEDS
+                // With every picked account or folder gone, all feeds show.
+                val offered = feedChoices.map { it.scope }
+                val selected = settings.feedScopes.filter { it in offered }
                 feedChoices.forEach { choice ->
-                    WidgetRadioOption(choice.label, selected == choice.scope) { settings = settings.copy(feedScope = choice.scope) }
+                    val checked = if (choice.scope == AGENDA_ALL_FEEDS) selected.isEmpty() else choice.scope in selected
+                    CheckOption(choice.label, checked) {
+                        settings = settings.copy(feedScopes = toggleAgendaFeedScope(selected, choice.scope, offered))
+                    }
                 }
             }
+        }
+        if (settings.feeds) {
+            WidgetSlider(
+                label = stringResource(R.string.mobile_android_agenda_feed_count),
+                value = settings.feedCount,
+                valueLabel = settings.feedCount.toString(),
+                range = AGENDA_FEED_COUNTS,
+                step = 1,
+                onChange = { settings = settings.copy(feedCount = it) },
+            )
         }
 
         Heading(stringResource(R.string.mobile_android_agenda_layout))

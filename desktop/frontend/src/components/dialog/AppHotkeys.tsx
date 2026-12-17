@@ -1,3 +1,4 @@
+import { viewAccountId } from '../../lib/customViews'
 import { useEffect } from 'react'
 import { openEmlFile } from '../../lib/eml'
 import { leaveNarrowContacts } from '../../states/contacts'
@@ -273,6 +274,13 @@ function handleRailShortcut(action: ShortcutId): boolean {
     }
     target -= 1
   }
+
+  const views = settings$.customViews.peek()
+  if (views[target]) {
+    openMailAccount(viewAccountId(views[target].id))
+    return true
+  }
+  target -= views.length
 
   const boards = settings$.kanbanBoards.peek()
   const board = boards[target]

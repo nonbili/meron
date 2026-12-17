@@ -881,9 +881,324 @@ fn moved_copy_uids_picks_only_the_copies_a_move_created() {
     assert!(moved_copy_uids(&twins, &moved[..1]).is_empty());
 }
 
+/// Read one OAuth token request off `stream`, body included: closing with
+/// unread POST data can reset the connection before the client finishes
+/// reading the response.
+fn read_token_request(stream: &mut std::net::TcpStream) {
+    use std::io::Read;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let mut headers = Vec::new();
+    while !headers.ends_with(b"\r\n\r\n") {
+        let mut byte = [0];
+        stream.read_exact(&mut byte).unwrap();
+        headers.push(byte[0]);
+    }
+    let content_length = std::str::from_utf8(&headers)
+        .unwrap()
+        .lines()
+        .filter_map(|line| line.split_once(':'))
+        .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+        .expect("OAuth request must have Content-Length")
+        .1
+        .trim()
+        .parse::<usize>()
+        .unwrap();
+    let mut request_body = vec![0; content_length];
+    stream.read_exact(&mut request_body).unwrap();
+}
+
+/// A token endpoint that does not answer must not hold the account map: every
+/// request reads it (`account.list` among them), so a hanging refresh used to
+/// stall them all. Refreshes of the same account still go out one at a time.
+#[tokio::test]
+async fn hanging_token_refresh_leaves_accounts_readable_and_runs_once() {
+    use std::io::Write;
+    use std::sync::Arc;
+
+    struct NoSecrets;
+    impl super::EngineHost for NoSecrets {
+        fn open_db(&self) -> anyhow::Result<Connection> {
+            crate::store::open_at(":memory:")
+        }
+        fn apply_secret(&self, _: &Connection, _: &str, _: &mut imap::Creds) {}
+        fn store_secret(
+            &self,
+            _: &Connection,
+            _: &str,
+            _: &crate::secrets::Secrets,
+        ) -> anyhow::Result<()> {
+            Ok(())
+        }
+    }
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        read_token_request(&mut stream);
+        started_tx.send(()).unwrap();
+        release_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        let body = r#"{"access_token":"refreshed","expires_in":3600}"#;
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+        drop(stream);
+        // A second refresh of the same account would arrive now.
+        listener.set_nonblocking(true).unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        listener.accept().is_err()
+    });
+    let engine = Arc::new(super::Engine::new(Box::new(NoSecrets)).unwrap());
+    let mut creds = {
+        let db = engine.db.lock().unwrap();
+        db.execute(
+            "INSERT INTO accounts(id, config) VALUES('acc', ?1)",
+            [r#"{"host":"localhost","user":"u","proxy":{"mode":"direct"}}"#],
+        )
+        .unwrap();
+        crate::store::load_account(&db, "acc").unwrap().unwrap()
+    };
+    creds.auth_type = "gmail_oauth".into();
+    creds.refresh_token = Some("refresh".into());
+    creds.oauth_client_id = "client".into();
+    creds.oauth_token_url = format!("http://{address}/token");
+    engine.accounts.lock().await.insert("acc".into(), creds);
+
+    let refresh = |engine: Arc<super::Engine>| {
+        tokio::spawn(async move { engine.ensure_valid_creds("acc").await })
+    };
+    let first = refresh(engine.clone());
+    tokio::time::timeout(Duration::from_secs(5), started_rx)
+        .await
+        .unwrap()
+        .unwrap();
+    let second = refresh(engine.clone());
+
+    // The provider has not answered, yet the account map is free.
+    let listed = tokio::time::timeout(Duration::from_secs(1), engine.accounts.lock())
+        .await
+        .expect("account map stays readable while a token refresh hangs");
+    assert_eq!(listed.len(), 1);
+    drop(listed);
+
+    release_tx.send(()).unwrap();
+    for refresh in [first, second] {
+        let creds = tokio::time::timeout(Duration::from_secs(5), refresh)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(creds.access_token.as_deref(), Some("refreshed"));
+    }
+    assert!(
+        server.join().unwrap(),
+        "the waiting refresh reused the token instead of asking again"
+    );
+}
+
+/// Start a token refresh of account `acc` (refresh token `old`), run `change`
+/// on the engine while the provider is thinking, then let it answer `status`
+/// with `body`. Secrets live in the engine's database, as on mobile.
+async fn refresh_interrupted_by(
+    status: &'static str,
+    body: &'static str,
+    change: impl AsyncFnOnce(&super::Engine),
+) -> (super::Engine, anyhow::Result<imap::Creds>) {
+    use std::io::Write;
+
+    struct DbSecrets;
+    impl super::EngineHost for DbSecrets {
+        fn open_db(&self) -> anyhow::Result<Connection> {
+            crate::store::open_at(":memory:")
+        }
+        fn apply_secret(&self, conn: &Connection, account: &str, creds: &mut imap::Creds) {
+            crate::protocol::load_mobile_secret(conn, account).apply_to(creds);
+        }
+        fn store_secret(
+            &self,
+            conn: &Connection,
+            account: &str,
+            secrets: &crate::secrets::Secrets,
+        ) -> anyhow::Result<()> {
+            crate::store::upsert_secret(conn, account, &serde_json::to_string(secrets)?)
+        }
+    }
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        read_token_request(&mut stream);
+        started_tx.send(()).unwrap();
+        release_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        write!(
+            stream,
+            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+    });
+    let engine = super::Engine::new(Box::new(DbSecrets)).unwrap();
+    {
+        let db = engine.db.lock().unwrap();
+        db.execute(
+            "INSERT INTO accounts(id, config) VALUES('acc', ?1)",
+            [r#"{"host":"localhost","user":"u","proxy":{"mode":"direct"}}"#],
+        )
+        .unwrap();
+        let mut creds = crate::store::load_account(&db, "acc").unwrap().unwrap();
+        creds.auth_type = "gmail_oauth".into();
+        creds.refresh_token = Some("old".into());
+        creds.oauth_client_id = "client".into();
+        creds.oauth_token_url = format!("http://{address}/token");
+        save_signed_in(&engine, &db, &creds);
+    }
+
+    let (result, ()) = tokio::join!(engine.ensure_valid_creds("acc"), async {
+        tokio::time::timeout(Duration::from_secs(5), started_rx)
+            .await
+            .unwrap()
+            .unwrap();
+        change(&engine).await;
+        release_tx.send(()).unwrap();
+    });
+    server.join().unwrap();
+    (engine, result)
+}
+
+/// Save `acc` and its secrets to the store only, as a mobile sign-in does.
+fn save_signed_in(engine: &super::Engine, db: &Connection, creds: &imap::Creds) {
+    crate::store::save_account_config(db, "acc", creds).unwrap();
+    let secrets = crate::secrets::Secrets::from_creds(creds);
+    engine.host.store_secret(db, "acc", &secrets).unwrap();
+}
+
+fn stored_creds(engine: &super::Engine) -> imap::Creds {
+    let db = engine.db.lock().unwrap();
+    let mut creds = crate::store::load_account(&db, "acc").unwrap().unwrap();
+    engine.host.apply_secret(&db, "acc", &mut creds);
+    creds
+}
+
+const ROTATED: &str = r#"{"access_token":"new","refresh_token":"rotated","expires_in":3600}"#;
+const REFUSED: &str = r#"{"error":"invalid_grant"}"#;
+
+/// The mobile host edits an account in the store and evicts it from the engine.
+/// The answer still belongs to that account: dropping it would lose a rotated
+/// refresh token and report a working account as signed out.
+#[tokio::test]
+async fn token_refresh_survives_the_account_being_edited_meanwhile() {
+    let edit = async |engine: &super::Engine| {
+        let proxy = crate::proxy::ProxyChoice::Global;
+        crate::store::set_account_proxy(&engine.db.lock().unwrap(), "acc", &proxy).unwrap();
+        engine.accounts.lock().await.remove("acc");
+    };
+
+    let (engine, result) = refresh_interrupted_by("200 OK", ROTATED, edit).await;
+    assert_eq!(result.unwrap().access_token.as_deref(), Some("new"));
+    let stored = stored_creds(&engine);
+    assert_eq!(stored.refresh_token.as_deref(), Some("rotated"));
+    assert_eq!(
+        stored.proxy,
+        crate::proxy::ProxyChoice::Global,
+        "the edit is kept"
+    );
+
+    // A passing failure stays one, rather than asking for a new sign-in.
+    let (_, result) = refresh_interrupted_by("503 Unavailable", "", edit).await;
+    assert!(!super::is_needs_reconnect_error(&result.err().unwrap()));
+
+    let (engine, result) = refresh_interrupted_by("400 Bad Request", REFUSED, edit).await;
+    assert!(super::is_needs_reconnect_error(&result.err().unwrap()));
+    assert!(stored_creds(&engine).auth_rejected());
+}
+
+/// An answer about a grant that was replaced while we asked changes nothing.
+#[tokio::test]
+async fn token_refresh_yields_to_a_reconnect_meanwhile() {
+    for (status, body) in [("200 OK", ROTATED), ("400 Bad Request", REFUSED)] {
+        let (engine, result) =
+            refresh_interrupted_by(status, body, async |engine: &super::Engine| {
+                let mut creds = stored_creds(engine);
+                creds.access_token = Some("reconnected".into());
+                creds.refresh_token = Some("reconnected-refresh".into());
+                creds.token_expires_at = i64::MAX;
+                save_signed_in(engine, &engine.db.lock().unwrap(), &creds);
+                engine.accounts.lock().await.remove("acc");
+            })
+            .await;
+        assert_eq!(result.unwrap().access_token.as_deref(), Some("reconnected"));
+        let stored = stored_creds(&engine);
+        assert_eq!(stored.refresh_token.as_deref(), Some("reconnected-refresh"));
+        assert!(stored.rejected_grant.is_none());
+    }
+}
+
+/// The sign-in that replaced the grant gets the usual checks: one that came
+/// without a usable access token has it fetched rather than handed out.
+#[tokio::test]
+async fn token_refresh_starts_over_for_a_reconnect_without_an_access_token() {
+    use std::io::Write;
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let token_url = format!("http://{}/token", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        read_token_request(&mut stream);
+        let body = r#"{"access_token":"second","expires_in":3600}"#;
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+    });
+    let (engine, result) =
+        refresh_interrupted_by("200 OK", ROTATED, async |engine: &super::Engine| {
+            let mut creds = stored_creds(engine);
+            creds.access_token = None;
+            creds.refresh_token = Some("reconnected-refresh".into());
+            creds.token_expires_at = 0;
+            creds.oauth_token_url = token_url;
+            save_signed_in(engine, &engine.db.lock().unwrap(), &creds);
+            engine.accounts.lock().await.remove("acc");
+        })
+        .await;
+    assert_eq!(result.unwrap().access_token.as_deref(), Some("second"));
+    let stored = stored_creds(&engine);
+    assert_eq!(stored.refresh_token.as_deref(), Some("reconnected-refresh"));
+    server.join().unwrap();
+}
+
+/// A removed account is not brought back, nor its secret stored again.
+#[tokio::test]
+async fn token_refresh_does_not_bring_back_a_removed_account() {
+    for (status, body) in [("200 OK", ROTATED), ("400 Bad Request", REFUSED)] {
+        let (engine, result) =
+            refresh_interrupted_by(status, body, async |engine: &super::Engine| {
+                crate::store::delete_account(&engine.db.lock().unwrap(), "acc").unwrap();
+                engine.accounts.lock().await.remove("acc");
+            })
+            .await;
+        assert!(super::is_needs_reconnect_error(&result.err().unwrap()));
+        assert!(engine.accounts.lock().await.is_empty());
+        let db = engine.db.lock().unwrap();
+        assert!(crate::store::load_secret(&db, "acc").unwrap().is_none());
+    }
+}
+
 #[tokio::test]
 async fn transfer_deadline_bounds_credential_wait_without_cancelling_refresh() {
-    use std::io::{Read, Write};
+    use std::io::Write;
     use std::sync::Arc;
 
     struct RefreshHost(Arc<tokio::sync::Notify>);
@@ -910,29 +1225,7 @@ async fn transfer_deadline_bounds_credential_wait_without_cancelling_refresh() {
     let (release_tx, release_rx) = std::sync::mpsc::channel();
     let server = std::thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
-        stream
-            .set_read_timeout(Some(Duration::from_secs(5)))
-            .unwrap();
-        let mut headers = Vec::new();
-        while !headers.ends_with(b"\r\n\r\n") {
-            let mut byte = [0];
-            stream.read_exact(&mut byte).unwrap();
-            headers.push(byte[0]);
-        }
-        let content_length = std::str::from_utf8(&headers)
-            .unwrap()
-            .lines()
-            .filter_map(|line| line.split_once(':'))
-            .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
-            .expect("OAuth request must have Content-Length")
-            .1
-            .trim()
-            .parse::<usize>()
-            .unwrap();
-        // Closing with unread POST data can reset the connection before the
-        // client finishes reading the response, making persistence time out.
-        let mut request_body = vec![0; content_length];
-        stream.read_exact(&mut request_body).unwrap();
+        read_token_request(&mut stream);
         started_tx.send(()).unwrap();
         release_rx.recv_timeout(Duration::from_secs(5)).unwrap();
         let body = r#"{"access_token":"refreshed","expires_in":3600}"#;

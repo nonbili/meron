@@ -185,3 +185,24 @@ describe('reader videos', () => {
     expect(container.querySelector('button')).toBeNull()
   })
 })
+
+it('follows the link of a picture whose remote content is blocked', () => {
+  const opened: string[] = []
+  const runtime = (window as any).runtime
+  ;(window as any).runtime = { BrowserOpenURL: (url: string) => opened.push(url) }
+  try {
+    const view = render(
+      <HtmlMessageView scrollKey="blocked-link" title="Mail" html="<p>Hi</p>" text="Hi" viewMode="html" />,
+    )
+    const frame = view.container.querySelector('iframe')!
+    const doc = document.implementation.createHTMLDocument('Mail')
+    Object.defineProperty(doc, 'defaultView', { value: window })
+    doc.body.innerHTML = '<a href="https://example.com/offer"><img src="https://cdn.example/button.png"></a>'
+    Object.defineProperty(frame, 'contentDocument', { value: doc })
+    fireEvent.load(frame)
+    fireEvent.click(doc.querySelector('img')!)
+    expect(opened).toEqual(['https://example.com/offer'])
+  } finally {
+    ;(window as any).runtime = runtime
+  }
+})

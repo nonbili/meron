@@ -234,6 +234,84 @@ fn mobile_protocol_lists_unified_threads_and_excludes_opted_out_accounts() {
 }
 
 #[test]
+fn custom_view_merges_its_folders_and_pages_through_them() {
+    let data_dir = unique_data_dir("custom-view");
+    let (first, second) = ("first@example.com", "second@example.com");
+    let conn = {
+        seed_mobile_account(&data_dir, first);
+        seed_mobile_account(&data_dir, second);
+        store::open_at(data_dir.join("meron.db")).unwrap()
+    };
+    // Two folders of one account and one of another; INBOX is not in the view.
+    for (account, folder, base) in [
+        (first, "INBOX/one", 100),
+        (first, "INBOX/two", 101),
+        (second, "Lists", 102),
+        (first, "INBOX", 900),
+    ] {
+        store::ensure_folder(&conn, account, folder).unwrap();
+        let rows: Vec<_> = (0..3)
+            .map(|n| MessageHeader {
+                uid: n + 1,
+                subject: format!("{folder} {n}"),
+                from_addr: "sender@example.com".to_string(),
+                date: base + i64::from(n) * 10,
+                thread_key: format!("{folder}-{n}"),
+                ..Default::default()
+            })
+            .collect();
+        store::upsert_messages(&conn, account, folder, &rows).unwrap();
+    }
+    store::setting_set(
+        &conn,
+        store::CUSTOM_VIEWS_KEY,
+        &json!([{ "id": "v1", "name": "Addresses", "folders": [
+            { "accountId": first, "folderId": "INBOX/one" },
+            { "accountId": first, "folderId": "INBOX/two" },
+            { "accountId": second, "folderId": "Lists" },
+            { "accountId": "not-here@example.com", "folderId": "INBOX" },
+        ]}]),
+    )
+    .unwrap();
+
+    let mut dates = Vec::new();
+    let mut cursor = Value::Null;
+    for _ in 0..12 {
+        let mut params = json!({ "account_id": "view:v1", "filter": "all", "limit": 2 });
+        if !cursor.is_null() {
+            params["before_cursor"] = cursor.clone();
+        }
+        let request = json!({ "id": 1, "method": "mail.threadList", "params": params });
+        let value =
+            invoke_mobile_protocol_json(&request.to_string(), Some(data_dir.to_str().unwrap()));
+        let page = &value["result"];
+        assert_eq!(page["failures"], json!([]), "{value}");
+        dates.extend(
+            page["threads"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|thread| thread["date"].as_i64().unwrap()),
+        );
+        cursor = page["next_cursor"].clone();
+        if cursor.is_null() {
+            break;
+        }
+    }
+    assert_eq!(dates, [122, 121, 120, 112, 111, 110, 102, 101, 100]);
+
+    // A removed account's folders are no longer read.
+    store::delete_account(&conn, first).unwrap();
+    assert_eq!(
+        store::view_folders(&conn, "v1").unwrap(),
+        [(second.to_string(), "Lists".to_string())]
+    );
+    assert!(store::view_folders(&conn, "gone").is_err());
+    drop(conn);
+    let _ = std::fs::remove_dir_all(data_dir);
+}
+
+#[test]
 fn starred_rows_group_into_threads_across_folders() {
     let data_dir = unique_data_dir("starred-threads");
     seed_mobile_account(&data_dir, "me@example.com");

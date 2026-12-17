@@ -505,6 +505,7 @@ internal fun ViewsDrawer(
             currentScreen = screen,
             showUnreadBadges = showUnreadBadges,
             showUnifiedInboxNav = showUnifiedInboxNav,
+            customViews = customViews,
             kanbanBoards = kanbanBoards,
             activeKanbanBoardId = activeKanbanBoardId,
             tasksEnabled = tasksEnabled,
@@ -517,6 +518,17 @@ internal fun ViewsDrawer(
             onSelectAccount = { account ->
                 openCoreMailbox(account.id)
                 screen = Screen.Mail
+                scope.launch { drawerState.close() }
+            },
+            onSelectCustomView = { view ->
+                if (screen != Screen.Mail || selectedCoreAccountId != viewAccountId(view.id)) {
+                    openCoreMailbox(viewAccountId(view.id))
+                }
+                screen = Screen.Mail
+                scope.launch { drawerState.close() }
+            },
+            onAddCustomView = {
+                openCustomViewEditor()
                 scope.launch { drawerState.close() }
             },
             onSelectKanbanBoard = { board ->

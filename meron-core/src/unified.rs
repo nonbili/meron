@@ -92,7 +92,7 @@ impl AccountCursor {
     }
 }
 
-/// An account absent from the map has no more pages.
+/// Keyed by [`AccountPage::key`]. A source absent from the map has no more pages.
 pub type AccountCursors = BTreeMap<String, AccountCursor>;
 
 pub fn encode_cursor(cursors: &AccountCursors) -> String {
@@ -121,9 +121,20 @@ pub fn decode_cursor(cursor: &str) -> Option<AccountCursors> {
     })
 }
 
+const KEY_SEPARATOR: char = '\n';
+
+/// The key of one folder's page in a custom view, where an account can have
+/// several.
+pub fn folder_key(account: &str, folder: &str) -> String {
+    format!("{account}{KEY_SEPARATOR}{folder}")
+}
+
 /// One account's answer to a unified page request, read from `from` with
 /// [`AccountCursor::fetch_limit`] of the request's limit.
 pub struct AccountPage {
+    /// What the page's cursor is kept under: the account in the unified view,
+    /// which reads one folder of each, and [`folder_key`] in a custom view.
+    pub key: String,
     pub account_id: String,
     pub from: AccountCursor,
     pub result: Result<Value, String>,
@@ -152,6 +163,7 @@ pub fn merge_pages(pages: Vec<AccountPage>, items_field: &str, limit: u32) -> Va
     let mut failed = Vec::new();
     let mut search_incomplete = false;
     for AccountPage {
+        key,
         account_id,
         from,
         result,
@@ -174,16 +186,22 @@ pub fn merge_pages(pages: Vec<AccountPage>, items_field: &str, limit: u32) -> Va
                     .get("folder_unread")
                     .and_then(Value::as_u64)
                     .unwrap_or_default();
-                folder_unreads.insert(account_id.clone(), json!(unread));
+                // An account's folders add up.
+                let before = folder_unreads.get(&account_id).and_then(Value::as_u64);
+                folder_unreads.insert(account_id, json!(before.unwrap_or_default() + unread));
                 let next = result
                     .get("next_cursor")
                     .and_then(Value::as_str)
                     .map(str::to_string);
-                accounts.push((account_id, from, items, next));
+                accounts.push((key, from, items, next));
             }
             Err(message) => {
-                failures.push(json!({ "account_id": account_id, "message": message }));
-                failed.push((account_id, from));
+                let mut failure = json!({ "account_id": account_id, "message": message });
+                if let Some((_, folder)) = key.split_once(KEY_SEPARATOR) {
+                    failure["folder_id"] = json!(folder);
+                }
+                failures.push(failure);
+                failed.push((key, from));
             }
         }
     }
@@ -193,7 +211,7 @@ pub fn merge_pages(pages: Vec<AccountPage>, items_field: &str, limit: u32) -> Va
         .filter_map(|(_, _, items, _)| items.iter().filter_map(item_date).min())
         .max();
     let mut items = Vec::new();
-    for (account_id, from, page, next) in accounts {
+    for (key, from, page, next) in accounts {
         let shown = match cutoff {
             Some(cutoff) => page
                 .iter()
@@ -203,13 +221,13 @@ pub fn merge_pages(pages: Vec<AccountPage>, items_field: &str, limit: u32) -> Va
         };
         if shown < page.len() {
             let fetched = from.fetch_limit(limit);
-            next_cursors.insert(account_id, from.resume(&page[..shown], fetched));
+            next_cursors.insert(key, from.resume(&page[..shown], fetched));
         } else if let Some(next) = next {
             let next = AccountCursor {
                 cursor: Some(next),
                 ..AccountCursor::default()
             };
-            next_cursors.insert(account_id, next);
+            next_cursors.insert(key, next);
         }
         items.extend(page.into_iter().take(shown));
     }
@@ -221,6 +239,14 @@ pub fn merge_pages(pages: Vec<AccountPage>, items_field: &str, limit: u32) -> Va
         next_cursors.extend(failed);
     }
     items.sort_by_key(|item| std::cmp::Reverse(item_date(item)));
+    // A search of two folders of one account can find the same conversation
+    // twice: each also looks in Sent.
+    let mut seen = std::collections::HashSet::new();
+    items.retain(|item| {
+        item.get("id")
+            .and_then(Value::as_str)
+            .is_none_or(|id| seen.insert(id.to_string()))
+    });
     let folder_unread = folder_unreads
         .values()
         .filter_map(Value::as_u64)
@@ -253,6 +279,7 @@ mod tests {
 
     fn page(account: &str, from: AccountCursor, result: Result<Value, String>) -> AccountPage {
         AccountPage {
+            key: account.to_string(),
             account_id: account.to_string(),
             from,
             result,
@@ -517,5 +544,68 @@ mod tests {
             LIMIT,
         );
         assert_eq!(merged["search_incomplete"], true);
+    }
+
+    #[test]
+    fn a_failed_folder_of_a_view_is_named() {
+        let failed = |key: String| AccountPage {
+            key,
+            account_id: "a".to_string(),
+            from: AccountCursor::default(),
+            result: Err("offline".to_string()),
+        };
+        let pages = vec![failed(folder_key("a", "one")), failed("a".to_string())];
+        assert_eq!(
+            merge_pages(pages, "threads", LIMIT)["failures"],
+            json!([
+                { "account_id": "a", "folder_id": "one", "message": "offline" },
+                { "account_id": "a", "message": "offline" },
+            ])
+        );
+    }
+
+    #[test]
+    fn two_folders_of_one_account_page_on_their_own() {
+        let folder = |name: &str, rows: Value, next: Option<&str>| {
+            let mut result = json!({ "threads": rows, "folder_unread": 2 });
+            if let Some(next) = next {
+                result["next_cursor"] = json!(next);
+            }
+            AccountPage {
+                key: folder_key("a", name),
+                account_id: "a".to_string(),
+                from: AccountCursor::default(),
+                result: Ok(result),
+            }
+        };
+        let merged = merge_pages(
+            vec![
+                folder("one", json!([{ "id": "1", "date": 30 }]), Some("date:30:1")),
+                folder(
+                    "two",
+                    json!([{ "id": "2", "date": 40 }, { "id": "3", "date": 10 }]),
+                    None,
+                ),
+            ],
+            "threads",
+            LIMIT,
+        );
+        let ids: Vec<_> = merged["threads"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(ids, ["2", "1"]);
+        assert_eq!(merged["folder_unreads"]["a"], 4);
+        let cursors = decode_cursor(merged["next_cursor"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            cursors[&folder_key("a", "one")].cursor.as_deref(),
+            Some("date:30:1")
+        );
+        assert_eq!(
+            cursors[&folder_key("a", "two")].last.as_ref().unwrap().id,
+            "2"
+        );
     }
 }

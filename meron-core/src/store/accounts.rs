@@ -1286,6 +1286,7 @@ fn delete_account_rows(tx: &Connection, id: &str, applying_sync: bool) -> Result
         delete_secret(tx, id)?;
         super::forget_rule_account(tx, id)?;
     }
+    super::park_view_account(tx, id)?;
     tx.execute("DELETE FROM accounts WHERE id = ?1", params![id])?;
     tx.execute(
         "DELETE FROM sync_received_accounts WHERE account = ?1",

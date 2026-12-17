@@ -139,4 +139,25 @@ class AndroidAgendaModelTest {
         assertEquals("rss-a" to "", parseAgendaFeedScope(agendaFeedScope("rss-a")))
         assertEquals("rss-a" to "Tech/News", parseAgendaFeedScope(agendaFeedScope("rss-a", "Tech/News")))
     }
+
+    @Test
+    fun feedSourcesArePickedTogetherAndAllFeedsExcludesThem() {
+        val offered = listOf(AGENDA_ALL_FEEDS, "rss-a\nLinux", "rss-a\nNews", "rss-a\nTech")
+        val one = toggleAgendaFeedScope(emptyList(), "rss-a\nTech", offered)
+        assertEquals(listOf("rss-a\nTech"), one)
+        val two = toggleAgendaFeedScope(one, "rss-a\nLinux", offered)
+        assertEquals(listOf("rss-a\nLinux", "rss-a\nTech"), two)
+        assertEquals(listOf("rss-a\nLinux"), toggleAgendaFeedScope(two, "rss-a\nTech", offered))
+        assertEquals(emptyList<String>(), toggleAgendaFeedScope(two, AGENDA_ALL_FEEDS, offered))
+        assertEquals(emptyList<String>(), toggleAgendaFeedScope(one, "rss-a\nTech", offered))
+        assertEquals(listOf("rss-a\nNews"), toggleAgendaFeedScope(listOf("gone"), "rss-a\nNews", offered))
+    }
+
+    @Test
+    fun manyFeedSourcesShareTheArticleLimit() {
+        assertEquals(20, agendaFeedLimit(20, 0))
+        assertEquals(5, agendaFeedLimit(5, 2))
+        assertEquals(10, agendaFeedLimit(20, 10))
+        assertEquals(1, agendaFeedLimit(20, 300))
+    }
 }

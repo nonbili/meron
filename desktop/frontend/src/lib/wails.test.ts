@@ -20,7 +20,6 @@ mock.module('@wailsio/runtime', () => ({
       }
     },
   },
-  Browser: { OpenURL: (url: string) => opened.push(`native:${url}`) },
   Clipboard: { SetText: () => {} },
 }))
 
@@ -58,8 +57,13 @@ it('unwraps event data and preserves the unsubscribe function', () => {
 it('opens links natively in the desktop app', async () => {
   installDesktopRuntime()
   await new Promise((resolve) => setTimeout(resolve, 0))
-  ;(window as any).runtime.BrowserOpenURL('https://example.com')
-  expect(opened).toEqual(['native:https://example.com'])
+  ;(window as any).runtime.BrowserOpenURL('https://example.com/?a=1;b=$2')
+  expect(calls).toContainEqual([
+    'meron.desktopService.Invoke',
+    'system.openURL',
+    { url: 'https://example.com/?a=1;b=$2' },
+  ])
+  expect(opened).toEqual([])
 })
 
 it("opens links in the user's browser when served by a server build", async () => {

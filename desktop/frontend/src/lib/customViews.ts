@@ -1,0 +1,65 @@
+import type { Folder } from '../types'
+
+/** One mailbox a custom view lists. */
+export type CustomViewFolder = { accountId: string; folderId: string }
+
+/** A named list of folders, from any mail accounts, read as one list. */
+export type CustomView = { id: string; name: string; folders: CustomViewFolder[] }
+
+/** What an account id starts with when it addresses a view; the core reads it too. */
+const VIEW_ACCOUNT_PREFIX = 'view:'
+
+export function viewAccountId(viewId: string): string {
+  return VIEW_ACCOUNT_PREFIX + viewId
+}
+
+/** The view an account id addresses, or '' for anything else. */
+export function viewIdOf(accountId: string): string {
+  return accountId.startsWith(VIEW_ACCOUNT_PREFIX) ? accountId.slice(VIEW_ACCOUNT_PREFIX.length) : ''
+}
+
+export function isViewAccount(accountId: string): boolean {
+  return viewIdOf(accountId) !== ''
+}
+
+/** A pseudo-account whose list merges several mailboxes: unified, or a view. */
+export function isMergedAccount(accountId: string): boolean {
+  return accountId === 'unified' || isViewAccount(accountId)
+}
+
+export function sanitizeCustomViews(raw: unknown): CustomView[] | null {
+  if (!Array.isArray(raw)) return null
+  const seen = new Set<string>()
+  return raw.flatMap((item): CustomView[] => {
+    if (!item || typeof item.id !== 'string' || !item.id || seen.has(item.id)) return []
+    if (typeof item.name !== 'string' || !item.name.trim()) return []
+    seen.add(item.id)
+    const folders = (Array.isArray(item.folders) ? item.folders : []).flatMap(
+      (folder: Partial<CustomViewFolder> | null): CustomViewFolder[] =>
+        folder &&
+        typeof folder.accountId === 'string' &&
+        typeof folder.folderId === 'string' &&
+        folder.accountId &&
+        folder.folderId
+          ? [{ accountId: folder.accountId, folderId: folder.folderId }]
+          : [],
+    )
+    return [{ id: item.id, name: item.name.trim(), folders }]
+  })
+}
+
+/** A folder's cached row. The inbox answers to "inbox" whatever its id. */
+function cachedFolder(folders: Folder[] | undefined, folderId: string): Folder | undefined {
+  const inbox = folderId.toLowerCase() === 'inbox'
+  return folders?.find(
+    (folder) => folder.id === folderId || (inbox && (folder.role === 'inbox' || folder.id.toLowerCase() === 'inbox')),
+  )
+}
+
+/** Unread mail across a view's folders, from the cached folder counts. */
+export function viewUnread(view: CustomView, foldersByAccount: Record<string, Folder[] | undefined>): number {
+  return view.folders.reduce(
+    (sum, { accountId, folderId }) => sum + (cachedFolder(foldersByAccount[accountId], folderId)?.unread ?? 0),
+    0,
+  )
+}

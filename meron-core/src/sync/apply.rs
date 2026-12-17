@@ -370,7 +370,7 @@ fn setting(conn: &Connection, record: &Record, platform: Platform, ids: &Identit
         conn.execute("DELETE FROM settings WHERE key=?1", [key])?;
     } else {
         let mut p = record.value().clone();
-        if record.id == "kanban_boards" {
+        if settings::names_accounts(&record.id) {
             project::translate_refs(Kind::Setting, &mut p, |id| ids.resolve(id));
         }
         let (key, p) = settings::decode(platform, &record.id, p)
@@ -845,7 +845,7 @@ pub(super) fn materialize(
             }
             PgpVerified => changed.contains(&(PgpPeer, record.id.clone())),
             Rule | RuleOrder | Event | Task => mail_changed,
-            Setting if record.id == "kanban_boards" => mail_changed,
+            Setting if settings::names_accounts(&record.id) => mail_changed,
             _ => false,
         };
         if !changed_record && !dependency {

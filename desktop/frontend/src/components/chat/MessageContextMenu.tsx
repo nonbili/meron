@@ -96,6 +96,26 @@ export function MessageContextMenu({
     canShowTranslateAction(translationStatus) &&
     translatableText(state.message).length > 0 &&
     translatedBodyOf(translationState) === null
+  const linkItems = state.linkUrl && (
+    <>
+      <MenuItem
+        icon={<ExternalLink size={13} className="text-accent" />}
+        label={t('chat.actions.openLink')}
+        onClick={() => {
+          openExternal(state.linkUrl!)
+          onClose()
+        }}
+      />
+      <MenuItem
+        icon={<Link2 size={13} className="text-accent" />}
+        label={t('chat.actions.copyLinkAddress')}
+        onClick={() => {
+          copyText(state.linkUrl!).catch(() => undefined)
+          onClose()
+        }}
+      />
+    </>
+  )
   return (
     <FloatingContextMenu
       x={state.x}
@@ -108,6 +128,8 @@ export function MessageContextMenu({
     >
       {state.selection ? (
         <MenuSections>
+          {/* On macOS right-clicking a link also selects its text: offer both. */}
+          <MenuSection>{linkItems}</MenuSection>
           <MenuSection>
             <MenuItem
               icon={<Copy size={13} className="text-accent" />}
@@ -132,28 +154,7 @@ export function MessageContextMenu({
         </MenuSections>
       ) : state.linkUrl || state.image ? (
         <MenuSections>
-          <MenuSection>
-            {state.linkUrl && (
-              <>
-                <MenuItem
-                  icon={<ExternalLink size={13} className="text-accent" />}
-                  label={t('chat.actions.openLink')}
-                  onClick={() => {
-                    openExternal(state.linkUrl!)
-                    onClose()
-                  }}
-                />
-                <MenuItem
-                  icon={<Link2 size={13} className="text-accent" />}
-                  label={t('chat.actions.copyLinkAddress')}
-                  onClick={() => {
-                    copyText(state.linkUrl!).catch(() => undefined)
-                    onClose()
-                  }}
-                />
-              </>
-            )}
-          </MenuSection>
+          <MenuSection>{linkItems}</MenuSection>
           {/* A linked picture offers both. */}
           <MenuSection>
             {state.image && (
