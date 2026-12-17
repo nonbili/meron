@@ -2063,7 +2063,7 @@ dependencies = [
 [[package]]
 name = "imap-proto"
 version = "0.16.7"
-source = "git+https://github.com/nonbili/imap-proto.git?rev=c0558c7#c0558c74126cc211067226784ac5ffa340f24300"
+source = "git+https://github.com/nonbili/imap-proto.git?rev=149810c#149810cdcbadbf49b5c3ab65eb4a82ac6beb4c8a"
 dependencies = [
  "nom 7.1.3",
 ]
