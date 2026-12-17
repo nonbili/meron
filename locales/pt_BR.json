@@ -964,6 +964,7 @@
   "kanban.columns.unifiedArchive": "Arquivo unificado",
   "kanban.columns.unifiedDrafts": "Rascunhos unificados",
   "views.add": "Nova visualização",
+  "views.defaultName": "Visualização personalizada",
   "views.edit": "Editar visualização",
   "views.name": "Nome da visualização",
   "views.foldersHint": "Escolha as pastas que serão exibidas juntas em uma única lista.",

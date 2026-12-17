@@ -956,6 +956,7 @@
   "kanban.columns.unifiedArchive": "Unified archive",
   "kanban.columns.unifiedDrafts": "Unified drafts",
   "views.add": "New view",
+  "views.defaultName": "Custom view",
   "views.edit": "Edit view",
   "views.name": "View name",
   "views.foldersHint": "Choose the folders to show together in one list.",

@@ -964,6 +964,7 @@
   "kanban.columns.unifiedArchive": "Arsip terpadu",
   "kanban.columns.unifiedDrafts": "Draf terpadu",
   "views.add": "Tampilan baru",
+  "views.defaultName": "Tampilan kustom",
   "views.edit": "Edit tampilan",
   "views.name": "Nama tampilan",
   "views.foldersHint": "Pilih folder yang akan ditampilkan bersama dalam satu daftar.",

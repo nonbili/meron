@@ -98,7 +98,8 @@ private fun CustomViewDialog(
     onDismiss: () -> Unit,
 ) {
     val view = editor.view
-    var name by remember(view.id) { mutableStateOf(view.name) }
+    val defaultName = tr("views.defaultName")
+    var name by remember(view.id) { mutableStateOf(if (editor.isNew) defaultName else view.name) }
     // Keeps the view's order, with new folders after. Folders of accounts this
     // device does not have get no row, and stay in the view.
     val selected =

@@ -26,7 +26,7 @@ export function CustomViewDialog({ view, onClose }: { view?: CustomView; onClose
   // Kept across a failed save, so trying again doesn't add a second view.
   const [id] = useState(() => view?.id ?? globalThis.crypto.randomUUID())
   const [saving, setSaving] = useState(false)
-  const [name, setName] = useState(view?.name ?? '')
+  const [name, setName] = useState(view?.name ?? t('views.defaultName'))
   const [selected, setSelected] = useState(() => new Set((view?.folders ?? []).map(kanbanColumnKey)))
 
   useEffect(() => {

@@ -964,6 +964,7 @@
   "kanban.columns.unifiedArchive": "Gemeinsames Archiv",
   "kanban.columns.unifiedDrafts": "Gemeinsame Entwürfe",
   "views.add": "Neue Ansicht",
+  "views.defaultName": "Eigene Ansicht",
   "views.edit": "Ansicht bearbeiten",
   "views.name": "Name der Ansicht",
   "views.foldersHint": "Wähle die Ordner aus, die zusammen in einer Liste angezeigt werden sollen.",

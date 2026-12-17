@@ -956,6 +956,7 @@
   "kanban.columns.unifiedArchive": "Egyesített archívum",
   "kanban.columns.unifiedDrafts": "Egyesített piszkozatok",
   "views.add": "Új nézet",
+  "views.defaultName": "Egyéni nézet",
   "views.edit": "Nézet szerkesztése",
   "views.name": "Nézet neve",
   "views.foldersHint": "Válassza ki az egy listában együtt megjelenítendő mappákat.",

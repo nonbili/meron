@@ -964,6 +964,7 @@
   "kanban.columns.unifiedArchive": "Apvienotais arhīvs",
   "kanban.columns.unifiedDrafts": "Apvienotie melnraksti",
   "views.add": "Jauns skats",
+  "views.defaultName": "Pielāgots skats",
   "views.edit": "Rediģēt skatu",
   "views.name": "Skata nosaukums",
   "views.foldersHint": "Izvēlieties mapes, ko rādīt kopā vienā sarakstā.",

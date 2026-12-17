@@ -33,6 +33,7 @@ test('a custom view lists chosen folders together and follows new mail', async (
   await page.getByTitle('More', { exact: true }).click()
   await page.getByText('New view', { exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'New view' })
+  await expect(dialog.getByLabel('View name')).toHaveValue('Custom view')
   await dialog.getByLabel('View name').fill('My addresses')
   await dialog.getByText('Shop address', { exact: true }).click()
   await dialog.getByText('Club address', { exact: true }).click()

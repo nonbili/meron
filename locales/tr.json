@@ -964,6 +964,7 @@
   "kanban.columns.unifiedArchive": "Birleşik arşiv",
   "kanban.columns.unifiedDrafts": "Birleşik taslaklar",
   "views.add": "Yeni görünüm",
+  "views.defaultName": "Özel görünüm",
   "views.edit": "Görünümü düzenle",
   "views.name": "Görünüm adı",
   "views.foldersHint": "Tek bir listede birlikte gösterilecek klasörleri seçin.",

@@ -964,6 +964,7 @@
   "kanban.columns.unifiedArchive": "Ühendatud arhiiv",
   "kanban.columns.unifiedDrafts": "Ühendatud mustandid",
   "views.add": "Uus vaade",
+  "views.defaultName": "Kohandatud vaade",
   "views.edit": "Muuda vaadet",
   "views.name": "Vaate nimi",
   "views.foldersHint": "Vali kaustad, mida ühes loendis koos kuvada.",

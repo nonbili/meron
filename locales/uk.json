@@ -964,6 +964,7 @@
   "kanban.columns.unifiedArchive": "Архів (усі облікові записи)",
   "kanban.columns.unifiedDrafts": "Чернетки (усі облікові записи)",
   "views.add": "Нове подання",
+  "views.defaultName": "Власне подання",
   "views.edit": "Змінити подання",
   "views.name": "Назва подання",
   "views.foldersHint": "Виберіть папки, які слід показувати разом в одному списку.",

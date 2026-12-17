@@ -766,6 +766,7 @@
   "kanban.columns.unifiedArchive": "Общий архив",
   "kanban.columns.unifiedDrafts": "Общие черновики",
   "views.add": "Новое представление",
+  "views.defaultName": "Своё представление",
   "views.edit": "Изменить представление",
   "views.name": "Название представления",
   "views.foldersHint": "Выберите папки, которые нужно показывать вместе в одном списке.",

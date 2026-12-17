@@ -52,7 +52,6 @@ import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.MarkEmailUnread
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
@@ -65,6 +64,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.TableRows
 import androidx.compose.material.icons.filled.ViewKanban
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -264,7 +264,7 @@ private fun LazyListScope.customViewRows(
             selected = selectedAccountId == viewAccountId(view.id),
             chat = chat,
             onClick = { onSelect(view) },
-            leading = { Icon(Icons.Filled.Layers, contentDescription = null, modifier = Modifier.size(20.dp)) },
+            leading = { Icon(Icons.Filled.TableRows, contentDescription = null, modifier = Modifier.size(20.dp)) },
             title = view.name,
             trailing = if (showUnreadBadges) unread.takeIf { it > 0 }?.toString() else null,
         )

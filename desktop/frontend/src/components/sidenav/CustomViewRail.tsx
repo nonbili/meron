@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { CheckCheck, Layers, Settings2, Trash2 } from 'lucide-react'
+import { CheckCheck, Rows3, Settings2, Trash2 } from 'lucide-react'
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
 import { restrictToVerticalAxis } from '@dnd-kit/modifiers'
 import {
@@ -70,7 +70,7 @@ function ViewTile({
               : 'bg-sidenav-ink/10 text-sidenav-ink/60 group-hover:bg-sidenav-ink/20 group-hover:text-sidenav-ink'
           }`}
         >
-          <Layers size={19} />
+          <Rows3 size={19} />
         </div>
         <UnreadCountBadge count={unread} />
       </div>

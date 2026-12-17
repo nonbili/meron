@@ -37,7 +37,7 @@ func externalURL(rawURL string) (string, error) {
 		case c < 0x20 || c == 0x7f:
 			return "", errors.New("control character in link")
 		case c > 0x7f || strings.IndexByte(" \"<>\\^`{|}", c) >= 0,
-			c == '%' && !(i+2 < len(rawURL) && isHexDigit(rawURL[i+1]) && isHexDigit(rawURL[i+2])):
+			c == '%' && (i+2 >= len(rawURL) || !isHexDigit(rawURL[i+1]) || !isHexDigit(rawURL[i+2])):
 			fmt.Fprintf(&out, "%%%02X", c)
 		default:
 			out.WriteByte(c)

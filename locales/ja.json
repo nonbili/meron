@@ -964,6 +964,7 @@
   "kanban.columns.unifiedArchive": "統合アーカイブ",
   "kanban.columns.unifiedDrafts": "統合下書き",
   "views.add": "新しいビュー",
+  "views.defaultName": "カスタムビュー",
   "views.edit": "ビューを編集",
   "views.name": "ビュー名",
   "views.foldersHint": "1 つのリストにまとめて表示するフォルダーを選択してください。",

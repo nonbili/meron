@@ -964,6 +964,7 @@
   "kanban.columns.unifiedArchive": "Gecombineerd archief",
   "kanban.columns.unifiedDrafts": "Gecombineerde concepten",
   "views.add": "Nieuwe weergave",
+  "views.defaultName": "Aangepaste weergave",
   "views.edit": "Weergave bewerken",
   "views.name": "Naam van weergave",
   "views.foldersHint": "Kies de mappen die je samen in één lijst wilt tonen.",

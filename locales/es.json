@@ -964,6 +964,7 @@
   "kanban.columns.unifiedArchive": "Archivo unificado",
   "kanban.columns.unifiedDrafts": "Borradores unificados",
   "views.add": "Nueva vista",
+  "views.defaultName": "Vista personalizada",
   "views.edit": "Editar vista",
   "views.name": "Nombre de la vista",
   "views.foldersHint": "Elige las carpetas que se mostrarán juntas en una sola lista.",

@@ -964,6 +964,7 @@
   "kanban.columns.unifiedArchive": "Archives unifiées",
   "kanban.columns.unifiedDrafts": "Brouillons unifiés",
   "views.add": "Nouvelle vue",
+  "views.defaultName": "Vue personnalisée",
   "views.edit": "Modifier la vue",
   "views.name": "Nom de la vue",
   "views.foldersHint": "Choisissez les dossiers à afficher ensemble dans une seule liste.",

@@ -1,4 +1,4 @@
-import { Columns3, FolderOpen, Info, Layers, Plus, RefreshCw, Settings, SquareChevronRight } from 'lucide-react'
+import { Columns3, FolderOpen, Info, Plus, RefreshCw, Rows3, Settings, SquareChevronRight } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
 import { useTranslation } from '../../lib/i18n'
 import { openEmlFile } from '../../lib/eml'
@@ -80,7 +80,7 @@ export function QuickSettingsMenu({
       )}
       {onAddView && (
         <MenuItem
-          icon={<Layers size={13} className="text-secondary" />}
+          icon={<Rows3 size={13} className="text-secondary" />}
           label={t('views.add')}
           onClick={() => {
             onAddView()
