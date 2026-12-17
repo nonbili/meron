@@ -35,14 +35,14 @@ export function recipientAddresses(...fields: string[]): string[] {
 }
 
 /** The composer's key check for these recipients, debounced while typing. */
-export function useRecipientKeys(accountId: string, addrs: string[]): RecipientKeys | null {
+export function useRecipientKeys(accountId: string, addrs: string[], from = ''): RecipientKeys | null {
   const version = useValue(crypto$.version)
   const key = addrs.join(',')
   const [state, setState] = useState<RecipientKeys | null>(null)
   useEffect(() => {
     let live = true
     const timer = setTimeout(() => {
-      void recipientKeys(accountId, key ? key.split(',') : [])
+      void recipientKeys(accountId, key ? key.split(',') : [], from)
         .then((res) => live && setState(res))
         .catch(() => live && setState(null))
     }, 250)
@@ -50,7 +50,7 @@ export function useRecipientKeys(accountId: string, addrs: string[]): RecipientK
       live = false
       clearTimeout(timer)
     }
-  }, [accountId, key, version])
+  }, [accountId, key, from, version])
   return state
 }
 

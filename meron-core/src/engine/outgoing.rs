@@ -393,6 +393,7 @@ pub async fn send_message_checked(
         let signer = openpgp::outgoing::plain_signer(
             &ring,
             &account,
+            &from_addr,
             p.get("sign").and_then(Value::as_bool),
         )?;
         smtp::send(
@@ -495,8 +496,7 @@ pub fn draft_message(
     }
     let raw = if encrypt {
         let ring = openpgp::keyring::current();
-        let own = ring
-            .default_key(&account)
+        let own = openpgp::outgoing::draft_key(&ring, &account, &from_addr)
             .context("can't save this draft encrypted: this account has no encryption key")?;
         let autocrypt = openpgp::autocrypt::header_value(
             &openpgp::outgoing::bare_addr(&from_addr),

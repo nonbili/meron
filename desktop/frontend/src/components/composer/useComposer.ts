@@ -1016,6 +1016,7 @@ export function useComposer(tabId: string) {
   const encryptionKeys = useRecipientKeys(
     draft?.accountId ?? '',
     recipientAddresses(draft?.to ?? '', draft?.cc ?? '', draft?.bcc ?? ''),
+    draft?.fromEmail,
   )
   const encryptionBlocked = encryptionBlocksSend(!!draft?.encrypt, encryptionKeys)
   const canSend = !sending && !!draft?.accountId && !!draft?.to.trim() && !encryptionBlocked

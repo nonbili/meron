@@ -28,8 +28,9 @@ export type VerifyTarget = { addr: string; name: string; fingerprint: string; ac
 export const crypto$ = observable({
   /** Message-scoped notices hidden in this webview session; never a sender trust decision. */
   dismissedNotices: {} as Record<string, true>,
-  /** Account whose "turn on encryption" dialog is open. */
-  enableFor: null as null | { accountId: string; address: string },
+  /** Account whose "turn on encryption" dialog is open. With `add`, it adds a
+   * key for another of the account's addresses instead. */
+  enableFor: null as null | { accountId: string; address: string; add?: boolean },
   verify: null as null | VerifyTarget,
   /** Addresses whose keys the lookup dialog is fetching (opened by a click). */
   lookup: null as null | { addrs: string[] },
@@ -82,6 +83,7 @@ export async function importOwnKey(
   passphrase?: string,
   fingerprint?: string,
   backupCode?: string,
+  add = false,
 ) {
   const res = await invoke<{ result: ImportOwnResult; refetch?: number }>('pgp.account.importKey', {
     account: accountId,
@@ -89,6 +91,7 @@ export async function importOwnKey(
     passphrase: passphrase ?? '',
     backup_code: backupCode ?? '',
     fingerprint,
+    add,
   })
   if (res.result.status === 'imported') changed()
   return res
@@ -147,8 +150,10 @@ export async function dismissEncryptionOffer(accountId: string, addr: string) {
   changed()
 }
 
-export function recipientKeys(accountId: string, addrs: string[]) {
-  return invoke<RecipientKeys>('pgp.keys.forRecipients', { account: accountId, addrs })
+/** `from` is the address the mail is sent from (the account's own when blank):
+ * an alias can have a key of its own. */
+export function recipientKeys(accountId: string, addrs: string[], from = '') {
+  return invoke<RecipientKeys>('pgp.keys.forRecipients', { account: accountId, addrs, from })
 }
 
 /** Before an encrypted send: when a recipient's key isn't the one Meron last

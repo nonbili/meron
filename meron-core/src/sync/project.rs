@@ -92,6 +92,7 @@ pub(super) const OWN: &[&str] = &[
     "secret_key",
     "is_default",
     "added_at",
+    "for_alias",
 ];
 
 pub(super) fn object_fields(value: &Value, fields: &[&str]) -> Value {
@@ -722,17 +723,18 @@ pub(super) fn sensitive(
                     r.get::<_, Vec<u8>>(2)?,
                     r.get::<_, i64>(3)?,
                     r.get::<_, i64>(4)?,
+                    r.get::<_, i64>(5)?,
                 ))
             })?;
             for row in rows {
-                let (fingerprint, key, is_default, added_at) = row?;
+                let (fingerprint, key, is_default, added_at, for_alias) = row?;
                 add(
                     &mut out,
                     "openpgp_own_keys",
                     Kind::PgpOwn,
                     fingerprint,
                     Some(natural.clone()),
-                    json!({"account_id": natural, "secret_key": key, "is_default": is_default, "added_at": added_at}),
+                    json!({"account_id": natural, "secret_key": key, "is_default": is_default, "added_at": added_at, "for_alias": for_alias}),
                 );
             }
         }

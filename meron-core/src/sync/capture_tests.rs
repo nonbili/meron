@@ -35,7 +35,7 @@ const SEED: &str = "
     INSERT INTO carddav_accounts(id, server, username) VALUES ('card', 'https://example.test/card', 'ada');
     INSERT INTO carddav_books(id, account, url, name) VALUES ('book', 'card', '/book', 'Book');
     INSERT INTO openpgp_peer_keys VALUES ('peer@example.test', 'fp', X'01', 'import', 0, 1, 1);
-    INSERT INTO openpgp_own_keys VALUES ('own', 'mail', X'01', 1, 1);
+    INSERT INTO openpgp_own_keys VALUES ('own', 'mail', X'01', 1, 1, 0);
     INSERT INTO openpgp_accounts VALUES ('mail', 1);
     INSERT INTO openpgp_sign_plain VALUES ('mail');
 ";
@@ -320,7 +320,7 @@ fn device_local_settings_are_queued_and_excluded_rows_and_remote_apply_are_silen
         INSERT INTO carddav_books(id, account, url, name) VALUES ('google-book', 'google-card', '/book', 'Book');
         INSERT INTO openpgp_accounts VALUES ('archive', 1);
         INSERT INTO openpgp_sign_plain VALUES ('archive');
-        INSERT INTO openpgp_own_keys VALUES ('archive-own', 'archive', X'01', 1, 1);
+        INSERT INTO openpgp_own_keys VALUES ('archive-own', 'archive', X'01', 1, 1, 0);
     "#).unwrap();
     store::upsert_secret(&conn, "archive", r#"{"password":"fixture"}"#).unwrap();
     store::delete_account(&conn, "archive").unwrap();
@@ -449,4 +449,14 @@ fn filing_a_feed_in_a_folder_is_captured() {
     // Filing it where it already is changes nothing to send.
     crate::rss::set_feed_folder(&conn, "rss#rss#feed", "News").unwrap();
     expect(&conn, &[]);
+}
+
+#[test]
+fn marking_a_key_for_an_alias_is_captured() {
+    let conn = db();
+    conn.execute_batch(SEED).unwrap();
+    conn.execute("DELETE FROM sync_changes", []).unwrap();
+    conn.execute("UPDATE openpgp_own_keys SET for_alias = 1", [])
+        .unwrap();
+    expect(&conn, &[("openpgp_own_keys", "own", false)]);
 }

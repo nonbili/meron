@@ -193,7 +193,16 @@ internal class AccountEncryption(
     val previous get() = info?.objects("previous").orEmpty()
     val addresses
         get() = state.coreAccounts.firstOrNull { it.id == account }?.let(::encryptionAddresses) ?: listOf(address)
-    val missingAddresses get() = key?.let { missingKeyAddresses(it, addresses) }.orEmpty()
+    val missingAddresses get() = key?.let(::uncoveredAddresses).orEmpty()
+
+    /** The account's addresses a key added for an alias is used from; empty for a replaced key. */
+    fun usedFor(fingerprint: String) = (info?.get("used_for") as? JsonObject)?.strings(fingerprint).orEmpty()
+
+    /** Addresses neither [key] nor a key added for them lists. */
+    private fun uncoveredAddresses(key: JsonObject) = missingKeyAddresses(key, addresses) - previous.flatMap { usedFor(it.text("fingerprint")) }.toSet()
+
+    /** The dialog adds a key for another address instead of setting the account's own. */
+    private var adding by mutableStateOf(false)
 
     private suspend fun refresh() {
         info = state.pgp("pgp.account.state", params)
@@ -244,8 +253,9 @@ internal class AccountEncryption(
         }
     }
 
-    fun openEnable() {
+    fun openEnable(add: Boolean = false) {
         error = ""
+        adding = add
         step = EnableStep.Choose
         file = null
         backupCode = ""
@@ -310,6 +320,7 @@ internal class AccountEncryption(
                     put("data_b64", Base64.encode(data))
                     put("passphrase", passphrase.orEmpty())
                     put("backup_code", backupCode)
+                    put("add", adding)
                     if (!fingerprint.isNullOrBlank()) put("fingerprint", fingerprint)
                 },
             )["result"] as? JsonObject ?: JsonObject(emptyMap())
@@ -317,7 +328,7 @@ internal class AccountEncryption(
             "imported" -> {
                 close()
                 val imported = result["key"] as? JsonObject
-                val missing = imported?.let { missingKeyAddresses(it, addresses) }.orEmpty()
+                val missing = if (adding) emptyList() else imported?.let(::uncoveredAddresses).orEmpty()
                 if (missing.isNotEmpty()) {
                     error = state.trs("crypto.enable.addressMismatch", mapOf("address" to missing.joinToString()))
                 } else if (!result.flag("address_matches")) {
@@ -345,6 +356,16 @@ internal class AccountEncryption(
             "on_card" -> {
                 step = EnableStep.Choose
                 error = state.trs("crypto.enable.onCard")
+            }
+
+            "no_matching_address" -> {
+                step = EnableStep.Choose
+                error = state.trs("crypto.enable.noMatchingAddress")
+            }
+
+            "in_other_account" -> {
+                step = EnableStep.Choose
+                error = state.trs("crypto.enable.inOtherAccount")
             }
 
             else -> {
@@ -445,25 +466,41 @@ internal class AccountEncryption(
         MeronAlertDialog(
             onDismissRequest = { if (!busy) close() },
             icon = { Icon(Icons.Filled.Lock, contentDescription = null) },
-            title = { Text(tr(if (key == null) "crypto.enable.title" else "crypto.account.replace")) },
+            title = {
+                Text(
+                    tr(
+                        when {
+                            adding -> "crypto.account.addKey"
+                            key == null -> "crypto.enable.title"
+                            else -> "crypto.account.replace"
+                        },
+                    ),
+                )
+            },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     when (current) {
                         EnableStep.Choose -> {
                             Text(
-                                tr("crypto.enable.question", mapOf("address" to address)),
+                                if (adding) {
+                                    tr("crypto.account.addKeyHint")
+                                } else {
+                                    tr("crypto.enable.question", mapOf("address" to address))
+                                },
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
-                            if (addresses.size > 1) {
+                            if (!adding && addresses.size > 1) {
                                 Text(
                                     tr("crypto.enable.aliases", mapOf("addresses" to addresses.joinToString())),
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
                             }
                             NoteBox(tr("crypto.enable.otherDevices"))
-                            Button(onClick = { create() }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                                Text(tr("crypto.enable.create"))
+                            if (!adding) {
+                                Button(onClick = { create() }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                                    Text(tr("crypto.enable.create"))
+                                }
                             }
                             OutlinedButton(
                                 onClick = { pickExisting() },
@@ -474,7 +511,7 @@ internal class AccountEncryption(
                                 Text(tr("crypto.enable.useExisting"))
                             }
                             Text(
-                                tr(if (key == null) "crypto.enable.backupHint" else "crypto.account.replaceHint"),
+                                tr(if (key == null || adding) "crypto.enable.backupHint" else "crypto.account.replaceHint"),
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
@@ -640,10 +677,18 @@ internal fun SettingsListScope.AccountEncryptionSection(encryption: AccountEncry
     // Earlier keys outlive the current one: deleting it promotes none of them.
     encryption.previous.forEach { earlier ->
         val fingerprint = earlier.text("fingerprint")
+        val usedFor = encryption.usedFor(fingerprint)
         item(key = "earlier-key:$fingerprint") {
             ListItem(
                 headlineContent = {
-                    SettingsHeadline(title = tr("crypto.account.previousKey"), hint = tr("crypto.account.previousKeyHint"))
+                    if (usedFor.isEmpty()) {
+                        SettingsHeadline(title = tr("crypto.account.previousKey"), hint = tr("crypto.account.previousKeyHint"))
+                    } else {
+                        SettingsHeadline(
+                            title = tr("crypto.account.aliasKey", mapOf("addresses" to usedFor.joinToString())),
+                            hint = tr("crypto.account.aliasKeyHint"),
+                        )
+                    }
                 },
                 supportingContent = {
                     Text(
@@ -653,7 +698,11 @@ internal fun SettingsListScope.AccountEncryptionSection(encryption: AccountEncry
                     )
                 },
                 leadingContent = {
-                    Icon(Icons.Filled.History, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(
+                        if (usedFor.isEmpty()) Icons.Filled.History else Icons.Filled.VpnKey,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 },
                 trailingContent = {
                     IconButton(onClick = { encryption.askDelete(fingerprint) }) {
@@ -662,6 +711,10 @@ internal fun SettingsListScope.AccountEncryptionSection(encryption: AccountEncry
                 },
                 modifier = Modifier.heightIn(min = 56.dp),
             )
+        }
+        val unusable = earlier.unusable()
+        if (usedFor.isNotEmpty() && unusable.isNotBlank()) {
+            item { WarningRow(tr("crypto.account.unusable.$unusable")) }
         }
     }
     if (key != null) {
@@ -736,6 +789,14 @@ private fun SettingsListScope.CurrentKeyRows(
             title = tr("crypto.account.replace"),
             hint = tr("crypto.account.replaceHint"),
             onClick = { encryption.openEnable() },
+        )
+    }
+    item {
+        SettingsRow(
+            icon = Icons.Filled.Add,
+            title = tr("crypto.account.addKey"),
+            hint = tr("crypto.account.addKeyHint"),
+            onClick = { encryption.openEnable(add = true) },
         )
     }
 }

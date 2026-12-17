@@ -54,14 +54,17 @@ import kotlinx.serialization.json.putJsonArray
 @Composable
 internal fun ComposeEncryptionControl() {
     val state = LocalCryptoState.current ?: return
-    val account = state.selectedComposeIdentity()?.accountId ?: state.defaultSendAccountId()
+    val identity = state.selectedComposeIdentity()
+    val account = identity?.accountId ?: state.defaultSendAccountId()
+    // An alias can have a key of its own.
+    val from = identity?.email.orEmpty()
     var enabled by remember { mutableStateOf(false) }
     var signDefault by remember { mutableStateOf(false) }
     var missing by remember { mutableStateOf<List<String>>(emptyList()) }
     var error by remember { mutableStateOf("") }
     var offConfirm by remember { mutableStateOf(false) }
     var lookup by remember { mutableStateOf(false) }
-    LaunchedEffect(account, state.to, state.cc, state.bcc, state.composeSessionGeneration, state.syncedEncryptionRevision) {
+    LaunchedEffect(account, from, state.to, state.cc, state.bcc, state.composeSessionGeneration, state.syncedEncryptionRevision) {
         try {
             val recipients =
                 listOf(state.to, state.cc, state.bcc).flatMap { value ->
@@ -73,6 +76,7 @@ internal fun ComposeEncryptionControl() {
                     "pgp.keys.forRecipients",
                     buildJsonObject {
                         put("account", account)
+                        put("from", from)
                         putJsonArray("addrs") { recipients.forEach { add(it) } }
                     },
                 )

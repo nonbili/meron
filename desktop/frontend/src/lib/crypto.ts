@@ -26,6 +26,15 @@ export function missingKeyAddresses(key: Pick<KeyInfo, 'emails'>, addresses: str
   return addresses.filter((address) => !emails.has(keyAddress(address)))
 }
 
+/** Addresses neither `key` nor a key added for them lists. */
+export function uncoveredAddresses(
+  key: Pick<KeyInfo, 'emails'>,
+  addresses: string[],
+  usedFor: AccountEncryptionState['used_for'],
+): string[] {
+  return missingKeyAddresses({ emails: [...key.emails, ...Object.values(usedFor ?? {}).flat()] }, addresses)
+}
+
 // The status the core gives a message, and the words it uses, are generated
 // from meron-core.
 export type { CryptoProblem, MessageCrypto, Trust } from '../generated/protocol'
@@ -167,7 +176,10 @@ export type AccountEncryptionState = {
   /** Mail that isn't encrypted goes out signed. */
   sign_plain?: boolean
   key?: KeyInfo | null
+  /** The other own keys: added for an alias, or replaced and kept for old mail. */
   previous: KeyInfo[]
+  /** Fingerprint of each key added for an alias: the addresses it is used from. */
+  used_for?: Record<string, string[]>
 }
 
 export type PeerKeySource = 'autocrypt' | 'gossip' | 'attachment' | 'imported' | 'wkd' | 'keyserver'
@@ -201,6 +213,10 @@ export type ImportOwnResult =
   | { status: 'needs_backup_code'; wrong: boolean }
   | { status: 'on_card' }
   | { status: 'no_secret_key' }
+  /** A key to add lists none of the account's addresses. */
+  | { status: 'no_matching_address'; key: KeyInfo }
+  /** A key to add is already another account's. */
+  | { status: 'in_other_account'; key: KeyInfo }
 
 export type MissingKey = { addr: string; reason: 'none' | 'unusable' | 'new_key_unverified' }
 
