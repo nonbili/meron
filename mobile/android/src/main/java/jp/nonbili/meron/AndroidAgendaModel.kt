@@ -2,6 +2,7 @@ package jp.nonbili.meron
 
 import jp.nonbili.meron.shared.CalendarItem
 import jp.nonbili.meron.shared.TaskSummary
+import org.json.JSONArray
 import org.json.JSONObject
 
 private const val DAY_SECONDS = 86_400L
@@ -12,9 +13,12 @@ internal data class AgendaSettings(
     val tasks: Boolean = true,
     val undatedTasks: Boolean = false,
     val feeds: Boolean = true,
-    /** [AGENDA_ALL_FEEDS], an RSS account id, or an account id and one of its
-     *  feed folders (see [agendaFeedScope]). */
-    val feedScope: String = AGENDA_ALL_FEEDS,
+    /** The feed sources listed, each in a section of its own: RSS account
+     *  ids, or an account id and one of its feed folders (see
+     *  [agendaFeedScope]). Empty for every feed in one section. */
+    val feedScopes: List<String> = emptyList(),
+    /** Articles listed per source. */
+    val feedCount: Int = DEFAULT_AGENDA_FEED_COUNT,
     /** Today and the days after it: 1, 3 or 7. */
     val days: Int = 1,
     val header: Boolean = true,
@@ -31,7 +35,8 @@ internal fun AgendaSettings.toJson(): String =
         .put("tasks", tasks)
         .put("undated_tasks", undatedTasks)
         .put("feeds", feeds)
-        .put("feed_scope", feedScope)
+        .put("feed_scopes", JSONArray(feedScopes))
+        .put("feed_count", feedCount.coerceIn(AGENDA_FEED_COUNTS))
         .put("days", days)
         .put("header", header)
         .put("two_lines", twoLines)
@@ -50,7 +55,11 @@ internal fun agendaSettingsFromJson(raw: String): AgendaSettings {
             tasks = json.optBoolean("tasks", defaults.tasks),
             undatedTasks = json.optBoolean("undated_tasks", defaults.undatedTasks),
             feeds = json.optBoolean("feeds", defaults.feeds),
-            feedScope = json.optString("feed_scope", defaults.feedScope),
+            feedScopes =
+                json.optJSONArray("feed_scopes")?.let { scopes -> List(scopes.length()) { scopes.getString(it) } }
+                    // Saved when a widget followed a single source.
+                    ?: listOf(json.optString("feed_scope")).filter { it != AGENDA_ALL_FEEDS },
+            feedCount = json.optInt("feed_count", defaults.feedCount).coerceIn(AGENDA_FEED_COUNTS),
             days = json.optInt("days", defaults.days).takeIf { it in AGENDA_DAY_CHOICES } ?: defaults.days,
             header = json.optBoolean("header", defaults.header),
             twoLines = json.optBoolean("two_lines", defaults.twoLines),
@@ -63,6 +72,34 @@ internal fun agendaSettingsFromJson(raw: String): AgendaSettings {
 
 /** Every feed of every RSS account. */
 internal const val AGENDA_ALL_FEEDS = ""
+
+internal const val DEFAULT_AGENDA_FEED_COUNT = 10
+
+/** How many articles per source the configure screen offers. */
+internal val AGENDA_FEED_COUNTS = 1..20
+
+/** Articles listed over all sources: they travel in one binder transaction. */
+private const val FEED_TOTAL_LIMIT = 100
+
+/** Articles each of [sources] sources lists when [count] were asked for:
+ *  fewer once there are so many sources that the list would grow too long. */
+internal fun agendaFeedLimit(
+    count: Int,
+    sources: Int,
+): Int = count.coerceAtMost(FEED_TOTAL_LIMIT / sources.coerceAtLeast(1)).coerceAtLeast(1)
+
+/** The [selected] scopes after the configure screen's [scope] is tapped, in
+ *  the order it offers them ([offered]). Every feed excludes the rest, and is
+ *  what remains once nothing else is picked. Scopes no longer offered drop out. */
+internal fun toggleAgendaFeedScope(
+    selected: List<String>,
+    scope: String,
+    offered: List<String>,
+): List<String> {
+    if (scope == AGENDA_ALL_FEEDS) return emptyList()
+    val picked = if (scope in selected) selected - scope else selected + scope
+    return offered.filter { it in picked }
+}
 
 /** The range choices the configure screen offers. */
 internal val AGENDA_DAY_CHOICES = listOf(1, 3, 7)

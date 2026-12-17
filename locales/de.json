@@ -1116,6 +1116,7 @@
   "mobile.actions.removeFeed": "Feed entfernen",
   "mobile.actions.renameFeed": "Feed umbenennen",
   "mobile.android.agendaEvents": "Kalendertermine",
+  "mobile.android.agendaFeedCount": "Artikel pro Quelle",
   "mobile.android.agendaFeedSource": "Feeds aus",
   "mobile.android.agendaFeeds": "Neueste Feed-Artikel",
   "mobile.android.agendaHeader": "Datum und Anzahl anzeigen",

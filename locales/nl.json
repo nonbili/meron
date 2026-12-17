@@ -1116,6 +1116,7 @@
   "mobile.actions.removeFeed": "Feed verwijderen",
   "mobile.actions.renameFeed": "Feed hernoemen",
   "mobile.android.agendaEvents": "Agenda-afspraken",
+  "mobile.android.agendaFeedCount": "Artikelen per bron",
   "mobile.android.agendaFeedSource": "Feeds uit",
   "mobile.android.agendaFeeds": "Nieuwste feedartikelen",
   "mobile.android.agendaHeader": "Datum en aantal tonen",

@@ -1116,6 +1116,7 @@
   "mobile.actions.removeFeed": "フィードを削除",
   "mobile.actions.renameFeed": "フィード名を変更",
   "mobile.android.agendaEvents": "カレンダーの予定",
+  "mobile.android.agendaFeedCount": "取得元ごとの記事数",
   "mobile.android.agendaFeedSource": "フィードの取得元",
   "mobile.android.agendaFeeds": "最新のフィード記事",
   "mobile.android.agendaHeader": "日付と件数を表示",

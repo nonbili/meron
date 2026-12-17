@@ -1116,6 +1116,7 @@
   "mobile.actions.removeFeed": "إزالة الخلاصة",
   "mobile.actions.renameFeed": "إعادة تسمية الخلاصة",
   "mobile.android.agendaEvents": "أحداث التقويم",
+  "mobile.android.agendaFeedCount": "المقالات لكل مصدر",
   "mobile.android.agendaFeedSource": "الخلاصات من",
   "mobile.android.agendaFeeds": "أحدث مقالات الخلاصات",
   "mobile.android.agendaHeader": "عرض التاريخ والعدد",

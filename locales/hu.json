@@ -1108,6 +1108,7 @@
   "mobile.actions.removeFeed": "Hírforrás eltávolítása",
   "mobile.actions.renameFeed": "Hírforrás átnevezése",
   "mobile.android.agendaEvents": "Naptáresemények",
+  "mobile.android.agendaFeedCount": "Cikkek forrásonként",
   "mobile.android.agendaFeedSource": "Hírforrások forrása",
   "mobile.android.agendaFeeds": "Legújabb hírforrás-cikkek",
   "mobile.android.agendaHeader": "Dátum és darabszám megjelenítése",

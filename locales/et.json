@@ -1116,6 +1116,7 @@
   "mobile.actions.removeFeed": "Eemalda voog",
   "mobile.actions.renameFeed": "Nimeta voog ümber",
   "mobile.android.agendaEvents": "Kalendri sündmused",
+  "mobile.android.agendaFeedCount": "Artikleid allika kohta",
   "mobile.android.agendaFeedSource": "Vood allikast",
   "mobile.android.agendaFeeds": "Uusimad voo artiklid",
   "mobile.android.agendaHeader": "Näita kuupäeva ja arvu",

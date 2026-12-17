@@ -1116,6 +1116,7 @@
   "mobile.actions.removeFeed": "피드 제거",
   "mobile.actions.renameFeed": "피드 이름 바꾸기",
   "mobile.android.agendaEvents": "캘린더 일정",
+  "mobile.android.agendaFeedCount": "출처별 글 수",
   "mobile.android.agendaFeedSource": "피드 출처",
   "mobile.android.agendaFeeds": "최신 피드 글",
   "mobile.android.agendaHeader": "날짜와 개수 표시",

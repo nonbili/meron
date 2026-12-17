@@ -1116,6 +1116,7 @@
   "mobile.actions.removeFeed": "Usuń kanał",
   "mobile.actions.renameFeed": "Zmień nazwę kanału",
   "mobile.android.agendaEvents": "Wydarzenia z kalendarza",
+  "mobile.android.agendaFeedCount": "Artykuły na źródło",
   "mobile.android.agendaFeedSource": "Kanały z",
   "mobile.android.agendaFeeds": "Najnowsze artykuły z kanałów",
   "mobile.android.agendaHeader": "Pokaż datę i liczbę",

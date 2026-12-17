@@ -1116,6 +1116,7 @@
   "mobile.actions.removeFeed": "Видалити стрічку",
   "mobile.actions.renameFeed": "Перейменувати стрічку",
   "mobile.android.agendaEvents": "Події календаря",
+  "mobile.android.agendaFeedCount": "Статей на джерело",
   "mobile.android.agendaFeedSource": "Стрічки з",
   "mobile.android.agendaFeeds": "Найновіші статті зі стрічок",
   "mobile.android.agendaHeader": "Показувати дату й кількість",

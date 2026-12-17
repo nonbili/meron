@@ -1116,6 +1116,7 @@
   "mobile.actions.removeFeed": "Κατάργηση ροής",
   "mobile.actions.renameFeed": "Μετονομασία ροής",
   "mobile.android.agendaEvents": "Συμβάντα ημερολογίου",
+  "mobile.android.agendaFeedCount": "Άρθρα ανά πηγή",
   "mobile.android.agendaFeedSource": "Ροές από",
   "mobile.android.agendaFeeds": "Πιο πρόσφατα άρθρα ροών",
   "mobile.android.agendaHeader": "Εμφάνιση ημερομηνίας και πλήθους",

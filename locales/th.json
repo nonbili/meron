@@ -1108,6 +1108,7 @@
   "mobile.actions.removeFeed": "ลบฟีด",
   "mobile.actions.renameFeed": "เปลี่ยนชื่อฟีด",
   "mobile.android.agendaEvents": "กิจกรรมในปฏิทิน",
+  "mobile.android.agendaFeedCount": "จำนวนบทความต่อแหล่ง",
   "mobile.android.agendaFeedSource": "ฟีดจาก",
   "mobile.android.agendaFeeds": "บทความฟีดล่าสุด",
   "mobile.android.agendaHeader": "แสดงวันที่และจำนวน",

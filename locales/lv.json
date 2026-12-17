@@ -1116,6 +1116,7 @@
   "mobile.actions.removeFeed": "Noņemt plūsmu",
   "mobile.actions.renameFeed": "Pārdēvēt plūsmu",
   "mobile.android.agendaEvents": "Kalendāra notikumi",
+  "mobile.android.agendaFeedCount": "Raksti no katra avota",
   "mobile.android.agendaFeedSource": "Plūsmas no",
   "mobile.android.agendaFeeds": "Jaunākie plūsmu raksti",
   "mobile.android.agendaHeader": "Rādīt datumu un skaitu",

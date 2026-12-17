@@ -1116,6 +1116,7 @@
   "mobile.actions.removeFeed": "Retirer le flux",
   "mobile.actions.renameFeed": "Renommer le flux",
   "mobile.android.agendaEvents": "Événements du calendrier",
+  "mobile.android.agendaFeedCount": "Articles par source",
   "mobile.android.agendaFeedSource": "Flux de",
   "mobile.android.agendaFeeds": "Derniers articles des flux",
   "mobile.android.agendaHeader": "Afficher la date et le nombre",

@@ -917,6 +917,7 @@
   "mobile.actions.removeFeed": "Удалить ленту",
   "mobile.actions.renameFeed": "Переименовать ленту",
   "mobile.android.agendaEvents": "События календаря",
+  "mobile.android.agendaFeedCount": "Статей на источник",
   "mobile.android.agendaFeedSource": "Ленты из",
   "mobile.android.agendaFeeds": "Последние статьи из лент",
   "mobile.android.agendaHeader": "Показывать дату и количество",

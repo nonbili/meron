@@ -1116,6 +1116,7 @@
   "mobile.actions.removeFeed": "Xóa nguồn tin",
   "mobile.actions.renameFeed": "Đổi tên nguồn cấp",
   "mobile.android.agendaEvents": "Sự kiện lịch",
+  "mobile.android.agendaFeedCount": "Số bài viết mỗi nguồn",
   "mobile.android.agendaFeedSource": "Nguồn tin từ",
   "mobile.android.agendaFeeds": "Bài viết mới nhất từ nguồn tin",
   "mobile.android.agendaHeader": "Hiển thị ngày và số lượng",

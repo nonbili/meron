@@ -1116,6 +1116,7 @@
   "mobile.actions.removeFeed": "移除订阅源",
   "mobile.actions.renameFeed": "重命名订阅源",
   "mobile.android.agendaEvents": "日历日程",
+  "mobile.android.agendaFeedCount": "每个来源的文章数",
   "mobile.android.agendaFeedSource": "订阅来源",
   "mobile.android.agendaFeeds": "最新订阅文章",
   "mobile.android.agendaHeader": "显示日期和数量",

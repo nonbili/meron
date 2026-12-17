@@ -1116,6 +1116,7 @@
   "mobile.actions.removeFeed": "Ta bort flöde",
   "mobile.actions.renameFeed": "Byt namn på flödet",
   "mobile.android.agendaEvents": "Kalenderhändelser",
+  "mobile.android.agendaFeedCount": "Artiklar per källa",
   "mobile.android.agendaFeedSource": "Flöden från",
   "mobile.android.agendaFeeds": "Senaste flödesartiklarna",
   "mobile.android.agendaHeader": "Visa datum och antal",

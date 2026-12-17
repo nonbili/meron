@@ -1116,6 +1116,7 @@
   "mobile.actions.removeFeed": "Beslemeyi kaldır",
   "mobile.actions.renameFeed": "Akışı yeniden adlandır",
   "mobile.android.agendaEvents": "Takvim etkinlikleri",
+  "mobile.android.agendaFeedCount": "Kaynak başına makale",
   "mobile.android.agendaFeedSource": "Akış kaynağı",
   "mobile.android.agendaFeeds": "En yeni akış makaleleri",
   "mobile.android.agendaHeader": "Tarihi ve sayıyı göster",
