@@ -1,0 +1,471 @@
+package jp.nonbili.meron.ui
+
+import jp.nonbili.meron.shared.AccountSummary
+import jp.nonbili.meron.shared.CloseableHandle
+import jp.nonbili.meron.shared.CoreEvent
+import jp.nonbili.meron.shared.CoreEventStream
+import jp.nonbili.meron.shared.FolderSummary
+import jp.nonbili.meron.shared.MeronCore
+import jp.nonbili.meron.shared.MobileCommand
+import jp.nonbili.meron.shared.ThreadSummary
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class CustomViewsTest {
+    private val orders = CustomViewFolder("a", "Orders")
+    private val bills = CustomViewFolder("a", "Bills")
+    private val club = CustomViewFolder("b", "Club")
+    private val view = CustomView("v1", "Addresses", listOf(orders, bills, club))
+    private val account = viewAccountId("v1")
+
+    @Test
+    fun onlyAViewIdAddressesAView() {
+        assertEquals("v1", viewIdOf("view:v1"))
+        assertFalse(isViewAccount("view:"))
+        assertFalse(isViewAccount(UNIFIED_ACCOUNT_ID))
+        assertTrue(isMergedAccount(UNIFIED_ACCOUNT_ID))
+        assertTrue(isMergedAccount("view:v1"))
+        assertFalse(isMergedAccount("a"))
+    }
+
+    @Test
+    fun readsTheRowDesktopWritesAndRefusesOneItCannot() {
+        val row = encodeCustomViews(listOf(view))
+        assertEquals(listOf(view), parseCustomViews("""{"result":{"prefs":{"custom_views":$row}}}"""))
+        assertEquals(emptyList(), parseCustomViews("""{"result":{"prefs":{}}}"""))
+        assertEquals(emptyList(), parseCustomViews("""{"result":{"prefs":{"custom_views":null}}}"""))
+        assertFailsWith<Exception> { parseCustomViews("""{"result":{"prefs":{"custom_views":{"version":2}}}}""") }
+    }
+
+    @Test
+    fun leavesOutAccountsAndFoldersThatAreNotHere() {
+        val accounts = listOf(accountSummary("a"))
+        assertEquals(listOf(orders, bills), shownViewFolders(view, accounts, emptyMap()))
+        val listed = mapOf("a" to listOf(FolderSummary("a", "INBOX", 0, role = "inbox"), FolderSummary("a", "Orders", 0)))
+        assertEquals(listOf(orders), shownViewFolders(view, accounts, listed))
+    }
+
+    @Test
+    fun unreadAddsUpTheViewsFolders() {
+        val folders = listOf(FolderSummary("a", "Orders", 2), FolderSummary("a", "Other", 9), FolderSummary("b", "Club", 3))
+        assertEquals(5, viewUnread(view, folders))
+    }
+
+    @Test
+    fun theEditorStillOffersAFolderTheListLacks() {
+        val choices = customViewFolderChoices(accountSummary("a"), listOf(FolderSummary("a", "Orders", 0)), view)
+        assertEquals(listOf("Orders", "Bills"), choices.map { it.name })
+    }
+
+    @Test
+    fun everyRowOfAViewNamesItsFolder() {
+        val row = ThreadSummary(id = "a#INBOX#1", accountId = "a", folder = "INBOX", subject = "", sender = "", unread = false)
+        assertEquals("Inbox", foreignFolderLabel(row, account, INBOX_FOLDER, emptyList(), emptyMap(), emptyList(), "Inbox"))
+    }
+
+    @Test
+    fun accountListKeepsAStoredViewAndDropsADeletedOne() =
+        runBlocking {
+            val core = ViewsCore(encodeCustomViews(listOf(view)))
+            val state = state(core, this, selected = account)
+            state.coreAccounts = emptyList()
+            state.listAccounts()?.join()
+            assertEquals(account, state.selectedCoreAccountId)
+            assertEquals(listOf(view), state.customViews)
+
+            val gone = state(ViewsCore("[]"), this, selected = account)
+            gone.coreAccounts = emptyList()
+            gone.listAccounts()?.join()
+            assertEquals(UNIFIED_ACCOUNT_ID, gone.selectedCoreAccountId)
+        }
+
+    @Test
+    fun openingAViewFetchesEachFolderNeverSynced() =
+        runBlocking {
+            val core = ViewsCore(encodeCustomViews(listOf(view)))
+            core.unsynced = """[{"account_id":"a","folder_id":"Orders"},{"account_id":"a","folder_id":"Bills"}]"""
+            val state = loaded(core, this)
+            state.openCoreMailbox(account)
+            waitUntil { !state.syncing }
+            assertEquals(listOf("a/Orders", "a/Bills"), core.synced)
+            assertEquals(account, core.listed.last())
+            assertEquals("One", state.coreThreads.single().subject)
+        }
+
+    @Test
+    fun refreshingFetchesEveryFolderAndOneFailureLeavesTheRest() =
+        runBlocking {
+            val core = ViewsCore(encodeCustomViews(listOf(view)))
+            core.failing = "a/Orders"
+            val state = loaded(core, this, selected = account)
+            // The other accounts' quiet fetch is not under test.
+            state.otherAccountsSyncing = true
+            state.syncCoreThreads()
+            waitUntil { !state.syncing }
+            assertEquals(setOf("a/Orders", "a/Bills", "b/Club"), core.synced.toSet())
+            assertEquals("One", state.coreThreads.single().subject)
+            assertEquals("a", state.syncError?.accountId)
+        }
+
+    @Test
+    fun refreshingFindsAFolderMadeOnAnotherDevice() =
+        runBlocking {
+            val core = ViewsCore(encodeCustomViews(listOf(view.copy(folders = listOf(club)))))
+            val state = loaded(core, this, selected = account)
+            state.foldersByAccount += "b" to listOf(FolderSummary("b", "INBOX", 0, role = "inbox"), FolderSummary("b", "Old", 0))
+            assertEquals(emptyList(), state.viewFoldersOf(account))
+            state.otherAccountsSyncing = true
+            state.syncCoreThreads()
+            waitUntil { !state.syncing }
+            assertEquals(listOf("b/inbox", "b/Club"), core.synced)
+            assertEquals(listOf(club), state.viewFoldersOf(account))
+        }
+
+    @Test
+    fun knownFoldersAreFetchedEvenIfAMissingOneCannotBeLookedUp() =
+        runBlocking {
+            val core = ViewsCore(encodeCustomViews(listOf(view))).apply { failing = "a/inbox" }
+            val state = loaded(core, this, selected = account)
+            state.foldersByAccount += "a" to listOf(FolderSummary("a", "INBOX", 0, role = "inbox"), FolderSummary("a", "Orders", 0))
+            state.otherAccountsSyncing = true
+            state.syncCoreThreads()
+            waitUntil { !state.syncing }
+            assertTrue("a/Orders" in core.synced)
+            assertEquals("a", state.syncError?.accountId)
+        }
+
+    @Test
+    fun aPartlyFailedMarkReadShowsWhatTheStoreHas() =
+        runBlocking {
+            val core = ViewsCore(encodeCustomViews(listOf(view))).apply { failMark = true }
+            val state = loaded(core, this, selected = account)
+            state.markVisibleMailboxAllRead()
+            waitUntil { core.listed.isNotEmpty() && !state.syncing }
+            // The store's folders, which this core lists with nothing unread.
+            assertEquals(0, viewUnread(view, state.foldersByAccount.values.flatten()))
+            assertTrue("Server offline" in state.status, state.status)
+        }
+
+    @Test
+    fun onlyEventsForAViewsFoldersReloadIt() =
+        runBlocking {
+            val state = loaded(ViewsCore(encodeCustomViews(listOf(view))), this, selected = account)
+            assertTrue(state.mailEventAffectsVisibleMailbox("a", "Orders"))
+            assertTrue(state.mailEventAffectsVisibleMailbox("b", ""))
+            assertFalse(state.mailEventAffectsVisibleMailbox("a", "INBOX"))
+            assertFalse(state.mailEventAffectsVisibleMailbox("b", "Orders"))
+        }
+
+    @Test
+    fun markingAViewReadLeavesSearchResultsFromElsewhereUnread() =
+        runBlocking {
+            val core = ViewsCore(encodeCustomViews(listOf(view)))
+            val state = loaded(core, this, selected = account)
+            val inside = ThreadSummary(id = "a#Orders#1", accountId = "a", folder = "Orders", subject = "", sender = "", unread = true)
+            state.coreThreads = listOf(inside, inside.copy(id = "a#Archive#2", folder = "Archive"))
+            state.markVisibleMailboxAllRead()
+            assertEquals(listOf(false, true), state.coreThreads.map { it.unread })
+            assertTrue(
+                state.foldersByAccount
+                    .getValue("a")
+                    .filter { it.name in setOf("Orders", "Bills") }
+                    .all { it.unread == 0 },
+            )
+            assertEquals(4, folderUnread(state.foldersByAccount["a"], INBOX_FOLDER))
+            waitUntil { core.markedRead.isNotEmpty() }
+            assertEquals(listOf(account), core.markedRead)
+        }
+
+    @Test
+    fun savingEditsWhatTheStoreHoldsAndOpensANewView() =
+        runBlocking {
+            val core = ViewsCore("[]")
+            val state = loaded(core, this)
+            // Another device's view arrived since the views were read.
+            core.views = encodeCustomViews(listOf(view))
+            val added = CustomView("v2", " Work ", listOf(club))
+            state.customViewEditor = CustomViewEditor(added, isNew = true)
+            state.saveCustomView(added)
+            waitUntil { !state.customViewSaving && !state.syncing }
+            assertEquals(listOf(view, added.copy(name = "Work")), state.customViews)
+            assertEquals(encodeCustomViews(state.customViews), core.views)
+            assertEquals(viewAccountId("v2"), state.selectedCoreAccountId)
+            assertNull(state.customViewEditor)
+        }
+
+    @Test
+    fun savingKeepsWhatChangedElsewhereSinceTheEditorOpened() =
+        runBlocking {
+            val core = ViewsCore(encodeCustomViews(listOf(view)))
+            val state = loaded(core, this)
+            state.customViewEditor = CustomViewEditor(view, isNew = false)
+            // "Bills" was renamed and "Club" taken out while the editor was open.
+            val renamed = CustomViewFolder("a", "Invoices")
+            core.views = encodeCustomViews(listOf(view.copy(folders = listOf(orders, renamed))))
+            val inbox = CustomViewFolder("b", "INBOX")
+            state.saveCustomView(view.copy(name = "Mine", folders = listOf(bills, club, inbox)))
+            waitUntil { !state.customViewSaving }
+            assertEquals(listOf(CustomView("v1", "Mine", listOf(renamed, inbox))), state.customViews)
+        }
+
+    @Test
+    fun savingAViewDeletedElsewhereDoesNotBringItBack() =
+        runBlocking {
+            val core = ViewsCore(encodeCustomViews(listOf(view)))
+            val state = loaded(core, this)
+            state.customViewEditor = CustomViewEditor(view, isNew = false)
+            core.views = "[]"
+            state.saveCustomView(view.copy(name = "Mine"))
+            waitUntil { !state.customViewSaving }
+            assertEquals("[]", core.views)
+            assertNull(state.customViewEditor)
+        }
+
+    @Test
+    fun aPageReadForAViewsOldFoldersIsDropped() =
+        runBlocking {
+            val core = ViewsCore(encodeCustomViews(listOf(view)))
+            val state = loaded(core, this, selected = account)
+            state.mailboxCursor = "older"
+            core.holdPages = CompletableDeferred()
+            state.loadMoreCoreThreads()
+            waitUntil { core.listed.isNotEmpty() }
+            core.views = encodeCustomViews(listOf(view.copy(folders = listOf(club))))
+            state.reloadCustomViews()
+            // Nothing to page by until the new list is in.
+            assertEquals("", state.mailboxCursor)
+            waitUntil { !state.syncing }
+            state.coreThreads = emptyList()
+            core.holdPages?.complete(Unit)
+            waitUntil { !state.loadingMoreThreads }
+            assertEquals(emptyList(), state.coreThreads)
+        }
+
+    @Test
+    fun aFailedSaveKeepsTheEditorAndTheViews() =
+        runBlocking {
+            val core = ViewsCore(encodeCustomViews(listOf(view))).apply { failWrite = true }
+            val state = loaded(core, this)
+            state.customViewEditor = CustomViewEditor(view, isNew = false)
+            state.saveCustomView(view.copy(name = "Renamed"))
+            waitUntil { !state.customViewSaving }
+            assertEquals("Disk full", state.customViewError)
+            assertEquals(view, state.customViewEditor?.view)
+            assertEquals(listOf(view), state.customViews)
+        }
+
+    @Test
+    fun aDeletedViewGivesWayToTheUnifiedInboxAndKeepsTheOpenConversation() =
+        runBlocking {
+            val core = ViewsCore(encodeCustomViews(listOf(view)))
+            val state = loaded(core, this, selected = account)
+            val open = ThreadSummary(id = "a#Orders#1", accountId = "a", folder = "Orders", subject = "", sender = "", unread = false)
+            state.selectedCoreThread = open
+            state.deleteCustomView(view)
+            waitUntil { state.customViews.isEmpty() && !state.syncing }
+            assertEquals(UNIFIED_ACCOUNT_ID, state.selectedCoreAccountId)
+            assertEquals(open, state.selectedCoreThread)
+            assertEquals("[]", core.views)
+        }
+
+    private suspend fun waitUntil(condition: () -> Boolean) =
+        withTimeout(5_000) {
+            while (!condition()) delay(5)
+        }
+
+    private suspend fun loaded(
+        core: ViewsCore,
+        scope: CoroutineScope,
+        selected: String = UNIFIED_ACCOUNT_ID,
+    ): MeronMobileState =
+        state(core, scope, UNIFIED_ACCOUNT_ID).apply {
+            reloadCustomViews()
+            selectedCoreAccountId = selected
+        }
+
+    private fun state(
+        core: MeronCore,
+        scope: CoroutineScope,
+        selected: String,
+    ): MeronMobileState =
+        MeronMobileState(
+            scope = scope,
+            core = core,
+            coreLoaded = true,
+            prefs = MemoryAppPreferences(),
+            kanbanPrefs = MemoryAppPreferences(),
+            services = NoopPlatformServices(),
+            locale = NoopLocaleController(),
+            mobileHost = DefaultMobileHost(),
+            settingsMirror = SettingsMirror(core, MemoryAppPreferences()) { true },
+        ).apply {
+            coreAccounts = listOf(accountSummary("a"), accountSummary("b"))
+            selectedCoreAccountId = selected
+            selectedCoreFolder = INBOX_FOLDER
+            initialThreadsLoaded = true
+            foldersByAccount =
+                mapOf(
+                    "a" to
+                        listOf(
+                            FolderSummary("a", "INBOX", 4, role = "inbox"),
+                            FolderSummary("a", "Orders", 2),
+                            FolderSummary("a", "Bills", 1),
+                        ),
+                    "b" to listOf(FolderSummary("b", "INBOX", 0, role = "inbox"), FolderSummary("b", "Club", 3)),
+                )
+        }
+
+    private fun accountSummary(id: String) =
+        AccountSummary(
+            id = id,
+            email = "$id@example.com",
+            imapHost = "127.0.0.1",
+            imapPort = 1143,
+            smtpHost = "127.0.0.1",
+            smtpPort = 1025,
+            tls = false,
+            starttls = true,
+            smtpTls = false,
+            smtpStarttls = true,
+        )
+
+    /** Holds the `custom_views` row, and notes what is listed, synced and marked read. */
+    private class ViewsCore(
+        var views: String,
+    ) : MeronCore {
+        var unsynced = "[]"
+        var failing = ""
+        var failWrite = false
+        var failMark = false
+
+        /** Holds reads of older pages open. */
+        var holdPages: CompletableDeferred<Unit>? = null
+        val synced = mutableListOf<String>()
+        val listed = mutableListOf<String>()
+        val markedRead = mutableListOf<String>()
+
+        override suspend fun invoke(
+            command: String,
+            payloadJson: String,
+        ): String {
+            val params = Json.parseToJsonElement(payloadJson.ifBlank { "{}" }).jsonObject
+
+            fun text(key: String) = params[key]?.jsonPrimitive?.content.orEmpty()
+            return when (command) {
+                MobileCommand.AppPrefsGet -> {
+                    """{"prefs":{"custom_views":$views}}"""
+                }
+
+                MobileCommand.AppPrefsSet -> {
+                    if (failWrite) error("Disk full")
+                    if (text("key") == CUSTOM_VIEWS_SETTING_KEY) views = params.getValue("value").toString()
+                    """{"ok":true}"""
+                }
+
+                MobileCommand.AccountList -> {
+                    """{"accounts":[{"id":"a","email":"a@example.com","engine":"mail"}]}"""
+                }
+
+                MobileCommand.FolderList -> {
+                    val id = text("account_id")
+                    val names = if (id == "a") listOf("Orders", "Bills") else listOf("Club")
+                    val rows = (listOf("INBOX") + names).joinToString { """{"account_id":"$id","id":"$it","name":"$it"}""" }
+                    """{"folders":[$rows]}"""
+                }
+
+                MobileCommand.ThreadList -> {
+                    listed += text("account_id")
+                    if (text("before_cursor") == "older") holdPages?.await()
+                    """{"threads":[{"id":"a#Orders#1","account_id":"a","folder_id":"Orders","subject":"One"}],"unsynced_folders":$unsynced}"""
+                }
+
+                MobileCommand.Sync -> {
+                    val target = "${text("account_id")}/${text("folder_id")}"
+                    synced += target
+                    if (target == failing) error("Server offline")
+                    unsynced = "[]"
+                    """{"ok":true}"""
+                }
+
+                MobileCommand.MarkAllRead -> {
+                    markedRead += text("account_id")
+                    if (failMark) """{"ok":false,"failures":[{"account_id":"b","message":"Server offline"}]}""" else """{"ok":true}"""
+                }
+
+                else -> {
+                    "{}"
+                }
+            }
+        }
+
+        override fun events(): CoreEventStream =
+            object : CoreEventStream {
+                override fun subscribe(listener: (CoreEvent) -> Unit): CloseableHandle = CloseableHandle {}
+            }
+
+        override suspend fun protocolVersion(): Int = 0
+    }
+
+    private class NoopPlatformServices : PlatformServices {
+        override fun openUrl(url: String) {}
+
+        override fun openOAuthUrl(
+            url: String,
+            callbackScheme: String,
+            onCallback: (String) -> Unit,
+            onFailure: (String) -> Unit,
+        ) {}
+
+        override fun copyText(
+            label: String,
+            value: String,
+        ) {}
+
+        override fun copyImage(
+            bytes: ByteArray,
+            mimeType: String,
+            label: String,
+        ) {}
+
+        override fun shareFile(
+            bytes: ByteArray,
+            fileName: String,
+            mimeType: String,
+        ) {}
+
+        override fun saveFile(
+            bytes: ByteArray,
+            fileName: String,
+            mimeType: String,
+        ) {}
+
+        override fun pickFile(
+            mimeTypes: List<String>,
+            onPicked: (PickedFile?) -> Unit,
+        ) {}
+
+        override fun pickImage(onPicked: (PickedFile?) -> Unit) {}
+    }
+
+    private class NoopLocaleController : LocaleController {
+        override fun systemLanguageTag(): String = ""
+
+        override fun applySystem(tag: String) {}
+
+        override fun deviceLanguageTag(): String = "en-US"
+
+        override fun displayName(tag: String): String = tag
+    }
+}

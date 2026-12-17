@@ -202,6 +202,7 @@ internal fun MeronAppDialogs(
         }
 
         FolderNameDialogs(state)
+        CustomViewDialogs(state)
     }
 }
 

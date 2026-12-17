@@ -26,7 +26,7 @@ internal fun MeronMobileState.importOpmlFile(picked: PickedFile?) {
         runCatching { picked.bytes.decodeToString() }
             .onSuccess { opml ->
                 val accountId = selectedCoreAccountId
-                if (accountId == UNIFIED_ACCOUNT_ID || accountId.isBlank()) {
+                if (isMergedAccount(accountId) || accountId.isBlank()) {
                     status = trs("mobile.status.selectRssAccountFirst")
                     return@onSuccess
                 }

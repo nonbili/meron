@@ -40,7 +40,7 @@ internal fun MeronMobileState.markThreadAsSpam(
 // These moves remove rows on success. A read while the move was pending may
 // already have hidden the source row, so a failure needs a fresh cache read.
 private fun MeronMobileState.reloadFailedMoveSource(thread: ThreadSummary) {
-    if (selectedCoreAccountId == thread.accountId || selectedCoreAccountId == UNIFIED_ACCOUNT_ID) {
+    if (selectedCoreAccountId == thread.accountId || isMergedAccount(selectedCoreAccountId)) {
         syncCoreThreads(syncFirst = false)
     }
     refreshKanbanColumnsForAccount(thread.accountId)

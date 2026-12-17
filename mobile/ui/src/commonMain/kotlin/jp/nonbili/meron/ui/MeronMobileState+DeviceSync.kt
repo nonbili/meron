@@ -14,6 +14,7 @@ internal suspend fun MeronMobileState.applyDeviceSync(applied: DeviceSyncApplied
             loadRemoteImageSenders()
             loadAlertDefaults()
             loadDetectOneTimeCodes()
+            reloadCustomViews()
             if (deviceSync.status.enabled) readOrKeep(Unit) { deviceSync.refreshChoices() }
         }
         if ("rule" in kinds || "rule_order" in kinds) syncedRulesRevision++
@@ -44,7 +45,7 @@ internal suspend fun MeronMobileState.applyDeviceSync(applied: DeviceSyncApplied
             if (removed.isNotEmpty()) {
                 coreThreads = coreThreads.filterNot { it.accountId in removed }
                 coreFolders = coreFolders.filterNot { it.accountId in removed }
-                mailboxCache = mailboxCache.filterKeys { it.accountId != UNIFIED_ACCOUNT_ID && it.accountId !in removed }
+                mailboxCache = mailboxCache.filterKeys { !isMergedAccount(it.accountId) && it.accountId !in removed }
                 if (selectedCoreThread?.accountId in removed) {
                     selectedCoreThread = null
                     messages = emptyList()

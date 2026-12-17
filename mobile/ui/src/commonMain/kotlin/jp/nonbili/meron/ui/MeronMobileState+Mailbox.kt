@@ -25,6 +25,8 @@ import jp.nonbili.meron.shared.shouldBackgroundRefreshAccount
 import jp.nonbili.meron.shared.withAllFeedsLabel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -142,7 +144,7 @@ internal fun MeronMobileState.selectCoreMailbox(
     messageCursor = ""
     loadingMoreMessages = false
     if (!restoreCachedMailbox(selectedCoreAccountId, selectedCoreFolder)) {
-        coreFolders = if (selectedCoreAccountId == UNIFIED_ACCOUNT_ID) coreFolders else emptyList()
+        coreFolders = if (isMergedAccount(selectedCoreAccountId)) coreFolders else emptyList()
         coreThreads = emptyList()
         visibleMailboxKey = null
         mailboxCursor = ""
@@ -205,8 +207,14 @@ internal fun mailEventAffectsVisibleMailbox(
 internal fun MeronMobileState.mailEventAffectsVisibleMailbox(
     eventAccount: String,
     eventFolder: String,
-): Boolean =
-    mailEventAffectsVisibleMailbox(
+): Boolean {
+    if (isViewAccount(selectedCoreAccountId)) {
+        return eventAccount.isBlank() ||
+            viewFoldersOf(selectedCoreAccountId).any {
+                it.accountId == eventAccount && (eventFolder.isBlank() || it.folderId.equals(eventFolder, ignoreCase = true))
+            }
+    }
+    return mailEventAffectsVisibleMailbox(
         eventAccount = eventAccount,
         eventFolder = eventFolder,
         selectedAccountId = selectedCoreAccountId,
@@ -218,6 +226,7 @@ internal fun MeronMobileState.mailEventAffectsVisibleMailbox(
                 .toSet(),
         unifiedFoldersByAccount = foldersByAccount,
     )
+}
 
 // Reload the visible mailbox off a sync event when the event actually concerns
 // it, coalescing the burst that arrives on cold start (and whenever several
@@ -292,11 +301,17 @@ internal suspend fun readMailboxToOldestShown(
 /** The least time between two quiet fetches of the other accounts. */
 private const val OTHER_ACCOUNTS_SYNC_INTERVAL_MS = 60_000L
 
-/** The accounts a load of [accountId]'s list already fetches: every account in
- *  the unified inbox for the unified view, else just that one. */
+/** The accounts whose inbox a load of [accountId]'s list already fetches: every
+ *  account in the unified inbox for the unified view, those a custom view lists
+ *  the inbox of, else just that one. */
 private fun MeronMobileState.accountsCoveredBy(accountId: String): Set<String> =
     if (accountId == UNIFIED_ACCOUNT_ID) {
         coreAccounts.filter { it.includedInUnified }.map { it.id }.toSet()
+    } else if (isViewAccount(accountId)) {
+        viewFoldersOf(accountId)
+            .filter { it.folderId.equals(INBOX_FOLDER, ignoreCase = true) }
+            .map { it.accountId }
+            .toSet()
     } else {
         setOf(accountId)
     }
@@ -437,16 +452,12 @@ internal fun MeronMobileState.syncCoreThreads(
     val accountId = accountOverride ?: selectedCoreAccountId.ifBlank { UNIFIED_ACCOUNT_ID }
     val requestedFolder = folderOverride ?: selectedCoreFolder.ifBlank { INBOX_FOLDER }
     val unifiedStarred = accountId == UNIFIED_ACCOUNT_ID && isUnifiedStarredFolder(requestedFolder)
+    val isView = isViewAccount(accountId)
     val query = mailSearch
     val searchScope = mailSearchScope
     val filter = mailFilter
     val attachmentsOnly = mailAttachmentsOnly
-    val selectedAccounts =
-        if (accountId == UNIFIED_ACCOUNT_ID) {
-            coreAccounts.filter { it.includedInUnified }
-        } else {
-            coreAccounts.filter { it.id == accountId }
-        }
+    val selectedAccounts = listedAccounts(accountId)
     // A fetch from the server for this list is a fetch for the user's other
     // accounts too, so their new mail doesn't wait until they are opened.
     // Only a list of inboxes fetches its accounts' inboxes itself: Unified
@@ -461,9 +472,10 @@ internal fun MeronMobileState.syncCoreThreads(
                 } else {
                     requestedFolder.equals(INBOX_FOLDER, ignoreCase = true) || accountSummaryIsRss(selectedAccounts.first())
                 }
-        syncOtherAccountsInBackground(skipAccountId = accountId.takeIf { fetchesOwnInboxes })
+        syncOtherAccountsInBackground(skipAccountId = accountId.takeIf { fetchesOwnInboxes || isView })
     }
-    if (selectedAccounts.isEmpty() && !unifiedStarred) {
+    // The core answers for a view with no folders here: an empty list.
+    if (selectedAccounts.isEmpty() && !unifiedStarred && !isView) {
         Log.w("MailLoad", "syncCoreThreads no selected accounts account=$accountId folder=$requestedFolder")
         status = trs(if (accountId == UNIFIED_ACCOUNT_ID) "mobile.status.noAccountsInUnified" else "mobile.status.noAccountSelected")
         initialThreadsLoaded = true
@@ -558,6 +570,19 @@ internal fun MeronMobileState.syncCoreThreads(
                             refreshSearch = refreshSearch,
                             folderRole = requestedFolder,
                         )
+                    } else if (isView) {
+                        loadCustomView(
+                            client = client,
+                            viewAccount = accountId,
+                            accounts = selectedAccounts,
+                            query = query,
+                            searchScope = searchScope,
+                            filter = filter,
+                            attachmentsOnly = attachmentsOnly,
+                            beforeCursor = beforeCursor,
+                            listLimit = listLimit,
+                            refreshSearch = refreshSearch,
+                        )
                     } else {
                         loadAccountInbox(
                             client,
@@ -575,8 +600,10 @@ internal fun MeronMobileState.syncCoreThreads(
                         )
                     }
                 }
+            // One folder failing leaves the view's others fetched and listed.
+            val viewSyncFailure = if (isView && syncFirst) syncViewFolders(client, accountId, selectedAccounts) else null
             var first = readPage(syncFirst)
-            val targets = if (openingMailbox) first.unfetchedMailboxes(selectedAccounts, accountId) else emptyMap()
+            val targets = if (openingMailbox) first.unfetchedMailboxes(selectedAccounts, accountId) else emptyList()
             val initialSyncFailure =
                 if (targets.isNotEmpty() &&
                     activeMailboxLoadToken == requestToken &&
@@ -591,7 +618,7 @@ internal fun MeronMobileState.syncCoreThreads(
                     first = readPage()
                     failure
                 } else {
-                    null
+                    viewSyncFailure
                 }
             val (result, readDepth) =
                 withContext(ioDispatcher) {
@@ -697,7 +724,8 @@ internal fun MeronMobileState.syncCoreThreads(
             // first would start a cache read the live search then steps aside
             // for, and the two would take turns for good.
             runDeferredMailboxReload(requestKey, accountId, requestedFolder, allowUnfetchedSync = !openingMailbox && !syncFirst)
-            if (firstLoad && syncFirst && !unifiedStarred) {
+            // A view's folders were fetched at full depth.
+            if (firstLoad && syncFirst && !unifiedStarred && !isView) {
                 deepenMailboxSync(accountId, folder, selectedAccounts)
             }
         }.onFailure {
@@ -744,20 +772,86 @@ private fun MeronMobileState.showMailboxPage(
 private fun MailboxLoadResult.unfetchedMailboxes(
     accounts: List<AccountSummary>,
     accountId: String,
-): Map<String, String> {
-    val folders = if (folderSynced == false && accountId != UNIFIED_ACCOUNT_ID) mapOf(accountId to folder) else unsyncedFolders
-    return accounts
-        .filter { !it.paused && !it.needsReconnect && !accountSummaryIsRss(it) }
-        .mapNotNull { account -> folders[account.id]?.let { account.id to it } }
-        .toMap()
+): List<Pair<String, String>> {
+    val folders = if (folderSynced == false && !isMergedAccount(accountId)) listOf(accountId to folder) else unsyncedFolders
+    return folders.filter { (id, _) -> accounts.any { it.id == id && it.fetchable } }
+}
+
+private val AccountSummary.fetchable: Boolean get() = !paused && !needsReconnect && !accountSummaryIsRss(this)
+
+/** The accounts a list of [accountId] reads: each one in the unified inbox,
+ *  those a custom view names, or just that one. */
+private fun MeronMobileState.listedAccounts(accountId: String): List<AccountSummary> =
+    when {
+        accountId == UNIFIED_ACCOUNT_ID -> coreAccounts.filter { it.includedInUnified }
+        isViewAccount(accountId) -> viewAccounts(accountId)
+        else -> coreAccounts.filter { it.id == accountId }
+    }
+
+/** The accounts the view [viewAccount] names folders of, known here yet or not. */
+private fun MeronMobileState.viewAccounts(viewAccount: String): List<AccountSummary> {
+    val ids =
+        customViewFor(viewAccount)
+            ?.folders
+            .orEmpty()
+            .map { it.accountId }
+            .toSet()
+    return coreAccounts.filter { it.id in ids && !accountSummaryIsRss(it) }
+}
+
+/** Fetch the folders of the view [viewAccount], its [accounts] side by side.
+ *  Returns the first failure. */
+private suspend fun MeronMobileState.syncViewFolders(
+    client: MobileMailCommandClient,
+    viewAccount: String,
+    accounts: List<AccountSummary>,
+): AccountSyncException? =
+    coroutineScope {
+        accounts
+            .filter { it.fetchable }
+            .map { account ->
+                async {
+                    val listFailure = refreshMissingViewFolders(client, viewAccount, account)
+                    val folders = viewFoldersOf(viewAccount).filter { it.accountId == account.id }.map { it.accountId to it.folderId }
+                    // The folders known here are fetched either way.
+                    val syncFailure = syncUnfetchedMailboxes(client, folders, refreshFolderList = true)
+                    listFailure ?: syncFailure
+                }
+            }.awaitAll()
+            .firstOrNull { it != null }
+    }
+
+/** A synced view can name a folder made on another device, which the folder list
+ *  here lacks: ask the server for [account]'s list when one is missing. */
+private suspend fun MeronMobileState.refreshMissingViewFolders(
+    client: MobileMailCommandClient,
+    viewAccount: String,
+    account: AccountSummary,
+): AccountSyncException? {
+    val shown = viewFoldersOf(viewAccount).map(::customViewFolderKey).toSet()
+    val named = customViewFor(viewAccount)?.folders.orEmpty().filter { it.accountId == account.id }
+    if (named.all { customViewFolderKey(it) in shown }) return null
+    return try {
+        withSyncAccountContext(account.id) {
+            withContext(ioDispatcher) { syncAccountFromServer(client, account, INBOX_FOLDER, limit = 1) }
+        }
+        refreshFolderCountsFor(account.id)
+        null
+    } catch (failure: AccountSyncException) {
+        failure
+    }
 }
 
 private suspend fun MeronMobileState.syncUnfetchedMailboxes(
     client: MobileMailCommandClient,
-    folders: Map<String, String>,
+    folders: List<Pair<String, String>>,
+    /** Also refresh each account's folder list, once, with its first folder. */
+    refreshFolderList: Boolean = false,
 ): AccountSyncException? {
     var failure: AccountSyncException? = null
+    val listed = mutableSetOf<String>()
     for ((account, folder) in folders) {
+        val withFolderList = refreshFolderList && listed.add(account)
         val key = mailboxSyncKey(account, folder)
         // Reopening a folder while its first fetch runs can use the same result.
         val sync =
@@ -771,7 +865,7 @@ private suspend fun MeronMobileState.syncUnfetchedMailboxes(
                                         accountId = account,
                                         folderId = folder,
                                         limit = MAILBOX_SYNC_LIMIT,
-                                        folders = false,
+                                        folders = withFolderList,
                                         deferTail = true,
                                     ),
                                 )
@@ -799,7 +893,7 @@ private fun MeronMobileState.reportMailboxSyncFailure(
     error: Throwable,
 ) {
     val contextual = error as? AccountSyncException
-    val failedAccountId = contextual?.accountId ?: accountId.takeUnless { it == UNIFIED_ACCOUNT_ID }
+    val failedAccountId = contextual?.accountId ?: accountId.takeUnless(::isMergedAccount)
     val message = contextual?.cause?.message ?: error.message ?: trs("mail.toast.syncFailed")
     syncError = MobileSyncError(failedAccountId, message)
     if (failedAccountId != null && message.contains("account needs reconnect")) {
@@ -999,6 +1093,8 @@ internal fun pageableMailAccounts(
 internal fun MeronMobileState.pageableCoreAccounts(): List<AccountSummary> =
     if (selectedCoreAccountId == UNIFIED_ACCOUNT_ID && isUnifiedStarredFolder(selectedCoreFolder)) {
         coreAccounts.filter { mailboxCursor.isNotBlank() }
+    } else if (isViewAccount(selectedCoreAccountId)) {
+        if (mailboxCursor.isBlank()) emptyList() else viewAccounts(selectedCoreAccountId)
     } else {
         pageableMailAccounts(selectedCoreAccountId, coreAccounts, mailboxCursor)
     }
@@ -1037,6 +1133,17 @@ internal fun MeronMobileState.loadMoreCoreThreads(quiet: Boolean = false) {
                         syncFirst = false,
                         beforeCursor = mailboxCursor,
                         folderRole = requestedFolder,
+                    )
+                } else if (isViewAccount(accountId)) {
+                    loadCustomView(
+                        client = client,
+                        viewAccount = accountId,
+                        accounts = selectedAccounts,
+                        query = query,
+                        searchScope = searchScope,
+                        filter = filter,
+                        attachmentsOnly = attachmentsOnly,
+                        beforeCursor = mailboxCursor,
                     )
                 } else {
                     loadAccountInbox(
@@ -1281,6 +1388,57 @@ internal suspend fun MeronMobileState.loadUnifiedInbox(
         unreadCount = page.folderUnread.takeIf { role == INBOX_FOLDER },
         nextCursor = page.nextCursor,
         folderSynced = page.folderSynced,
+        searchIncomplete = page.searchIncomplete,
+        unsyncedFolders = page.unsyncedFolders,
+    )
+}
+
+/** A page of the custom view [viewAccount] addresses, whose folders the core
+ *  resolves and merges itself. [accounts] are the ones it lists mail of. */
+internal suspend fun MeronMobileState.loadCustomView(
+    client: MobileMailCommandClient,
+    viewAccount: String,
+    accounts: List<AccountSummary>,
+    query: String,
+    searchScope: SearchScope,
+    filter: FilterMode,
+    attachmentsOnly: Boolean,
+    beforeCursor: String? = null,
+    listLimit: Int = MAILBOX_PAGE_SIZE,
+    refreshSearch: Boolean = true,
+): MailboxLoadResult {
+    val folders =
+        accounts.flatMap { account ->
+            withSyncAccountContext(account.id) {
+                parseFolderListResponse(client.listFolders(FolderListParams(accountId = account.id)))
+            }
+        }
+    if (query.isNotBlank() && refreshSearch) {
+        accounts.forEach { ensureManagedGoogleToken(client, it.id) }
+    }
+    val page =
+        parseThreadListPage(
+            requireCoreOk(
+                client.listThreads(
+                    ThreadListParams(
+                        accountId = viewAccount,
+                        folderId = INBOX_FOLDER,
+                        query = query.trim(),
+                        scope = searchScope.protocolValue(),
+                        filter = filter.protocolValue(),
+                        attachments = attachmentsOnly,
+                        beforeCursor = beforeCursor,
+                        refresh = refreshSearch,
+                        limit = if (beforeCursor == null) listLimit else MAILBOX_PAGE_SIZE,
+                    ),
+                ),
+            ),
+        )
+    return MailboxLoadResult(
+        folders = folders,
+        folder = INBOX_FOLDER,
+        threads = page.threads,
+        nextCursor = page.nextCursor,
         searchIncomplete = page.searchIncomplete,
         unsyncedFolders = page.unsyncedFolders,
     )

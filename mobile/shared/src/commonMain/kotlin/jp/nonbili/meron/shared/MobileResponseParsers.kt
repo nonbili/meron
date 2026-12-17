@@ -415,7 +415,8 @@ data class ThreadListPage(
     val folderSynced: Boolean? = null,
     // The live server search failed, so these are only locally cached matches.
     val searchIncomplete: Boolean = false,
-    val unsyncedFolders: Map<String, String> = emptyMap(),
+    // (account, folder) pairs: a custom view can name several of one account.
+    val unsyncedFolders: List<Pair<String, String>> = emptyList(),
 )
 
 fun parseThreadListPage(responseJson: String): ThreadListPage {
@@ -440,7 +441,7 @@ fun parseThreadListPage(responseJson: String): ThreadListPage {
                     val folder = item as? JsonObject ?: return@mapNotNull null
                     val account = folder.stringField("account_id") ?: return@mapNotNull null
                     account to (folder.stringField("folder_id") ?: return@mapNotNull null)
-                }.toMap(),
+                },
     )
 }
 

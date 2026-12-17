@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -51,6 +52,7 @@ import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.MarkEmailUnread
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
@@ -234,6 +236,41 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
+/** The "Views" heading, which adds a view, and the custom views under it. */
+private fun LazyListScope.customViewRows(
+    views: List<CustomView>,
+    folders: List<FolderSummary>,
+    selectedAccountId: String,
+    showUnreadBadges: Boolean,
+    chat: ChatColors,
+    onSelect: (CustomView) -> Unit,
+    onAdd: () -> Unit,
+) {
+    item {
+        DrawerLabel(tr("drawer.views"), chat) {
+            IconButton(onClick = onAdd, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    Icons.Filled.Add,
+                    contentDescription = tr("views.add"),
+                    modifier = Modifier.size(18.dp),
+                    tint = chat.onSidebarMuted,
+                )
+            }
+        }
+    }
+    items(views, key = { viewAccountId(it.id) }) { view ->
+        val unread = viewUnread(view, folders)
+        SidebarRow(
+            selected = selectedAccountId == viewAccountId(view.id),
+            chat = chat,
+            onClick = { onSelect(view) },
+            leading = { Icon(Icons.Filled.Layers, contentDescription = null, modifier = Modifier.size(20.dp)) },
+            title = view.name,
+            trailing = if (showUnreadBadges) unread.takeIf { it > 0 }?.toString() else null,
+        )
+    }
+}
+
 @Composable
 internal fun MailDrawer(
     accounts: List<AccountSummary>,
@@ -242,12 +279,15 @@ internal fun MailDrawer(
     currentScreen: Screen,
     showUnreadBadges: Boolean,
     showUnifiedInboxNav: Boolean,
+    customViews: List<CustomView>,
     kanbanBoards: List<KanbanBoardSpec>,
     activeKanbanBoardId: String,
     tasksEnabled: Boolean,
     calendarEnabled: Boolean,
     onSelectUnified: () -> Unit,
     onSelectAccount: (AccountSummary) -> Unit,
+    onSelectCustomView: (CustomView) -> Unit,
+    onAddCustomView: () -> Unit,
     onSelectKanbanBoard: (KanbanBoardSpec) -> Unit,
     onSelectTasks: () -> Unit,
     onSelectCalendar: () -> Unit,
@@ -335,7 +375,15 @@ internal fun MailDrawer(
                     }
                 }
                 if (accounts.isNotEmpty()) {
-                    item { DrawerLabel(tr("drawer.views"), chat) }
+                    customViewRows(
+                        views = customViews,
+                        folders = folders,
+                        selectedAccountId = selectedAccountId.takeIf { currentScreen == Screen.Mail }.orEmpty(),
+                        showUnreadBadges = showUnreadBadges,
+                        chat = chat,
+                        onSelect = onSelectCustomView,
+                        onAdd = onAddCustomView,
+                    )
                 }
                 if (accounts.isNotEmpty() && kanbanBoards.isNotEmpty()) {
                     items(kanbanBoards, key = { it.id }) { board ->
@@ -591,14 +639,28 @@ internal fun SidebarRow(
 internal fun DrawerLabel(
     text: String,
     chat: ChatColors,
+    action: (@Composable () -> Unit)? = null,
 ) {
-    Text(
-        text.uppercase(),
-        style = MaterialTheme.typography.labelSmall,
-        fontWeight = FontWeight.Bold,
-        color = chat.onSidebarMuted,
-        modifier = Modifier.padding(start = 24.dp, top = 14.dp, bottom = 6.dp),
-    )
+    val label: @Composable (Modifier) -> Unit = { modifier ->
+        Text(
+            text.uppercase(),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = chat.onSidebarMuted,
+            modifier = modifier,
+        )
+    }
+    if (action == null) {
+        label(Modifier.padding(start = 24.dp, top = 14.dp, bottom = 6.dp))
+        return
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(start = 24.dp, end = 22.dp, top = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        label(Modifier.weight(1f))
+        action()
+    }
 }
 
 @Composable
