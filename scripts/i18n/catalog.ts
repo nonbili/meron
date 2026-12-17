@@ -238,8 +238,20 @@ internal fun generatedIcuString(
   fs.writeFileSync(androidHelperOutput, kotlin)
 }
 
+/** Keys the iOS widgets show besides their own `mobile.ios.widget*` ones. */
+const widgetSharedKeys = [
+  'accounts.unified',
+  'calendar.nothingScheduled',
+  'calendar.today',
+  'feeds.allFeeds',
+  'invite.allDay',
+  'scheduled.tomorrow',
+  'settings.account.account',
+  'tasks.noDueDate',
+]
+
 function isWidgetCatalogKey(key: string) {
-  return key.startsWith('mobile.ios.widget') || ['accounts.unified', 'settings.account.account'].includes(key)
+  return key.startsWith('mobile.ios.widget') || widgetSharedKeys.includes(key)
 }
 
 function generateIos(

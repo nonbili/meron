@@ -163,5 +163,6 @@ struct MeronWidgets: WidgetBundle {
     var body: some Widget {
         UnreadCountWidget()
         UnreadListWidget()
+        AgendaWidget()
     }
 }
