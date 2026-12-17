@@ -523,6 +523,20 @@ fn pgp(conn: &Connection, record: &Record, ids: &Identities) -> Result<()> {
                     return Ok(());
                 };
                 p["account_id"] = json!(local);
+                // Devices from before alias keys send no mark: one already
+                // here keeps its own, unless the key became the default.
+                if p["for_alias"].is_null() {
+                    let kept = conn
+                        .query_row(
+                            "SELECT for_alias FROM openpgp_own_keys WHERE fingerprint=?1",
+                            [&record.id],
+                            |row| row.get::<_, i64>(0),
+                        )
+                        .optional()?
+                        .unwrap_or_default();
+                    let is_default = p["is_default"].as_i64().unwrap_or_default() != 0;
+                    p["for_alias"] = json!(if is_default { 0 } else { kept });
+                }
                 upsert(
                     conn,
                     "openpgp_own_keys",

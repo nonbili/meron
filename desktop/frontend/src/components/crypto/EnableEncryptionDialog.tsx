@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react'
 import { FileKey, KeyRound, RefreshCw, ShieldCheck, X } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
 import { useTranslation } from '../../lib/i18n'
-import { encryptionAddresses, formatFingerprint, missingKeyAddresses } from '../../lib/crypto'
+import { encryptionAddresses, formatFingerprint, uncoveredAddresses } from '../../lib/crypto'
 import type { KeyInfo } from '../../lib/crypto'
-import { createKey, crypto$, importOwnKey, pickKeyFile } from '../../states/crypto'
+import { accountEncryption, createKey, crypto$, importOwnKey, pickKeyFile } from '../../states/crypto'
 import type { KeyFile } from '../../states/crypto'
 import { accounts$ } from '../../states/accounts'
 import { showToast } from '../../states/ui'
@@ -22,6 +22,7 @@ type Step =
  * Turning end-to-end encryption on for an account. Asks one question: create
  * a new key, or use the one the user already has (GnuPG, Thunderbird, …).
  * After that nothing else is asked; Meron shares the key through Autocrypt.
+ * Opened with `add`, it imports a key for another of the account's addresses.
  */
 export function EnableEncryptionDialog() {
   const { t } = useTranslation()
@@ -39,15 +40,23 @@ export function EnableEncryptionDialog() {
     setError('')
     setPassphrase('')
     setBackupCode('')
-  }, [target?.accountId])
+  }, [target?.accountId, target?.add])
 
   if (!target) return null
   const addresses = account ? encryptionAddresses(account) : [target.address]
   const close = () => crypto$.enableFor.set(null)
 
-  const done = (key: KeyInfo, addressMatches = true) => {
+  const title = target.add ? t('crypto.account.addKey') : t('crypto.enable.title')
+
+  const done = async (key: KeyInfo, addressMatches = true) => {
+    if (target.add) {
+      showToast(t('crypto.enable.added'), 'success')
+      close()
+      return
+    }
     showToast(t('crypto.enable.done'), 'success')
-    const missing = missingKeyAddresses(key, addresses)
+    const state = await accountEncryption(target.accountId).catch(() => null)
+    const missing = uncoveredAddresses(key, addresses, state?.used_for)
     if (missing.length) showToast(t('crypto.enable.addressMismatch', { address: missing.join(', ') }), 'error')
     else if (!addressMatches) showToast(t('crypto.enable.addressMismatch', { address: target.address }), 'error')
     close()
@@ -57,7 +66,7 @@ export function EnableEncryptionDialog() {
     setBusy(true)
     setError('')
     try {
-      done(await createKey(target.accountId))
+      await done(await createKey(target.accountId))
     } catch (err) {
       setError(String(err))
     } finally {
@@ -69,10 +78,10 @@ export function EnableEncryptionDialog() {
     setBusy(true)
     setError('')
     try {
-      const { result } = await importOwnKey(target.accountId, file, pass, fingerprint, code)
+      const { result } = await importOwnKey(target.accountId, file, pass, fingerprint, code, target.add)
       switch (result.status) {
         case 'imported':
-          done(result.key, result.address_matches)
+          await done(result.key, result.address_matches)
           break
         case 'needs_passphrase':
           setPassphrase('')
@@ -90,6 +99,14 @@ export function EnableEncryptionDialog() {
           break
         case 'no_secret_key':
           setError(t('crypto.enable.noSecretKey'))
+          setStep({ kind: 'choose' })
+          break
+        case 'no_matching_address':
+          setError(t('crypto.enable.noMatchingAddress'))
+          setStep({ kind: 'choose' })
+          break
+        case 'in_other_account':
+          setError(t('crypto.enable.inOtherAccount'))
           setStep({ kind: 'choose' })
           break
       }
@@ -112,7 +129,7 @@ export function EnableEncryptionDialog() {
       onClose={close}
       dismissible={!busy}
       closeOnBackdrop={false}
-      aria-label={t('crypto.enable.title')}
+      aria-label={title}
       className="max-w-md p-6 flex flex-col gap-5"
     >
       <div className="flex items-start justify-between gap-4">
@@ -121,7 +138,7 @@ export function EnableEncryptionDialog() {
             <ShieldCheck size={17} />
           </div>
           <div className="min-w-0">
-            <h2 className="text-[0.9375rem] font-bold tracking-tight leading-tight">{t('crypto.enable.title')}</h2>
+            <h2 className="text-[0.9375rem] font-bold tracking-tight leading-tight">{title}</h2>
             <p className="mt-1 truncate text-[0.65625rem] font-medium text-secondary">{addresses.join(', ')}</p>
           </div>
         </div>
@@ -130,8 +147,10 @@ export function EnableEncryptionDialog() {
 
       {step.kind === 'choose' && (
         <div className="flex flex-col gap-4">
-          <p className="text-[0.8125rem] font-semibold">{t('crypto.enable.question', { address: target.address })}</p>
-          {addresses.length > 1 && (
+          <p className={target.add ? 'text-[0.75rem] leading-relaxed' : 'text-[0.8125rem] font-semibold'}>
+            {target.add ? t('crypto.account.addKeyHint') : t('crypto.enable.question', { address: target.address })}
+          </p>
+          {!target.add && addresses.length > 1 && (
             <p className="text-[0.75rem] leading-relaxed text-secondary">
               {t('crypto.enable.aliases', { addresses: addresses.join(', ') })}
             </p>
@@ -140,10 +159,12 @@ export function EnableEncryptionDialog() {
             {t('crypto.enable.otherDevices')}
           </p>
           <div className="flex flex-col gap-2">
-            <Button variant="primary" onClick={() => void create()} disabled={busy}>
-              {busy ? <RefreshCw size={12} className="animate-spin" /> : <KeyRound size={13} />}
-              <span>{t('crypto.enable.create')}</span>
-            </Button>
+            {!target.add && (
+              <Button variant="primary" onClick={() => void create()} disabled={busy}>
+                {busy ? <RefreshCw size={12} className="animate-spin" /> : <KeyRound size={13} />}
+                <span>{t('crypto.enable.create')}</span>
+              </Button>
+            )}
             <Button variant="secondary" onClick={() => void useExisting()} disabled={busy}>
               <FileKey size={13} />
               <span>{t('crypto.enable.useExisting')}</span>

@@ -45,6 +45,10 @@
 		B2000000000000000000000F /* IosUnreadWidgetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000006 /* IosUnreadWidgetTests.swift */; };
 		B20000000000000000000011 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000008 /* Localizable.xcstrings */; };
 		B20000000000000000000012 /* MeronWidgets.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = B20000000000000000000007 /* MeronWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		B20000000000000000000053 /* AgendaWidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000050 /* AgendaWidgetSnapshot.swift */; };
+		B20000000000000000000054 /* AgendaWidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000050 /* AgendaWidgetSnapshot.swift */; };
+		B20000000000000000000055 /* AgendaWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000051 /* AgendaWidget.swift */; };
+		B20000000000000000000056 /* IosAgendaWidgetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000052 /* IosAgendaWidgetTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -117,6 +121,9 @@
 		B20000000000000000000006 /* IosUnreadWidgetTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosUnreadWidgetTests.swift; sourceTree = "<group>"; };
 		B20000000000000000000007 /* MeronWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = MeronWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		B20000000000000000000008 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		B20000000000000000000050 /* AgendaWidgetSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgendaWidgetSnapshot.swift; sourceTree = "<group>"; };
+		B20000000000000000000051 /* AgendaWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgendaWidget.swift; sourceTree = "<group>"; };
+		B20000000000000000000052 /* IosAgendaWidgetTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosAgendaWidgetTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -194,6 +201,7 @@
 			children = (
 				A10000000000000000000018 /* RustCoreBridgeContractTests.swift */,
 				B20000000000000000000006 /* IosUnreadWidgetTests.swift */,
+				B20000000000000000000052 /* IosAgendaWidgetTests.swift */,
 				A1000000000000000000001B /* IosNotificationContractTests.swift */,
 				A1000000000000000000001C /* OAuthCallbackContractTests.swift */,
 				A1000000000000000000001D /* IosBackgroundRefreshContractTests.swift */,
@@ -206,6 +214,7 @@
 			isa = PBXGroup;
 			children = (
 				B20000000000000000000001 /* UnreadWidgetSnapshot.swift */,
+				B20000000000000000000050 /* AgendaWidgetSnapshot.swift */,
 			);
 			path = WidgetShared;
 			sourceTree = "<group>";
@@ -215,6 +224,7 @@
 			children = (
 				B20000000000000000000008 /* Localizable.xcstrings */,
 				B20000000000000000000003 /* MeronWidgets.swift */,
+				B20000000000000000000051 /* AgendaWidget.swift */,
 				B20000000000000000000004 /* MeronWidgets.entitlements */,
 				B20000000000000000000005 /* Info.plist */,
 			);
@@ -441,6 +451,7 @@
 			files = (
 				A10000000000000000000001 /* Meron.swift in Sources */,
 				B2000000000000000000000B /* UnreadWidgetSnapshot.swift in Sources */,
+				B20000000000000000000053 /* AgendaWidgetSnapshot.swift in Sources */,
 				B2000000000000000000000C /* IosUnreadWidgets.swift in Sources */,
 				A1000000000000000000011B /* IosComposeHost.swift in Sources */,
 				A10000000000000000000119 /* LocalizedCatalog.swift in Sources */,
@@ -458,6 +469,7 @@
 			files = (
 				A10000000000000000000006 /* RustCoreBridgeContractTests.swift in Sources */,
 				B2000000000000000000000F /* IosUnreadWidgetTests.swift in Sources */,
+				B20000000000000000000056 /* IosAgendaWidgetTests.swift in Sources */,
 				A10000000000000000000008 /* IosNotificationContractTests.swift in Sources */,
 				A10000000000000000000009 /* OAuthCallbackContractTests.swift in Sources */,
 				A1000000000000000000000A /* IosBackgroundRefreshContractTests.swift in Sources */,
@@ -471,6 +483,8 @@
 			files = (
 				B2000000000000000000000D /* UnreadWidgetSnapshot.swift in Sources */,
 				B2000000000000000000000E /* MeronWidgets.swift in Sources */,
+				B20000000000000000000054 /* AgendaWidgetSnapshot.swift in Sources */,
+				B20000000000000000000055 /* AgendaWidget.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

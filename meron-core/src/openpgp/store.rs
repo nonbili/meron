@@ -1,4 +1,4 @@
-//! OpenPGP keys in the SQLCipher store (tables from migrations 0029 and 0034).
+//! OpenPGP keys in the SQLCipher store (tables from migrations 0029, 0034 and 0044).
 //!
 //! Secret keys are stored unprotected inside the encrypted database, like
 //! Delta Chat's `keypairs` (decision 2026-11-01): the database key already
@@ -174,16 +174,17 @@ pub fn reload(conn: &Connection) -> Result<()> {
 pub fn load(conn: &Connection) -> Result<Keyring> {
     let mut ring = Keyring::default();
     let mut stmt =
-        conn.prepare("SELECT account_id, secret_key, is_default FROM openpgp_own_keys")?;
+        conn.prepare("SELECT account_id, secret_key, is_default, for_alias FROM openpgp_own_keys ORDER BY added_at DESC, fingerprint")?;
     let rows = stmt.query_map([], |r| {
         Ok((
             r.get::<_, String>(0)?,
             r.get::<_, Vec<u8>>(1)?,
             r.get::<_, bool>(2)?,
+            r.get::<_, bool>(3)?,
         ))
     })?;
     for row in rows {
-        let (account, blob, is_default) = row?;
+        let (account, blob, is_default, for_alias) = row?;
         let blob = zeroize::Zeroizing::new(blob);
         let Ok(secret) = keys::parse_secret(&blob) else {
             continue;
@@ -191,8 +192,9 @@ pub fn load(conn: &Connection) -> Result<Keyring> {
         if keys::self_test(&secret).is_err() {
             continue;
         }
-        ring.own
-            .push(keyring::own_key(&account, secret, is_default));
+        let mut key = keyring::own_key(&account, secret, is_default);
+        key.for_alias = for_alias;
+        ring.own.push(key);
     }
     let mut stmt = conn.prepare(
         "SELECT addr, fingerprint, public_key, source, verified, last_seen FROM openpgp_peer_keys",
@@ -244,7 +246,8 @@ pub struct AccountState {
     pub sign_plain: bool,
     /// The key used for signing and Autocrypt.
     pub key: Option<KeyInfo>,
-    /// Older own keys, kept so earlier mail still opens.
+    /// The other own keys: those added for an alias, and replaced ones kept so
+    /// earlier mail still opens.
     pub previous: Vec<KeyInfo>,
 }
 
@@ -259,7 +262,7 @@ pub fn account_state(conn: &Connection, account_id: &str) -> Result<AccountState
         .unwrap_or(false);
     let mut key = None;
     let mut previous = Vec::new();
-    let mut stmt = conn.prepare("SELECT secret_key, is_default FROM openpgp_own_keys WHERE account_id = ?1 ORDER BY added_at DESC")?;
+    let mut stmt = conn.prepare("SELECT secret_key, is_default FROM openpgp_own_keys WHERE account_id = ?1 ORDER BY added_at DESC, fingerprint")?;
     let rows = stmt.query_map([account_id], |r| {
         Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, bool>(1)?))
     })?;
@@ -319,6 +322,24 @@ pub fn set_sign_plain(conn: &Connection, account_id: &str, sign: bool) -> Result
     reload(conn)
 }
 
+/// The stored copy of `secret`, when it is kept over the one being imported.
+fn newer_stored(
+    conn: &Connection,
+    secret: &pgp::composed::SignedSecretKey,
+) -> Result<Option<pgp::composed::SignedSecretKey>> {
+    let stored: Option<Vec<u8>> = conn
+        .query_row(
+            "SELECT secret_key FROM openpgp_own_keys WHERE fingerprint = ?1",
+            [fingerprint_hex(&secret.primary_key)],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(stored
+        .map(zeroize::Zeroizing::new)
+        .and_then(|stored| keys::parse_secret(&stored).ok())
+        .filter(|stored| !keys::secret_supersedes(secret, stored)))
+}
+
 /// Stores `secret` as the account's default key (earlier keys stay for
 /// decrypting) and switches encryption on.
 fn store_default_key(
@@ -326,40 +347,63 @@ fn store_default_key(
     account_id: &str,
     secret: &pgp::composed::SignedSecretKey,
 ) -> Result<()> {
+    store_key(conn, account_id, secret, false)
+}
+
+/// [`store_default_key`], or with `for_alias` beside the account's default
+/// key, if any, which stays as it is.
+fn store_key(
+    conn: &Connection,
+    account_id: &str,
+    secret: &pgp::composed::SignedSecretKey,
+    for_alias: bool,
+) -> Result<()> {
     keys::self_test(secret).context("the key failed its self-test")?;
     let fingerprint = fingerprint_hex(&secret.primary_key);
     let blob = keys::binary_secret(secret)?;
     let tx = conn.unchecked_transaction()?;
     // The same key imported again: a renewed or extended export replaces the
     // stored copy, an older one doesn't (see `keys::secret_supersedes`).
-    let stored: Option<Vec<u8>> = tx
+    let replace = newer_stored(&tx, secret)?.is_none();
+    let default: Option<String> = tx
         .query_row(
-            "SELECT secret_key FROM openpgp_own_keys WHERE fingerprint = ?1",
-            [&fingerprint],
+            "SELECT fingerprint FROM openpgp_own_keys WHERE account_id = ?1 AND is_default = 1",
+            [account_id],
             |r| r.get(0),
         )
         .optional()?;
-    let replace = stored
-        .map(zeroize::Zeroizing::new)
-        .and_then(|stored| keys::parse_secret(&stored).ok())
-        .is_none_or(|stored| keys::secret_supersedes(secret, &stored));
+    let adding = for_alias;
+    let for_alias = adding && default.as_deref() != Some(fingerprint.as_str());
+    if !for_alias {
+        tx.execute(
+            "UPDATE openpgp_own_keys SET is_default = 0 WHERE account_id = ?1",
+            [account_id],
+        )?;
+    }
+    // Later than every other key of the account, even within one second: the
+    // key added last is the one used for an address several list.
     tx.execute(
-        "UPDATE openpgp_own_keys SET is_default = 0 WHERE account_id = ?1",
-        [account_id],
-    )?;
-    tx.execute(
-        "INSERT INTO openpgp_own_keys (fingerprint, account_id, secret_key, is_default, added_at)
-         VALUES (?1, ?2, ?3, 1, ?4)
-         ON CONFLICT(fingerprint) DO UPDATE SET account_id = excluded.account_id, is_default = 1,
+        "INSERT INTO openpgp_own_keys (fingerprint, account_id, secret_key, is_default, added_at, for_alias)
+         VALUES (?1, ?2, ?3, NOT ?6, MAX(?4, 1 + COALESCE(
+             (SELECT MAX(added_at) FROM openpgp_own_keys WHERE account_id = ?2), 0)), ?6)
+         ON CONFLICT(fingerprint) DO UPDATE SET account_id = excluded.account_id,
+             is_default = excluded.is_default, for_alias = excluded.for_alias,
+             added_at = excluded.added_at,
              secret_key = CASE WHEN ?5 THEN excluded.secret_key ELSE secret_key END",
         params![
             fingerprint,
             account_id,
             blob.as_slice(),
             now_secs(),
-            replace
+            replace,
+            for_alias
         ],
     )?;
+    if adding {
+        // Adding a key doesn't switch encryption on or off.
+        tx.commit()?;
+        return Ok(());
+    }
     tx.execute(
         "INSERT INTO openpgp_accounts (account_id, enabled) VALUES (?1, 1)
          ON CONFLICT(account_id) DO UPDATE SET enabled = 1",
@@ -419,6 +463,16 @@ pub enum ImportOwn {
     },
     OnCard,
     NoSecretKey,
+    /// A key to add beside the account's own lists none of its addresses, so
+    /// it would never be used.
+    NoMatchingAddress {
+        key: KeyInfo,
+    },
+    /// The key is already another account's: a key belongs to one
+    /// account, and taking it would leave that one without.
+    InOtherAccount {
+        key: KeyInfo,
+    },
 }
 
 /// "Use my existing key": parses `data` (a key file, or a backup opened with
@@ -432,6 +486,52 @@ pub fn import_own(
     passphrase: Option<&str>,
     backup_code: Option<&str>,
     fingerprint: Option<&str>,
+) -> Result<ImportOwn> {
+    import_key(
+        conn,
+        account_id,
+        account_addrs,
+        data,
+        passphrase,
+        backup_code,
+        fingerprint,
+        false,
+    )
+}
+
+/// "Add a key": [`import_own`], but the account keeps its default key and the
+/// new one is used only from the account's addresses it lists.
+pub fn import_alias_key(
+    conn: &Connection,
+    account_id: &str,
+    account_addrs: &[String],
+    data: &[u8],
+    passphrase: Option<&str>,
+    backup_code: Option<&str>,
+    fingerprint: Option<&str>,
+) -> Result<ImportOwn> {
+    import_key(
+        conn,
+        account_id,
+        account_addrs,
+        data,
+        passphrase,
+        backup_code,
+        fingerprint,
+        true,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn import_key(
+    conn: &Connection,
+    account_id: &str,
+    account_addrs: &[String],
+    data: &[u8],
+    passphrase: Option<&str>,
+    backup_code: Option<&str>,
+    fingerprint: Option<&str>,
+    for_alias: bool,
 ) -> Result<ImportOwn> {
     let mut secrets = keys::parse_keys(data)?.secret;
     if secrets.is_empty() {
@@ -465,20 +565,43 @@ pub fn import_own(
         None => secrets.remove(0),
     };
     let info = keys::secret_info(&chosen, keys::now());
+    let matches = |info: &KeyInfo| {
+        account_addrs
+            .iter()
+            .any(|a| info.emails.contains(&a.trim().to_ascii_lowercase()))
+    };
+    if for_alias && !matches(&info) {
+        return Ok(ImportOwn::NoMatchingAddress { key: info });
+    }
+    // A removed account's leftover key is free to take.
+    let taken: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM openpgp_own_keys k JOIN accounts a ON a.id = k.account_id
+         WHERE k.fingerprint = ?1 AND k.account_id != ?2)",
+        [&info.fingerprint, account_id],
+        |r| r.get(0),
+    )?;
+    if taken {
+        return Ok(ImportOwn::InOtherAccount { key: info });
+    }
     match keys::unlock(chosen, passphrase)? {
         keys::Unlock::NeedsPassphrase => Ok(ImportOwn::NeedsPassphrase { key: info }),
         keys::Unlock::OnCard => Ok(ImportOwn::OnCard),
         keys::Unlock::Ok(secret) => {
-            store_default_key(conn, account_id, &secret)?;
+            // An older export doesn't replace the stored copy, so what counts
+            // is the addresses that copy lists.
+            let info = match newer_stored(conn, &secret)? {
+                Some(stored) => keys::secret_info(&stored, keys::now()),
+                None => info,
+            };
+            let address_matches = matches(&info);
+            if for_alias && !address_matches {
+                return Ok(ImportOwn::NoMatchingAddress { key: info });
+            }
+            store_key(conn, account_id, &secret, for_alias)?;
             // Our own mail signed with it (sent from another device, say) was
             // checked without it: read it again.
             recheck_signed_by(conn, &secret.to_public_key());
             reload(conn)?;
-            let lower: Vec<String> = account_addrs
-                .iter()
-                .map(|a| a.to_ascii_lowercase())
-                .collect();
-            let address_matches = info.emails.iter().any(|e| lower.contains(e));
             Ok(ImportOwn::Imported {
                 key: info,
                 address_matches,
@@ -1169,24 +1292,37 @@ pub struct BackupKeys {
     /// Base64 of the stored secret keys; only in backups that include secrets.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub secret: Vec<String>,
+    /// Fingerprints of the keys added for an alias.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub for_alias: Vec<String>,
+    /// Whether the last key is the account's default; the default may have
+    /// been deleted (older backups don't say).
+    #[serde(default = "yes")]
+    pub has_default: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 pub fn backup_collect(conn: &Connection, include_secrets: bool) -> Result<Vec<BackupKeys>> {
     use base64::Engine as _;
     let mut out: Vec<BackupKeys> = Vec::new();
     let mut stmt = conn.prepare(
-        "SELECT k.account_id, k.secret_key, COALESCE(a.enabled, 0) FROM openpgp_own_keys k
-         LEFT JOIN openpgp_accounts a ON a.account_id = k.account_id ORDER BY k.account_id, k.is_default, k.added_at",
+        "SELECT k.account_id, k.secret_key, COALESCE(a.enabled, 0), k.for_alias, k.is_default FROM openpgp_own_keys k
+         LEFT JOIN openpgp_accounts a ON a.account_id = k.account_id ORDER BY k.account_id, k.is_default, k.added_at, k.fingerprint DESC",
     )?;
     let rows = stmt.query_map([], |r| {
         Ok((
             r.get::<_, String>(0)?,
             r.get::<_, Vec<u8>>(1)?,
             r.get::<_, bool>(2)?,
+            r.get::<_, bool>(3)?,
+            r.get::<_, bool>(4)?,
         ))
     })?;
     for row in rows {
-        let (account_id, blob, enabled) = row?;
+        let (account_id, blob, enabled, for_alias, is_default) = row?;
         let blob = zeroize::Zeroizing::new(blob);
         let Ok(secret) = keys::parse_secret(&blob) else {
             continue;
@@ -1200,6 +1336,8 @@ pub fn backup_collect(conn: &Connection, include_secrets: bool) -> Result<Vec<Ba
                     enabled,
                     public: Vec::new(),
                     secret: Vec::new(),
+                    for_alias: Vec::new(),
+                    has_default: false,
                 });
                 out.last_mut().expect("just pushed")
             }
@@ -1207,6 +1345,10 @@ pub fn backup_collect(conn: &Connection, include_secrets: bool) -> Result<Vec<Ba
         entry
             .public
             .push(keys::armored_public(&secret.to_public_key())?);
+        entry.has_default |= is_default;
+        if for_alias {
+            entry.for_alias.push(fingerprint_hex(&secret.primary_key));
+        }
         if include_secrets {
             entry
                 .secret
@@ -1216,7 +1358,8 @@ pub fn backup_collect(conn: &Connection, include_secrets: bool) -> Result<Vec<Ba
     Ok(out)
 }
 
-/// Restores keys from a backup. Keys already present are kept; a restored
+/// Restores keys from a backup. Keys already present are kept (and take up the
+/// use the backup has for them when the account has no such key); a restored
 /// key becomes the default only when the account has none (edge case: restore
 /// onto a profile that already made its own key). Returns accounts whose
 /// secret keys were not in the backup.
@@ -1244,6 +1387,11 @@ fn backup_apply_with(
             [&entry.account_id],
             |r| r.get(0),
         )?;
+        let has_alias_keys: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM openpgp_own_keys WHERE account_id = ?1 AND for_alias = 1)",
+            [&entry.account_id],
+            |r| r.get(0),
+        )?;
         // Backup order is oldest first with the default last.
         for (i, b64) in entry.secret.iter().enumerate() {
             let blob = zeroize::Zeroizing::new(
@@ -1254,17 +1402,26 @@ fn backup_apply_with(
             let secret = keys::parse_secret(&blob)?;
             keys::self_test(&secret)?;
             restored.push(secret.to_public_key());
-            let make_default = !has_default && i + 1 == entry.secret.len();
+            let make_default = !has_default && entry.has_default && i + 1 == entry.secret.len();
             if make_default {
                 conn.execute(
                     "UPDATE openpgp_own_keys SET is_default = 0 WHERE account_id = ?1",
                     [&entry.account_id],
                 )?;
             }
+            let fingerprint = fingerprint_hex(&secret.primary_key);
+            // Like the default: a profile with a key of its own keeps using it.
+            let for_alias = !has_default
+                && !has_alias_keys
+                && !make_default
+                && entry.for_alias.contains(&fingerprint);
             conn.execute(
-                "INSERT INTO openpgp_own_keys (fingerprint, account_id, secret_key, is_default, added_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(fingerprint) DO NOTHING",
-                params![fingerprint_hex(&secret.primary_key), entry.account_id, blob.as_slice(), make_default, now_secs()],
+                "INSERT INTO openpgp_own_keys (fingerprint, account_id, secret_key, is_default, added_at, for_alias)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT(fingerprint) DO UPDATE SET is_default = excluded.is_default,
+                     for_alias = excluded.for_alias, added_at = excluded.added_at
+                 WHERE account_id = excluded.account_id AND (excluded.is_default OR excluded.for_alias)",
+                params![fingerprint, entry.account_id, blob.as_slice(), make_default, now_secs() + i as i64, for_alias],
             )?;
         }
         if entry.enabled && !has_default {

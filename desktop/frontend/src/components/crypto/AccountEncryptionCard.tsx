@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from 'react'
+import { Fragment, useCallback, useEffect, useState } from 'react'
 import { Copy, Download, KeyRound, RefreshCw, ShieldCheck, Trash2, X } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
 import { useTranslation } from '../../lib/i18n'
-import { encryptionAddresses, formatFingerprint, missingKeyAddresses } from '../../lib/crypto'
+import { encryptionAddresses, formatFingerprint, shortFingerprint, uncoveredAddresses } from '../../lib/crypto'
 import type { AccountEncryptionState } from '../../lib/crypto'
 import {
   accountEncryption,
@@ -60,7 +60,16 @@ export function AccountEncryptionCard({ account }: { account: Account }) {
   }
 
   const key = state?.key
-  const missingAddresses = key ? missingKeyAddresses(key, encryptionAddresses(account)) : []
+  const missingAddresses = key ? uncoveredAddresses(key, encryptionAddresses(account), state?.used_for) : []
+  const remove = async (fingerprint: string) => {
+    const ok = await confirmAction({
+      title: t('crypto.account.deleteTitle'),
+      message: t('crypto.account.deleteMessage'),
+      confirmLabel: t('crypto.account.delete'),
+      tone: 'danger',
+    })
+    if (ok) await deleteOwnKey(account.id, fingerprint)
+  }
   return (
     <SettingsGroup title={t('crypto.account.title')}>
       <ToggleRow
@@ -148,22 +157,23 @@ export function AccountEncryptionCard({ account }: { account: Account }) {
             }
           />
           <SettingRow
+            title={t('crypto.account.addKey')}
+            hint={t('crypto.account.addKeyHint')}
+            control={
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => crypto$.enableFor.set({ accountId: account.id, address: account.email, add: true })}
+              >
+                <span>{t('common.import')}</span>
+              </Button>
+            }
+          />
+          <SettingRow
             title={t('crypto.account.delete')}
             hint={t('crypto.account.deleteHint')}
             control={
-              <Button
-                variant="danger"
-                size="sm"
-                onClick={async () => {
-                  const ok = await confirmAction({
-                    title: t('crypto.account.deleteTitle'),
-                    message: t('crypto.account.deleteMessage'),
-                    confirmLabel: t('crypto.account.delete'),
-                    tone: 'danger',
-                  })
-                  if (ok) await deleteOwnKey(account.id, key.fingerprint)
-                }}
-              >
+              <Button variant="danger" size="sm" onClick={() => void remove(key.fingerprint)}>
                 <Trash2 size={12} />
                 <span>{t('buttons.delete')}</span>
               </Button>
@@ -171,6 +181,44 @@ export function AccountEncryptionCard({ account }: { account: Account }) {
           />
         </>
       )}
+      {/* These outlive the key above: deleting it promotes none of them. */}
+      {state?.previous?.map((other) => {
+        const usedFor = state.used_for?.[other.fingerprint]
+        return (
+          <Fragment key={other.fingerprint}>
+            <SettingRow
+              title={
+                usedFor
+                  ? t('crypto.account.aliasKey', { addresses: usedFor.join(', ') })
+                  : t('crypto.account.previousKey')
+              }
+              hint={usedFor ? t('crypto.account.aliasKeyHint') : t('crypto.account.previousKeyHint')}
+              control={
+                <div className="flex items-center gap-1.5">
+                  <span
+                    title={formatFingerprint(other.fingerprint)}
+                    className="font-mono text-[0.6875rem] text-secondary select-text"
+                  >
+                    {shortFingerprint(other.fingerprint)}
+                  </span>
+                  <IconButton
+                    icon={Trash2}
+                    iconSize={13}
+                    size="sm"
+                    label={t('crypto.account.delete')}
+                    onClick={() => void remove(other.fingerprint)}
+                  />
+                </div>
+              }
+            />
+            {usedFor && other.unusable && (
+              <p className="px-3.5 py-2 text-[0.6875rem] text-amber-700 dark:text-amber-300">
+                {t(`crypto.account.unusable.${other.unusable}`)}
+              </p>
+            )}
+          </Fragment>
+        )
+      })}
       {exporting && (
         <ExportSecretDialog
           onCancel={() => setExporting(false)}

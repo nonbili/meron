@@ -909,7 +909,7 @@ fn own_keys_are_opt_in_and_an_edit_while_off_beats_the_old_key() -> Result<()> {
             [],
         )?;
         device.db().execute(
-            "INSERT INTO openpgp_own_keys VALUES(?1,'legacy',?2,1,1)",
+            "INSERT INTO openpgp_own_keys VALUES(?1,'legacy',?2,1,1,0)",
             params![fingerprint, bytes.as_slice()],
         )?;
     }
@@ -1363,5 +1363,37 @@ fn an_alias_server_removed_elsewhere_takes_its_password_here() -> Result<()> {
     desktop.sync(&mut remote, 5)?;
     phone.sync(&mut remote, 6)?;
     assert_eq!(password(&phone, &kept), "");
+    Ok(())
+}
+
+#[test]
+fn a_key_added_for_an_alias_stays_one_on_other_devices() -> Result<()> {
+    use crate::openpgp::keys;
+
+    let mut a = Device::new("a", Platform::Desktop)?;
+    let mut b = Device::new("b", Platform::Mobile)?;
+    let key = keys::generate(&["alias@example.test".into()])?;
+    a.db().execute(
+        "INSERT INTO accounts(id,email) VALUES('owner@example.test','owner@example.test')",
+        [],
+    )?;
+    a.db().execute(
+        "INSERT INTO openpgp_own_keys(fingerprint,account_id,secret_key,is_default,added_at,for_alias)
+         VALUES(?1,'owner@example.test',?2,0,1,1)",
+        params![
+            keys::fingerprint_hex(&key.primary_key),
+            keys::binary_secret(&key)?.as_slice()
+        ],
+    )?;
+    a.choices.pgp_own = true;
+    b.choices.pgp_own = true;
+    let mut log = MemoryStore::default();
+    a.sync(&mut log, 1)?;
+    b.sync(&mut log, 2)?;
+    assert_eq!(
+        b.value("SELECT CAST(for_alias AS TEXT) FROM openpgp_own_keys"),
+        "1"
+    );
+    b.assert_no_echo();
     Ok(())
 }

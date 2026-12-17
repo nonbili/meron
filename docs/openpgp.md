@@ -166,7 +166,7 @@ upstream `main`'s advisories (17 at `901712bc`, none from this branch). Re-run o
   handled by separate messages (§8).
 - SEIPDv2 (AES-256, OCB, 8 KiB chunks) only if **every** recipient key advertises it, else SEIPDv1 (AES-256) with MDC.
   With Meron's own keys in the audience this is always v1.
-- Always signed by the account's default key, SHA-256, with hashed subpackets: signature creation time (critical),
+- Always signed by the key of the From address (`Keyring::sending_key`, §5), SHA-256, with hashed subpackets: signature creation time (critical),
   issuer fingerprint, and one **intended recipient fingerprint** per recipient key (RFC 9580 §5.2.3.36); unhashed
   issuer key ID.
 - **Which part signs** (`keys::signer`): the primary key when it is flagged to sign (`primary_can_sign`), otherwise
@@ -256,6 +256,12 @@ The archive database runs the same migrations, so these tables also exist (empty
   still loads and opens old mail), verified with that part's public key. A key that fails to parse or self-test,
   or has no signing part at all, is skipped (left in the table, never used) and refused on import.
 - Several keys per account; one `is_default` (signs, Autocrypt). Replaced keys stay for decryption.
+- "Add another key" (`store::import_alias_key`, `add` on `pgp.account.importKey`) stores a key beside the default one,
+  marked `for_alias` (migration 0044). `Keyring::sending_key` picks the newest such key listing the From address, else
+  the default, for signing, encrypting to ourselves, Autocrypt and drafts. Its expiry or revocation fails the send; it never
+  falls back to the default, which would tie the alias to the account's main identity
+  (an encrypted draft does, as only we see it: `outgoing::draft_key`). A key listing none of the
+  account's addresses is refused (`NoMatchingAddress`), as is (on every import) one another account holds (`InOtherAccount`). Replacing the default key leaves these keys in use.
 - Buffers holding serialized secret keys are `zeroize::Zeroizing`; rPGP's own types handle the key material in memory.
   Secret keys never leave the core except as a passphrase-protected export.
 
@@ -266,7 +272,7 @@ only extended by `keys::merge` (see §6), so an older copy arriving late can't u
 **Backups** (`backup.rs`, `openpgp::store::backup_collect/backup_apply`): an `openpgp_keys` section with, per account,
 the enabled flag, armored public keys, and base64 secret keys **only when the backup includes secrets** (that path
 requires a passphrase; PBKDF2-SHA256 600k + AES-256-GCM, unchanged). Restore keeps existing keys, makes a restored key
-default only if the account had none, self-tests each key, and reports accounts whose secret keys were missing.
+default (and keeps `for_alias` marks) only if the account had none, self-tests each key, and reports accounts whose secret keys were missing.
 Peer keys and verification marks are not in backups.
 
 <sub>[↑ Back to contents](#contents)</sub>

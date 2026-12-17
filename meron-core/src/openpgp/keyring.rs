@@ -19,8 +19,21 @@ pub struct OwnKey {
     pub fingerprint: String,
     pub secret: SignedSecretKey,
     pub public: SignedPublicKey,
-    /// Used for signing and Autocrypt; other own keys only decrypt.
+    /// Used for signing and Autocrypt, except from an address with a key of its
+    /// own (`for_alias`); other own keys only decrypt.
     pub is_default: bool,
+    /// Added beside the default key, and used from the addresses it lists.
+    pub for_alias: bool,
+    /// Addresses its user IDs list, lower case. Kept because checking the user
+    /// IDs verifies signatures, and keys are matched to addresses often.
+    pub emails: Vec<String>,
+}
+
+impl OwnKey {
+    /// Whether one of the key's user IDs is for `addr` (lower case).
+    fn lists(&self, addr: &str) -> bool {
+        self.emails.iter().any(|e| e == addr)
+    }
 }
 
 /// Where we learned a correspondent's key.
@@ -90,6 +103,7 @@ pub enum Trust {
 
 #[derive(Debug, Clone, Default)]
 pub struct Keyring {
+    /// Newest first.
     pub own: Vec<OwnKey>,
     pub peers: Vec<PeerKey>,
     /// Accounts with end-to-end encryption switched on.
@@ -109,6 +123,16 @@ impl Keyring {
         self.own
             .iter()
             .find(|k| k.account_id == account_id && k.is_default)
+    }
+
+    /// The key mail from `addr` is signed with: the newest one added for that
+    /// address, otherwise the account's default.
+    pub fn sending_key(&self, account_id: &str, addr: &str) -> Option<&OwnKey> {
+        let addr = addr.trim().to_ascii_lowercase();
+        self.own
+            .iter()
+            .find(|k| k.account_id == account_id && k.for_alias && k.lists(&addr))
+            .or_else(|| self.default_key(account_id))
     }
 
     pub fn is_enabled(&self, account_id: &str) -> bool {
@@ -210,11 +234,7 @@ impl Keyring {
     /// address must not be trusted as that sender.
     pub fn is_own_address(&self, addr: &str) -> bool {
         let addr = addr.trim().to_ascii_lowercase();
-        self.own.iter().any(|k| {
-            keys::info(&k.public, true, keys::now())
-                .emails
-                .contains(&addr)
-        })
+        self.own.iter().any(|k| k.lists(&addr))
     }
 
     /// The trust a signature by `fingerprint` earns for a message from `addr`.
@@ -277,11 +297,8 @@ impl Keyring {
     /// Own public key for `addr` when it belongs to one of our accounts.
     pub fn own_key_for_addr(&self, addr: &str) -> Option<&OwnKey> {
         let addr = addr.trim().to_ascii_lowercase();
-        self.own.iter().filter(|k| k.is_default).find(|k| {
-            keys::info(&k.public, true, keys::now())
-                .emails
-                .contains(&addr)
-        })
+        let find = |used: fn(&OwnKey) -> bool| self.own.iter().find(|k| used(k) && k.lists(&addr));
+        find(|k| k.for_alias).or_else(|| find(|k| k.is_default))
     }
 }
 
@@ -320,8 +337,10 @@ pub fn own_key(account_id: &str, secret: SignedSecretKey, is_default: bool) -> O
     OwnKey {
         account_id: account_id.to_string(),
         fingerprint: fingerprint_hex(&secret.primary_key),
+        emails: keys::info(&public, true, keys::now()).emails,
         secret,
         public,
         is_default,
+        for_alias: false,
     }
 }

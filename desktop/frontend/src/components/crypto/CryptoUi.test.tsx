@@ -724,9 +724,52 @@ describe('AccountEncryptionCard', () => {
     )
     expect(view.getByRole('status').textContent).toContain("This key doesn't list: later@example.org")
   })
+
+  test('lists keys added for an alias apart from replaced ones', async () => {
+    const alias = 'BBBB'.repeat(10)
+    ;(window as any).go.main.App.Invoke = async (command: string) =>
+      command === 'pgp.account.state'
+        ? {
+            enabled: true,
+            key: { fingerprint: FPR, emails: ['me@example.org'] },
+            previous: [
+              { fingerprint: alias, emails: ['alias@example.org'] },
+              { fingerprint: 'CCCC'.repeat(10), emails: ['me@example.org'] },
+            ],
+            used_for: { [alias]: ['alias@example.org'] },
+          }
+        : {}
+    const account = { id: 'acc', email: 'me@example.org', aliases: [{ email: 'alias@example.org', name: '' }] }
+    const view = render(<AccountEncryptionCard account={account as Account} />)
+    await waitFor(() => expect(view.getByText('Key for alias@example.org')).toBeTruthy())
+    expect(view.getByText('Earlier key')).toBeTruthy()
+    // The alias has a key, so the account's own isn't reported as lacking it.
+    expect(view.queryByRole('status')).toBeNull()
+  })
 })
 
 describe('EnableEncryptionDialog', () => {
+  test('adding a key only imports, and says when it fits no address', async () => {
+    let status: unknown = { status: 'no_matching_address', key: { fingerprint: FPR, emails: [], user_ids: [] } }
+    ;(window as any).go.main.App.Invoke = async (command: string, payload: any) => {
+      calls.push({ command, payload })
+      if (command === 'system.pickFiles') return { files: [{ name: 'key.asc', data: 'key' }] }
+      if (command === 'pgp.account.importKey') return { result: status }
+      return {}
+    }
+    crypto$.enableFor.set({ accountId: 'acc', address: 'me@example.org', add: true })
+    const view = render(<EnableEncryptionDialog />)
+    expect(view.queryByText('Create a new key')).toBeNull()
+    await act(async () => fireEvent.click(view.getByText('Use my existing key…')))
+    expect(view.getByRole('alert').textContent).toContain('lists none of this account')
+    expect(calls.find((c) => c.command === 'pgp.account.importKey')?.payload.add).toBe(true)
+
+    status = { status: 'imported', address_matches: true, key: { fingerprint: FPR, emails: ['alias@example.org'] } }
+    await act(async () => fireEvent.click(view.getByText('Use my existing key…')))
+    expect(crypto$.enableFor.get()).toBeNull()
+    expect(ui$.toast.get()).toBe('Key added')
+  })
+
   test('an imported key matching the primary still reports a missing alias', async () => {
     accounts$.set([
       {

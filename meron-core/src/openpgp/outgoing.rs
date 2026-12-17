@@ -12,7 +12,7 @@ use pgp::composed::{SignedPublicKey, SignedSecretKey};
 
 use super::autocrypt;
 use super::crypt;
-use super::keyring::{Keyring, NoKeyReason};
+use super::keyring::{Keyring, NoKeyReason, OwnKey};
 
 /// What an encrypted send needs.
 pub struct SendKeys {
@@ -50,14 +50,22 @@ pub fn split_recipients(raw: &str) -> Vec<String> {
 }
 
 /// The key to encrypt to for one address: a correspondent's, or our own
-/// when writing to one of our accounts.
+/// when writing to one of our accounts. A correspondent's key comes first: a key of
+/// ours may also list an address that is someone else's by now.
 fn key_for<'a>(
     ring: &'a Keyring,
     addr: &str,
 ) -> std::result::Result<&'a SignedPublicKey, NoKeyReason> {
     match ring.encryption_key_for(addr) {
         Ok(peer) => Ok(&peer.key),
-        Err(reason) => ring.own_key_for_addr(addr).map(|k| &k.public).ok_or(reason),
+        Err(reason) => {
+            let own = &ring.own_key_for_addr(addr).ok_or(reason)?.public;
+            let now = super::keys::now();
+            match super::keys::check_with(own, now, &|f| ring.key_by_fingerprint(f)) {
+                None => Ok(own),
+                Some(_) => Err(NoKeyReason::Unusable),
+            }
+        }
     }
 }
 
@@ -110,6 +118,24 @@ pub fn missing_keys(ring: &Keyring, addrs: &[String]) -> Vec<Missing> {
         .collect()
 }
 
+/// Whether mail can be encrypted to and signed with our own key now.
+fn can_send(own: &OwnKey) -> bool {
+    let now = super::keys::now();
+    super::keys::check(&own.public, now).is_none()
+        && super::keys::signer(&own.secret, Some(now)).is_some()
+}
+
+/// The key an encrypted draft is saved with: the one it would be sent with, or
+/// the account's default when that one is unusable, so the text isn't lost.
+/// Only we see a draft, so unlike a send this gives no identity away.
+pub fn draft_key<'a>(ring: &'a Keyring, account_id: &str, from_addr: &str) -> Option<&'a OwnKey> {
+    let own = ring.sending_key(account_id, &bare_addr(from_addr))?;
+    if can_send(own) {
+        return Some(own);
+    }
+    ring.default_key(account_id).or(Some(own))
+}
+
 /// Gathers the keys for an encrypted send, or fails naming every recipient
 /// without one. Never falls back to sending unencrypted: the composer must
 /// have resolved that before (security notes R9).
@@ -122,13 +148,10 @@ pub fn resolve(
     bcc: &str,
 ) -> Result<SendKeys> {
     let own = ring
-        .default_key(account_id)
+        .sending_key(account_id, &bare_addr(from_addr))
         .filter(|_| ring.is_enabled(account_id))
         .context("end-to-end encryption is not set up for this account")?;
-    let now = super::keys::now();
-    if super::keys::check(&own.public, now).is_some()
-        || super::keys::signer(&own.secret, Some(now)).is_none()
-    {
+    if !can_send(own) {
         bail!(
             "your encryption key has expired or can't be used: replace it in the account settings"
         );
@@ -167,7 +190,7 @@ pub fn autocrypt_for(ring: &Keyring, account_id: &str, from_addr: &str) -> Optio
     if !ring.is_enabled(account_id) {
         return None;
     }
-    let own = ring.default_key(account_id)?;
+    let own = ring.sending_key(account_id, &bare_addr(from_addr))?;
     autocrypt::header_value(&bare_addr(from_addr), &own.public).ok()
 }
 
@@ -179,13 +202,14 @@ pub fn autocrypt_for(ring: &Keyring, account_id: &str, from_addr: &str) -> Optio
 pub fn plain_signer<'a>(
     ring: &'a Keyring,
     account_id: &str,
+    from_addr: &str,
     requested: Option<bool>,
 ) -> Result<Option<&'a SignedSecretKey>> {
     if !requested.unwrap_or_else(|| ring.signs_plain(account_id)) {
         return Ok(None);
     }
     let own = ring
-        .default_key(account_id)
+        .sending_key(account_id, &bare_addr(from_addr))
         .filter(|_| ring.is_enabled(account_id));
     let Some(own) = own else {
         if requested == Some(true) {
@@ -475,6 +499,42 @@ mod tests {
             enabled_accounts: vec!["acc".into()],
             ..Default::default()
         }
+    }
+
+    // Our own revoked key is no more usable than a correspondent's, and an
+    // alias's doesn't give way to the account's main key.
+    #[test]
+    fn mail_to_an_own_address_needs_a_usable_key() {
+        let me = keys::generate(&["me@example.org".into(), "alias@example.org".into()]).unwrap();
+        let alias = keys::generate(&["alias@example.org".into()]).unwrap();
+        let mut ring = ring_with(&me, &[]);
+        let mut own = keyring::own_key("acc", alias.clone(), false);
+        own.for_alias = true;
+        ring.own.push(own);
+        let to = ["alias@example.org".to_string()];
+        assert!(missing_keys(&ring, &to).is_empty());
+        let sent = resolve(&ring, "acc", "me@example.org", &to[0], "", "").unwrap();
+        assert_eq!(
+            keys::fingerprint_hex(&sent.to_cc[0].primary_key),
+            keys::fingerprint_hex(&alias.primary_key)
+        );
+        let draft = |ring: &Keyring| {
+            draft_key(ring, "acc", "alias@example.org")
+                .unwrap()
+                .for_alias
+        };
+        assert!(draft(&ring));
+        let revoked = keys::tests::revoke_by(&alias, &alias.to_public_key());
+        ring.own[1].public = revoked;
+        assert_eq!(
+            missing_keys(&ring, &to),
+            [Missing {
+                addr: to[0].clone(),
+                reason: NoKeyReason::Unusable
+            }]
+        );
+        assert!(resolve(&ring, "acc", "alias@example.org", "me@example.org", "", "").is_err());
+        assert!(!draft(&ring), "the draft is still saved");
     }
 
     fn built(bcc: bool) -> Vec<u8> {
@@ -793,18 +853,42 @@ mod tests {
     fn plain_mail_is_signed_only_when_the_account_asks_for_it() {
         let me = keys::generate(&["me@example.org".into()]).unwrap();
         let mut ring = ring_with(&me, &[]);
-        assert!(plain_signer(&ring, "acc", None).unwrap().is_none());
+        assert!(
+            plain_signer(&ring, "acc", "me@example.org", None)
+                .unwrap()
+                .is_none()
+        );
         // The composer's switch decides for one message, either way.
-        assert!(plain_signer(&ring, "acc", Some(true)).unwrap().is_some());
+        assert!(
+            plain_signer(&ring, "acc", "me@example.org", Some(true))
+                .unwrap()
+                .is_some()
+        );
         ring.sign_plain_accounts = vec!["acc".into()];
-        assert!(plain_signer(&ring, "acc", None).unwrap().is_some());
-        assert!(plain_signer(&ring, "acc", Some(false)).unwrap().is_none());
-        assert!(plain_signer(&ring, "other", None).unwrap().is_none());
+        assert!(
+            plain_signer(&ring, "acc", "me@example.org", None)
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            plain_signer(&ring, "acc", "me@example.org", Some(false))
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            plain_signer(&ring, "other", "me@example.org", None)
+                .unwrap()
+                .is_none()
+        );
         // Encryption switched off: the key isn't used, so nothing is signed,
         // and asking for a signature anyway is an error, not a silent skip.
         ring.enabled_accounts.clear();
-        assert!(plain_signer(&ring, "acc", None).unwrap().is_none());
-        assert!(plain_signer(&ring, "acc", Some(true)).is_err());
+        assert!(
+            plain_signer(&ring, "acc", "me@example.org", None)
+                .unwrap()
+                .is_none()
+        );
+        assert!(plain_signer(&ring, "acc", "me@example.org", Some(true)).is_err());
     }
 
     #[test]

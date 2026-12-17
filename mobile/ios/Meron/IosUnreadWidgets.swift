@@ -13,6 +13,12 @@ enum IosUnreadWidgets {
         if command.hasPrefix("account.") {
             return !["account.list", "account.autodiscover", "account.probeCert"].contains(command)
         }
+        // Events and tasks feed the agenda widget.
+        if ["calendar.", "tasks.", "caldav.", "googleTasks."].contains(where: command.hasPrefix) {
+            return !["calendar.events", "calendar.get", "calendar.exportIcs", "calendar.previewImport",
+                     "tasks.lists", "tasks.items", "tasks.forThread",
+                     "caldav.accounts", "caldav.calendars", "caldav.discoverServer"].contains(command)
+        }
         return [
             "mail.sync", "mail.markRead", "mail.markAllRead", "mail.archive", "mail.delete",
             "mail.move", "mail.copy", "mail.emptyFolder", "mail.folderDelete", "mail.folderRename",
@@ -39,7 +45,7 @@ enum IosUnreadWidgets {
             publish()
             DispatchQueue.main.async { publication.finish() }
         }
-        publication.identifier = UIApplication.shared.beginBackgroundTask(withName: "Unread widgets") {
+        publication.identifier = UIApplication.shared.beginBackgroundTask(withName: "Widgets") {
             work.cancel()
             publication.finish()
         }
@@ -67,16 +73,44 @@ enum IosUnreadWidgets {
     }
 
     private static func publish() {
+        publishUnread()
+        publishAgenda()
+    }
+
+    private static func invokeCore(_ method: String, _ params: [String: Any]) -> [String: Any]? {
+        let request: [String: Any] = ["id": 93, "method": method, "params": params]
+        guard let data = try? JSONSerialization.data(withJSONObject: request),
+              let json = String(data: data, encoding: .utf8),
+              let responseData = RustCoreBridge.invokeJson(json).data(using: .utf8),
+              let response = try? JSONSerialization.jsonObject(with: responseData) as? [String: Any],
+              response["error"] == nil else { return nil }
+        return response["result"] as? [String: Any]
+    }
+
+    private static var lastAgendaReload = Date.distantPast
+
+    private static func publishAgenda() {
+        // The calendar's hidden calendars, as IosAppPreferences("meron_app") keeps them.
+        let hidden = Set((UserDefaults.standard.array(forKey: "meron_app.hidden_calendars_v1") as? [String] ?? []).filter { !$0.isEmpty })
+        guard AgendaWidgetStore.fileURL != nil,
+              let snapshot = AgendaWidgetSnapshotBuilder.build(hiddenCalendars: hidden, invoke: invokeCore) else { return }
+        do {
+            let previous = AgendaWidgetStore.read()
+            try AgendaWidgetStore.write(snapshot)
+            // Each timeline schedules its own redraws; reload when what it read
+            // changed, or now and then so a long-lived one renews its days.
+            if !snapshot.sameContent(as: previous) || snapshot.updatedAt.timeIntervalSince(lastAgendaReload) > 3600 {
+                lastAgendaReload = snapshot.updatedAt
+                WidgetCenter.shared.reloadTimelines(ofKind: AgendaWidgetStore.kind)
+            }
+        } catch {
+            IosSyncDiagnosticLog.append("agenda widget snapshot write failed")
+        }
+    }
+
+    private static func publishUnread() {
         guard UnreadWidgetStore.fileURL != nil,
-              let snapshot = UnreadWidgetSnapshotBuilder.build(invoke: { method, params in
-                  let request: [String: Any] = ["id": 93, "method": method, "params": params]
-                  guard let data = try? JSONSerialization.data(withJSONObject: request),
-                        let json = String(data: data, encoding: .utf8),
-                        let responseData = RustCoreBridge.invokeJson(json).data(using: .utf8),
-                        let response = try? JSONSerialization.jsonObject(with: responseData) as? [String: Any],
-                        response["error"] == nil else { return nil }
-                  return response["result"] as? [String: Any]
-              }) else { return }
+              let snapshot = UnreadWidgetSnapshotBuilder.build(invoke: invokeCore) else { return }
         do {
             let previous = UnreadWidgetStore.read()
             try UnreadWidgetStore.write(snapshot)

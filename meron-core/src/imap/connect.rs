@@ -886,7 +886,7 @@ pub(super) async fn connect_inner(creds: &Creds) -> Result<Session> {
 /// a session that never sent ID. A server that answers ID with NO or BAD still
 /// gets the session; I/O errors fail the connection, since the stream may be
 /// left mid-response.
-async fn send_client_id(session: &mut Session, host: &str) -> Result<()> {
+pub(super) async fn send_client_id(session: &mut Session, host: &str) -> Result<()> {
     let caps = session.capabilities().await.context("CAPABILITY")?;
     // Capability names are case-insensitive, but has_str matches atoms exactly.
     let has_id = caps.iter().any(|cap| {

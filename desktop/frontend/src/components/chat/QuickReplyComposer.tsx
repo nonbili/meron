@@ -14,6 +14,7 @@ import { QuickReplyRecipients } from './QuickReplyRecipients'
 import { QuickReplySignatureToggle } from './QuickReplySignatureToggle'
 import {
   quickReplyEncrypts,
+  quickReplyFromState,
   quickReplyHoldsEncryptedDraft,
   quickReplyRecipients,
   quickReplySigns,
@@ -50,7 +51,8 @@ export function QuickReplyComposer() {
     const choice = compose$.quickReplyEncrypt.get()
     return !!target && choice?.threadId === target.thread_id && !choice.on && !!choice.byUser
   })
-  const keys = useRecipientKeys(target?.account_id ?? '', recipientAddresses(to, cc))
+  const from = useValue(() => quickReplyFromState().selected?.email)
+  const keys = useRecipientKeys(target?.account_id ?? '', recipientAddresses(to, cc), from)
   const encryptedDraft = useValue(() => quickReplyHoldsEncryptedDraft(target?.thread_id))
   const sensitive = target?.crypto?.encrypted ? ('reply' as const) : undefined
   // Subscribed so the tooltip follows the setting; the helper peeks.

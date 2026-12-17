@@ -6,7 +6,6 @@
 
 use anyhow::Context as _;
 use base64::Engine as _;
-use rusqlite::OptionalExtension as _;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -32,20 +31,20 @@ fn file_data(p: &Value) -> anyhow::Result<Vec<u8>> {
     Ok(req_str(p, "data")?.into_bytes())
 }
 
+/// The address mail goes out from when none is chosen: the account's own, or
+/// its login when none is stored.
+fn primary_addr(conn: &rusqlite::Connection, account: &str) -> anyhow::Result<String> {
+    let login = store::load_account(conn, account)?.map(|c| c.user);
+    Ok(store::resolve_send_from(conn, account, &login.unwrap_or_default(), "")?.0)
+}
+
 /// The account's primary address first, then its aliases.
 fn account_addrs(conn: &rusqlite::Connection, account: &str) -> Vec<String> {
-    let primary: Option<String> = conn
-        .query_row("SELECT email FROM accounts WHERE id = ?1", [account], |r| {
-            r.get(0)
-        })
-        .optional()
-        .ok()
-        .flatten()
-        .flatten();
-    let mut out: Vec<String> = primary
+    // A login that isn't an address can't be in a key.
+    let mut out: Vec<String> = primary_addr(conn, account)
         .map(|e| e.trim().to_ascii_lowercase())
         .into_iter()
-        .filter(|e| !e.is_empty())
+        .filter(|e| e.contains('@'))
         .collect();
     for alias in store::account_aliases(conn, account).unwrap_or_default() {
         let e = alias.email.trim().to_ascii_lowercase();
@@ -61,7 +60,18 @@ pub fn dispatch(engine: &Arc<Engine>, method: &str, p: &Value) -> anyhow::Result
     match method {
         "pgp.account.state" => {
             let account = req_str(&p, "account")?;
-            Ok(json!(pgp_store::account_state(&conn, &account)?))
+            let mut state = json!(pgp_store::account_state(&conn, &account)?);
+            // Fingerprint of each key added for an alias: the account's
+            // addresses it is used from.
+            let ring = keyring::current();
+            let mut used_for = std::collections::BTreeMap::<&str, Vec<String>>::new();
+            for addr in account_addrs(&conn, &account) {
+                if let Some(key) = ring.sending_key(&account, &addr).filter(|k| k.for_alias) {
+                    used_for.entry(&key.fingerprint).or_default().push(addr);
+                }
+            }
+            state["used_for"] = json!(used_for);
+            Ok(state)
         }
         "pgp.account.create" => {
             let account = req_str(&p, "account")?;
@@ -95,7 +105,15 @@ pub fn dispatch(engine: &Arc<Engine>, method: &str, p: &Value) -> anyhow::Result
                 .map(|s| zeroize::Zeroizing::new(s.to_string()));
             let fingerprint = p.get("fingerprint").and_then(Value::as_str);
             let addrs = account_addrs(&conn, &account);
-            let result = pgp_store::import_own(
+            // `add`: beside the account's key, for the addresses it lists,
+            // rather than in its place.
+            let add = p.get("add").and_then(Value::as_bool).unwrap_or(false);
+            let import = if add {
+                pgp_store::import_alias_key
+            } else {
+                pgp_store::import_own
+            };
+            let result = import(
                 &conn,
                 &account,
                 &addrs,
@@ -241,9 +259,14 @@ pub fn dispatch(engine: &Arc<Engine>, method: &str, p: &Value) -> anyhow::Result
             // the composer asks before sending.
             let changed =
                 pgp_store::key_changes(&conn, &outgoing::chosen_peer_keys(&ring, &addrs))?;
+            // The key depends on the address the mail is sent from.
+            let from = match p.get("from").and_then(Value::as_str).map(str::trim) {
+                Some(from) if !from.is_empty() => outgoing::bare_addr(from),
+                _ => primary_addr(&conn, &account)?,
+            };
             drop(conn);
             let own = ring
-                .default_key(&account)
+                .sending_key(&account, &from)
                 .filter(|_| ring.is_enabled(&account));
             let own_unusable = own.is_some_and(|k| {
                 let now = crate::openpgp::keys::now();

@@ -96,7 +96,7 @@
 
 [openpgp_offer_dismissed] account_id, addr
 
-[openpgp_own_keys] fingerprint, account_id, secret_key, is_default, added_at
+[openpgp_own_keys] fingerprint, account_id, secret_key, is_default, added_at, for_alias
 
 [openpgp_peer_keys] addr, fingerprint, public_key, source, verified, first_seen, last_seen
 

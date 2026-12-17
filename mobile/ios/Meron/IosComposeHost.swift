@@ -23,7 +23,8 @@ private final class IosCoreEventStream: CoreEventStream {
             if ["ready", "calendar.changed", "tasks.changed", "mail.synced"].contains(event.name) {
                 IosReminders.refresh()
             }
-            if ["ready", "mail.synced", "mail.newMessages"].contains(event.name) {
+            // Changes synced from elsewhere reach the agenda widget this way.
+            if ["ready", "mail.synced", "mail.newMessages", "calendar.changed", "tasks.changed"].contains(event.name) {
                 IosUnreadWidgets.refresh()
             }
             // A foreground IDLE watch syncs without going through a command.

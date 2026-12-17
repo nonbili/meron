@@ -1,4 +1,4 @@
-PRAGMA user_version = 43;
+PRAGMA user_version = 44;
 
 -- table account_secrets
 CREATE TABLE account_secrets (
@@ -327,7 +327,7 @@ CREATE TABLE openpgp_own_keys (
   secret_key  BLOB NOT NULL,
   is_default  INTEGER NOT NULL DEFAULT 1,
   added_at    INTEGER NOT NULL
-);
+, for_alias INTEGER NOT NULL DEFAULT 0);
 
 -- table openpgp_peer_keys
 CREATE TABLE openpgp_peer_keys (
@@ -1247,7 +1247,7 @@ CREATE TRIGGER sync_openpgp_own_keys_insert AFTER INSERT ON openpgp_own_keys
              END;
 
 -- trigger sync_openpgp_own_keys_update
-CREATE TRIGGER sync_openpgp_own_keys_update AFTER UPDATE OF fingerprint, account_id, secret_key, is_default, added_at ON openpgp_own_keys
+CREATE TRIGGER sync_openpgp_own_keys_update AFTER UPDATE OF fingerprint, account_id, secret_key, is_default, added_at, for_alias ON openpgp_own_keys
              WHEN (SELECT applying FROM sync_state) = 0 AND (
                  (((1) AND (NOT EXISTS (SELECT 1 FROM accounts AS a
         WHERE a.id = OLD.account_id AND a.engine = 'local'))) AND (NOT ((1) AND (NOT EXISTS (SELECT 1 FROM accounts AS a
@@ -1257,7 +1257,8 @@ CREATE TRIGGER sync_openpgp_own_keys_update AFTER UPDATE OF fingerprint, account
         WHERE a.id = OLD.account_id AND a.engine = 'local'))) OR OLD.fingerprint IS NOT NEW.fingerprint OR OLD.account_id IS NOT NEW.account_id
                      OR OLD.secret_key IS NOT NEW.secret_key
                      OR OLD.is_default IS NOT NEW.is_default
-                     OR OLD.added_at IS NOT NEW.added_at))
+                     OR OLD.added_at IS NOT NEW.added_at
+                     OR OLD.for_alias IS NOT NEW.for_alias))
              )
              BEGIN
                  INSERT INTO sync_changes (source, row_key, deleted) SELECT 'openpgp_own_keys', OLD.fingerprint, 1
@@ -1270,7 +1271,8 @@ CREATE TRIGGER sync_openpgp_own_keys_update AFTER UPDATE OF fingerprint, account
         WHERE a.id = OLD.account_id AND a.engine = 'local'))) OR OLD.fingerprint IS NOT NEW.fingerprint OR OLD.account_id IS NOT NEW.account_id
                      OR OLD.secret_key IS NOT NEW.secret_key
                      OR OLD.is_default IS NOT NEW.is_default
-                     OR OLD.added_at IS NOT NEW.added_at);
+                     OR OLD.added_at IS NOT NEW.added_at
+                     OR OLD.for_alias IS NOT NEW.for_alias);
              END;
 
 -- trigger sync_openpgp_peer_keys_delete

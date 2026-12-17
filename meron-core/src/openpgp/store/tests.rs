@@ -1108,3 +1108,177 @@ fn signing_unencrypted_mail_is_a_per_account_setting() {
     set_sign_plain(&conn, "acc", false).unwrap();
     assert!(!load(&conn).unwrap().signs_plain("acc"));
 }
+
+fn secret_for(addr: &str) -> (String, Vec<u8>) {
+    let key = keys::generate(&[addr.into()]).unwrap();
+    let data = key.to_armored_string(Default::default()).unwrap();
+    (fingerprint_hex(&key.primary_key), data.into_bytes())
+}
+
+fn add_key(conn: &Connection, data: &[u8]) -> ImportOwn {
+    let addrs = ["me@example.org".into(), "alias@example.org".into()];
+    import_alias_key(conn, "acc", &addrs, data, None, None, None).unwrap()
+}
+
+fn sends_with(conn: &Connection, addr: &str) -> String {
+    let ring = load(conn).unwrap();
+    ring.sending_key("acc", addr).unwrap().fingerprint.clone()
+}
+
+// One key per address (nonbili/meron#329): each address sends with its own
+// key, and others encrypting to it get that key too.
+#[test]
+fn a_key_added_for_an_alias_is_used_from_that_alias_only() {
+    let conn = db();
+    let main = create_key(&conn, "acc", &["me@example.org".into()]).unwrap();
+    let (alias, data) = secret_for("alias@example.org");
+    assert!(matches!(add_key(&conn, &data), ImportOwn::Imported { .. }));
+    assert_eq!(sends_with(&conn, "me@example.org"), main.fingerprint);
+    assert_eq!(sends_with(&conn, "Alias@example.org"), alias);
+    // An address no key lists falls back to the account's key.
+    assert_eq!(sends_with(&conn, "other@example.org"), main.fingerprint);
+    let ring = load(&conn).unwrap();
+    assert_eq!(
+        ring.own_key_for_addr("alias@example.org")
+            .unwrap()
+            .fingerprint,
+        alias
+    );
+
+    let sent = |from: &str| {
+        super::super::outgoing::resolve(&ring, "acc", from, "me@example.org", "", "").unwrap()
+    };
+    let keys = sent("alias@example.org");
+    assert_eq!(fingerprint_hex(&keys.signer.primary_key), alias);
+    assert_eq!(fingerprint_hex(&keys.own.primary_key), alias);
+    let keys = sent("me@example.org");
+    assert_eq!(fingerprint_hex(&keys.signer.primary_key), main.fingerprint);
+
+    // A newer key for the same alias takes over; replacing the account's key
+    // leaves the alias's alone.
+    let (newer, data) = secret_for("alias@example.org");
+    add_key(&conn, &data);
+    assert_eq!(sends_with(&conn, "alias@example.org"), newer);
+    let addrs = ["me@example.org".into(), "alias@example.org".into()];
+    let replaced = create_key(&conn, "acc", &addrs).unwrap();
+    assert_eq!(sends_with(&conn, "me@example.org"), replaced.fingerprint);
+    assert_eq!(sends_with(&conn, "alias@example.org"), newer);
+}
+
+#[test]
+fn a_replaced_key_is_never_sent_with_again() {
+    let conn = db();
+    create_key(&conn, "acc", &["alias@example.org".into()]).unwrap();
+    let now = create_key(&conn, "acc", &["me@example.org".into()]).unwrap();
+    assert_eq!(sends_with(&conn, "alias@example.org"), now.fingerprint);
+}
+
+#[test]
+fn adding_a_key_leaves_the_default_and_the_switch_alone() {
+    let conn = db();
+    let (stranger, data) = secret_for("stranger@example.org");
+    let ImportOwn::NoMatchingAddress { key } = add_key(&conn, &data) else {
+        panic!("expected a refusal");
+    };
+    assert_eq!(key.fingerprint, stranger);
+    assert!(load(&conn).unwrap().own.is_empty());
+
+    let (main, main_data) = secret_for("me@example.org");
+    let addrs = ["me@example.org".into()];
+    import_own(&conn, "acc", &addrs, &main_data, None, None, None).unwrap();
+
+    disable(&conn, "acc").unwrap();
+    let (_, data) = secret_for("alias@example.org");
+    add_key(&conn, &data);
+    // Adding the default key again doesn't demote it.
+    add_key(&conn, &main_data);
+    let ring = load(&conn).unwrap();
+    assert!(!ring.is_enabled("acc"));
+    let default = ring.default_key("acc").unwrap();
+    assert_eq!(default.fingerprint, main);
+    assert!(!default.for_alias);
+}
+
+#[test]
+fn alias_keys_survive_a_backup() {
+    let conn = db();
+    create_key(&conn, "acc", &["me@example.org".into()]).unwrap();
+    let (alias, data) = secret_for("alias@example.org");
+    add_key(&conn, &data);
+    let backup = backup_collect(&conn, true).unwrap();
+    let fresh = db();
+    backup_apply(&fresh, &backup).unwrap();
+    assert_eq!(sends_with(&fresh, "alias@example.org"), alias);
+
+    // A profile that already made its own key keeps using it.
+    let own = db();
+    let addrs = ["me@example.org".into(), "alias@example.org".into()];
+    let made = create_key(&own, "acc", &addrs).unwrap();
+    backup_apply(&own, &backup).unwrap();
+    assert_eq!(sends_with(&own, "alias@example.org"), made.fingerprint);
+}
+
+#[test]
+fn importing_a_key_does_not_take_it_from_another_account() {
+    let conn = db();
+    conn.execute(
+        "INSERT INTO accounts(id, email) VALUES('other', 'alias@example.org')",
+        [],
+    )
+    .unwrap();
+    let (alias, data) = secret_for("alias@example.org");
+    let addrs = ["alias@example.org".into()];
+    import_own(&conn, "other", &addrs, &data, None, None, None).unwrap();
+    assert!(matches!(
+        add_key(&conn, &data),
+        ImportOwn::InOtherAccount { .. }
+    ));
+    assert!(matches!(
+        import_own(&conn, "acc", &addrs, &data, None, None, None).unwrap(),
+        ImportOwn::InOtherAccount { .. }
+    ));
+    let ring = load(&conn).unwrap();
+    assert_eq!(ring.default_key("other").unwrap().fingerprint, alias);
+
+    // Removing that account frees the key.
+    conn.execute("DELETE FROM accounts WHERE id = 'other'", [])
+        .unwrap();
+    assert!(matches!(add_key(&conn, &data), ImportOwn::Imported { .. }));
+}
+
+// With the account's own key deleted, an alias's never stands in for it.
+#[test]
+fn an_alias_key_is_not_promoted_by_a_restore_or_another_key() {
+    let conn = db();
+    let main = create_key(&conn, "acc", &["me@example.org".into()]).unwrap();
+    let (_, older) = secret_for("alias@example.org");
+    add_key(&conn, &older);
+    let (newer, data) = secret_for("alias@example.org");
+    add_key(&conn, &data);
+    delete_own_key(&conn, "acc", &main.fingerprint).unwrap();
+    add_key(&conn, &data);
+    assert!(load(&conn).unwrap().default_key("acc").is_none());
+
+    let fresh = db();
+    backup_apply(&fresh, &backup_collect(&conn, true).unwrap()).unwrap();
+    let ring = load(&fresh).unwrap();
+    assert!(ring.sending_key("acc", "me@example.org").is_none());
+    assert_eq!(sends_with(&fresh, "alias@example.org"), newer);
+
+    // A replaced key still here takes its place again.
+    let kept = db();
+    let addrs = ["me@example.org".into(), "alias@example.org".into()];
+    import_own(&kept, "acc", &addrs, &data, None, None, None).unwrap();
+    let default = create_key(&kept, "acc", &addrs).unwrap();
+    delete_own_key(&kept, "acc", &default.fingerprint).unwrap();
+    backup_apply(&kept, &backup_collect(&conn, true).unwrap()).unwrap();
+    assert_eq!(sends_with(&kept, "alias@example.org"), newer);
+
+    // Restored over a newer alias key, the backup's doesn't take over.
+    let backup = backup_collect(&conn, true).unwrap();
+    let (latest, data) = secret_for("alias@example.org");
+    let used = db();
+    add_key(&used, &data);
+    backup_apply(&used, &backup).unwrap();
+    assert_eq!(sends_with(&used, "alias@example.org"), latest);
+}

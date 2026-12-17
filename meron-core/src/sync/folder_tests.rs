@@ -942,7 +942,7 @@ async fn runner_joins_syncs_every_category_persists_and_rotates() -> Result<()> 
         let key = keys::generate(&["sender@example.test".into()])?;
         let fingerprint = keys::fingerprint_hex(&key.primary_key);
         db.execute(
-            "INSERT INTO openpgp_own_keys VALUES(?1,'mail',?2,1,1)",
+            "INSERT INTO openpgp_own_keys VALUES(?1,'mail',?2,1,1,0)",
             params![fingerprint, keys::binary_secret(&key)?.as_slice()],
         )?;
         db.execute(
