@@ -1038,8 +1038,8 @@ pub async fn refresh_oauth_token(
 }
 
 /// Longest a token refresh may take, from DNS to the last byte of the answer.
-/// The refresh runs with the account table locked, so a request that never
-/// finishes stops every account from connecting until Meron restarts. That is
+/// The account's other refreshes wait for this one, so a request that never
+/// finishes stops the account from connecting until Meron restarts. That is
 /// what a socket left half-open by sleep does: the Mac drops off the network
 /// mid-request and the reply never comes.
 pub(super) const OAUTH_REFRESH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);

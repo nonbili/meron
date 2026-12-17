@@ -664,9 +664,37 @@ impl Engine {
                 .or_default()
                 .clone();
             let _refreshing = gate.lock().await;
-            Self::refresh_creds(&accounts, &db, host.as_ref(), &account).await
+            loop {
+                let creds = Self::refresh_creds(&accounts, &db, host.as_ref(), &account).await?;
+                if let Some(creds) = creds {
+                    return Ok(creds);
+                }
+            }
         })
         .await?
+    }
+
+    /// Lazily load an account `live` is missing from the store. The mobile host
+    /// adds and edits accounts through the stateless command path, not this
+    /// Engine, so a long-lived foreground Engine can miss them. A no-op on
+    /// desktop, where the dispatch loop keeps `accounts` authoritative.
+    fn hydrate_account(
+        live: &mut HashMap<String, imap::Creds>,
+        db: &std::sync::Mutex<rusqlite::Connection>,
+        host: &dyn EngineHost,
+        account: &str,
+    ) {
+        if live.contains_key(account) {
+            return;
+        }
+        let db = db.lock().unwrap();
+        let loaded = store::load_accounts(&db)
+            .ok()
+            .and_then(|rows| rows.into_iter().find(|(id, _)| id == account));
+        if let Some((id, mut creds)) = loaded {
+            host.apply_secret(&db, &id, &mut creds);
+            live.insert(id, creds);
+        }
     }
 
     /// Callers hold the account's refresh gate (see
@@ -674,26 +702,17 @@ impl Engine {
     /// credentials and to write the result back, never while the provider is
     /// asked: a token endpoint that hangs must not stall `account.list` and
     /// every other account behind it.
+    ///
+    /// `None` when the account was reconnected while the provider was asked:
+    /// the new sign-in may need a token of its own, so start over with it.
     async fn refresh_creds(
         accounts: &Mutex<HashMap<String, imap::Creds>>,
         db: &std::sync::Mutex<rusqlite::Connection>,
         host: &dyn EngineHost,
         account: &str,
-    ) -> anyhow::Result<imap::Creds> {
+    ) -> anyhow::Result<Option<imap::Creds>> {
         let mut live = accounts.lock().await;
-        // Lazily hydrate accounts added out-of-band (the mobile host adds/edits
-        // accounts through the stateless command path, not this Engine, so a
-        // long-lived foreground Engine can miss them). A no-op on desktop, where
-        // the dispatch loop keeps `accounts` authoritative.
-        if !live.contains_key(account) {
-            let loaded = store::load_accounts(&db.lock().unwrap())
-                .ok()
-                .and_then(|rows| rows.into_iter().find(|(id, _)| id == account));
-            if let Some((id, mut creds)) = loaded {
-                host.apply_secret(&db.lock().unwrap(), &id, &mut creds);
-                live.insert(id, creds);
-            }
-        }
+        Self::hydrate_account(&mut live, db, host, account);
         let creds = live
             .get(account)
             .ok_or_else(|| anyhow::anyhow!("account needs reconnect: {account}"))?;
@@ -702,7 +721,7 @@ impl Engine {
             anyhow::bail!("account needs reconnect: {account}");
         }
         if !creds.is_oauth() {
-            return Ok(creds.clone());
+            return Ok(Some(creds.clone()));
         }
 
         let now = std::time::SystemTime::now()
@@ -711,12 +730,12 @@ impl Engine {
             .as_secs() as i64;
         // Still valid for more than 5 minutes (300s): nothing to renew.
         if creds.token_expires_at > now + 300 {
-            return Ok(creds.clone());
+            return Ok(Some(creds.clone()));
         }
         let refresh_token = creds.refresh_token.clone().unwrap_or_default();
         if refresh_token.is_empty() {
             if creds.access_token.as_deref().is_some_and(|s| !s.is_empty()) {
-                return Ok(creds.clone());
+                return Ok(Some(creds.clone()));
             }
             anyhow::bail!("account needs reconnect: {account}");
         }
@@ -761,7 +780,11 @@ impl Engine {
         .await;
 
         let mut live = accounts.lock().await;
-        // Removed while we were asking: there is nothing to renew any more.
+        // Missing here need not mean removed: the mobile host also evicts an
+        // account it has just edited (its proxy, say), and the answer still
+        // belongs to that one. Only an account gone from the store too has
+        // nothing left to renew.
+        Self::hydrate_account(&mut live, db, host, account);
         let creds = live
             .get_mut(account)
             .ok_or_else(|| anyhow::anyhow!("account needs reconnect: {account}"))?;
@@ -769,7 +792,7 @@ impl Engine {
         // answer about the grant it replaced.
         let reconnected = creds.refresh_token.as_deref() != Some(refresh_token.as_str());
         let refreshed = match refreshed {
-            _ if reconnected => return Ok(creds.clone()),
+            _ if reconnected => return Ok(None),
             Ok(tokens) => tokens,
             // The grant is dead, not the network: remember it, so the
             // account shows as needing a reconnect and every later sync
@@ -803,7 +826,7 @@ impl Engine {
             store::save_account_config(&db, account, creds)?;
             host.store_secret(&db, account, &secrets::Secrets::from_creds(creds))?;
         }
-        Ok(creds.clone())
+        Ok(Some(creds.clone()))
     }
 
     /// Pop the hottest non-expired pooled session for `account`, discarding any
