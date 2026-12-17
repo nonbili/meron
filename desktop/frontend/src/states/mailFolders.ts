@@ -14,6 +14,9 @@ import {
 import { folderLeafName, pickDelimiter } from '../lib/folderTree'
 import { renameRecentTransferTargets } from './recentThreadTransfers'
 import { unifiedFolders } from '../lib/unifiedFolders'
+import { isMergedAccount, isViewAccount, viewIdOf, viewUnread } from '../lib/customViews'
+import { reloadCustomViews, viewFoldersOf } from './customViews'
+import { settings$ } from './settings'
 import { findLocalThread, mail$ } from './mail'
 import { closeMessageTabs } from './compose'
 import { compose$ } from './composeState'
@@ -300,6 +303,7 @@ export async function deleteFolder(accountId: string, folderId: string, name?: s
     // column's thread cache and would make the selected conversation unfindable.
     const openThread = findLocalThread(ui$.selectedThread.get())
     for (const gone of removed) removeKanbanColumnsForFolder(accountId, gone)
+    void reloadCustomViews().catch(console.error)
     // The open conversation and the mailbox view may have been inside any of
     // the deleted folders, not just the one the action targeted.
     if (openThread?.account_id === accountId && removed.includes(openThread?.folder_id ?? '')) {
@@ -367,6 +371,7 @@ export async function renameFolder(accountId: string, folder: Folder): Promise<b
     const moved = (thread: { account_id: string; folder_id?: string } | undefined) =>
       thread?.account_id === accountId && renames.has(thread.folder_id ?? '')
     renameKanbanColumnsForFolder(accountId, renames)
+    void reloadCustomViews().catch(console.error)
     // A conversation's id names its old folder, and the folder's cached mail is
     // fetched again under the new name, so whatever shows one closes: tabs
     // (selected or not; compose tabs keep their drafts), then the conversation
@@ -396,7 +401,22 @@ export async function renameFolder(accountId: string, folder: Folder): Promise<b
   }
 }
 
+/** A custom view's folder list: one row, standing for all the view shows. */
+function viewFolderList(accountId: string): Folder[] {
+  const view = settings$.customViews.peek().find((item) => item.id === viewIdOf(accountId))
+  if (!view) return []
+  const unread = viewUnread(view, mail$.foldersByAccount.peek())
+  return [{ id: 'inbox', account_id: accountId, name: view.name, role: 'inbox', delimiter: '', unread, notify: false }]
+}
+
 export async function loadFolders(accountId: string, refresh = true) {
+  if (isViewAccount(accountId)) {
+    publishCachedFolders(accountId)
+    const ids = new Set(viewFoldersOf(accountId).map((folder) => folder.accountId))
+    await Promise.all([...ids].map((id) => refreshAccountFoldersCache(id, refresh)))
+    publishCachedFolders(accountId)
+    return
+  }
   if (accountId === 'unified') {
     const accounts = unifiedAccounts()
     // Publish the synthetic list before the per-account counts land: it never
@@ -522,6 +542,10 @@ export async function refreshAccountFoldersCache(accountId: string, refresh = fa
  */
 export function publishCachedFolders(accountId: string) {
   if (!accountId || ui$.selectedAccount.peek() !== accountId) return
+  if (isViewAccount(accountId)) {
+    mail$.folders.set(viewFolderList(accountId))
+    return
+  }
   const byAccount = mail$.foldersByAccount.get()
   if (accountId === 'unified') {
     const total = unifiedAccounts().reduce((sum, account) => sum + inboxUnread(byAccount[account.id]), 0)
@@ -559,7 +583,7 @@ export function updateCachedFolderUnread(
   unread: number,
   source: 'refresh' | 'mutation' | 'local' = 'refresh',
 ) {
-  if (!accountId || accountId === 'unified' || !folderId || !Number.isFinite(unread)) return
+  if (!accountId || isMergedAccount(accountId) || !folderId || !Number.isFinite(unread)) return
   const count = Math.max(0, Math.floor(unread))
   if (source === 'mutation') {
     const key = folderReadKey(accountId, folderId)
@@ -602,6 +626,8 @@ export function updateCachedFolderUnread(
   } else if (selected === 'unified') {
     const total = unifiedAccounts().reduce((sum, account) => sum + inboxUnread(nextByAccount[account.id]), 0)
     mail$.folders.set(unifiedFolders(t, total))
+  } else if (isViewAccount(selected)) {
+    publishCachedFolders(selected)
   }
 }
 
@@ -616,7 +642,7 @@ export function applyMutationFolderUnreads(result: MutationResult | undefined) {
   }
 }
 
-function hasOnlyBootstrapInbox(folders: Folder[]) {
+export function hasOnlyBootstrapInbox(folders: Folder[]) {
   if (folders.length !== 1) return false
   const folder = folders[0]
   return folder.role === 'inbox' || folder.id.toLowerCase() === 'inbox' || folder.name.toLowerCase() === 'inbox'
@@ -633,7 +659,7 @@ export async function ensureAccountFolders(
   accountId: string,
   options: { refreshIfBootstrapOnly?: boolean; waitForRefresh?: boolean; forceRefresh?: boolean } = {},
 ): Promise<Folder[]> {
-  if (!accountId || accountId === 'unified') return []
+  if (!accountId || isMergedAccount(accountId)) return []
   const cached = mail$.foldersByAccount[accountId].get()
   if (cached && cached.length > 0) {
     // A non-empty cache is not proof it is current: folders created on the server

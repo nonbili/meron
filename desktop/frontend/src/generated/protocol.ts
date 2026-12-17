@@ -88,6 +88,8 @@ export type Account = {
 /** An account the unified view could not read, and why. */
 export type AccountFailure = {
   account_id: string
+  /** A custom view: the folder that could not be read, as the view names it. */
+  folder_id?: string
   message: string
 }
 

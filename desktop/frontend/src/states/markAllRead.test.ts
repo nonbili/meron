@@ -2,8 +2,10 @@ import { testAccount } from '../test/account'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import type { Message } from '../types'
 import { accounts$ } from './accounts'
+import { kanban$ } from './kanban'
 import { mail$ } from './mail'
-import { markAllRead } from './mailFlags'
+import { markAccountInboxRead, markAllRead, markViewRead } from './mailFlags'
+import { settings$ } from './settings'
 import { ui$ } from './ui'
 
 const account = (id: string) =>
@@ -114,6 +116,116 @@ describe('markAllRead', () => {
     expect(mail$.folders[0].unread.get()).toBe(0)
     release()
     await pending
+  })
+
+  it('marks a custom view through one write and clears only its folders', async () => {
+    const folder = (id: string, unread: number, role = '') => ({
+      id,
+      account_id: 'acc-1',
+      name: id,
+      role,
+      unread,
+      delimiter: '/',
+      notify: false,
+    })
+    mail$.foldersByAccount['acc-1'].set([folder('INBOX', 50, 'inbox'), folder('INBOX/one', 3), folder('INBOX/two', 4)])
+    settings$.customViews.set([
+      {
+        id: 'v1',
+        name: 'Addresses',
+        folders: [
+          { accountId: 'acc-1', folderId: 'INBOX/one' },
+          { accountId: 'acc-1', folderId: 'INBOX/two' },
+        ],
+      },
+    ])
+    ui$.selectedAccount.set('view:v1')
+    const pending = markAllRead()
+
+    expect(mail$.foldersByAccount['acc-1'].get().map((item) => item.unread)).toEqual([50, 0, 0])
+    release()
+    await pending
+    expect(calls.filter((call) => call.command === 'mail.markAllRead').map((call) => call.payload)).toEqual([
+      { account_id: 'view:v1', folder_id: 'inbox' },
+    ])
+    settings$.customViews.set([])
+  })
+
+  it('drops a waiting view read when the view is edited meanwhile', async () => {
+    const view = { id: 'v1', name: 'Work', folders: [{ accountId: 'acc-1', folderId: 'INBOX' }] }
+    settings$.customViews.set([view])
+    const inbox = markAccountInboxRead('acc-1')
+    const pending = markViewRead('view:v1')
+    settings$.customViews.set([{ ...view, folders: [...view.folders, { accountId: 'acc-2', folderId: 'INBOX' }] }])
+    release()
+    await Promise.all([inbox, pending])
+
+    const marked = calls.filter((call) => call.command === 'mail.markAllRead')
+    expect(marked.map((call) => call.payload.account_id)).toEqual(['acc-1'])
+    settings$.customViews.set([])
+  })
+
+  it('re-reads the columns of an open board that can show the view', async () => {
+    settings$.customViews.set([{ id: 'v1', name: 'Work', folders: [{ accountId: 'acc-1', folderId: 'INBOX' }] }])
+    settings$.kanbanBoards.set([
+      {
+        id: 'b1',
+        name: 'Board',
+        columns: [
+          { accountId: 'acc-1', folderId: 'INBOX' },
+          { accountId: 'acc-2', folderId: 'INBOX' },
+        ],
+      },
+    ] as any)
+    kanban$.activeBoardId.set('b1')
+    release()
+    await markViewRead('view:v1')
+    await Promise.resolve()
+
+    const reads = calls.filter((call) => call.command === 'mail.threadList').map((call) => call.payload.account_id)
+    expect(reads).toContain('acc-1')
+    expect(reads).not.toContain('acc-2')
+    kanban$.activeBoardId.set('')
+    settings$.customViews.set([])
+  })
+
+  it('marks rows another list shows when a view over the same folder is marked read', async () => {
+    settings$.customViews.set([{ id: 'v1', name: 'Work', folders: [{ accountId: 'acc-1', folderId: 'INBOX' }] }])
+    ui$.selectedAccount.set('acc-1')
+    ui$.selectedFolder.set('INBOX')
+    const pending = markViewRead('view:v1')
+
+    expect(mail$.threads.get().map((thread) => thread.unread)).toEqual([false, true])
+    expect(mail$.messages.get().map((item) => item.unread)).toEqual([false, true])
+    release()
+    await pending
+    settings$.customViews.set([])
+  })
+
+  it('leaves search hits from outside a view unread', async () => {
+    settings$.customViews.set([{ id: 'v1', name: 'Work', folders: [{ accountId: 'acc-1', folderId: 'INBOX' }] }])
+    ui$.selectedAccount.set('view:v1')
+    mail$.threads.set([message(), message({ id: 'other', folder_id: 'Elsewhere', thread_id: 'acc-1#Elsewhere#t' })])
+    mail$.messages.set(mail$.threads.get())
+    release()
+    await markAllRead()
+
+    expect(mail$.threads.get().map((thread) => thread.unread)).toEqual([false, true])
+    expect(mail$.messages.get().map((item) => item.unread)).toEqual([false, true])
+    settings$.customViews.set([])
+  })
+
+  it('leaves feed items on screen alone when a view that is not is marked read', async () => {
+    settings$.customViews.set([{ id: 'v1', name: 'Work', folders: [{ accountId: 'acc-1', folderId: 'INBOX' }] }])
+    mail$.threads.set([message({ id: 'feed', account_id: 'rss-1', folder_id: 'inbox', thread_id: 'rss-1#rss#news' })])
+    const pending = markViewRead('view:v1')
+    expect(mail$.threads[0].unread.get()).toBe(true)
+    release()
+    await pending
+
+    expect(calls.some((call) => call.command === 'mail.markRead')).toBe(false)
+    expect(calls.filter((call) => call.command === 'mail.markAllRead')).toHaveLength(1)
+    settings$.customViews.set([])
   })
 
   it('puts rows and badges back when a unified write fails for an account', async () => {

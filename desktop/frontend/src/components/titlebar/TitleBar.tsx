@@ -15,6 +15,8 @@ import { toggleTasksPanel } from '../../states/tasks'
 import { ui$ } from '../../states/ui'
 import { KanbanSearch } from '../kanban/KanbanSearch'
 import { BoardDialog, type BoardDialogState } from '../sidenav/BoardDialog'
+import { CustomViewDialog } from '../sidenav/CustomViewDialog'
+import { accounts$, isSendableAccount } from '../../states/accounts'
 import { QuickSettingsMenu } from '../sidenav/QuickSettingsMenu'
 import { ThreadSearchInput } from '../threads/ThreadSearchInput'
 import { WindowControls } from './WindowControls'
@@ -44,6 +46,8 @@ export function TitleBar({ tools = true }: { tools?: boolean }) {
   const { t } = useTranslation()
   const [menu, setMenu] = useState<MenuPosition>(null)
   const [boardDialog, setBoardDialog] = useState<BoardDialogState | null>(null)
+  const [addingView, setAddingView] = useState(false)
+  const hasMailAccount = useValue(() => accounts$.get().some(isSendableAccount))
   const shown = useTitleBar()
   const windows = useValue(windowChrome$.platform) === 'windows'
   const kanbanBoard = useValue(kanban$.activeBoardId)
@@ -97,11 +101,13 @@ export function TitleBar({ tools = true }: { tools?: boolean }) {
       {menu && (
         <QuickSettingsMenu
           anchor={{ x: menu.x, y: menu.y, placement: 'down' }}
+          onAddView={hasMailAccount ? () => setAddingView(true) : undefined}
           onAddKanbanBoard={() => setBoardDialog({ mode: 'create', name: t('kanban.board.defaultName') })}
           onClose={() => setMenu(null)}
         />
       )}
       {/* Out of the title bar, which would make the dialog move the window. */}
+      {addingView && createPortal(<CustomViewDialog onClose={() => setAddingView(false)} />, document.body)}
       {boardDialog &&
         createPortal(
           <BoardDialog state={boardDialog} onChange={setBoardDialog} onClose={() => setBoardDialog(null)} />,

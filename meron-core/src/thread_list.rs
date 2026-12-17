@@ -297,6 +297,9 @@ pub struct ThreadList {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct AccountFailure {
     pub account_id: String,
+    /// A custom view: the folder that could not be read, as the view names it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder_id: Option<String>,
     pub message: String,
 }
 

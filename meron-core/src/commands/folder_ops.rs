@@ -126,8 +126,9 @@ pub(super) async fn dispatch(
             } else if feeds {
                 // A feed account has one Inbox: every item is in it.
                 mark_feeds_read(engine, &json!({ "account": account }))
-            } else if account == "unified" {
-                mark_all_read_unified(engine, &json!({ "folder": folder })).await
+            } else if account == "unified" || store::view_id(account).is_some() {
+                let request = json!({ "account": account, "folder": folder });
+                mark_all_read_unified(engine, &request).await
             } else {
                 mark_all_read(engine, &json!({ "account": account, "folder": folder })).await
             }
@@ -324,12 +325,16 @@ pub async fn delete_folder(
         for target in &removed {
             parse::remove_folder_media(&media_root, LOCAL_ACCOUNT_ID, target);
         }
+        let folders = store::get_folders(&db, LOCAL_ACCOUNT_ID)?;
+        // Views live in the main store, not the archive.
+        drop(db);
+        store::forget_view_folders(&engine.db.lock().unwrap(), LOCAL_ACCOUNT_ID, &removed)?;
         return Ok(json!({
             "ok": true,
             "folder": folder,
             "removed": removed,
             "deleted": deleted,
-            "folders": store::get_folders(&db, LOCAL_ACCOUNT_ID)?,
+            "folders": folders,
         }));
     }
     // A feed folder goes by leaving its feeds in no folder.
@@ -394,6 +399,7 @@ pub async fn delete_server_folder(
         for target in &removed {
             deleted += store::delete_folder(&db, &account, target)?;
         }
+        store::forget_view_folders(&db, &account, &removed)?;
         (deleted, store::get_folders(&db, &account)?)
     };
     // Nothing is left to watch in them.
@@ -431,11 +437,14 @@ pub async fn rename_folder(
             &req_str(p, "name")?,
             &engine.host.media_root(),
         )?;
+        let folders = store::get_folders(&db, LOCAL_ACCOUNT_ID)?;
+        drop(db);
+        store::rename_view_folders(&engine.db.lock().unwrap(), LOCAL_ACCOUNT_ID, &renamed)?;
         return Ok(json!({
             "ok": true,
             "folder": folder,
             "renamed": renamed,
-            "folders": store::get_folders(&db, LOCAL_ACCOUNT_ID)?,
+            "folders": folders,
         }));
     }
     // A feed folder is renamed by moving its feeds to the new name.
@@ -646,10 +655,14 @@ pub async fn mark_server_folder_read(
 
 /// [`mark_all_read`] in the folder of role `folder` (`inbox` when none) of
 /// every mail account in the unified view: `{ ok, updated, failures }`, an
-/// account that failed listed in `failures` while the rest go on.
+/// account that failed listed in `failures` while the rest go on. When
+/// `account` addresses a custom view, its folders are marked instead.
 pub async fn mark_all_read_unified(engine: &Arc<Engine>, p: &Value) -> anyhow::Result<Value> {
     let role = req_str(p, "folder").unwrap_or_else(|_| "inbox".to_string());
-    let account_folders = {
+    let view = p.get("account").and_then(Value::as_str);
+    let account_folders = if let Some(view) = view.and_then(store::view_id) {
+        store::view_folders(&engine.db.lock().unwrap(), view)?
+    } else {
         let db = engine.db.lock().unwrap();
         store::list_accounts(&db)?
             .into_iter()

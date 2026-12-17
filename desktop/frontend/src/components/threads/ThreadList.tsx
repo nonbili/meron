@@ -53,6 +53,7 @@ import { isRssAccount } from '../../lib/threadActions'
 import { isThreadListDeleteKey, isTyping } from '../../lib/shortcuts'
 import { accountLabel, folderLabel, foreignFolderLabel, useFoldersByAccount } from '../../lib/kanbanData'
 import { isUnifiedStarred } from '../../lib/unifiedFolders'
+import { isMergedAccount, isViewAccount } from '../../lib/customViews'
 import { AccountAvatar } from '../avatar/AccountAvatar'
 import { EmptyState } from '../empty-state/EmptyState'
 import { IconButton } from '../button/IconButton'
@@ -386,6 +387,9 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
                 onSelect={(nextFolderId) => ui$.selectedFolder.set(nextFolderId)}
               />
             )}
+            {isViewAccount(selectedAccount) && !searchExpanded && (
+              <span className="min-w-0 truncate px-2 text-sm font-semibold text-primary">{folders[0]?.name}</span>
+            )}
             {titleBar ? <div className="flex-1" /> : <ThreadSearchInput onFocusChange={setSearchFocused} />}
 
             {!searchExpanded && (
@@ -564,7 +568,7 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
                   className="border-b border-border/40"
                   active={thread.thread_id === selectedThread}
                   badgeAccount={
-                    isStarredView || selectedAccount === 'unified'
+                    isStarredView || isMergedAccount(selectedAccount)
                       ? accounts.find((acc) => acc.id === thread.account_id)
                       : undefined
                   }

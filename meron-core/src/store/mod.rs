@@ -60,6 +60,7 @@ mod tags;
 mod tasks;
 mod threads;
 mod updates;
+mod views;
 
 pub use accounts::*;
 pub use archive::*;
@@ -75,6 +76,7 @@ pub use tags::*;
 pub use tasks::*;
 pub use threads::*;
 pub use updates::*;
+pub use views::*;
 
 /// SQL for a cached row's `encrypted` column: end-to-end encrypted by its
 /// headers at fetch (`$.encrypted`) or by its decrypted body

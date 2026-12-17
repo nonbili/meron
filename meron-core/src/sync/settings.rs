@@ -10,6 +10,7 @@ pub enum SettingLabel {
 const SYNCED_SETTINGS: &[&str] = &[
     "auto_add_invites",
     "calendar_enabled",
+    "custom_views",
     "detect_one_time_codes",
     "encrypt_when_possible",
     "forwarding_device",
@@ -273,10 +274,16 @@ const PAIRS: &[(&str, &str, Format)] = &[
     ),
 ];
 
+/// Settings whose value names accounts, which each device may know by another id.
+pub(super) fn names_accounts(id: &str) -> bool {
+    matches!(id, "kanban_boards" | "custom_views")
+}
+
 fn shared(key: &str) -> bool {
     matches!(
         key,
         "auto_add_invites"
+            | "custom_views"
             | "detect_one_time_codes"
             | "forwarding_device"
             | "openpgp_key_sources"

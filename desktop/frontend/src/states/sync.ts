@@ -1,3 +1,4 @@
+import { isMergedAccount } from '../lib/customViews'
 import { observable } from '@legendapp/state'
 import { invoke } from '../lib/bridge'
 import { t as defaultT } from '../lib/i18n'
@@ -513,7 +514,7 @@ export async function applySyncChanges(detail: SyncApplied | undefined): Promise
           const next = res.accounts ?? []
           accounts$.set(next)
           const selected = ui$.selectedAccount.peek()
-          if (selected && selected !== 'unified' && !next.some((acc) => acc.id === selected)) {
+          if (selected && !isMergedAccount(selected) && !next.some((acc) => acc.id === selected)) {
             ui$.selectedAccount.set(next.length > 0 ? 'unified' : '')
           }
           for (const id of changedAccounts) {

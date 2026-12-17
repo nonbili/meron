@@ -180,6 +180,7 @@ pub fn rename_folder(conn: &Connection, account: &str, pairs: &[(String, String)
             params![account, to, delimiter, special_use, notify],
         )?;
     }
+    super::rename_view_folders(&tx, account, pairs)?;
     tx.commit()?;
     Ok(())
 }

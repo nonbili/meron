@@ -20,7 +20,7 @@ pub(crate) fn list_mobile_contact_threads(data_dir: &str, params: &Value) -> Res
 
 pub(crate) fn list_mobile_threads(data_dir: &str, params: &Value) -> Result<Value, String> {
     let account_id = req_str(params, "account_id")?;
-    if account_id == "unified" {
+    if account_id == "unified" || store::view_id(&account_id).is_some() {
         return list_mobile_unified_threads(data_dir, params);
     }
     // The attachments toggle narrows a page after it is read, so a page can come
@@ -95,6 +95,7 @@ fn list_mobile_account_threads(
                 &request.query,
                 request.scope,
             )?;
+            let folders = crate::engine::with_view_folders(folders, params);
             // Mobile renders indexed local hits first, then repeats the first
             // page with refresh=true off the UI thread. Later pages are local
             // reads (the live snapshot, else cached keyset order), served
@@ -199,76 +200,69 @@ fn list_mobile_account_threads(
 }
 
 fn list_mobile_unified_threads(data_dir: &str, params: &Value) -> Result<Value, String> {
-    let limit = thread_list::ThreadListQuery::from_params(params, "folder_id").limit;
+    let request = thread_list::ThreadListQuery::from_params(params, "folder_id");
+    let limit = request.limit;
     let account_cursors = params
         .get("before_cursor")
         .and_then(Value::as_str)
         .and_then(crate::unified::decode_cursor)
         .unwrap_or_default();
-    let accounts = with_mobile_db(data_dir, |conn| {
-        let accounts = store::list_accounts(&conn).map_err(|err| err.to_string())?;
-        Ok(json!(
-            accounts
-                .into_iter()
-                .filter(|account| {
-                    account
-                        .get("included_in_unified")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(true)
-                })
-                .filter_map(|account| {
-                    account
-                        .get("id")
-                        .and_then(Value::as_str)
-                        .map(str::to_string)
-                })
-                .collect::<Vec<_>>()
-        ))
-    })?
-    .as_array()
-    .cloned()
-    .unwrap_or_default()
-    .into_iter()
-    .filter_map(|account| account.as_str().map(str::to_string))
-    .filter(|account| account_cursors.is_empty() || account_cursors.contains_key(account))
-    .collect::<Vec<_>>();
-
     // Resolve the requested role to each account's own mailbox; accounts whose
     // server has no such folder drop out silently rather than reporting a
     // failure the view would render as a permanent error. Mirrors the desktop
-    // "messages.unifiedRecent" fan-out.
+    // "messages.unifiedRecent" fan-out, custom views (`view:<id>`) included.
     let role = params
         .get("folder_role")
         .and_then(Value::as_str)
-        .unwrap_or("inbox")
-        .to_string();
+        .unwrap_or("inbox");
+    let view = params
+        .get("account_id")
+        .and_then(Value::as_str)
+        .and_then(store::view_id);
     let folders = with_mobile_db(data_dir, |conn| {
         let mut resolved = Vec::new();
-        for account_id in &accounts {
-            match store::folder_for_role(&conn, account_id, &role) {
-                Ok(Some(folder)) => resolved.push((account_id.clone(), folder)),
-                Ok(None) => {}
-                Err(err) => return Err(err.to_string()),
+        if let Some(view) = view {
+            resolved = crate::engine::view_sources(&conn, view, &request.query, request.scope)
+                .map_err(|err| err.to_string())?;
+        } else {
+            for account in store::list_accounts(&conn).map_err(|err| err.to_string())? {
+                let included = account
+                    .get("included_in_unified")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
+                let Some(id) = account
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .filter(|_| included)
+                else {
+                    continue;
+                };
+                if let Some(folder) =
+                    store::folder_for_role(&conn, id, role).map_err(|err| err.to_string())?
+                {
+                    resolved.push((id.to_string(), id.to_string(), folder, Vec::new()));
+                }
             }
         }
+        resolved.retain(|(key, _, _, _)| {
+            account_cursors.is_empty() || account_cursors.contains_key(key)
+        });
         Ok(json!(resolved))
     })?;
-    let folders = serde_json::from_value::<Vec<(String, String)>>(folders)
+    let folders = serde_json::from_value::<Vec<(String, String, String, Vec<String>)>>(folders)
         .map_err(|err| format!("{err:#}"))?;
 
     let mut pages = Vec::new();
     let mut unsynced_folders = Vec::new();
-    for (account_id, folder) in folders {
+    for (key, account_id, folder, covered) in folders {
         let mut account_params = params.clone();
         let object = account_params
             .as_object_mut()
             .ok_or_else(|| "params must be an object".to_string())?;
         object.insert("account_id".to_string(), Value::String(account_id.clone()));
         object.insert("folder_id".to_string(), Value::String(folder.clone()));
-        let from = account_cursors
-            .get(&account_id)
-            .cloned()
-            .unwrap_or_default();
+        object.insert("view_folders".to_string(), json!(covered));
+        let from = account_cursors.get(&key).cloned().unwrap_or_default();
         match &from.cursor {
             Some(cursor) => {
                 object.insert("before_cursor".to_string(), Value::String(cursor.clone()));
@@ -286,6 +280,7 @@ fn list_mobile_unified_threads(data_dir: &str, params: &Value) -> Result<Value, 
             unsynced_folders.push(json!({ "account_id": account_id, "folder_id": folder }));
         }
         pages.push(crate::unified::AccountPage {
+            key,
             account_id,
             from,
             result,

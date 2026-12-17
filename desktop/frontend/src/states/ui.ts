@@ -1,3 +1,4 @@
+import { sanitizeCustomViews, viewAccountId } from '../lib/customViews'
 import { threadWindowSession } from '../lib/windowSession'
 import { observable } from '@legendapp/state'
 import type { Account, SystemCheck } from '../types'
@@ -460,7 +461,11 @@ export function restoreUiSession(prefs: Record<string, unknown>, accounts: Accou
       // the unified view, so an old saved session lands there instead of on a
       // selection nothing can render.
       const account = saved === 'starred' ? 'unified' : saved
-      const valid = typeof account === 'string' && (account === 'unified' || accounts.some((a) => a.id === account))
+      const valid =
+        typeof account === 'string' &&
+        (account === 'unified' ||
+          (sanitizeCustomViews(prefs['custom_views']) ?? []).some((view) => viewAccountId(view.id) === account) ||
+          accounts.some((a) => a.id === account))
       ui$.selectedAccount.set(valid ? (account as string) : 'unified')
       const folder = saved === 'starred' ? 'starred' : prefs['session_folder']
       if (typeof folder === 'string' && folder) ui$.selectedFolder.set(folder)

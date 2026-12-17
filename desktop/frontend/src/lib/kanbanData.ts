@@ -1,3 +1,4 @@
+import { isViewAccount } from './customViews'
 import type { StarredPage, SyncResult } from '../generated/protocol'
 import { useRef } from 'react'
 import { useValue } from '@legendapp/state/react'
@@ -248,7 +249,7 @@ export function foreignFolderLabel(
     } else if (thread.folder_role === role || folderMatches(role, thread.folder_id)) {
       return undefined
     }
-  } else if (folderMatches(viewedFolderId, thread.folder_id)) {
+  } else if (!isViewAccount(viewedAccountId) && folderMatches(viewedFolderId, thread.folder_id)) {
     return undefined
   }
 

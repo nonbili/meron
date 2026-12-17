@@ -1,11 +1,13 @@
+import { isMergedAccount, isViewAccount } from '../lib/customViews'
+import { viewFoldersOf } from './customViews'
 import { batch } from '@legendapp/state'
 import type { Message } from '../types'
 import { invoke } from '../lib/bridge'
 import { t } from '../lib/i18n'
 import { clearBulkSelection, ui$, showToast, showUndoToast, type BulkSelectionItem } from './ui'
 import { accounts$, isLocalAccountId, unifiedAccounts } from './accounts'
-import { getKanbanColumns, kanban$, kanbanColumnKey } from './kanban'
-import { isUnifiedStarredColumn, loadKanbanColumn } from '../lib/kanbanData'
+import { getKanbanColumns, kanban$, kanbanColumnKey, type KanbanColumn } from './kanban'
+import { folderMatches as sameFolderId, isUnifiedStarredColumn, loadKanbanColumn } from '../lib/kanbanData'
 import { isAllFeedsThreadId, isRssAccount } from '../lib/threadActions'
 import {
   accountFolderForRole,
@@ -73,12 +75,17 @@ function rssAccountOfThread(threadId: string): string {
 // as the list holds no items to count from. Reading the store is cheap: no server.
 export function refreshFeedCards(accountId: string) {
   if (ui$.selectedAccount.peek() === accountId) void loadThreads(false)
+  // The Starred column lists starred items under their own feed's id, which a
+  // change made in the "All" card does not name.
+  reloadBoardColumns((column) => column.accountId === accountId || isUnifiedStarredColumn(column))
+}
+
+// Re-read the open board's columns that `affected` picks from the store.
+function reloadBoardColumns(affected: (column: KanbanColumn) => boolean) {
   const query = kanban$.searchQuery.peek().trim()
   const scope = kanban$.searchScope.peek()
   for (const column of getKanbanColumns(kanban$.activeBoardId.peek())) {
-    // The Starred column lists starred items under their own feed's id, which a
-    // change made in the "All" card does not name.
-    if (column.accountId !== accountId && !isUnifiedStarredColumn(column)) continue
+    if (!affected(column)) continue
     const key = kanbanColumnKey(column)
     void loadKanbanColumn(column, false, query && (scope === 'all' || scope === key) ? query : '')
   }
@@ -338,15 +345,41 @@ export async function bulkStarSelected(items: BulkSelectionItem[], starred: bool
 export function markAllRead() {
   const accountId = ui$.selectedAccount.peek()
   const folderId = ui$.selectedFolder.peek()
+  if (isViewAccount(accountId)) return markViewRead(accountId)
   const accounts = accountId === 'unified' ? unifiedAccounts().map(({ id }) => id) : [accountId]
   const threads = mail$.threads.peek()
   return afterPendingInboxReads(accounts, () => writeAllRead(accountId, folderId, threads))
 }
 
+/** Mark every folder of the custom view `viewAccount` addresses read. */
+export function markViewRead(viewAccount: string) {
+  const folders = viewFoldersOf(viewAccount)
+  const accounts = [...new Set(folders.map((folder) => folder.accountId))]
+  return afterPendingInboxReads(accounts, async () => {
+    // It can wait for an earlier write. The core marks what the view holds by
+    // then, which after an edit is not what was asked for.
+    if (JSON.stringify(viewFoldersOf(viewAccount)) !== JSON.stringify(folders)) return
+    await writeAllRead(viewAccount, 'inbox', [])
+    // The rail offers this over an open board, whose columns can show the same mail.
+    reloadBoardColumns((column) => column.accountId === 'unified' || accounts.includes(column.accountId))
+  })
+}
+
 async function writeAllRead(selectedAcc: string, selectedFolder: string, initialThreads: Message[]) {
   const activeView = ui$.selectedAccount.peek() === selectedAcc && ui$.selectedFolder.peek() === selectedFolder
-  const threads = activeView ? mail$.threads.get() : initialThreads
-  const unread = threads.filter((thread) => thread.unread)
+  // A view is marked from the rail over any list, and that can hold its rows on
+  // pages a reload would not fetch again.
+  const showsRows = activeView || isViewAccount(selectedAcc)
+  const threads = showsRows ? mail$.threads.get() : initialThreads
+  const viewFolders = viewFoldersOf(selectedAcc)
+  // A search in a view lists mail from outside its folders, which stays unread.
+  const covered = (message: Message) =>
+    message.unread &&
+    (!isViewAccount(selectedAcc) ||
+      viewFolders.some(
+        ({ accountId, folderId }) => accountId === message.account_id && sameFolderId(folderId, message.folder_id),
+      ))
+  const unread = threads.filter(covered)
 
   const accounts = accounts$.get()
   const starred = isUnifiedStarred(selectedAcc, selectedFolder)
@@ -354,24 +387,40 @@ async function writeAllRead(selectedAcc: string, selectedFolder: string, initial
   const activeAccount = accounts.find((account) => account.id === selectedAcc)
   const mailAccountIds = starred
     ? []
-    : selectedAcc === 'unified'
-      ? unifiedAccounts()
-          .filter((account) => !isRssAccount(account, account.id))
-          .map((account) => account.id)
-      : selectedAcc && !isRssAccount(activeAccount, selectedAcc)
-        ? [selectedAcc]
-        : []
+    : viewFolders.length > 0
+      ? [...new Set(viewFolders.map((target) => target.accountId))]
+      : selectedAcc === 'unified'
+        ? unifiedAccounts()
+            .filter((account) => !isRssAccount(account, account.id))
+            .map((account) => account.id)
+        : selectedAcc && !isRssAccount(activeAccount, selectedAcc)
+          ? [selectedAcc]
+          : []
 
   if (mailAccountIds.length === 0 && unread.length === 0) return
 
+  // Every mailbox the write clears: a view can name several of one account.
+  const targets = viewFolders.length
+    ? viewFolders
+    : mailAccountIds.flatMap((accountId) => {
+        const folderId =
+          selectedAcc === 'unified'
+            ? accountFolderForRole(mail$.foldersByAccount[accountId].get(), folder as UnifiedFolderRole)
+            : folder
+        return folderId ? [{ accountId, folderId }] : []
+      })
+
+  // A view holds no feeds; feed rows on hand are another list's, not loaded over yet.
   const itemUnread = starred
     ? unread
-    : unread.filter((thread) =>
-        isRssAccount(
-          accounts.find((account) => account.id === thread.account_id),
-          thread.account_id,
-        ),
-      )
+    : isViewAccount(selectedAcc)
+      ? []
+      : unread.filter((thread) =>
+          isRssAccount(
+            accounts.find((account) => account.id === thread.account_id),
+            thread.account_id,
+          ),
+        )
   const affectedAccountIds = Array.from(
     new Set([...mailAccountIds, ...unread.map((thread) => thread.account_id)].filter(Boolean)),
   )
@@ -384,14 +433,12 @@ async function writeAllRead(selectedAcc: string, selectedFolder: string, initial
       ui$.searchScope.peek(),
     )
   const previousView = viewKey()
-  const previousMessages = activeView ? mail$.messages.get() : []
+  const previousMessages = showsRows ? mail$.messages.get() : []
   // What a failure puts back: only the rows and folder counts cleared here, by
   // id, so a view or conversation opened while the write was pending keeps its
   // own state.
-  const clearedThreads = new Map(activeView ? unread.map((thread) => [thread.id, thread]) : [])
-  const clearedMessages = new Map(
-    previousMessages.filter((message) => message.unread).map((message) => [message.id, message]),
-  )
+  const clearedThreads = new Map(showsRows ? unread.map((thread) => [thread.id, thread]) : [])
+  const clearedMessages = new Map(previousMessages.filter(covered).map((message) => [message.id, message]))
   const clearedFolders = new Map<string, { accountId: string; folderId: string; previous: number }>()
   const noteFolder = (accountId: string, folderId: string | undefined) => {
     if (!folderId) return
@@ -410,18 +457,18 @@ async function writeAllRead(selectedAcc: string, selectedFolder: string, initial
   // account's folder goes to zero (its write is folder-wide); a folder marked
   // item by item loses only the items marked here.
   let settleChange: ((took: boolean) => void) | undefined
-  if (activeView) {
-    mail$.threads.set(threads.map((thread) => (thread.unread ? { ...thread, unread: false, unread_count: 0 } : thread)))
-    mail$.messages.set(previousMessages.map((message) => (message.unread ? { ...message, unread: false } : message)))
+  if (showsRows) {
+    mail$.threads.set(
+      threads.map((thread) => (covered(thread) ? { ...thread, unread: false, unread_count: 0 } : thread)),
+    )
+    mail$.messages.set(previousMessages.map((message) => (covered(message) ? { ...message, unread: false } : message)))
     settleChange = beginReadChange(
-      previousMessages.filter((message) => message.unread).map((message) => message.id),
+      previousMessages.filter(covered).map((message) => message.id),
       false,
     )
   }
-  for (const accountId of mailAccountIds) {
+  for (const { accountId, folderId } of targets) {
     const accountFolders = mail$.foldersByAccount[accountId].get()
-    const folderId =
-      selectedAcc === 'unified' ? accountFolderForRole(accountFolders, folder as UnifiedFolderRole) : folder
     const resolved = accountFolders?.find((candidate) => folderMatches(candidate, accountId, folderId))
     noteFolder(accountId, resolved?.id)
     if (resolved) updateCachedFolderUnread(accountId, resolved.id, 0)
@@ -431,27 +478,20 @@ async function writeAllRead(selectedAcc: string, selectedFolder: string, initial
     decrementFolderUnread(thread.account_id, thread.folder_id, 1)
   }
   // Each write covers messages not loaded here, in threads a load may be fetching.
-  const settleFolders = mailAccountIds.flatMap((accountId) => {
-    const folderId =
-      selectedAcc === 'unified'
-        ? accountFolderForRole(mail$.foldersByAccount[accountId].get(), folder as UnifiedFolderRole)
-        : folder
-    if (!folderId) return []
-    return [
-      beginFolderReadChange(
-        accountId,
-        folderId,
-        false,
-        (message) =>
-          message.folder_id === folderId ||
-          (folderId.toLowerCase() === 'inbox' && message.folder_id.toLowerCase() === 'inbox'),
-      ),
-    ]
-  })
+  const settleFolders = targets.map(({ accountId, folderId }) =>
+    beginFolderReadChange(
+      accountId,
+      folderId,
+      false,
+      (message) =>
+        message.folder_id === folderId ||
+        (folderId.toLowerCase() === 'inbox' && message.folder_id.toLowerCase() === 'inbox'),
+    ),
+  )
   const settleThreads = itemUnread.map((thread) => beginThreadReadChange(thread.thread_id, false))
 
   const results = await Promise.allSettled([
-    ...(selectedAcc === 'unified' && mailAccountIds.length > 0 ? ['unified'] : mailAccountIds).map(
+    ...(isMergedAccount(selectedAcc) && mailAccountIds.length > 0 ? [selectedAcc] : mailAccountIds).map(
       async (accountId) => {
         const result = await invoke<MutationResult & { ok?: boolean; failures?: Array<{ message: string }> }>(
           'mail.markAllRead',
@@ -502,7 +542,7 @@ async function writeAllRead(selectedAcc: string, selectedFolder: string, initial
   // A queued write can start after navigation. Refresh any mailbox now showing
   // its results, since its rows were not part of the optimistic update.
   const currentAccount = ui$.selectedAccount.peek()
-  if (!activeView && (currentAccount === 'unified' || affectedAccountIds.includes(currentAccount))) {
+  if (!activeView && (isMergedAccount(currentAccount) || affectedAccountIds.includes(currentAccount))) {
     await loadThreads(false)
   }
 }
