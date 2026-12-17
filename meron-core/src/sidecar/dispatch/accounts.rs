@@ -192,9 +192,10 @@ pub(crate) async fn dispatch(
         // next loop and exits.
         "account.remove" => {
             let id = req_str(p, "account").or_else(|_| req_str(p, "id"))?;
-            engine.accounts.lock().await.remove(&id);
-            // Drop any warm sessions: their creds are gone and must not be reused.
-            engine.clear_pool(&id);
+            // Held until the row is gone too, so a token refresh finishing now
+            // can neither load the account back from it nor hand out its
+            // credentials. Any secret it stored before is deleted below.
+            let mut accounts = engine.accounts.lock().await;
             let was_local = {
                 let db = engine.db.lock().unwrap();
                 let was_local = store::account_engine(&db, &id)?.as_deref() == Some("local");
@@ -204,6 +205,10 @@ pub(crate) async fn dispatch(
                 store::delete_account(&db, &id)?;
                 was_local
             };
+            accounts.remove(&id);
+            drop(accounts);
+            // Drop any warm sessions: their creds are gone and must not be reused.
+            engine.clear_pool(&id);
             parse::remove_account_media(&parse::media_root(), &id);
             if secrets::delete(&id).is_ok() && !was_local {
                 meron_core::sync::mark_secret_change(&engine.db.lock().unwrap(), &id, true)?;
