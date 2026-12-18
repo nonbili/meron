@@ -187,3 +187,40 @@ func TestSessionsLeaveAnotherUsersRecordAlone(t *testing.T) {
 		t.Fatal("restoring a session changed another user's record")
 	}
 }
+
+// However much it is used, a session ends maxSessionLife after sign-in.
+func TestSessionLifetime(t *testing.T) {
+	now := time.Now()
+	s := newSessions(time.Hour, nil, nil)
+	s.now = func() time.Time { return now }
+	id := s.create("u1", "user1@mail.localhost", nil, "pw")
+	for range 31 {
+		now = now.Add(24 * time.Hour)
+		s.mu.Lock()
+		s.byID[id].lastSeen = now
+		s.mu.Unlock()
+	}
+	if _, ok := s.get(id); ok {
+		t.Fatal("a session outlived maxSessionLife")
+	}
+}
+
+// Signing in once more than maxUserSessions signs the least recently used
+// session out.
+func TestUserSessionLimit(t *testing.T) {
+	now := time.Now()
+	s := newSessions(time.Hour, nil, nil)
+	s.now = func() time.Time { return now }
+	first := s.create("u1", "user1@mail.localhost", nil, "pw")
+	for range maxUserSessions {
+		now = now.Add(time.Second)
+		s.create("u1", "user1@mail.localhost", nil, "pw")
+	}
+	other := s.create("u2", "user2@mail.localhost", nil, "pw")
+	if _, ok := s.get(first); ok {
+		t.Fatal("the oldest session stayed past the limit")
+	}
+	if _, ok := s.get(other); !ok {
+		t.Fatal("another user's session went")
+	}
+}

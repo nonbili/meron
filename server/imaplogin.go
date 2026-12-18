@@ -152,37 +152,67 @@ func (s *imapSession) login(user, password string) error {
 	if _, err := fmt.Fprintf(s.conn, "%s LOGIN {%d}\r\n", tag, len(user)); err != nil {
 		return err
 	}
-	if err := s.continuation(); err != nil {
+	if err := s.continuation(tag); err != nil {
 		return err
 	}
 	if _, err := fmt.Fprintf(s.conn, "%s {%d}\r\n", user, len(password)); err != nil {
 		return err
 	}
-	if err := s.continuation(); err != nil {
+	if err := s.continuation(tag); err != nil {
 		return err
 	}
 	if _, err := fmt.Fprintf(s.conn, "%s\r\n", password); err != nil {
 		return err
 	}
-	ok, err := s.finish(tag)
-	if err != nil {
-		return err
+	for {
+		line, err := s.line()
+		if err != nil {
+			return err
+		}
+		rest, found := strings.CutPrefix(line, tag+" ")
+		if !found {
+			continue
+		}
+		if strings.HasPrefix(strings.ToUpper(rest), "OK") {
+			return nil
+		}
+		return loginRefusal(rest)
 	}
-	if !ok {
-		return errBadCredentials
-	}
-	return nil
 }
 
-// continuation waits for the server's go-ahead to send a literal.
-func (s *imapSession) continuation() error {
-	line, err := s.line()
-	if err != nil {
-		return err
+// loginRefusal is the error for a sign-in the server turned down with rest
+// (what follows the tag). A server that is busy or limits sign-ins says so
+// (RFC 5530): that is no verdict on the password, and signs no session out.
+func loginRefusal(rest string) error {
+	upper := strings.ToUpper(rest)
+	for _, code := range []string{"[UNAVAILABLE]", "[INUSE]", "[LIMIT]", "[SERVERBUG]"} {
+		if strings.Contains(upper, code) {
+			return fmt.Errorf("mail server can't sign in now: %s", rest)
+		}
 	}
-	if !strings.HasPrefix(line, "+") {
-		// A tagged NO here turns the login down before the password is sent.
-		return errBadCredentials
+	return errBadCredentials
+}
+
+// continuation waits for the server's go-ahead to send a literal of the
+// LOGIN tagged tag, passing over untagged lines.
+func (s *imapSession) continuation(tag string) error {
+	for {
+		line, err := s.line()
+		if err != nil {
+			return err
+		}
+		switch {
+		case strings.HasPrefix(line, "+"):
+			return nil
+		case strings.HasPrefix(line, "* BYE"):
+			return fmt.Errorf("mail server closed the connection: %s", line)
+		case strings.HasPrefix(line, "* "):
+			continue
+		}
+		if rest, found := strings.CutPrefix(line, tag+" "); found {
+			// Turned down before the password was sent.
+			return loginRefusal(rest)
+		}
+		return fmt.Errorf("mail server: unexpected %q", line)
 	}
-	return nil
 }

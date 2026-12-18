@@ -7,6 +7,7 @@ import (
 	"hash/fnv"
 	"io/fs"
 	"log"
+	mrand "math/rand/v2"
 	"path/filepath"
 	"sync"
 	"time"
@@ -16,18 +17,36 @@ import (
 // timeout after a restart may run this much early.
 const touchEvery = time.Minute
 
+const (
+	// maxSessionLife ends a session this long after sign-in however much it
+	// is used: a cookie copied, or a device lost, isn't a way in for good.
+	maxSessionLife = 30 * 24 * time.Hour
+	// maxUserSessions bounds one user's live sessions: signing in once more
+	// signs the least recently used out.
+	maxUserSessions = 50
+)
+
 // Session is one signed-in browser. Its credentials start the user's
 // workers: the password a web user signed in with, kept in memory and, sealed
 // under the session's token, on disk (sessionStore).
 type Session struct {
+	// id is the session's token, the cookie's value.
+	id   string
 	User string
 	// Email is the address the user signed in with.
 	Email       string
 	Accounts    []MailAccount
 	Credentials Credentials
 	lastSeen    time.Time
+	// created is when the user signed in, for maxSessionLife.
+	created time.Time
 	// touched is when the use of the session was last recorded on disk.
 	touched time.Time
+	// checked is when the password was last tried on the mail server, and
+	// checking whether that is under way (Server.recheck).
+	checkMu  sync.Mutex
+	checked  time.Time
+	checking bool
 	// ended closes once the session is signed out or expires.
 	ended chan struct{}
 }
@@ -43,6 +62,10 @@ type Sessions struct {
 	// tokens that share its stripe, and requests on live sessions never wait.
 	restoring [64]sync.Mutex
 	byID      map[string]*Session
+	// ending holds the tokens of sessions ended in memory whose files are
+	// still being removed: a restore of one, under way at the same time,
+	// must not bring it back.
+	ending map[string]bool
 	// idle signs a session out after this long without a request.
 	idle time.Duration
 	now  func() time.Time
@@ -54,7 +77,7 @@ type Sessions struct {
 }
 
 func newSessions(idle time.Duration, store *sessionStore, lookup func(email, user string) (*User, error)) *Sessions {
-	return &Sessions{byID: map[string]*Session{}, idle: idle, now: time.Now, store: store, lookup: lookup}
+	return &Sessions{byID: map[string]*Session{}, ending: map[string]bool{}, idle: idle, now: time.Now, store: store, lookup: lookup}
 }
 
 // create signs a user in with the password they gave, and returns the token
@@ -66,19 +89,84 @@ func (s *Sessions) create(user, email string, accounts []MailAccount, password s
 	}
 	id := base64.RawURLEncoding.EncodeToString(token)
 	now := s.now()
-	session := &Session{User: user, Email: email, Accounts: accounts, Credentials: sessionPassword(password), lastSeen: now, touched: now, ended: make(chan struct{})}
+	session := &Session{id: id, User: user, Email: email, Accounts: accounts, Credentials: sessionPassword(password), lastSeen: now, created: now, touched: now, checked: now, ended: make(chan struct{})}
 	if s.store != nil {
 		// Signed in all the same: only a restart would sign them out.
-		if err := s.store.save(id, storedSession{User: user, Email: email, Password: password}); err != nil {
+		if err := s.store.save(id, storedSession{User: user, Email: email, Password: password, Created: now.Unix()}); err != nil {
 			log.Printf("sessions: save: %v", err)
 		} else if err := s.store.touch(id, now); err != nil {
 			log.Printf("sessions: touch: %v", err)
 		}
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.byID[id] = session
+	evicted := s.overLimit(user, id)
+	s.mu.Unlock()
+	for _, old := range evicted {
+		s.forgetEnded(old)
+	}
 	return id
+}
+
+// overLimit signs the user's least recently used sessions out while they
+// have more than maxUserSessions, never keep (the one being signed in or
+// brought back), and returns their ids to forget on disk. Called with the
+// lock held.
+func (s *Sessions) overLimit(user, keep string) []string {
+	var mine []*Session
+	for id, session := range s.byID {
+		if session.User == user && id != keep {
+			mine = append(mine, session)
+		}
+	}
+	var evicted []string
+	for len(mine) >= maxUserSessions {
+		oldest := 0
+		for i, session := range mine {
+			if session.lastSeen.Before(mine[oldest].lastSeen) {
+				oldest = i
+			}
+		}
+		s.end(mine[oldest].id, mine[oldest])
+		evicted = append(evicted, mine[oldest].id)
+		mine = append(mine[:oldest], mine[oldest+1:]...)
+	}
+	return evicted
+}
+
+// expired reports whether session has gone unused too long, or lived too
+// long.
+func (s *Sessions) expired(session *Session, now time.Time) bool {
+	return now.Sub(session.lastSeen) > s.idle || now.Sub(session.created) > maxSessionLife
+}
+
+// endSession signs session out, if it is still live: its password was
+// refused by the mail server.
+func (s *Sessions) endSession(session *Session) {
+	s.mu.Lock()
+	ended := s.end(session.id, session)
+	s.mu.Unlock()
+	if ended {
+		s.forgetEnded(session.id)
+	}
+}
+
+// forgetEnded removes the file of a session end took out of memory, under
+// its token's restoring lock: a restore under way finishes first, sees the
+// session ending and doesn't bring it back.
+func (s *Sessions) forgetEnded(id string) {
+	stripe := s.stripe(id)
+	stripe.Lock()
+	defer stripe.Unlock()
+	s.forget(id)
+	s.settle(id)
+}
+
+// settle drops id from ending once its file is gone.
+func (s *Sessions) settle(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.ending, id)
 }
 
 // get returns the live session for id, keeping it alive. One stored before
@@ -103,11 +191,11 @@ func (s *Sessions) get(id string) (*Session, bool) {
 // the lock held; returns with it released.
 func (s *Sessions) use(id string, session *Session) (*Session, bool) {
 	now := s.now()
-	if now.Sub(session.lastSeen) > s.idle {
+	if s.expired(session, now) {
 		ended := s.end(id, session)
 		s.mu.Unlock()
 		if ended {
-			s.forget(id)
+			s.forgetEnded(id)
 		}
 		return nil, false
 	}
@@ -139,6 +227,19 @@ func (s *Sessions) restoreLive(id string) bool {
 	if s.store == nil || s.lookup == nil || !validToken(id) {
 		return false
 	}
+	live, evicted := s.restoreUnder(id)
+	// Each evicted session's file goes under its own stripe, taken with no
+	// other held: two restores evicting each other's never wait in a circle.
+	for _, old := range evicted {
+		s.forgetEnded(old)
+	}
+	return live
+}
+
+// restoreUnder is restoreLive's work under id's restoring stripe: it reports
+// whether the session is live, and the user's sessions it signed out to stay
+// within maxUserSessions, whose files are yet to be removed.
+func (s *Sessions) restoreUnder(id string) (live bool, evicted []string) {
 	stripe := s.stripe(id)
 	stripe.Lock()
 	defer stripe.Unlock()
@@ -146,16 +247,20 @@ func (s *Sessions) restoreLive(id string) bool {
 	_, ok := s.byID[id]
 	s.mu.Unlock()
 	if ok {
-		return true
+		return true, nil
 	}
 	session, ok := s.restore(id)
 	if !ok {
-		return false
+		return false, nil
 	}
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ending[id] {
+		// Ended while it was read: its file is on its way out.
+		return false, nil
+	}
 	s.byID[id] = session
-	s.mu.Unlock()
-	return true
+	return true, s.overLimit(session.User, id)
 }
 
 // restore reads the session id from disk, if it was stored and still works.
@@ -165,7 +270,17 @@ func (s *Sessions) restore(id string) (*Session, bool) {
 		// Missing, or sealed under another token: no session either way.
 		return nil, false
 	}
-	if s.now().Sub(lastSeen) > s.idle {
+	created := time.Unix(stored.Created, 0)
+	if stored.Created == 0 {
+		// Stored before sessions had an age: it starts counting now, and
+		// keeps that count across restarts, its last use as it was.
+		created = s.now()
+		stored.Created = created.Unix()
+		if err := s.store.save(id, *stored); err == nil {
+			_ = s.store.touch(id, lastSeen)
+		}
+	}
+	if s.now().Sub(lastSeen) > s.idle || s.now().Sub(created) > maxSessionLife {
 		s.forget(id)
 		return nil, false
 	}
@@ -181,13 +296,19 @@ func (s *Sessions) restore(id string) (*Session, bool) {
 		return nil, false
 	}
 	return &Session{
+		id:          id,
 		User:        user.ID,
 		Email:       stored.Email,
 		Accounts:    user.Accounts,
 		Credentials: sessionPassword(stored.Password),
 		lastSeen:    lastSeen,
+		created:     created,
 		touched:     lastSeen,
-		ended:       make(chan struct{}),
+		// Not checked since the restart: due at some time over the next
+		// day, so a restart doesn't sign everyone in to the mail server at
+		// once.
+		checked: s.now().Add(-time.Duration(mrand.Int64N(int64(recheckEvery)))),
+		ended:   make(chan struct{}),
 	}, true
 }
 
@@ -214,6 +335,7 @@ func (s *Sessions) remove(id string) (user string) {
 		}
 	}
 	s.forget(id)
+	s.settle(id)
 	return user
 }
 
@@ -224,6 +346,7 @@ func (s *Sessions) end(id string, session *Session) bool {
 		return false
 	}
 	delete(s.byID, id)
+	s.ending[id] = true
 	close(session.ended)
 	return true
 }
@@ -245,7 +368,7 @@ func (s *Sessions) sweep() {
 	var ended []string
 	live := map[string]bool{}
 	for id, session := range s.byID {
-		if now.Sub(session.lastSeen) > s.idle {
+		if s.expired(session, now) {
 			s.end(id, session)
 			ended = append(ended, id)
 			continue
@@ -256,11 +379,23 @@ func (s *Sessions) sweep() {
 	}
 	s.mu.Unlock()
 	for _, id := range ended {
-		s.forget(id)
+		s.forgetEnded(id)
 	}
 	if s.store != nil {
 		if err := s.store.sweep(now.Add(-s.idle), live); err != nil {
 			log.Printf("sessions: sweep: %v", err)
 		}
 	}
+}
+
+// active reports whether user has a session in memory.
+func (s *Sessions) active(user string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, session := range s.byID {
+		if session.User == user {
+			return true
+		}
+	}
+	return false
 }

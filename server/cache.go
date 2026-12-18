@@ -7,7 +7,9 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sync"
 	"syscall"
+	"time"
 )
 
 // prepareCache makes cfg.Cache ready as the gateway starts: a folder of its
@@ -104,5 +106,35 @@ func removeFallbackCaches(cache string) {
 func removeCache(cfg Config, cache string) {
 	if cfg.cacheDefault && cache != cfg.Cache {
 		_ = os.RemoveAll(cache)
+	}
+}
+
+// cacheMu orders a sweep's removal of a user's cache with that user's cache
+// being made (a worker starting, an upload): the sweep holds it while it
+// finds the user inactive and removes their folder, the others while they
+// make it. So a user coming back either finds it gone and makes it anew, or
+// is active by the time the sweep looks.
+var cacheMu sync.RWMutex
+
+// sweepCache removes the caches of users with no session in memory and no
+// worker running (signed out, or gone a while), and the uploads of the rest
+// past outgoingTTL, so the cache, which may be memory, holds only what
+// users still at work may need.
+func sweepCache(cache string, active func(user string) bool) {
+	entries, _ := os.ReadDir(filepath.Join(cache, "media-cache"))
+	for _, entry := range entries {
+		dir := filepath.Join(cache, "media-cache", entry.Name())
+		cacheMu.Lock()
+		gone := !entry.IsDir() || !active(entry.Name())
+		if gone {
+			_ = os.RemoveAll(dir)
+		}
+		cacheMu.Unlock()
+		if gone {
+			continue
+		}
+		outgoingQuota.Lock()
+		pruneOutgoing(outgoingDir(dir), time.Now().Add(-outgoingTTL))
+		outgoingQuota.Unlock()
 	}
 }

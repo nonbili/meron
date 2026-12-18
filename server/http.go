@@ -17,6 +17,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -197,12 +198,14 @@ type Server struct {
 	byClient      *limiter
 	byClientEmail *limiter
 	failedByEmail *limiter
+	// inflight bounds each user's API calls at once; uploads, their uploads.
+	inflight, uploads *perUser
 	// login checks a sign-in against the mail server.
 	login func(ctx context.Context, email, password string) error
 }
 
 func newServer(cfg Config, sessions *Sessions, users *Users, pool *Pool, events *Hub) *Server {
-	return &Server{
+	srv := &Server{
 		cfg:           cfg,
 		sessions:      sessions,
 		users:         users,
@@ -212,10 +215,68 @@ func newServer(cfg Config, sessions *Sessions, users *Users, pool *Pool, events 
 		byClient:      newLimiter(30, 15*time.Minute),
 		byClientEmail: newLimiter(10, 15*time.Minute),
 		failedByEmail: newLimiter(50, 15*time.Minute),
+		inflight:      newPerUser(32),
+		uploads:       newPerUser(4),
 		login: func(ctx context.Context, email, password string) error {
 			return checkIMAPLogin(ctx, cfg.IMAP, email, password)
 		},
 	}
+	srv.watchers.rejected = srv.passwordRefused
+	return srv
+}
+
+// recheckEvery is how often a session's password is tried on the mail
+// server again: one changed there, or a mailbox closed, signs it out.
+const recheckEvery = 24 * time.Hour
+
+// recheckRetry is how soon a check the mail server couldn't answer is tried
+// again.
+const recheckRetry = 5 * time.Minute
+
+// recheck tries session's password on the mail server, in the background,
+// if it is due.
+func (s *Server) recheck(session *Session) {
+	session.checkMu.Lock()
+	due := !session.checking && time.Since(session.checked) >= recheckEvery
+	if due {
+		session.checking = true
+	}
+	session.checkMu.Unlock()
+	if !due || session.Credentials == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		err := errBadCredentials
+		raw, secretErr := session.Credentials.Secrets(ctx, mailAccount)
+		var secret struct {
+			Password string `json:"password"`
+		}
+		if secretErr == nil && json.Unmarshal(raw, &secret) == nil && secret.Password != "" {
+			err = s.login(ctx, session.Email, secret.Password)
+		}
+		session.checkMu.Lock()
+		session.checking = false
+		session.checked = time.Now()
+		if err != nil && !errors.Is(err, errBadCredentials) {
+			// A server that can't be reached, or can't sign in now, is
+			// asked again in a while, not at every request.
+			session.checked = session.checked.Add(-recheckEvery + recheckRetry)
+		}
+		session.checkMu.Unlock()
+		if errors.Is(err, errBadCredentials) {
+			s.passwordRefused(session)
+		}
+	}()
+}
+
+// passwordRefused signs out a session whose password the mail server no
+// longer takes, and stops the worker it may have started with it.
+func (s *Server) passwordRefused(session *Session) {
+	log.Printf("session of %s: the mail server refused its password; signed out", shortUser(session.User))
+	s.sessions.endSession(session)
+	s.pool.Stop(session.User)
 }
 
 func (s *Server) routes() http.Handler {
@@ -248,7 +309,11 @@ func (s *Server) session(r *http.Request) (*Session, bool) {
 	if err != nil {
 		return nil, false
 	}
-	return s.sessions.get(cookie.Value)
+	session, ok := s.sessions.get(cookie.Value)
+	if ok {
+		s.recheck(session)
+	}
+	return session, ok
 }
 
 // sameOrigin refuses a request another site's page sent: a browser names the
@@ -523,6 +588,12 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusForbidden, "not available")
 		return
 	}
+	done, ok := s.inflight.take(session.User)
+	if !ok {
+		apiError(w, http.StatusTooManyRequests, "too many requests at once")
+		return
+	}
+	defer done()
 	if carriesAttachments[request.Method] {
 		// Every such request is checked (no paths); one naming files reads
 		// them in a turn of its own. The core refuses paths from a browser
@@ -534,7 +605,12 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 			fileError(w, request.Method, err)
 			return
 		}
+		// The turn bounds the files read into memory at once: it ends once
+		// they are handed to the worker, not when the mail server is done.
+		var once sync.Once
+		release = func(release func()) func() { return func() { once.Do(release) } }(release)
 		defer release()
+		r = r.WithContext(withSent(r.Context(), release))
 		request.Params = params
 	}
 	parent := r.Context()
@@ -545,7 +621,10 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(parent, callTimeout(request.Method))
 	defer cancel()
-	result, err := s.pool.Call(ctx, session, request.Method, request.Params)
+	// Handed over, not kept: the worker call drops it once sent.
+	params := request.Params
+	request.Params = nil
+	result, err := s.pool.Call(ctx, session, request.Method, params)
 	var coreErr *CoreError
 	switch {
 	case err == nil:
@@ -577,7 +656,11 @@ func (s *Server) eventStream(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusInternalServerError, "streaming unsupported")
 		return
 	}
-	ch := s.events.subscribe(session.User)
+	ch, ok := s.events.subscribe(session.User)
+	if !ok {
+		apiError(w, http.StatusTooManyRequests, "too many open pages")
+		return
+	}
 	defer s.events.unsubscribe(session.User, ch)
 	if s.cfg.MaxWatchers > 0 {
 		defer s.watchers.attach(session)()

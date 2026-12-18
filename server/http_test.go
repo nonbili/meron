@@ -22,6 +22,7 @@ type gateway struct {
 	cfg    Config
 	users  *Users
 	pool   *Pool
+	srv    *Server
 	server *httptest.Server
 }
 
@@ -64,7 +65,7 @@ func newGateway(t *testing.T, core string, options ...func(*Config)) *gateway {
 		defer cancel()
 		pool.Close(ctx)
 	})
-	return &gateway{t: t, cfg: cfg, users: users, pool: pool, server: server}
+	return &gateway{t: t, cfg: cfg, users: users, pool: pool, srv: srv, server: server}
 }
 
 // userID is the id of the user signing in as email leads to.
@@ -478,5 +479,55 @@ func TestSameOriginChecksSchemeAndSite(t *testing.T) {
 		if got := sameOrigin(r); got != c.want {
 			t.Errorf("%s: sameOrigin = %v, want %v", c.name, got, c.want)
 		}
+	}
+}
+
+// A password the mail server no longer takes signs the session out at the
+// next check.
+func TestRefusedPasswordSignsOut(t *testing.T) {
+	g := newGateway(t, "/nonexistent")
+	client := g.client()
+	g.signIn(client, "user1@mail.localhost", "user1password")
+	if status, _ := g.call(client, "ping", nil); status == http.StatusUnauthorized {
+		t.Fatal("not signed in")
+	}
+	// The password changed on the mail server, and a day went by.
+	g.srv.login = func(context.Context, string, string) error { return errBadCredentials }
+	g.srv.sessions.mu.Lock()
+	for _, session := range g.srv.sessions.byID {
+		session.checked = time.Now().Add(-recheckEvery)
+	}
+	g.srv.sessions.mu.Unlock()
+	g.call(client, "ping", nil)
+	waitFor(t, "the sign-out", func() bool {
+		status, _ := g.call(client, "ping", nil)
+		return status == http.StatusUnauthorized
+	})
+}
+
+// Too many requests of one user at once, or event streams, are refused.
+func TestPerUserLimits(t *testing.T) {
+	p := newPerUser(2)
+	a, _ := p.take("u")
+	p.take("u")
+	if _, ok := p.take("u"); ok {
+		t.Fatal("a third at once was let through")
+	}
+	if _, ok := p.take("v"); !ok {
+		t.Fatal("another user was held up")
+	}
+	a()
+	a()
+	if _, ok := p.take("u"); !ok {
+		t.Fatal("a finished one wasn't counted out")
+	}
+	h := newHub()
+	for range maxUserStreams {
+		if _, ok := h.subscribe("u"); !ok {
+			t.Fatal("refused under the limit")
+		}
+	}
+	if _, ok := h.subscribe("u"); ok {
+		t.Fatal("a stream past the limit")
 	}
 }

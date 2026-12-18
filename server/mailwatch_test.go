@@ -232,7 +232,7 @@ func TestWatchEndsAfterThePageCloses(t *testing.T) {
 	waitFor(t, "the watch to end", func() bool {
 		ws.mu.Lock()
 		defer ws.mu.Unlock()
-		return len(ws.bySess) == 0 && ws.running == 0
+		return len(ws.byUser) == 0 && ws.running == 0
 	})
 }
 
@@ -249,7 +249,7 @@ func TestWatchEndsWithTheSession(t *testing.T) {
 	waitFor(t, "the watch to end", func() bool {
 		ws.mu.Lock()
 		defer ws.mu.Unlock()
-		return len(ws.bySess) == 0 && ws.running == 0
+		return len(ws.byUser) == 0 && ws.running == 0
 	})
 }
 
@@ -266,6 +266,8 @@ func TestWatchGivesUpWithoutRetrying(t *testing.T) {
 			f.noIdle = c.noIdle
 			var got published
 			ws := newWatchers(10, got.add)
+			// A refused password ends the session, as the gateway does.
+			ws.rejected = func(s *Session) { close(s.ended) }
 			defer ws.stop()
 			defer ws.attach(watchSession(f, c.password))()
 			waitFor(t, "a connection", func() bool { _, _, conns := f.count(); return conns > 0 })
@@ -292,7 +294,9 @@ func TestWatchLimit(t *testing.T) {
 	ws.grace = 0
 	defer ws.stop()
 	first := ws.attach(watchSession(f, "secret"))
-	second := ws.attach(watchSession(f, "secret"))
+	other := watchSession(f, "secret")
+	other.User = "u2"
+	second := ws.attach(other)
 	waitFor(t, "IDLE", func() bool { idles, _, _ := f.count(); return idles > 0 })
 	time.Sleep(200 * time.Millisecond)
 	if _, _, conns := f.count(); conns != 1 {
@@ -328,4 +332,35 @@ func TestStopEndsEveryWatch(t *testing.T) {
 	if _, _, conns := f.count(); conns != 1 {
 		t.Fatalf("a watch started after stop")
 	}
+}
+
+// A user's sessions share one connection; one signed out leaves it to the
+// others.
+func TestWatchIsPerUser(t *testing.T) {
+	f := newIdleServer(t)
+	var got published
+	ws := newWatchers(10, got.add)
+	defer ws.stop()
+	phone, laptop := watchSession(f, "secret"), watchSession(f, "secret")
+	defer ws.attach(phone)()
+	defer ws.attach(laptop)()
+	waitFor(t, "IDLE", func() bool { idles, _, _ := f.count(); return idles > 0 })
+	time.Sleep(200 * time.Millisecond)
+	if _, _, conns := f.count(); conns != 1 {
+		t.Fatalf("two sessions of one user made %d connections", conns)
+	}
+	close(phone.ended)
+	time.Sleep(200 * time.Millisecond)
+	ws.mu.Lock()
+	watching := len(ws.byUser)
+	ws.mu.Unlock()
+	if watching != 1 {
+		t.Fatal("signing one session out ended the user's watch")
+	}
+	close(laptop.ended)
+	waitFor(t, "the watch to end", func() bool {
+		ws.mu.Lock()
+		defer ws.mu.Unlock()
+		return len(ws.byUser) == 0 && ws.running == 0
+	})
 }

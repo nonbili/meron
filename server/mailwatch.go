@@ -40,15 +40,19 @@ const (
 // mailChangedEvent is what the page gets, in a worker event's shape.
 const mailChangedEvent = "gateway.mailChanged"
 
-// Watchers runs the watches of every session with an open page.
+// Watchers runs a watch for every user with a page open, in any of their
+// sessions: one connection per account, however many sessions and pages.
 type Watchers struct {
 	mu      sync.Mutex
 	max     int
 	running int
 	// grace is watchGrace; renew is idleRenew. Shorter in tests.
 	grace, renew time.Duration
-	bySess       map[*Session]*watch
+	byUser       map[string]*watch
 	publish      func(user string, line []byte)
+	// rejected is told of a session whose password the mail server turned
+	// down, to end it: the mailbox's password changed, or it was closed.
+	rejected func(s *Session)
 	// dial signs in to an account's IMAP server; replaced in tests.
 	dial func(ctx context.Context, server Endpoint, user, password string) (imapConn, error)
 	// stopped closes once the gateway shuts down.
@@ -57,12 +61,16 @@ type Watchers struct {
 	all     sync.WaitGroup
 }
 
-// watch is one session's: its open pages, and the cancel of its accounts'
-// connections.
+// watch is one user's: the open pages of each of their sessions, and the
+// cancel of their accounts' connections.
 type watch struct {
-	pages  int
-	linger *time.Timer
-	cancel context.CancelFunc
+	user string
+	// sessions counts each session's open pages; a session stays, with 0,
+	// until it ends.
+	sessions map[*Session]int
+	linger   *time.Timer
+	cancel   context.CancelFunc
+	done     <-chan struct{}
 	// accounts is how many connections it counts against max; ended, once
 	// end has taken them all back.
 	accounts int
@@ -74,7 +82,7 @@ func newWatchers(max int, publish func(user string, line []byte)) *Watchers {
 		max:     max,
 		grace:   watchGrace,
 		renew:   idleRenew,
-		bySess:  map[*Session]*watch{},
+		byUser:  map[string]*watch{},
 		publish: publish,
 		dial: func(ctx context.Context, server Endpoint, user, password string) (imapConn, error) {
 			return dialIMAP(ctx, server, user, password)
@@ -83,17 +91,28 @@ func newWatchers(max int, publish func(user string, line []byte)) *Watchers {
 	}
 }
 
-// attach counts an open page of s, starting its watch with the first; the
-// returned func counts it closed.
+// attach counts an open page of s, starting its user's watch with the first;
+// the returned func counts it closed.
 func (ws *Watchers) attach(s *Session) (detach func()) {
 	ws.mu.Lock()
 	defer ws.mu.Unlock()
-	w := ws.bySess[s]
+	select {
+	case <-ws.stopped:
+		// Shutting down: no new watch, nothing to count closed.
+		return func() {}
+	default:
+	}
+	w := ws.byUser[s.User]
 	if w == nil {
 		w = ws.start(s)
-		ws.bySess[s] = w
+		ws.byUser[s.User] = w
 	}
-	w.pages++
+	if _, known := w.sessions[s]; !known {
+		w.sessions[s] = 0
+		ws.all.Add(1)
+		go ws.forgetWhenEnded(s, w)
+	}
+	w.sessions[s]++
 	if w.linger != nil {
 		w.linger.Stop()
 		w.linger = nil
@@ -102,11 +121,30 @@ func (ws *Watchers) attach(s *Session) (detach func()) {
 	return func() { once.Do(func() { ws.detach(s, w) }) }
 }
 
+// forgetWhenEnded drops s from w once it is signed out or expires; the last
+// of the user's sessions to go takes the watch with it.
+func (ws *Watchers) forgetWhenEnded(s *Session, w *watch) {
+	defer ws.all.Done()
+	select {
+	case <-s.Ended():
+	case <-w.done:
+		return
+	}
+	ws.mu.Lock()
+	defer ws.mu.Unlock()
+	delete(w.sessions, s)
+	if len(w.sessions) == 0 && ws.byUser[w.user] == w {
+		ws.end(w)
+	}
+}
+
 func (ws *Watchers) detach(s *Session, w *watch) {
 	ws.mu.Lock()
 	defer ws.mu.Unlock()
-	w.pages--
-	if w.pages > 0 || ws.bySess[s] != w {
+	if w.sessions[s] > 0 {
+		w.sessions[s]--
+	}
+	if pages(w) > 0 || ws.byUser[w.user] != w {
 		return
 	}
 	var linger *time.Timer
@@ -115,18 +153,29 @@ func (ws *Watchers) detach(s *Session, w *watch) {
 		defer ws.mu.Unlock()
 		// A page that came and went meanwhile left a newer timer: this
 		// one, stopped too late, is stale.
-		if w.linger == linger && w.pages == 0 && ws.bySess[s] == w {
-			ws.end(s, w)
+		if w.linger == linger && pages(w) == 0 && ws.byUser[w.user] == w {
+			ws.end(w)
 		}
 	})
 	w.linger = linger
 }
 
+func pages(w *watch) int {
+	n := 0
+	for _, open := range w.sessions {
+		n += open
+	}
+	return n
+}
+
 // end stops w's connections. Called with ws.mu held.
-func (ws *Watchers) end(s *Session, w *watch) {
+func (ws *Watchers) end(w *watch) {
 	w.cancel()
 	w.ended = true
-	delete(ws.bySess, s)
+	if w.linger != nil {
+		w.linger.Stop()
+	}
+	delete(ws.byUser, w.user)
 	ws.running -= w.accounts
 }
 
@@ -134,7 +183,7 @@ func (ws *Watchers) end(s *Session, w *watch) {
 // room for. Called with ws.mu held.
 func (ws *Watchers) start(s *Session) *watch {
 	ctx, cancel := context.WithCancel(context.Background())
-	w := &watch{cancel: cancel}
+	w := &watch{user: s.User, sessions: map[*Session]int{}, cancel: cancel, done: ctx.Done()}
 	select {
 	case <-ws.stopped:
 		return w
@@ -153,9 +202,9 @@ func (ws *Watchers) start(s *Session) *watch {
 		ws.all.Add(1)
 		go func() {
 			defer ws.all.Done()
-			ws.watchAccount(ctx, s, account)
-			// Given up on its own (a refused password, no IDLE): its room
-			// goes to other sessions.
+			ws.watchAccount(ctx, w, account)
+			// Given up on its own (no IDLE, no password): its room goes to
+			// other users.
 			ws.mu.Lock()
 			defer ws.mu.Unlock()
 			if !w.ended {
@@ -164,20 +213,6 @@ func (ws *Watchers) start(s *Session) *watch {
 			}
 		}()
 	}
-	// A session signed out or expired takes its connections with it.
-	go func() {
-		select {
-		case <-s.Ended():
-		case <-ws.stopped:
-		case <-ctx.Done():
-			return
-		}
-		ws.mu.Lock()
-		defer ws.mu.Unlock()
-		if ws.bySess[s] == w {
-			ws.end(s, w)
-		}
-	}()
 	return w
 }
 
@@ -185,30 +220,62 @@ func (ws *Watchers) start(s *Session) *watch {
 func (ws *Watchers) stop() {
 	ws.once.Do(func() { close(ws.stopped) })
 	ws.mu.Lock()
-	for s, w := range ws.bySess {
-		if w.linger != nil {
-			w.linger.Stop()
-		}
-		ws.end(s, w)
+	for _, w := range ws.byUser {
+		ws.end(w)
 	}
 	ws.mu.Unlock()
 	ws.all.Wait()
 }
 
+// session picks one of w's sessions still signed in, preferring one with a
+// page open, to sign in with; nil if none is left.
+func (ws *Watchers) session(w *watch) *Session {
+	ws.mu.Lock()
+	defer ws.mu.Unlock()
+	var pick *Session
+	for s, open := range w.sessions {
+		select {
+		case <-s.Ended():
+			continue
+		default:
+		}
+		if pick == nil || open > 0 {
+			pick = s
+		}
+		if open > 0 {
+			break
+		}
+	}
+	return pick
+}
+
 // watchAccount keeps a connection idling on account's INBOX until ctx ends,
-// reconnecting after failures. A refused password or a server without IDLE
-// ends it: the page's polling is all that is left.
-func (ws *Watchers) watchAccount(ctx context.Context, s *Session, account MailAccount) {
+// reconnecting after failures. A session whose password is refused is ended
+// and another of the user's tried; a server without IDLE, or an account
+// without a password, ends it: the page's polling is all that is left.
+func (ws *Watchers) watchAccount(ctx context.Context, w *watch, account MailAccount) {
 	retry := watchRetryMin
 	for {
 		started := time.Now()
-		err := ws.idleOnce(ctx, s, account)
+		// No session live this moment: one ending, which ends the watch once
+		// it is the user's last, or one another page of the user's is about
+		// to bring. Wait and look again; the watch's end stops this.
+		var err error
+		s := ws.session(w)
+		if s == nil {
+			err = errNoSession
+		} else {
+			err = ws.idleOnce(ctx, s, account)
+		}
 		if ctx.Err() != nil {
 			return
 		}
-		if errors.Is(err, errBadCredentials) || errors.Is(err, errNoIdle) {
-			log.Printf("mail watch %s: %v; the page polls instead", shortUser(s.User), err)
+		if errors.Is(err, errNoIdle) || errors.Is(err, errNoPassword) {
+			log.Printf("mail watch %s: %v; the page polls instead", shortUser(w.user), err)
 			return
+		}
+		if errors.Is(err, errBadCredentials) && s != nil && ws.rejected != nil {
+			ws.rejected(s)
 		}
 		if time.Since(started) >= watchHealthy {
 			retry = watchRetryMin
@@ -222,6 +289,10 @@ func (ws *Watchers) watchAccount(ctx context.Context, s *Session, account MailAc
 	}
 }
 
+var errNoPassword = errors.New("the account has no password to sign in with")
+
+var errNoSession = errors.New("no session of the user is signed in")
+
 var errNoIdle = errors.New("the mail server doesn't offer IDLE")
 
 // imapConn is the part of an IMAP connection a watch uses.
@@ -233,7 +304,7 @@ type imapConn interface {
 
 func (ws *Watchers) idleOnce(ctx context.Context, s *Session, account MailAccount) error {
 	if s.Credentials == nil {
-		return errBadCredentials
+		return errNoPassword
 	}
 	signIn, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -246,7 +317,7 @@ func (ws *Watchers) idleOnce(ctx context.Context, s *Session, account MailAccoun
 	}
 	if err := json.Unmarshal(raw, &secret); err != nil || secret.Password == "" {
 		// Not a password account: nothing to sign in with here.
-		return errBadCredentials
+		return errNoPassword
 	}
 	conn, err := ws.dial(signIn, account.IMAP, account.Email, secret.Password)
 	if err != nil {

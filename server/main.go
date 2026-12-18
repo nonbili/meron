@@ -61,6 +61,9 @@ func main() {
 				return
 			case <-ticker.C:
 				sessions.sweep()
+				sweepCache(cfg.Cache, func(user string) bool {
+					return sessions.active(user) || pool.running(user)
+				})
 			}
 		}
 	}()

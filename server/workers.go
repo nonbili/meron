@@ -71,12 +71,15 @@ func newPool(cfg Config, keys *Keys, events *Hub) *Pool {
 // Call runs method for the session's user and returns the core's result.
 // A core error comes back as a *CoreError.
 func (p *Pool) Call(ctx context.Context, s *Session, method string, params json.RawMessage) (json.RawMessage, error) {
+	// Held through w.call, which drops it once sent: from then on nothing
+	// here keeps the bytes (params, unused past this line, is no root).
+	held := params
 	for range 3 {
 		w, err := p.worker(ctx, s)
 		if err != nil {
 			return nil, err
 		}
-		result, err := w.call(ctx, method, params)
+		result, err := w.call(ctx, method, &held)
 		// Closed for idleness between being found and being called: start
 		// another rather than fail a request that was never sent.
 		if errors.Is(err, errNotSent) {
@@ -275,8 +278,10 @@ type worker struct {
 	startErr error
 	exited   chan struct{}
 
-	mu       sync.Mutex
-	stdin    io.WriteCloser
+	mu    sync.Mutex
+	stdin io.WriteCloser
+	// writeMu keeps lines written to stdin whole; it is never held with mu.
+	writeMu  sync.Mutex
 	nextID   uint64
 	pending  map[uint64]chan reply
 	inflight int
@@ -355,12 +360,15 @@ func (w *worker) run(s *Session) {
 
 	profile := profileDir(w.pool.cfg.Data, w.user)
 	cache := cacheDir(w.pool.cfg.Cache, w.user)
+	cacheMu.RLock()
 	for _, dir := range []string{profile, cache} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
+			cacheMu.RUnlock()
 			fail(err)
 			return
 		}
 	}
+	cacheMu.RUnlock()
 	bootstrap, err := w.bootstrap(s)
 	if err != nil {
 		fail(err)
@@ -423,9 +431,11 @@ func (w *worker) run(s *Session) {
 			}
 			w.mu.Unlock()
 			close(w.ready)
-			// Stopped while it started: Stop couldn't close its stdin.
+			// Stopped while it started: Stop couldn't close its stdin. Not
+			// here: this loop drains stdout, which a write holding writeMu
+			// may be waiting on.
 			if w.isClosing() {
-				_ = stdin.Close()
+				go w.closeStdin(stdin)
 			}
 		case line.Event == "core.fatal" && !started:
 			var detail struct{ Message string }
@@ -485,9 +495,13 @@ func (w *worker) answer(id uint64, result json.RawMessage, coreErr *struct {
 	ch <- reply{result: result}
 }
 
-func (w *worker) call(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, error) {
-	if len(params) == 0 {
-		params = json.RawMessage("{}")
+// call sends method to the worker and waits for its answer. *params is
+// dropped once written (set to nil), so a large one (attachments) isn't held
+// in memory while the worker works on it; it stays if the request wasn't
+// sent (errNotSent), for the caller to send again.
+func (w *worker) call(ctx context.Context, method string, params *json.RawMessage) (json.RawMessage, error) {
+	if len(*params) == 0 {
+		*params = json.RawMessage("{}")
 	}
 	w.mu.Lock()
 	if w.closing.Load() {
@@ -503,17 +517,37 @@ func (w *worker) call(ctx context.Context, method string, params json.RawMessage
 	if w.idle != nil {
 		w.idle.Stop()
 	}
-	line, _ := json.Marshal(map[string]any{"id": id, "method": method, "params": params})
-	_, err := w.stdin.Write(append(line, '\n'))
-	if err != nil {
-		delete(w.pending, id)
-	}
+	stdin := w.stdin
 	w.mu.Unlock()
 	defer w.done()
+	// Written outside w.mu: a worker whose stdout is full stops reading its
+	// stdin until that is drained, and draining (answer) takes w.mu. Lines
+	// are written whole, one at a time.
+	line, _ := json.Marshal(map[string]any{"id": id, "method": method, "params": *params})
+	kept := *params
+	*params = nil
+	w.writeMu.Lock()
+	written, err := stdin.Write(append(line, '\n'))
+	w.writeMu.Unlock()
+	if err != nil && written == 0 && w.isClosing() {
+		// Closed (a sign-out of another session, an eviction) before any of
+		// it went: never sent, so another worker may take it.
+		*params = kept
+		w.mu.Lock()
+		delete(w.pending, id)
+		w.mu.Unlock()
+		return nil, errNotSent
+	}
 	if err != nil {
+		w.mu.Lock()
+		delete(w.pending, id)
+		w.mu.Unlock()
 		// A write that failed is a worker that exited: whatever reached it
 		// was cut short, so this request isn't sent again.
 		return nil, errWorkerGone
+	}
+	if sent, ok := ctx.Value(sentKey{}).(func()); ok {
+		sent()
 	}
 	select {
 	case r := <-ch:
@@ -552,7 +586,7 @@ func (w *worker) evict() bool {
 	select {
 	case <-w.ready:
 		if stdin != nil {
-			_ = stdin.Close()
+			w.closeStdin(stdin)
 		}
 	default:
 	}
@@ -575,7 +609,7 @@ func (w *worker) close(force bool) {
 	select {
 	case <-w.ready:
 		if stdin != nil {
-			_ = stdin.Close()
+			w.closeStdin(stdin)
 		}
 	default:
 	}
@@ -623,4 +657,60 @@ func splitLines(b []byte) []string {
 		out = append(out, string(b[start:]))
 	}
 	return out
+}
+
+// sentKey carries a func to call once a request is written to the worker.
+type sentKey struct{}
+
+// withSent has a call made with ctx call sent once its request has reached
+// the worker: its bytes are the worker's from then on.
+func withSent(ctx context.Context, sent func()) context.Context {
+	return context.WithValue(ctx, sentKey{}, sent)
+}
+
+// perUser bounds what each user may have going at once.
+type perUser struct {
+	mu    sync.Mutex
+	max   int
+	count map[string]int
+}
+
+func newPerUser(max int) *perUser { return &perUser{max: max, count: map[string]int{}} }
+
+// take counts one more for user, unless they have max going; done counts it
+// finished.
+func (p *perUser) take(user string) (done func(), ok bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.count[user] >= p.max {
+		return nil, false
+	}
+	p.count[user]++
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			if p.count[user]--; p.count[user] <= 0 {
+				delete(p.count, user)
+			}
+		})
+	}, true
+}
+
+// running reports whether user has a worker.
+func (p *Pool) running(user string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	_, ok := p.live[user]
+	return ok
+}
+
+// closeStdin closes the worker's stdin between lines, never in the middle
+// of one being written. Never called with w.mu held: a write waits on the
+// worker reading, which waits on its stdout being drained, which takes w.mu.
+func (w *worker) closeStdin(stdin io.WriteCloser) {
+	w.writeMu.Lock()
+	defer w.writeMu.Unlock()
+	_ = stdin.Close()
 }

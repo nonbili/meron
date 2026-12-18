@@ -125,6 +125,12 @@ func (s *Server) composerUpload(w http.ResponseWriter, r *http.Request) {
 	if _, _, err := mime.ParseMediaType(contentType); err != nil {
 		contentType = "application/octet-stream"
 	}
+	done, ok := s.uploads.take(session.User)
+	if !ok {
+		http.Error(w, "too many files arriving at once: wait for some to finish", http.StatusTooManyRequests)
+		return
+	}
+	defer done()
 	// No file is larger than the user's whole outgoing folder may be.
 	limit := min(int64(maxComposerUpload), maxOutgoing)
 	tooLargeMessage := fmt.Sprintf("%s is larger than %d MB", downloadName(name), max(limit>>20, 1))
@@ -158,26 +164,41 @@ func (s *Server) composerUpload(w http.ResponseWriter, r *http.Request) {
 
 // stageOutgoing writes from, size bytes at most, into a new file of the
 // outgoing folder, keeping the folder within its bounds.
+// openOutgoing makes room for and creates a new file in the outgoing folder
+// dir, while no cache sweep can remove the folder (cacheMu): once the file is
+// there, the user is active and no sweep will.
+func openOutgoing(dir, name string, size int64) (release func(), file string, out *os.File, err error) {
+	cacheMu.RLock()
+	defer cacheMu.RUnlock()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, "", nil, err
+	}
+	release, err = reserveOutgoing(dir, size)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	random := make([]byte, 16)
+	if _, err := rand.Read(random); err != nil {
+		release()
+		return nil, "", nil, err
+	}
+	file = hex.EncodeToString(random) + storedExtension(name)
+	out, err = os.OpenFile(filepath.Join(dir, file), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		release()
+		return nil, "", nil, err
+	}
+	return release, file, out, nil
+}
+
 func stageOutgoing(profile, name, contentType string, size int64, from io.Reader) (stagedFile, error) {
 	dir := outgoingDir(profile)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return stagedFile{}, err
-	}
-	release, err := reserveOutgoing(dir, size)
+	release, file, out, err := openOutgoing(dir, name, size)
 	if err != nil {
 		return stagedFile{}, err
 	}
 	defer release()
-	random := make([]byte, 16)
-	if _, err := rand.Read(random); err != nil {
-		return stagedFile{}, err
-	}
-	file := hex.EncodeToString(random) + storedExtension(name)
 	path := filepath.Join(dir, file)
-	out, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return stagedFile{}, err
-	}
 	hash := sha256.New()
 	written, err := io.Copy(io.MultiWriter(out, hash), io.LimitReader(from, size+1))
 	if closeErr := out.Close(); err == nil {

@@ -82,3 +82,19 @@ func TestDefaultCacheTakenGivesWay(t *testing.T) {
 		t.Fatalf("an earlier run's fallback cache survived: %v", err)
 	}
 }
+
+// A signed-out user's cache goes at the next sweep; an active user's stays.
+func TestSweepCacheDropsInactiveUsers(t *testing.T) {
+	cache := t.TempDir()
+	for _, user := range []string{"active", "gone"} {
+		_ = os.MkdirAll(filepath.Join(cacheDir(cache, user), "media"), 0o700)
+		_ = os.WriteFile(filepath.Join(cacheDir(cache, user), "media", "a.png"), []byte("x"), 0o600)
+	}
+	sweepCache(cache, func(user string) bool { return user == "active" })
+	if _, err := os.Stat(cacheDir(cache, "gone")); !os.IsNotExist(err) {
+		t.Error("a signed-out user's cache survived")
+	}
+	if _, err := os.Stat(filepath.Join(cacheDir(cache, "active"), "media", "a.png")); err != nil {
+		t.Error("an active user's cache went")
+	}
+}

@@ -31,6 +31,9 @@ type storedSession struct {
 	User     string `json:"user"`
 	Email    string `json:"email"`
 	Password string `json:"password"`
+	// Created is when the user signed in, in Unix seconds; 0 in sessions
+	// stored before it was kept.
+	Created int64 `json:"created,omitempty"`
 }
 
 func newSessionStore(data string, keys *Keys) *sessionStore {
