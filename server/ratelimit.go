@@ -31,7 +31,16 @@ func newLimiter(max int, per time.Duration) *limiter {
 	return &limiter{max: max, window: per, keys: limiterKeys, counts: map[string]*window{}, now: time.Now}
 }
 
+// allow counts an attempt for key and reports whether it is within the
+// limit. One refused isn't counted.
 func (l *limiter) allow(key string) bool {
+	_, ok := l.take(key)
+	return ok
+}
+
+// take is allow, also returning undo, which gives the attempt back (one
+// that turned out not to count) unless its window has ended since.
+func (l *limiter) take(key string) (undo func(), ok bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
@@ -47,13 +56,22 @@ func (l *limiter) allow(key string) bool {
 		// Still full of live windows: refuse a new key rather than forget
 		// the counts of keys already being tried.
 		if len(l.counts) >= l.keys {
-			return false
+			return func() {}, false
 		}
 		w = &window{start: now}
 		l.counts[key] = w
 	}
+	if w.count >= l.max {
+		return func() {}, false
+	}
 	w.count++
-	return w.count <= l.max
+	return func() {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		if l.counts[key] == w && w.count > 0 {
+			w.count--
+		}
+	}, true
 }
 
 // sweep drops windows that have ended. A sweep walks every key, so while the

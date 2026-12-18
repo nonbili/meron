@@ -1,11 +1,15 @@
 # meron-server
 
-**Experimental, not ready for real users, nor for many at once.** The web app
-only starts, reads mail and marks it read or starred through it so far: the
-frontend commands move into the core's shared command layer
-(`meron-core/src/commands`) group by group, and the gateway allows each as it
-lands (`allowedMethods` in `http.go`). Sync, sending, attachments and the mail
-content origin are still to come.
+**Experimental: try it with a few users you trust before anyone else.**
+Through it the web app reads, searches and sends mail, with attachments both
+ways (uploaded files are staged in the user's `outgoing/` folder; images and
+attachments are served at `/media/`), and edits account settings. New mail
+shows up because the page asks for a sync every minute while it is shown; no
+worker watches a folder. Not yet: push for new mail, send later (the gateway
+runs no scheduler, so the composer leaves it out), a separate origin for mail
+content, and encrypting cached attachments. The frontend commands move into
+the core's shared command layer (`meron-core/src/commands`) group by group,
+and the gateway allows each as it lands (`allowedMethods` in `http.go`).
 
 A gateway that serves Meron's web app to many users. Each user signs in with
 the address and password of their mailbox on one IMAP server; the gateway
@@ -15,7 +19,7 @@ sealed under a key derived from the master key and the session's token, which
 only the browser's cookie holds. Their requests run in a short-lived
 `meron-core` worker of their own (`MERON_WORKER=1`), started on demand and closed once idle, on a headers-only
 store under `$MERON_SERVER_DATA/users/<id>`, encrypted with a key derived from
-`$MERON_SERVER_DATA/master.key`.
+the master key (`MERON_SERVER_MASTER_KEY`).
 
 Each user has a record of the gateway's own (`users/<id>/user.json`, sealed
 with a key derived from the master key): their id and the mail accounts their
@@ -35,13 +39,14 @@ go run .
 
 | Variable | |
 | --- | --- |
-| `MERON_SERVER_DATA` | Master key and user profiles. Required. |
+| `MERON_SERVER_DATA` | User profiles, records and sessions; the master key too unless set apart. Required. |
+| `MERON_SERVER_MASTER_KEY` | The master key's file, created on first start. Default `$MERON_SERVER_DATA/master.key`; keep it elsewhere so a backup of the data doesn't hold its key. |
 | `MERON_SERVER_CORE` | The `meron-core` binary. Required. |
 | `MERON_SERVER_IMAP`, `MERON_SERVER_SMTP` | `host:port:security`, security `tls`, `starttls` or `none`. Required. |
 | `MERON_SERVER_LISTEN` | Default `127.0.0.1:8090`. |
 | `MERON_SERVER_STATIC` | The built frontend, served to signed-in users. |
 | `MERON_SERVER_MAX_WORKERS` | Workers running at once. Default 64. |
-| `MERON_SERVER_WORKER_IDLE` | How long a worker waits for its user's next request. Default `5s`. |
+| `MERON_SERVER_WORKER_IDLE` | How long a worker waits for its user's next request. Default `30s`. |
 | `MERON_SERVER_TRUSTED_PROXIES` | Reverse proxies (addresses or CIDRs, comma-separated) whose `X-Forwarded-For` names the client, for sign-in rate limits. |
 | `MERON_SERVER_INSECURE_COOKIES` | `1` drops the cookie's Secure flag, for plain-HTTP development. |
 

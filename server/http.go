@@ -187,21 +187,27 @@ type Server struct {
 	users    *Users
 	pool     *Pool
 	events   *Hub
-	byEmail  *limiter
-	byClient *limiter
+	// byClient counts a client's sign-ins, byClientEmail its sign-ins as
+	// one address, and failedByEmail an address's failed sign-ins from
+	// anywhere: someone else trying a user's address mostly limits
+	// themselves, and can lock the user out only by failing many times.
+	byClient      *limiter
+	byClientEmail *limiter
+	failedByEmail *limiter
 	// login checks a sign-in against the mail server.
 	login func(ctx context.Context, email, password string) error
 }
 
 func newServer(cfg Config, sessions *Sessions, users *Users, pool *Pool, events *Hub) *Server {
 	return &Server{
-		cfg:      cfg,
-		sessions: sessions,
-		users:    users,
-		pool:     pool,
-		events:   events,
-		byEmail:  newLimiter(10, 15*time.Minute),
-		byClient: newLimiter(30, 15*time.Minute),
+		cfg:           cfg,
+		sessions:      sessions,
+		users:         users,
+		pool:          pool,
+		events:        events,
+		byClient:      newLimiter(30, 15*time.Minute),
+		byClientEmail: newLimiter(10, 15*time.Minute),
+		failedByEmail: newLimiter(50, 15*time.Minute),
 		login: func(ctx context.Context, email, password string) error {
 			return checkIMAPLogin(ctx, cfg.IMAP, email, password)
 		},
@@ -306,13 +312,25 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 		s.renderSignIn(w, http.StatusBadRequest, email, "Enter your email and password.")
 		return
 	}
-	if !s.byClient.allow(s.clientIP(r)) || !s.byEmail.allow(normalizeEmail(email)) {
+	client, address := s.clientIP(r), normalizeEmail(email)
+	if !s.byClient.allow(client) || !s.byClientEmail.allow(client+"\x00"+address) {
+		s.renderSignIn(w, http.StatusTooManyRequests, email, "Too many attempts. Try again later.")
+		return
+	}
+	// Counted as a failure until it turns out not to be, so attempts in
+	// flight count too; a full table refuses, as the other limits do.
+	notFailed, ok := s.failedByEmail.take(address)
+	if !ok {
 		s.renderSignIn(w, http.StatusTooManyRequests, email, "Too many attempts. Try again later.")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	if err := s.login(ctx, email, password); err != nil {
+	err := s.login(ctx, email, password)
+	if !errors.Is(err, errBadCredentials) {
+		notFailed()
+	}
+	if err != nil {
 		if errors.Is(err, errBadCredentials) {
 			s.renderSignIn(w, http.StatusUnauthorized, email, "Wrong email or password.")
 			return
@@ -573,9 +591,23 @@ var signedInTemplate = template.Must(template.New("signed-in").Parse(`<!DOCTYPE 
 </html>
 `))
 
+// appContentSecurityPolicy is desktop's production policy (desktop/csp_prod.go):
+// the app's own scripts only, so mail that gets past the frontend's
+// sanitising runs nothing on the app's origin. Images and media may come from
+// anywhere, as remote content the user lets a message load.
+const appContentSecurityPolicy = "default-src 'self'; " +
+	"script-src 'self'; " +
+	"style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
+	"font-src 'self' https://fonts.gstatic.com; " +
+	"img-src 'self' data: blob: http: https:; " +
+	"media-src 'self' data: blob: http: https:; " +
+	"connect-src 'self'; " +
+	"object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+
 // app serves the built frontend to signed-in users, and sends everyone else
 // to sign in.
 func (s *Server) app(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Security-Policy", appContentSecurityPolicy)
 	session, ok := s.session(r)
 	if !ok {
 		// A page load goes to sign in; the app asking whether it is still

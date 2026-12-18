@@ -71,3 +71,25 @@ func TestLimiterSweepsAtMostOncePerSixteenthOfAWindow(t *testing.T) {
 		t.Fatal("a later sweep should have dropped the ended window")
 	}
 }
+
+// A refused attempt isn't counted, and undo gives back only its own window's.
+func TestLimiterTakeAndUndo(t *testing.T) {
+	l, now := testLimiter(2, 10)
+	undoA, _ := l.take("a@example.com")
+	l.take("a@example.com")
+	if _, ok := l.take("a@example.com"); ok {
+		t.Fatal("third attempt allowed")
+	}
+	undoA()
+	if _, ok := l.take("a@example.com"); !ok {
+		t.Fatal("a refused attempt was counted, or undo gave nothing back")
+	}
+	late, _ := func() (func(), bool) { undoA(); return l.take("b@example.com") }()
+	*now = now.Add(15 * time.Minute)
+	l.take("b@example.com")
+	late()
+	l.take("b@example.com")
+	if _, ok := l.take("b@example.com"); ok {
+		t.Fatal("an undo from an ended window gave back a newer one's attempt")
+	}
+}

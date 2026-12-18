@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -162,6 +164,43 @@ func TestSignInIsRateLimited(t *testing.T) {
 	}
 	if last != http.StatusTooManyRequests {
 		t.Fatalf("11th attempt: %d", last)
+	}
+}
+
+// Someone else failing to sign in as a user, from elsewhere, doesn't lock the
+// user out; failing from many places at last does.
+func TestSignInLimitsResistLockout(t *testing.T) {
+	g := newGateway(t, "/nonexistent", func(cfg *Config) {
+		cfg.TrustedProxies = []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}
+	})
+	signInFrom := func(ip, password string) int {
+		request, _ := http.NewRequest("POST", g.server.URL+"/sign-in", strings.NewReader(url.Values{
+			"email": {"user2@mail.localhost"}, "password": {password},
+		}.Encode()))
+		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		request.Header.Set("Origin", g.server.URL)
+		request.Header.Set("X-Forwarded-For", ip)
+		response, err := g.client().Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = response.Body.Close()
+		return response.StatusCode
+	}
+	for range 12 {
+		signInFrom("203.0.113.9", "wrong")
+	}
+	if got := signInFrom("203.0.113.9", "wrong"); got != http.StatusTooManyRequests {
+		t.Fatalf("the guesser: %d", got)
+	}
+	if got := signInFrom("198.51.100.7", "user1password"); got != http.StatusSeeOther {
+		t.Fatalf("the user, elsewhere: %d", got)
+	}
+	for i := range 50 {
+		signInFrom(fmt.Sprintf("192.0.2.%d", i), "wrong")
+	}
+	if got := signInFrom("198.51.100.8", "user1password"); got != http.StatusTooManyRequests {
+		t.Fatalf("after failures from many places: %d", got)
 	}
 }
 
@@ -386,5 +425,28 @@ func TestSignOutStopsTheWorker(t *testing.T) {
 			t.Fatal("worker still running after sign-out")
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// With every slot taken by idle workers, a user with a request doesn't wait
+// out their idle time: the longest idle makes room.
+func TestIdleWorkersMakeRoom(t *testing.T) {
+	g := newGateway(t, coreBinary(t), func(cfg *Config) {
+		cfg.MaxWorkers = 1
+		cfg.WorkerIdle = time.Hour
+	})
+	first := g.client()
+	g.signIn(first, "user1@mail.localhost", "user1password")
+	if status, out := g.call(first, "account.list", nil); status != http.StatusOK {
+		t.Fatalf("first user: %d %s", status, out["error"])
+	}
+	second := g.client()
+	g.signIn(second, "user2@mail.localhost", "user1password")
+	start := time.Now()
+	if status, out := g.call(second, "account.list", nil); status != http.StatusOK {
+		t.Fatalf("second user: %d %s", status, out["error"])
+	}
+	if waited := time.Since(start); waited > 10*time.Second {
+		t.Fatalf("second user waited %s", waited)
 	}
 }

@@ -43,6 +43,13 @@ type Pool struct {
 	events *Hub
 	slots  chan struct{}
 
+	// evictMu orders evictions; waiting counts workers waiting for a slot
+	// (takeSlot) and evicting the workers evicted for them that still hold
+	// their slot.
+	evictMu  sync.Mutex
+	waiting  atomic.Int64
+	evicting atomic.Int64
+
 	mu   sync.Mutex
 	live map[string]*worker
 	// closed stops new workers once the gateway shuts down.
@@ -162,6 +169,73 @@ func (p *Pool) Stop(user string) {
 	w.close(true)
 }
 
+// slotWait bounds how long a worker waits to start while all slots are taken.
+const slotWait = 30 * time.Second
+
+// takeSlot takes a worker slot for w. With all taken, idle workers are
+// closed to make room, the longest idle first: they only save their users a
+// sign-in, and mustn't keep a user with a request waiting. It gives up after
+// slotWait, or once w itself is closed (its user signed out).
+func (p *Pool) takeSlot(w *worker) bool {
+	select {
+	case p.slots <- struct{}{}:
+		return true
+	default:
+	}
+	p.waiting.Add(1)
+	defer p.waiting.Add(-1)
+	deadline := time.NewTimer(slotWait)
+	defer deadline.Stop()
+	for {
+		if w.isClosing() {
+			return false
+		}
+		p.evictIdle()
+		select {
+		case p.slots <- struct{}{}:
+			return true
+		case <-deadline.C:
+			return false
+		case <-time.After(250 * time.Millisecond):
+			// An evicted worker frees its slot once it has exited; a
+			// worker gone idle meanwhile can be evicted next.
+		}
+	}
+}
+
+// evictIdle closes idle workers, the longest idle first, until one is on its
+// way out for each worker waiting for a slot.
+func (p *Pool) evictIdle() {
+	p.evictMu.Lock()
+	defer p.evictMu.Unlock()
+	for p.evicting.Load() < p.waiting.Load() {
+		p.mu.Lock()
+		workers := make([]*worker, 0, len(p.live))
+		for _, w := range p.live {
+			workers = append(workers, w)
+		}
+		p.mu.Unlock()
+		now := time.Now()
+		var oldest *worker
+		var since time.Time
+		for _, w := range workers {
+			w.mu.Lock()
+			idle := w.idleSince
+			w.mu.Unlock()
+			if idle.IsZero() || idle.After(now) || w.isClosing() {
+				continue
+			}
+			if oldest == nil || idle.Before(since) {
+				oldest, since = w, idle
+			}
+		}
+		if oldest == nil || !oldest.evict() {
+			return
+		}
+		p.evicting.Add(1)
+	}
+}
+
 // Close lets every worker finish what it was asked and waits for them.
 func (p *Pool) Close(ctx context.Context) {
 	p.mu.Lock()
@@ -208,7 +282,17 @@ type worker struct {
 	// closing is read under the pool's lock, which never waits on mu.
 	closing atomic.Bool
 	idle    *time.Timer
+	// idleSince is when the worker may be evicted for another user's
+	// (Pool.evictIdle): when it last ran out of requests, or shortly after it
+	// started, so the request it was started for reaches it first. Zero while
+	// it has a request, or before it is ready.
+	idleSince time.Time
+	// evicted marks a worker closed to free its slot.
+	evicted bool
 }
+
+// startGrace is how long a worker that just started can't be evicted.
+const startGrace = 2 * time.Second
 
 // bootstrap is the first line a worker reads: its store key, the user's
 // accounts and their secrets. A provider that stalls is cut off after
@@ -254,13 +338,19 @@ func (w *worker) run(s *Session) {
 		w.pool.forget(w)
 		close(w.ready)
 	}
-	select {
-	case w.pool.slots <- struct{}{}:
-	case <-time.After(30 * time.Second):
+	if !w.pool.takeSlot(w) {
 		fail(errBusy)
 		return
 	}
-	defer func() { <-w.pool.slots }()
+	defer func() {
+		w.mu.Lock()
+		evicted := w.evicted
+		w.mu.Unlock()
+		if evicted {
+			w.pool.evicting.Add(-1)
+		}
+		<-w.pool.slots
+	}()
 
 	profile := profileDir(w.pool.cfg.Data, w.user)
 	if err := os.MkdirAll(profile, 0o700); err != nil {
@@ -324,6 +414,9 @@ func (w *worker) run(s *Session) {
 			// been given up on while it started.
 			w.mu.Lock()
 			w.idle = time.AfterFunc(w.pool.cfg.WorkerIdle, func() { w.close(false) })
+			if w.inflight == 0 {
+				w.idleSince = time.Now().Add(startGrace)
+			}
 			w.mu.Unlock()
 			close(w.ready)
 			// Stopped while it started: Stop couldn't close its stdin.
@@ -402,6 +495,7 @@ func (w *worker) call(ctx context.Context, method string, params json.RawMessage
 	ch := make(chan reply, 1)
 	w.pending[id] = ch
 	w.inflight++
+	w.idleSince = time.Time{}
 	if w.idle != nil {
 		w.idle.Stop()
 	}
@@ -435,7 +529,30 @@ func (w *worker) done() {
 	w.inflight--
 	if w.inflight == 0 && !w.closing.Load() {
 		w.idle = time.AfterFunc(w.pool.cfg.WorkerIdle, func() { w.close(false) })
+		w.idleSince = time.Now()
 	}
+}
+
+// evict closes the worker to free its slot, if it is still idle, and
+// reports whether it did.
+func (w *worker) evict() bool {
+	w.mu.Lock()
+	if w.closing.Load() || w.inflight > 0 || w.idleSince.IsZero() {
+		w.mu.Unlock()
+		return false
+	}
+	w.closing.Store(true)
+	w.evicted = true
+	stdin := w.stdin
+	w.mu.Unlock()
+	select {
+	case <-w.ready:
+		if stdin != nil {
+			_ = stdin.Close()
+		}
+	default:
+	}
+	return true
 }
 
 // close closes the worker's stdin: it finishes what it was asked, then exits.

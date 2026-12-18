@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -39,8 +40,13 @@ func parseEndpoint(value string) (Endpoint, error) {
 
 type Config struct {
 	Listen string
-	// Data holds the master key and one profile folder per user.
+	// Data holds one profile folder per user, and the master key unless
+	// MasterKey puts it elsewhere.
 	Data string
+	// MasterKey is the file of the key every user's store, record and
+	// session keys derive from. Kept apart from Data, a backup of the one
+	// doesn't open the other.
+	MasterKey string
 	// Core is the meron-core binary each worker runs.
 	Core string
 	IMAP Endpoint
@@ -59,17 +65,20 @@ type Config struct {
 
 func configFromEnv(getenv func(string) string) (Config, error) {
 	cfg := Config{
-		Listen:          or(getenv("MERON_SERVER_LISTEN"), "127.0.0.1:8090"),
-		Data:            getenv("MERON_SERVER_DATA"),
-		Core:            getenv("MERON_SERVER_CORE"),
-		Static:          getenv("MERON_SERVER_STATIC"),
-		MaxWorkers:      64,
-		WorkerIdle:      5 * time.Second,
+		Listen:     or(getenv("MERON_SERVER_LISTEN"), "127.0.0.1:8090"),
+		Data:       getenv("MERON_SERVER_DATA"),
+		Core:       getenv("MERON_SERVER_CORE"),
+		Static:     getenv("MERON_SERVER_STATIC"),
+		MaxWorkers: 64,
+		// Long enough to keep a user reading warm (each start is a fresh
+		// IMAP sign-in), short enough to free the slot soon after.
+		WorkerIdle:      30 * time.Second,
 		InsecureCookies: getenv("MERON_SERVER_INSECURE_COOKIES") == "1",
 	}
 	if cfg.Data == "" || cfg.Core == "" {
 		return cfg, fmt.Errorf("MERON_SERVER_DATA and MERON_SERVER_CORE are required")
 	}
+	cfg.MasterKey = or(getenv("MERON_SERVER_MASTER_KEY"), filepath.Join(cfg.Data, "master.key"))
 	var err error
 	if cfg.IMAP, err = parseEndpoint(getenv("MERON_SERVER_IMAP")); err != nil {
 		return cfg, fmt.Errorf("MERON_SERVER_IMAP: %w", err)

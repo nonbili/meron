@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"syscall"
 	"time"
 )
@@ -23,7 +22,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	keys, err := loadKeys(filepath.Join(cfg.Data, "master.key"))
+	keys, err := loadKeys(cfg.MasterKey)
 	if err != nil {
 		log.Fatalf("master key: %v", err)
 	}
