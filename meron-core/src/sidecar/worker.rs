@@ -87,11 +87,26 @@ pub(crate) fn refusal(req: &Request) -> Option<&'static str> {
                 | "account.localBackup"
                 | "account.localRestore"
         )
+        // Nor an alias's own SMTP server, set with the whole alias list.
+        || (method == "account.setAliases" && aliases_name_a_server(&req.params))
         // Nor a proxy of the user's choosing, set as a setting.
         || (method == "app.prefsSet"
             && req.params.get("key").and_then(serde_json::Value::as_str)
                 == Some(meron_core::proxy::SETTING_KEY));
     refused.then_some("not available in a worker")
+}
+
+/// Whether an `account.setAliases` list gives any alias an SMTP server of its
+/// own, which `account.setAliasSmtp` would refuse.
+fn aliases_name_a_server(params: &serde_json::Value) -> bool {
+    params
+        .get("aliases")
+        .and_then(serde_json::Value::as_array)
+        .is_some_and(|aliases| {
+            aliases
+                .iter()
+                .any(|alias| alias.get("smtp").is_some_and(|smtp| !smtp.is_null()))
+        })
 }
 
 #[derive(Deserialize)]
@@ -421,4 +436,21 @@ fn clear_decrypted_attachments() {
 async fn fatal(out: &Writer, message: &str) {
     eprintln!("meron-core: {message}");
     emit(out, "core.fatal", json!({ "message": message })).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::aliases_name_a_server;
+    use serde_json::json;
+
+    #[test]
+    fn an_alias_list_naming_a_server_is_told_apart() {
+        assert!(!aliases_name_a_server(&json!({ "aliases": [] })));
+        assert!(!aliases_name_a_server(&json!({
+            "aliases": [{ "email": "me@example.com", "smtp": null }, { "email": "you@example.com" }]
+        })));
+        assert!(aliases_name_a_server(&json!({
+            "aliases": [{ "email": "me@example.com", "smtp": { "host": "10.0.0.1", "port": 25 } }]
+        })));
+    }
 }

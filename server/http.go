@@ -103,6 +103,40 @@ var allowedMethods = map[string]bool{
 	"invite.addToCalendar":      true,
 	"invite.removeFromCalendar": true,
 	"invite.respond":            true,
+	// Searching: parsing and building queries, all in the core.
+	"search.parse": true,
+	"search.build": true,
+	// Which address a reply goes out as.
+	"mail.allocateIdentity": true,
+	// The account's own settings. Where it connects stays the
+	// administrator's: the worker refuses a proxy, certificate pin or
+	// alias SMTP server (setAliases included) of the user's choosing.
+	"account.setName":             true,
+	"account.setSenderName":       true,
+	"account.setColor":            true,
+	"account.setSignature":        true,
+	"account.setAliases":          true,
+	"account.setSaveSentCopy":     true,
+	"account.setInviteCalendar":   true,
+	"account.setImages":           true,
+	"account.setConversationHtml": true,
+	"account.setUnified":          true,
+	"account.setMuted":            true,
+}
+
+// fileError reports a failure with the user's files: the message of one
+// meant for them, a generic one for the rest, which may name server paths.
+func fileError(w http.ResponseWriter, method string, err error) {
+	var message *userError
+	switch {
+	case errors.As(err, &message):
+		apiError(w, http.StatusUnprocessableEntity, message.Error())
+	case errors.Is(err, errBusy):
+		apiError(w, http.StatusServiceUnavailable, err.Error())
+	default:
+		log.Printf("call %s: %v", method, err)
+		apiError(w, http.StatusInternalServerError, "could not handle the file")
+	}
 }
 
 // callTimeout is how long the gateway waits for a worker's answer. A send
@@ -181,6 +215,8 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /sign-out", s.signOut)
 	mux.HandleFunc("POST /api/call", s.call)
 	mux.HandleFunc("GET /api/events", s.eventStream)
+	mux.HandleFunc("GET /media/", s.media)
+	mux.HandleFunc("POST /composer/upload", s.composerUpload)
 	mux.HandleFunc("GET /", s.app)
 	return headers(mux)
 }
@@ -423,13 +459,40 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"result": answer()})
 		return
 	}
+	if len(request.Params) > 0 && request.Params[0] != '{' {
+		apiError(w, http.StatusBadRequest, "params must be an object")
+		return
+	}
+	if len(request.Params) == 0 {
+		request.Params = json.RawMessage("{}")
+	}
+	profile := profileDir(s.cfg.Data, session.User)
+	if answer, ok := composerAnswers[request.Method]; ok {
+		result, err := answer(profile, request.Params)
+		if err != nil {
+			fileError(w, request.Method, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"result": result})
+		return
+	}
 	if !allowedMethods[request.Method] {
 		apiError(w, http.StatusForbidden, "not available")
 		return
 	}
-	if len(request.Params) > 0 && request.Params[0] != '{' {
-		apiError(w, http.StatusBadRequest, "params must be an object")
-		return
+	if carriesAttachments[request.Method] {
+		// Every such request is checked (no paths); one naming files reads
+		// them in a turn of its own. The core refuses paths from a browser
+		// too.
+		params, release, err := withAttachmentData(profile, request.Params, func() (func(), error) {
+			return acquireAttachmentSend(r.Context(), session.User)
+		})
+		if err != nil {
+			fileError(w, request.Method, err)
+			return
+		}
+		defer release()
+		request.Params = params
 	}
 	parent := r.Context()
 	if delivers[request.Method] {

@@ -215,12 +215,12 @@ func TestCallAnswersSystemCheckAndAllowsListedCommands(t *testing.T) {
 		t.Fatalf("system.check = %s", out["result"])
 	}
 	// Passed on to the worker, which this gateway can't start.
-	for _, method := range []string{"account.list", "mail.folderList", "mail.threadList", "mail.search", "mail.threadRead", "mail.markRead", "mail.markStarred", "mail.sync", "mail.send", "mail.saveDraft", "mail.discardDraft", "mail.delete", "mail.move", "mail.copy", "mail.archive", "mail.setTags", "mail.tagList", "mail.replaceTag", "mail.rules", "mail.parseRule", "mail.ruleSource", "mail.setRules", "mail.ruleMatches", "mail.runRule", "mail.ruleStatus", "mail.stopRule", "mail.folderCreate", "mail.folderDelete", "mail.folderRename", "mail.emptyFolder", "mail.markAllRead", "mail.starredItems", "tasks.lists", "tasks.create", "app.prefsGet", "app.prefsSet", "mail.contactThreads", "contacts.noteSet", "calendar.events", "invite.respond"} {
+	for _, method := range []string{"account.list", "mail.folderList", "mail.threadList", "mail.search", "mail.threadRead", "mail.markRead", "mail.markStarred", "mail.sync", "mail.send", "mail.saveDraft", "mail.discardDraft", "mail.delete", "mail.move", "mail.copy", "mail.archive", "mail.setTags", "mail.tagList", "mail.replaceTag", "mail.rules", "mail.parseRule", "mail.ruleSource", "mail.setRules", "mail.ruleMatches", "mail.runRule", "mail.ruleStatus", "mail.stopRule", "mail.folderCreate", "mail.folderDelete", "mail.folderRename", "mail.emptyFolder", "mail.markAllRead", "mail.starredItems", "tasks.lists", "tasks.create", "app.prefsGet", "app.prefsSet", "mail.contactThreads", "contacts.noteSet", "calendar.events", "invite.respond", "search.parse", "search.build", "mail.allocateIdentity", "account.setName", "account.setSignature", "account.setAliases"} {
 		if status, _ := g.call(client, method, nil); status == http.StatusForbidden || status == http.StatusOK {
 			t.Errorf("%s: %d, want it passed to the worker", method, status)
 		}
 	}
-	for _, method := range []string{"account.remove", "mail.folderSetNotify", "account.addPassword", "system.serverMode", "scheduled.create", "avatar.resolve", "calendar.importIcs", "calendar.exportIcs", "rss.addFeed", "rss.feedSettings", "account.setName", "account.reorder", "account.setPaused", "account.setProxy", "account.setCertPin", "account.probeCert", "account.setAliasSmtp", "account.autodiscover"} {
+	for _, method := range []string{"account.remove", "mail.folderSetNotify", "account.addPassword", "system.serverMode", "scheduled.create", "avatar.resolve", "calendar.importIcs", "calendar.exportIcs", "rss.addFeed", "rss.feedSettings", "account.reorder", "account.setPaused", "account.setProxy", "account.setCertPin", "account.probeCert", "account.setAliasSmtp", "account.autodiscover"} {
 		if status, _ := g.call(client, method, nil); status != http.StatusForbidden {
 			t.Errorf("%s: %d, want refused", method, status)
 		}
