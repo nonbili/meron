@@ -60,6 +60,8 @@ type fakeMeronpanServer struct {
 	sawAuthHeaders  []string
 
 	translateBlockCh chan struct{}
+	htmlEnabled      atomic.Bool
+	htmlCalls        atomic.Int32
 }
 
 func newFakeMeronpanServer(t *testing.T) *fakeMeronpanServer {
@@ -75,10 +77,13 @@ func newFakeMeronpanServer(t *testing.T) *fakeMeronpanServer {
 	}
 
 	mcpSrv := mcp.NewServer(&mcp.Implementation{Name: "meronpan-fake", Version: "0.1.0"}, nil)
-	mcp.AddTool(mcpSrv, &mcp.Tool{Name: meronpanToolCapabilities}, func(_ context.Context, _ *mcp.CallToolRequest, _ meronpanCapabilitiesInput) (*mcp.CallToolResult, meronpanCapabilitiesOutput, error) {
+	mcp.AddTool(mcpSrv, &mcp.Tool{Name: meronpanToolCapabilities}, func(_ context.Context, _ *mcp.CallToolRequest, input meronpanCapabilitiesInput) (*mcp.CallToolResult, meronpanCapabilitiesOutput, error) {
 		f.mu.Lock()
 		ver := f.protocolVersion
 		f.mu.Unlock()
+		if input.Backend == "bergamot" && f.htmlEnabled.Load() {
+			return nil, meronpanCapabilitiesOutput{ProtocolVersion: ver, Backend: &meronpanBackendRef{ID: "bergamot", Name: "Local", OnDevice: true}, OnDevice: true, Features: []string{"translate", meronpanFeatureTranslateHTML}}, nil
+		}
 		return nil, meronpanCapabilitiesOutput{
 			ProtocolVersion: ver,
 			Backend:         &meronpanBackendRef{ID: "claude", Name: "Claude Code", OnDevice: false},
@@ -120,6 +125,11 @@ func newFakeMeronpanServer(t *testing.T) *fakeMeronpanServer {
 			SourceLanguage: "fr",
 			Backend:        "claude",
 		}, nil
+	})
+
+	mcp.AddTool(mcpSrv, &mcp.Tool{Name: meronpanToolTranslateHTML}, func(_ context.Context, _ *mcp.CallToolRequest, in meronpanTranslateHTMLInput) (*mcp.CallToolResult, meronpanTranslateTextOutput, error) {
+		f.htmlCalls.Add(1)
+		return nil, meronpanTranslateTextOutput{Text: in.HTML, SourceLanguage: "fr", Backend: "bergamot"}, nil
 	})
 
 	mcpHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return mcpSrv }, nil)
@@ -948,5 +958,38 @@ func TestProbeMeronpanIdentityRecognisesOutdatedMeronpan(t *testing.T) {
 	raw, _ := app.Invoke("translate.status", nil)
 	if st := raw.(translateStatusOutput); st.State != translateStateIncompatible {
 		t.Fatalf("status with outdated Meronpan = %+v, want %q", st, translateStateIncompatible)
+	}
+}
+
+func TestTranslateHTMLRequiresLocalCapability(t *testing.T) {
+	fake := newFakeMeronpanServer(t)
+	app, secrets, _, _ := newTestTranslateApp(t, channelTarball, fake.port)
+	_ = secrets.Set(fake.validToken)
+	html := `<p><span data-i="0">Bonjour</span></p>`
+	call := func(backend string) meronpanTranslateTextOutput {
+		t.Helper()
+		out, err := app.Invoke("translate.html", map[string]any{
+			"requestId": "html-test", "html": html, "targetLanguage": "es", "backend": backend,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out.(meronpanTranslateTextOutput)
+	}
+	if out := call("claude"); out.Problem != meronpanProblemAgentNotFound {
+		t.Fatalf("cloud backend not rejected: %+v", out)
+	}
+	if out := call("bergamot"); out.Problem != meronpanProblemAgentNotFound {
+		t.Fatalf("old server not rejected: %+v", out)
+	}
+	if fake.htmlCalls.Load() != 0 {
+		t.Fatal("HTML sent without capability")
+	}
+	fake.htmlEnabled.Store(true)
+	if out := call("bergamot"); out.Problem != "" || out.Backend != "bergamot" || out.Text != html {
+		t.Fatalf("unexpected HTML response: %+v", out)
+	}
+	if fake.htmlCalls.Load() != 1 {
+		t.Fatal("expected one HTML call")
 	}
 }
