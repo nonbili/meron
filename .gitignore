@@ -30,6 +30,7 @@
 /meron
 /desktop/meron
 /web/meron-web
+/server/meron-server
 /web/build/
 
 # Release workflow staging/outputs.

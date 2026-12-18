@@ -27,12 +27,16 @@ func main() {
 	if err != nil {
 		log.Fatalf("master key: %v", err)
 	}
-	sessions := newSessions(sessionIdle)
+	users := newUsers(cfg.Data, keys)
+	sessions := newSessions(sessionIdle, newSessionStore(cfg.Data, keys), func(email, user string) (*User, error) {
+		return users.find(cfg, email, user)
+	})
+	sessions.sweep()
 	events := newHub()
 	pool := newPool(cfg, keys, events)
 	server := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           newServer(cfg, sessions, pool, events).routes(),
+		Handler:           newServer(cfg, sessions, users, pool, events).routes(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

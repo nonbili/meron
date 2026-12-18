@@ -18,13 +18,14 @@ import (
 type gateway struct {
 	t      *testing.T
 	cfg    Config
+	users  *Users
 	pool   *Pool
 	server *httptest.Server
 }
 
 // newGateway runs a gateway whose sign-in takes password "user1password" for
 // any address, and whose workers run core (skipped when it isn't built).
-func newGateway(t *testing.T, core string) *gateway {
+func newGateway(t *testing.T, core string, options ...func(*Config)) *gateway {
 	t.Helper()
 	cfg := Config{
 		Data:            t.TempDir(),
@@ -35,13 +36,17 @@ func newGateway(t *testing.T, core string) *gateway {
 		WorkerIdle:      200 * time.Millisecond,
 		InsecureCookies: true,
 	}
+	for _, option := range options {
+		option(&cfg)
+	}
 	keys, err := loadKeys(filepath.Join(cfg.Data, "master.key"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	events := newHub()
 	pool := newPool(cfg, keys, events)
-	srv := newServer(cfg, newSessions(time.Hour), pool, events)
+	users := newUsers(cfg.Data, keys)
+	srv := newServer(cfg, newSessions(time.Hour, nil, nil), users, pool, events)
 	srv.login = func(_ context.Context, _, password string) error {
 		if password != "user1password" {
 			return errBadCredentials
@@ -55,7 +60,17 @@ func newGateway(t *testing.T, core string) *gateway {
 		defer cancel()
 		pool.Close(ctx)
 	})
-	return &gateway{t: t, cfg: cfg, pool: pool, server: server}
+	return &gateway{t: t, cfg: cfg, users: users, pool: pool, server: server}
+}
+
+// userID is the id of the user signing in as email leads to.
+func (g *gateway) userID(email string) string {
+	g.t.Helper()
+	user, err := g.users.signIn(g.cfg, email)
+	if err != nil {
+		g.t.Fatal(err)
+	}
+	return user.ID
 }
 
 func (g *gateway) client() *http.Client {
@@ -267,7 +282,7 @@ func TestWorkersPerUser(t *testing.T) {
 		if len(result.Accounts) != 1 || result.Accounts[0].ID != mailAccount || result.Accounts[0].Email != email {
 			t.Fatalf("%s accounts: %+v", email, result.Accounts)
 		}
-		if _, err := os.Stat(filepath.Join(profileDir(g.cfg.Data, userID(email)), "meron.db")); err != nil {
+		if _, err := os.Stat(filepath.Join(profileDir(g.cfg.Data, g.userID(email)), "meron.db")); err != nil {
 			t.Fatalf("%s store: %v", email, err)
 		}
 	}
@@ -305,17 +320,18 @@ func TestAppPageIsMarkedAsTheGateways(t *testing.T) {
 		}
 	}
 	g.cfg.Static = static
-	srv := newServer(g.cfg, newSessions(time.Hour), g.pool, newHub())
+	srv := newServer(g.cfg, newSessions(time.Hour, nil, nil), g.users, g.pool, newHub())
 	srv.login = func(context.Context, string, string) error { return nil }
 	server := httptest.NewServer(srv.routes())
 	defer server.Close()
 	g.server = server
 	client := g.client()
 	g.signIn(client, "user1@mail.localhost", "user1password")
+	id := g.userID("user1@mail.localhost")
 	for path, want := range map[string]string{
-		"/":           `<meta name="meron-gateway" content="` + userID("user1@mail.localhost") + `">`,
-		"/index.html": `<meta name="meron-gateway" content="` + userID("user1@mail.localhost") + `">`,
-		"/thread/abc": `<meta name="meron-gateway" content="` + userID("user1@mail.localhost") + `">`,
+		"/":           `<meta name="meron-gateway" content="` + id + `">`,
+		"/index.html": `<meta name="meron-gateway" content="` + id + `">`,
+		"/thread/abc": `<meta name="meron-gateway" content="` + id + `">`,
 		"/app.js":     "console.log(1)",
 	} {
 		response, err := client.Get(server.URL + path)
@@ -339,5 +355,36 @@ func TestSendsWaitForTheCore(t *testing.T) {
 	}
 	if got := callTimeout("mail.threadList"); got != 2*time.Minute {
 		t.Fatalf("mail.threadList waits %s", got)
+	}
+}
+
+// Signing out stops the user's worker at once, rather than leaving it, and
+// the password it holds, until it goes idle.
+func TestSignOutStopsTheWorker(t *testing.T) {
+	g := newGateway(t, coreBinary(t), func(cfg *Config) { cfg.WorkerIdle = time.Hour })
+	client := g.client()
+	g.signIn(client, "user1@mail.localhost", "user1password")
+	if status, out := g.call(client, "account.list", nil); status != http.StatusOK {
+		t.Fatalf("account.list: %d %s", status, out["error"])
+	}
+	request, _ := http.NewRequest("POST", g.server.URL+"/sign-out", nil)
+	request.Header.Set("Origin", g.server.URL)
+	response, err := client.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = response.Body.Close()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		g.pool.mu.Lock()
+		live := len(g.pool.live)
+		g.pool.mu.Unlock()
+		if live == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("worker still running after sign-out")
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }

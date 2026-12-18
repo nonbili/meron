@@ -150,6 +150,7 @@ var gatewayAnswers = map[string]func() any{
 type Server struct {
 	cfg      Config
 	sessions *Sessions
+	users    *Users
 	pool     *Pool
 	events   *Hub
 	byEmail  *limiter
@@ -158,10 +159,11 @@ type Server struct {
 	login func(ctx context.Context, email, password string) error
 }
 
-func newServer(cfg Config, sessions *Sessions, pool *Pool, events *Hub) *Server {
+func newServer(cfg Config, sessions *Sessions, users *Users, pool *Pool, events *Hub) *Server {
 	return &Server{
 		cfg:      cfg,
 		sessions: sessions,
+		users:    users,
 		pool:     pool,
 		events:   events,
 		byEmail:  newLimiter(10, 15*time.Minute),
@@ -283,7 +285,13 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 		s.renderSignIn(w, http.StatusBadGateway, email, "The mail server can't be reached. Try again later.")
 		return
 	}
-	id := s.sessions.create(userID(email), email, password)
+	user, err := s.users.signIn(s.cfg, email)
+	if err != nil {
+		log.Printf("sign-in: user record: %v", err)
+		s.renderSignIn(w, http.StatusInternalServerError, email, "Something went wrong. Try again later.")
+		return
+	}
+	id := s.sessions.create(user.ID, email, user.Accounts, password)
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookie,
 		Value:    id,
@@ -301,7 +309,9 @@ func (s *Server) signOut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if cookie, err := r.Cookie(sessionCookie); err == nil {
-		s.sessions.remove(cookie.Value)
+		if user := s.sessions.remove(cookie.Value); user != "" {
+			s.pool.Stop(user)
+		}
 	}
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookie,
@@ -438,6 +448,8 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusUnprocessableEntity, coreErr.Message)
 	case errors.Is(err, errBusy):
 		apiError(w, http.StatusServiceUnavailable, err.Error())
+	case errors.Is(err, errSignedOut):
+		apiError(w, http.StatusUnauthorized, "signed out")
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		apiError(w, http.StatusGatewayTimeout, "timed out")
 	default:

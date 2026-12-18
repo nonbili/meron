@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,8 +17,8 @@ import (
 	"time"
 )
 
-// The account id a user's mail account has in their store: each user signs in
-// with one address, so each store holds one account.
+// The account id of the mailbox a web user signs in with. Keep it stable:
+// existing stores hold their account under it.
 const mailAccount = "mail"
 
 // startTimeout bounds a worker's start, from launch to ready.
@@ -29,6 +30,8 @@ var (
 	// errNotSent is a request a closing worker never got: safe to send again.
 	errNotSent = errors.New("worker closing")
 	errBusy    = errors.New("server busy, try again")
+	// errSignedOut is a request of a session signed out while it ran.
+	errSignedOut = errors.New("signed out")
 )
 
 // Pool runs each signed-in user's requests in a meron-core worker of their own
@@ -105,6 +108,15 @@ func (p *Pool) worker(ctx context.Context, s *Session) (*worker, error) {
 	}
 	w, ok := p.live[s.User]
 	if !ok {
+		// Checked under the pool's lock: sign-out ends the session before
+		// it stops the user's worker, so a worker started from here is one
+		// Stop will find.
+		select {
+		case <-s.Ended():
+			p.mu.Unlock()
+			return nil, errSignedOut
+		default:
+		}
 		w = &worker{pool: p, user: s.User, ready: make(chan struct{}), exited: make(chan struct{}), pending: map[uint64]chan reply{}}
 		p.live[s.User] = w
 		p.all.Add(1)
@@ -132,6 +144,22 @@ func (p *Pool) forget(w *worker) {
 	if p.live[w.user] == w {
 		delete(p.live, w.user)
 	}
+}
+
+// Stop closes the user's worker, if one runs: it finishes the requests it
+// was given and exits, taking their credentials with it. Their next request,
+// from another session of theirs, starts a fresh one once it has exited.
+// Stop doesn't wait.
+func (p *Pool) Stop(user string) {
+	p.mu.Lock()
+	w, ok := p.live[user]
+	p.mu.Unlock()
+	if !ok {
+		return
+	}
+	// Closing at once: no further request reaches it, and one starting
+	// closes its stdin once ready.
+	w.close(true)
 }
 
 // Close lets every worker finish what it was asked and waits for them.
@@ -182,6 +210,42 @@ type worker struct {
 	idle    *time.Timer
 }
 
+// bootstrap is the first line a worker reads: its store key, the user's
+// accounts and their secrets. A provider that stalls is cut off after
+// startTimeout, so it can't hold the user's slot for good.
+func (w *worker) bootstrap(s *Session) ([]byte, error) {
+	accounts := s.Accounts
+	secrets := map[string]json.RawMessage{}
+	if len(accounts) > 0 && s.Credentials == nil {
+		return nil, errors.New("session has no credentials")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
+	defer cancel()
+	for _, account := range accounts {
+		secret, err := s.Credentials.Secrets(ctx, account.ID)
+		if err != nil {
+			return nil, fmt.Errorf("credentials for %s: %w", account.ID, err)
+		}
+		secret = bytes.TrimSpace(secret)
+		if !json.Valid(secret) || secret[0] != '{' {
+			return nil, fmt.Errorf("credentials for %s: not an object", account.ID)
+		}
+		secrets[account.ID] = secret
+	}
+	bootstrap := map[string]any{
+		"db_key":  w.pool.keys.storeKey(w.user),
+		"secrets": secrets,
+	}
+	// A given list is every account the user has: the worker deletes stored
+	// ones it leaves out, with their mail. An empty list would wipe the store,
+	// so leave it out and the stored accounts stay; removing a user's last
+	// account is to be its own, deliberate step.
+	if len(accounts) > 0 {
+		bootstrap["accounts"] = accounts
+	}
+	return json.Marshal(map[string]any{"bootstrap": bootstrap})
+}
+
 func (w *worker) run(s *Session) {
 	defer w.pool.all.Done()
 	defer close(w.exited)
@@ -203,6 +267,11 @@ func (w *worker) run(s *Session) {
 		fail(err)
 		return
 	}
+	bootstrap, err := w.bootstrap(s)
+	if err != nil {
+		fail(err)
+		return
+	}
 	cmd := exec.Command(w.pool.cfg.Core)
 	cmd.Env = workerEnv(profile)
 	cmd.Stderr = &prefixWriter{prefix: "worker " + w.user[:8] + ": "}
@@ -220,22 +289,13 @@ func (w *worker) run(s *Session) {
 		fail(fmt.Errorf("start worker: %w", err))
 		return
 	}
+	w.mu.Lock()
 	w.stdin = stdin
+	w.mu.Unlock()
 	// A worker that neither starts nor fails would hold its slot, and its
 	// user's requests, for good.
 	stalled := time.AfterFunc(startTimeout, func() { _ = cmd.Process.Kill() })
 	defer stalled.Stop()
-	bootstrap, _ := json.Marshal(map[string]any{"bootstrap": map[string]any{
-		"db_key": w.pool.keys.storeKey(w.user),
-		"accounts": []any{map[string]any{
-			"id":    mailAccount,
-			"email": s.Email,
-			"name":  s.Email,
-			"imap":  w.pool.cfg.IMAP,
-			"smtp":  w.pool.cfg.SMTP,
-		}},
-		"secrets": map[string]any{mailAccount: map[string]string{"password": s.Password}},
-	}})
 	_, _ = stdin.Write(append(bootstrap, '\n'))
 
 	lines := bufio.NewScanner(stdout)
@@ -266,6 +326,10 @@ func (w *worker) run(s *Session) {
 			w.idle = time.AfterFunc(w.pool.cfg.WorkerIdle, func() { w.close(false) })
 			w.mu.Unlock()
 			close(w.ready)
+			// Stopped while it started: Stop couldn't close its stdin.
+			if w.isClosing() {
+				_ = stdin.Close()
+			}
 		case line.Event == "core.fatal" && !started:
 			var detail struct{ Message string }
 			_ = json.Unmarshal(line.Detail, &detail)
@@ -383,9 +447,16 @@ func (w *worker) close(force bool) {
 		return
 	}
 	w.closing.Store(true)
+	stdin := w.stdin
 	w.mu.Unlock()
-	if w.stdin != nil {
-		_ = w.stdin.Close()
+	// Not ready yet, its stdin is closed once it is (run); closing it before
+	// would cut off its bootstrap.
+	select {
+	case <-w.ready:
+		if stdin != nil {
+			_ = stdin.Close()
+		}
+	default:
 	}
 }
 

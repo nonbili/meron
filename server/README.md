@@ -4,16 +4,24 @@
 only starts, reads mail and marks it read or starred through it so far: the
 frontend commands move into the core's shared command layer
 (`meron-core/src/commands`) group by group, and the gateway allows each as it
-lands (`allowedMethods` in `http.go`). Sync, sending, attachments, the mail
-content origin and sessions that survive a restart are still to come.
+lands (`allowedMethods` in `http.go`). Sync, sending, attachments and the mail
+content origin are still to come.
 
 A gateway that serves Meron's web app to many users. Each user signs in with
 the address and password of their mailbox on one IMAP server; the gateway
-checks them against that server and keeps the password in memory only, for the
-session. Their requests run in a short-lived `meron-core` worker of their own
-(`MERON_WORKER=1`), started on demand and closed once idle, on a headers-only
+checks them against that server and keeps the password for the session: in
+memory, and in `sessions/` so a restart of the gateway signs no one out,
+sealed under a key derived from the master key and the session's token, which
+only the browser's cookie holds. Their requests run in a short-lived
+`meron-core` worker of their own (`MERON_WORKER=1`), started on demand and closed once idle, on a headers-only
 store under `$MERON_SERVER_DATA/users/<id>`, encrypted with a key derived from
 `$MERON_SERVER_DATA/master.key`.
+
+Each user has a record of the gateway's own (`users/<id>/user.json`, sealed
+with a key derived from the master key): their id and the mail accounts their
+store holds. A sign-in finds it through `signins/<key>`, named by a keyed hash
+of the address. New users get a random id; users who signed in before records
+existed keep the id their folder is named by.
 
 ```sh
 cd ../meron-core && cargo build --release && cd ../server
