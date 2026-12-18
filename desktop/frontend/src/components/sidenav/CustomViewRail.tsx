@@ -64,6 +64,7 @@ function ViewTile({
       {railIndicator(active)}
       <div className="relative">
         <div
+          data-tooltip-anchor
           className={`flex h-10 w-10 items-center justify-center ${railTileShape(active)} ${
             active
               ? 'bg-accent text-accent-label'
