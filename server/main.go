@@ -33,9 +33,10 @@ func main() {
 	sessions.sweep()
 	events := newHub()
 	pool := newPool(cfg, keys, events)
+	gateway := newServer(cfg, sessions, users, pool, events)
 	server := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           newServer(cfg, sessions, users, pool, events).routes(),
+		Handler:           gateway.routes(),
 		ReadHeaderTimeout: 10 * time.Second,
 		// Served to clients directly, without a proxy closing idle
 		// connections, a connection left idle is closed.
@@ -65,6 +66,7 @@ func main() {
 		shutdown, cancel := context.WithTimeout(context.Background(), 70*time.Second)
 		defer cancel()
 		_ = server.Shutdown(shutdown)
+		gateway.watchers.stop()
 		pool.Close(shutdown)
 	}()
 	serve := server.ListenAndServe

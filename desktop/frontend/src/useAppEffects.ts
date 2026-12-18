@@ -8,7 +8,7 @@ import { useValue } from '@legendapp/state/react'
 import { boot } from './boot'
 import { invoke } from './lib/bridge'
 import { servedByGateway } from './lib/gateway'
-import { startGatewayPolling } from './lib/gatewayPoll'
+import { startGatewayPolling, watchGatewayMail } from './lib/gatewayPoll'
 import { watchCoreMigration } from './states/connectivity'
 import { watchNewerSchema } from './states/newerSchema'
 import { watchStoreInUse } from './states/storeInUse'
@@ -430,12 +430,24 @@ export function useAppEffects() {
   useEffect(() => {
     if (!servedByGateway() || !hasAccounts) return
     // The accounts as they are at each sync: editing one restarts nothing.
-    return startGatewayPolling(() => {
+    const stopPolling = startGatewayPolling(() => {
       for (const account of accounts$.peek()) {
         if (account.paused) continue
         void invoke('mail.sync', { account_id: account.id }).catch(() => {})
       }
     })
+    const eventsOn = (window as any).runtime?.EventsOn
+    const stopWatching = eventsOn
+      ? watchGatewayMail(eventsOn, (accountId) => {
+          const account = accounts$.peek().find((a) => a.id === accountId)
+          if (!account || account.paused) return
+          void invoke('mail.sync', { account_id: accountId }).catch(() => {})
+        })
+      : () => {}
+    return () => {
+      stopPolling()
+      stopWatching()
+    }
   }, [hasAccounts])
 
   useEffect(() => {

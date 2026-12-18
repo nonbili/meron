@@ -46,6 +46,7 @@ go run .
 | `MERON_SERVER_LISTEN` | Default `127.0.0.1:8090`. |
 | `MERON_SERVER_STATIC` | The built frontend, served to signed-in users. |
 | `MERON_SERVER_MAX_WORKERS` | Workers running at once. Default 64. |
+| `MERON_SERVER_MAX_WATCHERS` | IMAP connections kept idling on INBOX so open pages hear of new mail at once, one per signed-in session with a page open. Default 1000; `0` leaves new mail to the page's polling. |
 | `MERON_SERVER_WORKER_IDLE` | How long a worker waits for its user's next request. Default `30s`. |
 | `MERON_SERVER_TRUSTED_PROXIES` | Reverse proxies (addresses or CIDRs, comma-separated) whose `X-Forwarded-For` names the client, for sign-in rate limits. |
 | `MERON_SERVER_TLS_CERT`, `MERON_SERVER_TLS_KEY` | PEM files: set both and the gateway serves HTTPS itself, without a reverse proxy in front. |

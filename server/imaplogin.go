@@ -18,40 +18,62 @@ var errBadCredentials = errors.New("wrong email or password")
 // checkIMAPLogin signs in to the mail server as the user and out again: how
 // the gateway checks a password it never stores.
 func checkIMAPLogin(ctx context.Context, server Endpoint, user, password string) error {
-	if strings.ContainsAny(user+password, "\r\n\x00") {
-		return errBadCredentials
-	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
+	session, err := dialIMAP(ctx, server, user, password)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = session.conn.Close() }()
+	_ = session.command("LOGOUT")
+	return nil
+}
+
+// dialIMAP connects to server and signs in as user. The connection's
+// deadline is ctx's, if it has one; the caller closes the connection.
+func dialIMAP(ctx context.Context, server Endpoint, user, password string) (*imapSession, error) {
+	if strings.ContainsAny(user+password, "\r\n\x00") {
+		return nil, errBadCredentials
+	}
 	dialer := &net.Dialer{}
 	conn, err := dialer.DialContext(ctx, "tcp", server.Addr())
 	if err != nil {
-		return fmt.Errorf("mail server unreachable: %w", err)
+		return nil, fmt.Errorf("mail server unreachable: %w", err)
 	}
-	defer func() { _ = conn.Close() }()
-	if deadline, ok := ctx.Deadline(); ok {
+	ok := false
+	defer func() {
+		if !ok {
+			_ = conn.Close()
+		}
+	}()
+	if deadline, has := ctx.Deadline(); has {
 		_ = conn.SetDeadline(deadline)
 	}
+	// Closing the connection is how a cancelled sign-in stops reading: the
+	// TCP connection, which TLS below wraps without changing.
+	tcp := conn
+	stop := context.AfterFunc(ctx, func() { _ = tcp.Close() })
+	defer stop()
 	if server.Security == "tls" {
 		conn = tls.Client(conn, &tls.Config{ServerName: server.Host})
 	}
 	session := &imapSession{conn: conn, reader: bufio.NewReader(conn)}
 	if _, err := session.line(); err != nil { // greeting
-		return err
+		return nil, err
 	}
 	if server.Security == "starttls" {
 		if err := session.command("STARTTLS"); err != nil {
-			return err
+			return nil, err
 		}
 		conn = tls.Client(conn, &tls.Config{ServerName: server.Host})
 		session = &imapSession{conn: conn, reader: bufio.NewReader(conn), tag: session.tag}
 	}
 	// Synchronizing literals: any byte a password can hold, without quoting.
 	if err := session.login(user, password); err != nil {
-		return err
+		return nil, err
 	}
-	_ = session.command("LOGOUT")
-	return nil
+	ok = true
+	return session, nil
 }
 
 type imapSession struct {
@@ -82,6 +104,30 @@ func (s *imapSession) finish(tag string) (ok bool, err error) {
 		}
 		if rest, found := strings.CutPrefix(line, tag+" "); found {
 			return strings.HasPrefix(strings.ToUpper(rest), "OK"), nil
+		}
+	}
+}
+
+// commandLines sends command and returns the untagged lines it got back.
+func (s *imapSession) commandLines(command string) ([]string, error) {
+	tag := s.nextTag()
+	if _, err := fmt.Fprintf(s.conn, "%s %s\r\n", tag, command); err != nil {
+		return nil, err
+	}
+	var untagged []string
+	for {
+		line, err := s.line()
+		if err != nil {
+			return nil, err
+		}
+		if rest, found := strings.CutPrefix(line, tag+" "); found {
+			if !strings.HasPrefix(strings.ToUpper(rest), "OK") {
+				return nil, fmt.Errorf("mail server refused %s", command)
+			}
+			return untagged, nil
+		}
+		if strings.HasPrefix(line, "* ") {
+			untagged = append(untagged, line)
 		}
 	}
 }

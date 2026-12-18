@@ -1,9 +1,11 @@
-// On the multi-user gateway a worker watches no folder (no IMAP IDLE): new
-// mail reaches the page only when it asks. The user's tabs share when one of
-// them last asked (each sync's news reaches them all through the event
-// stream), so one asks every minute while any is shown, and a tab shown again
-// after a while away asks at once. A hidden tab asks nothing, starting no
-// worker on the server.
+// On the multi-user gateway a worker watches no folder. The gateway idles on
+// each account's INBOX itself while a page is open, and says so when mail
+// arrives or goes (gateway.mailChanged): the page then syncs that account.
+// Polling stays as the fallback, for a mail server without IDLE or a watch
+// that can't connect. The user's tabs share when one of them last asked
+// (each sync's news reaches them all through the event stream), so one asks
+// every minute while any is shown, and a tab shown again after a while away
+// asks at once. A hidden tab polls nothing, starting no worker on the server.
 
 export const GATEWAY_POLL_MS = 60_000
 const CHECK_MS = 15_000
@@ -38,6 +40,68 @@ export function startGatewayPolling(
   return () => {
     clearInterval(timer)
     doc.removeEventListener('visibilitychange', onVisibility)
+  }
+}
+
+export const MAIL_CHANGED_EVENT = 'gateway.mailChanged'
+
+type Locks = Pick<LockManager, 'request'>
+
+/**
+ * Syncs an account when the gateway says its INBOX changed. Every tab of the
+ * user hears it; one shown syncs, the one that takes the lock first. A hidden
+ * tab syncs once it is shown again, so mail arriving at a tab left in the
+ * background neither starts a worker nor keeps the session alive. The polls
+ * go on as they were: they cover the accounts no watch does.
+ */
+export function watchGatewayMail(
+  eventsOn: (name: string, listener: (detail: unknown) => void) => (() => void) | void,
+  sync: (accountId: string) => void,
+  locks: Locks | null = safeLocks(),
+  doc: PollDocument = document,
+) {
+  const pending = new Set<string>()
+  const syncOnce = (accountId: string) => {
+    if (!locks) return sync(accountId)
+    void locks
+      .request(`meron.gatewayMailChanged.${accountId}`, { ifAvailable: true }, async (lock) => {
+        if (!lock) return
+        sync(accountId)
+        // Held while the other tabs hear the same event, which reaches them
+        // all at once, and let go well before the gateway's next (it sends
+        // at most one per account every 2s).
+        await new Promise((resolve) => setTimeout(resolve, LOCK_HOLD_MS))
+      })
+      .catch(() => sync(accountId))
+  }
+  const off = eventsOn(MAIL_CHANGED_EVENT, (detail) => {
+    const accountId = (detail as { account_id?: unknown } | null)?.account_id
+    if (typeof accountId !== 'string' || !accountId) return
+    if (doc.visibilityState !== 'visible') {
+      pending.add(accountId)
+      return
+    }
+    syncOnce(accountId)
+  })
+  const onVisibility = () => {
+    if (doc.visibilityState !== 'visible') return
+    for (const accountId of pending) syncOnce(accountId)
+    pending.clear()
+  }
+  doc.addEventListener('visibilitychange', onVisibility)
+  return () => {
+    if (typeof off === 'function') off()
+    doc.removeEventListener('visibilitychange', onVisibility)
+  }
+}
+
+const LOCK_HOLD_MS = 1_000
+
+function safeLocks(): Locks | null {
+  try {
+    return typeof navigator !== 'undefined' && navigator.locks ? navigator.locks : null
+  } catch {
+    return null
   }
 }
 

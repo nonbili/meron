@@ -187,6 +187,9 @@ type Server struct {
 	users    *Users
 	pool     *Pool
 	events   *Hub
+	// watchers watches the mail of sessions with a page open; nil watches
+	// nothing.
+	watchers *Watchers
 	// byClient counts a client's sign-ins, byClientEmail its sign-ins as
 	// one address, and failedByEmail an address's failed sign-ins from
 	// anywhere: someone else trying a user's address mostly limits
@@ -205,6 +208,7 @@ func newServer(cfg Config, sessions *Sessions, users *Users, pool *Pool, events 
 		users:         users,
 		pool:          pool,
 		events:        events,
+		watchers:      newWatchers(cfg.MaxWatchers, events.publish),
 		byClient:      newLimiter(30, 15*time.Minute),
 		byClientEmail: newLimiter(10, 15*time.Minute),
 		failedByEmail: newLimiter(50, 15*time.Minute),
@@ -574,6 +578,9 @@ func (s *Server) eventStream(w http.ResponseWriter, r *http.Request) {
 	}
 	ch := s.events.subscribe(session.User)
 	defer s.events.unsubscribe(session.User, ch)
+	if s.cfg.MaxWatchers > 0 {
+		defer s.watchers.attach(session)()
+	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)

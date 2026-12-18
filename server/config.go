@@ -54,6 +54,9 @@ type Config struct {
 	// Static is the built frontend, served to signed-in users. Optional.
 	Static     string
 	MaxWorkers int
+	// MaxWatchers bounds the IMAP connections kept idling for new mail, one
+	// per account of each session with a page open. 0 watches nothing.
+	MaxWatchers int
 	// WorkerIdle is how long a worker waits for its user's next request.
 	WorkerIdle time.Duration
 	// TLSCert and TLSKey, both set, have the gateway serve HTTPS itself
@@ -68,11 +71,12 @@ type Config struct {
 
 func configFromEnv(getenv func(string) string) (Config, error) {
 	cfg := Config{
-		Listen:     or(getenv("MERON_SERVER_LISTEN"), "127.0.0.1:8090"),
-		Data:       getenv("MERON_SERVER_DATA"),
-		Core:       getenv("MERON_SERVER_CORE"),
-		Static:     getenv("MERON_SERVER_STATIC"),
-		MaxWorkers: 64,
+		Listen:      or(getenv("MERON_SERVER_LISTEN"), "127.0.0.1:8090"),
+		Data:        getenv("MERON_SERVER_DATA"),
+		Core:        getenv("MERON_SERVER_CORE"),
+		Static:      getenv("MERON_SERVER_STATIC"),
+		MaxWorkers:  64,
+		MaxWatchers: 1000,
 		// Long enough to keep a user reading warm (each start is a fresh
 		// IMAP sign-in), short enough to free the slot soon after.
 		WorkerIdle:      30 * time.Second,
@@ -97,6 +101,11 @@ func configFromEnv(getenv func(string) string) (Config, error) {
 	if value := getenv("MERON_SERVER_MAX_WORKERS"); value != "" {
 		if cfg.MaxWorkers, err = strconv.Atoi(value); err != nil || cfg.MaxWorkers < 1 {
 			return cfg, fmt.Errorf("MERON_SERVER_MAX_WORKERS: %q", value)
+		}
+	}
+	if value := getenv("MERON_SERVER_MAX_WATCHERS"); value != "" {
+		if cfg.MaxWatchers, err = strconv.Atoi(value); err != nil || cfg.MaxWatchers < 0 {
+			return cfg, fmt.Errorf("MERON_SERVER_MAX_WATCHERS: %q", value)
 		}
 	}
 	if value := getenv("MERON_SERVER_WORKER_IDLE"); value != "" {

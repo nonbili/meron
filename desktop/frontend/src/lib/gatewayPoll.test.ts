@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, expect, it, jest } from 'bun:test'
-import { GATEWAY_POLL_MS, startGatewayPolling } from './gatewayPoll'
+import { afterEach, beforeEach, describe, expect, it, jest, test } from 'bun:test'
+import { GATEWAY_POLL_MS, MAIL_CHANGED_EVENT, startGatewayPolling, watchGatewayMail } from './gatewayPoll'
 
 function fakeDocument(state: 'visible' | 'hidden') {
   const listeners = new Set<() => void>()
@@ -93,4 +93,65 @@ it('asks nothing while hidden', () => {
   jest.advanceTimersByTime(5 * GATEWAY_POLL_MS)
   expect(syncs).toBe(0)
   stop()
+})
+
+describe('watchGatewayMail', () => {
+  const listeners = new Map<string, (detail: unknown) => void>()
+  const eventsOn = (name: string, listener: (detail: unknown) => void) => {
+    listeners.set(name, listener)
+    return () => listeners.delete(name)
+  }
+
+  test('syncs the account the gateway names, once across tabs', async () => {
+    const synced: string[] = []
+    const held = new Set<string>()
+    const locks = {
+      request: async (name: string, _options: unknown, callback: (lock: unknown) => Promise<void>) => {
+        if (held.has(name)) return callback(null)
+        held.add(name)
+        try {
+          await callback({ name })
+        } finally {
+          held.delete(name)
+        }
+      },
+    } as any
+    jest.useFakeTimers()
+    const stop = watchGatewayMail(eventsOn, (id) => synced.push(id), locks, fakeDocument('visible') as any)
+    const fire = listeners.get(MAIL_CHANGED_EVENT)!
+    // Two tabs hearing the same event: the second finds the lock held.
+    fire({ account_id: 'mail' })
+    fire({ account_id: 'mail' })
+    fire({ account_id: '' })
+    fire(null)
+    await Promise.resolve()
+    expect(synced).toEqual(['mail'])
+    jest.advanceTimersByTime(1_000)
+    await Promise.resolve()
+    await Promise.resolve()
+    fire({ account_id: 'mail' })
+    await Promise.resolve()
+    expect(synced).toEqual(['mail', 'mail'])
+    stop()
+    expect(listeners.has(MAIL_CHANGED_EVENT)).toBe(false)
+    jest.useRealTimers()
+  })
+
+  test('syncs without Web Locks', () => {
+    const synced: string[] = []
+    watchGatewayMail(eventsOn, (id) => synced.push(id), null, fakeDocument('visible') as any)
+    listeners.get(MAIL_CHANGED_EVENT)!({ account_id: 'mail' })
+    expect(synced).toEqual(['mail'])
+  })
+
+  test('a hidden tab syncs once shown again', () => {
+    const synced: string[] = []
+    const doc = fakeDocument('hidden')
+    watchGatewayMail(eventsOn, (id) => synced.push(id), null, doc as any)
+    listeners.get(MAIL_CHANGED_EVENT)!({ account_id: 'mail' })
+    listeners.get(MAIL_CHANGED_EVENT)!({ account_id: 'mail' })
+    expect(synced).toEqual([])
+    doc.show()
+    expect(synced).toEqual(['mail'])
+  })
 })
