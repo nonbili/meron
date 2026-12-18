@@ -1509,6 +1509,16 @@ fn run_immediate_rules(
             continue;
         }
         let matched = rule_matching_uids(tx, account, folder, &rule, uids)?;
+        if !matched.is_empty() {
+            crate::mlog!(
+                crate::log::Level::Info,
+                "mail.rules",
+                "{account}/{folder}: rule {} matched {} of {} new, uids={matched:?}",
+                rule.id,
+                matched.len(),
+                uids.len()
+            );
+        }
         for uid in &matched {
             let subject = rule_message_subject(tx, account, folder, *uid)?;
             log_rule(tx, &rule.id, account, &subject, 1, None)?;
@@ -1544,6 +1554,25 @@ fn due_rule_applies(rule: &Rule, account: &str, folder: &str, held: bool) -> boo
         || (rule.trigger == RuleTrigger::Age && folder != EXISTING_RULE_FOLDER))
 }
 
+/// SQL over `messages m`, `rule_events e` and `rule_activation a` for a rule
+/// with `trigger`: the time its delay counts from, the sequence of that event,
+/// and whether the event came after the rule started to watch for it.
+fn rule_clock(trigger: RuleTrigger) -> (&'static str, &'static str, &'static str) {
+    match trigger {
+        RuleTrigger::Arrival => (
+            "e.arrived_at",
+            "e.arrived_sequence",
+            "e.arrived_sequence > COALESCE(a.event_sequence, 0)",
+        ),
+        RuleTrigger::Read => (
+            "CASE WHEN m.seen <> 0 THEN e.read_at END",
+            "e.read_sequence",
+            "e.read_sequence > COALESCE(a.event_sequence, 0)",
+        ),
+        RuleTrigger::Age => ("NULLIF(m.date, 0)", "m.date", "1"),
+    }
+}
+
 /// The mail in `folder` that `rule` is due to check by `now`, each with the
 /// sequence of its event, and not checked against these conditions for that
 /// event yet. With `body`, only mail whose body a rule can read (`true`), or
@@ -1556,19 +1585,7 @@ fn due_candidates(
     now: i64,
     body: Option<bool>,
 ) -> Result<Vec<(u32, i64)>> {
-    let (clock, event_sequence, eligible) = match rule.trigger {
-        RuleTrigger::Arrival => (
-            "e.arrived_at",
-            "e.arrived_sequence",
-            "e.arrived_sequence > COALESCE(a.event_sequence, 0)",
-        ),
-        RuleTrigger::Read => (
-            "CASE WHEN m.seen <> 0 THEN e.read_at END",
-            "e.read_sequence",
-            "e.read_sequence > COALESCE(a.event_sequence, 0)",
-        ),
-        RuleTrigger::Age => ("NULLIF(m.date, 0)", "m.date", "1"),
-    };
+    let (clock, event_sequence, eligible) = rule_clock(rule.trigger);
     let body = match body {
         None => String::new(),
         Some(true) => format!(" AND {}", super::RULE_BODY_READABLE),
@@ -1687,6 +1704,15 @@ pub fn apply_due_rules(
                 )?;
             }
         }
+        if !candidates.is_empty() {
+            crate::mlog!(
+                crate::log::Level::Info,
+                "mail.rules",
+                "{account}/{folder}: rule {} due for {}, matched uids={matched:?}",
+                rule.id,
+                candidates.len()
+            );
+        }
         for uid in &matched {
             tx.execute(
                 "INSERT OR IGNORE INTO rule_firings (message, rule_id)
@@ -1715,6 +1741,70 @@ pub fn apply_due_rules(
     trim_rule_log(&tx)?;
     tx.commit()?;
     Ok(())
+}
+
+/// When a delayed rule next comes due for mail in `account`'s `folder`: the
+/// time [`apply_due_rules`] should run there again, sync or no sync. Mail
+/// already due that no run has checked yet counts too, at its due time, which
+/// may have passed: a deadline that ran out after the last check is not lost.
+/// `None` when nothing is waiting on a delay. `now` is the time it is.
+pub fn next_rule_due(
+    conn: &Connection,
+    account: &str,
+    folder: &str,
+    now: i64,
+) -> Result<Option<i64>> {
+    let rules = rules(conn)?;
+    let held = arrivals_held(&rules, account);
+    let delayed: Vec<Rule> = rules
+        .into_iter()
+        // A read rule acting right away still waits for a read, which may be
+        // this device's own, with no sync to follow it.
+        .filter(|rule| {
+            (rule.delay_seconds > 0 || rule.trigger == RuleTrigger::Read)
+                && due_rule_applies(rule, account, folder, held)
+        })
+        .collect();
+    if delayed.is_empty() {
+        return Ok(None);
+    }
+    let role = super::folder_role(conn, account, folder)?;
+    if matches!(role.as_str(), "sent" | "drafts" | "trash" | "junk") {
+        return Ok(None);
+    }
+    let mut next: Option<i64> = None;
+    for rule in delayed {
+        let (clock, event_sequence, eligible) = rule_clock(rule.trigger);
+        // Mail whose body a rule waits on counts until its time comes, when
+        // the timer starts the download. Past it, without the body, it is the
+        // syncs' downloads to retry, not a timer's every second.
+        let body = if rule.waits_for_body(held) {
+            format!(
+                " AND ({} OR {clock} > {})",
+                super::RULE_BODY_READABLE,
+                now.saturating_sub(rule.delay_seconds)
+            )
+        } else {
+            String::new()
+        };
+        let earliest: Option<i64> = conn.query_row(
+            &format!(
+                "SELECT MIN({clock}) FROM messages m JOIN rule_events e ON e.message = m.id
+                 LEFT JOIN rule_activation a ON a.rule_id = ?3
+                 WHERE m.account = ?1 AND m.folder = ?2 AND m.uid <> 0
+                   AND {clock} IS NOT NULL AND ({eligible}){body}
+                   AND NOT EXISTS (SELECT 1 FROM rule_firings f WHERE f.message = m.id AND f.rule_id = ?3)
+                   AND NOT EXISTS (SELECT 1 FROM rule_evaluations v
+                     WHERE v.message = m.id AND v.rule_id = ?3 AND v.event_sequence = {event_sequence} AND v.query = ?4)"
+            ),
+            params![account, folder, rule.id, rule.condition_key()],
+            |row| row.get(0),
+        )?;
+        if let Some(due) = earliest.map(|clock| clock.saturating_add(rule.delay_seconds)) {
+            next = Some(next.map_or(due, |next| next.min(due)));
+        }
+    }
+    Ok(next)
 }
 
 fn rule_message_subject(

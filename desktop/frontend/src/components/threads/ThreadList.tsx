@@ -34,6 +34,7 @@ import {
   threadListViewKey,
   listFilterKey,
 } from '../../states/mail'
+import { isSavedSearchAccount } from '../../states/customViews'
 import { markAllRead } from '../../states/mailFlags'
 import {
   isDraftFolder,
@@ -195,7 +196,9 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
   // says — a query is answered by a search, not by a filtered listing. Without a
   // cursor (feeds, starred) there is nothing more to load. The attachments
   // toggle narrows the same cursor-paged listing, so it does not stop paging.
-  const canLoadMore = !!threadsCursor && (!!query.trim() || filterMode === 'all')
+  // A saved search view is a search, typed into or not.
+  const savedSearch = useValue(() => isSavedSearchAccount(ui$.selectedAccount.get()))
+  const canLoadMore = !!threadsCursor && (!!query.trim() || savedSearch || filterMode === 'all')
   const scrollerRef = useRef<HTMLDivElement | null>(null)
   useFillScroller(scrollerRef, {
     viewKey: threadListViewKey(

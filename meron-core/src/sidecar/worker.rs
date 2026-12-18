@@ -67,6 +67,11 @@ pub(crate) fn refusal(req: &Request) -> Option<&'static str> {
             "caldav.",
             "carddav.",
             "googleTasks.",
+            // Feeds, OpenPGP key lookups and OAuth reach hosts of the user's
+            // choosing; a worker reaches only the servers the gateway names.
+            "rss.",
+            "pgp.",
+            "oauth.",
         ]
             .iter()
             .any(|prefix| method.starts_with(prefix))
@@ -86,12 +91,68 @@ pub(crate) fn refusal(req: &Request) -> Option<&'static str> {
                 | "account.addLocal"
                 | "account.localBackup"
                 | "account.localRestore"
+                // Files by path: a worker reads and writes none for a user.
+                | "eml.read"
+                | "messages.saveRaw"
+                | "messages.saveRawBatch"
+                | "messages.exportUids"
+                | "calendar.previewImport"
+                | "calendar.importIcs"
+                | "calendar.exportIcs"
+                // Other hosts, of the sender's or the app's choosing.
+                | "avatar.resolve"
+                | "changelog.fetch"
+                // Rules go through mail.setRules, which checks them; a worker
+                // watches no folder.
+                | "rules.set"
+                | "rules.create"
+                | "rules.create_many"
+                | "rules.update"
+                | "mail.folderSetNotify"
+                | "folders.setNotify"
+                // The old compose commands, which take attachments by path
+                // without asking whether the host reads local files.
+                | "send"
+                | "save_draft"
+                | "discard_draft"
         )
-        // Nor a proxy of the user's choosing, set as a setting.
+        // Nor an alias's own SMTP server, set with the whole alias list.
+        || (method == "account.setAliases" && aliases_name_a_server(&req.params))
+        // Nor a setting the core acts on that has a setter of its own, which
+        // checks it (a proxy of the user's choosing, rules that read bodies
+        // or local folders, keyservers over plain HTTP), or that is the
+        // core's own bookkeeping.
         || (method == "app.prefsSet"
-            && req.params.get("key").and_then(serde_json::Value::as_str)
-                == Some(meron_core::proxy::SETTING_KEY));
+            && req
+                .params
+                .get("key")
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(guarded_setting));
     refused.then_some("not available in a worker")
+}
+
+/// Settings a worker's `app.prefsSet` may not write: the ones that only their
+/// own commands, which check them, or the core itself write.
+fn guarded_setting(key: &str) -> bool {
+    key == meron_core::proxy::SETTING_KEY
+        || matches!(
+            key,
+            "rules" | "sync_scope" | "forwarding_device" | "files_backfill"
+        )
+        || key.starts_with("openpgp_")
+}
+
+/// Whether an `account.setAliases` list gives any alias an SMTP server of its
+/// own, which `account.setAliasSmtp` would refuse.
+fn aliases_name_a_server(params: &serde_json::Value) -> bool {
+    params
+        .get("aliases")
+        .and_then(serde_json::Value::as_array)
+        .is_some_and(|aliases| {
+            aliases
+                .iter()
+                .any(|alias| alias.get("smtp").is_some_and(|smtp| !smtp.is_null()))
+        })
 }
 
 #[derive(Deserialize)]
@@ -421,4 +482,42 @@ fn clear_decrypted_attachments() {
 async fn fatal(out: &Writer, message: &str) {
     eprintln!("meron-core: {message}");
     emit(out, "core.fatal", json!({ "message": message })).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{aliases_name_a_server, guarded_setting};
+    use serde_json::json;
+
+    #[test]
+    fn an_alias_list_naming_a_server_is_told_apart() {
+        assert!(!aliases_name_a_server(&json!({ "aliases": [] })));
+        assert!(!aliases_name_a_server(&json!({
+            "aliases": [{ "email": "me@example.com", "smtp": null }, { "email": "you@example.com" }]
+        })));
+        assert!(aliases_name_a_server(&json!({
+            "aliases": [{ "email": "me@example.com", "smtp": { "host": "10.0.0.1", "port": 25 } }]
+        })));
+    }
+
+    #[test]
+    fn settings_with_setters_of_their_own_are_guarded() {
+        for key in [
+            "proxy",
+            "rules",
+            "openpgp_key_sources",
+            "sync_scope",
+            "forwarding_device",
+        ] {
+            assert!(guarded_setting(key), "{key}");
+        }
+        for key in [
+            "theme",
+            "custom_views",
+            "remote_image_senders",
+            "tasks_enabled",
+        ] {
+            assert!(!guarded_setting(key), "{key}");
+        }
+    }
 }

@@ -58,7 +58,7 @@ internal suspend fun MeronMobileState.reloadCustomViews() {
 private fun MeronMobileState.showCustomViews(views: List<CustomView>) {
     val changed =
         customViews
-            .filter { old -> views.none { it.id == old.id && it.folders == old.folders } }
+            .filter { old -> views.none { it.id == old.id && it.folders == old.folders && it.query == old.query } }
             .map { viewAccountId(it.id) }
     val removed = changed.filter { account -> views.none { viewAccountId(it.id) == account } }
     customViews = views
@@ -75,6 +75,10 @@ private fun MeronMobileState.showCustomViews(views: List<CustomView>) {
     if (!mailSelectionExists(selectedCoreAccountId)) {
         leaveCustomView()
     } else if (selectedCoreAccountId in changed) {
+        // Rows picked from a folder no longer listed, or that a saved search no
+        // longer matches, must not be acted on unseen.
+        selectedMailThreadIds = emptySet()
+        mailSelectionMenuOpen = false
         // The rows stay up until the new list is read, but it starts over: the
         // old cursor names the old folders.
         mailboxCursor = ""
@@ -115,9 +119,13 @@ private suspend fun MeronMobileState.editCustomViews(edit: (List<CustomView>) ->
     }
 }
 
-/** Open the editor for [view], or for a new one, on fresh views and folder lists. */
+/** Open the editor for [view], or for a new one filled in with [initial] (its
+ *  id aside), on fresh views and folder lists. */
 @OptIn(ExperimentalUuidApi::class)
-internal fun MeronMobileState.openCustomViewEditor(view: CustomView? = null) {
+internal fun MeronMobileState.openCustomViewEditor(
+    view: CustomView? = null,
+    initial: CustomView? = null,
+) {
     if (!coreLoaded) {
         status = coreUnavailableMessage
         return
@@ -128,7 +136,9 @@ internal fun MeronMobileState.openCustomViewEditor(view: CustomView? = null) {
         customViewError = ""
         customViewEditor =
             CustomViewEditor(
-                view = customViews.firstOrNull { it.id == view?.id } ?: CustomView(id = Uuid.random().toString(), name = ""),
+                view =
+                    customViews.firstOrNull { it.id == view?.id }
+                        ?: (initial ?: CustomView(id = "", name = "")).copy(id = Uuid.random().toString()),
                 isNew = view == null,
             )
         coreAccounts.filterNot(::accountSummaryIsRss).forEach { account ->
@@ -140,11 +150,96 @@ internal fun MeronMobileState.openCustomViewEditor(view: CustomView? = null) {
     }
 }
 
+/** [folder] as [accountId] lists it: the inbox answers to "INBOX" whatever its name. */
+private fun MeronMobileState.wireFolderName(
+    accountId: String,
+    folder: String,
+): String {
+    if (!folder.equals(INBOX_FOLDER, ignoreCase = true)) return folder
+    val folders = foldersByAccount[accountId] ?: coreFolders.filter { it.accountId == accountId }
+    return folders.firstOrNull { it.role == "inbox" }?.name ?: folder
+}
+
+/**
+ * The folders an account-wide search of [folder] in [accountId] reads, as the
+ * core's `query_folders` picks them: on an account with All Mail, a text
+ * search reads the folder, Inbox, Sent and All Mail; any other, and a tag
+ * search, every folder but Trash, Junk and those that hold no mail of their
+ * own. The saved search lists a message in several of them once.
+ */
+private fun MeronMobileState.accountSearchFolders(
+    accountId: String,
+    folder: String,
+    tagged: Boolean,
+): List<CustomViewFolder> {
+    val folders = foldersByAccount[accountId] ?: coreFolders.filter { it.accountId == accountId }
+    val current = wireFolderName(accountId, folder)
+    val allMail = folders.firstOrNull { it.specialUse == "all" }
+    val names =
+        if (allMail != null && !tagged) {
+            listOf(current) + listOf("inbox", "sent").mapNotNull { role -> folders.firstOrNull { it.role == role }?.name } + allMail.name
+        } else {
+            listOf(current) +
+                folders
+                    .filterNot { it.role == "trash" || it.role == "junk" || it.specialUse == "flagged" || it.specialUse == "noselect" }
+                    .map { it.name }
+        }
+    return names.filter { it.isNotBlank() }.distinct().map { CustomViewFolder(accountId, it) }
+}
+
+private val TAG_TERM = Regex("""(^|[\s(])-?tag:""", RegexOption.IGNORE_CASE)
+
+/**
+ * The mailboxes a search for [query] of the list on screen reads, for the
+ * search saved from it to keep to. Tags, and an all-folders search, span each
+ * account the list reads.
+ */
+internal fun MeronMobileState.listedViewFolders(query: String): List<CustomViewFolder> {
+    val account = selectedCoreAccountId
+    val tagged = TAG_TERM.containsMatchIn(query)
+    val spans = mailSearchScope == SearchScope.All || tagged
+    val searched = { listed: List<CustomViewFolder> ->
+        listed
+            .flatMap { folder ->
+                if (spans) {
+                    accountSearchFolders(folder.accountId, folder.folderId, tagged)
+                } else {
+                    listOf(folder.copy(folderId = wireFolderName(folder.accountId, folder.folderId)))
+                }
+            }.distinctBy { "${it.accountId}\n${it.folderId}" }
+    }
+    return when {
+        isViewAccount(account) -> {
+            searched(viewFoldersOf(account))
+        }
+
+        account == UNIFIED_ACCOUNT_ID -> {
+            val role = unifiedFolderRole(selectedCoreFolder)
+            searched(
+                coreAccounts
+                    .filter { it.includedInUnified && !accountSummaryIsRss(it) }
+                    .mapNotNull { item ->
+                        val folders = foldersByAccount[item.id] ?: coreFolders.filter { it.accountId == item.id }
+                        unifiedAccountFolder(folders, role)?.let { CustomViewFolder(item.id, it) }
+                    },
+            )
+        }
+
+        account.isNotBlank() && selectedCoreFolder.isNotBlank() -> {
+            searched(listOf(CustomViewFolder(account, selectedCoreFolder)))
+        }
+
+        else -> {
+            emptyList()
+        }
+    }
+}
+
 /** Save the editor's view; a new one opens. The editor stays up, saying why,
  *  when it could not be saved. */
 internal fun MeronMobileState.saveCustomView(view: CustomView) {
     val editor = customViewEditor ?: return
-    val next = view.copy(name = view.name.trim())
+    val next = view.copy(name = view.name.trim(), query = view.query.trim())
     if (customViewSaving || next.name.isEmpty() || next.folders.isEmpty()) return
     customViewSaving = true
     customViewError = ""
@@ -160,6 +255,9 @@ internal fun MeronMobileState.saveCustomView(view: CustomView) {
             }
             customViewEditor = null
             if (editor.isNew) {
+                // A search on screen would narrow a new saved search, often to
+                // nothing: it is the one just saved, or one the view now stands in for.
+                if (next.isSavedSearch) mailSearch = ""
                 screen = Screen.Mail
                 openCoreMailbox(viewAccountId(next.id))
             }

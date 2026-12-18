@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"syscall"
 	"time"
 )
@@ -23,17 +22,32 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	keys, err := loadKeys(filepath.Join(cfg.Data, "master.key"))
+	keys, err := loadKeys(cfg.MasterKey)
 	if err != nil {
 		log.Fatalf("master key: %v", err)
 	}
-	sessions := newSessions(sessionIdle)
+	cache, err := prepareCache(cfg)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer removeCache(cfg, cache)
+	cfg.Cache = cache
+	maxOutgoing = cfg.MediaCap
+	users := newUsers(cfg.Data, keys)
+	sessions := newSessions(sessionIdle, newSessionStore(cfg.Data, keys), func(email, user string) (*User, error) {
+		return users.find(cfg, email, user)
+	})
+	sessions.sweep()
 	events := newHub()
 	pool := newPool(cfg, keys, events)
+	gateway := newServer(cfg, sessions, users, pool, events)
 	server := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           newServer(cfg, sessions, pool, events).routes(),
+		Handler:           gateway.routes(),
 		ReadHeaderTimeout: 10 * time.Second,
+		// Served to clients directly, without a proxy closing idle
+		// connections, a connection left idle is closed.
+		IdleTimeout: 2 * time.Minute,
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -47,6 +61,9 @@ func main() {
 				return
 			case <-ticker.C:
 				sessions.sweep()
+				sweepCache(cfg.Cache, func(user string) bool {
+					return sessions.active(user) || pool.running(user)
+				})
 			}
 		}
 	}()
@@ -59,10 +76,17 @@ func main() {
 		shutdown, cancel := context.WithTimeout(context.Background(), 70*time.Second)
 		defer cancel()
 		_ = server.Shutdown(shutdown)
+		gateway.watchers.stop()
 		pool.Close(shutdown)
 	}()
-	log.Printf("meron-server listening on %s", cfg.Listen)
-	if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+	serve := server.ListenAndServe
+	if cfg.TLSCert != "" {
+		serve = func() error { return server.ListenAndServeTLS(cfg.TLSCert, cfg.TLSKey) }
+		log.Printf("meron-server listening on %s (HTTPS)", cfg.Listen)
+	} else {
+		log.Printf("meron-server listening on %s", cfg.Listen)
+	}
+	if err := serve(); !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
 	<-done

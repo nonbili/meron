@@ -79,3 +79,33 @@ it('keeps what one user left in the browser from the next', async () => {
   expect(localStorage.getItem('meron.tabs')).toBeNull()
   expect(localStorage.getItem('meron.gatewayUser')).toBe('u2')
 })
+
+it('downloads an attachment from the gateway instead of asking it to save one', async () => {
+  installGatewayRuntime()
+  const clicked: { href: string; download: string }[] = []
+  const realClick = HTMLAnchorElement.prototype.click
+  HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement) {
+    clicked.push({ href: this.getAttribute('href') ?? '', download: this.download })
+  }
+  try {
+    const invoke = (window as any).go.main.App.Invoke
+    expect(await invoke('mail.saveAttachment', { key: 'acc/1.pdf', filename: 'plan & notes.pdf' })).toEqual({
+      saved: false,
+    })
+    expect(await invoke('mail.openAttachment', { key: 'acc/1.pdf', filename: 'plan.pdf' })).toEqual({ opened: false })
+  } finally {
+    HTMLAnchorElement.prototype.click = realClick
+  }
+  expect(sent).toHaveLength(0)
+  expect(clicked).toEqual([{ href: '/media/acc/1.pdf?download=plan%20%26%20notes.pdf', download: 'plan & notes.pdf' }])
+})
+
+it('answers what only the desktop app could, without asking the gateway', async () => {
+  installGatewayRuntime()
+  const invoke = (window as any).go.main.App.Invoke
+  expect(await invoke('window.ready', {})).toEqual({ ok: true })
+  expect(await invoke('threadWindow.sessions', {})).toEqual([])
+  expect(await invoke('scheduled.list', {})).toEqual({ items: [] })
+  expect(await invoke('composer.getDraft', {})).toBeNull()
+  expect(sent).toHaveLength(0)
+})

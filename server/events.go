@@ -17,15 +17,24 @@ func newHub() *Hub {
 
 func (h *Hub) closeAll() { h.once.Do(func() { close(h.closed) }) }
 
-func (h *Hub) subscribe(user string) chan []byte {
+// maxUserStreams bounds one user's open event streams: pages, tabs and
+// devices together.
+const maxUserStreams = 16
+
+// subscribe opens a stream of the user's events, or reports there are too
+// many open already.
+func (h *Hub) subscribe(user string) (chan []byte, bool) {
 	ch := make(chan []byte, 64)
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if len(h.subs[user]) >= maxUserStreams {
+		return nil, false
+	}
 	if h.subs[user] == nil {
 		h.subs[user] = map[chan []byte]struct{}{}
 	}
 	h.subs[user][ch] = struct{}{}
-	return ch
+	return ch, true
 }
 
 func (h *Hub) unsubscribe(user string, ch chan []byte) {

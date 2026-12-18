@@ -861,6 +861,118 @@ describe('HoverTips', () => {
     await waitFor(() => expect(parseFloat(view.getByRole('tooltip').style.left)).toBe(650))
   })
 
+  it('shows a tip below a wide row hovered at the pointer, and above a small control', async () => {
+    const view = render(
+      <>
+        <HoverTips />
+        <div data-tooltip-delay="10">
+          <div data-testid="row" title="Thread row" />
+          <button title="Archive">A</button>
+        </div>
+      </>,
+    )
+    const row = view.getByTestId('row')
+    row.getBoundingClientRect = () =>
+      ({
+        left: 0,
+        right: 800,
+        top: 300,
+        bottom: 360,
+        width: 800,
+        height: 60,
+        x: 0,
+        y: 300,
+        toJSON: () => {},
+      }) as DOMRect
+    fireEvent.mouseOver(row, { clientX: 400, clientY: 320 })
+    const tip = await view.findByRole('tooltip')
+    await waitFor(() => expect(tip.style.visibility).toBe('visible'))
+    expect(parseFloat(tip.style.top)).toBe(366)
+
+    fireEvent.mouseOut(row, { relatedTarget: document.body })
+    const button = view.getByRole('button')
+    button.getBoundingClientRect = () =>
+      ({
+        left: 100,
+        right: 124,
+        top: 300,
+        bottom: 324,
+        width: 24,
+        height: 24,
+        x: 100,
+        y: 300,
+        toJSON: () => {},
+      }) as DOMRect
+    fireEvent.mouseOver(button, { clientX: 110, clientY: 310 })
+    await waitFor(() => expect(view.getByRole('tooltip').textContent).toBe('Archive'))
+    await waitFor(() => expect(parseFloat(view.getByRole('tooltip').style.top)).toBeLessThan(300))
+  })
+
+  it('shows a tip beside a control in a side marked right', async () => {
+    const view = render(
+      <>
+        <HoverTips />
+        <aside data-tooltip-side="right" data-tooltip-delay="10">
+          <button title="Local Folders">L</button>
+        </aside>
+      </>,
+    )
+    const button = view.getByRole('button')
+    button.getBoundingClientRect = () =>
+      ({
+        left: 10,
+        right: 50,
+        top: 100,
+        bottom: 140,
+        width: 40,
+        height: 40,
+        x: 10,
+        y: 100,
+        toJSON: () => {},
+      }) as DOMRect
+    fireEvent.mouseOver(button)
+    const tip = await view.findByRole('tooltip')
+    await waitFor(() => expect(tip.style.visibility).toBe('visible'))
+    const box = tip.getBoundingClientRect()
+    expect(parseFloat(tip.style.left)).toBe(56 + box.width / 2)
+    expect(parseFloat(tip.style.top)).toBe(Math.max(8, 120 - box.height / 2))
+  })
+
+  it('keeps a right tip its gap from the marked tile, not the rail-wide item or its badge', async () => {
+    const view = render(
+      <>
+        <HoverTips />
+        <aside data-tooltip-side="right" data-tooltip-delay="10">
+          <div data-testid="item" title="Local Folders">
+            <span data-testid="icon" data-tooltip-anchor />
+            <span data-testid="badge" />
+          </div>
+        </aside>
+      </>,
+    )
+    const item = view.getByTestId('item')
+    item.getBoundingClientRect = () =>
+      ({ left: 0, right: 60, top: 100, bottom: 140, width: 60, height: 40, x: 0, y: 100, toJSON: () => {} }) as DOMRect
+    view.getByTestId('icon').getBoundingClientRect = () =>
+      ({
+        left: 10,
+        right: 50,
+        top: 100,
+        bottom: 140,
+        width: 40,
+        height: 40,
+        x: 10,
+        y: 100,
+        toJSON: () => {},
+      }) as DOMRect
+    view.getByTestId('badge').getBoundingClientRect = () =>
+      ({ left: 38, right: 56, top: 96, bottom: 114, width: 18, height: 18, x: 38, y: 96, toJSON: () => {} }) as DOMRect
+    fireEvent.mouseOver(item)
+    const tip = await view.findByRole('tooltip')
+    await waitFor(() => expect(tip.style.visibility).toBe('visible'))
+    expect(parseFloat(tip.style.left)).toBe(56 + tip.getBoundingClientRect().width / 2)
+  })
+
   it('dismisses the tooltip on Escape and still lets the Escape layer underneath close', async () => {
     const onDialogEscape = mock(() => {})
     function DialogHost() {

@@ -412,6 +412,8 @@ internal fun MeronMobileState.syncOtherAccountsInBackground(skipAccountId: Strin
 private fun MeronMobileState.inboxListShowsArrivals(accountId: String): Boolean =
     screen == Screen.Mail &&
         mailSearch.isBlank() &&
+        // A saved search hides arrivals its query does not match.
+        customViewFor(selectedCoreAccountId)?.isSavedSearch != true &&
         mailFilter == FilterMode.All &&
         !mailAttachmentsOnly &&
         !isUnifiedStarredFolder(selectedCoreFolder) &&
@@ -710,7 +712,9 @@ internal fun MeronMobileState.syncCoreThreads(
             // Search is cache-first on mobile: paint indexed matches before
             // starting the potentially expensive IMAP search. The second load
             // leaves those matches visible and replaces them when it completes.
-            if (query.isNotBlank() && mailSearch == query && mailSearchScope == searchScope && !refreshSearch) {
+            // A saved search is a search, typed into or not.
+            val searching = query.isNotBlank() || customViewFor(accountId)?.isSavedSearch == true
+            if (searching && mailSearch == query && mailSearchScope == searchScope && !refreshSearch) {
                 syncCoreThreads(
                     accountOverride = accountId,
                     folderOverride = folder,
@@ -1413,7 +1417,7 @@ internal suspend fun MeronMobileState.loadCustomView(
                 parseFolderListResponse(client.listFolders(FolderListParams(accountId = account.id)))
             }
         }
-    if (query.isNotBlank() && refreshSearch) {
+    if ((query.isNotBlank() || customViewFor(viewAccount)?.isSavedSearch == true) && refreshSearch) {
         accounts.forEach { ensureManagedGoogleToken(client, it.id) }
     }
     val page =

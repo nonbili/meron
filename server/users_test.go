@@ -1,8 +1,12 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"net/http/httptest"
 	"net/netip"
+	"strings"
 	"testing"
 	"time"
 )
@@ -53,13 +57,62 @@ func TestConfigRefusesNonpositiveIdle(t *testing.T) {
 }
 
 func TestSignOutEndsSession(t *testing.T) {
-	sessions := newSessions(time.Hour)
-	id := sessions.create("u", "a@b.c", "pw")
+	sessions := newSessions(time.Hour, nil, nil)
+	id := sessions.create("u", "a@b.c", nil, "pw")
 	session, _ := sessions.get(id)
 	sessions.remove(id)
 	select {
 	case <-session.Ended():
 	default:
 		t.Error("signed-out session still live")
+	}
+}
+
+type badCredentials struct{}
+
+func (badCredentials) Secrets(context.Context, string) (json.RawMessage, error) {
+	return json.RawMessage{}, nil
+}
+
+// A bootstrap never sends an empty account list, which would have the worker
+// delete every stored account and its mail; and a session whose secrets
+// can't be had fails the start instead of panicking or sending a bad line.
+func TestBootstrap(t *testing.T) {
+	keys := &Keys{master: make([]byte, 32)}
+	w := &worker{pool: &Pool{keys: keys}, user: "u"}
+	line, err := w.bootstrap(&Session{})
+	if err != nil || strings.Contains(string(line), `"accounts"`) {
+		t.Fatalf("no accounts: %s %v", line, err)
+	}
+	line, err = w.bootstrap(&Session{Accounts: []MailAccount{}})
+	if err != nil || strings.Contains(string(line), `"accounts"`) {
+		t.Fatalf("empty accounts: %s %v", line, err)
+	}
+	accounts := signedInAccounts(Config{}, "user1@mail.localhost")
+	line, err = w.bootstrap(&Session{Accounts: accounts, Credentials: sessionPassword("pw")})
+	if err != nil || !strings.Contains(string(line), `"secrets":{"mail":{"password":"pw"}}`) {
+		t.Fatalf("password: %s %v", line, err)
+	}
+	if _, err := w.bootstrap(&Session{Accounts: accounts}); err == nil {
+		t.Fatal("no credentials: want an error")
+	}
+	if _, err := w.bootstrap(&Session{Accounts: accounts, Credentials: badCredentials{}}); err == nil {
+		t.Fatal("empty secrets: want an error")
+	}
+}
+
+// A request of a session signed out while it ran starts no worker: the
+// worker would hold the signed-out password.
+func TestSignedOutSessionStartsNoWorker(t *testing.T) {
+	pool := newPool(Config{MaxWorkers: 1}, &Keys{master: make([]byte, 32)}, newHub())
+	sessions := newSessions(time.Hour, nil, nil)
+	id := sessions.create("u", "a@b.c", nil, "pw")
+	session, _ := sessions.get(id)
+	sessions.remove(id)
+	if _, err := pool.Call(context.Background(), session, "ping", nil); !errors.Is(err, errSignedOut) {
+		t.Fatalf("call: %v, want errSignedOut", err)
+	}
+	if len(pool.live) != 0 {
+		t.Fatal("a worker started for a signed-out session")
 	}
 }

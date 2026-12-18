@@ -13,7 +13,7 @@ test.afterEach(async ({ page }, info) => {
 
 // https://github.com/nonbili/meron/issues/328: one mailbox collecting mail for
 // several addresses, each filed in a folder of its own, read as one list.
-test('a custom view lists chosen folders together and follows new mail', async ({ page }) => {
+test('a smart folder lists chosen folders together and follows new mail', async ({ page }) => {
   const imapPort = Number(process.env.MERON_E2E_IMAP_PORT)
   const deliver = (folder: string, subject: string) =>
     withImap(imapPort, ALICE, (imap) => imap.append(folder, message({ subject, text: 'Hello' })))
@@ -31,10 +31,10 @@ test('a custom view lists chosen folders together and follows new mail', async (
 
   // Make the view the way a user does.
   await page.getByTitle('More', { exact: true }).click()
-  await page.getByText('New view', { exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: 'New view' })
-  await expect(dialog.getByLabel('View name')).toHaveValue('Custom view')
-  await dialog.getByLabel('View name').fill('My addresses')
+  await page.getByText('Add smart folder', { exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Add smart folder' })
+  await expect(dialog.getByLabel('Name', { exact: true })).toHaveValue('Smart folder')
+  await dialog.getByLabel('Name', { exact: true }).fill('My addresses')
   await dialog.getByText('Shop address', { exact: true }).click()
   await dialog.getByText('Club address', { exact: true }).click()
   await dialog.getByRole('button', { name: 'Done' }).click()
@@ -58,8 +58,8 @@ test('a custom view lists chosen folders together and follows new mail', async (
   await page.getByText('Order has shipped').first().click({ modifiers: ['Shift'] })
   await expect(page.getByRole('button', { name: 'Select all', exact: true })).toBeVisible()
   await page.getByTitle(/^My addresses/).click({ button: 'right' })
-  await page.getByText('Edit view', { exact: true }).click()
-  const editor = page.getByRole('dialog', { name: 'Edit view' })
+  await page.getByText('Edit smart folder', { exact: true }).click()
+  const editor = page.getByRole('dialog', { name: 'Edit smart folder' })
   await editor.getByText('Unrelated', { exact: true }).click()
   await editor.getByRole('button', { name: 'Done' }).click()
   await expect(page.getByText('Not in the view').first()).toBeVisible({ timeout: 20_000 })
@@ -90,7 +90,7 @@ test('a custom view lists chosen folders together and follows new mail', async (
 
   // Deleting it returns to the unified inbox, where the other tests start.
   await page.getByTitle(/^My addresses/).click({ button: 'right' })
-  await page.getByText('Delete view', { exact: true }).click()
+  await page.getByText('Delete smart folder', { exact: true }).click()
   await page.getByRole('button', { name: 'Delete', exact: true }).click()
   await expect(page.getByTitle(/^My addresses/)).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Unified inbox', exact: true })).toBeVisible()

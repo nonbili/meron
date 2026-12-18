@@ -154,12 +154,100 @@ fn arrival_delay_survives_sync_and_does_not_apply_to_initial_cache() {
     assert!(due(&conn, 1500).is_empty());
 }
 
+// A folder watched over IDLE may not sync again for hours: the engine sets a
+// timer for when the next delay is up, and needs to know when that is.
+#[test]
+fn the_next_delay_to_run_out_is_known_until_the_rule_has_checked_the_mail() {
+    let conn = db();
+    assert_eq!(next_rule_due(&conn, "a", "INBOX", 0).unwrap(), None);
+    set_rules(&conn, vec![rule(RuleTrigger::Arrival, 300)]).unwrap();
+    for uid in [1, 2] {
+        mail(&conn, uid, false, 100);
+    }
+    assert_eq!(next_rule_due(&conn, "a", "INBOX", 0).unwrap(), None);
+    apply_rules(&conn, "a", "INBOX", 7, &[1, 2]).unwrap();
+    conn.execute("UPDATE rule_events SET arrived_at = 1000 + message", [])
+        .unwrap();
+    let first: i64 = conn
+        .query_row("SELECT MIN(arrived_at) FROM rule_events", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(
+        next_rule_due(&conn, "a", "INBOX", 0).unwrap(),
+        Some(first + 300)
+    );
+    // Still due until a run has checked it, though its time has passed.
+    assert!(due(&conn, first + 299).is_empty());
+    assert_eq!(
+        next_rule_due(&conn, "a", "INBOX", 0).unwrap(),
+        Some(first + 300)
+    );
+    // Once the first is checked, the second is next.
+    assert_eq!(due(&conn, first + 300).len(), 1);
+    assert_eq!(
+        next_rule_due(&conn, "a", "INBOX", 0).unwrap(),
+        Some(first + 301)
+    );
+    // Once both have been checked nothing is waiting, matched or not.
+    assert_eq!(due(&conn, first + 301).len(), 2);
+    assert_eq!(next_rule_due(&conn, "a", "INBOX", 0).unwrap(), None);
+    // Nor for a rule acting right away.
+    set_rules(&conn, vec![rule(RuleTrigger::Arrival, 0)]).unwrap();
+    assert_eq!(next_rule_due(&conn, "a", "INBOX", 0).unwrap(), None);
+}
+
+// A read rule acting right away waits for the read, which may be this
+// device's own, with no sync after it to run the rule.
+#[test]
+fn a_read_rule_without_a_delay_is_due_once_the_mail_is_read() {
+    let conn = db();
+    set_rules(&conn, vec![rule(RuleTrigger::Read, 0)]).unwrap();
+    mail(&conn, 1, false, 100);
+    assert_eq!(next_rule_due(&conn, "a", "INBOX", 0).unwrap(), None);
+    crate::store::update_message_seen(&conn, "a", "INBOX", 1, true).unwrap();
+    let read_at: i64 = conn
+        .query_row("SELECT read_at FROM rule_events", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(
+        next_rule_due(&conn, "a", "INBOX", 0).unwrap(),
+        Some(read_at)
+    );
+    assert_eq!(due(&conn, read_at).len(), 1);
+    assert_eq!(next_rule_due(&conn, "a", "INBOX", 0).unwrap(), None);
+}
+
 fn body(conn: &Connection, uid: u32, text: &str) {
     conn.execute(
         "UPDATE messages SET body = ?2 WHERE account = 'a' AND folder = 'INBOX' AND uid = ?1",
         params![uid, text],
     )
     .unwrap();
+}
+
+// The timer starts the download of a body a delayed rule reads, so it is set
+// for mail without one too, but only until its time: past it, the downloads
+// retry it, not a timer every second.
+#[test]
+fn a_delayed_rule_reading_the_body_is_timed_until_its_time_comes() {
+    let conn = db();
+    let mut reads = body_rule("body", "code", false);
+    reads.delay_seconds = 300;
+    set_rules(&conn, vec![reads]).unwrap();
+    mail(&conn, 1, false, 100);
+    apply_rules(&conn, "a", "INBOX", 7, &[1]).unwrap();
+    conn.execute("UPDATE rule_events SET arrived_at = 1000", [])
+        .unwrap();
+    assert_eq!(
+        next_rule_due(&conn, "a", "INBOX", 1000).unwrap(),
+        Some(1300)
+    );
+    assert_eq!(next_rule_due(&conn, "a", "INBOX", 1301).unwrap(), None);
+    body(&conn, 1, "your code");
+    assert_eq!(
+        next_rule_due(&conn, "a", "INBOX", 1301).unwrap(),
+        Some(1300)
+    );
 }
 
 fn body_rule(field: &str, value: &str, negate: bool) -> Rule {

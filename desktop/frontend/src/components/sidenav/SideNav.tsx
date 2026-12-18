@@ -185,6 +185,7 @@ export function SideNav() {
 
   return (
     <aside
+      data-tooltip-side="right"
       className={`flex w-[3.75rem] shrink-0 flex-col items-center bg-sidenav px-0 pb-4 max-[768px]:hidden select-none ${titleBar ? 'pt-[calc(5px+var(--me-frame-border-width))]' : 'pt-[10px]'}`}
       onContextMenu={(event) => {
         if (event.defaultPrevented) return

@@ -92,6 +92,7 @@ export function SortableBoard({ board, active, onSelect, onContextMenu, shortcut
       <div className="relative">
         {board.avatarUrl ? (
           <div
+            data-tooltip-anchor
             className={`flex h-10 w-10 items-center justify-center overflow-hidden ${railTileShape(active)} ${
               active ? '' : 'opacity-75 group-hover:opacity-100'
             }`}
@@ -100,6 +101,7 @@ export function SortableBoard({ board, active, onSelect, onContextMenu, shortcut
           </div>
         ) : (
           <div
+            data-tooltip-anchor
             className={`flex h-10 w-10 items-center justify-center ${railTileShape(active)} ${
               active
                 ? 'bg-accent text-accent-label'
@@ -175,6 +177,7 @@ export function SortableAccount({
           other badges). */}
       <div className="relative">
         <div
+          data-tooltip-anchor
           className={`relative flex h-10 w-10 items-center justify-center overflow-hidden ${railTileShape(active)} ${
             active || isPaused || needsReconnect ? '' : 'opacity-75 group-hover:opacity-100'
           }`}

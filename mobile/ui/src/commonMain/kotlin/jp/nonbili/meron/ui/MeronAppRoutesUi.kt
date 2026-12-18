@@ -721,6 +721,7 @@ internal fun MailRouteContent(
         BackHandler(enabled = showMailSearch && !mailSelectionActive && drawerState.isClosed, onBack = closeMailSearch)
         if (searchOptionsOpen) {
             val starredView = selectedCoreAccountId == UNIFIED_ACCOUNT_ID && isUnifiedStarredFolder(selectedCoreFolder)
+            val savedSearchView = customViewFor(selectedCoreAccountId)?.isSavedSearch == true
             SearchOptionsSheet(
                 state = state,
                 query = mailSearch,
@@ -730,8 +731,16 @@ internal fun MailRouteContent(
                     syncCoreThreads(syncFirst = false)
                 },
                 contactsAccountId = selectedCoreAccountId.takeUnless(::isMergedAccount).orEmpty(),
-                folderScope = if (starredView || selectedAccountIsRss) null else mailSearchScope,
+                // A saved search keeps to its own folders, whatever the scope.
+                folderScope = if (starredView || selectedAccountIsRss || savedSearchView) null else mailSearchScope,
                 onFolderScopeChange = ::persistMailSearchScope,
+                // A saved search narrowed by a search isn't saved again, as on a board.
+                onSaveView =
+                    if (starredView || selectedAccountIsRss || savedSearchView) {
+                        null
+                    } else {
+                        { query -> openCustomViewEditor(initial = CustomView(id = "", name = query, folders = listedViewFolders(query), query = query)) }
+                    },
             )
         }
         val mailListKey =

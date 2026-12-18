@@ -368,6 +368,8 @@ internal suspend fun MeronMobileState.setThreadTags(
         )
     updateThreadEverywhere(thread) { it.copy(tags = tags) }
     reloadTagColumns()
+    // A saved search may no longer list the thread, which no sync announces.
+    if (customViewFor(selectedCoreAccountId)?.isSavedSearch == true) syncCoreThreads(syncFirst = false)
     return tags
 }
 
@@ -382,8 +384,8 @@ private fun MeronMobileState.reloadTagColumns() {
 
 /**
  * Rename [tag] everywhere, or delete it with no [to], and report to [onDone] whether
- * the core took it. It handles mail and rules; boards live here, so their saved
- * searches go through it to be rewritten. Two columns that come to mean the same
+ * the core took it. It handles mail, rules and views; boards live here, so their
+ * saved searches go through it to be rewritten. Two columns that come to mean the same
  * search become one, and a search scoped to a column stays on it. On the app's
  * scope, not a dialog's: closing one mid-way must not leave the boards behind.
  */
@@ -398,7 +400,11 @@ internal fun MeronMobileState.replaceTag(
             runCatching {
                 requireCoreOk(withContext(ioDispatcher) { MobileMailCommandClient(core).replaceTag(tag, to, queries) })
             }.getOrNull()
-        if (answer != null) applyTagReplacement(tag, parseReplaceTagResponse(answer), queries.zip(parseReplacedQueries(answer)).toMap())
+        if (answer != null) {
+            applyTagReplacement(tag, parseReplaceTagResponse(answer), queries.zip(parseReplacedQueries(answer)).toMap())
+            // The core rewrote saved search views itself.
+            reloadCustomViews()
+        }
         onDone(answer != null)
     }
 }
@@ -899,14 +905,31 @@ internal fun MeronMobileState.markVisibleMailboxAllRead() {
     }
     val accountsById = coreAccounts.associateBy { it.id }
     val unifiedStarred = selectedCoreAccountId == UNIFIED_ACCOUNT_ID && isUnifiedStarredFolder(selectedCoreFolder)
+    // A saved search lists only part of its folders: never marked folder-wide.
+    val savedSearch = customViewFor(selectedCoreAccountId)?.isSavedSearch == true
+    // Only its own rows: an edited one keeps the last list's up until its
+    // search answers.
+    if (savedSearch &&
+        visibleMailboxKey !=
+        mailboxCacheKey(selectedCoreAccountId, selectedCoreFolder, mailSearch, mailFilter, mailAttachmentsOnly, mailSearchScope)
+    ) {
+        status = trs("mobile.status.noUnreadMessages")
+        return
+    }
     // Starred rows are single items spread across folders, so there is no
-    // mailbox to mark: read them item by item, the way their column does.
+    // mailbox to mark: read them item by item, the way their column does. So
+    // are a saved search's matches.
     val starredTargets =
-        if (unifiedStarred) {
+        if (unifiedStarred || savedSearch) {
             unread
                 .filterNot { threadIdIsRss(it.id) }
                 .groupBy { it.backendThreadId() }
-                .map { (threadId, rows) -> threadId to rows.map { it.id } }
+                .map { (threadId, rows) ->
+                    // A starred card is one message; a saved search's card is the
+                    // whole thread (its id is the thread's), which the core marks
+                    // only when no message ids narrow it, as on a board.
+                    threadId to if (rows.any { it.id == threadId }) emptyList() else rows.map { it.id }
+                }
         } else {
             emptyList()
         }
@@ -921,7 +944,7 @@ internal fun MeronMobileState.markVisibleMailboxAllRead() {
     // account; the core resolves the mailbox itself, and the resolved names
     // here only steer the optimistic badges and rows.
     val mailTargets =
-        if (unifiedStarred) {
+        if (unifiedStarred || savedSearch) {
             emptyList()
         } else if (selectedCoreAccountId == UNIFIED_ACCOUNT_ID) {
             unifiedMailAccounts.mapNotNull { account ->
@@ -973,7 +996,7 @@ internal fun MeronMobileState.markVisibleMailboxAllRead() {
                         requireCoreAllOk(
                             client.markAllRead(MarkAllReadParams(accountId = UNIFIED_ACCOUNT_ID, folderId = unifiedRole)),
                         )
-                } else if (viewFolders.isNotEmpty()) {
+                } else if (viewFolders.isNotEmpty() && !savedSearch) {
                     viewFolders.map { it.first }.distinct().forEach { withManagedGoogleAuth(client, it) { "" } }
                     responses += requireCoreAllOk(client.markAllRead(MarkAllReadParams(accountId = viewAccount, folderId = INBOX_FOLDER)))
                 } else {

@@ -521,8 +521,89 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  # The web version (docs/web.md), for Linux servers. meron-web finds the core
+  # next to itself, so the archive holds both.
+  web:
+    name: Build meron-web-linux-${{ matrix.arch }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            arch: amd64
+          - os: ubuntu-24.04-arm
+            arch: arm64
+
+    runs-on: ${{ matrix.os }}
+    # meron-core needs at least the glibc it was built with, and servers are
+    # updated less often than desktops, so build on an older system.
+    container: debian:12
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: install build dependencies
+        # libdbus for meron-core, perl for its vendored OpenSSL; git, curl and
+        # unzip for the actions below.
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential ca-certificates curl git libdbus-1-dev perl pkg-config unzip
+
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: desktop/go.mod
+          cache-dependency-path: |
+            desktop/go.sum
+            web/go.sum
+
+      - uses: oven-sh/setup-bun@v2
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: meron-core
+          key: web-${{ matrix.arch }}
+
+      - name: build core
+        run: |
+          set -euo pipefail
+          cargo build --release --manifest-path meron-core/Cargo.toml
+          strip --strip-unneeded meron-core/target/release/meron-core
+
+      - name: build web version
+        env:
+          # The checkout belongs to another user than the container's, which
+          # makes git, and so Go's version stamping, refuse it.
+          GOFLAGS: -buildvcs=false
+        run: |
+          set -euo pipefail
+          bun run build:web
+          cp meron-core/target/release/meron-core web/build/bin/
+
+      - name: check that it starts
+        run: scripts/check-web-build.sh web/build/bin
+
+      - name: package tarball
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          tar -C web/build/bin -czf "dist/meron-web-linux-${{ matrix.arch }}.tar.gz" meron-web meron-core
+
+      - name: upload artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: meron-web-linux-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+
   release:
-    needs: build
+    needs: [build, web]
     runs-on: ubuntu-latest
 
     steps:

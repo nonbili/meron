@@ -16,7 +16,69 @@ export class GatewayError extends Error {
   }
 }
 
+// What the desktop app does with files on its own machine, done the
+// browser's way: an attachment is downloaded from the gateway's /media/
+// route rather than saved through a dialog, and is never handed to another
+// app to open, so opening one downloads it too.
+const browserAnswers: Record<string, (payload: any) => unknown> = {
+  'mail.saveAttachment': ({ key, filename }: { key?: string; filename?: string }) => {
+    if (!key) throw new GatewayError('missing attachment key', 400)
+    const name = filename || key.split('/').pop() || 'attachment'
+    downloadFromGateway(`/media/${key}?download=${encodeURIComponent(name)}`, name)
+    // The browser shows the download itself: no "saved" toast for a file
+    // it may still ask where to put.
+    return { saved: false }
+  },
+  'mail.openAttachment': () => ({ opened: false }),
+  // The desktop window, tray, Dock and app icon: a browser tab has none.
+  'window.ready': () => ({ ok: true }),
+  'window.resized': () => ({ rounded: false, maximised: false }),
+  'window.setAppearance': () => ({ ok: true }),
+  'window.chrome': () => ({ supported: false, integrated: false, wanted: false, platform: '' }),
+  'i18n.setNativeLabels': () => ({ ok: true }),
+  'tray.setUnread': () => ({ ok: true }),
+  'tray.getStyle': () => ({ monochrome: false }),
+  'appIcon.get': () => ({ custom: false, colour: '', supported: false, platform: 'web' }),
+  // Unknown here: the page follows the browser's prefers-color-scheme, live.
+  'system.appearance': () => ({ dark: null }),
+  // No local store to migrate, no links or notification clicks handed over
+  // by the system, no other windows of the app.
+  'core.status': () => ({ migrating: false }),
+  'mailto.consumePending': () => [],
+  'notification.consumePendingClicks': () => [],
+  'threadWindow.drafts': () => [],
+  'threadWindow.sessions': () => [],
+  'composer.getDraft': () => null,
+  'composer.setMainDrafts': () => ({ ok: true }),
+  // Features the gateway doesn't offer, answered as off: device sync, send
+  // later (which needs a scheduler), OpenPGP and AI-tool approvals.
+  'sync.status': () => ({
+    enabled: false,
+    folder_path: null,
+    transport_kind: null,
+    webdav_url: null,
+    webdav_username: null,
+    error_kind: null,
+    group_id: null,
+  }),
+  'scheduled.list': () => ({ items: [] }),
+  'pgp.keys.forRecipients': () => ({ enabled: false, own_key_unusable: false, missing: [] }),
+  'mcp.pending': () => [],
+}
+
+function downloadFromGateway(url: string, name: string) {
+  const link = document.createElement('a')
+  link.href = url
+  link.download = name
+  link.style.display = 'none'
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+}
+
 export async function gatewayInvoke(command: string, payload: unknown): Promise<unknown> {
+  const answer = browserAnswers[command]
+  if (answer) return answer(payload ?? {})
   const response = await fetch('/api/call', {
     method: 'POST',
     credentials: 'same-origin',

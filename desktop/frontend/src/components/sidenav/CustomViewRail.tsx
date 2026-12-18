@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { CheckCheck, Rows3, Settings2, Trash2 } from 'lucide-react'
+import { CheckCheck, Rows3, Search, Settings2, Trash2 } from 'lucide-react'
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
 import { restrictToVerticalAxis } from '@dnd-kit/modifiers'
 import {
@@ -11,7 +11,7 @@ import {
 import { CSS } from '@dnd-kit/utilities'
 import { useValue } from '@legendapp/state/react'
 import { useTranslation } from '../../lib/i18n'
-import { viewAccountId, viewUnread, type CustomView } from '../../lib/customViews'
+import { isSavedSearch, viewAccountId, viewUnread, type CustomView } from '../../lib/customViews'
 import { moveCustomView, removeCustomView } from '../../states/customViews'
 import { openMailAccount } from '../../states/kanban'
 import { mail$ } from '../../states/mail'
@@ -59,18 +59,19 @@ function ViewTile({
         onMenu(event.clientX, event.clientY)
       }}
       className="group relative flex w-full cursor-pointer justify-center"
-      title={view.name + (shortcut ? ` (${shortcut})` : '')}
+      title={view.name + (view.query ? `\n${view.query}` : '') + (shortcut ? ` (${shortcut})` : '')}
     >
       {railIndicator(active)}
       <div className="relative">
         <div
+          data-tooltip-anchor
           className={`flex h-10 w-10 items-center justify-center ${railTileShape(active)} ${
             active
               ? 'bg-accent text-accent-label'
               : 'bg-sidenav-ink/10 text-sidenav-ink/60 group-hover:bg-sidenav-ink/20 group-hover:text-sidenav-ink'
           }`}
         >
-          <Rows3 size={19} />
+          {isSavedSearch(view) ? <Search size={18} /> : <Rows3 size={19} />}
         </div>
         <UnreadCountBadge count={unread} />
       </div>
@@ -129,14 +130,17 @@ export function CustomViewRail({
       </DndContext>
       {menu && (
         <RailContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)}>
-          <RailMenuItem
-            icon={<CheckCheck size={13} className="text-secondary" />}
-            label={t('threads.actions.markAllAsRead')}
-            onClick={() => {
-              setMenu(null)
-              void markViewRead(viewAccountId(menu.view.id))
-            }}
-          />
+          {/* A saved search marks only the matches it shows, from its own list. */}
+          {!isSavedSearch(menu.view) && (
+            <RailMenuItem
+              icon={<CheckCheck size={13} className="text-secondary" />}
+              label={t('threads.actions.markAllAsRead')}
+              onClick={() => {
+                setMenu(null)
+                void markViewRead(viewAccountId(menu.view.id))
+              }}
+            />
+          )}
           <RailMenuItem
             icon={<Settings2 size={13} className="text-secondary" />}
             label={t('views.edit')}

@@ -233,6 +233,13 @@ pub(crate) fn mark_mobile_folder_all_read(data_dir: &str, params: &Value) -> Res
             .collect::<Vec<_>>();
         let account_folders = with_mobile_db(data_dir, |conn| {
             if let Some(view) = view {
+                // Its folders hold mail the search does not list.
+                if !store::view_query(&conn, view)
+                    .map_err(|err| err.to_string())?
+                    .is_empty()
+                {
+                    return Err("A saved search can't be marked read as a whole".to_string());
+                }
                 let folders = store::view_folders(&conn, view).map_err(|err| err.to_string())?;
                 return Ok(json!(folders));
             }

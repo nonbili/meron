@@ -17,6 +17,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -103,6 +104,40 @@ var allowedMethods = map[string]bool{
 	"invite.addToCalendar":      true,
 	"invite.removeFromCalendar": true,
 	"invite.respond":            true,
+	// Searching: parsing and building queries, all in the core.
+	"search.parse": true,
+	"search.build": true,
+	// Which address a reply goes out as.
+	"mail.allocateIdentity": true,
+	// The account's own settings. Where it connects stays the
+	// administrator's: the worker refuses a proxy, certificate pin or
+	// alias SMTP server (setAliases included) of the user's choosing.
+	"account.setName":             true,
+	"account.setSenderName":       true,
+	"account.setColor":            true,
+	"account.setSignature":        true,
+	"account.setAliases":          true,
+	"account.setSaveSentCopy":     true,
+	"account.setInviteCalendar":   true,
+	"account.setImages":           true,
+	"account.setConversationHtml": true,
+	"account.setUnified":          true,
+	"account.setMuted":            true,
+}
+
+// fileError reports a failure with the user's files: the message of one
+// meant for them, a generic one for the rest, which may name server paths.
+func fileError(w http.ResponseWriter, method string, err error) {
+	var message *userError
+	switch {
+	case errors.As(err, &message):
+		apiError(w, http.StatusUnprocessableEntity, message.Error())
+	case errors.Is(err, errBusy):
+		apiError(w, http.StatusServiceUnavailable, err.Error())
+	default:
+		log.Printf("call %s: %v", method, err)
+		apiError(w, http.StatusInternalServerError, "could not handle the file")
+	}
 }
 
 // callTimeout is how long the gateway waits for a worker's answer. A send
@@ -150,26 +185,98 @@ var gatewayAnswers = map[string]func() any{
 type Server struct {
 	cfg      Config
 	sessions *Sessions
+	users    *Users
 	pool     *Pool
 	events   *Hub
-	byEmail  *limiter
-	byClient *limiter
+	// watchers watches the mail of sessions with a page open; nil watches
+	// nothing.
+	watchers *Watchers
+	// byClient counts a client's sign-ins, byClientEmail its sign-ins as
+	// one address, and failedByEmail an address's failed sign-ins from
+	// anywhere: someone else trying a user's address mostly limits
+	// themselves, and can lock the user out only by failing many times.
+	byClient      *limiter
+	byClientEmail *limiter
+	failedByEmail *limiter
+	// inflight bounds each user's API calls at once; uploads, their uploads.
+	inflight, uploads *perUser
 	// login checks a sign-in against the mail server.
 	login func(ctx context.Context, email, password string) error
 }
 
-func newServer(cfg Config, sessions *Sessions, pool *Pool, events *Hub) *Server {
-	return &Server{
-		cfg:      cfg,
-		sessions: sessions,
-		pool:     pool,
-		events:   events,
-		byEmail:  newLimiter(10, 15*time.Minute),
-		byClient: newLimiter(30, 15*time.Minute),
+func newServer(cfg Config, sessions *Sessions, users *Users, pool *Pool, events *Hub) *Server {
+	srv := &Server{
+		cfg:           cfg,
+		sessions:      sessions,
+		users:         users,
+		pool:          pool,
+		events:        events,
+		watchers:      newWatchers(cfg.MaxWatchers, events.publish),
+		byClient:      newLimiter(30, 15*time.Minute),
+		byClientEmail: newLimiter(10, 15*time.Minute),
+		failedByEmail: newLimiter(50, 15*time.Minute),
+		inflight:      newPerUser(32),
+		uploads:       newPerUser(4),
 		login: func(ctx context.Context, email, password string) error {
 			return checkIMAPLogin(ctx, cfg.IMAP, email, password)
 		},
 	}
+	srv.watchers.rejected = srv.passwordRefused
+	return srv
+}
+
+// recheckEvery is how often a session's password is tried on the mail
+// server again: one changed there, or a mailbox closed, signs it out.
+const recheckEvery = 24 * time.Hour
+
+// recheckRetry is how soon a check the mail server couldn't answer is tried
+// again.
+const recheckRetry = 5 * time.Minute
+
+// recheck tries session's password on the mail server, in the background,
+// if it is due.
+func (s *Server) recheck(session *Session) {
+	session.checkMu.Lock()
+	due := !session.checking && time.Since(session.checked) >= recheckEvery
+	if due {
+		session.checking = true
+	}
+	session.checkMu.Unlock()
+	if !due || session.Credentials == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		err := errBadCredentials
+		raw, secretErr := session.Credentials.Secrets(ctx, mailAccount)
+		var secret struct {
+			Password string `json:"password"`
+		}
+		if secretErr == nil && json.Unmarshal(raw, &secret) == nil && secret.Password != "" {
+			err = s.login(ctx, session.Email, secret.Password)
+		}
+		session.checkMu.Lock()
+		session.checking = false
+		session.checked = time.Now()
+		if err != nil && !errors.Is(err, errBadCredentials) {
+			// A server that can't be reached, or can't sign in now, is
+			// asked again in a while, not at every request.
+			session.checked = session.checked.Add(-recheckEvery + recheckRetry)
+		}
+		session.checkMu.Unlock()
+		if errors.Is(err, errBadCredentials) {
+			s.passwordRefused(session)
+		}
+	}()
+}
+
+// passwordRefused signs out a session whose password the mail server no
+// longer takes, and stops the worker it may have started with it.
+func (s *Server) passwordRefused(session *Session) {
+	log.Printf("session of %s: the mail server refused its password; signed out", shortUser(session.User))
+	s.sessions.endSession(session)
+	s.pool.Stop(session.User)
 }
 
 func (s *Server) routes() http.Handler {
@@ -179,6 +286,8 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /sign-out", s.signOut)
 	mux.HandleFunc("POST /api/call", s.call)
 	mux.HandleFunc("GET /api/events", s.eventStream)
+	mux.HandleFunc("GET /media/", s.media)
+	mux.HandleFunc("POST /composer/upload", s.composerUpload)
 	mux.HandleFunc("GET /", s.app)
 	return headers(mux)
 }
@@ -200,7 +309,11 @@ func (s *Server) session(r *http.Request) (*Session, bool) {
 	if err != nil {
 		return nil, false
 	}
-	return s.sessions.get(cookie.Value)
+	session, ok := s.sessions.get(cookie.Value)
+	if ok {
+		s.recheck(session)
+	}
+	return session, ok
 }
 
 // sameOrigin refuses a request another site's page sent: a browser names the
@@ -213,8 +326,26 @@ func sameOrigin(r *http.Request) bool {
 		site := r.Header.Get("Sec-Fetch-Site")
 		return site == "" || site == "same-origin"
 	}
+	// A browser that also says where the request came from must say the
+	// same site: http://host:port isn't the same origin as https://host:port.
+	if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" {
+		return false
+	}
 	u, err := url.Parse(origin)
-	return err == nil && u.Host == r.Host
+	if err != nil || u.Host != r.Host {
+		return false
+	}
+	// Served over HTTPS here, a page served over plain HTTP at the same
+	// address is another origin. Behind a proxy, the proxy terminates TLS.
+	return r.TLS == nil || u.Scheme == "https"
+}
+
+// bodyTimeout bounds how long a small request body may take to arrive, so a
+// client that sends headers and then nothing doesn't hold its handler.
+const bodyTimeout = 15 * time.Second
+
+func readBodyBefore(w http.ResponseWriter, timeout time.Duration) {
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(timeout))
 }
 
 var signInTemplate = template.Must(template.New("sign-in").Parse(`<!DOCTYPE html>
@@ -261,6 +392,7 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "cross-site request refused", http.StatusForbidden)
 		return
 	}
+	readBodyBefore(w, bodyTimeout)
 	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
 	email := strings.TrimSpace(r.PostFormValue("email"))
 	password := r.PostFormValue("password")
@@ -268,13 +400,25 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 		s.renderSignIn(w, http.StatusBadRequest, email, "Enter your email and password.")
 		return
 	}
-	if !s.byClient.allow(s.clientIP(r)) || !s.byEmail.allow(normalizeEmail(email)) {
+	client, address := s.clientIP(r), normalizeEmail(email)
+	if !s.byClient.allow(client) || !s.byClientEmail.allow(client+"\x00"+address) {
+		s.renderSignIn(w, http.StatusTooManyRequests, email, "Too many attempts. Try again later.")
+		return
+	}
+	// Counted as a failure until it turns out not to be, so attempts in
+	// flight count too; a full table refuses, as the other limits do.
+	notFailed, ok := s.failedByEmail.take(address)
+	if !ok {
 		s.renderSignIn(w, http.StatusTooManyRequests, email, "Too many attempts. Try again later.")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	if err := s.login(ctx, email, password); err != nil {
+	err := s.login(ctx, email, password)
+	if !errors.Is(err, errBadCredentials) {
+		notFailed()
+	}
+	if err != nil {
 		if errors.Is(err, errBadCredentials) {
 			s.renderSignIn(w, http.StatusUnauthorized, email, "Wrong email or password.")
 			return
@@ -283,7 +427,13 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 		s.renderSignIn(w, http.StatusBadGateway, email, "The mail server can't be reached. Try again later.")
 		return
 	}
-	id := s.sessions.create(userID(email), email, password)
+	user, err := s.users.signIn(s.cfg, email)
+	if err != nil {
+		log.Printf("sign-in: user record: %v", err)
+		s.renderSignIn(w, http.StatusInternalServerError, email, "Something went wrong. Try again later.")
+		return
+	}
+	id := s.sessions.create(user.ID, email, user.Accounts, password)
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookie,
 		Value:    id,
@@ -301,7 +451,9 @@ func (s *Server) signOut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if cookie, err := r.Cookie(sessionCookie); err == nil {
-		s.sessions.remove(cookie.Value)
+		if user := s.sessions.remove(cookie.Value); user != "" {
+			s.pool.Stop(user)
+		}
 	}
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookie,
@@ -404,6 +556,7 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 		Method string          `json:"method"`
 		Params json.RawMessage `json:"params"`
 	}
+	readBodyBefore(w, bodyTimeout)
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 		apiError(w, http.StatusBadRequest, "bad request")
@@ -413,13 +566,52 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"result": answer()})
 		return
 	}
+	if len(request.Params) > 0 && request.Params[0] != '{' {
+		apiError(w, http.StatusBadRequest, "params must be an object")
+		return
+	}
+	if len(request.Params) == 0 {
+		request.Params = json.RawMessage("{}")
+	}
+	// The user's cache: where their mail's files and uploads are.
+	profile := cacheDir(s.cfg.Cache, session.User)
+	if answer, ok := composerAnswers[request.Method]; ok {
+		result, err := answer(profile, request.Params)
+		if err != nil {
+			fileError(w, request.Method, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"result": result})
+		return
+	}
 	if !allowedMethods[request.Method] {
 		apiError(w, http.StatusForbidden, "not available")
 		return
 	}
-	if len(request.Params) > 0 && request.Params[0] != '{' {
-		apiError(w, http.StatusBadRequest, "params must be an object")
+	done, ok := s.inflight.take(session.User)
+	if !ok {
+		apiError(w, http.StatusTooManyRequests, "too many requests at once")
 		return
+	}
+	defer done()
+	if carriesAttachments[request.Method] {
+		// Every such request is checked (no paths); one naming files reads
+		// them in a turn of its own. The core refuses paths from a browser
+		// too.
+		params, release, err := withAttachmentData(profile, request.Params, func() (func(), error) {
+			return acquireAttachmentSend(r.Context(), session.User)
+		})
+		if err != nil {
+			fileError(w, request.Method, err)
+			return
+		}
+		// The turn bounds the files read into memory at once: it ends once
+		// they are handed to the worker, not when the mail server is done.
+		var once sync.Once
+		release = func(release func()) func() { return func() { once.Do(release) } }(release)
+		defer release()
+		r = r.WithContext(withSent(r.Context(), release))
+		request.Params = params
 	}
 	parent := r.Context()
 	if delivers[request.Method] {
@@ -429,7 +621,10 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(parent, callTimeout(request.Method))
 	defer cancel()
-	result, err := s.pool.Call(ctx, session, request.Method, request.Params)
+	// Handed over, not kept: the worker call drops it once sent.
+	params := request.Params
+	request.Params = nil
+	result, err := s.pool.Call(ctx, session, request.Method, params)
 	var coreErr *CoreError
 	switch {
 	case err == nil:
@@ -438,6 +633,8 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusUnprocessableEntity, coreErr.Message)
 	case errors.Is(err, errBusy):
 		apiError(w, http.StatusServiceUnavailable, err.Error())
+	case errors.Is(err, errSignedOut):
+		apiError(w, http.StatusUnauthorized, "signed out")
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		apiError(w, http.StatusGatewayTimeout, "timed out")
 	default:
@@ -459,8 +656,15 @@ func (s *Server) eventStream(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusInternalServerError, "streaming unsupported")
 		return
 	}
-	ch := s.events.subscribe(session.User)
+	ch, ok := s.events.subscribe(session.User)
+	if !ok {
+		apiError(w, http.StatusTooManyRequests, "too many open pages")
+		return
+	}
 	defer s.events.unsubscribe(session.User, ch)
+	if s.cfg.MaxWatchers > 0 {
+		defer s.watchers.attach(session)()
+	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
@@ -498,9 +702,23 @@ var signedInTemplate = template.Must(template.New("signed-in").Parse(`<!DOCTYPE 
 </html>
 `))
 
+// appContentSecurityPolicy is desktop's production policy (desktop/csp_prod.go):
+// the app's own scripts only, so mail that gets past the frontend's
+// sanitising runs nothing on the app's origin. Images and media may come from
+// anywhere, as remote content the user lets a message load.
+const appContentSecurityPolicy = "default-src 'self'; " +
+	"script-src 'self'; " +
+	"style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
+	"font-src 'self' https://fonts.gstatic.com; " +
+	"img-src 'self' data: blob: http: https:; " +
+	"media-src 'self' data: blob: http: https:; " +
+	"connect-src 'self'; " +
+	"object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+
 // app serves the built frontend to signed-in users, and sends everyone else
 // to sign in.
 func (s *Server) app(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Security-Policy", appContentSecurityPolicy)
 	session, ok := s.session(r)
 	if !ok {
 		// A page load goes to sign in; the app asking whether it is still

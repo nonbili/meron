@@ -342,6 +342,13 @@ pub async fn mark_read_checked(
         false,
     )?;
     mail_model::add_folder_unreads(&mut result, &db, &account, by_folder.keys())?;
+    drop(db);
+    // Reading starts the clock of rules that act a while after it.
+    if seen {
+        for marked_folder in by_folder.keys() {
+            crate::engine::schedule_due_rules(engine, &account, marked_folder);
+        }
+    }
     Ok(result)
 }
 

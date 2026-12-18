@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -18,16 +20,20 @@ import (
 type gateway struct {
 	t      *testing.T
 	cfg    Config
+	users  *Users
 	pool   *Pool
+	srv    *Server
 	server *httptest.Server
 }
 
 // newGateway runs a gateway whose sign-in takes password "user1password" for
 // any address, and whose workers run core (skipped when it isn't built).
-func newGateway(t *testing.T, core string) *gateway {
+func newGateway(t *testing.T, core string, options ...func(*Config)) *gateway {
 	t.Helper()
 	cfg := Config{
 		Data:            t.TempDir(),
+		Cache:           t.TempDir(),
+		MediaCap:        100 << 20,
 		Core:            core,
 		IMAP:            Endpoint{Host: "127.0.0.1", Port: 9, Security: "none"},
 		SMTP:            Endpoint{Host: "127.0.0.1", Port: 9, Security: "none"},
@@ -35,13 +41,17 @@ func newGateway(t *testing.T, core string) *gateway {
 		WorkerIdle:      200 * time.Millisecond,
 		InsecureCookies: true,
 	}
+	for _, option := range options {
+		option(&cfg)
+	}
 	keys, err := loadKeys(filepath.Join(cfg.Data, "master.key"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	events := newHub()
 	pool := newPool(cfg, keys, events)
-	srv := newServer(cfg, newSessions(time.Hour), pool, events)
+	users := newUsers(cfg.Data, keys)
+	srv := newServer(cfg, newSessions(time.Hour, nil, nil), users, pool, events)
 	srv.login = func(_ context.Context, _, password string) error {
 		if password != "user1password" {
 			return errBadCredentials
@@ -55,7 +65,17 @@ func newGateway(t *testing.T, core string) *gateway {
 		defer cancel()
 		pool.Close(ctx)
 	})
-	return &gateway{t: t, cfg: cfg, pool: pool, server: server}
+	return &gateway{t: t, cfg: cfg, users: users, pool: pool, srv: srv, server: server}
+}
+
+// userID is the id of the user signing in as email leads to.
+func (g *gateway) userID(email string) string {
+	g.t.Helper()
+	user, err := g.users.signIn(g.cfg, email)
+	if err != nil {
+		g.t.Fatal(err)
+	}
+	return user.ID
 }
 
 func (g *gateway) client() *http.Client {
@@ -150,6 +170,43 @@ func TestSignInIsRateLimited(t *testing.T) {
 	}
 }
 
+// Someone else failing to sign in as a user, from elsewhere, doesn't lock the
+// user out; failing from many places at last does.
+func TestSignInLimitsResistLockout(t *testing.T) {
+	g := newGateway(t, "/nonexistent", func(cfg *Config) {
+		cfg.TrustedProxies = []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}
+	})
+	signInFrom := func(ip, password string) int {
+		request, _ := http.NewRequest("POST", g.server.URL+"/sign-in", strings.NewReader(url.Values{
+			"email": {"user2@mail.localhost"}, "password": {password},
+		}.Encode()))
+		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		request.Header.Set("Origin", g.server.URL)
+		request.Header.Set("X-Forwarded-For", ip)
+		response, err := g.client().Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = response.Body.Close()
+		return response.StatusCode
+	}
+	for range 12 {
+		signInFrom("203.0.113.9", "wrong")
+	}
+	if got := signInFrom("203.0.113.9", "wrong"); got != http.StatusTooManyRequests {
+		t.Fatalf("the guesser: %d", got)
+	}
+	if got := signInFrom("198.51.100.7", "user1password"); got != http.StatusSeeOther {
+		t.Fatalf("the user, elsewhere: %d", got)
+	}
+	for i := range 50 {
+		signInFrom(fmt.Sprintf("192.0.2.%d", i), "wrong")
+	}
+	if got := signInFrom("198.51.100.8", "user1password"); got != http.StatusTooManyRequests {
+		t.Fatalf("after failures from many places: %d", got)
+	}
+}
+
 func TestCallNeedsSessionAndSameOrigin(t *testing.T) {
 	g := newGateway(t, "/nonexistent")
 	client := g.client()
@@ -200,12 +257,12 @@ func TestCallAnswersSystemCheckAndAllowsListedCommands(t *testing.T) {
 		t.Fatalf("system.check = %s", out["result"])
 	}
 	// Passed on to the worker, which this gateway can't start.
-	for _, method := range []string{"account.list", "mail.folderList", "mail.threadList", "mail.search", "mail.threadRead", "mail.markRead", "mail.markStarred", "mail.sync", "mail.send", "mail.saveDraft", "mail.discardDraft", "mail.delete", "mail.move", "mail.copy", "mail.archive", "mail.setTags", "mail.tagList", "mail.replaceTag", "mail.rules", "mail.parseRule", "mail.ruleSource", "mail.setRules", "mail.ruleMatches", "mail.runRule", "mail.ruleStatus", "mail.stopRule", "mail.folderCreate", "mail.folderDelete", "mail.folderRename", "mail.emptyFolder", "mail.markAllRead", "mail.starredItems", "tasks.lists", "tasks.create", "app.prefsGet", "app.prefsSet", "mail.contactThreads", "contacts.noteSet", "calendar.events", "invite.respond"} {
+	for _, method := range []string{"account.list", "mail.folderList", "mail.threadList", "mail.search", "mail.threadRead", "mail.markRead", "mail.markStarred", "mail.sync", "mail.send", "mail.saveDraft", "mail.discardDraft", "mail.delete", "mail.move", "mail.copy", "mail.archive", "mail.setTags", "mail.tagList", "mail.replaceTag", "mail.rules", "mail.parseRule", "mail.ruleSource", "mail.setRules", "mail.ruleMatches", "mail.runRule", "mail.ruleStatus", "mail.stopRule", "mail.folderCreate", "mail.folderDelete", "mail.folderRename", "mail.emptyFolder", "mail.markAllRead", "mail.starredItems", "tasks.lists", "tasks.create", "app.prefsGet", "app.prefsSet", "mail.contactThreads", "contacts.noteSet", "calendar.events", "invite.respond", "search.parse", "search.build", "mail.allocateIdentity", "account.setName", "account.setSignature", "account.setAliases"} {
 		if status, _ := g.call(client, method, nil); status == http.StatusForbidden || status == http.StatusOK {
 			t.Errorf("%s: %d, want it passed to the worker", method, status)
 		}
 	}
-	for _, method := range []string{"account.remove", "mail.folderSetNotify", "account.addPassword", "system.serverMode", "scheduled.create", "avatar.resolve", "calendar.importIcs", "calendar.exportIcs", "rss.addFeed", "rss.feedSettings", "account.setName", "account.reorder", "account.setPaused", "account.setProxy", "account.setCertPin", "account.probeCert", "account.setAliasSmtp", "account.autodiscover"} {
+	for _, method := range []string{"account.remove", "mail.folderSetNotify", "account.addPassword", "system.serverMode", "scheduled.create", "avatar.resolve", "calendar.importIcs", "calendar.exportIcs", "rss.addFeed", "rss.feedSettings", "account.reorder", "account.setPaused", "account.setProxy", "account.setCertPin", "account.probeCert", "account.setAliasSmtp", "account.autodiscover"} {
 		if status, _ := g.call(client, method, nil); status != http.StatusForbidden {
 			t.Errorf("%s: %d, want refused", method, status)
 		}
@@ -267,7 +324,7 @@ func TestWorkersPerUser(t *testing.T) {
 		if len(result.Accounts) != 1 || result.Accounts[0].ID != mailAccount || result.Accounts[0].Email != email {
 			t.Fatalf("%s accounts: %+v", email, result.Accounts)
 		}
-		if _, err := os.Stat(filepath.Join(profileDir(g.cfg.Data, userID(email)), "meron.db")); err != nil {
+		if _, err := os.Stat(filepath.Join(profileDir(g.cfg.Data, g.userID(email)), "meron.db")); err != nil {
 			t.Fatalf("%s store: %v", email, err)
 		}
 	}
@@ -305,17 +362,18 @@ func TestAppPageIsMarkedAsTheGateways(t *testing.T) {
 		}
 	}
 	g.cfg.Static = static
-	srv := newServer(g.cfg, newSessions(time.Hour), g.pool, newHub())
+	srv := newServer(g.cfg, newSessions(time.Hour, nil, nil), g.users, g.pool, newHub())
 	srv.login = func(context.Context, string, string) error { return nil }
 	server := httptest.NewServer(srv.routes())
 	defer server.Close()
 	g.server = server
 	client := g.client()
 	g.signIn(client, "user1@mail.localhost", "user1password")
+	id := g.userID("user1@mail.localhost")
 	for path, want := range map[string]string{
-		"/":           `<meta name="meron-gateway" content="` + userID("user1@mail.localhost") + `">`,
-		"/index.html": `<meta name="meron-gateway" content="` + userID("user1@mail.localhost") + `">`,
-		"/thread/abc": `<meta name="meron-gateway" content="` + userID("user1@mail.localhost") + `">`,
+		"/":           `<meta name="meron-gateway" content="` + id + `">`,
+		"/index.html": `<meta name="meron-gateway" content="` + id + `">`,
+		"/thread/abc": `<meta name="meron-gateway" content="` + id + `">`,
 		"/app.js":     "console.log(1)",
 	} {
 		response, err := client.Get(server.URL + path)
@@ -339,5 +397,137 @@ func TestSendsWaitForTheCore(t *testing.T) {
 	}
 	if got := callTimeout("mail.threadList"); got != 2*time.Minute {
 		t.Fatalf("mail.threadList waits %s", got)
+	}
+}
+
+// Signing out stops the user's worker at once, rather than leaving it, and
+// the password it holds, until it goes idle.
+func TestSignOutStopsTheWorker(t *testing.T) {
+	g := newGateway(t, coreBinary(t), func(cfg *Config) { cfg.WorkerIdle = time.Hour })
+	client := g.client()
+	g.signIn(client, "user1@mail.localhost", "user1password")
+	if status, out := g.call(client, "account.list", nil); status != http.StatusOK {
+		t.Fatalf("account.list: %d %s", status, out["error"])
+	}
+	request, _ := http.NewRequest("POST", g.server.URL+"/sign-out", nil)
+	request.Header.Set("Origin", g.server.URL)
+	response, err := client.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = response.Body.Close()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		g.pool.mu.Lock()
+		live := len(g.pool.live)
+		g.pool.mu.Unlock()
+		if live == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("worker still running after sign-out")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// With every slot taken by idle workers, a user with a request doesn't wait
+// out their idle time: the longest idle makes room.
+func TestIdleWorkersMakeRoom(t *testing.T) {
+	g := newGateway(t, coreBinary(t), func(cfg *Config) {
+		cfg.MaxWorkers = 1
+		cfg.WorkerIdle = time.Hour
+	})
+	first := g.client()
+	g.signIn(first, "user1@mail.localhost", "user1password")
+	if status, out := g.call(first, "account.list", nil); status != http.StatusOK {
+		t.Fatalf("first user: %d %s", status, out["error"])
+	}
+	second := g.client()
+	g.signIn(second, "user2@mail.localhost", "user1password")
+	start := time.Now()
+	if status, out := g.call(second, "account.list", nil); status != http.StatusOK {
+		t.Fatalf("second user: %d %s", status, out["error"])
+	}
+	if waited := time.Since(start); waited > 10*time.Second {
+		t.Fatalf("second user waited %s", waited)
+	}
+}
+
+func TestSameOriginChecksSchemeAndSite(t *testing.T) {
+	for _, c := range []struct {
+		name, origin, site string
+		tls, want          bool
+	}{
+		{"same https", "https://192.0.2.1:12002", "same-origin", true, true},
+		{"http page against https", "http://192.0.2.1:12002", "", true, false},
+		{"cross-site with matching origin host", "https://192.0.2.1:12002", "cross-site", true, false},
+		{"behind a proxy", "https://mail.example.com", "", false, true},
+		{"other host", "https://evil.example", "", true, false},
+	} {
+		r := httptest.NewRequest("POST", "https://192.0.2.1:12002/sign-in", nil)
+		if c.name == "behind a proxy" {
+			r.Host = "mail.example.com"
+		}
+		if !c.tls {
+			r.TLS = nil
+		}
+		r.Header.Set("Origin", c.origin)
+		if c.site != "" {
+			r.Header.Set("Sec-Fetch-Site", c.site)
+		}
+		if got := sameOrigin(r); got != c.want {
+			t.Errorf("%s: sameOrigin = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// A password the mail server no longer takes signs the session out at the
+// next check.
+func TestRefusedPasswordSignsOut(t *testing.T) {
+	g := newGateway(t, "/nonexistent")
+	client := g.client()
+	g.signIn(client, "user1@mail.localhost", "user1password")
+	if status, _ := g.call(client, "ping", nil); status == http.StatusUnauthorized {
+		t.Fatal("not signed in")
+	}
+	// The password changed on the mail server, and a day went by.
+	g.srv.login = func(context.Context, string, string) error { return errBadCredentials }
+	g.srv.sessions.mu.Lock()
+	for _, session := range g.srv.sessions.byID {
+		session.checked = time.Now().Add(-recheckEvery)
+	}
+	g.srv.sessions.mu.Unlock()
+	g.call(client, "ping", nil)
+	waitFor(t, "the sign-out", func() bool {
+		status, _ := g.call(client, "ping", nil)
+		return status == http.StatusUnauthorized
+	})
+}
+
+// Too many requests of one user at once, or event streams, are refused.
+func TestPerUserLimits(t *testing.T) {
+	p := newPerUser(2)
+	a, _ := p.take("u")
+	p.take("u")
+	if _, ok := p.take("u"); ok {
+		t.Fatal("a third at once was let through")
+	}
+	if _, ok := p.take("v"); !ok {
+		t.Fatal("another user was held up")
+	}
+	a()
+	a()
+	if _, ok := p.take("u"); !ok {
+		t.Fatal("a finished one wasn't counted out")
+	}
+	h := newHub()
+	for range maxUserStreams {
+		if _, ok := h.subscribe("u"); !ok {
+			t.Fatal("refused under the limit")
+		}
+	}
+	if _, ok := h.subscribe("u"); ok {
+		t.Fatal("a stream past the limit")
 	}
 }

@@ -112,6 +112,108 @@ pub fn spawn_rule_worker(engine: &Arc<Engine>, account: &str, folder: &str) {
     });
 }
 
+/// Wake `folder`'s delayed rules when the next of them comes due. Its syncs
+/// check them too, but a folder watched over IDLE syncs only when something
+/// changes there, which can be hours after the delay is up. One timer per
+/// folder, for the earliest time: when it fires it sets the next.
+pub fn schedule_due_rules(engine: &Arc<Engine>, account: &str, folder: &str) {
+    let now = store::now_unix();
+    let due = match store::next_rule_due(&engine.db.lock().unwrap(), account, folder, now) {
+        Ok(Some(due)) => due,
+        Ok(None) => return,
+        Err(err) => {
+            crate::mlog!(
+                crate::log::Level::Warn,
+                "mail.rules",
+                "account={account} folder={folder}: delayed rules not scheduled: {err:#}"
+            );
+            return;
+        }
+    };
+    let key = format!("{account}\n{folder}");
+    {
+        let mut timers = engine.rule_timers.lock().unwrap();
+        // One set for this time or sooner sets the next when it fires.
+        if timers.get(&key).is_some_and(|set| *set <= due) {
+            return;
+        }
+        timers.insert(key.clone(), due);
+    }
+    // Weak: a timer hours away must not keep an engine that is done alive.
+    let weak = Arc::downgrade(engine);
+    let account = account.to_string();
+    let folder = folder.to_string();
+    tokio::spawn(async move {
+        // A second late, as a clock is due once it is a whole second past. In
+        // steps against the wall clock, which goes on while the computer
+        // sleeps and a timer may not.
+        loop {
+            let wait = due.saturating_sub(store::now_unix()).max(0) as u64 + 1;
+            if wait <= 1 {
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(wait.min(60))).await;
+            // Gone with its engine, or replaced by a sooner timer.
+            let current = weak
+                .upgrade()
+                .is_some_and(|engine| engine.rule_timers.lock().unwrap().get(&key) == Some(&due));
+            if !current {
+                return;
+            }
+        }
+        let Some(engine) = weak.upgrade() else { return };
+        {
+            let mut timers = engine.rule_timers.lock().unwrap();
+            // A sooner timer took over, and set this one's time again.
+            if timers.get(&key) != Some(&due) {
+                return;
+            }
+            timers.remove(&key);
+        }
+        // Not on a paused account, nor after a run that failed: those would
+        // find the same deadline again, a second later. The next sync sets it.
+        if run_due_rules(&engine, &account, &folder) {
+            schedule_due_rules(&engine, &account, &folder);
+        }
+    });
+}
+
+/// What a sync does about delayed rules, without one: queue what is due, and
+/// work it off, downloading first any bodies those rules read. Answers with
+/// whether the rules were checked.
+fn run_due_rules(engine: &Arc<Engine>, account: &str, folder: &str) -> bool {
+    let uidvalidity = {
+        let db = engine.db.lock().unwrap();
+        if store::account_paused(&db, account).unwrap_or(true) {
+            return false;
+        }
+        let Some((uidvalidity, _)) = store::get_folder_state(&db, account, folder).ok().flatten()
+        else {
+            return false;
+        };
+        if let Err(err) =
+            store::apply_due_rules(&db, account, folder, uidvalidity, store::now_unix())
+        {
+            crate::mlog!(
+                crate::log::Level::Warn,
+                "mail.rules",
+                "account={account} folder={folder}: delayed rules skipped: {err:#}"
+            );
+            return false;
+        }
+        uidvalidity
+    };
+    if store::has_pending_tags(&engine.db.lock().unwrap(), account).unwrap_or(false) {
+        spawn_tag_push(engine, account);
+    }
+    // Tags a rule added are already saved, with no worker to say so.
+    report_rule_progress(engine, account, folder);
+    spawn_rule_worker(engine, account, folder);
+    spawn_rule_body_backlog(engine, account, folder, uidvalidity);
+    true
+}
+
 fn report_rule_progress(engine: &Engine, account: &str, folder: &str) {
     if let Some(report) = engine.rule_progress.get() {
         report(account, folder);
@@ -263,22 +365,63 @@ pub fn spawn_rule_body_backlog(
     let account = account.to_string();
     let folder = folder.to_string();
     tokio::spawn(async move {
-        let checked = download_rule_bodies(
-            &engine,
-            &account,
-            &folder,
-            uidvalidity,
-            None,
-            RULE_BACKLOG_BODIES_MAX,
-            RULE_BACKLOG_BODIES_BUDGET,
-        )
-        .await;
-        engine.rule_workers.lock().unwrap().remove(&key);
-        if checked {
+        let waiting = |engine: &Arc<Engine>| {
+            store::rule_body_waiting_uids(
+                &engine.db.lock().unwrap(),
+                &account,
+                &folder,
+                store::now_unix(),
+                usize::MAX,
+                false,
+            )
+            .unwrap_or_default()
+            .into_iter()
+            .collect::<std::collections::HashSet<u32>>()
+        };
+        // One try each across the batches, as in a sync: what fails waits for
+        // a later one rather than use up its tries here.
+        let mut tried = BTreeSet::new();
+        let mut last = waiting(&engine);
+        // A batch at a time while each gets somewhere, the mail that came due
+        // meanwhile included: bodies that keep failing must not spin.
+        loop {
+            if engine.is_paused(&account) {
+                break;
+            }
+            let before = waiting(&engine);
+            if !download_rule_bodies(
+                &engine,
+                &account,
+                &folder,
+                uidvalidity,
+                None,
+                RULE_BACKLOG_BODIES_MAX,
+                RULE_BACKLOG_BODIES_BUDGET,
+            )
+            .await
+            {
+                break;
+            }
+            // What this batch's rules did goes out before the next batch.
             if store::has_pending_tags(&engine.db.lock().unwrap(), &account).unwrap_or(false) {
                 spawn_tag_push(&engine, &account);
             }
-            spawn_rule_worker(&engine, &account, &folder);
+            report_rule_progress(&engine, &account, &folder);
+            work_off_rule_actions(&engine, &account, &folder, &mut tried).await;
+            // Going on while a batch got somewhere, or more came due meanwhile:
+            // each round either shrinks the list or meets new mail once.
+            let after = waiting(&engine);
+            let progress = before.iter().any(|uid| !after.contains(uid));
+            let newly_due = after.iter().any(|uid| !before.contains(uid));
+            last = after;
+            if last.is_empty() || !(progress || newly_due) {
+                break;
+            }
+        }
+        engine.rule_workers.lock().unwrap().remove(&key);
+        // Mail that came due as this was finishing found it still running.
+        if !engine.is_paused(&account) && waiting(&engine).iter().any(|uid| !last.contains(uid)) {
+            spawn_rule_body_backlog(&engine, &account, &folder, uidvalidity);
         }
     });
 }
@@ -371,6 +514,7 @@ async fn download_rule_bodies(
             "account={account} folder={folder}: rules waiting on bodies skipped: {err:#}"
         );
     }
+    schedule_due_rules(engine, account, folder);
     true
 }
 
@@ -609,11 +753,15 @@ async fn mark_rule_mail(
     if !read.is_empty() {
         let targets = BTreeMap::from([(folder.to_string(), read.clone())]);
         engine.store_seen_by_folder(account, &targets, true).await?;
-        let db = engine.db.lock().unwrap();
-        for uid in &read {
-            store::update_message_seen(&db, account, folder, *uid, true)?;
+        {
+            let db = engine.db.lock().unwrap();
+            for uid in &read {
+                store::update_message_seen(&db, account, folder, *uid, true)?;
+            }
         }
         silenced.extend(read);
+        // Read now: rules acting a while after that start counting.
+        schedule_due_rules(engine, account, folder);
     }
     let starred = picked(|action| action.star);
     if !starred.is_empty() {

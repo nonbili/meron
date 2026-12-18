@@ -28,10 +28,14 @@ test('stored views drop what cannot be shown and keep the rest in order', () => 
       { id: 'v1', name: 'Again', folders: [] },
       { id: 'v2', name: ' ' },
       { id: 'v3', name: 'Empty' },
+      { id: 'v4', name: 'Boss', query: ' from:boss ', folders: [] },
+      { id: 'v5', name: 'Blank', query: ' ', folders: [] },
     ]),
   ).toEqual([
     { id: 'v1', name: 'Work', folders: [{ accountId: 'a', folderId: 'x' }] },
     { id: 'v3', name: 'Empty', folders: [] },
+    { id: 'v4', name: 'Boss', query: 'from:boss', folders: [] },
+    { id: 'v5', name: 'Blank', folders: [] },
   ])
 })
 
@@ -47,4 +51,9 @@ test('unread counts add up only the folders in the view', () => {
   }
   const folders = { a: [folder('INBOX', 2, 'inbox'), folder('INBOX/one', 3), folder('INBOX/two', 9)] }
   expect(viewUnread(view, folders)).toBe(5)
+})
+
+test('a saved search has no unread count to tell', () => {
+  const view = { id: 'v1', name: 'Boss', query: 'from:boss', folders: [{ accountId: 'a', folderId: 'inbox' }] }
+  expect(viewUnread(view, { a: [folder('INBOX', 2, 'inbox')] })).toBe(0)
 })

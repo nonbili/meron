@@ -17,8 +17,19 @@ const TALL_ANCHOR = 120
 /** Below this room on either side, the tip goes over the control's visible part instead. */
 const MIN_ROOM = 32
 
-type AnchorRect = { left: number; right: number; top: number; bottom: number; width: number; height: number }
-type Tip = { text: string; rect: AnchorRect; pointerX?: number; pointerY?: number }
+type AnchorRect = {
+  left: number
+  right: number
+  top: number
+  bottom: number
+  width: number
+  height: number
+  /** For a `right` tip: the right edge of the control's `data-tooltip-anchor` tile, not its box. */
+  contentRight?: number
+}
+/** `right` sets a tip beside its control, as for the side rail's icons. */
+type Side = 'auto' | 'right'
+type Tip = { text: string; rect: AnchorRect; side: Side; pointerX?: number; pointerY?: number }
 type Place = { x: number; y: number; maxHeight?: number }
 type Source = 'pointer' | 'focus'
 
@@ -48,9 +59,28 @@ function getDelay(el: HTMLElement): number {
   return DEFAULT_DELAY_MS
 }
 
-function readRect(el: HTMLElement): AnchorRect {
+function getSide(el: HTMLElement): Side {
+  return el.closest('[data-tooltip-side]')?.getAttribute('data-tooltip-side') === 'right' ? 'right' : 'auto'
+}
+
+function readRect(el: HTMLElement, side: Side = 'auto'): AnchorRect {
   const r = el.getBoundingClientRect()
-  return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }
+  const rect: AnchorRect = {
+    left: r.left,
+    right: r.right,
+    top: r.top,
+    bottom: r.bottom,
+    width: r.width,
+    height: r.height,
+  }
+  if (side === 'right') {
+    // A rail item spans the rail, wider than its tile: the gap is kept from
+    // the tile, so every tip in the rail starts in the same column whether
+    // or not a badge sticks out past its tile.
+    const tile = el.matches('[data-tooltip-anchor]') ? el : el.querySelector<HTMLElement>('[data-tooltip-anchor]')
+    if (tile && tile !== el) rect.contentRight = tile.getBoundingClientRect().right
+  }
+  return rect
 }
 
 /** Whether the middle of el is on screen and not clipped by a scroll container. */
@@ -183,10 +213,11 @@ export function HoverTips() {
   const buildTip = (el: HTMLElement, via: Source): Tip | null => {
     const text = el.getAttribute(HELD)
     if (!text || !el.isConnected) return null
-    const rect = readRect(el)
+    const side = getSide(el)
+    const rect = readRect(el, side)
     return via === 'pointer'
-      ? { text, rect, pointerX: pointerRef.current.x, pointerY: pointerRef.current.y }
-      : { text, rect }
+      ? { text, rect, side, pointerX: pointerRef.current.x, pointerY: pointerRef.current.y }
+      : { text, rect, side }
   }
 
   const scheduleShow = (el: HTMLElement, delay: number, via: Source) => {
@@ -498,7 +529,7 @@ export function HoverTips() {
     const syncPosition = () => {
       const el = activeRef.current
       if (!el || !el.isConnected) return
-      const next = readRect(el)
+      const next = readRect(el, getSide(el))
       // A tip placed at the pointer on a wide or tall control follows it along.
       const followsPointer =
         activeSourceRef.current === 'pointer' && (next.width > WIDE_ANCHOR || next.height > TALL_ANCHOR)
@@ -510,6 +541,7 @@ export function HoverTips() {
         const pointerY = followsPointer && prev.pointerY !== undefined ? y : prev.pointerY
         if (
           r.left === next.left &&
+          r.contentRight === next.contentRight &&
           r.top === next.top &&
           r.width === next.width &&
           r.height === next.height &&
@@ -526,8 +558,10 @@ export function HoverTips() {
     return () => cancelAnimationFrame(frame)
   }, [tipVisible])
 
-  // Above the anchor by default; below when it fits better, and clamped inside
-  // the viewport using the unconstrained border-box dimensions.
+  // Above a control by default, and below a wide one hovered at the pointer (a
+  // thread row), as native tooltips sit under the cursor; on the other side
+  // when that fits better, and clamped inside the viewport using the
+  // unconstrained border-box dimensions. A control marked `right` has it beside it.
   const [place, setPlace] = useState<Place | null>(null)
   useLayoutEffect(() => {
     const node = tipRef.current
@@ -540,9 +574,18 @@ export function HoverTips() {
     const box = node.getBoundingClientRect()
     node.style.maxHeight = prevMaxHeight
 
-    const anchorX =
-      tip.pointerX !== undefined && tip.rect.width > WIDE_ANCHOR ? tip.pointerX : tip.rect.left + tip.rect.width / 2
     const half = box.width / 2
+    const sideLeft = (tip.rect.contentRight ?? tip.rect.right) + GAP
+    if (tip.side === 'right' && window.innerWidth - sideLeft - MARGIN >= box.width) {
+      const room = window.innerHeight - MARGIN * 2
+      const centerY = tip.rect.top + tip.rect.height / 2
+      const y = Math.max(MARGIN, Math.min(centerY - box.height / 2, window.innerHeight - MARGIN - box.height))
+      setPlace({ x: sideLeft + half, y, maxHeight: box.height > room ? room : undefined })
+      return
+    }
+
+    const atPointer = tip.pointerX !== undefined && tip.rect.width > WIDE_ANCHOR
+    const anchorX = atPointer ? tip.pointerX! : tip.rect.left + tip.rect.width / 2
     const x = Math.min(Math.max(anchorX, MARGIN + half), Math.max(MARGIN + half, window.innerWidth - MARGIN - half))
 
     const usePointerY = tip.pointerY !== undefined && tip.rect.height > TALL_ANCHOR
@@ -558,7 +601,7 @@ export function HoverTips() {
       const room = window.innerHeight - MARGIN * 2
       const y = Math.max(MARGIN, Math.min(Math.max(topEdge, MARGIN) + GAP, window.innerHeight - MARGIN - height))
       setPlace({ x, y, maxHeight: height > room ? room : undefined })
-    } else if (height <= above || above >= below) {
+    } else if (atPointer ? height > below && above > below : height <= above || above >= below) {
       const room = Math.min(height, above)
       setPlace({ x, y: topEdge - GAP - room, maxHeight: height > above ? room : undefined })
     } else {

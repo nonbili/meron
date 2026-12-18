@@ -105,3 +105,19 @@ func TestIMAPLogin(t *testing.T) {
 		t.Fatalf("unreachable server: %v", err)
 	}
 }
+
+// A server busy or limiting sign-ins is no verdict on the password.
+func TestLoginRefusalTellsTemporaryFromWrong(t *testing.T) {
+	for rest, wrong := range map[string]bool{
+		"NO [AUTHENTICATIONFAILED] Authentication failed.": true,
+		"NO Login failed":                         true,
+		"NO [UNAVAILABLE] Temporary failure":      false,
+		"NO [LIMIT] Too many connections":         false,
+		"no [inuse] mailbox locked":               false,
+		"NO [SERVERBUG] Internal error occurred.": false,
+	} {
+		if got := errors.Is(loginRefusal(rest), errBadCredentials); got != wrong {
+			t.Errorf("%q: wrong password = %v", rest, got)
+		}
+	}
+}

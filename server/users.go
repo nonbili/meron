@@ -1,10 +1,12 @@
 package main
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -13,8 +15,9 @@ import (
 	"strings"
 )
 
-// userID names a user's profile folder: derived from the address they sign in
-// with, so the folder name gives the address away to no one browsing the disk.
+// userID is the id users who signed in before user records existed were
+// given, derived from their address; their profile folders are named by it.
+// New users get a random id (Users.create).
 func userID(email string) string {
 	sum := sha256.Sum256([]byte("meron-user:" + mailboxIdentity(email)))
 	return hex.EncodeToString(sum[:16])
@@ -81,3 +84,41 @@ func (k *Keys) storeKey(user string) string {
 
 // profileDir is where a user's store, media and caches live.
 func profileDir(data, user string) string { return filepath.Join(data, "users", user) }
+
+// cacheDir is the folder of the user's files kept only while the gateway
+// runs: mail images and attachments (media/, secure-media/), composer
+// uploads (outgoing/) and the worker's other caches (cache/).
+func cacheDir(cache, user string) string { return filepath.Join(cache, "media-cache", user) }
+
+// MailAccount is one mailbox in a user's store, as the worker bootstrap
+// takes it. The web signs a user in with one; a user may hold several once
+// the desktop and mobile apps connect to a gateway.
+type MailAccount struct {
+	ID    string   `json:"id"`
+	Email string   `json:"email"`
+	Name  string   `json:"name"`
+	IMAP  Endpoint `json:"imap"`
+	SMTP  Endpoint `json:"smtp"`
+}
+
+// Credentials gives a worker the secrets of a user's mail accounts, in the
+// core's shape ({"password":..}). Where they come from is the provider's
+// business: today the password typed at sign-in, kept with the session; later
+// encrypted stored secrets, OAuth tokens or IMAP master-user auth.
+type Credentials interface {
+	Secrets(ctx context.Context, account string) (json.RawMessage, error)
+}
+
+// sessionPassword is the password the user signed in with, held for the
+// session only (sealed on disk by sessionStore), for every account they have.
+type sessionPassword string
+
+func (p sessionPassword) Secrets(context.Context, string) (json.RawMessage, error) {
+	return json.Marshal(map[string]string{"password": string(p)})
+}
+
+// signedInAccounts is what a web sign-in gives a user: the one mailbox they
+// signed in with, on the administrator's servers.
+func signedInAccounts(cfg Config, email string) []MailAccount {
+	return []MailAccount{{ID: mailAccount, Email: email, Name: email, IMAP: cfg.IMAP, SMTP: cfg.SMTP}}
+}

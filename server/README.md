@@ -1,19 +1,31 @@
 # meron-server
 
-**Experimental, not ready for real users, nor for many at once.** The web app
-only starts, reads mail and marks it read or starred through it so far: the
-frontend commands move into the core's shared command layer
-(`meron-core/src/commands`) group by group, and the gateway allows each as it
-lands (`allowedMethods` in `http.go`). Sync, sending, attachments, the mail
-content origin and sessions that survive a restart are still to come.
+**Experimental: try it with a few users you trust before anyone else.**
+Through it the web app reads, searches and sends mail, with attachments both
+ways (uploaded files are staged in the user's `outgoing/` folder; images and
+attachments are served at `/media/`), and edits account settings. New mail
+shows up because the page asks for a sync every minute while it is shown; no
+worker watches a folder. Not yet: push for new mail, send later (the gateway
+runs no scheduler, so the composer leaves it out), a separate origin for mail
+content, and encrypting cached attachments. The frontend commands move into
+the core's shared command layer (`meron-core/src/commands`) group by group,
+and the gateway allows each as it lands (`allowedMethods` in `http.go`).
 
 A gateway that serves Meron's web app to many users. Each user signs in with
 the address and password of their mailbox on one IMAP server; the gateway
-checks them against that server and keeps the password in memory only, for the
-session. Their requests run in a short-lived `meron-core` worker of their own
-(`MERON_WORKER=1`), started on demand and closed once idle, on a headers-only
+checks them against that server and keeps the password for the session: in
+memory, and in `sessions/` so a restart of the gateway signs no one out,
+sealed under a key derived from the master key and the session's token, which
+only the browser's cookie holds. Their requests run in a short-lived
+`meron-core` worker of their own (`MERON_WORKER=1`), started on demand and closed once idle, on a headers-only
 store under `$MERON_SERVER_DATA/users/<id>`, encrypted with a key derived from
-`$MERON_SERVER_DATA/master.key`.
+the master key (`MERON_SERVER_MASTER_KEY`).
+
+Each user has a record of the gateway's own (`users/<id>/user.json`, sealed
+with a key derived from the master key): their id and the mail accounts their
+store holds. A sign-in finds it through `signins/<key>`, named by a keyed hash
+of the address. New users get a random id; users who signed in before records
+existed keep the id their folder is named by.
 
 ```sh
 cd ../meron-core && cargo build --release && cd ../server
@@ -27,14 +39,19 @@ go run .
 
 | Variable | |
 | --- | --- |
-| `MERON_SERVER_DATA` | Master key and user profiles. Required. |
+| `MERON_SERVER_DATA` | User profiles, records and sessions; the master key too unless set apart. Required. |
+| `MERON_SERVER_MASTER_KEY` | The master key's file, created on first start. Default `$MERON_SERVER_DATA/master.key`; keep it elsewhere so a backup of the data doesn't hold its key. |
+| `MERON_SERVER_CACHE` | Users' mail images, attachments and uploads, kept only while the gateway runs: emptied on every start, so none of it lands in a backup of the data. Must be a folder of the gateway's own user, mode 0700. Default: a folder in `/dev/shm` (memory) on Linux, else in the temporary folder (a fresh one if someone else took its name). |
+| `MERON_SERVER_MEDIA_CAP` | Bytes per user of cached mail images and attachments, of decrypted mail's, and of composer uploads (kept a day), each; in memory, this is memory. Default 104857600 (100 MiB). |
 | `MERON_SERVER_CORE` | The `meron-core` binary. Required. |
 | `MERON_SERVER_IMAP`, `MERON_SERVER_SMTP` | `host:port:security`, security `tls`, `starttls` or `none`. Required. |
 | `MERON_SERVER_LISTEN` | Default `127.0.0.1:8090`. |
 | `MERON_SERVER_STATIC` | The built frontend, served to signed-in users. |
 | `MERON_SERVER_MAX_WORKERS` | Workers running at once. Default 64. |
-| `MERON_SERVER_WORKER_IDLE` | How long a worker waits for its user's next request. Default `5s`. |
+| `MERON_SERVER_MAX_WATCHERS` | IMAP connections kept idling on INBOX so open pages hear of new mail at once, one per signed-in session with a page open. Default 1000; `0` leaves new mail to the page's polling. |
+| `MERON_SERVER_WORKER_IDLE` | How long a worker waits for its user's next request. Default `30s`. |
 | `MERON_SERVER_TRUSTED_PROXIES` | Reverse proxies (addresses or CIDRs, comma-separated) whose `X-Forwarded-For` names the client, for sign-in rate limits. |
+| `MERON_SERVER_TLS_CERT`, `MERON_SERVER_TLS_KEY` | PEM files: set both and the gateway serves HTTPS itself, without a reverse proxy in front. |
 | `MERON_SERVER_INSECURE_COOKIES` | `1` drops the cookie's Secure flag, for plain-HTTP development. |
 
 `go test .` runs the worker tests against `../meron-core/target/release/meron-core`

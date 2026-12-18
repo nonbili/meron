@@ -560,3 +560,82 @@ async fn a_view_lists_the_stars_of_its_folders_only() {
     assert_eq!(lists[0], ["Garden star", "Other star"]);
     assert_eq!(lists[1], ["Garden star"]);
 }
+
+/// A saved search lists the matches of its own folders only, whatever scope the
+/// search inside it asks for, and is not marked read as a whole.
+#[tokio::test]
+async fn a_saved_search_view_lists_its_folders_matches_only() {
+    let engine = seeded_engine().await;
+    let ada = "ada@example.com";
+    {
+        let db = engine.db.lock().unwrap();
+        for (folder, uid) in [("Projects/Garden", 51), ("INBOX", 61)] {
+            crate::store::ensure_folder(&db, ada, folder).unwrap();
+            let rows = [
+                seed_message(
+                    uid,
+                    &format!("{folder} boss"),
+                    ("Boss", "boss@example.org"),
+                    100,
+                ),
+                seed_message(
+                    uid + 1,
+                    &format!("{folder} friend"),
+                    ("Friend", "friend@example.org"),
+                    101,
+                ),
+            ];
+            crate::store::upsert_messages(&db, ada, folder, &rows).unwrap();
+            // The friend's mail is tagged in both folders.
+            let keys: Vec<String> =
+                crate::store::message_tag_keys_in_folder(&db, ada, folder, &[uid + 1])
+                    .unwrap()
+                    .into_iter()
+                    .flatten()
+                    .collect();
+            crate::store::change_tags(&db, ada, &keys, &["paid".to_string()], &[], false).unwrap();
+        }
+        let views = json!([
+            { "id": "v", "name": "Boss", "query": "from:boss@example.org", "folders": [
+                { "accountId": ada, "folderId": "Projects/Garden" },
+            ]},
+            { "id": "t", "name": "Paid", "query": "tag:paid", "folders": [
+                { "accountId": ada, "folderId": "Projects/Garden" },
+            ]},
+        ]);
+        crate::store::setting_set(&db, crate::store::CUSTOM_VIEWS_KEY, &views).unwrap();
+    }
+    let list = |account: &str, query: &str| {
+        let params = json!({ "account_id": account, "folder_id": if account.starts_with("view:") { "inbox" } else { "Projects/Garden" }, "filter": "all", "query": query, "scope": "all", "refresh": false });
+        let engine = engine.clone();
+        async move {
+            let page = dispatch(&engine, &Refreshes::default(), "mail.threadList", &params)
+                .await
+                .unwrap();
+            let mut subjects: Vec<String> = page["threads"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|thread| thread["subject"].as_str().unwrap().to_string())
+                .collect();
+            subjects.sort();
+            subjects
+        }
+    };
+    assert_eq!(list("view:v", "").await, ["Projects/Garden boss"]);
+    // A tag search spans the account elsewhere, but not in a saved search.
+    assert_eq!(
+        list(ada, "tag:paid").await,
+        ["INBOX friend", "Projects/Garden friend"]
+    );
+    assert_eq!(list("view:t", "").await, ["Projects/Garden friend"]);
+
+    let marked = dispatch(
+        &engine,
+        &Refreshes::default(),
+        "mail.markAllRead",
+        &json!({ "account_id": "view:v" }),
+    )
+    .await;
+    assert!(format!("{:#}", marked.unwrap_err()).contains("saved search"));
+}
