@@ -468,6 +468,25 @@ pub(super) fn record_observed_mail_identities(
     Ok(new_identities)
 }
 
+/// Which of `uids` are still cached in `folder`, unread.
+pub fn unread_cached_uids(
+    conn: &Connection,
+    account: &str,
+    folder: &str,
+    uids: &[u32],
+) -> Result<HashSet<u32>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT 1 FROM messages WHERE account = ?1 AND folder = ?2 AND uid = ?3 AND seen = 0",
+    )?;
+    let mut unread = HashSet::new();
+    for uid in uids {
+        if stmt.exists(params![account, folder, uid])? {
+            unread.insert(*uid);
+        }
+    }
+    Ok(unread)
+}
+
 /// [`classify_arrivals`] for INBOX.
 pub fn classify_inbox_arrivals(
     conn: &Connection,

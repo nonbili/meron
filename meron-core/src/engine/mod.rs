@@ -160,6 +160,9 @@ pub struct Engine {
     pub tag_pushes: std::sync::Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// Accounts with a worker going through queued rule actions.
     pub rule_workers: std::sync::Mutex<std::collections::HashSet<String>>,
+    /// When each folder's delayed rules next come due, keyed by account and
+    /// folder: a timer waits for that time, so they act without a sync.
+    pub rule_timers: std::sync::Mutex<HashMap<String, i64>>,
     /// One send at a time of each queued rule forward, keyed by account,
     /// folder, UID and run. The send itself runs detached (see
     /// `forward_rule_mail`), so a retry waits here for one still in flight
@@ -555,6 +558,7 @@ impl Engine {
             refused_tags: std::sync::Mutex::new(HashSet::new()),
             tag_pushes: std::sync::Mutex::new(HashMap::new()),
             rule_workers: std::sync::Mutex::new(Default::default()),
+            rule_timers: std::sync::Mutex::new(HashMap::new()),
             rule_forwards: std::sync::Mutex::new(HashMap::new()),
             rule_progress: std::sync::OnceLock::new(),
             prefetch_bodies: std::sync::atomic::AtomicBool::new(true),

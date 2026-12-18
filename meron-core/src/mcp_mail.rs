@@ -137,6 +137,18 @@ pub async fn organize(engine: &Arc<Engine>, value: Value) -> Result<Value> {
         "Unknown organization action"
     );
     let account = input.account.clone();
+    // Read before a move, to tell its copies from other mail in the target.
+    let moved_ids = if matches!(input.action.as_str(), "archive" | "trash" | "move") {
+        let cached = store::cached_message_ids(
+            &engine.db.lock().unwrap(),
+            &account,
+            &input.folder,
+            &input.uids,
+        )?;
+        crate::engine::moved_message_ids(engine, &account, &input.folder, &input.uids, cached).await
+    } else {
+        None
+    };
     let target = match input.action.as_str() {
         "mark_read" | "mark_unread" | "star" | "unstar" => {
             let _noted = engine
@@ -230,7 +242,7 @@ pub async fn organize(engine: &Arc<Engine>, value: Value) -> Result<Value> {
                 store::update_message_starred(&db, &account, &input.folder, *uid, starred)?;
             }
         }
-        return mail_model::mutation_result(
+        let result = mail_model::mutation_result(
             json!({"ok":true,"changed":input.uids.len()}),
             &db,
             &account,
@@ -241,6 +253,12 @@ pub async fn organize(engine: &Arc<Engine>, value: Value) -> Result<Value> {
             starred,
             true,
         );
+        drop(db);
+        // Reading starts the clock of rules that act a while after it.
+        if seen == Some(true) {
+            crate::engine::schedule_due_rules(engine, &account, &input.folder);
+        }
+        return result;
     }
     // Refresh the move destination on a read session. The write is never retried.
     let refresh_folder = target.as_deref().unwrap_or(&input.folder);
@@ -258,14 +276,23 @@ pub async fn organize(engine: &Arc<Engine>, value: Value) -> Result<Value> {
     }
     let warning = match refresh.as_ref() {
         Some(refresh) => {
-            let batch = &refresh.batch;
-            store::upsert_messages(&db, &account, refresh_folder, &batch.messages)?;
-            store::set_folder_state(
+            // The copies carry the moved Message-IDs, the empty one included.
+            // Not knowing those, all of the window: none of it is taken for
+            // new mail, as before the moves were told apart.
+            let messages = refresh.batch.messages.iter();
+            let own: Vec<u32> = match &moved_ids {
+                Some(ids) => messages
+                    .filter(|message| ids.contains(&message.message_id.trim().to_lowercase()))
+                    .map(|message| message.uid)
+                    .collect(),
+                None => messages.map(|message| message.uid).collect(),
+            };
+            crate::engine::store_refreshed_window(
                 &db,
                 &account,
                 refresh_folder,
-                batch.uidvalidity,
-                batch.uid_next,
+                &refresh.batch,
+                Some(&own),
             )?;
             None
         }
