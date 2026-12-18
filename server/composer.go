@@ -27,8 +27,6 @@ import (
 const (
 	// maxComposerUpload bounds one attached file.
 	maxComposerUpload = 50 << 20
-	// maxOutgoing bounds a user's outgoing folder.
-	maxOutgoing = 200 << 20
 	// maxSendAttachments bounds the files one message or draft carries.
 	maxSendAttachments = 64 << 20
 	// maxOutgoingFiles bounds how many files the folder holds, and each file
@@ -36,11 +34,15 @@ const (
 	maxOutgoingFiles = 500
 	outgoingBlock    = 4 << 10
 	// outgoingTTL is how long an attached file is kept: a composer left open
-	// longer attaches it again.
-	outgoingTTL = 7 * 24 * time.Hour
+	// longer attaches it again. Kept in the cache, which may be memory.
+	outgoingTTL = 24 * time.Hour
 	// uploadTimeout bounds the time an upload may take to arrive.
 	uploadTimeout = 10 * time.Minute
 )
+
+// maxOutgoing bounds a user's outgoing folder: MERON_SERVER_MEDIA_CAP, as
+// main sets it, since the folder is in the cache, which may be memory.
+var maxOutgoing int64 = 100 << 20
 
 // userError is an error whose message is the user's to read; any other is
 // logged and reported without its details, which may name server paths.
@@ -123,23 +125,27 @@ func (s *Server) composerUpload(w http.ResponseWriter, r *http.Request) {
 	if _, _, err := mime.ParseMediaType(contentType); err != nil {
 		contentType = "application/octet-stream"
 	}
-	if r.ContentLength > maxComposerUpload {
-		http.Error(w, fmt.Sprintf("%s is larger than %d MB", downloadName(name), maxComposerUpload>>20), http.StatusRequestEntityTooLarge)
+	// No file is larger than the user's whole outgoing folder may be.
+	limit := min(int64(maxComposerUpload), maxOutgoing)
+	tooLargeMessage := fmt.Sprintf("%s is larger than %d MB", downloadName(name), max(limit>>20, 1))
+	if r.ContentLength > limit {
+		http.Error(w, tooLargeMessage, http.StatusRequestEntityTooLarge)
 		return
 	}
 	// A stalled upload holds its reservation and a connection: not for long.
 	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(uploadTimeout))
 	size := r.ContentLength
 	if size < 0 {
-		size = maxComposerUpload
+		// Length unknown (chunked): room for the largest it may be.
+		size = limit
 	}
-	profile := profileDir(s.cfg.Data, session.User)
-	staged, err := stageOutgoing(profile, name, contentType, size, http.MaxBytesReader(w, r.Body, maxComposerUpload))
+	profile := cacheDir(s.cfg.Cache, session.User)
+	staged, err := stageOutgoing(profile, name, contentType, size, http.MaxBytesReader(w, r.Body, limit))
 	var tooLarge *http.MaxBytesError
 	var message *userError
 	switch {
 	case errors.As(err, &tooLarge):
-		http.Error(w, fmt.Sprintf("%s is larger than %d MB", downloadName(name), maxComposerUpload>>20), http.StatusRequestEntityTooLarge)
+		http.Error(w, tooLargeMessage, http.StatusRequestEntityTooLarge)
 	case errors.As(err, &message):
 		http.Error(w, message.Error(), http.StatusRequestEntityTooLarge)
 	case err != nil:

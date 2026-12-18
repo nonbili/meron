@@ -62,7 +62,7 @@ func (s *Server) media(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := strings.TrimPrefix(r.URL.Path, "/media/")
-	root, rel, ok := mediaPath(profileDir(s.cfg.Data, session.User), key)
+	root, rel, ok := mediaPath(cacheDir(s.cfg.Cache, session.User), key)
 	if !ok {
 		http.NotFound(w, r)
 		return

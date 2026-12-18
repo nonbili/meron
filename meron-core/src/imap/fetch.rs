@@ -418,7 +418,7 @@ pub async fn fetch_bodies(
     // A fetch that ran to its end waits for the prune, so a caller counting
     // attachment files afterwards sees the ones that are going to stay.
     if let Some(root) = prune.0.take() {
-        let _ = tokio::task::spawn_blocking(move || parse::prune_media_cache(&root)).await;
+        let _ = tokio::task::spawn_blocking(move || parse::prune_media_caches(&root)).await;
     }
     result
 }
@@ -434,8 +434,8 @@ impl Drop for PruneMediaOnDrop {
         };
         // On a blocking worker when there is a runtime to lend one.
         match tokio::runtime::Handle::try_current() {
-            Ok(runtime) => drop(runtime.spawn_blocking(move || parse::prune_media_cache(&root))),
-            Err(_) => parse::prune_media_cache(&root),
+            Ok(runtime) => drop(runtime.spawn_blocking(move || parse::prune_media_caches(&root))),
+            Err(_) => parse::prune_media_caches(&root),
         }
     }
 }

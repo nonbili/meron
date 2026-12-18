@@ -113,7 +113,7 @@ func TestComposerFilesThroughTheGateway(t *testing.T) {
 	g := newGateway(t, "/nonexistent")
 	client := g.client()
 	g.signIn(client, "user1@mail.localhost", "user1password")
-	profile := profileDir(g.cfg.Data, g.userID("user1@mail.localhost"))
+	profile := cacheDir(g.cfg.Cache, g.userID("user1@mail.localhost"))
 
 	upload := func(headers map[string]string) (*http.Response, stagedFile) {
 		t.Helper()

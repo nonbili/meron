@@ -508,7 +508,8 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 	if len(request.Params) == 0 {
 		request.Params = json.RawMessage("{}")
 	}
-	profile := profileDir(s.cfg.Data, session.User)
+	// The user's cache: where their mail's files and uploads are.
+	profile := cacheDir(s.cfg.Cache, session.User)
 	if answer, ok := composerAnswers[request.Method]; ok {
 		result, err := answer(profile, request.Params)
 		if err != nil {

@@ -31,6 +31,8 @@ func newGateway(t *testing.T, core string, options ...func(*Config)) *gateway {
 	t.Helper()
 	cfg := Config{
 		Data:            t.TempDir(),
+		Cache:           t.TempDir(),
+		MediaCap:        100 << 20,
 		Core:            core,
 		IMAP:            Endpoint{Host: "127.0.0.1", Port: 9, Security: "none"},
 		SMTP:            Endpoint{Host: "127.0.0.1", Port: 9, Security: "none"},

@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -353,9 +354,12 @@ func (w *worker) run(s *Session) {
 	}()
 
 	profile := profileDir(w.pool.cfg.Data, w.user)
-	if err := os.MkdirAll(profile, 0o700); err != nil {
-		fail(err)
-		return
+	cache := cacheDir(w.pool.cfg.Cache, w.user)
+	for _, dir := range []string{profile, cache} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			fail(err)
+			return
+		}
 	}
 	bootstrap, err := w.bootstrap(s)
 	if err != nil {
@@ -363,7 +367,7 @@ func (w *worker) run(s *Session) {
 		return
 	}
 	cmd := exec.Command(w.pool.cfg.Core)
-	cmd.Env = workerEnv(profile)
+	cmd.Env = workerEnv(profile, cache, w.pool.cfg.MediaCap)
 	cmd.Stderr = &prefixWriter{prefix: "worker " + w.user[:8] + ": "}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -445,7 +449,7 @@ func (w *worker) run(s *Session) {
 	}
 	_ = cmd.Wait()
 	// The worker empties it on exit; a worker that crashed couldn't.
-	_ = os.RemoveAll(filepath.Join(profile, "secure-media"))
+	_ = os.RemoveAll(filepath.Join(cache, "secure-media"))
 	w.pool.forget(w)
 	w.mu.Lock()
 	w.closing.Store(true)
@@ -577,18 +581,19 @@ func (w *worker) close(force bool) {
 	}
 }
 
-// workerEnv points a worker at the user's profile, and at nothing else of the
-// gateway's environment.
-func workerEnv(profile string) []string {
+// workerEnv points a worker at the user's profile and cache, and at nothing
+// else of the gateway's environment.
+func workerEnv(profile, cache string, mediaCap int64) []string {
 	return []string{
 		"PATH=/usr/bin:/bin",
 		"HOME=" + profile,
 		"XDG_CONFIG_HOME=" + filepath.Join(profile, "config"),
-		"XDG_CACHE_HOME=" + filepath.Join(profile, "cache"),
+		"XDG_CACHE_HOME=" + filepath.Join(cache, "cache"),
 		"MERON_CORE_DB=" + filepath.Join(profile, "meron.db"),
 		"MERON_ARCHIVE_DB=" + filepath.Join(profile, "archive.db"),
-		"MERON_MEDIA_DIR=" + filepath.Join(profile, "media"),
-		"MERON_SECURE_MEDIA_DIR=" + filepath.Join(profile, "secure-media"),
+		"MERON_MEDIA_DIR=" + filepath.Join(cache, "media"),
+		"MERON_SECURE_MEDIA_DIR=" + filepath.Join(cache, "secure-media"),
+		"MERON_MEDIA_CAP=" + strconv.FormatInt(mediaCap, 10),
 		"MERON_KEYRING=off",
 		"MERON_WORKER=1",
 	}

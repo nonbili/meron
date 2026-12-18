@@ -163,7 +163,7 @@ pub struct Attachment {
 pub fn parse_message(raw: &[u8], media: Option<&MediaCtx>) -> Message {
     let message = parse_message_unpruned(raw, media);
     if let Some(ctx) = media {
-        prune_media_cache(&ctx.root);
+        prune_media_caches(&ctx.root);
     }
     message
 }

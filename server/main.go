@@ -26,6 +26,13 @@ func main() {
 	if err != nil {
 		log.Fatalf("master key: %v", err)
 	}
+	cache, err := prepareCache(cfg)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer removeCache(cfg, cache)
+	cfg.Cache = cache
+	maxOutgoing = cfg.MediaCap
 	users := newUsers(cfg.Data, keys)
 	sessions := newSessions(sessionIdle, newSessionStore(cfg.Data, keys), func(email, user string) (*User, error) {
 		return users.find(cfg, email, user)

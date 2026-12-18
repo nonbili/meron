@@ -54,7 +54,7 @@ func TestMediaServesTheUsersFiles(t *testing.T) {
 	g := newGateway(t, "/nonexistent")
 	client := g.client()
 	g.signIn(client, "user1@mail.localhost", "user1password")
-	profile := profileDir(g.cfg.Data, g.userID("user1@mail.localhost"))
+	profile := cacheDir(g.cfg.Cache, g.userID("user1@mail.localhost"))
 	write := func(rel, body string) {
 		t.Helper()
 		path := filepath.Join(profile, rel)
@@ -67,7 +67,7 @@ func TestMediaServesTheUsersFiles(t *testing.T) {
 	}
 	write("media/acc/1.png", "png bytes")
 	write("media/acc/2.html", "<script>alert(1)</script>")
-	other := profileDir(g.cfg.Data, g.userID("user2@mail.localhost"))
+	other := cacheDir(g.cfg.Cache, g.userID("user2@mail.localhost"))
 	if err := os.MkdirAll(filepath.Join(other, "media"), 0o700); err != nil {
 		t.Fatal(err)
 	}

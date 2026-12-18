@@ -1,10 +1,14 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"net"
 	"net/netip"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -47,6 +51,17 @@ type Config struct {
 	// session keys derive from. Kept apart from Data, a backup of the one
 	// doesn't open the other.
 	MasterKey string
+	// Cache holds what users' workers and uploads keep only for a while:
+	// mail images and attachments, decrypted ones, composer uploads. It is
+	// emptied as the gateway starts, so none of it outlives a restart or
+	// lands in a backup of Data; memory-backed by default where the system
+	// has a place for it (/dev/shm). Each user's is under media-cache/.
+	Cache string
+	// cacheDefault: Cache is the default, not chosen by the operator.
+	cacheDefault bool
+	// MediaCap bounds each user's cache of mail images and attachments, in
+	// bytes: in memory, it is memory.
+	MediaCap int64
 	// Core is the meron-core binary each worker runs.
 	Core string
 	IMAP Endpoint
@@ -91,7 +106,20 @@ func configFromEnv(getenv func(string) string) (Config, error) {
 		return cfg, fmt.Errorf("MERON_SERVER_DATA and MERON_SERVER_CORE are required")
 	}
 	cfg.MasterKey = or(getenv("MERON_SERVER_MASTER_KEY"), filepath.Join(cfg.Data, "master.key"))
+	if cache := getenv("MERON_SERVER_CACHE"); cache != "" {
+		// Cleaned: with a trailing slash, the link checks would follow a
+		// link planted at the folder's name.
+		cfg.Cache = filepath.Clean(cache)
+	} else {
+		cfg.Cache, cfg.cacheDefault = defaultCache(cfg.Data), true
+	}
+	cfg.MediaCap = 100 << 20
 	var err error
+	if value := getenv("MERON_SERVER_MEDIA_CAP"); value != "" {
+		if cfg.MediaCap, err = strconv.ParseInt(value, 10, 64); err != nil || cfg.MediaCap < 1<<20 {
+			return cfg, fmt.Errorf("MERON_SERVER_MEDIA_CAP: %q, in bytes, at least 1 MiB", value)
+		}
+	}
 	if cfg.IMAP, err = parseEndpoint(getenv("MERON_SERVER_IMAP")); err != nil {
 		return cfg, fmt.Errorf("MERON_SERVER_IMAP: %w", err)
 	}
@@ -132,4 +160,21 @@ func or(value, fallback string) string {
 		return fallback
 	}
 	return value
+}
+
+// defaultCache is a folder in memory where the system offers one (Linux's
+// /dev/shm), else in the temporary folder, named after the data folder so
+// two gateways on one machine don't empty each other's.
+func defaultCache(data string) string {
+	if abs, err := filepath.Abs(data); err == nil {
+		data = abs
+	}
+	sum := sha256.Sum256([]byte(data))
+	name := "meron-server-" + hex.EncodeToString(sum[:6])
+	if runtime.GOOS == "linux" {
+		if info, err := os.Stat("/dev/shm"); err == nil && info.IsDir() {
+			return filepath.Join("/dev/shm", name)
+		}
+	}
+	return filepath.Join(os.TempDir(), name)
 }

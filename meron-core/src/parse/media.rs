@@ -196,6 +196,18 @@ pub(crate) fn test_media_root() -> PathBuf {
     std::env::temp_dir().join("meron-test-media")
 }
 
+/// Prunes `root` and, apart from it, the decrypted mail's folder: each is
+/// held to the cap. Decrypted attachments are written there whatever `root`
+/// a fetch was given, so pruning `root` alone would let them grow unbounded
+/// while the process lives (on a multi-user gateway, in memory).
+pub fn prune_media_caches(root: &Path) {
+    prune_media_cache(root);
+    let secure = secure_media_root();
+    if secure != root {
+        prune_media_cache(&secure);
+    }
+}
+
 pub fn prune_media_cache(root: &Path) {
     let cap = media_cache_cap();
     let mut files = Vec::new();

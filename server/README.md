@@ -41,6 +41,8 @@ go run .
 | --- | --- |
 | `MERON_SERVER_DATA` | User profiles, records and sessions; the master key too unless set apart. Required. |
 | `MERON_SERVER_MASTER_KEY` | The master key's file, created on first start. Default `$MERON_SERVER_DATA/master.key`; keep it elsewhere so a backup of the data doesn't hold its key. |
+| `MERON_SERVER_CACHE` | Users' mail images, attachments and uploads, kept only while the gateway runs: emptied on every start, so none of it lands in a backup of the data. Must be a folder of the gateway's own user, mode 0700. Default: a folder in `/dev/shm` (memory) on Linux, else in the temporary folder (a fresh one if someone else took its name). |
+| `MERON_SERVER_MEDIA_CAP` | Bytes per user of cached mail images and attachments, of decrypted mail's, and of composer uploads (kept a day), each; in memory, this is memory. Default 104857600 (100 MiB). |
 | `MERON_SERVER_CORE` | The `meron-core` binary. Required. |
 | `MERON_SERVER_IMAP`, `MERON_SERVER_SMTP` | `host:port:security`, security `tls`, `starttls` or `none`. Required. |
 | `MERON_SERVER_LISTEN` | Default `127.0.0.1:8090`. |
