@@ -62,7 +62,7 @@ pub fn view_folders(conn: &Connection, id: &str) -> Result<Vec<(String, String)>
     let view = custom_views(conn)?
         .into_iter()
         .find(|view| view.id == id)
-        .ok_or_else(|| anyhow::anyhow!("This view no longer exists"))?;
+        .ok_or_else(|| anyhow::anyhow!("This smart folder no longer exists"))?;
     let mut folders = Vec::new();
     for ViewFolder {
         account_id,
