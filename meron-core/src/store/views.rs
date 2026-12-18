@@ -26,6 +26,9 @@ pub struct CustomView {
     pub name: String,
     #[serde(default)]
     pub folders: Vec<ViewFolder>,
+    /// A saved search: the view lists only its folders' mail that matches.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub query: String,
 }
 
 /// The view id an account id addresses, or `None` for anything else.
@@ -81,6 +84,38 @@ pub fn view_folders(conn: &Connection, id: &str) -> Result<Vec<(String, String)>
     Ok(folders)
 }
 
+/// The saved query of view `id`, '' when it lists all its folders hold.
+pub fn view_query(conn: &Connection, id: &str) -> Result<String> {
+    Ok(custom_views(conn)?
+        .into_iter()
+        .find(|view| view.id == id)
+        .map(|view| view.query.trim().to_string())
+        .unwrap_or_default())
+}
+
+/// What a view with the saved query `saved` is read with when searched for
+/// `query`, as a Kanban saved search column is: each side of an `AND` must
+/// match on its own, and the search starts a line no quote or group left open
+/// in the saved query reaches into. A leading `OR` would be a stray word there.
+pub fn narrow_view_query(saved: &str, query: &str) -> String {
+    let saved = saved.trim();
+    let mut extra = query.trim();
+    if saved.is_empty() {
+        return extra.to_string();
+    }
+    while let Some(rest) = extra.strip_prefix("OR") {
+        if !rest.is_empty() && !rest.starts_with(char::is_whitespace) {
+            break;
+        }
+        extra = rest.trim_start();
+    }
+    if extra.is_empty() {
+        saved.to_string()
+    } else {
+        format!("{saved}\nAND {extra}")
+    }
+}
+
 /// Upkeep runs inside folder and account changes, which must go through even
 /// when the row is unreadable (a newer version's format): it is left as it is.
 fn edit_views(conn: &Connection, edit: impl FnOnce(&mut Vec<CustomView>)) -> Result<()> {
@@ -109,6 +144,15 @@ pub fn rename_view_folders(
             if let Some((_, to)) = pairs.iter().find(|(from, _)| *from == folder.folder_id) {
                 folder.folder_id = to.clone();
             }
+        }
+    })
+}
+
+/// Rewrite the `tag:` terms of saved searches for a renamed tag.
+pub fn rename_view_tags(conn: &Connection, tag: &str, to: &str) -> Result<()> {
+    edit_views(conn, |views| {
+        for view in views.iter_mut().filter(|view| !view.query.is_empty()) {
+            view.query = crate::search_query::rename_tag_terms(&view.query, tag, to);
         }
     })
 }
@@ -185,6 +229,55 @@ mod tests {
         assert_eq!(view_id("view:v1"), Some("v1"));
         assert_eq!(view_id("view:"), None);
         assert_eq!(view_id("unified"), None);
+    }
+
+    #[test]
+    fn a_view_keeps_its_query_through_upkeep() {
+        let conn = db(
+            json!([{ "id": "v1", "name": "Boss", "query": " from:boss ", "folders": [
+                { "accountId": "a@example.com", "folderId": "INBOX/one" },
+            ]}]),
+        );
+        let pairs = [("INBOX/one".to_string(), "INBOX/two".to_string())];
+        rename_view_folders(&conn, "a@example.com", &pairs).unwrap();
+        assert_eq!(view_query(&conn, "v1").unwrap(), "from:boss");
+        assert_eq!(view_query(&conn, "gone").unwrap(), "");
+        // A plain view writes no query field.
+        let conn = sample();
+        rename_view_folders(&conn, "a@example.com", &pairs).unwrap();
+        let raw: String = conn
+            .query_row("SELECT value FROM settings", [], |row| row.get(0))
+            .unwrap();
+        assert!(!raw.contains("query"));
+    }
+
+    #[test]
+    fn a_saved_search_follows_a_tag_rename() {
+        let conn = db(json!([
+            { "id": "v1", "name": "Paid", "query": "tag:old from:a", "folders": [] },
+            { "id": "v2", "name": "Plain", "folders": [] },
+        ]));
+        rename_view_tags(&conn, "old", "new").unwrap();
+        assert_eq!(view_query(&conn, "v1").unwrap(), "tag:new from:a");
+        assert_eq!(view_query(&conn, "v2").unwrap(), "");
+    }
+
+    #[test]
+    fn a_search_narrows_a_saved_query() {
+        assert_eq!(
+            narrow_view_query("from:boss", " budget "),
+            "from:boss\nAND budget"
+        );
+        assert_eq!(narrow_view_query("from:boss", "  "), "from:boss");
+        assert_eq!(narrow_view_query("", " budget "), "budget");
+        assert_eq!(
+            narrow_view_query("from:boss", "OR OR paid"),
+            "from:boss\nAND paid"
+        );
+        assert_eq!(
+            narrow_view_query("from:boss", "ORDER"),
+            "from:boss\nAND ORDER"
+        );
     }
 
     #[test]

@@ -264,7 +264,13 @@ private fun LazyListScope.customViewRows(
             selected = selectedAccountId == viewAccountId(view.id),
             chat = chat,
             onClick = { onSelect(view) },
-            leading = { Icon(Icons.Filled.TableRows, contentDescription = null, modifier = Modifier.size(20.dp)) },
+            leading = {
+                Icon(
+                    if (view.isSavedSearch) Icons.Filled.Search else Icons.Filled.TableRows,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                )
+            },
             title = view.name,
             trailing = if (showUnreadBadges) unread.takeIf { it > 0 }?.toString() else null,
         )

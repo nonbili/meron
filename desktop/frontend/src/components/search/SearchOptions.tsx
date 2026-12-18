@@ -48,6 +48,8 @@ export type SearchOptionsProps = {
   compact?: boolean
   /** The submit button's text; "Search" by default. */
   submitLabel?: string
+  /** Off a board: save the search the form builds, as a saved search view. */
+  onSaveView?: (query: string) => void
 }
 
 /**
@@ -66,6 +68,7 @@ export function SearchOptions({
   onDismiss,
   compact = false,
   submitLabel,
+  onSaveView,
 }: SearchOptionsProps) {
   const { t } = useTranslation()
   const [fields, setFields] = useState<SearchFields | null>(null)
@@ -130,6 +133,14 @@ export function SearchOptions({
     if (!built) return
     board.onSave(built, scopedColumn)
     close()
+  }
+
+  const saveView = async () => {
+    if (!onSaveView) return
+    const built = await build()
+    if (!built) return
+    close()
+    onSaveView(built)
   }
 
   // Nothing to save until some field is filled in.
@@ -201,6 +212,8 @@ export function SearchOptions({
             tabIndex={-1}
             onSubmit={(event) => {
               event.preventDefault()
+              // React bubbles through the portal: a form this sits in is not submitted.
+              event.stopPropagation()
               void submit()
             }}
             className="absolute top-full left-0 z-50 mt-1.5 flex w-full min-w-96 flex-col gap-2 rounded-2xl border border-border bg-chats p-4 outline-none shadow-xl shadow-black/10 dark:shadow-black/35"
@@ -267,6 +280,18 @@ export function SearchOptions({
                     onClick={() => void save()}
                   >
                     {t('kanban.actions.saveSearchAsColumn')}
+                  </Button>
+                </span>
+              ) : onSaveView && !board ? (
+                <span title={empty ? t('kanban.actions.saveSearchNeedsFields') : undefined}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    leftIcon={BookmarkPlus}
+                    disabled={empty}
+                    onClick={() => void saveView()}
+                  >
+                    {t('views.saveSearch')}
                   </Button>
                 </span>
               ) : (

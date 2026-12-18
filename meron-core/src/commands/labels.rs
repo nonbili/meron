@@ -136,8 +136,15 @@ pub fn replace_tag(engine: &Arc<Engine>, p: &Value) -> anyhow::Result<Value> {
         let archive = engine.host.local_archive(engine)?;
         store::replace_tag(&archive.db.lock().unwrap(), &tag, to.as_deref(), false)?;
     }
-    let (accounts, rules) =
-        store::replace_tag_and_rules(&engine.db.lock().unwrap(), &tag, to.as_deref())?;
+    let (accounts, rules) = {
+        let db = engine.db.lock().unwrap();
+        let replaced = store::replace_tag_and_rules(&db, &tag, to.as_deref())?;
+        // Views are the core's own; boards follow through `queries`.
+        if let Some(to) = &to {
+            store::rename_view_tags(&db, &tag, to)?;
+        }
+        replaced
+    };
     for account in &accounts {
         spawn_tag_push(engine, account);
     }

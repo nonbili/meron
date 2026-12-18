@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
-import { X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Search, X } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
 import { useTranslation } from '../../lib/i18n'
 import { viewAccountId, type CustomView } from '../../lib/customViews'
@@ -10,24 +10,40 @@ import { folderGone, saveCustomView } from '../../states/customViews'
 import { kanbanColumnKey, openMailAccount } from '../../states/kanban'
 import { mail$ } from '../../states/mail'
 import { ensureAccountFolders } from '../../states/mailFolders'
-import { showToast } from '../../states/ui'
+import { showToast, ui$ } from '../../states/ui'
 import { Button } from '../button/Button'
 import { IconButton } from '../button/IconButton'
 import { Dialog } from '../dialog/Dialog'
 import { TextInput } from '../field/Field'
 import { Form } from '../field/Form'
 import { AccountSection } from '../kanban/AccountSection'
+import { SearchOptions } from '../search/SearchOptions'
 
-/** Create a custom view, or edit `view`: its name and the folders it lists. */
-export function CustomViewDialog({ view, onClose }: { view?: CustomView; onClose: () => void }) {
+/** Create a custom view, or edit `view`: its name, the folders it lists and,
+ *  for a saved search, the query their mail must match. `initial` fills in a
+ *  new one, as saving a search does. */
+export function CustomViewDialog({
+  view,
+  initial,
+  onClose,
+}: {
+  view?: CustomView
+  initial?: Partial<Omit<CustomView, 'id'>>
+  onClose: () => void
+}) {
   const { t } = useTranslation()
   const accounts = useValue(accounts$)
   const foldersByAccount = useValue(mail$.foldersByAccount)
   // Kept across a failed save, so trying again doesn't add a second view.
   const [id] = useState(() => view?.id ?? globalThis.crypto.randomUUID())
   const [saving, setSaving] = useState(false)
-  const [name, setName] = useState(view?.name ?? t('views.defaultName'))
-  const [selected, setSelected] = useState(() => new Set((view?.folders ?? []).map(kanbanColumnKey)))
+  const [name, setName] = useState(view?.name ?? initial?.name ?? t('views.defaultName'))
+  const [query, setQuery] = useState(view?.query ?? initial?.query ?? '')
+  const queryRef = useRef<HTMLDivElement | null>(null)
+  const queryInputRef = useRef<HTMLInputElement | null>(null)
+  const [selected, setSelected] = useState(
+    () => new Set((view?.folders ?? initial?.folders ?? []).map(kanbanColumnKey)),
+  )
 
   useEffect(() => {
     // A fresh list: saving drops folders it does not have (folderGone).
@@ -77,7 +93,7 @@ export function CustomViewDialog({ view, onClose }: { view?: CustomView; onClose
     const folders = [...picked].filter(([key]) => selected.has(key)).map(([, folder]) => folder)
     setSaving(true)
     try {
-      await saveCustomView({ id, name, folders })
+      await saveCustomView({ id, name, folders, query })
     } catch (error) {
       showToast(error instanceof Error ? error.message : String(error), 'error')
       setSaving(false)
@@ -85,7 +101,12 @@ export function CustomViewDialog({ view, onClose }: { view?: CustomView; onClose
     }
     onClose()
     // An edited view on screen reloads by itself (useAppEffects).
-    if (!view) openMailAccount(viewAccountId(id))
+    if (!view) {
+      // A search on screen would narrow a new saved search, often to nothing:
+      // it is the one just saved, or one the view now stands in for.
+      if (query.trim()) ui$.query.set('')
+      openMailAccount(viewAccountId(id))
+    }
   }
 
   const title = view ? t('views.edit') : t('views.add')
@@ -94,7 +115,8 @@ export function CustomViewDialog({ view, onClose }: { view?: CustomView; onClose
       onClose={onClose}
       aria-label={title}
       backdropClassName="z-[100] dark:bg-black/40 backdrop-blur-none"
-      className="max-w-md overflow-hidden rounded-2xl"
+      // Not clipped: the search options form can reach past a short dialog.
+      className="max-w-md rounded-2xl"
     >
       <Form
         className="flex max-h-[80vh] flex-col"
@@ -118,7 +140,29 @@ export function CustomViewDialog({ view, onClose }: { view?: CustomView; onClose
             surface="app"
             className="w-full font-semibold"
           />
-          <p className="pt-3 text-[0.6875rem] font-medium text-secondary">{t('views.foldersHint')}</p>
+          <div ref={queryRef} className="relative mt-2 flex items-center gap-1">
+            <Search size={14} className="pointer-events-none absolute left-2.5 text-secondary" />
+            <TextInput
+              ref={queryInputRef}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder={t('views.queryPlaceholder')}
+              aria-label={t('views.query')}
+              fieldSize="md"
+              surface="app"
+              className="w-full pl-8"
+            />
+            <SearchOptions
+              query={query}
+              anchorRef={queryRef}
+              onSearch={setQuery}
+              onDismiss={() => queryInputRef.current?.focus()}
+              submitLabel={t('buttons.done')}
+            />
+          </div>
+          <p className="pt-3 text-[0.6875rem] font-medium text-secondary">
+            {t(query.trim() ? 'views.searchFoldersHint' : 'views.foldersHint')}
+          </p>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-2">
           {groups.map((group) => (

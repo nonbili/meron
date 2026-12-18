@@ -178,16 +178,20 @@ fn has_tags(query: &str) -> bool {
 /// ([`query_folders`]) would cover the same mailboxes again from every folder
 /// of it. One such search per account is enough, keyed by the account as it
 /// stands for all its folders; Trash and Junk are searched only when asked
-/// for by name, so those keep their own.
+/// for by name, so those keep their own. A `confined` search (a saved search's)
+/// reads the view's folders and nothing else, tags or not: each account's
+/// together, Trash and Junk included, so a message in several of them is
+/// listed once.
 pub fn view_sources(
     conn: &Connection,
     view: &str,
     query: &str,
     scope: crate::thread_list::SearchScope,
+    confined: bool,
 ) -> anyhow::Result<Vec<(String, String, String, Vec<String>)>> {
     let query = query.trim();
-    let spans_account =
-        !query.is_empty() && (scope == crate::thread_list::SearchScope::All || has_tags(query));
+    let spans_account = !query.is_empty()
+        && (confined || scope == crate::thread_list::SearchScope::All || has_tags(query));
     let mut sources: Vec<(String, String, String, Vec<String>)> = Vec::new();
     for (account, folder) in store::view_folders(conn, view)? {
         let key = crate::unified::folder_key(&account, &folder);
@@ -198,10 +202,12 @@ pub fn view_sources(
                 sources.push((account.clone(), account, folder, Vec::new()));
                 continue;
             };
-            if !store::get_folders(conn, &account)?.iter().any(|known| {
-                known.name.eq_ignore_ascii_case(&folder)
-                    && matches!(known.role.as_str(), "trash" | "junk")
-            }) {
+            if confined
+                || !store::get_folders(conn, &account)?.iter().any(|known| {
+                    known.name.eq_ignore_ascii_case(&folder)
+                        && matches!(known.role.as_str(), "trash" | "junk")
+                })
+            {
                 covered.push(canon_folder(&folder));
                 continue;
             }
@@ -256,7 +262,7 @@ mod query_folder_tests {
         )
         .unwrap();
         let keys = |query, scope| {
-            view_sources(&conn, "v", query, scope)
+            view_sources(&conn, "v", query, scope, false)
                 .unwrap()
                 .into_iter()
                 .map(|(key, _, folder, _)| (key, folder))
@@ -275,7 +281,7 @@ mod query_folder_tests {
         assert_eq!(keys("tag:todo", SearchScope::Folder), once);
 
         // The one search still reads the labels it stands for.
-        let sources = view_sources(&conn, "v", "plain", SearchScope::All).unwrap();
+        let sources = view_sources(&conn, "v", "plain", SearchScope::All, false).unwrap();
         assert_eq!(sources[0].3, ["Two"]);
         let gmail = ["One", "INBOX", "Sent", "All Mail"].map(str::to_string);
         let params = serde_json::json!({ "view_folders": sources[0].3 });

@@ -88,13 +88,17 @@ fn list_mobile_account_threads(
             // One folder list for both halves: the live search and the offline
             // fallback must cover the same mailboxes, or losing the network
             // would silently drop the Sent hits from the results.
-            let folders = mobile_search_folders(
-                data_dir,
-                &account_id,
-                &folder_id,
-                &request.query,
-                request.scope,
-            )?;
+            let folders = if params.get("confined").and_then(Value::as_bool) == Some(true) {
+                vec![folder_id.clone()]
+            } else {
+                mobile_search_folders(
+                    data_dir,
+                    &account_id,
+                    &folder_id,
+                    &request.query,
+                    request.scope,
+                )?
+            };
             let folders = crate::engine::with_view_folders(folders, params);
             // Mobile renders indexed local hits first, then repeats the first
             // page with refresh=true off the UI thread. Later pages are local
@@ -219,10 +223,30 @@ fn list_mobile_unified_threads(data_dir: &str, params: &Value) -> Result<Value, 
         .get("account_id")
         .and_then(Value::as_str)
         .and_then(store::view_id);
+    // A saved search reads its own folders only, narrowed by a search.
+    let saved = match view {
+        Some(view) => with_mobile_db(data_dir, |conn| {
+            Ok(json!(
+                store::view_query(&conn, view).map_err(|err| err.to_string())?
+            ))
+        })?
+        .as_str()
+        .unwrap_or_default()
+        .to_string(),
+        None => String::new(),
+    };
+    let (query, scope) = if saved.is_empty() {
+        (request.query.clone(), request.scope)
+    } else {
+        (
+            store::narrow_view_query(&saved, &request.query),
+            thread_list::SearchScope::Folder,
+        )
+    };
     let folders = with_mobile_db(data_dir, |conn| {
         let mut resolved = Vec::new();
         if let Some(view) = view {
-            resolved = crate::engine::view_sources(&conn, view, &request.query, request.scope)
+            resolved = crate::engine::view_sources(&conn, view, &query, scope, !saved.is_empty())
                 .map_err(|err| err.to_string())?;
         } else {
             for account in store::list_accounts(&conn).map_err(|err| err.to_string())? {
@@ -262,6 +286,12 @@ fn list_mobile_unified_threads(data_dir: &str, params: &Value) -> Result<Value, 
         object.insert("account_id".to_string(), Value::String(account_id.clone()));
         object.insert("folder_id".to_string(), Value::String(folder.clone()));
         object.insert("view_folders".to_string(), json!(covered));
+        if !saved.is_empty() {
+            object.insert("query".to_string(), Value::String(query.clone()));
+            object.insert("scope".to_string(), json!("folder"));
+            // A saved search reads its own folders only, tags or not.
+            object.insert("confined".to_string(), Value::Bool(true));
+        }
         let from = account_cursors.get(&key).cloned().unwrap_or_default();
         match &from.cursor {
             Some(cursor) => {
@@ -279,6 +309,23 @@ fn list_mobile_unified_threads(data_dir: &str, params: &Value) -> Result<Value, 
         {
             unsynced_folders.push(json!({ "account_id": account_id, "folder_id": folder }));
         }
+        // The page tells of its first folder only; the others it searched are
+        // read from the store too, so one never fetched must be fetched.
+        if !covered.is_empty() {
+            let unsynced = with_mobile_db(data_dir, |conn| {
+                let mut unsynced = Vec::new();
+                for other in &covered {
+                    if store::get_folder_state(&conn, &account_id, other)
+                        .map_err(|err| err.to_string())?
+                        .is_none()
+                    {
+                        unsynced.push(json!({ "account_id": account_id, "folder_id": other }));
+                    }
+                }
+                Ok(json!(unsynced))
+            })?;
+            unsynced_folders.extend(unsynced.as_array().cloned().unwrap_or_default());
+        }
         pages.push(crate::unified::AccountPage {
             key,
             account_id,
@@ -288,6 +335,19 @@ fn list_mobile_unified_threads(data_dir: &str, params: &Value) -> Result<Value, 
     }
     let mut page = crate::unified::merge_pages(pages, "threads", limit);
     page["unsynced_folders"] = json!(unsynced_folders);
+    // A saved search is always read as a search, which answers whatever the
+    // filter: mobile shows its pages as they come, so the filter applies here.
+    // The cursor stays, as with the attachments toggle.
+    if !saved.is_empty() {
+        let key = match request.filter.as_str() {
+            "unread" => Some("unread"),
+            "starred" => Some("starred"),
+            _ => None,
+        };
+        if let (Some(key), Some(threads)) = (key, page["threads"].as_array_mut()) {
+            threads.retain(|thread| thread[key].as_bool() == Some(true));
+        }
+    }
     Ok(page)
 }
 

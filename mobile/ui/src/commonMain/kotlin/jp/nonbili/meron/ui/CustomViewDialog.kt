@@ -8,6 +8,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -99,7 +102,8 @@ private fun CustomViewDialog(
 ) {
     val view = editor.view
     val defaultName = tr("views.defaultName")
-    var name by remember(view.id) { mutableStateOf(if (editor.isNew) defaultName else view.name) }
+    var name by remember(view.id) { mutableStateOf(if (editor.isNew && view.name.isBlank()) defaultName else view.name) }
+    var query by remember(view.id) { mutableStateOf(view.query) }
     // Keeps the view's order, with new folders after. Folders of accounts this
     // device does not have get no row, and stay in the view.
     val selected =
@@ -120,7 +124,21 @@ private fun CustomViewDialog(
                     keyboardOptions = nativeTextKeyboardOptions,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Text(tr("views.foldersHint"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = { Text(tr("views.query")) },
+                    placeholder = { Text(tr("views.queryPlaceholder")) },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    singleLine = true,
+                    keyboardOptions = nativeTextKeyboardOptions,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    tr(if (query.isBlank()) "views.foldersHint" else "views.searchFoldersHint"),
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 if (error.isNotBlank()) {
                     Text(error, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
                 }
@@ -170,7 +188,7 @@ private fun CustomViewDialog(
                 onClick = {
                     val kept = view.folders.map(::customViewFolderKey).filter { it in selected }
                     val picked = (kept + selected.keys).distinct().map { selected.getValue(it) }
-                    onSave(view.copy(name = name, folders = picked))
+                    onSave(view.copy(name = name, folders = picked, query = query))
                 },
             ) {
                 Text(tr("buttons.done"))

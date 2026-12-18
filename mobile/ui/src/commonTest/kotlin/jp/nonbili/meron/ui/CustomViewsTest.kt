@@ -189,6 +189,40 @@ class CustomViewsTest {
         }
 
     @Test
+    fun aSavedSearchKeepsItsQueryAndHasNoUnreadCount() {
+        val search = view.copy(id = "v2", query = "from:boss")
+        val row = encodeCustomViews(listOf(view, search))
+        assertFalse(row.substringBefore("},{\"id\"").contains("query"))
+        assertEquals(listOf(view, search), parseCustomViews("""{"result":{"prefs":{"custom_views":$row}}}"""))
+        assertEquals(0, viewUnread(search, listOf(FolderSummary("a", "Orders", 2))))
+        // An edit keeps a query changed elsewhere unless it changed the query itself.
+        assertEquals("from:ceo", mergeCustomViewEdit(search.copy(query = "from:ceo"), search, search.copy(name = "Boss")).query)
+        assertEquals("from:team", mergeCustomViewEdit(search.copy(query = "from:ceo"), search, search.copy(query = "from:team")).query)
+    }
+
+    @Test
+    fun markingASavedSearchReadMarksOnlyItsMatches() =
+        runBlocking {
+            val core = ViewsCore(encodeCustomViews(listOf(view.copy(query = "from:boss"))))
+            val state = loaded(core, this, selected = account)
+            val match = ThreadSummary(id = "a#Orders#1", accountId = "a", folder = "Orders", subject = "", sender = "", unread = true)
+            state.coreThreads = listOf(match)
+            val before = folderUnread(state.foldersByAccount["a"], "Orders")
+            // Until its search answers, the rows on screen are the last list's.
+            state.visibleMailboxKey = null
+            state.markVisibleMailboxAllRead()
+            assertEquals(listOf(true), state.coreThreads.map { it.unread })
+            state.visibleMailboxKey =
+                mailboxCacheKey(account, state.selectedCoreFolder, state.mailSearch, state.mailFilter, state.mailAttachmentsOnly, state.mailSearchScope)
+            state.markVisibleMailboxAllRead()
+            assertEquals(listOf(false), state.coreThreads.map { it.unread })
+            // Its folder is not marked folder-wide.
+            assertEquals(before, folderUnread(state.foldersByAccount["a"], "Orders"))
+            waitUntil { core.markedRead.isNotEmpty() }
+            assertEquals(listOf(match.backendThreadId()), core.markedRead)
+        }
+
+    @Test
     fun savingEditsWhatTheStoreHoldsAndOpensANewView() =
         runBlocking {
             val core = ViewsCore("[]")
@@ -396,6 +430,11 @@ class CustomViewsTest {
                     synced += target
                     if (target == failing) error("Server offline")
                     unsynced = "[]"
+                    """{"ok":true}"""
+                }
+
+                MobileCommand.MarkRead -> {
+                    markedRead += text("thread_id")
                     """{"ok":true}"""
                 }
 

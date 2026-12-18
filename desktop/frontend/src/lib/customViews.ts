@@ -3,8 +3,9 @@ import type { Folder } from '../types'
 /** One mailbox a custom view lists. */
 export type CustomViewFolder = { accountId: string; folderId: string }
 
-/** A named list of folders, from any mail accounts, read as one list. */
-export type CustomView = { id: string; name: string; folders: CustomViewFolder[] }
+/** A named list of folders, from any mail accounts, read as one list. With a
+ *  query it is a saved search: only the mail of those folders that matches. */
+export type CustomView = { id: string; name: string; folders: CustomViewFolder[]; query?: string }
 
 /** What an account id starts with when it addresses a view; the core reads it too. */
 const VIEW_ACCOUNT_PREFIX = 'view:'
@@ -44,7 +45,8 @@ export function sanitizeCustomViews(raw: unknown): CustomView[] | null {
           ? [{ accountId: folder.accountId, folderId: folder.folderId }]
           : [],
     )
-    return [{ id: item.id, name: item.name.trim(), folders }]
+    const query = typeof item.query === 'string' ? item.query.trim() : ''
+    return [{ id: item.id, name: item.name.trim(), folders, ...(query ? { query } : {}) }]
   })
 }
 
@@ -56,8 +58,15 @@ function cachedFolder(folders: Folder[] | undefined, folderId: string): Folder |
   )
 }
 
-/** Unread mail across a view's folders, from the cached folder counts. */
+/** Whether the view is a saved search, which lists only part of its folders. */
+export function isSavedSearch(view: CustomView | undefined): boolean {
+  return !!view?.query
+}
+
+/** Unread mail across a view's folders, from the cached folder counts. A saved
+ *  search has none to tell: its folders' counts include mail it does not list. */
 export function viewUnread(view: CustomView, foldersByAccount: Record<string, Folder[] | undefined>): number {
+  if (isSavedSearch(view)) return 0
   return view.folders.reduce(
     (sum, { accountId, folderId }) => sum + (cachedFolder(foldersByAccount[accountId], folderId)?.unread ?? 0),
     0,

@@ -12,7 +12,7 @@ import { columnSearchActive, loadKanbanColumn } from '../lib/kanbanData'
 import { filterThreads, isRssAccount, labelThreads, newestThreadFirst } from '../lib/threadActions'
 import { isUnifiedStarred, unifiedFolderRole } from '../lib/unifiedFolders'
 import { isMergedAccount, isViewAccount } from '../lib/customViews'
-import { viewFoldersOf } from './customViews'
+import { isSavedSearchAccount, viewFoldersOf } from './customViews'
 import { isLocalSendId } from './pendingSends'
 import { releaseComposerFiles } from '../lib/composerMedia'
 import { CONVERSATION_PAGE_SIZE } from '../lib/pagination'
@@ -585,7 +585,9 @@ async function loadThreadsWithRead(refresh: boolean, searchStage: ThreadSearchSt
   // Paint results from the local FTS index before starting the live IMAP
   // request. RSS search is already local, and background refreshes deliberately
   // remain cache-only.
-  if (refresh && searchStage === 'auto' && initialQuery.trim() && canSearchLive) {
+  // A saved search is a search, typed into or not.
+  const searching = !!initialQuery.trim() || isSavedSearchAccount(initialAccount)
+  if (refresh && searchStage === 'auto' && searching && canSearchLive) {
     await loadThreads(false, 'cache')
     if (
       ui$.selectedAccount.get() !== initialAccount ||
@@ -825,7 +827,8 @@ async function loadThreadsWithRead(refresh: boolean, searchStage: ThreadSearchSt
     // A background refresh of a search is answered from the local index, which
     // lacks the hits only the server found. A row it does not return is "not
     // found yet", not gone; keep the results and their pagination.
-    const searching = q.trim() !== ''
+    // A saved search view is a search, typed into or not.
+    const searching = q.trim() !== '' || isSavedSearchAccount(selectedAcc)
     for (const thread of previousThreads) {
       if (searching || readFailedFor(thread)) pinned[thread.thread_id] = true
     }
@@ -981,7 +984,7 @@ export async function loadMoreThreads() {
     mail$.threadsCursor.get() === cursor
   // The starred filter is one unpaginated page; a search over it is paged like
   // any other, and every other view stops on an empty cursor below.
-  if (!q.trim() && filter === 'starred') return
+  if (!q.trim() && !isSavedSearchAccount(selectedAcc) && filter === 'starred') return
 
   const read = beginThreadListRead()
   mail$.threadsLoadingMore.set(true)

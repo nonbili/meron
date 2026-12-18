@@ -30,13 +30,20 @@ internal data class CustomViewFolder(
     val folderId: String,
 )
 
-/** A named list of folders, from any mail accounts, read as one list. */
+/**
+ * A named list of folders, from any mail accounts, read as one list. With a
+ * [query] it is a saved search: only the mail of those folders that matches,
+ * which the core reads it with.
+ */
 @Serializable
 internal data class CustomView(
     val id: String,
     val name: String,
     val folders: List<CustomViewFolder> = emptyList(),
-)
+    val query: String = "",
+) {
+    val isSavedSearch: Boolean get() = query.isNotBlank()
+}
 
 internal fun viewAccountId(viewId: String): String = VIEW_ACCOUNT_PREFIX + viewId
 
@@ -108,14 +115,17 @@ internal fun mergeCustomViewEdit(
     return stored.copy(
         name = if (after.name == before.name) stored.name else after.name,
         folders = (kept + added).distinctBy(::customViewFolderKey),
+        query = if (after.query == before.query) stored.query else after.query,
     )
 }
 
-/** Unread mail across a view's folders, from the cached folder counts. */
+/** Unread mail across a view's folders, from the cached folder counts. A saved
+ *  search has none to tell: its folders' counts include mail it does not list. */
 internal fun viewUnread(
     view: CustomView,
     folders: List<FolderSummary>,
 ): Int {
+    if (view.isSavedSearch) return 0
     val byAccount = folders.groupBy { it.accountId }
     return view.folders.distinctBy(::customViewFolderKey).sumOf { folderUnread(byAccount[it.accountId], it.folderId) }
 }

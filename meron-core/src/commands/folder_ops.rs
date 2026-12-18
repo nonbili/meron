@@ -661,7 +661,12 @@ pub async fn mark_all_read_unified(engine: &Arc<Engine>, p: &Value) -> anyhow::R
     let role = req_str(p, "folder").unwrap_or_else(|_| "inbox".to_string());
     let view = p.get("account").and_then(Value::as_str);
     let account_folders = if let Some(view) = view.and_then(store::view_id) {
-        store::view_folders(&engine.db.lock().unwrap(), view)?
+        let db = engine.db.lock().unwrap();
+        // Its folders hold mail the search does not list.
+        if !store::view_query(&db, view)?.is_empty() {
+            anyhow::bail!("A saved search can't be marked read as a whole");
+        }
+        store::view_folders(&db, view)?
     } else {
         let db = engine.db.lock().unwrap();
         store::list_accounts(&db)?

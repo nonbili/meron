@@ -1,5 +1,5 @@
 import { invoke } from '../lib/bridge'
-import { viewIdOf, type CustomView, type CustomViewFolder } from '../lib/customViews'
+import { isSavedSearch, viewIdOf, type CustomView, type CustomViewFolder } from '../lib/customViews'
 import { accounts$ } from './accounts'
 import { mail$ } from './mail'
 import { hasOnlyBootstrapInbox } from './mailFolders'
@@ -18,6 +18,12 @@ export function viewFoldersOf(accountId: string): CustomViewFolder[] {
   return view?.folders.filter((folder) => known.has(folder.accountId) && !folderGone(folder)) ?? []
 }
 
+/** Whether `accountId` addresses a view that is a saved search. */
+export function isSavedSearchAccount(accountId: string): boolean {
+  const id = viewIdOf(accountId)
+  return !!id && isSavedSearch(settings$.customViews.get().find((view) => view.id === id))
+}
+
 /** Whether the account's folders are known and `folder` is not one of them. */
 export function folderGone({ accountId, folderId }: CustomViewFolder): boolean {
   const folders = mail$.foldersByAccount[accountId].get()
@@ -29,7 +35,8 @@ export function folderGone({ accountId, folderId }: CustomViewFolder): boolean {
  *  has it, as the core resolves a view's folders from its own store. Rejects,
  *  with the view as it was, when it could not be saved. */
 export async function saveCustomView(view: CustomView): Promise<void> {
-  const next: CustomView = { ...view, name: view.name.trim() }
+  const query = view.query?.trim() ?? ''
+  const next: CustomView = { id: view.id, name: view.name.trim(), folders: view.folders, ...(query ? { query } : {}) }
   const views = settings$.customViews.peek()
   const previous = views.find((item) => item.id === view.id)
   settings$.customViews.set(previous ? views.map((item) => (item === previous ? next : item)) : [...views, next])

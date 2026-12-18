@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import type { Message } from '../types'
 import { accounts$ } from './accounts'
 import { kanban$ } from './kanban'
-import { mail$ } from './mail'
+import { listFilterKey, mail$, threadListViewKey } from './mail'
 import { markAccountInboxRead, markAllRead, markViewRead } from './mailFlags'
 import { settings$ } from './settings'
 import { ui$ } from './ui'
@@ -212,6 +212,50 @@ describe('markAllRead', () => {
 
     expect(mail$.threads.get().map((thread) => thread.unread)).toEqual([false, true])
     expect(mail$.messages.get().map((item) => item.unread)).toEqual([false, true])
+    settings$.customViews.set([])
+  })
+
+  it('marks only the matches a saved search view shows, thread by thread', async () => {
+    settings$.customViews.set([
+      { id: 'v1', name: 'Boss', query: 'from:boss', folders: [{ accountId: 'acc-1', folderId: 'INBOX' }] },
+    ])
+    ui$.selectedAccount.set('view:v1')
+    mail$.threads.set([message()])
+    mail$.messages.set(mail$.threads.get())
+    // Until its search answers, the rows on screen are the last list's.
+    release()
+    await markAllRead()
+    expect(mail$.threads.get().map((thread) => thread.unread)).toEqual([true])
+    expect(calls.filter((call) => call.command.startsWith('mail.mark'))).toEqual([])
+
+    mail$.threadsLoadedKey.set(
+      threadListViewKey(
+        'view:v1',
+        ui$.selectedFolder.get(),
+        ui$.query.get(),
+        listFilterKey(ui$.filterMode.get(), ui$.attachmentsOnly.get()),
+      ),
+    )
+    await markAllRead()
+
+    expect(mail$.threads.get().map((thread) => thread.unread)).toEqual([false])
+    expect(calls.filter((call) => call.command === 'mail.markAllRead')).toEqual([])
+    expect(calls.filter((call) => call.command === 'mail.markRead').map((call) => call.payload)).toEqual([
+      { thread_id: 'acc-1#INBOX#thread-1' },
+    ])
+    settings$.customViews.set([])
+  })
+
+  it('marks nothing for a saved search view that is not on screen', async () => {
+    settings$.customViews.set([
+      { id: 'v1', name: 'Boss', query: 'from:boss', folders: [{ accountId: 'acc-1', folderId: 'INBOX' }] },
+    ])
+    mail$.threads.set([message()])
+    release()
+    await markViewRead('view:v1')
+
+    expect(mail$.threads.get().map((thread) => thread.unread)).toEqual([true])
+    expect(calls.filter((call) => call.command.startsWith('mail.mark'))).toEqual([])
     settings$.customViews.set([])
   })
 

@@ -104,6 +104,8 @@ internal fun SearchOptionsSheet(
     /** Toggle between searching only the viewed folder or all folders in the account. */
     folderScope: SearchScope? = null,
     onFolderScopeChange: (SearchScope) -> Unit = {},
+    /** Off a board: save the query as a saved search view. */
+    onSaveView: ((String) -> Unit)? = null,
 ) {
     var fields by remember { mutableStateOf<SearchFields?>(null) }
     var pickingColumn by remember { mutableStateOf(false) }
@@ -125,6 +127,16 @@ internal fun SearchOptionsSheet(
                 if (built.isNullOrBlank()) return@launch
                 onSave(built, column)
                 onDismiss()
+            }
+        }
+    }
+    val saveView: () -> Unit = {
+        fields?.let { current ->
+            scope.launch {
+                val built = state.buildSearchQuery(current)
+                if (built.isNullOrBlank()) return@launch
+                onDismiss()
+                onSaveView?.invoke(built)
             }
         }
     }
@@ -211,6 +223,12 @@ internal fun SearchOptionsSheet(
                         Icon(Icons.Filled.BookmarkAdd, contentDescription = null, Modifier.size(18.dp))
                         Spacer(Modifier.size(8.dp))
                         Text(tr("kanban.actions.saveSearchAsColumn"))
+                    }
+                } else if (onSaveView != null) {
+                    TextButton(onClick = saveView, enabled = current != SearchFields()) {
+                        Icon(Icons.Filled.BookmarkAdd, contentDescription = null, Modifier.size(18.dp))
+                        Spacer(Modifier.size(8.dp))
+                        Text(tr("views.saveSearch"))
                     }
                 }
                 Spacer(Modifier.weight(1f))

@@ -102,34 +102,56 @@ pub async fn unified_recent(
     let view = store::view_id(str_param(p, "account")).map(str::to_string);
     let is_view = view.is_some();
     let search = thread_list::ThreadListQuery::from_params(p, "folder");
-    let (folders, cursors) = run_db(&engine.db, "messages.unifiedRecent.folders", move |db| {
-        let mut folders = Vec::new();
-        if let Some(view) = view {
-            folders = view_sources(db, &view, &search.query, search.scope)?;
-            folders.retain(|(key, _, _, _)| cursors.is_empty() || cursors.contains_key(key));
-            return Ok((folders, cursors));
-        }
-        for account in store::list_accounts(db)? {
-            if !account
-                .get("included_in_unified")
-                .and_then(Value::as_bool)
-                .unwrap_or(true)
-            {
-                continue;
+    let asked = (
+        str_param(p, "query").to_string(),
+        str_param(p, "scope").to_string(),
+        false,
+    );
+    // `confined`: a saved search reads its own folders only, tags or not.
+    let (folders, cursors, (query, scope, confined)) =
+        run_db(&engine.db, "messages.unifiedRecent.folders", move |db| {
+            let mut folders = Vec::new();
+            if let Some(view) = view {
+                // A saved search reads its own folders only, narrowed by a search.
+                let saved = store::view_query(db, &view)?;
+                let (query, scope) = if saved.is_empty() {
+                    (search.query, search.scope)
+                } else {
+                    (
+                        store::narrow_view_query(&saved, &search.query),
+                        thread_list::SearchScope::Folder,
+                    )
+                };
+                folders = view_sources(db, &view, &query, scope, !saved.is_empty())?;
+                folders.retain(|(key, _, _, _)| cursors.is_empty() || cursors.contains_key(key));
+                let asked = if saved.is_empty() {
+                    asked
+                } else {
+                    (query, "folder".to_string(), true)
+                };
+                return Ok((folders, cursors, asked));
             }
-            let Some(account) = account.get("id").and_then(Value::as_str) else {
-                continue;
-            };
-            if !cursors.is_empty() && !cursors.contains_key(account) {
-                continue;
+            for account in store::list_accounts(db)? {
+                if !account
+                    .get("included_in_unified")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true)
+                {
+                    continue;
+                }
+                let Some(account) = account.get("id").and_then(Value::as_str) else {
+                    continue;
+                };
+                if !cursors.is_empty() && !cursors.contains_key(account) {
+                    continue;
+                }
+                if let Some(folder) = store::folder_for_role(db, account, &role)? {
+                    folders.push((account.to_string(), account.to_string(), folder, Vec::new()));
+                }
             }
-            if let Some(folder) = store::folder_for_role(db, account, &role)? {
-                folders.push((account.to_string(), account.to_string(), folder, Vec::new()));
-            }
-        }
-        Ok((folders, cursors))
-    })
-    .await?;
+            Ok((folders, cursors, asked))
+        })
+        .await?;
     let limit = p
         .get("limit")
         .and_then(Value::as_u64)
@@ -143,12 +165,13 @@ pub async fn unified_recent(
         let mut params = json!({
             "account": account.clone(),
             "folder": folder,
-            "query": str_param(p, "query"),
-            "scope": str_param(p, "scope"),
+            "query": query,
+            "scope": scope,
             "filter": str_param(p, "filter"),
             "attachments": bool_param(p, "attachments"),
             "limit": from.fetch_limit(limit),
             "only_folder": is_view,
+            "confined": confined,
             "view_folders": covered,
             "refresh": p.get("refresh").and_then(Value::as_bool).unwrap_or(true),
             "group": true,
@@ -216,6 +239,22 @@ async fn untyped_recent(
     }
 }
 
+/// The folders a search of `folder` reads ([`query_folders`]), or only
+/// `folder` itself for a `confined` one: a saved search's, tags or not.
+fn search_folders(
+    db: &rusqlite::Connection,
+    account: &str,
+    folder: &str,
+    request: &thread_list::ThreadListQuery,
+    p: &Value,
+) -> Vec<String> {
+    if bool_param(p, "confined") {
+        vec![folder.to_string()]
+    } else {
+        query_folders(db, account, folder, &request.query, request.scope)
+    }
+}
+
 /// A page of local folders, which never sync and have no server to search.
 async fn local_page(engine: &Arc<Engine>, p: &Value) -> anyhow::Result<Value> {
     let archive = engine.host.local_archive(engine)?;
@@ -238,7 +277,7 @@ async fn local_page(engine: &Arc<Engine>, p: &Value) -> anyhow::Result<Value> {
                 filter,
             )?,
             thread_list::MailSource::Search => {
-                let folders = query_folders(db, account, &folder, &request.query, request.scope);
+                let folders = search_folders(db, account, &folder, &request, &params);
                 let mut messages = store::search_messages_in_folders(
                     db,
                     account,
@@ -356,13 +395,7 @@ async fn account_page(
         }
         thread_list::MailSource::Recent { .. } => unreachable!("cached page returned above"),
         thread_list::MailSource::Search => {
-            let folders = query_folders(
-                &engine.db.lock().unwrap(),
-                account,
-                &folder,
-                &request.query,
-                request.scope,
-            );
+            let folders = search_folders(&engine.db.lock().unwrap(), account, &folder, &request, p);
             let folders = with_view_folders(folders, p);
             let (mut messages, next_cursor) =
                 if refresh || request.search_before_cursor.as_ref().is_some() {

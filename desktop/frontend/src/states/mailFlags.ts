@@ -1,5 +1,5 @@
 import { isMergedAccount, isViewAccount } from '../lib/customViews'
-import { viewFoldersOf } from './customViews'
+import { isSavedSearchAccount, viewFoldersOf } from './customViews'
 import { batch } from '@legendapp/state'
 import type { Message } from '../types'
 import { invoke } from '../lib/bridge'
@@ -18,6 +18,7 @@ import {
 import {
   captureKeys,
   findLocalThread,
+  getFilteredThreads,
   kanbanKeysWithThread,
   loadThreads,
   mail$,
@@ -354,11 +355,14 @@ export function markAllRead() {
 /** Mark every folder of the custom view `viewAccount` addresses read. */
 export function markViewRead(viewAccount: string) {
   const folders = viewFoldersOf(viewAccount)
+  const savedSearch = isSavedSearchAccount(viewAccount)
   const accounts = [...new Set(folders.map((folder) => folder.accountId))]
   return afterPendingInboxReads(accounts, async () => {
     // It can wait for an earlier write. The core marks what the view holds by
     // then, which after an edit is not what was asked for.
     if (JSON.stringify(viewFoldersOf(viewAccount)) !== JSON.stringify(folders)) return
+    // Nor is a saved search marked folder-wide once its query is gone.
+    if (isSavedSearchAccount(viewAccount) !== savedSearch) return
     await writeAllRead(viewAccount, 'inbox', [])
     // The rail offers this over an open board, whose columns can show the same mail.
     reloadBoardColumns((column) => column.accountId === 'unified' || accounts.includes(column.accountId))
@@ -369,12 +373,29 @@ async function writeAllRead(selectedAcc: string, selectedFolder: string, initial
   const activeView = ui$.selectedAccount.peek() === selectedAcc && ui$.selectedFolder.peek() === selectedFolder
   // A view is marked from the rail over any list, and that can hold its rows on
   // pages a reload would not fetch again.
-  const showsRows = activeView || isViewAccount(selectedAcc)
-  const threads = showsRows ? mail$.threads.get() : initialThreads
+  // A saved search marks only its matches read, never its whole folders, so it
+  // goes thread by thread like Starred, and only with its own rows on screen.
+  const savedSearch = isSavedSearchAccount(selectedAcc)
+  // Its own rows: until its search has answered, the list still holds the last one's.
+  const ownRows =
+    !savedSearch ||
+    mail$.threadsLoadedKey.peek() ===
+      threadListViewKey(
+        selectedAcc,
+        selectedFolder,
+        ui$.query.peek(),
+        listFilterKey(ui$.filterMode.peek(), ui$.attachmentsOnly.peek()),
+        ui$.searchScope.peek(),
+      )
+  const showsRows = (activeView && ownRows) || (isViewAccount(selectedAcc) && !savedSearch)
+  const threads = showsRows ? mail$.threads.get() : savedSearch ? [] : initialThreads
   const viewFolders = viewFoldersOf(selectedAcc)
+  // A saved search marks what it shows: its filter chips hide part of its hits.
+  const shown = savedSearch ? new Set(getFilteredThreads().map((thread) => thread.thread_id)) : null
   // A search in a view lists mail from outside its folders, which stays unread.
   const covered = (message: Message) =>
     message.unread &&
+    (!shown || shown.has(message.thread_id)) &&
     (!isViewAccount(selectedAcc) ||
       viewFolders.some(
         ({ accountId, folderId }) => accountId === message.account_id && sameFolderId(folderId, message.folder_id),
@@ -385,42 +406,46 @@ async function writeAllRead(selectedAcc: string, selectedFolder: string, initial
   const starred = isUnifiedStarred(selectedAcc, selectedFolder)
   const folder = selectedAcc === 'unified' ? unifiedFolderRole(selectedFolder) : selectedFolder
   const activeAccount = accounts.find((account) => account.id === selectedAcc)
-  const mailAccountIds = starred
-    ? []
-    : viewFolders.length > 0
-      ? [...new Set(viewFolders.map((target) => target.accountId))]
-      : selectedAcc === 'unified'
-        ? unifiedAccounts()
-            .filter((account) => !isRssAccount(account, account.id))
-            .map((account) => account.id)
-        : selectedAcc && !isRssAccount(activeAccount, selectedAcc)
-          ? [selectedAcc]
-          : []
+  const mailAccountIds =
+    starred || savedSearch
+      ? []
+      : viewFolders.length > 0
+        ? [...new Set(viewFolders.map((target) => target.accountId))]
+        : selectedAcc === 'unified'
+          ? unifiedAccounts()
+              .filter((account) => !isRssAccount(account, account.id))
+              .map((account) => account.id)
+          : selectedAcc && !isRssAccount(activeAccount, selectedAcc)
+            ? [selectedAcc]
+            : []
 
   if (mailAccountIds.length === 0 && unread.length === 0) return
 
   // Every mailbox the write clears: a view can name several of one account.
-  const targets = viewFolders.length
-    ? viewFolders
-    : mailAccountIds.flatMap((accountId) => {
-        const folderId =
-          selectedAcc === 'unified'
-            ? accountFolderForRole(mail$.foldersByAccount[accountId].get(), folder as UnifiedFolderRole)
-            : folder
-        return folderId ? [{ accountId, folderId }] : []
-      })
+  const targets = savedSearch
+    ? []
+    : viewFolders.length
+      ? viewFolders
+      : mailAccountIds.flatMap((accountId) => {
+          const folderId =
+            selectedAcc === 'unified'
+              ? accountFolderForRole(mail$.foldersByAccount[accountId].get(), folder as UnifiedFolderRole)
+              : folder
+          return folderId ? [{ accountId, folderId }] : []
+        })
 
   // A view holds no feeds; feed rows on hand are another list's, not loaded over yet.
-  const itemUnread = starred
-    ? unread
-    : isViewAccount(selectedAcc)
-      ? []
-      : unread.filter((thread) =>
-          isRssAccount(
-            accounts.find((account) => account.id === thread.account_id),
-            thread.account_id,
-          ),
-        )
+  const itemUnread =
+    starred || savedSearch
+      ? unread
+      : isViewAccount(selectedAcc)
+        ? []
+        : unread.filter((thread) =>
+            isRssAccount(
+              accounts.find((account) => account.id === thread.account_id),
+              thread.account_id,
+            ),
+          )
   const affectedAccountIds = Array.from(
     new Set([...mailAccountIds, ...unread.map((thread) => thread.account_id)].filter(Boolean)),
   )

@@ -17,7 +17,7 @@ import { mail$, loadThreads, loadThread, findLocalThread, reloadThreadCards } fr
 import { loadFolders, refreshAccountFoldersCache, inboxUnread } from './states/mailFolders'
 import { openMailtoCompose, openThreadTabById, openDraftFromThreadWindow } from './states/compose'
 import { accounts$, isLocalAccountId, unifiedAccounts } from './states/accounts'
-import { isMergedAccount, viewIdOf, type CustomViewFolder } from './lib/customViews'
+import { isMergedAccount, viewIdOf, type CustomView, type CustomViewFolder } from './lib/customViews'
 import { reloadCustomViews, viewFoldersOf } from './states/customViews'
 import type { Account } from './types'
 import { kanban$, openCorrespondentMail } from './states/kanban'
@@ -349,7 +349,16 @@ export function useAppEffects() {
     // Its folders also change as accounts and their folder lists come and go.
     const refiled = before.folders !== viewFolders
     if (before.definition === viewDefinition && !refiled) return
-    // Rows picked from a folder no longer listed must not be acted on unseen.
+    const queryOf = (definition: string) => (definition ? ((JSON.parse(definition) as CustomView).query ?? '') : '')
+    // Rows picked from a folder no longer listed, or that a saved search no
+    // longer matches, must not be acted on unseen.
+    if (queryOf(before.definition) !== queryOf(viewDefinition)) {
+      clearBulkSelection()
+      // Nor are the rows on screen its own until the new search answers, nor
+      // the open conversation one it lists.
+      mail$.threadsLoadedKey.set('')
+      if (!kanban$.activeBoardId.peek()) ui$.selectedThread.set('')
+    }
     if (refiled) {
       clearBulkSelection()
       // Nor does the open conversation stay: a filtered list keeps its row.
