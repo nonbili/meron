@@ -49,9 +49,9 @@ export function ReaderTabView({ tab }: { tab: MessageTab }) {
   }
   const translationState = tab.message ? getMessageTranslationState(tab.message, translationStates) : null
   const translatedBody = translatedBodyOf(translationState)
-  const translatedHtml = tab.viewMode === 'html' && tab.bodyHtml === tab.message?.body_html
-    ? translatedHtmlOf(translationState)
-    : null
+  // The tab shows the message's own HTML body, which a translation can keep.
+  const showsHtml = tab.viewMode === 'html' && !!tab.bodyHtml && tab.bodyHtml === tab.message?.body_html
+  const translatedHtml = showsHtml ? translatedHtmlOf(translationState) : null
 
   // The body was baked when the thread was read, so the tab has to re-apply the
   // decision as it stands now: the account toggle, the sender allowlist, or a
@@ -176,7 +176,7 @@ export function ReaderTabView({ tab }: { tab: MessageTab }) {
                 senderAddress={sender}
               />
               {tab.message && translationState && (
-                <MessageTranslationBar message={tab.message} state={translationState} />
+                <MessageTranslationBar message={tab.message} state={translationState} html={showsHtml} />
               )}
             </div>
           </div>
@@ -270,6 +270,7 @@ function ReaderMessageMenu({
       isRSS={isRSS}
       // Until the body arrives, forwarding or copying it would take an empty one.
       headerOnly={!!tab.bodyMissing}
+      htmlView={tab.viewMode === 'html' && !!tab.bodyHtml && tab.bodyHtml === message.body_html}
       onClose={onClose}
       onMessageChange={(patch) => patchTabMessage(tab.id, patch)}
       onReply={() => replyToMessage(live ?? message)}

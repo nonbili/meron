@@ -52,6 +52,7 @@ import { MenuItem } from '../menu/MenuItem'
 import { MenuSection, MenuSections } from '../menu/MenuSections'
 import type { MessageContextMenuState } from '../../states/thread'
 import type { Message } from '../../types'
+import { useConversationMode } from './useMessageView'
 
 // Right-click menu for a message (or a link inside it). Clamps itself inside the
 // viewport on mount since clientX/clientY can land near the right/bottom edge.
@@ -65,6 +66,7 @@ export function MessageContextMenu({
   onReply,
   onPrint,
   onDeleted,
+  htmlView,
 }: {
   state: MessageContextMenuState
   isRSS: boolean
@@ -83,8 +85,13 @@ export function MessageContextMenu({
    * (a reader tab and the remote content it shows). */
   onPrint?: () => void
   onDeleted?: () => void
+  /** Whether the message is shown as HTML, for a caller with a view mode of
+   * its own (a reader tab); otherwise the account's conversation mode. */
+  htmlView?: boolean
 }) {
   const { t } = useTranslation()
+  const conversationMode = useConversationMode(state.message.account_id)
+  const showsHtml = htmlView ?? conversationMode === 'html'
   const isDraft = isDraftFolder(state.message.folder_id, state.message.account_id)
   const unsent = isLocalSendId(state.message.id)
   const translationStatus = useValue(translation$.status)
@@ -327,7 +334,7 @@ export function MessageContextMenu({
                 onClick={() => {
                   const message = state.message
                   onClose()
-                  toggleMessageTranslation(message)
+                  toggleMessageTranslation(message, showsHtml)
                 }}
               />
             )}

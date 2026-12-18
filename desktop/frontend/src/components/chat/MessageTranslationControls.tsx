@@ -56,10 +56,14 @@ function problemMessage(problem: TranslationProblem | null, t: ReturnType<typeof
 export function MessageTranslationBar({
   message,
   state,
+  html,
   className = '',
 }: {
   message: Message
   state: MessageTranslationState
+  /** Whether the view shows the message's HTML body, which a translation
+   *  keeps when the engine can. */
+  html: boolean
   className?: string
 }) {
   const { t } = useTranslation()
@@ -121,7 +125,7 @@ export function MessageTranslationBar({
             {fallbackCloudAgent && (
               <button
                 type="button"
-                onClick={() => requestMessageTranslationWithBackend(message, state.target, fallbackCloudAgent)}
+                onClick={() => requestMessageTranslationWithBackend(message, state.target, fallbackCloudAgent, html)}
                 className="rounded-md px-1.5 py-0.5 font-medium text-accent hover:bg-hover cursor-pointer transition-colors"
               >
                 {t('chat.translation.translateWithAgent', { backend: fallbackCloudAgent.name })}
@@ -129,7 +133,7 @@ export function MessageTranslationBar({
             )}
             <button
               type="button"
-              onClick={() => requestMessageTranslation(message, state.target)}
+              onClick={() => requestMessageTranslation(message, state.target, html)}
               className="rounded-md px-1.5 py-0.5 font-medium text-accent hover:bg-hover cursor-pointer transition-colors"
             >
               {t('chat.retry')}
@@ -145,7 +149,7 @@ export function MessageTranslationBar({
         ) : state.result && !state.result.unchanged ? (
           <button
             type="button"
-            onClick={() => toggleMessageTranslation(message)}
+            onClick={() => toggleMessageTranslation(message, html)}
             className="rounded-md px-1.5 py-0.5 font-medium text-accent hover:bg-hover cursor-pointer transition-colors"
           >
             {state.showOriginal ? t('chat.translation.showTranslation') : t('chat.actions.showOriginal')}
@@ -174,7 +178,7 @@ export function MessageTranslationBar({
           onSelect={(lang) => {
             setPickerOpen(false)
             if (lang.tag !== state.target?.tag || state.failed) {
-              chooseMessageTranslationLanguage(message, lang)
+              chooseMessageTranslationLanguage(message, lang, html)
             }
           }}
           onDismiss={() => setPickerOpen(false)}

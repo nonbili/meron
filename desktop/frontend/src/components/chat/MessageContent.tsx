@@ -166,7 +166,7 @@ export function MessageContent({
         onNaturalWidth={onNaturalWidth}
       />
 
-      {translationState && <MessageTranslationBar message={message} state={translationState} />}
+      {translationState && <MessageTranslationBar message={message} state={translationState} html={view.useHtmlBody} />}
 
       {/* File attachments — click opens in the default app, the icon saves via
           the native dialog (both only when the bytes are on disk) */}
