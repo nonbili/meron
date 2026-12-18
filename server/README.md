@@ -48,6 +48,7 @@ go run .
 | `MERON_SERVER_MAX_WORKERS` | Workers running at once. Default 64. |
 | `MERON_SERVER_WORKER_IDLE` | How long a worker waits for its user's next request. Default `30s`. |
 | `MERON_SERVER_TRUSTED_PROXIES` | Reverse proxies (addresses or CIDRs, comma-separated) whose `X-Forwarded-For` names the client, for sign-in rate limits. |
+| `MERON_SERVER_TLS_CERT`, `MERON_SERVER_TLS_KEY` | PEM files: set both and the gateway serves HTTPS itself, without a reverse proxy in front. |
 | `MERON_SERVER_INSECURE_COOKIES` | `1` drops the cookie's Secure flag, for plain-HTTP development. |
 
 `go test .` runs the worker tests against `../meron-core/target/release/meron-core`

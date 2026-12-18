@@ -257,8 +257,26 @@ func sameOrigin(r *http.Request) bool {
 		site := r.Header.Get("Sec-Fetch-Site")
 		return site == "" || site == "same-origin"
 	}
+	// A browser that also says where the request came from must say the
+	// same site: http://host:port isn't the same origin as https://host:port.
+	if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" {
+		return false
+	}
 	u, err := url.Parse(origin)
-	return err == nil && u.Host == r.Host
+	if err != nil || u.Host != r.Host {
+		return false
+	}
+	// Served over HTTPS here, a page served over plain HTTP at the same
+	// address is another origin. Behind a proxy, the proxy terminates TLS.
+	return r.TLS == nil || u.Scheme == "https"
+}
+
+// bodyTimeout bounds how long a small request body may take to arrive, so a
+// client that sends headers and then nothing doesn't hold its handler.
+const bodyTimeout = 15 * time.Second
+
+func readBodyBefore(w http.ResponseWriter, timeout time.Duration) {
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(timeout))
 }
 
 var signInTemplate = template.Must(template.New("sign-in").Parse(`<!DOCTYPE html>
@@ -305,6 +323,7 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "cross-site request refused", http.StatusForbidden)
 		return
 	}
+	readBodyBefore(w, bodyTimeout)
 	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
 	email := strings.TrimSpace(r.PostFormValue("email"))
 	password := r.PostFormValue("password")
@@ -468,6 +487,7 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 		Method string          `json:"method"`
 		Params json.RawMessage `json:"params"`
 	}
+	readBodyBefore(w, bodyTimeout)
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 		apiError(w, http.StatusBadRequest, "bad request")

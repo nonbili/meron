@@ -37,6 +37,9 @@ func main() {
 		Addr:              cfg.Listen,
 		Handler:           newServer(cfg, sessions, users, pool, events).routes(),
 		ReadHeaderTimeout: 10 * time.Second,
+		// Served to clients directly, without a proxy closing idle
+		// connections, a connection left idle is closed.
+		IdleTimeout: 2 * time.Minute,
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -64,8 +67,14 @@ func main() {
 		_ = server.Shutdown(shutdown)
 		pool.Close(shutdown)
 	}()
-	log.Printf("meron-server listening on %s", cfg.Listen)
-	if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+	serve := server.ListenAndServe
+	if cfg.TLSCert != "" {
+		serve = func() error { return server.ListenAndServeTLS(cfg.TLSCert, cfg.TLSKey) }
+		log.Printf("meron-server listening on %s (HTTPS)", cfg.Listen)
+	} else {
+		log.Printf("meron-server listening on %s", cfg.Listen)
+	}
+	if err := serve(); !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
 	<-done

@@ -56,6 +56,9 @@ type Config struct {
 	MaxWorkers int
 	// WorkerIdle is how long a worker waits for its user's next request.
 	WorkerIdle time.Duration
+	// TLSCert and TLSKey, both set, have the gateway serve HTTPS itself
+	// rather than behind a reverse proxy that does.
+	TLSCert, TLSKey string
 	// InsecureCookies drops the Secure flag, for plain-HTTP development only.
 	InsecureCookies bool
 	// TrustedProxies are the reverse proxies whose X-Forwarded-For names the
@@ -74,6 +77,11 @@ func configFromEnv(getenv func(string) string) (Config, error) {
 		// IMAP sign-in), short enough to free the slot soon after.
 		WorkerIdle:      30 * time.Second,
 		InsecureCookies: getenv("MERON_SERVER_INSECURE_COOKIES") == "1",
+		TLSCert:         getenv("MERON_SERVER_TLS_CERT"),
+		TLSKey:          getenv("MERON_SERVER_TLS_KEY"),
+	}
+	if (cfg.TLSCert == "") != (cfg.TLSKey == "") {
+		return cfg, fmt.Errorf("MERON_SERVER_TLS_CERT and MERON_SERVER_TLS_KEY go together")
 	}
 	if cfg.Data == "" || cfg.Core == "" {
 		return cfg, fmt.Errorf("MERON_SERVER_DATA and MERON_SERVER_CORE are required")

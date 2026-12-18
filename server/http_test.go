@@ -450,3 +450,31 @@ func TestIdleWorkersMakeRoom(t *testing.T) {
 		t.Fatalf("second user waited %s", waited)
 	}
 }
+
+func TestSameOriginChecksSchemeAndSite(t *testing.T) {
+	for _, c := range []struct {
+		name, origin, site string
+		tls, want          bool
+	}{
+		{"same https", "https://192.0.2.1:12002", "same-origin", true, true},
+		{"http page against https", "http://192.0.2.1:12002", "", true, false},
+		{"cross-site with matching origin host", "https://192.0.2.1:12002", "cross-site", true, false},
+		{"behind a proxy", "https://mail.example.com", "", false, true},
+		{"other host", "https://evil.example", "", true, false},
+	} {
+		r := httptest.NewRequest("POST", "https://192.0.2.1:12002/sign-in", nil)
+		if c.name == "behind a proxy" {
+			r.Host = "mail.example.com"
+		}
+		if !c.tls {
+			r.TLS = nil
+		}
+		r.Header.Set("Origin", c.origin)
+		if c.site != "" {
+			r.Header.Set("Sec-Fetch-Site", c.site)
+		}
+		if got := sameOrigin(r); got != c.want {
+			t.Errorf("%s: sameOrigin = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
