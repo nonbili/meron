@@ -29,6 +29,14 @@ pub struct CustomView {
     /// A saved search: the view lists only its folders' mail that matches.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub query: String,
+    /// The view's own image on the side rail, a desktop media path. Kept here
+    /// only so an edit by the core doesn't drop it.
+    #[serde(
+        default,
+        rename = "avatarUrl",
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub avatar_url: String,
 }
 
 /// The view id an account id addresses, or `None` for anything else.
@@ -249,6 +257,25 @@ mod tests {
             .query_row("SELECT value FROM settings", [], |row| row.get(0))
             .unwrap();
         assert!(!raw.contains("query"));
+    }
+
+    #[test]
+    fn a_view_keeps_its_image_through_upkeep() {
+        let conn = db(
+            json!([{ "id": "v1", "name": "Boss", "avatarUrl": "/media/avatars/v1/a.png", "folders": [
+                { "accountId": "a@example.com", "folderId": "INBOX/one" },
+            ]}]),
+        );
+        let pairs = [("INBOX/one".to_string(), "INBOX/two".to_string())];
+        rename_view_folders(&conn, "a@example.com", &pairs).unwrap();
+        assert_eq!(
+            custom_views(&conn).unwrap()[0].avatar_url,
+            "/media/avatars/v1/a.png"
+        );
+        let raw: String = conn
+            .query_row("SELECT value FROM settings", [], |row| row.get(0))
+            .unwrap();
+        assert!(raw.contains("\"avatarUrl\""));
     }
 
     #[test]

@@ -27,6 +27,9 @@ const (
 	mcpReadSettings      mcpPermission = "read_settings"
 	mcpReadConfiguration mcpPermission = "read_configuration"
 	mcpCreateAccount     mcpPermission = "create_account"
+	// Side rail images: accounts' need Manage accounts, boards' and views'
+	// Manage settings, which the tool checks per item.
+	mcpManageRail mcpPermission = "manage_rail"
 )
 
 func mcpPermitted(c mcpClient, p mcpPermission) bool {
@@ -43,7 +46,7 @@ func mcpPermitted(c mcpClient, p mcpPermission) bool {
 		return c.Delete
 	case mcpManageAccounts, mcpReadAccounts, mcpCreateAccount:
 		return c.ManageAccounts
-	case mcpReadConfiguration:
+	case mcpReadConfiguration, mcpManageRail:
 		return c.ManageAccounts || c.ManageSettings
 	case mcpManageSettings, mcpReadSettings:
 		return c.ManageSettings

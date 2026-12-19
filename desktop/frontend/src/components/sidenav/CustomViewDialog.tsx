@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Search, X } from 'lucide-react'
+import { Camera, Rows3, Search, X } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
+import { writeBoardAvatarFile } from '../../lib/boardMedia'
 import { useTranslation } from '../../lib/i18n'
+import { pickImageFile } from '../../lib/nativeFilePicker'
+import { readFileData } from '../../lib/readFileData'
 import { viewAccountId, type CustomView } from '../../lib/customViews'
 import { buildFolderTree } from '../../lib/folderTree'
 import { isRssAccount } from '../../lib/threadActions'
@@ -11,17 +14,99 @@ import { kanbanColumnKey, openMailAccount } from '../../states/kanban'
 import { mail$ } from '../../states/mail'
 import { ensureAccountFolders } from '../../states/mailFolders'
 import { showToast, ui$ } from '../../states/ui'
+import { Avatar } from '../avatar/Avatar'
 import { Button } from '../button/Button'
 import { IconButton } from '../button/IconButton'
+import { AvatarCropDialog } from '../dialog/AvatarCropDialog'
 import { Dialog } from '../dialog/Dialog'
+import { RemoveImageBadge } from '../dialog/RemoveImageBadge'
 import { TextInput } from '../field/Field'
 import { Form } from '../field/Form'
 import { AccountSection } from '../kanban/AccountSection'
 import { SearchOptions } from '../search/SearchOptions'
 
-/** Create a custom view, or edit `view`: its name, the folders it lists and,
- *  for a saved search, the query their mail must match. `initial` fills in a
- *  new one, as saving a search does. */
+/** The view's picture: its image, or the icon the rail shows without one;
+ *  picking one crops it as a board's. */
+function ViewImage({
+  id,
+  name,
+  avatarUrl,
+  savedSearch,
+  onChange,
+}: {
+  id: string
+  name: string
+  avatarUrl: string
+  savedSearch: boolean
+  onChange: (url: string) => void
+}) {
+  const { t } = useTranslation()
+  const [pendingFile, setPendingFile] = useState<File | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  async function pick() {
+    try {
+      setPendingFile(await pickImageFile(t('views.chooseImage')))
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : t('views.imageFailed'), 'error')
+    }
+  }
+
+  async function saveCropped(file: File) {
+    setBusy(true)
+    try {
+      const data = await readFileData(file)
+      onChange(await writeBoardAvatarFile(id, { name: file.name, mime: file.type, data }))
+      setPendingFile(null)
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : t('views.imageFailed'), 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="group relative shrink-0">
+      <button
+        type="button"
+        title={t('views.changeImage')}
+        aria-label={t('views.changeImage')}
+        disabled={busy}
+        onClick={() => void pick()}
+        className="relative block h-9 w-9 cursor-pointer overflow-hidden rounded-xl disabled:cursor-default"
+      >
+        {avatarUrl ? (
+          <Avatar name={name} src={avatarUrl} size={36} className="!rounded-none" />
+        ) : (
+          <span className="flex h-full w-full items-center justify-center bg-accent/10 text-accent">
+            {savedSearch ? <Search size={16} /> : <Rows3 size={17} />}
+          </span>
+        )}
+        <span className="absolute inset-0 flex items-center justify-center bg-black/45 opacity-0 transition-opacity group-hover:opacity-100">
+          <Camera size={14} className="text-white" />
+        </span>
+      </button>
+      {avatarUrl && <RemoveImageBadge label={t('views.removeImage')} disabled={busy} onRemove={() => onChange('')} />}
+      {pendingFile && (
+        // Portaled, but React still bubbles its keys to the view's form, whose
+        // Ctrl+Enter would save the view mid-crop.
+        <div className="contents" onKeyDown={(event) => event.stopPropagation()}>
+          <AvatarCropDialog
+            file={pendingFile}
+            busy={busy}
+            layer="z-[110]"
+            onCancel={() => setPendingFile(null)}
+            onSave={saveCropped}
+          />
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Create a custom view, or edit `view`: its name, its image, the folders it
+ *  lists and, for a saved search, the query their mail must match. `initial`
+ *  fills in a new one, as saving a search does. */
 export function CustomViewDialog({
   view,
   initial,
@@ -39,6 +124,7 @@ export function CustomViewDialog({
   const [saving, setSaving] = useState(false)
   const [name, setName] = useState(view?.name ?? initial?.name ?? t('views.defaultName'))
   const [query, setQuery] = useState(view?.query ?? initial?.query ?? '')
+  const [avatarUrl, setAvatarUrl] = useState(view?.avatarUrl ?? '')
   const queryRef = useRef<HTMLDivElement | null>(null)
   const queryInputRef = useRef<HTMLInputElement | null>(null)
   const [selected, setSelected] = useState(
@@ -93,7 +179,7 @@ export function CustomViewDialog({
     const folders = [...picked].filter(([key]) => selected.has(key)).map(([, folder]) => folder)
     setSaving(true)
     try {
-      await saveCustomView({ id, name, folders, query })
+      await saveCustomView({ id, name, folders, query, avatarUrl })
     } catch (error) {
       showToast(error instanceof Error ? error.message : String(error), 'error')
       setSaving(false)
@@ -130,16 +216,19 @@ export function CustomViewDialog({
           <IconButton icon={X} label={t('buttons.close')} size="sm" radius="lg" onClick={onClose} />
         </div>
         <div className="shrink-0 px-4 pt-3">
-          <TextInput
-            autoFocus
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            placeholder={t('views.name')}
-            aria-label={t('views.name')}
-            fieldSize="md"
-            surface="app"
-            className="w-full font-semibold"
-          />
+          <div className="flex items-center gap-2">
+            <ViewImage id={id} name={name} avatarUrl={avatarUrl} savedSearch={!!query.trim()} onChange={setAvatarUrl} />
+            <TextInput
+              autoFocus
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder={t('views.name')}
+              aria-label={t('views.name')}
+              fieldSize="md"
+              surface="app"
+              className="w-full font-semibold"
+            />
+          </div>
           <div ref={queryRef} className="relative mt-2 flex items-center gap-1">
             <Search size={14} className="pointer-events-none absolute left-2.5 text-secondary" />
             <TextInput

@@ -46,11 +46,14 @@ function canvasToPngFile(canvas: HTMLCanvasElement, fileName: string): Promise<F
 export function AvatarCropDialog({
   file,
   busy,
+  layer = 'z-[70]',
   onCancel,
   onSave,
 }: {
   file: File
   busy?: boolean
+  /** Its stacking class: above the dialog it opens from. */
+  layer?: string
   onCancel: () => void
   onSave: (file: File) => Promise<void>
 }) {
@@ -168,7 +171,7 @@ export function AvatarCropDialog({
       dismissible={!busy && !saving}
       closeOnBackdrop={false}
       aria-label={t('avatar.edit')}
-      backdropClassName="z-[70] bg-black/45 dark:bg-black/65"
+      backdropClassName={`${layer} bg-black/45 dark:bg-black/65`}
       className="max-w-sm overflow-hidden"
     >
       <div className="flex items-center justify-between gap-3 border-b border-border/70 px-5 py-4">

@@ -36,7 +36,14 @@ export function folderGone({ accountId, folderId }: CustomViewFolder): boolean {
  *  with the view as it was, when it could not be saved. */
 export async function saveCustomView(view: CustomView): Promise<void> {
   const query = view.query?.trim() ?? ''
-  const next: CustomView = { id: view.id, name: view.name.trim(), folders: view.folders, ...(query ? { query } : {}) }
+  const avatarUrl = view.avatarUrl?.trim() ?? ''
+  const next: CustomView = {
+    id: view.id,
+    name: view.name.trim(),
+    folders: view.folders,
+    ...(query ? { query } : {}),
+    ...(avatarUrl ? { avatarUrl } : {}),
+  }
   const views = settings$.customViews.peek()
   const previous = views.find((item) => item.id === view.id)
   settings$.customViews.set(previous ? views.map((item) => (item === previous ? next : item)) : [...views, next])

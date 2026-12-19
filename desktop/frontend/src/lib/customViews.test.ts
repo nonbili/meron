@@ -30,12 +30,16 @@ test('stored views drop what cannot be shown and keep the rest in order', () => 
       { id: 'v3', name: 'Empty' },
       { id: 'v4', name: 'Boss', query: ' from:boss ', folders: [] },
       { id: 'v5', name: 'Blank', query: ' ', folders: [] },
+      { id: 'v6', name: 'Icon', folders: [], avatarUrl: '/media/avatars/v6/a.png' },
+      { id: 'v7', name: 'Remote', folders: [], avatarUrl: 'https://example.com/a.png' },
     ]),
   ).toEqual([
     { id: 'v1', name: 'Work', folders: [{ accountId: 'a', folderId: 'x' }] },
     { id: 'v3', name: 'Empty', folders: [] },
     { id: 'v4', name: 'Boss', query: 'from:boss', folders: [] },
     { id: 'v5', name: 'Blank', folders: [] },
+    { id: 'v6', name: 'Icon', folders: [], avatarUrl: '/media/avatars/v6/a.png' },
+    { id: 'v7', name: 'Remote', folders: [] },
   ])
 })
 

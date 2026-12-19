@@ -96,6 +96,26 @@ common named colors) readable on a white background, font sizes in px or pt, and
 double quotes, written `&quot;` in the attribute).
 Update-check preferences are not exposed through MCP.
 
+### Side rail images
+
+`list_side_rail_items` lists the Kanban boards and smart folders (with
+**Manage settings**) and the accounts (with **Manage accounts**) whose image
+can be changed, by ID and name. `set_side_rail_image` sets or removes one, by
+`kind` (`board`, `view` or `account`) and `id`, from exactly one of:
+
+- `svg`: SVG markup whose root carries `xmlns="http://www.w3.org/2000/svg"`,
+  ideally with a square `viewBox`. This is how an agent hands over an icon it
+  drew, as for "generate an icon for my board".
+- `data`: base64 PNG, JPEG, GIF or WebP bytes (a `data:` URL is accepted too).
+- `url`: an HTTPS URL of such an image on a public address, which Meron
+  downloads without following redirects away from HTTPS.
+- `remove: true`: back to the default icon or initials.
+
+Images are limited to 5 MiB (SVG to 1 MiB), kept on this device and shown only
+as images, so scripts and external resources in an SVG never run or load. A
+smart folder's image syncs with the folder, but the file stays on this device:
+other devices show its initials instead.
+
 ## Approving sends and deletions
 
 Unless the grant allows them without confirmation, `send_message`,

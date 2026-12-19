@@ -5,7 +5,14 @@ export type CustomViewFolder = { accountId: string; folderId: string }
 
 /** A named list of folders, from any mail accounts, read as one list. With a
  *  query it is a saved search: only the mail of those folders that matches. */
-export type CustomView = { id: string; name: string; folders: CustomViewFolder[]; query?: string }
+export type CustomView = {
+  id: string
+  name: string
+  folders: CustomViewFolder[]
+  query?: string
+  /** Its own image on the rail, an upload under /media/avatars/, as a board's. */
+  avatarUrl?: string
+}
 
 /** What an account id starts with when it addresses a view; the core reads it too. */
 const VIEW_ACCOUNT_PREFIX = 'view:'
@@ -46,7 +53,17 @@ export function sanitizeCustomViews(raw: unknown): CustomView[] | null {
           : [],
     )
     const query = typeof item.query === 'string' ? item.query.trim() : ''
-    return [{ id: item.id, name: item.name.trim(), folders, ...(query ? { query } : {}) }]
+    const avatarUrl =
+      typeof item.avatarUrl === 'string' && item.avatarUrl.startsWith('/media/avatars/') ? item.avatarUrl : ''
+    return [
+      {
+        id: item.id,
+        name: item.name.trim(),
+        folders,
+        ...(query ? { query } : {}),
+        ...(avatarUrl ? { avatarUrl } : {}),
+      },
+    ]
   })
 }
 

@@ -296,7 +296,7 @@ func (s *mcpService) readAttachment(account, key string) (any, error) {
 // clients. The lock covers short operations. Account setup authorizes dispatch
 // under the lock, then releases it before network work so revocation stays usable.
 func mcpRegister[A any](s *mcpService, server *mcp.Server, client mcpClient, name, description string, permission mcpPermission, account func(A) string, run func(A, mcpClient) (any, error)) {
-	destructive := permission == mcpOrganize || permission == mcpDelete || permission == mcpManageAccounts || permission == mcpManageSettings || permission == mcpCreateAccount || permission == mcpManageRules
+	destructive := permission == mcpOrganize || permission == mcpDelete || permission == mcpManageAccounts || permission == mcpManageSettings || permission == mcpCreateAccount || permission == mcpManageRules || permission == mcpManageRail
 	readOnly := permission == mcpRead || permission == mcpReadAccounts || permission == mcpReadSettings || permission == mcpReadConfiguration || permission == mcpReadRules
 	mcp.AddTool(server, &mcp.Tool{Name: name, Description: description, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: readOnly, DestructiveHint: &destructive}}, func(ctx context.Context, req *mcp.CallToolRequest, args A) (*mcp.CallToolResult, any, error) {
 		s.mu.Lock()
@@ -334,6 +334,14 @@ func mcpRegister[A any](s *mcpService, server *mcp.Server, client mcpClient, nam
 			func() {
 				s.mu.Unlock()
 				defer func() { s.mu.Lock(); s.creatingAccount = false }()
+				result, err = run(args, *current)
+			}()
+		case permission == mcpManageRail:
+			// A side rail image may be downloaded from a caller-selected host,
+			// so it too runs outside the control-plane lock.
+			func() {
+				s.mu.Unlock()
+				defer s.mu.Lock()
 				result, err = run(args, *current)
 			}()
 		default:
@@ -451,6 +459,7 @@ func (s *mcpService) tools(c mcpClient) *mcp.Server {
 	}
 	s.registerMutationTools(server, c)
 	s.registerConfigurationTools(server, c)
+	s.registerRailTools(server, c)
 	s.registerRuleTools(server, c)
 	return server
 }
