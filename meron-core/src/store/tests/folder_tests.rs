@@ -519,3 +519,84 @@ fn prune_unlisted_folders_forgets_folders_the_server_no_longer_lists() {
     // Another account's folder of the same name is untouched.
     assert!(folder_exists(&conn, "other", "FixTestA").unwrap());
 }
+
+#[test]
+fn folders_sort_for_display_with_special_use_first_at_every_level() {
+    let folder = |name: &str, role: &str| Folder {
+        name: name.to_string(),
+        delimiter: Some(".".to_string()),
+        role: role.to_string(),
+        ..Default::default()
+    };
+    let mut folders = vec![
+        folder("Archive", "archive"),
+        folder("Drafts", "drafts"),
+        folder("INBOX", "inbox"),
+        folder("INBOX.receipts", "folder"),
+        folder("INBOX.Projects", "folder"),
+        folder("Junk", "junk"),
+        folder("Newsletters", "folder"),
+        folder("Sent", "sent"),
+        folder("Trash", "trash"),
+        folder("work.Sent", "folder"),
+        folder("work.Drafts", "drafts"),
+    ];
+    sort_folders_for_display(&mut folders);
+    let names: Vec<&str> = folders.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "INBOX",
+            "INBOX.Projects",
+            "INBOX.receipts",
+            "Drafts",
+            "Sent",
+            "Archive",
+            "Junk",
+            "Trash",
+            "Newsletters",
+            "work.Drafts",
+            "work.Sent",
+        ]
+    );
+}
+
+#[test]
+fn folders_without_a_delimiter_yet_sort_under_their_parent() {
+    let folder = |name: &str, role: &str, delimiter: Option<&str>| Folder {
+        name: name.to_string(),
+        delimiter: delimiter.map(str::to_string),
+        role: role.to_string(),
+        ..Default::default()
+    };
+    // INBOX/Aardvark was just created: no LIST has given it a delimiter.
+    let mut folders = vec![
+        folder("Drafts", "drafts", Some("/")),
+        folder("INBOX", "inbox", Some("/")),
+        folder("INBOX/Aardvark", "folder", None),
+        folder("INBOX/Work", "folder", Some("/")),
+    ];
+    sort_folders_for_display(&mut folders);
+    let names: Vec<&str> = folders.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names, ["INBOX", "INBOX/Aardvark", "INBOX/Work", "Drafts"]);
+}
+
+#[test]
+fn folders_sort_by_their_decoded_names() {
+    let folder = |name: &str| Folder {
+        name: name.to_string(),
+        delimiter: Some("/".to_string()),
+        role: "folder".to_string(),
+        ..Default::default()
+    };
+    // "Über" and "Büro" on the wire in modified UTF-7.
+    let mut folders = vec![
+        folder("&ANw-ber"),
+        folder("Bar"),
+        folder("B&APw-ro"),
+        folder("Alpha"),
+    ];
+    sort_folders_for_display(&mut folders);
+    let names: Vec<&str> = folders.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names, ["Alpha", "Bar", "B&APw-ro", "&ANw-ber"]);
+}

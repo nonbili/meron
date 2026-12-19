@@ -12,15 +12,18 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +37,29 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import jp.nonbili.meron.shared.FolderSummary
+
+/**
+ * The parent folders the pickers show closed, and how to open or close one.
+ * Keys come from [folderCollapseKey].
+ */
+internal class FolderCollapse(
+    val collapsed: Set<String>,
+    val toggle: (String) -> Unit,
+)
+
+internal val LocalFolderCollapse = compositionLocalOf { FolderCollapse(emptySet()) {} }
+
+/** Names a parent folder of one account (or of the unified view) across pickers. */
+internal fun folderCollapseKey(
+    accountId: String,
+    path: String,
+): String = "$accountId\n$path"
+
+/** Open a parent folder the pickers show closed, or close an open one. */
+internal fun MeronMobileState.toggleFolderCollapsed(key: String) {
+    collapsedFolders = if (key in collapsedFolders) collapsedFolders - key else collapsedFolders + key
+    saveAppStringSet(prefs, COLLAPSED_FOLDERS_PREF, collapsedFolders)
+}
 
 /**
  * A folder name that doubles as a picker: tapping it lists the other folders of
@@ -95,10 +121,27 @@ internal fun FolderSwitcher(
                 DropdownMenuItem(text = { Text(tr("folders.loading")) }, onClick = {}, enabled = false)
             }
             // Nested folders are indented under their parent, the same hierarchy
-            // the add-column dialog shows.
-            val folderRows = remember(folders) { flattenFolderTree(buildFolderTree(folders)) }
+            // the add-column dialog shows. A parent can be closed to shorten the
+            // list; the choice is kept per account.
+            val collapse = LocalFolderCollapse.current
+            val accountId = folders.firstOrNull()?.accountId.orEmpty()
+            val collapsedPaths =
+                remember(collapse.collapsed, accountId) {
+                    val prefix = folderCollapseKey(accountId, "")
+                    collapse.collapsed
+                        .filter { it.startsWith(prefix) }
+                        .map { it.removePrefix(prefix) }
+                        .toSet()
+                }
+            val tree = remember(folders) { buildFolderTree(folders) }
+            val folderRows = remember(tree, collapsedPaths) { flattenFolderTree(tree, collapsed = collapsedPaths) }
             folderRows.forEach { row ->
                 val folder = row.node.folder
+                val hasChildren = row.node.children.isNotEmpty()
+                val closed = row.node.path in collapsedPaths
+                val toggle = { collapse.toggle(folderCollapseKey(accountId, row.node.path)) }
+                // A closed parent counts the unread mail it hides.
+                val unread = (folder?.unread ?: 0) + if (closed) nestedUnread(row.node) else 0
                 val current = folder != null && kanbanFolderIdsEqual(folder.name, currentFolderId)
                 val taken =
                     folder != null &&
@@ -108,6 +151,8 @@ internal fun FolderSwitcher(
                     NotifiableFolderRow(
                         folder = folder,
                         label = row.node.name.replaceFirstChar { it.uppercase() },
+                        unread = unread,
+                        expander = if (hasChildren) ({ FolderExpander(closed, toggle) }) else null,
                         modifier = Modifier.padding(start = (row.depth * 14).dp),
                         onSelect = {
                             menuOpen = false
@@ -146,12 +191,27 @@ internal fun FolderSwitcher(
                                 },
                         )
                     },
-                    trailingIcon = folder?.unread?.takeIf { it > 0 }?.let { unread -> { KanbanUnreadBadge(unread) } },
-                    // Structural nodes (no folder of their own) are labels only.
-                    enabled = folder != null && !taken && !current,
+                    trailingIcon =
+                        if (unread > 0 || hasChildren) {
+                            {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (unread > 0) KanbanUnreadBadge(unread)
+                                    if (hasChildren) FolderExpander(closed, toggle)
+                                }
+                            }
+                        } else {
+                            null
+                        },
+                    // Structural nodes (no folder of their own) only open and
+                    // close what is under them.
+                    enabled = (folder != null && !taken && !current) || (folder == null && hasChildren),
                     onClick = {
-                        menuOpen = false
-                        folder?.let { onSelectFolder(it.name) }
+                        if (folder == null) {
+                            toggle()
+                        } else {
+                            menuOpen = false
+                            onSelectFolder(folder.name)
+                        }
                     },
                 )
             }
@@ -168,6 +228,8 @@ internal fun FolderSwitcher(
 private fun NotifiableFolderRow(
     folder: FolderSummary,
     label: String,
+    unread: Int,
+    expander: (@Composable () -> Unit)?,
     onSelect: () -> Unit,
     onSetNotify: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
@@ -195,10 +257,11 @@ private fun NotifiableFolderRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (folder.unread > 0) {
+            if (unread > 0) {
                 Spacer(Modifier.width(12.dp))
-                KanbanUnreadBadge(folder.unread)
+                KanbanUnreadBadge(unread)
             }
+            expander?.invoke()
         }
         MeronDropdownMenu(expanded = actionsOpen, onDismissRequest = { actionsOpen = false }) {
             DropdownMenuItem(
@@ -215,5 +278,20 @@ private fun NotifiableFolderRow(
                 },
             )
         }
+    }
+}
+
+/** The chevron that opens or closes a parent folder's row in a picker. */
+@Composable
+private fun FolderExpander(
+    closed: Boolean,
+    onToggle: () -> Unit,
+) {
+    IconButton(onClick = onToggle, modifier = Modifier.size(32.dp)) {
+        Icon(
+            if (closed) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.Filled.KeyboardArrowDown,
+            contentDescription = tr(if (closed) "folders.expand" else "folders.collapse"),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }

@@ -46,12 +46,13 @@ fn mobile_protocol_lists_folders_from_store() {
         Some(data_dir.to_str().unwrap()),
     );
     assert_eq!(value["id"], 63);
-    assert_eq!(value["result"]["folders"][0]["id"], "Archive");
-    assert_eq!(value["result"]["folders"][0]["role"], "archive");
-    assert_eq!(value["result"]["folders"][1]["id"], "INBOX");
-    assert_eq!(value["result"]["folders"][1]["role"], "inbox");
-    assert_eq!(value["result"]["folders"][1]["unread"], 1);
-    assert_eq!(value["result"]["folders"][0]["notify"], false);
+    // Inbox first, then the special-use folders, not alphabetical.
+    assert_eq!(value["result"]["folders"][0]["id"], "INBOX");
+    assert_eq!(value["result"]["folders"][0]["role"], "inbox");
+    assert_eq!(value["result"]["folders"][0]["unread"], 1);
+    assert_eq!(value["result"]["folders"][1]["id"], "Archive");
+    assert_eq!(value["result"]["folders"][1]["role"], "archive");
+    assert_eq!(value["result"]["folders"][1]["notify"], false);
     assert_eq!(value["result"]["folders"][2]["id"], "Quarantine");
     assert_eq!(value["result"]["folders"][2]["special_use"], "junk");
 
@@ -60,11 +61,11 @@ fn mobile_protocol_lists_folders_from_store() {
         r#"{"id":64,"method":"mail.folderSetNotify","params":{"account_id":"me@example.com","folder_id":"Archive","enabled":true}}"#,
         Some(data_dir.to_str().unwrap()),
     );
-    assert_eq!(value["result"]["folders"][0]["id"], "Archive");
-    assert_eq!(value["result"]["folders"][0]["notify"], true);
-    assert_eq!(value["result"]["folders"][0]["notify_live"], true);
-    assert_eq!(value["result"]["folders"][1]["notify_live"], false);
-    assert_eq!(value["result"]["folders"][1]["notify"], false);
+    assert_eq!(value["result"]["folders"][1]["id"], "Archive");
+    assert_eq!(value["result"]["folders"][1]["notify"], true);
+    assert_eq!(value["result"]["folders"][1]["notify_live"], true);
+    assert_eq!(value["result"]["folders"][0]["notify_live"], false);
+    assert_eq!(value["result"]["folders"][0]["notify"], false);
     let missing = invoke_mobile_protocol_json(
         r#"{"id":65,"method":"mail.folderSetNotify","params":{"account_id":"me@example.com","folder_id":"Nope","enabled":true}}"#,
         Some(data_dir.to_str().unwrap()),

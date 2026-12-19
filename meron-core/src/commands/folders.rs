@@ -103,7 +103,7 @@ pub(super) async fn list(
         // Local folders live in the archive, and never sync.
         let archive = engine.host.local_archive(engine)?;
         run_db(&archive.db, "folders.list", |db| {
-            Ok(store::get_folders(db, LOCAL_ACCOUNT_ID)?
+            Ok(store::get_folders_for_display(db, LOCAL_ACCOUNT_ID)?
                 .into_iter()
                 .map(|folder| FolderItem::mail(LOCAL_ACCOUNT_ID, folder))
                 .collect())
@@ -135,7 +135,7 @@ pub async fn read(engine: &Arc<Engine>, account: &str) -> anyhow::Result<(Vec<Fo
                 .map(FolderItem::feed)
                 .collect()
         } else {
-            store::get_folders(db, &account)?
+            store::get_folders_for_display(db, &account)?
                 .into_iter()
                 .map(|folder| FolderItem::mail(&account, folder))
                 .collect()

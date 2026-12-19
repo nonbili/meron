@@ -143,6 +143,9 @@ internal class MeronMobileState(
     var coreFolders by mutableStateOf(emptyList<FolderSummary>())
     var foldersByAccount by mutableStateOf(emptyMap<String, List<FolderSummary>>())
     var selectedCoreFolder by mutableStateOf(loadLastMailFolder(prefs))
+
+    /** Parent folders the folder pickers show closed (see [folderCollapseKey]). */
+    var collapsedFolders by mutableStateOf(loadAppStringSet(prefs, COLLAPSED_FOLDERS_PREF))
     var mailSearch by mutableStateOf("")
     var mailSearchScope by mutableStateOf(loadMailSearchScope(prefs))
     var mailFilter by mutableStateOf(FilterMode.All)

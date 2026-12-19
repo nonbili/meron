@@ -11,11 +11,11 @@
           {
             "account_id": "ada@example.com",
             "delimiter": "/",
-            "id": "Archive",
-            "name": "Archive",
+            "id": "INBOX",
+            "name": "INBOX",
             "notify": false,
-            "role": "archive",
-            "unread": 0
+            "role": "inbox",
+            "unread": 1
           },
           {
             "account_id": "ada@example.com",
@@ -30,19 +30,10 @@
           {
             "account_id": "ada@example.com",
             "delimiter": "/",
-            "id": "INBOX",
-            "name": "INBOX",
+            "id": "Archive",
+            "name": "Archive",
             "notify": false,
-            "role": "inbox",
-            "unread": 1
-          },
-          {
-            "account_id": "ada@example.com",
-            "delimiter": "/",
-            "id": "Projects/Garden",
-            "name": "Projects/Garden",
-            "notify": true,
-            "role": "folder",
+            "role": "archive",
             "unread": 0
           },
           {
@@ -53,6 +44,15 @@
             "notify": false,
             "role": "junk",
             "special_use": "junk",
+            "unread": 0
+          },
+          {
+            "account_id": "ada@example.com",
+            "delimiter": "/",
+            "id": "Projects/Garden",
+            "name": "Projects/Garden",
+            "notify": true,
+            "role": "folder",
             "unread": 0
           }
         ]
@@ -68,11 +68,11 @@
           {
             "account_id": "ada@example.com",
             "delimiter": "/",
-            "id": "Archive",
-            "name": "Archive",
+            "id": "INBOX",
+            "name": "INBOX",
             "notify": false,
-            "role": "archive",
-            "unread": 0
+            "role": "inbox",
+            "unread": 1
           },
           {
             "account_id": "ada@example.com",
@@ -87,19 +87,10 @@
           {
             "account_id": "ada@example.com",
             "delimiter": "/",
-            "id": "INBOX",
-            "name": "INBOX",
+            "id": "Archive",
+            "name": "Archive",
             "notify": false,
-            "role": "inbox",
-            "unread": 1
-          },
-          {
-            "account_id": "ada@example.com",
-            "delimiter": "/",
-            "id": "Projects/Garden",
-            "name": "Projects/Garden",
-            "notify": true,
-            "role": "folder",
+            "role": "archive",
             "unread": 0
           },
           {
@@ -110,6 +101,15 @@
             "notify": false,
             "role": "junk",
             "special_use": "junk",
+            "unread": 0
+          },
+          {
+            "account_id": "ada@example.com",
+            "delimiter": "/",
+            "id": "Projects/Garden",
+            "name": "Projects/Garden",
+            "notify": true,
+            "role": "folder",
             "unread": 0
           }
         ]
