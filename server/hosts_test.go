@@ -271,3 +271,20 @@ func TestWorkerGuardsUsersServers(t *testing.T) {
 		}
 	}
 }
+
+// A certificate the gateway can't verify is told with the marker the app's
+// account dialog offers to trust it on.
+func TestUntrustedCertificateCarriesTheAppsMarker(t *testing.T) {
+	g := newGateway(t, "/nonexistent", func(cfg *Config) { cfg.MailboxHosts = mailboxHostsAny })
+	g.srv.checkAccount = func(context.Context, MailAccount, string) error {
+		return fmt.Errorf("mail server: %w", &tls.CertificateVerificationError{Err: errors.New("self-signed")})
+	}
+	client := g.client()
+	g.signIn(client, "user1@mail.localhost", "user1password")
+	status, out := g.callWith(client, "account.addPassword", map[string]any{
+		"email": "ada@example.org", "password": "pw", "imap_host": "imap.example.org", "smtp_host": "smtp.example.org",
+	})
+	if status != http.StatusUnprocessableEntity || !strings.Contains(string(out["error"]), "untrusted-certificate") {
+		t.Fatalf("%d %s", status, out["error"])
+	}
+}

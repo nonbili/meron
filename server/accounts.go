@@ -141,7 +141,10 @@ func refusal(err error) error {
 	}
 	var certificate *tls.CertificateVerificationError
 	if errors.As(err, &certificate) {
-		return &userError{"The server's certificate can't be verified."}
+		// With the marker the app's account dialog looks for, to offer the
+		// certificate to trust (meron-core/src/tls.rs). Only the IMAP
+		// server is tried here.
+		return &userError{"untrusted-certificate: The server's certificate can't be verified."}
 	}
 	return err
 }
