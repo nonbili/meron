@@ -131,7 +131,7 @@
       ]
     },
     {
-      "error": "missing bool param: done",
+      "error": "bad tasks.setDone params: missing field `done`",
       "name": "no done flag",
       "params": {
         "task_id": "task-seeds"

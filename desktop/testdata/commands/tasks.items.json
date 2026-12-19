@@ -225,7 +225,7 @@
       ]
     },
     {
-      "error": "missing string param: list_id",
+      "error": "bad tasks.items params: missing field `list_id`",
       "name": "no list named",
       "params": {},
       "result": null,

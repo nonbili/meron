@@ -8,10 +8,9 @@
 // The params and result types the manifest names, which only the schema
 // generator reads.
 #[cfg(feature = "schema")]
-use super::{
-    Folders, MailDiscardDraftParams, MailFolderListParams, MailSyncParams, MailThreadListParams,
-    MailThreadReadParams, NoParams, SendResult, SyncResult,
-};
+use super::params::*;
+#[cfg(feature = "schema")]
+use super::{Folders, SendResult, SyncResult};
 #[cfg(feature = "schema")]
 use crate::avatar::SenderImage;
 #[cfg(feature = "schema")]
@@ -165,19 +164,19 @@ manifest! {
     "scheduled.dismiss" => Refused, _ -> _;
     // Boards: the user's own task lists. A worker has no CalDAV or Google
     // account to sync them with.
-    "tasks.lists" => Allowed, _ -> TaskLists;
-    "tasks.items" => Allowed, _ -> TaskPage;
-    "tasks.forThread" => Allowed, _ -> TaskPage;
-    "tasks.listCreate" => Allowed, _ -> _;
-    "tasks.listRename" => Allowed, _ -> _;
-    "tasks.listDelete" => Allowed, _ -> _;
-    "tasks.listReorder" => Allowed, _ -> _;
-    "tasks.create" => Allowed, _ -> _;
-    "tasks.update" => Allowed, _ -> _;
-    "tasks.setDone" => Allowed, _ -> _;
-    "tasks.delete" => Allowed, _ -> _;
-    "tasks.reorder" => Allowed, _ -> _;
-    "tasks.clearCompleted" => Allowed, _ -> _;
+    "tasks.lists" => Allowed, NoParams -> TaskLists;
+    "tasks.items" => Allowed, TasksItemsParams -> TaskPage;
+    "tasks.forThread" => Allowed, TasksForThreadParams -> TaskPage;
+    "tasks.listCreate" => Allowed, TasksListCreateParams -> _;
+    "tasks.listRename" => Allowed, TasksListRenameParams -> _;
+    "tasks.listDelete" => Allowed, TasksListParams -> _;
+    "tasks.listReorder" => Allowed, TasksListReorderParams -> _;
+    "tasks.create" => Allowed, TasksCreateParams -> _;
+    "tasks.update" => Allowed, TasksUpdateParams -> _;
+    "tasks.setDone" => Allowed, TasksSetDoneParams -> _;
+    "tasks.delete" => Allowed, TasksDeleteParams -> _;
+    "tasks.reorder" => Allowed, TasksReorderParams -> _;
+    "tasks.clearCompleted" => Allowed, TasksListParams -> _;
     "tasks.restore" => Allowed, _ -> _;
     // Settings. A worker refuses a proxy of the user's choosing.
     "app.prefsGet" => Allowed, _ -> _;

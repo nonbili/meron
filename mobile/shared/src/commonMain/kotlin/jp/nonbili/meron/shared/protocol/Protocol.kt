@@ -1530,6 +1530,115 @@ data class TaskPage(
     val tasks: List<TaskItem> = emptyList(),
 )
 
+/** `tasks.create`: a new task, perhaps pointing at a message. */
+@Serializable
+data class TasksCreateParams(
+    @SerialName("list_id")
+    val listId: String = "",
+    val title: String = "",
+    val notes: String = "",
+    /** When it is due, in Unix seconds; 0 for no date. */
+    @SerialName("due_at")
+    val dueAt: Long = 0L,
+    /**
+     * Whether the due date has a time of day; none leaves it as the list
+     * keeps it.
+     */
+    @SerialName("due_has_time")
+    val dueHasTime: Boolean? = null,
+    /** The account, thread and message it points at, if any. */
+    val account: String = "",
+    @SerialName("thread_id")
+    val threadId: String = "",
+    @SerialName("message_id")
+    val messageId: String = "",
+)
+
+/** `tasks.delete`. */
+@Serializable
+data class TasksDeleteParams(
+    @SerialName("task_id")
+    val taskId: String = "",
+)
+
+/** `tasks.forThread`: the tasks that point at a thread. */
+@Serializable
+data class TasksForThreadParams(
+    @SerialName("thread_id")
+    val threadId: String = "",
+)
+
+/** `tasks.items`: a list's tasks. */
+@Serializable
+data class TasksItemsParams(
+    @SerialName("list_id")
+    val listId: String = "",
+    @SerialName("include_completed")
+    val includeCompleted: Boolean = false,
+)
+
+/** `tasks.listCreate`: a new local list. */
+@Serializable
+data class TasksListCreateParams(
+    val title: String = "",
+)
+
+/** `tasks.listDelete` and `tasks.clearCompleted`: a command on one list. */
+@Serializable
+data class TasksListParams(
+    @SerialName("list_id")
+    val listId: String = "",
+)
+
+/** `tasks.listRename`. */
+@Serializable
+data class TasksListRenameParams(
+    @SerialName("list_id")
+    val listId: String = "",
+    val title: String = "",
+)
+
+/** `tasks.listReorder`: every list, in its new order. */
+@Serializable
+data class TasksListReorderParams(
+    @SerialName("list_ids")
+    val listIds: List<String> = emptyList(),
+)
+
+/** `tasks.reorder`: a list's tasks, in their new order. */
+@Serializable
+data class TasksReorderParams(
+    @SerialName("list_id")
+    val listId: String = "",
+    @SerialName("task_ids")
+    val taskIds: List<String> = emptyList(),
+)
+
+/** `tasks.setDone`. */
+@Serializable
+data class TasksSetDoneParams(
+    @SerialName("task_id")
+    val taskId: String = "",
+    val done: Boolean = false,
+)
+
+/** `tasks.update`: a patch, so a field left out is left alone. */
+@Serializable
+data class TasksUpdateParams(
+    @SerialName("task_id")
+    val taskId: String = "",
+    val title: String? = null,
+    val notes: String? = null,
+    /** When it is due, in Unix seconds; 0 for no date. */
+    @SerialName("due_at")
+    val dueAt: Long? = null,
+    @SerialName("due_has_time")
+    val dueHasTime: Boolean? = null,
+    /** Another list to move it to. */
+    @SerialName("list_id")
+    val listId: String? = null,
+)
+
 /**
  * One row of a thread list: a mail thread, or on a feed account a feed (or its
  * "All" card), which leaves the mail-only fields empty.

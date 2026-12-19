@@ -320,8 +320,7 @@ fn time_flag_failure_rolls_back_the_entire_task_mutation() {
         BEGIN SELECT RAISE(ABORT, 'time flag rejected'); END;",
     )
     .unwrap();
-    let params = json!({ "due_has_time": true });
-    let created = mutate_with_due_time(&conn, &params, |conn| {
+    let created = mutate_with_due_time(&conn, Some(true), |conn| {
         create_task(conn, "", "Deadline", "", 1_792_900_000, "", "", "")
     });
     assert!(created.is_err());
@@ -332,7 +331,7 @@ fn time_flag_failure_rolls_back_the_entire_task_mutation() {
     );
     let created = create_task(&conn, "", "Original", "", 1_792_900_000, "", "", "").unwrap();
     let id = created["task"]["id"].as_str().unwrap();
-    let updated = mutate_with_due_time(&conn, &params, |conn| {
+    let updated = mutate_with_due_time(&conn, Some(true), |conn| {
         update_task(conn, id, Some("Changed"), None, Some(1_792_910_000), None)
     });
     assert!(updated.is_err());

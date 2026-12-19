@@ -34,9 +34,7 @@ fn timed_task_midnight_is_distinct_from_date_only_and_survives_undo() {
     let date_only = list(&conn, midnight - DAY, midnight + DAY).unwrap();
     assert_eq!(date_only.len(), 1);
     assert_eq!(date_only[0].at, morning(midnight, false).unwrap());
-    let result =
-        crate::tasks::apply_due_time(&conn, &json!({"due_has_time": true}), result.clone())
-            .unwrap();
+    let result = crate::tasks::apply_due_time(&conn, Some(true), result.clone()).unwrap();
     assert_eq!(result["task"]["due_has_time"], true);
     assert_eq!(
         list(&conn, midnight - 1, midnight + DAY).unwrap()[0].at,

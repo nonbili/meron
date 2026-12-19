@@ -29,6 +29,17 @@ import type {
   TagsSet,
   TaskLists,
   TaskPage,
+  TasksCreateParams,
+  TasksDeleteParams,
+  TasksForThreadParams,
+  TasksItemsParams,
+  TasksListCreateParams,
+  TasksListParams,
+  TasksListRenameParams,
+  TasksListReorderParams,
+  TasksReorderParams,
+  TasksSetDoneParams,
+  TasksUpdateParams,
 } from './protocol'
 
 /** The commands the core answers itself (meron-core/src/commands/manifest.rs). */
@@ -226,6 +237,19 @@ export type CoreCommandParams = {
   'mail.sync': MailSyncParams
   'mail.discardDraft': MailDiscardDraftParams
   'mail.tagList': NoParams
+  'tasks.lists': NoParams
+  'tasks.items': TasksItemsParams
+  'tasks.forThread': TasksForThreadParams
+  'tasks.listCreate': TasksListCreateParams
+  'tasks.listRename': TasksListRenameParams
+  'tasks.listDelete': TasksListParams
+  'tasks.listReorder': TasksListReorderParams
+  'tasks.create': TasksCreateParams
+  'tasks.update': TasksUpdateParams
+  'tasks.setDone': TasksSetDoneParams
+  'tasks.delete': TasksDeleteParams
+  'tasks.reorder': TasksReorderParams
+  'tasks.clearCompleted': TasksListParams
 }
 
 /** What each core command with a protocol type answers with. */

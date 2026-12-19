@@ -1072,6 +1072,85 @@ export type TaskPage = {
   tasks: TaskItem[]
 }
 
+/** `tasks.create`: a new task, perhaps pointing at a message. */
+export type TasksCreateParams = {
+  list_id?: string
+  title?: string
+  notes?: string
+  /** When it is due, in Unix seconds; 0 for no date. */
+  due_at?: number
+  /**
+   * Whether the due date has a time of day; none leaves it as the list
+   * keeps it.
+   */
+  due_has_time?: boolean
+  /** The account, thread and message it points at, if any. */
+  account?: string
+  thread_id?: string
+  message_id?: string
+}
+
+/** `tasks.delete`. */
+export type TasksDeleteParams = {
+  task_id: string
+}
+
+/** `tasks.forThread`: the tasks that point at a thread. */
+export type TasksForThreadParams = {
+  thread_id: string
+}
+
+/** `tasks.items`: a list's tasks. */
+export type TasksItemsParams = {
+  list_id: string
+  include_completed?: boolean
+}
+
+/** `tasks.listCreate`: a new local list. */
+export type TasksListCreateParams = {
+  title?: string
+}
+
+/** `tasks.listDelete` and `tasks.clearCompleted`: a command on one list. */
+export type TasksListParams = {
+  list_id: string
+}
+
+/** `tasks.listRename`. */
+export type TasksListRenameParams = {
+  list_id: string
+  title: string
+}
+
+/** `tasks.listReorder`: every list, in its new order. */
+export type TasksListReorderParams = {
+  list_ids: string[]
+}
+
+/** `tasks.reorder`: a list's tasks, in their new order. */
+export type TasksReorderParams = {
+  list_id: string
+  task_ids: string[]
+}
+
+/** `tasks.setDone`. */
+export type TasksSetDoneParams = {
+  task_id: string
+  done: boolean
+}
+
+/** `tasks.update`: a patch, so a field left out is left alone. */
+export type TasksUpdateParams = {
+  task_id: string
+  title?: string
+  notes?: string
+  /** When it is due, in Unix seconds; 0 for no date. */
+  due_at?: number
+  due_has_time?: boolean
+  /** Another list to move it to. */
+  list_id?: string
+}
+
 /**
  * One row of a thread list: a mail thread, or on a feed account a feed (or its
  * "All" card), which leaves the mail-only fields empty.

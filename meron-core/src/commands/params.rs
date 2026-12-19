@@ -112,6 +112,114 @@ pub struct MailDiscardDraftParams {
     pub thread_id: String,
 }
 
+/// `tasks.items`: a list's tasks.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct TasksItemsParams {
+    pub list_id: String,
+    #[serde(default)]
+    pub include_completed: bool,
+}
+
+/// `tasks.forThread`: the tasks that point at a thread.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct TasksForThreadParams {
+    pub thread_id: String,
+}
+
+/// `tasks.listCreate`: a new local list.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct TasksListCreateParams {
+    #[serde(default)]
+    pub title: String,
+}
+
+/// `tasks.listRename`.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct TasksListRenameParams {
+    pub list_id: String,
+    pub title: String,
+}
+
+/// `tasks.listDelete` and `tasks.clearCompleted`: a command on one list.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct TasksListParams {
+    pub list_id: String,
+}
+
+/// `tasks.listReorder`: every list, in its new order.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct TasksListReorderParams {
+    pub list_ids: Vec<String>,
+}
+
+/// `tasks.create`: a new task, perhaps pointing at a message.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct TasksCreateParams {
+    #[serde(default)]
+    pub list_id: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub notes: String,
+    /// When it is due, in Unix seconds; 0 for no date.
+    #[serde(default)]
+    pub due_at: i64,
+    /// Whether the due date has a time of day; none leaves it as the list
+    /// keeps it.
+    pub due_has_time: Option<bool>,
+    /// The account, thread and message it points at, if any.
+    #[serde(default)]
+    pub account: String,
+    #[serde(default)]
+    pub thread_id: String,
+    #[serde(default)]
+    pub message_id: String,
+}
+
+/// `tasks.update`: a patch, so a field left out is left alone.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct TasksUpdateParams {
+    pub task_id: String,
+    pub title: Option<String>,
+    pub notes: Option<String>,
+    /// When it is due, in Unix seconds; 0 for no date.
+    pub due_at: Option<i64>,
+    pub due_has_time: Option<bool>,
+    /// Another list to move it to.
+    pub list_id: Option<String>,
+}
+
+/// `tasks.setDone`.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct TasksSetDoneParams {
+    pub task_id: String,
+    pub done: bool,
+}
+
+/// `tasks.delete`.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct TasksDeleteParams {
+    pub task_id: String,
+}
+
+/// `tasks.reorder`: a list's tasks, in their new order.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct TasksReorderParams {
+    pub list_id: String,
+    pub task_ids: Vec<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

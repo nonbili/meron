@@ -51,7 +51,7 @@
       ]
     },
     {
-      "error": "missing string param: title",
+      "error": "bad tasks.listRename params: missing field `title`",
       "name": "no title",
       "params": {
         "list_id": "tasklist-garden"

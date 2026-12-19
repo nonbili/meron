@@ -4,7 +4,11 @@
 use serde_json::Value;
 use std::sync::Arc;
 
-use super::{CommandHost, req_bool, req_str, req_str_array};
+use super::{
+    CommandHost, NoParams, TasksCreateParams, TasksDeleteParams, TasksForThreadParams,
+    TasksItemsParams, TasksListCreateParams, TasksListParams, TasksListRenameParams,
+    TasksListReorderParams, TasksReorderParams, TasksSetDoneParams, TasksUpdateParams, parse,
+};
 use crate::engine::Engine;
 use crate::tasks;
 
@@ -58,67 +62,78 @@ pub(super) async fn dispatch(
 
 fn execute(db: &mut rusqlite::Connection, method: &str, p: &Value) -> anyhow::Result<Value> {
     Ok(match method {
-        "tasks.lists" => tasks::lists_payload(db)?,
+        "tasks.lists" => {
+            parse::<NoParams>(method, p)?;
+            tasks::lists_payload(db)?
+        }
         "tasks.items" => {
-            let include_completed = p
-                .get("include_completed")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            tasks::tasks_payload(db, &req_str(p, "list_id")?, include_completed)?
+            let p: TasksItemsParams = parse(method, p)?;
+            tasks::tasks_payload(db, &p.list_id, p.include_completed)?
         }
         // Which tasks point at a thread, for "already in Tasks" in the mail
         // surfaces.
-        "tasks.forThread" => tasks::thread_tasks_payload(db, &req_str(p, "thread_id")?)?,
-        "tasks.listCreate" => tasks::create_list(db, &req_str(p, "title").unwrap_or_default())?,
-        "tasks.listRename" => {
-            let list_id = req_str(p, "list_id")?;
-            tasks::rename_list(db, &list_id, &req_str(p, "title")?)?
+        "tasks.forThread" => {
+            let p: TasksForThreadParams = parse(method, p)?;
+            tasks::thread_tasks_payload(db, &p.thread_id)?
         }
-        "tasks.listDelete" => tasks::delete_list(db, &req_str(p, "list_id")?)?,
-        "tasks.listReorder" => tasks::reorder_lists(db, &req_str_array(p, "list_ids")?)?,
+        "tasks.listCreate" => {
+            let p: TasksListCreateParams = parse(method, p)?;
+            tasks::create_list(db, &p.title)?
+        }
+        "tasks.listRename" => {
+            let p: TasksListRenameParams = parse(method, p)?;
+            tasks::rename_list(db, &p.list_id, &p.title)?
+        }
+        "tasks.listDelete" => {
+            tasks::delete_list(db, &parse::<TasksListParams>(method, p)?.list_id)?
+        }
+        "tasks.listReorder" => {
+            tasks::reorder_lists(db, &parse::<TasksListReorderParams>(method, p)?.list_ids)?
+        }
         "tasks.create" => {
-            let text = |key| req_str(p, key).unwrap_or_default();
-            let (list_id, title, notes) = (text("list_id"), text("title"), text("notes"));
-            let (account, thread_id, message_id) =
-                (text("account"), text("thread_id"), text("message_id"));
-            let due_at = p.get("due_at").and_then(Value::as_i64).unwrap_or(0);
-            tasks::mutate_with_due_time(db, p, |conn| {
+            let p: TasksCreateParams = parse(method, p)?;
+            tasks::mutate_with_due_time(db, p.due_has_time, |conn| {
                 tasks::create_task(
                     conn,
-                    &list_id,
-                    &title,
-                    &notes,
-                    due_at,
-                    &account,
-                    &thread_id,
-                    &message_id,
+                    &p.list_id,
+                    &p.title,
+                    &p.notes,
+                    p.due_at,
+                    &p.account,
+                    &p.thread_id,
+                    &p.message_id,
                 )
             })?
         }
         // A patch: an absent field is left alone, so the editor can save a
         // title without knowing the notes.
         "tasks.update" => {
-            let task_id = req_str(p, "task_id")?;
-            let title = p.get("title").and_then(Value::as_str);
-            let notes = p.get("notes").and_then(Value::as_str);
-            let due_at = p.get("due_at").and_then(Value::as_i64);
-            let list_id = p.get("list_id").and_then(Value::as_str);
-            tasks::mutate_with_due_time(db, p, |conn| {
-                tasks::update_task(conn, &task_id, title, notes, due_at, list_id)
+            let p: TasksUpdateParams = parse(method, p)?;
+            tasks::mutate_with_due_time(db, p.due_has_time, |conn| {
+                tasks::update_task(
+                    conn,
+                    &p.task_id,
+                    p.title.as_deref(),
+                    p.notes.as_deref(),
+                    p.due_at,
+                    p.list_id.as_deref(),
+                )
             })?
         }
         "tasks.setDone" => {
-            let task_id = req_str(p, "task_id")?;
-            tasks::set_done(db, &task_id, req_bool(p, "done")?)?
+            let p: TasksSetDoneParams = parse(method, p)?;
+            tasks::set_done(db, &p.task_id, p.done)?
         }
-        "tasks.delete" => tasks::delete_task(db, &req_str(p, "task_id")?)?,
+        "tasks.delete" => tasks::delete_task(db, &parse::<TasksDeleteParams>(method, p)?.task_id)?,
         "tasks.reorder" => {
-            let list_id = req_str(p, "list_id")?;
-            tasks::reorder_tasks(db, &list_id, &req_str_array(p, "task_ids")?)?
+            let p: TasksReorderParams = parse(method, p)?;
+            tasks::reorder_tasks(db, &p.list_id, &p.task_ids)?
         }
         // Undo: takes back the `restore` blob a delete answered.
         "tasks.restore" => tasks::restore(db, p.get("restore").unwrap_or(&Value::Null))?,
-        "tasks.clearCompleted" => tasks::clear_completed(db, &req_str(p, "list_id")?)?,
+        "tasks.clearCompleted" => {
+            tasks::clear_completed(db, &parse::<TasksListParams>(method, p)?.list_id)?
+        }
         other => return Err(anyhow::anyhow!("unknown command: {other}")),
     })
 }

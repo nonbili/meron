@@ -495,11 +495,12 @@ fn fallback_title(title: &str, fallback: &str) -> String {
 }
 
 /// Apply the optional time flag to a task mutation's response as well as storage.
-pub fn apply_due_time(conn: &Connection, params: &Value, mut result: Value) -> Result<Value> {
-    if let (Some(has_time), Some(id)) = (
-        params.get("due_has_time").and_then(Value::as_bool),
-        result["task"]["id"].as_str(),
-    ) {
+pub fn apply_due_time(
+    conn: &Connection,
+    due_has_time: Option<bool>,
+    mut result: Value,
+) -> Result<Value> {
+    if let (Some(has_time), Some(id)) = (due_has_time, result["task"]["id"].as_str()) {
         let has_time = has_time && result["task"]["due_at"].as_i64().unwrap_or(0) > 0;
         store::set_task_due_time(conn, id, has_time)?;
         result["task"]["due_has_time"] = json!(has_time);
@@ -512,11 +513,11 @@ pub fn apply_due_time(conn: &Connection, params: &Value, mut result: Value) -> R
 /// task, and a failure saving the time flag rolls back the entire mutation.
 pub fn mutate_with_due_time(
     conn: &Connection,
-    params: &Value,
+    due_has_time: Option<bool>,
     mutation: impl FnOnce(&Connection) -> Result<Value>,
 ) -> Result<Value> {
     let tx = conn.unchecked_transaction()?;
-    let mut result = apply_due_time(&tx, params, mutation(&tx)?)?;
+    let mut result = apply_due_time(&tx, due_has_time, mutation(&tx)?)?;
     if let (Some(id), Some(list)) = (
         result["task"]["id"].as_str(),
         result["task"]["list_id"].as_str(),

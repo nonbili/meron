@@ -112,7 +112,7 @@
       ]
     },
     {
-      "error": "missing string param: thread_id",
+      "error": "bad tasks.forThread params: missing field `thread_id`",
       "name": "no thread named",
       "params": {},
       "result": null,

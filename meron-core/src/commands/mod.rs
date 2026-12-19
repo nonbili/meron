@@ -234,14 +234,6 @@ fn req_str(params: &Value, key: &str) -> anyhow::Result<String> {
         .ok_or_else(|| anyhow::anyhow!("missing string param: {key}"))
 }
 
-/// A boolean parameter the command can't do without.
-fn req_bool(params: &Value, key: &str) -> anyhow::Result<bool> {
-    params
-        .get(key)
-        .and_then(Value::as_bool)
-        .ok_or_else(|| anyhow::anyhow!("missing bool param: {key}"))
-}
-
 /// A list of strings the command can't do without.
 fn req_str_array(params: &Value, key: &str) -> anyhow::Result<Vec<String>> {
     params

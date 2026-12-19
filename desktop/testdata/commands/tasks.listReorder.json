@@ -53,7 +53,7 @@
       ]
     },
     {
-      "error": "missing array param: list_ids",
+      "error": "bad tasks.listReorder params: missing field `list_ids`",
       "name": "no order",
       "params": {},
       "refreshes": [],

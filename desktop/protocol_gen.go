@@ -972,6 +972,83 @@ type TaskPage struct {
 	Tasks    []TaskItem `json:"tasks"`
 }
 
+// `tasks.create`: a new task, perhaps pointing at a message.
+type TasksCreateParams struct {
+	ListID *string `json:"list_id,omitempty"`
+	Title  *string `json:"title,omitempty"`
+	Notes  *string `json:"notes,omitempty"`
+	// When it is due, in Unix seconds; 0 for no date.
+	DueAt *int64 `json:"due_at,omitempty"`
+	// Whether the due date has a time of day; none leaves it as the list
+	// keeps it.
+	DueHasTime *bool `json:"due_has_time,omitempty"`
+	// The account, thread and message it points at, if any.
+	Account   *string `json:"account,omitempty"`
+	ThreadID  *string `json:"thread_id,omitempty"`
+	MessageID *string `json:"message_id,omitempty"`
+}
+
+// `tasks.delete`.
+type TasksDeleteParams struct {
+	TaskID string `json:"task_id"`
+}
+
+// `tasks.forThread`: the tasks that point at a thread.
+type TasksForThreadParams struct {
+	ThreadID string `json:"thread_id"`
+}
+
+// `tasks.items`: a list's tasks.
+type TasksItemsParams struct {
+	ListID           string `json:"list_id"`
+	IncludeCompleted *bool  `json:"include_completed,omitempty"`
+}
+
+// `tasks.listCreate`: a new local list.
+type TasksListCreateParams struct {
+	Title *string `json:"title,omitempty"`
+}
+
+// `tasks.listDelete` and `tasks.clearCompleted`: a command on one list.
+type TasksListParams struct {
+	ListID string `json:"list_id"`
+}
+
+// `tasks.listRename`.
+type TasksListRenameParams struct {
+	ListID string `json:"list_id"`
+	Title  string `json:"title"`
+}
+
+// `tasks.listReorder`: every list, in its new order.
+type TasksListReorderParams struct {
+	ListIds []string `json:"list_ids"`
+}
+
+// `tasks.reorder`: a list's tasks, in their new order.
+type TasksReorderParams struct {
+	ListID  string   `json:"list_id"`
+	TaskIds []string `json:"task_ids"`
+}
+
+// `tasks.setDone`.
+type TasksSetDoneParams struct {
+	TaskID string `json:"task_id"`
+	Done   bool   `json:"done"`
+}
+
+// `tasks.update`: a patch, so a field left out is left alone.
+type TasksUpdateParams struct {
+	TaskID string  `json:"task_id"`
+	Title  *string `json:"title,omitempty"`
+	Notes  *string `json:"notes,omitempty"`
+	// When it is due, in Unix seconds; 0 for no date.
+	DueAt      *int64 `json:"due_at,omitempty"`
+	DueHasTime *bool  `json:"due_has_time,omitempty"`
+	// Another list to move it to.
+	ListID *string `json:"list_id,omitempty"`
+}
+
 // One row of a thread list: a mail thread, or on a feed account a feed (or its
 // "All" card), which leaves the mail-only fields empty.
 type ThreadCard struct {

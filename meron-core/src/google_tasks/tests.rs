@@ -103,22 +103,18 @@ fn create_local(db: &Mutex<Connection>, list: &str) -> String {
         .earliest()
         .unwrap()
         .timestamp();
-    let value = tasks::mutate_with_due_time(
-        &db.lock().unwrap(),
-        &json!({"due_has_time": true}),
-        |conn| {
-            tasks::create_task(
-                conn,
-                list,
-                "Made in Meron",
-                "Fictional notes",
-                due,
-                "mail-local",
-                "thread-local",
-                "",
-            )
-        },
-    )
+    let value = tasks::mutate_with_due_time(&db.lock().unwrap(), Some(true), |conn| {
+        tasks::create_task(
+            conn,
+            list,
+            "Made in Meron",
+            "Fictional notes",
+            due,
+            "mail-local",
+            "thread-local",
+            "",
+        )
+    })
     .unwrap();
     assert_eq!(value["task"]["due_has_time"], false);
     value["task"]["id"].as_str().unwrap().to_string()
@@ -237,7 +233,7 @@ fn an_edit_after_acknowledgement_uses_the_acknowledged_version() {
     assert!(push(&db, &client, &list, &mapping(), &mut remote).unwrap());
     {
         let conn = db.lock().unwrap();
-        tasks::mutate_with_due_time(&conn, &Value::Null, |conn| {
+        tasks::mutate_with_due_time(&conn, None, |conn| {
             tasks::update_task(conn, &id, Some("Another edit"), None, None, None)
         })
         .unwrap();

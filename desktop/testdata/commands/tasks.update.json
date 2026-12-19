@@ -197,7 +197,7 @@
       ]
     },
     {
-      "error": "missing string param: task_id",
+      "error": "bad tasks.update params: missing field `task_id`",
       "name": "no task named",
       "params": {
         "title": "Nothing"

@@ -86,18 +86,22 @@ pub(crate) fn dispatch_mobile_tasks(
             let thread_id = opt_str(params, "thread_id");
             let message_id = opt_str(params, "message_id");
             with_mobile_db(data_dir, |conn| {
-                err_str(tasks::mutate_with_due_time(&conn, params, |conn| {
-                    tasks::create_task(
-                        conn,
-                        &list_id,
-                        &title,
-                        &notes,
-                        due_at,
-                        &account,
-                        &thread_id,
-                        &message_id,
-                    )
-                }))
+                err_str(tasks::mutate_with_due_time(
+                    &conn,
+                    due_has_time(params),
+                    |conn| {
+                        tasks::create_task(
+                            conn,
+                            &list_id,
+                            &title,
+                            &notes,
+                            due_at,
+                            &account,
+                            &thread_id,
+                            &message_id,
+                        )
+                    },
+                ))
             })
         }
 
@@ -111,9 +115,11 @@ pub(crate) fn dispatch_mobile_tasks(
             let due_at = params.get("due_at").and_then(Value::as_i64);
             let list_id = params.get("list_id").and_then(Value::as_str);
             with_mobile_db(data_dir, |conn| {
-                err_str(tasks::mutate_with_due_time(&conn, params, |conn| {
-                    tasks::update_task(conn, &task_id, title, notes, due_at, list_id)
-                }))
+                err_str(tasks::mutate_with_due_time(
+                    &conn,
+                    due_has_time(params),
+                    |conn| tasks::update_task(conn, &task_id, title, notes, due_at, list_id),
+                ))
             })
         }
 
@@ -207,4 +213,9 @@ pub(crate) fn stub_mobile_tasks(method: &str) -> Option<Value> {
 
 fn err_str(result: anyhow::Result<Value>) -> Result<Value, String> {
     result.map_err(|err| format!("{err:#}"))
+}
+
+/// Whether a task's due date has a time of day, if the request says.
+fn due_has_time(params: &Value) -> Option<bool> {
+    params.get("due_has_time").and_then(Value::as_bool)
 }

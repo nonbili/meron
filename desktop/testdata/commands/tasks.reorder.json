@@ -55,7 +55,7 @@
       ]
     },
     {
-      "error": "missing array param: task_ids",
+      "error": "bad tasks.reorder params: missing field `task_ids`",
       "name": "no order",
       "params": {
         "list_id": "tasklist-garden"
