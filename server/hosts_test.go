@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -93,8 +94,9 @@ func TestTLSConfigAcceptsThePinnedCertificate(t *testing.T) {
 	if err := handshake(strings.ToUpper(pin)); err != nil {
 		t.Fatalf("pinned: %v", err)
 	}
-	if err := handshake(strings.Repeat("0", 64)); err == nil {
-		t.Fatal("another pin passed")
+	// Reported as the usual checks report it, for the user to be told.
+	if err := handshake(strings.Repeat("0", 64)); !errors.As(err, new(*tls.CertificateVerificationError)) {
+		t.Fatalf("another pin: %v", err)
 	}
 }
 
@@ -176,6 +178,21 @@ func TestAddMailboxOnAnyServer(t *testing.T) {
 		}
 	}
 
+	// Guesses count against who they sign in as, whatever address they
+	// are added under.
+	for i := range 12 {
+		g.callWith(client, "account.addPassword", map[string]any{
+			"email": fmt.Sprintf("x%d@example.org", i), "password": "guess", "username": "victim",
+			"imap_host": "imap.example.org", "smtp_host": "smtp.example.org",
+		})
+	}
+	if status, _ := g.callWith(client, "account.addPassword", map[string]any{
+		"email": "y@example.org", "password": "user1password", "username": "victim",
+		"imap_host": "imap.example.org", "smtp_host": "smtp.example.org",
+	}); status != http.StatusTooManyRequests {
+		t.Fatalf("after 12 guesses as one user: %d", status)
+	}
+
 	// Moved without a new password: the kept one, tried on the new servers.
 	checked, passwords = nil, nil
 	status, out = g.callWith(client, "account.addPassword", map[string]any{
@@ -240,7 +257,7 @@ func TestAddMailboxOnAPrivateServer(t *testing.T) {
 func TestWorkerGuardsUsersServers(t *testing.T) {
 	core := coreBinary(t)
 	f := newIdleServer(t)
-	probe := map[string]any{"host": "localhost", "port": f.endpoint().Port, "protocol": "imap"}
+	probe := map[string]any{"host": "localhost", "port": f.endpoint().Port, "protocol": "imap", "proxy": map[string]any{"mode": "global"}}
 	for _, hosts := range []string{mailboxHostsConfigured, mailboxHostsAny} {
 		g := newGateway(t, core, func(cfg *Config) { cfg.MailboxHosts = hosts })
 		client := g.client()

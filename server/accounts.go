@@ -340,8 +340,9 @@ func (s *Server) onOwnServers(request addPasswordRequest) error {
 
 // checkMailbox tries password on account's mail server, under the limits
 // sign-in has: adding mailboxes is no way around them to guess a password.
+// They count who it signs in as, whatever address it is added under.
 func (s *Server) checkMailbox(r *http.Request, account MailAccount, password string) error {
-	client, address := s.clientIP(r), normalizeEmail(account.Email)
+	client, address := s.clientIP(r), normalizeEmail(account.user())
 	if !s.byClient.allow(client) || !s.byClientEmail.allow(client+"\x00"+address) {
 		return errTooManyAttempts
 	}

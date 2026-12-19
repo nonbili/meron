@@ -116,8 +116,11 @@ func tlsConfig(server Endpoint) *tls.Config {
 		for _, cert := range state.PeerCertificates[1:] {
 			intermediates.AddCert(cert)
 		}
-		_, err := leaf.Verify(x509.VerifyOptions{DNSName: server.Host, Intermediates: intermediates})
-		return err
+		if _, err := leaf.Verify(x509.VerifyOptions{DNSName: server.Host, Intermediates: intermediates}); err != nil {
+			// As the usual checks report it.
+			return &tls.CertificateVerificationError{UnverifiedCertificates: state.PeerCertificates, Err: err}
+		}
+		return nil
 	}
 	return config
 }

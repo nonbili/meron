@@ -129,10 +129,14 @@ pub(crate) fn refusal(req: &Request) -> Option<&'static str> {
                 | "discard_draft"
         )
         // A server's certificate, where mailboxes may be on servers of the
-        // user's choosing, reached directly, as the guard allows.
+        // user's choosing, reached as the guard allows: through no proxy of
+        // the request's (the app-wide one a worker can't set).
         || (method == "account.probeCert"
             && !(ANY_HOST.get().copied().unwrap_or(false)
-                && req.params.get("proxy").is_none_or(Value::is_null)))
+                && !matches!(
+                    meron_core::proxy::ProxyChoice::from_json(&req.params["proxy"]),
+                    meron_core::proxy::ProxyChoice::Custom(_)
+                )))
         // Nor an alias's own SMTP server, set with the whole alias list.
         || (method == "account.setAliases" && aliases_name_a_server(&req.params))
         // Nor a setting the core acts on that has a setter of its own, which
