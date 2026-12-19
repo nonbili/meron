@@ -115,7 +115,7 @@
       ]
     },
     {
-      "error": "missing array param: accounts",
+      "error": "bad account.reorder params: missing field `accounts`",
       "name": "no accounts",
       "params": {},
       "result": null,
@@ -166,7 +166,7 @@
       ]
     },
     {
-      "error": "array element is not a string",
+      "error": "bad account.reorder params: missing field `accounts`",
       "name": "not all text",
       "params": {
         "accounts": [

@@ -129,6 +129,100 @@ export type AccountProxy =
       password: string
     }
 
+/** `account.reorder`: every account, in its new order. */
+export type AccountReorderParams = {
+  accounts: string[]
+}
+
+/** `account.setAliases`: its send-as aliases, the whole list. */
+export type AccountSetAliasesParams = {
+  /** The account; `account_id` names it too. */
+  id?: string
+  account_id?: string
+  /** A list that can't be read is none. */
+  aliases?: Alias[]
+}
+
+/** `account.setChatWallpaper`: its chat wallpaper. */
+export type AccountSetChatWallpaperParams = {
+  /** The account; `account_id` names it too. */
+  id?: string
+  account_id?: string
+  /**
+   * `{ kind: "preset", presetId }`, `{ kind: "custom", url }` under
+   * `/media/wallpapers/`, or none.
+   */
+  wallpaper?: unknown
+}
+
+/** `account.setColor`: the colour of its rows in mixed lists. */
+export type AccountSetColorParams = {
+  /** The account; `account_id` names it too. */
+  id?: string
+  account_id?: string
+  /** `#rrggbb`, or empty for none. */
+  color?: string
+}
+
+/** `account.setInviteCalendar`: the calendar its accepted invitations go in. */
+export type AccountSetInviteCalendarParams = {
+  /** The account; `account_id` names it too. */
+  id?: string
+  account_id?: string
+  /**
+   * A synced calendar's id, empty for this device, or none to follow the
+   * app-wide choice.
+   */
+  value?: string | null
+}
+
+/** `account.setName` and `account.setSenderName`: one of its names. */
+export type AccountSetNameParams = {
+  /** The account; `account_id` names it too. */
+  id?: string
+  account_id?: string
+  name?: string
+}
+
+/** `account.setRSSRetention`: how many articles its feeds keep. */
+export type AccountSetRssRetentionParams = {
+  /** The account; `account_id` names it too. */
+  id?: string
+  account_id?: string
+  /** 0 keeps all. */
+  limit?: number | null
+}
+
+/** `account.setRSSSyncInterval`: how often a feed account fetches. */
+export type AccountSetRssSyncIntervalParams = {
+  /** The account; `account_id` names it too. */
+  id?: string
+  account_id?: string
+  /** Minutes, kept between five and a day. */
+  minutes?: number | null
+}
+
+/** `account.setSaveSentCopy`: whether a sent message's copy goes to Sent. */
+export type AccountSetSaveSentCopyParams = {
+  /** The account; `account_id` names it too. */
+  id?: string
+  account_id?: string
+  /** None follows the provider's default. */
+  value?: boolean | null
+}
+
+/** `account.setSignature`: its own signature. */
+export type AccountSetSignatureParams = {
+  /** The account; `account_id` names it too. */
+  id?: string
+  account_id?: string
+  /**
+   * The signature; anything but an object follows the app-wide one,
+   * keeping any named signatures it has.
+   */
+  signature?: unknown
+}
+
 /**
  * How an account picks the signature appended to its outgoing mail: follow the
  * app-wide signature (the default when the pref is absent), send nothing, or
@@ -146,6 +240,18 @@ export type AccountSignature = {
   html: string
   signatures?: NamedSignature[]
   defaultId?: string
+}
+
+/**
+ * `account.setImages`, `account.setConversationHtml`, `account.setUnified`,
+ * `account.setMuted` and `account.setPaused`: one of an account's toggles.
+ */
+export type AccountToggleParams = {
+  /** The account; `account_id` names it too. */
+  id?: string
+  account_id?: string
+  /** Anything but true turns it off. */
+  enabled?: boolean
 }
 
 /**

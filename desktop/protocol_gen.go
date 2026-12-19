@@ -106,6 +106,94 @@ const (
 	AccountProxySocks5 = "socks5"
 )
 
+// `account.reorder`: every account, in its new order.
+type AccountReorderParams struct {
+	Accounts []string `json:"accounts"`
+}
+
+// `account.setAliases`: its send-as aliases, the whole list.
+type AccountSetAliasesParams struct {
+	// The account; `account_id` names it too.
+	ID        *string `json:"id,omitempty"`
+	AccountID *string `json:"account_id,omitempty"`
+	// A list that can't be read is none.
+	Aliases []Alias `json:"aliases,omitempty"`
+}
+
+// `account.setChatWallpaper`: its chat wallpaper.
+type AccountSetChatWallpaperParams struct {
+	// The account; `account_id` names it too.
+	ID        *string `json:"id,omitempty"`
+	AccountID *string `json:"account_id,omitempty"`
+	// `{ kind: "preset", presetId }`, `{ kind: "custom", url }` under
+	// `/media/wallpapers/`, or none.
+	Wallpaper json.RawMessage `json:"wallpaper,omitempty"`
+}
+
+// `account.setColor`: the colour of its rows in mixed lists.
+type AccountSetColorParams struct {
+	// The account; `account_id` names it too.
+	ID        *string `json:"id,omitempty"`
+	AccountID *string `json:"account_id,omitempty"`
+	// `#rrggbb`, or empty for none.
+	Color *string `json:"color,omitempty"`
+}
+
+// `account.setInviteCalendar`: the calendar its accepted invitations go in.
+type AccountSetInviteCalendarParams struct {
+	// The account; `account_id` names it too.
+	ID        *string `json:"id,omitempty"`
+	AccountID *string `json:"account_id,omitempty"`
+	// A synced calendar's id, empty for this device, or none to follow the
+	// app-wide choice.
+	Value *string `json:"value,omitempty"`
+}
+
+// `account.setName` and `account.setSenderName`: one of its names.
+type AccountSetNameParams struct {
+	// The account; `account_id` names it too.
+	ID        *string `json:"id,omitempty"`
+	AccountID *string `json:"account_id,omitempty"`
+	Name      *string `json:"name,omitempty"`
+}
+
+// `account.setRSSRetention`: how many articles its feeds keep.
+type AccountSetRSSRetentionParams struct {
+	// The account; `account_id` names it too.
+	ID        *string `json:"id,omitempty"`
+	AccountID *string `json:"account_id,omitempty"`
+	// 0 keeps all.
+	Limit *float64 `json:"limit,omitempty"`
+}
+
+// `account.setRSSSyncInterval`: how often a feed account fetches.
+type AccountSetRSSSyncIntervalParams struct {
+	// The account; `account_id` names it too.
+	ID        *string `json:"id,omitempty"`
+	AccountID *string `json:"account_id,omitempty"`
+	// Minutes, kept between five and a day.
+	Minutes *float64 `json:"minutes,omitempty"`
+}
+
+// `account.setSaveSentCopy`: whether a sent message's copy goes to Sent.
+type AccountSetSaveSentCopyParams struct {
+	// The account; `account_id` names it too.
+	ID        *string `json:"id,omitempty"`
+	AccountID *string `json:"account_id,omitempty"`
+	// None follows the provider's default.
+	Value *bool `json:"value,omitempty"`
+}
+
+// `account.setSignature`: its own signature.
+type AccountSetSignatureParams struct {
+	// The account; `account_id` names it too.
+	ID        *string `json:"id,omitempty"`
+	AccountID *string `json:"account_id,omitempty"`
+	// The signature; anything but an object follows the app-wide one,
+	// keeping any named signatures it has.
+	Signature json.RawMessage `json:"signature,omitempty"`
+}
+
 // How an account picks the signature appended to its outgoing mail: follow the
 // app-wide signature (the default when the pref is absent), send nothing, or
 // use one of this account's own signatures.
@@ -121,6 +209,16 @@ type AccountSignature struct {
 	HTML       string           `json:"html"`
 	Signatures []NamedSignature `json:"signatures,omitempty"`
 	DefaultID  *string          `json:"defaultId,omitempty"`
+}
+
+// `account.setImages`, `account.setConversationHtml`, `account.setUnified`,
+// `account.setMuted` and `account.setPaused`: one of an account's toggles.
+type AccountToggleParams struct {
+	// The account; `account_id` names it too.
+	ID        *string `json:"id,omitempty"`
+	AccountID *string `json:"account_id,omitempty"`
+	// Anything but true turns it off.
+	Enabled *bool `json:"enabled,omitempty"`
 }
 
 // A send-as identity for an account: an address the user owns and an optional

@@ -2,6 +2,17 @@
 
 import type {
   AccountList,
+  AccountReorderParams,
+  AccountSetAliasesParams,
+  AccountSetChatWallpaperParams,
+  AccountSetColorParams,
+  AccountSetInviteCalendarParams,
+  AccountSetNameParams,
+  AccountSetRssRetentionParams,
+  AccountSetRssSyncIntervalParams,
+  AccountSetSaveSentCopyParams,
+  AccountSetSignatureParams,
+  AccountToggleParams,
   AppPrefsGetParams,
   AppPrefsSetParams,
   BuiltSearch,
@@ -251,6 +262,22 @@ export const remoteCommands: ReadonlySet<CoreCommand> = new Set([
 /** The params each core command with typed params reads. */
 export type CoreCommandParams = {
   'account.list': NoParams
+  'account.setImages': AccountToggleParams
+  'account.setConversationHtml': AccountToggleParams
+  'account.setUnified': AccountToggleParams
+  'account.setMuted': AccountToggleParams
+  'account.setColor': AccountSetColorParams
+  'account.setName': AccountSetNameParams
+  'account.setSenderName': AccountSetNameParams
+  'account.setSignature': AccountSetSignatureParams
+  'account.setSaveSentCopy': AccountSetSaveSentCopyParams
+  'account.setInviteCalendar': AccountSetInviteCalendarParams
+  'account.setChatWallpaper': AccountSetChatWallpaperParams
+  'account.setRSSSyncInterval': AccountSetRssSyncIntervalParams
+  'account.setRSSRetention': AccountSetRssRetentionParams
+  'account.setAliases': AccountSetAliasesParams
+  'account.reorder': AccountReorderParams
+  'account.setPaused': AccountToggleParams
   'mail.folderList': MailFolderListParams
   'mail.threadList': MailThreadListParams
   'mail.search': MailThreadListParams

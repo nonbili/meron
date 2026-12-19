@@ -243,18 +243,3 @@ fn req_str(params: &Value, key: &str) -> anyhow::Result<String> {
         .map(str::to_string)
         .ok_or_else(|| anyhow::anyhow!("missing string param: {key}"))
 }
-
-/// A list of strings the command can't do without.
-fn req_str_array(params: &Value, key: &str) -> anyhow::Result<Vec<String>> {
-    params
-        .get(key)
-        .and_then(Value::as_array)
-        .ok_or_else(|| anyhow::anyhow!("missing array param: {key}"))?
-        .iter()
-        .map(|item| {
-            item.as_str()
-                .map(str::to_string)
-                .ok_or_else(|| anyhow::anyhow!("array element is not a string"))
-        })
-        .collect()
-}

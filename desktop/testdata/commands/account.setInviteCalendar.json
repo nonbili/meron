@@ -165,7 +165,7 @@
       ]
     },
     {
-      "error": "value must be a calendar id, \"\", or null",
+      "error": "bad account.setInviteCalendar params: invalid type: integer `5`, expected a string",
       "name": "a value that is not a calendar",
       "params": {
         "id": "grace@example.org",

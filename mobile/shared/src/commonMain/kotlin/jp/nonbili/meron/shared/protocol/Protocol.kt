@@ -176,6 +176,119 @@ sealed class AccountProxy {
     ) : AccountProxy()
 }
 
+/** `account.reorder`: every account, in its new order. */
+@Serializable
+data class AccountReorderParams(
+    val accounts: List<String> = emptyList(),
+)
+
+/** `account.setAliases`: its send-as aliases, the whole list. */
+@Serializable
+data class AccountSetAliasesParams(
+    /** The account; `account_id` names it too. */
+    val id: String = "",
+    @SerialName("account_id")
+    val accountId: String = "",
+    /** A list that can't be read is none. */
+    val aliases: List<Alias> = emptyList(),
+)
+
+/** `account.setChatWallpaper`: its chat wallpaper. */
+@Serializable
+data class AccountSetChatWallpaperParams(
+    /** The account; `account_id` names it too. */
+    val id: String = "",
+    @SerialName("account_id")
+    val accountId: String = "",
+    /**
+     * `{ kind: "preset", presetId }`, `{ kind: "custom", url }` under
+     * `/media/wallpapers/`, or none.
+     */
+    val wallpaper: JsonElement = JsonNull,
+)
+
+/** `account.setColor`: the colour of its rows in mixed lists. */
+@Serializable
+data class AccountSetColorParams(
+    /** The account; `account_id` names it too. */
+    val id: String = "",
+    @SerialName("account_id")
+    val accountId: String = "",
+    /** `#rrggbb`, or empty for none. */
+    val color: String = "",
+)
+
+/** `account.setInviteCalendar`: the calendar its accepted invitations go in. */
+@Serializable
+data class AccountSetInviteCalendarParams(
+    /** The account; `account_id` names it too. */
+    val id: String = "",
+    @SerialName("account_id")
+    val accountId: String = "",
+    /**
+     * A synced calendar's id, empty for this device, or none to follow the
+     * app-wide choice.
+     */
+    val value: String? = null,
+)
+
+/** `account.setName` and `account.setSenderName`: one of its names. */
+@Serializable
+data class AccountSetNameParams(
+    /** The account; `account_id` names it too. */
+    val id: String = "",
+    @SerialName("account_id")
+    val accountId: String = "",
+    val name: String = "",
+)
+
+/** `account.setRSSRetention`: how many articles its feeds keep. */
+@Serializable
+data class AccountSetRssRetentionParams(
+    /** The account; `account_id` names it too. */
+    val id: String = "",
+    @SerialName("account_id")
+    val accountId: String = "",
+    /** 0 keeps all. */
+    val limit: Double? = null,
+)
+
+/** `account.setRSSSyncInterval`: how often a feed account fetches. */
+@Serializable
+data class AccountSetRssSyncIntervalParams(
+    /** The account; `account_id` names it too. */
+    val id: String = "",
+    @SerialName("account_id")
+    val accountId: String = "",
+    /** Minutes, kept between five and a day. */
+    val minutes: Double? = null,
+)
+
+/** `account.setSaveSentCopy`: whether a sent message's copy goes to Sent. */
+@Serializable
+data class AccountSetSaveSentCopyParams(
+    /** The account; `account_id` names it too. */
+    val id: String = "",
+    @SerialName("account_id")
+    val accountId: String = "",
+    /** None follows the provider's default. */
+    val value: Boolean? = null,
+)
+
+/** `account.setSignature`: its own signature. */
+@Serializable
+data class AccountSetSignatureParams(
+    /** The account; `account_id` names it too. */
+    val id: String = "",
+    @SerialName("account_id")
+    val accountId: String = "",
+    /**
+     * The signature; anything but an object follows the app-wide one,
+     * keeping any named signatures it has.
+     */
+    val signature: JsonElement = JsonNull,
+)
+
 /**
  * How an account picks the signature appended to its outgoing mail: follow the
  * app-wide signature (the default when the pref is absent), send nothing, or
@@ -194,6 +307,20 @@ data class AccountSignature(
     val html: String = "",
     val signatures: List<NamedSignature> = emptyList(),
     val defaultId: String? = null,
+)
+
+/**
+ * `account.setImages`, `account.setConversationHtml`, `account.setUnified`,
+ * `account.setMuted` and `account.setPaused`: one of an account's toggles.
+ */
+@Serializable
+data class AccountToggleParams(
+    /** The account; `account_id` names it too. */
+    val id: String = "",
+    @SerialName("account_id")
+    val accountId: String = "",
+    /** Anything but true turns it off. */
+    val enabled: Boolean = false,
 )
 
 /**

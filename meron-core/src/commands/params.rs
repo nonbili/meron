@@ -123,6 +123,15 @@ lenient!(
     CalendarGetParams,
     InviteParams,
     InviteRespondParams,
+    AccountToggleParams,
+    AccountSetColorParams,
+    AccountSetNameParams,
+    AccountSetSignatureParams,
+    AccountSetChatWallpaperParams,
+    AccountSetAliasesParams,
+    AccountSetRssSyncIntervalParams,
+    AccountSetRssRetentionParams,
+    AccountReorderParams,
 );
 
 /// The params of a command that reads none.
@@ -586,6 +595,162 @@ pub struct InviteRespondParams {
     pub thread_id: String,
     /// `accepted`, `tentative` or `declined`.
     pub response: String,
+}
+
+/// `account.setImages`, `account.setConversationHtml`, `account.setUnified`,
+/// `account.setMuted` and `account.setPaused`: one of an account's toggles.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct AccountToggleParams {
+    /// The account; `account_id` names it too.
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub account_id: String,
+    /// Anything but true turns it off.
+    #[serde(default)]
+    pub enabled: bool,
+}
+
+/// `account.setColor`: the colour of its rows in mixed lists.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct AccountSetColorParams {
+    /// The account; `account_id` names it too.
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub account_id: String,
+    /// `#rrggbb`, or empty for none.
+    #[serde(default)]
+    pub color: String,
+}
+
+/// `account.setName` and `account.setSenderName`: one of its names.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct AccountSetNameParams {
+    /// The account; `account_id` names it too.
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub account_id: String,
+    #[serde(default)]
+    pub name: String,
+}
+
+/// `account.setSignature`: its own signature.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct AccountSetSignatureParams {
+    /// The account; `account_id` names it too.
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub account_id: String,
+    /// The signature; anything but an object follows the app-wide one,
+    /// keeping any named signatures it has.
+    #[serde(default)]
+    pub signature: Value,
+}
+
+/// `account.setSaveSentCopy`: whether a sent message's copy goes to Sent.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct AccountSetSaveSentCopyParams {
+    /// The account; `account_id` names it too.
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub account_id: String,
+    /// None follows the provider's default.
+    pub value: Option<bool>,
+}
+
+impl Params for AccountSetSaveSentCopyParams {
+    // Anything else is an error, never the default.
+    const STRICT: &'static [&'static str] = &["value"];
+}
+
+/// `account.setInviteCalendar`: the calendar its accepted invitations go in.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct AccountSetInviteCalendarParams {
+    /// The account; `account_id` names it too.
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub account_id: String,
+    /// A synced calendar's id, empty for this device, or none to follow the
+    /// app-wide choice.
+    pub value: Option<String>,
+}
+
+impl Params for AccountSetInviteCalendarParams {
+    // Anything else is an error, never the app-wide choice.
+    const STRICT: &'static [&'static str] = &["value"];
+}
+
+/// `account.setChatWallpaper`: its chat wallpaper.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct AccountSetChatWallpaperParams {
+    /// The account; `account_id` names it too.
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub account_id: String,
+    /// `{ kind: "preset", presetId }`, `{ kind: "custom", url }` under
+    /// `/media/wallpapers/`, or none.
+    #[serde(default)]
+    pub wallpaper: Value,
+}
+
+/// `account.setAliases`: its send-as aliases, the whole list.
+#[derive(Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct AccountSetAliasesParams {
+    /// The account; `account_id` names it too.
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub account_id: String,
+    /// A list that can't be read is none.
+    #[serde(default)]
+    pub aliases: Vec<crate::store::Alias>,
+}
+
+/// `account.setRSSSyncInterval`: how often a feed account fetches.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct AccountSetRssSyncIntervalParams {
+    /// The account; `account_id` names it too.
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub account_id: String,
+    /// Minutes, kept between five and a day.
+    pub minutes: Option<f64>,
+}
+
+/// `account.setRSSRetention`: how many articles its feeds keep.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct AccountSetRssRetentionParams {
+    /// The account; `account_id` names it too.
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub account_id: String,
+    /// 0 keeps all.
+    pub limit: Option<f64>,
+}
+
+/// `account.reorder`: every account, in its new order.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct AccountReorderParams {
+    pub accounts: Vec<String>,
 }
 
 #[cfg(test)]

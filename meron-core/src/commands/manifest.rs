@@ -89,27 +89,27 @@ macro_rules! manifest {
 manifest! {
     "account.list" => Allowed, NoParams -> AccountList;
     // The account's own settings.
-    "account.setImages" => Allowed, _ -> _;
-    "account.setConversationHtml" => Allowed, _ -> _;
-    "account.setUnified" => Allowed, _ -> _;
-    "account.setMuted" => Allowed, _ -> _;
-    "account.setColor" => Allowed, _ -> _;
-    "account.setName" => Allowed, _ -> _;
-    "account.setSenderName" => Allowed, _ -> _;
-    "account.setSignature" => Allowed, _ -> _;
-    "account.setSaveSentCopy" => Allowed, _ -> _;
-    "account.setInviteCalendar" => Allowed, _ -> _;
+    "account.setImages" => Allowed, AccountToggleParams -> _;
+    "account.setConversationHtml" => Allowed, AccountToggleParams -> _;
+    "account.setUnified" => Allowed, AccountToggleParams -> _;
+    "account.setMuted" => Allowed, AccountToggleParams -> _;
+    "account.setColor" => Allowed, AccountSetColorParams -> _;
+    "account.setName" => Allowed, AccountSetNameParams -> _;
+    "account.setSenderName" => Allowed, AccountSetNameParams -> _;
+    "account.setSignature" => Allowed, AccountSetSignatureParams -> _;
+    "account.setSaveSentCopy" => Allowed, AccountSetSaveSentCopyParams -> _;
+    "account.setInviteCalendar" => Allowed, AccountSetInviteCalendarParams -> _;
     // A wallpaper is a file on the host.
-    "account.setChatWallpaper" => Refused, _ -> _;
+    "account.setChatWallpaper" => Refused, AccountSetChatWallpaperParams -> _;
     // A worker syncs no feeds.
-    "account.setRSSSyncInterval" => Refused, _ -> _;
-    "account.setRSSRetention" => Refused, _ -> _;
+    "account.setRSSSyncInterval" => Refused, AccountSetRssSyncIntervalParams -> _;
+    "account.setRSSRetention" => Refused, AccountSetRssRetentionParams -> _;
     // The worker refuses an alias SMTP server of the user's choosing.
-    "account.setAliases" => Allowed, _ -> _;
+    "account.setAliases" => Allowed, AccountSetAliasesParams -> _;
     // The server keeps the user's accounts: their order and which are paused
     // are its to change.
-    "account.reorder" => Refused, _ -> _;
-    "account.setPaused" => Refused, _ -> _;
+    "account.reorder" => Refused, AccountReorderParams -> _;
+    "account.setPaused" => Refused, AccountToggleParams -> _;
     // Where an account connects is the server's administrator's choice.
     "account.setProxy" => Refused, _ -> _;
     "account.setCertPin" => Refused, _ -> _;
