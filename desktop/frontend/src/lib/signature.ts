@@ -1,6 +1,9 @@
+import { imageLinkOf } from './imageLink'
 import { DOMParser as SchemaParser, type Schema } from '@tiptap/pm/model'
 import type { Account, AccountSignature, NamedSignature } from '../types'
 import { inertHtmlToText } from './html'
+import { textStyleOf } from './composerTextStyle'
+import { asComposerHtml } from '../components/composer/composerSchema'
 
 // Signatures are stored as HTML: one app-wide signature in settings, plus an
 // optional per-account override, which may hold several named signatures and
@@ -57,7 +60,7 @@ const WRAPPERS = new Set(['div', 'span', 'tbody', 'thead', 'tfoot', 'tr', 'td', 
  * The markup in hand-written signature HTML that the editor cannot represent,
  * and so drops on save: elements it has no node or mark for (`<table>`,
  * `<font>`, `<style>`), attributes it does not carry (`style`, `bgcolor`), and
- * links around images, which it keeps as a bare image. Empty when what is saved
+ * image links the image node cannot represent. Empty when what is saved
  * looks the same as what was written.
  */
 export function unsupportedSignatureMarkup(html: string, schema: Schema): string[] {
@@ -74,9 +77,26 @@ export function unsupportedSignatureMarkup(html: string, schema: Schema): string
     for (const { name } of Array.from(element.attributes)) {
       if (INERT_ATTRIBUTES.has(name) || name.startsWith('data-') || name.startsWith('aria-')) continue
       if (kept && KEPT_ATTRIBUTES[tag]?.includes(name)) continue
+      if (
+        name === 'style' &&
+        tag === 'span' &&
+        schema.marks.composerTextStyle &&
+        !textStyleOf(element.getAttribute('style') ?? '').unsupported
+      )
+        continue
       found.add(name)
     }
-    if (tag === 'img' && element.closest('a')) found.add('<a><img>')
+    // A standalone image link retains its destination, but not optional anchor attributes.
+    if (
+      tag === 'a' &&
+      schema.nodes.image?.spec.attrs?.linkHref &&
+      element.firstElementChild?.localName === 'img' &&
+      imageLinkOf(element.firstElementChild)
+    ) {
+      for (const name of ['title', 'target', 'rel']) if (element.hasAttribute(name)) found.add(name)
+    }
+    if (tag === 'img' && element.closest('a') && (!schema.nodes.image?.spec.attrs?.linkHref || !imageLinkOf(element)))
+      found.add('<a><img>')
   }
   return Array.from(found)
 }
@@ -171,7 +191,7 @@ export function selectedSignatureOption(
   tracking: SignatureTracking,
 ): SignatureOption | null {
   if (!tracking?.html) return null
-  return options.find((option) => option.html === tracking.html) ?? null
+  return options.find((option) => asComposerHtml(option.html) === tracking.html) ?? null
 }
 
 /** An account's signature choice, as the settings card edits it. */
@@ -231,9 +251,13 @@ export function signatureToText(html: string): string {
     .trim()
 }
 
-/** An account's signature in both body forms, ready to insert or track. */
+/**
+ * An account's signature in both body forms, ready to insert or track. The
+ * HTML is as the editor writes it back, so it is still found in the body once
+ * the user has typed elsewhere in it (see `asComposerHtml`).
+ */
 export function signatureForms(html: string): Signature {
-  return { html, text: signatureToText(html) }
+  return { html: asComposerHtml(html), text: signatureToText(html) }
 }
 
 /**

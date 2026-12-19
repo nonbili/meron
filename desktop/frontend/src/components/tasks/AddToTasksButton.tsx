@@ -1,45 +1,114 @@
 import { useEffect, useRef, useState } from 'react'
 import { TaskListMenuItems } from './TaskListMenuItems'
 import { useValue } from '@legendapp/state/react'
-import { ListPlus } from 'lucide-react'
+import { Check, ListChecks, ListPlus } from 'lucide-react'
 import { errorMessage } from '../../lib/errors'
 import { useTranslation } from '../../lib/i18n'
-import { addTaskFromMessage, loadTaskLists, warnIfThreadInTasks, type TaskList } from '../../states/tasks'
+import {
+  addTaskFromMessage,
+  loadTaskLists,
+  setThreadTaskDone,
+  threadToggleTask,
+  type Task,
+  type TaskList,
+} from '../../states/tasks'
 import { showToast, ui$ } from '../../states/ui'
 import { IconButton } from '../button/IconButton'
 import { FloatingContextMenu } from '../menu/FloatingContextMenu'
 
-// The conversation header's twin of AddMailToTasksMenu. Lists are read on press
-// rather than on mount, so one made in the panel meanwhile is offered; with a
-// single list the press adds straight away, otherwise it asks which. A thread
-// with an open task already is only pointed out, not added again.
+/** How long the tick stays lit after a press completes the thread's task. */
+export const TASK_DONE_FLASH_MS = 1000
+
+// The conversation header's twin of AddMailToTasksMenu, and a toggle once the
+// thread is filed: lit while the thread has an open task, a press completes it
+// (a tick lights up briefly) and the next one opens that same task again rather
+// than filing a copy. Lists are read on press rather than on mount, so one made
+// in the panel meanwhile is offered; with a single list the press adds straight
+// away, otherwise it asks which.
 export function AddToTasksButton({ title, account, threadId }: { title: string; account: string; threadId: string }) {
   const { t } = useTranslation()
   const selectedList = useValue(ui$.activeTaskList)
   const [menu, setMenu] = useState<{ x: number; y: number; lists: TaskList[] } | null>(null)
+  const [task, setTask] = useState<Task | null>(null)
+  const [flash, setFlash] = useState(false)
   // A press spans two awaits before anything is filed: a second press meanwhile
   // is dropped, and one that outlives its thread being on screen files nothing.
   const busy = useRef(false)
   const shownThread = useRef(threadId)
   shownThread.current = threadId
-  useEffect(() => setMenu(null), [threadId])
+  // Reads can overlap (a press and a tasks.changed): only the latest paints.
+  const reads = useRef(0)
+
+  /** The thread's task, null for none, undefined when the read failed. */
+  async function readTask() {
+    const read = ++reads.current
+    const found = await threadToggleTask(threadId).catch(() => undefined)
+    if (found !== undefined && read === reads.current && shownThread.current === threadId) setTask(found)
+    return found
+  }
+
+  useEffect(() => {
+    setMenu(null)
+    setTask(null)
+    setFlash(false)
+    void readTask()
+    // Ticked off or deleted in the panel, or synced from elsewhere.
+    const stop = (window as any).runtime?.EventsOn?.('tasks.changed', () => void readTask())
+    return () => stop?.()
+  }, [threadId])
+
+  useEffect(() => {
+    if (!flash) return
+    const timer = setTimeout(() => setFlash(false), TASK_DONE_FLASH_MS)
+    return () => clearTimeout(timer)
+  }, [flash])
 
   async function add(listId: string) {
     setMenu(null)
     try {
       await addTaskFromMessage({ title, account, threadId, listId, checked: true })
+      await readTask()
     } catch (error) {
       showToast(errorMessage(error, t('tasks.addFromMessage')), 'error')
     }
+  }
+
+  // Complete the open task, or open again the one finished last. A task in a
+  // list this device can't change is only pointed out while open, and a
+  // finished one there leaves the press to file a new task.
+  async function toggle(current: Task, lists: TaskList[]): Promise<boolean> {
+    const readOnly = lists.find((list) => list.id === current.list_id)?.read_only
+    if (readOnly && !current.done) {
+      showToast(t('tasks.alreadyInTasks'))
+      return true
+    }
+    if (readOnly) return false
+    const done = !current.done
+    try {
+      await setThreadTaskDone(current.id, done)
+    } catch (error) {
+      showToast(errorMessage(error, t('tasks.addFromMessage')), 'error')
+      return true
+    }
+    if (shownThread.current !== threadId) return true
+    setFlash(done)
+    // Re-read rather than assume: the thread may have another open task.
+    await readTask()
+    return true
   }
 
   async function press(button: HTMLButtonElement) {
     if (busy.current) return
     busy.current = true
     try {
-      // Before the list picker, so a thread already filed isn't sent through it.
-      if (await warnIfThreadInTasks(threadId)) return
+      // Read afresh rather than trust what is lit: the panel may have just
+      // changed it, and a thread already filed isn't sent through the picker.
+      const current = await readTask()
+      // Not knowing whether the thread has a task, filing one could copy it.
+      if (current === undefined) return
       const result = await loadTaskLists().catch(() => ({ lists: [] as TaskList[] }))
+      if (shownThread.current !== threadId) return
+      if (current && (await toggle(current, result.lists))) return
       const lists = result.lists.filter((list) => !list.read_only)
       if (shownThread.current !== threadId || !lists.length) return
       if (lists.length === 1) return await add(lists[0].id)
@@ -50,14 +119,23 @@ export function AddToTasksButton({ title, account, threadId }: { title: string; 
     }
   }
 
+  const open = !!task && !task.done
   return (
     <>
       <IconButton
-        icon={ListPlus}
-        label={t('tasks.addFromMessage')}
+        label={open ? t('tasks.completeThreadTask') : t('tasks.addFromMessage')}
         active={!!menu}
+        aria-pressed={open}
         onClick={(event) => void press(event.currentTarget)}
-      />
+      >
+        {flash ? (
+          <Check size={16} className="text-emerald-500" data-testid="task-done-flash" />
+        ) : open ? (
+          <ListChecks size={16} className="text-accent" />
+        ) : (
+          <ListPlus size={16} />
+        )}
+      </IconButton>
       {menu && (
         <FloatingContextMenu
           x={menu.x}

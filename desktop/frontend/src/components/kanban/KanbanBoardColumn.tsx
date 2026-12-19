@@ -709,9 +709,9 @@ function KanbanColumnContent({
             if (!thread) return
             // Leave paneThreadId on the card conversation behind the tabs (see
             // KanbanThreadCard's openInNewTab).
-            openThreadTab(thread)
-            // The tab keeps its card's column; Current keeps its own.
-            setKanbanPaneCard(false, thread.thread_id, boardKey)
+            // The tab keeps its card's column; Current keeps its own, unless
+            // conversation tabs are off and the card went to Current.
+            setKanbanPaneCard(openThreadTab(thread), thread.thread_id, boardKey)
           }}
           onAfterAction={(action, _threadId, detail) => {
             void refreshKanbanContextAction(column, action, detail, searchActive ? searchQuery : '')

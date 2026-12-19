@@ -8,7 +8,6 @@ import { Plugin, TextSelection } from '@tiptap/pm/state'
 import { DOMParser as PMDOMParser, DOMSerializer } from '@tiptap/pm/model'
 import type { Editor } from '@tiptap/react'
 import { liftTarget } from '@tiptap/pm/transform'
-import { StarterKit } from '@tiptap/starter-kit'
 import { useValue } from '@legendapp/state/react'
 import { useTranslation } from '../../lib/i18n'
 import { useScheduledTranslation } from '../scheduled/labels'
@@ -70,7 +69,7 @@ import { LOCAL_SEND_PREFIX } from '../../states/pendingSends'
 import { getComposeSession, registerComposeSession, setDraftUnsaved } from '../../states/composeSessions'
 import { accounts$, isSendableAccount } from '../../states/accounts'
 import { ResizableImage } from './composerImage'
-import { ComposerLink } from './composerLink'
+import { composerContentExtensions } from './composerSchema'
 import {
   clipboardHasImageMarkup,
   createInlineId,
@@ -389,16 +388,7 @@ export function useComposer(tabId: string) {
   const focusAt = useRef(draft?.signature?.html || aboveQuote ? ('start' as const) : ('end' as const)).current
 
   const editor = useEditor({
-    extensions: [
-      StarterKit.configure({ link: false }),
-      ComposerLink.configure({ openOnClick: false }),
-      ExitPastedLink,
-      // No HTMLAttributes: the node view does the styling on screen, and class
-      // names would only go out in the mail, meaning nothing to its recipient.
-      ResizableImage.configure({ allowBase64: true }),
-      ComposerBlockquote,
-      SendShortcutKey,
-    ],
+    extensions: [...composerContentExtensions(), ExitPastedLink, ComposerBlockquote, SendShortcutKey],
     content: initialHtml,
     editorProps: {
       attributes: {

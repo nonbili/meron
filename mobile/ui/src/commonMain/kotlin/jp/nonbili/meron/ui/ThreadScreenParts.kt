@@ -29,9 +29,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.DriveFileMove
+import androidx.compose.material.icons.automirrored.filled.PlaylistAddCheck
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.ReplyAll
 import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -489,6 +491,10 @@ internal fun ThreadBarActions(
                         Icon(action.icon, contentDescription = deleteLabel)
                     }
 
+                    ConversationToolbarAction.Tasks -> {
+                        TasksActionIcon(toolbar, tr(tasksActionLabelKey(toolbar)))
+                    }
+
                     else -> {
                         Icon(action.icon, contentDescription = tr(action.labelKey))
                     }
@@ -503,6 +509,7 @@ internal fun ThreadBarActions(
                 ThreadOverflowMenuItems(
                     ui = ui,
                     thread = thread,
+                    toolbar = toolbar,
                     isRss = isRss,
                     deleteLabel = deleteLabel,
                     inMenu = ::inMenu,
@@ -530,6 +537,7 @@ internal fun ThreadBarActions(
 private fun ThreadOverflowMenuItems(
     ui: ThreadScreenUi,
     thread: ThreadSummary?,
+    toolbar: ThreadToolbar,
     isRss: Boolean,
     deleteLabel: String,
     inMenu: (ConversationToolbarAction) -> Boolean,
@@ -580,7 +588,11 @@ private fun ThreadOverflowMenuItems(
         menuItem(ConversationToolbarAction.Tags)
     }
     if (inMenu(ConversationToolbarAction.Tasks)) {
-        menuItem(ConversationToolbarAction.Tasks)
+        DropdownMenuItem(
+            text = { Text(tr(tasksActionLabelKey(toolbar))) },
+            leadingIcon = { TasksActionIcon(toolbar, null) },
+            onClick = { menuAction(ConversationToolbarAction.Tasks) },
+        )
     }
     if (inMenu(ConversationToolbarAction.Archive)) {
         DropdownMenuItem(
@@ -1806,4 +1818,24 @@ private fun FeedMenuItems(
             ui.feedFolder = filedIn
         },
     )
+}
+
+/** The tick's green, as on desktop. */
+private val TASK_DONE_TINT = Color(0xFF10B981)
+
+/** Tasks completes the conversation's open task, else adds it. */
+private fun tasksActionLabelKey(toolbar: ThreadToolbar): String = if (toolbar.taskOpen) "tasks.completeThreadTask" else ConversationToolbarAction.Tasks.labelKey
+
+/** Tasks' icon: lit while the conversation has an open task, as Star is while
+ *  starred, and a tick for a moment once a tap completes it. */
+@Composable
+private fun TasksActionIcon(
+    toolbar: ThreadToolbar,
+    contentDescription: String?,
+) {
+    when {
+        toolbar.taskJustDone -> Icon(Icons.Filled.Check, contentDescription, tint = TASK_DONE_TINT)
+        toolbar.taskOpen -> Icon(Icons.AutoMirrored.Filled.PlaylistAddCheck, contentDescription, tint = MaterialTheme.colorScheme.primary)
+        else -> Icon(ConversationToolbarAction.Tasks.icon, contentDescription)
+    }
 }

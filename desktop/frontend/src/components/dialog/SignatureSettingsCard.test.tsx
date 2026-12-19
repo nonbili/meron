@@ -383,6 +383,20 @@ describe('AccountSignatureCard', () => {
     expect(view.container.querySelector('textarea')).toBeNull()
   })
 
+  it('keeps imported text color and typography in the stored signature and when reopened', async () => {
+    const styled =
+      '<p><span style="color: #365486; font-size: 12px; font-family: Arial, sans-serif;">Jane Doe</span></p>'
+    const view = render(<AccountSignatureCard account={accounts$.peek()[0]} />)
+    fireEvent.click(view.getByTitle('Edit HTML'))
+    fireEvent.change(view.container.querySelector('textarea')!, { target: { value: styled } })
+    expect(view.queryByText(/Not supported in signatures/)).toBeNull()
+    await settle()
+    expect(signatureCalls().at(-1)?.payload.signature.html).toBe(styled)
+    fireEvent.click(view.getByTitle('Edit HTML'))
+    fireEvent.click(view.getByTitle('Edit HTML'))
+    expect(view.container.querySelector('textarea')?.value).toBe(styled)
+  })
+
   it('warns about markup the saved signature loses, and previews what it keeps', async () => {
     const view = render(<AccountSignatureCard account={accounts$.peek()[0]} />)
     fireEvent.click(view.getByTitle('Edit HTML'))
@@ -397,6 +411,30 @@ describe('AccountSignatureCard', () => {
 
     fireEvent.click(view.getByTitle('Edit HTML'))
     expect(preview.getAttribute('contenteditable')).toBe('true')
+  })
+
+  it('keeps a linked logo when editing the signature source', async () => {
+    const linked =
+      '<a href="https://example.invalid/contact"><img src="https://example.invalid/logo.png" alt="Logo" width="80"></a>'
+    const view = render(<AccountSignatureCard account={accounts$.peek()[0]} />)
+    fireEvent.click(view.getByTitle('Edit HTML'))
+    fireEvent.change(view.container.querySelector('textarea')!, { target: { value: '<p>Name</p>' + linked } })
+    expect(view.queryByText(/Not supported in signatures/)).toBeNull()
+    await settle()
+    expect(signatureCalls().at(-1)?.payload.signature.html).toBe('<p>Name</p>' + linked)
+  })
+
+  it('leaves an image link alone while the preview is read-only for the source', async () => {
+    const linked =
+      '<a href="https://example.invalid/contact"><img src="https://example.invalid/logo.png" alt="Logo"></a>'
+    const view = render(<AccountSignatureCard account={accounts$.peek()[0]} />)
+    fireEvent.click(view.getByTitle('Edit HTML'))
+    fireEvent.change(view.container.querySelector('textarea')!, { target: { value: '<p>Name</p>' + linked } })
+    await settle()
+    expect(editorHtml()).toContain(linked)
+    fireEvent.click(view.getByRole('button', { name: 'Remove link' }))
+    await settle()
+    expect(editorHtml()).toContain(linked)
   })
 
   it('puts a dropped image where it was dropped, leaving the selection alone', async () => {

@@ -446,7 +446,7 @@ describe('unsupportedSignatureMarkup', () => {
       '<a href="https://example.com"><img src="https://example.com/logo.png" style="width: 80px"></a>' +
       '</td><td><font color="red">Ping</font></td></tr></table>'
     expect(unsupportedSignatureMarkup(html, schema).sort()).toEqual(
-      ['<a><img>', '<font>', '<style>', '<table>', 'cellpadding', 'color', 'style'].sort(),
+      ['<font>', '<style>', '<table>', 'cellpadding', 'color', 'style'].sort(),
     )
   })
 })

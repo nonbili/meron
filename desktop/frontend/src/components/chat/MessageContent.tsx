@@ -16,7 +16,7 @@ import { useValue } from '@legendapp/state/react'
 import { detectAliasFrom } from '../../states/composeReply'
 import { accounts$ } from '../../states/accounts'
 import { CryptoStrip } from '../crypto/CryptoStrip'
-import { getMessageTranslationState, translatedBodyOf, translation$ } from '../../states/translation'
+import { getMessageTranslationState, translatedBodyOf, translatedHtmlOf, translation$ } from '../../states/translation'
 import { MessageTranslationBar } from './MessageTranslationControls'
 
 // Everything below a message's header: image attachments, videos, a calendar
@@ -154,6 +154,7 @@ export function MessageContent({
         message={message}
         useHtmlBody={view.useHtmlBody}
         translatedBody={translatedBody}
+        translatedHtml={translatedHtmlOf(translationState)}
         outgoing={view.outgoing}
         surface={surface}
         allowRemote={view.remoteVisible}
@@ -165,7 +166,7 @@ export function MessageContent({
         onNaturalWidth={onNaturalWidth}
       />
 
-      {translationState && <MessageTranslationBar message={message} state={translationState} />}
+      {translationState && <MessageTranslationBar message={message} state={translationState} html={view.useHtmlBody} />}
 
       {/* File attachments — click opens in the default app, the icon saves via
           the native dialog (both only when the bytes are on disk) */}

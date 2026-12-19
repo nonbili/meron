@@ -130,6 +130,10 @@ internal class ThreadToolbarCallbacks(
     val onTags: (() -> Unit)?,
     /** Null when Tasks is switched off, which hides the action entirely. */
     val onAddToTasks: (() -> Unit)?,
+    /** The conversation has an open task: Tasks is lit, and completes it. */
+    val taskOpen: Boolean = false,
+    /** Its task was just completed from the button, which shows a tick. */
+    val taskJustDone: Boolean = false,
     val loadPrintMessages: suspend () -> List<MessageBody>,
     val onPrintError: (String) -> Unit,
 )
@@ -150,6 +154,9 @@ internal class ThreadToolbar(
     private val print: (subject: String) -> Unit,
 ) {
     private val deletesForever = thread?.folderRole == "trash" || thread?.folderRole == "drafts"
+
+    val taskOpen: Boolean get() = callbacks.taskOpen
+    val taskJustDone: Boolean get() = callbacks.taskJustDone
 
     fun available(action: ConversationToolbarAction): Boolean =
         when (action) {
@@ -580,6 +587,8 @@ internal fun MeronMobileState.threadToolbarCallbacks(
                         Unit
                     }
                 },
+        taskOpen = threadTaskOpen(pageThread?.id),
+        taskJustDone = threadTaskJustDone(pageThread?.id),
         loadPrintMessages = { loadThreadForPrinting() },
         onPrintError = { status = it },
     )

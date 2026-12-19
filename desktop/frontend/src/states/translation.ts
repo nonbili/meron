@@ -1,6 +1,7 @@
 import { observable } from '@legendapp/state'
 import { invoke } from '../lib/bridge'
 import { mailHtmlToText } from '../lib/html'
+import { prepareHtmlTranslation, type HtmlTranslationProjection, type TranslatedHtml } from '../lib/htmlTranslation'
 import i18n from '../lib/i18n'
 import { splitQuotedBody } from '../components/chat/quoteFold'
 import { settings$ } from './settings'
@@ -50,6 +51,7 @@ export type TranslationStatus = {
   protocolVersion?: string
   backend?: TranslationBackendRef | null
   onDevice?: boolean
+  features?: string[]
   backends: TranslationBackendInfo[]
   error?: string
 }
@@ -72,6 +74,10 @@ export type MailTranslationLanguage = {
 
 export type MessageTranslationResult = {
   text: string
+  html?: string
+  /** Asked for from a view showing the HTML body. [html] is set when the HTML
+   *  translation succeeded; else [text] translates the plain text. */
+  fromHtmlView?: boolean
   target: MailTranslationLanguage
   sourceLanguage: string
   backendId: string
@@ -82,6 +88,7 @@ export type MessageTranslationResult = {
 
 export type MessageTranslationState = {
   original: string
+  originalHtml: string | null
   quoteStart: number | null
   languages: MailTranslationLanguage[]
   /** The language asked for: the one being translated into while loading. */
@@ -242,6 +249,11 @@ export function translatedBodyOf(state: MessageTranslationState | null | undefin
   return state.result.text
 }
 
+export function translatedHtmlOf(state: MessageTranslationState | null | undefined): string | null {
+  if (!state?.result || state.showOriginal || state.result.unchanged) return null
+  return state.result.html ?? null
+}
+
 export function isTranslationAvailable(status: TranslationStatus): boolean {
   return status.enabled && status.backends.some((b) => b.available)
 }
@@ -317,6 +329,7 @@ function normalizeStatus(raw: Partial<TranslationStatus> | null | undefined): Tr
     protocolVersion: raw?.protocolVersion,
     backend: raw?.backend ?? null,
     onDevice: raw?.onDevice,
+    features: Array.isArray(raw?.features) ? raw.features : [],
     backends,
     error: raw?.error,
   }
@@ -579,13 +592,17 @@ export async function saveMeronpanPort(port: number): Promise<{ status: Translat
 }
 
 export function getMessageTranslationState(
-  message: Pick<Message, 'id' | 'body' | 'body_quote_start' | 'body_missing'>,
+  message: Pick<Message, 'id' | 'body' | 'body_html' | 'body_quote_start' | 'body_missing'>,
   states: Record<string, MessageTranslationState> = translation$.states.peek(),
 ): MessageTranslationState | null {
   if (message.body_missing) return null
   const state = states[message.id]
   if (!state) return null
-  if (state.original !== message.body || state.quoteStart !== (message.body_quote_start ?? null)) {
+  if (
+    state.original !== message.body ||
+    state.originalHtml !== (message.body_html ?? null) ||
+    state.quoteStart !== (message.body_quote_start ?? null)
+  ) {
     return null
   }
   return state
@@ -613,7 +630,37 @@ function setMessageState(id: string, next: MessageTranslationState | null) {
   translation$.states.set(current)
 }
 
-export function toggleMessageTranslation(message: Message) {
+// Whether each message was last asked to translate from a view showing its
+// HTML body. Only then is the HTML kept: a plain-text view shows the text/plain
+// alternative, which the HTML one may not match. Remembered per message so the
+// setup, pairing and opt-in detours resume with it.
+const htmlViews = new Map<string, boolean>()
+
+function rememberView(message: Message, html: boolean | undefined) {
+  if (html !== undefined) htmlViews.set(message.id, html && !!message.body_html)
+}
+
+// The projection of a message's HTML body for the HTML translation path, when
+// the backend is the selected on-device Bergamot advertising it.
+function htmlProjectionFor(
+  message: Message,
+  backend: Pick<TranslationBackendInfo, 'id' | 'onDevice'> | null,
+): HtmlTranslationProjection | null {
+  const status = translation$.status.peek()
+  if (
+    backend?.id !== 'bergamot' ||
+    !backend.onDevice ||
+    status.backend?.id !== backend.id ||
+    !status.features?.includes('translate_html') ||
+    !message.body_html
+  ) {
+    return null
+  }
+  return prepareHtmlTranslation(message.body_html)
+}
+
+export function toggleMessageTranslation(message: Message, html?: boolean) {
+  rememberView(message, html)
   const current = getMessageTranslationState(message)
   if (current?.loading) return
   if (current?.failed) {
@@ -621,13 +668,30 @@ export function toggleMessageTranslation(message: Message) {
     return
   }
   if (current?.result) {
+    // Showing the translation again from a view of the other alternative
+    // translates that one, rather than reusing a translation of different text.
+    // Only when that view would get a different translation: the HTML one in
+    // place of one asked for from a plain view, if the engine can now keep the
+    // HTML, or the plain text in place of the HTML one.
+    const otherView =
+      current.showOriginal &&
+      html !== undefined &&
+      (html && message.body_html
+        ? !current.result.fromHtmlView &&
+          htmlProjectionFor(message, activeTranslationBackend(translation$.status.peek())) !== null
+        : !!current.result.html)
+    if (otherView) {
+      requestMessageTranslation(message, current.result.target)
+      return
+    }
     setMessageState(message.id, { ...current, showOriginal: !current.showOriginal })
     return
   }
   requestMessageTranslation(message, null)
 }
 
-export function chooseMessageTranslationLanguage(message: Message, language: MailTranslationLanguage) {
+export function chooseMessageTranslationLanguage(message: Message, language: MailTranslationLanguage, html?: boolean) {
+  rememberView(message, html)
   settings$.translationTarget.set(language.tag)
   requestMessageTranslation(message, language)
 }
@@ -639,6 +703,7 @@ function continueAfterReady(status: TranslationStatus, message: Message, target:
   if (!backend) {
     setMessageState(message.id, {
       original: message.body,
+      originalHtml: message.body_html ?? null,
       quoteStart: message.body_quote_start ?? null,
       languages: [],
       target,
@@ -696,7 +761,8 @@ function routeUnavailableStatus(status: TranslationStatus, message: Message, tar
   }
 }
 
-export function requestMessageTranslation(message: Message, target: MailTranslationLanguage | null) {
+export function requestMessageTranslation(message: Message, target: MailTranslationLanguage | null, html?: boolean) {
+  rememberView(message, html)
   if (message.body_missing) return
   const text = translatableText(message)
   if (!text) return
@@ -716,7 +782,9 @@ export function requestMessageTranslationWithBackend(
   message: Message,
   target: MailTranslationLanguage | null,
   backend: TranslationBackendInfo,
+  html?: boolean,
 ) {
+  rememberView(message, html)
   if (message.body_missing) return
   const text = translatableText(message)
   if (!text) return
@@ -776,6 +844,7 @@ async function runTranslation(
   const previous = getMessageTranslationState(message)
   let current: MessageTranslationState = {
     original: message.body,
+    originalHtml: message.body_html ?? null,
     quoteStart: message.body_quote_start ?? null,
     languages: previous?.languages ?? [],
     target,
@@ -803,12 +872,38 @@ async function runTranslation(
     // Empty string lets Meronpan use its own default engine unless the user
     // explicitly requested a specific backend (via settings or 'Translate with <agent>').
     const requestedBackend = explicitBackend ? backend.id : settings$.translationBackend.peek().trim()
-    const resp = await invoke<TranslateTextResponse>('translate.text', {
-      requestId: reqId,
-      text,
-      targetLanguage: selected.tag,
-      backend: requestedBackend,
-    })
+    const fromHtmlView = htmlViews.get(id) === true
+    const projection = fromHtmlView ? htmlProjectionFor(message, backend) : null
+    let resp: TranslateTextResponse | undefined
+    let reconstructed: TranslatedHtml | null = null
+    if (projection) {
+      try {
+        const rich = await invoke<TranslateTextResponse>('translate.html', {
+          requestId: reqId,
+          html: projection.projection,
+          targetLanguage: selected.tag,
+          backend: backend.id,
+        })
+        if (activeRequests.get(id) !== reqId) return
+        if (!rich?.problem && rich?.backend === backend.id && rich.text) {
+          reconstructed = projection.apply(rich.text)
+          if (reconstructed) resp = { ...rich, text: reconstructed.text }
+        }
+      } catch (err) {
+        if (activeRequests.get(id) !== reqId) return
+        // Pairing errors take the existing recovery route. Other HTML errors
+        // fall back to text on the same local engine, never to a cloud agent.
+        if (String(err).toLowerCase().includes('unauthorized')) throw err
+      }
+    }
+    if (!resp) {
+      resp = await invoke<TranslateTextResponse>('translate.text', {
+        requestId: reqId,
+        text,
+        targetLanguage: selected.tag,
+        backend: projection ? backend.id : requestedBackend,
+      })
+    }
     if (activeRequests.get(id) !== reqId) return
     activeRequests.delete(id)
 
@@ -826,7 +921,7 @@ async function runTranslation(
     const translatedText = resp?.text ?? ''
     const sourceLanguage = resp?.sourceLanguage ?? ''
     const unchanged =
-      translatedText.trim() === text.trim() ||
+      (reconstructed ? !reconstructed.changed : translatedText.trim() === text.trim()) ||
       (sourceLanguage !== '' && isSameBaseLanguage(sourceLanguage, selected.tag))
 
     const usedBackend = translation$.status.peek().backends.find((b) => b.id === resp?.backend) ?? backend
@@ -835,6 +930,8 @@ async function runTranslation(
       ...current,
       result: {
         text: translatedText,
+        html: reconstructed?.html,
+        fromHtmlView,
         target: selected,
         sourceLanguage,
         backendId: usedBackend.id,

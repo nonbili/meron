@@ -85,6 +85,9 @@ type mcpService struct {
 	activity        []mcpActivity
 	operations      map[string]*mcpOperation
 	creatingAccount bool // protected by mu; only one MCP account setup at a time
+	// railMu orders side rail image changes, which run outside mu (they may
+	// download), so two never rewrite the boards or views list over each other.
+	railMu sync.Mutex
 }
 type mcpClientContextKey struct{}
 

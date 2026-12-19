@@ -492,6 +492,17 @@ internal class MeronMobileState(
 
     /** A thread is being filed in Tasks; a second tap meanwhile is dropped. */
     internal var filingMailToTasks = false
+
+    /** The open conversation's task, which its Tasks button toggles: its open
+     *  task, else the one finished last; null when it has none. Kept with the
+     *  thread it was read for, so a page beside the open one never shows it. */
+    var threadTask by mutableStateOf<ThreadTask?>(null)
+
+    /** The conversation whose task was just completed from its button, which
+     *  shows a tick for a moment; null when none is. */
+    var threadTaskFlash by mutableStateOf<String?>(null)
+    internal var threadTaskFlashJob: Job? = null
+    internal var threadTaskReads = 0
     var activeTaskListId by mutableStateOf("")
     var tasks by mutableStateOf(emptyList<TaskSummary>())
     var tasksLoading by mutableStateOf(false)

@@ -10,6 +10,7 @@ import {
   Timer,
   Shrink,
   PanelBottom,
+  PanelsTopLeft,
   ExternalLink,
 } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
@@ -103,6 +104,7 @@ export function SettingsMessagesSection() {
   const darkMessageBodies = useValue(settings$.darkMessageBodies)
   const autoFitMessages = useValue(settings$.autoFitMessages)
   const conversationFooter = useValue(settings$.conversationFooter)
+  const conversationTabs = useValue(settings$.conversationTabs)
   const detectOneTimeCodes = useValue(settings$.detectOneTimeCodes)
   const translationStatus = useValue(translation$.status)
   const translationBackend = useValue(settings$.translationBackend)
@@ -174,6 +176,13 @@ export function SettingsMessagesSection() {
                   : t('settings.messages.markAsReadSeconds', { count: seconds }),
           }))}
           onChange={(value) => settings$.markAsReadAfter.set(Number(value))}
+        />
+        <ToggleRow
+          icon={<PanelsTopLeft size={15} />}
+          title={t('settings.messages.conversationTabs')}
+          hint={t('settings.messages.conversationTabsHint')}
+          checked={conversationTabs}
+          onChange={() => settings$.conversationTabs.set(!conversationTabs)}
         />
         {conversationLayout === 'chat' && (
           <SegmentedRow

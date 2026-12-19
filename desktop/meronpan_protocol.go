@@ -12,6 +12,8 @@ const (
 	meronpanToolBackends           = "meron.backends"
 	meronpanToolTranslateLanguages = "meron.translate.languages"
 	meronpanToolTranslateText      = "meron.translate.text"
+	meronpanToolTranslateHTML      = "meron.translate.html"
+	meronpanFeatureTranslateHTML   = "translate_html"
 )
 
 type meronpanProblem string
@@ -69,6 +71,12 @@ type meronpanTranslateTextInput struct {
 	Text           string `json:"text"`
 	TargetLanguage string `json:"targetLanguage"`
 	Backend        string `json:"backend,omitempty"`
+}
+
+type meronpanTranslateHTMLInput struct {
+	HTML           string `json:"html"`
+	TargetLanguage string `json:"targetLanguage"`
+	Backend        string `json:"backend"`
 }
 
 type meronpanTranslateTextOutput struct {

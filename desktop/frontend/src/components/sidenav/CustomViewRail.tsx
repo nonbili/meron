@@ -11,6 +11,7 @@ import {
 import { CSS } from '@dnd-kit/utilities'
 import { useValue } from '@legendapp/state/react'
 import { useTranslation } from '../../lib/i18n'
+import { Avatar } from '../avatar/Avatar'
 import { isSavedSearch, viewAccountId, viewUnread, type CustomView } from '../../lib/customViews'
 import { moveCustomView, removeCustomView } from '../../states/customViews'
 import { openMailAccount } from '../../states/kanban'
@@ -63,16 +64,27 @@ function ViewTile({
     >
       {railIndicator(active)}
       <div className="relative">
-        <div
-          data-tooltip-anchor
-          className={`flex h-10 w-10 items-center justify-center ${railTileShape(active)} ${
-            active
-              ? 'bg-accent text-accent-label'
-              : 'bg-sidenav-ink/10 text-sidenav-ink/60 group-hover:bg-sidenav-ink/20 group-hover:text-sidenav-ink'
-          }`}
-        >
-          {isSavedSearch(view) ? <Search size={18} /> : <Rows3 size={19} />}
-        </div>
+        {view.avatarUrl ? (
+          <div
+            data-tooltip-anchor
+            className={`flex h-10 w-10 items-center justify-center overflow-hidden ${railTileShape(active)} ${
+              active ? '' : 'opacity-75 group-hover:opacity-100'
+            }`}
+          >
+            <Avatar name={view.name} src={view.avatarUrl} size={40} className="!rounded-none pointer-events-none" />
+          </div>
+        ) : (
+          <div
+            data-tooltip-anchor
+            className={`flex h-10 w-10 items-center justify-center ${railTileShape(active)} ${
+              active
+                ? 'bg-accent text-accent-label'
+                : 'bg-sidenav-ink/10 text-sidenav-ink/60 group-hover:bg-sidenav-ink/20 group-hover:text-sidenav-ink'
+            }`}
+          >
+            {isSavedSearch(view) ? <Search size={18} /> : <Rows3 size={19} />}
+          </div>
+        )}
         <UnreadCountBadge count={unread} />
       </div>
     </div>

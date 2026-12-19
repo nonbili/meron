@@ -85,13 +85,36 @@ value without `signatures` keeps the stored list, and its `html` edits the
 default signature. To remove them all, pass `{mode: "global", signatures: []}`.
 MCP signature HTML is limited to 256 KiB per signature and checked against an
 HTML allowlist. If the allowlist would change the input, the call fails without
-saving anything: inline CSS, data-URI logos, active content, unsupported
+saving anything: arbitrary inline CSS, data-URI logos, active content, unsupported
 attributes and unsafe URLs are not supported. Use simplified, normalized HTML (double-quoted attributes
 and escaped entities), HTTPS image URLs, or Meron's signature editor. Links may use `tel:`
 for telephone numbers, as in Meron's composer, and are
 not automatically given `rel="nofollow"`. Reading and writing an unsupported
 existing signature therefore fails explicitly rather than silently rewriting it.
+Text spans support a limited subset of inline CSS: simple colors (hex, RGB, or
+common named colors) readable on a white background, font sizes in px or pt, and font family lists (names unquoted or in
+double quotes, written `&quot;` in the attribute).
 Update-check preferences are not exposed through MCP.
+
+### Side rail images
+
+`list_side_rail_items` lists the Kanban boards and smart folders (with
+**Manage settings**) and the accounts (with **Manage accounts**) whose image
+can be changed, by ID and name. `set_side_rail_image` sets or removes one, by
+`kind` (`board`, `view` or `account`) and `id`, from exactly one of:
+
+- `svg`: SVG markup whose root carries `xmlns="http://www.w3.org/2000/svg"`,
+  ideally with a square `viewBox`. This is how an agent hands over an icon it
+  drew, as for "generate an icon for my board".
+- `data`: base64 PNG, JPEG, GIF or WebP bytes (a `data:` URL is accepted too).
+- `url`: an HTTPS URL of such an image on a public address, which Meron
+  downloads without following redirects away from HTTPS.
+- `remove: true`: back to the default icon or initials.
+
+Images are limited to 5 MiB (SVG to 1 MiB), kept on this device and shown only
+as images, so scripts and external resources in an SVG never run or load. A
+smart folder's image syncs with the folder, but the file stays on this device:
+other devices show its initials instead.
 
 ## Approving sends and deletions
 

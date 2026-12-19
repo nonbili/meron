@@ -11,6 +11,7 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -798,6 +799,17 @@ func (s *translateService) languages(ctx context.Context) (meronpanLanguagesOutp
 }
 
 func (s *translateService) translateText(ctx context.Context, requestID string, input meronpanTranslateTextInput) (meronpanTranslateTextOutput, error) {
+	return s.translateTool(ctx, requestID, meronpanToolTranslateText, input)
+}
+
+func (s *translateService) translateHTML(ctx context.Context, requestID string, input meronpanTranslateHTMLInput) (meronpanTranslateTextOutput, error) {
+	if input.Backend != "bergamot" {
+		return meronpanTranslateTextOutput{Problem: meronpanProblemAgentNotFound}, nil
+	}
+	return s.translateTool(ctx, requestID, meronpanToolTranslateHTML, input)
+}
+
+func (s *translateService) translateTool(ctx context.Context, requestID string, tool string, input any) (meronpanTranslateTextOutput, error) {
 	probeRes, _, err := s.ensureReachable(ctx, true)
 	if probeRes != probeMeronpan {
 		if probeRes == probePortInUse {
@@ -827,7 +839,17 @@ func (s *translateService) translateText(ctx context.Context, requestID string, 
 		s.inFlightMu.Unlock()
 	}()
 
-	out, err := callTranslateTool[meronpanTranslateTextOutput](callCtx, session, meronpanToolTranslateText, input, requestID)
+	if tool == meronpanToolTranslateHTML {
+		caps, err := s.callToolCapabilities(callCtx, session, "bergamot")
+		if err != nil {
+			return meronpanTranslateTextOutput{}, err
+		}
+		if caps.ProtocolVersion != meronpanProtocolVersion || !caps.OnDevice || caps.Backend == nil || !caps.Backend.OnDevice ||
+			caps.Backend.ID != "bergamot" || !slices.Contains(caps.Features, meronpanFeatureTranslateHTML) {
+			return meronpanTranslateTextOutput{Problem: meronpanProblemAgentNotFound}, nil
+		}
+	}
+	out, err := callTranslateTool[meronpanTranslateTextOutput](callCtx, session, tool, input, requestID)
 	if err != nil {
 		if isHTTPUnauthorizedErr(err) {
 			s.clearToken()
@@ -1041,6 +1063,16 @@ func (a *App) translateCommand(command string, payload map[string]any) (any, err
 			Text:           jsonString(payload["text"]),
 			TargetLanguage: strings.TrimSpace(jsonString(payload["targetLanguage"])),
 			Backend:        strings.TrimSpace(jsonString(payload["backend"])),
+		})
+
+	case "translate.html":
+		reqID := strings.TrimSpace(jsonString(payload["requestId"]))
+		if reqID == "" {
+			reqID = uuid.NewString()
+		}
+		return a.translateSvc().translateHTML(a.baseContext(), reqID, meronpanTranslateHTMLInput{
+			HTML: jsonString(payload["html"]), TargetLanguage: strings.TrimSpace(jsonString(payload["targetLanguage"])),
+			Backend: strings.TrimSpace(jsonString(payload["backend"])),
 		})
 
 	case "translate.cancel":

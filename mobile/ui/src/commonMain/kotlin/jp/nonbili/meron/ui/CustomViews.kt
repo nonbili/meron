@@ -41,6 +41,8 @@ internal data class CustomView(
     val name: String,
     val folders: List<CustomViewFolder> = emptyList(),
     val query: String = "",
+    /** The view's image on desktop's side rail; kept so an edit here doesn't drop it. */
+    val avatarUrl: String = "",
 ) {
     val isSavedSearch: Boolean get() = query.isNotBlank()
 }

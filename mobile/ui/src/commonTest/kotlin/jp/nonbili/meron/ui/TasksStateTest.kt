@@ -88,15 +88,94 @@ class TasksStateTest {
         }
 
     @Test
-    fun aThreadWithAnOpenTaskIsPointedOutNotAddedAgain() =
+    fun aThreadWithAnOpenTaskHasItCompletedNotAddedAgain() =
+        runBlocking {
+            val core = RecordingCore()
+            core.threadTasks = """[{"id":"task-1","list_id":"list-1","title":"Follow up","thread_id":"thread"}]"""
+            val state = testState(core, this)
+            val thread = ThreadSummary(id = "thread", accountId = "account", folder = "INBOX", subject = "Follow up", sender = "sender")
+            state.selectedCoreThread = thread
+            state.requestAddMailToTasks(thread)
+            assertEquals(null, state.pendingTaskThread)
+            assertEquals("", core.createdPayload)
+            val payload = Json.parseToJsonElement(core.setDonePayload).jsonObject
+            assertEquals("task-1", payload["task_id"]?.jsonPrimitive?.content)
+            assertEquals("true", payload["done"]?.jsonPrimitive?.content)
+            // The tick would go out after a second; the test needn't wait for it.
+            state.threadTaskFlashJob?.cancel()
+            assertEquals(false, state.threadTaskOpen("thread"))
+            assertEquals(true, state.threadTaskJustDone("thread"))
+            assertEquals(false, state.threadTaskJustDone("other"))
+        }
+
+    @Test
+    fun completingOneOfTwoOpenTasksKeepsTheButtonLit() =
+        runBlocking {
+            val core = RecordingCore()
+            core.threadTasks =
+                """[{"id":"first","list_id":"list-1","title":"Follow up","thread_id":"thread"},""" +
+                """{"id":"second","list_id":"list-1","title":"Follow up","thread_id":"thread"}]"""
+            val state = testState(core, this)
+            val thread = ThreadSummary(id = "thread", accountId = "account", folder = "INBOX", subject = "Follow up", sender = "sender")
+            state.selectedCoreThread = thread
+            state.requestAddMailToTasks(thread)
+            state.threadTaskFlashJob?.cancel()
+            assertEquals(true, state.threadTaskOpen("thread"))
+        }
+
+    @Test
+    fun theTickStaysWithTheConversationWhoseTaskWasCompleted() =
+        runBlocking {
+            val core = RecordingCore()
+            core.threadTasks = """[{"id":"task-1","list_id":"list-1","title":"Follow up","thread_id":"thread"}]"""
+            val state = testState(core, this)
+            val thread = ThreadSummary(id = "thread", accountId = "account", folder = "INBOX", subject = "Follow up", sender = "sender")
+            state.selectedCoreThread = thread
+            state.requestAddMailToTasks(thread)
+            state.threadTaskFlashJob?.cancel()
+            core.threadTasks = """[{"id":"task-2","list_id":"list-1","title":"Other","thread_id":"other"}]"""
+            state.selectedCoreThread = thread.copy(id = "other")
+            state.loadThreadTask("other")
+            assertEquals(true, state.threadTaskOpen("other"))
+            assertEquals(false, state.threadTaskJustDone("other"))
+        }
+
+    @Test
+    fun aFailedLookupFilesNothing() =
+        runBlocking {
+            val core = RecordingCore()
+            core.lists = """[{"id":"only","title":"Only"}]"""
+            core.forThreadFails = true
+            val state = testState(core, this)
+            state.requestAddMailToTasks(ThreadSummary(id = "thread", accountId = "account", folder = "INBOX", subject = "Follow up", sender = "sender"))
+            assertEquals("", core.createdPayload)
+            assertEquals("", core.setDonePayload)
+        }
+
+    @Test
+    fun anOpenTaskInAReadOnlyListIsOnlyPointedOut() =
+        runBlocking {
+            val core = RecordingCore()
+            core.lists = """[{"id":"list-1","title":"Synced","read_only":true}]"""
+            core.threadTasks = """[{"id":"task-1","list_id":"list-1","title":"Follow up","thread_id":"thread","done":false}]"""
+            val state = testState(core, this)
+            state.requestAddMailToTasks(ThreadSummary(id = "thread", accountId = "account", folder = "INBOX", subject = "Follow up", sender = "sender"))
+            assertEquals("", core.setDonePayload)
+            assertEquals("", core.createdPayload)
+            assertEquals("Already in Tasks", state.status)
+        }
+
+    @Test
+    fun theOpenTaskLightsTheButton() =
         runBlocking {
             val core = RecordingCore()
             core.threadTasks = """[{"id":"task-1","list_id":"list-1","title":"Follow up","thread_id":"thread","done":false}]"""
             val state = testState(core, this)
-            state.requestAddMailToTasks(ThreadSummary(id = "thread", accountId = "account", folder = "INBOX", subject = "Follow up", sender = "sender"))
-            assertEquals(null, state.pendingTaskThread)
-            assertEquals("", core.createdPayload)
-            assertEquals("Already in Tasks", state.status)
+            state.selectedCoreThread = ThreadSummary(id = "thread", accountId = "account", folder = "INBOX", subject = "Follow up", sender = "sender")
+            state.loadThreadTask("thread")
+            assertEquals(true, state.threadTaskOpen("thread"))
+            // A page beside the open conversation isn't lit by its task.
+            assertEquals(false, state.threadTaskOpen("other"))
         }
 
     // The first tap is held inside its existing-task check, so the second one
@@ -119,13 +198,30 @@ class TasksStateTest {
         }
 
     @Test
-    fun aThreadWhoseTaskIsDoneCanBeAddedAgain() =
+    fun aThreadWhoseTaskIsDoneHasTheSameTaskOpenedAgain() =
         runBlocking {
             val core = RecordingCore()
             core.lists = """[{"id":"only","title":"Only"}]"""
-            core.threadTasks = """[{"id":"task-1","list_id":"only","title":"Follow up","thread_id":"thread","done":true}]"""
+            core.threadTasks =
+                """[{"id":"older","list_id":"only","title":"Follow up","thread_id":"thread","done":true,"completed_at":1},""" +
+                """{"id":"latest","list_id":"only","title":"Follow up","thread_id":"thread","done":true,"completed_at":5}]"""
             val state = testState(core, this)
             state.requestAddMailToTasks(ThreadSummary(id = "thread", accountId = "account", folder = "INBOX", subject = "Follow up", sender = "sender"))
+            assertEquals("", core.createdPayload)
+            val payload = Json.parseToJsonElement(core.setDonePayload).jsonObject
+            assertEquals("latest", payload["task_id"]?.jsonPrimitive?.content)
+            assertEquals("false", payload["done"]?.jsonPrimitive?.content)
+        }
+
+    @Test
+    fun aDoneTaskInAReadOnlyListLeavesTheTapToFileANewOne() =
+        runBlocking {
+            val core = RecordingCore()
+            core.lists = """[{"id":"synced","title":"Synced","read_only":true},{"id":"only","title":"Only"}]"""
+            core.threadTasks = """[{"id":"task-1","list_id":"synced","title":"Follow up","thread_id":"thread","done":true,"completed_at":1}]"""
+            val state = testState(core, this)
+            state.requestAddMailToTasks(ThreadSummary(id = "thread", accountId = "account", folder = "INBOX", subject = "Follow up", sender = "sender"))
+            assertEquals("", core.setDonePayload)
             val payload = Json.parseToJsonElement(core.createdPayload).jsonObject
             assertEquals("only", payload["list_id"]?.jsonPrimitive?.content)
         }
@@ -232,10 +328,12 @@ class TasksStateTest {
     private class RecordingCore : MeronCore {
         val commands = mutableListOf<String>()
         var createdPayload = ""
+        var setDonePayload = ""
         var lists = """[{"id":"list-1","title":"First"},{"id":"list-2","title":"Second"}]"""
         var threadMessages = "[]"
         var threadTasks = "[]"
         var forThreadGate: CompletableDeferred<Unit>? = null
+        var forThreadFails = false
 
         override suspend fun invoke(
             command: String,
@@ -244,9 +342,17 @@ class TasksStateTest {
             commands += command
             if (command == "tasks.lists") return """{"lists":$lists,"default_list_id":"list-1"}"""
             if (command == "tasks.create") createdPayload = payloadJson
+            if (command == "tasks.setDone") {
+                setDonePayload = payloadJson
+                val payload = Json.parseToJsonElement(payloadJson).jsonObject
+                val id = payload["task_id"]?.jsonPrimitive?.content
+                val done = payload["done"]?.jsonPrimitive?.content == "true"
+                threadTasks = threadTasks.replace(""""id":"$id","list_id"""", """"id":"$id","done":$done,"list_id"""")
+            }
             if (command == "mail.threadRead") return """{"messages":$threadMessages}"""
             if (command == "tasks.forThread") {
                 forThreadGate?.await()
+                if (forThreadFails) error("core busy")
                 return """{"tasks":$threadTasks}"""
             }
             return "{}"

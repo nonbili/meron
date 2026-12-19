@@ -28,6 +28,7 @@ import jp.nonbili.meron.shared.parseTasksResponse
 import jp.nonbili.meron.shared.parseThreadReadPage
 import jp.nonbili.meron.shared.requireCoreOk
 import jp.nonbili.meron.shared.threadIdIsRss
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -121,6 +122,7 @@ internal suspend fun MeronMobileState.addTaskFromMessage(
         }
     if (created != null) status = trs("tasks.addedFromMessage")
     if (screen == Screen.Tasks) loadTasks()
+    if (created != null && selectedCoreThread?.id == threadId) loadThreadTask(threadId)
 }
 
 internal suspend fun MeronMobileState.setTaskDone(
@@ -436,23 +438,66 @@ internal fun civilFromDays(days: Long): Triple<Int, Int, Int> {
     return Triple(year, month, day)
 }
 
+/** A thread's task as its conversation's Tasks button sees it. */
+data class ThreadTask(
+    val threadId: String,
+    val task: TaskSummary,
+)
+
+/** How long the tick stays lit after the button completes a thread's task. */
+internal const val THREAD_TASK_FLASH_MS = 1_000L
+
 /**
- * Choose a destination explicitly when more than one list exists. A thread that
- * already has an open task is only pointed out, before any picker; a finished
- * one doesn't count, as filing the mail again then is a new follow-up.
+ * The task a conversation's Tasks button toggles: the thread's open task, else
+ * the one it finished last, so a tap after completing one by mistake opens the
+ * same task again rather than filing a copy.
+ */
+internal fun threadToggleTask(tasks: List<TaskSummary>): TaskSummary? = tasks.firstOrNull { !it.done } ?: tasks.filter { it.done }.maxByOrNull { it.completedAt }
+
+/** Read the thread's task for its Tasks button. A failed read keeps what shows. */
+internal suspend fun MeronMobileState.loadThreadTask(threadId: String) {
+    // Reads overlap (opening, a tasks.changed, a toggle): only the latest paints.
+    val read = ++threadTaskReads
+    val response = onCore { requireCoreOk(it.threadTasks(TaskForThreadParams(threadId))) } ?: return
+    val task = threadToggleTask(parseTasksResponse(response))
+    if (read != threadTaskReads || selectedCoreThread?.id != threadId) return
+    threadTask = task?.let { ThreadTask(threadId, it) }
+}
+
+/** What the open conversation's Tasks button shows for [threadId]. */
+internal fun MeronMobileState.threadTaskOpen(threadId: String?): Boolean = threadId != null && threadTask?.takeIf { it.threadId == threadId }?.task?.done == false
+
+/** Whether [threadId]'s Tasks button shows the tick of a task just completed. */
+internal fun MeronMobileState.threadTaskJustDone(threadId: String?): Boolean = threadId != null && threadTaskFlash == threadId
+
+/**
+ * The conversation's Tasks button. A thread with an open task has it completed,
+ * and a tick lights up for a moment; one whose task is done has that same task
+ * opened again. Otherwise the thread is filed, in the only list or the one the
+ * user picks. A task in a list this device can't change is only pointed out
+ * while open, and a finished one there leaves the tap to file a new task.
  */
 internal suspend fun MeronMobileState.requestAddMailToTasks(thread: jp.nonbili.meron.shared.ThreadSummary) {
     // Two taps both checking before either has created its task would both pass.
     if (filingMailToTasks) return
     filingMailToTasks = true
     try {
-        val existing = onCore { requireCoreOk(it.threadTasks(TaskForThreadParams(thread.id))) }
-        if (existing != null && parseTasksResponse(existing).any { !it.done }) {
-            status = trs("tasks.alreadyInTasks")
-            return
-        }
+        // Not knowing whether the thread has a task, filing one could copy it.
+        val existing = onCore { requireCoreOk(it.threadTasks(TaskForThreadParams(thread.id))) } ?: return
+        val current = threadToggleTask(parseTasksResponse(existing))
         val response = onCore { requireCoreOk(it.taskLists()) } ?: return
         taskLists = parseTaskListsResponse(response).lists
+        if (current != null) {
+            val readOnly = taskLists.firstOrNull { it.id == current.listId }?.readOnly == true
+            if (readOnly && !current.done) {
+                status = trs("tasks.alreadyInTasks")
+                return
+            }
+            if (!readOnly) {
+                toggleThreadTask(thread.id, current)
+                return
+            }
+        }
         // Mail can only be filed in a list this device may change.
         val writable = taskLists.filterNot { it.readOnly }
         if (writable.size == 1) {
@@ -463,6 +508,30 @@ internal suspend fun MeronMobileState.requestAddMailToTasks(thread: jp.nonbili.m
     } finally {
         filingMailToTasks = false
     }
+}
+
+private suspend fun MeronMobileState.toggleThreadTask(
+    threadId: String,
+    task: TaskSummary,
+) {
+    val done = !task.done
+    // The latest task change now: an Undo still up would answer an earlier one.
+    val latest = startTaskChange()
+    onCore { requireCoreOk(it.setTaskDone(TaskSetDoneParams(task.id, done))) } ?: return
+    if (latest()) taskNotice?.cancel()
+    if (screen == Screen.Tasks) loadTasks()
+    if (selectedCoreThread?.id != threadId) return
+    threadTaskFlashJob?.cancel()
+    threadTaskFlash = threadId.takeIf { done }
+    if (done) {
+        threadTaskFlashJob =
+            scope.launch {
+                delay(THREAD_TASK_FLASH_MS)
+                threadTaskFlash = null
+            }
+    }
+    // Re-read rather than assume: the thread may have another open task.
+    loadThreadTask(threadId)
 }
 
 internal suspend fun MeronMobileState.pickMailTaskList(listId: String) {

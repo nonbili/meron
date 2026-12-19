@@ -85,6 +85,7 @@ const LOCAL_SETTINGS: &[&str] = &[
     "close_to_tray",
     "contacts_book",
     "contacts_sort",
+    "conversation_tabs",
     "dismissed_update_version",
     "hidden_sidenav_accounts",
     "invite_calendar",
