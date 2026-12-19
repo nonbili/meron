@@ -117,15 +117,15 @@ manifest! {
     "account.setAliasSmtp" => Refused, _ -> _;
     "account.autodiscover" => Refused, _ -> DiscoveredMailSettings;
     "mail.folderList" => Allowed, MailFolderListParams -> Folders;
-    "mail.folderCreate" => Allowed, _ -> _;
-    "mail.folderDelete" => Allowed, _ -> _;
-    "mail.folderRename" => Allowed, _ -> _;
+    "mail.folderCreate" => Allowed, MailFolderCreateParams -> _;
+    "mail.folderDelete" => Allowed, MailFolderParams -> _;
+    "mail.folderRename" => Allowed, MailFolderRenameParams -> _;
     // A worker watches no folder and notifies nobody, so opting one in would
     // promise live mail that never comes.
-    "mail.folderSetNotify" => Refused, _ -> _;
-    "mail.emptyFolder" => Allowed, _ -> _;
-    "mail.markAllRead" => Allowed, _ -> _;
-    "mail.starredItems" => Allowed, _ -> _;
+    "mail.folderSetNotify" => Refused, MailFolderSetNotifyParams -> _;
+    "mail.emptyFolder" => Allowed, MailFolderParams -> _;
+    "mail.markAllRead" => Allowed, MailFolderParams -> _;
+    "mail.starredItems" => Allowed, MailStarredItemsParams -> _;
     "mail.threadList" => Allowed, MailThreadListParams -> _;
     "mail.search" => Allowed, MailThreadListParams -> _;
     "mail.threadRead" => Allowed, MailThreadReadParams -> _;

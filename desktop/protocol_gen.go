@@ -726,11 +726,43 @@ type MailDiscardDraftParams struct {
 	ThreadID *string `json:"thread_id,omitempty"`
 }
 
+// `mail.folderCreate`: a folder of an account, or a feed account's folder
+// for its feeds.
+type MailFolderCreateParams struct {
+	AccountID *string `json:"account_id,omitempty"`
+	Name      *string `json:"name,omitempty"`
+}
+
 // `mail.folderList`: an account's folders.
 type MailFolderListParams struct {
 	AccountID *string `json:"account_id,omitempty"`
 	// Also refresh the list from the server, in the background.
 	Refresh *bool `json:"refresh,omitempty"`
+}
+
+// `mail.folderDelete`, `mail.emptyFolder` and `mail.markAllRead`: one
+// folder of an account.
+type MailFolderParams struct {
+	// The account, or for `mail.markAllRead` the unified view or a view.
+	AccountID *string `json:"account_id,omitempty"`
+	// `mail.markAllRead` takes the inbox for empty.
+	FolderID *string `json:"folder_id,omitempty"`
+}
+
+// `mail.folderRename`: a folder's new name.
+type MailFolderRenameParams struct {
+	AccountID *string `json:"account_id,omitempty"`
+	FolderID  *string `json:"folder_id,omitempty"`
+	Name      *string `json:"name,omitempty"`
+}
+
+// `mail.folderSetNotify`: whether a folder's new mail raises a
+// notification.
+type MailFolderSetNotifyParams struct {
+	AccountID *string `json:"account_id,omitempty"`
+	FolderID  *string `json:"folder_id,omitempty"`
+	// Anything but true turns it off.
+	Enabled *bool `json:"enabled,omitempty"`
 }
 
 // `mail.markRead`: mark a thread, some of its messages, or feed items read
@@ -822,6 +854,19 @@ type MailSetTagsParams struct {
 	Folder *string  `json:"folder,omitempty"`
 	Add    []string `json:"add,omitempty"`
 	Remove []string `json:"remove,omitempty"`
+}
+
+// `mail.starredItems`: a page of the Starred view.
+type MailStarredItemsParams struct {
+	Query *string `json:"query,omitempty"`
+	// `all` when left out.
+	Filter *string `json:"filter,omitempty"`
+	// Only threads with attachments.
+	Attachments *bool `json:"attachments,omitempty"`
+	// 200 when left out.
+	Limit *uint32 `json:"limit,omitempty"`
+	// Where the last page ended.
+	BeforeCursor *string `json:"before_cursor,omitempty"`
 }
 
 // `mail.suggestContacts`: correspondents, for autocomplete and the

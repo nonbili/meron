@@ -33,7 +33,11 @@ import type {
   MailContactThreadsParams,
   MailDeleteParams,
   MailDiscardDraftParams,
+  MailFolderCreateParams,
   MailFolderListParams,
+  MailFolderParams,
+  MailFolderRenameParams,
+  MailFolderSetNotifyParams,
   MailMarkReadParams,
   MailMarkStarredParams,
   MailMoveParams,
@@ -44,6 +48,7 @@ import type {
   MailRuleSourceParams,
   MailSetRulesParams,
   MailSetTagsParams,
+  MailStarredItemsParams,
   MailSuggestContactsParams,
   MailSyncParams,
   MailThreadListParams,
@@ -284,6 +289,13 @@ export type CoreCommandParams = {
   'account.reorder': AccountReorderParams
   'account.setPaused': AccountToggleParams
   'mail.folderList': MailFolderListParams
+  'mail.folderCreate': MailFolderCreateParams
+  'mail.folderDelete': MailFolderParams
+  'mail.folderRename': MailFolderRenameParams
+  'mail.folderSetNotify': MailFolderSetNotifyParams
+  'mail.emptyFolder': MailFolderParams
+  'mail.markAllRead': MailFolderParams
+  'mail.starredItems': MailStarredItemsParams
   'mail.threadList': MailThreadListParams
   'mail.search': MailThreadListParams
   'mail.threadRead': MailThreadReadParams

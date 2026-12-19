@@ -801,11 +801,49 @@ export type MailDiscardDraftParams = {
   thread_id?: string
 }
 
+/**
+ * `mail.folderCreate`: a folder of an account, or a feed account's folder
+ * for its feeds.
+ */
+export type MailFolderCreateParams = {
+  account_id?: string
+  name?: string
+}
+
 /** `mail.folderList`: an account's folders. */
 export type MailFolderListParams = {
   account_id?: string
   /** Also refresh the list from the server, in the background. */
   refresh?: boolean
+}
+
+/**
+ * `mail.folderDelete`, `mail.emptyFolder` and `mail.markAllRead`: one
+ * folder of an account.
+ */
+export type MailFolderParams = {
+  /** The account, or for `mail.markAllRead` the unified view or a view. */
+  account_id?: string
+  /** `mail.markAllRead` takes the inbox for empty. */
+  folder_id?: string
+}
+
+/** `mail.folderRename`: a folder's new name. */
+export type MailFolderRenameParams = {
+  account_id?: string
+  folder_id?: string
+  name?: string
+}
+
+/**
+ * `mail.folderSetNotify`: whether a folder's new mail raises a
+ * notification.
+ */
+export type MailFolderSetNotifyParams = {
+  account_id?: string
+  folder_id?: string
+  /** Anything but true turns it off. */
+  enabled?: boolean
 }
 
 /**
@@ -909,6 +947,19 @@ export type MailSetTagsParams = {
   folder?: string
   add?: string[]
   remove?: string[]
+}
+
+/** `mail.starredItems`: a page of the Starred view. */
+export type MailStarredItemsParams = {
+  query?: string
+  /** `all` when left out. */
+  filter?: string | null
+  /** Only threads with attachments. */
+  attachments?: boolean
+  /** 200 when left out. */
+  limit?: number | null
+  /** Where the last page ended. */
+  before_cursor?: string | null
 }
 
 /**

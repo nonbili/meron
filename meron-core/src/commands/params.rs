@@ -137,6 +137,11 @@ lenient!(
     MailDeleteParams,
     MailMoveParams,
     MailArchiveParams,
+    MailFolderCreateParams,
+    MailFolderParams,
+    MailFolderRenameParams,
+    MailFolderSetNotifyParams,
+    MailStarredItemsParams,
 );
 
 /// The params of a command that reads none.
@@ -882,6 +887,73 @@ pub struct MailMoveParams {
 pub struct MailArchiveParams {
     #[serde(default)]
     pub thread_id: String,
+}
+
+/// `mail.folderCreate`: a folder of an account, or a feed account's folder
+/// for its feeds.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MailFolderCreateParams {
+    #[serde(default)]
+    pub account_id: String,
+    #[serde(default)]
+    pub name: String,
+}
+
+/// `mail.folderDelete`, `mail.emptyFolder` and `mail.markAllRead`: one
+/// folder of an account.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MailFolderParams {
+    /// The account, or for `mail.markAllRead` the unified view or a view.
+    #[serde(default)]
+    pub account_id: String,
+    /// `mail.markAllRead` takes the inbox for empty.
+    #[serde(default)]
+    pub folder_id: String,
+}
+
+/// `mail.folderRename`: a folder's new name.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MailFolderRenameParams {
+    #[serde(default)]
+    pub account_id: String,
+    #[serde(default)]
+    pub folder_id: String,
+    #[serde(default)]
+    pub name: String,
+}
+
+/// `mail.folderSetNotify`: whether a folder's new mail raises a
+/// notification.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MailFolderSetNotifyParams {
+    #[serde(default)]
+    pub account_id: String,
+    #[serde(default)]
+    pub folder_id: String,
+    /// Anything but true turns it off.
+    #[serde(default)]
+    pub enabled: bool,
+}
+
+/// `mail.starredItems`: a page of the Starred view.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MailStarredItemsParams {
+    #[serde(default)]
+    pub query: String,
+    /// `all` when left out.
+    pub filter: Option<String>,
+    /// Only threads with attachments.
+    #[serde(default)]
+    pub attachments: bool,
+    /// 200 when left out.
+    pub limit: Option<u32>,
+    /// Where the last page ended.
+    pub before_cursor: Option<String>,
 }
 
 #[cfg(test)]

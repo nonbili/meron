@@ -1039,6 +1039,17 @@ data class MailDiscardDraftParams(
     val threadId: String = "",
 )
 
+/**
+ * `mail.folderCreate`: a folder of an account, or a feed account's folder
+ * for its feeds.
+ */
+@Serializable
+data class MailFolderCreateParams(
+    @SerialName("account_id")
+    val accountId: String = "",
+    val name: String = "",
+)
+
 /** `mail.folderList`: an account's folders. */
 @Serializable
 data class MailFolderListParams(
@@ -1046,6 +1057,44 @@ data class MailFolderListParams(
     val accountId: String = "",
     /** Also refresh the list from the server, in the background. */
     val refresh: Boolean = false,
+)
+
+/**
+ * `mail.folderDelete`, `mail.emptyFolder` and `mail.markAllRead`: one
+ * folder of an account.
+ */
+@Serializable
+data class MailFolderParams(
+    /** The account, or for `mail.markAllRead` the unified view or a view. */
+    @SerialName("account_id")
+    val accountId: String = "",
+    /** `mail.markAllRead` takes the inbox for empty. */
+    @SerialName("folder_id")
+    val folderId: String = "",
+)
+
+/** `mail.folderRename`: a folder's new name. */
+@Serializable
+data class MailFolderRenameParams(
+    @SerialName("account_id")
+    val accountId: String = "",
+    @SerialName("folder_id")
+    val folderId: String = "",
+    val name: String = "",
+)
+
+/**
+ * `mail.folderSetNotify`: whether a folder's new mail raises a
+ * notification.
+ */
+@Serializable
+data class MailFolderSetNotifyParams(
+    @SerialName("account_id")
+    val accountId: String = "",
+    @SerialName("folder_id")
+    val folderId: String = "",
+    /** Anything but true turns it off. */
+    val enabled: Boolean = false,
 )
 
 /**
@@ -1172,6 +1221,21 @@ data class MailSetTagsParams(
     val folder: String = "",
     val add: List<String> = emptyList(),
     val remove: List<String> = emptyList(),
+)
+
+/** `mail.starredItems`: a page of the Starred view. */
+@Serializable
+data class MailStarredItemsParams(
+    val query: String = "",
+    /** `all` when left out. */
+    val filter: String? = null,
+    /** Only threads with attachments. */
+    val attachments: Boolean = false,
+    /** 200 when left out. */
+    val limit: Long? = null,
+    /** Where the last page ended. */
+    @SerialName("before_cursor")
+    val beforeCursor: String? = null,
 )
 
 /**
