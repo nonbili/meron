@@ -23,6 +23,14 @@ only the browser's cookie holds. Their requests run in a short-lived
 store under `$MERON_SERVER_DATA/users/<id>`, encrypted with a key derived from
 the master key (`MERON_SERVER_MASTER_KEY`).
 
+Native clients (the Android, desktop and GNOME apps, in the works) start at
+`GET /api/info`, which needs no sign-in: `{"server":"meron","api":1,
+"sign_in":"imap"|"local","mailbox_hosts":"configured"|"any","commands":[..]}`,
+the API version, how users sign in (with an email address or a user name),
+where their mailboxes may be (so the app asks for a mailbox's servers or only
+its address), and every method `/api/call` takes here, for the app to offer
+what it can do on this gateway whatever release it was built against.
+
 Each user has a record of the gateway's own (`users/<id>/user.json`, sealed
 with a key derived from the master key): their id and the mail accounts their
 store holds. A sign-in finds it through `signins/<key>`, named by a keyed hash
