@@ -75,6 +75,11 @@ type Account struct {
 	NeedsReconnect *bool `json:"needs_reconnect,omitempty"`
 }
 
+// `account.autodiscover`: the servers an address suggests.
+type AccountAutodiscoverParams struct {
+	Email string `json:"email"`
+}
+
 // An account the unified view could not read, and why.
 type AccountFailure struct {
 	AccountID string `json:"account_id"`
@@ -86,6 +91,19 @@ type AccountFailure struct {
 // The answer to `account.list`.
 type AccountList struct {
 	Accounts []Account `json:"accounts"`
+}
+
+// `account.probeCert`: the certificate a server presents.
+type AccountProbeCertParams struct {
+	Host *string `json:"host,omitempty"`
+	// Left out, the protocol's own.
+	Port *uint16 `json:"port,omitempty"`
+	// `imap` or `smtp`, for `STARTTLS`.
+	Protocol *string `json:"protocol,omitempty"`
+	// Upgrade a plain connection with `STARTTLS` rather than start in TLS.
+	StartTLS *bool `json:"starttls,omitempty"`
+	// The proxy to go through; left out, the app-wide one.
+	Proxy *AccountProxy `json:"proxy,omitempty"`
 }
 
 // How an account proxies its connections, as the frontends receive it (see
@@ -111,6 +129,18 @@ type AccountReorderParams struct {
 	Accounts []string `json:"accounts"`
 }
 
+// `account.setAliasSmtp`: an alias's own SMTP server.
+type AccountSetAliasSMTPParams struct {
+	// The account; `account_id` names it too.
+	ID        *string `json:"id,omitempty"`
+	AccountID *string `json:"account_id,omitempty"`
+	// The alias's address.
+	Email *string `json:"email,omitempty"`
+	// The server, signed in to first; none takes it away.
+	SMTP     *AliasSMTP `json:"smtp,omitempty"`
+	Password *string    `json:"password,omitempty"`
+}
+
 // `account.setAliases`: its send-as aliases, the whole list.
 type AccountSetAliasesParams struct {
 	// The account; `account_id` names it too.
@@ -118,6 +148,16 @@ type AccountSetAliasesParams struct {
 	AccountID *string `json:"account_id,omitempty"`
 	// A list that can't be read is none.
 	Aliases []Alias `json:"aliases,omitempty"`
+}
+
+// `account.setCertPin`: the certificates the user accepted for an
+// account's servers.
+type AccountSetCertPinParams struct {
+	ID *string `json:"id,omitempty"`
+	// The IMAP server's; blank leaves it as it is.
+	CertPin *string `json:"cert_pin,omitempty"`
+	// The submission server's; blank leaves it as it is.
+	SMTPCertPin *string `json:"smtp_cert_pin,omitempty"`
 }
 
 // `account.setChatWallpaper`: its chat wallpaper.
@@ -155,6 +195,16 @@ type AccountSetNameParams struct {
 	ID        *string `json:"id,omitempty"`
 	AccountID *string `json:"account_id,omitempty"`
 	Name      *string `json:"name,omitempty"`
+}
+
+// `account.setProxy`: how one account connects.
+type AccountSetProxyParams struct {
+	// The account; `account_id` names it too.
+	ID        *string `json:"id,omitempty"`
+	AccountID *string `json:"account_id,omitempty"`
+	// Its own proxy, or a direct connection; anything else (or a custom
+	// one that names no server) follows the app-wide proxy.
+	Proxy *AccountProxy `json:"proxy,omitempty"`
 }
 
 // `account.setRSSRetention`: how many articles its feeds keep.
@@ -312,6 +362,13 @@ type Attendee struct {
 	// Lowercase PARTSTAT (`needs-action`, `accepted`, `tentative`,
 	// `declined`, `delegated`), `needs-action` when absent as RFC 5545 says.
 	Partstat string `json:"partstat"`
+}
+
+// `avatar.resolve`: a sender's picture.
+type AvatarResolveParams struct {
+	Email *string `json:"email,omitempty"`
+	// In pixels, kept between 16 and 512; 96 when left out.
+	Size *uint32 `json:"size,omitempty"`
 }
 
 // The backup document, or the private file the desktop host asked us to write.
@@ -1113,7 +1170,8 @@ type RSSAddFeedParams struct {
 	FeedURL   *string `json:"feed_url,omitempty"`
 	// The folder to file it in; left out keeps a re-added feed's own.
 	Folder *string `json:"folder,omitempty"`
-	// Its own settings; left out, the defaults.
+	// Its own settings; left out, a re-added feed keeps its own and a new
+	// one has the defaults.
 	Settings *FeedSettings `json:"settings,omitempty"`
 }
 

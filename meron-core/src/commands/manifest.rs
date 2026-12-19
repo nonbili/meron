@@ -111,11 +111,11 @@ manifest! {
     "account.reorder" => Refused, AccountReorderParams -> _;
     "account.setPaused" => Refused, AccountToggleParams -> _;
     // Where an account connects is the server's administrator's choice.
-    "account.setProxy" => Refused, _ -> _;
-    "account.setCertPin" => Refused, _ -> _;
-    "account.probeCert" => Refused, _ -> CertificateProbe;
-    "account.setAliasSmtp" => Refused, _ -> _;
-    "account.autodiscover" => Refused, _ -> DiscoveredMailSettings;
+    "account.setProxy" => Refused, AccountSetProxyParams -> _;
+    "account.setCertPin" => Refused, AccountSetCertPinParams -> _;
+    "account.probeCert" => Refused, AccountProbeCertParams -> CertificateProbe;
+    "account.setAliasSmtp" => Refused, AccountSetAliasSmtpParams -> _;
+    "account.autodiscover" => Refused, AccountAutodiscoverParams -> DiscoveredMailSettings;
     "mail.folderList" => Allowed, MailFolderListParams -> Folders;
     "mail.folderCreate" => Allowed, MailFolderCreateParams -> _;
     "mail.folderDelete" => Allowed, MailFolderParams -> _;
@@ -137,7 +137,7 @@ manifest! {
     "mail.discardDraft" => Allowed, MailDiscardDraftParams -> _;
     // It would have the server look up its users' correspondents at Gravatar
     // and DuckDuckGo.
-    "avatar.resolve" => Refused, _ -> SenderImage;
+    "avatar.resolve" => Refused, AvatarResolveParams -> SenderImage;
     "mail.rules" => Allowed, NoParams -> RuleList;
     "mail.parseRule" => Allowed, MailParseRuleParams -> RuleList;
     "mail.ruleSource" => Allowed, MailRuleSourceParams -> RuleSource;

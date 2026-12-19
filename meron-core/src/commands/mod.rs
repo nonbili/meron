@@ -166,7 +166,7 @@ pub async fn dispatch(
         "mail.send" => send::send(engine, host, parse(command, params)?).await,
         "mail.saveDraft" => drafts::save(engine, host, parse(command, params)?).await,
         "mail.discardDraft" => drafts::discard(engine, parse(command, params)?).await,
-        "avatar.resolve" => avatar::resolve(engine, params).await,
+        "avatar.resolve" => avatar::resolve(engine, parse(command, params)?).await,
         "mail.rules" | "mail.parseRule" | "mail.ruleSource" | "mail.setRules"
         | "mail.ruleMatches" | "mail.runRule" | "mail.ruleStatus" | "mail.stopRule" => {
             rules::dispatch(engine, host, command, params).await

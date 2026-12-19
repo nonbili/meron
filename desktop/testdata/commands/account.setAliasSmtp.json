@@ -383,7 +383,7 @@
       ]
     },
     {
-      "error": "invalid SMTP server: invalid type: string \"twenty-five\", expected u16",
+      "error": "bad account.setAliasSmtp params: smtp.port: invalid type: string \"twenty-five\", expected u16",
       "name": "a server that is not one",
       "params": {
         "email": "grace@studio.example",

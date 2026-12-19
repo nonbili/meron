@@ -85,6 +85,11 @@ export type Account = {
   needs_reconnect?: boolean
 }
 
+/** `account.autodiscover`: the servers an address suggests. */
+export type AccountAutodiscoverParams = {
+  email: string
+}
+
 /** An account the unified view could not read, and why. */
 export type AccountFailure = {
   account_id: string
@@ -96,6 +101,19 @@ export type AccountFailure = {
 /** The answer to `account.list`. */
 export type AccountList = {
   accounts: Account[]
+}
+
+/** `account.probeCert`: the certificate a server presents. */
+export type AccountProbeCertParams = {
+  host?: string
+  /** Left out, the protocol's own. */
+  port?: number | null
+  /** `imap` or `smtp`, for `STARTTLS`. */
+  protocol?: string
+  /** Upgrade a plain connection with `STARTTLS` rather than start in TLS. */
+  starttls?: boolean
+  /** The proxy to go through; left out, the app-wide one. */
+  proxy?: AccountProxy | null
 }
 
 /**
@@ -134,6 +152,18 @@ export type AccountReorderParams = {
   accounts: string[]
 }
 
+/** `account.setAliasSmtp`: an alias's own SMTP server. */
+export type AccountSetAliasSmtpParams = {
+  /** The account; `account_id` names it too. */
+  id?: string
+  account_id?: string
+  /** The alias's address. */
+  email?: string
+  /** The server, signed in to first; none takes it away. */
+  smtp?: AliasSmtp | null
+  password?: string
+}
+
 /** `account.setAliases`: its send-as aliases, the whole list. */
 export type AccountSetAliasesParams = {
   /** The account; `account_id` names it too. */
@@ -141,6 +171,18 @@ export type AccountSetAliasesParams = {
   account_id?: string
   /** A list that can't be read is none. */
   aliases?: Alias[]
+}
+
+/**
+ * `account.setCertPin`: the certificates the user accepted for an
+ * account's servers.
+ */
+export type AccountSetCertPinParams = {
+  id?: string
+  /** The IMAP server's; blank leaves it as it is. */
+  cert_pin?: string
+  /** The submission server's; blank leaves it as it is. */
+  smtp_cert_pin?: string
 }
 
 /** `account.setChatWallpaper`: its chat wallpaper. */
@@ -182,6 +224,18 @@ export type AccountSetNameParams = {
   id?: string
   account_id?: string
   name?: string
+}
+
+/** `account.setProxy`: how one account connects. */
+export type AccountSetProxyParams = {
+  /** The account; `account_id` names it too. */
+  id?: string
+  account_id?: string
+  /**
+   * Its own proxy, or a direct connection; anything else (or a custom
+   * one that names no server) follows the app-wide proxy.
+   */
+  proxy?: AccountProxy | null
 }
 
 /** `account.setRSSRetention`: how many articles its feeds keep. */
@@ -363,6 +417,13 @@ export type Attendee = {
    * `declined`, `delegated`), `needs-action` when absent as RFC 5545 says.
    */
   partstat: string
+}
+
+/** `avatar.resolve`: a sender's picture. */
+export type AvatarResolveParams = {
+  email?: string
+  /** In pixels, kept between 16 and 512; 96 when left out. */
+  size?: number | null
 }
 
 /** The backup document, or the private file the desktop host asked us to write. */
@@ -1249,7 +1310,10 @@ export type RssAddFeedParams = {
   feed_url?: string
   /** The folder to file it in; left out keeps a re-added feed's own. */
   folder?: string | null
-  /** Its own settings; left out, the defaults. */
+  /**
+   * Its own settings; left out, a re-added feed keeps its own and a new
+   * one has the defaults.
+   */
   settings?: FeedSettings | null
 }
 

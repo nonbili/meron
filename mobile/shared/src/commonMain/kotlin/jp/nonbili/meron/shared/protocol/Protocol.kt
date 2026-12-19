@@ -120,6 +120,12 @@ data class Account(
     val needsReconnect: Boolean? = null,
 )
 
+/** `account.autodiscover`: the servers an address suggests. */
+@Serializable
+data class AccountAutodiscoverParams(
+    val email: String = "",
+)
+
 /** An account the unified view could not read, and why. */
 @Serializable
 data class AccountFailure(
@@ -135,6 +141,20 @@ data class AccountFailure(
 @Serializable
 data class AccountList(
     val accounts: List<Account> = emptyList(),
+)
+
+/** `account.probeCert`: the certificate a server presents. */
+@Serializable
+data class AccountProbeCertParams(
+    val host: String = "",
+    /** Left out, the protocol's own. */
+    val port: Int? = null,
+    /** `imap` or `smtp`, for `STARTTLS`. */
+    val protocol: String = "",
+    /** Upgrade a plain connection with `STARTTLS` rather than start in TLS. */
+    val starttls: Boolean = false,
+    /** The proxy to go through; left out, the app-wide one. */
+    val proxy: AccountProxy? = null,
 )
 
 /**
@@ -182,6 +202,20 @@ data class AccountReorderParams(
     val accounts: List<String> = emptyList(),
 )
 
+/** `account.setAliasSmtp`: an alias's own SMTP server. */
+@Serializable
+data class AccountSetAliasSmtpParams(
+    /** The account; `account_id` names it too. */
+    val id: String = "",
+    @SerialName("account_id")
+    val accountId: String = "",
+    /** The alias's address. */
+    val email: String = "",
+    /** The server, signed in to first; none takes it away. */
+    val smtp: AliasSmtp? = null,
+    val password: String = "",
+)
+
 /** `account.setAliases`: its send-as aliases, the whole list. */
 @Serializable
 data class AccountSetAliasesParams(
@@ -191,6 +225,21 @@ data class AccountSetAliasesParams(
     val accountId: String = "",
     /** A list that can't be read is none. */
     val aliases: List<Alias> = emptyList(),
+)
+
+/**
+ * `account.setCertPin`: the certificates the user accepted for an
+ * account's servers.
+ */
+@Serializable
+data class AccountSetCertPinParams(
+    val id: String = "",
+    /** The IMAP server's; blank leaves it as it is. */
+    @SerialName("cert_pin")
+    val certPin: String = "",
+    /** The submission server's; blank leaves it as it is. */
+    @SerialName("smtp_cert_pin")
+    val smtpCertPin: String = "",
 )
 
 /** `account.setChatWallpaper`: its chat wallpaper. */
@@ -240,6 +289,20 @@ data class AccountSetNameParams(
     @SerialName("account_id")
     val accountId: String = "",
     val name: String = "",
+)
+
+/** `account.setProxy`: how one account connects. */
+@Serializable
+data class AccountSetProxyParams(
+    /** The account; `account_id` names it too. */
+    val id: String = "",
+    @SerialName("account_id")
+    val accountId: String = "",
+    /**
+     * Its own proxy, or a direct connection; anything else (or a custom
+     * one that names no server) follows the app-wide proxy.
+     */
+    val proxy: AccountProxy? = null,
 )
 
 /** `account.setRSSRetention`: how many articles its feeds keep. */
@@ -441,6 +504,14 @@ data class Attendee(
      * `declined`, `delegated`), `needs-action` when absent as RFC 5545 says.
      */
     val partstat: String = "",
+)
+
+/** `avatar.resolve`: a sender's picture. */
+@Serializable
+data class AvatarResolveParams(
+    val email: String = "",
+    /** In pixels, kept between 16 and 512; 96 when left out. */
+    val size: Long? = null,
 )
 
 /** The backup document, or the private file the desktop host asked us to write. */
@@ -1576,7 +1647,10 @@ data class RssAddFeedParams(
     val feedUrl: String = "",
     /** The folder to file it in; left out keeps a re-added feed's own. */
     val folder: String? = null,
-    /** Its own settings; left out, the defaults. */
+    /**
+     * Its own settings; left out, a re-added feed keeps its own and a new
+     * one has the defaults.
+     */
     val settings: FeedSettings? = null,
 )
 

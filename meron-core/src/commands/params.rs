@@ -157,6 +157,11 @@ lenient!(
     RssMoveFeedParams,
     RssRenameFeedParams,
     RssSetFeedFolderParams,
+    AccountSetProxyParams,
+    AccountSetCertPinParams,
+    AccountProbeCertParams,
+    AccountAutodiscoverParams,
+    AvatarResolveParams,
 );
 
 /// The params of a command that reads none.
@@ -1174,7 +1179,8 @@ pub struct RssAddFeedParams {
     pub feed_url: String,
     /// The folder to file it in; left out keeps a re-added feed's own.
     pub folder: Option<String>,
-    /// Its own settings; left out, the defaults.
+    /// Its own settings; left out, a re-added feed keeps its own and a new
+    /// one has the defaults.
     pub settings: Option<crate::rss::FeedSettings>,
 }
 
@@ -1242,6 +1248,103 @@ pub struct RssFeedSettingsParams {
 impl Params for RssFeedSettingsParams {
     // Dropped, a write would be a read.
     const STRICT: &'static [&'static str] = &["settings"];
+}
+
+/// `account.setProxy`: how one account connects.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct AccountSetProxyParams {
+    /// The account; `account_id` names it too.
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub account_id: String,
+    /// Its own proxy, or a direct connection; anything else (or a custom
+    /// one that names no server) follows the app-wide proxy.
+    #[serde(default)]
+    #[cfg_attr(
+        feature = "schema",
+        schemars(with = "Option<crate::proxy::AccountProxy>")
+    )]
+    pub proxy: Value,
+}
+
+/// `account.setCertPin`: the certificates the user accepted for an
+/// account's servers.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct AccountSetCertPinParams {
+    #[serde(default)]
+    pub id: String,
+    /// The IMAP server's; blank leaves it as it is.
+    #[serde(default)]
+    pub cert_pin: String,
+    /// The submission server's; blank leaves it as it is.
+    #[serde(default)]
+    pub smtp_cert_pin: String,
+}
+
+/// `account.probeCert`: the certificate a server presents.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct AccountProbeCertParams {
+    #[serde(default)]
+    pub host: String,
+    /// Left out, the protocol's own.
+    pub port: Option<u16>,
+    /// `imap` or `smtp`, for `STARTTLS`.
+    #[serde(default)]
+    pub protocol: String,
+    /// Upgrade a plain connection with `STARTTLS` rather than start in TLS.
+    #[serde(default)]
+    pub starttls: bool,
+    /// The proxy to go through; left out, the app-wide one.
+    #[serde(default)]
+    #[cfg_attr(
+        feature = "schema",
+        schemars(with = "Option<crate::proxy::AccountProxy>")
+    )]
+    pub proxy: Value,
+}
+
+/// `account.setAliasSmtp`: an alias's own SMTP server.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct AccountSetAliasSmtpParams {
+    /// The account; `account_id` names it too.
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub account_id: String,
+    /// The alias's address.
+    #[serde(default)]
+    pub email: String,
+    /// The server, signed in to first; none takes it away.
+    pub smtp: Option<crate::store::AliasSmtp>,
+    #[serde(default)]
+    pub password: String,
+}
+
+impl Params for AccountSetAliasSmtpParams {
+    // Dropped, the server would be taken away.
+    const STRICT: &'static [&'static str] = &["smtp"];
+}
+
+/// `account.autodiscover`: the servers an address suggests.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct AccountAutodiscoverParams {
+    pub email: String,
+}
+
+/// `avatar.resolve`: a sender's picture.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct AvatarResolveParams {
+    #[serde(default)]
+    pub email: String,
+    /// In pixels, kept between 16 and 512; 96 when left out.
+    pub size: Option<u32>,
 }
 
 #[cfg(test)]
