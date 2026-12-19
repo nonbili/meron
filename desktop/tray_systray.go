@@ -13,11 +13,8 @@ import (
 // tray_systray_server_darwin.go): there it needs cgo, and a server has no menu
 // bar to put an icon in.
 
-// Routed through package vars so tests can see which icon was set.
-var (
-	traySetIcon  = systray.SetIcon
-	trayOnTapped = systray.SetOnTapped
-)
+// Routed through package vars so tests can see which callback was set.
+var trayOnTapped = systray.SetOnTapped
 
 var (
 	trayMenuMu      sync.Mutex

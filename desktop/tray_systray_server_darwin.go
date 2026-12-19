@@ -14,7 +14,7 @@ type trayMenuItem struct{}
 func (*trayMenuItem) SetTitle(string)   {}
 func (*trayMenuItem) SetTooltip(string) {}
 
-var traySetIcon = func([]byte) {}
+func applyPlatformTrayIcon(bool, bool) error { return nil }
 
 var (
 	trayMenuMu      sync.Mutex
