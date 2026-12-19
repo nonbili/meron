@@ -527,6 +527,8 @@
   "composer.fields.sendsVia": "via {account}",
   "composer.fields.subject": "Onderwerp",
   "composer.fields.to": "Aan",
+  "composer.imageLink.remove": "Link verwijderen",
+  "composer.imageLink.title": "Linkt naar {href}",
   "composer.imageResize.bottomLeft": "Sleep om het formaat te wijzigen (linksonder)",
   "composer.imageResize.bottomRight": "Sleep om het formaat te wijzigen (rechtsonder)",
   "composer.imageResize.topLeft": "Sleep om het formaat te wijzigen (linksboven)",

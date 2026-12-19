@@ -1,6 +1,8 @@
 // Only explicit website, email and telephone destinations. Do not resolve
 // relative links against the desktop app, nor allow executable schemes.
-export function safeImageHref(value: unknown): string | null {
+export function safeImageHref(raw: unknown): string | null {
+  // Browsers ignore the whitespace around an href; inside it, it is ambiguous.
+  const value = typeof raw === 'string' ? raw.trim() : raw
   if (
     typeof value !== 'string' ||
     !/^(?:https?:\/\/|mailto:|tel:)/i.test(value) ||

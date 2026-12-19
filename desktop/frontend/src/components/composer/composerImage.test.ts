@@ -64,6 +64,7 @@ it('rejects unsafe or ambiguous image destinations', () => {
   ]) {
     expect(safeImageHref(href)).toBe(href)
   }
+  expect(safeImageHref(' https://example.invalid\n')).toBe('https://example.invalid')
 })
 
 it('preserves the destination when an embedded image becomes a CID attachment', async () => {

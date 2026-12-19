@@ -527,6 +527,8 @@
   "composer.fields.sendsVia": "μέσω {account}",
   "composer.fields.subject": "Θέμα",
   "composer.fields.to": "Προς",
+  "composer.imageLink.remove": "Αφαίρεση συνδέσμου",
+  "composer.imageLink.title": "Σύνδεσμος προς {href}",
   "composer.imageResize.bottomLeft": "Σύρετε για αλλαγή μεγέθους (κάτω-αριστερά)",
   "composer.imageResize.bottomRight": "Σύρετε για αλλαγή μεγέθους (κάτω-δεξιά)",
   "composer.imageResize.topLeft": "Σύρετε για αλλαγή μεγέθους (πάνω-αριστερά)",

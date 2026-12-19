@@ -1,11 +1,14 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { Link2, X } from 'lucide-react'
 import { ReactNodeViewRenderer, NodeViewWrapper } from '@tiptap/react'
 import { Image as TiptapImage } from '@tiptap/extension-image'
 import { mergeAttributes } from '@tiptap/core'
 import { imageLinkOf, safeImageHref } from '../../lib/imageLink'
 import { useTranslation } from '../../lib/i18n'
 
-function ImageNodeView({ node, updateAttributes, selected }: any) {
+const SMALL_IMAGE_WIDTH = 56
+
+function ImageNodeView({ editor, node, updateAttributes, selected }: any) {
   const { t } = useTranslation()
   const imgRef = useRef<HTMLImageElement>(null)
   const [resizing, setResizing] = useState(false)
@@ -43,6 +46,16 @@ function ImageNodeView({ node, updateAttributes, selected }: any) {
   const alt = node.attrs.alt
   const width = node.attrs.width
   const height = node.attrs.height
+  const linkHref = safeImageHref(node.attrs.linkHref)
+  // A social icon of 16–24px has no room for the link badge: it goes beside it.
+  const [small, setSmall] = useState(false)
+  useEffect(() => {
+    const img = imgRef.current
+    if (!linkHref || !img || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => setSmall(img.offsetWidth > 0 && img.offsetWidth < SMALL_IMAGE_WIDTH))
+    observer.observe(img)
+    return () => observer.disconnect()
+  }, [linkHref])
 
   return (
     <NodeViewWrapper className="relative inline-block my-2 max-w-full">
@@ -90,6 +103,34 @@ function ImageNodeView({ node, updateAttributes, selected }: any) {
           title={t('composer.imageResize.bottomRight')}
         />
       </div>
+      {/* The link only goes out in the mail; the image never opens it here.
+          Shown so it isn't carried along unseen (from a paste, say), and
+          removable without editing the HTML. Outside the image's clipped box,
+          so that beside a small icon it isn't cut off. */}
+      {linkHref && (
+        <div
+          contentEditable={false}
+          className={`absolute flex items-center gap-1 rounded-full bg-black/60 px-1.5 py-0.5 text-white shadow-md ${
+            small ? 'bottom-0 left-full ml-1' : 'bottom-1.5 left-1/2 -translate-x-1/2'
+          }`}
+          title={t('composer.imageLink.title', { href: linkHref })}
+          data-image-link
+        >
+          <Link2 size={12} aria-hidden />
+          {/* Hidden through the editor's own attribute: the node view is not
+              rerendered when the editor turns read-only (Edit HTML) or back. */}
+          <button
+            type="button"
+            className="flex rounded-full hover:bg-white/20 [.ProseMirror[contenteditable=false]_&]:hidden"
+            title={t('composer.imageLink.remove')}
+            aria-label={t('composer.imageLink.remove')}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => editor.isEditable && updateAttributes({ linkHref: null })}
+          >
+            <X size={12} aria-hidden />
+          </button>
+        </div>
+      )}
     </NodeViewWrapper>
   )
 }

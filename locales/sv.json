@@ -527,6 +527,8 @@
   "composer.fields.sendsVia": "via {account}",
   "composer.fields.subject": "Ämne",
   "composer.fields.to": "Till",
+  "composer.imageLink.remove": "Ta bort länk",
+  "composer.imageLink.title": "Länkar till {href}",
   "composer.imageResize.bottomLeft": "Dra för att ändra storlek (nedre vänstra)",
   "composer.imageResize.bottomRight": "Dra för att ändra storlek (nedre högra)",
   "composer.imageResize.topLeft": "Dra för att ändra storlek (övre vänstra)",

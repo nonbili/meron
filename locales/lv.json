@@ -527,6 +527,8 @@
   "composer.fields.sendsVia": "caur {account}",
   "composer.fields.subject": "Temats",
   "composer.fields.to": "Kam",
+  "composer.imageLink.remove": "Noņemt saiti",
+  "composer.imageLink.title": "Saite uz {href}",
   "composer.imageResize.bottomLeft": "Velciet, lai mainītu izmēru (apakšā pa kreisi)",
   "composer.imageResize.bottomRight": "Velciet, lai mainītu izmēru (apakšā pa labi)",
   "composer.imageResize.topLeft": "Velciet, lai mainītu izmēru (augšā pa kreisi)",

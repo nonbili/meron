@@ -519,6 +519,8 @@
   "composer.fields.sendsVia": "ผ่าน {account}",
   "composer.fields.subject": "หัวเรื่อง",
   "composer.fields.to": "ถึง",
+  "composer.imageLink.remove": "ลบลิงก์",
+  "composer.imageLink.title": "ลิงก์ไปยัง {href}",
   "composer.imageResize.bottomLeft": "ลากเพื่อปรับขนาด (ซ้ายล่าง)",
   "composer.imageResize.bottomRight": "ลากเพื่อปรับขนาด (ขวาล่าง)",
   "composer.imageResize.topLeft": "ลากเพื่อปรับขนาด (ซ้ายบน)",

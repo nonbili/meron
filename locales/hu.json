@@ -519,6 +519,8 @@
   "composer.fields.sendsVia": "ezen keresztül: {account}",
   "composer.fields.subject": "Tárgy",
   "composer.fields.to": "Címzett",
+  "composer.imageLink.remove": "Hivatkozás eltávolítása",
+  "composer.imageLink.title": "Hivatkozás ide: {href}",
   "composer.imageResize.bottomLeft": "Húzza a méretezéshez (bal alsó)",
   "composer.imageResize.bottomRight": "Húzza a méretezéshez (jobb alsó)",
   "composer.imageResize.topLeft": "Húzza a méretezéshez (bal felső)",

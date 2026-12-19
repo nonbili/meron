@@ -527,6 +527,8 @@
   "composer.fields.sendsVia": "via {account}",
   "composer.fields.subject": "Objet",
   "composer.fields.to": "À",
+  "composer.imageLink.remove": "Supprimer le lien",
+  "composer.imageLink.title": "Renvoie vers {href}",
   "composer.imageResize.bottomLeft": "Faire glisser pour redimensionner (bas-gauche)",
   "composer.imageResize.bottomRight": "Faire glisser pour redimensionner (bas-droite)",
   "composer.imageResize.topLeft": "Faire glisser pour redimensionner (haut-gauche)",

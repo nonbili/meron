@@ -1677,6 +1677,26 @@ describe('Composer', () => {
     expect(sent?.html).toContain('Hello Hi')
   })
 
+  it('marks a linked image in the editor and removes its link on request', async () => {
+    accounts$.set([account('a', '')])
+    const html =
+      '<p>Hi</p><a href="https://example.invalid/contact"><img src="https://example.invalid/logo.png" alt="Logo"></a>'
+    const id = openComposeTab({ to: 'x@example.com', rich: true, html })!
+    const view = render(<Composer tabId={id} />)
+    const badge = await waitFor(() => {
+      const found = view.container.querySelector('[data-image-link]')
+      if (!found) throw new Error('no link badge')
+      return found as HTMLElement
+    })
+    expect(badge.getAttribute('title')).toContain('https://example.invalid/contact')
+    await act(async () => {
+      fireEvent.click(view.getByRole('button', { name: 'Remove link' }))
+    })
+    await waitFor(() => expect(view.container.querySelector('[data-image-link]')).toBeNull())
+    await waitFor(() => expect(draftOf(id)!.html).not.toContain('<a'))
+    expect(draftOf(id)!.html).toContain('logo.png')
+  })
+
   it('shows no signature switch for an account without a signature', () => {
     accounts$.set([{ ...account('a', ''), signature: { mode: 'none', html: '' } }])
     const tabId = openComposeTab()!

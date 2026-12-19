@@ -519,6 +519,8 @@
   "composer.fields.sendsVia": "via {account}",
   "composer.fields.subject": "Subject",
   "composer.fields.to": "To",
+  "composer.imageLink.remove": "Remove link",
+  "composer.imageLink.title": "Links to {href}",
   "composer.imageResize.bottomLeft": "Drag to resize (bottom-left)",
   "composer.imageResize.bottomRight": "Drag to resize (bottom-right)",
   "composer.imageResize.topLeft": "Drag to resize (top-left)",

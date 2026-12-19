@@ -527,6 +527,8 @@
   "composer.fields.sendsVia": "через {account}",
   "composer.fields.subject": "Тема",
   "composer.fields.to": "Кому",
+  "composer.imageLink.remove": "Вилучити посилання",
+  "composer.imageLink.title": "Посилання на {href}",
   "composer.imageResize.bottomLeft": "Потягніть для зміни розміру (знизу ліворуч)",
   "composer.imageResize.bottomRight": "Потягніть для зміни розміру (знизу праворуч)",
   "composer.imageResize.topLeft": "Потягніть для зміни розміру (зверху ліворуч)",

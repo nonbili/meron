@@ -527,6 +527,8 @@
   "composer.fields.sendsVia": "{account} üzerinden",
   "composer.fields.subject": "Konu",
   "composer.fields.to": "Kime",
+  "composer.imageLink.remove": "Bağlantıyı kaldır",
+  "composer.imageLink.title": "{href} adresine bağlanır",
   "composer.imageResize.bottomLeft": "Boyutlandırmak için sürükleyin (sol alt)",
   "composer.imageResize.bottomRight": "Boyutlandırmak için sürükleyin (sağ alt)",
   "composer.imageResize.topLeft": "Boyutlandırmak için sürükleyin (sol üst)",

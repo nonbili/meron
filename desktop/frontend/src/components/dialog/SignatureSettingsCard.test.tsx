@@ -410,6 +410,19 @@ describe('AccountSignatureCard', () => {
     expect(signatureCalls().at(-1)?.payload.signature.html).toBe('<p>Name</p>' + linked)
   })
 
+  it('leaves an image link alone while the preview is read-only for the source', async () => {
+    const linked =
+      '<a href="https://example.invalid/contact"><img src="https://example.invalid/logo.png" alt="Logo"></a>'
+    const view = render(<AccountSignatureCard account={accounts$.peek()[0]} />)
+    fireEvent.click(view.getByTitle('Edit HTML'))
+    fireEvent.change(view.container.querySelector('textarea')!, { target: { value: '<p>Name</p>' + linked } })
+    await settle()
+    expect(editorHtml()).toContain(linked)
+    fireEvent.click(view.getByRole('button', { name: 'Remove link' }))
+    await settle()
+    expect(editorHtml()).toContain(linked)
+  })
+
   it('puts a dropped image where it was dropped, leaving the selection alone', async () => {
     render(<AccountSignatureCard account={accounts$.peek()[0]} />)
     const editor = editors[editors.length - 1]
