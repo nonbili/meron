@@ -205,6 +205,37 @@ export async function threadHasOpenTask(threadId: string): Promise<boolean> {
   return (res?.tasks ?? []).some((task) => !task.done)
 }
 
+/**
+ * The task the conversation toolbar's button toggles: the thread's open task,
+ * else the one it finished last, so a press after completing one by mistake
+ * opens the same task again rather than filing a copy. Null for a thread never
+ * filed, or whose tasks are all deleted.
+ */
+export async function threadToggleTask(threadId: string): Promise<Task | null> {
+  const res = await invoke<{ tasks?: Task[] }>('tasks.forThread', { thread_id: threadId })
+  const tasks = res?.tasks ?? []
+  const open = tasks.find((task) => !task.done)
+  if (open) return open
+  let latest: Task | null = null
+  for (const task of tasks) if (!latest || task.completed_at > latest.completed_at) latest = task
+  return latest
+}
+
+/** Complete or reopen a thread's task from the conversation toolbar. The
+ * button itself shows the change, so no notice; but it is the latest change
+ * now, so a notice still up, whose Undo answers an earlier one, goes. */
+export async function setThreadTaskDone(taskId: string, done: boolean) {
+  const latest = startTaskChange()
+  await invoke('tasks.setDone', { task_id: taskId, done })
+  if (latest()) dismissTaskNotice()
+  if (ui$.tasksPanelOpen.peek()) await loadTasks(ui$.activeTaskList.peek(), true)
+}
+
+/** Clear a notice over the Tasks panel. An error stays, to be read. */
+function dismissTaskNotice() {
+  if (ui$.toast.peek() && ui$.toastPlacement.peek() === 'tasks' && ui$.toastTone.peek() !== 'error') dismissToast()
+}
+
 /** Says so, rather than adding it twice, when the thread is already in Tasks. */
 export async function warnIfThreadInTasks(threadId: string): Promise<boolean> {
   const exists = await threadHasOpenTask(threadId).catch(() => false)
@@ -276,7 +307,7 @@ export async function setTaskDone(taskId: string, done: boolean) {
   if (done) offerUndo(t('tasks.taskCompleted'), () => invoke('tasks.setDone', { task_id: taskId, done: false }))
   // Taking a task back says nothing, but it is the latest change now: a notice
   // still up would answer an earlier one. An error stays, to be read.
-  else if (ui$.toast.peek() && ui$.toastPlacement.peek() === 'tasks' && ui$.toastTone.peek() !== 'error') dismissToast()
+  else dismissTaskNotice()
 }
 
 export async function updateTask(

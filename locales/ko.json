@@ -2032,6 +2032,7 @@
   "tasks.clearCompleted": "완료된 작업 삭제",
   "tasks.clearDueDate": "마감일 지우기",
   "tasks.clearDueTime": "마감 시간 지우기",
+  "tasks.completeThreadTask": "작업 완료",
   "tasks.completed": "완료됨",
   "tasks.completedCleared": "완료된 작업을 삭제했습니다",
   "tasks.deleteList": "목록 삭제",

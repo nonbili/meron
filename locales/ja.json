@@ -2032,6 +2032,7 @@
   "tasks.clearCompleted": "完了済みを削除",
   "tasks.clearDueDate": "期限を削除",
   "tasks.clearDueTime": "期限時刻をクリア",
+  "tasks.completeThreadTask": "タスクを完了",
   "tasks.completed": "完了済み",
   "tasks.completedCleared": "完了済みのタスクを削除しました",
   "tasks.deleteList": "リストを削除",

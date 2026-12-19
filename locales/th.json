@@ -2032,6 +2032,7 @@
   "tasks.clearCompleted": "ลบงานที่เสร็จแล้ว",
   "tasks.clearDueDate": "ล้างวันครบกำหนด",
   "tasks.clearDueTime": "ล้างเวลาครบกำหนด",
+  "tasks.completeThreadTask": "ทำงานให้เสร็จ",
   "tasks.completed": "เสร็จแล้ว",
   "tasks.completedCleared": "ลบงานที่ทำเสร็จออกแล้ว",
   "tasks.deleteList": "ลบรายการ",

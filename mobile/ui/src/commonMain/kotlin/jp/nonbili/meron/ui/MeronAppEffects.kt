@@ -10,6 +10,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import jp.nonbili.meron.shared.ComposeDraft
 import jp.nonbili.meron.shared.MobileMailCommandClient
+import jp.nonbili.meron.shared.threadIdIsRss
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -142,6 +143,7 @@ internal fun CoreEventSubscription(
                             "tasks.changed" -> {
                                 val method = event.detailJson.jsonStringValue("method")
                                 scope.launch {
+                                    selectedCoreThread?.id?.let { loadThreadTask(it) }
                                     if (screen == Screen.Tasks) refreshTasksAfterChange(method)
                                     // The calendar shows tasks due, too.
                                     if (screen == Screen.Calendar && tasksEnabled) loadCalendar()
@@ -216,6 +218,12 @@ internal fun CoreSyncEffects(
         // the app's however it changes, a restored backup included.
         LaunchedEffect(coreLoaded, tasksEnabled) {
             if (coreLoaded) mirrorTasksEnabled()
+        }
+        // The open conversation's Tasks button shows whether it has an open task.
+        LaunchedEffect(coreLoaded, tasksEnabled, selectedCoreThread?.id) {
+            val threadId = selectedCoreThread?.id
+            if (!coreLoaded || !tasksEnabled || threadId == null || threadIdIsRss(threadId)) return@LaunchedEffect
+            loadThreadTask(threadId)
         }
         // Calendars, task lists and Google Tasks at their own intervals while
         // the app is open, as desktop's sidecar polls them. The first round

@@ -2032,6 +2032,7 @@
   "tasks.clearCompleted": "Dzēst pabeigtos",
   "tasks.clearDueDate": "Noņemt termiņu",
   "tasks.clearDueTime": "Notīrīt termiņa laiku",
+  "tasks.completeThreadTask": "Pabeigt uzdevumu",
   "tasks.completed": "Pabeigtie",
   "tasks.completedCleared": "Pabeigtie uzdevumi izdzēsti",
   "tasks.deleteList": "Dzēst sarakstu",

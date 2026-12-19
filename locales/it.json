@@ -2032,6 +2032,7 @@
   "tasks.clearCompleted": "Elimina completate",
   "tasks.clearDueDate": "Rimuovi scadenza",
   "tasks.clearDueTime": "Cancella ora di scadenza",
+  "tasks.completeThreadTask": "Completa attività",
   "tasks.completed": "Completate",
   "tasks.completedCleared": "Attività completate eliminate",
   "tasks.deleteList": "Elimina elenco",

@@ -2032,6 +2032,7 @@
   "tasks.clearCompleted": "Voltooide verwijderen",
   "tasks.clearDueDate": "Vervaldatum wissen",
   "tasks.clearDueTime": "Vervaltijd wissen",
+  "tasks.completeThreadTask": "Taak voltooien",
   "tasks.completed": "Voltooid",
   "tasks.completedCleared": "Voltooide taken verwijderd",
   "tasks.deleteList": "Lijst verwijderen",

@@ -2032,6 +2032,7 @@
   "tasks.clearCompleted": "Hapus yang selesai",
   "tasks.clearDueDate": "Hapus tanggal jatuh tempo",
   "tasks.clearDueTime": "Hapus waktu jatuh tempo",
+  "tasks.completeThreadTask": "Selesaikan tugas",
   "tasks.completed": "Selesai",
   "tasks.completedCleared": "Tugas yang selesai dihapus",
   "tasks.deleteList": "Hapus daftar",

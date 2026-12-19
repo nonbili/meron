@@ -2032,6 +2032,7 @@
   "tasks.clearCompleted": "Eliminar completadas",
   "tasks.clearDueDate": "Quitar fecha de vencimiento",
   "tasks.clearDueTime": "Borrar hora de vencimiento",
+  "tasks.completeThreadTask": "Completar tarea",
   "tasks.completed": "Completadas",
   "tasks.completedCleared": "Tareas completadas eliminadas",
   "tasks.deleteList": "Eliminar lista",

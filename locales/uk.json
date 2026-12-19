@@ -2032,6 +2032,7 @@
   "tasks.clearCompleted": "Очистити виконані завдання",
   "tasks.clearDueDate": "Прибрати дату виконання",
   "tasks.clearDueTime": "Прибрати час виконання",
+  "tasks.completeThreadTask": "Завершити завдання",
   "tasks.completed": "Виконано",
   "tasks.completedCleared": "Виконані завдання очищено",
   "tasks.deleteList": "Видалити список",

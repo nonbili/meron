@@ -2032,6 +2032,7 @@
   "tasks.clearCompleted": "Διαγραφή ολοκληρωμένων",
   "tasks.clearDueDate": "Κατάργηση προθεσμίας",
   "tasks.clearDueTime": "Εκκαθάριση ώρας προθεσμίας",
+  "tasks.completeThreadTask": "Ολοκλήρωση εργασίας",
   "tasks.completed": "Ολοκληρωμένες",
   "tasks.completedCleared": "Οι ολοκληρωμένες εργασίες διαγράφηκαν",
   "tasks.deleteList": "Διαγραφή λίστας",

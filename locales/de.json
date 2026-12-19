@@ -2032,6 +2032,7 @@
   "tasks.clearCompleted": "Erledigte löschen",
   "tasks.clearDueDate": "Fälligkeitsdatum entfernen",
   "tasks.clearDueTime": "Fälligkeitszeit löschen",
+  "tasks.completeThreadTask": "Aufgabe erledigen",
   "tasks.completed": "Erledigt",
   "tasks.completedCleared": "Erledigte Aufgaben gelöscht",
   "tasks.deleteList": "Liste löschen",

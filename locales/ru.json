@@ -1826,6 +1826,7 @@
   "tasks.clearCompleted": "Удалить выполненные",
   "tasks.clearDueDate": "Убрать срок",
   "tasks.clearDueTime": "Убрать время",
+  "tasks.completeThreadTask": "Завершить задачу",
   "tasks.completed": "Выполнено",
   "tasks.completedCleared": "Выполненные задачи удалены",
   "tasks.deleteList": "Удалить список",

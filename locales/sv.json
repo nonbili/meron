@@ -2032,6 +2032,7 @@
   "tasks.clearCompleted": "Ta bort klara",
   "tasks.clearDueDate": "Ta bort förfallodatum",
   "tasks.clearDueTime": "Rensa förfallotid",
+  "tasks.completeThreadTask": "Slutför uppgift",
   "tasks.completed": "Klara",
   "tasks.completedCleared": "Klara uppgifter borttagna",
   "tasks.deleteList": "Ta bort listan",

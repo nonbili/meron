@@ -2032,6 +2032,7 @@
   "tasks.clearCompleted": "Kustuta tehtud",
   "tasks.clearDueDate": "Eemalda tähtaeg",
   "tasks.clearDueTime": "Tühjenda tähtaja kellaaeg",
+  "tasks.completeThreadTask": "Märgi ülesanne tehtuks",
   "tasks.completed": "Tehtud",
   "tasks.completedCleared": "Tehtud ülesanded kustutatud",
   "tasks.deleteList": "Kustuta loend",

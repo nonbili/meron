@@ -2032,6 +2032,7 @@
   "tasks.clearCompleted": "Delete completed",
   "tasks.clearDueDate": "Clear due date",
   "tasks.clearDueTime": "Clear due time",
+  "tasks.completeThreadTask": "Complete task",
   "tasks.completed": "Completed",
   "tasks.completedCleared": "Completed tasks deleted",
   "tasks.deleteList": "Delete list",

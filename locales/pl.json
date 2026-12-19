@@ -2032,6 +2032,7 @@
   "tasks.clearCompleted": "Usuń ukończone",
   "tasks.clearDueDate": "Usuń termin",
   "tasks.clearDueTime": "Wyczyść godzinę terminu",
+  "tasks.completeThreadTask": "Ukończ zadanie",
   "tasks.completed": "Ukończone",
   "tasks.completedCleared": "Usunięto ukończone zadania",
   "tasks.deleteList": "Usuń listę",

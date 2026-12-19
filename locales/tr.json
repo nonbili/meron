@@ -2032,6 +2032,7 @@
   "tasks.clearCompleted": "Tamamlananları sil",
   "tasks.clearDueDate": "Bitiş tarihini kaldır",
   "tasks.clearDueTime": "Bitiş saatini temizle",
+  "tasks.completeThreadTask": "Görevi tamamla",
   "tasks.completed": "Tamamlananlar",
   "tasks.completedCleared": "Tamamlanan görevler silindi",
   "tasks.deleteList": "Listeyi sil",

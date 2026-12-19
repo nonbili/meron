@@ -2032,6 +2032,7 @@
   "tasks.clearCompleted": "删除已完成",
   "tasks.clearDueDate": "清除截止日期",
   "tasks.clearDueTime": "清除截止时间",
+  "tasks.completeThreadTask": "完成任务",
   "tasks.completed": "已完成",
   "tasks.completedCleared": "已删除完成的任务",
   "tasks.deleteList": "删除列表",

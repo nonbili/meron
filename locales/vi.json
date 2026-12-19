@@ -2032,6 +2032,7 @@
   "tasks.clearCompleted": "Xóa mục đã hoàn thành",
   "tasks.clearDueDate": "Xóa ngày đến hạn",
   "tasks.clearDueTime": "Xóa giờ đến hạn",
+  "tasks.completeThreadTask": "Hoàn thành công việc",
   "tasks.completed": "Đã hoàn thành",
   "tasks.completedCleared": "Đã xóa các công việc hoàn thành",
   "tasks.deleteList": "Xóa danh sách",

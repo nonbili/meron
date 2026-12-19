@@ -2032,6 +2032,7 @@
   "tasks.clearCompleted": "Befejezett feladatok törlése",
   "tasks.clearDueDate": "Esedékesség dátumának törlése",
   "tasks.clearDueTime": "Esedékesség időpontjának törlése",
+  "tasks.completeThreadTask": "Feladat teljesítése",
   "tasks.completed": "Befejezve",
   "tasks.completedCleared": "Befejezett feladatok törölve",
   "tasks.deleteList": "Lista törlése",

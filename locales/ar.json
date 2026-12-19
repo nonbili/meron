@@ -2032,6 +2032,7 @@
   "tasks.clearCompleted": "حذف المكتملة",
   "tasks.clearDueDate": "مسح تاريخ الاستحقاق",
   "tasks.clearDueTime": "مسح وقت الاستحقاق",
+  "tasks.completeThreadTask": "إكمال المهمة",
   "tasks.completed": "المكتملة",
   "tasks.completedCleared": "تم حذف المهام المكتملة",
   "tasks.deleteList": "حذف القائمة",
