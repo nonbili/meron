@@ -7,7 +7,15 @@ import { TimeInput } from '../field/TimeInput'
 import { useScheduledTranslation } from './labels'
 import { Form } from '../field/Form'
 
-const SLOT = 30 * 60_000
+const MINUTE = 60_000
+
+function nextLocalSlot(now: number) {
+  // Advance on the timeline, but match the half-hour slots in the local picker.
+  // Rounding the timestamp to 30 minutes instead matches UTC slots.
+  const slot = new Date(Math.ceil((now + 60 * MINUTE) / MINUTE) * MINUTE)
+  while (slot.getMinutes() % 30 !== 0) slot.setTime(slot.getTime() + MINUTE)
+  return slot
+}
 
 function timeInputValue(date: Date) {
   return `${date.getHours()}`.padStart(2, '0') + ':' + `${date.getMinutes()}`.padStart(2, '0')
@@ -40,9 +48,7 @@ export function SendTimeDialog({
   const heading = useId()
   // A still-future time to change, or else the first half-hour slot an hour or more away.
   const [initial] = useState(() =>
-    sendAt !== undefined && sendAt * 1000 > Date.now()
-      ? new Date(sendAt * 1000)
-      : new Date(Math.ceil((Date.now() + 3_600_000) / SLOT) * SLOT),
+    sendAt !== undefined && sendAt * 1000 > Date.now() ? new Date(sendAt * 1000) : nextLocalSlot(Date.now()),
   )
   const [date, setDate] = useState(() => toDateInputValue(Math.floor(initial.getTime() / 1000)))
   const [time, setTime] = useState(() => timeInputValue(initial))
