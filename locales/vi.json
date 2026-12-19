@@ -530,6 +530,8 @@
   "composer.fields.sendsVia": "qua {account}",
   "composer.fields.subject": "Tiêu đề",
   "composer.fields.to": "Đến",
+  "composer.imageLink.remove": "Xóa liên kết",
+  "composer.imageLink.title": "Liên kết đến {href}",
   "composer.imageResize.bottomLeft": "Kéo để thay đổi kích thước (dưới-trái)",
   "composer.imageResize.bottomRight": "Kéo để thay đổi kích thước (dưới-phải)",
   "composer.imageResize.topLeft": "Kéo để thay đổi kích thước (trên-trái)",

@@ -530,6 +530,8 @@
   "composer.fields.sendsVia": "über {account}",
   "composer.fields.subject": "Betreff",
   "composer.fields.to": "An",
+  "composer.imageLink.remove": "Link entfernen",
+  "composer.imageLink.title": "Verlinkt auf {href}",
   "composer.imageResize.bottomLeft": "Zum Skalieren ziehen (unten links)",
   "composer.imageResize.bottomRight": "Zum Skalieren ziehen (unten rechts)",
   "composer.imageResize.topLeft": "Zum Skalieren ziehen (oben links)",

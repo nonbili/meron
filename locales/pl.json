@@ -530,6 +530,8 @@
   "composer.fields.sendsVia": "przez {account}",
   "composer.fields.subject": "Temat",
   "composer.fields.to": "Do",
+  "composer.imageLink.remove": "Usuń link",
+  "composer.imageLink.title": "Prowadzi do {href}",
   "composer.imageResize.bottomLeft": "Przeciągnij, aby zmienić rozmiar (lewy dolny róg)",
   "composer.imageResize.bottomRight": "Przeciągnij, aby zmienić rozmiar (prawy dolny róg)",
   "composer.imageResize.topLeft": "Przeciągnij, aby zmienić rozmiar (lewy górny róg)",

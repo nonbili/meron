@@ -1717,6 +1717,55 @@ describe('Composer', () => {
     expect(view.queryByRole('switch', { name: /signature/i })).toBeNull()
   })
 
+  it('retains a linked signature image in a simulated send after editing and toggling', async () => {
+    const linked =
+      '<a href="https://example.invalid/contact"><img src="https://example.invalid/logo.png" alt="Logo" width="80"></a>'
+    accounts$.set([account('a', linked)])
+    const id = openComposeTab({ to: 'x@example.com', subject: 'Hello', rich: true, html: '<p>Hi</p>' })!
+    const { result } = renderHook(() => useComposer(id))
+    const editor = result.current.editor!
+    await act(async () => {
+      editor.commands.insertContentAt(1, 'Hello ')
+    })
+    expect(result.current.signatureState).toBe('on')
+    expect(editor.getHTML()).toContain(linked)
+    await act(async () => {
+      result.current.switchSignature(false)
+    })
+    expect(editor.getHTML()).not.toContain('logo.png')
+    await act(async () => {
+      result.current.switchSignature(true)
+    })
+    expect(editor.getHTML()).toContain(linked)
+    await act(async () => {
+      await result.current.submit()
+    })
+    const sent = calls.find((c) => c.command === 'mail.send')?.payload
+    expect(sent?.html).toContain('href="https://example.invalid/contact"')
+    expect(sent?.html).toContain('src="https://example.invalid/logo.png"')
+    expect(sent?.html).toContain('Hello Hi')
+  })
+
+  it('marks a linked image in the editor and removes its link on request', async () => {
+    accounts$.set([account('a', '')])
+    const html =
+      '<p>Hi</p><a href="https://example.invalid/contact"><img src="https://example.invalid/logo.png" alt="Logo"></a>'
+    const id = openComposeTab({ to: 'x@example.com', rich: true, html })!
+    const view = render(<Composer tabId={id} />)
+    const badge = await waitFor(() => {
+      const found = view.container.querySelector('[data-image-link]')
+      if (!found) throw new Error('no link badge')
+      return found as HTMLElement
+    })
+    expect(badge.getAttribute('title')).toContain('https://example.invalid/contact')
+    await act(async () => {
+      fireEvent.click(view.getByRole('button', { name: 'Remove link' }))
+    })
+    await waitFor(() => expect(view.container.querySelector('[data-image-link]')).toBeNull())
+    await waitFor(() => expect(draftOf(id)!.html).not.toContain('<a'))
+    expect(draftOf(id)!.html).toContain('logo.png')
+  })
+
   it('shows no signature switch for an account without a signature', () => {
     accounts$.set([{ ...account('a', ''), signature: { mode: 'none', html: '' } }])
     const tabId = openComposeTab()!

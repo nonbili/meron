@@ -530,6 +530,8 @@
   "composer.fields.sendsVia": "{account} 経由",
   "composer.fields.subject": "件名",
   "composer.fields.to": "宛先",
+  "composer.imageLink.remove": "リンクを削除",
+  "composer.imageLink.title": "{href} へのリンク",
   "composer.imageResize.bottomLeft": "ドラッグしてサイズ変更 (左下)",
   "composer.imageResize.bottomRight": "ドラッグしてサイズ変更 (右下)",
   "composer.imageResize.topLeft": "ドラッグしてサイズ変更 (左上)",

@@ -530,6 +530,8 @@
   "composer.fields.sendsVia": "konto {account} kaudu",
   "composer.fields.subject": "Teema",
   "composer.fields.to": "Saaja",
+  "composer.imageLink.remove": "Eemalda link",
+  "composer.imageLink.title": "Viitab aadressile {href}",
   "composer.imageResize.bottomLeft": "Lohista suuruse muutmiseks (alt vasakult)",
   "composer.imageResize.bottomRight": "Lohista suuruse muutmiseks (alt paremalt)",
   "composer.imageResize.topLeft": "Lohista suuruse muutmiseks (ülevalt vasakult)",

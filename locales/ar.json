@@ -530,6 +530,8 @@
   "composer.fields.sendsVia": "عبر {account}",
   "composer.fields.subject": "الموضوع",
   "composer.fields.to": "إلى",
+  "composer.imageLink.remove": "إزالة الرابط",
+  "composer.imageLink.title": "يرتبط بـ {href}",
   "composer.imageResize.bottomLeft": "اسحب لتغيير الحجم (أسفل اليسار)",
   "composer.imageResize.bottomRight": "اسحب لتغيير الحجم (أسفل اليمين)",
   "composer.imageResize.topLeft": "اسحب لتغيير الحجم (أعلى اليسار)",

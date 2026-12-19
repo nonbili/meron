@@ -1,3 +1,4 @@
+import { imageLinkOf } from './imageLink'
 import { DOMParser as SchemaParser, type Schema } from '@tiptap/pm/model'
 import type { Account, AccountSignature, NamedSignature } from '../types'
 import { inertHtmlToText } from './html'
@@ -59,7 +60,7 @@ const WRAPPERS = new Set(['div', 'span', 'tbody', 'thead', 'tfoot', 'tr', 'td', 
  * The markup in hand-written signature HTML that the editor cannot represent,
  * and so drops on save: elements it has no node or mark for (`<table>`,
  * `<font>`, `<style>`), attributes it does not carry (`style`, `bgcolor`), and
- * links around images, which it keeps as a bare image. Empty when what is saved
+ * image links the image node cannot represent. Empty when what is saved
  * looks the same as what was written.
  */
 export function unsupportedSignatureMarkup(html: string, schema: Schema): string[] {
@@ -85,7 +86,17 @@ export function unsupportedSignatureMarkup(html: string, schema: Schema): string
         continue
       found.add(name)
     }
-    if (tag === 'img' && element.closest('a')) found.add('<a><img>')
+    // A standalone image link retains its destination, but not optional anchor attributes.
+    if (
+      tag === 'a' &&
+      schema.nodes.image?.spec.attrs?.linkHref &&
+      element.firstElementChild?.localName === 'img' &&
+      imageLinkOf(element.firstElementChild)
+    ) {
+      for (const name of ['title', 'target', 'rel']) if (element.hasAttribute(name)) found.add(name)
+    }
+    if (tag === 'img' && element.closest('a') && (!schema.nodes.image?.spec.attrs?.linkHref || !imageLinkOf(element)))
+      found.add('<a><img>')
   }
   return Array.from(found)
 }

@@ -530,6 +530,8 @@
   "composer.fields.sendsVia": "{account} 경유",
   "composer.fields.subject": "제목",
   "composer.fields.to": "받는 사람",
+  "composer.imageLink.remove": "링크 제거",
+  "composer.imageLink.title": "{href}(으)로 연결",
   "composer.imageResize.bottomLeft": "크기 조절 드래그 (왼쪽 아래)",
   "composer.imageResize.bottomRight": "크기 조절 드래그 (오른쪽 아래)",
   "composer.imageResize.topLeft": "크기 조절 드래그 (왼쪽 위)",

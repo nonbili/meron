@@ -530,6 +530,8 @@
   "composer.fields.sendsVia": "melalui {account}",
   "composer.fields.subject": "Subjek",
   "composer.fields.to": "Kepada",
+  "composer.imageLink.remove": "Hapus tautan",
+  "composer.imageLink.title": "Menaut ke {href}",
   "composer.imageResize.bottomLeft": "Tarik untuk mengubah ukuran (kiri bawah)",
   "composer.imageResize.bottomRight": "Tarik untuk mengubah ukuran (kanan bawah)",
   "composer.imageResize.topLeft": "Tarik untuk mengubah ukuran (kiri atas)",

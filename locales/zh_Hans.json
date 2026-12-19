@@ -530,6 +530,8 @@
   "composer.fields.sendsVia": "通过 {account}",
   "composer.fields.subject": "主题",
   "composer.fields.to": "收件人",
+  "composer.imageLink.remove": "移除链接",
+  "composer.imageLink.title": "链接到 {href}",
   "composer.imageResize.bottomLeft": "拖动以调整大小 (左下)",
   "composer.imageResize.bottomRight": "拖动以调整大小 (右下)",
   "composer.imageResize.topLeft": "拖动以调整大小 (左上)",

@@ -530,6 +530,8 @@
   "composer.fields.sendsVia": "tramite {account}",
   "composer.fields.subject": "Oggetto",
   "composer.fields.to": "A",
+  "composer.imageLink.remove": "Rimuovi link",
+  "composer.imageLink.title": "Rimanda a {href}",
   "composer.imageResize.bottomLeft": "Trascina per ridimensionare (in basso a sinistra)",
   "composer.imageResize.bottomRight": "Trascina per ridimensionare (in basso a destra)",
   "composer.imageResize.topLeft": "Trascina per ridimensionare (in alto a sinistra)",
