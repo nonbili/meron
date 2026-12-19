@@ -61,7 +61,10 @@ import type {
   RuleSource,
   RuleStatus,
   ScheduledContent,
+  ScheduledCreateParams,
+  ScheduledIdParams,
   ScheduledList,
+  ScheduledRescheduleParams,
   SearchBuildParams,
   SearchFields,
   SearchParseParams,
@@ -322,6 +325,13 @@ export type CoreCommandParams = {
   'mail.move': MailMoveParams
   'mail.copy': MailMoveParams
   'mail.archive': MailArchiveParams
+  'scheduled.create': ScheduledCreateParams
+  'scheduled.list': NoParams
+  'scheduled.read': ScheduledIdParams
+  'scheduled.reschedule': ScheduledRescheduleParams
+  'scheduled.sendNow': ScheduledRescheduleParams
+  'scheduled.cancel': ScheduledIdParams
+  'scheduled.dismiss': ScheduledIdParams
   'tasks.lists': NoParams
   'tasks.items': TasksItemsParams
   'tasks.forThread': TasksForThreadParams

@@ -968,9 +968,16 @@ export type MailSaveDraftParams = {
   from?: string
   /** The draft, so a later save replaces it. */
   draft_id?: string
-  /** Encrypt it to every recipient. */
+  /**
+   * End-to-end encrypt it (PGP/MIME): refused rather than sent in
+   * the clear when a recipient has no key.
+   */
   encrypt?: boolean
-  /** Plain text only. */
+  /**
+   * The user turned encryption off. Without it, a reply to
+   * encrypted mail, or a draft saved encrypted, stays encrypted
+   * whatever `encrypt` says. Not about the body's format.
+   */
   plain?: boolean
   /**
    * Sign it; left out follows the account's "Sign unencrypted
@@ -980,7 +987,7 @@ export type MailSaveDraftParams = {
   attachments?: MailAttachmentParams[] | null
 }
 
-/** `mail.send` (and `scheduled.create`): a message to send. */
+/** `mail.send`: a message to send. */
 export type MailSendParams = {
   account_id?: string
   to?: string
@@ -996,9 +1003,16 @@ export type MailSendParams = {
   from?: string
   /** The `Message-ID` it goes out with, the composer's own. */
   message_id?: string
-  /** Encrypt it to every recipient. */
+  /**
+   * End-to-end encrypt it (PGP/MIME): refused rather than sent in
+   * the clear when a recipient has no key.
+   */
   encrypt?: boolean
-  /** Plain text only. */
+  /**
+   * The user turned encryption off. Without it, a reply to
+   * encrypted mail, or a draft saved encrypted, stays encrypted
+   * whatever `encrypt` says. Not about the body's format.
+   */
   plain?: boolean
   /**
    * Sign it; left out follows the account's "Sign unencrypted
@@ -1357,12 +1371,61 @@ export type ScheduledContent = {
   attachments: ScheduledFile[]
 }
 
+/** `scheduled.create`: a message to keep in the outbox and send later. */
+export type ScheduledCreateParams = {
+  account_id?: string
+  to?: string
+  cc?: string
+  bcc?: string
+  subject?: string
+  body?: string
+  html?: string
+  in_reply_to?: string
+  references?: string
+  reply_to?: string
+  /** The address it goes from, an alias's or the account's. */
+  from?: string
+  /** The `Message-ID` it goes out with, the composer's own. */
+  message_id?: string
+  /**
+   * End-to-end encrypt it (PGP/MIME): refused rather than sent in
+   * the clear when a recipient has no key.
+   */
+  encrypt?: boolean
+  /**
+   * The user turned encryption off. Without it, a reply to
+   * encrypted mail, or a draft saved encrypted, stays encrypted
+   * whatever `encrypt` says. Not about the body's format.
+   */
+  plain?: boolean
+  /**
+   * Sign it; left out follows the account's "Sign unencrypted
+   * mail".
+   */
+  sign?: boolean | null
+  attachments?: MailAttachmentParams[] | null
+  /** Its outbox id, the composer's own. */
+  id?: string
+  /** When to send it, in Unix seconds: in the future. */
+  send_at?: number | null
+  /** The draft it replaces, which goes once it is kept. */
+  draft_id?: string
+}
+
 /** A file attached to a scheduled message, inline images left out. */
 export type ScheduledFile = {
   filename: string
   mime: string
   /** Bytes. */
   size: number
+}
+
+/**
+ * `scheduled.read`, `scheduled.cancel` and `scheduled.dismiss`: a message
+ * in the outbox.
+ */
+export type ScheduledIdParams = {
+  id: string
 }
 
 /** A message waiting to be sent, or one that needs the user. */
@@ -1388,6 +1451,18 @@ export type ScheduledItem = {
 /** Every scheduled message, soonest first. */
 export type ScheduledList = {
   items: ScheduledItem[]
+}
+
+/**
+ * `scheduled.reschedule` and `scheduled.sendNow`: when to send a message
+ * in the outbox.
+ */
+export type ScheduledRescheduleParams = {
+  id: string
+  /** In Unix seconds, in the future; `scheduled.sendNow` sends at once. */
+  send_at?: number | null
+  /** Send one whose earlier send may have gone out after all. */
+  confirm_uncertain?: boolean
 }
 
 /** `search.build`: the search form's fields, as a search's text. */

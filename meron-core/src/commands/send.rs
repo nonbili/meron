@@ -16,7 +16,7 @@ pub(super) async fn send(
     host: &dyn CommandHost,
     params: MailSendParams,
 ) -> anyhow::Result<Value> {
-    let request = core_request(&params, host.reads_local_files())?;
+    let request = core_request(params.composed(), host.reads_local_files())?;
     let sent = send_message(engine, &request).await?;
     let result = sent_result(&sent.undelivered, &sent.unconfirmed);
     host.sent(sent.account, sent.raw);
@@ -54,13 +54,17 @@ pub struct SendResult {
 
 /// The core's send request for the frontend's.
 pub(super) fn core_request(
-    params: &MailSendParams,
+    message: Composed<'_>,
     reads_local_files: bool,
 ) -> anyhow::Result<Value> {
-    if params.to.is_empty() {
+    if message
+        .fields
+        .iter()
+        .any(|&(field, to)| field == "to" && to.is_empty())
+    {
         anyhow::bail!("invalid message");
     }
-    message_request(params.composed(), reads_local_files)
+    message_request(message, reads_local_files)
 }
 
 /// What the composer wrote, as the core reads a message to send or keep:
@@ -125,10 +129,8 @@ mod tests {
 
     /// The core's request for a `mail.send` of `params`.
     fn request(params: &Value, reads_local_files: bool) -> anyhow::Result<Value> {
-        core_request(
-            &super::super::parse("mail.send", params)?,
-            reads_local_files,
-        )
+        let params: MailSendParams = super::super::parse("mail.send", params)?;
+        core_request(params.composed(), reads_local_files)
     }
 
     #[test]

@@ -196,7 +196,7 @@
       }
     },
     {
-      "error": "missing string param: id",
+      "error": "bad scheduled.cancel params: missing field `id`",
       "name": "no id",
       "params": {},
       "refreshes": [],

@@ -810,7 +810,7 @@
       }
     },
     {
-      "error": "invalid message: draft_id must be text",
+      "error": "bad scheduled.create params: draft_id: invalid type: integer `7`, expected a string",
       "name": "a mistyped draft id",
       "params": {
         "account_id": "grace@example.org",

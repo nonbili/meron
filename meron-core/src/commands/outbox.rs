@@ -5,7 +5,10 @@
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-use super::{CommandHost, MailSendParams, send, str_param};
+use super::{
+    CommandHost, ScheduledCreateParams, ScheduledIdParams, ScheduledRescheduleParams, parse, send,
+    str_param,
+};
 use crate::engine::{Engine, scheduled};
 
 /// Answer one outbox command.
@@ -20,19 +23,25 @@ pub(super) async fn dispatch(
             scheduled::create(engine, &create_request(host, params)?).await?;
         }
         "scheduled.list" => return scheduled::list(engine),
-        "scheduled.read" => return scheduled::read(engine, id(params)?),
+        "scheduled.read" => return scheduled::read(engine, &id(command, params)?),
         "scheduled.reschedule" | "scheduled.sendNow" => {
-            scheduled::reschedule(engine, params, command == "scheduled.sendNow")?;
+            let p: ScheduledRescheduleParams = parse(command, params)?;
+            let request = json!({
+                "id": p.id,
+                "send_at": p.send_at,
+                "confirm_uncertain": p.confirm_uncertain,
+            });
+            scheduled::reschedule(engine, &request, command == "scheduled.sendNow")?;
             host.outbox_changed();
         }
         "scheduled.cancel" => {
             // Even when the draft could not be restored, sending stopped.
-            let result = scheduled::cancel(engine, id(params)?).await;
+            let result = scheduled::cancel(engine, &id(command, params)?).await;
             host.outbox_changed();
             result?;
         }
         "scheduled.dismiss" => {
-            scheduled::dismiss(engine, id(params)?)?;
+            scheduled::dismiss(engine, &id(command, params)?)?;
             host.outbox_changed();
         }
         other => anyhow::bail!("unknown command: {other}"),
@@ -44,27 +53,19 @@ pub(super) async fn dispatch(
 /// send it (`send_at`), and the draft it replaces (`draft_id`), which goes
 /// once the message is kept.
 fn create_request(host: &dyn CommandHost, params: &Value) -> anyhow::Result<Value> {
+    // No recipient comes first, as it always did.
     if str_param(params, "to").is_empty() {
         anyhow::bail!("invalid message");
     }
-    // Read as unset, a mistyped one would leave the draft behind.
-    if params
-        .get("draft_id")
-        .is_some_and(|id| !id.is_null() && !id.is_string())
-    {
-        anyhow::bail!("invalid message: draft_id must be text");
-    }
-    let message: MailSendParams = super::parse("scheduled.create", params)?;
-    let mut request = send::core_request(&message, host.reads_local_files())?;
-    request["id"] = params.get("id").cloned().unwrap_or(Value::Null);
-    request["send_at"] = params.get("send_at").cloned().unwrap_or(Value::Null);
-    request["source_draft_id"] = json!(str_param(params, "draft_id"));
+    let p: ScheduledCreateParams = parse("scheduled.create", params)?;
+    let mut request = send::core_request(p.composed(), host.reads_local_files())?;
+    request["id"] = json!(p.id);
+    request["send_at"] = json!(p.send_at);
+    request["source_draft_id"] = json!(p.draft_id);
     Ok(request)
 }
 
-fn id(params: &Value) -> anyhow::Result<&str> {
-    params
-        .get("id")
-        .and_then(Value::as_str)
-        .ok_or_else(|| anyhow::anyhow!("missing string param: id"))
+/// The outbox message a request names.
+fn id(command: &str, params: &Value) -> anyhow::Result<String> {
+    Ok(parse::<ScheduledIdParams>(command, params)?.id)
 }

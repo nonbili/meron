@@ -871,9 +871,12 @@ type MailSaveDraftParams struct {
 	From *string `json:"from,omitempty"`
 	// The draft, so a later save replaces it.
 	DraftID *string `json:"draft_id,omitempty"`
-	// Encrypt it to every recipient.
+	// End-to-end encrypt it (PGP/MIME): refused rather than sent in
+	// the clear when a recipient has no key.
 	Encrypt *bool `json:"encrypt,omitempty"`
-	// Plain text only.
+	// The user turned encryption off. Without it, a reply to
+	// encrypted mail, or a draft saved encrypted, stays encrypted
+	// whatever `encrypt` says. Not about the body's format.
 	Plain *bool `json:"plain,omitempty"`
 	// Sign it; left out follows the account's "Sign unencrypted
 	// mail".
@@ -881,7 +884,7 @@ type MailSaveDraftParams struct {
 	Attachments *[]MailAttachmentParams `json:"attachments,omitempty"`
 }
 
-// `mail.send` (and `scheduled.create`): a message to send.
+// `mail.send`: a message to send.
 type MailSendParams struct {
 	AccountID  *string `json:"account_id,omitempty"`
 	To         *string `json:"to,omitempty"`
@@ -897,9 +900,12 @@ type MailSendParams struct {
 	From *string `json:"from,omitempty"`
 	// The `Message-ID` it goes out with, the composer's own.
 	MessageID *string `json:"message_id,omitempty"`
-	// Encrypt it to every recipient.
+	// End-to-end encrypt it (PGP/MIME): refused rather than sent in
+	// the clear when a recipient has no key.
 	Encrypt *bool `json:"encrypt,omitempty"`
-	// Plain text only.
+	// The user turned encryption off. Without it, a reply to
+	// encrypted mail, or a draft saved encrypted, stays encrypted
+	// whatever `encrypt` says. Not about the body's format.
 	Plain *bool `json:"plain,omitempty"`
 	// Sign it; left out follows the account's "Sign unencrypted
 	// mail".
@@ -1217,12 +1223,53 @@ type ScheduledContent struct {
 	Attachments []ScheduledFile `json:"attachments"`
 }
 
+// `scheduled.create`: a message to keep in the outbox and send later.
+type ScheduledCreateParams struct {
+	AccountID  *string `json:"account_id,omitempty"`
+	To         *string `json:"to,omitempty"`
+	Cc         *string `json:"cc,omitempty"`
+	Bcc        *string `json:"bcc,omitempty"`
+	Subject    *string `json:"subject,omitempty"`
+	Body       *string `json:"body,omitempty"`
+	HTML       *string `json:"html,omitempty"`
+	InReplyTo  *string `json:"in_reply_to,omitempty"`
+	References *string `json:"references,omitempty"`
+	ReplyTo    *string `json:"reply_to,omitempty"`
+	// The address it goes from, an alias's or the account's.
+	From *string `json:"from,omitempty"`
+	// The `Message-ID` it goes out with, the composer's own.
+	MessageID *string `json:"message_id,omitempty"`
+	// End-to-end encrypt it (PGP/MIME): refused rather than sent in
+	// the clear when a recipient has no key.
+	Encrypt *bool `json:"encrypt,omitempty"`
+	// The user turned encryption off. Without it, a reply to
+	// encrypted mail, or a draft saved encrypted, stays encrypted
+	// whatever `encrypt` says. Not about the body's format.
+	Plain *bool `json:"plain,omitempty"`
+	// Sign it; left out follows the account's "Sign unencrypted
+	// mail".
+	Sign        *bool                   `json:"sign,omitempty"`
+	Attachments *[]MailAttachmentParams `json:"attachments,omitempty"`
+	// Its outbox id, the composer's own.
+	ID *string `json:"id,omitempty"`
+	// When to send it, in Unix seconds: in the future.
+	SendAt *int64 `json:"send_at,omitempty"`
+	// The draft it replaces, which goes once it is kept.
+	DraftID *string `json:"draft_id,omitempty"`
+}
+
 // A file attached to a scheduled message, inline images left out.
 type ScheduledFile struct {
 	Filename string `json:"filename"`
 	Mime     string `json:"mime"`
 	// Bytes.
 	Size int64 `json:"size"`
+}
+
+// `scheduled.read`, `scheduled.cancel` and `scheduled.dismiss`: a message
+// in the outbox.
+type ScheduledIDParams struct {
+	ID string `json:"id"`
 }
 
 // A message waiting to be sent, or one that needs the user.
@@ -1246,6 +1293,16 @@ type ScheduledItem struct {
 // Every scheduled message, soonest first.
 type ScheduledList struct {
 	Items []ScheduledItem `json:"items"`
+}
+
+// `scheduled.reschedule` and `scheduled.sendNow`: when to send a message
+// in the outbox.
+type ScheduledRescheduleParams struct {
+	ID string `json:"id"`
+	// In Unix seconds, in the future; `scheduled.sendNow` sends at once.
+	SendAt *int64 `json:"send_at,omitempty"`
+	// Send one whose earlier send may have gone out after all.
+	ConfirmUncertain *bool `json:"confirm_uncertain,omitempty"`
 }
 
 // `search.build`: the search form's fields, as a search's text.

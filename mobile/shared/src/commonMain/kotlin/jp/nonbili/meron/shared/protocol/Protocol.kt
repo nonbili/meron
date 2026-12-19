@@ -1245,9 +1245,16 @@ data class MailSaveDraftParams(
     /** The draft, so a later save replaces it. */
     @SerialName("draft_id")
     val draftId: String = "",
-    /** Encrypt it to every recipient. */
+    /**
+     * End-to-end encrypt it (PGP/MIME): refused rather than sent in
+     * the clear when a recipient has no key.
+     */
     val encrypt: Boolean = false,
-    /** Plain text only. */
+    /**
+     * The user turned encryption off. Without it, a reply to
+     * encrypted mail, or a draft saved encrypted, stays encrypted
+     * whatever `encrypt` says. Not about the body's format.
+     */
     val plain: Boolean = false,
     /**
      * Sign it; left out follows the account's "Sign unencrypted
@@ -1257,7 +1264,7 @@ data class MailSaveDraftParams(
     val attachments: List<MailAttachmentParams>? = null,
 )
 
-/** `mail.send` (and `scheduled.create`): a message to send. */
+/** `mail.send`: a message to send. */
 @Serializable
 data class MailSendParams(
     @SerialName("account_id")
@@ -1278,9 +1285,16 @@ data class MailSendParams(
     /** The `Message-ID` it goes out with, the composer's own. */
     @SerialName("message_id")
     val messageId: String = "",
-    /** Encrypt it to every recipient. */
+    /**
+     * End-to-end encrypt it (PGP/MIME): refused rather than sent in
+     * the clear when a recipient has no key.
+     */
     val encrypt: Boolean = false,
-    /** Plain text only. */
+    /**
+     * The user turned encryption off. Without it, a reply to
+     * encrypted mail, or a draft saved encrypted, stays encrypted
+     * whatever `encrypt` says. Not about the body's format.
+     */
     val plain: Boolean = false,
     /**
      * Sign it; left out follows the account's "Sign unencrypted
@@ -1707,6 +1721,54 @@ data class ScheduledContent(
     val attachments: List<ScheduledFile> = emptyList(),
 )
 
+/** `scheduled.create`: a message to keep in the outbox and send later. */
+@Serializable
+data class ScheduledCreateParams(
+    @SerialName("account_id")
+    val accountId: String = "",
+    val to: String = "",
+    val cc: String = "",
+    val bcc: String = "",
+    val subject: String = "",
+    val body: String = "",
+    val html: String = "",
+    @SerialName("in_reply_to")
+    val inReplyTo: String = "",
+    val references: String = "",
+    @SerialName("reply_to")
+    val replyTo: String = "",
+    /** The address it goes from, an alias's or the account's. */
+    val from: String = "",
+    /** The `Message-ID` it goes out with, the composer's own. */
+    @SerialName("message_id")
+    val messageId: String = "",
+    /**
+     * End-to-end encrypt it (PGP/MIME): refused rather than sent in
+     * the clear when a recipient has no key.
+     */
+    val encrypt: Boolean = false,
+    /**
+     * The user turned encryption off. Without it, a reply to
+     * encrypted mail, or a draft saved encrypted, stays encrypted
+     * whatever `encrypt` says. Not about the body's format.
+     */
+    val plain: Boolean = false,
+    /**
+     * Sign it; left out follows the account's "Sign unencrypted
+     * mail".
+     */
+    val sign: Boolean? = null,
+    val attachments: List<MailAttachmentParams>? = null,
+    /** Its outbox id, the composer's own. */
+    val id: String = "",
+    /** When to send it, in Unix seconds: in the future. */
+    @SerialName("send_at")
+    val sendAt: Long? = null,
+    /** The draft it replaces, which goes once it is kept. */
+    @SerialName("draft_id")
+    val draftId: String = "",
+)
+
 /** A file attached to a scheduled message, inline images left out. */
 @Serializable
 data class ScheduledFile(
@@ -1714,6 +1776,15 @@ data class ScheduledFile(
     val mime: String = "",
     /** Bytes. */
     val size: Long = 0L,
+)
+
+/**
+ * `scheduled.read`, `scheduled.cancel` and `scheduled.dismiss`: a message
+ * in the outbox.
+ */
+@Serializable
+data class ScheduledIdParams(
+    val id: String = "",
 )
 
 /** A message waiting to be sent, or one that needs the user. */
@@ -1743,6 +1814,21 @@ data class ScheduledItem(
 @Serializable
 data class ScheduledList(
     val items: List<ScheduledItem> = emptyList(),
+)
+
+/**
+ * `scheduled.reschedule` and `scheduled.sendNow`: when to send a message
+ * in the outbox.
+ */
+@Serializable
+data class ScheduledRescheduleParams(
+    val id: String = "",
+    /** In Unix seconds, in the future; `scheduled.sendNow` sends at once. */
+    @SerialName("send_at")
+    val sendAt: Long? = null,
+    /** Send one whose earlier send may have gone out after all. */
+    @SerialName("confirm_uncertain")
+    val confirmUncertain: Boolean = false,
 )
 
 /** `search.build`: the search form's fields, as a search's text. */

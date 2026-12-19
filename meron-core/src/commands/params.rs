@@ -151,6 +151,8 @@ lenient!(
     MailFolderRenameParams,
     MailFolderSetNotifyParams,
     MailStarredItemsParams,
+    ScheduledIdParams,
+    ScheduledRescheduleParams,
 );
 
 /// The params of a command that reads none.
@@ -1003,7 +1005,11 @@ pub struct Composed<'a> {
 /// field of the wrong type is refused rather than read as unset: an
 /// `encrypt` of "true" must not send in the clear.
 macro_rules! message_params {
-    ($(#[$doc:meta])* $name:ident, $(#[$id_doc:meta])* $id:ident) => {
+    (
+        $(#[$doc:meta])* $name:ident,
+        $(#[$id_doc:meta])* $id:ident
+        $(, { $($extra:tt)* }, [$($strict:literal),*])?
+    ) => {
         $(#[$doc])*
         #[derive(Debug, Default, Deserialize)]
         #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -1034,16 +1040,20 @@ macro_rules! message_params {
             $(#[$id_doc])*
             #[serde(default)]
             pub $id: String,
-            /// Encrypt it to every recipient.
+            /// End-to-end encrypt it (PGP/MIME): refused rather than sent in
+            /// the clear when a recipient has no key.
             #[serde(default)]
             pub encrypt: bool,
-            /// Plain text only.
+            /// The user turned encryption off. Without it, a reply to
+            /// encrypted mail, or a draft saved encrypted, stays encrypted
+            /// whatever `encrypt` says. Not about the body's format.
             #[serde(default)]
             pub plain: bool,
             /// Sign it; left out follows the account's "Sign unencrypted
             /// mail".
             pub sign: Option<bool>,
             pub attachments: Option<Vec<MailAttachmentParams>>,
+            $($($extra)*)?
         }
 
         impl Params for $name {
@@ -1064,6 +1074,7 @@ macro_rules! message_params {
                 "plain",
                 "sign",
                 "attachments",
+                $($($strict,)*)?
             ];
         }
 
@@ -1095,10 +1106,29 @@ macro_rules! message_params {
 }
 
 message_params!(
-    /// `mail.send` (and `scheduled.create`): a message to send.
+    /// `mail.send`: a message to send.
     MailSendParams,
     /// The `Message-ID` it goes out with, the composer's own.
     message_id
+);
+
+message_params!(
+    /// `scheduled.create`: a message to keep in the outbox and send later.
+    ScheduledCreateParams,
+    /// The `Message-ID` it goes out with, the composer's own.
+    message_id,
+    {
+        /// Its outbox id, the composer's own.
+        #[serde(default)]
+        pub id: String,
+        /// When to send it, in Unix seconds: in the future.
+        pub send_at: Option<i64>,
+        /// The draft it replaces, which goes once it is kept.
+        #[serde(default)]
+        pub draft_id: String,
+    },
+    // Read as unset, a mistyped one would leave the draft behind.
+    ["draft_id"]
 );
 
 message_params!(
@@ -1108,6 +1138,27 @@ message_params!(
     /// The draft, so a later save replaces it.
     draft_id
 );
+
+/// `scheduled.read`, `scheduled.cancel` and `scheduled.dismiss`: a message
+/// in the outbox.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ScheduledIdParams {
+    pub id: String,
+}
+
+/// `scheduled.reschedule` and `scheduled.sendNow`: when to send a message
+/// in the outbox.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ScheduledRescheduleParams {
+    pub id: String,
+    /// In Unix seconds, in the future; `scheduled.sendNow` sends at once.
+    pub send_at: Option<i64>,
+    /// Send one whose earlier send may have gone out after all.
+    #[serde(default)]
+    pub confirm_uncertain: bool,
+}
 
 #[cfg(test)]
 mod tests {

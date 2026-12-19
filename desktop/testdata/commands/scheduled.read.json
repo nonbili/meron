@@ -215,7 +215,7 @@
       }
     },
     {
-      "error": "missing string param: id",
+      "error": "bad scheduled.read params: missing field `id`",
       "name": "no id",
       "params": {},
       "result": null,

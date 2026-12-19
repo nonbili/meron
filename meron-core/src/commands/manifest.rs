@@ -155,13 +155,13 @@ manifest! {
     "mail.archive" => Allowed, MailArchiveParams -> _;
     // The outbox: a worker runs no scheduler, so mail kept to send later
     // would never go.
-    "scheduled.create" => Refused, _ -> _;
-    "scheduled.list" => Refused, _ -> ScheduledList;
-    "scheduled.read" => Refused, _ -> ScheduledContent;
-    "scheduled.reschedule" => Refused, _ -> _;
-    "scheduled.sendNow" => Refused, _ -> _;
-    "scheduled.cancel" => Refused, _ -> _;
-    "scheduled.dismiss" => Refused, _ -> _;
+    "scheduled.create" => Refused, ScheduledCreateParams -> _;
+    "scheduled.list" => Refused, NoParams -> ScheduledList;
+    "scheduled.read" => Refused, ScheduledIdParams -> ScheduledContent;
+    "scheduled.reschedule" => Refused, ScheduledRescheduleParams -> _;
+    "scheduled.sendNow" => Refused, ScheduledRescheduleParams -> _;
+    "scheduled.cancel" => Refused, ScheduledIdParams -> _;
+    "scheduled.dismiss" => Refused, ScheduledIdParams -> _;
     // Boards: the user's own task lists. A worker has no CalDAV or Google
     // account to sync them with.
     "tasks.lists" => Allowed, NoParams -> TaskLists;
