@@ -2,8 +2,9 @@
 //! the user accepted (`account.setCertPin`, after `account.probeCert` showed
 //! one), an alias's own SMTP server (`account.setAliasSmtp`), and the
 //! servers an address suggests (`account.autodiscover`). A multi-user
-//! server's worker refuses them: where it connects is its administrator's
-//! choice.
+//! server's worker refuses them, where it connects being its administrator's
+//! choice; but where users' mailboxes may be on servers of theirs, it shows
+//! a certificate and autodiscovers, reaching servers as its guard allows.
 
 use serde_json::{Value, json};
 use std::sync::Arc;

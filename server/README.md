@@ -54,8 +54,10 @@ a public address only, checked as each connection is made, by the gateway and
 by workers alike: the gateway is no way into its own network. With
 `MERON_SERVER_ALLOW_PRIVATE_HOSTS=1` users may name a server on it too (the
 machine itself, its LAN), for testing or a mail server of one's own beside the
-gateway; the configured servers are reached wherever they are. Autodiscovery,
-proxies and aliases' own SMTP servers stay refused. The gateway runs these
+gateway; the configured servers are reached wherever they are. In this mode
+the account dialog autodiscovers servers from an address too, its HTTP
+lookups under the same rule. Proxies and aliases' own SMTP servers stay
+refused. The gateway runs these
 commands itself, as workers refuse to: it checks the password on the mail server, under
 the sign-in rate limits, and restarts the user's worker and mail watch on the
 new list of accounts (a removed mailbox's mail goes with it). The passwords of

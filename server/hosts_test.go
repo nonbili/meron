@@ -253,7 +253,8 @@ func TestAddMailboxOnAPrivateServer(t *testing.T) {
 }
 
 // A worker connects to a server a user named on public addresses only, and
-// shows a server's certificate where mailboxes may be anywhere.
+// shows a server's certificate and autodiscovers where mailboxes may be
+// anywhere.
 func TestWorkerGuardsUsersServers(t *testing.T) {
 	core := coreBinary(t)
 	f := newIdleServer(t)
@@ -268,6 +269,14 @@ func TestWorkerGuardsUsersServers(t *testing.T) {
 			t.Errorf("probe with mailboxes on the configured servers: %d %s", status, out["error"])
 		case hosts == mailboxHostsAny && !strings.Contains(string(out["error"]), "private network"):
 			t.Errorf("probe of a private server: %d %s", status, out["error"])
+		}
+		// A provider the core knows, answered without the network.
+		status, out = g.callWith(client, "account.autodiscover", map[string]any{"email": "ada@fastmail.com"})
+		switch {
+		case hosts == mailboxHostsConfigured && status != http.StatusForbidden:
+			t.Errorf("autodiscover with mailboxes on the configured servers: %d %s", status, out["error"])
+		case hosts == mailboxHostsAny && (status != http.StatusOK || !strings.Contains(string(out["result"]), "imap.fastmail.com")):
+			t.Errorf("autodiscover: %d %s %s", status, out["result"], out["error"])
 		}
 	}
 }

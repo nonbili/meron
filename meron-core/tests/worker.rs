@@ -250,6 +250,24 @@ fn a_worker_refuses_what_the_server_manages() {
 }
 
 #[test]
+fn a_worker_autodiscovers_where_mailboxes_may_be_the_users() {
+    let dir = profile("autodiscover");
+    // A provider the core knows, answered without the network.
+    let request = json!({ "id": 1, "method": "account.autodiscover", "params": { "email": "ada@fastmail.com" } });
+    let lines = run_worker(
+        &dir,
+        json!({ "any_host": true, "guard": { "trusted": [] } }),
+        &[request],
+    );
+    let answer = lines.iter().find(|line| line["id"] == 1).expect("answered");
+    assert_eq!(
+        answer["result"]["imap_host"], "imap.fastmail.com",
+        "{lines:?}"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn a_worker_leaves_calendar_contact_and_task_servers_alone() {
     let dir = profile("refuse-dav");
     let requests: Vec<Value> = [

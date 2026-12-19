@@ -36,9 +36,11 @@ func (s *Server) allowedMethod(method string) bool {
 
 // anyHostCommands are the core commands the manifest refuses that a worker
 // runs where mailboxes may be on servers of the user's choosing, which it
-// reaches as its guard allows: showing a server's certificate, to pin.
+// reaches as its guard allows: showing a server's certificate, to pin, and
+// the servers an address suggests, its HTTP lookups guarded too.
 var anyHostCommands = map[string]bool{
-	"account.probeCert": true,
+	"account.probeCert":    true,
+	"account.autodiscover": true,
 }
 
 // fileError reports a failure with the user's files: the message of one

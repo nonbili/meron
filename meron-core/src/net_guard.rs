@@ -25,6 +25,11 @@ pub fn install(guard: NetGuard) {
     let _ = GUARD.set(guard);
 }
 
+/// Whether a guard is installed.
+pub(crate) fn installed() -> bool {
+    GUARD.get().is_some()
+}
+
 /// What the guard refuses, recognisable in an error's chain.
 #[derive(Debug)]
 pub struct PrivateHost(pub String);
@@ -79,6 +84,55 @@ fn filter(
     Ok(public)
 }
 
+type Resolved = ureq::unversioned::resolver::ResolvedSocketAddrs;
+
+/// The resolver of the core's HTTP agents: ureq's own, with what it finds
+/// passed through the guard, so an HTTP request (an autoconfig file, and
+/// each redirect after it) reaches only what a mail connection may.
+#[derive(Debug, Default)]
+pub(crate) struct GuardedResolver(ureq::unversioned::resolver::DefaultResolver);
+
+impl ureq::unversioned::resolver::Resolver for GuardedResolver {
+    fn resolve(
+        &self,
+        uri: &ureq::http::Uri,
+        config: &ureq::config::Config,
+        timeout: ureq::unversioned::transport::NextTimeout,
+    ) -> Result<Resolved, ureq::Error> {
+        let found = self.0.resolve(uri, config, timeout)?;
+        let Some(guard) = GUARD.get() else {
+            return Ok(found);
+        };
+        filter_resolved(guard, uri, &found).map_err(|refused| {
+            ureq::Error::Io(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                refused,
+            ))
+        })
+    }
+}
+
+/// What `guard` lets an HTTP request to `uri` reach of the addresses found.
+fn filter_resolved(
+    guard: &NetGuard,
+    uri: &ureq::http::Uri,
+    found: &Resolved,
+) -> Result<Resolved, PrivateHost> {
+    let host = uri.host().unwrap_or_default();
+    let port = uri
+        .port_u16()
+        .unwrap_or(if uri.scheme_str() == Some("http") {
+            80
+        } else {
+            443
+        });
+    let mut out = Resolved::from_fn(|_| SocketAddr::from(([0, 0, 0, 0], 0)));
+    for addr in filter(guard, host, port, found.to_vec())? {
+        out.push(addr);
+    }
+    Ok(out)
+}
+
 /// Whether `ip` is no public internet address: one of the machine itself,
 /// its network, a link (where cloud metadata services answer), or none.
 pub fn private_addr(ip: IpAddr) -> bool {
@@ -123,6 +177,31 @@ mod tests {
 
     fn addr(ip: &str) -> SocketAddr {
         SocketAddr::new(ip.parse().unwrap(), 993)
+    }
+
+    #[test]
+    fn http_requests_are_guarded_as_mail_connections_are() {
+        let guard = NetGuard {
+            trusted: HashSet::from([("mail.lan".to_string(), 443)]),
+        };
+        let check = |uri: &str, ips: &[&str]| {
+            let mut found = Resolved::from_fn(|_| SocketAddr::from(([0, 0, 0, 0], 0)));
+            for ip in ips {
+                found.push(SocketAddr::new(ip.parse().unwrap(), 443));
+            }
+            filter_resolved(&guard, &uri.parse().unwrap(), &found).map(|addrs| addrs.to_vec())
+        };
+        // A name that leads to the machine, its network or a cloud's
+        // metadata service is refused, on any port.
+        assert!(check("https://autoconfig.example.org/", &["127.0.0.1"]).is_err());
+        assert!(check("http://example.org:8080/", &["169.254.169.254"]).is_err());
+        // Of a name with both, only the public addresses are kept.
+        assert_eq!(
+            check("https://example.org/", &["10.0.0.1", "93.184.216.34"]).unwrap(),
+            vec![SocketAddr::new("93.184.216.34".parse().unwrap(), 443)]
+        );
+        // A trusted server is reached wherever it is.
+        assert!(check("https://mail.lan/", &["192.168.1.2"]).is_ok());
     }
 
     #[test]

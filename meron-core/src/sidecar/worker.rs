@@ -23,7 +23,9 @@
 //! With a `guard`, the worker connects to servers other than the `trusted`
 //! ones (the administrator's own) on public addresses only. With `any_host`,
 //! the user's mailboxes may be on servers of theirs, so the worker shows them
-//! a server's certificate to pin (`account.probeCert`).
+//! a server's certificate to pin (`account.probeCert`) and the servers an
+//! address suggests (`account.autodiscover`), reaching them as the guard
+//! allows, HTTP lookups included.
 //! The server keeps the credentials, not the worker: when the core changes one
 //! (a refreshed OAuth token), the worker reports it as `worker.secrets`, for the
 //! server to hand the next worker. Nothing runs in the background: no IDLE, body
@@ -98,7 +100,6 @@ pub(crate) fn refusal(req: &Request) -> Option<&'static str> {
                 | "account.setProxy"
                 // A pin is the server's to keep, with the account's servers.
                 | "account.setCertPin"
-                | "account.autodiscover"
                 | "account.setAliasSmtp"
                 | "account.addLocal"
                 | "account.localBackup"
@@ -131,6 +132,9 @@ pub(crate) fn refusal(req: &Request) -> Option<&'static str> {
         // A server's certificate, where mailboxes may be on servers of the
         // user's choosing, reached as the guard allows: through no proxy of
         // the request's (the app-wide one a worker can't set).
+        // The servers an address suggests, only where they may be the user's:
+        // autodiscovery fetches files and greets servers its domain names.
+        || (method == "account.autodiscover" && !ANY_HOST.get().copied().unwrap_or(false))
         || (method == "account.probeCert"
             && !(ANY_HOST.get().copied().unwrap_or(false)
                 && !matches!(

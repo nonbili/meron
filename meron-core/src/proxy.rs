@@ -451,14 +451,27 @@ pub fn agent() -> Result<ureq::Agent> {
 /// An HTTP agent that never uses a proxy, including one from the environment
 /// (`HTTPS_PROXY`, `ALL_PROXY`), which ureq's default agent would pick up.
 pub fn direct_agent() -> ureq::Agent {
-    ureq::Agent::new_with_config(ureq::Agent::config_builder().proxy(None).build())
+    guarded_agent(ureq::Agent::config_builder().proxy(None).build())
 }
 
 /// Build an HTTP agent for a resolved account route. `None` is deliberately
 /// direct; callers that want the app-wide route should use [`agent`].
 pub fn agent_for(cfg: Option<&ProxyConfig>) -> Result<ureq::Agent> {
+    Ok(guarded_agent(agent_config(
+        cfg,
+        crate::net_guard::installed(),
+    )?))
+}
+
+/// The agent's config for `cfg`. Under a network guard (`guarded`), no
+/// proxy at all, from settings or the environment: a proxy connects to the
+/// target itself, where the guard's resolver never sees its address.
+fn agent_config(cfg: Option<&ProxyConfig>, guarded: bool) -> Result<ureq::config::Config> {
+    if guarded {
+        return Ok(ureq::Agent::config_builder().proxy(None).build());
+    }
     let Some(cfg) = cfg else {
-        return Ok(ureq::Agent::new_with_defaults());
+        return Ok(ureq::Agent::config_builder().build());
     };
     let protocol = match cfg.kind {
         ProxyKind::Http => ureq::ProxyProtocol::Http,
@@ -480,9 +493,17 @@ pub fn agent_for(cfg: Option<&ProxyConfig>) -> Result<ureq::Agent> {
     let proxy = builder
         .build()
         .with_context(|| format!("invalid proxy {}", cfg.endpoint()))?;
-    Ok(ureq::Agent::new_with_config(
-        ureq::Agent::config_builder().proxy(Some(proxy)).build(),
-    ))
+    Ok(ureq::Agent::config_builder().proxy(Some(proxy)).build())
+}
+
+/// An agent whose connections follow the host's network guard
+/// ([`crate::net_guard`]), as mail connections do; without one, anywhere.
+fn guarded_agent(config: ureq::config::Config) -> ureq::Agent {
+    ureq::Agent::with_parts(
+        config,
+        ureq::unversioned::transport::DefaultConnector::default(),
+        crate::net_guard::GuardedResolver::default(),
+    )
 }
 
 #[cfg(test)]
@@ -490,6 +511,14 @@ mod tests {
     use super::*;
     use serde_json::json;
     use tokio::net::TcpListener;
+
+    #[test]
+    fn a_guarded_agent_uses_no_proxy() {
+        let proxy = socks5("127.0.0.1", 1080);
+        assert!(agent_config(Some(&proxy), false).unwrap().proxy().is_some());
+        assert!(agent_config(Some(&proxy), true).unwrap().proxy().is_none());
+        assert!(agent_config(None, true).unwrap().proxy().is_none());
+    }
 
     fn socks5(host: &str, port: u16) -> ProxyConfig {
         ProxyConfig {
