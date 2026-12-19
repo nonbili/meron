@@ -1651,6 +1651,23 @@ describe('Composer', () => {
     expect(result.current.signatureState).toBe('on')
   })
 
+  it('keeps a signature tracked whose marks the editor nests in another order', async () => {
+    const imported =
+      '<p><span style="color: red;"><strong>Jane</strong></span> <a href="https://example.com"><span style="color: red;">Site</span></a></p>'
+    accounts$.set([account('a', imported)])
+    const tabId = openComposeTab({ rich: true, html: '<p>Hello</p>' })!
+    const { result } = renderHook(() => useComposer(tabId))
+    await act(async () => {
+      result.current.editor!.commands.insertContentAt(1, 'Hi ')
+    })
+    expect(result.current.editor!.getHTML()).toContain('<strong><span style="color: red;">Jane</span></strong>')
+    expect(result.current.signatureState).toBe('on')
+    await act(async () => {
+      result.current.switchSignature(false)
+    })
+    expect(result.current.editor!.getHTML()).not.toContain('Jane')
+  })
+
   it('switches the signature of a plaintext draft', async () => {
     const tabId = openComposeTab({ text: 'Hi', rich: false })!
     const view = render(<Composer tabId={tabId} />)

@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronRight, CodeXml, PenLine, Plus, Trash2 } from 'lucide-react'
 import { EditorContent, useEditor } from '@tiptap/react'
-import { StarterKit } from '@tiptap/starter-kit'
-import { ComposerTextStyle } from '../../lib/composerTextStyle'
 import { useValue } from '@legendapp/state/react'
 import { useTranslation } from '../../lib/i18n'
 import { settings$ } from '../../states/settings'
@@ -19,8 +17,7 @@ import { showUndoToast } from '../../states/ui'
 import { TextInput } from '../field/Field'
 import { signatureOptionLabel } from '../composer/SignatureToggle'
 import { ComposerToolbar, ToolbarButton } from '../composer/ComposerToolbar'
-import { ResizableImage } from '../composer/composerImage'
-import { ComposerLink } from '../composer/composerLink'
+import { composerContentExtensions } from '../composer/composerSchema'
 import { extractClipboardImages } from '../composer/composerHelpers'
 import { SelectRow, SettingRow, SettingsGroup } from './AccountSettingsRows'
 
@@ -75,14 +72,10 @@ function SignatureEditor({
   }
 
   const editor = useEditor({
-    // The same image node as the composer's, so a signature with a logo or an
-    // animated GIF lands in a draft exactly as it was written here.
-    extensions: [
-      StarterKit.configure({ link: false }),
-      ComposerTextStyle,
-      ComposerLink.configure({ openOnClick: false }),
-      ResizableImage.configure({ allowBase64: true }),
-    ],
+    // The composer's document, so a signature with a logo, an animated GIF or
+    // colored text lands in a draft exactly as it was written here. A signature
+    // made elsewhere is pasted with its colors and fonts.
+    extensions: composerContentExtensions({ keepPasted: true }),
     content: value,
     editorProps: {
       attributes: {

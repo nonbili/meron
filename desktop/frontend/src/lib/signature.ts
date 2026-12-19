@@ -1,7 +1,8 @@
 import { DOMParser as SchemaParser, type Schema } from '@tiptap/pm/model'
 import type { Account, AccountSignature, NamedSignature } from '../types'
 import { inertHtmlToText } from './html'
-import { normalizeSignatureTextStyles, textStyleOf } from './composerTextStyle'
+import { textStyleOf } from './composerTextStyle'
+import { asComposerHtml } from '../components/composer/composerSchema'
 
 // Signatures are stored as HTML: one app-wide signature in settings, plus an
 // optional per-account override, which may hold several named signatures and
@@ -179,7 +180,7 @@ export function selectedSignatureOption(
   tracking: SignatureTracking,
 ): SignatureOption | null {
   if (!tracking?.html) return null
-  return options.find((option) => normalizeSignatureTextStyles(option.html) === tracking.html) ?? null
+  return options.find((option) => asComposerHtml(option.html) === tracking.html) ?? null
 }
 
 /** An account's signature choice, as the settings card edits it. */
@@ -239,9 +240,13 @@ export function signatureToText(html: string): string {
     .trim()
 }
 
-/** An account's signature in both body forms, ready to insert or track. */
+/**
+ * An account's signature in both body forms, ready to insert or track. The
+ * HTML is as the editor writes it back, so it is still found in the body once
+ * the user has typed elsewhere in it (see `asComposerHtml`).
+ */
 export function signatureForms(html: string): Signature {
-  return { html: normalizeSignatureTextStyles(html), text: signatureToText(html) }
+  return { html: asComposerHtml(html), text: signatureToText(html) }
 }
 
 /**

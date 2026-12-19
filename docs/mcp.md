@@ -90,8 +90,9 @@ attributes and unsafe URLs are not supported. Use simplified, normalized HTML (d
 and escaped entities), HTTPS image URLs, or Meron's signature editor. Links are
 not automatically given `rel="nofollow"`. Reading and writing an unsupported
 existing signature therefore fails explicitly rather than silently rewriting it.
-Text spans support a limited subset of inline CSS: simple colors (hex, named,
-or RGB), font sizes in px or pt, and unquoted font family lists.
+Text spans support a limited subset of inline CSS: simple colors (hex, RGB, or
+common named colors) readable on a white background, font sizes in px or pt, and font family lists (names unquoted or in
+double quotes, written `&quot;` in the attribute).
 Update-check preferences are not exposed through MCP.
 
 ## Approving sends and deletions

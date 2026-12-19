@@ -249,3 +249,53 @@ export function withLightness(color: string, lightness: number): string {
 export function isValidColor(input: string): boolean {
   return parseColor(input) !== null
 }
+
+// Enough of the CSS named colors to judge the ones mail actually writes out.
+// A keyword outside this table classifies as unknown, which is a safe answer:
+// `frameCanvasBackground` (components/chat/frameTheme.ts) refuses to restore a
+// canvas it can't judge. Without a prototype, so a keyword such as
+// `constructor` looks up nothing rather than an inherited Object property.
+export const NAMED_COLORS: Record<string, string | undefined> = Object.assign(Object.create(null), {
+  white: '#ffffff',
+  whitesmoke: '#f5f5f5',
+  ivory: '#fffff0',
+  snow: '#fffafa',
+  beige: '#f5f5dc',
+  linen: '#faf0e6',
+  azure: '#f0ffff',
+  lavender: '#e6e6fa',
+  wheat: '#f5deb3',
+  gold: '#ffd700',
+  yellow: '#ffff00',
+  lightyellow: '#ffffe0',
+  aqua: '#00ffff',
+  cyan: '#00ffff',
+  lime: '#00ff00',
+  lightblue: '#add8e6',
+  lightgreen: '#90ee90',
+  lightgray: '#d3d3d3',
+  lightgrey: '#d3d3d3',
+  pink: '#ffc0cb',
+  orange: '#ffa500',
+  silver: '#c0c0c0',
+  tan: '#d2b48c',
+  gray: '#808080',
+  grey: '#808080',
+  darkgray: '#a9a9a9',
+  darkgrey: '#a9a9a9',
+  black: '#000000',
+  navy: '#000080',
+  midnightblue: '#191970',
+  darkblue: '#00008b',
+  darkred: '#8b0000',
+  darkgreen: '#006400',
+  maroon: '#800000',
+  purple: '#800080',
+  teal: '#008080',
+  olive: '#808000',
+  red: '#ff0000',
+  blue: '#0000ff',
+  green: '#008000',
+  magenta: '#ff00ff',
+  fuchsia: '#ff00ff',
+})

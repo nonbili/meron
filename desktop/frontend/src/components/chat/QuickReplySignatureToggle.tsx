@@ -9,6 +9,7 @@ import {
   setQuickReplySignatureOff,
 } from '../../states/quickReply'
 import { settings$ } from '../../states/settings'
+import { signatureForms } from '../../lib/signature'
 import { ui$ } from '../../states/ui'
 import { SignatureToggle } from '../composer/SignatureToggle'
 
@@ -39,10 +40,12 @@ export function QuickReplySignatureToggle() {
       ? {
           options,
           // The picked one while the account still offers it, else the one
-          // the account starts with.
+          // the account starts with, compared as signatureForms writes it.
           selected:
-            (options.find((option) => option.key === key) ?? options.find((option) => option.html === chosen.html))
-              ?.key ?? null,
+            (
+              options.find((option) => option.key === key) ??
+              options.find((option) => signatureForms(option.html).html === chosen.html)
+            )?.key ?? null,
           onSelect: (next: string | null) =>
             next === null ? setQuickReplySignatureOff(true) : setQuickReplySignatureKey(next),
         }

@@ -1288,6 +1288,12 @@ html:not(.native-scrollbars) [data-thread-list]::-webkit-scrollbar-thumb:hover {
   color: var(--me-accent);
   text-decoration: underline;
 }
+/* Text colored in the mail but too dark (or light) for the theme: shown in the
+   theme's text color, sent as written (see lib/composerTextStyle.ts). */
+.dark .tiptap-body [data-me-low-contrast='dark'],
+:root:not(.dark) .tiptap-body [data-me-low-contrast='light'] {
+  color: var(--me-text-primary);
+}
 .tiptap-body code {
   background: rgba(127, 127, 127, 0.16);
   border-radius: 4px;
