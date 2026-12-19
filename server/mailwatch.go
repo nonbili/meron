@@ -55,6 +55,9 @@ type Watchers struct {
 	rejected func(s *Session)
 	// dial signs in to an account's IMAP server; replaced in tests.
 	dial func(ctx context.Context, server Endpoint, user, password string) (imapConn, error)
+	// accounts is a user's mail accounts as their record has them now; nil
+	// takes the session's.
+	accounts func(user string) ([]MailAccount, error)
 	// stopped closes once the gateway shuts down.
 	stopped chan struct{}
 	once    sync.Once
@@ -69,8 +72,12 @@ type watch struct {
 	// until it ends.
 	sessions map[*Session]int
 	linger   *time.Timer
-	cancel   context.CancelFunc
-	done     <-chan struct{}
+	// cancel stops the connections of generation gen; reload starts the
+	// next generation's on the user's accounts as they are now.
+	cancel context.CancelFunc
+	gen    int
+	// over closes once the watch ends.
+	over chan struct{}
 	// accounts is how many connections it counts against max; ended, once
 	// end has taken them all back.
 	accounts int
@@ -127,7 +134,7 @@ func (ws *Watchers) forgetWhenEnded(s *Session, w *watch) {
 	defer ws.all.Done()
 	select {
 	case <-s.Ended():
-	case <-w.done:
+	case <-w.over:
 		return
 	}
 	ws.mu.Lock()
@@ -171,6 +178,7 @@ func pages(w *watch) int {
 // end stops w's connections. Called with ws.mu held.
 func (ws *Watchers) end(w *watch) {
 	w.cancel()
+	close(w.over)
 	w.ended = true
 	if w.linger != nil {
 		w.linger.Stop()
@@ -179,17 +187,53 @@ func (ws *Watchers) end(w *watch) {
 	ws.running -= w.accounts
 }
 
-// start starts a connection for each of s's accounts, as many as there is
-// room for. Called with ws.mu held.
+// start starts a watch of s's user, with a connection for each of their
+// accounts, as many as there is room for. Called with ws.mu held.
 func (ws *Watchers) start(s *Session) *watch {
+	w := &watch{user: s.User, sessions: map[*Session]int{}, cancel: func() {}, over: make(chan struct{})}
+	ws.connect(w, s.Accounts)
+	return w
+}
+
+// reload restarts the connections of user's watch, if they have one, on
+// their accounts as their record has them now: after they added or removed
+// one.
+func (ws *Watchers) reload(user string) {
+	ws.mu.Lock()
+	defer ws.mu.Unlock()
+	w := ws.byUser[user]
+	if w == nil {
+		return
+	}
+	w.cancel()
+	ws.running -= w.accounts
+	w.accounts = 0
+	ws.connect(w, nil)
+}
+
+// connect starts a connection for each of w's user's accounts, as many as
+// there is room for: fallback's when the gateway doesn't look them up.
+// Called with ws.mu held.
+func (ws *Watchers) connect(w *watch, fallback []MailAccount) {
 	ctx, cancel := context.WithCancel(context.Background())
-	w := &watch{user: s.User, sessions: map[*Session]int{}, cancel: cancel, done: ctx.Done()}
+	w.gen++
+	gen := w.gen
+	w.cancel = cancel
 	select {
 	case <-ws.stopped:
-		return w
+		return
 	default:
 	}
-	for _, account := range s.Accounts {
+	accounts := fallback
+	if ws.accounts != nil {
+		current, err := ws.accounts(w.user)
+		if err != nil {
+			log.Printf("mail watch %s: %v", shortUser(w.user), err)
+			return
+		}
+		accounts = current
+	}
+	for _, account := range accounts {
 		if w.accounts == maxAccountWatches {
 			break
 		}
@@ -204,16 +248,15 @@ func (ws *Watchers) start(s *Session) *watch {
 			defer ws.all.Done()
 			ws.watchAccount(ctx, w, account)
 			// Given up on its own (no IDLE, no password): its room goes to
-			// other users.
+			// other users. Once ended or reloaded, it was taken back.
 			ws.mu.Lock()
 			defer ws.mu.Unlock()
-			if !w.ended {
+			if !w.ended && w.gen == gen {
 				w.accounts--
 				ws.running--
 			}
 		}()
 	}
-	return w
 }
 
 // stop closes every connection and waits for them, as the gateway shuts down.
@@ -270,8 +313,14 @@ func (ws *Watchers) watchAccount(ctx context.Context, w *watch, account MailAcco
 		if ctx.Err() != nil {
 			return
 		}
-		if errors.Is(err, errNoIdle) || errors.Is(err, errNoPassword) {
+		if errors.Is(err, errNoIdle) || errors.Is(err, errNoPassword) || errors.Is(err, errNoSecret) {
 			log.Printf("mail watch %s: %v; the page polls instead", shortUser(w.user), err)
+			return
+		}
+		if errors.Is(err, errBadCredentials) && account.ID != mailAccount {
+			// An added mailbox whose password changed: the user reconnects
+			// it, and signs in with another password all the same.
+			log.Printf("mail watch %s: %s refused its password; the page polls instead", shortUser(w.user), account.ID)
 			return
 		}
 		if errors.Is(err, errBadCredentials) && s != nil && ws.rejected != nil {

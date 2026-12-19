@@ -37,10 +37,13 @@ func main() {
 	sessions := newSessions(sessionIdle, newSessionStore(cfg.Data, keys), func(email, user string) (*User, error) {
 		return users.find(cfg, email, user)
 	})
+	sessions.credentials = func(user, password string) Credentials { return users.credentials(user, password) }
 	sessions.sweep()
 	events := newHub()
 	pool := newPool(cfg, keys, events)
+	pool.accounts = users.accountsOf
 	gateway := newServer(cfg, sessions, users, pool, events)
+	gateway.watchers.accounts = users.accountsOf
 	server := &http.Server{
 		Addr:              cfg.Listen,
 		Handler:           gateway.routes(),

@@ -43,6 +43,9 @@ type Pool struct {
 	keys   *Keys
 	events *Hub
 	slots  chan struct{}
+	// accounts is a user's mail accounts as their record has them now; nil
+	// takes the session's.
+	accounts func(user string) ([]MailAccount, error)
 
 	// evictMu orders evictions; waiting counts workers waiting for a slot
 	// (takeSlot) and evicting the workers evicted for them that still hold
@@ -305,6 +308,13 @@ const startGrace = 2 * time.Second
 // startTimeout, so it can't hold the user's slot for good.
 func (w *worker) bootstrap(s *Session) ([]byte, error) {
 	accounts := s.Accounts
+	if w.pool.accounts != nil {
+		current, err := w.pool.accounts(w.user)
+		if err != nil {
+			return nil, fmt.Errorf("accounts: %w", err)
+		}
+		accounts = current
+	}
 	secrets := map[string]json.RawMessage{}
 	if len(accounts) > 0 && s.Credentials == nil {
 		return nil, errors.New("session has no credentials")
@@ -313,6 +323,11 @@ func (w *worker) bootstrap(s *Session) ([]byte, error) {
 	defer cancel()
 	for _, account := range accounts {
 		secret, err := s.Credentials.Secrets(ctx, account.ID)
+		if errors.Is(err, errNoSecret) {
+			// An added mailbox whose password the vault no longer gives: it
+			// fails to sign in, and the user reconnects it.
+			continue
+		}
 		if err != nil {
 			return nil, fmt.Errorf("credentials for %s: %w", account.ID, err)
 		}

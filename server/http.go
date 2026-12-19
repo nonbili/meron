@@ -26,7 +26,8 @@ const sessionCookie = "meron_session"
 // allowedMethod reports whether a client may have the user's worker run
 // method: a ping, or one of the core's commands its manifest offers
 // (workerCommands, generated from meron-core/src/commands/manifest.rs).
-// Everything else, account management above all, is the gateway's to decide.
+// Everything else is refused, but what the gateway answers itself: account
+// management above all (accountCommands).
 func allowedMethod(method string) bool {
 	return method == "ping" || workerCommands[method]
 }
@@ -478,6 +479,10 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(request.Params) == 0 {
 		request.Params = json.RawMessage("{}")
+	}
+	if accountCommands[request.Method] {
+		s.accountCommand(w, r, session, request.Method, request.Params)
+		return
 	}
 	// The user's cache: where their mail's files and uploads are.
 	profile := cacheDir(s.cfg.Cache, session.User)

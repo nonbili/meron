@@ -42,6 +42,8 @@ type Users struct {
 	keys *Keys
 	now  func() time.Time
 	mu   sync.Mutex
+	// vaultIterations is vaultIterations unless set; fewer in tests.
+	vaultIterations int
 }
 
 func newUsers(data string, keys *Keys) *Users {
@@ -128,24 +130,33 @@ func (u *Users) create(email string) (*User, error) {
 	return user, nil
 }
 
-// signedIn makes the sign-in mailbox account mailAccount on the configured
-// servers, which the administrator may have changed since, and reports
-// whether the record changed. The name is set once: after that it is the
-// user's, kept in their store.
+// signedIn makes the sign-in mailbox account mailAccount, and every account
+// the user has, on the configured servers, which the administrator may have
+// changed since, and reports whether the record changed. The name is set
+// once: after that it is the user's, kept in their store.
 func signedIn(user *User, cfg Config, email string) bool {
+	changed := false
+	found := false
 	for i := range user.Accounts {
 		account := &user.Accounts[i]
-		if account.ID != mailAccount {
-			continue
+		if account.IMAP != cfg.IMAP || account.SMTP != cfg.SMTP {
+			account.IMAP, account.SMTP = cfg.IMAP, cfg.SMTP
+			changed = true
 		}
-		if account.Email == email && account.IMAP == cfg.IMAP && account.SMTP == cfg.SMTP {
-			return false
+		if account.ID == mailAccount {
+			found = true
+			if account.Email != email {
+				account.Email = email
+				changed = true
+			}
 		}
-		account.Email, account.IMAP, account.SMTP = email, cfg.IMAP, cfg.SMTP
-		return true
 	}
-	user.Accounts = append(user.Accounts, signedInAccounts(cfg, email)...)
-	return true
+	if !found {
+		// First, as it always was: the account a user's store opens with.
+		user.Accounts = append(signedInAccounts(cfg, email), user.Accounts...)
+		changed = true
+	}
+	return changed
 }
 
 func (u *Users) recordPath(id string) string {

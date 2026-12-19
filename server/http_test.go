@@ -51,7 +51,12 @@ func newGateway(t *testing.T, core string, options ...func(*Config)) *gateway {
 	events := newHub()
 	pool := newPool(cfg, keys, events)
 	users := newUsers(cfg.Data, keys)
-	srv := newServer(cfg, newSessions(time.Hour, nil, nil), users, pool, events)
+	users.vaultIterations = 1000
+	pool.accounts = users.accountsOf
+	sessions := newSessions(time.Hour, nil, nil)
+	sessions.credentials = func(user, password string) Credentials { return users.credentials(user, password) }
+	srv := newServer(cfg, sessions, users, pool, events)
+	srv.watchers.accounts = users.accountsOf
 	srv.login = func(_ context.Context, _, password string) error {
 		if password != "user1password" {
 			return errBadCredentials
@@ -227,8 +232,12 @@ func TestCallNeedsSessionAndSameOrigin(t *testing.T) {
 			t.Errorf("%s: %d", name, status)
 		}
 	}
-	if status, _ := g.call(client, "account.remove", nil); status != http.StatusForbidden {
-		t.Errorf("account.remove: %d", status)
+	// Nor may another site change the user's accounts.
+	cross := func(r *http.Request) { r.Header.Set("Origin", "https://evil.example") }
+	for _, method := range []string{"account.addPassword", "account.remove"} {
+		if status, _ := g.call(client, method, cross); status != http.StatusForbidden {
+			t.Errorf("cross-site %s: %d", method, status)
+		}
 	}
 }
 
@@ -262,7 +271,7 @@ func TestCallAnswersSystemCheckAndAllowsListedCommands(t *testing.T) {
 			t.Errorf("%s: %d, want it passed to the worker", method, status)
 		}
 	}
-	for _, method := range []string{"account.remove", "mail.folderSetNotify", "account.addPassword", "system.serverMode", "scheduled.create", "avatar.resolve", "calendar.importIcs", "calendar.exportIcs", "rss.addFeed", "rss.feedSettings", "account.reorder", "account.setPaused", "account.setProxy", "account.setCertPin", "account.probeCert", "account.setAliasSmtp", "account.autodiscover"} {
+	for _, method := range []string{"mail.folderSetNotify", "system.serverMode", "scheduled.create", "avatar.resolve", "calendar.importIcs", "calendar.exportIcs", "rss.addFeed", "rss.feedSettings", "account.reorder", "account.setPaused", "account.setProxy", "account.setCertPin", "account.probeCert", "account.setAliasSmtp", "account.autodiscover"} {
 		if status, _ := g.call(client, method, nil); status != http.StatusForbidden {
 			t.Errorf("%s: %d, want refused", method, status)
 		}

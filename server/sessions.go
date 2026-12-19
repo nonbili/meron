@@ -34,7 +34,10 @@ type Session struct {
 	id   string
 	User string
 	// Email is the address the user signed in with.
-	Email       string
+	Email string
+	// Accounts are the user's mail accounts when the session started. Their
+	// record has the current ones (Pool.accounts, Watchers.accounts), which
+	// they change from any session.
 	Accounts    []MailAccount
 	Credentials Credentials
 	lastSeen    time.Time
@@ -74,10 +77,22 @@ type Sessions struct {
 	// lookup finds the user a stored session's address signs in as, for
 	// their current accounts, failing with errNoUser unless it is user.
 	lookup func(email, user string) (*User, error)
+	// credentials makes a session's credentials from the password its user
+	// signed in with; sessionPassword's when nil.
+	credentials func(user, password string) Credentials
 }
 
 func newSessions(idle time.Duration, store *sessionStore, lookup func(email, user string) (*User, error)) *Sessions {
 	return &Sessions{byID: map[string]*Session{}, ending: map[string]bool{}, idle: idle, now: time.Now, store: store, lookup: lookup}
+}
+
+// credentialsFor is the credentials of a session of user's, signed in with
+// password.
+func (s *Sessions) credentialsFor(user, password string) Credentials {
+	if s.credentials == nil {
+		return sessionPassword(password)
+	}
+	return s.credentials(user, password)
 }
 
 // create signs a user in with the password they gave, and returns the token
@@ -89,7 +104,7 @@ func (s *Sessions) create(user, email string, accounts []MailAccount, password s
 	}
 	id := base64.RawURLEncoding.EncodeToString(token)
 	now := s.now()
-	session := &Session{id: id, User: user, Email: email, Accounts: accounts, Credentials: sessionPassword(password), lastSeen: now, created: now, touched: now, checked: now, ended: make(chan struct{})}
+	session := &Session{id: id, User: user, Email: email, Accounts: accounts, Credentials: s.credentialsFor(user, password), lastSeen: now, created: now, touched: now, checked: now, ended: make(chan struct{})}
 	if s.store != nil {
 		// Signed in all the same: only a restart would sign them out.
 		if err := s.store.save(id, storedSession{User: user, Email: email, Password: password, Created: now.Unix()}); err != nil {
@@ -300,7 +315,7 @@ func (s *Sessions) restore(id string) (*Session, bool) {
 		User:        user.ID,
 		Email:       stored.Email,
 		Accounts:    user.Accounts,
-		Credentials: sessionPassword(stored.Password),
+		Credentials: s.credentialsFor(user.ID, stored.Password),
 		lastSeen:    lastSeen,
 		created:     created,
 		touched:     lastSeen,

@@ -29,6 +29,21 @@ store holds. A sign-in finds it through `signins/<key>`, named by a keyed hash
 of the address. New users get a random id; users who signed in before records
 existed keep the id their folder is named by.
 
+A user holds the mailbox they sign in with and any others they add from the
+app (`account.addPassword`, which with an account's `id` reconnects it with a
+new password, and `account.remove`), on the administrator's servers only: the
+gateway connects to no host a user names. The gateway runs these commands
+itself, as workers refuse to: it checks the password on the mail server, under
+the sign-in rate limits, and restarts the user's worker and mail watch on the
+new list of accounts (a removed mailbox's mail goes with it). The passwords of
+added mailboxes are kept in the user's vault (`users/<id>/vault.json`),
+sealed under a key derived from the master key and the password the user signs
+in with, which every session of theirs holds: like a stored session, the disk
+gives none away, master key and all, without it. Once that password changes on
+the mail server, the vault no longer opens, and the added mailboxes ask to be
+reconnected; the mailbox the user signs in with can't be removed. The web page
+doesn't offer adding mailboxes yet.
+
 ```sh
 cd ../meron-core && cargo build --release && cd ../server
 MERON_SERVER_DATA=/tmp/meron-server \
