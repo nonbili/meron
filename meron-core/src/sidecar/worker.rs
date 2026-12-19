@@ -6,16 +6,24 @@
 //! sit in the environment or on disk comes in the first line on stdin instead:
 //!
 //!   {"bootstrap":{"db_key":<64 hex chars, or null>,
-//!                 "accounts":[{"id":..,"email":..,"name":..,
-//!                              "imap":{"host":..,"port":993,"security":"tls"},
+//!                 "accounts":[{"id":..,"email":..,"name":..,"username":..,
+//!                              "imap":{"host":..,"port":993,"security":"tls",
+//!                                      "cert_pin":..},
 //!                              "smtp":{"host":..,"port":465,"security":"tls"}}],
-//!                 "secrets":{<account>:{"password":..}}}}
+//!                 "secrets":{<account>:{"password":..}},
+//!                 "guard":{"trusted":[{"host":..,"port":993}]},
+//!                 "any_host":false}}
 //!
 //! The server decides which mail accounts a user has: the worker writes the
 //! `accounts` it is given into the store before loading them (`security` is
-//! `tls`, `starttls` or `none`), removes stored ones the list leaves out, and
-//! refuses to add or remove any itself. Names are set when an account is
+//! `tls`, `starttls` or `none`; `username`, when not the address, and a
+//! certificate pin may be left out), removes stored ones the list leaves out,
+//! and refuses to add or remove any itself. Names are set when an account is
 //! created; after that they are the user's.
+//! With a `guard`, the worker connects to servers other than the `trusted`
+//! ones (the administrator's own) on public addresses only. With `any_host`,
+//! the user's mailboxes may be on servers of theirs, so the worker shows them
+//! a server's certificate to pin (`account.probeCert`).
 //! The server keeps the credentials, not the worker: when the core changes one
 //! (a refreshed OAuth token), the worker reports it as `worker.secrets`, for the
 //! server to hand the next worker. Nothing runs in the background: no IDLE, body
@@ -40,6 +48,10 @@ use crate::{StdinLines, Writer, announce_store_upgrade, emit, serve};
 
 /// How long a closing worker waits for the requests it was given.
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// Whether the user's mailboxes may be on servers of their choosing, as the
+/// bootstrap says.
+static ANY_HOST: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 
 pub(crate) fn enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -80,12 +92,12 @@ pub(crate) fn refusal(req: &Request) -> Option<&'static str> {
             "account.connect"
                 | "account.addRss"
                 | "account.remove"
-                // Where the server connects is its administrator's choice: a
-                // user-set proxy, alias server or probe would reach hosts of
-                // the user's choosing from inside the server's network.
+                // Where an account connects the server keeps with the account;
+                // a user-set proxy or alias server would reach hosts of the
+                // user's choosing from inside the server's network.
                 | "account.setProxy"
+                // A pin is the server's to keep, with the account's servers.
                 | "account.setCertPin"
-                | "account.probeCert"
                 | "account.autodiscover"
                 | "account.setAliasSmtp"
                 | "account.addLocal"
@@ -116,6 +128,11 @@ pub(crate) fn refusal(req: &Request) -> Option<&'static str> {
                 | "save_draft"
                 | "discard_draft"
         )
+        // A server's certificate, where mailboxes may be on servers of the
+        // user's choosing, reached directly, as the guard allows.
+        || (method == "account.probeCert"
+            && !(ANY_HOST.get().copied().unwrap_or(false)
+                && req.params.get("proxy").is_none_or(Value::is_null)))
         // Nor an alias's own SMTP server, set with the whole alias list.
         || (method == "account.setAliases" && aliases_name_a_server(&req.params))
         // Nor a setting the core acts on that has a setter of its own, which
@@ -171,6 +188,24 @@ struct Bootstrap {
     accounts: Option<Vec<ProvidedAccount>>,
     #[serde(default)]
     secrets: HashMap<String, Secrets>,
+    /// Where the worker may connect, if the server limits it.
+    #[serde(default)]
+    guard: Option<Guard>,
+    #[serde(default)]
+    any_host: bool,
+}
+
+#[derive(Deserialize)]
+struct Guard {
+    /// The servers reached wherever they are.
+    #[serde(default)]
+    trusted: Vec<TrustedServer>,
+}
+
+#[derive(Deserialize)]
+struct TrustedServer {
+    host: String,
+    port: u16,
 }
 
 /// A mail account as the server provides it.
@@ -180,6 +215,9 @@ struct ProvidedAccount {
     email: String,
     #[serde(default)]
     name: String,
+    /// Who the mailbox signs in as, when not its address.
+    #[serde(default)]
+    username: Option<String>,
     imap: Endpoint,
     smtp: Endpoint,
 }
@@ -189,6 +227,9 @@ struct Endpoint {
     host: String,
     port: u16,
     security: Security,
+    /// A certificate the user accepted for the server.
+    #[serde(default)]
+    cert_pin: Option<String>,
 }
 
 #[derive(Deserialize, Clone, Copy)]
@@ -241,7 +282,11 @@ impl ProvidedAccount {
         let creds = imap::Creds {
             host: self.imap.host.clone(),
             port: self.imap.port,
-            user: self.email.clone(),
+            user: self
+                .username
+                .clone()
+                .filter(|user| !user.is_empty())
+                .unwrap_or_else(|| self.email.clone()),
             password: String::new(),
             tls,
             starttls,
@@ -258,8 +303,8 @@ impl ProvidedAccount {
             oauth_token_url: String::new(),
             oauth_scope: String::new(),
             proxy: Default::default(),
-            cert_pin: None,
-            smtp_cert_pin: None,
+            cert_pin: self.imap.cert_pin.clone().filter(|pin| !pin.is_empty()),
+            smtp_cert_pin: self.smtp.cert_pin.clone().filter(|pin| !pin.is_empty()),
             rejected_grant: None,
         };
         store::upsert_account(conn, &self.id, &meta, &creds)
@@ -406,6 +451,22 @@ pub(crate) async fn run(out: Writer) {
         // The server went away before starting this worker.
         _ => return,
     };
+
+    if let Some(guard) = &bootstrap.guard {
+        meron_core::net_guard::install(meron_core::net_guard::NetGuard {
+            trusted: guard
+                .trusted
+                .iter()
+                .map(|server| {
+                    (
+                        server.host.trim_end_matches('.').to_ascii_lowercase(),
+                        server.port,
+                    )
+                })
+                .collect(),
+        });
+    }
+    let _ = ANY_HOST.set(bootstrap.any_host);
 
     // Decrypted attachments last as long as the worker: the server runs one
     // worker per profile at a time, so none other shows them.

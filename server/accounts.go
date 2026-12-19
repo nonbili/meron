@@ -2,11 +2,15 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
 	"net/http"
+	"net/netip"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -16,9 +20,10 @@ import (
 // new password, and account.remove takes one away. The gateway runs these
 // itself, as workers refuse to: it checks the password on the mail server,
 // keeps it in the user's vault, and restarts the user's worker, which then
-// stores the new list of accounts (removing a mailbox removes its mail). A
-// mailbox is added on the administrator's servers only: where the gateway
-// connects is theirs to decide, never the user's.
+// stores the new list of accounts (removing a mailbox removes its mail).
+// Where mailboxes may be is the administrator's to decide: on their servers
+// only, or on any (MERON_SERVER_MAILBOX_HOSTS), but for servers on a private
+// network, which the gateway reaches for no user unless allowed.
 
 // accountCommands are the account commands the gateway answers itself.
 var accountCommands = map[string]bool{
@@ -27,7 +32,7 @@ var accountCommands = map[string]bool{
 }
 
 // addPasswordRequest is account.addPassword's params, as the app's account
-// dialog sends them; the security choices it sends are the server's here.
+// dialog sends them.
 type addPasswordRequest struct {
 	// ID names a mailbox to reconnect; empty adds one.
 	ID       string  `json:"id"`
@@ -37,13 +42,23 @@ type addPasswordRequest struct {
 	// goes out under. Both are the user's to change later.
 	DisplayName string `json:"display_name"`
 	SenderName  string `json:"sender_name"`
-	// The servers and user name, which must be the administrator's servers
-	// and the mailbox's address, when given.
+	// The servers and user name. Where mailboxes are on the administrator's
+	// servers only, any given must be theirs, and the user name the address.
 	IMAPHost string `json:"imap_host"`
 	IMAPPort int    `json:"imap_port"`
 	SMTPHost string `json:"smtp_host"`
 	SMTPPort int    `json:"smtp_port"`
 	Username string `json:"username"`
+	// How each server is secured, as the desktop app reads them: tls alone
+	// (by default true) is implicit TLS, or STARTTLS on the usual ports.
+	TLS          *bool `json:"tls"`
+	StartTLS     *bool `json:"starttls"`
+	SMTPTLS      *bool `json:"smtp_tls"`
+	SMTPStartTLS *bool `json:"smtp_starttls"`
+	// Certificates the user accepted for servers whose certificate can't be
+	// checked as usual (account.probeCert shows them one).
+	CertPin     string `json:"cert_pin"`
+	SMTPCertPin string `json:"smtp_cert_pin"`
 }
 
 // accountAnswer is what account.addPassword answers with: the account, as
@@ -121,6 +136,12 @@ func refusal(err error) error {
 		return &userError{"This is the mailbox you sign in with: sign in again to change its password."}
 	case errors.Is(err, errUnknownAccount):
 		return &userError{"No such account."}
+	case errors.Is(err, errPrivateHost):
+		return &userError{"This server is on a private network, which this gateway doesn't connect to."}
+	}
+	var certificate *tls.CertificateVerificationError
+	if errors.As(err, &certificate) {
+		return &userError{"The server's certificate can't be verified."}
 	}
 	return err
 }
@@ -130,16 +151,11 @@ func (s *Server) addPassword(r *http.Request, session *Session, creds *userCrede
 	if !strings.Contains(email, "@") || len(email) > 320 {
 		return nil, &userError{"Enter the mailbox's email address."}
 	}
-	if err := s.onOwnServers(request); err != nil {
-		return nil, err
-	}
-	if request.Username != "" && mailboxIdentity(request.Username) != mailboxIdentity(email) {
-		return nil, &userError{"Mailboxes here sign in with their email address."}
-	}
 	name := strings.TrimSpace(request.DisplayName)
 	if name == "" {
 		name = email
 	}
+	var have *MailAccount
 	if request.ID != "" {
 		account, err := s.users.account(session.User, request.ID)
 		if err != nil {
@@ -151,39 +167,54 @@ func (s *Server) addPassword(r *http.Request, session *Session, creds *userCrede
 		if mailboxIdentity(account.Email) != mailboxIdentity(email) {
 			return nil, &userError{"A reconnected mailbox keeps its address: add the other one instead."}
 		}
-		email, name = account.Email, account.Name
+		email, name, have = account.Email, account.Name, &account
 	}
-	if request.Password == nil {
-		if request.ID == "" {
+	servers, err := s.mailboxServers(request, email, have)
+	if err != nil {
+		return nil, err
+	}
+	moved := have != nil && (servers.IMAP != have.IMAP || servers.SMTP != have.SMTP || servers.Username != have.Username)
+	var password string
+	switch {
+	case request.Password != nil:
+		password = *request.Password
+		if password == "" || len(password) > 1024 {
 			return nil, &userError{"Enter the mailbox's password."}
 		}
-		// Reconnected without a new password: nothing to change.
-		return answer(request.ID, email, name), nil
-	}
-	password := *request.Password
-	if password == "" || len(password) > 1024 {
+	case have == nil:
 		return nil, &userError{"Enter the mailbox's password."}
+	case !moved:
+		// Reconnected as it was, without a new password: nothing to change.
+		return answer(have.ID, email, name), nil
+	default:
+		// Moved, keeping the password: tried on the new servers.
+		if password, err = creds.passwordOf(r.Context(), have.ID); err != nil {
+			return nil, &userError{"Enter the mailbox's password."}
+		}
 	}
-	if err := s.checkMailbox(r, email, password); err != nil {
+	servers.Email = email
+	if err := s.checkMailbox(r, servers, password); err != nil {
 		return nil, err
 	}
 	key, err := creds.vaultKey()
 	if err != nil {
 		return nil, err
 	}
-	id := request.ID
-	if id != "" {
-		err = s.users.reconnectAccount(session.User, key, id, password)
+	var id string
+	if have != nil {
+		id = have.ID
+		err = s.users.reconnectAccount(session.User, key, id, password, &servers)
 	} else {
+		servers.Name = name
 		var account MailAccount
-		account, err = s.users.addAccount(session.User, key, MailAccount{Email: email, Name: name, IMAP: s.cfg.IMAP, SMTP: s.cfg.SMTP}, password)
+		account, err = s.users.addAccount(session.User, key, servers, password)
 		id = account.ID
 	}
 	if err != nil {
 		return nil, refusal(err)
 	}
 	s.accountsChanged(session.User)
-	if sender := strings.TrimSpace(request.SenderName); request.ID == "" && sender != "" && sender != name {
+	if sender := strings.TrimSpace(request.SenderName); have == nil && sender != "" && sender != name {
 		ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
 		defer cancel()
 		params, _ := json.Marshal(map[string]string{"id": id, "name": sender})
@@ -192,6 +223,99 @@ func (s *Server) addPassword(r *http.Request, session *Session, creds *userCrede
 		}
 	}
 	return answer(id, email, name), nil
+}
+
+// mailboxServers is where the mailbox request adds (or have, reconnected,
+// is) is, and who it signs in as: the administrator's servers, or where
+// mailboxes may be on any, the ones request names (have's, if it names
+// none).
+func (s *Server) mailboxServers(request addPasswordRequest, email string, have *MailAccount) (MailAccount, error) {
+	if s.cfg.MailboxHosts != mailboxHostsAny {
+		if err := s.onOwnServers(request); err != nil {
+			return MailAccount{}, err
+		}
+		if request.Username != "" && mailboxIdentity(request.Username) != mailboxIdentity(email) {
+			return MailAccount{}, &userError{"Mailboxes here sign in with their email address."}
+		}
+		if have != nil {
+			return *have, nil
+		}
+		return MailAccount{IMAP: s.cfg.IMAP, SMTP: s.cfg.SMTP}, nil
+	}
+	if have != nil && strings.TrimSpace(request.IMAPHost) == "" && strings.TrimSpace(request.SMTPHost) == "" {
+		return *have, nil
+	}
+	legacyTLS := request.TLS == nil || *request.TLS
+	var imapTLS *bool
+	if request.StartTLS != nil {
+		imapTLS = request.TLS
+	}
+	imap, err := endpointOf("IMAP", request.IMAPHost, request.IMAPPort, 993, securityOf(legacyTLS, imapTLS, request.StartTLS, request.IMAPPort), request.CertPin)
+	if err != nil {
+		return MailAccount{}, err
+	}
+	smtp, err := endpointOf("SMTP", request.SMTPHost, request.SMTPPort, 465, securityOf(legacyTLS, request.SMTPTLS, request.SMTPStartTLS, request.SMTPPort), request.SMTPCertPin)
+	if err != nil {
+		return MailAccount{}, err
+	}
+	username := strings.TrimSpace(request.Username)
+	if len(username) > 320 || strings.ContainsAny(username, "\r\n\x00") {
+		return MailAccount{}, &userError{"Enter the mailbox's user name."}
+	}
+	if username == email {
+		username = ""
+	}
+	return MailAccount{IMAP: imap, SMTP: smtp, Username: username}, nil
+}
+
+// validHost is a server's name, or an IP address.
+var validHost = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*\.?$`)
+
+// endpointOf is a server a user named, checked: a name or address, a port
+// (fallback by default), and a pin, if any, that can be one.
+func endpointOf(what, host string, port, fallback int, security, pin string) (Endpoint, error) {
+	host = strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(host), "["), "]")
+	if _, err := netip.ParseAddr(host); err != nil && (len(host) > 253 || !validHost.MatchString(host)) {
+		return Endpoint{}, &userError{fmt.Sprintf("Enter the %s server.", what)}
+	}
+	if port == 0 {
+		port = fallback
+	}
+	if port < 1 || port > 65535 {
+		return Endpoint{}, &userError{fmt.Sprintf("The %s port is 1 to 65535.", what)}
+	}
+	pin = strings.ToLower(strings.TrimSpace(pin))
+	if _, err := hex.DecodeString(pin); err != nil || (pin != "" && len(pin) != 64) {
+		return Endpoint{}, &userError{fmt.Sprintf("The %s certificate pin isn't one.", what)}
+	}
+	return Endpoint{Host: strings.ToLower(host), Port: port, Security: security, CertPin: pin}, nil
+}
+
+// securityOf reads the app's TLS flags as the desktop app does: STARTTLS
+// asked for, or TLS set apart from it, says which; tls alone (legacyTLS) is
+// implicit TLS but on the ports where STARTTLS or nothing is the usual.
+func securityOf(legacyTLS bool, explicitTLS, explicitStartTLS *bool, port int) string {
+	if explicitTLS == nil && (explicitStartTLS == nil || !*explicitStartTLS) {
+		if !legacyTLS {
+			return "none"
+		}
+		switch port {
+		case 3143, 3587:
+			return "none"
+		case 143, 25, 587:
+			return "starttls"
+		}
+		return "tls"
+	}
+	switch {
+	case explicitStartTLS != nil && *explicitStartTLS:
+		return "starttls"
+	case explicitTLS != nil && !*explicitTLS:
+		return "none"
+	case explicitTLS == nil && !legacyTLS:
+		return "none"
+	}
+	return "tls"
 }
 
 func answer(id, email, name string) accountAnswer {
@@ -214,10 +338,10 @@ func (s *Server) onOwnServers(request addPasswordRequest) error {
 	return nil
 }
 
-// checkMailbox tries password on the mail server, under the limits sign-in
-// has: adding mailboxes is no way around them to guess a password.
-func (s *Server) checkMailbox(r *http.Request, email, password string) error {
-	client, address := s.clientIP(r), normalizeEmail(email)
+// checkMailbox tries password on account's mail server, under the limits
+// sign-in has: adding mailboxes is no way around them to guess a password.
+func (s *Server) checkMailbox(r *http.Request, account MailAccount, password string) error {
+	client, address := s.clientIP(r), normalizeEmail(account.Email)
 	if !s.byClient.allow(client) || !s.byClientEmail.allow(client+"\x00"+address) {
 		return errTooManyAttempts
 	}
@@ -227,12 +351,14 @@ func (s *Server) checkMailbox(r *http.Request, email, password string) error {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	err := s.login(ctx, email, password)
+	err := s.checkAccount(ctx, account, password)
 	if !errors.Is(err, errBadCredentials) {
 		notFailed()
 	}
 	switch {
-	case errors.Is(err, errBadCredentials):
+	case errors.Is(err, errBadCredentials), errors.Is(err, errPrivateHost):
+		return refusal(err)
+	case errors.As(err, new(*tls.CertificateVerificationError)):
 		return refusal(err)
 	case err != nil:
 		log.Printf("account check: %v", err)

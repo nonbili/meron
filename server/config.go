@@ -14,12 +14,15 @@ import (
 	"time"
 )
 
-// Endpoint is a mail server the administrator configured: every user signs in
-// to the same IMAP server and sends through the same SMTP server.
+// Endpoint is a mail server: one the administrator configured, which users
+// sign in to and send through, or one a user added a mailbox on.
 type Endpoint struct {
 	Host     string `json:"host"`
 	Port     int    `json:"port"`
 	Security string `json:"security"` // tls, starttls or none
+	// CertPin is the hex SHA-256 of a certificate the user accepted for a
+	// server of theirs whose certificate can't be checked as usual.
+	CertPin string `json:"cert_pin,omitempty"`
 }
 
 func (e Endpoint) Addr() string { return net.JoinHostPort(e.Host, strconv.Itoa(e.Port)) }
@@ -80,6 +83,13 @@ type Config struct {
 	SignIn string
 	IMAP   Endpoint
 	SMTP   Endpoint
+	// MailboxHosts is where users may add mailboxes: mailboxHostsConfigured,
+	// on IMAP and SMTP only, or mailboxHostsAny.
+	MailboxHosts string
+	// AllowPrivateHosts lets a mailbox a user adds be on a private network
+	// (the machine itself, its LAN): for testing, or a mail server of one's
+	// own beside the gateway. Off, the gateway connects to none for a user.
+	AllowPrivateHosts bool
 	// Static is the built frontend, served to signed-in users. Optional.
 	Static     string
 	MaxWorkers int
@@ -108,11 +118,16 @@ func configFromEnv(getenv func(string) string) (Config, error) {
 		MaxWatchers: 1000,
 		// Long enough to keep a user reading warm (each start is a fresh
 		// IMAP sign-in), short enough to free the slot soon after.
-		WorkerIdle:      30 * time.Second,
-		InsecureCookies: getenv("MERON_SERVER_INSECURE_COOKIES") == "1",
-		TLSCert:         getenv("MERON_SERVER_TLS_CERT"),
-		TLSKey:          getenv("MERON_SERVER_TLS_KEY"),
-		SignIn:          or(getenv("MERON_SERVER_SIGNIN"), signInIMAP),
+		WorkerIdle:        30 * time.Second,
+		InsecureCookies:   getenv("MERON_SERVER_INSECURE_COOKIES") == "1",
+		TLSCert:           getenv("MERON_SERVER_TLS_CERT"),
+		TLSKey:            getenv("MERON_SERVER_TLS_KEY"),
+		SignIn:            or(getenv("MERON_SERVER_SIGNIN"), signInIMAP),
+		MailboxHosts:      or(getenv("MERON_SERVER_MAILBOX_HOSTS"), mailboxHostsConfigured),
+		AllowPrivateHosts: getenv("MERON_SERVER_ALLOW_PRIVATE_HOSTS") == "1",
+	}
+	if cfg.MailboxHosts != mailboxHostsConfigured && cfg.MailboxHosts != mailboxHostsAny {
+		return cfg, fmt.Errorf("MERON_SERVER_MAILBOX_HOSTS: %q, want configured or any", cfg.MailboxHosts)
 	}
 	if cfg.SignIn != signInIMAP && cfg.SignIn != signInLocal {
 		return cfg, fmt.Errorf("MERON_SERVER_SIGNIN: %q, want imap or local", cfg.SignIn)

@@ -563,6 +563,7 @@ pub(super) async fn connect_tcp_inner(host: &str, port: u16) -> Result<TcpStream
         .await
         .context("dns lookup")?
         .collect();
+    let addrs = crate::net_guard::allowed(host, port, addrs)?;
     let dns_ms = dns_started.elapsed().as_millis();
     if dns_ms > 1_000 {
         crate::mlog!(

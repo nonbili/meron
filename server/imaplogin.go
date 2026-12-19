@@ -17,10 +17,10 @@ var errBadCredentials = errors.New("wrong email or password")
 
 // checkIMAPLogin signs in to the mail server as the user and out again: how
 // the gateway checks a password it never stores.
-func checkIMAPLogin(ctx context.Context, server Endpoint, user, password string) error {
+func checkIMAPLogin(ctx context.Context, guard *netGuard, server Endpoint, user, password string) error {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	session, err := dialIMAP(ctx, server, user, password)
+	session, err := dialIMAP(ctx, guard, server, user, password)
 	if err != nil {
 		return err
 	}
@@ -29,14 +29,17 @@ func checkIMAPLogin(ctx context.Context, server Endpoint, user, password string)
 	return nil
 }
 
-// dialIMAP connects to server and signs in as user. The connection's
-// deadline is ctx's, if it has one; the caller closes the connection.
-func dialIMAP(ctx context.Context, server Endpoint, user, password string) (*imapSession, error) {
+// dialIMAP connects to server, as guard allows, and signs in as user. The
+// connection's deadline is ctx's, if it has one; the caller closes the
+// connection.
+func dialIMAP(ctx context.Context, guard *netGuard, server Endpoint, user, password string) (*imapSession, error) {
 	if strings.ContainsAny(user+password, "\r\n\x00") {
 		return nil, errBadCredentials
 	}
-	dialer := &net.Dialer{}
-	conn, err := dialer.DialContext(ctx, "tcp", server.Addr())
+	conn, err := guard.dialer(server).DialContext(ctx, "tcp", server.Addr())
+	if errors.Is(err, errPrivateHost) {
+		return nil, err
+	}
 	if err != nil {
 		return nil, fmt.Errorf("mail server unreachable: %w", err)
 	}
@@ -55,7 +58,7 @@ func dialIMAP(ctx context.Context, server Endpoint, user, password string) (*ima
 	stop := context.AfterFunc(ctx, func() { _ = tcp.Close() })
 	defer stop()
 	if server.Security == "tls" {
-		conn = tls.Client(conn, &tls.Config{ServerName: server.Host})
+		conn = tls.Client(conn, tlsConfig(server))
 	}
 	session := &imapSession{conn: conn, reader: bufio.NewReader(conn)}
 	if _, err := session.line(); err != nil { // greeting
@@ -65,7 +68,7 @@ func dialIMAP(ctx context.Context, server Endpoint, user, password string) (*ima
 		if err := session.command("STARTTLS"); err != nil {
 			return nil, err
 		}
-		conn = tls.Client(conn, &tls.Config{ServerName: server.Host})
+		conn = tls.Client(conn, tlsConfig(server))
 		session = &imapSession{conn: conn, reader: bufio.NewReader(conn), tag: session.tag}
 	}
 	// Synchronizing literals: any byte a password can hold, without quoting.

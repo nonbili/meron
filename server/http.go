@@ -24,12 +24,21 @@ import (
 const sessionCookie = "meron_session"
 
 // allowedMethod reports whether a client may have the user's worker run
-// method: a ping, or one of the core's commands its manifest offers
-// (workerCommands, generated from meron-core/src/commands/manifest.rs).
-// Everything else is refused, but what the gateway answers itself: account
-// management above all (accountCommands).
-func allowedMethod(method string) bool {
-	return method == "ping" || workerCommands[method]
+// method: a ping, one of the core's commands its manifest offers
+// (workerCommands, generated from meron-core/src/commands/manifest.rs), or
+// where mailboxes may be on any server, one of anyHostCommands. Everything
+// else is refused, but what the gateway answers itself: account management
+// above all (accountCommands).
+func (s *Server) allowedMethod(method string) bool {
+	return method == "ping" || workerCommands[method] ||
+		(s.cfg.MailboxHosts == mailboxHostsAny && anyHostCommands[method])
+}
+
+// anyHostCommands are the core commands the manifest refuses that a worker
+// runs where mailboxes may be on servers of the user's choosing, which it
+// reaches as its guard allows: showing a server's certificate, to pin.
+var anyHostCommands = map[string]bool{
+	"account.probeCert": true,
 }
 
 // fileError reports a failure with the user's files: the message of one
@@ -109,6 +118,10 @@ type Server struct {
 	inflight, uploads *perUser
 	// login checks a sign-in against the mail server.
 	login func(ctx context.Context, email, password string) error
+	// guard is where the gateway connects for users' mailboxes.
+	guard *netGuard
+	// checkMailbox signs in to an account's mail server as it is added.
+	checkAccount func(ctx context.Context, account MailAccount, password string) error
 }
 
 func newServer(cfg Config, sessions *Sessions, users *Users, pool *Pool, events *Hub) *Server {
@@ -125,8 +138,15 @@ func newServer(cfg Config, sessions *Sessions, users *Users, pool *Pool, events 
 		inflight:      newPerUser(32),
 		uploads:       newPerUser(4),
 		login: func(ctx context.Context, email, password string) error {
-			return checkIMAPLogin(ctx, cfg.IMAP, email, password)
+			return checkIMAPLogin(ctx, nil, cfg.IMAP, email, password)
 		},
+		guard: newNetGuard(cfg),
+	}
+	srv.checkAccount = func(ctx context.Context, account MailAccount, password string) error {
+		return checkIMAPLogin(ctx, srv.guard, account.IMAP, account.user(), password)
+	}
+	srv.watchers.dial = func(ctx context.Context, server Endpoint, user, password string) (imapConn, error) {
+		return dialIMAP(ctx, srv.guard, server, user, password)
 	}
 	srv.watchers.rejected = srv.passwordRefused
 	return srv
@@ -533,7 +553,7 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"result": result})
 		return
 	}
-	if !allowedMethod(request.Method) {
+	if !s.allowedMethod(request.Method) {
 		apiError(w, http.StatusForbidden, "not available")
 		return
 	}

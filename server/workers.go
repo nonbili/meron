@@ -338,8 +338,21 @@ func (w *worker) bootstrap(s *Session) ([]byte, error) {
 		secrets[account.ID] = secret
 	}
 	bootstrap := map[string]any{
-		"db_key":  w.pool.keys.storeKey(w.user),
-		"secrets": secrets,
+		"db_key":   w.pool.keys.storeKey(w.user),
+		"secrets":  secrets,
+		"any_host": w.pool.cfg.MailboxHosts == mailboxHostsAny,
+	}
+	// Servers a user named are reached on public addresses only, unless the
+	// administrator allows private ones; their own servers wherever they are.
+	if !w.pool.cfg.AllowPrivateHosts {
+		type server struct {
+			Host string `json:"host"`
+			Port int    `json:"port"`
+		}
+		bootstrap["guard"] = map[string]any{"trusted": []server{
+			{w.pool.cfg.IMAP.Host, w.pool.cfg.IMAP.Port},
+			{w.pool.cfg.SMTP.Host, w.pool.cfg.SMTP.Port},
+		}}
 	}
 	// A given list is every account the user has: the worker deletes stored
 	// ones it leaves out, with their mail. Read from the user's record, an

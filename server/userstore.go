@@ -136,16 +136,19 @@ func (u *Users) create(email string) (*User, error) {
 	return user, nil
 }
 
-// signedIn makes the sign-in mailbox account mailAccount, and every account
-// the user has, on the configured servers, which the administrator may have
-// changed since, and reports whether the record changed. The name is set
-// once: after that it is the user's, kept in their store.
+// signedIn makes the sign-in mailbox account mailAccount, on the configured
+// servers, which the administrator may have changed since, and so every
+// account where mailboxes are on those servers only; it reports whether the
+// record changed. The name is set once: after that it is the user's, kept in
+// their store.
 func signedIn(user *User, cfg Config, email string) bool {
 	changed := false
 	found := false
 	for i := range user.Accounts {
 		account := &user.Accounts[i]
-		if account.IMAP != cfg.IMAP || account.SMTP != cfg.SMTP {
+		onConfigured := account.ID == mailAccount || cfg.MailboxHosts != mailboxHostsAny
+		if onConfigured && (account.IMAP != cfg.IMAP || account.SMTP != cfg.SMTP || account.Username != "") {
+			account.Username = ""
 			account.IMAP, account.SMTP = cfg.IMAP, cfg.SMTP
 			changed = true
 		}

@@ -91,17 +91,17 @@ func TestIMAPLogin(t *testing.T) {
 	const password = `pa "ss" {3}\ word`
 	server := fakeIMAP(t, "user1@mail.localhost", password)
 	ctx := context.Background()
-	if err := checkIMAPLogin(ctx, server, "user1@mail.localhost", password); err != nil {
+	if err := checkIMAPLogin(ctx, nil, server, "user1@mail.localhost", password); err != nil {
 		t.Fatalf("good password: %v", err)
 	}
-	if err := checkIMAPLogin(ctx, server, "user1@mail.localhost", "wrong"); !errors.Is(err, errBadCredentials) {
+	if err := checkIMAPLogin(ctx, nil, server, "user1@mail.localhost", "wrong"); !errors.Is(err, errBadCredentials) {
 		t.Fatalf("wrong password: %v", err)
 	}
-	if err := checkIMAPLogin(ctx, server, "user1@mail.localhost", password+"\r\nm9 LOGOUT"); !errors.Is(err, errBadCredentials) {
+	if err := checkIMAPLogin(ctx, nil, server, "user1@mail.localhost", password+"\r\nm9 LOGOUT"); !errors.Is(err, errBadCredentials) {
 		t.Fatalf("line break: %v", err)
 	}
 	closed := Endpoint{Host: "127.0.0.1", Port: 9, Security: "none"}
-	if err := checkIMAPLogin(ctx, closed, "user1@mail.localhost", password); err == nil || errors.Is(err, errBadCredentials) {
+	if err := checkIMAPLogin(ctx, nil, closed, "user1@mail.localhost", password); err == nil || errors.Is(err, errBadCredentials) {
 		t.Fatalf("unreachable server: %v", err)
 	}
 }

@@ -141,7 +141,7 @@ func TestVaultOpensOnlyWithTheSignInPassword(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := users.reconnectAccount(user.ID, newKey, team.ID, "team password 2"); err != nil {
+	if err := users.reconnectAccount(user.ID, newKey, team.ID, "team password 2", nil); err != nil {
 		t.Fatal(err)
 	}
 	if secret, err := changed.Secrets(context.Background(), team.ID); err != nil || !strings.Contains(string(secret), "team password 2") {

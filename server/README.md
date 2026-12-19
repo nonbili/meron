@@ -43,10 +43,20 @@ Such a user starts with no mailbox: every one is one they add, and they may
 remove any.
 
 A user holds the mailbox they sign in with, if they sign in with one, and any
-others they add from the app (`account.addPassword`, which with an account's `id` reconnects it with a
-new password, and `account.remove`), on the administrator's servers only: the
-gateway connects to no host a user names. The gateway runs these commands
-itself, as workers refuse to: it checks the password on the mail server, under
+others they add from the app (`account.addPassword`, which with an account's
+`id` reconnects it, with a new password or on other servers, and
+`account.remove`). By default mailboxes are on the administrator's servers
+only, as a webmail of one mail server has them; with
+`MERON_SERVER_MAILBOX_HOSTS=any`, on whatever servers a user names, with the
+user name and the certificates they accepted (`account.probeCert` shows one),
+as the app on a phone reaches them. A server a user names is then reached on
+a public address only, checked as each connection is made, by the gateway and
+by workers alike: the gateway is no way into its own network. With
+`MERON_SERVER_ALLOW_PRIVATE_HOSTS=1` users may name a server on it too (the
+machine itself, its LAN), for testing or a mail server of one's own beside the
+gateway; the configured servers are reached wherever they are. Autodiscovery,
+proxies and aliases' own SMTP servers stay refused. The gateway runs these
+commands itself, as workers refuse to: it checks the password on the mail server, under
 the sign-in rate limits, and restarts the user's worker and mail watch on the
 new list of accounts (a removed mailbox's mail goes with it). The passwords of
 added mailboxes are kept in the user's vault (`users/<id>/vault.json`),
@@ -55,8 +65,7 @@ in with, which every session of theirs holds: like a stored session, the disk
 gives none away, master key and all, without it. A user who signs in with a
 mailbox loses the vault once that mailbox's password changes on the mail
 server, and the added mailboxes ask to be reconnected; that mailbox itself
-can't be removed. The web page
-doesn't offer adding mailboxes yet.
+can't be removed. The web page doesn't offer adding mailboxes yet.
 
 ```sh
 cd ../meron-core && cargo build --release && cd ../server
@@ -76,6 +85,8 @@ go run .
 | `MERON_SERVER_MEDIA_CAP` | Bytes per user of cached mail images and attachments, of decrypted mail's, and of composer uploads (kept a day), each; in memory, this is memory. Default 104857600 (100 MiB). |
 | `MERON_SERVER_CORE` | The `meron-core` binary. Required. |
 | `MERON_SERVER_IMAP`, `MERON_SERVER_SMTP` | `host:port:security`, security `tls`, `starttls` or `none`. Required. |
+| `MERON_SERVER_MAILBOX_HOSTS` | Where users' mailboxes may be: `configured` (default), on `MERON_SERVER_IMAP` and `MERON_SERVER_SMTP` only; or `any`, on servers they name (see above). |
+| `MERON_SERVER_ALLOW_PRIVATE_HOSTS` | `1` lets a server a user names be on a private network: loopback, LAN, link-local addresses. Off by default. |
 | `MERON_SERVER_SIGNIN` | How users sign in: `imap` (default), with a mailbox on `MERON_SERVER_IMAP`, which becomes their first account; or `local`, with a user name and password of the gateway's own (see below). |
 | `MERON_SERVER_LISTEN` | Default `127.0.0.1:8090`. |
 | `MERON_SERVER_STATIC` | The built frontend, served to signed-in users. |

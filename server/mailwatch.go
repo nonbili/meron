@@ -92,7 +92,7 @@ func newWatchers(max int, publish func(user string, line []byte)) *Watchers {
 		byUser:  map[string]*watch{},
 		publish: publish,
 		dial: func(ctx context.Context, server Endpoint, user, password string) (imapConn, error) {
-			return dialIMAP(ctx, server, user, password)
+			return dialIMAP(ctx, nil, server, user, password)
 		},
 		stopped: make(chan struct{}),
 	}
@@ -368,7 +368,7 @@ func (ws *Watchers) idleOnce(ctx context.Context, s *Session, account MailAccoun
 		// Not a password account: nothing to sign in with here.
 		return errNoPassword
 	}
-	conn, err := ws.dial(signIn, account.IMAP, account.Email, secret.Password)
+	conn, err := ws.dial(signIn, account.IMAP, account.user(), secret.Password)
 	if err != nil {
 		return err
 	}

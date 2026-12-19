@@ -63,6 +63,12 @@ func newGateway(t *testing.T, core string, options ...func(*Config)) *gateway {
 		}
 		return nil
 	}
+	srv.checkAccount = func(_ context.Context, _ MailAccount, password string) error {
+		if password != "user1password" {
+			return errBadCredentials
+		}
+		return nil
+	}
 	server := httptest.NewServer(srv.routes())
 	t.Cleanup(func() {
 		server.Close()

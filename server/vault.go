@@ -190,8 +190,9 @@ func (u *Users) addAccount(user string, key []byte, account MailAccount, passwor
 	return account, nil
 }
 
-// reconnectAccount keeps a new password for one of user's added mailboxes.
-func (u *Users) reconnectAccount(user string, key []byte, id, password string) error {
+// reconnectAccount keeps a password for one of user's added mailboxes, and
+// the servers it is on, if they changed: checked together on them.
+func (u *Users) reconnectAccount(user string, key []byte, id, password string, servers *MailAccount) error {
 	if id == mailAccount {
 		return errSignInAccount
 	}
@@ -201,10 +202,22 @@ func (u *Users) reconnectAccount(user string, key []byte, id, password string) e
 	if err != nil {
 		return err
 	}
-	if !slices.ContainsFunc(record.Accounts, func(account MailAccount) bool { return account.ID == id }) {
+	i := slices.IndexFunc(record.Accounts, func(account MailAccount) bool { return account.ID == id })
+	if i < 0 {
 		return errUnknownAccount
 	}
-	return u.setSecret(user, key, id, password)
+	if err := u.setSecret(user, key, id, password); err != nil {
+		return err
+	}
+	if servers == nil {
+		return nil
+	}
+	account := &record.Accounts[i]
+	if account.IMAP == servers.IMAP && account.SMTP == servers.SMTP && account.Username == servers.Username {
+		return nil
+	}
+	account.IMAP, account.SMTP, account.Username = servers.IMAP, servers.SMTP, servers.Username
+	return u.save(record)
 }
 
 // removeAccount takes one of user's added mailboxes away, with its secret.
@@ -314,4 +327,19 @@ func (c *userCredentials) Secrets(_ context.Context, account string) (json.RawMe
 		return nil, err
 	}
 	return c.users.vaultSecret(c.user, key, account)
+}
+
+// passwordOf is the password kept for account.
+func (c *userCredentials) passwordOf(ctx context.Context, account string) (string, error) {
+	raw, err := c.Secrets(ctx, account)
+	if err != nil {
+		return "", err
+	}
+	var secret struct {
+		Password string `json:"password"`
+	}
+	if err := json.Unmarshal(raw, &secret); err != nil || secret.Password == "" {
+		return "", errNoSecret
+	}
+	return secret.Password, nil
 }

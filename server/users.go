@@ -91,14 +91,23 @@ func profileDir(data, user string) string { return filepath.Join(data, "users", 
 func cacheDir(cache, user string) string { return filepath.Join(cache, "media-cache", user) }
 
 // MailAccount is one mailbox in a user's store, as the worker bootstrap
-// takes it. The web signs a user in with one; a user may hold several once
-// the desktop and mobile apps connect to a gateway.
+// takes it: the one a user signs in with, or one they added.
 type MailAccount struct {
 	ID    string   `json:"id"`
 	Email string   `json:"email"`
 	Name  string   `json:"name"`
 	IMAP  Endpoint `json:"imap"`
 	SMTP  Endpoint `json:"smtp"`
+	// Username is who the mailbox signs in as, when not its address.
+	Username string `json:"username,omitempty"`
+}
+
+// user is who the mailbox signs in to its servers as.
+func (a MailAccount) user() string {
+	if a.Username != "" {
+		return a.Username
+	}
+	return a.Email
 }
 
 // Credentials gives a worker the secrets of a user's mail accounts, in the

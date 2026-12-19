@@ -110,9 +110,12 @@ manifest! {
     // are its to change.
     "account.reorder" => Refused, AccountReorderParams -> _;
     "account.setPaused" => Refused, AccountToggleParams -> _;
-    // Where an account connects is the server's administrator's choice.
+    // The server keeps where an account connects, certificate pins and all
+    // (its account.addPassword), and reaches no proxy of the user's choosing.
     "account.setProxy" => Refused, AccountSetProxyParams -> _;
     "account.setCertPin" => Refused, AccountSetCertPinParams -> _;
+    // A server's certificate, to pin: shown only where the server lets
+    // mailboxes be on any server (its anyHostCommands), as its guard allows.
     "account.probeCert" => Refused, AccountProbeCertParams -> CertificateProbe;
     "account.setAliasSmtp" => Refused, AccountSetAliasSmtpParams -> _;
     "account.autodiscover" => Refused, AccountAutodiscoverParams -> DiscoveredMailSettings;
