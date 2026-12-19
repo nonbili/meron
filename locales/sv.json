@@ -2370,5 +2370,21 @@
   "web.signIn.message": "Logga in på sidan som öppnas. Sedan går webbläsaren till en adress som börjar med http://127.0.0.1 och kan inte öppna den. Kopiera adressen från adressfältet och klistra in den här.",
   "web.signIn.open": "Öppna inloggningssidan",
   "web.signIn.title": "Slutför inloggningen",
-  "web.uploadFailed": "Filen kunde inte laddas upp."
+  "web.uploadFailed": "Filen kunde inte laddas upp.",
+  "profiles.title": "Profiler",
+  "profiles.local": "Den här enheten",
+  "profiles.localHint": "Brevlådor som den här enheten själv synkroniserar",
+  "profiles.signedInAs": "Inloggad som {name}",
+  "profiles.open": "Öppen",
+  "profiles.addServer": "Logga in på en Meron-server",
+  "profiles.serverAddress": "Serveradress",
+  "profiles.userName": "Användarnamn",
+  "profiles.email": "E-post",
+  "profiles.password": "Lösenord",
+  "profiles.continue": "Fortsätt",
+  "profiles.signIn": "Logga in",
+  "profiles.signOut": "Logga ut",
+  "profiles.signOutConfirm": "Logga ut den här enheten från {server}? E-posten finns kvar på servern.",
+  "profiles.failed": "Det gick inte att nå servern.",
+  "profiles.signedOut": "Utloggad från {server}."
 }

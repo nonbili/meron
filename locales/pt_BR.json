@@ -2370,5 +2370,21 @@
   "web.signIn.message": "Entre na página que se abre. Depois o navegador vai para um endereço que começa com http://127.0.0.1 e não consegue abri-lo. Copie esse endereço da barra de endereços e cole aqui.",
   "web.signIn.open": "Abrir página de login",
   "web.signIn.title": "Concluir o login",
-  "web.uploadFailed": "Não foi possível enviar o arquivo."
+  "web.uploadFailed": "Não foi possível enviar o arquivo.",
+  "profiles.title": "Perfis",
+  "profiles.local": "Este dispositivo",
+  "profiles.localHint": "Caixas de e-mail que este dispositivo sincroniza sozinho",
+  "profiles.signedInAs": "Conectado como {name}",
+  "profiles.open": "Aberto",
+  "profiles.addServer": "Entrar em um servidor Meron",
+  "profiles.serverAddress": "Endereço do servidor",
+  "profiles.userName": "Nome de usuário",
+  "profiles.email": "E-mail",
+  "profiles.password": "Senha",
+  "profiles.continue": "Continuar",
+  "profiles.signIn": "Entrar",
+  "profiles.signOut": "Sair",
+  "profiles.signOutConfirm": "Desconectar este dispositivo de {server}? Os e-mails ficam no servidor.",
+  "profiles.failed": "Não foi possível acessar o servidor.",
+  "profiles.signedOut": "Desconectado de {server}."
 }

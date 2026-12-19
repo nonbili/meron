@@ -9,6 +9,10 @@ interface MeronCore {
     fun events(): CoreEventStream
 
     suspend fun protocolVersion(): Int
+
+    /** Whether this core runs [command] at all: a server runs fewer than the
+     *  app's own core, without OpenPGP for one. */
+    suspend fun offers(command: String): Boolean = true
 }
 
 interface CoreEventStream {

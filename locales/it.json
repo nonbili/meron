@@ -2370,5 +2370,21 @@
   "web.signIn.message": "Accedi nella pagina che si apre. Poi il browser andrà a un indirizzo che inizia con http://127.0.0.1 e non riuscirà ad aprirlo. Copia quell'indirizzo dalla barra degli indirizzi e incollalo qui.",
   "web.signIn.open": "Apri la pagina di accesso",
   "web.signIn.title": "Completa l'accesso",
-  "web.uploadFailed": "Impossibile caricare il file."
+  "web.uploadFailed": "Impossibile caricare il file.",
+  "profiles.title": "Profili",
+  "profiles.local": "Questo dispositivo",
+  "profiles.localHint": "Caselle che questo dispositivo sincronizza da sé",
+  "profiles.signedInAs": "Accesso effettuato come {name}",
+  "profiles.open": "Aperto",
+  "profiles.addServer": "Accedi a un server Meron",
+  "profiles.serverAddress": "Indirizzo del server",
+  "profiles.userName": "Nome utente",
+  "profiles.email": "Email",
+  "profiles.password": "Password",
+  "profiles.continue": "Continua",
+  "profiles.signIn": "Accedi",
+  "profiles.signOut": "Esci",
+  "profiles.signOutConfirm": "Disconnettere questo dispositivo da {server}? La posta resta sul server.",
+  "profiles.failed": "Impossibile raggiungere il server.",
+  "profiles.signedOut": "Disconnesso da {server}."
 }

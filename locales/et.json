@@ -2370,5 +2370,21 @@
   "web.signIn.message": "Logi sisse avanevas aknas. Seejärel suunatakse brauser aadressile, mis algab http://127.0.0.1, ja seda ei saa avada. Kopeeri see aadress aadressiribalt ja kleebi siia.",
   "web.signIn.open": "Ava sisselogimisleht",
   "web.signIn.title": "Lõpeta sisselogimine",
-  "web.uploadFailed": "Faili ei õnnestunud üles laadida."
+  "web.uploadFailed": "Faili ei õnnestunud üles laadida.",
+  "profiles.title": "Profiilid",
+  "profiles.local": "See seade",
+  "profiles.localHint": "Postkastid, mida see seade ise sünkroonib",
+  "profiles.signedInAs": "Sisse logitud kui {name}",
+  "profiles.open": "Avatud",
+  "profiles.addServer": "Logi sisse Meroni serverisse",
+  "profiles.serverAddress": "Serveri aadress",
+  "profiles.userName": "Kasutajanimi",
+  "profiles.email": "E-post",
+  "profiles.password": "Parool",
+  "profiles.continue": "Jätka",
+  "profiles.signIn": "Logi sisse",
+  "profiles.signOut": "Logi välja",
+  "profiles.signOutConfirm": "Kas logida see seade serverist {server} välja? Kirjad jäävad serverisse.",
+  "profiles.failed": "Serveriga ei saanud ühendust.",
+  "profiles.signedOut": "Serverist {server} välja logitud."
 }

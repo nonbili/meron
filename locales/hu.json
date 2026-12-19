@@ -2370,5 +2370,21 @@
   "web.signIn.message": "Jelentkezzen be a megnyíló oldalon. Ezután a böngésző egy http://127.0.0.1 kezdetű címre ugrik, amelyet nem tud megnyitni. Másolja ki ezt a címet a címsorból, és illessze be ide.",
   "web.signIn.open": "Bejelentkezési oldal megnyitása",
   "web.signIn.title": "Bejelentkezés befejezése",
-  "web.uploadFailed": "Nem sikerült feltölteni a fájlt."
+  "web.uploadFailed": "Nem sikerült feltölteni a fájlt.",
+  "profiles.title": "Profilok",
+  "profiles.local": "Ez az eszköz",
+  "profiles.localHint": "Postafiókok, amelyeket ez az eszköz maga szinkronizál",
+  "profiles.signedInAs": "Bejelentkezve: {name}",
+  "profiles.open": "Megnyitva",
+  "profiles.addServer": "Bejelentkezés Meron-kiszolgálóra",
+  "profiles.serverAddress": "Kiszolgáló címe",
+  "profiles.userName": "Felhasználónév",
+  "profiles.email": "E-mail",
+  "profiles.password": "Jelszó",
+  "profiles.continue": "Tovább",
+  "profiles.signIn": "Bejelentkezés",
+  "profiles.signOut": "Kijelentkezés",
+  "profiles.signOutConfirm": "Kijelentkezteti ezt az eszközt innen: {server}? A levelek a kiszolgálón maradnak.",
+  "profiles.failed": "A kiszolgáló nem érhető el.",
+  "profiles.signedOut": "Kijelentkezve innen: {server}."
 }

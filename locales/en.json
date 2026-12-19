@@ -2370,5 +2370,21 @@
   "web.signIn.message": "Sign in on the page that opens. Your browser then goes to an address starting with http://127.0.0.1 and can't open it. Copy that address from the address bar and paste it here.",
   "web.signIn.open": "Open sign-in page",
   "web.signIn.title": "Finish signing in",
-  "web.uploadFailed": "The file couldn't be uploaded."
+  "web.uploadFailed": "The file couldn't be uploaded.",
+  "profiles.title": "Profiles",
+  "profiles.local": "This device",
+  "profiles.localHint": "Mailboxes this device syncs itself",
+  "profiles.signedInAs": "Signed in as {name}",
+  "profiles.open": "Open",
+  "profiles.addServer": "Sign in to a Meron server",
+  "profiles.serverAddress": "Server address",
+  "profiles.userName": "User name",
+  "profiles.email": "Email",
+  "profiles.password": "Password",
+  "profiles.continue": "Continue",
+  "profiles.signIn": "Sign in",
+  "profiles.signOut": "Sign out",
+  "profiles.signOutConfirm": "Sign this device out of {server}? Its mail stays on the server.",
+  "profiles.failed": "Couldn't reach the server.",
+  "profiles.signedOut": "Signed out of {server}."
 }

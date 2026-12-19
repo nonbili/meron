@@ -2370,5 +2370,21 @@
   "web.signIn.message": "Đăng nhập trên trang vừa mở. Sau đó trình duyệt sẽ chuyển tới một địa chỉ bắt đầu bằng http://127.0.0.1 và không mở được. Hãy sao chép địa chỉ đó từ thanh địa chỉ và dán vào đây.",
   "web.signIn.open": "Mở trang đăng nhập",
   "web.signIn.title": "Hoàn tất đăng nhập",
-  "web.uploadFailed": "Không thể tải tệp lên."
+  "web.uploadFailed": "Không thể tải tệp lên.",
+  "profiles.title": "Hồ sơ",
+  "profiles.local": "Thiết bị này",
+  "profiles.localHint": "Hộp thư mà thiết bị này tự đồng bộ",
+  "profiles.signedInAs": "Đã đăng nhập là {name}",
+  "profiles.open": "Đang mở",
+  "profiles.addServer": "Đăng nhập vào máy chủ Meron",
+  "profiles.serverAddress": "Địa chỉ máy chủ",
+  "profiles.userName": "Tên người dùng",
+  "profiles.email": "Email",
+  "profiles.password": "Mật khẩu",
+  "profiles.continue": "Tiếp tục",
+  "profiles.signIn": "Đăng nhập",
+  "profiles.signOut": "Đăng xuất",
+  "profiles.signOutConfirm": "Đăng xuất thiết bị này khỏi {server}? Thư vẫn còn trên máy chủ.",
+  "profiles.failed": "Không thể kết nối tới máy chủ.",
+  "profiles.signedOut": "Đã đăng xuất khỏi {server}."
 }

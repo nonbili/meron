@@ -2370,5 +2370,21 @@
   "web.signIn.message": "Увійдіть на сторінці, що відкриється. Потім браузер перейде за адресою, що починається з http://127.0.0.1, і не зможе її відкрити. Скопіюйте цю адресу з адресного рядка й вставте її сюди.",
   "web.signIn.open": "Відкрити сторінку входу",
   "web.signIn.title": "Завершення входу",
-  "web.uploadFailed": "Не вдалося завантажити файл."
+  "web.uploadFailed": "Не вдалося завантажити файл.",
+  "profiles.title": "Профілі",
+  "profiles.local": "Цей пристрій",
+  "profiles.localHint": "Поштові скриньки, які цей пристрій синхронізує сам",
+  "profiles.signedInAs": "Ви ввійшли як {name}",
+  "profiles.open": "Відкрито",
+  "profiles.addServer": "Увійти на сервер Meron",
+  "profiles.serverAddress": "Адреса сервера",
+  "profiles.userName": "Ім’я користувача",
+  "profiles.email": "Ел. пошта",
+  "profiles.password": "Пароль",
+  "profiles.continue": "Продовжити",
+  "profiles.signIn": "Увійти",
+  "profiles.signOut": "Вийти",
+  "profiles.signOutConfirm": "Вийти з цього пристрою з {server}? Пошта залишиться на сервері.",
+  "profiles.failed": "Не вдалося зв’язатися із сервером.",
+  "profiles.signedOut": "Виконано вихід з {server}."
 }

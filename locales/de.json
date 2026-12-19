@@ -2370,5 +2370,21 @@
   "web.signIn.message": "Melden Sie sich auf der Seite an, die sich öffnet. Danach springt Ihr Browser zu einer Adresse, die mit http://127.0.0.1 beginnt, und kann sie nicht öffnen. Kopieren Sie diese Adresse aus der Adresszeile und fügen Sie sie hier ein.",
   "web.signIn.open": "Anmeldeseite öffnen",
   "web.signIn.title": "Anmeldung abschließen",
-  "web.uploadFailed": "Die Datei konnte nicht hochgeladen werden."
+  "web.uploadFailed": "Die Datei konnte nicht hochgeladen werden.",
+  "profiles.title": "Profile",
+  "profiles.local": "Dieses Gerät",
+  "profiles.localHint": "Postfächer, die dieses Gerät selbst synchronisiert",
+  "profiles.signedInAs": "Angemeldet als {name}",
+  "profiles.open": "Geöffnet",
+  "profiles.addServer": "Bei einem Meron-Server anmelden",
+  "profiles.serverAddress": "Serveradresse",
+  "profiles.userName": "Benutzername",
+  "profiles.email": "E-Mail",
+  "profiles.password": "Passwort",
+  "profiles.continue": "Weiter",
+  "profiles.signIn": "Anmelden",
+  "profiles.signOut": "Abmelden",
+  "profiles.signOutConfirm": "Dieses Gerät von {server} abmelden? Die E-Mails bleiben auf dem Server.",
+  "profiles.failed": "Der Server ist nicht erreichbar.",
+  "profiles.signedOut": "Von {server} abgemeldet."
 }

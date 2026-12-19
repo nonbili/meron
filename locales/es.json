@@ -2370,5 +2370,21 @@
   "web.signIn.message": "Inicia sesión en la página que se abre. Después, tu navegador irá a una dirección que empieza por http://127.0.0.1 y no podrá abrirla. Copia esa dirección de la barra de direcciones y pégala aquí.",
   "web.signIn.open": "Abrir página de inicio de sesión",
   "web.signIn.title": "Terminar el inicio de sesión",
-  "web.uploadFailed": "No se pudo subir el archivo."
+  "web.uploadFailed": "No se pudo subir el archivo.",
+  "profiles.title": "Perfiles",
+  "profiles.local": "Este dispositivo",
+  "profiles.localHint": "Buzones que este dispositivo sincroniza por sí mismo",
+  "profiles.signedInAs": "Sesión iniciada como {name}",
+  "profiles.open": "Abierto",
+  "profiles.addServer": "Iniciar sesión en un servidor Meron",
+  "profiles.serverAddress": "Dirección del servidor",
+  "profiles.userName": "Nombre de usuario",
+  "profiles.email": "Correo electrónico",
+  "profiles.password": "Contraseña",
+  "profiles.continue": "Continuar",
+  "profiles.signIn": "Iniciar sesión",
+  "profiles.signOut": "Cerrar sesión",
+  "profiles.signOutConfirm": "¿Cerrar la sesión de este dispositivo en {server}? El correo se queda en el servidor.",
+  "profiles.failed": "No se pudo conectar con el servidor.",
+  "profiles.signedOut": "Sesión cerrada en {server}."
 }

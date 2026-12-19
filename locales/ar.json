@@ -2370,5 +2370,21 @@
   "web.signIn.message": "سجّل الدخول في الصفحة التي ستُفتح. بعدها ينتقل متصفحك إلى عنوان يبدأ بـ http://127.0.0.1 ولا يستطيع فتحه. انسخ هذا العنوان من شريط العناوين والصقه هنا.",
   "web.signIn.open": "فتح صفحة تسجيل الدخول",
   "web.signIn.title": "إنهاء تسجيل الدخول",
-  "web.uploadFailed": "تعذّر رفع الملف."
+  "web.uploadFailed": "تعذّر رفع الملف.",
+  "profiles.title": "الملفات الشخصية",
+  "profiles.local": "هذا الجهاز",
+  "profiles.localHint": "صناديق بريد يزامنها هذا الجهاز بنفسه",
+  "profiles.signedInAs": "تم تسجيل الدخول باسم {name}",
+  "profiles.open": "مفتوح",
+  "profiles.addServer": "تسجيل الدخول إلى خادم Meron",
+  "profiles.serverAddress": "عنوان الخادم",
+  "profiles.userName": "اسم المستخدم",
+  "profiles.email": "البريد الإلكتروني",
+  "profiles.password": "كلمة المرور",
+  "profiles.continue": "متابعة",
+  "profiles.signIn": "تسجيل الدخول",
+  "profiles.signOut": "تسجيل الخروج",
+  "profiles.signOutConfirm": "هل تريد تسجيل خروج هذا الجهاز من {server}؟ يبقى بريده على الخادم.",
+  "profiles.failed": "تعذّر الوصول إلى الخادم.",
+  "profiles.signedOut": "تم تسجيل الخروج من {server}."
 }

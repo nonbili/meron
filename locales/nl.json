@@ -2370,5 +2370,21 @@
   "web.signIn.message": "Log in op de pagina die opent. Daarna gaat je browser naar een adres dat begint met http://127.0.0.1 en kan het niet openen. Kopieer dat adres uit de adresbalk en plak het hier.",
   "web.signIn.open": "Inlogpagina openen",
   "web.signIn.title": "Inloggen afronden",
-  "web.uploadFailed": "Het bestand kon niet worden geüpload."
+  "web.uploadFailed": "Het bestand kon niet worden geüpload.",
+  "profiles.title": "Profielen",
+  "profiles.local": "Dit apparaat",
+  "profiles.localHint": "Mailboxen die dit apparaat zelf synchroniseert",
+  "profiles.signedInAs": "Ingelogd als {name}",
+  "profiles.open": "Geopend",
+  "profiles.addServer": "Inloggen op een Meron-server",
+  "profiles.serverAddress": "Serveradres",
+  "profiles.userName": "Gebruikersnaam",
+  "profiles.email": "E-mail",
+  "profiles.password": "Wachtwoord",
+  "profiles.continue": "Doorgaan",
+  "profiles.signIn": "Inloggen",
+  "profiles.signOut": "Uitloggen",
+  "profiles.signOutConfirm": "Dit apparaat uitloggen bij {server}? De mail blijft op de server.",
+  "profiles.failed": "Kan de server niet bereiken.",
+  "profiles.signedOut": "Uitgelogd bij {server}."
 }

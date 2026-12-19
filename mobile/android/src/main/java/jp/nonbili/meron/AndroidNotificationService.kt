@@ -972,7 +972,7 @@ fun newMailInboxLine(
     return parts.joinToString(" - ")
 }
 
-private fun Context.resourceLanguageTag(): String {
+internal fun Context.resourceLanguageTag(): String {
     val configuration = resources.configuration
     val locale =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {

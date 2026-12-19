@@ -2370,5 +2370,21 @@
   "web.signIn.message": "Connectez-vous sur la page qui s'ouvre. Votre navigateur ira ensuite à une adresse commençant par http://127.0.0.1 qu'il ne pourra pas ouvrir. Copiez cette adresse depuis la barre d'adresse et collez-la ici.",
   "web.signIn.open": "Ouvrir la page de connexion",
   "web.signIn.title": "Terminer la connexion",
-  "web.uploadFailed": "Le fichier n'a pas pu être envoyé."
+  "web.uploadFailed": "Le fichier n'a pas pu être envoyé.",
+  "profiles.title": "Profils",
+  "profiles.local": "Cet appareil",
+  "profiles.localHint": "Boîtes aux lettres que cet appareil synchronise lui-même",
+  "profiles.signedInAs": "Connecté en tant que {name}",
+  "profiles.open": "Ouvert",
+  "profiles.addServer": "Se connecter à un serveur Meron",
+  "profiles.serverAddress": "Adresse du serveur",
+  "profiles.userName": "Nom d’utilisateur",
+  "profiles.email": "E-mail",
+  "profiles.password": "Mot de passe",
+  "profiles.continue": "Continuer",
+  "profiles.signIn": "Se connecter",
+  "profiles.signOut": "Se déconnecter",
+  "profiles.signOutConfirm": "Déconnecter cet appareil de {server} ? Les messages restent sur le serveur.",
+  "profiles.failed": "Impossible de joindre le serveur.",
+  "profiles.signedOut": "Déconnecté de {server}."
 }

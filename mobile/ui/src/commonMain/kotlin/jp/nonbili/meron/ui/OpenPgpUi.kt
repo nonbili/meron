@@ -329,6 +329,7 @@ internal suspend fun MeronMobileState.repliesToEncryptedMail(
     inReplyTo: String,
 ): Boolean =
     inReplyTo.isNotBlank() &&
+        core.offers("pgp.reply.encrypted") &&
         pgp(
             "pgp.reply.encrypted",
             buildJsonObject {

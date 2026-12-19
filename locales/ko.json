@@ -2370,5 +2370,21 @@
   "web.signIn.message": "열리는 페이지에서 로그인하세요. 그러면 브라우저가 http://127.0.0.1로 시작하는 주소로 이동하지만 열지 못합니다. 주소 표시줄에서 그 주소를 복사해 여기에 붙여넣으세요.",
   "web.signIn.open": "로그인 페이지 열기",
   "web.signIn.title": "로그인 마치기",
-  "web.uploadFailed": "파일을 업로드할 수 없습니다."
+  "web.uploadFailed": "파일을 업로드할 수 없습니다.",
+  "profiles.title": "프로필",
+  "profiles.local": "이 기기",
+  "profiles.localHint": "이 기기가 직접 동기화하는 메일함",
+  "profiles.signedInAs": "{name}(으)로 로그인됨",
+  "profiles.open": "열림",
+  "profiles.addServer": "Meron 서버에 로그인",
+  "profiles.serverAddress": "서버 주소",
+  "profiles.userName": "사용자 이름",
+  "profiles.email": "이메일",
+  "profiles.password": "비밀번호",
+  "profiles.continue": "계속",
+  "profiles.signIn": "로그인",
+  "profiles.signOut": "로그아웃",
+  "profiles.signOutConfirm": "이 기기를 {server}에서 로그아웃할까요? 메일은 서버에 남습니다.",
+  "profiles.failed": "서버에 연결할 수 없습니다.",
+  "profiles.signedOut": "{server}에서 로그아웃했습니다."
 }

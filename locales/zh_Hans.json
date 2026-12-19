@@ -2370,5 +2370,21 @@
   "web.signIn.message": "请在打开的页面中登录。之后浏览器会跳转到以 http://127.0.0.1 开头的地址并无法打开。请从地址栏复制该地址并粘贴到这里。",
   "web.signIn.open": "打开登录页面",
   "web.signIn.title": "完成登录",
-  "web.uploadFailed": "无法上传文件。"
+  "web.uploadFailed": "无法上传文件。",
+  "profiles.title": "配置文件",
+  "profiles.local": "此设备",
+  "profiles.localHint": "此设备自行同步的邮箱",
+  "profiles.signedInAs": "已登录为 {name}",
+  "profiles.open": "已打开",
+  "profiles.addServer": "登录 Meron 服务器",
+  "profiles.serverAddress": "服务器地址",
+  "profiles.userName": "用户名",
+  "profiles.email": "电子邮件",
+  "profiles.password": "密码",
+  "profiles.continue": "继续",
+  "profiles.signIn": "登录",
+  "profiles.signOut": "退出登录",
+  "profiles.signOutConfirm": "要让此设备退出 {server} 吗？邮件会保留在服务器上。",
+  "profiles.failed": "无法连接到服务器。",
+  "profiles.signedOut": "已退出 {server}。"
 }

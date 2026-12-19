@@ -2370,5 +2370,21 @@
   "web.signIn.message": "Συνδεθείτε στη σελίδα που ανοίγει. Μετά το πρόγραμμα περιήγησης πηγαίνει σε μια διεύθυνση που ξεκινά με http://127.0.0.1 και δεν μπορεί να την ανοίξει. Αντιγράψτε αυτή τη διεύθυνση από τη γραμμή διευθύνσεων και επικολλήστε την εδώ.",
   "web.signIn.open": "Άνοιγμα σελίδας σύνδεσης",
   "web.signIn.title": "Ολοκλήρωση σύνδεσης",
-  "web.uploadFailed": "Δεν ήταν δυνατή η αποστολή του αρχείου."
+  "web.uploadFailed": "Δεν ήταν δυνατή η αποστολή του αρχείου.",
+  "profiles.title": "Προφίλ",
+  "profiles.local": "Αυτή η συσκευή",
+  "profiles.localHint": "Γραμματοκιβώτια που συγχρονίζει η ίδια η συσκευή",
+  "profiles.signedInAs": "Συνδεδεμένος ως {name}",
+  "profiles.open": "Ανοιχτό",
+  "profiles.addServer": "Σύνδεση σε διακομιστή Meron",
+  "profiles.serverAddress": "Διεύθυνση διακομιστή",
+  "profiles.userName": "Όνομα χρήστη",
+  "profiles.email": "Email",
+  "profiles.password": "Κωδικός πρόσβασης",
+  "profiles.continue": "Συνέχεια",
+  "profiles.signIn": "Σύνδεση",
+  "profiles.signOut": "Αποσύνδεση",
+  "profiles.signOutConfirm": "Αποσύνδεση αυτής της συσκευής από το {server}; Η αλληλογραφία παραμένει στον διακομιστή.",
+  "profiles.failed": "Δεν ήταν δυνατή η σύνδεση με τον διακομιστή.",
+  "profiles.signedOut": "Αποσυνδεθήκατε από το {server}."
 }

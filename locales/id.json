@@ -2370,5 +2370,21 @@
   "web.signIn.message": "Masuk di halaman yang terbuka. Setelah itu browser Anda membuka alamat yang diawali http://127.0.0.1 dan tidak dapat memuatnya. Salin alamat itu dari bilah alamat dan tempel di sini.",
   "web.signIn.open": "Buka halaman masuk",
   "web.signIn.title": "Selesaikan proses masuk",
-  "web.uploadFailed": "File tidak dapat diunggah."
+  "web.uploadFailed": "File tidak dapat diunggah.",
+  "profiles.title": "Profil",
+  "profiles.local": "Perangkat ini",
+  "profiles.localHint": "Kotak surat yang disinkronkan perangkat ini sendiri",
+  "profiles.signedInAs": "Masuk sebagai {name}",
+  "profiles.open": "Terbuka",
+  "profiles.addServer": "Masuk ke server Meron",
+  "profiles.serverAddress": "Alamat server",
+  "profiles.userName": "Nama pengguna",
+  "profiles.email": "Email",
+  "profiles.password": "Kata sandi",
+  "profiles.continue": "Lanjutkan",
+  "profiles.signIn": "Masuk",
+  "profiles.signOut": "Keluar",
+  "profiles.signOutConfirm": "Keluarkan perangkat ini dari {server}? Emailnya tetap di server.",
+  "profiles.failed": "Tidak dapat menghubungi server.",
+  "profiles.signedOut": "Keluar dari {server}."
 }

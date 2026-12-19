@@ -729,6 +729,10 @@ internal fun SettingsScreen(
                 val mailAccounts = accounts.filter { !accountSummaryIsRss(it) }
                 val feedAccounts = accounts.filter { accountSummaryIsRss(it) }
                 val rootListState = rememberLazyListState()
+                // Read here, above the list, which a change rebuilds from here.
+                val profileSettings = rememberProfileSettings()
+                val profiles = profileSettings?.profiles.orEmpty()
+                profileSettings?.let { ProfileDialogs(it) }
                 SettingsList(Modifier.fillMaxSize().appScrollbar(rootListState), state = rootListState) {
                     item {
                         SettingsRow(
@@ -784,6 +788,10 @@ internal fun SettingsScreen(
                             title = tr("sync.title"),
                             onClick = { settingsNavController.navigate(SettingsRoutes.Sync) },
                         )
+                    }
+                    profileSettings?.let {
+                        section(tr("profiles.title"))
+                        profilesSection(it, profiles)
                     }
                     section(tr("settings.sections.kanbanBoards"))
                     items(kanbanBoards, key = { it.id }) { board ->

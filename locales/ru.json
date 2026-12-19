@@ -2370,5 +2370,21 @@
   "web.signIn.message": "Войдите на открывшейся странице. Затем браузер перейдёт по адресу, начинающемуся с http://127.0.0.1, и не сможет его открыть. Скопируйте этот адрес из адресной строки и вставьте его сюда.",
   "web.signIn.open": "Открыть страницу входа",
   "web.signIn.title": "Завершение входа",
-  "web.uploadFailed": "Не удалось загрузить файл."
+  "web.uploadFailed": "Не удалось загрузить файл.",
+  "profiles.title": "Профили",
+  "profiles.local": "Это устройство",
+  "profiles.localHint": "Почтовые ящики, которые это устройство синхронизирует само",
+  "profiles.signedInAs": "Вход выполнен как {name}",
+  "profiles.open": "Открыт",
+  "profiles.addServer": "Войти на сервер Meron",
+  "profiles.serverAddress": "Адрес сервера",
+  "profiles.userName": "Имя пользователя",
+  "profiles.email": "Эл. почта",
+  "profiles.password": "Пароль",
+  "profiles.continue": "Продолжить",
+  "profiles.signIn": "Войти",
+  "profiles.signOut": "Выйти",
+  "profiles.signOutConfirm": "Выйти с этого устройства из {server}? Почта останется на сервере.",
+  "profiles.failed": "Не удалось связаться с сервером.",
+  "profiles.signedOut": "Выполнен выход из {server}."
 }

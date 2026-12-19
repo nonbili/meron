@@ -2370,5 +2370,21 @@
   "web.signIn.message": "ลงชื่อเข้าใช้ในหน้าที่เปิดขึ้น จากนั้นเบราว์เซอร์จะไปยังที่อยู่ที่ขึ้นต้นด้วย http://127.0.0.1 และเปิดไม่ได้ คัดลอกที่อยู่นั้นจากแถบที่อยู่แล้ววางที่นี่",
   "web.signIn.open": "เปิดหน้าลงชื่อเข้าใช้",
   "web.signIn.title": "ลงชื่อเข้าใช้ให้เสร็จสิ้น",
-  "web.uploadFailed": "อัปโหลดไฟล์ไม่ได้"
+  "web.uploadFailed": "อัปโหลดไฟล์ไม่ได้",
+  "profiles.title": "โปรไฟล์",
+  "profiles.local": "อุปกรณ์นี้",
+  "profiles.localHint": "กล่องจดหมายที่อุปกรณ์นี้ซิงค์เอง",
+  "profiles.signedInAs": "ลงชื่อเข้าใช้เป็น {name}",
+  "profiles.open": "เปิดอยู่",
+  "profiles.addServer": "ลงชื่อเข้าใช้เซิร์ฟเวอร์ Meron",
+  "profiles.serverAddress": "ที่อยู่เซิร์ฟเวอร์",
+  "profiles.userName": "ชื่อผู้ใช้",
+  "profiles.email": "อีเมล",
+  "profiles.password": "รหัสผ่าน",
+  "profiles.continue": "ดำเนินการต่อ",
+  "profiles.signIn": "ลงชื่อเข้าใช้",
+  "profiles.signOut": "ออกจากระบบ",
+  "profiles.signOutConfirm": "ออกจากระบบอุปกรณ์นี้จาก {server} หรือไม่ อีเมลจะยังอยู่บนเซิร์ฟเวอร์",
+  "profiles.failed": "ไม่สามารถติดต่อเซิร์ฟเวอร์ได้",
+  "profiles.signedOut": "ออกจากระบบ {server} แล้ว"
 }

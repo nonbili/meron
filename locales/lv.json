@@ -2370,5 +2370,21 @@
   "web.signIn.message": "Piesakieties lapā, kas atveras. Pēc tam pārlūks pāriet uz adresi, kas sākas ar http://127.0.0.1, un nevar to atvērt. Nokopējiet šo adresi no adreses joslas un ielīmējiet šeit.",
   "web.signIn.open": "Atvērt pieteikšanās lapu",
   "web.signIn.title": "Pabeigt pieteikšanos",
-  "web.uploadFailed": "Failu neizdevās augšupielādēt."
+  "web.uploadFailed": "Failu neizdevās augšupielādēt.",
+  "profiles.title": "Profili",
+  "profiles.local": "Šī ierīce",
+  "profiles.localHint": "Pastkastes, kuras šī ierīce sinhronizē pati",
+  "profiles.signedInAs": "Pierakstījies kā {name}",
+  "profiles.open": "Atvērts",
+  "profiles.addServer": "Pierakstīties Meron serverī",
+  "profiles.serverAddress": "Servera adrese",
+  "profiles.userName": "Lietotājvārds",
+  "profiles.email": "E-pasts",
+  "profiles.password": "Parole",
+  "profiles.continue": "Turpināt",
+  "profiles.signIn": "Pierakstīties",
+  "profiles.signOut": "Izrakstīties",
+  "profiles.signOutConfirm": "Izrakstīt šo ierīci no {server}? Pasts paliek serverī.",
+  "profiles.failed": "Neizdevās sazināties ar serveri.",
+  "profiles.signedOut": "Izrakstījies no {server}."
 }

@@ -311,44 +311,66 @@ class ComposeMainActivity : ComponentActivity() {
             } else {
                 ""
             }
+        // The open profile: the local one, or a server the device signed in
+        // to, whose commands go there. Each keeps its own app state.
+        val serverTransport = HttpServerTransport()
+        val profileHost = AndroidProfileHost(this, serverTransport)
+        val server = ServerProfiles.active(this)
+        val profileId = server?.first?.id ?: jp.nonbili.meron.ui.LOCAL_PROFILE_ID
         val appPrefs =
             jp.nonbili.meron.ui
-                .AndroidAppPreferences(this, "meron_app")
+                .AndroidAppPreferences(this, ServerProfiles.prefsName("meron_app", profileId))
         val kanbanPrefs =
             jp.nonbili.meron.ui
-                .AndroidAppPreferences(this, "meron_kanban")
+                .AndroidAppPreferences(this, ServerProfiles.prefsName("meron_kanban", profileId))
         val localeController =
             jp.nonbili.meron.ui
                 .AndroidLocaleController(this)
         val platformServices = AndroidPlatformServices(this)
         val mobileHost = AndroidMobileHost(this)
         setContent {
-            val appCore = remember { JniMeronCore { AndroidNotificationService.requestReconcile(applicationContext) } }
-            jp.nonbili.meron.ui.NewerStoreGate(
-                core = appCore,
-                coreLoaded = MeronCoreNative.isLoaded(),
-                prefs = appPrefs,
-                locale = localeController,
-                onQuit = { finishAndRemoveTask() },
-            ) {
-                jp.nonbili.meron.ui.MeronApp(
+            val appCore =
+                remember {
+                    if (server != null) {
+                        val (profile, token) = server
+                        LoggedMeronCore(
+                            jp.nonbili.meron.shared.RemoteMeronCore(profile.url, token, serverTransport) {
+                                profileHost.signedOutOfServer(profile.url)
+                            },
+                        )
+                    } else {
+                        JniMeronCore { AndroidNotificationService.requestReconcile(applicationContext) }
+                    }
+                }
+            val coreLoaded = server != null || MeronCoreNative.isLoaded()
+            androidx.compose.runtime.CompositionLocalProvider(jp.nonbili.meron.ui.LocalProfileHost provides profileHost) {
+                jp.nonbili.meron.ui.NewerStoreGate(
                     core = appCore,
-                    coreLoaded = MeronCoreNative.isLoaded(),
+                    // A server keeps its own store.
+                    coreLoaded = server == null && MeronCoreNative.isLoaded(),
                     prefs = appPrefs,
-                    kanbanPrefs = kanbanPrefs,
-                    services = platformServices,
                     locale = localeController,
-                    mobileHost = mobileHost,
-                    coreInitJson = coreInitJson,
-                    incomingMailtoDraft = incomingMailtoDraft,
-                    onMailtoDraftConsumed = ::consumeMailtoIntent,
-                    incomingOAuthCallbackUrl = incomingOAuthCallbackUrl,
-                    onOAuthCallbackConsumed = ::consumeOAuthIntent,
-                    incomingNotificationThreadTarget = incomingNotificationThreadTarget,
-                    // Storing and pushing to the OS both happen in MeronApp; the
-                    // Activity only has to reload its resources for the new language.
-                    onLanguageApplied = { recreate() },
-                )
+                    onQuit = { finishAndRemoveTask() },
+                ) {
+                    jp.nonbili.meron.ui.MeronApp(
+                        core = appCore,
+                        coreLoaded = coreLoaded,
+                        prefs = appPrefs,
+                        kanbanPrefs = kanbanPrefs,
+                        services = platformServices,
+                        locale = localeController,
+                        mobileHost = mobileHost,
+                        coreInitJson = if (server == null) coreInitJson else "",
+                        incomingMailtoDraft = incomingMailtoDraft,
+                        onMailtoDraftConsumed = ::consumeMailtoIntent,
+                        incomingOAuthCallbackUrl = incomingOAuthCallbackUrl,
+                        onOAuthCallbackConsumed = ::consumeOAuthIntent,
+                        incomingNotificationThreadTarget = incomingNotificationThreadTarget,
+                        // Storing and pushing to the OS both happen in MeronApp; the
+                        // Activity only has to reload its resources for the new language.
+                        onLanguageApplied = { recreate() },
+                    )
+                }
             }
         }
     }

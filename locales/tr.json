@@ -2370,5 +2370,21 @@
   "web.signIn.message": "Açılan sayfada giriş yapın. Ardından tarayıcınız http://127.0.0.1 ile başlayan bir adrese gider ve bunu açamaz. Bu adresi adres çubuğundan kopyalayıp buraya yapıştırın.",
   "web.signIn.open": "Giriş sayfasını aç",
   "web.signIn.title": "Girişi tamamlayın",
-  "web.uploadFailed": "Dosya yüklenemedi."
+  "web.uploadFailed": "Dosya yüklenemedi.",
+  "profiles.title": "Profiller",
+  "profiles.local": "Bu cihaz",
+  "profiles.localHint": "Bu cihazın kendisinin eşitlediği posta kutuları",
+  "profiles.signedInAs": "{name} olarak oturum açıldı",
+  "profiles.open": "Açık",
+  "profiles.addServer": "Bir Meron sunucusunda oturum aç",
+  "profiles.serverAddress": "Sunucu adresi",
+  "profiles.userName": "Kullanıcı adı",
+  "profiles.email": "E-posta",
+  "profiles.password": "Parola",
+  "profiles.continue": "Devam",
+  "profiles.signIn": "Oturum aç",
+  "profiles.signOut": "Oturumu kapat",
+  "profiles.signOutConfirm": "Bu cihazın {server} oturumu kapatılsın mı? E-postalar sunucuda kalır.",
+  "profiles.failed": "Sunucuya ulaşılamadı.",
+  "profiles.signedOut": "{server} oturumu kapatıldı."
 }

@@ -2370,5 +2370,21 @@
   "web.signIn.message": "開いたページでサインインしてください。その後ブラウザは http://127.0.0.1 で始まるアドレスに移動し、開けません。そのアドレスをアドレスバーからコピーしてここに貼り付けてください。",
   "web.signIn.open": "サインインページを開く",
   "web.signIn.title": "サインインを完了する",
-  "web.uploadFailed": "ファイルをアップロードできませんでした。"
+  "web.uploadFailed": "ファイルをアップロードできませんでした。",
+  "profiles.title": "プロファイル",
+  "profiles.local": "この端末",
+  "profiles.localHint": "この端末が自分で同期するメールボックス",
+  "profiles.signedInAs": "{name} としてサインイン中",
+  "profiles.open": "開いています",
+  "profiles.addServer": "Meron サーバーにサインイン",
+  "profiles.serverAddress": "サーバーのアドレス",
+  "profiles.userName": "ユーザー名",
+  "profiles.email": "メールアドレス",
+  "profiles.password": "パスワード",
+  "profiles.continue": "続ける",
+  "profiles.signIn": "サインイン",
+  "profiles.signOut": "サインアウト",
+  "profiles.signOutConfirm": "この端末を {server} からサインアウトしますか？メールはサーバーに残ります。",
+  "profiles.failed": "サーバーに接続できませんでした。",
+  "profiles.signedOut": "{server} からサインアウトしました。"
 }

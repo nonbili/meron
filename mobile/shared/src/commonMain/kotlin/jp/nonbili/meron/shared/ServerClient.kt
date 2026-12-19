@@ -1,0 +1,283 @@
+package jp.nonbili.meron.shared
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
+
+// A server profile runs its commands on a Meron server (server/ in the
+// repository): a multi-user gateway that keeps each user's mailboxes and runs
+// the core for them. The app signs in once per device for a token
+// (/api/sign-in), then sends each command to /api/call with it and reads the
+// core's events from /api/events, as the local core's.
+
+/** The API version of the server this app speaks. */
+const val SERVER_API_VERSION: Int = 1
+
+/** How the app reaches a server: HTTP, done by the platform. */
+interface ServerTransport {
+    /** POSTs [bodyJson] (or nothing, when null) to [url], with [token] as a
+     *  bearer token if given, and returns the reply, whatever its status. */
+    suspend fun post(
+        url: String,
+        bodyJson: String?,
+        token: String?,
+    ): ServerReply
+
+    suspend fun get(url: String): ServerReply
+
+    /** GETs the file at [url] with [token]: its status, and its bytes when
+     *  the status is 200. */
+    suspend fun fetch(
+        url: String,
+        token: String,
+    ): ServerFile
+
+    /** Reads the server-sent events at [url] until closed, giving each
+     *  `data:` line to [onData]; [onEnd] runs once the stream ends for good,
+     *  with why, if it failed. */
+    fun stream(
+        url: String,
+        token: String,
+        onData: (String) -> Unit,
+        onEnd: (Throwable?) -> Unit,
+    ): CloseableHandle
+}
+
+data class ServerReply(
+    val status: Int,
+    val body: String,
+)
+
+class ServerFile(
+    val status: Int,
+    val bytes: ByteArray,
+)
+
+/** What a server tells the app before it signs in (GET /api/info). */
+@Serializable
+data class ServerInfo(
+    val server: String = "",
+    val api: Int = 0,
+    /** "imap": sign in with a mailbox's address; "local": with a user name. */
+    @SerialName("sign_in") val signIn: String = "imap",
+    /** "configured": mailboxes on the server's own mail server only;
+     *  "any": on whatever servers the user names. */
+    @SerialName("mailbox_hosts") val mailboxHosts: String = "configured",
+    /** The commands the server takes. */
+    val commands: List<String> = emptyList(),
+) {
+    val signsInWithUserName: Boolean get() = signIn == "local"
+    val mailboxesAnywhere: Boolean get() = mailboxHosts == "any"
+}
+
+/** A device signed in to a server: its token, and the name the user signed
+ *  in as. */
+data class ServerSignIn(
+    val token: String,
+    val name: String,
+)
+
+/** A server refused a request, with the message it gave the user. */
+class ServerException(
+    val status: Int,
+    message: String,
+) : RuntimeException(message)
+
+/** The device's token no longer works: signed out on the server, expired, or
+ *  revoked. Signing in again is the only way back. */
+class ServerSignedOutException(
+    message: String = "Signed out of the server",
+) : RuntimeException(message)
+
+private val serverJson = Json { ignoreUnknownKeys = true }
+
+/** [url] as a server's base: a scheme (https unless given), no trailing
+ *  slash, nothing after the host and path. */
+fun normalizeServerUrl(url: String): String {
+    var value = url.trim()
+    if (value.isEmpty()) return ""
+    if (!value.contains("://")) value = "https://$value"
+    return value.trimEnd('/')
+}
+
+/** The calls a server answers outside a profile's commands. */
+class ServerApi(
+    baseUrl: String,
+    private val transport: ServerTransport,
+) {
+    val baseUrl: String = normalizeServerUrl(baseUrl)
+
+    /** What the server is, or why it isn't one this app can use. */
+    suspend fun info(): ServerInfo {
+        val reply = transport.get("$baseUrl/api/info")
+        if (reply.status != 200) throw ServerException(reply.status, "Not a Meron server (HTTP ${reply.status})")
+        val info =
+            runCatching { serverJson.decodeFromString(ServerInfo.serializer(), reply.body) }
+                .getOrElse { throw ServerException(reply.status, "Not a Meron server") }
+        if (info.server != "meron") throw ServerException(reply.status, "Not a Meron server")
+        if (info.api != SERVER_API_VERSION) {
+            throw ServerException(reply.status, "This server speaks a different version of the app's API (${info.api})")
+        }
+        return info
+    }
+
+    suspend fun signIn(
+        name: String,
+        password: String,
+        device: String,
+    ): ServerSignIn {
+        val body =
+            buildJsonObject {
+                put("name", name)
+                put("password", password)
+                put("device", device)
+            }.toString()
+        val reply = transport.post("$baseUrl/api/sign-in", body, null)
+        if (reply.status != 200) throw ServerException(reply.status, errorMessage(reply))
+        val fields = runCatching { serverJson.parseToJsonElement(reply.body) as JsonObject }.getOrNull()
+        val token = fields?.get("token")?.stringOrNull()
+        if (token.isNullOrEmpty()) throw ServerException(reply.status, "The server didn't sign the device in")
+        return ServerSignIn(token = token, name = fields["name"]?.stringOrNull() ?: name)
+    }
+
+    /** Gives the device's token up; a token that no longer works is given
+     *  up already. */
+    suspend fun signOut(token: String) {
+        transport.post("$baseUrl/api/sign-out", null, token)
+    }
+}
+
+/** The message a server's error reply carries, or one for its status. */
+internal fun errorMessage(reply: ServerReply): String =
+    runCatching { (serverJson.parseToJsonElement(reply.body) as JsonObject)["error"]?.stringOrNull() }
+        .getOrNull()
+        ?.takeIf { it.isNotBlank() }
+        ?: "The server answered HTTP ${reply.status}"
+
+private fun JsonElement.stringOrNull(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+
+/**
+ * The core of a server profile: each command goes to the server, which runs
+ * it in the user's own core there. Replies come back as the local core's
+ * (`{"id":..,"result":..}`), so the app reads them alike; an error the server
+ * gives is thrown as the local core's are. [onSignedOut] runs once the
+ * device's token stops working.
+ */
+class RemoteMeronCore(
+    baseUrl: String,
+    private val token: String,
+    private val transport: ServerTransport,
+    private val onSignedOut: () -> Unit = {},
+) : MeronCore {
+    private val base = normalizeServerUrl(baseUrl)
+    private var nextId = 1L
+    private val eventStream = RemoteEventStream()
+    private var commands: Set<String>? = null
+
+    /** From the server's /api/info, asked once. When that can't be read, the
+     *  command is tried and fails on its own. */
+    override suspend fun offers(command: String): Boolean {
+        if (command == MobileCommand.AttachmentRead) return true
+        val known =
+            commands ?: runCatching { ServerApi(base, transport).info().commands.toSet() }
+                .getOrNull()
+                ?.also { commands = it }
+        return known == null || command in known
+    }
+
+    override suspend fun invoke(
+        command: String,
+        payloadJson: String,
+    ): String {
+        val params = payloadJson.ifBlank { "{}" }
+        if (command == MobileCommand.AttachmentRead || command == "mail.readAttachment") return readMedia(params)
+        val body = """{"method":${command.jsonString()},"params":$params}"""
+        val reply = transport.post("$base/api/call", body, token)
+        val id = nextId++
+        return when (reply.status) {
+            200 -> {
+                val result =
+                    runCatching { (serverJson.parseToJsonElement(reply.body) as JsonObject)["result"] }
+                        .getOrNull()
+                        ?: throw RuntimeException("The server answered $command with no result")
+                """{"id":$id,"result":$result}"""
+            }
+
+            401 -> {
+                onSignedOut()
+                throw ServerSignedOutException()
+            }
+
+            else -> {
+                throw ServerException(reply.status, errorMessage(reply))
+            }
+        }
+    }
+
+    /** A file of the user's mail, which the server serves at /media/<key>
+     *  rather than as a command: answered as the local core's command, its
+     *  bytes in base64. */
+    @OptIn(ExperimentalEncodingApi::class)
+    private suspend fun readMedia(params: String): String {
+        val key =
+            runCatching { (serverJson.parseToJsonElement(params) as JsonObject)["key"]?.stringOrNull() }
+                .getOrNull()
+                .orEmpty()
+        if (key.isBlank()) throw RuntimeException("invalid attachment key")
+        val file = transport.fetch("$base/media/${encodeMediaKey(key)}", token)
+        val id = nextId++
+        return when (file.status) {
+            200 -> {
+                """{"id":$id,"result":{"data":${Base64.Default.encode(file.bytes).jsonString()}}}"""
+            }
+
+            401 -> {
+                onSignedOut()
+                throw ServerSignedOutException()
+            }
+
+            else -> {
+                throw ServerException(file.status, "The attachment can't be read (HTTP ${file.status})")
+            }
+        }
+    }
+
+    override fun events(): CoreEventStream = eventStream
+
+    // The server checked the API version when the profile was made.
+    override suspend fun protocolVersion(): Int = EXPECTED_PROTOCOL_VERSION
+
+    private inner class RemoteEventStream : CoreEventStream {
+        override fun subscribe(listener: (CoreEvent) -> Unit): CloseableHandle =
+            transport.stream(
+                "$base/api/events",
+                token,
+                onData = { line -> runCatching { parseCoreEventEnvelope(line) }.getOrNull()?.let(listener) },
+                onEnd = { error -> if (error is ServerSignedOutException) onSignedOut() },
+            )
+    }
+}
+
+/** [key] as a URL path: each segment percent-encoded, its slashes kept. */
+internal fun encodeMediaKey(key: String): String =
+    key.split('/').joinToString("/") { segment ->
+        buildString {
+            for (byte in segment.encodeToByteArray()) {
+                val char = byte.toInt().toChar()
+                if (byte >= 0 && (char.isLetterOrDigit() || char in "-._~")) {
+                    append(char)
+                } else {
+                    append('%')
+                    append(((byte.toInt() and 0xff) or 0x100).toString(16).substring(1).uppercase())
+                }
+            }
+        }
+    }
