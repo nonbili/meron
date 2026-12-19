@@ -25,8 +25,9 @@ the master key (`MERON_SERVER_MASTER_KEY`).
 
 Native clients (the Android, desktop and GNOME apps, in the works) start at
 `GET /api/info`, which needs no sign-in: `{"server":"meron","api":1,
-"sign_in":"imap"|"local","mailbox_hosts":"configured"|"any","commands":[..]}`,
-the API version, how users sign in (with an email address or a user name),
+"name":"..","sign_in":"imap"|"local","mailbox_hosts":"configured"|"any","commands":[..]}`,
+the API version, the name apps label it with (`MERON_SERVER_NAME`, left out
+when unset), how users sign in (with an email address or a user name),
 where their mailboxes may be (so the app asks for a mailbox's servers or only
 its address), and every method `/api/call` takes here, for the app to offer
 what it can do on this gateway whatever release it was built against.
@@ -111,6 +112,7 @@ go run .
 | `MERON_SERVER_ALLOW_PRIVATE_HOSTS` | `1` lets a server a user names be on a private network: loopback, LAN, link-local addresses. Off by default. |
 | `MERON_SERVER_SIGNIN` | How users sign in: `imap` (default), with a mailbox on `MERON_SERVER_IMAP`, which becomes their first account; or `local`, with a user name and password of the gateway's own (see below). |
 | `MERON_SERVER_LISTEN` | Default `127.0.0.1:8090`. |
+| `MERON_SERVER_NAME` | What the apps call this server, `Studio mail` say, where a user doesn't name it themselves. Default: none, so they show its address. |
 | `MERON_SERVER_STATIC` | The built frontend, served to signed-in users. |
 | `MERON_SERVER_MAX_WORKERS` | Workers running at once. Default 64. |
 | `MERON_SERVER_MAX_WATCHERS` | IMAP connections kept idling on INBOX so open pages hear of new mail at once, one per signed-in session with a page open. Default 1000; `0` leaves new mail to the page's polling. |

@@ -58,6 +58,9 @@ const (
 
 type Config struct {
 	Listen string
+	// Name is what apps call the gateway where users don't name it
+	// themselves, "Studio mail" say. Optional: apps show its address.
+	Name string
 	// Data holds one profile folder per user, and the master key unless
 	// MasterKey puts it elsewhere.
 	Data string
@@ -111,6 +114,7 @@ type Config struct {
 func configFromEnv(getenv func(string) string) (Config, error) {
 	cfg := Config{
 		Listen:      or(getenv("MERON_SERVER_LISTEN"), "127.0.0.1:8090"),
+		Name:        strings.TrimSpace(getenv("MERON_SERVER_NAME")),
 		Data:        getenv("MERON_SERVER_DATA"),
 		Core:        getenv("MERON_SERVER_CORE"),
 		Static:      getenv("MERON_SERVER_STATIC"),

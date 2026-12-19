@@ -20,6 +20,9 @@ const apiVersion = 1
 type serverInfo struct {
 	Server string `json:"server"`
 	API    int    `json:"api"`
+	// Name is the administrator's name for the gateway, for apps to label it
+	// with; empty where none is set.
+	Name string `json:"name,omitempty"`
 	// SignIn is signInIMAP or signInLocal.
 	SignIn string `json:"sign_in"`
 	// MailboxHosts is mailboxHostsConfigured or mailboxHostsAny.
@@ -49,6 +52,7 @@ func (s *Server) serverInfo() serverInfo {
 	return serverInfo{
 		Server:       "meron",
 		API:          apiVersion,
+		Name:         s.cfg.Name,
 		SignIn:       s.cfg.SignIn,
 		MailboxHosts: s.cfg.MailboxHosts,
 		Commands:     slices.Sorted(maps.Keys(commands)),

@@ -11,13 +11,13 @@ import (
 // be, and what it may call; each command listed is one /api/call takes.
 func TestInfoTellsHowToSignInAndWhatToCall(t *testing.T) {
 	for _, c := range []struct {
-		signIn, hosts string
-		probe         bool
+		signIn, hosts, name string
+		probe               bool
 	}{
-		{signInIMAP, mailboxHostsConfigured, false},
-		{signInLocal, mailboxHostsAny, true},
+		{signInIMAP, mailboxHostsConfigured, "", false},
+		{signInLocal, mailboxHostsAny, "Studio mail", true},
 	} {
-		g := newGateway(t, "/nonexistent", func(cfg *Config) { cfg.SignIn, cfg.MailboxHosts = c.signIn, c.hosts })
+		g := newGateway(t, "/nonexistent", func(cfg *Config) { cfg.SignIn, cfg.MailboxHosts, cfg.Name = c.signIn, c.hosts, c.name })
 		response, err := http.Get(g.server.URL + "/api/info")
 		if err != nil {
 			t.Fatal(err)
@@ -28,7 +28,7 @@ func TestInfoTellsHowToSignInAndWhatToCall(t *testing.T) {
 		if err != nil || response.StatusCode != http.StatusOK {
 			t.Fatalf("%d %v", response.StatusCode, err)
 		}
-		if info.Server != "meron" || info.API != apiVersion || info.SignIn != c.signIn || info.MailboxHosts != c.hosts {
+		if info.Server != "meron" || info.API != apiVersion || info.SignIn != c.signIn || info.MailboxHosts != c.hosts || info.Name != c.name {
 			t.Errorf("info: %+v", info)
 		}
 		if !slices.IsSorted(info.Commands) {
