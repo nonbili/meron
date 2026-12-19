@@ -163,7 +163,8 @@ export function ThreadContextMenu({
   // default backend move + onAfterAction reload.
   onMove?: (threadId: string, targetAccountId: string, targetFolderId: string) => void
   // Required so every view that mounts the menu wires up "Open in new tab" — the
-  // item always renders, so a missing handler would be a dead button.
+  // item renders whenever conversation tabs are on, so a missing handler would
+  // be a dead button.
   onOpenThread: (threadId: string) => void
   onSelectThread?: (threadId: string) => void
 }) {
@@ -185,6 +186,8 @@ export function ThreadContextMenu({
   const foldersByAccount = useValue(mail$.foldersByAccount)
   const feedMenu = menu?.kind === 'feed'
   const tasksEnabled = useValue(settings$.tasksEnabled)
+  // With conversation tabs off a conversation opens in Current, as a click does.
+  const conversationTabs = useValue(settings$.conversationTabs)
 
   // Reset the flyout each time the menu (re)opens.
   useEffect(() => {
@@ -274,16 +277,18 @@ export function ThreadContextMenu({
         onClick={(event) => event.stopPropagation()}
         onContextMenu={(event) => event.preventDefault()}
       >
-        <MenuItem
-          icon={<MessageSquare size={13} className="text-secondary" />}
-          label={t('threads.actions.openInNewTab')}
-          onClick={() => {
-            const threadId = menu.threadId
-            close()
-            onOpenThread(threadId)
-            void after('open-tab', threadId)
-          }}
-        />
+        {conversationTabs && (
+          <MenuItem
+            icon={<MessageSquare size={13} className="text-secondary" />}
+            label={t('threads.actions.openInNewTab')}
+            onClick={() => {
+              const threadId = menu.threadId
+              close()
+              onOpenThread(threadId)
+              void after('open-tab', threadId)
+            }}
+          />
+        )}
         <MenuItem
           icon={<ExternalLink size={13} className="text-secondary" />}
           label={t('threads.actions.openInNewWindow')}
@@ -437,16 +442,18 @@ export function ThreadContextMenu({
       )}
       <ThreadTagItem key={menu.threadId} threadId={menu.threadId} close={close} />
       <div className="my-1 border-t border-border" />
-      <MenuItem
-        icon={<MessageSquare size={13} className="text-secondary" />}
-        label={t('threads.actions.openInNewTab')}
-        onClick={() => {
-          const threadId = menu.threadId
-          close()
-          onOpenThread(threadId)
-          void after('open-tab', threadId)
-        }}
-      />
+      {conversationTabs && (
+        <MenuItem
+          icon={<MessageSquare size={13} className="text-secondary" />}
+          label={t('threads.actions.openInNewTab')}
+          onClick={() => {
+            const threadId = menu.threadId
+            close()
+            onOpenThread(threadId)
+            void after('open-tab', threadId)
+          }}
+        />
+      )}
       <MenuItem
         icon={<ExternalLink size={13} className="text-secondary" />}
         label={t('threads.actions.openInNewWindow')}

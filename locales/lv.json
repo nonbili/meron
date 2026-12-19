@@ -2180,6 +2180,8 @@
   "settings.messages.markAsReadImmediately": "Nekavējoties",
   "settings.messages.markAsReadNever": "Nekad",
   "settings.messages.markAsReadSeconds": "{count} s",
+  "settings.messages.conversationTabs": "Atļaut vairākas sarunu cilnes",
+  "settings.messages.conversationTabsHint": "Izslēdziet, lai vienlaikus rādītu tikai vienu sarunu, arī atverot to no paziņojuma.",
   "settings.messages.translation": "Tulkošana",
   "settings.messages.translationBackend": "Tulkošanas aģents",
   "settings.messages.translationBackendHint": "Izvēlieties, kurš instalētais aģents tulko ziņas.",

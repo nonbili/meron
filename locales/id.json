@@ -2180,6 +2180,8 @@
   "settings.messages.markAsReadImmediately": "Segera",
   "settings.messages.markAsReadNever": "Tidak pernah",
   "settings.messages.markAsReadSeconds": "{count} detik",
+  "settings.messages.conversationTabs": "Izinkan beberapa tab percakapan",
+  "settings.messages.conversationTabsHint": "Matikan untuk menampilkan satu percakapan dalam satu waktu, meski dibuka dari notifikasi.",
   "settings.messages.translation": "Terjemahan",
   "settings.messages.translationBackend": "Agen terjemahan",
   "settings.messages.translationBackendHint": "Pilih agen terpasang yang menerjemahkan pesan.",

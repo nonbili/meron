@@ -20,6 +20,7 @@ import { accountOwning, accounts$ } from '../../states/accounts'
 import { compose$ } from '../../states/composeState'
 import { findLocalThread } from '../../states/mail'
 import { closeCurrentConversation, kanban$ } from '../../states/kanban'
+import { settings$ } from '../../states/settings'
 import { ui$ } from '../../states/ui'
 import type { MessageTab } from '../../types'
 import { Avatar } from '../avatar/Avatar'
@@ -94,6 +95,10 @@ export function ConversationTabs() {
   const current = currentThread ? threadTab(currentThread) : null
   const currentLabel = current?.subject ?? t('chat.current')
   const following = !threadWindowSession
+  // With conversation tabs off (Settings) Current is the only conversation tab,
+  // so there is nothing to keep it as, nor anything to tell it apart from.
+  const conversationTabs = useValue(settings$.conversationTabs)
+  const keepable = following && conversationTabs
   const stripRef = useRef<HTMLDivElement>(null)
 
   // Keep the active tab visible, e.g. a newly opened one past the strip's
@@ -167,7 +172,7 @@ export function ConversationTabs() {
             data-tab-id=""
             onClick={() => activateConversationTab()}
             onDoubleClick={() => {
-              if (following) keepCurrentTab()
+              if (keepable) keepCurrentTab()
             }}
             onMouseDown={(event) => {
               if (isMiddleButton(event)) event.preventDefault()
@@ -182,11 +187,11 @@ export function ConversationTabs() {
             className={`group relative flex ${TAB_WIDTH} items-center gap-1.5 px-3 text-xs border-b-2 transition-colors cursor-pointer ${
               activeTab === '' ? ACTIVE_TAB : INACTIVE_TAB
             }`}
-            title={following ? `${currentLabel}\n${t('chat.previewTabHint')}` : currentLabel}
+            title={keepable ? `${currentLabel}\n${t('chat.previewTabHint')}` : currentLabel}
           >
             <button className="flex min-w-0 flex-1 items-center gap-1.5 self-stretch cursor-pointer">
               {current ? <TabIcon tab={current} /> : <MessageSquare size={13} className="shrink-0" />}
-              <span className={`${labelClass(activeTab === '')} ${following ? 'italic' : ''}`}>{currentLabel}</span>
+              <span className={`${labelClass(activeTab === '')} ${keepable ? 'italic' : ''}`}>{currentLabel}</span>
             </button>
             {!threadWindowSession && (
               <button
@@ -336,6 +341,7 @@ function TabContextMenu({
   onClose: () => void
 }) {
   const { t } = useTranslation()
+  const conversationTabs = useValue(settings$.conversationTabs)
   const tab = tabs.find((tab) => tab.id === tabId)
   const entries = [...(hasCurrent ? [''] : []), ...tabs.map((tab) => tab.id)]
   const index = entries.indexOf(tabId)
@@ -375,7 +381,7 @@ function TabContextMenu({
           }}
         />
       )}
-      {tabId === '' && !threadWindowSession && (
+      {tabId === '' && !threadWindowSession && conversationTabs && (
         <MenuItem
           label={t('chat.keepTabOpen')}
           onClick={() => {

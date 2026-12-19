@@ -166,9 +166,9 @@ export const KanbanThreadCard = memo(function KanbanThreadCard({
       openMessageTab(thread)
       kanban$.paneColumnKey.set(kanbanBoardColumnKey(boardId, column))
     } else {
-      openThreadTab(thread)
-      // The tab keeps its card's column; Current keeps its own.
-      setKanbanPaneCard(false, thread.thread_id, kanbanBoardColumnKey(boardId, column))
+      // The tab keeps its card's column; Current keeps its own, unless
+      // conversation tabs are off and the card went to Current.
+      setKanbanPaneCard(openThreadTab(thread), thread.thread_id, kanbanBoardColumnKey(boardId, column))
     }
     ui$.mobilePane.set('conversation')
   }

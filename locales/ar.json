@@ -2180,6 +2180,8 @@
   "settings.messages.markAsReadImmediately": "فورًا",
   "settings.messages.markAsReadNever": "أبدًا",
   "settings.messages.markAsReadSeconds": "{count} ث",
+  "settings.messages.conversationTabs": "السماح بعلامات تبويب متعددة للمحادثات",
+  "settings.messages.conversationTabsHint": "أوقف التشغيل لعرض محادثة واحدة في كل مرة، حتى عند فتحها من إشعار.",
   "settings.messages.translation": "الترجمة",
   "settings.messages.translationBackend": "وكيل الترجمة",
   "settings.messages.translationBackendHint": "اختر الوكيل المثبّت لترجمة الرسائل.",

@@ -351,12 +351,15 @@ export function getActiveThread(selected = ui$.selectedThread.get()) {
     if (match) return match
   }
   // Pinned tabs can outlive their list row. Keep actions and the shared reply
-  // composer bound to their selected thread, even before its page arrives.
+  // composer bound to their selected thread, even before its page arrives. So
+  // can Current, when conversation tabs are off and a notification or a link
+  // shows a conversation from elsewhere there.
   const tab = compose$.tabs.get().find((item) => item.kind === 'thread' && item.threadId === selected)
-  if (!tab) return null
+  const inCurrent = compose$.conversationThread.get() === selected || kanban$.paneThreadId.get() === selected
+  if (!tab && !inCurrent) return null
   const loaded =
     mail$.messages.get().find((message) => message.thread_id === selected) ?? threadData$[selected].messages.get()?.[0]
-  return loaded ?? threadFromTab(tab, null)
+  return loaded ?? (tab ? threadFromTab(tab, null) : null)
 }
 
 // Guards against a slow load repainting the list after a newer one already did.

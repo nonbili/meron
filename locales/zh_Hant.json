@@ -2180,6 +2180,8 @@
   "settings.messages.markAsReadImmediately": "立即",
   "settings.messages.markAsReadNever": "永不",
   "settings.messages.markAsReadSeconds": "{count} 秒",
+  "settings.messages.conversationTabs": "允許多個對話分頁",
+  "settings.messages.conversationTabsHint": "關閉後每次只顯示一個對話，即使從通知開啟也是如此。",
   "settings.messages.translation": "翻譯",
   "settings.messages.translationBackend": "翻譯代理程式",
   "settings.messages.translationBackendHint": "選擇用來翻譯郵件的已安裝代理程式。",

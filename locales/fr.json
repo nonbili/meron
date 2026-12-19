@@ -2180,6 +2180,8 @@
   "settings.messages.markAsReadImmediately": "Immédiatement",
   "settings.messages.markAsReadNever": "Jamais",
   "settings.messages.markAsReadSeconds": "{count} s",
+  "settings.messages.conversationTabs": "Autoriser plusieurs onglets de conversation",
+  "settings.messages.conversationTabsHint": "Désactivez pour afficher une seule conversation à la fois, même ouverte depuis une notification.",
   "settings.messages.translation": "Traduction",
   "settings.messages.translationBackend": "Agent de traduction",
   "settings.messages.translationBackendHint": "Choisissez quel agent installé traduit les messages.",

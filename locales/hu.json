@@ -2180,6 +2180,8 @@
   "settings.messages.markAsReadImmediately": "Azonnal",
   "settings.messages.markAsReadNever": "Soha",
   "settings.messages.markAsReadSeconds": "{count, plural, one {# másodperc} other {# másodperc}}",
+  "settings.messages.conversationTabs": "Több beszélgetéslap engedélyezése",
+  "settings.messages.conversationTabsHint": "Kapcsolja ki, hogy egyszerre csak egy beszélgetés jelenjen meg, akkor is, ha értesítésből nyitja meg.",
   "settings.messages.translation": "Fordítás",
   "settings.messages.translationBackend": "Fordítóügynök",
   "settings.messages.translationBackendHint": "Válassza ki, melyik telepített ügynök fordítsa az üzeneteket.",

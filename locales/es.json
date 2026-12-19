@@ -2180,6 +2180,8 @@
   "settings.messages.markAsReadImmediately": "Inmediatamente",
   "settings.messages.markAsReadNever": "Nunca",
   "settings.messages.markAsReadSeconds": "{count} s",
+  "settings.messages.conversationTabs": "Permitir varias pestañas de conversación",
+  "settings.messages.conversationTabsHint": "Desactívalo para mostrar una conversación a la vez, incluso al abrirla desde una notificación.",
   "settings.messages.translation": "Traducción",
   "settings.messages.translationBackend": "Agente de traducción",
   "settings.messages.translationBackendHint": "Elige qué agente instalado traduce los mensajes.",

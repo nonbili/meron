@@ -20,6 +20,7 @@ import { isLocalSendId } from './pendingSends'
 import { ensureThreadData } from './threadData'
 import { isBodyBlankWithoutSignature } from '../lib/signature'
 import { closeCurrentConversation, kanban$ } from './kanban'
+import { settings$ } from './settings'
 import { resolveConversationMode, revealRemote, thread$ } from './thread'
 import {
   closeComposeSession,
@@ -377,21 +378,46 @@ async function reconcileRestoredTabs() {
   }
 }
 
+/** Whether a conversation may open in a tab of its own. Off in Settings, every
+ *  conversation shows in Current, one at a time. A thread window's tabs are
+ *  its own, and stay. */
+export function conversationTabsEnabled() {
+  return !!threadWindowSession || settings$.conversationTabs.peek()
+}
+
+// Show a conversation in Current rather than in a tab of its own, as a pick in
+// a list does. On a board Current is the open card: a caller that knows the
+// card's column sets it after (see setKanbanPaneCard).
+function showInCurrent(threadId: string) {
+  const toCurrent = showPickedThread(threadId)
+  if (!toCurrent) return false
+  // Set even when selectedThread was this thread already, which the mirror
+  // into conversationThread skips.
+  compose$.conversationThread.set(threadId)
+  if (kanban$.activeBoardId.peek() && kanban$.paneThreadId.peek() !== threadId) {
+    kanban$.paneThreadId.set(threadId)
+    kanban$.paneColumnKey.set('')
+  }
+  return true
+}
+
 // Open a conversation itself as a tab. The tab stores enough thread metadata to
 // render even when the current mailbox/rail selection does not contain it.
-// `first` puts a new tab at the start of the strip, where Current sits.
-export function openThreadTab(thread: Message, { first = false } = {}) {
+// `first` puts a new tab at the start of the strip, where Current sits. With
+// conversation tabs off it shows in Current instead; returns whether it did.
+export function openThreadTab(thread: Message, { first = false } = {}): boolean {
   if (isNarrowWindow()) ui$.contactsOpen.set(false)
   // The conversation shows in the mail pane, which the calendar replaces —
   // even when its tab is the active one already, so no tab change says so.
   leaveMainViews()
+  if (!first && !conversationTabsEnabled()) return showInCurrent(thread.thread_id)
   const id = `thread-${thread.thread_id}`
   const existing = compose$.tabs.get().find((tab) => tab.id === id)
   // The conversation in Current gets a tab of its own: it moves there, as a
   // keep does, rather than showing twice (see spec/tabs.json).
   if (!existing && !first && !threadWindowSession && currentConversationThread() === thread.thread_id) {
     promoteCurrent(thread)
-    return
+    return false
   }
   if (!existing) {
     const tab = threadTab(thread)
@@ -403,6 +429,7 @@ export function openThreadTab(thread: Message, { first = false } = {}) {
   compose$.activeTab.set(id)
   ui$.selectedThread.set(thread.thread_id)
   ui$.mobilePane.set('conversation')
+  return false
 }
 
 export function threadTab(thread: Message): MessageTab {
@@ -443,9 +470,9 @@ export function showPickedThread(threadId: string) {
 // Keep the conversation Current shows, as a double click does in VS Code: it
 // becomes a tab of its own in Current's place, and the next pick in a list
 // opens a new Current. A thread window's Current is the window's own
-// conversation and stays.
+// conversation and stays. With conversation tabs off there is nothing to keep.
 export async function keepCurrentTab() {
-  if (threadWindowSession) return
+  if (threadWindowSession || !conversationTabsEnabled()) return
   const threadId = currentConversationThread()
   if (!threadId) return
   const messages = ensureThreadData(threadId).messages.peek()
@@ -507,8 +534,10 @@ export function setThreadTabColumn(threadId: string, columnKey: string) {
 
 // A double click on a conversation in a list keeps it. Its first click showed
 // it in Current, which openThreadTab then moves to a tab of its own, unless it
-// was kept already or the click opened something else.
+// was kept already or the click opened something else. With conversation tabs
+// off it stays in Current.
 export function keepThread(thread: Message) {
+  if (!conversationTabsEnabled()) return
   openThreadTab(thread)
 }
 

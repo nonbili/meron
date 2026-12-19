@@ -2180,6 +2180,8 @@
   "settings.messages.markAsReadImmediately": "Kohe",
   "settings.messages.markAsReadNever": "Mitte kunagi",
   "settings.messages.markAsReadSeconds": "{count} s",
+  "settings.messages.conversationTabs": "Luba mitu vestluse vahekaarti",
+  "settings.messages.conversationTabsHint": "Lülita välja, et näha korraga ühte vestlust, ka siis, kui see avatakse teavitusest.",
   "settings.messages.translation": "Tõlge",
   "settings.messages.translationBackend": "Tõlkeagent",
   "settings.messages.translationBackendHint": "Vali, milline paigaldatud agent sõnumeid tõlgib.",
