@@ -9,7 +9,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-use super::{CommandHost, bool_param, str_param};
+use super::{CommandHost, MailThreadReadParams};
 use crate::engine::{Engine, canon_folder, read_cached_or_fetch};
 use crate::store::{self, LOCAL_ACCOUNT_ID};
 use crate::{calendar, openpgp, parse, reply, rss, thread_read};
@@ -78,15 +78,12 @@ pub(super) fn mail_target(thread_id: &str) -> Option<Target> {
 pub(super) async fn read(
     engine: &Arc<Engine>,
     host: &dyn CommandHost,
-    params: &Value,
+    params: MailThreadReadParams,
 ) -> anyhow::Result<Value> {
-    let thread_id = str_param(params, "thread_id");
-    let limit = params
-        .get("limit")
-        .and_then(Value::as_u64)
-        .map(|n| n as u32);
-    let before_cursor = Some(str_param(params, "before_cursor")).filter(|c| !c.is_empty());
-    let for_print = bool_param(params, "for_print");
+    let thread_id = params.thread_id.as_str();
+    let limit = params.limit;
+    let before_cursor = Some(params.before_cursor.as_str()).filter(|c| !c.is_empty());
+    let for_print = params.for_print;
     match target(thread_id) {
         Some(Target::Feed) => {
             let cursor = before_cursor.and_then(rss_cursor);

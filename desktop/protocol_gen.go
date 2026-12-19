@@ -512,6 +512,61 @@ const (
 	ListProviderGoogle ListProvider = "google"
 )
 
+// `mail.discardDraft`: remove a draft.
+type MailDiscardDraftParams struct {
+	AccountID *string `json:"account_id,omitempty"`
+	DraftID   *string `json:"draft_id,omitempty"`
+	// The thread the draft is in, where it is looked for first.
+	ThreadID *string `json:"thread_id,omitempty"`
+}
+
+// `mail.folderList`: an account's folders.
+type MailFolderListParams struct {
+	AccountID *string `json:"account_id,omitempty"`
+	// Also refresh the list from the server, in the background.
+	Refresh *bool `json:"refresh,omitempty"`
+}
+
+// `mail.sync`: bring a folder, or a feed account's feeds, up to date.
+type MailSyncParams struct {
+	AccountID *string `json:"account_id,omitempty"`
+	// The folder; empty is the inbox.
+	Folder *string `json:"folder,omitempty"`
+}
+
+// `mail.threadList` and `mail.search`: a page of threads.
+type MailThreadListParams struct {
+	// An account, `unified` for the unified view, or `view:<id>` for a
+	// smart folder.
+	AccountID *string `json:"account_id,omitempty"`
+	// The folder; empty is the inbox.
+	FolderID *string `json:"folder_id,omitempty"`
+	// The unified view's folder role; empty is the folder.
+	FolderRole *string `json:"folder_role,omitempty"`
+	Query      *string `json:"query,omitempty"`
+	Scope      *string `json:"scope,omitempty"`
+	// `unread`, `starred` or empty.
+	Filter *string `json:"filter,omitempty"`
+	// Only threads with attachments.
+	Attachments *bool `json:"attachments,omitempty"`
+	// The page's cursor: empty for the first.
+	BeforeCursor *string `json:"before_cursor,omitempty"`
+	// Threads per page; none, or not above zero, is the default.
+	Limit *int64 `json:"limit,omitempty"`
+	// Also sync the folder, in the background.
+	Refresh *bool `json:"refresh,omitempty"`
+}
+
+// `mail.threadRead`: a page of a thread.
+type MailThreadReadParams struct {
+	ThreadID *string `json:"thread_id,omitempty"`
+	// Messages per page; none reads the whole thread.
+	Limit *uint32 `json:"limit,omitempty"`
+	// The page's cursor: empty for the first.
+	BeforeCursor *string `json:"before_cursor,omitempty"`
+	ForPrint     *bool   `json:"for_print,omitempty"`
+}
+
 // A message's OpenPGP status as the frontend gets it: stored facts plus what
 // depends on the current keys (trust colour, a verified key being bypassed,
 // the offer).
@@ -593,6 +648,10 @@ type NamedSignature struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	HTML string `json:"html"`
+}
+
+// The params of a command that reads none.
+type NoParams struct {
 }
 
 type Person struct {

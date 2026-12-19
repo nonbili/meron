@@ -5,7 +5,7 @@
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-use super::{CommandHost, str_param};
+use super::{CommandHost, MailSyncParams};
 use crate::engine::{Engine, canon_folder, run_db};
 use crate::store::{self, LOCAL_ACCOUNT_ID};
 
@@ -17,10 +17,10 @@ const SYNC_LIMIT: u32 = 250;
 pub(super) async fn sync(
     engine: &Arc<Engine>,
     host: &dyn CommandHost,
-    params: &Value,
+    params: MailSyncParams,
 ) -> anyhow::Result<Value> {
-    let account = str_param(params, "account_id");
-    let folder = match str_param(params, "folder") {
+    let account = params.account_id.as_str();
+    let folder = match params.folder.as_str() {
         "" => "inbox",
         folder => folder,
     };

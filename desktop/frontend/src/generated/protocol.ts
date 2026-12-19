@@ -571,6 +571,63 @@ export type ItemSource =
 /** Where a synced task list syncs with. */
 export type ListProvider = 'caldav' | 'google'
 
+/** `mail.discardDraft`: remove a draft. */
+export type MailDiscardDraftParams = {
+  account_id?: string
+  draft_id?: string
+  /** The thread the draft is in, where it is looked for first. */
+  thread_id?: string
+}
+
+/** `mail.folderList`: an account's folders. */
+export type MailFolderListParams = {
+  account_id?: string
+  /** Also refresh the list from the server, in the background. */
+  refresh?: boolean
+}
+
+/** `mail.sync`: bring a folder, or a feed account's feeds, up to date. */
+export type MailSyncParams = {
+  account_id?: string
+  /** The folder; empty is the inbox. */
+  folder?: string
+}
+
+/** `mail.threadList` and `mail.search`: a page of threads. */
+export type MailThreadListParams = {
+  /**
+   * An account, `unified` for the unified view, or `view:<id>` for a
+   * smart folder.
+   */
+  account_id?: string
+  /** The folder; empty is the inbox. */
+  folder_id?: string
+  /** The unified view's folder role; empty is the folder. */
+  folder_role?: string
+  query?: string
+  scope?: string
+  /** `unread`, `starred` or empty. */
+  filter?: string
+  /** Only threads with attachments. */
+  attachments?: boolean
+  /** The page's cursor: empty for the first. */
+  before_cursor?: string
+  /** Threads per page; none, or not above zero, is the default. */
+  limit?: number
+  /** Also sync the folder, in the background. */
+  refresh?: boolean
+}
+
+/** `mail.threadRead`: a page of a thread. */
+export type MailThreadReadParams = {
+  thread_id?: string
+  /** Messages per page; none reads the whole thread. */
+  limit?: number
+  /** The page's cursor: empty for the first. */
+  before_cursor?: string
+  for_print?: boolean
+}
+
 /**
  * A message's OpenPGP status as the frontend gets it: stored facts plus what
  * depends on the current keys (trust colour, a verified key being bypassed,
@@ -671,6 +728,9 @@ export type NamedSignature = {
   name: string
   html: string
 }
+
+/** The params of a command that reads none. */
+export type NoParams = Record<string, never>
 
 export type Person = {
   name: string

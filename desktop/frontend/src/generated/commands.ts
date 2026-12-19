@@ -8,6 +8,12 @@ import type {
   ContactList,
   DiscoveredMailSettings,
   Folders,
+  MailDiscardDraftParams,
+  MailFolderListParams,
+  MailSyncParams,
+  MailThreadListParams,
+  MailThreadReadParams,
+  NoParams,
   RuleCount,
   RuleList,
   RuleSource,
@@ -209,6 +215,18 @@ export const remoteCommands: ReadonlySet<CoreCommand> = new Set([
   'search.build',
   'mail.allocateIdentity',
 ])
+
+/** The params each core command with typed params reads. */
+export type CoreCommandParams = {
+  'account.list': NoParams
+  'mail.folderList': MailFolderListParams
+  'mail.threadList': MailThreadListParams
+  'mail.search': MailThreadListParams
+  'mail.threadRead': MailThreadReadParams
+  'mail.sync': MailSyncParams
+  'mail.discardDraft': MailDiscardDraftParams
+  'mail.tagList': NoParams
+}
 
 /** What each core command with a protocol type answers with. */
 export type CoreCommandResults = {

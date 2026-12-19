@@ -8,7 +8,7 @@
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-use super::{CommandHost, bool_param, str_param};
+use super::{CommandHost, MailThreadListParams, bool_param, str_param};
 use crate::engine::{
     Engine, query_folders, run_db, search_mail_messages, search_starred_mail_messages,
     starred_search_folders, view_sources, with_view_folders,
@@ -29,34 +29,33 @@ const DEFAULT_LIMIT: i64 = 50;
 pub(super) async fn list(
     engine: &Arc<Engine>,
     host: &dyn CommandHost,
-    params: &Value,
+    params: MailThreadListParams,
 ) -> anyhow::Result<Value> {
-    let account = str_param(params, "account_id");
-    let folder = match str_param(params, "folder_id") {
+    let account = params.account_id.as_str();
+    let folder = match params.folder_id.as_str() {
         "" => "inbox",
         folder => folder,
     };
-    let mut folder_role = str_param(params, "folder_role");
+    let mut folder_role = params.folder_role.as_str();
     // The unified fan-out resolves a role per account, not a folder id.
     if account == UNIFIED && folder_role.trim().is_empty() {
         folder_role = folder;
     }
     let limit = params
-        .get("limit")
-        .and_then(Value::as_i64)
+        .limit
         .filter(|limit| *limit > 0)
         .unwrap_or(DEFAULT_LIMIT);
     let request = json!({
         "account": account,
         "folder": folder,
         "folder_role": folder_role,
-        "query": str_param(params, "query"),
-        "scope": str_param(params, "scope"),
-        "filter": str_param(params, "filter"),
-        "attachments": bool_param(params, "attachments"),
-        "before_cursor": str_param(params, "before_cursor"),
+        "query": params.query,
+        "scope": params.scope,
+        "filter": params.filter,
+        "attachments": params.attachments,
+        "before_cursor": params.before_cursor,
         "limit": limit,
-        "refresh": bool_param(params, "refresh"),
+        "refresh": params.refresh,
         // Thread grouping (subject branching, root titles, unread counts).
         "group": true,
     });

@@ -128,8 +128,12 @@ function typeOf(where: string, schema: Schema): Type {
 
 /** Fields in the order Rust declares them (the `schema` feature keeps it). */
 function fieldsOf(where: string, schema: Schema, skip?: string): Field[] {
-  if (schema.type !== 'object' || !schema.properties) throw new Unsupported(where, schema)
-  const properties = schema.properties
+  // No properties is a struct of no fields (params a command reads none of),
+  // not a map.
+  if (schema.type !== 'object' || (!schema.properties && schema.additionalProperties !== undefined)) {
+    throw new Unsupported(where, schema)
+  }
+  const properties = schema.properties ?? {}
   const required = schema.required ?? []
   return Object.keys(properties)
     .filter((key) => key !== skip)
@@ -326,7 +330,8 @@ export function typescript(schemas: Record<string, Schema>): string {
         out.push(`export type ${decl.name} = ${decl.members.join(' | ')}`)
         break
       case 'struct':
-        out.push(`export type ${decl.name} = {`, ...tsFields(decl.fields, '  '), '}')
+        if (decl.fields.length === 0) out.push(`export type ${decl.name} = Record<string, never>`)
+        else out.push(`export type ${decl.name} = {`, ...tsFields(decl.fields, '  '), '}')
         break
       case 'union':
         out.push(`export type ${decl.name} =`)
@@ -471,7 +476,9 @@ export function kotlin(schemas: Record<string, Schema>): string {
         break
       case 'untagged':
       case 'struct':
-        out.push(`data class ${decl.name}(`, ...kotlinFields(decl.name, decl.fields, byName, '    '), ')')
+        // A data class needs a field; one with none is written `{}` as an object.
+        if (decl.fields.length === 0) out.push(`data object ${decl.name}`)
+        else out.push(`data class ${decl.name}(`, ...kotlinFields(decl.name, decl.fields, byName, '    '), ')')
         break
       case 'union':
         out.push(`@JsonClassDiscriminator("${decl.tag}")`, `sealed class ${decl.name} {`)
@@ -625,11 +632,25 @@ export function go(schemas: Record<string, Schema>): string {
 // Commands
 
 /** A command of the manifest as `protocol_schema` prints it. */
-export type CommandSchema = { name: string; remote: string; result: Schema | null }
-/** What `protocol_schema` prints: the protocol types, and the manifest. */
-export type Manifest = { types: Record<string, Schema>; commands: CommandSchema[] }
+export type CommandSchema = { name: string; remote: string; params?: Schema | null; result: Schema | null }
+/** What `protocol_schema` prints: the protocol types the core writes, the
+ *  params it reads, and the manifest. */
+export type Manifest = { types: Record<string, Schema>; params?: Record<string, Schema>; commands: CommandSchema[] }
 
-type Command = { name: string; remote: boolean; result?: string }
+type Command = { name: string; remote: boolean; params?: string; result?: string }
+
+/** Every protocol type, written or read, in one namespace: a name both use
+ *  must mean the same shape. */
+export function allTypes(manifest: Manifest): Record<string, Schema> {
+  const types = { ...manifest.types }
+  for (const [name, schema] of Object.entries(manifest.params ?? {})) {
+    if (types[name] && JSON.stringify(types[name]) !== JSON.stringify(schema)) {
+      throw new Error(`${name}: read and written in different shapes; give the params a type of their own`)
+    }
+    types[name] = schema
+  }
+  return types
+}
 
 const commandName = /^[a-z]+\.[A-Za-z]+$/
 
@@ -637,16 +658,24 @@ const commandName = /^[a-z]+\.[A-Za-z]+$/
  *  that name a protocol type. */
 export function commandsOf(manifest: Manifest): Command[] {
   const seen = new Set<string>()
-  return manifest.commands.map(({ name, remote, result }) => {
+  const named = (name: string, what: string, schema: Schema | null | undefined, types?: Record<string, Schema>) => {
+    if (!schema) return undefined
+    const type = typeOf(`${name} ${what}`, schema)
+    if (type.kind !== 'ref' || type.nullable) throw new Error(`${name}: its ${what} must be one protocol type`)
+    if (!types?.[type.name]) throw new Error(`${name}: no type ${type.name}`)
+    return type.name
+  }
+  return manifest.commands.map(({ name, remote, params, result }) => {
     if (!commandName.test(name)) throw new Error(`${name}: a command is named group.camelCase`)
     if (seen.has(name)) throw new Error(`${name}: listed twice`)
     seen.add(name)
     if (remote !== 'allowed' && remote !== 'refused') throw new Error(`${name}: unknown remote ${remote}`)
-    if (!result) return { name, remote: remote === 'allowed' }
-    const type = typeOf(`${name} result`, result)
-    if (type.kind !== 'ref' || type.nullable) throw new Error(`${name}: a result names one protocol type`)
-    if (!manifest.types[type.name]) throw new Error(`${name}: no type ${type.name}`)
-    return { name, remote: remote === 'allowed', result: type.name }
+    return {
+      name,
+      remote: remote === 'allowed',
+      params: named(name, 'params', params, manifest.params),
+      result: named(name, 'result', result, manifest.types),
+    }
   })
 }
 
@@ -654,7 +683,7 @@ const manifestSource = 'meron-core/src/commands/manifest.rs'
 
 export function typescriptCommands(manifest: Manifest): string {
   const commands = commandsOf(manifest)
-  const types = [...new Set(commands.flatMap((c) => (c.result ? [c.result] : [])))].sort()
+  const types = [...new Set(commands.flatMap((c) => [c.params, c.result].filter((t) => t !== undefined)))].sort()
   const out = [`// ${header}`, '']
   // As the frontend's formatter writes it: on one line while it fits in 120.
   const imports = `import type { ${types.join(', ')} } from './protocol'`
@@ -672,6 +701,11 @@ export function typescriptCommands(manifest: Manifest): string {
     'export const remoteCommands: ReadonlySet<CoreCommand> = new Set([',
     ...commands.filter((c) => c.remote).map((c) => `  '${c.name}',`),
     '])',
+    '',
+    '/** The params each core command with typed params reads. */',
+    'export type CoreCommandParams = {',
+    ...commands.flatMap((c) => (c.params ? [`  '${c.name}': ${c.params}`] : [])),
+    '}',
     '',
     '/** What each core command with a protocol type answers with. */',
     'export type CoreCommandResults = {',
@@ -691,15 +725,18 @@ export function kotlinCommands(manifest: Manifest): string {
     '',
     'import kotlinx.serialization.KSerializer',
     'import kotlinx.serialization.json.JsonElement',
+    'import kotlinx.serialization.json.JsonObject',
     '',
     '/**',
     ' * A command the core answers itself: its name, whether a multi-user server',
-    " * lets a client have the user's worker run it, and how to read its answer",
-    ' * (a [JsonElement] while it has no protocol type).',
+    " * lets a client have the user's worker run it, how to write its params (a",
+    ' * [JsonObject] while they are untyped) and how to read its answer (a',
+    ' * [JsonElement] while it has no protocol type).',
     ' */',
-    'class CoreCommand<R>(',
+    'class CoreCommand<P, R>(',
     '    val name: String,',
     '    val remote: Boolean,',
+    '    val params: KSerializer<P>,',
     '    val result: KSerializer<R>,',
     ')',
     '',
@@ -707,12 +744,16 @@ export function kotlinCommands(manifest: Manifest): string {
     'object CoreCommands {',
   ]
   for (const c of commands) {
-    const serializer = c.result ? `${c.result}.serializer()` : 'JsonElement.serializer()'
-    out.push(`    val ${camel(c.name.replace('.', '_'))} = CoreCommand("${c.name}", remote = ${c.remote}, ${serializer})`)
+    const params = c.params ? `${c.params}.serializer()` : 'JsonObject.serializer()'
+    const result = c.result ? `${c.result}.serializer()` : 'JsonElement.serializer()'
+    out.push(
+      `    val ${camel(c.name.replace('.', '_'))} =`,
+      `        CoreCommand("${c.name}", remote = ${c.remote}, ${params}, ${result})`,
+    )
   }
   out.push(
     '',
-    '    val all: List<CoreCommand<*>> =',
+    '    val all: List<CoreCommand<*, *>> =',
     '        listOf(',
     ...commands.map((c) => `            ${camel(c.name.replace('.', '_'))},`),
     '        )',
@@ -788,7 +829,7 @@ function readManifest(): Manifest {
 
 if (import.meta.main) {
   const manifest = readManifest()
-  const schemas = manifest.types
+  const schemas = allTypes(manifest)
   const outputs: [string, string][] = [
     [tsOut, typescript(schemas)],
     [kotlinOut, kotlin(schemas)],

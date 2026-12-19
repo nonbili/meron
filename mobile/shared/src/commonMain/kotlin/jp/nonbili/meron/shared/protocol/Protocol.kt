@@ -755,6 +755,80 @@ enum class ListProvider {
     GOOGLE,
 }
 
+/** `mail.discardDraft`: remove a draft. */
+@Serializable
+data class MailDiscardDraftParams(
+    @SerialName("account_id")
+    val accountId: String = "",
+    @SerialName("draft_id")
+    val draftId: String = "",
+    /** The thread the draft is in, where it is looked for first. */
+    @SerialName("thread_id")
+    val threadId: String = "",
+)
+
+/** `mail.folderList`: an account's folders. */
+@Serializable
+data class MailFolderListParams(
+    @SerialName("account_id")
+    val accountId: String = "",
+    /** Also refresh the list from the server, in the background. */
+    val refresh: Boolean = false,
+)
+
+/** `mail.sync`: bring a folder, or a feed account's feeds, up to date. */
+@Serializable
+data class MailSyncParams(
+    @SerialName("account_id")
+    val accountId: String = "",
+    /** The folder; empty is the inbox. */
+    val folder: String = "",
+)
+
+/** `mail.threadList` and `mail.search`: a page of threads. */
+@Serializable
+data class MailThreadListParams(
+    /**
+     * An account, `unified` for the unified view, or `view:<id>` for a
+     * smart folder.
+     */
+    @SerialName("account_id")
+    val accountId: String = "",
+    /** The folder; empty is the inbox. */
+    @SerialName("folder_id")
+    val folderId: String = "",
+    /** The unified view's folder role; empty is the folder. */
+    @SerialName("folder_role")
+    val folderRole: String = "",
+    val query: String = "",
+    val scope: String = "",
+    /** `unread`, `starred` or empty. */
+    val filter: String = "",
+    /** Only threads with attachments. */
+    val attachments: Boolean = false,
+    /** The page's cursor: empty for the first. */
+    @SerialName("before_cursor")
+    val beforeCursor: String = "",
+    /** Threads per page; none, or not above zero, is the default. */
+    val limit: Long? = null,
+    /** Also sync the folder, in the background. */
+    val refresh: Boolean = false,
+)
+
+/** `mail.threadRead`: a page of a thread. */
+@Serializable
+data class MailThreadReadParams(
+    @SerialName("thread_id")
+    val threadId: String = "",
+    /** Messages per page; none reads the whole thread. */
+    val limit: Long? = null,
+    /** The page's cursor: empty for the first. */
+    @SerialName("before_cursor")
+    val beforeCursor: String = "",
+    @SerialName("for_print")
+    val forPrint: Boolean = false,
+)
+
 /**
  * A message's OpenPGP status as the frontend gets it: stored facts plus what
  * depends on the current keys (trust colour, a verified key being bypassed,
@@ -872,6 +946,10 @@ data class NamedSignature(
     val name: String = "",
     val html: String = "",
 )
+
+/** The params of a command that reads none. */
+@Serializable
+data object NoParams
 
 @Serializable
 data class Person(

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'bun:test'
 import {
+  allTypes,
+  commandsOf,
   desktopCommands,
   go,
   goName,
@@ -287,28 +289,52 @@ it('keeps untagged object alternatives on the wire and makes variant fields opti
 })
 
 describe('command manifest generator', () => {
+  const params: Record<string, Schema> = {
+    FolderListParams: { type: 'object', properties: { account_id: { type: 'string', default: '' } } },
+  }
   const manifest: Manifest = {
     types: schemas,
+    params,
     commands: [
-      { name: 'mail.folderList', remote: 'allowed', result: { $ref: '#/$defs/Folder' } },
+      {
+        name: 'mail.folderList',
+        remote: 'allowed',
+        params: { $ref: '#/$defs/FolderListParams' },
+        result: { $ref: '#/$defs/Folder' },
+      },
       { name: 'mail.folderSetNotify', remote: 'refused', result: null },
     ],
   }
 
   it('names every command, the ones a server runs and their result types in TypeScript', () => {
     const ts = typescriptCommands(manifest)
-    expect(ts).toContain("import type { Folder } from './protocol'")
     expect(ts).toContain("export const coreCommands = [\n  'mail.folderList',\n  'mail.folderSetNotify',\n] as const")
     expect(ts).toContain("new Set([\n  'mail.folderList',\n])")
     expect(ts).toContain("export type CoreCommandResults = {\n  'mail.folderList': Folder\n}")
   })
 
-  it('reads an untyped answer as JSON in Kotlin', () => {
+  it('writes untyped params and reads an untyped answer as JSON in Kotlin', () => {
     const kt = kotlinCommands(manifest)
-    expect(kt).toContain('val mailFolderList = CoreCommand("mail.folderList", remote = true, Folder.serializer())')
     expect(kt).toContain(
-      'val mailFolderSetNotify = CoreCommand("mail.folderSetNotify", remote = false, JsonElement.serializer())',
+      'val mailFolderList =\n        CoreCommand("mail.folderList", remote = true, FolderListParams.serializer(), Folder.serializer())',
     )
+    expect(kt).toContain(
+      'CoreCommand("mail.folderSetNotify", remote = false, JsonObject.serializer(), JsonElement.serializer())',
+    )
+  })
+
+  it('takes params from the types the core reads, which may not reshape a type it writes', () => {
+    const ts = typescriptCommands(manifest)
+    expect(ts).toContain("import type { Folder, FolderListParams } from './protocol'")
+    expect(ts).toContain("export type CoreCommandParams = {\n  'mail.folderList': FolderListParams\n}")
+    expect(allTypes(manifest).FolderListParams).toBe(params.FolderListParams)
+    expect(typescript(allTypes(manifest))).toContain('export type FolderListParams = {\n  account_id?: string\n}')
+    expect(typescript({ None: { type: 'object' } })).toContain('export type None = Record<string, never>')
+    expect(kotlin({ None: { type: 'object' } })).toContain('data object None')
+    const clash = { ...manifest, params: { Folder: params.FolderListParams } }
+    expect(() => allTypes(clash)).toThrow('Folder: read and written in different shapes')
+    const unknown = { ...manifest, params: {} }
+    expect(() => commandsOf(unknown)).toThrow('mail.folderList: no type FolderListParams')
   })
 
   it('lists every command for the desktop bridge and only the allowed ones for the server', () => {
@@ -326,7 +352,7 @@ describe('command manifest generator', () => {
       'mail.sync: no type Missing',
     )
     expect(() => one({ name: 'mail.sync', remote: 'allowed', result: { type: 'string' } })).toThrow(
-      'a result names one protocol type',
+      'mail.sync: its result must be one protocol type',
     )
     const twice = { name: 'mail.sync', remote: 'allowed', result: null }
     expect(() => typescriptCommands({ types: schemas, commands: [twice, twice] })).toThrow('listed twice')

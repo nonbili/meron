@@ -4,122 +4,225 @@ package jp.nonbili.meron.shared.protocol
 
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 
 /**
  * A command the core answers itself: its name, whether a multi-user server
- * lets a client have the user's worker run it, and how to read its answer
- * (a [JsonElement] while it has no protocol type).
+ * lets a client have the user's worker run it, how to write its params (a
+ * [JsonObject] while they are untyped) and how to read its answer (a
+ * [JsonElement] while it has no protocol type).
  */
-class CoreCommand<R>(
+class CoreCommand<P, R>(
     val name: String,
     val remote: Boolean,
+    val params: KSerializer<P>,
     val result: KSerializer<R>,
 )
 
 /** The commands the core answers itself (meron-core/src/commands/manifest.rs). */
 object CoreCommands {
-    val accountList = CoreCommand("account.list", remote = true, AccountList.serializer())
-    val accountSetImages = CoreCommand("account.setImages", remote = true, JsonElement.serializer())
-    val accountSetConversationHtml = CoreCommand("account.setConversationHtml", remote = true, JsonElement.serializer())
-    val accountSetUnified = CoreCommand("account.setUnified", remote = true, JsonElement.serializer())
-    val accountSetMuted = CoreCommand("account.setMuted", remote = true, JsonElement.serializer())
-    val accountSetColor = CoreCommand("account.setColor", remote = true, JsonElement.serializer())
-    val accountSetName = CoreCommand("account.setName", remote = true, JsonElement.serializer())
-    val accountSetSenderName = CoreCommand("account.setSenderName", remote = true, JsonElement.serializer())
-    val accountSetSignature = CoreCommand("account.setSignature", remote = true, JsonElement.serializer())
-    val accountSetSaveSentCopy = CoreCommand("account.setSaveSentCopy", remote = true, JsonElement.serializer())
-    val accountSetInviteCalendar = CoreCommand("account.setInviteCalendar", remote = true, JsonElement.serializer())
-    val accountSetChatWallpaper = CoreCommand("account.setChatWallpaper", remote = false, JsonElement.serializer())
-    val accountSetRSSSyncInterval = CoreCommand("account.setRSSSyncInterval", remote = false, JsonElement.serializer())
-    val accountSetRSSRetention = CoreCommand("account.setRSSRetention", remote = false, JsonElement.serializer())
-    val accountSetAliases = CoreCommand("account.setAliases", remote = true, JsonElement.serializer())
-    val accountReorder = CoreCommand("account.reorder", remote = false, JsonElement.serializer())
-    val accountSetPaused = CoreCommand("account.setPaused", remote = false, JsonElement.serializer())
-    val accountSetProxy = CoreCommand("account.setProxy", remote = false, JsonElement.serializer())
-    val accountSetCertPin = CoreCommand("account.setCertPin", remote = false, JsonElement.serializer())
-    val accountProbeCert = CoreCommand("account.probeCert", remote = false, CertificateProbe.serializer())
-    val accountSetAliasSmtp = CoreCommand("account.setAliasSmtp", remote = false, JsonElement.serializer())
-    val accountAutodiscover = CoreCommand("account.autodiscover", remote = false, DiscoveredMailSettings.serializer())
-    val mailFolderList = CoreCommand("mail.folderList", remote = true, Folders.serializer())
-    val mailFolderCreate = CoreCommand("mail.folderCreate", remote = true, JsonElement.serializer())
-    val mailFolderDelete = CoreCommand("mail.folderDelete", remote = true, JsonElement.serializer())
-    val mailFolderRename = CoreCommand("mail.folderRename", remote = true, JsonElement.serializer())
-    val mailFolderSetNotify = CoreCommand("mail.folderSetNotify", remote = false, JsonElement.serializer())
-    val mailEmptyFolder = CoreCommand("mail.emptyFolder", remote = true, JsonElement.serializer())
-    val mailMarkAllRead = CoreCommand("mail.markAllRead", remote = true, JsonElement.serializer())
-    val mailStarredItems = CoreCommand("mail.starredItems", remote = true, JsonElement.serializer())
-    val mailThreadList = CoreCommand("mail.threadList", remote = true, JsonElement.serializer())
-    val mailSearch = CoreCommand("mail.search", remote = true, JsonElement.serializer())
-    val mailThreadRead = CoreCommand("mail.threadRead", remote = true, JsonElement.serializer())
-    val mailMarkRead = CoreCommand("mail.markRead", remote = true, JsonElement.serializer())
-    val mailMarkStarred = CoreCommand("mail.markStarred", remote = true, JsonElement.serializer())
-    val mailSync = CoreCommand("mail.sync", remote = true, SyncResult.serializer())
-    val mailSend = CoreCommand("mail.send", remote = true, SendResult.serializer())
-    val mailSaveDraft = CoreCommand("mail.saveDraft", remote = true, JsonElement.serializer())
-    val mailDiscardDraft = CoreCommand("mail.discardDraft", remote = true, JsonElement.serializer())
-    val avatarResolve = CoreCommand("avatar.resolve", remote = false, SenderImage.serializer())
-    val mailRules = CoreCommand("mail.rules", remote = true, RuleList.serializer())
-    val mailParseRule = CoreCommand("mail.parseRule", remote = true, RuleList.serializer())
-    val mailRuleSource = CoreCommand("mail.ruleSource", remote = true, RuleSource.serializer())
-    val mailSetRules = CoreCommand("mail.setRules", remote = true, RuleList.serializer())
-    val mailRuleMatches = CoreCommand("mail.ruleMatches", remote = true, RuleCount.serializer())
-    val mailRunRule = CoreCommand("mail.runRule", remote = true, RuleCount.serializer())
-    val mailRuleStatus = CoreCommand("mail.ruleStatus", remote = true, RuleStatus.serializer())
-    val mailStopRule = CoreCommand("mail.stopRule", remote = true, JsonElement.serializer())
-    val mailSetTags = CoreCommand("mail.setTags", remote = true, TagsSet.serializer())
-    val mailTagList = CoreCommand("mail.tagList", remote = true, TagCounts.serializer())
-    val mailReplaceTag = CoreCommand("mail.replaceTag", remote = true, TagReplacement.serializer())
-    val mailDelete = CoreCommand("mail.delete", remote = true, JsonElement.serializer())
-    val mailMove = CoreCommand("mail.move", remote = true, JsonElement.serializer())
-    val mailCopy = CoreCommand("mail.copy", remote = true, JsonElement.serializer())
-    val mailArchive = CoreCommand("mail.archive", remote = true, JsonElement.serializer())
-    val scheduledCreate = CoreCommand("scheduled.create", remote = false, JsonElement.serializer())
-    val scheduledList = CoreCommand("scheduled.list", remote = false, ScheduledList.serializer())
-    val scheduledRead = CoreCommand("scheduled.read", remote = false, ScheduledContent.serializer())
-    val scheduledReschedule = CoreCommand("scheduled.reschedule", remote = false, JsonElement.serializer())
-    val scheduledSendNow = CoreCommand("scheduled.sendNow", remote = false, JsonElement.serializer())
-    val scheduledCancel = CoreCommand("scheduled.cancel", remote = false, JsonElement.serializer())
-    val scheduledDismiss = CoreCommand("scheduled.dismiss", remote = false, JsonElement.serializer())
-    val tasksLists = CoreCommand("tasks.lists", remote = true, TaskLists.serializer())
-    val tasksItems = CoreCommand("tasks.items", remote = true, TaskPage.serializer())
-    val tasksForThread = CoreCommand("tasks.forThread", remote = true, TaskPage.serializer())
-    val tasksListCreate = CoreCommand("tasks.listCreate", remote = true, JsonElement.serializer())
-    val tasksListRename = CoreCommand("tasks.listRename", remote = true, JsonElement.serializer())
-    val tasksListDelete = CoreCommand("tasks.listDelete", remote = true, JsonElement.serializer())
-    val tasksListReorder = CoreCommand("tasks.listReorder", remote = true, JsonElement.serializer())
-    val tasksCreate = CoreCommand("tasks.create", remote = true, JsonElement.serializer())
-    val tasksUpdate = CoreCommand("tasks.update", remote = true, JsonElement.serializer())
-    val tasksSetDone = CoreCommand("tasks.setDone", remote = true, JsonElement.serializer())
-    val tasksDelete = CoreCommand("tasks.delete", remote = true, JsonElement.serializer())
-    val tasksReorder = CoreCommand("tasks.reorder", remote = true, JsonElement.serializer())
-    val tasksClearCompleted = CoreCommand("tasks.clearCompleted", remote = true, JsonElement.serializer())
-    val tasksRestore = CoreCommand("tasks.restore", remote = true, JsonElement.serializer())
-    val appPrefsGet = CoreCommand("app.prefsGet", remote = true, JsonElement.serializer())
-    val appPrefsSet = CoreCommand("app.prefsSet", remote = true, JsonElement.serializer())
-    val mailSuggestContacts = CoreCommand("mail.suggestContacts", remote = true, ContactList.serializer())
-    val mailContactThreads = CoreCommand("mail.contactThreads", remote = true, JsonElement.serializer())
-    val contactsNoteGet = CoreCommand("contacts.noteGet", remote = true, JsonElement.serializer())
-    val contactsNoteSet = CoreCommand("contacts.noteSet", remote = true, JsonElement.serializer())
-    val calendarEvents = CoreCommand("calendar.events", remote = true, CalendarItems.serializer())
-    val calendarGet = CoreCommand("calendar.get", remote = true, JsonElement.serializer())
-    val calendarCreate = CoreCommand("calendar.create", remote = true, JsonElement.serializer())
-    val calendarUpdate = CoreCommand("calendar.update", remote = true, JsonElement.serializer())
-    val calendarDelete = CoreCommand("calendar.delete", remote = true, JsonElement.serializer())
-    val calendarRestore = CoreCommand("calendar.restore", remote = true, JsonElement.serializer())
-    val inviteAddToCalendar = CoreCommand("invite.addToCalendar", remote = true, JsonElement.serializer())
-    val inviteRemoveFromCalendar = CoreCommand("invite.removeFromCalendar", remote = true, JsonElement.serializer())
-    val inviteRespond = CoreCommand("invite.respond", remote = true, JsonElement.serializer())
-    val rssAddFeed = CoreCommand("rss.addFeed", remote = false, JsonElement.serializer())
-    val rssRemoveFeed = CoreCommand("rss.removeFeed", remote = false, JsonElement.serializer())
-    val rssMoveFeed = CoreCommand("rss.moveFeed", remote = false, JsonElement.serializer())
-    val rssRenameFeed = CoreCommand("rss.renameFeed", remote = false, JsonElement.serializer())
-    val rssSetFeedFolder = CoreCommand("rss.setFeedFolder", remote = false, JsonElement.serializer())
-    val rssFeedSettings = CoreCommand("rss.feedSettings", remote = false, JsonElement.serializer())
-    val searchParse = CoreCommand("search.parse", remote = true, SearchFields.serializer())
-    val searchBuild = CoreCommand("search.build", remote = true, BuiltSearch.serializer())
-    val mailAllocateIdentity = CoreCommand("mail.allocateIdentity", remote = true, JsonElement.serializer())
+    val accountList =
+        CoreCommand("account.list", remote = true, NoParams.serializer(), AccountList.serializer())
+    val accountSetImages =
+        CoreCommand("account.setImages", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val accountSetConversationHtml =
+        CoreCommand("account.setConversationHtml", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val accountSetUnified =
+        CoreCommand("account.setUnified", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val accountSetMuted =
+        CoreCommand("account.setMuted", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val accountSetColor =
+        CoreCommand("account.setColor", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val accountSetName =
+        CoreCommand("account.setName", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val accountSetSenderName =
+        CoreCommand("account.setSenderName", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val accountSetSignature =
+        CoreCommand("account.setSignature", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val accountSetSaveSentCopy =
+        CoreCommand("account.setSaveSentCopy", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val accountSetInviteCalendar =
+        CoreCommand("account.setInviteCalendar", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val accountSetChatWallpaper =
+        CoreCommand("account.setChatWallpaper", remote = false, JsonObject.serializer(), JsonElement.serializer())
+    val accountSetRSSSyncInterval =
+        CoreCommand("account.setRSSSyncInterval", remote = false, JsonObject.serializer(), JsonElement.serializer())
+    val accountSetRSSRetention =
+        CoreCommand("account.setRSSRetention", remote = false, JsonObject.serializer(), JsonElement.serializer())
+    val accountSetAliases =
+        CoreCommand("account.setAliases", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val accountReorder =
+        CoreCommand("account.reorder", remote = false, JsonObject.serializer(), JsonElement.serializer())
+    val accountSetPaused =
+        CoreCommand("account.setPaused", remote = false, JsonObject.serializer(), JsonElement.serializer())
+    val accountSetProxy =
+        CoreCommand("account.setProxy", remote = false, JsonObject.serializer(), JsonElement.serializer())
+    val accountSetCertPin =
+        CoreCommand("account.setCertPin", remote = false, JsonObject.serializer(), JsonElement.serializer())
+    val accountProbeCert =
+        CoreCommand("account.probeCert", remote = false, JsonObject.serializer(), CertificateProbe.serializer())
+    val accountSetAliasSmtp =
+        CoreCommand("account.setAliasSmtp", remote = false, JsonObject.serializer(), JsonElement.serializer())
+    val accountAutodiscover =
+        CoreCommand("account.autodiscover", remote = false, JsonObject.serializer(), DiscoveredMailSettings.serializer())
+    val mailFolderList =
+        CoreCommand("mail.folderList", remote = true, MailFolderListParams.serializer(), Folders.serializer())
+    val mailFolderCreate =
+        CoreCommand("mail.folderCreate", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val mailFolderDelete =
+        CoreCommand("mail.folderDelete", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val mailFolderRename =
+        CoreCommand("mail.folderRename", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val mailFolderSetNotify =
+        CoreCommand("mail.folderSetNotify", remote = false, JsonObject.serializer(), JsonElement.serializer())
+    val mailEmptyFolder =
+        CoreCommand("mail.emptyFolder", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val mailMarkAllRead =
+        CoreCommand("mail.markAllRead", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val mailStarredItems =
+        CoreCommand("mail.starredItems", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val mailThreadList =
+        CoreCommand("mail.threadList", remote = true, MailThreadListParams.serializer(), JsonElement.serializer())
+    val mailSearch =
+        CoreCommand("mail.search", remote = true, MailThreadListParams.serializer(), JsonElement.serializer())
+    val mailThreadRead =
+        CoreCommand("mail.threadRead", remote = true, MailThreadReadParams.serializer(), JsonElement.serializer())
+    val mailMarkRead =
+        CoreCommand("mail.markRead", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val mailMarkStarred =
+        CoreCommand("mail.markStarred", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val mailSync =
+        CoreCommand("mail.sync", remote = true, MailSyncParams.serializer(), SyncResult.serializer())
+    val mailSend =
+        CoreCommand("mail.send", remote = true, JsonObject.serializer(), SendResult.serializer())
+    val mailSaveDraft =
+        CoreCommand("mail.saveDraft", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val mailDiscardDraft =
+        CoreCommand("mail.discardDraft", remote = true, MailDiscardDraftParams.serializer(), JsonElement.serializer())
+    val avatarResolve =
+        CoreCommand("avatar.resolve", remote = false, JsonObject.serializer(), SenderImage.serializer())
+    val mailRules =
+        CoreCommand("mail.rules", remote = true, JsonObject.serializer(), RuleList.serializer())
+    val mailParseRule =
+        CoreCommand("mail.parseRule", remote = true, JsonObject.serializer(), RuleList.serializer())
+    val mailRuleSource =
+        CoreCommand("mail.ruleSource", remote = true, JsonObject.serializer(), RuleSource.serializer())
+    val mailSetRules =
+        CoreCommand("mail.setRules", remote = true, JsonObject.serializer(), RuleList.serializer())
+    val mailRuleMatches =
+        CoreCommand("mail.ruleMatches", remote = true, JsonObject.serializer(), RuleCount.serializer())
+    val mailRunRule =
+        CoreCommand("mail.runRule", remote = true, JsonObject.serializer(), RuleCount.serializer())
+    val mailRuleStatus =
+        CoreCommand("mail.ruleStatus", remote = true, JsonObject.serializer(), RuleStatus.serializer())
+    val mailStopRule =
+        CoreCommand("mail.stopRule", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val mailSetTags =
+        CoreCommand("mail.setTags", remote = true, JsonObject.serializer(), TagsSet.serializer())
+    val mailTagList =
+        CoreCommand("mail.tagList", remote = true, NoParams.serializer(), TagCounts.serializer())
+    val mailReplaceTag =
+        CoreCommand("mail.replaceTag", remote = true, JsonObject.serializer(), TagReplacement.serializer())
+    val mailDelete =
+        CoreCommand("mail.delete", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val mailMove =
+        CoreCommand("mail.move", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val mailCopy =
+        CoreCommand("mail.copy", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val mailArchive =
+        CoreCommand("mail.archive", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val scheduledCreate =
+        CoreCommand("scheduled.create", remote = false, JsonObject.serializer(), JsonElement.serializer())
+    val scheduledList =
+        CoreCommand("scheduled.list", remote = false, JsonObject.serializer(), ScheduledList.serializer())
+    val scheduledRead =
+        CoreCommand("scheduled.read", remote = false, JsonObject.serializer(), ScheduledContent.serializer())
+    val scheduledReschedule =
+        CoreCommand("scheduled.reschedule", remote = false, JsonObject.serializer(), JsonElement.serializer())
+    val scheduledSendNow =
+        CoreCommand("scheduled.sendNow", remote = false, JsonObject.serializer(), JsonElement.serializer())
+    val scheduledCancel =
+        CoreCommand("scheduled.cancel", remote = false, JsonObject.serializer(), JsonElement.serializer())
+    val scheduledDismiss =
+        CoreCommand("scheduled.dismiss", remote = false, JsonObject.serializer(), JsonElement.serializer())
+    val tasksLists =
+        CoreCommand("tasks.lists", remote = true, JsonObject.serializer(), TaskLists.serializer())
+    val tasksItems =
+        CoreCommand("tasks.items", remote = true, JsonObject.serializer(), TaskPage.serializer())
+    val tasksForThread =
+        CoreCommand("tasks.forThread", remote = true, JsonObject.serializer(), TaskPage.serializer())
+    val tasksListCreate =
+        CoreCommand("tasks.listCreate", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val tasksListRename =
+        CoreCommand("tasks.listRename", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val tasksListDelete =
+        CoreCommand("tasks.listDelete", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val tasksListReorder =
+        CoreCommand("tasks.listReorder", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val tasksCreate =
+        CoreCommand("tasks.create", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val tasksUpdate =
+        CoreCommand("tasks.update", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val tasksSetDone =
+        CoreCommand("tasks.setDone", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val tasksDelete =
+        CoreCommand("tasks.delete", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val tasksReorder =
+        CoreCommand("tasks.reorder", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val tasksClearCompleted =
+        CoreCommand("tasks.clearCompleted", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val tasksRestore =
+        CoreCommand("tasks.restore", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val appPrefsGet =
+        CoreCommand("app.prefsGet", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val appPrefsSet =
+        CoreCommand("app.prefsSet", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val mailSuggestContacts =
+        CoreCommand("mail.suggestContacts", remote = true, JsonObject.serializer(), ContactList.serializer())
+    val mailContactThreads =
+        CoreCommand("mail.contactThreads", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val contactsNoteGet =
+        CoreCommand("contacts.noteGet", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val contactsNoteSet =
+        CoreCommand("contacts.noteSet", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val calendarEvents =
+        CoreCommand("calendar.events", remote = true, JsonObject.serializer(), CalendarItems.serializer())
+    val calendarGet =
+        CoreCommand("calendar.get", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val calendarCreate =
+        CoreCommand("calendar.create", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val calendarUpdate =
+        CoreCommand("calendar.update", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val calendarDelete =
+        CoreCommand("calendar.delete", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val calendarRestore =
+        CoreCommand("calendar.restore", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val inviteAddToCalendar =
+        CoreCommand("invite.addToCalendar", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val inviteRemoveFromCalendar =
+        CoreCommand("invite.removeFromCalendar", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val inviteRespond =
+        CoreCommand("invite.respond", remote = true, JsonObject.serializer(), JsonElement.serializer())
+    val rssAddFeed =
+        CoreCommand("rss.addFeed", remote = false, JsonObject.serializer(), JsonElement.serializer())
+    val rssRemoveFeed =
+        CoreCommand("rss.removeFeed", remote = false, JsonObject.serializer(), JsonElement.serializer())
+    val rssMoveFeed =
+        CoreCommand("rss.moveFeed", remote = false, JsonObject.serializer(), JsonElement.serializer())
+    val rssRenameFeed =
+        CoreCommand("rss.renameFeed", remote = false, JsonObject.serializer(), JsonElement.serializer())
+    val rssSetFeedFolder =
+        CoreCommand("rss.setFeedFolder", remote = false, JsonObject.serializer(), JsonElement.serializer())
+    val rssFeedSettings =
+        CoreCommand("rss.feedSettings", remote = false, JsonObject.serializer(), JsonElement.serializer())
+    val searchParse =
+        CoreCommand("search.parse", remote = true, JsonObject.serializer(), SearchFields.serializer())
+    val searchBuild =
+        CoreCommand("search.build", remote = true, JsonObject.serializer(), BuiltSearch.serializer())
+    val mailAllocateIdentity =
+        CoreCommand("mail.allocateIdentity", remote = true, JsonObject.serializer(), JsonElement.serializer())
 
-    val all: List<CoreCommand<*>> =
+    val all: List<CoreCommand<*, *>> =
         listOf(
             accountList,
             accountSetImages,

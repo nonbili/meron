@@ -8,7 +8,7 @@ use std::sync::Arc;
 use super::marks::parse_uid;
 use super::read::{Target, mail_target};
 use super::send::message_request;
-use super::{CommandHost, str_param};
+use super::{CommandHost, MailDiscardDraftParams};
 use crate::engine::{Engine, discard_draft, save_draft};
 
 /// The composer's fields a draft keeps by the same name. `draft_id` names
@@ -41,13 +41,16 @@ pub(super) async fn save(
 
 /// Remove the draft `draft_id` of `account_id`, looked for first in the
 /// thread `thread_id` names when it is one of the account's.
-pub(super) async fn discard(engine: &Arc<Engine>, params: &Value) -> anyhow::Result<Value> {
-    let account = str_param(params, "account_id");
-    let draft_id = str_param(params, "draft_id");
+pub(super) async fn discard(
+    engine: &Arc<Engine>,
+    params: MailDiscardDraftParams,
+) -> anyhow::Result<Value> {
+    let account = params.account_id.as_str();
+    let draft_id = params.draft_id.as_str();
     if account.is_empty() || draft_id.trim().is_empty() {
         return Ok(json!({ "ok": true, "deleted": 0 }));
     }
-    let thread_key = thread_key(account, str_param(params, "thread_id"));
+    let thread_key = thread_key(account, &params.thread_id);
     let deleted = discard_draft(engine, account, draft_id, thread_key.as_deref()).await?;
     Ok(json!({ "ok": true, "deleted": deleted, "permanent": true }))
 }

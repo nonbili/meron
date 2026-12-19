@@ -179,10 +179,14 @@ bun run protocol:generate
 
 The commands the core answers itself are listed in its command manifest,
 [`meron-core/src/commands/manifest.rs`](meron-core/src/commands/manifest.rs):
-each with whether the multi-user server lets a client run it, and the protocol
-type it answers with, once it has one. A command you add to
-`meron-core/src/commands` goes there too, then run the same script: it writes
-the frontends' command names and result types
+each with whether the multi-user server lets a client run it, the params it
+reads and the protocol type it answers with, once they are typed. Params are
+structs in [`meron-core/src/commands/params.rs`](meron-core/src/commands/params.rs)
+that the command takes in place of the request's JSON (`parse`): a field the
+frontend may leave out has `#[serde(default)]`, or is an `Option`, and a null
+counts as left out. A command you add to `meron-core/src/commands` goes in the
+manifest too, then run the same script: it writes the frontends' command
+names, params and result types
 ([`generated/commands.ts`](desktop/frontend/src/generated/commands.ts),
 [`protocol/Commands.kt`](mobile/shared/src/commonMain/kotlin/jp/nonbili/meron/shared/protocol/Commands.kt)),
 the desktop bridge's list it checks `coreCommands` against

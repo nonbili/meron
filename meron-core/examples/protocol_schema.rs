@@ -1,6 +1,7 @@
 //! Prints the JSON Schemas of the protocol types the frontends share, keyed by
-//! type name (`types`), and the command manifest (`commands`), each command's
-//! result a reference to one of those types, for scripts/protocol/generate.ts
+//! type name: those the core writes (`types`) and the params it reads
+//! (`params`); and the command manifest (`commands`), each command's params
+//! and result a reference to one of those, for scripts/protocol/generate.ts
 //! to turn into TypeScript, Kotlin and Go. Run through that script:
 //! `cargo run --features schema --example protocol_schema`.
 
@@ -47,17 +48,26 @@ fn main() {
     generator.subschema_for::<meron_core::backup::BackupExport>();
     generator.subschema_for::<meron_core::backup::BackupImport>();
     generator.subschema_for::<meron_core::protocol::StorageUsage>();
+    // Params are what the core reads: a field it defaults may be left out.
+    let mut reads = SchemaSettings::draft2020_12()
+        .for_deserialize()
+        .into_generator();
     let commands: Vec<_> = meron_core::commands::COMMANDS
         .iter()
         .map(|command| {
             serde_json::json!({
                 "name": command.name,
                 "remote": command.remote.as_str(),
+                "params": command.params.map(|params| params(&mut reads)),
                 "result": command.result.map(|result| result(&mut generator)),
             })
         })
         .collect();
-    let output = serde_json::json!({ "types": generator.definitions(), "commands": commands });
+    let output = serde_json::json!({
+        "types": generator.definitions(),
+        "params": reads.definitions(),
+        "commands": commands,
+    });
     println!(
         "{}",
         serde_json::to_string_pretty(&output).expect("schemas serialize")

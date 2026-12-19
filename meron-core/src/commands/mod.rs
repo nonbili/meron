@@ -23,6 +23,7 @@ mod manifest;
 mod marks;
 mod organize;
 mod outbox;
+mod params;
 mod placement;
 mod prefs;
 mod read;
@@ -50,6 +51,7 @@ pub use folders::{Folder, Folders, read as read_folders};
 pub use labels::{replace_tag, set_tags, tag_list};
 pub use manifest::{COMMANDS, Command, Remote, command};
 pub use marks::{BeforeWrite, mark_read, mark_read_checked, mark_starred, mark_starred_checked};
+pub use params::*;
 pub use placement::{
     archive_messages, copy_messages, copy_messages_checked, delete_messages,
     delete_messages_checked, move_messages, move_messages_checked,
@@ -127,7 +129,10 @@ pub async fn dispatch(
     params: &Value,
 ) -> anyhow::Result<Value> {
     match command {
-        "account.list" => accounts::list(engine).await,
+        "account.list" => {
+            parse::<NoParams>(command, params)?;
+            accounts::list(engine).await
+        }
         "account.setProxy"
         | "account.setCertPin"
         | "account.probeCert"
@@ -136,7 +141,7 @@ pub async fn dispatch(
         command if command.starts_with("account.") => {
             account_settings::dispatch(engine, host, command, params).await
         }
-        "mail.folderList" => folders::list(engine, host, params).await,
+        "mail.folderList" => folders::list(engine, host, parse(command, params)?).await,
         "mail.folderCreate"
         | "mail.folderDelete"
         | "mail.folderRename"
@@ -145,21 +150,26 @@ pub async fn dispatch(
         | "mail.markAllRead"
         | "mail.starredItems" => folder_ops::dispatch(engine, host, command, params).await,
         // A search is a thread list with a query.
-        "mail.threadList" | "mail.search" => threads::list(engine, host, params).await,
-        "mail.threadRead" => read::read(engine, host, params).await,
+        "mail.threadList" | "mail.search" => {
+            threads::list(engine, host, parse(command, params)?).await
+        }
+        "mail.threadRead" => read::read(engine, host, parse(command, params)?).await,
         "mail.markRead" => marks::mark(engine, marks::Flag::Seen, params).await,
         "mail.markStarred" => marks::mark(engine, marks::Flag::Starred, params).await,
-        "mail.sync" => sync::sync(engine, host, params).await,
+        "mail.sync" => sync::sync(engine, host, parse(command, params)?).await,
         "mail.send" => send::send(engine, host, params).await,
         "mail.saveDraft" => drafts::save(engine, host, params).await,
-        "mail.discardDraft" => drafts::discard(engine, params).await,
+        "mail.discardDraft" => drafts::discard(engine, parse(command, params)?).await,
         "avatar.resolve" => avatar::resolve(engine, params).await,
         "mail.rules" | "mail.parseRule" | "mail.ruleSource" | "mail.setRules"
         | "mail.ruleMatches" | "mail.runRule" | "mail.ruleStatus" | "mail.stopRule" => {
             rules::dispatch(engine, host, command, params).await
         }
         "mail.setTags" => labels::set(engine, params).await,
-        "mail.tagList" => tag_list(engine, &serde_json::json!({})),
+        "mail.tagList" => {
+            parse::<NoParams>(command, params)?;
+            tag_list(engine, &serde_json::json!({}))
+        }
         "mail.replaceTag" => replace_tag(engine, params),
         "mail.delete" => organize::delete(engine, params).await,
         "mail.move" => organize::move_to(engine, params).await,

@@ -1,9 +1,36 @@
 //! The command manifest: every command this layer answers, whether a
-//! multi-user server lets a client have it run, and the protocol type it
-//! answers with where it has one. `scripts/protocol/generate.ts` turns it
+//! multi-user server lets a client have it run, the params it reads and the
+//! protocol type it answers with, where they are typed. `scripts/protocol/generate.ts` turns it
 //! into the hosts' lists (the server's worker commands, the desktop bridge's
 //! core commands) and the frontends' command names and result types, through
 //! the `protocol_schema` example.
+
+// The params and result types the manifest names, which only the schema
+// generator reads.
+#[cfg(feature = "schema")]
+use super::{
+    Folders, MailDiscardDraftParams, MailFolderListParams, MailSyncParams, MailThreadListParams,
+    MailThreadReadParams, NoParams, SendResult, SyncResult,
+};
+#[cfg(feature = "schema")]
+use crate::avatar::SenderImage;
+#[cfg(feature = "schema")]
+use crate::calendar::events::CalendarItems;
+#[cfg(feature = "schema")]
+use crate::engine::scheduled::{ScheduledContent, ScheduledList};
+#[cfg(feature = "schema")]
+use crate::protocol::DiscoveredMailSettings;
+#[cfg(feature = "schema")]
+use crate::search_query::{BuiltSearch, SearchFields};
+#[cfg(feature = "schema")]
+use crate::store::{
+    AccountList, ContactList, RuleCount, RuleList, RuleSource, RuleStatus, TagCounts,
+    TagReplacement, TagsSet,
+};
+#[cfg(feature = "schema")]
+use crate::tasks::{TaskLists, TaskPage};
+#[cfg(feature = "schema")]
+use crate::tls::CertificateProbe;
 
 /// Whether a multi-user server passes a client's request for a command to the
 /// user's worker.
@@ -30,150 +57,158 @@ impl Remote {
 pub struct Command {
     pub name: &'static str,
     pub remote: Remote,
-    /// The schema of the protocol type it answers with; none while its answer
-    /// is untyped.
+    /// The schema of its params (`params.rs`), for a generator that
+    /// describes what the core reads; none while they are untyped.
+    #[cfg(feature = "schema")]
+    pub params: Option<fn(&mut schemars::SchemaGenerator) -> schemars::Schema>,
+    /// The schema of the protocol type it answers with, for a generator that
+    /// describes what the core writes; none while its answer is untyped.
     #[cfg(feature = "schema")]
     pub result: Option<fn(&mut schemars::SchemaGenerator) -> schemars::Schema>,
 }
 
+/// `"name" => Remote, Params -> Result;`, `_` for params or a result not
+/// typed yet.
 macro_rules! manifest {
-    ($($name:literal => $remote:ident $(, $result:ty)?;)*) => {
+    ($($name:literal => $remote:ident, $params:tt -> $result:tt;)*) => {
         /// The commands answered here, in the order the frontends list them.
         pub const COMMANDS: &[Command] = &[$(Command {
             name: $name,
             remote: Remote::$remote,
             #[cfg(feature = "schema")]
-            result: manifest!(@result $($result)?),
+            params: manifest!(@schema $params),
+            #[cfg(feature = "schema")]
+            result: manifest!(@schema $result),
         }),*];
     };
-    (@result) => { None };
-    (@result $result:ty) => {
-        Some(|generator: &mut schemars::SchemaGenerator| generator.subschema_for::<$result>())
+    (@schema _) => { None };
+    (@schema $type:ty) => {
+        Some(|generator: &mut schemars::SchemaGenerator| generator.subschema_for::<$type>())
     };
 }
 
 manifest! {
-    "account.list" => Allowed, crate::store::AccountList;
+    "account.list" => Allowed, NoParams -> AccountList;
     // The account's own settings.
-    "account.setImages" => Allowed;
-    "account.setConversationHtml" => Allowed;
-    "account.setUnified" => Allowed;
-    "account.setMuted" => Allowed;
-    "account.setColor" => Allowed;
-    "account.setName" => Allowed;
-    "account.setSenderName" => Allowed;
-    "account.setSignature" => Allowed;
-    "account.setSaveSentCopy" => Allowed;
-    "account.setInviteCalendar" => Allowed;
+    "account.setImages" => Allowed, _ -> _;
+    "account.setConversationHtml" => Allowed, _ -> _;
+    "account.setUnified" => Allowed, _ -> _;
+    "account.setMuted" => Allowed, _ -> _;
+    "account.setColor" => Allowed, _ -> _;
+    "account.setName" => Allowed, _ -> _;
+    "account.setSenderName" => Allowed, _ -> _;
+    "account.setSignature" => Allowed, _ -> _;
+    "account.setSaveSentCopy" => Allowed, _ -> _;
+    "account.setInviteCalendar" => Allowed, _ -> _;
     // A wallpaper is a file on the host.
-    "account.setChatWallpaper" => Refused;
+    "account.setChatWallpaper" => Refused, _ -> _;
     // A worker syncs no feeds.
-    "account.setRSSSyncInterval" => Refused;
-    "account.setRSSRetention" => Refused;
+    "account.setRSSSyncInterval" => Refused, _ -> _;
+    "account.setRSSRetention" => Refused, _ -> _;
     // The worker refuses an alias SMTP server of the user's choosing.
-    "account.setAliases" => Allowed;
+    "account.setAliases" => Allowed, _ -> _;
     // The server keeps the user's accounts: their order and which are paused
     // are its to change.
-    "account.reorder" => Refused;
-    "account.setPaused" => Refused;
+    "account.reorder" => Refused, _ -> _;
+    "account.setPaused" => Refused, _ -> _;
     // Where an account connects is the server's administrator's choice.
-    "account.setProxy" => Refused;
-    "account.setCertPin" => Refused;
-    "account.probeCert" => Refused, crate::tls::CertificateProbe;
-    "account.setAliasSmtp" => Refused;
-    "account.autodiscover" => Refused, crate::protocol::DiscoveredMailSettings;
-    "mail.folderList" => Allowed, super::Folders;
-    "mail.folderCreate" => Allowed;
-    "mail.folderDelete" => Allowed;
-    "mail.folderRename" => Allowed;
+    "account.setProxy" => Refused, _ -> _;
+    "account.setCertPin" => Refused, _ -> _;
+    "account.probeCert" => Refused, _ -> CertificateProbe;
+    "account.setAliasSmtp" => Refused, _ -> _;
+    "account.autodiscover" => Refused, _ -> DiscoveredMailSettings;
+    "mail.folderList" => Allowed, MailFolderListParams -> Folders;
+    "mail.folderCreate" => Allowed, _ -> _;
+    "mail.folderDelete" => Allowed, _ -> _;
+    "mail.folderRename" => Allowed, _ -> _;
     // A worker watches no folder and notifies nobody, so opting one in would
     // promise live mail that never comes.
-    "mail.folderSetNotify" => Refused;
-    "mail.emptyFolder" => Allowed;
-    "mail.markAllRead" => Allowed;
-    "mail.starredItems" => Allowed;
-    "mail.threadList" => Allowed;
-    "mail.search" => Allowed;
-    "mail.threadRead" => Allowed;
-    "mail.markRead" => Allowed;
-    "mail.markStarred" => Allowed;
-    "mail.sync" => Allowed, super::SyncResult;
-    "mail.send" => Allowed, super::SendResult;
-    "mail.saveDraft" => Allowed;
-    "mail.discardDraft" => Allowed;
+    "mail.folderSetNotify" => Refused, _ -> _;
+    "mail.emptyFolder" => Allowed, _ -> _;
+    "mail.markAllRead" => Allowed, _ -> _;
+    "mail.starredItems" => Allowed, _ -> _;
+    "mail.threadList" => Allowed, MailThreadListParams -> _;
+    "mail.search" => Allowed, MailThreadListParams -> _;
+    "mail.threadRead" => Allowed, MailThreadReadParams -> _;
+    "mail.markRead" => Allowed, _ -> _;
+    "mail.markStarred" => Allowed, _ -> _;
+    "mail.sync" => Allowed, MailSyncParams -> SyncResult;
+    "mail.send" => Allowed, _ -> SendResult;
+    "mail.saveDraft" => Allowed, _ -> _;
+    "mail.discardDraft" => Allowed, MailDiscardDraftParams -> _;
     // It would have the server look up its users' correspondents at Gravatar
     // and DuckDuckGo.
-    "avatar.resolve" => Refused, crate::avatar::SenderImage;
-    "mail.rules" => Allowed, crate::store::RuleList;
-    "mail.parseRule" => Allowed, crate::store::RuleList;
-    "mail.ruleSource" => Allowed, crate::store::RuleSource;
-    "mail.setRules" => Allowed, crate::store::RuleList;
-    "mail.ruleMatches" => Allowed, crate::store::RuleCount;
-    "mail.runRule" => Allowed, crate::store::RuleCount;
-    "mail.ruleStatus" => Allowed, crate::store::RuleStatus;
-    "mail.stopRule" => Allowed;
-    "mail.setTags" => Allowed, crate::store::TagsSet;
-    "mail.tagList" => Allowed, crate::store::TagCounts;
-    "mail.replaceTag" => Allowed, crate::store::TagReplacement;
-    "mail.delete" => Allowed;
-    "mail.move" => Allowed;
-    "mail.copy" => Allowed;
-    "mail.archive" => Allowed;
+    "avatar.resolve" => Refused, _ -> SenderImage;
+    "mail.rules" => Allowed, _ -> RuleList;
+    "mail.parseRule" => Allowed, _ -> RuleList;
+    "mail.ruleSource" => Allowed, _ -> RuleSource;
+    "mail.setRules" => Allowed, _ -> RuleList;
+    "mail.ruleMatches" => Allowed, _ -> RuleCount;
+    "mail.runRule" => Allowed, _ -> RuleCount;
+    "mail.ruleStatus" => Allowed, _ -> RuleStatus;
+    "mail.stopRule" => Allowed, _ -> _;
+    "mail.setTags" => Allowed, _ -> TagsSet;
+    "mail.tagList" => Allowed, NoParams -> TagCounts;
+    "mail.replaceTag" => Allowed, _ -> TagReplacement;
+    "mail.delete" => Allowed, _ -> _;
+    "mail.move" => Allowed, _ -> _;
+    "mail.copy" => Allowed, _ -> _;
+    "mail.archive" => Allowed, _ -> _;
     // The outbox: a worker runs no scheduler, so mail kept to send later
     // would never go.
-    "scheduled.create" => Refused;
-    "scheduled.list" => Refused, crate::engine::scheduled::ScheduledList;
-    "scheduled.read" => Refused, crate::engine::scheduled::ScheduledContent;
-    "scheduled.reschedule" => Refused;
-    "scheduled.sendNow" => Refused;
-    "scheduled.cancel" => Refused;
-    "scheduled.dismiss" => Refused;
+    "scheduled.create" => Refused, _ -> _;
+    "scheduled.list" => Refused, _ -> ScheduledList;
+    "scheduled.read" => Refused, _ -> ScheduledContent;
+    "scheduled.reschedule" => Refused, _ -> _;
+    "scheduled.sendNow" => Refused, _ -> _;
+    "scheduled.cancel" => Refused, _ -> _;
+    "scheduled.dismiss" => Refused, _ -> _;
     // Boards: the user's own task lists. A worker has no CalDAV or Google
     // account to sync them with.
-    "tasks.lists" => Allowed, crate::tasks::TaskLists;
-    "tasks.items" => Allowed, crate::tasks::TaskPage;
-    "tasks.forThread" => Allowed, crate::tasks::TaskPage;
-    "tasks.listCreate" => Allowed;
-    "tasks.listRename" => Allowed;
-    "tasks.listDelete" => Allowed;
-    "tasks.listReorder" => Allowed;
-    "tasks.create" => Allowed;
-    "tasks.update" => Allowed;
-    "tasks.setDone" => Allowed;
-    "tasks.delete" => Allowed;
-    "tasks.reorder" => Allowed;
-    "tasks.clearCompleted" => Allowed;
-    "tasks.restore" => Allowed;
+    "tasks.lists" => Allowed, _ -> TaskLists;
+    "tasks.items" => Allowed, _ -> TaskPage;
+    "tasks.forThread" => Allowed, _ -> TaskPage;
+    "tasks.listCreate" => Allowed, _ -> _;
+    "tasks.listRename" => Allowed, _ -> _;
+    "tasks.listDelete" => Allowed, _ -> _;
+    "tasks.listReorder" => Allowed, _ -> _;
+    "tasks.create" => Allowed, _ -> _;
+    "tasks.update" => Allowed, _ -> _;
+    "tasks.setDone" => Allowed, _ -> _;
+    "tasks.delete" => Allowed, _ -> _;
+    "tasks.reorder" => Allowed, _ -> _;
+    "tasks.clearCompleted" => Allowed, _ -> _;
+    "tasks.restore" => Allowed, _ -> _;
     // Settings. A worker refuses a proxy of the user's choosing.
-    "app.prefsGet" => Allowed;
-    "app.prefsSet" => Allowed;
+    "app.prefsGet" => Allowed, _ -> _;
+    "app.prefsSet" => Allowed, _ -> _;
     // Contacts: correspondents from the user's own mail, and notes on them.
-    "mail.suggestContacts" => Allowed, crate::store::ContactList;
-    "mail.contactThreads" => Allowed;
-    "contacts.noteGet" => Allowed;
-    "contacts.noteSet" => Allowed;
+    "mail.suggestContacts" => Allowed, _ -> ContactList;
+    "mail.contactThreads" => Allowed, _ -> _;
+    "contacts.noteGet" => Allowed, _ -> _;
+    "contacts.noteSet" => Allowed, _ -> _;
     // The calendar and invitations in mail.
-    "calendar.events" => Allowed, crate::calendar::events::CalendarItems;
-    "calendar.get" => Allowed;
-    "calendar.create" => Allowed;
-    "calendar.update" => Allowed;
-    "calendar.delete" => Allowed;
-    "calendar.restore" => Allowed;
-    "invite.addToCalendar" => Allowed;
-    "invite.removeFromCalendar" => Allowed;
-    "invite.respond" => Allowed;
+    "calendar.events" => Allowed, _ -> CalendarItems;
+    "calendar.get" => Allowed, _ -> _;
+    "calendar.create" => Allowed, _ -> _;
+    "calendar.update" => Allowed, _ -> _;
+    "calendar.delete" => Allowed, _ -> _;
+    "calendar.restore" => Allowed, _ -> _;
+    "invite.addToCalendar" => Allowed, _ -> _;
+    "invite.removeFromCalendar" => Allowed, _ -> _;
+    "invite.respond" => Allowed, _ -> _;
     // A worker syncs no feeds.
-    "rss.addFeed" => Refused;
-    "rss.removeFeed" => Refused;
-    "rss.moveFeed" => Refused;
-    "rss.renameFeed" => Refused;
-    "rss.setFeedFolder" => Refused;
-    "rss.feedSettings" => Refused;
+    "rss.addFeed" => Refused, _ -> _;
+    "rss.removeFeed" => Refused, _ -> _;
+    "rss.moveFeed" => Refused, _ -> _;
+    "rss.renameFeed" => Refused, _ -> _;
+    "rss.setFeedFolder" => Refused, _ -> _;
+    "rss.feedSettings" => Refused, _ -> _;
     // Between a search's text and the search form's fields.
-    "search.parse" => Allowed, crate::search_query::SearchFields;
-    "search.build" => Allowed, crate::search_query::BuiltSearch;
+    "search.parse" => Allowed, _ -> SearchFields;
+    "search.build" => Allowed, _ -> BuiltSearch;
     // Which address a reply goes out as.
-    "mail.allocateIdentity" => Allowed;
+    "mail.allocateIdentity" => Allowed, _ -> _;
 }
 
 /// The manifest's entry for `name`, if this layer answers it.
