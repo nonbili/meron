@@ -66,6 +66,28 @@ func asJSON(t *testing.T, value any) any {
 // that name such files are left to their own tests; the rest pass through.
 var hostedCoreCommands = []string{"mail.send", "mail.saveDraft", "mail.discardDraft", "scheduled.create"}
 
+// TestCoreCommandsFollowManifest checks the bridge passes each command of the
+// core's manifest (manifestCommands) through, and no command the core does not
+// answer.
+func TestCoreCommandsFollowManifest(t *testing.T) {
+	bridged := slices.Clone(hostedCoreCommands)
+	for command := range coreCommands {
+		bridged = append(bridged, command)
+	}
+	slices.Sort(bridged)
+	want := slices.Sorted(slices.Values(manifestCommands))
+	for _, command := range want {
+		if _, found := slices.BinarySearch(bridged, command); !found {
+			t.Errorf("%s: in the core's manifest, not passed through", command)
+		}
+	}
+	for _, command := range bridged {
+		if _, found := slices.BinarySearch(want, command); !found {
+			t.Errorf("%s: passed through, not in the core's manifest", command)
+		}
+	}
+}
+
 func TestCommandContracts(t *testing.T) {
 	commands := slices.Clone(hostedCoreCommands)
 	for command := range coreCommands {

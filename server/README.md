@@ -8,8 +8,10 @@ shows up because the page asks for a sync every minute while it is shown; no
 worker watches a folder. Not yet: push for new mail, send later (the gateway
 runs no scheduler, so the composer leaves it out), a separate origin for mail
 content, and encrypting cached attachments. The frontend commands move into
-the core's shared command layer (`meron-core/src/commands`) group by group,
-and the gateway allows each as it lands (`allowedMethods` in `http.go`).
+the core's shared command layer (`meron-core/src/commands`) group by group.
+Which of them a client may have its worker run is the core's command manifest
+(`meron-core/src/commands/manifest.rs`), from which `bun run protocol:generate`
+writes the gateway's list (`commands_gen.go`).
 
 A gateway that serves Meron's web app to many users. Each user signs in with
 the address and password of their mailbox on one IMAP server; the gateway

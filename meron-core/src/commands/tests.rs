@@ -115,7 +115,7 @@ fn write_fixture(command: &str, cases: Vec<Value>) {
 
 #[tokio::test]
 async fn commands_answer_as_the_contracts_record() {
-    for &command in super::COMMANDS {
+    for command in super::COMMANDS.iter().map(|command| command.name) {
         let mutation = MUTATIONS.contains(&command);
         let mut cases = fixture(command);
         for case in &mut cases {

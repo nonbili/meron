@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'bun:test'
-import { go, goName, kotlin, type Schema, typescript } from './generate'
+import {
+  desktopCommands,
+  go,
+  goName,
+  kotlin,
+  kotlinCommands,
+  type Manifest,
+  type Schema,
+  serverCommands,
+  typescript,
+  typescriptCommands,
+} from './generate'
 
 const schemas: Record<string, Schema> = {
   Folder: {
@@ -273,4 +284,51 @@ it('keeps untagged object alternatives on the wire and makes variant fields opti
   rows.Article.properties!.id = { type: 'integer' }
   expect(() => kotlin(rows)).toThrow('Row.id: variants disagree')
   expect(() => go({ Row: { anyOf: [{ type: 'string' }, { type: 'boolean' }] } })).toThrow('unsupported schema')
+})
+
+describe('command manifest generator', () => {
+  const manifest: Manifest = {
+    types: schemas,
+    commands: [
+      { name: 'mail.folderList', remote: 'allowed', result: { $ref: '#/$defs/Folder' } },
+      { name: 'mail.folderSetNotify', remote: 'refused', result: null },
+    ],
+  }
+
+  it('names every command, the ones a server runs and their result types in TypeScript', () => {
+    const ts = typescriptCommands(manifest)
+    expect(ts).toContain("import type { Folder } from './protocol'")
+    expect(ts).toContain("export const coreCommands = [\n  'mail.folderList',\n  'mail.folderSetNotify',\n] as const")
+    expect(ts).toContain("new Set([\n  'mail.folderList',\n])")
+    expect(ts).toContain("export type CoreCommandResults = {\n  'mail.folderList': Folder\n}")
+  })
+
+  it('reads an untyped answer as JSON in Kotlin', () => {
+    const kt = kotlinCommands(manifest)
+    expect(kt).toContain('val mailFolderList = CoreCommand("mail.folderList", remote = true, Folder.serializer())')
+    expect(kt).toContain(
+      'val mailFolderSetNotify = CoreCommand("mail.folderSetNotify", remote = false, JsonElement.serializer())',
+    )
+  })
+
+  it('lists every command for the desktop bridge and only the allowed ones for the server', () => {
+    expect(desktopCommands(manifest)).toContain('"mail.folderList",\n\t"mail.folderSetNotify",\n}')
+    const server = serverCommands(manifest)
+    expect(server).toContain('"mail.folderList": true')
+    expect(server).not.toContain('mail.folderSetNotify')
+  })
+
+  it('refuses commands it cannot name or type', () => {
+    const one = (command: Manifest['commands'][number]) => typescriptCommands({ types: schemas, commands: [command] })
+    expect(() => one({ name: 'folders', remote: 'allowed', result: null })).toThrow('folders: a command is named')
+    expect(() => one({ name: 'mail.sync', remote: 'sometimes', result: null })).toThrow('unknown remote')
+    expect(() => one({ name: 'mail.sync', remote: 'allowed', result: { $ref: '#/$defs/Missing' } })).toThrow(
+      'mail.sync: no type Missing',
+    )
+    expect(() => one({ name: 'mail.sync', remote: 'allowed', result: { type: 'string' } })).toThrow(
+      'a result names one protocol type',
+    )
+    const twice = { name: 'mail.sync', remote: 'allowed', result: null }
+    expect(() => typescriptCommands({ types: schemas, commands: [twice, twice] })).toThrow('listed twice')
+  })
 })

@@ -19,6 +19,7 @@ mod feeds;
 mod folder_ops;
 mod folders;
 mod labels;
+mod manifest;
 mod marks;
 mod organize;
 mod outbox;
@@ -47,6 +48,7 @@ pub use folder_ops::{
 };
 pub use folders::{Folder, Folders, read as read_folders};
 pub use labels::{replace_tag, set_tags, tag_list};
+pub use manifest::{COMMANDS, Command, Remote, command};
 pub use marks::{BeforeWrite, mark_read, mark_read_checked, mark_starred, mark_starred_checked};
 pub use placement::{
     archive_messages, copy_messages, copy_messages_checked, delete_messages,
@@ -112,113 +114,9 @@ pub trait CommandHost: Send + Sync {
     fn account_resumed(&self, account: &str);
 }
 
-/// The commands answered here.
-pub const COMMANDS: &[&str] = &[
-    "account.list",
-    "account.setImages",
-    "account.setConversationHtml",
-    "account.setUnified",
-    "account.setMuted",
-    "account.setColor",
-    "account.setName",
-    "account.setSenderName",
-    "account.setSignature",
-    "account.setSaveSentCopy",
-    "account.setInviteCalendar",
-    "account.setChatWallpaper",
-    "account.setRSSSyncInterval",
-    "account.setRSSRetention",
-    "account.setAliases",
-    "account.reorder",
-    "account.setPaused",
-    "account.setProxy",
-    "account.setCertPin",
-    "account.probeCert",
-    "account.setAliasSmtp",
-    "account.autodiscover",
-    "mail.folderList",
-    "mail.folderCreate",
-    "mail.folderDelete",
-    "mail.folderRename",
-    "mail.folderSetNotify",
-    "mail.emptyFolder",
-    "mail.markAllRead",
-    "mail.starredItems",
-    "mail.threadList",
-    "mail.search",
-    "mail.threadRead",
-    "mail.markRead",
-    "mail.markStarred",
-    "mail.sync",
-    "mail.send",
-    "mail.saveDraft",
-    "mail.discardDraft",
-    "avatar.resolve",
-    "mail.rules",
-    "mail.parseRule",
-    "mail.ruleSource",
-    "mail.setRules",
-    "mail.ruleMatches",
-    "mail.runRule",
-    "mail.ruleStatus",
-    "mail.stopRule",
-    "mail.setTags",
-    "mail.tagList",
-    "mail.replaceTag",
-    "mail.delete",
-    "mail.move",
-    "mail.copy",
-    "mail.archive",
-    "scheduled.create",
-    "scheduled.list",
-    "scheduled.read",
-    "scheduled.reschedule",
-    "scheduled.sendNow",
-    "scheduled.cancel",
-    "scheduled.dismiss",
-    "tasks.lists",
-    "tasks.items",
-    "tasks.forThread",
-    "tasks.listCreate",
-    "tasks.listRename",
-    "tasks.listDelete",
-    "tasks.listReorder",
-    "tasks.create",
-    "tasks.update",
-    "tasks.setDone",
-    "tasks.delete",
-    "tasks.reorder",
-    "tasks.clearCompleted",
-    "tasks.restore",
-    "app.prefsGet",
-    "app.prefsSet",
-    "mail.suggestContacts",
-    "mail.contactThreads",
-    "contacts.noteGet",
-    "contacts.noteSet",
-    "calendar.events",
-    "calendar.get",
-    "calendar.create",
-    "calendar.update",
-    "calendar.delete",
-    "calendar.restore",
-    "invite.addToCalendar",
-    "invite.removeFromCalendar",
-    "invite.respond",
-    "rss.addFeed",
-    "rss.removeFeed",
-    "rss.moveFeed",
-    "rss.renameFeed",
-    "rss.setFeedFolder",
-    "rss.feedSettings",
-    "search.parse",
-    "search.build",
-    "mail.allocateIdentity",
-];
-
 /// Whether `command` is answered here.
 pub fn handles(command: &str) -> bool {
-    COMMANDS.contains(&command)
+    manifest::command(command).is_some()
 }
 
 /// Answer a frontend command; an error for one not answered here.

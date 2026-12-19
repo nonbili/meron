@@ -23,106 +23,12 @@ import (
 
 const sessionCookie = "meron_session"
 
-// allowedMethods are the frontend commands a browser may have a worker run:
-// those the core answers itself (meron-core/src/commands), listed one by one
-// as they move there. Everything else, account management above all, is the
-// gateway's to decide.
-//
-// The outbox (scheduled.*) is answered there too but not offered: a worker
-// runs no scheduler, so mail kept to send later would never go.
-// avatar.resolve is not offered yet either: it would have the server look
-// up its users' correspondents at Gravatar and DuckDuckGo.
-// Nor is mail.folderSetNotify: a worker watches no folder and notifies
-// nobody, so opting one in would promise live mail that never comes.
-var allowedMethods = map[string]bool{
-	"ping":              true,
-	"account.list":      true,
-	"mail.folderList":   true,
-	"mail.threadList":   true,
-	"mail.search":       true,
-	"mail.threadRead":   true,
-	"mail.markRead":     true,
-	"mail.markStarred":  true,
-	"mail.sync":         true,
-	"mail.send":         true,
-	"mail.saveDraft":    true,
-	"mail.discardDraft": true,
-	"mail.delete":       true,
-	"mail.move":         true,
-	"mail.copy":         true,
-	"mail.archive":      true,
-	"mail.setTags":      true,
-	"mail.tagList":      true,
-	"mail.replaceTag":   true,
-	"mail.rules":        true,
-	"mail.parseRule":    true,
-	"mail.ruleSource":   true,
-	"mail.setRules":     true,
-	"mail.ruleMatches":  true,
-	"mail.runRule":      true,
-	"mail.ruleStatus":   true,
-	"mail.stopRule":     true,
-	// Folders, and the commands over a whole one.
-	"mail.folderCreate": true,
-	"mail.folderDelete": true,
-	"mail.folderRename": true,
-	"mail.emptyFolder":  true,
-	"mail.markAllRead":  true,
-	"mail.starredItems": true,
-	// Boards: the user's own task lists. A worker has no CalDAV or Google
-	// account to sync them with.
-	"tasks.lists":          true,
-	"tasks.items":          true,
-	"tasks.forThread":      true,
-	"tasks.listCreate":     true,
-	"tasks.listRename":     true,
-	"tasks.listDelete":     true,
-	"tasks.listReorder":    true,
-	"tasks.create":         true,
-	"tasks.update":         true,
-	"tasks.setDone":        true,
-	"tasks.delete":         true,
-	"tasks.reorder":        true,
-	"tasks.clearCompleted": true,
-	"tasks.restore":        true,
-	// Settings. A worker refuses a proxy of the user's choosing.
-	"app.prefsGet": true,
-	"app.prefsSet": true,
-	// Contacts: correspondents from the user's own mail, and notes on them.
-	"mail.suggestContacts": true,
-	"mail.contactThreads":  true,
-	"contacts.noteGet":     true,
-	"contacts.noteSet":     true,
-	// The calendar and invitations in mail. Importing and exporting files
-	// stay the desktop's.
-	"calendar.events":           true,
-	"calendar.get":              true,
-	"calendar.create":           true,
-	"calendar.update":           true,
-	"calendar.delete":           true,
-	"calendar.restore":          true,
-	"invite.addToCalendar":      true,
-	"invite.removeFromCalendar": true,
-	"invite.respond":            true,
-	// Searching: parsing and building queries, all in the core.
-	"search.parse": true,
-	"search.build": true,
-	// Which address a reply goes out as.
-	"mail.allocateIdentity": true,
-	// The account's own settings. Where it connects stays the
-	// administrator's: the worker refuses a proxy, certificate pin or
-	// alias SMTP server (setAliases included) of the user's choosing.
-	"account.setName":             true,
-	"account.setSenderName":       true,
-	"account.setColor":            true,
-	"account.setSignature":        true,
-	"account.setAliases":          true,
-	"account.setSaveSentCopy":     true,
-	"account.setInviteCalendar":   true,
-	"account.setImages":           true,
-	"account.setConversationHtml": true,
-	"account.setUnified":          true,
-	"account.setMuted":            true,
+// allowedMethod reports whether a client may have the user's worker run
+// method: a ping, or one of the core's commands its manifest offers
+// (workerCommands, generated from meron-core/src/commands/manifest.rs).
+// Everything else, account management above all, is the gateway's to decide.
+func allowedMethod(method string) bool {
+	return method == "ping" || workerCommands[method]
 }
 
 // fileError reports a failure with the user's files: the message of one
@@ -584,7 +490,7 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"result": result})
 		return
 	}
-	if !allowedMethods[request.Method] {
+	if !allowedMethod(request.Method) {
 		apiError(w, http.StatusForbidden, "not available")
 		return
 	}
