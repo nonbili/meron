@@ -5,14 +5,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"strings"
 	"testing"
 )
 
-// fakeIMAP accepts one login: user with password. It reads the literals the
-// way a server does, so a password holding quotes or spaces still matches.
+// fakeIMAP accepts one login: user with password. It reads quoted strings
+// the way a server does, so a password holding quotes or spaces still
+// matches, and answers literals with BAD, as some servers do.
 func fakeIMAP(t *testing.T, user, password string) Endpoint {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -37,22 +37,6 @@ func serveFakeIMAP(conn net.Conn, user, password string) {
 	defer func() { _ = conn.Close() }()
 	reader := bufio.NewReader(conn)
 	_, _ = fmt.Fprint(conn, "* OK fake ready\r\n")
-	literal := func(line string) (string, bool) {
-		var n int
-		open := strings.LastIndex(line, "{")
-		if open < 0 || !strings.HasSuffix(line, "}") {
-			return "", false
-		}
-		if _, err := fmt.Sscanf(line[open:], "{%d}", &n); err != nil {
-			return "", false
-		}
-		_, _ = fmt.Fprint(conn, "+ go ahead\r\n")
-		buf := make([]byte, n)
-		if _, err := io.ReadFull(reader, buf); err != nil {
-			return "", false
-		}
-		return string(buf), true
-	}
 	for {
 		line, err := reader.ReadString('\n')
 		if err != nil {
@@ -62,20 +46,13 @@ func serveFakeIMAP(conn net.Conn, user, password string) {
 		tag, command, _ := strings.Cut(line, " ")
 		switch {
 		case strings.HasPrefix(command, "LOGIN "):
-			gotUser, ok := literal(line)
-			if !ok {
-				return
-			}
-			rest, _ := reader.ReadString('\n')
-			rest = strings.TrimRight(rest, "\r\n")
-			gotPassword, ok := literal(rest)
-			if !ok {
-				return
-			}
-			_, _ = reader.ReadString('\n')
-			if gotUser == user && gotPassword == password {
+			gotUser, gotPassword, ok := loginArgs(strings.TrimPrefix(command, "LOGIN "))
+			switch {
+			case !ok:
+				_, _ = fmt.Fprintf(conn, "%s BAD LOGIN bad parameter\r\n", tag)
+			case gotUser == user && gotPassword == password:
 				_, _ = fmt.Fprintf(conn, "%s OK logged in\r\n", tag)
-			} else {
+			default:
 				_, _ = fmt.Fprintf(conn, "%s NO [AUTHENTICATIONFAILED] nope\r\n", tag)
 			}
 		case command == "LOGOUT":
@@ -87,8 +64,33 @@ func serveFakeIMAP(conn net.Conn, user, password string) {
 	}
 }
 
+// loginArgs reads LOGIN's two arguments as quoted strings, false for
+// anything else (a literal, an atom).
+func loginArgs(args string) (user, password string, ok bool) {
+	var out []string
+	for len(out) < 2 {
+		if !strings.HasPrefix(args, `"`) {
+			return "", "", false
+		}
+		var value strings.Builder
+		i := 1
+		for ; i < len(args) && args[i] != '"'; i++ {
+			if args[i] == '\\' && i+1 < len(args) {
+				i++
+			}
+			value.WriteByte(args[i])
+		}
+		if i >= len(args) {
+			return "", "", false
+		}
+		out = append(out, value.String())
+		args = strings.TrimPrefix(args[i+1:], " ")
+	}
+	return out[0], out[1], args == ""
+}
+
 func TestIMAPLogin(t *testing.T) {
-	const password = `pa "ss" {3}\ word`
+	const password = `pa "ss" {3}\ wörd`
 	server := fakeIMAP(t, "user1@mail.localhost", password)
 	ctx := context.Background()
 	if err := checkIMAPLogin(ctx, nil, server, "user1@mail.localhost", password); err != nil {
@@ -115,6 +117,7 @@ func TestLoginRefusalTellsTemporaryFromWrong(t *testing.T) {
 		"NO [LIMIT] Too many connections":         false,
 		"no [inuse] mailbox locked":               false,
 		"NO [SERVERBUG] Internal error occurred.": false,
+		"BAD LOGIN bad parameter":                 false,
 	} {
 		if got := errors.Is(loginRefusal(rest), errBadCredentials); got != wrong {
 			t.Errorf("%q: wrong password = %v", rest, got)

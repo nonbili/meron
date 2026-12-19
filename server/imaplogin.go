@@ -151,20 +151,11 @@ func (s *imapSession) command(command string) error {
 }
 
 func (s *imapSession) login(user, password string) error {
+	// Quoted strings, as the core's IMAP client sends them: some servers
+	// (mail.mailo.com) answer literals in LOGIN with BAD. dialIMAP has
+	// refused line breaks and NUL, which no quoted string may hold.
 	tag := s.nextTag()
-	if _, err := fmt.Fprintf(s.conn, "%s LOGIN {%d}\r\n", tag, len(user)); err != nil {
-		return err
-	}
-	if err := s.continuation(tag); err != nil {
-		return err
-	}
-	if _, err := fmt.Fprintf(s.conn, "%s {%d}\r\n", user, len(password)); err != nil {
-		return err
-	}
-	if err := s.continuation(tag); err != nil {
-		return err
-	}
-	if _, err := fmt.Fprintf(s.conn, "%s\r\n", password); err != nil {
+	if _, err := fmt.Fprintf(s.conn, "%s LOGIN %s %s\r\n", tag, imapQuoted(user), imapQuoted(password)); err != nil {
 		return err
 	}
 	for {
@@ -188,34 +179,23 @@ func (s *imapSession) login(user, password string) error {
 // (RFC 5530): that is no verdict on the password, and signs no session out.
 func loginRefusal(rest string) error {
 	upper := strings.ToUpper(rest)
+	// BAD is a command the server couldn't take, no word on the password.
+	if strings.HasPrefix(upper, "BAD") {
+		return fmt.Errorf("mail server didn't take the sign-in: %s", rest)
+	}
 	for _, code := range []string{"[UNAVAILABLE]", "[INUSE]", "[LIMIT]", "[SERVERBUG]"} {
 		if strings.Contains(upper, code) {
 			return fmt.Errorf("mail server can't sign in now: %s", rest)
 		}
 	}
-	return errBadCredentials
+	// The server's words stay with the error, for the log: they tell a
+	// password turned down from one the server wants elsewhere (an app
+	// password, a sign-in it disabled).
+	return fmt.Errorf("%w: %s", errBadCredentials, rest)
 }
 
-// continuation waits for the server's go-ahead to send a literal of the
-// LOGIN tagged tag, passing over untagged lines.
-func (s *imapSession) continuation(tag string) error {
-	for {
-		line, err := s.line()
-		if err != nil {
-			return err
-		}
-		switch {
-		case strings.HasPrefix(line, "+"):
-			return nil
-		case strings.HasPrefix(line, "* BYE"):
-			return fmt.Errorf("mail server closed the connection: %s", line)
-		case strings.HasPrefix(line, "* "):
-			continue
-		}
-		if rest, found := strings.CutPrefix(line, tag+" "); found {
-			// Turned down before the password was sent.
-			return loginRefusal(rest)
-		}
-		return fmt.Errorf("mail server: unexpected %q", line)
-	}
+// imapQuoted is value as an IMAP quoted string: backslash and double
+// quote escaped, the rest as is.
+func imapQuoted(value string) string {
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(value) + `"`
 }

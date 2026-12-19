@@ -360,7 +360,11 @@ func (s *Server) checkMailbox(r *http.Request, account MailAccount, password str
 		notFailed()
 	}
 	switch {
-	case errors.Is(err, errBadCredentials), errors.Is(err, errPrivateHost):
+	case errors.Is(err, errBadCredentials):
+		// Where, and the server's reply, but not who.
+		log.Printf("account check on %s: %v", account.IMAP.Addr(), err)
+		return refusal(err)
+	case errors.Is(err, errPrivateHost):
 		return refusal(err)
 	case errors.As(err, new(*tls.CertificateVerificationError)):
 		return refusal(err)

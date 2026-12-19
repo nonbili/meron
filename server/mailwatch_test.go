@@ -4,9 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -65,15 +63,6 @@ func (f *idleServer) serve(conn net.Conn) {
 	r := bufio.NewReader(conn)
 	write := func(format string, args ...any) { _, _ = fmt.Fprintf(conn, format+"\r\n", args...) }
 	write("* OK fake ready")
-	literal := func(line string) string {
-		// "... {n}": answer "+", read n bytes and the rest of the line.
-		open := strings.LastIndex(line, "{")
-		n, _ := strconv.Atoi(strings.TrimSuffix(line[open+1:], "}"))
-		write("+ go ahead")
-		buf := make([]byte, n)
-		_, _ = io.ReadFull(r, buf)
-		return string(buf)
-	}
 	for {
 		line, err := r.ReadString('\n')
 		if err != nil {
@@ -83,10 +72,7 @@ func (f *idleServer) serve(conn net.Conn) {
 		tag, command, _ := strings.Cut(line, " ")
 		switch {
 		case strings.HasPrefix(command, "LOGIN"):
-			literal(line)
-			rest, _ := r.ReadString('\n')
-			password := literal(strings.TrimRight(rest, "\r\n"))
-			_, _ = r.ReadString('\n')
+			_, password, _ := loginArgs(strings.TrimPrefix(command, "LOGIN "))
 			if password != "secret" {
 				write("%s NO wrong", tag)
 				continue
