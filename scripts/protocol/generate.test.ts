@@ -327,7 +327,7 @@ describe('command manifest generator', () => {
     const ts = typescriptCommands(manifest)
     expect(ts).toContain("import type { Folder, FolderListParams } from './protocol'")
     expect(ts).toContain("export type CoreCommandParams = {\n  'mail.folderList': FolderListParams\n}")
-    expect(allTypes(manifest).FolderListParams).toBe(params.FolderListParams)
+    expect(allTypes(manifest).FolderListParams).toEqual({ ...params.FolderListParams, 'x-reads': true })
     expect(typescript(allTypes(manifest))).toContain('export type FolderListParams = {\n  account_id?: string\n}')
     expect(typescript({ None: { type: 'object' } })).toContain('export type None = Record<string, never>')
     expect(kotlin({ None: { type: 'object' } })).toContain('data object None')
@@ -383,4 +383,22 @@ it('keeps any JSON as it came', () => {
   const goOut = go(setting)
   expect(goOut).toContain('import "encoding/json"')
   expect(goOut).toContain('Value json.RawMessage `json:"value,omitempty"`')
+})
+
+it('keeps a params list that may be left out apart from an empty one', () => {
+  const run: Record<string, Schema> = {
+    Run: {
+      type: 'object',
+      properties: { id: { type: 'string' }, only: { type: ['array', 'null'], items: { type: 'string' } } },
+      required: ['id'],
+      'x-reads': true,
+    },
+  }
+  expect(kotlin(run)).toContain('    val only: List<String>? = null,\n')
+  expect(go(run)).toContain('Only *[]string `json:"only,omitempty"`')
+  expect(typescript(run)).toContain('  only?: string[] | null\n')
+  // What the core writes stays as it was: `omitempty` there is only ever nil.
+  const { 'x-reads': _, ...written } = run.Run
+  expect(go({ Run: written })).toContain('Only []string `json:"only,omitempty"`')
+  expect(kotlin({ Run: written })).toContain('    val only: List<String> = emptyList(),\n')
 })

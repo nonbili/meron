@@ -116,7 +116,7 @@
       ]
     },
     {
-      "error": "invalid recurrence_id",
+      "error": "bad calendar.delete params: invalid type: string \"soon\", expected i64",
       "name": "a recurrence that is not a number",
       "params": {
         "event_id": "event-market",
@@ -148,7 +148,7 @@
       ]
     },
     {
-      "error": "missing string param: event_id",
+      "error": "bad calendar.delete params: missing field `event_id`",
       "name": "no event named",
       "params": {},
       "refreshes": [],

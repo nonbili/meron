@@ -372,6 +372,39 @@ data class BuiltSearch(
     val query: String = "",
 )
 
+/** `calendar.delete`: an event, or one date of a series. */
+@Serializable
+data class CalendarDeleteParams(
+    @SerialName("event_id")
+    val eventId: String = "",
+    /** One date of a series: only ever that date, never the series. */
+    @SerialName("recurrence_id")
+    val recurrenceId: Long? = null,
+)
+
+/** `calendar.events`: what the calendar shows over a span. */
+@Serializable
+data class CalendarEventsParams(
+    /** The span, in Unix seconds. */
+    val from: Long = 0L,
+    val to: Long = 0L,
+    /** Tasks with a due date too. */
+    @SerialName("include_tasks")
+    val includeTasks: Boolean = false,
+    @SerialName("hidden_calendars")
+    val hiddenCalendars: List<String> = emptyList(),
+    /** The client's IANA zone, which a browser's needn't be the host's. */
+    @SerialName("time_zone")
+    val timeZone: String? = null,
+)
+
+/** `calendar.get`: one event. */
+@Serializable
+data class CalendarGetParams(
+    @SerialName("event_id")
+    val eventId: String = "",
+)
+
 /**
  * An event, one occurrence of one, or a task due, as the calendar shows it.
  * Times are epoch seconds; an all-day item's are UTC midnights, with `end`
@@ -780,6 +813,29 @@ data class ImportSummary(
     val openpgpMissingSecret: List<String> = emptyList(),
 )
 
+/**
+ * `invite.addToCalendar` and `invite.removeFromCalendar`: an invitation in
+ * mail.
+ */
+@Serializable
+data class InviteParams(
+    /** The message the invitation is in. */
+    val message: String = "",
+    /** Its thread. */
+    @SerialName("thread_id")
+    val threadId: String = "",
+)
+
+/** `invite.respond`: answer an invitation in mail. */
+@Serializable
+data class InviteRespondParams(
+    val message: String = "",
+    @SerialName("thread_id")
+    val threadId: String = "",
+    /** `accepted`, `tentative` or `declined`. */
+    val response: String = "",
+)
+
 /** Where a calendar item comes from. */
 @Serializable
 enum class ItemSource {
@@ -876,10 +932,10 @@ data class MailRuleRunParams(
     @SerialName("expected_rule")
     val expectedRule: Rule? = null,
     /**
-     * `mail.runRule`: only this mail, as `mail.ruleMatches`'s samples
-     * showed it, rather than all it matches.
+     * `mail.runRule`: only this mail, as testing the rule answered it with
+     * its uids (what was shown for approval), rather than all it matches.
      */
-    val only: List<RuleRunScope> = emptyList(),
+    val only: List<RuleRunScope>? = null,
 )
 
 /** `mail.ruleSource`: a rule, as text to share. */
@@ -897,7 +953,7 @@ data class MailSetRulesParams(
      * are, else the answer says `conflict`.
      */
     @SerialName("expected_rules")
-    val expectedRules: List<Rule> = emptyList(),
+    val expectedRules: List<Rule>? = null,
 )
 
 /** `mail.setTags`: tags on a thread. */

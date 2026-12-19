@@ -187,15 +187,15 @@ manifest! {
     "contacts.noteGet" => Allowed, ContactsNoteGetParams -> _;
     "contacts.noteSet" => Allowed, ContactsNoteSetParams -> _;
     // The calendar and invitations in mail.
-    "calendar.events" => Allowed, _ -> CalendarItems;
-    "calendar.get" => Allowed, _ -> _;
+    "calendar.events" => Allowed, CalendarEventsParams -> CalendarItems;
+    "calendar.get" => Allowed, CalendarGetParams -> _;
     "calendar.create" => Allowed, _ -> _;
     "calendar.update" => Allowed, _ -> _;
-    "calendar.delete" => Allowed, _ -> _;
+    "calendar.delete" => Allowed, CalendarDeleteParams -> _;
     "calendar.restore" => Allowed, _ -> _;
-    "invite.addToCalendar" => Allowed, _ -> _;
-    "invite.removeFromCalendar" => Allowed, _ -> _;
-    "invite.respond" => Allowed, _ -> _;
+    "invite.addToCalendar" => Allowed, InviteParams -> _;
+    "invite.removeFromCalendar" => Allowed, InviteParams -> _;
+    "invite.respond" => Allowed, InviteRespondParams -> _;
     // A worker syncs no feeds.
     "rss.addFeed" => Refused, _ -> _;
     "rss.removeFeed" => Refused, _ -> _;

@@ -66,7 +66,7 @@
       ]
     },
     {
-      "error": "missing string param: response",
+      "error": "bad invite.respond params: missing field `response`",
       "name": "no response",
       "params": {
         "message": "grace@example.org#INBOX#10"

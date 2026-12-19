@@ -46,6 +46,9 @@ export type Schema = {
   $ref?: string
   anyOf?: Schema[]
   oneOf?: Schema[]
+  /** Set on params, which only the core reads: there a field left out may
+   *  mean something else than its empty value (`Option<Vec<T>>`). */
+  'x-reads'?: boolean
 }
 
 class Unsupported extends Error {
@@ -67,7 +70,16 @@ export type Type =
   /** Any JSON, which the core keeps as it came (a setting's value). */
   | { kind: 'json'; nullable: boolean }
 
-type Field = { name: string; doc?: string; type: Type; required: boolean; default?: unknown; hasDefault: boolean }
+type Field = {
+  name: string
+  doc?: string
+  type: Type
+  required: boolean
+  default?: unknown
+  hasDefault: boolean
+  /** May be left out, which the core reads otherwise than an empty value. */
+  absentNotEmpty?: boolean
+}
 type Variant = { value: string; doc?: string; fields: Field[] }
 type EnumValue = { value: string; doc?: string }
 type Decl =
@@ -152,7 +164,10 @@ function fieldsOf(where: string, schema: Schema, skip?: string): Field[] {
       // Schemars calls an `Option` the core skips when `None` both optional and
       // nullable, but serde never writes its null. A field is one or the
       // other: protocol types don't use `Option<Option<T>>`.
-      if (!isRequired) type = { ...type, nullable: false }
+      // Params are the other way round: the client writes them, and the core
+      // reads a field left out (or null) as none, which an empty list isn't.
+      const absentNotEmpty = !isRequired && type.nullable && schema['x-reads'] === true
+      if (!isRequired && !absentNotEmpty) type = { ...type, nullable: false }
       return {
         name: key,
         doc: property.description,
@@ -160,6 +175,7 @@ function fieldsOf(where: string, schema: Schema, skip?: string): Field[] {
         required: isRequired,
         default: property.default,
         hasDefault: 'default' in property,
+        absentNotEmpty,
       }
     })
 }
@@ -595,7 +611,9 @@ function goInner(type: Type): string {
 function goField(field: Field, optional = !field.required): string[] {
   const { type } = field
   let goT = goType(type)
-  if (!goNilable(type) && (type.nullable || optional)) goT = `*${goT}`
+  // `omitempty` leaves out an empty slice too: one that must still be sent is
+  // a pointer.
+  if ((!goNilable(type) || field.absentNotEmpty) && (type.nullable || optional)) goT = `*${goT}`
   const tag = `json:"${field.name}${optional ? ',omitempty' : ''}"`
   return [...goComment(field.doc, '\t'), `\t${goName(field.name)} ${goT} \`${tag}\``]
 }
@@ -697,7 +715,7 @@ export function allTypes(manifest: Manifest): Record<string, Schema> {
     if (types[name] && !readsAsWritten(types[name], schema)) {
       throw new Error(`${name}: read and written in different shapes; give the params a type of their own`)
     }
-    types[name] ??= schema
+    types[name] ??= { ...schema, 'x-reads': true }
   }
   return types
 }

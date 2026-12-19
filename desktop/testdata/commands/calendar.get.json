@@ -87,7 +87,7 @@
       ]
     },
     {
-      "error": "missing string param: event_id",
+      "error": "bad calendar.get params: missing field `event_id`",
       "name": "no event named",
       "params": {},
       "result": null,

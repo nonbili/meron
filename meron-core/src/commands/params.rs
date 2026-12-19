@@ -119,6 +119,10 @@ lenient!(
     MailParseRuleParams,
     MailRuleIdParams,
     MailSetTagsParams,
+    CalendarEventsParams,
+    CalendarGetParams,
+    InviteParams,
+    InviteRespondParams,
 );
 
 /// The params of a command that reads none.
@@ -473,8 +477,8 @@ pub struct MailRuleRunParams {
     pub id: String,
     /// The rule as the editor shows it: refused unless it still is.
     pub expected_rule: Option<crate::store::Rule>,
-    /// `mail.runRule`: only this mail, as `mail.ruleMatches`'s samples
-    /// showed it, rather than all it matches.
+    /// `mail.runRule`: only this mail, as testing the rule answered it with
+    /// its uids (what was shown for approval), rather than all it matches.
     pub only: Option<Vec<crate::store::RuleRunScope>>,
 }
 
@@ -520,6 +524,68 @@ pub struct MailReplaceTagParams {
 impl Params for MailReplaceTagParams {
     // Any `to` that is not a name is an error, never a delete.
     const STRICT: &'static [&'static str] = &["to"];
+}
+
+/// `calendar.events`: what the calendar shows over a span.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct CalendarEventsParams {
+    /// The span, in Unix seconds.
+    #[serde(default)]
+    pub from: i64,
+    #[serde(default)]
+    pub to: i64,
+    /// Tasks with a due date too.
+    #[serde(default)]
+    pub include_tasks: bool,
+    #[serde(default, deserialize_with = "strings::only")]
+    pub hidden_calendars: Vec<String>,
+    /// The client's IANA zone, which a browser's needn't be the host's.
+    pub time_zone: Option<String>,
+}
+
+/// `calendar.get`: one event.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct CalendarGetParams {
+    pub event_id: String,
+}
+
+/// `calendar.delete`: an event, or one date of a series.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct CalendarDeleteParams {
+    pub event_id: String,
+    /// One date of a series: only ever that date, never the series.
+    pub recurrence_id: Option<i64>,
+}
+
+impl Params for CalendarDeleteParams {
+    // Left out, the whole series would go.
+    const STRICT: &'static [&'static str] = &["recurrence_id"];
+}
+
+/// `invite.addToCalendar` and `invite.removeFromCalendar`: an invitation in
+/// mail.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct InviteParams {
+    /// The message the invitation is in.
+    pub message: String,
+    /// Its thread.
+    #[serde(default)]
+    pub thread_id: String,
+}
+
+/// `invite.respond`: answer an invitation in mail.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct InviteRespondParams {
+    pub message: String,
+    #[serde(default)]
+    pub thread_id: String,
+    /// `accepted`, `tentative` or `declined`.
+    pub response: String,
 }
 
 #[cfg(test)]

@@ -213,7 +213,7 @@ export type AppPrefsSetParams = {
    * The write's place among the session's writes to the key, rising: an
    * older one arriving late is dropped. None always applies.
    */
-  seq?: number
+  seq?: number | null
   /** The frontend session the write comes from. */
   session?: string
   /**
@@ -290,6 +290,30 @@ export type BodyLink = {
 
 export type BuiltSearch = {
   query: string
+}
+
+/** `calendar.delete`: an event, or one date of a series. */
+export type CalendarDeleteParams = {
+  event_id: string
+  /** One date of a series: only ever that date, never the series. */
+  recurrence_id?: number | null
+}
+
+/** `calendar.events`: what the calendar shows over a span. */
+export type CalendarEventsParams = {
+  /** The span, in Unix seconds. */
+  from?: number
+  to?: number
+  /** Tasks with a due date too. */
+  include_tasks?: boolean
+  hidden_calendars?: string[]
+  /** The client's IANA zone, which a browser's needn't be the host's. */
+  time_zone?: string | null
+}
+
+/** `calendar.get`: one event. */
+export type CalendarGetParams = {
+  event_id: string
 }
 
 /**
@@ -603,6 +627,25 @@ export type ImportSummary = {
   openpgp_missing_secret: string[]
 }
 
+/**
+ * `invite.addToCalendar` and `invite.removeFromCalendar`: an invitation in
+ * mail.
+ */
+export type InviteParams = {
+  /** The message the invitation is in. */
+  message: string
+  /** Its thread. */
+  thread_id?: string
+}
+
+/** `invite.respond`: answer an invitation in mail. */
+export type InviteRespondParams = {
+  message: string
+  thread_id?: string
+  /** `accepted`, `tentative` or `declined`. */
+  response: string
+}
+
 /** Where a calendar item comes from. */
 export type ItemSource =
   /** An event made in a calendar. */
@@ -626,8 +669,8 @@ export type MailAllocateIdentityParams = {
 export type MailContactThreadsParams = {
   addr: string
   /** How many; none is 50, and at most 200. */
-  limit?: number
-  before_cursor?: string
+  limit?: number | null
+  before_cursor?: string | null
 }
 
 /** `mail.discardDraft`: remove a draft. */
@@ -654,7 +697,7 @@ export type MailParseRuleParams = {
 export type MailReplaceTagParams = {
   tag?: string
   /** What it becomes; none deletes it. */
-  to?: string
+  to?: string | null
   /** Saved searches, answered as they read after. */
   queries?: string[]
 }
@@ -668,12 +711,12 @@ export type MailRuleIdParams = {
 export type MailRuleRunParams = {
   id: string
   /** The rule as the editor shows it: refused unless it still is. */
-  expected_rule?: Rule
+  expected_rule?: Rule | null
   /**
-   * `mail.runRule`: only this mail, as `mail.ruleMatches`'s samples
-   * showed it, rather than all it matches.
+   * `mail.runRule`: only this mail, as testing the rule answered it with
+   * its uids (what was shown for approval), rather than all it matches.
    */
-  only?: RuleRunScope[]
+  only?: RuleRunScope[] | null
 }
 
 /** `mail.ruleSource`: a rule, as text to share. */
@@ -688,7 +731,7 @@ export type MailSetRulesParams = {
    * The rules as the editor last read them: saved only while they still
    * are, else the answer says `conflict`.
    */
-  expected_rules?: Rule[]
+  expected_rules?: Rule[] | null
 }
 
 /** `mail.setTags`: tags on a thread. */
@@ -709,7 +752,7 @@ export type MailSuggestContactsParams = {
   account?: string
   query?: string
   /** How many; none is 8. */
-  limit?: number
+  limit?: number | null
   /** The order: frequency when empty. */
   sort?: string
   /** For the Contacts panel rather than autocomplete. */
@@ -747,7 +790,7 @@ export type MailThreadListParams = {
   /** The page's cursor: empty for the first. */
   before_cursor?: string
   /** Threads per page; none, or not above zero, is the default. */
-  limit?: number
+  limit?: number | null
   /** Also sync the folder, in the background. */
   refresh?: boolean
 }
@@ -756,7 +799,7 @@ export type MailThreadListParams = {
 export type MailThreadReadParams = {
   thread_id?: string
   /** Messages per page; none reads the whole thread. */
-  limit?: number
+  limit?: number | null
   /** The page's cursor: empty for the first. */
   before_cursor?: string
   for_print?: boolean
@@ -988,7 +1031,7 @@ export type RuleLogEntry = {
 export type RuleRunScope = {
   account: string
   folder: string
-  uidvalidity?: number
+  uidvalidity?: number | null
   uids?: number[]
 }
 
@@ -1053,7 +1096,7 @@ export type ScheduledList = {
 /** `search.build`: the search form's fields, as a search's text. */
 export type SearchBuildParams = {
   /** None is a form left empty. */
-  fields?: SearchFields
+  fields?: SearchFields | null
 }
 
 /**
@@ -1239,7 +1282,7 @@ export type TasksCreateParams = {
    * Whether the due date has a time of day; none leaves it as the list
    * keeps it.
    */
-  due_has_time?: boolean
+  due_has_time?: boolean | null
   /** The account, thread and message it points at, if any. */
   account?: string
   thread_id?: string
@@ -1298,13 +1341,13 @@ export type TasksSetDoneParams = {
 /** `tasks.update`: a patch, so a field left out is left alone. */
 export type TasksUpdateParams = {
   task_id: string
-  title?: string
-  notes?: string
+  title?: string | null
+  notes?: string | null
   /** When it is due, in Unix seconds; 0 for no date. */
-  due_at?: number
-  due_has_time?: boolean
+  due_at?: number | null
+  due_has_time?: boolean | null
   /** Another list to move it to. */
-  list_id?: string
+  list_id?: string | null
 }
 
 /**

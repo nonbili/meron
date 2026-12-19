@@ -5,6 +5,9 @@ import type {
   AppPrefsGetParams,
   AppPrefsSetParams,
   BuiltSearch,
+  CalendarDeleteParams,
+  CalendarEventsParams,
+  CalendarGetParams,
   CalendarItems,
   CertificateProbe,
   ContactList,
@@ -12,6 +15,8 @@ import type {
   ContactsNoteSetParams,
   DiscoveredMailSettings,
   Folders,
+  InviteParams,
+  InviteRespondParams,
   MailAllocateIdentityParams,
   MailContactThreadsParams,
   MailDiscardDraftParams,
@@ -282,6 +287,12 @@ export type CoreCommandParams = {
   'mail.contactThreads': MailContactThreadsParams
   'contacts.noteGet': ContactsNoteGetParams
   'contacts.noteSet': ContactsNoteSetParams
+  'calendar.events': CalendarEventsParams
+  'calendar.get': CalendarGetParams
+  'calendar.delete': CalendarDeleteParams
+  'invite.addToCalendar': InviteParams
+  'invite.removeFromCalendar': InviteParams
+  'invite.respond': InviteRespondParams
   'search.parse': SearchParseParams
   'search.build': SearchBuildParams
   'mail.allocateIdentity': MailAllocateIdentityParams

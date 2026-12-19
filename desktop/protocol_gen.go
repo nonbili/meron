@@ -247,6 +247,30 @@ type BuiltSearch struct {
 	Query string `json:"query"`
 }
 
+// `calendar.delete`: an event, or one date of a series.
+type CalendarDeleteParams struct {
+	EventID string `json:"event_id"`
+	// One date of a series: only ever that date, never the series.
+	RecurrenceID *int64 `json:"recurrence_id,omitempty"`
+}
+
+// `calendar.events`: what the calendar shows over a span.
+type CalendarEventsParams struct {
+	// The span, in Unix seconds.
+	From *int64 `json:"from,omitempty"`
+	To   *int64 `json:"to,omitempty"`
+	// Tasks with a due date too.
+	IncludeTasks    *bool    `json:"include_tasks,omitempty"`
+	HiddenCalendars []string `json:"hidden_calendars,omitempty"`
+	// The client's IANA zone, which a browser's needn't be the host's.
+	TimeZone *string `json:"time_zone,omitempty"`
+}
+
+// `calendar.get`: one event.
+type CalendarGetParams struct {
+	EventID string `json:"event_id"`
+}
+
 // An event, one occurrence of one, or a task due, as the calendar shows it.
 // Times are epoch seconds; an all-day item's are UTC midnights, with `end`
 // exclusive.
@@ -530,6 +554,23 @@ type ImportSummary struct {
 	OpenpgpMissingSecret []string `json:"openpgp_missing_secret"`
 }
 
+// `invite.addToCalendar` and `invite.removeFromCalendar`: an invitation in
+// mail.
+type InviteParams struct {
+	// The message the invitation is in.
+	Message string `json:"message"`
+	// Its thread.
+	ThreadID *string `json:"thread_id,omitempty"`
+}
+
+// `invite.respond`: answer an invitation in mail.
+type InviteRespondParams struct {
+	Message  string  `json:"message"`
+	ThreadID *string `json:"thread_id,omitempty"`
+	// `accepted`, `tentative` or `declined`.
+	Response string `json:"response"`
+}
+
 // Where a calendar item comes from.
 type ItemSource string
 
@@ -604,9 +645,9 @@ type MailRuleRunParams struct {
 	ID string `json:"id"`
 	// The rule as the editor shows it: refused unless it still is.
 	ExpectedRule *Rule `json:"expected_rule,omitempty"`
-	// `mail.runRule`: only this mail, as `mail.ruleMatches`'s samples
-	// showed it, rather than all it matches.
-	Only []RuleRunScope `json:"only,omitempty"`
+	// `mail.runRule`: only this mail, as testing the rule answered it with
+	// its uids (what was shown for approval), rather than all it matches.
+	Only *[]RuleRunScope `json:"only,omitempty"`
 }
 
 // `mail.ruleSource`: a rule, as text to share.
@@ -619,7 +660,7 @@ type MailSetRulesParams struct {
 	Rules []Rule `json:"rules"`
 	// The rules as the editor last read them: saved only while they still
 	// are, else the answer says `conflict`.
-	ExpectedRules []Rule `json:"expected_rules,omitempty"`
+	ExpectedRules *[]Rule `json:"expected_rules,omitempty"`
 }
 
 // `mail.setTags`: tags on a thread.
