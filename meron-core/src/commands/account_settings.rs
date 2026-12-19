@@ -112,7 +112,7 @@ pub(super) async fn dispatch(
             let db = engine.db.lock().unwrap();
             for key in store::replace_account_aliases(&db, id, p.aliases)? {
                 if let Err(err) = engine.host.delete_secret(&db, &key) {
-                    eprintln!("meron-core: couldn't forget an alias's SMTP password: {err:#}");
+                    crate::elog!("meron-core: couldn't forget an alias's SMTP password: {err:#}");
                 }
             }
         }

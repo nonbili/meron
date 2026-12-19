@@ -42,7 +42,7 @@ pub(crate) async fn run(engine: Arc<Engine>, out: Writer) {
                     message.raw,
                     move |result| async move {
                         if let Err(err) = scheduled::filed(&filing, &id, result) {
-                            eprintln!("scheduled mail filing: {err:#}");
+                            meron_core::elog!("scheduled mail filing: {err:#}");
                         }
                         emit(&filing_out, "scheduled.changed", json!({})).await;
                     },
@@ -57,7 +57,7 @@ pub(crate) async fn run(engine: Arc<Engine>, out: Writer) {
         )
         .await
         {
-            eprintln!("scheduled mail: {err:#}");
+            meron_core::elog!("scheduled mail: {err:#}");
         }
     }
 }
@@ -68,7 +68,7 @@ async fn run_draft_cleanup(engine: Arc<Engine>) {
     loop {
         interval.tick().await;
         if let Err(err) = scheduled::clean_drafts(&engine, None).await {
-            eprintln!("scheduled draft cleanup: {err:#}");
+            meron_core::elog!("scheduled draft cleanup: {err:#}");
         }
     }
 }

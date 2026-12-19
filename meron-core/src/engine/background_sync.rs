@@ -136,7 +136,7 @@ where
         }
     };
 
-    eprintln!("meron-core: {label} failed, retrying: {first_error:#}");
+    crate::elog!("meron-core: {label} failed, retrying: {first_error:#}");
     if tokio::time::timeout_at(deadline, tokio::time::sleep(BACKGROUND_SYNC_RETRY_DELAY))
         .await
         .is_err()

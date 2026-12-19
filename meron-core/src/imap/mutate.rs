@@ -480,7 +480,7 @@ pub async fn replace_draft(
         return Ok(());
     }
     if let Err(err) = prune_old_drafts(session, folder, message_id).await {
-        eprintln!("meron-core: prune old drafts failed message_id={message_id}: {err:#}");
+        crate::elog!("meron-core: prune old drafts failed message_id={message_id}: {err:#}");
     }
     Ok(())
 }
@@ -523,7 +523,9 @@ pub(super) async fn draft_uids(
     match session.uid_search(criteria).await {
         Ok(set) if !set.is_empty() => return Ok(set.into_iter().collect()),
         Ok(_) => {}
-        Err(err) => eprintln!("meron-core: UID SEARCH draft id failed, scanning {folder}: {err:#}"),
+        Err(err) => {
+            crate::elog!("meron-core: UID SEARCH draft id failed, scanning {folder}: {err:#}")
+        }
     }
     if mailbox.exists == 0 {
         return Ok(Vec::new());

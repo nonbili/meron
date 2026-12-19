@@ -35,7 +35,9 @@ pub(crate) fn maybe_spawn_fill_thread_gaps(
         match store::get_thread_reference_gaps(&db, account, thread_key) {
             Ok(gaps) => gaps,
             Err(err) => {
-                eprintln!("meron-core: thread reference gaps thread_key={thread_key}: {err:#}");
+                meron_core::elog!(
+                    "meron-core: thread reference gaps thread_key={thread_key}: {err:#}"
+                );
                 return;
             }
         }
@@ -78,7 +80,7 @@ pub(crate) fn maybe_spawn_fill_thread_gaps(
             }
             Ok(false) => {}
             Err(err) => {
-                eprintln!("meron-core: fill thread gaps thread_key={thread_key}: {err:#}");
+                meron_core::elog!("meron-core: fill thread gaps thread_key={thread_key}: {err:#}");
             }
         }
     });
@@ -130,7 +132,7 @@ pub(crate) fn spawn_message_sync(
                 // before the emit so the re-read it triggers already sees them.
                 for sync in sync_companion_folders(&engine, &account, &folder, limit).await {
                     if let Err(err) = sync.result {
-                        eprintln!("meron-core: sync {} {account}: {err:#}", sync.role);
+                        meron_core::elog!("meron-core: sync {} {account}: {err:#}", sync.role);
                     }
                 }
                 let arrivals = (!synced.arrivals.is_empty()).then_some(synced.arrivals);

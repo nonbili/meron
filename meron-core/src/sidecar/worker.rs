@@ -537,19 +537,19 @@ pub(crate) async fn run(out: Writer) {
     if drained.is_err() {
         // Exit now, before a request still running writes another decrypted
         // attachment.
-        eprintln!("meron-core: worker closed with requests still running");
+        meron_core::elog!("meron-core: worker closed with requests still running");
         std::process::exit(1);
     }
 }
 
 fn clear_decrypted_attachments() {
     if let Err(e) = meron_core::parse::reset_secure_media() {
-        eprintln!("meron-core: can't clear decrypted attachments: {e}");
+        meron_core::elog!("meron-core: can't clear decrypted attachments: {e}");
     }
 }
 
 async fn fatal(out: &Writer, message: &str) {
-    eprintln!("meron-core: {message}");
+    meron_core::elog!("meron-core: {message}");
     emit(out, "core.fatal", json!({ "message": message })).await;
 }
 

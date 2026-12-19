@@ -44,8 +44,10 @@ pub(crate) async fn new_messages_detail(
         let fetch = fetch_bodies_for_uids(engine, account, folder, &uids, parse::media_root());
         match tokio::time::timeout(NOTIFY_PREVIEW_TIMEOUT, fetch).await {
             Ok(Ok(_)) => {}
-            Ok(Err(err)) => eprintln!("meron-core: notification bodies for {account}: {err:#}"),
-            Err(_) => eprintln!("meron-core: notification bodies for {account}: timed out"),
+            Ok(Err(err)) => {
+                meron_core::elog!("meron-core: notification bodies for {account}: {err:#}")
+            }
+            Err(_) => meron_core::elog!("meron-core: notification bodies for {account}: timed out"),
         }
     }
     let account_name = account_label(engine, account);
@@ -166,7 +168,7 @@ pub(crate) async fn poll_notify_folders(engine: Arc<Engine>, out: Writer) {
                     continue;
                 }
                 if let Err(err) = sync_and_notify(&engine, &out, &account, &folder).await {
-                    eprintln!("meron-core: poll {account}/{folder}: {err:#}");
+                    meron_core::elog!("meron-core: poll {account}/{folder}: {err:#}");
                 }
             }
         }

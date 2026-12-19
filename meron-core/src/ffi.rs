@@ -68,7 +68,7 @@ fn engine_runtime() -> Option<&'static tokio::runtime::Runtime> {
                 let _ = ENGINE_RT.set(rt);
             }
             Err(err) => {
-                eprintln!("meron-core: engine runtime build failed: {err}");
+                crate::elog!("meron-core: engine runtime build failed: {err}");
                 return None;
             }
         }

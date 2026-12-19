@@ -80,7 +80,7 @@ impl Engine {
             };
             for id in mail {
                 let secret = self.host.load_keychain_secret(id).unwrap_or_else(|err| {
-                    eprintln!("meron-core: could not load keychain secret for {id}: {err:#}");
+                    crate::elog!("meron-core: could not load keychain secret for {id}: {err:#}");
                     Default::default()
                 });
                 keychain.insert(id, secret);

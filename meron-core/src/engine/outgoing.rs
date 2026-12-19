@@ -380,7 +380,7 @@ pub async fn send_message_checked(
             .collect();
         let used = openpgp::outgoing::chosen_peer_keys(&ring, &recipients);
         if let Err(err) = openpgp::store::record_used(&engine.db.lock().unwrap(), &used) {
-            eprintln!("openpgp: couldn't record the keys used: {err:#}");
+            crate::elog!("openpgp: couldn't record the keys used: {err:#}");
         }
         undelivered = sent.undelivered;
         unconfirmed = sent.unconfirmed;

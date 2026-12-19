@@ -126,11 +126,11 @@ pub(crate) fn spawn_sync(engine: Arc<Engine>, out: Writer, account: Option<Strin
                     emit(&out, "tasks.changed", json!({ "method": "caldav.sync" })).await;
                 }
                 if !report.error.is_empty() {
-                    eprintln!("meron-core: calendar sync failed: {}", report.error);
+                    meron_core::elog!("meron-core: calendar sync failed: {}", report.error);
                 }
             }
-            Ok(Err(err)) => eprintln!("meron-core: calendar sync failed: {err:#}"),
-            Err(err) => eprintln!("meron-core: calendar sync panicked: {err}"),
+            Ok(Err(err)) => meron_core::elog!("meron-core: calendar sync failed: {err:#}"),
+            Err(err) => meron_core::elog!("meron-core: calendar sync panicked: {err}"),
         }
         // Each account's last sync time and error changed either way.
         emit(&out, "caldav.changed", json!({})).await;

@@ -583,6 +583,14 @@ async fn unparseable_response_marker_matches_async_imap() {
         super::is_unparseable_response(&err),
         "should be recognised as unparseable: {err:#}"
     );
+    // Logged, the response is withheld: neither its bytes nor its text.
+    let logged = crate::log::withhold_mail(&format!("{err:#}")).into_owned();
+    assert!(logged.contains(" during parsing of "), "{logged}");
+    assert!(!logged.contains("input: ["), "{logged}");
+    assert!(
+        !logged.contains("Re: caf") && !logged.contains("<c@d>"),
+        "{logged}"
+    );
 }
 
 /// A network failure must not be mistaken for a poison message —

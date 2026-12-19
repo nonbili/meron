@@ -161,7 +161,7 @@ pub async fn prefetch_bodies_with_options(
                     fetched += run.after_success(&mut blame).await;
                 }
                 Err(err) => {
-                    eprintln!("meron-core: prefetch {folder} uid {uid}: {err:#}");
+                    crate::elog!("meron-core: prefetch {folder} uid {uid}: {err:#}");
                     failures += 1;
                     if prefetch_failure_is_the_messages(&err) {
                         blame.suspects.push(uid);
@@ -181,7 +181,7 @@ pub async fn prefetch_bodies_with_options(
             fetched += run.after_success(&mut blame).await;
             continue;
         };
-        eprintln!("meron-core: prefetch {folder}: {err:#}");
+        crate::elog!("meron-core: prefetch {folder}: {err:#}");
         // Part of a batch arriving means the account works, but the link has
         // just failed: not the moment to judge anything by.
         if saved.is_empty() {
@@ -506,9 +506,9 @@ pub fn spawn_body_prefetch(engine: Arc<Engine>, account: String, folder: String)
         engine.syncing.lock().unwrap().remove(&key);
         match result {
             Ok(Ok(_)) => {}
-            Ok(Err(e)) => eprintln!("meron-core: prefetch {folder}: {e:#}"),
+            Ok(Err(e)) => crate::elog!("meron-core: prefetch {folder}: {e:#}"),
             // Partial progress persisted; the next trigger resumes the rest.
-            Err(_) => eprintln!("meron-core: prefetch {folder}: timed out (will resume)"),
+            Err(_) => crate::elog!("meron-core: prefetch {folder}: timed out (will resume)"),
         }
     });
 }
@@ -531,7 +531,7 @@ pub fn spawn_files_backfill(engine: Arc<Engine>) {
                 Ok(true) => return,
                 Ok(false) => std::thread::sleep(Duration::from_millis(20)),
                 Err(e) => {
-                    eprintln!("meron-core: attachment backfill: {e:#}");
+                    crate::elog!("meron-core: attachment backfill: {e:#}");
                     return;
                 }
             }

@@ -148,7 +148,7 @@ impl Drop for ClaimGuard<'_> {
                  WHERE id = ?1 AND status = ?3",
                 params![self.id, interrupted, self.claimed],
             ) {
-                eprintln!("scheduled mail interruption: {err:#}");
+                crate::elog!("scheduled mail interruption: {err:#}");
             }
         }
     }

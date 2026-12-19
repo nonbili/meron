@@ -100,7 +100,7 @@ pub async fn await_sent_copy(engine: &Arc<Engine>, account: &str, copy: &SentCop
             Ok(false) => {}
             // A refresh that fails (a dropped session, a network blip) has not
             // ruled the copy out, so the remaining attempts still run.
-            Err(err) => eprintln!("meron-core: Sent refresh for {account}: {err:#}"),
+            Err(err) => crate::elog!("meron-core: Sent refresh for {account}: {err:#}"),
         }
     }
     false
@@ -407,7 +407,7 @@ pub async fn append_to_sent(
     let appended = should_append.then_some(raw);
     match refresh_sent_copy(engine, account, &copy, appended).await {
         Ok(observed) => copy.observed = observed,
-        Err(err) => eprintln!("meron-core: Sent refresh for {account}: {err:#}"),
+        Err(err) => crate::elog!("meron-core: Sent refresh for {account}: {err:#}"),
     }
 
     Ok(copy)

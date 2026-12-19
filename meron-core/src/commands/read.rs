@@ -296,7 +296,7 @@ async fn local_message(engine: &Arc<Engine>, folder: &str, uid: u32) -> anyhow::
 fn sync_local_identity(main: &Arc<Engine>, archive: &Arc<Engine>) {
     let result = store::sync_local_identity(&main.db.lock().unwrap(), &archive.db.lock().unwrap());
     if let Err(err) = result {
-        eprintln!("meron-core: local identity sync failed: {err:#}");
+        crate::elog!("meron-core: local identity sync failed: {err:#}");
     }
 }
 

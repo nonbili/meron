@@ -87,7 +87,9 @@ pub async fn fill_thread_gaps(
                     {
                         Ok(found) => found,
                         Err(err) => {
-                            eprintln!("meron-core: fetch_by_message_ids folder={folder}: {err:#}");
+                            crate::elog!(
+                                "meron-core: fetch_by_message_ids folder={folder}: {err:#}"
+                            );
                             continue;
                         }
                     };

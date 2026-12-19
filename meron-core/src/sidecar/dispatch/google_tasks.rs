@@ -54,8 +54,8 @@ async fn background_sync(engine: Arc<Engine>, out: &Writer, email: Option<String
     {
         Ok(Ok(true)) => changed(out, "googleTasks.sync").await,
         Ok(Ok(false)) => emit(out, "googleTasks.changed", json!({})).await,
-        Ok(Err(err)) => eprintln!("meron-core: Google Tasks sync failed: {err:#}"),
-        Err(err) => eprintln!("meron-core: Google Tasks sync panicked: {err}"),
+        Ok(Err(err)) => meron_core::elog!("meron-core: Google Tasks sync failed: {err:#}"),
+        Err(err) => meron_core::elog!("meron-core: Google Tasks sync panicked: {err}"),
     }
 }
 

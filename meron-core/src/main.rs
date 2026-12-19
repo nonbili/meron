@@ -51,7 +51,9 @@ impl EngineHost for DesktopHost {
         let stored = match secrets::load(account) {
             Ok(stored) => stored,
             Err(err) => {
-                eprintln!("meron-core: could not load keychain secret for {account}: {err:#}");
+                meron_core::elog!(
+                    "meron-core: could not load keychain secret for {account}: {err:#}"
+                );
                 secrets::Secrets::default()
             }
         };
@@ -85,7 +87,7 @@ impl EngineHost for DesktopHost {
 
     fn load_secret(&self, _conn: &rusqlite::Connection, account: &str) -> secrets::Secrets {
         secrets::load(account).unwrap_or_else(|err| {
-            eprintln!("meron-core: could not load keychain secret for {account}: {err:#}");
+            meron_core::elog!("meron-core: could not load keychain secret for {account}: {err:#}");
             secrets::Secrets::default()
         })
     }
@@ -142,7 +144,7 @@ fn main() {
     match runtime.enable_all().build() {
         Ok(runtime) => runtime.block_on(run()),
         Err(e) => {
-            eprintln!("meron-core: can't start the async runtime: {e}");
+            meron_core::elog!("meron-core: can't start the async runtime: {e}");
             std::process::exit(1);
         }
     }
@@ -171,7 +173,7 @@ async fn run() {
             // Only now: an app still waiting would delete the decrypted
             // attachments the app holding the store shows.
             if let Err(e) = meron_core::parse::reset_secure_media() {
-                eprintln!("meron-core: can't clear decrypted attachments: {e}");
+                meron_core::elog!("meron-core: can't clear decrypted attachments: {e}");
             }
             locked
         }
@@ -276,7 +278,7 @@ async fn run() {
     ));
 
     if let Err(err) = scheduled::recover_interrupted(&engine) {
-        eprintln!("scheduled mail recovery: {err:#}");
+        meron_core::elog!("scheduled mail recovery: {err:#}");
     }
     emit(&out, "ready", ready_event()).await;
     sidecar::dispatch::sync::start(&engine, &out);
@@ -403,7 +405,7 @@ fn serve_quit_requests(out: Writer) {
     let listener = match tokio::net::UnixListener::bind(&path) {
         Ok(listener) => listener,
         Err(e) => {
-            eprintln!("meron-core: can't listen at {}: {e}", path.display());
+            meron_core::elog!("meron-core: can't listen at {}: {e}", path.display());
             return;
         }
     };
@@ -453,7 +455,7 @@ async fn ask_other_to_quit() -> anyhow::Result<()> {
 /// live process from a dead one) and fail everything else with `reason`. Runs
 /// until the bridge closes stdin.
 async fn run_degraded(out: &Writer, lines: &mut StdinLines, reason: &str) {
-    eprintln!("meron-core: running degraded, storage unavailable: {reason}");
+    meron_core::elog!("meron-core: running degraded, storage unavailable: {reason}");
     while let Ok(Some(line)) = lines.next_line().await {
         let line = line.trim();
         if line.is_empty() {
@@ -491,7 +493,7 @@ async fn await_newer_schema_choice(
     else {
         return true;
     };
-    eprintln!("meron-core: {shown}; waiting for the user's choice");
+    meron_core::elog!("meron-core: {shown}; waiting for the user's choice");
     emit(
         out,
         "core.newerSchema",
@@ -533,7 +535,7 @@ async fn await_newer_schema_choice(
                         return true;
                     }
                     Err(e) => {
-                        eprintln!("meron-core: store.openNewer failed: {e:#}");
+                        meron_core::elog!("meron-core: store.openNewer failed: {e:#}");
                         respond_error(out, req.id, &format!("{e:#}")).await;
                     }
                 }
@@ -550,7 +552,7 @@ async fn handle(engine: Arc<Engine>, req: Request, out: &Writer) {
         Err(e) => {
             // Surface failures on stderr (inherited by the app) so swallowed
             // RPC errors are diagnosable.
-            eprintln!("meron-core: {} failed: {e:#}", req.method);
+            meron_core::elog!("meron-core: {} failed: {e:#}", req.method);
             respond_error(out, req.id, &format!("{e:#}")).await;
         }
     }

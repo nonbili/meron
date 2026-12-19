@@ -777,7 +777,7 @@ fn local_starred_cards(engine: &Arc<Engine>, max: u32) -> Vec<mail_model::Thread
         .local_archive(engine)
         .and_then(|archive| mail_model::starred_thread_cards(&archive.db.lock().unwrap(), max));
     cards.unwrap_or_else(|err| {
-        eprintln!("meron-core: local starred threads: {err:#}");
+        crate::elog!("meron-core: local starred threads: {err:#}");
         Vec::new()
     })
 }

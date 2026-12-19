@@ -72,7 +72,7 @@ pub(super) fn finish_sent_then<F: std::future::Future<Output = ()> + Send + 'sta
                 }
             }
             Err(err) => {
-                eprintln!("meron-core: APPEND to Sent failed for {account}: {err:#}");
+                meron_core::elog!("meron-core: APPEND to Sent failed for {account}: {err:#}");
             }
         }
     });

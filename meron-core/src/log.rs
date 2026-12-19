@@ -116,11 +116,83 @@ pub fn emit(level: Level, tag: &str, message: &str) {
     if !enabled(level) {
         return;
     }
+    let message = &*withhold_mail(message);
     if let Some(sink) = SINK.read().unwrap().as_ref() {
         sink(level, tag, message);
     } else {
         eprintln!("meron-core [{}] {tag}: {message}", level.as_str());
     }
+}
+
+/// `message` without the mail an IMAP parse error carries: the parser's
+/// error holds the input it gave up on as a byte list (`input: [42, 32, ..]`)
+/// and async-imap appends the whole response (`during parsing of "* 3
+/// FETCH .."`), headers and body, which no log should keep. Both become
+/// their lengths; the rest, the marker included, stays.
+pub fn withhold_mail(message: &str) -> std::borrow::Cow<'_, str> {
+    const INPUT: &str = "input: [";
+    const PARSING: &str = " during parsing of ";
+    if !message.contains(INPUT) && !message.contains(PARSING) {
+        return std::borrow::Cow::Borrowed(message);
+    }
+    let mut out = String::with_capacity(message.len().min(1024));
+    let mut rest = message;
+    loop {
+        let input = rest.find(INPUT);
+        let parsing = rest.find(PARSING);
+        match (input, parsing) {
+            (Some(at), p) if p.is_none_or(|p| at < p) => {
+                let list = &rest[at + INPUT.len()..];
+                let len = list
+                    .find(|c: char| !(c.is_ascii_digit() || c == ',' || c == ' '))
+                    .unwrap_or(list.len());
+                if list[len..].starts_with(']') {
+                    let bytes = list[..len]
+                        .split(',')
+                        .filter(|b| !b.trim().is_empty())
+                        .count();
+                    out.push_str(&rest[..at]);
+                    out.push_str(&format!("input: <{bytes} bytes>"));
+                    rest = &list[len + 1..];
+                } else {
+                    out.push_str(&rest[..at + INPUT.len()]);
+                    rest = list;
+                }
+            }
+            (_, Some(at)) => {
+                out.push_str(&rest[..at + PARSING.len()]);
+                let quoted = &rest[at + PARSING.len()..];
+                // A Rust debug string: up to the first quote no backslash
+                // escapes, or to the end if it was cut short.
+                let end = if let Some(body) = quoted.strip_prefix('"') {
+                    let mut escaped = false;
+                    body.char_indices()
+                        .find(|&(_, c)| {
+                            let close = c == '"' && !escaped;
+                            escaped = c == '\\' && !escaped;
+                            close
+                        })
+                        .map_or(quoted.len(), |(i, _)| i + 2)
+                } else {
+                    quoted.len()
+                };
+                out.push_str(&format!("<{end} bytes withheld>"));
+                rest = &quoted[end..];
+            }
+            _ => break,
+        }
+    }
+    out.push_str(rest);
+    std::borrow::Cow::Owned(out)
+}
+
+/// `eprintln!` for the core's errors, with the mail an IMAP parse error
+/// carries withheld ([`withhold_mail`]).
+#[macro_export]
+macro_rules! elog {
+    ($($arg:tt)*) => {
+        eprintln!("{}", $crate::log::withhold_mail(&format!($($arg)*)))
+    };
 }
 
 /// `mlog!(Level::Warn, "tag", "text {}", value)` — formats lazily and routes
@@ -172,7 +244,30 @@ pub fn install_panic_hook() {
 
 #[cfg(test)]
 mod tests {
-    use super::{Level, enabled};
+    use super::{Level, enabled, withhold_mail};
+
+    #[test]
+    fn mail_in_parse_errors_is_withheld() {
+        let message = "sync: FETCH item: io: Error(Error { input: [42, 32, 51], code: TakeWhile1 }) \
+                       during parsing of \"* 3 FETCH (UID 48 RFC822.HEADER {9}\\r\\nSubject: \\\"hi\\\"\" \
+                       and then";
+        assert_eq!(
+            withhold_mail(message),
+            "sync: FETCH item: io: Error(Error { input: <3 bytes>, code: TakeWhile1 }) \
+             during parsing of <56 bytes withheld> and then"
+        );
+        // A response cut short is withheld to the end.
+        assert_eq!(
+            withhold_mail("x during parsing of \"* 1 FETCH (BODY"),
+            "x during parsing of <16 bytes withheld>"
+        );
+        // Anything else passes untouched.
+        assert!(matches!(
+            withhold_mail("slow IMAP connect: 3000ms"),
+            std::borrow::Cow::Borrowed(_)
+        ));
+        assert_eq!(withhold_mail("input: [not bytes]"), "input: [not bytes]");
+    }
 
     #[test]
     fn release_policy_drops_only_debug() {
