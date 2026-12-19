@@ -7,6 +7,20 @@ Hosting Meron as webmail for many people is the job of
 [`server/`](../server/README.md), which is experimental. Both are tracked in
 [#252](https://github.com/nonbili/meron/issues/252).
 
+## Download it
+
+Each [release](https://github.com/nonbili/meron/releases/latest) has it for
+Linux (`meron-web-linux-amd64.tar.gz`, `meron-web-linux-arm64.tar.gz`) and
+macOS (`meron-web-darwin-amd64.tar.gz`, `meron-web-darwin-arm64.tar.gz`).
+Each archive holds `meron-web` and `meron-core`; keep them in the same folder.
+
+The macOS programs aren't notarized. If the archive was downloaded in a
+browser, macOS refuses to open them until you clear the quarantine flag:
+
+```sh
+xattr -d com.apple.quarantine meron-web meron-core
+```
+
 ## Build it
 
 You need the same tools as for building the desktop app (see
@@ -38,11 +52,12 @@ restarts.
 
 `WAILS_SERVER_PORT=8081` listens on another port.
 
-Its accounts and mail live in `~/.config/meron-web`, apart from the desktop
-app's. Passwords and the key to the mail are kept in an encrypted file in
-there, as a server has no keychain to unlock. Its key sits next to it, readable
-only by the user it runs as: a copy of the mail or a backup alone can't be
-read, but anyone who can read that whole folder can.
+Its accounts and mail live in `~/.config/meron-web` (on macOS,
+`~/Library/Application Support/meron-web`), apart from the desktop app's.
+Passwords and the key to the mail are kept in an encrypted file in there, as a
+server has no keychain to unlock. Its key sits next to it, readable only by the
+user it runs as: a copy of the mail or a backup alone can't be read, but anyone
+who can read that whole folder can.
 
 ## Reach it from another computer
 

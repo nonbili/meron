@@ -1,3 +1,5 @@
+//go:build darwin && !server
+
 #import <AppKit/AppKit.h>
 
 // Sets the badge on the app's Dock icon; an empty label removes it. The string

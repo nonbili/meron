@@ -17,13 +17,19 @@
 //! [`OP_TIMEOUT`]; a timeout demotes the process to the local backend for the
 //! rest of the run instead of wedging the sidecar before it reads its first
 //! request.
+//!
+//! macOS builds only the local file keyring, for `MERON_KEYRING=file` (the web
+//! version, which may run where no login keychain is unlocked); there is no
+//! Secret portal or D-Bus to try.
 
 use std::collections::HashMap;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{OnceLock, mpsc};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(target_os = "linux")]
+use std::time::Instant;
 
 use anyhow::{Context, Result, anyhow};
 
@@ -59,12 +65,14 @@ pub fn force_local(reason: &str) {
     }
 }
 
+#[cfg(target_os = "linux")]
 /// Set when the local keyring on disk turned out to be a leftover that lacks
 /// the store key the Secret Service still holds, so it no longer claims the
 /// profile (see `secrets::shadowed_db_key`).
 static LOCAL_STALE: AtomicBool = AtomicBool::new(false);
 
 /// Stop treating the local keyring on disk as this profile's backend.
+#[cfg(target_os = "linux")]
 pub fn prefer_service() {
     if !LOCAL_STALE.swap(true, Ordering::SeqCst) {
         crate::mlog!(
@@ -79,6 +87,7 @@ pub fn prefer_service() {
 /// store, the shadowed keyring's does): switch away from it for this run and
 /// move it aside so later launches don't pick it up again. Moved, not deleted,
 /// so nothing in it is lost.
+#[cfg(target_os = "linux")]
 pub fn retire_local_keyring() {
     prefer_service();
     let dir = crate::store::app_dir().join("keyring");
@@ -105,6 +114,7 @@ pub fn retire_local_keyring() {
 /// whichever backend it has settled on. Used to look behind a local keyring
 /// that may be shadowing the portal. Bounded by `timeout`; any failure is
 /// `None` and, unlike the worker, demotes nothing.
+#[cfg(target_os = "linux")]
 pub fn load_from_portal(account: &str, timeout: Duration) -> Option<String> {
     let account = account.to_owned();
     // Own thread and runtime: callers may already be inside a Tokio runtime,
@@ -146,15 +156,18 @@ pub fn local_forced() -> bool {
 /// Whether this profile has already committed to the local backend. Once the
 /// database key has been stored here, silently returning to Secret Service on a
 /// later launch would mint a different key and make the database unreadable.
+#[cfg(target_os = "linux")]
 pub fn local_keyring_exists() -> bool {
     !LOCAL_STALE.load(Ordering::SeqCst)
         && local_keyring_exists_in(&crate::store::app_dir().join("keyring"))
 }
 
+#[cfg(target_os = "linux")]
 fn local_keyring_exists_in(dir: &Path) -> bool {
     dir.join("local.key").is_file() && dir.join("meron.keyring").is_file()
 }
 
+#[cfg(target_os = "linux")]
 fn local_only() -> bool {
     local_forced()
         || std::env::var_os("MERON_KEYRING").is_some_and(|value| value == "file")
@@ -162,9 +175,27 @@ fn local_only() -> bool {
             && local_keyring_exists())
 }
 
+/// macOS reaches this module only with `MERON_KEYRING=file`.
+#[cfg(target_os = "macos")]
+fn local_only() -> bool {
+    true
+}
+
 enum Backend {
+    #[cfg(target_os = "linux")]
     Portal(oo7::Keyring),
     Local(oo7::file::UnlockedKeyring),
+}
+
+impl Backend {
+    /// Whether a failure could be retried on the local backend (see `worker`).
+    fn is_portal(&self) -> bool {
+        match self {
+            #[cfg(target_os = "linux")]
+            Self::Portal(_) => true,
+            Self::Local(_) => false,
+        }
+    }
 }
 
 enum Request {
@@ -260,7 +291,7 @@ fn worker(receiver: mpsc::Receiver<Request>) {
                 let active = backend.as_ref().expect("keyring backend initialized");
                 let mut result =
                     block_with_timeout(&runtime, "store", store_async(active, &account, &value));
-                if result.is_err() && local_forced() && matches!(active, Backend::Portal(_)) {
+                if result.is_err() && local_forced() && active.is_portal() {
                     match runtime.block_on(open_backend(OP_TIMEOUT)) {
                         Ok(opened) => {
                             backend = Some(opened);
@@ -285,7 +316,7 @@ fn worker(receiver: mpsc::Receiver<Request>) {
                 let active = backend.as_ref().expect("keyring backend initialized");
                 let mut result =
                     block_with_deadline(&runtime, "load", timeout, load_async(active, &account));
-                if result.is_err() && local_forced() && matches!(active, Backend::Portal(_)) {
+                if result.is_err() && local_forced() && active.is_portal() {
                     match runtime.block_on(open_backend(OP_TIMEOUT)) {
                         Ok(opened) => {
                             backend = Some(opened);
@@ -303,7 +334,7 @@ fn worker(receiver: mpsc::Receiver<Request>) {
                 let active = backend.as_ref().expect("keyring backend initialized");
                 let mut result =
                     block_with_timeout(&runtime, "delete", delete_async(active, &account));
-                if result.is_err() && local_forced() && matches!(active, Backend::Portal(_)) {
+                if result.is_err() && local_forced() && active.is_portal() {
                     match runtime.block_on(open_backend(OP_TIMEOUT)) {
                         Ok(opened) => {
                             backend = Some(opened);
@@ -355,7 +386,9 @@ fn block_with_deadline<T>(
 
 /// Open the portal keyring, or the local one once demoted. `timeout` bounds the
 /// portal, whose answer waits on any unlock prompt the host keyring raises.
+#[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
 async fn open_backend(timeout: Duration) -> Result<Backend> {
+    #[cfg(target_os = "linux")]
     if !local_only() {
         let started = Instant::now();
         match tokio::time::timeout(timeout, oo7::Keyring::new()).await {
@@ -465,6 +498,7 @@ fn attributes(account: &str) -> HashMap<&str, &str> {
 async fn store_async(backend: &Backend, account: &str, value: &str) -> Result<()> {
     let label = format!("{account}@{SERVICE}");
     match backend {
+        #[cfg(target_os = "linux")]
         Backend::Portal(keyring) => keyring
             .create_item(&label, &attributes(account), oo7::Secret::text(value), true)
             .await
@@ -479,6 +513,7 @@ async fn store_async(backend: &Backend, account: &str, value: &str) -> Result<()
 
 async fn load_async(backend: &Backend, account: &str) -> Result<Option<String>> {
     let bytes = match backend {
+        #[cfg(target_os = "linux")]
         Backend::Portal(keyring) => {
             let Some(item) = keyring.search_items(&attributes(account)).await?.pop() else {
                 return Ok(None);
@@ -499,6 +534,7 @@ async fn load_async(backend: &Backend, account: &str) -> Result<Option<String>> 
 
 async fn delete_async(backend: &Backend, account: &str) -> Result<()> {
     match backend {
+        #[cfg(target_os = "linux")]
         Backend::Portal(keyring) => keyring
             .delete(&attributes(account))
             .await
@@ -540,6 +576,12 @@ pub fn store(account: &str, value: &str) -> Result<()> {
         })
         .map_err(|_| anyhow!("portal keyring worker stopped"))?;
     response(receiver)
+}
+
+/// Read an entry within the usual [`OP_TIMEOUT`].
+#[cfg(target_os = "macos")]
+pub fn load(account: &str) -> Result<Option<String>> {
+    load_within(account, OP_TIMEOUT)
 }
 
 /// Read an entry, giving the backend `timeout` to open and answer: normally
@@ -630,6 +672,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn persisted_local_backend_requires_both_keyring_files() {
         let dir = std::env::temp_dir().join(format!("meron-keyring-{}", uuid::Uuid::new_v4()));

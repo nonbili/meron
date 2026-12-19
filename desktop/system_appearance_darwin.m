@@ -1,3 +1,5 @@
+//go:build darwin && !server
+
 #import <Foundation/Foundation.h>
 #import <AppKit/AppKit.h>
 

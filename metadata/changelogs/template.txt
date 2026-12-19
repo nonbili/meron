@@ -2,6 +2,6 @@
 | - | - | - | - |
 | [Download](https://github.com/nonbili/meron/releases/download/v{VER}/meron-linux-amd64.AppImage) | [Download](https://github.com/nonbili/meron/releases/download/v{VER}/meron-darwin-amd64.dmg) | [Download](https://github.com/nonbili/meron/releases/download/v{VER}/meron-darwin-arm64.dmg) | [Download](https://github.com/nonbili/meron/releases/download/v{VER}/meron-windows-amd64.exe) |
 
-[Web version](https://github.com/nonbili/meron/blob/main/docs/web.md) for Linux servers: [x64](https://github.com/nonbili/meron/releases/download/v{VER}/meron-web-linux-amd64.tar.gz), [arm64](https://github.com/nonbili/meron/releases/download/v{VER}/meron-web-linux-arm64.tar.gz)
+[Web version](https://github.com/nonbili/meron/blob/main/docs/web.md): Linux ([x64](https://github.com/nonbili/meron/releases/download/v{VER}/meron-web-linux-amd64.tar.gz), [arm64](https://github.com/nonbili/meron/releases/download/v{VER}/meron-web-linux-arm64.tar.gz)), macOS ([x64](https://github.com/nonbili/meron/releases/download/v{VER}/meron-web-darwin-amd64.tar.gz), [arm64](https://github.com/nonbili/meron/releases/download/v{VER}/meron-web-darwin-arm64.tar.gz))
 
 ## Changelogs

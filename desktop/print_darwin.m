@@ -1,3 +1,5 @@
+//go:build darwin && !server
+
 #import <AppKit/AppKit.h>
 #import <WebKit/WebKit.h>
 

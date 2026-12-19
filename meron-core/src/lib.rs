@@ -36,7 +36,7 @@ pub mod reply;
 pub mod rss;
 pub mod search_query;
 pub mod secrets;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod secrets_portal;
 pub mod smtp;
 pub mod store;

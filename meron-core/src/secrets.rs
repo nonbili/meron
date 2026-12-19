@@ -64,7 +64,9 @@ impl Secrets {
 ///   * `service` — force the D-Bus Secret Service even inside Flatpak, for
 ///     sandboxes that can reach the host service directly.
 ///   * `file` — force the local file keyring, skipping D-Bus entirely. The
-///     supported workaround when a desktop has no working secret storage.
+///     supported workaround when a desktop has no working secret storage. On
+///     macOS, skips the Keychain for the same file keyring: the web version
+///     sets it, as a server may have no login keychain to unlock.
 fn keyring_disabled() -> bool {
     std::env::var_os("MERON_KEYRING").is_some_and(|v| v == "off")
 }
@@ -150,7 +152,7 @@ fn split_blob(blob: &str) -> Vec<&str> {
     chunks
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn keyring_forced_to(mode: &str) -> bool {
     std::env::var_os("MERON_KEYRING").is_some_and(|v| v == mode)
 }
@@ -179,11 +181,6 @@ fn use_oo7_keyring() -> bool {
 #[cfg(target_os = "linux")]
 fn flatpak_detected(flatpak_id: Option<&std::ffi::OsStr>, marker_exists: bool) -> bool {
     flatpak_id.is_some_and(|id| !id.is_empty()) || marker_exists
-}
-
-#[cfg(not(target_os = "linux"))]
-fn use_portal_keyring() -> bool {
-    false
 }
 
 // Serialize mutations so a sync write cannot clobber a local keychain edit
@@ -275,7 +272,8 @@ pub fn delete_meronpan_token() -> Result<()> {
 // was never connected) and, when it is, may never answer. Every call is
 // therefore bounded, and an unavailable service demotes the process to the
 // local file keyring instead of failing every operation for the rest of the
-// run. macOS and Windows keep the plain synchronous path.
+// run. macOS and Windows keep the plain synchronous path, except that
+// `MERON_KEYRING=file` puts macOS on that local file keyring too.
 
 #[cfg(target_os = "linux")]
 fn backend_store(account: &str, blob: &str) -> Result<()> {
@@ -294,7 +292,16 @@ fn backend_store(account: &str, blob: &str) -> Result<()> {
     )
 }
 
-#[cfg(all(not(target_os = "linux"), not(target_os = "windows")))]
+#[cfg(target_os = "macos")]
+fn backend_store(account: &str, blob: &str) -> Result<()> {
+    if keyring_forced_to("file") {
+        return crate::secrets_portal::store(account, blob)
+            .with_context(|| format!("write keyring entry for {account}"));
+    }
+    write_entry(account, blob)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
 fn backend_store(account: &str, blob: &str) -> Result<()> {
     write_entry(account, blob)
 }
@@ -393,7 +400,16 @@ fn backend_load_within(account: &str, timeout: std::time::Duration) -> Result<Op
     )
 }
 
-#[cfg(all(not(target_os = "linux"), not(target_os = "windows")))]
+#[cfg(target_os = "macos")]
+fn backend_load(account: &str) -> Result<Option<String>> {
+    if keyring_forced_to("file") {
+        return crate::secrets_portal::load(account)
+            .with_context(|| format!("read keyring entry for {account}"));
+    }
+    read_entry(account)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
 fn backend_load(account: &str) -> Result<Option<String>> {
     read_entry(account)
 }
@@ -452,7 +468,16 @@ fn backend_delete(account: &str) -> Result<()> {
     delete_entry(account)
 }
 
-#[cfg(all(not(target_os = "linux"), not(target_os = "windows")))]
+#[cfg(target_os = "macos")]
+fn backend_delete(account: &str) -> Result<()> {
+    if keyring_forced_to("file") {
+        return crate::secrets_portal::delete(account)
+            .with_context(|| format!("delete keyring entry for {account}"));
+    }
+    delete_entry(account)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
 fn backend_delete(account: &str) -> Result<()> {
     delete_entry(account)
 }

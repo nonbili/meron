@@ -1,3 +1,5 @@
+//go:build darwin && !server
+
 #import <AppKit/AppKit.h>
 
 // Replaces the running app's icon, or restores the bundle icon when there is no

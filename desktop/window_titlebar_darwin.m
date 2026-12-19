@@ -1,3 +1,5 @@
+//go:build darwin && !server
+
 #import <AppKit/AppKit.h>
 
 // Keep in sync with TitleBar.tsx's h-10. AppKit uses logical points, matching

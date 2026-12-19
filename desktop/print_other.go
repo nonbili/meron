@@ -1,4 +1,4 @@
-//go:build !darwin && (!linux || bindings || server)
+//go:build (!darwin && (!linux || bindings || server)) || (darwin && server)
 
 package meron
 

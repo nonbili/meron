@@ -78,7 +78,9 @@ regex = "1"
 unicode-normalization = "0.1"
 schemars = { version = "1", optional = true }
 
-[target.'cfg(target_os = "linux")'.dependencies]
+# The Secret portal and the local file keyring on Linux; on macOS only the
+# local file keyring, for MERON_KEYRING=file (the web version).
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 oo7 = { version = "0.6.0", default-features = false, features = ["tokio", "native_crypto"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
