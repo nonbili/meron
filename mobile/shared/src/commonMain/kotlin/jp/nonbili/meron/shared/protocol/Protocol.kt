@@ -245,13 +245,19 @@ data class AppPasswordHint(
     val url: String = "",
 )
 
-/** `app.prefsGet` and `contacts.noteGet`: settings by key. */
+/** `app.prefsGet`: settings by key. */
 @Serializable
 data class AppPrefsGetParams(
     val keys: List<String> = emptyList(),
+    /**
+     * The frontend session reading, which claims write ordering from the
+     * one before it (a window reloaded). The core's read loop takes it,
+     * in the order requests arrive, before the command runs.
+     */
+    val session: String = "",
 )
 
-/** `app.prefsSet` and `contacts.noteSet`: one setting. */
+/** `app.prefsSet`: one setting. */
 @Serializable
 data class AppPrefsSetParams(
     val key: String = "",
@@ -264,6 +270,12 @@ data class AppPrefsSetParams(
     val seq: Long? = null,
     /** The frontend session the write comes from. */
     val session: String = "",
+    /**
+     * Tell the desktop app's other windows the setting changed: the
+     * desktop bridge reads it, not the core.
+     */
+    @SerialName("notify_windows")
+    val notifyWindows: Boolean = false,
 )
 
 /** A file a message carries, as the reader shows it. */
@@ -517,6 +529,22 @@ data class Contact(
 @Serializable
 data class ContactList(
     val contacts: List<Contact> = emptyList(),
+)
+
+/** `contacts.noteGet`: contact notes, by their settings key. */
+@Serializable
+data class ContactsNoteGetParams(
+    /** Keys under `contact_note:`; any other is left out. */
+    val keys: List<String> = emptyList(),
+)
+
+/** `contacts.noteSet`: one contact note. */
+@Serializable
+data class ContactsNoteSetParams(
+    /** A key under `contact_note:`. */
+    val key: String = "",
+    /** The note; none clears it. */
+    val value: JsonElement = JsonNull,
 )
 
 /** What went wrong, for the problem strip. `None` on a good message. */
@@ -816,6 +844,71 @@ data class MailFolderListParams(
     val accountId: String = "",
     /** Also refresh the list from the server, in the background. */
     val refresh: Boolean = false,
+)
+
+/** `mail.parseRule`: a shared rule, read back. */
+@Serializable
+data class MailParseRuleParams(
+    val source: String = "",
+)
+
+/** `mail.replaceTag`: rename a tag everywhere, or delete it. */
+@Serializable
+data class MailReplaceTagParams(
+    val tag: String = "",
+    /** What it becomes; none deletes it. */
+    val to: String? = null,
+    /** Saved searches, answered as they read after. */
+    val queries: List<String> = emptyList(),
+)
+
+/** `mail.stopRule`: a command on one rule. */
+@Serializable
+data class MailRuleIdParams(
+    val id: String = "",
+)
+
+/** `mail.ruleMatches` and `mail.runRule`: a rule over the mail already here. */
+@Serializable
+data class MailRuleRunParams(
+    val id: String = "",
+    /** The rule as the editor shows it: refused unless it still is. */
+    @SerialName("expected_rule")
+    val expectedRule: Rule? = null,
+    /**
+     * `mail.runRule`: only this mail, as `mail.ruleMatches`'s samples
+     * showed it, rather than all it matches.
+     */
+    val only: List<RuleRunScope> = emptyList(),
+)
+
+/** `mail.ruleSource`: a rule, as text to share. */
+@Serializable
+data class MailRuleSourceParams(
+    val rule: Rule,
+)
+
+/** `mail.setRules`: every rule, replacing them. */
+@Serializable
+data class MailSetRulesParams(
+    val rules: List<Rule> = emptyList(),
+    /**
+     * The rules as the editor last read them: saved only while they still
+     * are, else the answer says `conflict`.
+     */
+    @SerialName("expected_rules")
+    val expectedRules: List<Rule> = emptyList(),
+)
+
+/** `mail.setTags`: tags on a thread. */
+@Serializable
+data class MailSetTagsParams(
+    @SerialName("thread_id")
+    val threadId: String = "",
+    /** The folder it is seen in, when not its own. */
+    val folder: String = "",
+    val add: List<String> = emptyList(),
+    val remove: List<String> = emptyList(),
 )
 
 /**
@@ -1145,6 +1238,18 @@ data class RuleLogEntry(
     val count: Long = 1L,
     val failed: Boolean = false,
     val detail: String = "",
+)
+
+/**
+ * Mail a run over existing mail may take in one folder, as `test_rule`
+ * answered `with_uids`: what was shown for approval.
+ */
+@Serializable
+data class RuleRunScope(
+    val account: String = "",
+    val folder: String = "",
+    val uidvalidity: Long? = null,
+    val uids: List<Long> = emptyList(),
 )
 
 @Serializable

@@ -168,7 +168,7 @@
       }
     },
     {
-      "error": "missing string param: source",
+      "error": "bad mail.parseRule params: missing field `source`",
       "name": "no source",
       "params": {},
       "result": null,

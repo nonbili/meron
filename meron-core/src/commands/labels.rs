@@ -10,27 +10,23 @@ use std::sync::Arc;
 
 use super::marks::parse_uid;
 use super::read::{Target, mail_target};
-use super::str_param;
+use super::{MailReplaceTagParams, MailSetTagsParams, parse, str_param};
 use crate::engine::{Engine, canon_folder, spawn_tag_push};
 use crate::store::{self, LOCAL_ACCOUNT_ID};
 use crate::tags::{parse_tag_list, parse_tag_replacement, renamed_queries};
 
 /// `mail.setTags`: `add` and `remove` tags on `thread_id`, seen in `folder`
 /// when that is not the thread's own. Answers with the tags it now carries.
-pub(super) async fn set(engine: &Arc<Engine>, params: &Value) -> anyhow::Result<Value> {
-    let thread_id = str_param(params, "thread_id");
+pub(super) async fn set(engine: &Arc<Engine>, params: MailSetTagsParams) -> anyhow::Result<Value> {
+    let thread_id = params.thread_id.as_str();
     let Some(mut request) = core_request(thread_id) else {
         anyhow::bail!("not a mail thread: {thread_id}");
     };
-    if let Some(folder) = params
-        .get("folder")
-        .and_then(Value::as_str)
-        .filter(|folder| !folder.is_empty())
-    {
-        request["folder"] = json!(folder);
+    if !params.folder.is_empty() {
+        request["folder"] = json!(params.folder);
     }
-    request["add"] = params.get("add").cloned().unwrap_or(Value::Null);
-    request["remove"] = params.get("remove").cloned().unwrap_or(Value::Null);
+    request["add"] = json!(params.add);
+    request["remove"] = json!(params.remove);
     set_tags(engine, &request).await
 }
 
@@ -126,10 +122,23 @@ pub fn tag_list(engine: &Arc<Engine>, p: &Value) -> anyhow::Result<Value> {
     Ok(store::tag_counts_json(counts))
 }
 
+/// Whether `replace_tag` would take request `p`: its params, and the tag
+/// and what it becomes, spelled as tags.
+pub fn check_replace_tag(p: &Value) -> anyhow::Result<()> {
+    replacement(p).map(|_| ())
+}
+
+fn replacement(p: &Value) -> anyhow::Result<(MailReplaceTagParams, String, Option<String>)> {
+    let p: MailReplaceTagParams = parse("mail.replaceTag", p)?;
+    let (tag, to) = parse_tag_replacement(&p.tag, p.to.as_deref()).map_err(anyhow::Error::msg)?;
+    Ok((p, tag, to))
+}
+
 /// Rename `tag` everywhere to `to`, or delete it when `to` is missing or
 /// null, in rules too; and each saved search of `queries` as it reads after.
+/// Mobile and the core's own `tags.replace` ask too, with the same JSON.
 pub fn replace_tag(engine: &Arc<Engine>, p: &Value) -> anyhow::Result<Value> {
-    let (tag, to) = parse_tag_replacement(p).map_err(anyhow::Error::msg)?;
+    let (p, tag, to) = replacement(p)?;
     // The archive goes first, as opening it reads the store; it is not
     // created for this.
     if engine.host.has_local_folders(engine)? {
@@ -148,7 +157,7 @@ pub fn replace_tag(engine: &Arc<Engine>, p: &Value) -> anyhow::Result<Value> {
     for account in &accounts {
         spawn_tag_push(engine, account);
     }
-    let queries = renamed_queries(p, &tag, to.as_deref());
+    let queries = renamed_queries(&p.queries, &tag, to.as_deref());
     Ok(json!(store::TagReplacement {
         ok: true,
         tag: to,

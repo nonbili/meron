@@ -138,17 +138,17 @@ manifest! {
     // It would have the server look up its users' correspondents at Gravatar
     // and DuckDuckGo.
     "avatar.resolve" => Refused, _ -> SenderImage;
-    "mail.rules" => Allowed, _ -> RuleList;
-    "mail.parseRule" => Allowed, _ -> RuleList;
-    "mail.ruleSource" => Allowed, _ -> RuleSource;
-    "mail.setRules" => Allowed, _ -> RuleList;
-    "mail.ruleMatches" => Allowed, _ -> RuleCount;
-    "mail.runRule" => Allowed, _ -> RuleCount;
-    "mail.ruleStatus" => Allowed, _ -> RuleStatus;
-    "mail.stopRule" => Allowed, _ -> _;
-    "mail.setTags" => Allowed, _ -> TagsSet;
+    "mail.rules" => Allowed, NoParams -> RuleList;
+    "mail.parseRule" => Allowed, MailParseRuleParams -> RuleList;
+    "mail.ruleSource" => Allowed, MailRuleSourceParams -> RuleSource;
+    "mail.setRules" => Allowed, MailSetRulesParams -> RuleList;
+    "mail.ruleMatches" => Allowed, MailRuleRunParams -> RuleCount;
+    "mail.runRule" => Allowed, MailRuleRunParams -> RuleCount;
+    "mail.ruleStatus" => Allowed, NoParams -> RuleStatus;
+    "mail.stopRule" => Allowed, MailRuleIdParams -> _;
+    "mail.setTags" => Allowed, MailSetTagsParams -> TagsSet;
     "mail.tagList" => Allowed, NoParams -> TagCounts;
-    "mail.replaceTag" => Allowed, _ -> TagReplacement;
+    "mail.replaceTag" => Allowed, MailReplaceTagParams -> TagReplacement;
     "mail.delete" => Allowed, _ -> _;
     "mail.move" => Allowed, _ -> _;
     "mail.copy" => Allowed, _ -> _;
@@ -184,8 +184,8 @@ manifest! {
     // Contacts: correspondents from the user's own mail, and notes on them.
     "mail.suggestContacts" => Allowed, MailSuggestContactsParams -> ContactList;
     "mail.contactThreads" => Allowed, MailContactThreadsParams -> _;
-    "contacts.noteGet" => Allowed, AppPrefsGetParams -> _;
-    "contacts.noteSet" => Allowed, AppPrefsSetParams -> _;
+    "contacts.noteGet" => Allowed, ContactsNoteGetParams -> _;
+    "contacts.noteSet" => Allowed, ContactsNoteSetParams -> _;
     // The calendar and invitations in mail.
     "calendar.events" => Allowed, _ -> CalendarItems;
     "calendar.get" => Allowed, _ -> _;

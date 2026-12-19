@@ -48,7 +48,7 @@ pub use folder_ops::{
     mark_server_folder_read, rename_folder, rename_server_folder, set_folder_notify, starred_items,
 };
 pub use folders::{Folder, Folders, read as read_folders};
-pub use labels::{replace_tag, set_tags, tag_list};
+pub use labels::{check_replace_tag, replace_tag, set_tags, tag_list};
 pub use manifest::{COMMANDS, Command, Remote, command};
 pub use marks::{BeforeWrite, mark_read, mark_read_checked, mark_starred, mark_starred_checked};
 pub use params::*;
@@ -165,7 +165,7 @@ pub async fn dispatch(
         | "mail.ruleMatches" | "mail.runRule" | "mail.ruleStatus" | "mail.stopRule" => {
             rules::dispatch(engine, host, command, params).await
         }
-        "mail.setTags" => labels::set(engine, params).await,
+        "mail.setTags" => labels::set(engine, parse(command, params)?).await,
         "mail.tagList" => {
             parse::<NoParams>(command, params)?;
             tag_list(engine, &serde_json::json!({}))

@@ -164,12 +164,16 @@ type AppPasswordHint struct {
 	URL      string `json:"url"`
 }
 
-// `app.prefsGet` and `contacts.noteGet`: settings by key.
+// `app.prefsGet`: settings by key.
 type AppPrefsGetParams struct {
 	Keys []string `json:"keys,omitempty"`
+	// The frontend session reading, which claims write ordering from the
+	// one before it (a window reloaded). The core's read loop takes it,
+	// in the order requests arrive, before the command runs.
+	Session *string `json:"session,omitempty"`
 }
 
-// `app.prefsSet` and `contacts.noteSet`: one setting.
+// `app.prefsSet`: one setting.
 type AppPrefsSetParams struct {
 	Key string `json:"key"`
 	// Any JSON; none clears the setting.
@@ -179,6 +183,9 @@ type AppPrefsSetParams struct {
 	Seq *int64 `json:"seq,omitempty"`
 	// The frontend session the write comes from.
 	Session *string `json:"session,omitempty"`
+	// Tell the desktop app's other windows the setting changed: the
+	// desktop bridge reads it, not the core.
+	NotifyWindows *bool `json:"notify_windows,omitempty"`
 }
 
 // A file a message carries, as the reader shows it.
@@ -352,6 +359,20 @@ type Contact struct {
 // Correspondents matching a search, in the order asked for.
 type ContactList struct {
 	Contacts []Contact `json:"contacts"`
+}
+
+// `contacts.noteGet`: contact notes, by their settings key.
+type ContactsNoteGetParams struct {
+	// Keys under `contact_note:`; any other is left out.
+	Keys []string `json:"keys,omitempty"`
+}
+
+// `contacts.noteSet`: one contact note.
+type ContactsNoteSetParams struct {
+	// A key under `contact_note:`.
+	Key string `json:"key"`
+	// The note; none clears it.
+	Value json.RawMessage `json:"value,omitempty"`
 }
 
 // What went wrong, for the problem strip. `None` on a good message.
@@ -557,6 +578,57 @@ type MailFolderListParams struct {
 	AccountID *string `json:"account_id,omitempty"`
 	// Also refresh the list from the server, in the background.
 	Refresh *bool `json:"refresh,omitempty"`
+}
+
+// `mail.parseRule`: a shared rule, read back.
+type MailParseRuleParams struct {
+	Source string `json:"source"`
+}
+
+// `mail.replaceTag`: rename a tag everywhere, or delete it.
+type MailReplaceTagParams struct {
+	Tag *string `json:"tag,omitempty"`
+	// What it becomes; none deletes it.
+	To *string `json:"to,omitempty"`
+	// Saved searches, answered as they read after.
+	Queries []string `json:"queries,omitempty"`
+}
+
+// `mail.stopRule`: a command on one rule.
+type MailRuleIDParams struct {
+	ID string `json:"id"`
+}
+
+// `mail.ruleMatches` and `mail.runRule`: a rule over the mail already here.
+type MailRuleRunParams struct {
+	ID string `json:"id"`
+	// The rule as the editor shows it: refused unless it still is.
+	ExpectedRule *Rule `json:"expected_rule,omitempty"`
+	// `mail.runRule`: only this mail, as `mail.ruleMatches`'s samples
+	// showed it, rather than all it matches.
+	Only []RuleRunScope `json:"only,omitempty"`
+}
+
+// `mail.ruleSource`: a rule, as text to share.
+type MailRuleSourceParams struct {
+	Rule Rule `json:"rule"`
+}
+
+// `mail.setRules`: every rule, replacing them.
+type MailSetRulesParams struct {
+	Rules []Rule `json:"rules"`
+	// The rules as the editor last read them: saved only while they still
+	// are, else the answer says `conflict`.
+	ExpectedRules []Rule `json:"expected_rules,omitempty"`
+}
+
+// `mail.setTags`: tags on a thread.
+type MailSetTagsParams struct {
+	ThreadID *string `json:"thread_id,omitempty"`
+	// The folder it is seen in, when not its own.
+	Folder *string  `json:"folder,omitempty"`
+	Add    []string `json:"add,omitempty"`
+	Remove []string `json:"remove,omitempty"`
 }
 
 // `mail.suggestContacts`: correspondents, for autocomplete and the
@@ -797,6 +869,15 @@ type RuleLogEntry struct {
 	Count   int64  `json:"count"`
 	Failed  bool   `json:"failed"`
 	Detail  string `json:"detail"`
+}
+
+// Mail a run over existing mail may take in one folder, as `test_rule`
+// answered `with_uids`: what was shown for approval.
+type RuleRunScope struct {
+	Account     string   `json:"account"`
+	Folder      string   `json:"folder"`
+	Uidvalidity *uint32  `json:"uidvalidity,omitempty"`
+	Uids        []uint32 `json:"uids,omitempty"`
 }
 
 type RuleSource struct {

@@ -674,14 +674,27 @@ function shape(schema: unknown): unknown {
   )
 }
 
+/** Whether the core reads `written`, as it writes it, as `read` describes. */
+function readsAsWritten(written: Schema, read: Schema): boolean {
+  const extra = Object.keys(read.properties ?? {}).filter((key) => !(key in (written.properties ?? {})))
+  if (extra.some((key) => read.required?.includes(key))) return false
+  const properties = Object.fromEntries(
+    Object.entries(read.properties ?? {}).filter(([key]) => key in (written.properties ?? {})),
+  )
+  const narrowed = read.properties ? { ...read, properties } : read
+  return JSON.stringify(shape(written)) === JSON.stringify(shape(narrowed))
+}
+
 /** Every protocol type, written or read, in one namespace: a name both use
  *  must mean the same shape. */
 export function allTypes(manifest: Manifest): Record<string, Schema> {
   const types = { ...manifest.types }
   for (const [name, schema] of Object.entries(manifest.params ?? {})) {
     // A type the core also writes keeps its written shape, every field sent,
-    // which the core reads too: only which fields may be left out may differ.
-    if (types[name] && JSON.stringify(shape(types[name])) !== JSON.stringify(shape(schema))) {
+    // which the core reads too: only which fields may be left out may differ,
+    // and the core may read more fields than it writes, if they may be left
+    // out (what it reads from older releases).
+    if (types[name] && !readsAsWritten(types[name], schema)) {
       throw new Error(`${name}: read and written in different shapes; give the params a type of their own`)
     }
     types[name] ??= schema

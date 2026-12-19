@@ -8,12 +8,21 @@ import type {
   CalendarItems,
   CertificateProbe,
   ContactList,
+  ContactsNoteGetParams,
+  ContactsNoteSetParams,
   DiscoveredMailSettings,
   Folders,
   MailAllocateIdentityParams,
   MailContactThreadsParams,
   MailDiscardDraftParams,
   MailFolderListParams,
+  MailParseRuleParams,
+  MailReplaceTagParams,
+  MailRuleIdParams,
+  MailRuleRunParams,
+  MailRuleSourceParams,
+  MailSetRulesParams,
+  MailSetTagsParams,
   MailSuggestContactsParams,
   MailSyncParams,
   MailThreadListParams,
@@ -243,7 +252,17 @@ export type CoreCommandParams = {
   'mail.threadRead': MailThreadReadParams
   'mail.sync': MailSyncParams
   'mail.discardDraft': MailDiscardDraftParams
+  'mail.rules': NoParams
+  'mail.parseRule': MailParseRuleParams
+  'mail.ruleSource': MailRuleSourceParams
+  'mail.setRules': MailSetRulesParams
+  'mail.ruleMatches': MailRuleRunParams
+  'mail.runRule': MailRuleRunParams
+  'mail.ruleStatus': NoParams
+  'mail.stopRule': MailRuleIdParams
+  'mail.setTags': MailSetTagsParams
   'mail.tagList': NoParams
+  'mail.replaceTag': MailReplaceTagParams
   'tasks.lists': NoParams
   'tasks.items': TasksItemsParams
   'tasks.forThread': TasksForThreadParams
@@ -261,8 +280,8 @@ export type CoreCommandParams = {
   'app.prefsSet': AppPrefsSetParams
   'mail.suggestContacts': MailSuggestContactsParams
   'mail.contactThreads': MailContactThreadsParams
-  'contacts.noteGet': AppPrefsGetParams
-  'contacts.noteSet': AppPrefsSetParams
+  'contacts.noteGet': ContactsNoteGetParams
+  'contacts.noteSet': ContactsNoteSetParams
   'search.parse': SearchParseParams
   'search.build': SearchBuildParams
   'mail.allocateIdentity': MailAllocateIdentityParams

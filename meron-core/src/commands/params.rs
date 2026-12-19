@@ -12,7 +12,7 @@ use serde_json::Value;
 /// type (a field that is not a list, say), as the commands read their JSON
 /// before: a field it may leave out takes its default, one it can't do
 /// without is missing.
-pub(super) fn parse<T: DeserializeOwned>(command: &str, params: &Value) -> anyhow::Result<T> {
+pub(super) fn parse<T: Params>(command: &str, params: &Value) -> anyhow::Result<T> {
     let mut fields = match params {
         Value::Null => Default::default(),
         Value::Object(map) => map
@@ -34,13 +34,92 @@ pub(super) fn parse<T: DeserializeOwned>(command: &str, params: &Value) -> anyho
         // The field the error is in, if the request has it: dropped, it reads
         // as left out.
         let field = match err.path().iter().next() {
-            Some(serde_path_to_error::Segment::Map { key }) if map.contains_key(key) => key.clone(),
+            Some(serde_path_to_error::Segment::Map { key })
+                if map.contains_key(key) && !T::STRICT.contains(&key.as_str()) =>
+            {
+                key.clone()
+            }
             _ => anyhow::bail!("bad {command} params: {}", err.into_inner()),
         };
         map.remove(&field);
         fields = map;
     }
 }
+
+/// Lists of strings read item by item, as the commands read them before: a
+/// list that is not one is empty.
+mod strings {
+    use serde::{Deserialize, Deserializer};
+    use serde_json::Value;
+
+    fn items<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Value>, D::Error> {
+        Ok(match Value::deserialize(deserializer)? {
+            Value::Array(items) => items,
+            _ => Vec::new(),
+        })
+    }
+
+    /// An item that is not a string is empty, keeping its place.
+    pub fn or_empty<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
+        Ok(items(deserializer)?
+            .iter()
+            .map(|item| item.as_str().unwrap_or_default().to_string())
+            .collect())
+    }
+
+    /// An item that is not a string is left out.
+    pub fn only<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
+        Ok(items(deserializer)?
+            .iter()
+            .filter_map(|item| item.as_str().map(str::to_string))
+            .collect())
+    }
+}
+
+/// A command's params.
+pub trait Params: DeserializeOwned {
+    /// The fields a value of the wrong type is an error in rather than left
+    /// out, where leaving it out would do something else: delete a tag, or
+    /// skip a check.
+    const STRICT: &'static [&'static str] = &[];
+}
+
+/// Params whose every field reads a mistyped value as left out.
+macro_rules! lenient {
+    ($($params:ty),* $(,)?) => { $(impl Params for $params {})* };
+}
+
+lenient!(
+    NoParams,
+    MailFolderListParams,
+    MailThreadListParams,
+    MailThreadReadParams,
+    MailSyncParams,
+    MailDiscardDraftParams,
+    TasksItemsParams,
+    TasksForThreadParams,
+    TasksListCreateParams,
+    TasksListRenameParams,
+    TasksListParams,
+    TasksListReorderParams,
+    TasksCreateParams,
+    TasksUpdateParams,
+    TasksSetDoneParams,
+    TasksDeleteParams,
+    TasksReorderParams,
+    AppPrefsGetParams,
+    AppPrefsSetParams,
+    ContactsNoteGetParams,
+    ContactsNoteSetParams,
+    MailSuggestContactsParams,
+    MailContactThreadsParams,
+    SearchParseParams,
+    SearchBuildParams,
+    MailAllocateIdentityParams,
+    MailParseRuleParams,
+    MailRuleIdParams,
+    MailSetTagsParams,
+);
 
 /// The params of a command that reads none.
 #[derive(Debug, Default, Deserialize)]
@@ -239,15 +318,20 @@ pub struct TasksReorderParams {
     pub task_ids: Vec<String>,
 }
 
-/// `app.prefsGet` and `contacts.noteGet`: settings by key.
+/// `app.prefsGet`: settings by key.
 #[derive(Debug, Default, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct AppPrefsGetParams {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "strings::only")]
     pub keys: Vec<String>,
+    /// The frontend session reading, which claims write ordering from the
+    /// one before it (a window reloaded). The core's read loop takes it,
+    /// in the order requests arrive, before the command runs.
+    #[serde(default)]
+    pub session: String,
 }
 
-/// `app.prefsSet` and `contacts.noteSet`: one setting.
+/// `app.prefsSet`: one setting.
 #[derive(Debug, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct AppPrefsSetParams {
@@ -261,6 +345,30 @@ pub struct AppPrefsSetParams {
     /// The frontend session the write comes from.
     #[serde(default)]
     pub session: String,
+    /// Tell the desktop app's other windows the setting changed: the
+    /// desktop bridge reads it, not the core.
+    #[serde(default)]
+    pub notify_windows: bool,
+}
+
+/// `contacts.noteGet`: contact notes, by their settings key.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ContactsNoteGetParams {
+    /// Keys under `contact_note:`; any other is left out.
+    #[serde(default, deserialize_with = "strings::only")]
+    pub keys: Vec<String>,
+}
+
+/// `contacts.noteSet`: one contact note.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ContactsNoteSetParams {
+    /// A key under `contact_note:`.
+    pub key: String,
+    /// The note; none clears it.
+    #[serde(default)]
+    pub value: Value,
 }
 
 /// `mail.suggestContacts`: correspondents, for autocomplete and the
@@ -326,6 +434,94 @@ pub struct MailAllocateIdentityParams {
     pub draft: bool,
 }
 
+/// `mail.parseRule`: a shared rule, read back.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MailParseRuleParams {
+    pub source: String,
+}
+
+/// `mail.ruleSource`: a rule, as text to share.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MailRuleSourceParams {
+    pub rule: crate::store::Rule,
+}
+
+impl Params for MailRuleSourceParams {
+    const STRICT: &'static [&'static str] = &["rule"];
+}
+
+/// `mail.setRules`: every rule, replacing them.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MailSetRulesParams {
+    pub rules: Vec<crate::store::Rule>,
+    /// The rules as the editor last read them: saved only while they still
+    /// are, else the answer says `conflict`.
+    pub expected_rules: Option<Vec<crate::store::Rule>>,
+}
+
+impl Params for MailSetRulesParams {
+    const STRICT: &'static [&'static str] = &["rules", "expected_rules"];
+}
+
+/// `mail.ruleMatches` and `mail.runRule`: a rule over the mail already here.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MailRuleRunParams {
+    pub id: String,
+    /// The rule as the editor shows it: refused unless it still is.
+    pub expected_rule: Option<crate::store::Rule>,
+    /// `mail.runRule`: only this mail, as `mail.ruleMatches`'s samples
+    /// showed it, rather than all it matches.
+    pub only: Option<Vec<crate::store::RuleRunScope>>,
+}
+
+impl Params for MailRuleRunParams {
+    const STRICT: &'static [&'static str] = &["expected_rule", "only"];
+}
+
+/// `mail.stopRule`: a command on one rule.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MailRuleIdParams {
+    pub id: String,
+}
+
+/// `mail.setTags`: tags on a thread.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MailSetTagsParams {
+    #[serde(default)]
+    pub thread_id: String,
+    /// The folder it is seen in, when not its own.
+    #[serde(default)]
+    pub folder: String,
+    #[serde(default, deserialize_with = "strings::or_empty")]
+    pub add: Vec<String>,
+    #[serde(default, deserialize_with = "strings::or_empty")]
+    pub remove: Vec<String>,
+}
+
+/// `mail.replaceTag`: rename a tag everywhere, or delete it.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MailReplaceTagParams {
+    #[serde(default)]
+    pub tag: String,
+    /// What it becomes; none deletes it.
+    pub to: Option<String>,
+    /// Saved searches, answered as they read after.
+    #[serde(default, deserialize_with = "strings::or_empty")]
+    pub queries: Vec<String>,
+}
+
+impl Params for MailReplaceTagParams {
+    // Any `to` that is not a name is an error, never a delete.
+    const STRICT: &'static [&'static str] = &["to"];
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -363,6 +559,36 @@ mod tests {
             err.to_string(),
             "bad tasks.setDone params: missing field `done`"
         );
+    }
+
+    #[test]
+    fn a_strict_field_of_the_wrong_type_is_an_error() {
+        let err = parse::<MailReplaceTagParams>("mail.replaceTag", &json!({ "tag": "a", "to": 5 }))
+            .unwrap_err();
+        assert!(
+            err.to_string()
+                .starts_with("bad mail.replaceTag params: invalid type"),
+            "{err}"
+        );
+        let params: MailReplaceTagParams =
+            parse("mail.replaceTag", &json!({ "tag": 5, "to": null })).unwrap();
+        assert_eq!((params.tag.as_str(), params.to), ("", None));
+    }
+
+    #[test]
+    fn reads_lists_of_strings_item_by_item() {
+        let params: MailReplaceTagParams = parse(
+            "mail.replaceTag",
+            &json!({ "tag": "a", "queries": [7, "tag:a"] }),
+        )
+        .unwrap();
+        assert_eq!(params.queries, ["", "tag:a"]);
+        let params: AppPrefsGetParams =
+            parse("app.prefsGet", &json!({ "keys": [7, "theme_id"] })).unwrap();
+        assert_eq!(params.keys, ["theme_id"]);
+        let params: AppPrefsGetParams =
+            parse("app.prefsGet", &json!({ "keys": "theme_id" })).unwrap();
+        assert!(params.keys.is_empty());
     }
 
     #[test]

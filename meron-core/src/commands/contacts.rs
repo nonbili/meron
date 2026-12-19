@@ -7,8 +7,8 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 
 use super::{
-    AppPrefsGetParams, AppPrefsSetParams, CommandHost, MailContactThreadsParams,
-    MailSuggestContactsParams, parse, prefs,
+    AppPrefsGetParams, AppPrefsSetParams, CommandHost, ContactsNoteGetParams,
+    ContactsNoteSetParams, MailContactThreadsParams, MailSuggestContactsParams, parse, prefs,
 };
 use crate::engine::Engine;
 use crate::store;
@@ -61,15 +61,32 @@ pub(super) async fn note(
     p: &Value,
 ) -> anyhow::Result<Value> {
     if command == "contacts.noteGet" {
-        let mut p: AppPrefsGetParams = parse(command, p)?;
+        let mut p: ContactsNoteGetParams = parse(command, p)?;
         p.keys.retain(|key| key.starts_with(NOTE_PREFIX));
-        return prefs::get(engine, p);
+        let keys = p.keys;
+        return prefs::get(
+            engine,
+            AppPrefsGetParams {
+                keys,
+                ..Default::default()
+            },
+        );
     }
-    let p: AppPrefsSetParams = parse(command, p)?;
+    let p: ContactsNoteSetParams = parse(command, p)?;
     anyhow::ensure!(
         p.key.starts_with(NOTE_PREFIX),
         "not a contact note: {}",
         p.key
     );
-    prefs::set(engine, host, p)
+    prefs::set(
+        engine,
+        host,
+        AppPrefsSetParams {
+            key: p.key,
+            value: p.value,
+            seq: None,
+            session: String::new(),
+            notify_windows: false,
+        },
+    )
 }

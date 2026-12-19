@@ -193,12 +193,18 @@ export type AppPasswordHint = {
   url: string
 }
 
-/** `app.prefsGet` and `contacts.noteGet`: settings by key. */
+/** `app.prefsGet`: settings by key. */
 export type AppPrefsGetParams = {
   keys?: string[]
+  /**
+   * The frontend session reading, which claims write ordering from the
+   * one before it (a window reloaded). The core's read loop takes it,
+   * in the order requests arrive, before the command runs.
+   */
+  session?: string
 }
 
-/** `app.prefsSet` and `contacts.noteSet`: one setting. */
+/** `app.prefsSet`: one setting. */
 export type AppPrefsSetParams = {
   key: string
   /** Any JSON; none clears the setting. */
@@ -210,6 +216,11 @@ export type AppPrefsSetParams = {
   seq?: number
   /** The frontend session the write comes from. */
   session?: string
+  /**
+   * Tell the desktop app's other windows the setting changed: the
+   * desktop bridge reads it, not the core.
+   */
+  notify_windows?: boolean
 }
 
 /** A file a message carries, as the reader shows it. */
@@ -410,6 +421,20 @@ export type Contact = {
 /** Correspondents matching a search, in the order asked for. */
 export type ContactList = {
   contacts: Contact[]
+}
+
+/** `contacts.noteGet`: contact notes, by their settings key. */
+export type ContactsNoteGetParams = {
+  /** Keys under `contact_note:`; any other is left out. */
+  keys?: string[]
+}
+
+/** `contacts.noteSet`: one contact note. */
+export type ContactsNoteSetParams = {
+  /** A key under `contact_note:`. */
+  key: string
+  /** The note; none clears it. */
+  value?: unknown
 }
 
 /** What went wrong, for the problem strip. `None` on a good message. */
@@ -618,6 +643,61 @@ export type MailFolderListParams = {
   account_id?: string
   /** Also refresh the list from the server, in the background. */
   refresh?: boolean
+}
+
+/** `mail.parseRule`: a shared rule, read back. */
+export type MailParseRuleParams = {
+  source: string
+}
+
+/** `mail.replaceTag`: rename a tag everywhere, or delete it. */
+export type MailReplaceTagParams = {
+  tag?: string
+  /** What it becomes; none deletes it. */
+  to?: string
+  /** Saved searches, answered as they read after. */
+  queries?: string[]
+}
+
+/** `mail.stopRule`: a command on one rule. */
+export type MailRuleIdParams = {
+  id: string
+}
+
+/** `mail.ruleMatches` and `mail.runRule`: a rule over the mail already here. */
+export type MailRuleRunParams = {
+  id: string
+  /** The rule as the editor shows it: refused unless it still is. */
+  expected_rule?: Rule
+  /**
+   * `mail.runRule`: only this mail, as `mail.ruleMatches`'s samples
+   * showed it, rather than all it matches.
+   */
+  only?: RuleRunScope[]
+}
+
+/** `mail.ruleSource`: a rule, as text to share. */
+export type MailRuleSourceParams = {
+  rule: Rule
+}
+
+/** `mail.setRules`: every rule, replacing them. */
+export type MailSetRulesParams = {
+  rules: Rule[]
+  /**
+   * The rules as the editor last read them: saved only while they still
+   * are, else the answer says `conflict`.
+   */
+  expected_rules?: Rule[]
+}
+
+/** `mail.setTags`: tags on a thread. */
+export type MailSetTagsParams = {
+  thread_id?: string
+  /** The folder it is seen in, when not its own. */
+  folder?: string
+  add?: string[]
+  remove?: string[]
 }
 
 /**
@@ -899,6 +979,17 @@ export type RuleLogEntry = {
   count: number
   failed: boolean
   detail: string
+}
+
+/**
+ * Mail a run over existing mail may take in one folder, as `test_rule`
+ * answered `with_uids`: what was shown for approval.
+ */
+export type RuleRunScope = {
+  account: string
+  folder: string
+  uidvalidity?: number
+  uids?: number[]
 }
 
 export type RuleSource = {

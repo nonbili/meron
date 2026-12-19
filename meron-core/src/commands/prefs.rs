@@ -127,6 +127,7 @@ pub(super) fn set(
         value,
         seq,
         session,
+        ..
     } = p;
     // Each request runs on its own task, so two writes to one key can
     // reach here out of order. A client that stamps its writes with a

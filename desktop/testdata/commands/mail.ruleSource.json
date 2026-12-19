@@ -84,7 +84,7 @@
       }
     },
     {
-      "error": "invalid type: string \"star everything\", expected struct Rule",
+      "error": "bad mail.ruleSource params: invalid type: string \"star everything\", expected struct Rule",
       "name": "not a rule",
       "params": {
         "rule": "star everything"
@@ -154,7 +154,7 @@
       }
     },
     {
-      "error": "invalid type: null, expected struct Rule",
+      "error": "bad mail.ruleSource params: missing field `rule`",
       "name": "no rule",
       "params": {},
       "result": null,

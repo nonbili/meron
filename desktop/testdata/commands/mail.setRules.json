@@ -243,7 +243,7 @@
       }
     },
     {
-      "error": "invalid type: string \"r-swap\", expected a sequence",
+      "error": "bad mail.setRules params: invalid type: string \"r-swap\", expected a sequence",
       "name": "rules that are not a list",
       "params": {
         "rules": "r-swap"
@@ -313,7 +313,7 @@
       }
     },
     {
-      "error": "invalid type: null, expected a sequence",
+      "error": "bad mail.setRules params: missing field `rules`",
       "name": "no rules",
       "params": {},
       "result": null,

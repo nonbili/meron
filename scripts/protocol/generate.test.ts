@@ -335,6 +335,11 @@ describe('command manifest generator', () => {
     // fields may be left out differs.
     const loose = { ...schemas.Folder, required: [] }
     expect(allTypes({ ...manifest, params: { ...params, Folder: loose } }).Folder).toBe(schemas.Folder)
+    // It may read more than it writes, if that may be left out.
+    const older = { ...loose, properties: { ...loose.properties, legacy: { type: 'string' } } }
+    expect(allTypes({ ...manifest, params: { ...params, Folder: older } }).Folder).toBe(schemas.Folder)
+    const needed = { ...older, required: ['legacy'] }
+    expect(() => allTypes({ ...manifest, params: { ...params, Folder: needed } })).toThrow('Folder: read and written')
     const clash = { ...manifest, params: { Folder: params.FolderListParams } }
     expect(() => allTypes(clash)).toThrow('Folder: read and written in different shapes')
     const unknown = { ...manifest, params: {} }

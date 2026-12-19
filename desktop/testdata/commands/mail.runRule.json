@@ -311,7 +311,7 @@
       }
     },
     {
-      "error": "missing string param: id",
+      "error": "bad mail.runRule params: missing field `id`",
       "name": "no id",
       "params": {},
       "result": null,

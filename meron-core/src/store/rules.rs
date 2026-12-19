@@ -2340,6 +2340,7 @@ pub fn test_rule(
 /// Mail a run over existing mail may take in one folder, as [`test_rule`]
 /// answered `with_uids`: what was shown for approval.
 #[derive(Clone, Debug, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct RuleRunScope {
     pub account: String,
     pub folder: String,

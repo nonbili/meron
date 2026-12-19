@@ -219,7 +219,7 @@
       }
     },
     {
-      "error": "missing string param: id",
+      "error": "bad mail.ruleMatches params: missing field `id`",
       "name": "no id",
       "params": {},
       "result": null,

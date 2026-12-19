@@ -40,7 +40,7 @@ pub(crate) fn list_mobile_tags(data_dir: &str) -> Result<Value, String> {
 /// own, as a tag change on one thread does.
 pub(crate) fn replace_mobile_tag(data_dir: &str, params: &Value) -> Result<Value, String> {
     // The request is checked before the store is opened, as it always was.
-    crate::tags::parse_tag_replacement(params)?;
+    crate::commands::check_replace_tag(params).map_err(|err| format!("{err:#}"))?;
     let engine = crate::ffi::engine_for(data_dir)?;
     // On the engine's runtime, where the shared command spawns its pushes.
     crate::ffi::engine_block_on(async { crate::commands::replace_tag(&engine, params) })
