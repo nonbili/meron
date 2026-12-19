@@ -58,7 +58,7 @@ func TestConfigRefusesNonpositiveIdle(t *testing.T) {
 
 func TestSignOutEndsSession(t *testing.T) {
 	sessions := newSessions(time.Hour, nil, nil)
-	id := sessions.create("u", "a@b.c", nil, "pw")
+	id := sessions.create("u", "a@b.c", "", nil, "pw")
 	session, _ := sessions.get(id)
 	sessions.remove(id)
 	select {
@@ -106,7 +106,7 @@ func TestBootstrap(t *testing.T) {
 func TestSignedOutSessionStartsNoWorker(t *testing.T) {
 	pool := newPool(Config{MaxWorkers: 1}, &Keys{master: make([]byte, 32)}, newHub())
 	sessions := newSessions(time.Hour, nil, nil)
-	id := sessions.create("u", "a@b.c", nil, "pw")
+	id := sessions.create("u", "a@b.c", "", nil, "pw")
 	session, _ := sessions.get(id)
 	sessions.remove(id)
 	if _, err := pool.Call(context.Background(), session, "ping", nil); !errors.Is(err, errSignedOut) {

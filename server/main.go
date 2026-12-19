@@ -50,10 +50,15 @@ func main() {
 	})
 	sessions.credentials = func(user, password string) Credentials { return users.credentials(user, password) }
 	sessions.sweep()
+	devices := newSessions(deviceIdle, newDeviceStore(cfg.Data, keys), sessions.lookup)
+	devices.maxLife = maxDeviceLife
+	devices.credentials = sessions.credentials
+	devices.sweep()
 	events := newHub()
 	pool := newPool(cfg, keys, events)
 	pool.accounts = users.accountsOf
 	gateway := newServer(cfg, sessions, users, pool, events)
+	gateway.devices = devices
 	gateway.watchers.accounts = users.accountsOf
 	server := &http.Server{
 		Addr:              cfg.Listen,
@@ -75,8 +80,9 @@ func main() {
 				return
 			case <-ticker.C:
 				sessions.sweep()
+				devices.sweep()
 				sweepCache(cfg.Cache, func(user string) bool {
-					return sessions.active(user) || pool.running(user)
+					return sessions.active(user) || devices.active(user) || pool.running(user)
 				})
 			}
 		}

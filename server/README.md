@@ -31,6 +31,18 @@ where their mailboxes may be (so the app asks for a mailbox's servers or only
 its address), and every method `/api/call` takes here, for the app to offer
 what it can do on this gateway whatever release it was built against.
 
+An app then signs in at `POST /api/sign-in` with JSON,
+`{"name":..,"password":..,"device":"Ada's phone"}` (the name an email address
+or a user name, as `sign_in` says), under the web form's rate limits, and gets
+`{"token":..,"name":..}`: a token for that device, which it sends as
+`Authorization: Bearer <token>` on `/api/call`, `/api/events`, `/media/` and
+`/composer/upload`, and gives up at `POST /api/sign-out`. A device's session is
+kept as a browser's, sealed under its token, in `devices/`; it lasts 60 days
+unused and a year at most. A request with a bearer token is the device's
+whatever cookie it carries, so the checks against other sites' pages a cookie
+needs don't apply to it: no page can have a browser send that header to
+another site without the gateway's leave, which it never gives.
+
 Each user has a record of the gateway's own (`users/<id>/user.json`, sealed
 with a key derived from the master key): their id and the mail accounts their
 store holds. A sign-in finds it through `signins/<key>`, named by a keyed hash

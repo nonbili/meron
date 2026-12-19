@@ -103,9 +103,12 @@ var gatewayAnswers = map[string]func() any{
 type Server struct {
 	cfg      Config
 	sessions *Sessions
-	users    *Users
-	pool     *Pool
-	events   *Hub
+	// devices are the sessions of devices apps signed in on, by bearer
+	// token (/api/sign-in); nil takes none.
+	devices *Sessions
+	users   *Users
+	pool    *Pool
+	events  *Hub
 	// watchers watches the mail of sessions with a page open; nil watches
 	// nothing.
 	watchers *Watchers
@@ -206,6 +209,9 @@ func (s *Server) recheck(session *Session) {
 func (s *Server) passwordRefused(session *Session) {
 	log.Printf("session of %s: the mail server refused its password; signed out", shortUser(session.User))
 	s.sessions.endSession(session)
+	if s.devices != nil {
+		s.devices.endSession(session)
+	}
 	s.pool.Stop(session.User)
 }
 
@@ -215,6 +221,8 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /sign-in", s.signIn)
 	mux.HandleFunc("POST /sign-out", s.signOut)
 	mux.HandleFunc("GET /api/info", s.info)
+	mux.HandleFunc("POST /api/sign-in", s.deviceSignIn)
+	mux.HandleFunc("POST /api/sign-out", s.deviceSignOut)
 	mux.HandleFunc("POST /api/call", s.call)
 	mux.HandleFunc("GET /api/events", s.eventStream)
 	mux.HandleFunc("GET /media/", s.media)
@@ -235,7 +243,19 @@ func headers(next http.Handler) http.Handler {
 	})
 }
 
+// session is the session a request comes from: a device's, when it carries a
+// bearer token, whatever cookie it also has, or else a browser's.
 func (s *Server) session(r *http.Request) (*Session, bool) {
+	if token, ok := bearerToken(r); ok {
+		if s.devices == nil || token == "" {
+			return nil, false
+		}
+		session, ok := s.devices.get(token)
+		if ok {
+			s.recheck(session)
+		}
+		return session, ok
+	}
 	cookie, err := r.Cookie(sessionCookie)
 	if err != nil {
 		return nil, false
@@ -330,47 +350,12 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
 	email := strings.TrimSpace(r.PostFormValue("email"))
 	password := r.PostFormValue("password")
-	if email == "" || password == "" || len(email) > 320 || len(password) > 1024 {
-		s.renderSignIn(w, http.StatusBadRequest, email, s.signInPrompt())
+	user, name, status, message := s.checkSignIn(r, email, password)
+	if user == nil {
+		s.renderSignIn(w, status, email, message)
 		return
 	}
-	client, address := s.clientIP(r), normalizeEmail(email)
-	if !s.byClient.allow(client) || !s.byClientEmail.allow(client+"\x00"+address) {
-		s.renderSignIn(w, http.StatusTooManyRequests, email, "Too many attempts. Try again later.")
-		return
-	}
-	// Counted as a failure until it turns out not to be, so attempts in
-	// flight count too; a full table refuses, as the other limits do.
-	notFailed, ok := s.failedByEmail.take(address)
-	if !ok {
-		s.renderSignIn(w, http.StatusTooManyRequests, email, "Too many attempts. Try again later.")
-		return
-	}
-	user, err := s.authenticate(r.Context(), email, password)
-	if !errors.Is(err, errBadCredentials) {
-		notFailed()
-	}
-	switch {
-	case errors.Is(err, errBadCredentials):
-		wrong := "Wrong email or password."
-		if s.cfg.SignIn == signInLocal {
-			wrong = "Wrong user name or password."
-		}
-		s.renderSignIn(w, http.StatusUnauthorized, email, wrong)
-		return
-	case errors.Is(err, errMailServer):
-		s.renderSignIn(w, http.StatusBadGateway, email, "The mail server can't be reached. Try again later.")
-		return
-	case err != nil:
-		log.Printf("sign-in: %v", err)
-		s.renderSignIn(w, http.StatusInternalServerError, email, "Something went wrong. Try again later.")
-		return
-	}
-	if s.cfg.SignIn == signInLocal {
-		// Kept as the index has it: a stored session finds its user by it.
-		email = normalizeUserName(email)
-	}
-	id := s.sessions.create(user.ID, email, user.Accounts, password)
+	id := s.sessions.create(user.ID, name, "", user.Accounts, password)
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookie,
 		Value:    id,
@@ -380,6 +365,46 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 		SameSite: http.SameSiteLaxMode,
 	})
 	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+// checkSignIn tries a sign-in as name with password, under the sign-in rate
+// limits, and returns the user and name as their sessions keep it, or the
+// status and message to answer with.
+func (s *Server) checkSignIn(r *http.Request, name, password string) (user *User, as string, status int, message string) {
+	if name == "" || password == "" || len(name) > 320 || len(password) > 1024 {
+		return nil, "", http.StatusBadRequest, s.signInPrompt()
+	}
+	client, address := s.clientIP(r), normalizeEmail(name)
+	if !s.byClient.allow(client) || !s.byClientEmail.allow(client+"\x00"+address) {
+		return nil, "", http.StatusTooManyRequests, "Too many attempts. Try again later."
+	}
+	// Counted as a failure until it turns out not to be, so attempts in
+	// flight count too; a full table refuses, as the other limits do.
+	notFailed, ok := s.failedByEmail.take(address)
+	if !ok {
+		return nil, "", http.StatusTooManyRequests, "Too many attempts. Try again later."
+	}
+	user, err := s.authenticate(r.Context(), name, password)
+	if !errors.Is(err, errBadCredentials) {
+		notFailed()
+	}
+	switch {
+	case errors.Is(err, errBadCredentials):
+		if s.cfg.SignIn == signInLocal {
+			return nil, "", http.StatusUnauthorized, "Wrong user name or password."
+		}
+		return nil, "", http.StatusUnauthorized, "Wrong email or password."
+	case errors.Is(err, errMailServer):
+		return nil, "", http.StatusBadGateway, "The mail server can't be reached. Try again later."
+	case err != nil:
+		log.Printf("sign-in: %v", err)
+		return nil, "", http.StatusInternalServerError, "Something went wrong. Try again later."
+	}
+	if s.cfg.SignIn == signInLocal {
+		// Kept as the index has it: a stored session finds its user by it.
+		name = normalizeUserName(name)
+	}
+	return user, name, http.StatusOK, ""
 }
 
 func (s *Server) signInPrompt() string {
@@ -511,7 +536,7 @@ func apiError(w http.ResponseWriter, status int, message string) {
 // a cross-site form can't send, and that a cross-site script can't send
 // without a CORS preflight this gateway never grants.
 func (s *Server) call(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("X-Meron-Request") != "1" || !sameOrigin(r) {
+	if !fromApp(r) && (r.Header.Get("X-Meron-Request") != "1" || !sameOrigin(r)) {
 		apiError(w, http.StatusForbidden, "cross-site request refused")
 		return
 	}

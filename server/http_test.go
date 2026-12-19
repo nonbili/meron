@@ -56,6 +56,8 @@ func newGateway(t *testing.T, core string, options ...func(*Config)) *gateway {
 	sessions := newSessions(time.Hour, nil, nil)
 	sessions.credentials = func(user, password string) Credentials { return users.credentials(user, password) }
 	srv := newServer(cfg, sessions, users, pool, events)
+	srv.devices = newSessions(time.Hour, nil, nil)
+	srv.devices.credentials = sessions.credentials
 	srv.watchers.accounts = users.accountsOf
 	srv.login = func(_ context.Context, _, password string) error {
 		if password != "user1password" {

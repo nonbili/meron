@@ -30,6 +30,7 @@ type sessionStore struct {
 type storedSession struct {
 	User     string `json:"user"`
 	Email    string `json:"email"`
+	Device   string `json:"device,omitempty"`
 	Password string `json:"password"`
 	// Created is when the user signed in, in Unix seconds; 0 in sessions
 	// stored before it was kept.
@@ -38,6 +39,12 @@ type storedSession struct {
 
 func newSessionStore(data string, keys *Keys) *sessionStore {
 	return &sessionStore{dir: filepath.Join(data, "sessions"), keys: keys}
+}
+
+// newDeviceStore keeps the sessions of devices apps signed in on, apart from
+// browsers': they last longer, and a token is good for one kind only.
+func newDeviceStore(data string, keys *Keys) *sessionStore {
+	return &sessionStore{dir: filepath.Join(data, "devices"), keys: keys}
 }
 
 // validToken is the shape Sessions.create gives tokens: 32 random bytes,

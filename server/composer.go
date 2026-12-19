@@ -111,7 +111,7 @@ type stagedFile struct {
 // composerUpload takes a file the page holds as the raw request body and
 // stages it in the user's outgoing folder.
 func (s *Server) composerUpload(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("X-Meron-Upload") == "" || !sameOrigin(r) {
+	if !fromApp(r) && (r.Header.Get("X-Meron-Upload") == "" || !sameOrigin(r)) {
 		http.Error(w, "cross-site request refused", http.StatusForbidden)
 		return
 	}

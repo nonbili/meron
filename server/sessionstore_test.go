@@ -36,7 +36,7 @@ func (f *sessionsFixture) signIn(t *testing.T, sessions *Sessions, email, passwo
 	if err != nil {
 		t.Fatal(err)
 	}
-	return sessions.create(user.ID, email, user.Accounts, password)
+	return sessions.create(user.ID, email, "", user.Accounts, password)
 }
 
 // A session outlives the gateway that signed it in: the next one brings it
@@ -193,7 +193,7 @@ func TestSessionLifetime(t *testing.T) {
 	now := time.Now()
 	s := newSessions(time.Hour, nil, nil)
 	s.now = func() time.Time { return now }
-	id := s.create("u1", "user1@mail.localhost", nil, "pw")
+	id := s.create("u1", "user1@mail.localhost", "", nil, "pw")
 	for range 31 {
 		now = now.Add(24 * time.Hour)
 		s.mu.Lock()
@@ -211,12 +211,12 @@ func TestUserSessionLimit(t *testing.T) {
 	now := time.Now()
 	s := newSessions(time.Hour, nil, nil)
 	s.now = func() time.Time { return now }
-	first := s.create("u1", "user1@mail.localhost", nil, "pw")
+	first := s.create("u1", "user1@mail.localhost", "", nil, "pw")
 	for range maxUserSessions {
 		now = now.Add(time.Second)
-		s.create("u1", "user1@mail.localhost", nil, "pw")
+		s.create("u1", "user1@mail.localhost", "", nil, "pw")
 	}
-	other := s.create("u2", "user2@mail.localhost", nil, "pw")
+	other := s.create("u2", "user2@mail.localhost", "", nil, "pw")
 	if _, ok := s.get(first); ok {
 		t.Fatal("the oldest session stayed past the limit")
 	}

@@ -26,15 +26,19 @@ const (
 	maxUserSessions = 50
 )
 
-// Session is one signed-in browser. Its credentials start the user's
-// workers: the password a web user signed in with, kept in memory and, sealed
-// under the session's token, on disk (sessionStore).
+// Session is one signed-in browser, or one device an app signed in on.
+// Its credentials start the user's workers: the password the user signed in
+// with, kept in memory and, sealed under the session's token, on disk
+// (sessionStore).
 type Session struct {
-	// id is the session's token, the cookie's value.
+	// id is the session's token: the cookie's value, or a device's bearer
+	// token.
 	id   string
 	User string
-	// Email is the address the user signed in with.
+	// Email is the address, or the user name, the user signed in with.
 	Email string
+	// Device names the device an app signed in on; empty for a browser.
+	Device string
 	// Accounts are the user's mail accounts when the session started. Their
 	// record has the current ones (Pool.accounts, Watchers.accounts), which
 	// they change from any session.
@@ -69,9 +73,11 @@ type Sessions struct {
 	// still being removed: a restore of one, under way at the same time,
 	// must not bring it back.
 	ending map[string]bool
-	// idle signs a session out after this long without a request.
-	idle time.Duration
-	now  func() time.Time
+	// idle signs a session out after this long without a request, and
+	// maxLife this long after sign-in (maxSessionLife when 0).
+	idle    time.Duration
+	maxLife time.Duration
+	now     func() time.Time
 	// store keeps sessions across restarts; nil keeps them in memory only.
 	store *sessionStore
 	// lookup finds the user a stored session's address signs in as, for
@@ -95,19 +101,27 @@ func (s *Sessions) credentialsFor(user, password string) Credentials {
 	return s.credentials(user, password)
 }
 
-// create signs a user in with the password they gave, and returns the token
-// for their cookie.
-func (s *Sessions) create(user, email string, accounts []MailAccount, password string) string {
+// life is how long a session lasts after sign-in, however much it is used.
+func (s *Sessions) life() time.Duration {
+	if s.maxLife != 0 {
+		return s.maxLife
+	}
+	return maxSessionLife
+}
+
+// create signs a user in with the password they gave, on device if an app
+// signs in, and returns the token for their cookie or device.
+func (s *Sessions) create(user, email, device string, accounts []MailAccount, password string) string {
 	token := make([]byte, 32)
 	if _, err := rand.Read(token); err != nil {
 		panic(err)
 	}
 	id := base64.RawURLEncoding.EncodeToString(token)
 	now := s.now()
-	session := &Session{id: id, User: user, Email: email, Accounts: accounts, Credentials: s.credentialsFor(user, password), lastSeen: now, created: now, touched: now, checked: now, ended: make(chan struct{})}
+	session := &Session{id: id, User: user, Email: email, Device: device, Accounts: accounts, Credentials: s.credentialsFor(user, password), lastSeen: now, created: now, touched: now, checked: now, ended: make(chan struct{})}
 	if s.store != nil {
 		// Signed in all the same: only a restart would sign them out.
-		if err := s.store.save(id, storedSession{User: user, Email: email, Password: password, Created: now.Unix()}); err != nil {
+		if err := s.store.save(id, storedSession{User: user, Email: email, Device: device, Password: password, Created: now.Unix()}); err != nil {
 			log.Printf("sessions: save: %v", err)
 		} else if err := s.store.touch(id, now); err != nil {
 			log.Printf("sessions: touch: %v", err)
@@ -152,7 +166,7 @@ func (s *Sessions) overLimit(user, keep string) []string {
 // expired reports whether session has gone unused too long, or lived too
 // long.
 func (s *Sessions) expired(session *Session, now time.Time) bool {
-	return now.Sub(session.lastSeen) > s.idle || now.Sub(session.created) > maxSessionLife
+	return now.Sub(session.lastSeen) > s.idle || now.Sub(session.created) > s.life()
 }
 
 // endSession signs session out, if it is still live: its password was
@@ -295,7 +309,7 @@ func (s *Sessions) restore(id string) (*Session, bool) {
 			_ = s.store.touch(id, lastSeen)
 		}
 	}
-	if s.now().Sub(lastSeen) > s.idle || s.now().Sub(created) > maxSessionLife {
+	if s.now().Sub(lastSeen) > s.idle || s.now().Sub(created) > s.life() {
 		s.forget(id)
 		return nil, false
 	}
@@ -314,6 +328,7 @@ func (s *Sessions) restore(id string) (*Session, bool) {
 		id:          id,
 		User:        user.ID,
 		Email:       stored.Email,
+		Device:      stored.Device,
 		Accounts:    user.Accounts,
 		Credentials: s.credentialsFor(user.ID, stored.Password),
 		lastSeen:    lastSeen,
