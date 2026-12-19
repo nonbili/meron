@@ -419,6 +419,7 @@ fn a_folder_tail_read_resets_the_cache_when_uidvalidity_changes() {
 
     // Same generation: the tail read adds to what is cached.
     let batch = imap::RecentBatch {
+        without_structures: false,
         uidvalidity: 111,
         uid_next: 6,
         messages: vec![imap::MessageHeader {
@@ -438,6 +439,7 @@ fn a_folder_tail_read_resets_the_cache_when_uidvalidity_changes() {
     // or the next ordinary sync would see a validity matching its own and
     // skip the reset for good.
     let batch = imap::RecentBatch {
+        without_structures: false,
         uidvalidity: 222,
         uid_next: 3,
         messages: vec![imap::MessageHeader {
@@ -1535,6 +1537,7 @@ fn live_hits_need_files_only_for_has_attachment() {
 #[test]
 fn the_read_after_a_send_widens_only_when_it_stops_short_of_other_new_sent_mail() {
     let tail = |uids: std::ops::Range<u32>, uid_next: u32| imap::RecentBatch {
+        without_structures: false,
         uidvalidity: 7,
         uid_next,
         messages: uids
@@ -1568,6 +1571,7 @@ fn a_send_before_sent_was_ever_read_still_gets_its_rules_and_old_mail_does_not()
         ..Default::default()
     };
     let batch = imap::RecentBatch {
+        without_structures: false,
         uidvalidity: 7,
         uid_next: 4,
         messages: vec![
@@ -1585,6 +1589,7 @@ fn a_send_before_sent_was_ever_read_still_gets_its_rules_and_old_mail_does_not()
     // A provider that hasn't filed its copy yet: nothing now, and the read
     // that finds it later has this one to compare against.
     let early = imap::RecentBatch {
+        without_structures: false,
         uidvalidity: 7,
         uid_next: 3,
         messages: vec![header(1, "old-1"), header(2, "old-2")],

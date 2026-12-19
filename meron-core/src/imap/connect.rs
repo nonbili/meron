@@ -450,6 +450,9 @@ pub struct RecentBatch {
     pub uidvalidity: u32,
     pub uid_next: u32,
     pub messages: Vec<MessageHeader>,
+    /// Read without BODYSTRUCTURE, one being unparseable: the messages' files
+    /// are unknown, not absent, and still for the attachment catch-up to read.
+    pub without_structures: bool,
 }
 
 /// Cap on DNS plus every TCP attempt for one host. Without it a sick resolver

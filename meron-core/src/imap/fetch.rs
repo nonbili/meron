@@ -32,6 +32,7 @@ pub async fn fetch_recent(session: &mut Session, folder: &str, limit: u32) -> Re
     let total = mailbox.exists;
     if total == 0 {
         return Ok(RecentBatch {
+            without_structures: false,
             uidvalidity,
             uid_next,
             messages: Vec::new(),
@@ -93,6 +94,7 @@ pub async fn fetch_recent(session: &mut Session, folder: &str, limit: u32) -> Re
     drop(stream);
     out.reverse();
     Ok(RecentBatch {
+        without_structures: false,
         uidvalidity,
         uid_next,
         messages: out,
@@ -223,6 +225,26 @@ pub async fn fetch_headers_by_uid(
     folder: &str,
     uids: &[u32],
 ) -> Result<Vec<MessageHeader>> {
+    fetch_headers_by_uid_with(session, folder, uids, true).await
+}
+
+/// [`fetch_headers_by_uid`] without BODYSTRUCTURE, for a message whose body
+/// structure the parser rejects (a server sending NIL for a part's
+/// encoding): it lists, with its files unknown (`files` None).
+pub async fn fetch_headers_by_uid_without_structure(
+    session: &mut Session,
+    folder: &str,
+    uids: &[u32],
+) -> Result<Vec<MessageHeader>> {
+    fetch_headers_by_uid_with(session, folder, uids, false).await
+}
+
+async fn fetch_headers_by_uid_with(
+    session: &mut Session,
+    folder: &str,
+    uids: &[u32],
+    structure: bool,
+) -> Result<Vec<MessageHeader>> {
     if uids.is_empty() {
         return Ok(Vec::new());
     }
@@ -231,7 +253,14 @@ pub async fn fetch_headers_by_uid(
     let mut out = Vec::new();
     for uid_set in uid_set_chunks(uids, MAX_UID_SET_LEN) {
         let mut stream = session
-            .uid_fetch(uid_set, fetch_items(gmail, false))
+            .uid_fetch(
+                uid_set,
+                if structure {
+                    fetch_items(gmail, false)
+                } else {
+                    header_items(gmail)
+                },
+            )
             .await
             .context("UID FETCH search headers")?;
         while let Some(item) = stream.next().await {
@@ -678,6 +707,15 @@ pub(super) fn fetch_items(gmail: bool, body: bool) -> &'static str {
         }
         (false, true) => "(UID FLAGS INTERNALDATE RFC822.HEADER BODYSTRUCTURE BODY.PEEK[])",
         (false, false) => "(UID FLAGS INTERNALDATE RFC822.HEADER BODYSTRUCTURE)",
+    }
+}
+
+/// [`fetch_items`] without BODYSTRUCTURE or the body.
+fn header_items(gmail: bool) -> &'static str {
+    if gmail {
+        "(UID FLAGS INTERNALDATE RFC822.HEADER X-GM-MSGID X-GM-THRID)"
+    } else {
+        "(UID FLAGS INTERNALDATE RFC822.HEADER)"
     }
 }
 

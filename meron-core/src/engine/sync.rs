@@ -648,12 +648,48 @@ pub(super) async fn recover_recent_batch(
     folder: &str,
     limit: u32,
 ) -> anyhow::Result<imap::RecentBatch> {
+    // Most often it is a body structure the parser rejects (a server sending
+    // NIL for a part's encoding): read without, the whole window lists at the
+    // cost of one connection, where isolating the message takes several,
+    // which on a slow server outlast the sync's budget, every sync. The
+    // attachment catch-up of later syncs reads the structures, isolating the
+    // bad one under its own deadline.
     let (uidvalidity, uid_next, uids) = engine
         .with_read_session(account, |session| {
             let folder = folder.to_string();
             Box::pin(async move { imap::recent_uids(session, &folder, limit).await })
         })
         .await?;
+    // A session of its own: one an unparseable response wedged is discarded.
+    let listed = match engine
+        .with_read_session(account, |session| {
+            let folder = folder.to_string();
+            let uids = uids.clone();
+            Box::pin(async move {
+                imap::fetch_headers_by_uid_without_structure(session, &folder, &uids).await
+            })
+        })
+        .await
+    {
+        Ok(messages) => Some(messages),
+        Err(err) if imap::is_unparseable_response(&err) => None,
+        Err(err) => return Err(err),
+    };
+    if let Some(messages) = listed {
+        crate::mlog!(
+            crate::log::Level::Warn,
+            "mail.sync",
+            "account={account} folder={folder}: read {} messages without their body \
+             structures, one of which could not be parsed",
+            messages.len()
+        );
+        return Ok(imap::RecentBatch {
+            without_structures: true,
+            uidvalidity,
+            uid_next,
+            messages,
+        });
+    }
     let (messages, skipped) =
         fetch_headers_isolating_unparseable(engine, account, folder, uids).await?;
     if !skipped.is_empty() {
@@ -666,6 +702,7 @@ pub(super) async fn recover_recent_batch(
         );
     }
     Ok(imap::RecentBatch {
+        without_structures: false,
         uidvalidity,
         uid_next,
         messages,
@@ -746,14 +783,46 @@ async fn fetch_headers_isolating_until(
             Ok(headers) => out.extend(headers),
             Err(err) if !imap::is_unparseable_response(&err) => return Err(err),
             Err(err) if chunk.len() == 1 => {
-                crate::mlog!(
-                    crate::log::Level::Warn,
-                    "mail.sync",
-                    "account={account} folder={folder}: skipping uid={}, its FETCH \
-                     response could not be parsed: {err:#}",
-                    chunk[0]
-                );
-                skipped.push(chunk[0]);
+                // Most often it is the body structure the parser rejects (a
+                // server sending NIL for a part's encoding): without it, the
+                // message still lists, its files unknown. Once per isolated
+                // message, so not counted against the isolation limit.
+                let uid = chunk[0];
+                let operation = engine.with_read_session(account, |session| {
+                    let folder = folder.to_string();
+                    Box::pin(async move {
+                        imap::fetch_headers_by_uid_without_structure(session, &folder, &[uid]).await
+                    })
+                });
+                let retried = if let Some(deadline) = deadline {
+                    match tokio::time::timeout_at(deadline, operation).await {
+                        Ok(result) => result,
+                        Err(_) => break,
+                    }
+                } else {
+                    operation.await
+                };
+                match retried {
+                    Ok(headers) if !headers.is_empty() => {
+                        crate::mlog!(
+                            crate::log::Level::Warn,
+                            "mail.sync",
+                            "account={account} folder={folder}: read uid={uid} without its \
+                             body structure, which could not be parsed"
+                        );
+                        out.extend(headers);
+                    }
+                    Err(retry) if !imap::is_unparseable_response(&retry) => return Err(retry),
+                    _ => {
+                        crate::mlog!(
+                            crate::log::Level::Warn,
+                            "mail.sync",
+                            "account={account} folder={folder}: skipping uid={uid}, its FETCH \
+                             response could not be parsed: {err:#}"
+                        );
+                        skipped.push(uid);
+                    }
+                }
             }
             Err(_) => {
                 // Push the tail first so the halves are attempted in UID order.
@@ -1004,18 +1073,24 @@ async fn sync_messages_with_policy(
         batch.uid_next = batch.uid_next.max(highest.saturating_add(1));
     }
     let synced_validity = batch.uidvalidity;
+    // What this sync read with its structure is attempted; the rest, those
+    // outside the window and a window read without structures (one being
+    // unparseable), is the catch-up's to read.
+    let read_with_structure = |uid: u32| {
+        !batch.without_structures && batch.messages.iter().any(|header| header.uid == uid)
+    };
     let catchup_uids: Vec<_> = if prior_validity != 0 && prior_validity == synced_validity {
         missing_files
             .iter()
             .copied()
-            .filter(|uid| !batch.messages.iter().any(|header| header.uid == *uid))
+            .filter(|uid| !read_with_structure(*uid))
             .collect()
     } else {
         Vec::new()
     };
     let attempted: Vec<_> = missing_files
         .into_iter()
-        .filter(|uid| batch.messages.iter().any(|header| header.uid == *uid))
+        .filter(|uid| read_with_structure(*uid))
         .collect();
     let tag_engine = engine.clone();
     let tag_account = account.to_string();
@@ -1467,6 +1542,22 @@ mod removal_guard_tests {
         tokio::task::JoinHandle<()>,
         Arc<std::sync::atomic::AtomicUsize>,
     ) {
+        metadata_test_server_with(total, poison_uids, stalled_uid, false).await
+    }
+
+    /// The test server; with `structure_only`, the poison UIDs' FETCH is
+    /// unparseable only when it asks for BODYSTRUCTURE, as a server that
+    /// sends NIL for a part's encoding.
+    async fn metadata_test_server_with(
+        total: u32,
+        poison_uids: Vec<u32>,
+        stalled_uid: Option<u32>,
+        structure_only: bool,
+    ) -> (
+        Arc<Engine>,
+        tokio::task::JoinHandle<()>,
+        Arc<std::sync::atomic::AtomicUsize>,
+    ) {
         use std::sync::atomic::AtomicUsize;
         use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1518,7 +1609,11 @@ mod removal_guard_tests {
                                     uids.push(segment.parse::<u32>().unwrap());
                                 }
                             }
-                            if let Some(uid) = uids.iter().find(|uid| poison_uids.contains(uid)) {
+                            let poisoning = !structure_only || command.contains("BODYSTRUCTURE");
+                            if let Some(uid) = uids
+                                .iter()
+                                .find(|uid| poisoning && poison_uids.contains(uid))
+                            {
                                 poisoned = true;
                                 format!(
                                     "* {uid} FETCH (UID {uid} BODYSTRUCTURE (\"APPLICATION\" \"café\" NIL NIL NIL \"7BIT\" 1))\r\n"
@@ -1533,10 +1628,19 @@ mod removal_guard_tests {
                                 break;
                             } else {
                                 uids.iter().map(|uid| {
-                                    if *uid == 2 { format!("* 2 FETCH (UID 2 FLAGS (\\Seen) BODYSTRUCTURE (\"APPLICATION\" \"PDF\" (\"NAME\" \"older.pdf\") NIL NIL \"BASE64\" 4))\r\n") }
+                                    if *uid == 2 && command.contains("BODYSTRUCTURE") { format!("* 2 FETCH (UID 2 FLAGS (\\Seen) BODYSTRUCTURE (\"APPLICATION\" \"PDF\" (\"NAME\" \"older.pdf\") NIL NIL \"BASE64\" 4))\r\n") }
                                     else { format!("* {uid} FETCH (UID {uid} FLAGS (\\Seen))\r\n") }
                                 }).collect()
                             }
+                        } else if command.starts_with("FETCH")
+                            && structure_only
+                            && poison_uids.contains(&total)
+                            && command.contains("BODYSTRUCTURE")
+                        {
+                            poisoned = true;
+                            format!(
+                                "* {total} FETCH (UID {total} BODYSTRUCTURE (\"APPLICATION\" \"café\" NIL NIL NIL \"7BIT\" 1))\r\n"
+                            )
                         } else if command.starts_with("FETCH") {
                             format!(
                                 "* {total} FETCH (UID {total} FLAGS (\\Seen) BODYSTRUCTURE (\"TEXT\" \"PLAIN\" NIL NIL NIL \"7BIT\" 4 1))\r\n"
@@ -1667,6 +1771,83 @@ mod removal_guard_tests {
             .0[0]
                 .uid,
             2
+        );
+        server.abort();
+    }
+
+    /// A window holding a message whose body structure alone can't be parsed
+    /// lists whole, read without structures, at the cost of one fetch.
+    #[tokio::test]
+    async fn a_window_with_an_unparseable_body_structure_still_lists() {
+        let (engine, server, _) = metadata_test_server_with(5, vec![5], None, true).await;
+        let batch = tokio::time::timeout(
+            Duration::from_secs(10),
+            recover_recent_batch(&engine, "acct", "INBOX", 5),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        let mut uids: Vec<_> = batch.messages.iter().map(|m| m.uid).collect();
+        uids.sort_unstable();
+        assert_eq!(uids, vec![1, 2, 3, 4, 5]);
+        assert!(batch.messages.iter().all(|m| m.files.is_none()));
+        server.abort();
+    }
+
+    /// A window read without structures leaves its messages' files to the
+    /// catch-up rather than marking them attempted: UID 2's file is found in
+    /// the same sync.
+    #[tokio::test]
+    async fn a_window_read_without_structures_leaves_files_to_the_catchup() {
+        let (engine, server, _) = metadata_test_server_with(5, vec![5], None, true).await;
+        tokio::time::timeout(
+            Duration::from_secs(10),
+            sync_messages(&engine, "acct", "INBOX", 5),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        let db = engine.db.lock().unwrap();
+        let (with_files, _) = store::get_recent_page(
+            &db,
+            "acct",
+            "INBOX",
+            50,
+            None,
+            store::RecentFilter {
+                unread_only: false,
+                attachments_only: true,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            with_files.iter().map(|m| m.uid).collect::<Vec<_>>(),
+            vec![2]
+        );
+        drop(db);
+        server.abort();
+    }
+
+    /// Isolating it (the attachment catch-up), the message is read without
+    /// its structure and its neighbours with theirs.
+    #[tokio::test]
+    async fn an_isolated_unparseable_body_structure_is_read_without_it() {
+        let (engine, server, _) = metadata_test_server_with(5, vec![5], None, true).await;
+        let (headers, skipped) = tokio::time::timeout(
+            Duration::from_secs(10),
+            fetch_headers_isolating_unparseable(&engine, "acct", "INBOX", vec![1, 2, 3, 4, 5]),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(skipped.is_empty());
+        let read = |uid| headers.iter().find(|m| m.uid == uid).unwrap();
+        assert!(read(5).files.is_none(), "read without its structure");
+        assert!(
+            read(2)
+                .files
+                .as_ref()
+                .is_some_and(|files| !files.is_empty())
         );
         server.abort();
     }
@@ -1895,6 +2076,7 @@ mod moved_copies_tests {
     fn moved(batch: Option<Vec<imap::MessageHeader>>) -> MovedCopies {
         MovedCopies {
             batch: batch.map(|messages| imap::RecentBatch {
+                without_structures: false,
                 uidvalidity: 1,
                 uid_next: 10,
                 messages,
@@ -1980,6 +2162,7 @@ mod moved_copies_tests {
         let conn = store::open_at(":memory:").unwrap();
         store::set_folder_state(&conn, "acct", "INBOX", 1, 5).unwrap();
         let batch = imap::RecentBatch {
+            without_structures: false,
             uidvalidity: 1,
             uid_next: 10,
             messages: vec![
@@ -2008,6 +2191,7 @@ mod moved_copies_tests {
         let mut arrival = header(6, "Automatic reply", "Lucas");
         arrival.message_id = "<reply@example.com>".into();
         let batch = imap::RecentBatch {
+            without_structures: false,
             uidvalidity: 1,
             uid_next: 8,
             messages: vec![arrival, header(7, "Lunch", "Noah")],
@@ -2035,6 +2219,7 @@ mod moved_copies_tests {
             message
         };
         let batch = imap::RecentBatch {
+            without_structures: false,
             uidvalidity: 1,
             uid_next: 9,
             messages: vec![twin(6), twin(7), header(8, "Lunch", "Noah")],
@@ -2062,6 +2247,7 @@ mod moved_copies_tests {
         let mut sent = header(6, "Report", "Me");
         sent.message_id = "<report@example.com>".into();
         let batch = imap::RecentBatch {
+            without_structures: false,
             uidvalidity: 1,
             uid_next: 8,
             messages: vec![sent, header(7, "Lunch", "Noah")],
