@@ -42,6 +42,17 @@ func parseEndpoint(value string) (Endpoint, error) {
 	return Endpoint{Host: parts[0], Port: port, Security: parts[2]}, nil
 }
 
+// How users sign in (MERON_SERVER_SIGNIN).
+const (
+	// signInIMAP: with the address and password of a mailbox on the
+	// configured IMAP server, which becomes their first account.
+	signInIMAP = "imap"
+	// signInLocal: with a user name and password of the gateway's own, its
+	// users created by the administrator (meron-server adduser); every
+	// mailbox is one they add.
+	signInLocal = "local"
+)
+
 type Config struct {
 	Listen string
 	// Data holds one profile folder per user, and the master key unless
@@ -64,8 +75,11 @@ type Config struct {
 	MediaCap int64
 	// Core is the meron-core binary each worker runs.
 	Core string
-	IMAP Endpoint
-	SMTP Endpoint
+	// SignIn is how users sign in: signInIMAP, with a mailbox on IMAP, or
+	// signInLocal, with an account of the gateway's own.
+	SignIn string
+	IMAP   Endpoint
+	SMTP   Endpoint
 	// Static is the built frontend, served to signed-in users. Optional.
 	Static     string
 	MaxWorkers int
@@ -98,6 +112,10 @@ func configFromEnv(getenv func(string) string) (Config, error) {
 		InsecureCookies: getenv("MERON_SERVER_INSECURE_COOKIES") == "1",
 		TLSCert:         getenv("MERON_SERVER_TLS_CERT"),
 		TLSKey:          getenv("MERON_SERVER_TLS_KEY"),
+		SignIn:          or(getenv("MERON_SERVER_SIGNIN"), signInIMAP),
+	}
+	if cfg.SignIn != signInIMAP && cfg.SignIn != signInLocal {
+		return cfg, fmt.Errorf("MERON_SERVER_SIGNIN: %q, want imap or local", cfg.SignIn)
 	}
 	if (cfg.TLSCert == "") != (cfg.TLSKey == "") {
 		return cfg, fmt.Errorf("MERON_SERVER_TLS_CERT and MERON_SERVER_TLS_KEY go together")

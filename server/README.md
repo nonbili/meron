@@ -29,8 +29,21 @@ store holds. A sign-in finds it through `signins/<key>`, named by a keyed hash
 of the address. New users get a random id; users who signed in before records
 existed keep the id their folder is named by.
 
-A user holds the mailbox they sign in with and any others they add from the
-app (`account.addPassword`, which with an account's `id` reconnects it with a
+With `MERON_SERVER_SIGNIN=local`, users sign in with a name and password of
+the gateway's own instead, kept in their record as a salted PBKDF2 hash and
+found through `signins/<key>` by the name, which ignores case. The
+administrator creates them, the password on stdin (only the data folder and
+master key settings are needed):
+
+```sh
+echo 'their password' | MERON_SERVER_DATA=/tmp/meron-server go run . adduser ada
+```
+
+Such a user starts with no mailbox: every one is one they add, and they may
+remove any.
+
+A user holds the mailbox they sign in with, if they sign in with one, and any
+others they add from the app (`account.addPassword`, which with an account's `id` reconnects it with a
 new password, and `account.remove`), on the administrator's servers only: the
 gateway connects to no host a user names. The gateway runs these commands
 itself, as workers refuse to: it checks the password on the mail server, under
@@ -39,9 +52,10 @@ new list of accounts (a removed mailbox's mail goes with it). The passwords of
 added mailboxes are kept in the user's vault (`users/<id>/vault.json`),
 sealed under a key derived from the master key and the password the user signs
 in with, which every session of theirs holds: like a stored session, the disk
-gives none away, master key and all, without it. Once that password changes on
-the mail server, the vault no longer opens, and the added mailboxes ask to be
-reconnected; the mailbox the user signs in with can't be removed. The web page
+gives none away, master key and all, without it. A user who signs in with a
+mailbox loses the vault once that mailbox's password changes on the mail
+server, and the added mailboxes ask to be reconnected; that mailbox itself
+can't be removed. The web page
 doesn't offer adding mailboxes yet.
 
 ```sh
@@ -62,6 +76,7 @@ go run .
 | `MERON_SERVER_MEDIA_CAP` | Bytes per user of cached mail images and attachments, of decrypted mail's, and of composer uploads (kept a day), each; in memory, this is memory. Default 104857600 (100 MiB). |
 | `MERON_SERVER_CORE` | The `meron-core` binary. Required. |
 | `MERON_SERVER_IMAP`, `MERON_SERVER_SMTP` | `host:port:security`, security `tls`, `starttls` or `none`. Required. |
+| `MERON_SERVER_SIGNIN` | How users sign in: `imap` (default), with a mailbox on `MERON_SERVER_IMAP`, which becomes their first account; or `local`, with a user name and password of the gateway's own (see below). |
 | `MERON_SERVER_LISTEN` | Default `127.0.0.1:8090`. |
 | `MERON_SERVER_STATIC` | The built frontend, served to signed-in users. |
 | `MERON_SERVER_MAX_WORKERS` | Workers running at once. Default 64. |

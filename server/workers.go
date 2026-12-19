@@ -342,10 +342,14 @@ func (w *worker) bootstrap(s *Session) ([]byte, error) {
 		"secrets": secrets,
 	}
 	// A given list is every account the user has: the worker deletes stored
-	// ones it leaves out, with their mail. An empty list would wipe the store,
-	// so leave it out and the stored accounts stay; removing a user's last
-	// account is to be its own, deliberate step.
-	if len(accounts) > 0 {
+	// ones it leaves out, with their mail. Read from the user's record, an
+	// empty list is theirs (a user of the gateway's own who removed their
+	// last mailbox); from a session without accounts it is none known, so
+	// leave it out and the stored accounts stay.
+	if len(accounts) > 0 || w.pool.accounts != nil {
+		if accounts == nil {
+			accounts = []MailAccount{}
+		}
 		bootstrap["accounts"] = accounts
 	}
 	return json.Marshal(map[string]any{"bootstrap": bootstrap})

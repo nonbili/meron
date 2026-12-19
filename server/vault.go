@@ -26,8 +26,10 @@ import (
 // the master key and the password the user signs in with: like a stored
 // session, the disk gives none of them away, master key and all, without a
 // password only the user knows. Every session of theirs holds that password,
-// so each can open the vault; once it changes on the mail server, the vault
-// no longer opens and those mailboxes ask to be reconnected.
+// so each can open the vault. A user of the gateway's own keeps theirs until
+// they change it; one who signs in with a mailbox loses the vault once that
+// mailbox's password changes on the mail server, and the others ask to be
+// reconnected.
 
 // vaultIterations is how hard the vault key is to guess from the master key
 // and a guess at the sign-in password. A session derives it once.
@@ -52,7 +54,7 @@ func (u *Users) vaultPath(user string) string {
 func (u *Users) vaultKey(user, password string) ([]byte, error) {
 	mac := hmac.New(sha256.New, u.keys.master)
 	mac.Write([]byte("meron-vault-salt:" + user))
-	iterations := u.vaultIterations
+	iterations := u.iterations
 	if iterations == 0 {
 		iterations = vaultIterations
 	}

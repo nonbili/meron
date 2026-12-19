@@ -20,13 +20,15 @@ import (
 )
 
 // User is a gateway user's record: an id of the server's own, which names
-// their profile folder, and the mail accounts their store holds. A web
+// their profile folder, the mail accounts their store holds, and for a user
+// of the gateway's own (MERON_SERVER_SIGNIN=local) how they sign in. A
 // sign-in leads to it through the sign-in index; other ways to sign in (a
-// gateway password, a device token) can lead to the same user later.
+// device token) can lead to the same user later.
 type User struct {
 	ID       string        `json:"id"`
 	Created  time.Time     `json:"created"`
 	Accounts []MailAccount `json:"accounts"`
+	Login    *LocalLogin   `json:"login,omitempty"`
 }
 
 // Users keeps the records on disk, beside the profiles:
@@ -42,8 +44,9 @@ type Users struct {
 	keys *Keys
 	now  func() time.Time
 	mu   sync.Mutex
-	// vaultIterations is vaultIterations unless set; fewer in tests.
-	vaultIterations int
+	// iterations is vaultIterations and loginIterations unless set; fewer
+	// in tests.
+	iterations int
 }
 
 func newUsers(data string, keys *Keys) *Users {
@@ -66,6 +69,9 @@ var errNoUser = errors.New("no such user")
 // is user (errNoUser otherwise), and creates or changes no one else: for a
 // session of user's brought back without the password checked.
 func (u *Users) find(cfg Config, email, user string) (*User, error) {
+	if cfg.SignIn == signInLocal {
+		return u.localUser(normalizeUserName(email), user)
+	}
 	return u.resolve(cfg, email, false, user)
 }
 

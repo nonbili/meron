@@ -149,7 +149,8 @@ func (s *Server) recheck(session *Session) {
 		session.checking = true
 	}
 	session.checkMu.Unlock()
-	if !due || session.Credentials == nil {
+	// A user of the gateway's own signs in with no mailbox to try.
+	if !due || session.Credentials == nil || s.cfg.SignIn == signInLocal {
 		return
 	}
 	go func() {
@@ -274,7 +275,7 @@ p{margin:0;color:#b00020}
 <form method="post" action="/sign-in">
 <h1>Sign in to Meron</h1>
 {{if .Error}}<p role="alert">{{.Error}}</p>{{end}}
-<input name="email" type="email" autocomplete="username" placeholder="Email" value="{{.Email}}" required autofocus>
+{{if .Local}}<input name="email" type="text" autocomplete="username" autocapitalize="none" placeholder="User name" value="{{.Email}}" required autofocus>{{else}}<input name="email" type="email" autocomplete="username" placeholder="Email" value="{{.Email}}" required autofocus>{{end}}
 <input name="password" type="password" autocomplete="current-password" placeholder="Password" required>
 <button type="submit">Sign in</button>
 </form>
@@ -291,7 +292,10 @@ func (s *Server) renderSignIn(w http.ResponseWriter, status int, email, message 
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
-	_ = signInTemplate.Execute(w, struct{ Email, Error string }{email, message})
+	_ = signInTemplate.Execute(w, struct {
+		Email, Error string
+		Local        bool
+	}{email, message, s.cfg.SignIn == signInLocal})
 }
 
 func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
@@ -304,7 +308,7 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 	email := strings.TrimSpace(r.PostFormValue("email"))
 	password := r.PostFormValue("password")
 	if email == "" || password == "" || len(email) > 320 || len(password) > 1024 {
-		s.renderSignIn(w, http.StatusBadRequest, email, "Enter your email and password.")
+		s.renderSignIn(w, http.StatusBadRequest, email, s.signInPrompt())
 		return
 	}
 	client, address := s.clientIP(r), normalizeEmail(email)
@@ -319,26 +323,29 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 		s.renderSignIn(w, http.StatusTooManyRequests, email, "Too many attempts. Try again later.")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
-	defer cancel()
-	err := s.login(ctx, email, password)
+	user, err := s.authenticate(r.Context(), email, password)
 	if !errors.Is(err, errBadCredentials) {
 		notFailed()
 	}
-	if err != nil {
-		if errors.Is(err, errBadCredentials) {
-			s.renderSignIn(w, http.StatusUnauthorized, email, "Wrong email or password.")
-			return
+	switch {
+	case errors.Is(err, errBadCredentials):
+		wrong := "Wrong email or password."
+		if s.cfg.SignIn == signInLocal {
+			wrong = "Wrong user name or password."
 		}
-		log.Printf("sign-in: %v", err)
+		s.renderSignIn(w, http.StatusUnauthorized, email, wrong)
+		return
+	case errors.Is(err, errMailServer):
 		s.renderSignIn(w, http.StatusBadGateway, email, "The mail server can't be reached. Try again later.")
 		return
-	}
-	user, err := s.users.signIn(s.cfg, email)
-	if err != nil {
-		log.Printf("sign-in: user record: %v", err)
+	case err != nil:
+		log.Printf("sign-in: %v", err)
 		s.renderSignIn(w, http.StatusInternalServerError, email, "Something went wrong. Try again later.")
 		return
+	}
+	if s.cfg.SignIn == signInLocal {
+		// Kept as the index has it: a stored session finds its user by it.
+		email = normalizeUserName(email)
 	}
 	id := s.sessions.create(user.ID, email, user.Accounts, password)
 	http.SetCookie(w, &http.Cookie{
@@ -350,6 +357,37 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 		SameSite: http.SameSiteLaxMode,
 	})
 	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+func (s *Server) signInPrompt() string {
+	if s.cfg.SignIn == signInLocal {
+		return "Enter your user name and password."
+	}
+	return "Enter your email and password."
+}
+
+// authenticate returns the user who signs in as name with password: a user
+// of the gateway's own, or the one a mailbox on the mail server leads to,
+// created on its first sign-in. errBadCredentials is a wrong name or
+// password; errMailServer, a mail server that can't say.
+func (s *Server) authenticate(ctx context.Context, name, password string) (*User, error) {
+	if s.cfg.SignIn == signInLocal {
+		return s.users.signInLocal(name, password)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	if err := s.login(ctx, name, password); err != nil {
+		if errors.Is(err, errBadCredentials) {
+			return nil, err
+		}
+		log.Printf("sign-in: %v", err)
+		return nil, errMailServer
+	}
+	user, err := s.users.signIn(s.cfg, name)
+	if err != nil {
+		return nil, fmt.Errorf("user record: %w", err)
+	}
+	return user, nil
 }
 
 func (s *Server) signOut(w http.ResponseWriter, r *http.Request) {

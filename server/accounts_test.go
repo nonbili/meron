@@ -104,7 +104,7 @@ func TestAddReconnectRemoveMailbox(t *testing.T) {
 // one for them rather than not at all; adding again starts the vault afresh.
 func TestVaultOpensOnlyWithTheSignInPassword(t *testing.T) {
 	users, cfg := testUsers(t)
-	users.vaultIterations = 1000
+	users.iterations = 1000
 	user, err := users.signIn(cfg, "ada@example.com")
 	if err != nil {
 		t.Fatal(err)
@@ -153,7 +153,7 @@ func TestVaultOpensOnlyWithTheSignInPassword(t *testing.T) {
 // configures now.
 func TestSignInMovesEveryAccountToTheConfiguredServers(t *testing.T) {
 	users, cfg := testUsers(t)
-	users.vaultIterations = 1000
+	users.iterations = 1000
 	user, err := users.signIn(cfg, "ada@example.com")
 	if err != nil {
 		t.Fatal(err)

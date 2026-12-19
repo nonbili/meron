@@ -4,12 +4,17 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -18,6 +23,12 @@ import (
 const sessionIdle = 12 * time.Hour
 
 func main() {
+	if len(os.Args) > 1 {
+		if err := command(os.Args[1:], os.Getenv, os.Stdin, os.Stdout); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	cfg, err := configFromEnv(os.Getenv)
 	if err != nil {
 		log.Fatal(err)
@@ -93,4 +104,41 @@ func main() {
 		log.Fatal(err)
 	}
 	<-done
+}
+
+// command runs an administrator's command:
+//
+//	meron-server adduser <name>   make a user of the gateway's own
+//	                              (MERON_SERVER_SIGNIN=local), the password
+//	                              read from the first line on stdin
+//
+// It needs MERON_SERVER_DATA (and MERON_SERVER_MASTER_KEY where the key is
+// kept apart) only.
+func command(args []string, getenv func(string) string, stdin io.Reader, stdout io.Writer) error {
+	usage := errors.New("usage: meron-server adduser <name> < password")
+	if len(args) != 2 || args[0] != "adduser" {
+		return usage
+	}
+	data := getenv("MERON_SERVER_DATA")
+	if data == "" {
+		return errors.New("MERON_SERVER_DATA is required")
+	}
+	keys, err := loadKeys(or(getenv("MERON_SERVER_MASTER_KEY"), filepath.Join(data, "master.key")))
+	if err != nil {
+		return fmt.Errorf("master key: %w", err)
+	}
+	line, err := bufio.NewReader(io.LimitReader(stdin, 4096)).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	password := strings.TrimRight(line, "\r\n")
+	if password == "" {
+		return errors.New("give the password on stdin")
+	}
+	user, err := newUsers(data, keys).createLocal(args[1], password)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(stdout, "created %s (%s)\n", normalizeUserName(args[1]), user.ID)
+	return err
 }

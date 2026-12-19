@@ -51,7 +51,7 @@ func newGateway(t *testing.T, core string, options ...func(*Config)) *gateway {
 	events := newHub()
 	pool := newPool(cfg, keys, events)
 	users := newUsers(cfg.Data, keys)
-	users.vaultIterations = 1000
+	users.iterations = 1000
 	pool.accounts = users.accountsOf
 	sessions := newSessions(time.Hour, nil, nil)
 	sessions.credentials = func(user, password string) Credentials { return users.credentials(user, password) }
