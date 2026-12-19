@@ -696,12 +696,26 @@ type MailAllocateIdentityParams struct {
 	Draft *bool `json:"draft,omitempty"`
 }
 
+// `mail.archive`: a thread, archived as where it is viewed means.
+type MailArchiveParams struct {
+	ThreadID *string `json:"thread_id,omitempty"`
+}
+
 // `mail.contactThreads`: a page of the threads with a correspondent.
 type MailContactThreadsParams struct {
 	Addr string `json:"addr"`
 	// How many; none is 50, and at most 200.
 	Limit        *uint32 `json:"limit,omitempty"`
 	BeforeCursor *string `json:"before_cursor,omitempty"`
+}
+
+// `mail.delete`: a thread, or some of its messages, to Trash.
+type MailDeleteParams struct {
+	ThreadID *string `json:"thread_id,omitempty"`
+	// The folder it is viewed in, when it is not the thread's own.
+	Folder *string `json:"folder,omitempty"`
+	// Ids of its messages, to delete only those.
+	MessageIds []string `json:"message_ids,omitempty"`
 }
 
 // `mail.discardDraft`: remove a draft.
@@ -717,6 +731,46 @@ type MailFolderListParams struct {
 	AccountID *string `json:"account_id,omitempty"`
 	// Also refresh the list from the server, in the background.
 	Refresh *bool `json:"refresh,omitempty"`
+}
+
+// `mail.markRead`: mark a thread, some of its messages, or feed items read
+// or unread.
+type MailMarkReadParams struct {
+	ThreadID *string `json:"thread_id,omitempty"`
+	// Read unless false.
+	Seen *bool `json:"seen,omitempty"`
+	// The folder the messages are in, when it is not the thread's.
+	Folder *string `json:"folder,omitempty"`
+	// Ids of its messages or feed items, to mark only those.
+	MessageIds []string `json:"message_ids,omitempty"`
+	// A feed's items by key, as mobile names them.
+	ItemKeys []string `json:"item_keys,omitempty"`
+}
+
+// `mail.markStarred`: star or unstar a thread, some of its messages, or
+// feed items.
+type MailMarkStarredParams struct {
+	ThreadID *string `json:"thread_id,omitempty"`
+	// Starred unless false.
+	Starred *bool `json:"starred,omitempty"`
+	// The folder the messages are in, when it is not the thread's.
+	Folder *string `json:"folder,omitempty"`
+	// Ids of its messages or feed items, to mark only those.
+	MessageIds []string `json:"message_ids,omitempty"`
+	// A feed's items by key, as mobile names them.
+	ItemKeys []string `json:"item_keys,omitempty"`
+}
+
+// `mail.move` and `mail.copy`: a thread, or some of its messages, to
+// another folder.
+type MailMoveParams struct {
+	ThreadID       *string `json:"thread_id,omitempty"`
+	TargetFolderID *string `json:"target_folder_id,omitempty"`
+	// The account the folder is in; `mail.move` takes empty for the
+	// thread's own, `mail.copy` needs one.
+	TargetAccountID *string `json:"target_account_id,omitempty"`
+	// Ids of its messages, to move or copy only those.
+	MessageIds []string `json:"message_ids,omitempty"`
 }
 
 // `mail.parseRule`: a shared rule, read back.

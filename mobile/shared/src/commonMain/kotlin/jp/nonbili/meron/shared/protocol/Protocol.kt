@@ -998,6 +998,13 @@ data class MailAllocateIdentityParams(
     val draft: Boolean = false,
 )
 
+/** `mail.archive`: a thread, archived as where it is viewed means. */
+@Serializable
+data class MailArchiveParams(
+    @SerialName("thread_id")
+    val threadId: String = "",
+)
+
 /** `mail.contactThreads`: a page of the threads with a correspondent. */
 @Serializable
 data class MailContactThreadsParams(
@@ -1006,6 +1013,18 @@ data class MailContactThreadsParams(
     val limit: Long? = null,
     @SerialName("before_cursor")
     val beforeCursor: String? = null,
+)
+
+/** `mail.delete`: a thread, or some of its messages, to Trash. */
+@Serializable
+data class MailDeleteParams(
+    @SerialName("thread_id")
+    val threadId: String = "",
+    /** The folder it is viewed in, when it is not the thread's own. */
+    val folder: String = "",
+    /** Ids of its messages, to delete only those. */
+    @SerialName("message_ids")
+    val messageIds: List<String> = emptyList(),
 )
 
 /** `mail.discardDraft`: remove a draft. */
@@ -1027,6 +1046,67 @@ data class MailFolderListParams(
     val accountId: String = "",
     /** Also refresh the list from the server, in the background. */
     val refresh: Boolean = false,
+)
+
+/**
+ * `mail.markRead`: mark a thread, some of its messages, or feed items read
+ * or unread.
+ */
+@Serializable
+data class MailMarkReadParams(
+    @SerialName("thread_id")
+    val threadId: String = "",
+    /** Read unless false. */
+    val seen: Boolean? = null,
+    /** The folder the messages are in, when it is not the thread's. */
+    val folder: String = "",
+    /** Ids of its messages or feed items, to mark only those. */
+    @SerialName("message_ids")
+    val messageIds: List<String> = emptyList(),
+    /** A feed's items by key, as mobile names them. */
+    @SerialName("item_keys")
+    val itemKeys: List<String> = emptyList(),
+)
+
+/**
+ * `mail.markStarred`: star or unstar a thread, some of its messages, or
+ * feed items.
+ */
+@Serializable
+data class MailMarkStarredParams(
+    @SerialName("thread_id")
+    val threadId: String = "",
+    /** Starred unless false. */
+    val starred: Boolean? = null,
+    /** The folder the messages are in, when it is not the thread's. */
+    val folder: String = "",
+    /** Ids of its messages or feed items, to mark only those. */
+    @SerialName("message_ids")
+    val messageIds: List<String> = emptyList(),
+    /** A feed's items by key, as mobile names them. */
+    @SerialName("item_keys")
+    val itemKeys: List<String> = emptyList(),
+)
+
+/**
+ * `mail.move` and `mail.copy`: a thread, or some of its messages, to
+ * another folder.
+ */
+@Serializable
+data class MailMoveParams(
+    @SerialName("thread_id")
+    val threadId: String = "",
+    @SerialName("target_folder_id")
+    val targetFolderId: String = "",
+    /**
+     * The account the folder is in; `mail.move` takes empty for the
+     * thread's own, `mail.copy` needs one.
+     */
+    @SerialName("target_account_id")
+    val targetAccountId: String = "",
+    /** Ids of its messages, to move or copy only those. */
+    @SerialName("message_ids")
+    val messageIds: List<String> = emptyList(),
 )
 
 /** `mail.parseRule`: a shared rule, read back. */

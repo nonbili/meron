@@ -771,12 +771,26 @@ export type MailAllocateIdentityParams = {
   draft?: boolean
 }
 
+/** `mail.archive`: a thread, archived as where it is viewed means. */
+export type MailArchiveParams = {
+  thread_id?: string
+}
+
 /** `mail.contactThreads`: a page of the threads with a correspondent. */
 export type MailContactThreadsParams = {
   addr: string
   /** How many; none is 50, and at most 200. */
   limit?: number | null
   before_cursor?: string | null
+}
+
+/** `mail.delete`: a thread, or some of its messages, to Trash. */
+export type MailDeleteParams = {
+  thread_id?: string
+  /** The folder it is viewed in, when it is not the thread's own. */
+  folder?: string
+  /** Ids of its messages, to delete only those. */
+  message_ids?: string[]
 }
 
 /** `mail.discardDraft`: remove a draft. */
@@ -792,6 +806,54 @@ export type MailFolderListParams = {
   account_id?: string
   /** Also refresh the list from the server, in the background. */
   refresh?: boolean
+}
+
+/**
+ * `mail.markRead`: mark a thread, some of its messages, or feed items read
+ * or unread.
+ */
+export type MailMarkReadParams = {
+  thread_id?: string
+  /** Read unless false. */
+  seen?: boolean | null
+  /** The folder the messages are in, when it is not the thread's. */
+  folder?: string
+  /** Ids of its messages or feed items, to mark only those. */
+  message_ids?: string[]
+  /** A feed's items by key, as mobile names them. */
+  item_keys?: string[]
+}
+
+/**
+ * `mail.markStarred`: star or unstar a thread, some of its messages, or
+ * feed items.
+ */
+export type MailMarkStarredParams = {
+  thread_id?: string
+  /** Starred unless false. */
+  starred?: boolean | null
+  /** The folder the messages are in, when it is not the thread's. */
+  folder?: string
+  /** Ids of its messages or feed items, to mark only those. */
+  message_ids?: string[]
+  /** A feed's items by key, as mobile names them. */
+  item_keys?: string[]
+}
+
+/**
+ * `mail.move` and `mail.copy`: a thread, or some of its messages, to
+ * another folder.
+ */
+export type MailMoveParams = {
+  thread_id?: string
+  target_folder_id?: string
+  /**
+   * The account the folder is in; `mail.move` takes empty for the
+   * thread's own, `mail.copy` needs one.
+   */
+  target_account_id?: string
+  /** Ids of its messages, to move or copy only those. */
+  message_ids?: string[]
 }
 
 /** `mail.parseRule`: a shared rule, read back. */

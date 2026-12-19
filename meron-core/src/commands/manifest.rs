@@ -129,8 +129,8 @@ manifest! {
     "mail.threadList" => Allowed, MailThreadListParams -> _;
     "mail.search" => Allowed, MailThreadListParams -> _;
     "mail.threadRead" => Allowed, MailThreadReadParams -> _;
-    "mail.markRead" => Allowed, _ -> _;
-    "mail.markStarred" => Allowed, _ -> _;
+    "mail.markRead" => Allowed, MailMarkReadParams -> _;
+    "mail.markStarred" => Allowed, MailMarkStarredParams -> _;
     "mail.sync" => Allowed, MailSyncParams -> SyncResult;
     "mail.send" => Allowed, _ -> SendResult;
     "mail.saveDraft" => Allowed, _ -> _;
@@ -149,10 +149,10 @@ manifest! {
     "mail.setTags" => Allowed, MailSetTagsParams -> TagsSet;
     "mail.tagList" => Allowed, NoParams -> TagCounts;
     "mail.replaceTag" => Allowed, MailReplaceTagParams -> TagReplacement;
-    "mail.delete" => Allowed, _ -> _;
-    "mail.move" => Allowed, _ -> _;
-    "mail.copy" => Allowed, _ -> _;
-    "mail.archive" => Allowed, _ -> _;
+    "mail.delete" => Allowed, MailDeleteParams -> _;
+    "mail.move" => Allowed, MailMoveParams -> _;
+    "mail.copy" => Allowed, MailMoveParams -> _;
+    "mail.archive" => Allowed, MailArchiveParams -> _;
     // The outbox: a worker runs no scheduler, so mail kept to send later
     // would never go.
     "scheduled.create" => Refused, _ -> _;

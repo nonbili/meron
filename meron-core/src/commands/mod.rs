@@ -154,8 +154,14 @@ pub async fn dispatch(
             threads::list(engine, host, parse(command, params)?).await
         }
         "mail.threadRead" => read::read(engine, host, parse(command, params)?).await,
-        "mail.markRead" => marks::mark(engine, marks::Flag::Seen, params).await,
-        "mail.markStarred" => marks::mark(engine, marks::Flag::Starred, params).await,
+        "mail.markRead" => {
+            let p: MailMarkReadParams = parse(command, params)?;
+            marks::mark(engine, p.into()).await
+        }
+        "mail.markStarred" => {
+            let p: MailMarkStarredParams = parse(command, params)?;
+            marks::mark(engine, p.into()).await
+        }
         "mail.sync" => sync::sync(engine, host, parse(command, params)?).await,
         "mail.send" => send::send(engine, host, params).await,
         "mail.saveDraft" => drafts::save(engine, host, params).await,
@@ -171,10 +177,10 @@ pub async fn dispatch(
             tag_list(engine, &serde_json::json!({}))
         }
         "mail.replaceTag" => replace_tag(engine, params),
-        "mail.delete" => organize::delete(engine, params).await,
-        "mail.move" => organize::move_to(engine, params).await,
-        "mail.copy" => organize::copy(engine, params).await,
-        "mail.archive" => organize::archive(engine, params).await,
+        "mail.delete" => organize::delete(engine, parse(command, params)?).await,
+        "mail.move" => organize::move_to(engine, parse(command, params)?).await,
+        "mail.copy" => organize::copy(engine, parse(command, params)?).await,
+        "mail.archive" => organize::archive(engine, parse(command, params)?).await,
         command if command.starts_with("scheduled.") => {
             outbox::dispatch(engine, host, command, params).await
         }

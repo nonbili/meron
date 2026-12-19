@@ -29,9 +29,14 @@ import type {
   InviteParams,
   InviteRespondParams,
   MailAllocateIdentityParams,
+  MailArchiveParams,
   MailContactThreadsParams,
+  MailDeleteParams,
   MailDiscardDraftParams,
   MailFolderListParams,
+  MailMarkReadParams,
+  MailMarkStarredParams,
+  MailMoveParams,
   MailParseRuleParams,
   MailReplaceTagParams,
   MailRuleIdParams,
@@ -282,6 +287,8 @@ export type CoreCommandParams = {
   'mail.threadList': MailThreadListParams
   'mail.search': MailThreadListParams
   'mail.threadRead': MailThreadReadParams
+  'mail.markRead': MailMarkReadParams
+  'mail.markStarred': MailMarkStarredParams
   'mail.sync': MailSyncParams
   'mail.discardDraft': MailDiscardDraftParams
   'mail.rules': NoParams
@@ -295,6 +302,10 @@ export type CoreCommandParams = {
   'mail.setTags': MailSetTagsParams
   'mail.tagList': NoParams
   'mail.replaceTag': MailReplaceTagParams
+  'mail.delete': MailDeleteParams
+  'mail.move': MailMoveParams
+  'mail.copy': MailMoveParams
+  'mail.archive': MailArchiveParams
   'tasks.lists': NoParams
   'tasks.items': TasksItemsParams
   'tasks.forThread': TasksForThreadParams

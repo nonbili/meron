@@ -132,6 +132,11 @@ lenient!(
     AccountSetRssSyncIntervalParams,
     AccountSetRssRetentionParams,
     AccountReorderParams,
+    MailMarkReadParams,
+    MailMarkStarredParams,
+    MailDeleteParams,
+    MailMoveParams,
+    MailArchiveParams,
 );
 
 /// The params of a command that reads none.
@@ -751,6 +756,132 @@ pub struct AccountSetRssRetentionParams {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct AccountReorderParams {
     pub accounts: Vec<String>,
+}
+
+/// The messages or feed items a request names in a thread, as the commands
+/// read them: left out (or only blank ids) names none, so the whole thread
+/// is meant; anything else names some, even what is not a list of ids, so a
+/// malformed selection acts on nothing rather than on the thread.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Selection {
+    /// Whether it names any.
+    pub names: bool,
+    /// The ids it names that are strings.
+    pub ids: Vec<String>,
+}
+
+impl Selection {
+    pub fn of(value: &Value) -> Self {
+        match value {
+            Value::Null => Self::default(),
+            Value::Array(items) => Self {
+                names: items
+                    .iter()
+                    .any(|item| item.as_str().is_none_or(|id| !id.trim().is_empty())),
+                ids: items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect(),
+            },
+            _ => Self {
+                names: true,
+                ids: Vec::new(),
+            },
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Selection {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(Self::of(&Value::deserialize(deserializer)?))
+    }
+}
+
+/// `mail.markRead`: mark a thread, some of its messages, or feed items read
+/// or unread.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MailMarkReadParams {
+    #[serde(default)]
+    pub thread_id: String,
+    /// Read unless false.
+    pub seen: Option<bool>,
+    /// The folder the messages are in, when it is not the thread's.
+    #[serde(default)]
+    pub folder: String,
+    /// Ids of its messages or feed items, to mark only those.
+    #[serde(default)]
+    #[cfg_attr(feature = "schema", schemars(with = "Vec<String>"))]
+    pub message_ids: Selection,
+    /// A feed's items by key, as mobile names them.
+    #[serde(default)]
+    #[cfg_attr(feature = "schema", schemars(with = "Vec<String>"))]
+    pub item_keys: Selection,
+}
+
+/// `mail.markStarred`: star or unstar a thread, some of its messages, or
+/// feed items.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MailMarkStarredParams {
+    #[serde(default)]
+    pub thread_id: String,
+    /// Starred unless false.
+    pub starred: Option<bool>,
+    /// The folder the messages are in, when it is not the thread's.
+    #[serde(default)]
+    pub folder: String,
+    /// Ids of its messages or feed items, to mark only those.
+    #[serde(default)]
+    #[cfg_attr(feature = "schema", schemars(with = "Vec<String>"))]
+    pub message_ids: Selection,
+    /// A feed's items by key, as mobile names them.
+    #[serde(default)]
+    #[cfg_attr(feature = "schema", schemars(with = "Vec<String>"))]
+    pub item_keys: Selection,
+}
+
+/// `mail.delete`: a thread, or some of its messages, to Trash.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MailDeleteParams {
+    #[serde(default)]
+    pub thread_id: String,
+    /// The folder it is viewed in, when it is not the thread's own.
+    #[serde(default)]
+    pub folder: String,
+    /// Ids of its messages, to delete only those.
+    #[serde(default)]
+    #[cfg_attr(feature = "schema", schemars(with = "Vec<String>"))]
+    pub message_ids: Selection,
+}
+
+/// `mail.move` and `mail.copy`: a thread, or some of its messages, to
+/// another folder.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MailMoveParams {
+    #[serde(default)]
+    pub thread_id: String,
+    #[serde(default)]
+    pub target_folder_id: String,
+    /// The account the folder is in; `mail.move` takes empty for the
+    /// thread's own, `mail.copy` needs one.
+    #[serde(default)]
+    pub target_account_id: String,
+    /// Ids of its messages, to move or copy only those.
+    #[serde(default)]
+    #[cfg_attr(feature = "schema", schemars(with = "Vec<String>"))]
+    pub message_ids: Selection,
+}
+
+/// `mail.archive`: a thread, archived as where it is viewed means.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MailArchiveParams {
+    #[serde(default)]
+    pub thread_id: String,
 }
 
 #[cfg(test)]

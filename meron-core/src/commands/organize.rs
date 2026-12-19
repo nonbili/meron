@@ -5,10 +5,10 @@
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-use super::marks::{message_uid, parse_uid, selection};
+use super::marks::{message_uid, parse_uid};
 use super::placement;
 use super::read::{Target, mail_target, target};
-use super::str_param;
+use super::{MailArchiveParams, MailDeleteParams, MailMoveParams, Selection};
 use crate::engine::Engine;
 use crate::mail_model::format_thread_id;
 
@@ -76,11 +76,11 @@ fn place(thread_id: &str) -> Place {
 /// The messages a request names, under the core's names: `uids` when it
 /// names some (None when it names messages but none could be read: then
 /// nothing is meant, never the whole thread), else the thread's key or uid.
-fn selected(params: &Value, thread_id: &str, whole: &Whole) -> Option<Value> {
-    let (names_messages, message_ids) = selection(params);
-    if names_messages {
+fn selected(message_ids: &Selection, thread_id: &str, whole: &Whole) -> Option<Value> {
+    if message_ids.names {
         let prefix = format!("{thread_id}#");
         let uids: Vec<u32> = message_ids
+            .ids
             .iter()
             .filter_map(|id| message_uid(id, &prefix))
             .collect();
@@ -102,8 +102,8 @@ fn with(mut request: Value, more: Value) -> Value {
 /// `mail.delete`: to Trash, from the folder the thread is viewed in
 /// (`folder`, when it is not the thread's own). The answer names where the
 /// thread is now (`thread_id`) when it went to Trash.
-pub(super) async fn delete(engine: &Arc<Engine>, params: &Value) -> anyhow::Result<Value> {
-    let thread_id = str_param(params, "thread_id");
+pub(super) async fn delete(engine: &Arc<Engine>, p: MailDeleteParams) -> anyhow::Result<Value> {
+    let thread_id = p.thread_id.as_str();
     if thread_id.is_empty() {
         return Ok(json!({ "ok": true }));
     }
@@ -116,11 +116,11 @@ pub(super) async fn delete(engine: &Arc<Engine>, params: &Value) -> anyhow::Resu
             whole,
         } => (account, folder, whole),
     };
-    let folder = match str_param(params, "folder") {
+    let folder = match p.folder.as_str() {
         "" => folder,
         viewed => viewed.to_string(),
     };
-    let Some(selected) = selected(params, thread_id, &whole) else {
+    let Some(selected) = selected(&p.message_ids, thread_id, &whole) else {
         return Ok(json!({ "ok": true, "deleted": 0 }));
     };
     let request = with(json!({ "account": account, "folder": folder }), selected);
@@ -143,10 +143,10 @@ fn name_in_trash(result: &mut Value, account: &str, whole: &Whole) {
 }
 
 /// `mail.move`: to `target_folder_id`, of `target_account_id` when given.
-pub(super) async fn move_to(engine: &Arc<Engine>, params: &Value) -> anyhow::Result<Value> {
-    let thread_id = str_param(params, "thread_id");
-    let target_folder = str_param(params, "target_folder_id");
-    let target_account = str_param(params, "target_account_id");
+pub(super) async fn move_to(engine: &Arc<Engine>, p: MailMoveParams) -> anyhow::Result<Value> {
+    let thread_id = p.thread_id.as_str();
+    let target_folder = p.target_folder_id.as_str();
+    let target_account = p.target_account_id.as_str();
     if thread_id.is_empty() || target_folder.is_empty() {
         return Ok(json!({ "ok": true }));
     }
@@ -163,7 +163,7 @@ pub(super) async fn move_to(engine: &Arc<Engine>, params: &Value) -> anyhow::Res
     if same_account && canon(&folder) == canon(target_folder) {
         return Ok(json!({ "ok": true, "moved": 0 }));
     }
-    let Some(selected) = selected(params, thread_id, &whole) else {
+    let Some(selected) = selected(&p.message_ids, thread_id, &whole) else {
         return Ok(json!({ "ok": true, "moved": 0 }));
     };
     let mut request = json!({
@@ -179,10 +179,10 @@ pub(super) async fn move_to(engine: &Arc<Engine>, params: &Value) -> anyhow::Res
 
 /// `mail.copy`: to `target_folder_id` of `target_account_id`. A whole
 /// thread's answer names its copy (`target_thread_id`).
-pub(super) async fn copy(engine: &Arc<Engine>, params: &Value) -> anyhow::Result<Value> {
-    let thread_id = str_param(params, "thread_id");
-    let target_folder = str_param(params, "target_folder_id");
-    let target_account = str_param(params, "target_account_id");
+pub(super) async fn copy(engine: &Arc<Engine>, p: MailMoveParams) -> anyhow::Result<Value> {
+    let thread_id = p.thread_id.as_str();
+    let target_folder = p.target_folder_id.as_str();
+    let target_account = p.target_account_id.as_str();
     if thread_id.is_empty() || target_account.is_empty() || target_folder.is_empty() {
         return Ok(json!({ "ok": true }));
     }
@@ -195,7 +195,7 @@ pub(super) async fn copy(engine: &Arc<Engine>, params: &Value) -> anyhow::Result
             whole,
         } => (account, folder, whole),
     };
-    let Some(selected) = selected(params, thread_id, &whole) else {
+    let Some(selected) = selected(&p.message_ids, thread_id, &whole) else {
         return Ok(json!({ "ok": true, "copied": 0 }));
     };
     let names_messages = selected.get("uids").is_some();
@@ -222,8 +222,8 @@ pub(super) async fn copy(engine: &Arc<Engine>, params: &Value) -> anyhow::Result
 
 /// `mail.archive`: the core decides what archiving means where the thread
 /// is viewed (`mail_model::archive_plan`), from the Archive folder too.
-pub(super) async fn archive(engine: &Arc<Engine>, params: &Value) -> anyhow::Result<Value> {
-    let thread_id = str_param(params, "thread_id");
+pub(super) async fn archive(engine: &Arc<Engine>, p: MailArchiveParams) -> anyhow::Result<Value> {
+    let thread_id = p.thread_id.as_str();
     if thread_id.is_empty() {
         return Ok(json!({ "ok": true }));
     }
@@ -281,7 +281,7 @@ mod tests {
             panic!("not mail");
         };
         assert_eq!(
-            selected(&json!({}), id, &whole),
+            selected(&Selection::default(), id, &whole),
             Some(json!({ "thread_key": "k1#Todo" }))
         );
         let mut deleted = json!({ "ok": true, "deleted": 2, "trash": "Trash" });
@@ -300,16 +300,16 @@ mod tests {
         let whole = Whole::Thread("k".into());
         let id = "grace@example.org#INBOX#t.aw";
         assert_eq!(
-            selected(&json!({ "message_ids": ["bogus"] }), id, &whole),
+            selected(&Selection::of(&json!(["bogus"])), id, &whole),
             None
         );
         assert_eq!(
-            selected(&json!({ "message_ids": [""] }), id, &whole),
+            selected(&Selection::of(&json!([""])), id, &whole),
             Some(json!({ "thread_key": "k" }))
         );
         assert_eq!(
             selected(
-                &json!({ "message_ids": [format!("{id}#7"), "grace@example.org#INBOX#8"] }),
+                &Selection::of(&json!([format!("{id}#7"), "grace@example.org#INBOX#8"])),
                 id,
                 &whole
             ),
