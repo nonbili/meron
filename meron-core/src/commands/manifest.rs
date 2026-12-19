@@ -179,13 +179,13 @@ manifest! {
     "tasks.clearCompleted" => Allowed, TasksListParams -> _;
     "tasks.restore" => Allowed, _ -> _;
     // Settings. A worker refuses a proxy of the user's choosing.
-    "app.prefsGet" => Allowed, _ -> _;
-    "app.prefsSet" => Allowed, _ -> _;
+    "app.prefsGet" => Allowed, AppPrefsGetParams -> _;
+    "app.prefsSet" => Allowed, AppPrefsSetParams -> _;
     // Contacts: correspondents from the user's own mail, and notes on them.
-    "mail.suggestContacts" => Allowed, _ -> ContactList;
-    "mail.contactThreads" => Allowed, _ -> _;
-    "contacts.noteGet" => Allowed, _ -> _;
-    "contacts.noteSet" => Allowed, _ -> _;
+    "mail.suggestContacts" => Allowed, MailSuggestContactsParams -> ContactList;
+    "mail.contactThreads" => Allowed, MailContactThreadsParams -> _;
+    "contacts.noteGet" => Allowed, AppPrefsGetParams -> _;
+    "contacts.noteSet" => Allowed, AppPrefsSetParams -> _;
     // The calendar and invitations in mail.
     "calendar.events" => Allowed, _ -> CalendarItems;
     "calendar.get" => Allowed, _ -> _;
@@ -204,10 +204,10 @@ manifest! {
     "rss.setFeedFolder" => Refused, _ -> _;
     "rss.feedSettings" => Refused, _ -> _;
     // Between a search's text and the search form's fields.
-    "search.parse" => Allowed, _ -> SearchFields;
-    "search.build" => Allowed, _ -> BuiltSearch;
+    "search.parse" => Allowed, SearchParseParams -> SearchFields;
+    "search.build" => Allowed, SearchBuildParams -> BuiltSearch;
     // Which address a reply goes out as.
-    "mail.allocateIdentity" => Allowed, _ -> _;
+    "mail.allocateIdentity" => Allowed, MailAllocateIdentityParams -> _;
 }
 
 /// The manifest's entry for `name`, if this layer answers it.

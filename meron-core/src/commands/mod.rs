@@ -181,8 +181,8 @@ pub async fn dispatch(
         command if command.starts_with("tasks.") => {
             tasks::dispatch(engine, host, command, params).await
         }
-        "app.prefsGet" | "app.prefsSet" => prefs::dispatch(engine, host, command, params).await,
-        "mail.suggestContacts" => contacts::suggest(engine, params),
+        "app.prefsGet" | "app.prefsSet" => prefs::dispatch(engine, host, command, params),
+        "mail.suggestContacts" => contacts::suggest(engine, parse(command, params)?),
         "mail.contactThreads" => contacts::contact_threads(engine, params),
         "contacts.noteGet" | "contacts.noteSet" => {
             contacts::note(engine, host, command, params).await
@@ -201,16 +201,26 @@ pub async fn dispatch(
             feeds::dispatch(engine, command, params).await
         }
         // Between a search's text and the search form's fields.
-        "search.parse" | "search.build" => crate::search_query::handle_request(command, params)
-            .ok_or_else(|| anyhow::anyhow!("bad {command} request")),
+        "search.parse" => {
+            let p: SearchParseParams = parse(command, params)?;
+            Ok(serde_json::to_value(
+                crate::search_query::SearchFields::parse(&p.query),
+            )?)
+        }
+        "search.build" => {
+            let p: SearchBuildParams = parse(command, params)?;
+            Ok(serde_json::to_value(crate::search_query::BuiltSearch {
+                query: p.fields.unwrap_or_default().to_query(),
+            })?)
+        }
         // A Message-ID for a message about to be written, on the account's
         // domain, so a reply can name it before it is sent.
-        "mail.allocateIdentity" => Ok(serde_json::json!({
-            "message_id": crate::mail_model::allocate_message_id(
-                str_param(params, "account_id"),
-                bool_param(params, "draft"),
-            )
-        })),
+        "mail.allocateIdentity" => {
+            let p: MailAllocateIdentityParams = parse(command, params)?;
+            Ok(serde_json::json!({
+                "message_id": crate::mail_model::allocate_message_id(&p.account_id, p.draft)
+            }))
+        }
         other => Err(anyhow::anyhow!("unknown command: {other}")),
     }
 }

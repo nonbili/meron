@@ -164,6 +164,23 @@ type AppPasswordHint struct {
 	URL      string `json:"url"`
 }
 
+// `app.prefsGet` and `contacts.noteGet`: settings by key.
+type AppPrefsGetParams struct {
+	Keys []string `json:"keys,omitempty"`
+}
+
+// `app.prefsSet` and `contacts.noteSet`: one setting.
+type AppPrefsSetParams struct {
+	Key string `json:"key"`
+	// Any JSON; none clears the setting.
+	Value json.RawMessage `json:"value,omitempty"`
+	// The write's place among the session's writes to the key, rising: an
+	// older one arriving late is dropped. None always applies.
+	Seq *int64 `json:"seq,omitempty"`
+	// The frontend session the write comes from.
+	Session *string `json:"session,omitempty"`
+}
+
 // A file a message carries, as the reader shows it.
 type Attachment struct {
 	Filename string `json:"filename"`
@@ -512,6 +529,21 @@ const (
 	ListProviderGoogle ListProvider = "google"
 )
 
+// `mail.allocateIdentity`: a Message-ID for a message about to be written.
+type MailAllocateIdentityParams struct {
+	AccountID *string `json:"account_id,omitempty"`
+	// For a draft.
+	Draft *bool `json:"draft,omitempty"`
+}
+
+// `mail.contactThreads`: a page of the threads with a correspondent.
+type MailContactThreadsParams struct {
+	Addr string `json:"addr"`
+	// How many; none is 50, and at most 200.
+	Limit        *uint32 `json:"limit,omitempty"`
+	BeforeCursor *string `json:"before_cursor,omitempty"`
+}
+
 // `mail.discardDraft`: remove a draft.
 type MailDiscardDraftParams struct {
 	AccountID *string `json:"account_id,omitempty"`
@@ -525,6 +557,24 @@ type MailFolderListParams struct {
 	AccountID *string `json:"account_id,omitempty"`
 	// Also refresh the list from the server, in the background.
 	Refresh *bool `json:"refresh,omitempty"`
+}
+
+// `mail.suggestContacts`: correspondents, for autocomplete and the
+// Contacts panel.
+type MailSuggestContactsParams struct {
+	// One account's correspondents; empty for every account's.
+	Account *string `json:"account,omitempty"`
+	Query   *string `json:"query,omitempty"`
+	// How many; none is 8.
+	Limit *uint32 `json:"limit,omitempty"`
+	// The order: frequency when empty.
+	Sort *string `json:"sort,omitempty"`
+	// For the Contacts panel rather than autocomplete.
+	Directory *bool `json:"directory,omitempty"`
+	// Only addresses no address book holds.
+	Unsaved *bool `json:"unsaved,omitempty"`
+	// Which collected addresses autocomplete offers.
+	From *string `json:"from,omitempty"`
 }
 
 // `mail.sync`: bring a folder, or a feed account's feeds, up to date.
@@ -811,6 +861,12 @@ type ScheduledList struct {
 	Items []ScheduledItem `json:"items"`
 }
 
+// `search.build`: the search form's fields, as a search's text.
+type SearchBuildParams struct {
+	// None is a form left empty.
+	Fields *SearchFields `json:"fields,omitempty"`
+}
+
 // The search options form: one field per operator, read from and written
 // back to query text so the text stays the single source of truth. A term the
 // form has no field for (a second `from:`, `is:read`) is kept verbatim in
@@ -832,6 +888,11 @@ type SearchFields struct {
 	Unread        bool   `json:"unread"`
 	Starred       bool   `json:"starred"`
 	HasAttachment bool   `json:"has_attachment"`
+}
+
+// `search.parse`: a search's text, as the search form's fields.
+type SearchParseParams struct {
+	Query *string `json:"query,omitempty"`
 }
 
 // The `mail.send` answer: the message went out, though maybe not to everyone.

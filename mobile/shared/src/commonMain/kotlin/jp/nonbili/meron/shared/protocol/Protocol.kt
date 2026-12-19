@@ -8,6 +8,8 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonClassDiscriminator
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 
 /**
  * An account as every frontend receives it from `account.list`. Mail, RSS
@@ -241,6 +243,27 @@ data class AliasSmtp(
 data class AppPasswordHint(
     val provider: String = "",
     val url: String = "",
+)
+
+/** `app.prefsGet` and `contacts.noteGet`: settings by key. */
+@Serializable
+data class AppPrefsGetParams(
+    val keys: List<String> = emptyList(),
+)
+
+/** `app.prefsSet` and `contacts.noteSet`: one setting. */
+@Serializable
+data class AppPrefsSetParams(
+    val key: String = "",
+    /** Any JSON; none clears the setting. */
+    val value: JsonElement = JsonNull,
+    /**
+     * The write's place among the session's writes to the key, rising: an
+     * older one arriving late is dropped. None always applies.
+     */
+    val seq: Long? = null,
+    /** The frontend session the write comes from. */
+    val session: String = "",
 )
 
 /** A file a message carries, as the reader shows it. */
@@ -755,6 +778,25 @@ enum class ListProvider {
     GOOGLE,
 }
 
+/** `mail.allocateIdentity`: a Message-ID for a message about to be written. */
+@Serializable
+data class MailAllocateIdentityParams(
+    @SerialName("account_id")
+    val accountId: String = "",
+    /** For a draft. */
+    val draft: Boolean = false,
+)
+
+/** `mail.contactThreads`: a page of the threads with a correspondent. */
+@Serializable
+data class MailContactThreadsParams(
+    val addr: String = "",
+    /** How many; none is 50, and at most 200. */
+    val limit: Long? = null,
+    @SerialName("before_cursor")
+    val beforeCursor: String? = null,
+)
+
 /** `mail.discardDraft`: remove a draft. */
 @Serializable
 data class MailDiscardDraftParams(
@@ -774,6 +816,27 @@ data class MailFolderListParams(
     val accountId: String = "",
     /** Also refresh the list from the server, in the background. */
     val refresh: Boolean = false,
+)
+
+/**
+ * `mail.suggestContacts`: correspondents, for autocomplete and the
+ * Contacts panel.
+ */
+@Serializable
+data class MailSuggestContactsParams(
+    /** One account's correspondents; empty for every account's. */
+    val account: String = "",
+    val query: String = "",
+    /** How many; none is 8. */
+    val limit: Long? = null,
+    /** The order: frequency when empty. */
+    val sort: String = "",
+    /** For the Contacts panel rather than autocomplete. */
+    val directory: Boolean = false,
+    /** Only addresses no address book holds. */
+    val unsaved: Boolean = false,
+    /** Which collected addresses autocomplete offers. */
+    val from: String = "",
 )
 
 /** `mail.sync`: bring a folder, or a feed account's feeds, up to date. */
@@ -1160,6 +1223,13 @@ data class ScheduledList(
     val items: List<ScheduledItem> = emptyList(),
 )
 
+/** `search.build`: the search form's fields, as a search's text. */
+@Serializable
+data class SearchBuildParams(
+    /** None is a form left empty. */
+    val fields: SearchFields? = null,
+)
+
 /**
  * The search options form: one field per operator, read from and written
  * back to query text so the text stays the single source of truth. A term the
@@ -1185,6 +1255,12 @@ data class SearchFields(
     val starred: Boolean = false,
     @SerialName("has_attachment")
     val hasAttachment: Boolean = false,
+)
+
+/** `search.parse`: a search's text, as the search form's fields. */
+@Serializable
+data class SearchParseParams(
+    val query: String = "",
 )
 
 /** The `mail.send` answer: the message went out, though maybe not to everyone. */

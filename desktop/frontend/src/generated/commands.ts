@@ -2,14 +2,19 @@
 
 import type {
   AccountList,
+  AppPrefsGetParams,
+  AppPrefsSetParams,
   BuiltSearch,
   CalendarItems,
   CertificateProbe,
   ContactList,
   DiscoveredMailSettings,
   Folders,
+  MailAllocateIdentityParams,
+  MailContactThreadsParams,
   MailDiscardDraftParams,
   MailFolderListParams,
+  MailSuggestContactsParams,
   MailSyncParams,
   MailThreadListParams,
   MailThreadReadParams,
@@ -20,7 +25,9 @@ import type {
   RuleStatus,
   ScheduledContent,
   ScheduledList,
+  SearchBuildParams,
   SearchFields,
+  SearchParseParams,
   SendResult,
   SenderImage,
   SyncResult,
@@ -250,6 +257,15 @@ export type CoreCommandParams = {
   'tasks.delete': TasksDeleteParams
   'tasks.reorder': TasksReorderParams
   'tasks.clearCompleted': TasksListParams
+  'app.prefsGet': AppPrefsGetParams
+  'app.prefsSet': AppPrefsSetParams
+  'mail.suggestContacts': MailSuggestContactsParams
+  'mail.contactThreads': MailContactThreadsParams
+  'contacts.noteGet': AppPrefsGetParams
+  'contacts.noteSet': AppPrefsSetParams
+  'search.parse': SearchParseParams
+  'search.build': SearchBuildParams
+  'mail.allocateIdentity': MailAllocateIdentityParams
 }
 
 /** What each core command with a protocol type answers with. */

@@ -6,7 +6,10 @@
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-use super::{CommandHost, prefs, req_str};
+use super::{
+    AppPrefsGetParams, AppPrefsSetParams, CommandHost, MailContactThreadsParams,
+    MailSuggestContactsParams, parse, prefs,
+};
 use crate::engine::Engine;
 use crate::store;
 
@@ -18,47 +21,32 @@ const NOTE_PREFIX: &str = "contact_note:";
 /// order `sort` names (frequency by default); only addresses no address
 /// book holds (`unsaved`), or for autocomplete, which collected addresses
 /// it offers (`from`).
-pub(super) fn suggest(engine: &Arc<Engine>, p: &Value) -> anyhow::Result<Value> {
-    let account = req_str(p, "account").unwrap_or_default();
-    let query = req_str(p, "query").unwrap_or_default();
-    let limit = p
-        .get("limit")
-        .and_then(Value::as_u64)
-        .map(|limit| limit as u32)
-        .unwrap_or(8);
-    let sort = store::ContactSort::parse(p.get("sort").and_then(Value::as_str).unwrap_or(""));
-    let directory = p.get("directory").and_then(Value::as_bool).unwrap_or(false);
-    let source = store::ContactSource::from_params(
-        p.get("unsaved").and_then(Value::as_bool).unwrap_or(false),
-        p.get("from").and_then(Value::as_str).unwrap_or(""),
-    );
+pub(super) fn suggest(engine: &Arc<Engine>, p: MailSuggestContactsParams) -> anyhow::Result<Value> {
+    let sort = store::ContactSort::parse(&p.sort);
+    let source = store::ContactSource::from_params(p.unsaved, &p.from);
     let contacts = store::list_contacts_in(
         &engine.db.lock().unwrap(),
-        &account,
-        &query,
-        limit,
+        &p.account,
+        &p.query,
+        p.limit.unwrap_or(8),
         sort,
-        directory,
+        p.directory,
         source,
     )?;
     Ok(json!(store::ContactList { contacts }))
 }
 
 /// A page of the threads with the correspondent `addr`, newest first, from
-/// `before_cursor`: `limit` of them (50 by default, at most 200).
+/// `before_cursor`: `limit` of them (50 by default, at most 200). Mobile
+/// asks too, with its request's JSON.
 pub fn contact_threads(engine: &Arc<Engine>, p: &Value) -> anyhow::Result<Value> {
-    let addr = req_str(p, "addr")?;
-    anyhow::ensure!(!addr.trim().is_empty(), "addr is required");
-    let limit = p
-        .get("limit")
-        .and_then(Value::as_u64)
-        .map(|limit| limit as u32)
-        .unwrap_or(50)
-        .clamp(1, 200) as usize;
+    let p: MailContactThreadsParams = parse("mail.contactThreads", p)?;
+    anyhow::ensure!(!p.addr.trim().is_empty(), "addr is required");
+    let limit = p.limit.unwrap_or(50).clamp(1, 200) as usize;
     let page = store::contact_thread_page(
         &engine.db.lock().unwrap(),
-        &addr,
-        p.get("before_cursor").and_then(Value::as_str),
+        &p.addr,
+        p.before_cursor.as_deref(),
         limit,
     )?;
     Ok(crate::thread_list::typed_page(page))
@@ -73,17 +61,15 @@ pub(super) async fn note(
     p: &Value,
 ) -> anyhow::Result<Value> {
     if command == "contacts.noteGet" {
-        let keys: Vec<&str> = p
-            .get("keys")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .filter(|key| key.starts_with(NOTE_PREFIX))
-            .collect();
-        return prefs::dispatch(engine, host, "app.prefsGet", &json!({ "keys": keys })).await;
+        let mut p: AppPrefsGetParams = parse(command, p)?;
+        p.keys.retain(|key| key.starts_with(NOTE_PREFIX));
+        return prefs::get(engine, p);
     }
-    let key = req_str(p, "key")?;
-    anyhow::ensure!(key.starts_with(NOTE_PREFIX), "not a contact note: {key}");
-    prefs::dispatch(engine, host, "app.prefsSet", p).await
+    let p: AppPrefsSetParams = parse(command, p)?;
+    anyhow::ensure!(
+        p.key.starts_with(NOTE_PREFIX),
+        "not a contact note: {}",
+        p.key
+    );
+    prefs::set(engine, host, p)
 }

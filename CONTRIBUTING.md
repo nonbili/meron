@@ -183,8 +183,9 @@ each with whether the multi-user server lets a client run it, the params it
 reads and the protocol type it answers with, once they are typed. Params are
 structs in [`meron-core/src/commands/params.rs`](meron-core/src/commands/params.rs)
 that the command takes in place of the request's JSON (`parse`): a field the
-frontend may leave out has `#[serde(default)]`, or is an `Option`, and a null
-counts as left out. A command you add to `meron-core/src/commands` goes in the
+frontend may leave out has `#[serde(default)]`, or is an `Option`. A null, or
+a value of the wrong type, counts as left out, as the commands read their JSON
+before. A command you add to `meron-core/src/commands` goes in the
 manifest too, then run the same script: it writes the frontends' command
 names, params and result types
 ([`generated/commands.ts`](desktop/frontend/src/generated/commands.ts),

@@ -193,6 +193,25 @@ export type AppPasswordHint = {
   url: string
 }
 
+/** `app.prefsGet` and `contacts.noteGet`: settings by key. */
+export type AppPrefsGetParams = {
+  keys?: string[]
+}
+
+/** `app.prefsSet` and `contacts.noteSet`: one setting. */
+export type AppPrefsSetParams = {
+  key: string
+  /** Any JSON; none clears the setting. */
+  value?: unknown
+  /**
+   * The write's place among the session's writes to the key, rising: an
+   * older one arriving late is dropped. None always applies.
+   */
+  seq?: number
+  /** The frontend session the write comes from. */
+  session?: string
+}
+
 /** A file a message carries, as the reader shows it. */
 export type Attachment = {
   filename: string
@@ -571,6 +590,21 @@ export type ItemSource =
 /** Where a synced task list syncs with. */
 export type ListProvider = 'caldav' | 'google'
 
+/** `mail.allocateIdentity`: a Message-ID for a message about to be written. */
+export type MailAllocateIdentityParams = {
+  account_id?: string
+  /** For a draft. */
+  draft?: boolean
+}
+
+/** `mail.contactThreads`: a page of the threads with a correspondent. */
+export type MailContactThreadsParams = {
+  addr: string
+  /** How many; none is 50, and at most 200. */
+  limit?: number
+  before_cursor?: string
+}
+
 /** `mail.discardDraft`: remove a draft. */
 export type MailDiscardDraftParams = {
   account_id?: string
@@ -584,6 +618,26 @@ export type MailFolderListParams = {
   account_id?: string
   /** Also refresh the list from the server, in the background. */
   refresh?: boolean
+}
+
+/**
+ * `mail.suggestContacts`: correspondents, for autocomplete and the
+ * Contacts panel.
+ */
+export type MailSuggestContactsParams = {
+  /** One account's correspondents; empty for every account's. */
+  account?: string
+  query?: string
+  /** How many; none is 8. */
+  limit?: number
+  /** The order: frequency when empty. */
+  sort?: string
+  /** For the Contacts panel rather than autocomplete. */
+  directory?: boolean
+  /** Only addresses no address book holds. */
+  unsaved?: boolean
+  /** Which collected addresses autocomplete offers. */
+  from?: string
 }
 
 /** `mail.sync`: bring a folder, or a feed account's feeds, up to date. */
@@ -905,6 +959,12 @@ export type ScheduledList = {
   items: ScheduledItem[]
 }
 
+/** `search.build`: the search form's fields, as a search's text. */
+export type SearchBuildParams = {
+  /** None is a form left empty. */
+  fields?: SearchFields
+}
+
 /**
  * The search options form: one field per operator, read from and written
  * back to query text so the text stays the single source of truth. A term the
@@ -928,6 +988,11 @@ export type SearchFields = {
   unread: boolean
   starred: boolean
   has_attachment: boolean
+}
+
+/** `search.parse`: a search's text, as the search form's fields. */
+export type SearchParseParams = {
+  query?: string
 }
 
 /** The `mail.send` answer: the message went out, though maybe not to everyone. */

@@ -10,7 +10,9 @@ import kotlinx.serialization.json.JsonObject
  * A command the core answers itself: its name, whether a multi-user server
  * lets a client have the user's worker run it, how to write its params (a
  * [JsonObject] while they are untyped) and how to read its answer (a
- * [JsonElement] while it has no protocol type).
+ * [JsonElement] while it has no protocol type). Write params with
+ * `encodeDefaults = true`: a required field equal to its Kotlin default
+ * still has to be sent.
  */
 class CoreCommand<P, R>(
     val name: String,
@@ -174,17 +176,17 @@ object CoreCommands {
     val tasksRestore =
         CoreCommand("tasks.restore", remote = true, JsonObject.serializer(), JsonElement.serializer())
     val appPrefsGet =
-        CoreCommand("app.prefsGet", remote = true, JsonObject.serializer(), JsonElement.serializer())
+        CoreCommand("app.prefsGet", remote = true, AppPrefsGetParams.serializer(), JsonElement.serializer())
     val appPrefsSet =
-        CoreCommand("app.prefsSet", remote = true, JsonObject.serializer(), JsonElement.serializer())
+        CoreCommand("app.prefsSet", remote = true, AppPrefsSetParams.serializer(), JsonElement.serializer())
     val mailSuggestContacts =
-        CoreCommand("mail.suggestContacts", remote = true, JsonObject.serializer(), ContactList.serializer())
+        CoreCommand("mail.suggestContacts", remote = true, MailSuggestContactsParams.serializer(), ContactList.serializer())
     val mailContactThreads =
-        CoreCommand("mail.contactThreads", remote = true, JsonObject.serializer(), JsonElement.serializer())
+        CoreCommand("mail.contactThreads", remote = true, MailContactThreadsParams.serializer(), JsonElement.serializer())
     val contactsNoteGet =
-        CoreCommand("contacts.noteGet", remote = true, JsonObject.serializer(), JsonElement.serializer())
+        CoreCommand("contacts.noteGet", remote = true, AppPrefsGetParams.serializer(), JsonElement.serializer())
     val contactsNoteSet =
-        CoreCommand("contacts.noteSet", remote = true, JsonObject.serializer(), JsonElement.serializer())
+        CoreCommand("contacts.noteSet", remote = true, AppPrefsSetParams.serializer(), JsonElement.serializer())
     val calendarEvents =
         CoreCommand("calendar.events", remote = true, JsonObject.serializer(), CalendarItems.serializer())
     val calendarGet =
@@ -216,11 +218,11 @@ object CoreCommands {
     val rssFeedSettings =
         CoreCommand("rss.feedSettings", remote = false, JsonObject.serializer(), JsonElement.serializer())
     val searchParse =
-        CoreCommand("search.parse", remote = true, JsonObject.serializer(), SearchFields.serializer())
+        CoreCommand("search.parse", remote = true, SearchParseParams.serializer(), SearchFields.serializer())
     val searchBuild =
-        CoreCommand("search.build", remote = true, JsonObject.serializer(), BuiltSearch.serializer())
+        CoreCommand("search.build", remote = true, SearchBuildParams.serializer(), BuiltSearch.serializer())
     val mailAllocateIdentity =
-        CoreCommand("mail.allocateIdentity", remote = true, JsonObject.serializer(), JsonElement.serializer())
+        CoreCommand("mail.allocateIdentity", remote = true, MailAllocateIdentityParams.serializer(), JsonElement.serializer())
 
     val all: List<CoreCommand<*, *>> =
         listOf(

@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-use super::{CommandHost, req_str};
+use super::{AppPrefsGetParams, AppPrefsSetParams, CommandHost, parse};
 use crate::engine::Engine;
 use crate::{proxy, store};
 
@@ -97,70 +97,70 @@ fn write_order<'a>(key: &str, session: &'a str, many_frontends: bool) -> (String
 }
 
 /// Answer one settings command.
-pub(super) async fn dispatch(
+pub(super) fn dispatch(
     engine: &Arc<Engine>,
     host: &dyn CommandHost,
     command: &str,
     p: &Value,
 ) -> anyhow::Result<Value> {
     match command {
-        "app.prefsGet" => {
-            let keys = p
-                .get("keys")
-                .and_then(Value::as_array)
-                .map(|items| {
-                    items
-                        .iter()
-                        .filter_map(Value::as_str)
-                        .map(str::to_string)
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default();
-            let prefs = store::settings_get(&engine.db.lock().unwrap(), &keys)?;
-            Ok(json!({ "prefs": prefs }))
-        }
-
-        "app.prefsSet" => {
-            let key = req_str(p, "key")?;
-            let value = p.get("value").cloned().unwrap_or(Value::Null);
-            // Each request runs on its own task, so two writes to one key can
-            // reach here out of order. A client that stamps its writes with a
-            // rising `seq` per key gets last-writer-wins instead: a straggler
-            // carrying an older stamp is dropped rather than resurrecting the
-            // value the user just replaced.
-            let seq = p.get("seq").and_then(Value::as_u64);
-            let session = p.get("session").and_then(Value::as_str).unwrap_or_default();
-            let (ordered, session) = write_order(&key, session, host.serves_many_frontends());
-            {
-                // Both locks span the write, so a straggler that passed the
-                // stamp check cannot slip its value in after the newer one's,
-                // and a write that fails leaves the stamps as they were.
-                let db = engine.db.lock().unwrap();
-                let mut order = PREF_WRITES.lock().unwrap();
-                if !pref_write_is_current(&order, &ordered, seq, session) {
-                    return Ok(json!({ "ok": true, "stale": true }));
-                }
-                store::setting_set(&db, &key, &value)?;
-                record_pref_write(&mut order, &ordered, seq, session);
-                // The proxy lives in a process-global slot that socket code
-                // reads without a DB handle, so republish it as soon as it
-                // changes — inside this section, or a straggler could publish
-                // its value after the newer one and leave new connections
-                // using a proxy the database no longer holds.
-                if key == proxy::SETTING_KEY {
-                    proxy::set_global(proxy::parse_global(&value));
-                }
-            }
-            // Tasks sync rests while Tasks is off: catch up when it is back.
-            if key == "tasks_enabled" && value == Value::Bool(true) {
-                host.sync_google_tasks();
-                host.sync_calendars(None);
-            }
-            Ok(json!({ "ok": true }))
-        }
-
+        "app.prefsGet" => get(engine, parse(command, p)?),
+        "app.prefsSet" => set(engine, host, parse(command, p)?),
         other => Err(anyhow::anyhow!("unknown command: {other}")),
     }
+}
+
+/// The settings `keys` name.
+pub(super) fn get(engine: &Arc<Engine>, p: AppPrefsGetParams) -> anyhow::Result<Value> {
+    let prefs = store::settings_get(&engine.db.lock().unwrap(), &p.keys)?;
+    Ok(json!({ "prefs": prefs }))
+}
+
+/// Write one setting.
+pub(super) fn set(
+    engine: &Arc<Engine>,
+    host: &dyn CommandHost,
+    p: AppPrefsSetParams,
+) -> anyhow::Result<Value> {
+    let AppPrefsSetParams {
+        key,
+        value,
+        seq,
+        session,
+    } = p;
+    // Each request runs on its own task, so two writes to one key can
+    // reach here out of order. A client that stamps its writes with a
+    // rising `seq` per key gets last-writer-wins instead: a straggler
+    // carrying an older stamp is dropped rather than resurrecting the
+    // value the user just replaced.
+    let seq = seq.and_then(|seq| u64::try_from(seq).ok());
+    let (ordered, session) = write_order(&key, &session, host.serves_many_frontends());
+    {
+        // Both locks span the write, so a straggler that passed the
+        // stamp check cannot slip its value in after the newer one's,
+        // and a write that fails leaves the stamps as they were.
+        let db = engine.db.lock().unwrap();
+        let mut order = PREF_WRITES.lock().unwrap();
+        if !pref_write_is_current(&order, &ordered, seq, session) {
+            return Ok(json!({ "ok": true, "stale": true }));
+        }
+        store::setting_set(&db, &key, &value)?;
+        record_pref_write(&mut order, &ordered, seq, session);
+        // The proxy lives in a process-global slot that socket code
+        // reads without a DB handle, so republish it as soon as it
+        // changes — inside this section, or a straggler could publish
+        // its value after the newer one and leave new connections
+        // using a proxy the database no longer holds.
+        if key == proxy::SETTING_KEY {
+            proxy::set_global(proxy::parse_global(&value));
+        }
+    }
+    // Tasks sync rests while Tasks is off: catch up when it is back.
+    if key == "tasks_enabled" && value == Value::Bool(true) {
+        host.sync_google_tasks();
+        host.sync_calendars(None);
+    }
+    Ok(json!({ "ok": true }))
 }
 
 #[cfg(test)]

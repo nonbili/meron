@@ -331,6 +331,10 @@ describe('command manifest generator', () => {
     expect(typescript(allTypes(manifest))).toContain('export type FolderListParams = {\n  account_id?: string\n}')
     expect(typescript({ None: { type: 'object' } })).toContain('export type None = Record<string, never>')
     expect(kotlin({ None: { type: 'object' } })).toContain('data object None')
+    // A type both read and written keeps its written shape, if only which
+    // fields may be left out differs.
+    const loose = { ...schemas.Folder, required: [] }
+    expect(allTypes({ ...manifest, params: { ...params, Folder: loose } }).Folder).toBe(schemas.Folder)
     const clash = { ...manifest, params: { Folder: params.FolderListParams } }
     expect(() => allTypes(clash)).toThrow('Folder: read and written in different shapes')
     const unknown = { ...manifest, params: {} }
@@ -357,4 +361,21 @@ describe('command manifest generator', () => {
     const twice = { name: 'mail.sync', remote: 'allowed', result: null }
     expect(() => typescriptCommands({ types: schemas, commands: [twice, twice] })).toThrow('listed twice')
   })
+})
+
+it('keeps any JSON as it came', () => {
+  const setting: Record<string, Schema> = {
+    Setting: {
+      type: 'object',
+      properties: { key: { type: 'string' }, value: { description: 'Any JSON.', default: null } },
+      required: ['key'],
+    },
+  }
+  expect(typescript(setting)).toContain('  value?: unknown\n')
+  const kt = kotlin(setting)
+  expect(kt).toContain('import kotlinx.serialization.json.JsonElement\nimport kotlinx.serialization.json.JsonNull\n')
+  expect(kt).toContain('    val value: JsonElement = JsonNull,\n')
+  const goOut = go(setting)
+  expect(goOut).toContain('import "encoding/json"')
+  expect(goOut).toContain('Value json.RawMessage `json:"value,omitempty"`')
 })

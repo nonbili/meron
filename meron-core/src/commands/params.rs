@@ -8,19 +8,38 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 /// Read `command`'s params. A key set to null counts as left out, as it
-/// always has; so do params left out altogether.
+/// always has; so do params left out altogether, and a value of the wrong
+/// type (a field that is not a list, say), as the commands read their JSON
+/// before: a field it may leave out takes its default, one it can't do
+/// without is missing.
 pub(super) fn parse<T: DeserializeOwned>(command: &str, params: &Value) -> anyhow::Result<T> {
-    let params = match params {
-        Value::Null => Value::Object(Default::default()),
-        Value::Object(map) => Value::Object(
-            map.iter()
-                .filter(|(_, value)| !value.is_null())
-                .map(|(key, value)| (key.clone(), value.clone()))
-                .collect(),
-        ),
+    let mut fields = match params {
+        Value::Null => Default::default(),
+        Value::Object(map) => map
+            .iter()
+            .filter(|(_, value)| !value.is_null())
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect(),
         _ => anyhow::bail!("bad {command} params: not an object"),
     };
-    serde_json::from_value(params).map_err(|err| anyhow::anyhow!("bad {command} params: {err}"))
+    loop {
+        let params = Value::Object(fields);
+        let err = match serde_path_to_error::deserialize(&params) {
+            Ok(parsed) => return Ok(parsed),
+            Err(err) => err,
+        };
+        let Value::Object(mut map) = params else {
+            unreachable!()
+        };
+        // The field the error is in, if the request has it: dropped, it reads
+        // as left out.
+        let field = match err.path().iter().next() {
+            Some(serde_path_to_error::Segment::Map { key }) if map.contains_key(key) => key.clone(),
+            _ => anyhow::bail!("bad {command} params: {}", err.into_inner()),
+        };
+        map.remove(&field);
+        fields = map;
+    }
 }
 
 /// The params of a command that reads none.
@@ -220,6 +239,93 @@ pub struct TasksReorderParams {
     pub task_ids: Vec<String>,
 }
 
+/// `app.prefsGet` and `contacts.noteGet`: settings by key.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct AppPrefsGetParams {
+    #[serde(default)]
+    pub keys: Vec<String>,
+}
+
+/// `app.prefsSet` and `contacts.noteSet`: one setting.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct AppPrefsSetParams {
+    pub key: String,
+    /// Any JSON; none clears the setting.
+    #[serde(default)]
+    pub value: Value,
+    /// The write's place among the session's writes to the key, rising: an
+    /// older one arriving late is dropped. None always applies.
+    pub seq: Option<i64>,
+    /// The frontend session the write comes from.
+    #[serde(default)]
+    pub session: String,
+}
+
+/// `mail.suggestContacts`: correspondents, for autocomplete and the
+/// Contacts panel.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MailSuggestContactsParams {
+    /// One account's correspondents; empty for every account's.
+    #[serde(default)]
+    pub account: String,
+    #[serde(default)]
+    pub query: String,
+    /// How many; none is 8.
+    pub limit: Option<u32>,
+    /// The order: frequency when empty.
+    #[serde(default)]
+    pub sort: String,
+    /// For the Contacts panel rather than autocomplete.
+    #[serde(default)]
+    pub directory: bool,
+    /// Only addresses no address book holds.
+    #[serde(default)]
+    pub unsaved: bool,
+    /// Which collected addresses autocomplete offers.
+    #[serde(default)]
+    pub from: String,
+}
+
+/// `mail.contactThreads`: a page of the threads with a correspondent.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MailContactThreadsParams {
+    pub addr: String,
+    /// How many; none is 50, and at most 200.
+    pub limit: Option<u32>,
+    pub before_cursor: Option<String>,
+}
+
+/// `search.parse`: a search's text, as the search form's fields.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct SearchParseParams {
+    #[serde(default)]
+    pub query: String,
+}
+
+/// `search.build`: the search form's fields, as a search's text.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct SearchBuildParams {
+    /// None is a form left empty.
+    pub fields: Option<crate::search_query::SearchFields>,
+}
+
+/// `mail.allocateIdentity`: a Message-ID for a message about to be written.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MailAllocateIdentityParams {
+    #[serde(default)]
+    pub account_id: String,
+    /// For a draft.
+    #[serde(default)]
+    pub draft: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -238,12 +344,29 @@ mod tests {
     }
 
     #[test]
-    fn refuses_what_it_cannot_read() {
-        let err = parse::<MailSyncParams>("mail.sync", &json!({ "folder": 3 })).unwrap_err();
-        assert!(
-            err.to_string().starts_with("bad mail.sync params: "),
-            "{err}"
+    fn reads_a_value_of_the_wrong_type_as_left_out() {
+        let params: MailSyncParams =
+            parse("mail.sync", &json!({ "account_id": "a", "folder": 3 })).unwrap();
+        assert_eq!(
+            (params.account_id.as_str(), params.folder.as_str()),
+            ("a", "")
         );
+        // A field inside one that is wrong drops the whole of it.
+        let params: SearchBuildParams =
+            parse("search.build", &json!({ "fields": { "from": 5 } })).unwrap();
+        assert!(params.fields.is_none());
+        // One the command can't do without is missing.
+        let err =
+            parse::<TasksSetDoneParams>("tasks.setDone", &json!({ "task_id": "t", "done": "yes" }))
+                .unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "bad tasks.setDone params: missing field `done`"
+        );
+    }
+
+    #[test]
+    fn refuses_what_it_cannot_read() {
         assert!(parse::<NoParams>("account.list", &json!([])).is_err());
         // Keys it doesn't read are left alone.
         assert!(parse::<NoParams>("account.list", &json!({ "extra": 1 })).is_ok());
