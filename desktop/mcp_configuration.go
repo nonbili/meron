@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/microcosm-cc/bluemonday"
@@ -34,28 +35,47 @@ var mcpAppSettings = map[string]mcpSettingSpec{
 	"message_font_family":           {Type: "string", Description: "Message font family; empty follows interface"},
 }
 
+// A restricted grammar for text-only CSS on span elements. It deliberately
+// excludes escapes, comments, URLs, custom properties and layout properties.
+// Keep the supported properties in sync with composerTextStyle.ts. A family
+// name may be double-quoted, as Chromium writes one with spaces in it.
+const mcpSignatureFontFamily = `("[a-z][a-z0-9 -]{0,63}"|[a-z][a-z0-9 -]{0,63})`
+const mcpSignatureTextDeclaration = `(color: *(#[0-9a-f]{3}|#[0-9a-f]{6}|[a-z]{1,24}|rgb\( *[0-9]{1,3} *, *[0-9]{1,3} *, *[0-9]{1,3} *\))|font-size: *[1-9][0-9]?(\.[0-9]{1,2})?(px|pt)|font-family: *` + mcpSignatureFontFamily + `(, *` + mcpSignatureFontFamily + `)*)`
+
 // Unlike editor-produced signatures, MCP HTML is arbitrary input. Apply a
 // parser-based allowlist before persistence. Reject transformations rather than
-// silently losing migration data (such as inline CSS or embedded logos).
+// silently losing migration data (such as unsupported CSS or embedded logos).
 var mcpSignaturePolicy = func() *bluemonday.Policy {
 	p := bluemonday.UGCPolicy()
 	// Match the mail reader and composer, which already support phone links.
 	p.AllowURLSchemes("tel")
 	p.RequireNoFollowOnLinks(false)
+	p.AllowAttrs("style").Matching(regexp.MustCompile(`(?i)^` + mcpSignatureTextDeclaration + `(; *` + mcpSignatureTextDeclaration + `)*;?$`)).OnElements("span")
 	return p
 }()
+
+// mcpSanitizeSignatureHTML runs the allowlist, writing an escaped quote as
+// &quot; the way a browser serializes one (bluemonday writes &#34;), so a
+// signature saved by Meron's editor with a quoted font name reads back as is.
+func mcpSanitizeSignatureHTML(html string) string {
+	return mcpQuotesAsEntity(mcpSignaturePolicy.Sanitize(html))
+}
+
+func mcpQuotesAsEntity(html string) string {
+	return strings.ReplaceAll(html, "&#34;", "&quot;")
+}
 
 func mcpSanitizeSetting(key string, value any) any {
 	if key != "signature" {
 		return value
 	}
 	if html, ok := value.(string); ok {
-		return mcpSignaturePolicy.Sanitize(html)
+		return mcpSanitizeSignatureHTML(html)
 	}
 	if signature, ok := value.(map[string]any); ok {
 		out := map[string]any{"mode": signature["mode"]}
 		if html, ok := signature["html"].(string); ok {
-			out["html"] = mcpSignaturePolicy.Sanitize(html)
+			out["html"] = mcpSanitizeSignatureHTML(html)
 		}
 		if list, ok := signature["signatures"].([]any); ok {
 			named := make([]any, 0, len(list))
@@ -63,7 +83,7 @@ func mcpSanitizeSetting(key string, value any) any {
 				entry, _ := item.(map[string]any)
 				clean := map[string]any{"id": entry["id"], "name": entry["name"]}
 				if html, ok := entry["html"].(string); ok {
-					clean["html"] = mcpSignaturePolicy.Sanitize(html)
+					clean["html"] = mcpSanitizeSignatureHTML(html)
 				}
 				named = append(named, clean)
 			}
@@ -107,8 +127,8 @@ func mcpValidateSignatureHTML(key string, value any) error {
 		return nil
 	}
 	for _, html := range mcpSignatureHTMLs(value) {
-		if mcpSignaturePolicy.Sanitize(html) != html {
-			return errors.New("signature HTML would be changed by Meron's MCP allowlist; nothing was saved. Inline styles, embedded data: images, active content, unsupported attributes and unsafe URLs are not supported. Submit simplified HTML with HTTPS image URLs, or recreate the signature in Meron's editor. HTML must also use normalized markup (double-quoted attributes and escaped entities)")
+		if mcpSanitizeSignatureHTML(html) != mcpQuotesAsEntity(html) || !mcpSignatureColorsKept(html) {
+			return errors.New("signature HTML would be changed by Meron's MCP allowlist; nothing was saved. Unsupported inline styles (including text colors too light to read on white), embedded data: images, active content, unsupported attributes and unsafe URLs are not supported. Submit simplified HTML with HTTPS image URLs, or recreate the signature in Meron's editor. HTML must also use normalized markup (double-quoted attributes and escaped entities)")
 		}
 	}
 	return nil

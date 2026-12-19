@@ -99,6 +99,73 @@ func TestMCPSignaturesSanitizedBeforePersistence(t *testing.T) {
 	}
 }
 
+func TestMCPSignatureTextStyles(t *testing.T) {
+	safe := `<p><span style="color: #365486; font-size: 12px; font-family: Arial, sans-serif;">Jane Doe</span></p>`
+	for _, tc := range []struct {
+		name  string
+		specs map[string]mcpSettingSpec
+		value any
+	}{
+		{"app", mcpAppSettings, safe},
+		{"account", mcpAccountSettings, map[string]any{"mode": "custom", "html": safe}},
+		{"named", mcpAccountSettings, map[string]any{"mode": "custom", "defaultId": "office", "signatures": []any{map[string]any{"id": "office", "name": "Office", "html": safe}}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := mcpValidateSetting(tc.specs, "signature", tc.value); err != nil {
+				t.Fatalf("safe signature text styles rejected: %v", err)
+			}
+			for _, html := range mcpSignatureHTMLs(mcpSanitizeSetting("signature", tc.value)) {
+				if html != safe {
+					t.Fatalf("signature changed: %s", html)
+				}
+			}
+		})
+	}
+	for _, html := range []string{
+		`<span style="color: #333">Name</span>`,
+		`<span style="color: rgb(54, 84, 134); font-size: 9pt; font-family: Times New Roman, serif;">Name</span>`,
+		`<span style="font-family: &quot;Times New Roman&quot;, serif;">Name</span>`,
+		`<span style="color: red; font-family: &#34;Arial&#34;">Name</span>`,
+	} {
+		if err := mcpValidateSetting(mcpAppSettings, "signature", html); err != nil {
+			t.Errorf("safe text style rejected: %s: %v", html, err)
+		}
+	}
+	// Stored as a browser writes it, so it reads back unchanged.
+	quoted := `<span style="font-family: &#34;Times New Roman&#34;, serif;">Name</span>`
+	if got := mcpSanitizeSetting("signature", quoted); got != `<span style="font-family: &quot;Times New Roman&quot;, serif;">Name</span>` {
+		t.Errorf("quoted font family stored as %v", got)
+	}
+	for _, html := range []string{
+		`<span style="color: red; background: url(https://example.invalid/x)">Name</span>`,
+		`<span style="color: expression(alert(1))">Name</span>`,
+		`<span style="font-family: url(https://example.invalid/x)">Name</span>`,
+		`<span style="font-family: Arial\; background: red">Name</span>`,
+		`<span style="font-size: 99999px">Name</span>`,
+		`<span style="position: fixed">Name</span>`,
+		`<span style="--color: red">Name</span>`,
+		`<span style="color: var(--x)">Name</span>`,
+		`<span style="color: red !important">Name</span>`,
+		`<span style="color: red/*comment*/">Name</span>`,
+		`<span style="color: red" onclick="alert(1)">Name</span>`,
+		`<div style="color: red">Name</div>`,
+		`<span style="font-family: &#34;Arial\\&#34;">Name</span>`,
+		`<span style="font-family: &#39;Arial&#39;">Name</span>`,
+		`<span style="color: transparent">Name</span>`,
+		`<span style="font-size: 9pt; color:TRANSPARENT;">Name</span>`,
+		`<span style="color: #ffffff">Name</span>`,
+		`<span style="color: rgb(250, 250, 250)">Name</span>`,
+		`<span style="color: ghostwhite">Name</span>`,
+		`<span style="font-size: 9pt; color: yellow;">Name</span>`,
+		`<span style="font-family: &quot;Arial">Name</span>`,
+		`<span style="color: red; font-size: 1e9px">Name</span>`,
+	} {
+		if err := mcpValidateSetting(mcpAppSettings, "signature", html); err == nil {
+			t.Errorf("unsupported HTML was accepted: %s", html)
+		}
+	}
+}
+
 func TestMCPAccountSetupSecuritySchema(t *testing.T) {
 	s := testMCPService(t, &App{}, false)
 	s.config.Clients[0].ManageAccounts = true

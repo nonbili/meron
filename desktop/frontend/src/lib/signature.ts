@@ -1,6 +1,8 @@
 import { DOMParser as SchemaParser, type Schema } from '@tiptap/pm/model'
 import type { Account, AccountSignature, NamedSignature } from '../types'
 import { inertHtmlToText } from './html'
+import { textStyleOf } from './composerTextStyle'
+import { asComposerHtml } from '../components/composer/composerSchema'
 
 // Signatures are stored as HTML: one app-wide signature in settings, plus an
 // optional per-account override, which may hold several named signatures and
@@ -74,6 +76,13 @@ export function unsupportedSignatureMarkup(html: string, schema: Schema): string
     for (const { name } of Array.from(element.attributes)) {
       if (INERT_ATTRIBUTES.has(name) || name.startsWith('data-') || name.startsWith('aria-')) continue
       if (kept && KEPT_ATTRIBUTES[tag]?.includes(name)) continue
+      if (
+        name === 'style' &&
+        tag === 'span' &&
+        schema.marks.composerTextStyle &&
+        !textStyleOf(element.getAttribute('style') ?? '').unsupported
+      )
+        continue
       found.add(name)
     }
     if (tag === 'img' && element.closest('a')) found.add('<a><img>')
@@ -171,7 +180,7 @@ export function selectedSignatureOption(
   tracking: SignatureTracking,
 ): SignatureOption | null {
   if (!tracking?.html) return null
-  return options.find((option) => option.html === tracking.html) ?? null
+  return options.find((option) => asComposerHtml(option.html) === tracking.html) ?? null
 }
 
 /** An account's signature choice, as the settings card edits it. */
@@ -231,9 +240,13 @@ export function signatureToText(html: string): string {
     .trim()
 }
 
-/** An account's signature in both body forms, ready to insert or track. */
+/**
+ * An account's signature in both body forms, ready to insert or track. The
+ * HTML is as the editor writes it back, so it is still found in the body once
+ * the user has typed elsewhere in it (see `asComposerHtml`).
+ */
 export function signatureForms(html: string): Signature {
-  return { html, text: signatureToText(html) }
+  return { html: asComposerHtml(html), text: signatureToText(html) }
 }
 
 /**

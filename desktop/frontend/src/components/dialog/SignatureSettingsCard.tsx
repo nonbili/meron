@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronRight, CodeXml, PenLine, Plus, Trash2 } from 'lucide-react'
 import { EditorContent, useEditor } from '@tiptap/react'
-import { StarterKit } from '@tiptap/starter-kit'
 import { useValue } from '@legendapp/state/react'
 import { useTranslation } from '../../lib/i18n'
 import { settings$ } from '../../states/settings'
@@ -18,8 +17,7 @@ import { showUndoToast } from '../../states/ui'
 import { TextInput } from '../field/Field'
 import { signatureOptionLabel } from '../composer/SignatureToggle'
 import { ComposerToolbar, ToolbarButton } from '../composer/ComposerToolbar'
-import { ResizableImage } from '../composer/composerImage'
-import { ComposerLink } from '../composer/composerLink'
+import { composerContentExtensions } from '../composer/composerSchema'
 import { extractClipboardImages } from '../composer/composerHelpers'
 import { SelectRow, SettingRow, SettingsGroup } from './AccountSettingsRows'
 
@@ -74,13 +72,10 @@ function SignatureEditor({
   }
 
   const editor = useEditor({
-    // The same image node as the composer's, so a signature with a logo or an
-    // animated GIF lands in a draft exactly as it was written here.
-    extensions: [
-      StarterKit.configure({ link: false }),
-      ComposerLink.configure({ openOnClick: false }),
-      ResizableImage.configure({ allowBase64: true }),
-    ],
+    // The composer's document, so a signature with a logo, an animated GIF or
+    // colored text lands in a draft exactly as it was written here. A signature
+    // made elsewhere is pasted with its colors and fonts.
+    extensions: composerContentExtensions({ keepPasted: true }),
     content: value,
     editorProps: {
       attributes: {
@@ -137,7 +132,7 @@ function SignatureEditor({
   // step behind it and is what gets saved, so a signature goes out exactly as a
   // composer will render it, whichever way it was written.
   //
-  // Those can differ — the editor has no tables, colours or inline styles — so
+  // Those can differ — the editor has no tables or arbitrary inline styles — so
   // the editor stays on screen under the source as a preview of what is saved,
   // with what is being dropped named above it.
   const [source, setSource] = useState<string | null>(null)
