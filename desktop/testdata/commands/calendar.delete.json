@@ -116,7 +116,7 @@
       ]
     },
     {
-      "error": "bad calendar.delete params: invalid type: string \"soon\", expected i64",
+      "error": "bad calendar.delete params: recurrence_id: invalid type: string \"soon\", expected i64",
       "name": "a recurrence that is not a number",
       "params": {
         "event_id": "event-market",

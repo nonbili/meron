@@ -659,7 +659,7 @@
       }
     },
     {
-      "error": "invalid message: encrypt must be true or false",
+      "error": "bad scheduled.create params: encrypt: invalid type: string \"true\", expected a boolean",
       "name": "a mistyped flag",
       "params": {
         "account_id": "grace@example.org",

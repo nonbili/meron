@@ -46,6 +46,8 @@ import type {
   MailRuleIdParams,
   MailRuleRunParams,
   MailRuleSourceParams,
+  MailSaveDraftParams,
+  MailSendParams,
   MailSetRulesParams,
   MailSetTagsParams,
   MailStarredItemsParams,
@@ -302,6 +304,8 @@ export type CoreCommandParams = {
   'mail.markRead': MailMarkReadParams
   'mail.markStarred': MailMarkStarredParams
   'mail.sync': MailSyncParams
+  'mail.send': MailSendParams
+  'mail.saveDraft': MailSaveDraftParams
   'mail.discardDraft': MailDiscardDraftParams
   'mail.rules': NoParams
   'mail.parseRule': MailParseRuleParams

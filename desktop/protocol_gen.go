@@ -701,6 +701,21 @@ type MailArchiveParams struct {
 	ThreadID *string `json:"thread_id,omitempty"`
 }
 
+// A file the composer attached: its bytes as `data` (base64), or a `path`
+// the host put in place when it reads local files. A field that is not
+// text is empty.
+type MailAttachmentParams struct {
+	Filename *string `json:"filename,omitempty"`
+	Mime     *string `json:"mime,omitempty"`
+	// Its `Content-ID`, when the HTML shows it inline.
+	InlineID *string `json:"inline_id,omitempty"`
+	Data     *string `json:"data,omitempty"`
+	Path     *string `json:"path,omitempty"`
+	// The host's name for a file it keeps; one it could no longer find
+	// comes with neither `data` nor `path`, and is refused.
+	Key *string `json:"key,omitempty"`
+}
+
 // `mail.contactThreads`: a page of the threads with a correspondent.
 type MailContactThreadsParams struct {
 	Addr string `json:"addr"`
@@ -837,6 +852,59 @@ type MailRuleRunParams struct {
 // `mail.ruleSource`: a rule, as text to share.
 type MailRuleSourceParams struct {
 	Rule Rule `json:"rule"`
+}
+
+// `mail.saveDraft`: a draft to keep, which need not have a recipient
+// yet.
+type MailSaveDraftParams struct {
+	AccountID  *string `json:"account_id,omitempty"`
+	To         *string `json:"to,omitempty"`
+	Cc         *string `json:"cc,omitempty"`
+	Bcc        *string `json:"bcc,omitempty"`
+	Subject    *string `json:"subject,omitempty"`
+	Body       *string `json:"body,omitempty"`
+	HTML       *string `json:"html,omitempty"`
+	InReplyTo  *string `json:"in_reply_to,omitempty"`
+	References *string `json:"references,omitempty"`
+	ReplyTo    *string `json:"reply_to,omitempty"`
+	// The address it goes from, an alias's or the account's.
+	From *string `json:"from,omitempty"`
+	// The draft, so a later save replaces it.
+	DraftID *string `json:"draft_id,omitempty"`
+	// Encrypt it to every recipient.
+	Encrypt *bool `json:"encrypt,omitempty"`
+	// Plain text only.
+	Plain *bool `json:"plain,omitempty"`
+	// Sign it; left out follows the account's "Sign unencrypted
+	// mail".
+	Sign        *bool                   `json:"sign,omitempty"`
+	Attachments *[]MailAttachmentParams `json:"attachments,omitempty"`
+}
+
+// `mail.send` (and `scheduled.create`): a message to send.
+type MailSendParams struct {
+	AccountID  *string `json:"account_id,omitempty"`
+	To         *string `json:"to,omitempty"`
+	Cc         *string `json:"cc,omitempty"`
+	Bcc        *string `json:"bcc,omitempty"`
+	Subject    *string `json:"subject,omitempty"`
+	Body       *string `json:"body,omitempty"`
+	HTML       *string `json:"html,omitempty"`
+	InReplyTo  *string `json:"in_reply_to,omitempty"`
+	References *string `json:"references,omitempty"`
+	ReplyTo    *string `json:"reply_to,omitempty"`
+	// The address it goes from, an alias's or the account's.
+	From *string `json:"from,omitempty"`
+	// The `Message-ID` it goes out with, the composer's own.
+	MessageID *string `json:"message_id,omitempty"`
+	// Encrypt it to every recipient.
+	Encrypt *bool `json:"encrypt,omitempty"`
+	// Plain text only.
+	Plain *bool `json:"plain,omitempty"`
+	// Sign it; left out follows the account's "Sign unencrypted
+	// mail".
+	Sign        *bool                   `json:"sign,omitempty"`
+	Attachments *[]MailAttachmentParams `json:"attachments,omitempty"`
 }
 
 // `mail.setRules`: every rule, replacing them.

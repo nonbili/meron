@@ -251,7 +251,7 @@
       "result": null
     },
     {
-      "error": "attachments must be a list",
+      "error": "bad mail.send params: attachments: invalid type: string \"notes.txt\", expected a sequence",
       "name": "attachments that are not a list",
       "params": {
         "account_id": "grace@example.org",

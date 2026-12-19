@@ -170,7 +170,7 @@
       "result": null
     },
     {
-      "error": "invalid message: encrypt must be true or false",
+      "error": "bad mail.saveDraft params: encrypt: invalid type: string \"true\", expected a boolean",
       "name": "a mistyped flag",
       "params": {
         "account_id": "grace@example.org",
@@ -184,7 +184,7 @@
       "result": null
     },
     {
-      "error": "attachments must be a list",
+      "error": "bad mail.saveDraft params: attachments: invalid type: string \"notes.txt\", expected a sequence",
       "name": "attachments that are not a list",
       "params": {
         "account_id": "grace@example.org",

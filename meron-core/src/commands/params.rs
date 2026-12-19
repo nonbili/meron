@@ -39,7 +39,8 @@ pub(super) fn parse<T: Params>(command: &str, params: &Value) -> anyhow::Result<
             {
                 key.clone()
             }
-            _ => anyhow::bail!("bad {command} params: {}", err.into_inner()),
+            // Named by its path, as `attachments[0]: …`.
+            _ => anyhow::bail!("bad {command} params: {err}"),
         };
         map.remove(&field);
         fields = map;
@@ -65,6 +66,14 @@ mod strings {
             .iter()
             .map(|item| item.as_str().unwrap_or_default().to_string())
             .collect())
+    }
+
+    /// A string, or empty for anything else.
+    pub fn text<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+        Ok(match Value::deserialize(deserializer)? {
+            Value::String(text) => text,
+            _ => String::new(),
+        })
     }
 
     /// An item that is not a string is left out.
@@ -956,6 +965,150 @@ pub struct MailStarredItemsParams {
     pub before_cursor: Option<String>,
 }
 
+/// A file the composer attached: its bytes as `data` (base64), or a `path`
+/// the host put in place when it reads local files. A field that is not
+/// text is empty.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MailAttachmentParams {
+    #[serde(default, deserialize_with = "strings::text")]
+    pub filename: String,
+    #[serde(default, deserialize_with = "strings::text")]
+    pub mime: String,
+    /// Its `Content-ID`, when the HTML shows it inline.
+    #[serde(default, deserialize_with = "strings::text")]
+    pub inline_id: String,
+    #[serde(default, deserialize_with = "strings::text")]
+    pub data: String,
+    #[serde(default, deserialize_with = "strings::text")]
+    pub path: String,
+    /// The host's name for a file it keeps; one it could no longer find
+    /// comes with neither `data` nor `path`, and is refused.
+    #[serde(default, deserialize_with = "strings::text")]
+    pub key: String,
+}
+
+/// What the composer wrote, as a send or a draft reads it.
+pub struct Composed<'a> {
+    pub account_id: &'a str,
+    /// The text fields the core reads by the same name.
+    pub fields: Vec<(&'static str, &'a str)>,
+    pub encrypt: bool,
+    pub plain: bool,
+    pub sign: Option<bool>,
+    pub attachments: Option<&'a [MailAttachmentParams]>,
+}
+
+/// A message's params: the composer's fields and the one that names it. A
+/// field of the wrong type is refused rather than read as unset: an
+/// `encrypt` of "true" must not send in the clear.
+macro_rules! message_params {
+    ($(#[$doc:meta])* $name:ident, $(#[$id_doc:meta])* $id:ident) => {
+        $(#[$doc])*
+        #[derive(Debug, Default, Deserialize)]
+        #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+        pub struct $name {
+            #[serde(default)]
+            pub account_id: String,
+            #[serde(default)]
+            pub to: String,
+            #[serde(default)]
+            pub cc: String,
+            #[serde(default)]
+            pub bcc: String,
+            #[serde(default)]
+            pub subject: String,
+            #[serde(default)]
+            pub body: String,
+            #[serde(default)]
+            pub html: String,
+            #[serde(default)]
+            pub in_reply_to: String,
+            #[serde(default)]
+            pub references: String,
+            #[serde(default)]
+            pub reply_to: String,
+            /// The address it goes from, an alias's or the account's.
+            #[serde(default)]
+            pub from: String,
+            $(#[$id_doc])*
+            #[serde(default)]
+            pub $id: String,
+            /// Encrypt it to every recipient.
+            #[serde(default)]
+            pub encrypt: bool,
+            /// Plain text only.
+            #[serde(default)]
+            pub plain: bool,
+            /// Sign it; left out follows the account's "Sign unencrypted
+            /// mail".
+            pub sign: Option<bool>,
+            pub attachments: Option<Vec<MailAttachmentParams>>,
+        }
+
+        impl Params for $name {
+            const STRICT: &'static [&'static str] = &[
+                "account_id",
+                "to",
+                "cc",
+                "bcc",
+                "subject",
+                "body",
+                "html",
+                "in_reply_to",
+                "references",
+                "reply_to",
+                "from",
+                stringify!($id),
+                "encrypt",
+                "plain",
+                "sign",
+                "attachments",
+            ];
+        }
+
+        impl $name {
+            pub fn composed(&self) -> Composed<'_> {
+                Composed {
+                    account_id: &self.account_id,
+                    fields: vec![
+                        ("to", &self.to),
+                        ("cc", &self.cc),
+                        ("bcc", &self.bcc),
+                        ("subject", &self.subject),
+                        ("body", &self.body),
+                        ("html", &self.html),
+                        ("in_reply_to", &self.in_reply_to),
+                        ("references", &self.references),
+                        ("reply_to", &self.reply_to),
+                        ("from", &self.from),
+                        (stringify!($id), &self.$id),
+                    ],
+                    encrypt: self.encrypt,
+                    plain: self.plain,
+                    sign: self.sign,
+                    attachments: self.attachments.as_deref(),
+                }
+            }
+        }
+    };
+}
+
+message_params!(
+    /// `mail.send` (and `scheduled.create`): a message to send.
+    MailSendParams,
+    /// The `Message-ID` it goes out with, the composer's own.
+    message_id
+);
+
+message_params!(
+    /// `mail.saveDraft`: a draft to keep, which need not have a recipient
+    /// yet.
+    MailSaveDraftParams,
+    /// The draft, so a later save replaces it.
+    draft_id
+);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1001,7 +1154,7 @@ mod tests {
             .unwrap_err();
         assert!(
             err.to_string()
-                .starts_with("bad mail.replaceTag params: invalid type"),
+                .starts_with("bad mail.replaceTag params: to: invalid type"),
             "{err}"
         );
         let params: MailReplaceTagParams =

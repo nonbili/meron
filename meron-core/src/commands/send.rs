@@ -4,23 +4,8 @@
 use serde_json::{Map, Value, json};
 use std::sync::Arc;
 
-use super::{CommandHost, str_param};
+use super::{CommandHost, Composed, MailAttachmentParams, MailSendParams};
 use crate::engine::{Engine, send_message};
-
-/// The frontend's fields the core reads by the same name.
-pub(super) const FIELDS: &[&str] = &[
-    "to",
-    "cc",
-    "bcc",
-    "subject",
-    "body",
-    "html",
-    "in_reply_to",
-    "references",
-    "reply_to",
-    "from",
-    "message_id",
-];
 
 /// Send what the composer wrote. Attachments come as `data` (base64), or as
 /// a `path` the host put in place when it reads local files; one named only
@@ -29,9 +14,9 @@ pub(super) const FIELDS: &[&str] = &[
 pub(super) async fn send(
     engine: &Arc<Engine>,
     host: &dyn CommandHost,
-    params: &Value,
+    params: MailSendParams,
 ) -> anyhow::Result<Value> {
-    let request = core_request(params, host.reads_local_files())?;
+    let request = core_request(&params, host.reads_local_files())?;
     let sent = send_message(engine, &request).await?;
     let result = sent_result(&sent.undelivered, &sent.unconfirmed);
     host.sent(sent.account, sent.raw);
@@ -68,87 +53,66 @@ pub struct SendResult {
 }
 
 /// The core's send request for the frontend's.
-fn core_request(params: &Value, reads_local_files: bool) -> anyhow::Result<Value> {
-    if str_param(params, "to").is_empty() {
+pub(super) fn core_request(
+    params: &MailSendParams,
+    reads_local_files: bool,
+) -> anyhow::Result<Value> {
+    if params.to.is_empty() {
         anyhow::bail!("invalid message");
     }
-    message_request(params, FIELDS, reads_local_files)
+    message_request(params.composed(), reads_local_files)
 }
 
 /// What the composer wrote, as the core reads a message to send or keep:
-/// `account` for `account_id`, the text `fields` by the same name, the
+/// `account` for `account_id`, the text fields by the same name, the
 /// encryption choices and the attachments.
 pub(super) fn message_request(
-    params: &Value,
-    fields: &[&str],
+    message: Composed<'_>,
     reads_local_files: bool,
 ) -> anyhow::Result<Value> {
-    // A field of the wrong type is refused rather than read as unset: an
-    // `encrypt` of "true" must not send in the clear.
-    let typed = |field: &str, ok: fn(&Value) -> bool| {
-        params
-            .get(field)
-            .is_none_or(|value| value.is_null() || ok(value))
-    };
-    for &field in fields.iter().chain(&["account_id"]) {
-        if !typed(field, Value::is_string) {
-            anyhow::bail!("invalid message: {field} must be text");
-        }
-    }
-    for flag in ["encrypt", "plain", "sign"] {
-        if !typed(flag, Value::is_boolean) {
-            anyhow::bail!("invalid message: {flag} must be true or false");
-        }
-    }
     let mut request = Map::new();
-    request.insert("account".into(), json!(str_param(params, "account_id")));
-    for &field in fields {
-        request.insert(field.into(), json!(str_param(params, field)));
+    request.insert("account".into(), json!(message.account_id));
+    for (field, value) in message.fields {
+        request.insert(field.into(), json!(value));
     }
-    for flag in ["encrypt", "plain"] {
-        let on = params.get(flag).and_then(Value::as_bool).unwrap_or(false);
-        request.insert(flag.into(), json!(on));
-    }
+    request.insert("encrypt".into(), json!(message.encrypt));
+    request.insert("plain".into(), json!(message.plain));
     // Unset leaves it to the account's "Sign unencrypted mail".
-    if let Some(sign) = params.get("sign").and_then(Value::as_bool) {
+    if let Some(sign) = message.sign {
         request.insert("sign".into(), json!(sign));
     }
     request.insert(
         "attachments".into(),
-        attachments(params, reads_local_files)?,
+        attachments(message.attachments, reads_local_files)?,
     );
     Ok(Value::Object(request))
 }
 
-fn attachments(params: &Value, reads_local_files: bool) -> anyhow::Result<Value> {
-    let items = match params.get("attachments") {
-        None | Some(Value::Null) => return Ok(Value::Null),
-        Some(Value::Array(items)) => items,
-        Some(_) => anyhow::bail!("attachments must be a list"),
+fn attachments(
+    items: Option<&[MailAttachmentParams]>,
+    reads_local_files: bool,
+) -> anyhow::Result<Value> {
+    let Some(items) = items else {
+        return Ok(Value::Null);
     };
     let mut out = Vec::with_capacity(items.len());
     for item in items {
-        if !item.is_object() {
-            anyhow::bail!("invalid attachment");
-        }
-        let filename = str_param(item, "filename");
-        let data = str_param(item, "data");
-        let path = str_param(item, "path");
-        if !path.is_empty() && !reads_local_files {
+        let filename = &item.filename;
+        if !item.path.is_empty() && !reads_local_files {
             anyhow::bail!("attachment {filename:?} can't be read here");
         }
-        if data.is_empty() && path.is_empty() && !str_param(item, "key").is_empty() {
+        if item.data.is_empty() && item.path.is_empty() && !item.key.is_empty() {
             anyhow::bail!("attachment {filename:?} is no longer available");
         }
         let mut attachment = json!({
             "filename": filename,
-            "mime": str_param(item, "mime"),
-            "inline_id": str_param(item, "inline_id"),
+            "mime": item.mime,
+            "inline_id": item.inline_id,
         });
-        if path.is_empty() {
-            attachment["data"] = json!(data);
+        if item.path.is_empty() {
+            attachment["data"] = json!(item.data);
         } else {
-            attachment["path"] = json!(path);
+            attachment["path"] = json!(item.path);
         }
         out.push(attachment);
     }
@@ -158,6 +122,14 @@ fn attachments(params: &Value, reads_local_files: bool) -> anyhow::Result<Value>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The core's request for a `mail.send` of `params`.
+    fn request(params: &Value, reads_local_files: bool) -> anyhow::Result<Value> {
+        core_request(
+            &super::super::parse("mail.send", params)?,
+            reads_local_files,
+        )
+    }
 
     #[test]
     fn the_core_is_asked_under_its_own_names() {
@@ -180,7 +152,7 @@ mod tests {
             "attachments": [{ "filename": "note.txt", "mime": "text/plain", "data": "bm90ZQ==" }],
         });
         assert_eq!(
-            core_request(&params, false).unwrap(),
+            request(&params, false).unwrap(),
             json!({
                 "account": "acc",
                 "to": "bob@example.com",
@@ -201,7 +173,7 @@ mod tests {
             })
         );
         // No sign switch: the account's default.
-        let request = core_request(&json!({ "to": "bob@example.com" }), false).unwrap();
+        let request = request(&json!({ "to": "bob@example.com" }), false).unwrap();
         assert!(request.get("sign").is_none());
         assert_eq!(request["attachments"], Value::Null);
     }
@@ -214,10 +186,10 @@ mod tests {
             "attachments": [{ "filename": "report.pdf", "mime": "application/pdf", "path": "/srv/report.pdf", "key": "outgoing/r.pdf" }],
         });
         assert_eq!(
-            core_request(&params, true).unwrap()["attachments"],
+            request(&params, true).unwrap()["attachments"],
             json!([{ "filename": "report.pdf", "mime": "application/pdf", "inline_id": "", "path": "/srv/report.pdf" }])
         );
-        let err = core_request(&params, false).unwrap_err();
+        let err = request(&params, false).unwrap_err();
         assert_eq!(
             err.to_string(),
             r#"attachment "report.pdf" can't be read here"#
@@ -229,15 +201,15 @@ mod tests {
     #[test]
     fn a_missing_file_is_refused() {
         let gone = json!({ "to": "b@example.com", "attachments": [{ "filename": "a.pdf", "key": "outgoing/a.pdf" }] });
-        assert!(core_request(&gone, true).is_err());
+        assert!(request(&gone, true).is_err());
         let empty = json!({ "to": "b@example.com", "attachments": [{ "filename": "empty.txt", "data": "" }] });
         assert_eq!(
-            core_request(&empty, false).unwrap()["attachments"][0]["data"],
+            request(&empty, false).unwrap()["attachments"][0]["data"],
             ""
         );
         for attachments in [json!("a.pdf"), json!(["a.pdf"])] {
             let params = json!({ "to": "b@example.com", "attachments": attachments });
-            assert!(core_request(&params, true).is_err());
+            assert!(request(&params, true).is_err());
         }
     }
 
@@ -254,11 +226,11 @@ mod tests {
         ] {
             let mut params = json!({ "to": "bob@example.com" });
             params[field] = value;
-            let err = core_request(&params, false).unwrap_err().to_string();
+            let err = request(&params, false).unwrap_err().to_string();
             assert!(err.contains(field), "{field}: {err}");
         }
         let params = json!({ "to": "bob@example.com", "sign": null, "subject": null });
-        assert!(core_request(&params, false).is_ok());
+        assert!(request(&params, false).is_ok());
     }
 
     #[test]

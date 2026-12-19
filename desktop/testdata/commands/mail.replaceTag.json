@@ -75,7 +75,7 @@
       ]
     },
     {
-      "error": "bad mail.replaceTag params: invalid type: integer `5`, expected a string",
+      "error": "bad mail.replaceTag params: to: invalid type: integer `5`, expected a string",
       "name": "a name that is not text",
       "params": {
         "tag": "invoice",

@@ -132,8 +132,8 @@ manifest! {
     "mail.markRead" => Allowed, MailMarkReadParams -> _;
     "mail.markStarred" => Allowed, MailMarkStarredParams -> _;
     "mail.sync" => Allowed, MailSyncParams -> SyncResult;
-    "mail.send" => Allowed, _ -> SendResult;
-    "mail.saveDraft" => Allowed, _ -> _;
+    "mail.send" => Allowed, MailSendParams -> SendResult;
+    "mail.saveDraft" => Allowed, MailSaveDraftParams -> _;
     "mail.discardDraft" => Allowed, MailDiscardDraftParams -> _;
     // It would have the server look up its users' correspondents at Gravatar
     // and DuckDuckGo.

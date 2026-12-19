@@ -84,7 +84,7 @@
       }
     },
     {
-      "error": "bad mail.ruleSource params: invalid type: string \"star everything\", expected struct Rule",
+      "error": "bad mail.ruleSource params: rule: invalid type: string \"star everything\", expected struct Rule",
       "name": "not a rule",
       "params": {
         "rule": "star everything"

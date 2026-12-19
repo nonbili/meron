@@ -8,33 +8,17 @@ use std::sync::Arc;
 use super::marks::parse_uid;
 use super::read::{Target, mail_target};
 use super::send::message_request;
-use super::{CommandHost, MailDiscardDraftParams};
+use super::{CommandHost, MailDiscardDraftParams, MailSaveDraftParams};
 use crate::engine::{Engine, discard_draft, save_draft};
-
-/// The composer's fields a draft keeps by the same name. `draft_id` names
-/// the draft, so a later save replaces it.
-const FIELDS: &[&str] = &[
-    "to",
-    "cc",
-    "bcc",
-    "subject",
-    "body",
-    "html",
-    "in_reply_to",
-    "references",
-    "reply_to",
-    "from",
-    "draft_id",
-];
 
 /// Save the draft, replacing its earlier save. A draft need not have a
 /// recipient yet; its attachments are read as a send's are.
 pub(super) async fn save(
     engine: &Arc<Engine>,
     host: &dyn CommandHost,
-    params: &Value,
+    params: MailSaveDraftParams,
 ) -> anyhow::Result<Value> {
-    let request = message_request(params, FIELDS, host.reads_local_files())?;
+    let request = message_request(params.composed(), host.reads_local_files())?;
     save_draft(engine, &request).await?;
     Ok(json!({ "ok": true }))
 }

@@ -5,7 +5,7 @@
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-use super::{CommandHost, send, str_param};
+use super::{CommandHost, MailSendParams, send, str_param};
 use crate::engine::{Engine, scheduled};
 
 /// Answer one outbox command.
@@ -54,7 +54,8 @@ fn create_request(host: &dyn CommandHost, params: &Value) -> anyhow::Result<Valu
     {
         anyhow::bail!("invalid message: draft_id must be text");
     }
-    let mut request = send::message_request(params, send::FIELDS, host.reads_local_files())?;
+    let message: MailSendParams = super::parse("scheduled.create", params)?;
+    let mut request = send::core_request(&message, host.reads_local_files())?;
     request["id"] = params.get("id").cloned().unwrap_or(Value::Null);
     request["send_at"] = params.get("send_at").cloned().unwrap_or(Value::Null);
     request["source_draft_id"] = json!(str_param(params, "draft_id"));

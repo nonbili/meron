@@ -96,9 +96,9 @@ object CoreCommands {
     val mailSync =
         CoreCommand("mail.sync", remote = true, MailSyncParams.serializer(), SyncResult.serializer())
     val mailSend =
-        CoreCommand("mail.send", remote = true, JsonObject.serializer(), SendResult.serializer())
+        CoreCommand("mail.send", remote = true, MailSendParams.serializer(), SendResult.serializer())
     val mailSaveDraft =
-        CoreCommand("mail.saveDraft", remote = true, JsonObject.serializer(), JsonElement.serializer())
+        CoreCommand("mail.saveDraft", remote = true, MailSaveDraftParams.serializer(), JsonElement.serializer())
     val mailDiscardDraft =
         CoreCommand("mail.discardDraft", remote = true, MailDiscardDraftParams.serializer(), JsonElement.serializer())
     val avatarResolve =

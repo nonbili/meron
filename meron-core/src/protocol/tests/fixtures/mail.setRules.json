@@ -301,7 +301,7 @@
       }
     },
     {
-      "error": "bad mail.setRules params: invalid type: string \"r-swap\", expected a sequence",
+      "error": "bad mail.setRules params: rules: invalid type: string \"r-swap\", expected a sequence",
       "name": "rules that are not a list",
       "params": {
         "rules": "r-swap"
@@ -621,7 +621,7 @@
       }
     },
     {
-      "error": "bad mail.setRules params: invalid type: string \"r-invoices\", expected a sequence",
+      "error": "bad mail.setRules params: expected_rules: invalid type: string \"r-invoices\", expected a sequence",
       "name": "expected rules that are not a list",
       "params": {
         "expected_rules": "r-invoices",

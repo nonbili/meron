@@ -163,8 +163,8 @@ pub async fn dispatch(
             marks::mark(engine, p.into()).await
         }
         "mail.sync" => sync::sync(engine, host, parse(command, params)?).await,
-        "mail.send" => send::send(engine, host, params).await,
-        "mail.saveDraft" => drafts::save(engine, host, params).await,
+        "mail.send" => send::send(engine, host, parse(command, params)?).await,
+        "mail.saveDraft" => drafts::save(engine, host, parse(command, params)?).await,
         "mail.discardDraft" => drafts::discard(engine, parse(command, params)?).await,
         "avatar.resolve" => avatar::resolve(engine, params).await,
         "mail.rules" | "mail.parseRule" | "mail.ruleSource" | "mail.setRules"

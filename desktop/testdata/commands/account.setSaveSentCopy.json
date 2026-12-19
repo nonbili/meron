@@ -218,7 +218,7 @@
       ]
     },
     {
-      "error": "bad account.setSaveSentCopy params: invalid type: string \"yes\", expected a boolean",
+      "error": "bad account.setSaveSentCopy params: value: invalid type: string \"yes\", expected a boolean",
       "name": "a value that is not true, false or null",
       "params": {
         "id": "grace@example.org",

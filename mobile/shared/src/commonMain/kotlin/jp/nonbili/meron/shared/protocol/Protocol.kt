@@ -1005,6 +1005,27 @@ data class MailArchiveParams(
     val threadId: String = "",
 )
 
+/**
+ * A file the composer attached: its bytes as `data` (base64), or a `path`
+ * the host put in place when it reads local files. A field that is not
+ * text is empty.
+ */
+@Serializable
+data class MailAttachmentParams(
+    val filename: String = "",
+    val mime: String = "",
+    /** Its `Content-ID`, when the HTML shows it inline. */
+    @SerialName("inline_id")
+    val inlineId: String = "",
+    val data: String = "",
+    val path: String = "",
+    /**
+     * The host's name for a file it keeps; one it could no longer find
+     * comes with neither `data` nor `path`, and is refused.
+     */
+    val key: String = "",
+)
+
 /** `mail.contactThreads`: a page of the threads with a correspondent. */
 @Serializable
 data class MailContactThreadsParams(
@@ -1198,6 +1219,75 @@ data class MailRuleRunParams(
 @Serializable
 data class MailRuleSourceParams(
     val rule: Rule,
+)
+
+/**
+ * `mail.saveDraft`: a draft to keep, which need not have a recipient
+ * yet.
+ */
+@Serializable
+data class MailSaveDraftParams(
+    @SerialName("account_id")
+    val accountId: String = "",
+    val to: String = "",
+    val cc: String = "",
+    val bcc: String = "",
+    val subject: String = "",
+    val body: String = "",
+    val html: String = "",
+    @SerialName("in_reply_to")
+    val inReplyTo: String = "",
+    val references: String = "",
+    @SerialName("reply_to")
+    val replyTo: String = "",
+    /** The address it goes from, an alias's or the account's. */
+    val from: String = "",
+    /** The draft, so a later save replaces it. */
+    @SerialName("draft_id")
+    val draftId: String = "",
+    /** Encrypt it to every recipient. */
+    val encrypt: Boolean = false,
+    /** Plain text only. */
+    val plain: Boolean = false,
+    /**
+     * Sign it; left out follows the account's "Sign unencrypted
+     * mail".
+     */
+    val sign: Boolean? = null,
+    val attachments: List<MailAttachmentParams>? = null,
+)
+
+/** `mail.send` (and `scheduled.create`): a message to send. */
+@Serializable
+data class MailSendParams(
+    @SerialName("account_id")
+    val accountId: String = "",
+    val to: String = "",
+    val cc: String = "",
+    val bcc: String = "",
+    val subject: String = "",
+    val body: String = "",
+    val html: String = "",
+    @SerialName("in_reply_to")
+    val inReplyTo: String = "",
+    val references: String = "",
+    @SerialName("reply_to")
+    val replyTo: String = "",
+    /** The address it goes from, an alias's or the account's. */
+    val from: String = "",
+    /** The `Message-ID` it goes out with, the composer's own. */
+    @SerialName("message_id")
+    val messageId: String = "",
+    /** Encrypt it to every recipient. */
+    val encrypt: Boolean = false,
+    /** Plain text only. */
+    val plain: Boolean = false,
+    /**
+     * Sign it; left out follows the account's "Sign unencrypted
+     * mail".
+     */
+    val sign: Boolean? = null,
+    val attachments: List<MailAttachmentParams>? = null,
 )
 
 /** `mail.setRules`: every rule, replacing them. */

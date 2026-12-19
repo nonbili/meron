@@ -776,6 +776,25 @@ export type MailArchiveParams = {
   thread_id?: string
 }
 
+/**
+ * A file the composer attached: its bytes as `data` (base64), or a `path`
+ * the host put in place when it reads local files. A field that is not
+ * text is empty.
+ */
+export type MailAttachmentParams = {
+  filename?: string
+  mime?: string
+  /** Its `Content-ID`, when the HTML shows it inline. */
+  inline_id?: string
+  data?: string
+  path?: string
+  /**
+   * The host's name for a file it keeps; one it could no longer find
+   * comes with neither `data` nor `path`, and is refused.
+   */
+  key?: string
+}
+
 /** `mail.contactThreads`: a page of the threads with a correspondent. */
 export type MailContactThreadsParams = {
   addr: string
@@ -928,6 +947,65 @@ export type MailRuleRunParams = {
 /** `mail.ruleSource`: a rule, as text to share. */
 export type MailRuleSourceParams = {
   rule: Rule
+}
+
+/**
+ * `mail.saveDraft`: a draft to keep, which need not have a recipient
+ * yet.
+ */
+export type MailSaveDraftParams = {
+  account_id?: string
+  to?: string
+  cc?: string
+  bcc?: string
+  subject?: string
+  body?: string
+  html?: string
+  in_reply_to?: string
+  references?: string
+  reply_to?: string
+  /** The address it goes from, an alias's or the account's. */
+  from?: string
+  /** The draft, so a later save replaces it. */
+  draft_id?: string
+  /** Encrypt it to every recipient. */
+  encrypt?: boolean
+  /** Plain text only. */
+  plain?: boolean
+  /**
+   * Sign it; left out follows the account's "Sign unencrypted
+   * mail".
+   */
+  sign?: boolean | null
+  attachments?: MailAttachmentParams[] | null
+}
+
+/** `mail.send` (and `scheduled.create`): a message to send. */
+export type MailSendParams = {
+  account_id?: string
+  to?: string
+  cc?: string
+  bcc?: string
+  subject?: string
+  body?: string
+  html?: string
+  in_reply_to?: string
+  references?: string
+  reply_to?: string
+  /** The address it goes from, an alias's or the account's. */
+  from?: string
+  /** The `Message-ID` it goes out with, the composer's own. */
+  message_id?: string
+  /** Encrypt it to every recipient. */
+  encrypt?: boolean
+  /** Plain text only. */
+  plain?: boolean
+  /**
+   * Sign it; left out follows the account's "Sign unencrypted
+   * mail".
+   */
+  sign?: boolean | null
+  attachments?: MailAttachmentParams[] | null
 }
 
 /** `mail.setRules`: every rule, replacing them. */
