@@ -96,7 +96,8 @@ type AccountList struct {
 // `account.probeCert`: the certificate a server presents.
 type AccountProbeCertParams struct {
 	Host *string `json:"host,omitempty"`
-	// Left out, the protocol's own.
+	// The port to connect to. Nothing stands in for one left out: that
+	// is port 0, which fails.
 	Port *uint16 `json:"port,omitempty"`
 	// `imap` or `smtp`, for `STARTTLS`.
 	Protocol *string `json:"protocol,omitempty"`
@@ -486,6 +487,53 @@ type CalendarItems struct {
 	Events []CalendarItem `json:"events"`
 }
 
+// `calendar.update`: change an event made here, or one of its occurrences.
+type CalendarUpdateParams struct {
+	EventID  string  `json:"event_id"`
+	Title    *string `json:"title,omitempty"`
+	Notes    *string `json:"notes,omitempty"`
+	Location *string `json:"location,omitempty"`
+	// In Unix seconds.
+	Start  *int64 `json:"start,omitempty"`
+	End    *int64 `json:"end,omitempty"`
+	AllDay *bool  `json:"all_day,omitempty"`
+	// Empty for once, a plain choice (`weekly`), or an RRULE the custom
+	// repeat editor made (see `super::rrule`).
+	Repeat *string `json:"repeat,omitempty"`
+	// When editing a repeating event, the start of the occurrence the editor
+	// was opened on: `start`/`end` are then that occurrence's new times, and
+	// the series moves by the same amount. 0 for the series itself.
+	OccurrenceStart *int64 `json:"occurrence_start,omitempty"`
+	// Changing one occurrence of a repeating event alone: when its rule
+	// puts it (the `occurrence` `calendar.events` gives it). `start`/`end`
+	// and the texts are then that occurrence's own, and the series, its
+	// repeat and its calendar stay as they are. `None` for the whole series.
+	RecurrenceID *int64 `json:"recurrence_id,omitempty"`
+	// The event's own alerts, in minutes (days, all day) before it; null
+	// follows the app-wide default. Left out keeps the event's (`None`),
+	// for a caller that doesn't know them: the schema has editors send it.
+	Alerts []int64 `json:"alerts"`
+	// The synced calendar (`dav_calendars.id`) the event goes in; empty for
+	// this device. `None` leaves an edited event where it is (and creates on
+	// this device); a different calendar on update moves it there.
+	Calendar *string `json:"calendar,omitempty"`
+	// On update, the fields as the editor showed them when it opened. A
+	// field still equal to them was not edited, so a synced event keeps
+	// whatever its server changed it to meanwhile instead of the stale value.
+	Original *EventInput `json:"original,omitempty"`
+	// Whether `repeat` is the rule as the editor showed it for the start
+	// being saved, the editor having moved it with that start itself. Left
+	// unsaid, an editor that sends `original` is taken to; one that cannot
+	// place a series' days in its own zone (mobile's) says it does not, and
+	// a rule left as it was is then moved here, in the series' zone.
+	RepeatAsShown *bool `json:"repeat_as_shown,omitempty"`
+	// The series' first day (`YYYY-MM-DD`) the editor placed a rule it
+	// chose for. The core moves that rule to the first day as saved, in the
+	// series' own zone, where a time change can cross midnight that the
+	// editor's own calendar does not show.
+	RepeatFrom *string `json:"repeat_from,omitempty"`
+}
+
 // One attachment a thread card names, as the `files` column stores it.
 type CardFile struct {
 	Filename string `json:"filename"`
@@ -618,6 +666,54 @@ const (
 	DiscoverySignInGmail   DiscoverySignIn = "gmail"
 	DiscoverySignInOutlook DiscoverySignIn = "outlook"
 )
+
+// What the editor sends to create or change an event made here. Each field
+// reads leniently: a value of the wrong type is its empty one (or, for
+// `recurrence_id`, one no series has), never an error.
+type EventInput struct {
+	Title    *string `json:"title,omitempty"`
+	Notes    *string `json:"notes,omitempty"`
+	Location *string `json:"location,omitempty"`
+	// In Unix seconds.
+	Start  *int64 `json:"start,omitempty"`
+	End    *int64 `json:"end,omitempty"`
+	AllDay *bool  `json:"all_day,omitempty"`
+	// Empty for once, a plain choice (`weekly`), or an RRULE the custom
+	// repeat editor made (see `super::rrule`).
+	Repeat *string `json:"repeat,omitempty"`
+	// When editing a repeating event, the start of the occurrence the editor
+	// was opened on: `start`/`end` are then that occurrence's new times, and
+	// the series moves by the same amount. 0 for the series itself.
+	OccurrenceStart *int64 `json:"occurrence_start,omitempty"`
+	// Changing one occurrence of a repeating event alone: when its rule
+	// puts it (the `occurrence` `calendar.events` gives it). `start`/`end`
+	// and the texts are then that occurrence's own, and the series, its
+	// repeat and its calendar stay as they are. `None` for the whole series.
+	RecurrenceID *int64 `json:"recurrence_id,omitempty"`
+	// The event's own alerts, in minutes (days, all day) before it; null
+	// follows the app-wide default. Left out keeps the event's (`None`),
+	// for a caller that doesn't know them: the schema has editors send it.
+	Alerts []int64 `json:"alerts"`
+	// The synced calendar (`dav_calendars.id`) the event goes in; empty for
+	// this device. `None` leaves an edited event where it is (and creates on
+	// this device); a different calendar on update moves it there.
+	Calendar *string `json:"calendar,omitempty"`
+	// On update, the fields as the editor showed them when it opened. A
+	// field still equal to them was not edited, so a synced event keeps
+	// whatever its server changed it to meanwhile instead of the stale value.
+	Original *EventInput `json:"original,omitempty"`
+	// Whether `repeat` is the rule as the editor showed it for the start
+	// being saved, the editor having moved it with that start itself. Left
+	// unsaid, an editor that sends `original` is taken to; one that cannot
+	// place a series' days in its own zone (mobile's) says it does not, and
+	// a rule left as it was is then moved here, in the series' zone.
+	RepeatAsShown *bool `json:"repeat_as_shown,omitempty"`
+	// The series' first day (`YYYY-MM-DD`) the editor placed a rule it
+	// chose for. The core moves that rule to the first day as saved, in the
+	// series' own zone, where a time change can cross midnight that the
+	// editor's own calendar does not show.
+	RepeatFrom *string `json:"repeat_from,omitempty"`
+}
 
 // A feed's own settings.
 type FeedSettings struct {

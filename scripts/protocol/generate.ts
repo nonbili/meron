@@ -79,6 +79,8 @@ type Field = {
   hasDefault: boolean
   /** May be left out, which the core reads otherwise than an empty value. */
   absentNotEmpty?: boolean
+  /** Of params, which a client writes and only the core reads. */
+  reads?: boolean
 }
 type Variant = { value: string; doc?: string; fields: Field[] }
 type EnumValue = { value: string; doc?: string }
@@ -176,6 +178,7 @@ function fieldsOf(where: string, schema: Schema, skip?: string): Field[] {
         default: property.default,
         hasDefault: 'default' in property,
         absentNotEmpty,
+        reads: schema['x-reads'] === true,
       }
     })
 }
@@ -449,6 +452,8 @@ function kotlinDefault(where: string, field: Field, decls: Map<string, Decl>): s
     if (isEmptyObject(value) && type.kind === 'map') return 'emptyMap()'
     throw new Error(`${where}: Kotlin has no default for ${JSON.stringify(value)}`)
   }
+  // A client writes params: one the core needs has to be said, null included.
+  if (field.required && field.reads) return undefined
   if (type.nullable) return 'null'
   if (type.kind === 'list') return 'emptyList()'
   if (type.kind === 'map') return 'emptyMap()'

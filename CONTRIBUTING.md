@@ -185,7 +185,11 @@ structs in [`meron-core/src/commands/params.rs`](meron-core/src/commands/params.
 that the command takes in place of the request's JSON (`parse`): a field the
 frontend may leave out has `#[serde(default)]`, or is an `Option`. A null, or
 a value of the wrong type, counts as left out, as the commands read their JSON
-before. A command you add to `meron-core/src/commands` goes in the
+before; except in the fields a params type lists in `Params::STRICT`, where
+leaving it out would do something else (skip a check, delete a whole series),
+so a wrong type is an error, and in `Params::NULLABLE`, where null is a value
+of its own (an event's `alerts` reset to the default). A field the core needs
+has no default in Kotlin, so a client has to say it, null included. A command you add to `meron-core/src/commands` goes in the
 manifest too, then run the same script: it writes the frontends' command
 names, params and result types
 ([`generated/commands.ts`](desktop/frontend/src/generated/commands.ts),

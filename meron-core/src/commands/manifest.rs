@@ -14,7 +14,7 @@ use super::{Folders, SendResult, SyncResult};
 #[cfg(feature = "schema")]
 use crate::avatar::SenderImage;
 #[cfg(feature = "schema")]
-use crate::calendar::events::CalendarItems;
+use crate::calendar::events::{CalendarItems, EventInput};
 #[cfg(feature = "schema")]
 use crate::engine::scheduled::{ScheduledContent, ScheduledList};
 #[cfg(feature = "schema")]
@@ -189,8 +189,8 @@ manifest! {
     // The calendar and invitations in mail.
     "calendar.events" => Allowed, CalendarEventsParams -> CalendarItems;
     "calendar.get" => Allowed, CalendarGetParams -> _;
-    "calendar.create" => Allowed, _ -> _;
-    "calendar.update" => Allowed, _ -> _;
+    "calendar.create" => Allowed, EventInput -> _;
+    "calendar.update" => Allowed, CalendarUpdateParams -> _;
     "calendar.delete" => Allowed, CalendarDeleteParams -> _;
     "calendar.restore" => Allowed, _ -> _;
     "invite.addToCalendar" => Allowed, InviteParams -> _;

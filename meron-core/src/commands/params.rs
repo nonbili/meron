@@ -17,7 +17,7 @@ pub(super) fn parse<T: Params>(command: &str, params: &Value) -> anyhow::Result<
         Value::Null => Default::default(),
         Value::Object(map) => map
             .iter()
-            .filter(|(_, value)| !value.is_null())
+            .filter(|(key, value)| !value.is_null() || T::NULLABLE.contains(&key.as_str()))
             .map(|(key, value)| (key.clone(), value.clone()))
             .collect(),
         _ => anyhow::bail!("bad {command} params: not an object"),
@@ -91,6 +91,9 @@ pub trait Params: DeserializeOwned {
     /// out, where leaving it out would do something else: delete a tag, or
     /// skip a check.
     const STRICT: &'static [&'static str] = &[];
+    /// The fields a null is a value in, not left out: `alerts` reset to the
+    /// default.
+    const NULLABLE: &'static [&'static str] = &[];
 }
 
 /// Params whose every field reads a mistyped value as left out.
@@ -1290,7 +1293,8 @@ pub struct AccountSetCertPinParams {
 pub struct AccountProbeCertParams {
     #[serde(default)]
     pub host: String,
-    /// Left out, the protocol's own.
+    /// The port to connect to. Nothing stands in for one left out: that
+    /// is port 0, which fails.
     pub port: Option<u16>,
     /// `imap` or `smtp`, for `STARTTLS`.
     #[serde(default)]
@@ -1345,6 +1349,24 @@ pub struct AvatarResolveParams {
     pub email: String,
     /// In pixels, kept between 16 and 512; 96 when left out.
     pub size: Option<u32>,
+}
+
+/// `calendar.create`'s params are an [`EventInput`](crate::calendar::events::EventInput).
+impl Params for crate::calendar::events::EventInput {
+    const NULLABLE: &'static [&'static str] = &["alerts"];
+}
+
+/// `calendar.update`: change an event made here, or one of its occurrences.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct CalendarUpdateParams {
+    pub event_id: String,
+    #[serde(flatten)]
+    pub input: crate::calendar::events::EventInput,
+}
+
+impl Params for CalendarUpdateParams {
+    const NULLABLE: &'static [&'static str] = &["alerts"];
 }
 
 #[cfg(test)]
@@ -1421,5 +1443,51 @@ mod tests {
         assert!(parse::<NoParams>("account.list", &json!([])).is_err());
         // Keys it doesn't read are left alone.
         assert!(parse::<NoParams>("account.list", &json!({ "extra": 1 })).is_ok());
+    }
+
+    /// An event's alerts: null resets them to the default, left out keeps
+    /// them, and anything but a list resets them too, as the editor's
+    /// requests were always read.
+    #[test]
+    fn a_null_alerts_is_a_value() {
+        use crate::calendar::events::EventInput;
+        let alerts = |params: Value| {
+            let input: EventInput = parse("calendar.create", &params).unwrap();
+            let update: CalendarUpdateParams = parse(
+                "calendar.update",
+                &json!({ "event_id": "e1" })
+                    .as_object()
+                    .unwrap()
+                    .clone()
+                    .into_iter()
+                    .chain(params.as_object().unwrap().clone())
+                    .collect(),
+            )
+            .unwrap();
+            assert_eq!(update.input.alerts, input.alerts);
+            input.alerts
+        };
+        assert_eq!(alerts(json!({})), None);
+        assert_eq!(alerts(json!({ "alerts": null })), Some(None));
+        assert_eq!(alerts(json!({ "alerts": "soon" })), Some(None));
+        assert_eq!(
+            alerts(json!({ "alerts": [10, "x", 5] })),
+            Some(Some(vec![10, 5]))
+        );
+        // Every other field reads leniently, and a mistyped id is no series.
+        let input: EventInput = parse(
+            "calendar.create",
+            &json!({ "title": 7, "start": "noon", "recurrence_id": "x", "original": [1] }),
+        )
+        .unwrap();
+        assert_eq!(
+            (
+                input.title.as_str(),
+                input.start,
+                input.recurrence_id,
+                input.original
+            ),
+            ("", 0, Some(i64::MIN), None)
+        );
     }
 }

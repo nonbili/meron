@@ -26,11 +26,13 @@ import type {
   CalendarEventsParams,
   CalendarGetParams,
   CalendarItems,
+  CalendarUpdateParams,
   CertificateProbe,
   ContactList,
   ContactsNoteGetParams,
   ContactsNoteSetParams,
   DiscoveredMailSettings,
+  EventInput,
   Folders,
   InviteParams,
   InviteRespondParams,
@@ -371,6 +373,8 @@ export type CoreCommandParams = {
   'contacts.noteSet': ContactsNoteSetParams
   'calendar.events': CalendarEventsParams
   'calendar.get': CalendarGetParams
+  'calendar.create': EventInput
+  'calendar.update': CalendarUpdateParams
   'calendar.delete': CalendarDeleteParams
   'invite.addToCalendar': InviteParams
   'invite.removeFromCalendar': InviteParams

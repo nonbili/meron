@@ -123,7 +123,7 @@
       ]
     },
     {
-      "error": "missing string param: event_id",
+      "error": "bad calendar.update params: missing field `event_id`",
       "name": "no event named",
       "params": {
         "start": 1900000000,

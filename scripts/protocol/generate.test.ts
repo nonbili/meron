@@ -402,3 +402,24 @@ it('keeps a params list that may be left out apart from an empty one', () => {
   expect(go({ Run: written })).toContain('Only []string `json:"only,omitempty"`')
   expect(kotlin({ Run: written })).toContain('    val only: List<String> = emptyList(),\n')
 })
+
+it('has a client say every params field the core needs', () => {
+  const update: Record<string, Schema> = {
+    Update: {
+      type: 'object',
+      properties: {
+        event_id: { type: 'string' },
+        alerts: { type: ['array', 'null'], items: { type: 'integer', format: 'int64' } },
+        title: { type: 'string', default: '' },
+      },
+      required: ['event_id', 'alerts'],
+      'x-reads': true,
+    },
+  }
+  const out = kotlin(update)
+  expect(out).toContain('    val eventId: String,\n')
+  expect(out).toContain('    val alerts: List<Long>?,\n')
+  expect(out).toContain('    val title: String = "",\n')
+  expect(go(update)).toMatch(/Alerts +\[\]int64 `json:"alerts"`/)
+  expect(typescript(update)).toContain('  alerts: number[] | null\n')
+})

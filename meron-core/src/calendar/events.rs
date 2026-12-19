@@ -40,49 +40,152 @@ pub const INVITE_CALENDAR_SETTING_KEY: &str = "invite_calendar";
 /// editor cannot say (see [`super::rrule`]).
 pub const CUSTOM_REPEAT: &str = "custom";
 
-/// What the editor sends to create or change an event made here.
-#[derive(Debug, Default, Clone, PartialEq)]
+/// What the editor sends to create or change an event made here. Each field
+/// reads leniently: a value of the wrong type is its empty one (or, for
+/// `recurrence_id`, one no series has), never an error.
+#[derive(Debug, Default, Clone, PartialEq, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(transform = lenient::require_alerts))]
 pub struct EventInput {
+    #[serde(default, deserialize_with = "lenient::text")]
     pub title: String,
+    #[serde(default, deserialize_with = "lenient::text")]
     pub notes: String,
+    #[serde(default, deserialize_with = "lenient::text")]
     pub location: String,
+    /// In Unix seconds.
+    #[serde(default, deserialize_with = "lenient::int")]
     pub start: i64,
+    #[serde(default, deserialize_with = "lenient::int")]
     pub end: i64,
+    #[serde(default, deserialize_with = "lenient::flag")]
     pub all_day: bool,
     /// Empty for once, a plain choice (`weekly`), or an RRULE the custom
     /// repeat editor made (see [`super::rrule`]).
+    #[serde(default, deserialize_with = "lenient::text")]
     pub repeat: String,
     /// When editing a repeating event, the start of the occurrence the editor
     /// was opened on: `start`/`end` are then that occurrence's new times, and
     /// the series moves by the same amount. 0 for the series itself.
+    #[serde(default, deserialize_with = "lenient::int")]
     pub occurrence_start: i64,
     /// Changing one occurrence of a repeating event alone: when its rule
     /// puts it (the `occurrence` `calendar.events` gives it). `start`/`end`
     /// and the texts are then that occurrence's own, and the series, its
     /// repeat and its calendar stay as they are. `None` for the whole series.
+    #[serde(default, deserialize_with = "lenient::recurrence_id")]
     pub recurrence_id: Option<i64>,
-    /// `None` keeps the event's alerts; `Some(None)` follows the app-wide
-    /// default; otherwise see [`CalendarEvent::alerts`].
+    /// The event's own alerts, in minutes (days, all day) before it; null
+    /// follows the app-wide default. Left out keeps the event's (`None`),
+    /// for a caller that doesn't know them: the schema has editors send it.
+    #[serde(default, deserialize_with = "lenient::alerts")]
     pub alerts: Option<Option<Vec<i64>>>,
     /// The synced calendar (`dav_calendars.id`) the event goes in; empty for
     /// this device. `None` leaves an edited event where it is (and creates on
     /// this device); a different calendar on update moves it there.
+    #[serde(default, deserialize_with = "lenient::calendar")]
     pub calendar: Option<String>,
     /// On update, the fields as the editor showed them when it opened. A
     /// field still equal to them was not edited, so a synced event keeps
     /// whatever its server changed it to meanwhile instead of the stale value.
+    #[serde(default, deserialize_with = "lenient::original")]
     pub original: Option<Box<EventInput>>,
     /// Whether `repeat` is the rule as the editor showed it for the start
     /// being saved, the editor having moved it with that start itself. Left
     /// unsaid, an editor that sends `original` is taken to; one that cannot
     /// place a series' days in its own zone (mobile's) says it does not, and
     /// a rule left as it was is then moved here, in the series' zone.
+    #[serde(default, deserialize_with = "lenient::opt_flag")]
     pub repeat_as_shown: Option<bool>,
     /// The series' first day (`YYYY-MM-DD`) the editor placed a rule it
     /// chose for. The core moves that rule to the first day as saved, in the
     /// series' own zone, where a time change can cross midnight that the
     /// editor's own calendar does not show.
+    #[serde(default, deserialize_with = "lenient::opt_text")]
     pub repeat_from: Option<String>,
+}
+
+/// How [`EventInput`] reads each field, as the editor's requests always were.
+mod lenient {
+    use serde::{Deserialize, Deserializer};
+    use serde_json::Value;
+
+    use super::EventInput;
+
+    type Read<T> = Result<T, <Value as Deserializer<'static>>::Error>;
+
+    fn value<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Value, D::Error> {
+        Value::deserialize(deserializer)
+    }
+
+    pub fn text<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+        Ok(value(d)?.as_str().unwrap_or_default().to_string())
+    }
+
+    pub fn int<'de, D: Deserializer<'de>>(d: D) -> Result<i64, D::Error> {
+        Ok(value(d)?.as_i64().unwrap_or(0))
+    }
+
+    pub fn flag<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+        Ok(value(d)?.as_bool().unwrap_or(false))
+    }
+
+    pub fn opt_flag<'de, D: Deserializer<'de>>(d: D) -> Result<Option<bool>, D::Error> {
+        Ok(value(d)?.as_bool())
+    }
+
+    pub fn opt_text<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+        Ok(value(d)?.as_str().map(str::to_string))
+    }
+
+    /// Trimmed.
+    pub fn calendar<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+        Ok(value(d)?
+            .as_str()
+            .map(|calendar| calendar.trim().to_string()))
+    }
+
+    /// Named but not a number: kept as one no series has, so the update is
+    /// refused rather than widened to the whole series.
+    pub fn recurrence_id<'de, D: Deserializer<'de>>(d: D) -> Result<Option<i64>, D::Error> {
+        Ok(match value(d)? {
+            Value::Null => None,
+            id => Some(id.as_i64().unwrap_or(i64::MIN)),
+        })
+    }
+
+    /// There (even null): the event's own, which anything but a list resets
+    /// to the default; numbers only.
+    pub fn alerts<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Option<Vec<i64>>>, D::Error> {
+        Ok(Some(value(d)?.as_array().map(|alerts| {
+            alerts.iter().filter_map(Value::as_i64).collect()
+        })))
+    }
+
+    pub fn original<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Box<EventInput>>, D::Error> {
+        let original = value(d)?;
+        Ok(original
+            .is_object()
+            .then(|| Box::new(EventInput::from_params(&original))))
+    }
+
+    /// Every field reads: never an error.
+    pub(super) fn from_value(params: &Value) -> Read<EventInput> {
+        EventInput::deserialize(params.clone())
+    }
+
+    /// An editor says what alerts it means: null for the default.
+    #[cfg(feature = "schema")]
+    pub fn require_alerts(schema: &mut schemars::Schema) {
+        if let Some(required) = schema
+            .ensure_object()
+            .entry("required")
+            .or_insert_with(|| serde_json::json!([]))
+            .as_array_mut()
+        {
+            required.push("alerts".into());
+        }
+    }
 }
 
 /// Alerts an event can carry on its own, like Apple Calendar's "Alert" and
@@ -114,54 +217,13 @@ fn sanitize_alerts(alerts: &[i64], all_day: bool) -> Vec<i64> {
 }
 
 impl EventInput {
+    /// The editor's request, each field read leniently; anything but an
+    /// object is an empty input.
     pub fn from_params(params: &Value) -> Self {
-        let text = |key: &str| {
-            params
-                .get(key)
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_string()
-        };
-        Self {
-            title: text("title"),
-            notes: text("notes"),
-            location: text("location"),
-            start: params.get("start").and_then(Value::as_i64).unwrap_or(0),
-            end: params.get("end").and_then(Value::as_i64).unwrap_or(0),
-            all_day: params
-                .get("all_day")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-            repeat: text("repeat"),
-            occurrence_start: params
-                .get("occurrence_start")
-                .and_then(Value::as_i64)
-                .unwrap_or(0),
-            // Named but not a number: kept as one no series has, so the
-            // update is refused rather than widened to the whole series.
-            recurrence_id: match params.get("recurrence_id") {
-                None | Some(Value::Null) => None,
-                Some(id) => Some(id.as_i64().unwrap_or(i64::MIN)),
-            },
-            alerts: params.get("alerts").map(|alerts| {
-                alerts
-                    .as_array()
-                    .map(|alerts| alerts.iter().filter_map(Value::as_i64).collect())
-            }),
-            calendar: params
-                .get("calendar")
-                .and_then(Value::as_str)
-                .map(|calendar| calendar.trim().to_string()),
-            original: params
-                .get("original")
-                .filter(|original| original.is_object())
-                .map(|original| Box::new(Self::from_params(original))),
-            repeat_as_shown: params.get("repeat_as_shown").and_then(Value::as_bool),
-            repeat_from: params
-                .get("repeat_from")
-                .and_then(Value::as_str)
-                .map(str::to_string),
+        if !params.is_object() {
+            return Self::default();
         }
+        lenient::from_value(params).expect("every field reads")
     }
 }
 

@@ -240,12 +240,3 @@ fn str_param<'a>(params: &'a Value, key: &str) -> &'a str {
 fn bool_param(params: &Value, key: &str) -> bool {
     params.get(key).and_then(Value::as_bool).unwrap_or(false)
 }
-
-/// A string parameter the command can't do without.
-fn req_str(params: &Value, key: &str) -> anyhow::Result<String> {
-    params
-        .get(key)
-        .and_then(Value::as_str)
-        .map(str::to_string)
-        .ok_or_else(|| anyhow::anyhow!("missing string param: {key}"))
-}

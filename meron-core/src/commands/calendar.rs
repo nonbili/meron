@@ -6,8 +6,8 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 
 use super::{
-    CalendarDeleteParams, CalendarEventsParams, CalendarGetParams, CommandHost, InviteParams,
-    InviteRespondParams, parse, req_str,
+    CalendarDeleteParams, CalendarEventsParams, CalendarGetParams, CalendarUpdateParams,
+    CommandHost, InviteParams, InviteRespondParams, parse,
 };
 use crate::calendar::events;
 use crate::engine::Engine;
@@ -37,17 +37,13 @@ pub(super) async fn dispatch(
             let p: CalendarGetParams = parse(command, p)?;
             return events::event_payload(&engine.db.lock().unwrap(), &p.event_id);
         }
-        "calendar.create" => events::create_event(
-            &engine.db.lock().unwrap(),
-            &events::EventInput::from_params(p),
-        )?,
+        "calendar.create" => {
+            let input: events::EventInput = parse(command, p)?;
+            events::create_event(&engine.db.lock().unwrap(), &input)?
+        }
         "calendar.update" => {
-            let event_id = req_str(p, "event_id")?;
-            events::update_event(
-                &engine.db.lock().unwrap(),
-                &event_id,
-                &events::EventInput::from_params(p),
-            )?
+            let p: CalendarUpdateParams = parse(command, p)?;
+            events::update_event(&engine.db.lock().unwrap(), &p.event_id, &p.input)?
         }
         "calendar.delete" => {
             let p: CalendarDeleteParams = parse(command, p)?;

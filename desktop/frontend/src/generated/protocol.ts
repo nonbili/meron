@@ -106,7 +106,10 @@ export type AccountList = {
 /** `account.probeCert`: the certificate a server presents. */
 export type AccountProbeCertParams = {
   host?: string
-  /** Left out, the protocol's own. */
+  /**
+   * The port to connect to. Nothing stands in for one left out: that
+   * is port 0, which fails.
+   */
   port?: number | null
   /** `imap` or `smtp`, for `STARTTLS`. */
   protocol?: string
@@ -559,6 +562,69 @@ export type CalendarItems = {
   events: CalendarItem[]
 }
 
+/** `calendar.update`: change an event made here, or one of its occurrences. */
+export type CalendarUpdateParams = {
+  event_id: string
+  title?: string
+  notes?: string
+  location?: string
+  /** In Unix seconds. */
+  start?: number
+  end?: number
+  all_day?: boolean
+  /**
+   * Empty for once, a plain choice (`weekly`), or an RRULE the custom
+   * repeat editor made (see `super::rrule`).
+   */
+  repeat?: string
+  /**
+   * When editing a repeating event, the start of the occurrence the editor
+   * was opened on: `start`/`end` are then that occurrence's new times, and
+   * the series moves by the same amount. 0 for the series itself.
+   */
+  occurrence_start?: number
+  /**
+   * Changing one occurrence of a repeating event alone: when its rule
+   * puts it (the `occurrence` `calendar.events` gives it). `start`/`end`
+   * and the texts are then that occurrence's own, and the series, its
+   * repeat and its calendar stay as they are. `None` for the whole series.
+   */
+  recurrence_id?: number | null
+  /**
+   * The event's own alerts, in minutes (days, all day) before it; null
+   * follows the app-wide default. Left out keeps the event's (`None`),
+   * for a caller that doesn't know them: the schema has editors send it.
+   */
+  alerts: number[] | null
+  /**
+   * The synced calendar (`dav_calendars.id`) the event goes in; empty for
+   * this device. `None` leaves an edited event where it is (and creates on
+   * this device); a different calendar on update moves it there.
+   */
+  calendar?: string | null
+  /**
+   * On update, the fields as the editor showed them when it opened. A
+   * field still equal to them was not edited, so a synced event keeps
+   * whatever its server changed it to meanwhile instead of the stale value.
+   */
+  original?: EventInput | null
+  /**
+   * Whether `repeat` is the rule as the editor showed it for the start
+   * being saved, the editor having moved it with that start itself. Left
+   * unsaid, an editor that sends `original` is taken to; one that cannot
+   * place a series' days in its own zone (mobile's) says it does not, and
+   * a rule left as it was is then moved here, in the series' zone.
+   */
+  repeat_as_shown?: boolean | null
+  /**
+   * The series' first day (`YYYY-MM-DD`) the editor placed a rule it
+   * chose for. The core moves that rule to the first day as saved, in the
+   * series' own zone, where a time change can cross midnight that the
+   * editor's own calendar does not show.
+   */
+  repeat_from?: string | null
+}
+
 /** One attachment a thread card names, as the `files` column stores it. */
 export type CardFile = {
   filename: string
@@ -685,6 +751,72 @@ export type DiscoveredMailSettings = {
 export type DiscoverySecurity = 'tls' | 'starttls'
 
 export type DiscoverySignIn = 'gmail' | 'outlook'
+
+/**
+ * What the editor sends to create or change an event made here. Each field
+ * reads leniently: a value of the wrong type is its empty one (or, for
+ * `recurrence_id`, one no series has), never an error.
+ */
+export type EventInput = {
+  title?: string
+  notes?: string
+  location?: string
+  /** In Unix seconds. */
+  start?: number
+  end?: number
+  all_day?: boolean
+  /**
+   * Empty for once, a plain choice (`weekly`), or an RRULE the custom
+   * repeat editor made (see `super::rrule`).
+   */
+  repeat?: string
+  /**
+   * When editing a repeating event, the start of the occurrence the editor
+   * was opened on: `start`/`end` are then that occurrence's new times, and
+   * the series moves by the same amount. 0 for the series itself.
+   */
+  occurrence_start?: number
+  /**
+   * Changing one occurrence of a repeating event alone: when its rule
+   * puts it (the `occurrence` `calendar.events` gives it). `start`/`end`
+   * and the texts are then that occurrence's own, and the series, its
+   * repeat and its calendar stay as they are. `None` for the whole series.
+   */
+  recurrence_id?: number | null
+  /**
+   * The event's own alerts, in minutes (days, all day) before it; null
+   * follows the app-wide default. Left out keeps the event's (`None`),
+   * for a caller that doesn't know them: the schema has editors send it.
+   */
+  alerts: number[] | null
+  /**
+   * The synced calendar (`dav_calendars.id`) the event goes in; empty for
+   * this device. `None` leaves an edited event where it is (and creates on
+   * this device); a different calendar on update moves it there.
+   */
+  calendar?: string | null
+  /**
+   * On update, the fields as the editor showed them when it opened. A
+   * field still equal to them was not edited, so a synced event keeps
+   * whatever its server changed it to meanwhile instead of the stale value.
+   */
+  original?: EventInput | null
+  /**
+   * Whether `repeat` is the rule as the editor showed it for the start
+   * being saved, the editor having moved it with that start itself. Left
+   * unsaid, an editor that sends `original` is taken to; one that cannot
+   * place a series' days in its own zone (mobile's) says it does not, and
+   * a rule left as it was is then moved here, in the series' zone.
+   */
+  repeat_as_shown?: boolean | null
+  /**
+   * The series' first day (`YYYY-MM-DD`) the editor placed a rule it
+   * chose for. The core moves that rule to the first day as saved, in the
+   * series' own zone, where a time change can cross midnight that the
+   * editor's own calendar does not show.
+   */
+  repeat_from?: string | null
+}
 
 /** A feed's own settings. */
 export type FeedSettings = {

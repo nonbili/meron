@@ -192,9 +192,9 @@ object CoreCommands {
     val calendarGet =
         CoreCommand("calendar.get", remote = true, CalendarGetParams.serializer(), JsonElement.serializer())
     val calendarCreate =
-        CoreCommand("calendar.create", remote = true, JsonObject.serializer(), JsonElement.serializer())
+        CoreCommand("calendar.create", remote = true, EventInput.serializer(), JsonElement.serializer())
     val calendarUpdate =
-        CoreCommand("calendar.update", remote = true, JsonObject.serializer(), JsonElement.serializer())
+        CoreCommand("calendar.update", remote = true, CalendarUpdateParams.serializer(), JsonElement.serializer())
     val calendarDelete =
         CoreCommand("calendar.delete", remote = true, CalendarDeleteParams.serializer(), JsonElement.serializer())
     val calendarRestore =

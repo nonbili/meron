@@ -123,7 +123,7 @@ data class Account(
 /** `account.autodiscover`: the servers an address suggests. */
 @Serializable
 data class AccountAutodiscoverParams(
-    val email: String = "",
+    val email: String,
 )
 
 /** An account the unified view could not read, and why. */
@@ -147,7 +147,10 @@ data class AccountList(
 @Serializable
 data class AccountProbeCertParams(
     val host: String = "",
-    /** Left out, the protocol's own. */
+    /**
+     * The port to connect to. Nothing stands in for one left out: that
+     * is port 0, which fails.
+     */
     val port: Int? = null,
     /** `imap` or `smtp`, for `STARTTLS`. */
     val protocol: String = "",
@@ -199,7 +202,7 @@ sealed class AccountProxy {
 /** `account.reorder`: every account, in its new order. */
 @Serializable
 data class AccountReorderParams(
-    val accounts: List<String> = emptyList(),
+    val accounts: List<String>,
 )
 
 /** `account.setAliasSmtp`: an alias's own SMTP server. */
@@ -450,7 +453,7 @@ data class AppPrefsGetParams(
 /** `app.prefsSet`: one setting. */
 @Serializable
 data class AppPrefsSetParams(
-    val key: String = "",
+    val key: String,
     /** Any JSON; none clears the setting. */
     val value: JsonElement = JsonNull,
     /**
@@ -574,7 +577,7 @@ data class BuiltSearch(
 @Serializable
 data class CalendarDeleteParams(
     @SerialName("event_id")
-    val eventId: String = "",
+    val eventId: String,
     /** One date of a series: only ever that date, never the series. */
     @SerialName("recurrence_id")
     val recurrenceId: Long? = null,
@@ -600,7 +603,7 @@ data class CalendarEventsParams(
 @Serializable
 data class CalendarGetParams(
     @SerialName("event_id")
-    val eventId: String = "",
+    val eventId: String,
 )
 
 /**
@@ -692,6 +695,76 @@ data class CalendarItems(
     val events: List<CalendarItem> = emptyList(),
 )
 
+/** `calendar.update`: change an event made here, or one of its occurrences. */
+@Serializable
+data class CalendarUpdateParams(
+    @SerialName("event_id")
+    val eventId: String,
+    val title: String = "",
+    val notes: String = "",
+    val location: String = "",
+    /** In Unix seconds. */
+    val start: Long = 0L,
+    val end: Long = 0L,
+    @SerialName("all_day")
+    val allDay: Boolean = false,
+    /**
+     * Empty for once, a plain choice (`weekly`), or an RRULE the custom
+     * repeat editor made (see `super::rrule`).
+     */
+    val repeat: String = "",
+    /**
+     * When editing a repeating event, the start of the occurrence the editor
+     * was opened on: `start`/`end` are then that occurrence's new times, and
+     * the series moves by the same amount. 0 for the series itself.
+     */
+    @SerialName("occurrence_start")
+    val occurrenceStart: Long = 0L,
+    /**
+     * Changing one occurrence of a repeating event alone: when its rule
+     * puts it (the `occurrence` `calendar.events` gives it). `start`/`end`
+     * and the texts are then that occurrence's own, and the series, its
+     * repeat and its calendar stay as they are. `None` for the whole series.
+     */
+    @SerialName("recurrence_id")
+    val recurrenceId: Long? = null,
+    /**
+     * The event's own alerts, in minutes (days, all day) before it; null
+     * follows the app-wide default. Left out keeps the event's (`None`),
+     * for a caller that doesn't know them: the schema has editors send it.
+     */
+    val alerts: List<Long>? = null,
+    /**
+     * The synced calendar (`dav_calendars.id`) the event goes in; empty for
+     * this device. `None` leaves an edited event where it is (and creates on
+     * this device); a different calendar on update moves it there.
+     */
+    val calendar: String? = null,
+    /**
+     * On update, the fields as the editor showed them when it opened. A
+     * field still equal to them was not edited, so a synced event keeps
+     * whatever its server changed it to meanwhile instead of the stale value.
+     */
+    val original: EventInput? = null,
+    /**
+     * Whether `repeat` is the rule as the editor showed it for the start
+     * being saved, the editor having moved it with that start itself. Left
+     * unsaid, an editor that sends `original` is taken to; one that cannot
+     * place a series' days in its own zone (mobile's) says it does not, and
+     * a rule left as it was is then moved here, in the series' zone.
+     */
+    @SerialName("repeat_as_shown")
+    val repeatAsShown: Boolean? = null,
+    /**
+     * The series' first day (`YYYY-MM-DD`) the editor placed a rule it
+     * chose for. The core moves that rule to the first day as saved, in the
+     * series' own zone, where a time change can cross midnight that the
+     * editor's own calendar does not show.
+     */
+    @SerialName("repeat_from")
+    val repeatFrom: String? = null,
+)
+
 /** One attachment a thread card names, as the `files` column stores it. */
 @Serializable
 data class CardFile(
@@ -773,7 +846,7 @@ data class ContactsNoteGetParams(
 @Serializable
 data class ContactsNoteSetParams(
     /** A key under `contact_note:`. */
-    val key: String = "",
+    val key: String,
     /** The note; none clears it. */
     val value: JsonElement = JsonNull,
 )
@@ -884,6 +957,78 @@ enum class DiscoverySignIn {
     @SerialName("outlook")
     OUTLOOK,
 }
+
+/**
+ * What the editor sends to create or change an event made here. Each field
+ * reads leniently: a value of the wrong type is its empty one (or, for
+ * `recurrence_id`, one no series has), never an error.
+ */
+@Serializable
+data class EventInput(
+    val title: String = "",
+    val notes: String = "",
+    val location: String = "",
+    /** In Unix seconds. */
+    val start: Long = 0L,
+    val end: Long = 0L,
+    @SerialName("all_day")
+    val allDay: Boolean = false,
+    /**
+     * Empty for once, a plain choice (`weekly`), or an RRULE the custom
+     * repeat editor made (see `super::rrule`).
+     */
+    val repeat: String = "",
+    /**
+     * When editing a repeating event, the start of the occurrence the editor
+     * was opened on: `start`/`end` are then that occurrence's new times, and
+     * the series moves by the same amount. 0 for the series itself.
+     */
+    @SerialName("occurrence_start")
+    val occurrenceStart: Long = 0L,
+    /**
+     * Changing one occurrence of a repeating event alone: when its rule
+     * puts it (the `occurrence` `calendar.events` gives it). `start`/`end`
+     * and the texts are then that occurrence's own, and the series, its
+     * repeat and its calendar stay as they are. `None` for the whole series.
+     */
+    @SerialName("recurrence_id")
+    val recurrenceId: Long? = null,
+    /**
+     * The event's own alerts, in minutes (days, all day) before it; null
+     * follows the app-wide default. Left out keeps the event's (`None`),
+     * for a caller that doesn't know them: the schema has editors send it.
+     */
+    val alerts: List<Long>? = null,
+    /**
+     * The synced calendar (`dav_calendars.id`) the event goes in; empty for
+     * this device. `None` leaves an edited event where it is (and creates on
+     * this device); a different calendar on update moves it there.
+     */
+    val calendar: String? = null,
+    /**
+     * On update, the fields as the editor showed them when it opened. A
+     * field still equal to them was not edited, so a synced event keeps
+     * whatever its server changed it to meanwhile instead of the stale value.
+     */
+    val original: EventInput? = null,
+    /**
+     * Whether `repeat` is the rule as the editor showed it for the start
+     * being saved, the editor having moved it with that start itself. Left
+     * unsaid, an editor that sends `original` is taken to; one that cannot
+     * place a series' days in its own zone (mobile's) says it does not, and
+     * a rule left as it was is then moved here, in the series' zone.
+     */
+    @SerialName("repeat_as_shown")
+    val repeatAsShown: Boolean? = null,
+    /**
+     * The series' first day (`YYYY-MM-DD`) the editor placed a rule it
+     * chose for. The core moves that rule to the first day as saved, in the
+     * series' own zone, where a time change can cross midnight that the
+     * editor's own calendar does not show.
+     */
+    @SerialName("repeat_from")
+    val repeatFrom: String? = null,
+)
 
 /** A feed's own settings. */
 @Serializable
@@ -1041,7 +1186,7 @@ data class ImportSummary(
 @Serializable
 data class InviteParams(
     /** The message the invitation is in. */
-    val message: String = "",
+    val message: String,
     /** Its thread. */
     @SerialName("thread_id")
     val threadId: String = "",
@@ -1050,11 +1195,11 @@ data class InviteParams(
 /** `invite.respond`: answer an invitation in mail. */
 @Serializable
 data class InviteRespondParams(
-    val message: String = "",
+    val message: String,
     @SerialName("thread_id")
     val threadId: String = "",
     /** `accepted`, `tentative` or `declined`. */
-    val response: String = "",
+    val response: String,
 )
 
 /** Where a calendar item comes from. */
@@ -1123,7 +1268,7 @@ data class MailAttachmentParams(
 /** `mail.contactThreads`: a page of the threads with a correspondent. */
 @Serializable
 data class MailContactThreadsParams(
-    val addr: String = "",
+    val addr: String,
     /** How many; none is 50, and at most 200. */
     val limit: Long? = null,
     @SerialName("before_cursor")
@@ -1276,7 +1421,7 @@ data class MailMoveParams(
 /** `mail.parseRule`: a shared rule, read back. */
 @Serializable
 data class MailParseRuleParams(
-    val source: String = "",
+    val source: String,
 )
 
 /** `mail.replaceTag`: rename a tag everywhere, or delete it. */
@@ -1292,13 +1437,13 @@ data class MailReplaceTagParams(
 /** `mail.stopRule`: a command on one rule. */
 @Serializable
 data class MailRuleIdParams(
-    val id: String = "",
+    val id: String,
 )
 
 /** `mail.ruleMatches` and `mail.runRule`: a rule over the mail already here. */
 @Serializable
 data class MailRuleRunParams(
-    val id: String = "",
+    val id: String,
     /** The rule as the editor shows it: refused unless it still is. */
     @SerialName("expected_rule")
     val expectedRule: Rule? = null,
@@ -1401,7 +1546,7 @@ data class MailSendParams(
 /** `mail.setRules`: every rule, replacing them. */
 @Serializable
 data class MailSetRulesParams(
-    val rules: List<Rule> = emptyList(),
+    val rules: List<Rule>,
     /**
      * The rules as the editor last read them: saved only while they still
      * are, else the answer says `conflict`.
@@ -1839,8 +1984,8 @@ data class RuleLogEntry(
  */
 @Serializable
 data class RuleRunScope(
-    val account: String = "",
-    val folder: String = "",
+    val account: String,
+    val folder: String,
     val uidvalidity: Long? = null,
     val uids: List<Long> = emptyList(),
 )
@@ -1946,7 +2091,7 @@ data class ScheduledFile(
  */
 @Serializable
 data class ScheduledIdParams(
-    val id: String = "",
+    val id: String,
 )
 
 /** A message waiting to be sent, or one that needs the user. */
@@ -1984,7 +2129,7 @@ data class ScheduledList(
  */
 @Serializable
 data class ScheduledRescheduleParams(
-    val id: String = "",
+    val id: String,
     /** In Unix seconds, in the future; `scheduled.sendNow` sends at once. */
     @SerialName("send_at")
     val sendAt: Long? = null,
@@ -2404,21 +2549,21 @@ data class TasksCreateParams(
 @Serializable
 data class TasksDeleteParams(
     @SerialName("task_id")
-    val taskId: String = "",
+    val taskId: String,
 )
 
 /** `tasks.forThread`: the tasks that point at a thread. */
 @Serializable
 data class TasksForThreadParams(
     @SerialName("thread_id")
-    val threadId: String = "",
+    val threadId: String,
 )
 
 /** `tasks.items`: a list's tasks. */
 @Serializable
 data class TasksItemsParams(
     @SerialName("list_id")
-    val listId: String = "",
+    val listId: String,
     @SerialName("include_completed")
     val includeCompleted: Boolean = false,
 )
@@ -2433,46 +2578,46 @@ data class TasksListCreateParams(
 @Serializable
 data class TasksListParams(
     @SerialName("list_id")
-    val listId: String = "",
+    val listId: String,
 )
 
 /** `tasks.listRename`. */
 @Serializable
 data class TasksListRenameParams(
     @SerialName("list_id")
-    val listId: String = "",
-    val title: String = "",
+    val listId: String,
+    val title: String,
 )
 
 /** `tasks.listReorder`: every list, in its new order. */
 @Serializable
 data class TasksListReorderParams(
     @SerialName("list_ids")
-    val listIds: List<String> = emptyList(),
+    val listIds: List<String>,
 )
 
 /** `tasks.reorder`: a list's tasks, in their new order. */
 @Serializable
 data class TasksReorderParams(
     @SerialName("list_id")
-    val listId: String = "",
+    val listId: String,
     @SerialName("task_ids")
-    val taskIds: List<String> = emptyList(),
+    val taskIds: List<String>,
 )
 
 /** `tasks.setDone`. */
 @Serializable
 data class TasksSetDoneParams(
     @SerialName("task_id")
-    val taskId: String = "",
-    val done: Boolean = false,
+    val taskId: String,
+    val done: Boolean,
 )
 
 /** `tasks.update`: a patch, so a field left out is left alone. */
 @Serializable
 data class TasksUpdateParams(
     @SerialName("task_id")
-    val taskId: String = "",
+    val taskId: String,
     val title: String? = null,
     val notes: String? = null,
     /** When it is due, in Unix seconds; 0 for no date. */
