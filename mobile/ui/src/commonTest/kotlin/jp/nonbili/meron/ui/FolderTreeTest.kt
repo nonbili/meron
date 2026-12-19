@@ -128,6 +128,30 @@ class FolderTreeTest {
     }
 
     @Test
+    fun collapsedParentsHideWhatIsNestedUnderThem() {
+        val tree =
+            buildFolderTree(
+                listOf(
+                    folder("Work"),
+                    folder("Work/Acme").copy(unread = 2),
+                    folder("Work/Acme/2026").copy(unread = 3),
+                    folder("Clients/Beta"),
+                    folder("Personal"),
+                ),
+            )
+
+        // A structural parent ("Clients", no folder of its own) closes by its path too.
+        val rows = flattenFolderTree(tree, collapsed = setOf("Work", "Clients"))
+
+        assertEquals(listOf("Work" to 0, "Clients" to 0, "Personal" to 0), rows.map { it.node.name to it.depth })
+        assertEquals(5, nestedUnread(rows.first().node))
+        assertEquals(
+            listOf("Work", "Acme", "Clients", "Personal"),
+            flattenFolderTree(tree, collapsed = setOf("Work/Acme", "Clients")).map { it.node.name },
+        )
+    }
+
+    @Test
     fun threadFolderLabelTranslatesInboxAndShowsTheDecodedLeaf() {
         val folders =
             listOf(

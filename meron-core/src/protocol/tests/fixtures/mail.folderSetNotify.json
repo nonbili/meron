@@ -203,6 +203,29 @@
           {
             "account_id": "grace@example.org",
             "delimiter": "/",
+            "display_name": "INBOX",
+            "id": "INBOX",
+            "name": "INBOX",
+            "notify": false,
+            "notify_live": false,
+            "role": "inbox",
+            "unread": 2
+          },
+          {
+            "account_id": "grace@example.org",
+            "delimiter": "/",
+            "display_name": "Sent",
+            "id": "Sent",
+            "name": "Sent",
+            "notify": false,
+            "notify_live": false,
+            "role": "sent",
+            "special_use": "sent",
+            "unread": 0
+          },
+          {
+            "account_id": "grace@example.org",
+            "delimiter": "/",
             "display_name": "Archive",
             "id": "Archive",
             "name": "Archive",
@@ -215,17 +238,6 @@
           {
             "account_id": "grace@example.org",
             "delimiter": "/",
-            "display_name": "INBOX",
-            "id": "INBOX",
-            "name": "INBOX",
-            "notify": false,
-            "notify_live": false,
-            "role": "inbox",
-            "unread": 2
-          },
-          {
-            "account_id": "grace@example.org",
-            "delimiter": "/",
             "display_name": "Junk",
             "id": "Junk",
             "name": "Junk",
@@ -233,6 +245,18 @@
             "notify_live": false,
             "role": "junk",
             "special_use": "junk",
+            "unread": 1
+          },
+          {
+            "account_id": "grace@example.org",
+            "delimiter": "/",
+            "display_name": "Trash",
+            "id": "Trash",
+            "name": "Trash",
+            "notify": false,
+            "notify_live": false,
+            "role": "trash",
+            "special_use": "trash",
             "unread": 1
           },
           {
@@ -256,30 +280,6 @@
             "notify_live": false,
             "role": "folder",
             "unread": 0
-          },
-          {
-            "account_id": "grace@example.org",
-            "delimiter": "/",
-            "display_name": "Sent",
-            "id": "Sent",
-            "name": "Sent",
-            "notify": false,
-            "notify_live": false,
-            "role": "sent",
-            "special_use": "sent",
-            "unread": 0
-          },
-          {
-            "account_id": "grace@example.org",
-            "delimiter": "/",
-            "display_name": "Trash",
-            "id": "Trash",
-            "name": "Trash",
-            "notify": false,
-            "notify_live": false,
-            "role": "trash",
-            "special_use": "trash",
-            "unread": 1
           }
         ]
       },
@@ -335,13 +335,13 @@
           {
             "account_id": "ada@example.com",
             "delimiter": "/",
-            "display_name": "Archive",
-            "id": "Archive",
-            "name": "Archive",
+            "display_name": "INBOX",
+            "id": "INBOX",
+            "name": "INBOX",
             "notify": false,
             "notify_live": false,
-            "role": "archive",
-            "unread": 0
+            "role": "inbox",
+            "unread": 1
           },
           {
             "account_id": "ada@example.com",
@@ -358,23 +358,12 @@
           {
             "account_id": "ada@example.com",
             "delimiter": "/",
-            "display_name": "INBOX",
-            "id": "INBOX",
-            "name": "INBOX",
+            "display_name": "Archive",
+            "id": "Archive",
+            "name": "Archive",
             "notify": false,
             "notify_live": false,
-            "role": "inbox",
-            "unread": 1
-          },
-          {
-            "account_id": "ada@example.com",
-            "delimiter": "/",
-            "display_name": "Projects/Garden",
-            "id": "Projects/Garden",
-            "name": "Projects/Garden",
-            "notify": false,
-            "notify_live": false,
-            "role": "folder",
+            "role": "archive",
             "unread": 0
           },
           {
@@ -387,6 +376,17 @@
             "notify_live": false,
             "role": "junk",
             "special_use": "junk",
+            "unread": 0
+          },
+          {
+            "account_id": "ada@example.com",
+            "delimiter": "/",
+            "display_name": "Projects/Garden",
+            "id": "Projects/Garden",
+            "name": "Projects/Garden",
+            "notify": false,
+            "notify_live": false,
+            "role": "folder",
             "unread": 0
           }
         ]
@@ -634,6 +634,29 @@
           {
             "account_id": "grace@example.org",
             "delimiter": "/",
+            "display_name": "INBOX",
+            "id": "INBOX",
+            "name": "INBOX",
+            "notify": true,
+            "notify_live": false,
+            "role": "inbox",
+            "unread": 2
+          },
+          {
+            "account_id": "grace@example.org",
+            "delimiter": "/",
+            "display_name": "Sent",
+            "id": "Sent",
+            "name": "Sent",
+            "notify": false,
+            "notify_live": false,
+            "role": "sent",
+            "special_use": "sent",
+            "unread": 0
+          },
+          {
+            "account_id": "grace@example.org",
+            "delimiter": "/",
             "display_name": "Archive",
             "id": "Archive",
             "name": "Archive",
@@ -646,17 +669,6 @@
           {
             "account_id": "grace@example.org",
             "delimiter": "/",
-            "display_name": "INBOX",
-            "id": "INBOX",
-            "name": "INBOX",
-            "notify": true,
-            "notify_live": false,
-            "role": "inbox",
-            "unread": 2
-          },
-          {
-            "account_id": "grace@example.org",
-            "delimiter": "/",
             "display_name": "Junk",
             "id": "Junk",
             "name": "Junk",
@@ -664,6 +676,18 @@
             "notify_live": false,
             "role": "junk",
             "special_use": "junk",
+            "unread": 1
+          },
+          {
+            "account_id": "grace@example.org",
+            "delimiter": "/",
+            "display_name": "Trash",
+            "id": "Trash",
+            "name": "Trash",
+            "notify": false,
+            "notify_live": false,
+            "role": "trash",
+            "special_use": "trash",
             "unread": 1
           },
           {
@@ -687,30 +711,6 @@
             "notify_live": false,
             "role": "folder",
             "unread": 0
-          },
-          {
-            "account_id": "grace@example.org",
-            "delimiter": "/",
-            "display_name": "Sent",
-            "id": "Sent",
-            "name": "Sent",
-            "notify": false,
-            "notify_live": false,
-            "role": "sent",
-            "special_use": "sent",
-            "unread": 0
-          },
-          {
-            "account_id": "grace@example.org",
-            "delimiter": "/",
-            "display_name": "Trash",
-            "id": "Trash",
-            "name": "Trash",
-            "notify": false,
-            "notify_live": false,
-            "role": "trash",
-            "special_use": "trash",
-            "unread": 1
           }
         ]
       },

@@ -251,7 +251,8 @@ async fn local_mail(
     let p = &req.params;
     match req.method.as_str() {
         "folders.list" => {
-            let folders = store::get_folders(&archive.db.lock().unwrap(), LOCAL_ACCOUNT_ID)?;
+            let folders =
+                store::get_folders_for_display(&archive.db.lock().unwrap(), LOCAL_ACCOUNT_ID)?;
             Ok(json!({ "folders": serde_json::to_value(folders)? }))
         }
 

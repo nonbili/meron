@@ -17,7 +17,8 @@ pub(crate) fn list_mobile_folders(data_dir: &str, params: &Value) -> Result<Valu
                 folders: folders.iter().map(FolderItem::feed).collect(),
             }));
         }
-        let folders = store::get_folders(&conn, &account_id).map_err(|err| err.to_string())?;
+        let folders =
+            store::get_folders_for_display(&conn, &account_id).map_err(|err| err.to_string())?;
         let live = store::notify_folder_plan(&conn, &account_id)
             .map_err(|err| err.to_string())?
             .live;

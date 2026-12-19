@@ -9,11 +9,13 @@ import jp.nonbili.meron.shared.threadIdIsRss
 /**
  * A folder in the hierarchy built from IMAP path names. [folder] is null for a
  * structural node — a path segment that only exists as a parent of real folders.
+ * [path] is the node's wire path, which names it even when it has no folder.
  */
 internal data class FolderTreeNode(
     val name: String,
     val folder: FolderSummary?,
     val children: List<FolderTreeNode>,
+    val path: String = folder?.name ?: name,
 )
 
 /** A tree node paired with its depth, for rendering the tree as a flat list. */
@@ -149,10 +151,11 @@ internal fun nestedFolders(
 
 private class MutableFolderTreeNode(
     val name: String,
+    val path: String,
     var folder: FolderSummary? = null,
     val children: MutableList<MutableFolderTreeNode> = mutableListOf(),
 ) {
-    fun toNode(): FolderTreeNode = FolderTreeNode(name, folder, children.map { it.toNode() })
+    fun toNode(): FolderTreeNode = FolderTreeNode(name, folder, children.map { it.toNode() }, path)
 }
 
 /** Group folders into a tree by splitting their names on the hierarchy delimiter. */
@@ -190,7 +193,7 @@ internal fun buildFolderTree(folders: List<FolderSummary>): List<FolderTreeNode>
             path = if (path.isEmpty()) segment else "$path$delimiter$segment"
             val node =
                 byPath.getOrPut(path) {
-                    MutableFolderTreeNode(displaySegments?.get(index) ?: segment).also { siblings.add(it) }
+                    MutableFolderTreeNode(displaySegments?.get(index) ?: segment, path).also { siblings.add(it) }
                 }
             // The final segment is the real folder; intermediates may be structural.
             if (index == segments.lastIndex) node.folder = folder
@@ -200,11 +203,19 @@ internal fun buildFolderTree(folders: List<FolderSummary>): List<FolderTreeNode>
     return roots.map { it.toNode() }
 }
 
-/** Depth-first flattening of [nodes], so the tree can be laid out as menu rows. */
+/**
+ * Depth-first flattening of [nodes], so the tree can be laid out as menu rows.
+ * The children of a node whose path is in [collapsed] are left out.
+ */
 internal fun flattenFolderTree(
     nodes: List<FolderTreeNode>,
     depth: Int = 0,
+    collapsed: Set<String> = emptySet(),
 ): List<FolderTreeRow> =
     nodes.flatMap { node ->
-        listOf(FolderTreeRow(node, depth)) + flattenFolderTree(node.children, depth + 1)
+        val children = if (node.path in collapsed) emptyList() else flattenFolderTree(node.children, depth + 1, collapsed)
+        listOf(FolderTreeRow(node, depth)) + children
     }
+
+/** Unread mail in the folders nested under [node], which a collapsed row stands for. */
+internal fun nestedUnread(node: FolderTreeNode): Int = node.children.sumOf { (it.folder?.unread ?: 0) + nestedUnread(it) }

@@ -312,7 +312,7 @@ pub fn set_folder_notify(
         if !store::set_folder_notify(&db, &account, &folder, enabled)? {
             anyhow::bail!("Folder not found: {folder}");
         }
-        store::get_folders(&db, &account)?
+        store::get_folders_for_display(&db, &account)?
     };
     host.folder_notify_changed(&account, &folder, enabled);
     Ok(json!({ "ok": true, "folders": folders }))
@@ -337,7 +337,7 @@ pub async fn delete_folder(
         for target in &removed {
             parse::remove_folder_media(&media_root, LOCAL_ACCOUNT_ID, target);
         }
-        let folders = store::get_folders(&db, LOCAL_ACCOUNT_ID)?;
+        let folders = store::get_folders_for_display(&db, LOCAL_ACCOUNT_ID)?;
         // Views live in the main store, not the archive.
         drop(db);
         store::forget_view_folders(&engine.db.lock().unwrap(), LOCAL_ACCOUNT_ID, &removed)?;
@@ -412,7 +412,7 @@ pub async fn delete_server_folder(
             deleted += store::delete_folder(&db, &account, target)?;
         }
         store::forget_view_folders(&db, &account, &removed)?;
-        (deleted, store::get_folders(&db, &account)?)
+        (deleted, store::get_folders_for_display(&db, &account)?)
     };
     // Nothing is left to watch in them.
     host.folders_gone(&account, &removed);
@@ -449,7 +449,7 @@ pub async fn rename_folder(
             &req_str(p, "name")?,
             &engine.host.media_root(),
         )?;
-        let folders = store::get_folders(&db, LOCAL_ACCOUNT_ID)?;
+        let folders = store::get_folders_for_display(&db, LOCAL_ACCOUNT_ID)?;
         drop(db);
         store::rename_view_folders(&engine.db.lock().unwrap(), LOCAL_ACCOUNT_ID, &renamed)?;
         return Ok(json!({
@@ -495,7 +495,7 @@ pub async fn rename_server_folder(
                 "ok": true,
                 "folder": folder,
                 "renamed": [],
-                "folders": store::get_folders(&db, &account)?,
+                "folders": store::get_folders_for_display(&db, &account)?,
             }));
         }
         let delimiter = store::get_folders(&db, &account)?
@@ -527,7 +527,7 @@ pub async fn rename_server_folder(
     let folders = {
         let db = engine.db.lock().unwrap();
         store::rename_folder(&db, &account, &pairs)?;
-        store::get_folders(&db, &account)?
+        store::get_folders_for_display(&db, &account)?
     };
     // The old names are gone: nothing is left to watch under them.
     let gone: Vec<String> = pairs.iter().map(|(from, _)| from.clone()).collect();

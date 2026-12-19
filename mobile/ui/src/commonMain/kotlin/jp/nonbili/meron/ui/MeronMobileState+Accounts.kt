@@ -598,7 +598,12 @@ internal fun MeronMobileState.saveAppSignature(html: String) {
     scope.launch {
         runCatching {
             withContext(ioDispatcher) {
-                MobileMailCommandClient(core).setPref(AppPrefsSetParams(APP_SIGNATURE_SETTING_KEY, encodeAppPrefValue(html)))
+                // The core answers a failed write with an error body rather
+                // than by throwing: unchecked, the editor would show the new
+                // signature until the next read put the old one back.
+                requireCoreOk(
+                    MobileMailCommandClient(core).setPref(AppPrefsSetParams(APP_SIGNATURE_SETTING_KEY, encodeAppPrefValue(html))),
+                )
             }
         }.onFailure {
             appSignatureHtml = previous
@@ -620,7 +625,7 @@ internal fun MeronMobileState.saveAccountSignature(
     scope.launch {
         runCatching {
             withContext(ioDispatcher) {
-                MobileMailCommandClient(core).setAccountSignature(AccountSignatureParams(account.id, spec))
+                requireCoreOk(MobileMailCommandClient(core).setAccountSignature(AccountSignatureParams(account.id, spec)))
             }
         }.onSuccess {
             // Joined, not fired and forgotten: the reseed below resolves the

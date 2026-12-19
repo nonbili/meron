@@ -246,6 +246,79 @@ pub fn get_folders(conn: &Connection, account: &str) -> Result<Vec<Folder>> {
     Ok(folders)
 }
 
+/// Where a role sits in a folder list: the Inbox first, then the folders the
+/// app routes mail to, then everything else.
+fn folder_role_rank(role: &str) -> u8 {
+    match role {
+        "inbox" => 0,
+        "drafts" => 1,
+        "sent" => 2,
+        "archive" => 3,
+        "junk" => 4,
+        "trash" => 5,
+        _ => 6,
+    }
+}
+
+/// Order `folders` for showing them: at every level of the hierarchy the
+/// special-use folders come first, Inbox to Trash, then the rest by name
+/// (case ignored). A folder's children stay right after it, so a tree built
+/// from the list in order keeps the same arrangement. Only for display:
+/// lookups that take the first folder of a role keep [`get_folders`]' order.
+pub fn sort_folders_for_display(folders: &mut [Folder]) {
+    // A row added before the next LIST (a folder just created, or one a sync
+    // ensured) has no delimiter yet: split it like the account's others.
+    let fallback = folders
+        .iter()
+        .find_map(|folder| folder.delimiter.clone().filter(|d| !d.is_empty()))
+        .unwrap_or_default();
+    let ranks: std::collections::HashMap<String, u8> = folders
+        .iter()
+        .map(|folder| (folder.name.clone(), folder_role_rank(&folder.role)))
+        .collect();
+    folders.sort_by_cached_key(|folder| {
+        let delimiter = folder
+            .delimiter
+            .as_deref()
+            .filter(|d| !d.is_empty())
+            .unwrap_or(&fallback);
+        let segments: Vec<&str> = if delimiter.is_empty() {
+            vec![folder.name.as_str()]
+        } else {
+            folder.name.split(delimiter).collect()
+        };
+        let mut path = String::new();
+        segments
+            .iter()
+            .enumerate()
+            .map(|(index, segment)| {
+                if index > 0 {
+                    path.push_str(delimiter);
+                }
+                path.push_str(segment);
+                // A structural parent (no folder of its own) ranks as a
+                // plain folder.
+                let rank = ranks
+                    .get(&path)
+                    .copied()
+                    .unwrap_or(folder_role_rank("folder"));
+                // By the name shown, not the modified UTF-7 one on the wire,
+                // whose "&" would put every non-ASCII name first.
+                let label = crate::utf7::decode(segment);
+                (rank, label.to_lowercase(), label, segment.to_string())
+            })
+            .collect::<Vec<_>>()
+    });
+}
+
+/// An account's folders in the order they are shown (see
+/// [`sort_folders_for_display`]), for answers that hand a folder list to a UI.
+pub fn get_folders_for_display(conn: &Connection, account: &str) -> Result<Vec<Folder>> {
+    let mut folders = get_folders(conn, account)?;
+    sort_folders_for_display(&mut folders);
+    Ok(folders)
+}
+
 /// Opt a folder in to (or out of) live sync and new-mail notifications.
 /// Returns false when the account has no such folder.
 pub fn set_folder_notify(

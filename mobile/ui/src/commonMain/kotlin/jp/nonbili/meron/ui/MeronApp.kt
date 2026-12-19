@@ -203,6 +203,7 @@ fun MeronApp(
         LocalAvatarCore provides core,
         LocalShowThreadAvatars provides state.showThreadAvatars,
         LocalThreadPreviewLine provides state.threadPreviewLine,
+        LocalFolderCollapse provides FolderCollapse(state.collapsedFolders, state::toggleFolderCollapsed),
     ) {
         MeronTheme(
             appearanceMode = themeChoice.resolve(systemDark),
