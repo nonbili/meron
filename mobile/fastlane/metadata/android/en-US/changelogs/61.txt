@@ -1,0 +1,5 @@
+- Smart folders that merge chosen folders into one list, with saved searches
+- Agenda home screen widget for events, tasks, and feeds on iOS
+- Android agenda widget theme, text size, feed sources, and article count settings
+- Unread badges in the folder switcher, and toggle a conversation's task from Add to Tasks
+- Separate OpenPGP keys per alias, preserved HTML signature styles/links, and fixes for delayed rules, IMAP ID, and OAuth refresh
