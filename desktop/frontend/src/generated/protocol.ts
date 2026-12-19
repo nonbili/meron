@@ -1436,6 +1436,12 @@ export type Person = {
   addr: string
 }
 
+/** `tasks.restore` and `calendar.restore`: undo a delete. */
+export type RestoreParams = {
+  /** The `restore` the delete answered, as it was. */
+  restore?: unknown
+}
+
 /** `rss.addFeed`: subscribe a feed account to a feed. */
 export type RssAddFeedParams = {
   account_id?: string

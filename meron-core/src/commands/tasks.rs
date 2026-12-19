@@ -5,9 +5,10 @@ use serde_json::Value;
 use std::sync::Arc;
 
 use super::{
-    CommandHost, NoParams, TasksCreateParams, TasksDeleteParams, TasksForThreadParams,
-    TasksItemsParams, TasksListCreateParams, TasksListParams, TasksListRenameParams,
-    TasksListReorderParams, TasksReorderParams, TasksSetDoneParams, TasksUpdateParams, parse,
+    CommandHost, NoParams, RestoreParams, TasksCreateParams, TasksDeleteParams,
+    TasksForThreadParams, TasksItemsParams, TasksListCreateParams, TasksListParams,
+    TasksListRenameParams, TasksListReorderParams, TasksReorderParams, TasksSetDoneParams,
+    TasksUpdateParams, parse,
 };
 use crate::engine::Engine;
 use crate::tasks;
@@ -130,7 +131,7 @@ fn execute(db: &mut rusqlite::Connection, method: &str, p: &Value) -> anyhow::Re
             tasks::reorder_tasks(db, &p.list_id, &p.task_ids)?
         }
         // Undo: takes back the `restore` blob a delete answered.
-        "tasks.restore" => tasks::restore(db, p.get("restore").unwrap_or(&Value::Null))?,
+        "tasks.restore" => tasks::restore(db, &parse::<RestoreParams>(method, p)?.restore)?,
         "tasks.clearCompleted" => {
             tasks::clear_completed(db, &parse::<TasksListParams>(method, p)?.list_id)?
         }

@@ -64,6 +64,7 @@ import type {
   MailThreadListParams,
   MailThreadReadParams,
   NoParams,
+  RestoreParams,
   RssAddFeedParams,
   RssFeedParams,
   RssFeedSettingsParams,
@@ -365,6 +366,7 @@ export type CoreCommandParams = {
   'tasks.delete': TasksDeleteParams
   'tasks.reorder': TasksReorderParams
   'tasks.clearCompleted': TasksListParams
+  'tasks.restore': RestoreParams
   'app.prefsGet': AppPrefsGetParams
   'app.prefsSet': AppPrefsSetParams
   'mail.suggestContacts': MailSuggestContactsParams
@@ -376,6 +378,7 @@ export type CoreCommandParams = {
   'calendar.create': EventInput
   'calendar.update': CalendarUpdateParams
   'calendar.delete': CalendarDeleteParams
+  'calendar.restore': RestoreParams
   'invite.addToCalendar': InviteParams
   'invite.removeFromCalendar': InviteParams
   'invite.respond': InviteRespondParams

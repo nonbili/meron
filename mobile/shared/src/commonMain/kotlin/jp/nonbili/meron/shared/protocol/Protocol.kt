@@ -733,7 +733,7 @@ data class CalendarUpdateParams(
      * follows the app-wide default. Left out keeps the event's (`None`),
      * for a caller that doesn't know them: the schema has editors send it.
      */
-    val alerts: List<Long>? = null,
+    val alerts: List<Long>?,
     /**
      * The synced calendar (`dav_calendars.id`) the event goes in; empty for
      * this device. `None` leaves an edited event where it is (and creates on
@@ -998,7 +998,7 @@ data class EventInput(
      * follows the app-wide default. Left out keeps the event's (`None`),
      * for a caller that doesn't know them: the schema has editors send it.
      */
-    val alerts: List<Long>? = null,
+    val alerts: List<Long>?,
     /**
      * The synced calendar (`dav_calendars.id`) the event goes in; empty for
      * this device. `None` leaves an edited event where it is (and creates on
@@ -1781,6 +1781,13 @@ data object NoParams
 data class Person(
     val name: String = "",
     val addr: String = "",
+)
+
+/** `tasks.restore` and `calendar.restore`: undo a delete. */
+@Serializable
+data class RestoreParams(
+    /** The `restore` the delete answered, as it was. */
+    val restore: JsonElement = JsonNull,
 )
 
 /** `rss.addFeed`: subscribe a feed account to a feed. */

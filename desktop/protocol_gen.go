@@ -1260,6 +1260,12 @@ type Person struct {
 	Addr string `json:"addr"`
 }
 
+// `tasks.restore` and `calendar.restore`: undo a delete.
+type RestoreParams struct {
+	// The `restore` the delete answered, as it was.
+	Restore json.RawMessage `json:"restore,omitempty"`
+}
+
 // `rss.addFeed`: subscribe a feed account to a feed.
 type RSSAddFeedParams struct {
 	AccountID *string `json:"account_id,omitempty"`

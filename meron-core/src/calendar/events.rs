@@ -174,9 +174,17 @@ mod lenient {
         EventInput::deserialize(params.clone())
     }
 
-    /// An editor says what alerts it means: null for the default.
+    /// An editor says what alerts it means: null for the default. Nothing
+    /// stands in for it, so it has no default either.
     #[cfg(feature = "schema")]
     pub fn require_alerts(schema: &mut schemars::Schema) {
+        if let Some(alerts) = schema
+            .get_mut("properties")
+            .and_then(|properties| properties.get_mut("alerts"))
+            .and_then(serde_json::Value::as_object_mut)
+        {
+            alerts.remove("default");
+        }
         if let Some(required) = schema
             .ensure_object()
             .entry("required")

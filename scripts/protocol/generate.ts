@@ -432,6 +432,9 @@ function isEmptyObject(value: unknown): boolean {
 /** The value Kotlin falls back to when the core leaves the field out. */
 function kotlinDefault(where: string, field: Field, decls: Map<string, Decl>): string | undefined {
   const type = field.type
+  // A client writes params: one the core needs has to be said, null included,
+  // whatever the core would take for it.
+  if (field.required && field.reads) return undefined
   // JSON null is a value of its own, which the core reads as left out.
   if (type.kind === 'json') return field.hasDefault && field.default !== null ? undefined : 'JsonNull'
   if (field.hasDefault) {
@@ -452,8 +455,6 @@ function kotlinDefault(where: string, field: Field, decls: Map<string, Decl>): s
     if (isEmptyObject(value) && type.kind === 'map') return 'emptyMap()'
     throw new Error(`${where}: Kotlin has no default for ${JSON.stringify(value)}`)
   }
-  // A client writes params: one the core needs has to be said, null included.
-  if (field.required && field.reads) return undefined
   if (type.nullable) return 'null'
   if (type.kind === 'list') return 'emptyList()'
   if (type.kind === 'map') return 'emptyMap()'

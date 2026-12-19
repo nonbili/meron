@@ -174,7 +174,7 @@ object CoreCommands {
     val tasksClearCompleted =
         CoreCommand("tasks.clearCompleted", remote = true, TasksListParams.serializer(), JsonElement.serializer())
     val tasksRestore =
-        CoreCommand("tasks.restore", remote = true, JsonObject.serializer(), JsonElement.serializer())
+        CoreCommand("tasks.restore", remote = true, RestoreParams.serializer(), JsonElement.serializer())
     val appPrefsGet =
         CoreCommand("app.prefsGet", remote = true, AppPrefsGetParams.serializer(), JsonElement.serializer())
     val appPrefsSet =
@@ -198,7 +198,7 @@ object CoreCommands {
     val calendarDelete =
         CoreCommand("calendar.delete", remote = true, CalendarDeleteParams.serializer(), JsonElement.serializer())
     val calendarRestore =
-        CoreCommand("calendar.restore", remote = true, JsonObject.serializer(), JsonElement.serializer())
+        CoreCommand("calendar.restore", remote = true, RestoreParams.serializer(), JsonElement.serializer())
     val inviteAddToCalendar =
         CoreCommand("invite.addToCalendar", remote = true, InviteParams.serializer(), JsonElement.serializer())
     val inviteRemoveFromCalendar =

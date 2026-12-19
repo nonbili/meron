@@ -165,6 +165,7 @@ lenient!(
     AccountProbeCertParams,
     AccountAutodiscoverParams,
     AvatarResolveParams,
+    RestoreParams,
 );
 
 /// The params of a command that reads none.
@@ -1367,6 +1368,15 @@ pub struct CalendarUpdateParams {
 
 impl Params for CalendarUpdateParams {
     const NULLABLE: &'static [&'static str] = &["alerts"];
+}
+
+/// `tasks.restore` and `calendar.restore`: undo a delete.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct RestoreParams {
+    /// The `restore` the delete answered, as it was.
+    #[serde(default)]
+    pub restore: Value,
 }
 
 #[cfg(test)]

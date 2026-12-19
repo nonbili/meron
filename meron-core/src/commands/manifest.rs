@@ -177,7 +177,7 @@ manifest! {
     "tasks.delete" => Allowed, TasksDeleteParams -> _;
     "tasks.reorder" => Allowed, TasksReorderParams -> _;
     "tasks.clearCompleted" => Allowed, TasksListParams -> _;
-    "tasks.restore" => Allowed, _ -> _;
+    "tasks.restore" => Allowed, RestoreParams -> _;
     // Settings. A worker refuses a proxy of the user's choosing.
     "app.prefsGet" => Allowed, AppPrefsGetParams -> _;
     "app.prefsSet" => Allowed, AppPrefsSetParams -> _;
@@ -192,7 +192,7 @@ manifest! {
     "calendar.create" => Allowed, EventInput -> _;
     "calendar.update" => Allowed, CalendarUpdateParams -> _;
     "calendar.delete" => Allowed, CalendarDeleteParams -> _;
-    "calendar.restore" => Allowed, _ -> _;
+    "calendar.restore" => Allowed, RestoreParams -> _;
     "invite.addToCalendar" => Allowed, InviteParams -> _;
     "invite.removeFromCalendar" => Allowed, InviteParams -> _;
     "invite.respond" => Allowed, InviteRespondParams -> _;

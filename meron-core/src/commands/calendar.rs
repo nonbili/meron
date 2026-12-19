@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use super::{
     CalendarDeleteParams, CalendarEventsParams, CalendarGetParams, CalendarUpdateParams,
-    CommandHost, InviteParams, InviteRespondParams, parse,
+    CommandHost, InviteParams, InviteRespondParams, RestoreParams, parse,
 };
 use crate::calendar::events;
 use crate::engine::Engine;
@@ -54,8 +54,8 @@ pub(super) async fn dispatch(
             }
         }
         "calendar.restore" => {
-            let restore = p.get("restore").cloned().unwrap_or(Value::Null);
-            events::restore_event(&engine.db.lock().unwrap(), &restore)?
+            let p: RestoreParams = parse(command, p)?;
+            events::restore_event(&engine.db.lock().unwrap(), &p.restore)?
         }
         "invite.addToCalendar" => {
             let p: InviteParams = parse(command, p)?;

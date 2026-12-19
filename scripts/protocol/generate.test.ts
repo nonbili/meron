@@ -409,7 +409,8 @@ it('has a client say every params field the core needs', () => {
       type: 'object',
       properties: {
         event_id: { type: 'string' },
-        alerts: { type: ['array', 'null'], items: { type: 'integer', format: 'int64' } },
+        // What schemars gives an `Option` with `#[serde(default)]`.
+        alerts: { type: ['array', 'null'], items: { type: 'integer', format: 'int64' }, default: null },
         title: { type: 'string', default: '' },
       },
       required: ['event_id', 'alerts'],
