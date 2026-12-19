@@ -1,0 +1,5 @@
+- Smart folders that merge chosen folders into one list, with saved searches and custom images.
+- Option to show one conversation at a time instead of new tabs, and toggle a conversation's task from Add to Tasks.
+- Separate OpenPGP keys per alias, and MCP can set board, smart folder and account images.
+- Safe text styles and links kept in HTML signatures, and email layout kept when translating locally.
+- Fixes for delayed rules, email links, split IMAP ID responses, and hanging OAuth refreshes.
