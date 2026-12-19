@@ -369,6 +369,7 @@
   "chat.backToChats": "К списку чатов",
   "chat.branchNotice": "Эта переписка отделилась от исходной после изменения темы.",
   "chat.closeAllTabs": "Закрыть все вкладки",
+  "chat.closeConversation": "Закрыть переписку",
   "chat.closeConversationEsc": "Закрыть переписку (Esc)",
   "chat.closeEsc": "Закрыть (Esc)",
   "chat.closeOtherTabs": "Закрыть остальные вкладки",

@@ -369,6 +369,7 @@
   "chat.backToChats": "チャットに戻る",
   "chat.branchNotice": "この会話は、変更された件名から分岐したものです。",
   "chat.closeAllTabs": "すべてのタブを閉じる",
+  "chat.closeConversation": "会話を閉じる",
   "chat.closeConversationEsc": "会話を閉じる (Esc)",
   "chat.closeEsc": "閉じる (Esc)",
   "chat.closeOtherTabs": "他のタブを閉じる",

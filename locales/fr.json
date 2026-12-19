@@ -369,6 +369,7 @@
   "chat.backToChats": "Retour aux discussions",
   "chat.branchNotice": "Cette conversation est une branche issue d'un objet modifié.",
   "chat.closeAllTabs": "Fermer tous les onglets",
+  "chat.closeConversation": "Fermer la conversation",
   "chat.closeConversationEsc": "Fermer la conversation (Esc)",
   "chat.closeEsc": "Fermer (Esc)",
   "chat.closeOtherTabs": "Fermer les autres onglets",

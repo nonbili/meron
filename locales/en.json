@@ -361,6 +361,7 @@
   "chat.backToChats": "Back to Chats",
   "chat.branchNotice": "This conversation is a branch off a changed subject line.",
   "chat.closeAllTabs": "Close all tabs",
+  "chat.closeConversation": "Close conversation",
   "chat.closeConversationEsc": "Close conversation (Esc)",
   "chat.closeEsc": "Close (Esc)",
   "chat.closeOtherTabs": "Close other tabs",

@@ -369,6 +369,7 @@
   "chat.backToChats": "대화 목록으로 돌아가기",
   "chat.branchNotice": "이 대화는 변경된 제목 줄에서 분기된 대화입니다.",
   "chat.closeAllTabs": "모든 탭 닫기",
+  "chat.closeConversation": "대화 닫기",
   "chat.closeConversationEsc": "대화 닫기 (Esc)",
   "chat.closeEsc": "닫기 (Esc)",
   "chat.closeOtherTabs": "다른 탭 닫기",

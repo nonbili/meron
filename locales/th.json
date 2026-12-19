@@ -361,6 +361,7 @@
   "chat.backToChats": "กลับไปที่แชต",
   "chat.branchNotice": "การสนทนานี้แยกออกมาเนื่องจากมีการเปลี่ยนหัวเรื่อง",
   "chat.closeAllTabs": "ปิดทุกแท็บ",
+  "chat.closeConversation": "ปิดการสนทนา",
   "chat.closeConversationEsc": "ปิดการสนทนา (Esc)",
   "chat.closeEsc": "ปิด (Esc)",
   "chat.closeOtherTabs": "ปิดแท็บอื่น",

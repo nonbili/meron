@@ -79,10 +79,12 @@ export function ConversationHeader({
   const activeSearchIndex = useValue(thread$.activeSearchIndex)
   const inKanban = !!useValue(kanban$.activeBoardId)
   // A tab's conversation is closed from the tab strip, not from here: this
-  // button closes the conversation the board's card opened.
+  // button closes the conversation the board's card opened, or, with
+  // conversation tabs off and no other tab open, the one shown without a strip.
   const tabOwnsPane = !!useValue(compose$.activeTab)
   const hasTabs = useValue(compose$.tabs).length > 0
-  const showCloseConversation = inKanban && !tabOwnsPane && !hasTabs
+  const conversationTabs = useValue(settings$.conversationTabs)
+  const showCloseConversation = !threadWindowSession && !tabOwnsPane && !hasTabs && (inKanban || !conversationTabs)
   const threadSearch = useValue(thread$.search)
   const threadSearchOpen = useValue(thread$.searchOpen)
   const mediaOpen = useValue(thread$.mediaOpen)
@@ -261,7 +263,8 @@ export function ConversationHeader({
             <IconButton
               icon={X}
               iconSize={18}
-              label={t('chat.closeConversationEsc')}
+              // Esc closes a board's conversation; elsewhere it returns to the list.
+              label={t(inKanban ? 'chat.closeConversationEsc' : 'chat.closeConversation')}
               className="max-[768px]:hidden"
               onClick={closeCurrentConversation}
             />

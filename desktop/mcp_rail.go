@@ -95,11 +95,11 @@ func (s *mcpService) registerRailTools(server *mcp.Server, c mcpClient) {
 		switch args.Kind {
 		case "account":
 			if !grant.ManageAccounts {
-				return nil, errors.New("Permission is not allowed: changing an account's image needs Manage accounts")
+				return nil, errors.New("permission is not allowed: changing an account's image needs Manage accounts")
 			}
 		case "board", "view":
 			if !grant.ManageSettings {
-				return nil, errors.New("Permission is not allowed: changing a board's or smart folder's image needs Manage settings")
+				return nil, errors.New("permission is not allowed: changing a board's or smart folder's image needs Manage settings")
 			}
 		default:
 			return nil, errors.New("kind must be account, board or view")
@@ -230,9 +230,9 @@ func (s *mcpService) railItem(kind, id string) (string, []map[string]any, error)
 		}
 	}
 	if kind == "view" {
-		return "", nil, errors.New("Smart folder does not exist")
+		return "", nil, errors.New("smart folder does not exist")
 	}
-	return "", nil, errors.New("Board does not exist")
+	return "", nil, errors.New("board does not exist")
 }
 
 func mcpRailImageBytes(args mcpSetRailImageArgs) ([]byte, error) {
@@ -309,7 +309,7 @@ func fetchRailImage(raw string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("download image: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("download image: %s", resp.Status)
 	}

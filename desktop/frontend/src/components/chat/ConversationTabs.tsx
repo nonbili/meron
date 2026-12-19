@@ -72,7 +72,8 @@ function revealTab(strip: HTMLElement, tabId: string) {
 // The tab strip above the conversation: the "Current" tab (when a conversation
 // is open behind the tabs) plus open thread, reader and compose tabs. Renders
 // nothing with neither: a thread window shows its one conversation without a
-// strip until a tab opens beside it.
+// strip until a tab opens beside it, and so does the main window with
+// conversation tabs off.
 export function ConversationTabs() {
   const { t } = useTranslation()
   const tabs = useValue(compose$.tabs)
@@ -151,12 +152,14 @@ export function ConversationTabs() {
       strip.removeEventListener('scroll', updateOverflow)
       observer?.disconnect()
     }
-  }, [hasTabs, tabs.length, hasCurrentConversation])
+  }, [hasTabs, tabs.length, hasCurrentConversation, conversationTabs])
 
   const [menu, setMenu] = useState<{ x: number; y: number; tabId: string } | null>(null)
   const sensors = useTaskDragSensors()
 
-  if (!hasTabs && !(hasCurrentConversation && following)) return null
+  // With conversation tabs off, Current alone would only repeat the
+  // conversation's subject: the header offers its close button instead.
+  if (!hasTabs && !(hasCurrentConversation && following && conversationTabs)) return null
 
   return (
     <div className="relative shrink-0 border-b border-border/60 bg-header">

@@ -6,6 +6,7 @@ import { accounts$ } from '../../states/accounts'
 import { compose$ } from '../../states/composeState'
 import { kanban$ } from '../../states/kanban'
 import { mail$ } from '../../states/mailState'
+import { settings$ } from '../../states/settings'
 import { ui$ } from '../../states/ui'
 import type { Account, Message } from '../../types'
 
@@ -283,5 +284,23 @@ describe('ConversationTabs', () => {
 
     expect(first.className).not.toContain('z-20')
     expect(compose$.tabs.get().map((tab) => tab.threadId)).toEqual(['t-a', 't-b'])
+  })
+
+  describe('with conversation tabs off', () => {
+    beforeEach(() => settings$.conversationTabs.set(false))
+    afterEach(() => settings$.conversationTabs.set(true))
+
+    it('shows no strip for Current alone', () => {
+      compose$.conversationThread.set('t-current')
+      const view = render(<ConversationTabs />)
+      expect(view.container.firstChild).toBeNull()
+    })
+
+    it('shows Current beside a compose tab', () => {
+      compose$.conversationThread.set('t-current')
+      openComposeTab()
+      const view = render(<ConversationTabs />)
+      expect(currentTab(view)).not.toBeNull()
+    })
   })
 })
