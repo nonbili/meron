@@ -2386,5 +2386,11 @@
   "profiles.signOut": "Sair",
   "profiles.signOutConfirm": "Desconectar este dispositivo de {server}? Os e-mails ficam no servidor.",
   "profiles.failed": "Não foi possível acessar o servidor.",
-  "profiles.signedOut": "Desconectado de {server}."
+  "profiles.signedOut": "Desconectado de {server}.",
+  "settings.sections.advanced": "Avançado",
+  "profiles.intro": "Leia os e-mails que um servidor Meron guarda para você, ao lado das caixas de e-mail deste dispositivo.",
+  "profiles.learnMore": "Sobre os servidores Meron",
+  "profiles.name": "Nome (opcional)",
+  "profiles.rename": "Renomear",
+  "profiles.switch": "Trocar de perfil"
 }

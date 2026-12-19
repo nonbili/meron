@@ -2386,5 +2386,11 @@
   "profiles.signOut": "Esci",
   "profiles.signOutConfirm": "Disconnettere questo dispositivo da {server}? La posta resta sul server.",
   "profiles.failed": "Impossibile raggiungere il server.",
-  "profiles.signedOut": "Disconnesso da {server}."
+  "profiles.signedOut": "Disconnesso da {server}.",
+  "settings.sections.advanced": "Avanzate",
+  "profiles.intro": "Leggi la posta che un server Meron conserva per te, accanto alle caselle di questo dispositivo.",
+  "profiles.learnMore": "Informazioni sui server Meron",
+  "profiles.name": "Nome (facoltativo)",
+  "profiles.rename": "Rinomina",
+  "profiles.switch": "Cambia profilo"
 }

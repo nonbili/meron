@@ -2386,5 +2386,11 @@
   "profiles.signOut": "サインアウト",
   "profiles.signOutConfirm": "この端末を {server} からサインアウトしますか？メールはサーバーに残ります。",
   "profiles.failed": "サーバーに接続できませんでした。",
-  "profiles.signedOut": "{server} からサインアウトしました。"
+  "profiles.signedOut": "{server} からサインアウトしました。",
+  "settings.sections.advanced": "詳細設定",
+  "profiles.intro": "この端末のメールボックスに加えて、Meron サーバーが保管するメールを読めます。",
+  "profiles.learnMore": "Meron サーバーについて",
+  "profiles.name": "名前（任意）",
+  "profiles.rename": "名前を変更",
+  "profiles.switch": "プロファイルを切り替え"
 }

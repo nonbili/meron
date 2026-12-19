@@ -2386,5 +2386,11 @@
   "profiles.signOut": "Uitloggen",
   "profiles.signOutConfirm": "Dit apparaat uitloggen bij {server}? De mail blijft op de server.",
   "profiles.failed": "Kan de server niet bereiken.",
-  "profiles.signedOut": "Uitgelogd bij {server}."
+  "profiles.signedOut": "Uitgelogd bij {server}.",
+  "settings.sections.advanced": "Geavanceerd",
+  "profiles.intro": "Lees mail die een Meron-server voor je bewaart, naast de mailboxen op dit apparaat.",
+  "profiles.learnMore": "Over Meron-servers",
+  "profiles.name": "Naam (optioneel)",
+  "profiles.rename": "Naam wijzigen",
+  "profiles.switch": "Profiel wisselen"
 }

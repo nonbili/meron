@@ -20,6 +20,10 @@ data class ServerProfile(
     val id: String,
     val url: String,
     val signedInAs: String,
+    /** What the user named it; empty for the server's own name. */
+    val name: String = "",
+    /** What the server's administrator named it, as it said at sign-in. */
+    val serverName: String = "",
 )
 
 /**
@@ -67,15 +71,29 @@ object ServerProfiles {
         url: String,
         signedInAs: String,
         token: String,
+        name: String,
+        serverName: String,
     ): ServerProfile {
         val all = entries(context)
         val same = all.firstOrNull { it.first.url == url && it.first.signedInAs == signedInAs }
         // Signing in again keeps the profile's id, and with it the app state
-        // stored under it.
-        val profile = same?.first ?: ServerProfile(id = "server-" + randomId(), url = url, signedInAs = signedInAs)
+        // stored under it; a name left empty keeps the one it had.
+        val profile =
+            same?.first?.copy(name = name.ifBlank { same.first.name }, serverName = serverName)
+                ?: ServerProfile(id = "server-" + randomId(), url = url, signedInAs = signedInAs, name = name, serverName = serverName)
         val wrapped = wrap(token)
         save(context, all.map { if (it == same) profile to wrapped else it } + listOfNotNull((profile to wrapped).takeIf { same == null }))
         return profile
+    }
+
+    /** Names [id] [name]; empty, it goes by the server's name again. */
+    @Synchronized
+    fun rename(
+        context: Context,
+        id: String,
+        name: String,
+    ) {
+        save(context, entries(context).map { if (it.first.id == id) it.first.copy(name = name) to it.second else it })
     }
 
     /** Forgets [id], and returns its token, to give up on the server. */
@@ -95,7 +113,7 @@ object ServerProfiles {
     /** Every profile, the local one first, as the profile list shows them. */
     fun appProfiles(context: Context): List<AppProfile> =
         listOf(AppProfile(LOCAL_PROFILE_ID, "", "")) +
-            list(context).map { AppProfile(it.id, it.url, it.signedInAs) }
+            list(context).map { AppProfile(it.id, it.url, it.signedInAs, it.name, it.serverName) }
 
     /** The preferences file of [id]'s app state: the local profile keeps the
      *  one it always had. */
@@ -116,6 +134,8 @@ object ServerProfiles {
                     id = item.getString("id"),
                     url = item.getString("url"),
                     signedInAs = item.optString("signed_in_as"),
+                    name = item.optString("name"),
+                    serverName = item.optString("server_name"),
                 ) to item.getString("token")
             }
         }.getOrDefault(emptyList())
@@ -132,6 +152,8 @@ object ServerProfiles {
                     .put("id", profile.id)
                     .put("url", profile.url)
                     .put("signed_in_as", profile.signedInAs)
+                    .put("name", profile.name)
+                    .put("server_name", profile.serverName)
                     .put("token", wrapped),
             )
         }

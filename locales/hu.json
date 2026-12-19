@@ -2386,5 +2386,11 @@
   "profiles.signOut": "Kijelentkezés",
   "profiles.signOutConfirm": "Kijelentkezteti ezt az eszközt innen: {server}? A levelek a kiszolgálón maradnak.",
   "profiles.failed": "A kiszolgáló nem érhető el.",
-  "profiles.signedOut": "Kijelentkezve innen: {server}."
+  "profiles.signedOut": "Kijelentkezve innen: {server}.",
+  "settings.sections.advanced": "Speciális",
+  "profiles.intro": "Olvasd a leveleket, amelyeket egy Meron-kiszolgáló őriz neked, az eszköz postafiókjai mellett.",
+  "profiles.learnMore": "A Meron-kiszolgálókról",
+  "profiles.name": "Név (nem kötelező)",
+  "profiles.rename": "Átnevezés",
+  "profiles.switch": "Profilváltás"
 }

@@ -3,6 +3,9 @@ package jp.nonbili.meron
 import android.os.Build
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import jp.nonbili.meron.shared.ServerApi
 import jp.nonbili.meron.shared.ServerInfo
 import jp.nonbili.meron.shared.ServerTransport
@@ -22,7 +25,10 @@ class AndroidProfileHost(
 ) : ProfileHost {
     private val signedOut = AtomicBoolean(false)
 
-    override val profiles: List<AppProfile> get() = ServerProfiles.appProfiles(activity)
+    // Compose state, read again after each change here.
+    private var profileList by mutableStateOf(ServerProfiles.appProfiles(activity))
+
+    override val profiles: List<AppProfile> get() = profileList
 
     // Fixed while the activity lives: switching opens it again.
     override val activeProfileId: String by lazy { ServerProfiles.activeId(activity) }
@@ -36,19 +42,30 @@ class AndroidProfileHost(
 
     override suspend fun addServer(
         url: String,
-        name: String,
+        user: String,
         password: String,
+        name: String,
     ): AppProfile {
         val api = ServerApi(url, transport)
-        api.info()
-        val signIn = api.signIn(name, password, deviceName())
-        val profile = ServerProfiles.add(activity, api.baseUrl, signIn.name, signIn.token)
-        return AppProfile(profile.id, profile.url, profile.signedInAs)
+        val info = api.info()
+        val signIn = api.signIn(user, password, deviceName())
+        val profile = ServerProfiles.add(activity, api.baseUrl, signIn.name, signIn.token, name, info.name.trim().take(MAX_SERVER_NAME))
+        profileList = ServerProfiles.appProfiles(activity)
+        return AppProfile(profile.id, profile.url, profile.signedInAs, profile.name, profile.serverName)
+    }
+
+    override fun renameServer(
+        id: String,
+        name: String,
+    ) {
+        ServerProfiles.rename(activity, id, name)
+        profileList = ServerProfiles.appProfiles(activity)
     }
 
     override fun removeServer(id: String) {
         val wasActive = activeProfileId == id
         val (profile, token) = ServerProfiles.remove(activity, id) ?: return
+        profileList = ServerProfiles.appProfiles(activity)
         activity
             .getSharedPreferences(ServerProfiles.prefsName("meron_app", id), 0)
             .edit()
@@ -73,12 +90,12 @@ class AndroidProfileHost(
     /** The open server profile's token stopped working: its user signed the
      *  device out, or it expired. The app opens on the local profile, and the
      *  server stays listed to sign in to again. */
-    fun signedOutOfServer(server: String) {
+    fun signedOutOfServer(id: String) {
         if (!signedOut.compareAndSet(false, true)) return
         activity.runOnUiThread {
             ServerProfiles.setActive(activity, LOCAL_PROFILE_ID)
-            val message =
-                generatedIcuString(activity.resourceLanguageTag(), "profiles.signedOut", mapOf("server" to server.substringAfter("://")))
+            val label = profileList.firstOrNull { it.id == id }?.serverLabel.orEmpty()
+            val message = generatedIcuString(activity.resourceLanguageTag(), "profiles.signedOut", mapOf("server" to label))
             Toast.makeText(activity, message, Toast.LENGTH_LONG).show()
             activity.recreate()
         }
@@ -86,6 +103,9 @@ class AndroidProfileHost(
 
     private companion object {
         val signOutScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        /** The longest server name kept: a label, not a description. */
+        const val MAX_SERVER_NAME = 60
     }
 
     private fun deviceName(): String {

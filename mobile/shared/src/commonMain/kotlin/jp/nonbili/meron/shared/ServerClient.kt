@@ -71,6 +71,8 @@ data class ServerInfo(
     /** "configured": mailboxes on the server's own mail server only;
      *  "any": on whatever servers the user names. */
     @SerialName("mailbox_hosts") val mailboxHosts: String = "configured",
+    /** What its administrator named it, or empty. */
+    val name: String = "",
     /** The commands the server takes. */
     val commands: List<String> = emptyList(),
 ) {

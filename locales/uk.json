@@ -2386,5 +2386,11 @@
   "profiles.signOut": "Вийти",
   "profiles.signOutConfirm": "Вийти з цього пристрою з {server}? Пошта залишиться на сервері.",
   "profiles.failed": "Не вдалося зв’язатися із сервером.",
-  "profiles.signedOut": "Виконано вихід з {server}."
+  "profiles.signedOut": "Виконано вихід з {server}.",
+  "settings.sections.advanced": "Додатково",
+  "profiles.intro": "Читайте пошту, яку зберігає для вас сервер Meron, поруч із поштовими скриньками цього пристрою.",
+  "profiles.learnMore": "Про сервери Meron",
+  "profiles.name": "Назва (необов’язково)",
+  "profiles.rename": "Перейменувати",
+  "profiles.switch": "Змінити профіль"
 }

@@ -2386,5 +2386,11 @@
   "profiles.signOut": "ออกจากระบบ",
   "profiles.signOutConfirm": "ออกจากระบบอุปกรณ์นี้จาก {server} หรือไม่ อีเมลจะยังอยู่บนเซิร์ฟเวอร์",
   "profiles.failed": "ไม่สามารถติดต่อเซิร์ฟเวอร์ได้",
-  "profiles.signedOut": "ออกจากระบบ {server} แล้ว"
+  "profiles.signedOut": "ออกจากระบบ {server} แล้ว",
+  "settings.sections.advanced": "ขั้นสูง",
+  "profiles.intro": "อ่านอีเมลที่เซิร์ฟเวอร์ Meron เก็บไว้ให้คุณ ควบคู่กับกล่องจดหมายบนอุปกรณ์นี้",
+  "profiles.learnMore": "เกี่ยวกับเซิร์ฟเวอร์ Meron",
+  "profiles.name": "ชื่อ (ไม่บังคับ)",
+  "profiles.rename": "เปลี่ยนชื่อ",
+  "profiles.switch": "สลับโปรไฟล์"
 }

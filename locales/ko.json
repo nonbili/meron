@@ -2386,5 +2386,11 @@
   "profiles.signOut": "로그아웃",
   "profiles.signOutConfirm": "이 기기를 {server}에서 로그아웃할까요? 메일은 서버에 남습니다.",
   "profiles.failed": "서버에 연결할 수 없습니다.",
-  "profiles.signedOut": "{server}에서 로그아웃했습니다."
+  "profiles.signedOut": "{server}에서 로그아웃했습니다.",
+  "settings.sections.advanced": "고급",
+  "profiles.intro": "이 기기의 메일함과 함께 Meron 서버가 보관하는 메일을 읽습니다.",
+  "profiles.learnMore": "Meron 서버 정보",
+  "profiles.name": "이름(선택 사항)",
+  "profiles.rename": "이름 바꾸기",
+  "profiles.switch": "프로필 전환"
 }

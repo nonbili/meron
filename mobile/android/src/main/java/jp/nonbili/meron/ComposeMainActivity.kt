@@ -335,7 +335,7 @@ class ComposeMainActivity : ComponentActivity() {
                         val (profile, token) = server
                         LoggedMeronCore(
                             jp.nonbili.meron.shared.RemoteMeronCore(profile.url, token, serverTransport) {
-                                profileHost.signedOutOfServer(profile.url)
+                                profileHost.signedOutOfServer(profile.id)
                             },
                         )
                     } else {

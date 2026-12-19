@@ -2386,5 +2386,11 @@
   "profiles.signOut": "Se déconnecter",
   "profiles.signOutConfirm": "Déconnecter cet appareil de {server} ? Les messages restent sur le serveur.",
   "profiles.failed": "Impossible de joindre le serveur.",
-  "profiles.signedOut": "Déconnecté de {server}."
+  "profiles.signedOut": "Déconnecté de {server}.",
+  "settings.sections.advanced": "Avancé",
+  "profiles.intro": "Lisez le courrier qu’un serveur Meron garde pour vous, à côté des boîtes aux lettres de cet appareil.",
+  "profiles.learnMore": "À propos des serveurs Meron",
+  "profiles.name": "Nom (facultatif)",
+  "profiles.rename": "Renommer",
+  "profiles.switch": "Changer de profil"
 }

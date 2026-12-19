@@ -63,6 +63,7 @@ import androidx.compose.material.icons.filled.SwipeLeft
 import androidx.compose.material.icons.filled.SwipeRight
 import androidx.compose.material.icons.filled.SwipeVertical
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material.icons.filled.ViewHeadline
 import androidx.compose.material.icons.filled.ViewKanban
@@ -299,6 +300,7 @@ internal fun SettingsScreen(
             SettingsRoutes.Calendars -> SettingsPage.Calendars
             SettingsRoutes.Theme -> SettingsPage.Theme
             SettingsRoutes.ConversationToolbar -> SettingsPage.ConversationToolbar
+            SettingsRoutes.Advanced -> SettingsPage.Advanced
             else -> SettingsPage.Root
         }
     LaunchedEffect(initialGeneral) {
@@ -388,6 +390,7 @@ internal fun SettingsScreen(
                             SettingsPage.Calendars -> tr("settings.calendars.nav")
                             SettingsPage.Theme -> tr("common.theme")
                             SettingsPage.ConversationToolbar -> tr("settings.appearance.conversationToolbar")
+                            SettingsPage.Advanced -> tr("settings.sections.advanced")
                         },
                     )
                 },
@@ -722,6 +725,10 @@ internal fun SettingsScreen(
                 )
             }
 
+            composable(SettingsRoutes.Advanced) {
+                SettingsAdvancedPage(Modifier.fillMaxSize())
+            }
+
             composable(SettingsRoutes.Root) {
                 // Mirrors the desktop Settings sidebar: General, Messages,
                 // Composer, Rules, Calendars & tasks and Encryption, then Kanban
@@ -729,10 +736,7 @@ internal fun SettingsScreen(
                 val mailAccounts = accounts.filter { !accountSummaryIsRss(it) }
                 val feedAccounts = accounts.filter { accountSummaryIsRss(it) }
                 val rootListState = rememberLazyListState()
-                // Read here, above the list, which a change rebuilds from here.
-                val profileSettings = rememberProfileSettings()
-                val profiles = profileSettings?.profiles.orEmpty()
-                profileSettings?.let { ProfileDialogs(it) }
+                val profileHost = LocalProfileHost.current
                 SettingsList(Modifier.fillMaxSize().appScrollbar(rootListState), state = rootListState) {
                     item {
                         SettingsRow(
@@ -788,10 +792,6 @@ internal fun SettingsScreen(
                             title = tr("sync.title"),
                             onClick = { settingsNavController.navigate(SettingsRoutes.Sync) },
                         )
-                    }
-                    profileSettings?.let {
-                        section(tr("profiles.title"))
-                        profilesSection(it, profiles)
                     }
                     section(tr("settings.sections.kanbanBoards"))
                     items(kanbanBoards, key = { it.id }) { board ->
@@ -865,6 +865,17 @@ internal fun SettingsScreen(
                             subtitle = null,
                             onClick = onAddFeedAccount,
                         )
+                    }
+                    // What few use, last: Meron servers, so far.
+                    if (profileHost != null) {
+                        plain { Spacer(Modifier.height(24.dp)) }
+                        item {
+                            SettingsRow(
+                                icon = Icons.Filled.Tune,
+                                title = tr("settings.sections.advanced"),
+                                onClick = { settingsNavController.navigate(SettingsRoutes.Advanced) },
+                            )
+                        }
                     }
                 }
             }
@@ -960,6 +971,8 @@ private sealed class SettingsPage {
     data object Sync : SettingsPage()
 
     data object SyncLog : SettingsPage()
+
+    data object Advanced : SettingsPage()
 }
 
 private object SettingsRoutes {
@@ -973,6 +986,7 @@ private object SettingsRoutes {
     const val KanbanBoard = "settings/kanban-board"
     const val KanbanBoardWallpaper = "settings/kanban-board-wallpaper"
     const val Sync = "settings/sync"
+    const val Advanced = "settings/advanced"
     const val SyncLog = "settings/sync-log"
     const val RemoteSenders = "settings/remote-senders"
     const val Encryption = "settings/encryption"

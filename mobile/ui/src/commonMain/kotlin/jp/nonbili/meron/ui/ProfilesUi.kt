@@ -1,14 +1,28 @@
 package jp.nonbili.meron.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -23,9 +37,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import jp.nonbili.meron.shared.ServerInfo
 import kotlinx.coroutines.launch
@@ -42,12 +61,26 @@ data class AppProfile(
     val server: String,
     /** Who the user signed in to the server as. */
     val signedInAs: String,
+    /** What the user named the server; empty for its own name. */
+    val name: String = "",
+    /** What the server's administrator named it, or empty. */
+    val serverName: String = "",
 ) {
     val isServer: Boolean get() = server.isNotEmpty()
+
+    /** A server's label: the user's name for it, the administrator's, or its
+     *  address. */
+    val serverLabel: String get() = name.ifBlank { serverName }.ifBlank { server.substringAfter("://") }
 }
+
+/** Where the Advanced page's link leads: what a Meron server is, and adding
+ *  one here. */
+const val MERON_SERVER_DOCS_URL = "https://meron.im/docs/meron-server"
 
 /** The host's profiles: listing, switching, and signing in to a server. */
 interface ProfileHost {
+    /** State Compose reads: changes as servers are added, renamed and
+     *  removed. */
     val profiles: List<AppProfile>
     val activeProfileId: String
 
@@ -57,12 +90,20 @@ interface ProfileHost {
     /** What the server at [url] is, or throws why it can't be used. */
     suspend fun serverInfo(url: String): ServerInfo
 
-    /** Signs this device in to the server at [url] and returns its profile. */
+    /** Signs this device in to the server at [url] as [user] and returns
+     *  its profile, named [name] (empty for the server's own name). */
     suspend fun addServer(
         url: String,
-        name: String,
+        user: String,
         password: String,
+        name: String,
     ): AppProfile
+
+    /** Names the server [id] [name]; empty, it goes by the server's name. */
+    fun renameServer(
+        id: String,
+        name: String,
+    )
 
     /** Signs the device out of the server [id] and forgets it; opens the
      *  local profile if [id] was open. */
@@ -81,10 +122,8 @@ const val LOCAL_PROFILE_ID = "local"
 internal class ProfileSettings(
     val host: ProfileHost,
 ) {
-    /** Read again after a removal, which leaves the app open when the
-     *  profile wasn't: the host's list is no state of Compose's. */
-    var profiles by mutableStateOf(host.profiles)
     var adding by mutableStateOf(false)
+    var renaming by mutableStateOf<AppProfile?>(null)
     var removing by mutableStateOf<AppProfile?>(null)
 }
 
@@ -103,18 +142,44 @@ internal fun ProfileDialogs(settings: ProfileSettings) {
         MeronAlertDialog(
             onDismissRequest = { settings.removing = null },
             title = { Text(tr("profiles.signOut")) },
-            text = { Text(tr("profiles.signOutConfirm", mapOf("server" to profile.server.substringAfter("://")))) },
+            text = { Text(tr("profiles.signOutConfirm", mapOf("server" to profile.serverLabel))) },
             confirmButton = {
                 TextButton(onClick = {
                     settings.removing = null
                     settings.host.removeServer(profile.id)
-                    settings.profiles = settings.host.profiles
                 }) { Text(tr("profiles.signOut")) }
             },
             dismissButton = { TextButton(onClick = { settings.removing = null }) { Text(tr("buttons.cancel")) } },
         )
     }
+    settings.renaming?.let { profile ->
+        var name by remember(profile.id) { mutableStateOf(profile.name) }
+        MeronAlertDialog(
+            onDismissRequest = { settings.renaming = null },
+            title = { Text(tr("profiles.rename")) },
+            text = {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(MAX_PROFILE_NAME) },
+                    label = { Text(tr("profiles.name")) },
+                    placeholder = { Text(profile.serverName.ifBlank { profile.server.substringAfter("://") }) },
+                    singleLine = true,
+                    keyboardOptions = nativeTextKeyboardOptions,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    settings.renaming = null
+                    settings.host.renameServer(profile.id, name.trim())
+                }) { Text(tr("buttons.save")) }
+            },
+            dismissButton = { TextButton(onClick = { settings.renaming = null }) { Text(tr("buttons.cancel")) } },
+        )
+    }
 }
+
+private const val MAX_PROFILE_NAME = 60
 
 /** The Profiles section's rows, under its title: [profiles] as read above
  *  the list. */
@@ -127,23 +192,34 @@ internal fun SettingsListScope.profilesSection(
         val active = profile.id == host.activeProfileId
         SettingsRow(
             icon = if (profile.isServer) Icons.Filled.Cloud else Icons.Filled.PhoneAndroid,
-            title = if (profile.isServer) profile.server.substringAfter("://") else tr("profiles.local"),
+            title = if (profile.isServer) profile.serverLabel else tr("profiles.local"),
             subtitle =
                 if (profile.isServer) {
-                    tr("profiles.signedInAs", mapOf("name" to profile.signedInAs))
+                    // The address too where a name stands in for it.
+                    listOfNotNull(
+                        profile.server.substringAfter("://").takeIf { it != profile.serverLabel },
+                        tr("profiles.signedInAs", mapOf("name" to profile.signedInAs)),
+                    ).joinToString(" · ")
                 } else {
                     tr("profiles.localHint")
                 },
             onClick = { if (!active) host.switchTo(profile.id) },
             trailing = {
-                when {
-                    active -> {
-                        Icon(Icons.Filled.Check, contentDescription = tr("profiles.open"))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (profile.isServer) {
+                        IconButton(onClick = { settings.renaming = profile }) {
+                            Icon(Icons.Filled.Edit, contentDescription = tr("profiles.rename"))
+                        }
                     }
+                    when {
+                        active -> {
+                            Icon(Icons.Filled.Check, contentDescription = tr("profiles.open"))
+                        }
 
-                    profile.isServer -> {
-                        IconButton(onClick = { settings.removing = profile }) {
-                            Icon(Icons.Filled.Delete, contentDescription = tr("profiles.signOut"))
+                        profile.isServer -> {
+                            IconButton(onClick = { settings.removing = profile }) {
+                                Icon(Icons.Filled.Delete, contentDescription = tr("profiles.signOut"))
+                            }
                         }
                     }
                 }
@@ -169,8 +245,9 @@ private fun AddServerDialog(
     val scope = rememberCoroutineScope()
     var url by remember { mutableStateOf("") }
     var info by remember { mutableStateOf<ServerInfo?>(null) }
-    var name by remember { mutableStateOf("") }
+    var user by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     val serverInfo = info
@@ -185,7 +262,7 @@ private fun AddServerDialog(
                 if (serverInfo == null) {
                     info = host.serverInfo(url)
                 } else {
-                    val profile = host.addServer(url, name.trim(), password)
+                    val profile = host.addServer(url, user.trim(), password, name.trim())
                     host.switchTo(profile.id)
                 }
             }.onFailure { error = it.message ?: failed }
@@ -213,9 +290,9 @@ private fun AddServerDialog(
                 )
                 if (serverInfo != null) {
                     OutlinedTextField(
-                        value = name,
+                        value = user,
                         onValueChange = {
-                            name = it
+                            user = it
                             error = ""
                         },
                         label = { Text(if (serverInfo.signsInWithUserName) tr("profiles.userName") else tr("profiles.email")) },
@@ -240,6 +317,17 @@ private fun AddServerDialog(
                         keyboardOptions = nativeTextKeyboardOptions.copy(keyboardType = KeyboardType.Password),
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it.take(MAX_PROFILE_NAME) },
+                        label = { Text(tr("profiles.name")) },
+                        // What it goes by when left empty.
+                        placeholder = { Text(serverInfo.name.ifBlank { url.trim().substringAfter("://").trimEnd('/') }) },
+                        singleLine = true,
+                        enabled = !busy,
+                        keyboardOptions = nativeTextKeyboardOptions,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
                 if (error.isNotEmpty()) {
                     Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -249,9 +337,113 @@ private fun AddServerDialog(
         confirmButton = {
             TextButton(
                 onClick = ::submit,
-                enabled = !busy && url.isNotBlank() && (serverInfo == null || (name.isNotBlank() && password.isNotEmpty())),
+                enabled = !busy && url.isNotBlank() && (serverInfo == null || (user.isNotBlank() && password.isNotEmpty())),
             ) { Text(if (serverInfo == null) tr("profiles.continue") else tr("profiles.signIn")) }
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text(tr("buttons.cancel")) } },
     )
+}
+
+/** Settings' Advanced page: the profiles, under a word on what a Meron server
+ *  is and a link to more. */
+@Composable
+internal fun SettingsAdvancedPage(modifier: Modifier) {
+    val settings = rememberProfileSettings() ?: return
+    // Read here, above the list, which a change rebuilds from here.
+    val profiles = settings.host.profiles
+    val uriHandler = LocalUriHandler.current
+    val listState = rememberLazyListState()
+    ProfileDialogs(settings)
+    SettingsList(modifier.appScrollbar(listState), state = listState) {
+        section(tr("profiles.title"))
+        plain {
+            Text(
+                tr("profiles.intro"),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+            )
+        }
+        profilesSection(settings, profiles)
+        plain { Spacer(Modifier.height(16.dp)) }
+        item {
+            SettingsRow(
+                icon = Icons.AutoMirrored.Filled.OpenInNew,
+                title = tr("profiles.learnMore"),
+                onClick = { uriHandler.openUri(MERON_SERVER_DOCS_URL) },
+            )
+        }
+    }
+}
+
+/** The drawer's title: "Meron", or, once the device knows a server, the open
+ *  profile, a tap from switching to another. */
+@Composable
+internal fun DrawerProfileTitle(chat: ChatColors) {
+    val host = LocalProfileHost.current
+    val profiles = host?.profiles.orEmpty()
+    val open = profiles.firstOrNull { it.id == host?.activeProfileId }
+    if (host == null || open == null || profiles.size < 2) {
+        Text(
+            "Meron",
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+            color = chat.onSidebar,
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+        )
+        return
+    }
+    var menu by remember { mutableStateOf(false) }
+    val switchLabel = tr("profiles.switch")
+    Box(Modifier.padding(horizontal = 12.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable(onClickLabel = switchLabel) { menu = true }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+        ) {
+            if (open.isServer) {
+                Icon(Icons.Filled.Cloud, contentDescription = null, tint = chat.onSidebar)
+                Spacer(Modifier.width(12.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    if (open.isServer) open.serverLabel else "Meron",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = chat.onSidebar,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    if (open.isServer) tr("profiles.signedInAs", mapOf("name" to open.signedInAs)) else tr("profiles.local"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = chat.onSidebarMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(Icons.Filled.ArrowDropDown, contentDescription = switchLabel, tint = chat.onSidebarMuted)
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            profiles.forEach { profile ->
+                DropdownMenuItem(
+                    text = { Text(if (profile.isServer) profile.serverLabel else tr("profiles.local")) },
+                    leadingIcon = {
+                        Icon(if (profile.isServer) Icons.Filled.Cloud else Icons.Filled.PhoneAndroid, contentDescription = null)
+                    },
+                    trailingIcon = {
+                        if (profile.id == open.id) Icon(Icons.Filled.Check, contentDescription = tr("profiles.open"))
+                    },
+                    onClick = {
+                        menu = false
+                        if (profile.id != open.id) host.switchTo(profile.id)
+                    },
+                )
+            }
+        }
+    }
 }

@@ -2386,5 +2386,11 @@
   "profiles.signOut": "Oturumu kapat",
   "profiles.signOutConfirm": "Bu cihazın {server} oturumu kapatılsın mı? E-postalar sunucuda kalır.",
   "profiles.failed": "Sunucuya ulaşılamadı.",
-  "profiles.signedOut": "{server} oturumu kapatıldı."
+  "profiles.signedOut": "{server} oturumu kapatıldı.",
+  "settings.sections.advanced": "Gelişmiş",
+  "profiles.intro": "Bu cihazdaki posta kutularının yanında, bir Meron sunucusunun sizin için sakladığı postaları okuyun.",
+  "profiles.learnMore": "Meron sunucuları hakkında",
+  "profiles.name": "Ad (isteğe bağlı)",
+  "profiles.rename": "Yeniden adlandır",
+  "profiles.switch": "Profil değiştir"
 }

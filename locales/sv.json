@@ -2386,5 +2386,11 @@
   "profiles.signOut": "Logga ut",
   "profiles.signOutConfirm": "Logga ut den här enheten från {server}? E-posten finns kvar på servern.",
   "profiles.failed": "Det gick inte att nå servern.",
-  "profiles.signedOut": "Utloggad från {server}."
+  "profiles.signedOut": "Utloggad från {server}.",
+  "settings.sections.advanced": "Avancerat",
+  "profiles.intro": "Läs e-post som en Meron-server sparar åt dig, bredvid brevlådorna på den här enheten.",
+  "profiles.learnMore": "Om Meron-servrar",
+  "profiles.name": "Namn (valfritt)",
+  "profiles.rename": "Byt namn",
+  "profiles.switch": "Byt profil"
 }

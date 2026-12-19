@@ -320,15 +320,7 @@ internal fun MailDrawer(
                 state = listState,
                 contentPadding = PaddingValues(vertical = 16.dp),
             ) {
-                item {
-                    Text(
-                        "Meron",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = chat.onSidebar,
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-                    )
-                }
+                item { DrawerProfileTitle(chat) }
                 if (accounts.isNotEmpty()) {
                     item { DrawerLabel(tr("drawer.inboxes"), chat) }
                     if (showUnifiedInboxNav) {

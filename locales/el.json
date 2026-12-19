@@ -2386,5 +2386,11 @@
   "profiles.signOut": "Αποσύνδεση",
   "profiles.signOutConfirm": "Αποσύνδεση αυτής της συσκευής από το {server}; Η αλληλογραφία παραμένει στον διακομιστή.",
   "profiles.failed": "Δεν ήταν δυνατή η σύνδεση με τον διακομιστή.",
-  "profiles.signedOut": "Αποσυνδεθήκατε από το {server}."
+  "profiles.signedOut": "Αποσυνδεθήκατε από το {server}.",
+  "settings.sections.advanced": "Για προχωρημένους",
+  "profiles.intro": "Διάβασε την αλληλογραφία που κρατά για σένα ένας διακομιστής Meron, δίπλα στα γραμματοκιβώτια αυτής της συσκευής.",
+  "profiles.learnMore": "Σχετικά με τους διακομιστές Meron",
+  "profiles.name": "Όνομα (προαιρετικό)",
+  "profiles.rename": "Μετονομασία",
+  "profiles.switch": "Αλλαγή προφίλ"
 }

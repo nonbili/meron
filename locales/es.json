@@ -2386,5 +2386,11 @@
   "profiles.signOut": "Cerrar sesión",
   "profiles.signOutConfirm": "¿Cerrar la sesión de este dispositivo en {server}? El correo se queda en el servidor.",
   "profiles.failed": "No se pudo conectar con el servidor.",
-  "profiles.signedOut": "Sesión cerrada en {server}."
+  "profiles.signedOut": "Sesión cerrada en {server}.",
+  "settings.sections.advanced": "Avanzado",
+  "profiles.intro": "Lee el correo que un servidor Meron guarda para ti, junto a los buzones de este dispositivo.",
+  "profiles.learnMore": "Acerca de los servidores Meron",
+  "profiles.name": "Nombre (opcional)",
+  "profiles.rename": "Cambiar nombre",
+  "profiles.switch": "Cambiar de perfil"
 }

@@ -2386,5 +2386,11 @@
   "profiles.signOut": "Sign out",
   "profiles.signOutConfirm": "Sign this device out of {server}? Its mail stays on the server.",
   "profiles.failed": "Couldn't reach the server.",
-  "profiles.signedOut": "Signed out of {server}."
+  "profiles.signedOut": "Signed out of {server}.",
+  "settings.sections.advanced": "Advanced",
+  "profiles.intro": "Read mail that a Meron server keeps for you, beside the mailboxes on this device.",
+  "profiles.learnMore": "About Meron servers",
+  "profiles.name": "Name (optional)",
+  "profiles.rename": "Rename",
+  "profiles.switch": "Switch profile"
 }
