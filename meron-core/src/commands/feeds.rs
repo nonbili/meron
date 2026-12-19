@@ -7,7 +7,10 @@
 use serde_json::Value;
 use std::sync::Arc;
 
-use super::str_param;
+use super::{
+    RssAddFeedParams, RssFeedParams, RssFeedSettingsParams, RssMoveFeedParams, RssRenameFeedParams,
+    RssSetFeedFolderParams, parse,
+};
 use crate::engine::Engine;
 use crate::rss;
 
@@ -16,44 +19,54 @@ pub(super) async fn dispatch(
     command: &str,
     p: &Value,
 ) -> anyhow::Result<Value> {
-    let thread_id = str_param(p, "thread_id");
     match command {
         "rss.addFeed" => {
-            let account = str_param(p, "account_id").to_string();
-            let feed_url = str_param(p, "feed_url").to_string();
-            // The folder to file it in; absent keeps a re-added feed's own.
-            let folder = p.get("folder").and_then(Value::as_str).map(str::to_string);
-            let settings = rss::FeedSettings::from_params(p)?;
+            let p: RssAddFeedParams = parse(command, p)?;
             let engine = engine.clone();
             // It fetches the feed first, which takes a while.
             tokio::task::spawn_blocking(move || {
-                rss::add_feed(&engine.db, &account, &feed_url, folder.as_deref(), settings)
+                rss::add_feed(
+                    &engine.db,
+                    &p.account_id,
+                    &p.feed_url,
+                    p.folder.as_deref(),
+                    p.settings,
+                )
             })
             .await?
         }
-        "rss.removeFeed" => rss::remove_feed(&engine.db.lock().unwrap(), thread_id),
+        "rss.removeFeed" => {
+            let p: RssFeedParams = parse(command, p)?;
+            rss::remove_feed(&engine.db.lock().unwrap(), &p.thread_id)
+        }
         "rss.moveFeed" => {
-            let target = match str_param(p, "target_account_id") {
-                "" => str_param(p, "target_account"),
+            let p: RssMoveFeedParams = parse(command, p)?;
+            let target = match p.target_account_id.as_str() {
+                "" => &p.target_account,
                 target => target,
             };
-            // Absent: the feed keeps its folder within the account, and has
-            // none in another.
-            let folder = p.get("folder").and_then(Value::as_str);
-            rss::move_feed(&engine.db.lock().unwrap(), thread_id, target, folder)
+            rss::move_feed(
+                &engine.db.lock().unwrap(),
+                &p.thread_id,
+                target,
+                p.folder.as_deref(),
+            )
         }
-        // An empty title restores the feed's own.
         "rss.renameFeed" => {
-            rss::rename_feed(&engine.db.lock().unwrap(), thread_id, str_param(p, "title"))
+            let p: RssRenameFeedParams = parse(command, p)?;
+            rss::rename_feed(&engine.db.lock().unwrap(), &p.thread_id, &p.title)
         }
-        // An empty folder files it in none.
-        "rss.setFeedFolder" => rss::set_feed_folder(
-            &engine.db.lock().unwrap(),
-            thread_id,
-            str_param(p, "folder"),
-        ),
-        // Without `settings`, the feed's own are read.
-        "rss.feedSettings" => rss::feed_settings(&engine.db.lock().unwrap(), p),
+        "rss.setFeedFolder" => {
+            let p: RssSetFeedFolderParams = parse(command, p)?;
+            rss::set_feed_folder(&engine.db.lock().unwrap(), &p.thread_id, &p.folder)
+        }
+        "rss.feedSettings" => {
+            let p: RssFeedSettingsParams = parse(command, p)?;
+            if p.thread_id.is_empty() {
+                anyhow::bail!("thread_id required");
+            }
+            rss::feed_settings_of(&engine.db.lock().unwrap(), &p.thread_id, p.settings)
+        }
         other => Err(anyhow::anyhow!("unknown command: {other}")),
     }
 }

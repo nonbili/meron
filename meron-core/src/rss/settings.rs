@@ -5,11 +5,17 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashSet;
 
+/// A feed's own settings.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default)]
 pub struct FeedSettings {
+    /// Keep only articles whose title has one of these words (comma or
+    /// line separated); none keeps all.
     pub title_allowlist: String,
+    /// Drop articles whose title has one of these words.
     pub title_blocklist: String,
+    /// Fetch each article's page for its full text.
     pub fetch_full_article: bool,
     /// How many of the newest articles the feed keeps; 0 keeps all, and none
     /// follows the account's default (see [`account_retention_limit`]).
@@ -61,8 +67,17 @@ pub fn feed_settings(conn: &Connection, params: &Value) -> Result<Value> {
     let thread_id = params["thread_id"]
         .as_str()
         .ok_or_else(|| anyhow!("thread_id required"))?;
+    feed_settings_of(conn, thread_id, FeedSettings::from_params(params)?)
+}
+
+/// [`feed_settings`] of feed `thread_id`: its settings, after writing
+/// `settings` when there are some.
+pub fn feed_settings_of(
+    conn: &Connection,
+    thread_id: &str,
+    settings: Option<FeedSettings>,
+) -> Result<Value> {
     let (account, sub_id) = parse_feed_thread_id(thread_id)?;
-    let settings = FeedSettings::from_params(params)?;
     let behavior = if settings.is_some() {
         TransactionBehavior::Immediate
     } else {

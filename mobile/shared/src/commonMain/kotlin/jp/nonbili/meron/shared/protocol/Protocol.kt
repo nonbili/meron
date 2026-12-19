@@ -814,6 +814,29 @@ enum class DiscoverySignIn {
     OUTLOOK,
 }
 
+/** A feed's own settings. */
+@Serializable
+data class FeedSettings(
+    /**
+     * Keep only articles whose title has one of these words (comma or
+     * line separated); none keeps all.
+     */
+    @SerialName("title_allowlist")
+    val titleAllowlist: String = "",
+    /** Drop articles whose title has one of these words. */
+    @SerialName("title_blocklist")
+    val titleBlocklist: String = "",
+    /** Fetch each article's page for its full text. */
+    @SerialName("fetch_full_article")
+    val fetchFullArticle: Boolean = false,
+    /**
+     * How many of the newest articles the feed keeps; 0 keeps all, and none
+     * follows the account's default (see `account_retention_limit`).
+     */
+    @SerialName("retention_limit")
+    val retentionLimit: Long? = null,
+)
+
 /**
  * A folder as the desktop and web frontends read it (`mail.folderList`
  * and the folder commands): `id` is the wire name and `name` the name to
@@ -1542,6 +1565,71 @@ data object NoParams
 data class Person(
     val name: String = "",
     val addr: String = "",
+)
+
+/** `rss.addFeed`: subscribe a feed account to a feed. */
+@Serializable
+data class RssAddFeedParams(
+    @SerialName("account_id")
+    val accountId: String = "",
+    @SerialName("feed_url")
+    val feedUrl: String = "",
+    /** The folder to file it in; left out keeps a re-added feed's own. */
+    val folder: String? = null,
+    /** Its own settings; left out, the defaults. */
+    val settings: FeedSettings? = null,
+)
+
+/** `rss.removeFeed`: unsubscribe from a feed. */
+@Serializable
+data class RssFeedParams(
+    /** The feed's thread id. */
+    @SerialName("thread_id")
+    val threadId: String = "",
+)
+
+/** `rss.feedSettings`: a feed's settings, read or written. */
+@Serializable
+data class RssFeedSettingsParams(
+    @SerialName("thread_id")
+    val threadId: String = "",
+    /** Left out, they are only read. */
+    val settings: FeedSettings? = null,
+)
+
+/** `rss.moveFeed`: a feed to another feed account. */
+@Serializable
+data class RssMoveFeedParams(
+    @SerialName("thread_id")
+    val threadId: String = "",
+    /** The account; `target_account` names it too. */
+    @SerialName("target_account_id")
+    val targetAccountId: String = "",
+    @SerialName("target_account")
+    val targetAccount: String = "",
+    /**
+     * Left out, the feed keeps its folder within the account, and has none
+     * in another.
+     */
+    val folder: String? = null,
+)
+
+/** `rss.renameFeed`: a feed's title. */
+@Serializable
+data class RssRenameFeedParams(
+    @SerialName("thread_id")
+    val threadId: String = "",
+    /** Empty restores the feed's own. */
+    val title: String = "",
+)
+
+/** `rss.setFeedFolder`: the folder a feed is filed in. */
+@Serializable
+data class RssSetFeedFolderParams(
+    @SerialName("thread_id")
+    val threadId: String = "",
+    /** Empty files it in none. */
+    val folder: String = "",
 )
 
 /**

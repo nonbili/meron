@@ -625,6 +625,24 @@ export type DiscoverySecurity = 'tls' | 'starttls'
 
 export type DiscoverySignIn = 'gmail' | 'outlook'
 
+/** A feed's own settings. */
+export type FeedSettings = {
+  /**
+   * Keep only articles whose title has one of these words (comma or
+   * line separated); none keeps all.
+   */
+  title_allowlist?: string
+  /** Drop articles whose title has one of these words. */
+  title_blocklist?: string
+  /** Fetch each article's page for its full text. */
+  fetch_full_article?: boolean
+  /**
+   * How many of the newest articles the feed keeps; 0 keeps all, and none
+   * follows the account's default (see `account_retention_limit`).
+   */
+  retention_limit?: number | null
+}
+
 /**
  * A folder as the desktop and web frontends read it (`mail.folderList`
  * and the folder commands): `id` is the wire name and `name` the name to
@@ -1223,6 +1241,56 @@ export type NoParams = Record<string, never>
 export type Person = {
   name: string
   addr: string
+}
+
+/** `rss.addFeed`: subscribe a feed account to a feed. */
+export type RssAddFeedParams = {
+  account_id?: string
+  feed_url?: string
+  /** The folder to file it in; left out keeps a re-added feed's own. */
+  folder?: string | null
+  /** Its own settings; left out, the defaults. */
+  settings?: FeedSettings | null
+}
+
+/** `rss.removeFeed`: unsubscribe from a feed. */
+export type RssFeedParams = {
+  /** The feed's thread id. */
+  thread_id?: string
+}
+
+/** `rss.feedSettings`: a feed's settings, read or written. */
+export type RssFeedSettingsParams = {
+  thread_id?: string
+  /** Left out, they are only read. */
+  settings?: FeedSettings | null
+}
+
+/** `rss.moveFeed`: a feed to another feed account. */
+export type RssMoveFeedParams = {
+  thread_id?: string
+  /** The account; `target_account` names it too. */
+  target_account_id?: string
+  target_account?: string
+  /**
+   * Left out, the feed keeps its folder within the account, and has none
+   * in another.
+   */
+  folder?: string | null
+}
+
+/** `rss.renameFeed`: a feed's title. */
+export type RssRenameFeedParams = {
+  thread_id?: string
+  /** Empty restores the feed's own. */
+  title?: string
+}
+
+/** `rss.setFeedFolder`: the folder a feed is filed in. */
+export type RssSetFeedFolderParams = {
+  thread_id?: string
+  /** Empty files it in none. */
+  folder?: string
 }
 
 /**

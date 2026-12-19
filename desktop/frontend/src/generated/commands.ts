@@ -56,6 +56,12 @@ import type {
   MailThreadListParams,
   MailThreadReadParams,
   NoParams,
+  RssAddFeedParams,
+  RssFeedParams,
+  RssFeedSettingsParams,
+  RssMoveFeedParams,
+  RssRenameFeedParams,
+  RssSetFeedFolderParams,
   RuleCount,
   RuleList,
   RuleSource,
@@ -357,6 +363,12 @@ export type CoreCommandParams = {
   'invite.addToCalendar': InviteParams
   'invite.removeFromCalendar': InviteParams
   'invite.respond': InviteRespondParams
+  'rss.addFeed': RssAddFeedParams
+  'rss.removeFeed': RssFeedParams
+  'rss.moveFeed': RssMoveFeedParams
+  'rss.renameFeed': RssRenameFeedParams
+  'rss.setFeedFolder': RssSetFeedFolderParams
+  'rss.feedSettings': RssFeedSettingsParams
   'search.parse': SearchParseParams
   'search.build': SearchBuildParams
   'mail.allocateIdentity': MailAllocateIdentityParams

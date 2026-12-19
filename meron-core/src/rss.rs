@@ -28,7 +28,9 @@ use crate::thread_read::ThreadMessage;
 
 mod article;
 mod settings;
-pub use settings::{FeedSettings, account_retention_limit, feed_settings, set_account_retention};
+pub use settings::{
+    FeedSettings, account_retention_limit, feed_settings, feed_settings_of, set_account_retention,
+};
 use settings::{read_metadata, retain_feed_items, skip_pruned_items, write_settings};
 
 mod fetch;

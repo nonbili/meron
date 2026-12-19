@@ -153,6 +153,10 @@ lenient!(
     MailStarredItemsParams,
     ScheduledIdParams,
     ScheduledRescheduleParams,
+    RssFeedParams,
+    RssMoveFeedParams,
+    RssRenameFeedParams,
+    RssSetFeedFolderParams,
 );
 
 /// The params of a command that reads none.
@@ -1158,6 +1162,86 @@ pub struct ScheduledRescheduleParams {
     /// Send one whose earlier send may have gone out after all.
     #[serde(default)]
     pub confirm_uncertain: bool,
+}
+
+/// `rss.addFeed`: subscribe a feed account to a feed.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct RssAddFeedParams {
+    #[serde(default)]
+    pub account_id: String,
+    #[serde(default)]
+    pub feed_url: String,
+    /// The folder to file it in; left out keeps a re-added feed's own.
+    pub folder: Option<String>,
+    /// Its own settings; left out, the defaults.
+    pub settings: Option<crate::rss::FeedSettings>,
+}
+
+impl Params for RssAddFeedParams {
+    const STRICT: &'static [&'static str] = &["settings"];
+}
+
+/// `rss.removeFeed`: unsubscribe from a feed.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct RssFeedParams {
+    /// The feed's thread id.
+    #[serde(default)]
+    pub thread_id: String,
+}
+
+/// `rss.moveFeed`: a feed to another feed account.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct RssMoveFeedParams {
+    #[serde(default)]
+    pub thread_id: String,
+    /// The account; `target_account` names it too.
+    #[serde(default)]
+    pub target_account_id: String,
+    #[serde(default)]
+    pub target_account: String,
+    /// Left out, the feed keeps its folder within the account, and has none
+    /// in another.
+    pub folder: Option<String>,
+}
+
+/// `rss.renameFeed`: a feed's title.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct RssRenameFeedParams {
+    #[serde(default)]
+    pub thread_id: String,
+    /// Empty restores the feed's own.
+    #[serde(default)]
+    pub title: String,
+}
+
+/// `rss.setFeedFolder`: the folder a feed is filed in.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct RssSetFeedFolderParams {
+    #[serde(default)]
+    pub thread_id: String,
+    /// Empty files it in none.
+    #[serde(default)]
+    pub folder: String,
+}
+
+/// `rss.feedSettings`: a feed's settings, read or written.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct RssFeedSettingsParams {
+    #[serde(default)]
+    pub thread_id: String,
+    /// Left out, they are only read.
+    pub settings: Option<crate::rss::FeedSettings>,
+}
+
+impl Params for RssFeedSettingsParams {
+    // Dropped, a write would be a read.
+    const STRICT: &'static [&'static str] = &["settings"];
 }
 
 #[cfg(test)]

@@ -197,12 +197,12 @@ manifest! {
     "invite.removeFromCalendar" => Allowed, InviteParams -> _;
     "invite.respond" => Allowed, InviteRespondParams -> _;
     // A worker syncs no feeds.
-    "rss.addFeed" => Refused, _ -> _;
-    "rss.removeFeed" => Refused, _ -> _;
-    "rss.moveFeed" => Refused, _ -> _;
-    "rss.renameFeed" => Refused, _ -> _;
-    "rss.setFeedFolder" => Refused, _ -> _;
-    "rss.feedSettings" => Refused, _ -> _;
+    "rss.addFeed" => Refused, RssAddFeedParams -> _;
+    "rss.removeFeed" => Refused, RssFeedParams -> _;
+    "rss.moveFeed" => Refused, RssMoveFeedParams -> _;
+    "rss.renameFeed" => Refused, RssRenameFeedParams -> _;
+    "rss.setFeedFolder" => Refused, RssSetFeedFolderParams -> _;
+    "rss.feedSettings" => Refused, RssFeedSettingsParams -> _;
     // Between a search's text and the search form's fields.
     "search.parse" => Allowed, SearchParseParams -> SearchFields;
     "search.build" => Allowed, SearchBuildParams -> BuiltSearch;

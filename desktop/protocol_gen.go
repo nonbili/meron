@@ -562,6 +562,20 @@ const (
 	DiscoverySignInOutlook DiscoverySignIn = "outlook"
 )
 
+// A feed's own settings.
+type FeedSettings struct {
+	// Keep only articles whose title has one of these words (comma or
+	// line separated); none keeps all.
+	TitleAllowlist *string `json:"title_allowlist,omitempty"`
+	// Drop articles whose title has one of these words.
+	TitleBlocklist *string `json:"title_blocklist,omitempty"`
+	// Fetch each article's page for its full text.
+	FetchFullArticle *bool `json:"fetch_full_article,omitempty"`
+	// How many of the newest articles the feed keeps; 0 keeps all, and none
+	// follows the account's default (see `account_retention_limit`).
+	RetentionLimit *uint32 `json:"retention_limit,omitempty"`
+}
+
 // A folder as the desktop and web frontends read it (`mail.folderList`
 // and the folder commands): `id` is the wire name and `name` the name to
 // show. Mobile reads `FolderItem` instead, the same folder with other
@@ -1091,6 +1105,54 @@ type NoParams struct {
 type Person struct {
 	Name string `json:"name"`
 	Addr string `json:"addr"`
+}
+
+// `rss.addFeed`: subscribe a feed account to a feed.
+type RSSAddFeedParams struct {
+	AccountID *string `json:"account_id,omitempty"`
+	FeedURL   *string `json:"feed_url,omitempty"`
+	// The folder to file it in; left out keeps a re-added feed's own.
+	Folder *string `json:"folder,omitempty"`
+	// Its own settings; left out, the defaults.
+	Settings *FeedSettings `json:"settings,omitempty"`
+}
+
+// `rss.removeFeed`: unsubscribe from a feed.
+type RSSFeedParams struct {
+	// The feed's thread id.
+	ThreadID *string `json:"thread_id,omitempty"`
+}
+
+// `rss.feedSettings`: a feed's settings, read or written.
+type RSSFeedSettingsParams struct {
+	ThreadID *string `json:"thread_id,omitempty"`
+	// Left out, they are only read.
+	Settings *FeedSettings `json:"settings,omitempty"`
+}
+
+// `rss.moveFeed`: a feed to another feed account.
+type RSSMoveFeedParams struct {
+	ThreadID *string `json:"thread_id,omitempty"`
+	// The account; `target_account` names it too.
+	TargetAccountID *string `json:"target_account_id,omitempty"`
+	TargetAccount   *string `json:"target_account,omitempty"`
+	// Left out, the feed keeps its folder within the account, and has none
+	// in another.
+	Folder *string `json:"folder,omitempty"`
+}
+
+// `rss.renameFeed`: a feed's title.
+type RSSRenameFeedParams struct {
+	ThreadID *string `json:"thread_id,omitempty"`
+	// Empty restores the feed's own.
+	Title *string `json:"title,omitempty"`
+}
+
+// `rss.setFeedFolder`: the folder a feed is filed in.
+type RSSSetFeedFolderParams struct {
+	ThreadID *string `json:"thread_id,omitempty"`
+	// Empty files it in none.
+	Folder *string `json:"folder,omitempty"`
 }
 
 // Some conditions and everything to do with the new mail they match. Rules
