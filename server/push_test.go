@@ -23,6 +23,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -737,7 +738,7 @@ func TestStartMovesMailboxesToTheConfiguredServer(t *testing.T) {
 	g.srv.watchers.stop()
 	_, _, before := old.count()
 
-	g = pushGateway(t, moved, "/nonexistent", data)
+	pushGateway(t, moved, "/nonexistent", data)
 	waitFor(t, "a watch on the new server", func() bool { idles, _, _ := moved.count(); return idles >= 1 })
 	if _, _, after := old.count(); after != before {
 		t.Fatalf("the old server was connected to again: %d → %d", before, after)
@@ -836,4 +837,124 @@ func TestRefusedSignInPasswordEndsPushes(t *testing.T) {
 	g.srv.pushes.mu.Unlock()
 	g.srv.watchers.reload(user)
 	waitFor(t, "pushes to end", func() bool { return !g.srv.pushes.has(user) && !g.srv.background.has(user) })
+}
+
+// A push the service can't take now (busy, down, or ntfy's 507 before its
+// subscriber is known) is sent again, after the wait the service asks for
+// when longer; one it refuses for good, or no longer wanted, isn't.
+func TestPushesTheServiceCannotTakeAreSentAgain(t *testing.T) {
+	keys, _ := loadKeys(filepath.Join(t.TempDir(), "master.key"))
+	v, _ := newVAPID(keys)
+	answers := []int{http.StatusInsufficientStorage, http.StatusTooManyRequests, http.StatusCreated}
+	var waited []time.Duration
+	var mu sync.Mutex
+	var sent int
+	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if sent == 0 {
+			w.Header().Set("Retry-After", "60")
+		}
+		w.WriteHeader(answers[min(sent, len(answers)-1)])
+		sent++
+	}))
+	// Read and reset between sends, while the service answers none.
+	reset := func(next ...int) {
+		mu.Lock()
+		defer mu.Unlock()
+		sent, waited, answers = 0, nil, next
+	}
+	count := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return sent
+	}
+	t.Cleanup(service.Close)
+	device := newTestDevice(t)
+	reg := pushRegistration{Endpoint: service.URL + "/up/1", P256DH: device.key.PublicKey().Bytes(), Auth: device.auth}
+	p := newPusher(v, "", &netGuard{allowPrivate: true})
+	send := func() error { return p.send(context.Background(), reg, []byte("{}")) }
+	sleep := func(d time.Duration) { waited = append(waited, d) }
+	always := func() bool { return true }
+
+	if err := sendWithRetries(send, []time.Duration{time.Second, time.Second, time.Second}, always, sleep); err != nil {
+		t.Fatalf("send: %v", err)
+	}
+	if count() != 3 || len(waited) != 2 || waited[0] != time.Minute || waited[1] != time.Second {
+		t.Fatalf("sent %d times, waiting %v", count(), waited)
+	}
+
+	// Given up after the last wait.
+	reset(http.StatusServiceUnavailable)
+	var later *pushLaterError
+	if err := sendWithRetries(send, []time.Duration{time.Second}, always, sleep); !errors.As(err, &later) || count() != 2 {
+		t.Fatalf("still down: %v, sent %d times", err, count())
+	}
+
+	// Refused for good: not sent again.
+	reset(http.StatusBadRequest)
+	if err := sendWithRetries(send, []time.Duration{time.Second}, always, sleep); err == nil || errors.As(err, &later) || count() != 1 {
+		t.Fatalf("refused: %v, sent %d times", err, count())
+	}
+
+	// The device withdrew meanwhile: not sent again.
+	reset(http.StatusServiceUnavailable)
+	if err := sendWithRetries(send, []time.Duration{time.Second}, func() bool { return false }, sleep); err != nil || count() != 1 {
+		t.Fatalf("withdrawn: %v, sent %d times", err, count())
+	}
+
+	if got := retryAfter("Wed, 21 Oct 2026 07:28:00 GMT"); got != 0 {
+		t.Fatalf("a date gone: %v", got)
+	}
+	if got := retryAfter(time.Now().Add(3 * time.Minute).UTC().Format(http.TimeFormat)); got < 2*time.Minute || got > 3*time.Minute {
+		t.Fatalf("a date ahead: %v", got)
+	}
+	if got := retryAfter("soon"); got != 0 {
+		t.Fatalf("junk: %v", got)
+	}
+	if got := retryAfter("86400"); got != maxRetryAfter {
+		t.Fatalf("a day: %v", got)
+	}
+	if got := retryAfter("10000000000"); got != maxRetryAfter {
+		t.Fatalf("centuries: %v", got)
+	}
+	if got := retryAfter("99999999999999999999999"); got != maxRetryAfter {
+		t.Fatalf("past counting: %v", got)
+	}
+	if got := retryAfter("-5"); got != 0 {
+		t.Fatalf("negative: %v", got)
+	}
+}
+
+// A push sent again goes to the keys the device has then, and not at all
+// once its session's life is over.
+func TestPushesSentAgainFollowTheDevice(t *testing.T) {
+	g := pushGateway(t, newIdleServer(t), "/nonexistent", t.TempDir())
+	_, out := g.deviceSignIn(`{"name":"user1@mail.localhost","password":"secret"}`)
+	register := func(d *testDevice, endpoint string) {
+		t.Helper()
+		if status, res := g.appRequest("POST", "/api/call", out["token"], d.registration(endpoint), nil); status != http.StatusOK {
+			t.Fatalf("push.register: %d %s", status, res["error"])
+		}
+	}
+	register(newTestDevice(t), "https://push.example.com/up/1")
+	user := g.userID("user1@mail.localhost")
+	var device string
+	var reg pushRegistration
+	for device, reg = range g.srv.pushes.devices(user) {
+		break
+	}
+
+	rekeyed := newTestDevice(t)
+	register(rekeyed, "https://push.example.com/up/1")
+	if !g.srv.pushStillWanted(user, device, &reg, time.Now()) || !bytes.Equal(reg.P256DH, rekeyed.key.PublicKey().Bytes()) {
+		t.Fatal("the new keys aren't pushed to")
+	}
+	if g.srv.pushStillWanted(user, device, &reg, reg.Expires.Add(time.Second)) {
+		t.Fatal("pushed to past the session's life")
+	}
+	register(rekeyed, "https://push.example.com/up/2")
+	if g.srv.pushStillWanted(user, device, &reg, time.Now()) {
+		t.Fatal("pushed to the endpoint left")
+	}
 }

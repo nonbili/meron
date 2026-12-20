@@ -164,6 +164,35 @@ func sealPush(plain, devicePublic, auth, serverPublic, shared, salt []byte) ([]b
 // was uninstalled, or chose another distributor.
 var errPushGone = errors.New("push subscription gone")
 
+// pushLaterError is a push the service couldn't take now: unreachable,
+// busy, down, or (ntfy's 507) not yet sure of its subscriber. Worth sending
+// again, not before after when the service said when.
+type pushLaterError struct {
+	err   error
+	after time.Duration
+}
+
+func (e *pushLaterError) Error() string { return e.err.Error() }
+
+func (e *pushLaterError) Unwrap() error { return e.err }
+
+// maxRetryAfter bounds how long a push service may ask the gateway to wait.
+const maxRetryAfter = 10 * time.Minute
+
+// retryAfter reads a Retry-After, in seconds or as a date; junk counts as
+// none.
+func retryAfter(header string) time.Duration {
+	header = strings.TrimSpace(header)
+	if seconds, err := strconv.ParseUint(header, 10, 64); err == nil || errors.Is(err, strconv.ErrRange) {
+		// Too many to parse are as many as allowed.
+		return time.Duration(min(seconds, uint64(maxRetryAfter/time.Second))) * time.Second
+	}
+	if at, err := http.ParseTime(header); err == nil {
+		return max(0, min(time.Until(at), maxRetryAfter))
+	}
+	return 0
+}
+
 // pusher sends push messages.
 type pusher struct {
 	vapid   *vapid
@@ -237,9 +266,13 @@ func (p *pusher) send(ctx context.Context, reg pushRegistration, plain []byte) e
 		// Not the URL, which is the subscription's secret: its host only.
 		var urlErr *url.Error
 		if errors.As(err, &urlErr) {
-			return fmt.Errorf("push service %s: %w", request.URL.Host, urlErr.Err)
+			err = fmt.Errorf("push service %s: %w", request.URL.Host, urlErr.Err)
 		}
-		return err
+		// A host the gateway may not reach stays one.
+		if errors.Is(err, errPrivateHost) {
+			return err
+		}
+		return &pushLaterError{err: err}
 	}
 	defer func() { _ = response.Body.Close() }()
 	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
@@ -248,6 +281,11 @@ func (p *pusher) send(ctx context.Context, reg pushRegistration, plain []byte) e
 		return nil
 	case response.StatusCode == http.StatusNotFound || response.StatusCode == http.StatusGone:
 		return errPushGone
+	case response.StatusCode == http.StatusTooManyRequests || response.StatusCode >= 500:
+		return &pushLaterError{
+			err:   fmt.Errorf("push service answered %s", response.Status),
+			after: retryAfter(response.Header.Get("Retry-After")),
+		}
 	default:
 		return fmt.Errorf("push service answered %s", response.Status)
 	}

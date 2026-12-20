@@ -910,9 +910,14 @@ func (s *Server) pushNewMessages(user string, detail json.RawMessage) {
 			continue
 		}
 		wg.Go(func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			defer cancel()
-			err := s.pusher.send(ctx, reg, payload)
+			// Sent again while the service can't take it, as long as the
+			// device still wants it there.
+			wanted := func() bool { return s.pushStillWanted(user, device, &reg, time.Now()) }
+			err := sendWithRetries(func() error {
+				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+				defer cancel()
+				return s.pusher.send(ctx, reg, payload)
+			}, pushRetryDelays, wanted, time.Sleep)
 			if errors.Is(err, errPushGone) {
 				log.Printf("push of %s: subscription gone; dropped", shortUser(user))
 				_ = s.unregisterPush(user, device, reg.Endpoint)
@@ -924,6 +929,42 @@ func (s *Server) pushNewMessages(user string, detail json.RawMessage) {
 		})
 	}
 	wg.Wait()
+}
+
+// pushStillWanted reports whether device, signed in and in its life,
+// still has its pushes sent to reg's endpoint, updating reg to the keys it
+// has now, which a retry encrypts to.
+func (s *Server) pushStillWanted(user, device string, reg *pushRegistration, now time.Time) bool {
+	current, ok := s.pushes.devices(user)[device]
+	if !ok || current.Endpoint != reg.Endpoint || s.devices == nil || !s.devices.stored(device) ||
+		(!current.Expires.IsZero() && now.After(current.Expires)) {
+		return false
+	}
+	*reg = current
+	return true
+}
+
+// pushRetryDelays are the waits before sending a push again that the push
+// service couldn't take: about three minutes in all, so mail that arrives
+// meanwhile isn't long overtaken by this push.
+var pushRetryDelays = []time.Duration{5 * time.Second, 30 * time.Second, 2 * time.Minute}
+
+// sendWithRetries sends, and sends again after each of delays (or the longer
+// wait the service asked for) while it fails for now and is still wanted.
+func sendWithRetries(send func() error, delays []time.Duration, wanted func() bool, sleep func(time.Duration)) error {
+	err := send()
+	for _, delay := range delays {
+		var later *pushLaterError
+		if !errors.As(err, &later) {
+			return err
+		}
+		sleep(max(delay, later.after))
+		if !wanted() {
+			return nil
+		}
+		err = send()
+	}
+	return err
 }
 
 // pushMessage is what a device's push carries, decrypted: the event and its

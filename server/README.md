@@ -63,7 +63,9 @@ apart by account and uid):
 previews (shortened to fit a push), encrypted to the device's key (RFC 8291),
 so the push service can't read it, and signed with the gateway's VAPID key
 (RFC 8292), derived from the master key. A push service that no longer knows
-a subscription has it dropped.
+a subscription has it dropped; one that can't take a push now (unreachable,
+busy, 5xx, or ntfy's 507 before its app has subscribed) gets it again after
+5 s, 30 s and 2 min, or the longer `Retry-After` it gives (up to 10 min).
 
 To sign in to mailboxes with no session around, the gateway keeps a copy of
 the user's mailbox secrets for background work in `users/<id>/background.json`,
