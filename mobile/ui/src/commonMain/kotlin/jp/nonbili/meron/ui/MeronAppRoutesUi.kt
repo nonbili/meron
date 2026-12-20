@@ -253,6 +253,10 @@ internal fun KanbanRouteContent(
                         openCustomViewEditor()
                         scope.launch { drawerState.close() }
                     },
+                    onAddKanbanBoard = {
+                        openNewKanbanBoard()
+                        scope.launch { drawerState.close() }
+                    },
                     onSelectKanbanBoard = { board ->
                         if (activeKanbanBoardId != board.id) {
                             activeKanbanBoardId = board.id
@@ -869,6 +873,10 @@ private fun MeronMobileState.MailRouteDrawer(
         },
         onAddCustomView = {
             openCustomViewEditor()
+            scope.launch { drawerState.close() }
+        },
+        onAddKanbanBoard = {
+            openNewKanbanBoard()
             scope.launch { drawerState.close() }
         },
         onSelectKanbanBoard = { board ->

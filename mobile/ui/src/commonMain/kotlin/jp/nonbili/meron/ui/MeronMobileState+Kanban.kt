@@ -442,6 +442,13 @@ internal fun MeronMobileState.createKanbanBoard(): String {
     return board.id
 }
 
+/** Add a board with the default columns and show it, as the drawer's "Add Kanban board" does. */
+internal fun MeronMobileState.openNewKanbanBoard() {
+    createKanbanBoard()
+    screen = Screen.Kanban
+    previousTopScreen = Screen.Kanban
+}
+
 internal fun MeronMobileState.updateKanbanBoard(
     boardId: String,
     name: String,

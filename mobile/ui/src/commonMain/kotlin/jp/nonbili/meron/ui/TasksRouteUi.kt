@@ -531,6 +531,10 @@ internal fun ViewsDrawer(
                 openCustomViewEditor()
                 scope.launch { drawerState.close() }
             },
+            onAddKanbanBoard = {
+                openNewKanbanBoard()
+                scope.launch { drawerState.close() }
+            },
             onSelectKanbanBoard = { board ->
                 screen = Screen.Kanban
                 if (activeKanbanBoardId != board.id) {
