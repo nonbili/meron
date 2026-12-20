@@ -39,9 +39,13 @@ internal const val NOTIFICATION_ACTION_DELETE = "delete"
 internal val allNotificationActions =
     setOf(NOTIFICATION_ACTION_ARCHIVE, NOTIFICATION_ACTION_MARK_READ, NOTIFICATION_ACTION_DELETE)
 
-internal fun loadNotificationActions(context: Context): Set<String> =
+internal fun loadNotificationActions(
+    context: Context,
+    profileId: String = jp.nonbili.meron.ui.LOCAL_PROFILE_ID,
+): Set<String> =
     context
-        .getSharedPreferences(APP_PREFS, Context.MODE_PRIVATE)
+        // Each profile keeps its own settings, these among them.
+        .getSharedPreferences(ServerProfiles.prefsName(APP_PREFS, profileId), Context.MODE_PRIVATE)
         .getStringSet(NOTIFICATION_ACTIONS_PREF, null)
         ?.toSet()
         ?: allNotificationActions

@@ -13,6 +13,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import jp.nonbili.meron.shared.accountIdIsRss
 import jp.nonbili.meron.shared.backgroundRefreshSummaryKey
+import jp.nonbili.meron.ui.LOCAL_PROFILE_ID
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -43,6 +44,9 @@ data class NewMailBatch(
     val folder: String,
     val count: Int,
     val items: List<NewMailItem>,
+    /** The profile the mail is in: the local one, or a server the device
+     *  signed in to, whose push brought it. */
+    val profileId: String = LOCAL_PROFILE_ID,
 )
 
 internal fun shouldNotifyScheduledMailAttention(
@@ -87,6 +91,13 @@ object AndroidNotificationService {
     const val EXTRA_FOLDER = "jp.nonbili.meron.extra.FOLDER"
     const val EXTRA_THREAD_KEY = "jp.nonbili.meron.extra.THREAD_KEY"
 
+    /** The profile a notification's mail is in; absent for the local one. */
+    const val EXTRA_PROFILE_ID = "jp.nonbili.meron.extra.PROFILE_ID"
+
+    /** Who that profile reached when the notification was posted, see
+     *  [ServerProfiles.identity]. */
+    const val EXTRA_PROFILE_IDENTITY = "jp.nonbili.meron.extra.PROFILE_IDENTITY"
+
     fun refreshChannelIdForTesting(): String = CHANNEL_ID
 
     fun mailChannelIdForTesting(): String = MAIL_CHANNEL_ID
@@ -119,6 +130,15 @@ object AndroidNotificationService {
         Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED
+
+    /** Whether new mail can reach the shade at all: allowed, the app not
+     *  blocked, and its new-mail channel not muted. */
+    fun canNotifyNewMail(context: Context): Boolean {
+        if (!canNotify(context) || !NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
+        val channel = context.getSystemService(NotificationManager::class.java).getNotificationChannel(MAIL_CHANNEL_ID)
+        return channel == null || channel.importance != NotificationManager.IMPORTANCE_NONE
+    }
 
     fun updateScheduledMailAttention(
         base: Context,
@@ -250,9 +270,10 @@ object AndroidNotificationService {
     fun notifyNewMail(
         context: Context,
         detail: JSONObject,
+        profileId: String = LOCAL_PROFILE_ID,
     ) {
         if (detail.optBoolean("muted") || detail.optBoolean("quiet")) return
-        notifyNewMail(context, parseNewMailBatch(detail))
+        notifyNewMail(context, parseNewMailBatch(detail).copy(profileId = profileId))
     }
 
     /** One notification per arrival plus a group summary, the way the platform
@@ -266,27 +287,68 @@ object AndroidNotificationService {
         if (batch.items.isEmpty() || !canNotify(context)) return
         ensureChannels(context)
         val manager = NotificationManagerCompat.from(context)
-        val groupKey = newMailGroupKey(batch.accountId)
+        val groupKey = newMailGroupKey(batch.accountId, batch.profileId)
+        // A server's mail can come twice: pushed, and as the open app's own
+        // event. What the shade already shows is not posted, or alerted, again.
+        val items =
+            if (batch.profileId == LOCAL_PROFILE_ID) {
+                batch.items
+            } else {
+                val showing = activeIds(context)
+                // Remembered too, as the shade forgets a row dismissed or
+                // acted on before the other copy came.
+                synchronized(recentServerRows) {
+                    batch.items.filter {
+                        val id = newMailNotificationId(batch.accountId, it, batch.profileId)
+                        // Who the profile is now, too: signed in again
+                        // elsewhere, the same uid is other mail.
+                        val key = "${ServerProfiles.identity(context, batch.profileId)}#$id"
+                        id !in showing && recentServerRows.put(key, Unit) == null
+                    }
+                }
+            }
+        if (items.isEmpty()) return
         // Read the shade before posting: afterwards it also holds this batch,
         // and those lines would be counted a second time.
         val carriedOver = activeLines(context, groupKey)
         try {
-            for (item in batch.items) {
+            for (item in items) {
                 manager.notify(
-                    newMailNotificationId(batch.accountId, item),
+                    newMailNotificationId(batch.accountId, item, batch.profileId),
                     buildNewMailChild(context, batch, item, groupKey),
                 )
             }
             // Posted last so its alert is the one the user hears (the children
             // are silenced via GROUP_ALERT_SUMMARY).
             manager.notify(
-                newMailSummaryId(batch.accountId),
-                buildNewMailSummary(context, batch, groupKey, carriedOver),
+                newMailSummaryId(batch.accountId, batch.profileId),
+                buildNewMailSummary(context, batch.copy(items = items), groupKey, carriedOver),
             )
         } catch (_: SecurityException) {
             // Notification permission can change after canNotify() checks it.
         }
     }
+
+    /** Server mail posted lately, by row id: what came by push isn't posted
+     *  again when the app's own event brings it, or the other way round. */
+    private val recentServerRows =
+        object : LinkedHashMap<String, Unit>() {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Unit>?): Boolean = size > RECENT_SERVER_ROWS
+        }
+
+    private const val RECENT_SERVER_ROWS = 500
+
+    /** The ids of the rows the shade shows; none when it can't be read. */
+    private fun activeIds(context: Context): Set<Int> =
+        try {
+            context
+                .getSystemService(NotificationManager::class.java)
+                .activeNotifications
+                .map { it.id }
+                .toSet()
+        } catch (_: RuntimeException) {
+            emptySet()
+        }
 
     private fun buildNewMailChild(
         context: Context,
@@ -321,7 +383,7 @@ object AndroidNotificationService {
                     .BigTextStyle()
                     .bigText(newMailChildBigText(item.subject, item.preview, fallback))
                     .setSummaryText(batch.accountName),
-            ).setContentIntent(openAppIntent(context, batch.accountId, batch.folder, item.threadKey))
+            ).setContentIntent(openAppIntent(context, batch.accountId, batch.folder, item.threadKey, batch.profileId))
             // Archive, mark-as-read and delete — whichever of them the user
             // kept in settings, see [newMailActions]. No reply: a reply needs a send queue
             // that survives being offline, which does not exist yet. All address
@@ -331,19 +393,20 @@ object AndroidNotificationService {
                 // First, ahead of the buttons that file the mail away: a code is
                 // what the user opened the shade for.
                 if (item.code.isNotEmpty()) {
-                    addAction(copyCodeAction(context, item.code, newMailNotificationId(batch.accountId, item)))
+                    addAction(copyCodeAction(context, item.code, newMailNotificationId(batch.accountId, item, batch.profileId)))
                 }
                 if (batch.accountId.isNotBlank() && batch.folder.isNotBlank() && item.threadKey.isNotBlank()) {
-                    val id = newMailNotificationId(batch.accountId, item)
+                    val id = newMailNotificationId(batch.accountId, item, batch.profileId)
                     val actions =
                         newMailActionsBesideCode(
-                            newMailActions(batch.accountId, loadNotificationActions(context)),
+                            newMailActions(batch.accountId, loadNotificationActions(context, batch.profileId)),
                             hasCode = item.code.isNotEmpty(),
                         )
                     if (NOTIFICATION_ACTION_ARCHIVE in actions) {
                         addAction(
                             archiveAction(
                                 context,
+                                profileId = batch.profileId,
                                 accountId = batch.accountId,
                                 folder = batch.folder,
                                 threadKey = item.threadKey,
@@ -357,6 +420,7 @@ object AndroidNotificationService {
                         addAction(
                             markReadAction(
                                 context,
+                                profileId = batch.profileId,
                                 accountId = batch.accountId,
                                 folder = batch.folder,
                                 threadKey = item.threadKey,
@@ -371,6 +435,7 @@ object AndroidNotificationService {
                         addAction(
                             deleteAction(
                                 context,
+                                profileId = batch.profileId,
                                 accountId = batch.accountId,
                                 folder = batch.folder,
                                 threadKey = item.threadKey,
@@ -395,7 +460,9 @@ object AndroidNotificationService {
                     // Which thread this row belongs to, so an action on any one
                     // row can find its siblings; see [cancelThreadRows].
                     putString(EXTRA_THREAD_KEY, item.threadKey)
-                    newMailStoreKey(batch, item)?.let { (folder, messageId) ->
+                    // The local store's row: a server's mail isn't in it, and
+                    // [reconcileNewMail], which asks that store, leaves it be.
+                    newMailStoreKey(batch, item)?.takeIf { batch.profileId == LOCAL_PROFILE_ID }?.let { (folder, messageId) ->
                         putString(EXTRA_STORE_FOLDER, folder)
                         putString(EXTRA_STORE_MESSAGE_ID, messageId)
                     }
@@ -432,7 +499,7 @@ object AndroidNotificationService {
                     mapOf("count" to maxOf(batch.count, lines.size)),
                 ),
             ).setStyle(style)
-            .setContentIntent(openAppIntent(context, batch.accountId, batch.folder))
+            .setContentIntent(openAppIntent(context, batch.accountId, batch.folder, profileId = batch.profileId))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setGroup(groupKey)
             .setGroupSummary(true)
@@ -447,6 +514,27 @@ object AndroidNotificationService {
             .build()
     }
 
+    /** Withdraws every row of [profileId], a server profile signed out,
+     *  forgotten, or signed in again as someone else: its mail is no longer
+     *  what the rows' buttons would act on. */
+    fun cancelProfile(
+        context: Context,
+        profileId: String,
+    ) {
+        if (profileId == LOCAL_PROFILE_ID) return
+        val prefix = newMailGroupKey("", profileId)
+        val manager = NotificationManagerCompat.from(context)
+        try {
+            context
+                .getSystemService(NotificationManager::class.java)
+                .activeNotifications
+                .filter { it.notification.group?.startsWith(prefix) == true }
+                .forEach { manager.cancel(it.id) }
+        } catch (_: RuntimeException) {
+            // Reading the shade back can be refused; the rows then stay.
+        }
+    }
+
     /** Cancels every row standing for the given thread, and returns their ids.
      *
      *  A notification is posted per arriving message, but Archive and Mark as
@@ -457,9 +545,10 @@ object AndroidNotificationService {
         context: Context,
         accountId: String,
         threadKey: String,
+        profileId: String = LOCAL_PROFILE_ID,
     ): List<Int> {
         val manager = NotificationManagerCompat.from(context)
-        val groupKey = newMailGroupKey(accountId)
+        val groupKey = newMailGroupKey(accountId, profileId)
         val ids =
             try {
                 context
@@ -605,6 +694,7 @@ object AndroidNotificationService {
     fun notifyMovedWithUndo(
         base: Context,
         accountId: String,
+        profileId: String = LOCAL_PROFILE_ID,
         accountName: String,
         folder: String,
         threadKey: String,
@@ -624,7 +714,7 @@ object AndroidNotificationService {
                 .setContentTitle(context.getString(heading))
                 .setContentText(title)
                 .setPriority(NotificationCompat.PRIORITY_LOW)
-                .setGroup(newMailGroupKey(accountId))
+                .setGroup(newMailGroupKey(accountId, profileId))
                 // Silent: the mail already alerted once, and the user is holding
                 // the phone — they just pressed the button.
                 .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_SUMMARY)
@@ -640,6 +730,7 @@ object AndroidNotificationService {
                             notificationActionIntent(
                                 context,
                                 ACTION_UNDO_MOVE,
+                                profileId,
                                 accountId,
                                 folder,
                                 threadKey,
@@ -662,6 +753,7 @@ object AndroidNotificationService {
     fun notifyActionFailed(
         base: Context,
         accountId: String,
+        profileId: String = LOCAL_PROFILE_ID,
         accountName: String,
         folder: String,
         threadKey: String,
@@ -690,9 +782,9 @@ object AndroidNotificationService {
                 .setContentTitle(message)
                 .setContentText(title)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(title))
-                .setContentIntent(openAppIntent(context, accountId, folder, threadKey))
+                .setContentIntent(openAppIntent(context, accountId, folder, threadKey, profileId))
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-                .setGroup(newMailGroupKey(accountId))
+                .setGroup(newMailGroupKey(accountId, profileId))
                 .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_SUMMARY)
                 .addExtras(android.os.Bundle().apply { putBoolean(EXTRA_ANCILLARY, true) })
                 .setAutoCancel(true)
@@ -714,17 +806,18 @@ object AndroidNotificationService {
         accountName: String,
         folder: String,
         justCancelled: List<Int> = emptyList(),
+        profileId: String = LOCAL_PROFILE_ID,
     ) {
         val context = localizedAppContext(base)
         if (!canNotify(context)) return
         val manager = NotificationManagerCompat.from(context)
-        val groupKey = newMailGroupKey(accountId)
+        val groupKey = newMailGroupKey(accountId, profileId)
         // Cancelling is asynchronous: a row dismissed a moment ago can still be
         // in activeNotifications, and counting it would leave the summary
         // advertising mail the shade no longer shows.
         val remaining = activeLines(context, groupKey, justCancelled.toSet())
         if (remaining.isEmpty()) {
-            manager.cancel(newMailSummaryId(accountId))
+            manager.cancel(newMailSummaryId(accountId, profileId))
             return
         }
         val batch =
@@ -734,10 +827,11 @@ object AndroidNotificationService {
                 folder = folder,
                 count = remaining.size,
                 items = emptyList(),
+                profileId = profileId,
             )
         try {
             manager.notify(
-                newMailSummaryId(accountId),
+                newMailSummaryId(accountId, profileId),
                 buildNewMailSummary(context, batch, groupKey, remaining, recount = true),
             )
         } catch (_: SecurityException) {
@@ -784,6 +878,7 @@ object AndroidNotificationService {
         accountId: String = "",
         folder: String = "",
         threadKey: String = "",
+        profileId: String = LOCAL_PROFILE_ID,
     ): PendingIntent {
         val intent =
             Intent(context, ComposeMainActivity::class.java).apply {
@@ -794,11 +889,15 @@ object AndroidNotificationService {
                     putExtra(EXTRA_ACCOUNT_ID, accountId)
                     putExtra(EXTRA_FOLDER, folder)
                     putExtra(EXTRA_THREAD_KEY, threadKey)
+                    if (profileId != LOCAL_PROFILE_ID) {
+                        putExtra(EXTRA_PROFILE_ID, profileId)
+                        putExtra(EXTRA_PROFILE_IDENTITY, ServerProfiles.identity(context, profileId).orEmpty())
+                    }
                 }
             }
         return PendingIntent.getActivity(
             context,
-            listOf(accountId, folder, threadKey).joinToString("|").hashCode(),
+            notificationScope(accountId, profileId).let { listOf(it, folder, threadKey) }.joinToString("|").hashCode(),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -858,7 +957,21 @@ fun parseNewMailBatch(detail: JSONObject): NewMailBatch {
 
 /** Notifications for one account share a group, so the shade collapses that
  *  account's arrivals under a single summary instead of interleaving accounts. */
-fun newMailGroupKey(accountId: String): String = "$NEW_MAIL_GROUP_PREFIX$accountId"
+fun newMailGroupKey(
+    accountId: String,
+    profileId: String = LOCAL_PROFILE_ID,
+): String = "$NEW_MAIL_GROUP_PREFIX${notificationScope(accountId, profileId)}"
+
+/** What tells one profile's account apart from another's in the shade: the
+ *  account alone for the local profile, as it always was, so rows already
+ *  posted keep their ids; for a server, its profile too, since two servers
+ *  can hold the same account id. */
+fun notificationScope(
+    accountId: String,
+    profileId: String,
+): String = if (profileId == LOCAL_PROFILE_ID) accountId else "$SERVER_SCOPE_PREFIX$profileId/$accountId"
+
+private const val SERVER_SCOPE_PREFIX = "profile:"
 
 private const val NEW_MAIL_GROUP_PREFIX = "jp.nonbili.meron.NEW_MAIL:"
 
@@ -894,6 +1007,12 @@ fun newMailStoreKey(
 fun newMailNotificationId(
     accountId: String,
     item: NewMailItem,
+    profileId: String = LOCAL_PROFILE_ID,
+): Int = scopedNotificationId(notificationScope(accountId, profileId), item)
+
+private fun scopedNotificationId(
+    accountId: String,
+    item: NewMailItem,
 ): Int =
     if (item.uid > 0) {
         "$accountId#uid:${item.uid}".hashCode()
@@ -903,7 +1022,10 @@ fun newMailNotificationId(
         "$accountId#thread:${item.threadKey}#${item.subject}".hashCode()
     }
 
-fun newMailSummaryId(accountId: String): Int = "$accountId#summary".hashCode()
+fun newMailSummaryId(
+    accountId: String,
+    profileId: String = LOCAL_PROFILE_ID,
+): Int = "${notificationScope(accountId, profileId)}#summary".hashCode()
 
 /** Sender, or the account when the envelope carried no From at all. */
 fun newMailChildTitle(

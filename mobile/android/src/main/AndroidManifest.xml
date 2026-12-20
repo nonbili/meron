@@ -116,6 +116,13 @@
              at ~6h/day, but live mail push must hold IMAP IDLE connections
              open indefinitely while the user has it enabled. -->
         <service
+            android:name=".MeronPushService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="org.unifiedpush.android.connector.PUSH_EVENT" />
+            </intent-filter>
+        </service>
+        <service
             android:name=".AndroidMailPushService"
             android:exported="false"
             android:foregroundServiceType="specialUse">

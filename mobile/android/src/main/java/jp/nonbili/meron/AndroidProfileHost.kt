@@ -56,17 +56,29 @@ class AndroidProfileHost(
         val api = ServerApi(url, transport)
         val info = api.info()
         val signIn = api.signIn(user, password, deviceName())
+        val before = into?.let { ServerProfiles.identity(activity, it) }
         val added =
             ServerProfiles.add(activity, api.baseUrl, signIn.name, signIn.token, name, info.name.trim().take(MAX_SERVER_NAME), into)
         // The tokens this one replaces: the profile's own before, and a
         // duplicate's, which goes with its app state.
         added.previous?.let { (profile, token) -> signOutLater(profile.url, token) }
         added.displaced.forEach { (profile, token) ->
+            ServerPush.forget(activity, profile.id)
+            AndroidNotificationService.cancelProfile(activity, profile.id)
             forgetAppState(profile.id)
             signOutLater(profile.url, token)
         }
         profileList = ServerProfiles.appProfiles(activity)
         val profile = added.profile
+        // Signed in as someone else, or elsewhere: its rows are another's mail.
+        if (before != null && before != ServerProfiles.identity(activity, profile.id)) {
+            AndroidNotificationService.cancelProfile(activity, profile.id)
+            // A new endpoint too, so what is still on its way to the old
+            // one is never shown as the new identity's.
+            ServerPush.forget(activity, profile.id)
+        }
+        // Pushed to under its own id, signed in with the new token.
+        ServerPush.sync(activity)
         // The open profile displaced: what replaced it opens in its place,
         // not the revoked token it ran on.
         if (added.displaced.any { it.first.id == activeProfileId }) switchTo(profile.id)
@@ -85,6 +97,8 @@ class AndroidProfileHost(
         val wasActive = activeProfileId == id
         val (profile, token) = ServerProfiles.remove(activity, id) ?: return
         profileList = ServerProfiles.appProfiles(activity)
+        ServerPush.forget(activity, id)
+        AndroidNotificationService.cancelProfile(activity, id)
         forgetAppState(id)
         signOutLater(profile.url, token)
         if (wasActive) activity.recreate()
@@ -125,7 +139,13 @@ class AndroidProfileHost(
         activity.runOnUiThread {
             // Signed in again since, which gave up this token: nothing to do,
             // the activity is opening again on the new one.
-            if (!ServerProfiles.signedOut(activity, id, token)) return@runOnUiThread
+            // A background task may have found the token refused first, and
+            // cleared it already: the profile is signed out all the same.
+            // Not one removed or displaced since, nor once another is chosen.
+            val cleared = ServerProfiles.signedOut(activity, id, token) || ServerProfiles.chosenButSignedOut(activity, id)
+            if (!cleared) return@runOnUiThread
+            ServerPush.forget(activity, id)
+            AndroidNotificationService.cancelProfile(activity, id)
             ServerProfiles.setActive(activity, LOCAL_PROFILE_ID)
             val label = profileList.firstOrNull { it.id == id }?.serverLabel.orEmpty()
             val message = generatedIcuString(activity.resourceLanguageTag(), "profiles.signedOut", mapOf("server" to label))

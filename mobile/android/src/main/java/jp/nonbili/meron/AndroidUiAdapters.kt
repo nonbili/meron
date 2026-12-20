@@ -343,6 +343,8 @@ internal fun describeCoreLoadFailure(context: Context): String {
 
 class AndroidMobileHost(
     private val activity: ComponentActivity,
+    /** The open profile, whose mail the app's own events are. */
+    private val profileId: String = jp.nonbili.meron.ui.LOCAL_PROFILE_ID,
 ) : MobileHost {
     private companion object {
         const val GOOGLE_AUTH_LOG_TAG = "Meron.GoogleAuth"
@@ -486,7 +488,7 @@ class AndroidMobileHost(
     }
 
     override fun notifyNewMail(detailJson: String) {
-        AndroidNotificationService.notifyNewMail(activity, JSONObject(detailJson))
+        AndroidNotificationService.notifyNewMail(activity, JSONObject(detailJson), profileId)
     }
 
     override fun connectGoogleDeviceAccount(onResult: (GoogleDeviceAccountResult) -> Unit) {

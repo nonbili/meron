@@ -15,6 +15,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import jp.nonbili.meron.shared.notificationThreadId
+import jp.nonbili.meron.ui.LOCAL_PROFILE_ID
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
@@ -45,6 +46,8 @@ private const val EXTRA_TITLE = "jp.nonbili.meron.extra.TITLE"
 private const val EXTRA_CODE = "jp.nonbili.meron.extra.CODE"
 
 private const val KEY_ACTION = "action"
+private const val KEY_PROFILE_ID = "profileId"
+private const val KEY_PROFILE_IDENTITY = "profileIdentity"
 private const val KEY_ACCOUNT_ID = "accountId"
 private const val KEY_FOLDER = "folder"
 private const val KEY_THREAD_KEY = "threadKey"
@@ -71,6 +74,8 @@ class AndroidNotificationActionReceiver : BroadcastReceiver() {
             copyCode(context, intent.getStringExtra(EXTRA_CODE).orEmpty())
             return
         }
+        val profileId = intent.getStringExtra(AndroidNotificationService.EXTRA_PROFILE_ID) ?: LOCAL_PROFILE_ID
+        val identity = intent.getStringExtra(AndroidNotificationService.EXTRA_PROFILE_IDENTITY).orEmpty()
         val accountId = intent.getStringExtra(AndroidNotificationService.EXTRA_ACCOUNT_ID).orEmpty()
         val folder = intent.getStringExtra(AndroidNotificationService.EXTRA_FOLDER).orEmpty()
         val threadKey = intent.getStringExtra(AndroidNotificationService.EXTRA_THREAD_KEY).orEmpty()
@@ -84,7 +89,7 @@ class AndroidNotificationActionReceiver : BroadcastReceiver() {
             ACTION_ARCHIVE, ACTION_DELETE -> {
                 // The whole thread is filed, so every row standing for it goes,
                 // not just the one pressed.
-                val cleared = AndroidNotificationService.cancelThreadRows(context, accountId, threadKey)
+                val cleared = AndroidNotificationService.cancelThreadRows(context, accountId, threadKey, profileId)
                 if (cleared.isEmpty()) manager.cancel(notificationId)
                 // The group summary must be recounted without the rows just
                 // cancelled. The undo row comes later, from the worker, once
@@ -95,11 +100,12 @@ class AndroidNotificationActionReceiver : BroadcastReceiver() {
                     accountName,
                     folder,
                     cleared + notificationId,
+                    profileId,
                 )
             }
 
             ACTION_MARK_READ -> {
-                val cleared = AndroidNotificationService.cancelThreadRows(context, accountId, threadKey)
+                val cleared = AndroidNotificationService.cancelThreadRows(context, accountId, threadKey, profileId)
                 if (cleared.isEmpty()) manager.cancel(notificationId)
                 AndroidNotificationService.refreshNewMailSummary(
                     context,
@@ -107,6 +113,7 @@ class AndroidNotificationActionReceiver : BroadcastReceiver() {
                     accountName,
                     folder,
                     cleared + notificationId,
+                    profileId,
                 )
             }
 
@@ -118,6 +125,8 @@ class AndroidNotificationActionReceiver : BroadcastReceiver() {
         enqueue(
             context,
             action = action,
+            profileId = profileId,
+            identity = identity,
             accountId = accountId,
             folder = folder,
             threadKey = threadKey,
@@ -130,6 +139,8 @@ class AndroidNotificationActionReceiver : BroadcastReceiver() {
     private fun enqueue(
         context: Context,
         action: String,
+        profileId: String,
+        identity: String,
         accountId: String,
         folder: String,
         threadKey: String,
@@ -142,6 +153,8 @@ class AndroidNotificationActionReceiver : BroadcastReceiver() {
                 .setInputData(
                     workDataOf(
                         KEY_ACTION to action,
+                        KEY_PROFILE_ID to profileId,
+                        KEY_PROFILE_IDENTITY to identity,
                         KEY_ACCOUNT_ID to accountId,
                         KEY_FOLDER to folder,
                         KEY_THREAD_KEY to threadKey,
@@ -161,7 +174,7 @@ class AndroidNotificationActionReceiver : BroadcastReceiver() {
         // would leave every later action on that thread silently inert while its
         // buttons still looked live.
         WorkManager.getInstance(context).enqueueUniqueWork(
-            "meron-notification-action:$accountId#$threadKey",
+            "meron-notification-action:${notificationScope(accountId, profileId)}#$threadKey",
             ExistingWorkPolicy.APPEND_OR_REPLACE,
             request,
         )
@@ -181,13 +194,23 @@ class NotificationActionWorker(
         val accountName = inputData.getString(KEY_ACCOUNT_NAME).orEmpty()
         val title = inputData.getString(KEY_TITLE).orEmpty()
         val notificationId = inputData.getInt(KEY_NOTIFICATION_ID, 0)
-        if (!MeronCoreNative.isLoaded()) return Result.success()
-        MeronCoreNative.initJson(applicationContext.filesDir.absolutePath, MeronDbKey.get(applicationContext))
+        val profileId = inputData.getString(KEY_PROFILE_ID) ?: LOCAL_PROFILE_ID
+        val local = profileId == LOCAL_PROFILE_ID
+        // Signed in again since as someone else, or on another server: the
+        // mail this was for isn't there.
+        if (!local && ServerProfiles.identity(applicationContext, profileId) != inputData.getString(KEY_PROFILE_IDENTITY)) {
+            Log.w(TAG, "$action dropped: the profile changed")
+            return Result.success()
+        }
+        if (local) {
+            if (!MeronCoreNative.isLoaded()) return Result.success()
+            MeronCoreNative.initJson(applicationContext.filesDir.absolutePath, MeronDbKey.get(applicationContext))
 
-        // Managed Gmail accounts hold a token that expires between syncs; an
-        // IMAP write with a stale one fails as an auth error rather than a
-        // retryable network blip.
-        GoogleAccountManagerAuth.mintAndPushToken(applicationContext, accountId, requestId = 1)
+            // Managed Gmail accounts hold a token that expires between syncs; an
+            // IMAP write with a stale one fails as an auth error rather than a
+            // retryable network blip.
+            GoogleAccountManagerAuth.mintAndPushToken(applicationContext, accountId, requestId = 1)
+        }
 
         val threadId = notificationThreadId(accountId, folder, threadKey)
         val request =
@@ -217,12 +240,13 @@ class NotificationActionWorker(
                     // them there is no safe way back: the thread key would also
                     // take older mail of the conversation.
                     val moved =
-                        takeMovedPlacement(applicationContext, accountId, threadKey)
+                        readMovedPlacement(applicationContext, notificationScope(accountId, profileId), threadKey)
                             ?.takeIf { it.uids.isNotEmpty() }
                     if (moved == null) {
                         Log.w(TAG, "$action has no moved copies to move back")
                         AndroidNotificationService.notifyActionFailed(
                             applicationContext,
+                            profileId = profileId,
                             accountId = accountId,
                             accountName = accountName,
                             folder = folder,
@@ -248,8 +272,24 @@ class NotificationActionWorker(
                 }
             }
 
-        val response = JSONObject(MeronCoreNative.invokeJson(request))
-        val error = response.optJSONObject("error")?.optString("message").orEmpty()
+        val response =
+            if (local) {
+                JSONObject(MeronCoreNative.invokeJson(request))
+            } else {
+                // A server's mail: the command runs there, in its core.
+                ServerCalls.invoke(applicationContext, profileId, inputData.getString(KEY_PROFILE_IDENTITY).orEmpty(), request)
+            }
+        val error = response?.optJSONObject("error")?.optString("message").orEmpty()
+        val transient = response?.optJSONObject("error")?.optBoolean("transient") == true
+        val retrying = error.isNotEmpty() && (transient || isTransientNetworkError(error))
+        // The undo's placement stays while it is tried again, and goes once
+        // it is done with: an undo is offered once, and a stale entry would
+        // let a later undo move mail that was archived or deleted by hand.
+        if (action == ACTION_UNDO_MOVE && !retrying) {
+            forgetMovedPlacement(applicationContext, notificationScope(accountId, profileId), threadKey)
+        }
+        // Signed out of the server, or forgotten: nothing to do there.
+        if (response == null) return Result.success()
         if (error.isEmpty()) {
             if (action == ACTION_ARCHIVE || action == ACTION_DELETE) {
                 // Core picks the archive or trash folder itself; remember its
@@ -266,11 +306,16 @@ class NotificationActionWorker(
                             ?.let { uids -> (0 until uids.length()).map { uids.getLong(it) } }
                             .orEmpty()
                     // Offer Undo only for copies it can move back exactly.
-                    if (targetUids.isNotEmpty()) {
-                        rememberMovedPlacement(applicationContext, accountId, threadKey, landed, targetUids)
+                    // And only to whom it was done to: signed in again as
+                    // someone else meanwhile, an undo would act on their mail.
+                    val stillSame =
+                        local || ServerProfiles.identity(applicationContext, profileId) == inputData.getString(KEY_PROFILE_IDENTITY)
+                    if (targetUids.isNotEmpty() && stillSame) {
+                        rememberMovedPlacement(applicationContext, notificationScope(accountId, profileId), threadKey, landed, targetUids)
                         AndroidNotificationService.notifyMovedWithUndo(
                             applicationContext,
                             deleted = action == ACTION_DELETE,
+                            profileId = profileId,
                             accountId = accountId,
                             accountName = accountName,
                             folder = folder,
@@ -286,18 +331,29 @@ class NotificationActionWorker(
             // write. Without it the thread list keeps showing mail the user just
             // archived from the shade. Nobody is listening when the app is
             // closed, which is fine — it reloads on next start anyway.
-            notifyAppOfMailboxChange(accountId, folder)
-            AndroidUnreadWidget.refreshAsync(applicationContext)
+            if (local) {
+                notifyAppOfMailboxChange(accountId, folder)
+                AndroidUnreadWidget.refreshAsync(applicationContext)
+            } else {
+                ServerLocalEvents.dispatch(
+                    profileId,
+                    jp.nonbili.meron.shared.CoreEvent(
+                        MAILBOX_CHANGED_EVENT,
+                        JSONObject().put("account", accountId).put("folder", folder).toString(),
+                    ),
+                )
+            }
             return Result.success()
         }
 
-        if (isTransientNetworkError(error)) {
+        if (retrying) {
             Log.i(TAG, "retrying $action after transient error")
             return Result.retry()
         }
         Log.w(TAG, "$action failed: ${redactMessage(error)}")
         AndroidNotificationService.notifyActionFailed(
             applicationContext,
+            profileId = profileId,
             accountId = accountId,
             accountName = accountName,
             folder = folder,
@@ -368,9 +424,9 @@ internal fun rememberMovedPlacement(
         .apply()
 }
 
-/** Reads the recorded folder and clears it: an undo is offered once, and a
- *  stale entry would let a later undo move mail that was archived or deleted by hand. */
-internal fun takeMovedPlacement(
+/** The recorded folder and copies; [forgetMovedPlacement] clears them once
+ *  the undo is done with. */
+internal fun readMovedPlacement(
     context: Context,
     accountId: String,
     threadKey: String,
@@ -384,12 +440,21 @@ internal fun takeMovedPlacement(
             .orEmpty()
             .split(',')
             .mapNotNull { it.toLongOrNull() }
-    prefs
+    return folder?.let { MovedPlacement(it, uids) }
+}
+
+internal fun forgetMovedPlacement(
+    context: Context,
+    accountId: String,
+    threadKey: String,
+) {
+    val key = movedPlacementKey(accountId, threadKey)
+    context
+        .getSharedPreferences(MOVED_PLACEMENT_PREFS, Context.MODE_PRIVATE)
         .edit()
         .remove(key)
         .remove("$key#uids")
         .apply()
-    return folder?.let { MovedPlacement(it, uids) }
 }
 
 /** How long the undo offer stays in the shade. Long enough to notice a mis-tap,
@@ -409,6 +474,7 @@ fun actionFailedNotificationId(notificationId: Int): Int = "failed:$notification
 internal fun notificationActionIntent(
     context: Context,
     action: String,
+    profileId: String,
     accountId: String,
     folder: String,
     threadKey: String,
@@ -425,10 +491,14 @@ internal fun notificationActionIntent(
             putExtra(EXTRA_ACCOUNT_NAME, accountName)
             putExtra(EXTRA_TITLE, title)
             putExtra(EXTRA_NOTIFICATION_ID, notificationId)
+            if (profileId != LOCAL_PROFILE_ID) {
+                putExtra(AndroidNotificationService.EXTRA_PROFILE_ID, profileId)
+                putExtra(AndroidNotificationService.EXTRA_PROFILE_IDENTITY, ServerProfiles.identity(context, profileId).orEmpty())
+            }
         }
     return PendingIntent.getBroadcast(
         context,
-        "$action|$accountId|$folder|$threadKey".hashCode(),
+        "$action|${notificationScope(accountId, profileId)}|$folder|$threadKey".hashCode(),
         intent,
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
@@ -482,6 +552,7 @@ internal fun copyCodeAction(
 
 internal fun archiveAction(
     context: Context,
+    profileId: String,
     accountId: String,
     folder: String,
     threadKey: String,
@@ -497,6 +568,7 @@ internal fun archiveAction(
             notificationActionIntent(
                 context,
                 ACTION_ARCHIVE,
+                profileId,
                 accountId,
                 folder,
                 threadKey,
@@ -508,6 +580,7 @@ internal fun archiveAction(
 
 internal fun markReadAction(
     context: Context,
+    profileId: String,
     accountId: String,
     folder: String,
     threadKey: String,
@@ -523,6 +596,7 @@ internal fun markReadAction(
             notificationActionIntent(
                 context,
                 ACTION_MARK_READ,
+                profileId,
                 accountId,
                 folder,
                 threadKey,
@@ -534,6 +608,7 @@ internal fun markReadAction(
 
 internal fun deleteAction(
     context: Context,
+    profileId: String,
     accountId: String,
     folder: String,
     threadKey: String,
@@ -549,6 +624,7 @@ internal fun deleteAction(
             notificationActionIntent(
                 context,
                 ACTION_DELETE,
+                profileId,
                 accountId,
                 folder,
                 threadKey,

@@ -177,4 +177,24 @@ class AndroidNewMailNotificationTest {
         assertEquals(two, newMailActionsBesideCode(two, hasCode = true))
         assertEquals(allNotificationActions, newMailActionsBesideCode(allNotificationActions, hasCode = false))
     }
+
+    @Test
+    fun serverProfilesKeepTheirOwnRowsAndLocalIdsStay() {
+        val first = item(uid = 42, subject = "Lunch?")
+        // The local profile's ids are those rows already in the shade carry.
+        assertEquals("me@example.com#uid:42".hashCode(), newMailNotificationId("me@example.com", first))
+        assertEquals("me@example.com#summary".hashCode(), newMailSummaryId("me@example.com"))
+        assertEquals(newMailGroupKey("me@example.com"), newMailGroupKey("me@example.com", jp.nonbili.meron.ui.LOCAL_PROFILE_ID))
+        // Two servers, or a server and the phone, can hold the same account id.
+        assertNotEquals(
+            newMailNotificationId("me@example.com", first),
+            newMailNotificationId("me@example.com", first, "server-1"),
+        )
+        assertNotEquals(
+            newMailNotificationId("me@example.com", first, "server-1"),
+            newMailNotificationId("me@example.com", first, "server-2"),
+        )
+        assertNotEquals(newMailGroupKey("me@example.com"), newMailGroupKey("me@example.com", "server-1"))
+        assertNotEquals(newMailSummaryId("me@example.com"), newMailSummaryId("me@example.com", "server-1"))
+    }
 }

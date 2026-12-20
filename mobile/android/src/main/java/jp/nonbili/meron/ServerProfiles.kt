@@ -52,6 +52,49 @@ object ServerProfiles {
         return profile to token
     }
 
+    /** [id] and its token, while signed in to its server: as [identity],
+     *  when given, and not someone else since. */
+    @Synchronized
+    fun signedIn(
+        context: Context,
+        id: String,
+        identity: String? = null,
+    ): Pair<ServerProfile, String>? {
+        if (identity != null && identity(context, id) != identity) return null
+        val (profile, wrapped) = entries(context).firstOrNull { it.first.id == id } ?: return null
+        return readToken(wrapped)?.let { profile to it }
+    }
+
+    /** Every server profile still signed in, with its token. */
+    @Synchronized
+    fun allSignedIn(context: Context): List<Pair<ServerProfile, String>> = entries(context).mapNotNull { (profile, wrapped) -> readToken(wrapped)?.let { profile to it } }
+
+    /** Who [id] reaches: its server and user. Empty for the local profile,
+     *  null for one no longer kept. A notification carries it, so one posted
+     *  before the profile was signed in again elsewhere, as another user or
+     *  on another server, acts on nothing there. */
+    @Synchronized
+    fun identity(
+        context: Context,
+        id: String,
+    ): String? {
+        if (id == LOCAL_PROFILE_ID) return ""
+        val profile = entries(context).firstOrNull { it.first.id == id }?.first ?: return null
+        return "${profile.url}|${profile.signedInAs}".hashCode().toString(16)
+    }
+
+    /** Whether [id] is kept, chosen to open, and signed out: its token
+     *  refused, or unreadable. */
+    @Synchronized
+    fun chosenButSignedOut(
+        context: Context,
+        id: String,
+    ): Boolean {
+        if (prefs(context).getString(ACTIVE, LOCAL_PROFILE_ID) != id) return false
+        val entry = entries(context).firstOrNull { it.first.id == id } ?: return false
+        return readToken(entry.second) == null
+    }
+
     /** The profile the app opens: the local one too when the active
      *  server's token can't be read, as [active] has it. */
     fun activeId(context: Context): String = active(context)?.first?.id ?: LOCAL_PROFILE_ID

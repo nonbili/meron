@@ -75,10 +75,20 @@ data class ServerInfo(
     val name: String = "",
     /** The commands the server takes. */
     val commands: List<String> = emptyList(),
+    /** How it pushes new mail to a device, when it does. */
+    val push: ServerPush? = null,
 ) {
     val signsInWithUserName: Boolean get() = signIn == "local"
     val mailboxesAnywhere: Boolean get() = mailboxHosts == "any"
 }
+
+/** A server's Web Push (RFC 8030): the VAPID public key a push service is
+ *  told the server signs with, and the payload's encryption. */
+@Serializable
+data class ServerPush(
+    @SerialName("vapid_key") val vapidKey: String = "",
+    val encoding: String = "",
+)
 
 /** A device signed in to a server: its token, and the name the user signed
  *  in as. */
