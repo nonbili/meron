@@ -2391,6 +2391,10 @@
   "profiles.intro": "اقرأ البريد الذي يحفظه لك خادم Meron، إلى جانب صناديق البريد على هذا الجهاز.",
   "profiles.learnMore": "عن خوادم Meron",
   "profiles.name": "الاسم (اختياري)",
-  "profiles.rename": "إعادة التسمية",
-  "profiles.switch": "تبديل الملف الشخصي"
+  "profiles.switch": "تبديل الملف الشخصي",
+  "profiles.edit": "تعديل الخادم",
+  "profiles.passwordAgain": "أدخل كلمة المرور لتسجيل الدخول مجددًا.",
+  "profiles.passwordKeep": "اتركها فارغة للبقاء مسجلًا الدخول.",
+  "profiles.signedOutRow": "تم تسجيل الخروج. انقر لتسجيل الدخول مجددًا.",
+  "profiles.signedOutLabel": "تم تسجيل الخروج"
 }

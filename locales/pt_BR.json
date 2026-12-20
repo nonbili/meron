@@ -2391,6 +2391,10 @@
   "profiles.intro": "Leia os e-mails que um servidor Meron guarda para você, ao lado das caixas de e-mail deste dispositivo.",
   "profiles.learnMore": "Sobre os servidores Meron",
   "profiles.name": "Nome (opcional)",
-  "profiles.rename": "Renomear",
-  "profiles.switch": "Trocar de perfil"
+  "profiles.switch": "Trocar de perfil",
+  "profiles.edit": "Editar servidor",
+  "profiles.passwordAgain": "Digite sua senha para entrar novamente.",
+  "profiles.passwordKeep": "Deixe vazio para continuar conectado.",
+  "profiles.signedOutRow": "Desconectado. Toque para entrar novamente.",
+  "profiles.signedOutLabel": "Desconectado"
 }

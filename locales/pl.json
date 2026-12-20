@@ -2391,6 +2391,10 @@
   "profiles.intro": "Czytaj pocztę, którą przechowuje dla Ciebie serwer Meron, obok skrzynek na tym urządzeniu.",
   "profiles.learnMore": "O serwerach Meron",
   "profiles.name": "Nazwa (opcjonalnie)",
-  "profiles.rename": "Zmień nazwę",
-  "profiles.switch": "Przełącz profil"
+  "profiles.switch": "Przełącz profil",
+  "profiles.edit": "Edytuj serwer",
+  "profiles.passwordAgain": "Wpisz hasło, aby zalogować się ponownie.",
+  "profiles.passwordKeep": "Pozostaw puste, aby pozostać zalogowanym.",
+  "profiles.signedOutRow": "Wylogowano. Dotknij, aby zalogować się ponownie.",
+  "profiles.signedOutLabel": "Wylogowano"
 }

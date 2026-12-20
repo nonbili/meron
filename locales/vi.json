@@ -2391,6 +2391,10 @@
   "profiles.intro": "Đọc thư mà máy chủ Meron lưu giữ cho bạn, bên cạnh các hộp thư trên thiết bị này.",
   "profiles.learnMore": "Giới thiệu về máy chủ Meron",
   "profiles.name": "Tên (không bắt buộc)",
-  "profiles.rename": "Đổi tên",
-  "profiles.switch": "Chuyển hồ sơ"
+  "profiles.switch": "Chuyển hồ sơ",
+  "profiles.edit": "Sửa máy chủ",
+  "profiles.passwordAgain": "Nhập mật khẩu để đăng nhập lại.",
+  "profiles.passwordKeep": "Để trống để vẫn đăng nhập.",
+  "profiles.signedOutRow": "Đã đăng xuất. Chạm để đăng nhập lại.",
+  "profiles.signedOutLabel": "Đã đăng xuất"
 }

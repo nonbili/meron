@@ -2391,6 +2391,10 @@
   "profiles.intro": "在此裝置的信箱之外，閱讀 Meron 伺服器為你保存的郵件。",
   "profiles.learnMore": "關於 Meron 伺服器",
   "profiles.name": "名稱（選填）",
-  "profiles.rename": "重新命名",
-  "profiles.switch": "切換設定檔"
+  "profiles.switch": "切換設定檔",
+  "profiles.edit": "編輯伺服器",
+  "profiles.passwordAgain": "輸入密碼以重新登入。",
+  "profiles.passwordKeep": "留空以保持登入。",
+  "profiles.signedOutRow": "已登出。輕觸以重新登入。",
+  "profiles.signedOutLabel": "已登出"
 }

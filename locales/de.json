@@ -2391,6 +2391,10 @@
   "profiles.intro": "Lies E-Mails, die ein Meron-Server für dich aufbewahrt, neben den Postfächern auf diesem Gerät.",
   "profiles.learnMore": "Über Meron-Server",
   "profiles.name": "Name (optional)",
-  "profiles.rename": "Umbenennen",
-  "profiles.switch": "Profil wechseln"
+  "profiles.switch": "Profil wechseln",
+  "profiles.edit": "Server bearbeiten",
+  "profiles.passwordAgain": "Gib dein Passwort ein, um dich erneut anzumelden.",
+  "profiles.passwordKeep": "Leer lassen, um angemeldet zu bleiben.",
+  "profiles.signedOutRow": "Abgemeldet. Tippe, um dich erneut anzumelden.",
+  "profiles.signedOutLabel": "Abgemeldet"
 }

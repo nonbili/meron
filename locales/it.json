@@ -2391,6 +2391,10 @@
   "profiles.intro": "Leggi la posta che un server Meron conserva per te, accanto alle caselle di questo dispositivo.",
   "profiles.learnMore": "Informazioni sui server Meron",
   "profiles.name": "Nome (facoltativo)",
-  "profiles.rename": "Rinomina",
-  "profiles.switch": "Cambia profilo"
+  "profiles.switch": "Cambia profilo",
+  "profiles.edit": "Modifica server",
+  "profiles.passwordAgain": "Inserisci la password per accedere di nuovo.",
+  "profiles.passwordKeep": "Lascia vuoto per restare connesso.",
+  "profiles.signedOutRow": "Disconnesso. Tocca per accedere di nuovo.",
+  "profiles.signedOutLabel": "Disconnesso"
 }

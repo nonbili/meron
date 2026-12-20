@@ -48,7 +48,7 @@ object ServerProfiles {
         val id = prefs(context).getString(ACTIVE, LOCAL_PROFILE_ID) ?: LOCAL_PROFILE_ID
         if (id == LOCAL_PROFILE_ID) return null
         val (profile, wrapped) = entries(context).firstOrNull { it.first.id == id } ?: return null
-        val token = runCatching { unwrap(wrapped) }.getOrNull() ?: return null
+        val token = readToken(wrapped) ?: return null
         return profile to token
     }
 
@@ -63,8 +63,20 @@ object ServerProfiles {
         prefs(context).edit().putString(ACTIVE, id).commit()
     }
 
+    /** A sign-in kept: the profile; what it was before, with its old token
+     *  where readable, to sign out of; and the profiles it displaced, with
+     *  theirs, to sign out of and forget. */
+    class Added(
+        val profile: ServerProfile,
+        val previous: Pair<ServerProfile, String?>?,
+        val displaced: List<Pair<ServerProfile, String?>>,
+    )
+
     /** Keeps a server the device signed in to, as the user's profile there:
-     *  one per server and user, so signing in again replaces the token. */
+     *  one per server and user. Signing in again, to [into] (whose address
+     *  and user may have changed) or to a server and user already kept,
+     *  updates that profile, so its id, and the app state stored under it,
+     *  stay; another left with the same server and user is displaced. */
     @Synchronized
     fun add(
         context: Context,
@@ -73,18 +85,44 @@ object ServerProfiles {
         token: String,
         name: String,
         serverName: String,
-    ): ServerProfile {
+        into: String? = null,
+    ): Added {
         val all = entries(context)
-        val same = all.firstOrNull { it.first.url == url && it.first.signedInAs == signedInAs }
-        // Signing in again keeps the profile's id, and with it the app state
-        // stored under it; a name left empty keeps the one it had.
+        val same: (ServerProfile) -> Boolean = { it.url == url && it.signedInAs == signedInAs }
+        val target = all.firstOrNull { it.first.id == into } ?: all.firstOrNull { same(it.first) }
         val profile =
-            same?.first?.copy(name = name.ifBlank { same.first.name }, serverName = serverName)
-                ?: ServerProfile(id = "server-" + randomId(), url = url, signedInAs = signedInAs, name = name, serverName = serverName)
+            target?.first?.copy(
+                url = url,
+                signedInAs = signedInAs,
+                // Named in this very dialog: as given. Otherwise a name left
+                // empty keeps the one it had.
+                name = if (into != null) name else name.ifBlank { target.first.name },
+                serverName = serverName,
+            ) ?: ServerProfile(id = "server-" + randomId(), url = url, signedInAs = signedInAs, name = name, serverName = serverName)
+        val displaced = all.filter { it != target && same(it.first) }
         val wrapped = wrap(token)
-        save(context, all.map { if (it == same) profile to wrapped else it } + listOfNotNull((profile to wrapped).takeIf { same == null }))
-        return profile
+        val kept = all.filter { it !in displaced }
+        save(context, kept.map { if (it == target) profile to wrapped else it } + listOfNotNull((profile to wrapped).takeIf { target == null }))
+        return Added(profile, target?.let { it.first to readToken(it.second) }, displaced.map { it.first to readToken(it.second) })
     }
+
+    /** The server refused [token] for [id]: the token goes, and the profile
+     *  stays, to sign in to again. False when [id] holds another token now,
+     *  signed in again since, which stays. */
+    @Synchronized
+    fun signedOut(
+        context: Context,
+        id: String,
+        token: String,
+    ): Boolean {
+        val all = entries(context)
+        val entry = all.firstOrNull { it.first.id == id } ?: return false
+        if (readToken(entry.second) != token) return false
+        save(context, all.map { if (it == entry) it.first to "" else it })
+        return true
+    }
+
+    private fun readToken(wrapped: String): String? = wrapped.takeIf { it.isNotEmpty() }?.let { runCatching { unwrap(it) }.getOrNull() }
 
     /** Names [id] [name]; empty, it goes by the server's name again. */
     @Synchronized
@@ -107,13 +145,17 @@ object ServerProfiles {
         save(context, all - removed)
         // The stored choice itself: activeId no longer finds the profile.
         if (prefs(context).getString(ACTIVE, LOCAL_PROFILE_ID) == id) setActive(context, LOCAL_PROFILE_ID)
-        return removed.first to runCatching { unwrap(removed.second) }.getOrNull()
+        return removed.first to readToken(removed.second)
     }
 
     /** Every profile, the local one first, as the profile list shows them. */
     fun appProfiles(context: Context): List<AppProfile> =
         listOf(AppProfile(LOCAL_PROFILE_ID, "", "")) +
-            list(context).map { AppProfile(it.id, it.url, it.signedInAs, it.name, it.serverName) }
+            entries(context).map { (it, wrapped) ->
+                // Signed out by the server, or its token unreadable (the key
+                // lost with a backup restored elsewhere): signed in again.
+                AppProfile(it.id, it.url, it.signedInAs, it.name, it.serverName, signedOut = readToken(wrapped) == null)
+            }
 
     /** The preferences file of [id]'s app state: the local profile keeps the
      *  one it always had. */

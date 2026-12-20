@@ -2391,6 +2391,10 @@
   "profiles.intro": "Lasi pastu, ko tev glabā Meron serveris, līdzās šīs ierīces pastkastēm.",
   "profiles.learnMore": "Par Meron serveriem",
   "profiles.name": "Nosaukums (neobligāts)",
-  "profiles.rename": "Pārdēvēt",
-  "profiles.switch": "Pārslēgt profilu"
+  "profiles.switch": "Pārslēgt profilu",
+  "profiles.edit": "Rediģēt serveri",
+  "profiles.passwordAgain": "Ievadi paroli, lai pierakstītos vēlreiz.",
+  "profiles.passwordKeep": "Atstāj tukšu, lai paliktu pierakstījies.",
+  "profiles.signedOutRow": "Izrakstījies. Pieskaries, lai pierakstītos vēlreiz.",
+  "profiles.signedOutLabel": "Izrakstījies"
 }

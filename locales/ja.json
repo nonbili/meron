@@ -2391,6 +2391,10 @@
   "profiles.intro": "この端末のメールボックスに加えて、Meron サーバーが保管するメールを読めます。",
   "profiles.learnMore": "Meron サーバーについて",
   "profiles.name": "名前（任意）",
-  "profiles.rename": "名前を変更",
-  "profiles.switch": "プロファイルを切り替え"
+  "profiles.switch": "プロファイルを切り替え",
+  "profiles.edit": "サーバーを編集",
+  "profiles.passwordAgain": "もう一度サインインするにはパスワードを入力してください。",
+  "profiles.passwordKeep": "サインインしたままにするには空欄のままにします。",
+  "profiles.signedOutRow": "サインアウトしました。タップしてもう一度サインインします。",
+  "profiles.signedOutLabel": "サインアウト済み"
 }

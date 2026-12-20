@@ -2391,6 +2391,10 @@
   "profiles.intro": "Lee el correo que un servidor Meron guarda para ti, junto a los buzones de este dispositivo.",
   "profiles.learnMore": "Acerca de los servidores Meron",
   "profiles.name": "Nombre (opcional)",
-  "profiles.rename": "Cambiar nombre",
-  "profiles.switch": "Cambiar de perfil"
+  "profiles.switch": "Cambiar de perfil",
+  "profiles.edit": "Editar servidor",
+  "profiles.passwordAgain": "Introduce tu contraseña para volver a iniciar sesión.",
+  "profiles.passwordKeep": "Déjala vacía para mantener la sesión.",
+  "profiles.signedOutRow": "Sesión cerrada. Toca para volver a iniciar sesión.",
+  "profiles.signedOutLabel": "Sesión cerrada"
 }

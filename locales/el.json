@@ -2391,6 +2391,10 @@
   "profiles.intro": "Διάβασε την αλληλογραφία που κρατά για σένα ένας διακομιστής Meron, δίπλα στα γραμματοκιβώτια αυτής της συσκευής.",
   "profiles.learnMore": "Σχετικά με τους διακομιστές Meron",
   "profiles.name": "Όνομα (προαιρετικό)",
-  "profiles.rename": "Μετονομασία",
-  "profiles.switch": "Αλλαγή προφίλ"
+  "profiles.switch": "Αλλαγή προφίλ",
+  "profiles.edit": "Επεξεργασία διακομιστή",
+  "profiles.passwordAgain": "Εισήγαγε τον κωδικό σου για να συνδεθείς ξανά.",
+  "profiles.passwordKeep": "Άφησέ το κενό για να παραμείνεις συνδεδεμένος.",
+  "profiles.signedOutRow": "Αποσυνδέθηκες. Πάτησε για να συνδεθείς ξανά.",
+  "profiles.signedOutLabel": "Αποσυνδεδεμένος"
 }

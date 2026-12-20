@@ -4,25 +4,31 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Cloud
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +36,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +54,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import jp.nonbili.meron.shared.ServerInfo
+import jp.nonbili.meron.shared.normalizeServerUrl
 import kotlinx.coroutines.launch
 
 // The app keeps profiles: the local one, whose mailboxes this device syncs
@@ -65,6 +73,9 @@ data class AppProfile(
     val name: String = "",
     /** What the server's administrator named it, or empty. */
     val serverName: String = "",
+    /** The server signed this device out (or its token can't be read): it
+     *  opens no more until signed in to again. */
+    val signedOut: Boolean = false,
 ) {
     val isServer: Boolean get() = server.isNotEmpty()
 
@@ -91,12 +102,14 @@ interface ProfileHost {
     suspend fun serverInfo(url: String): ServerInfo
 
     /** Signs this device in to the server at [url] as [user] and returns
-     *  its profile, named [name] (empty for the server's own name). */
+     *  its profile, named [name] (empty for the server's own name): the
+     *  profile [into] when given, signed in to again, with its app state. */
     suspend fun addServer(
         url: String,
         user: String,
         password: String,
         name: String,
+        into: String? = null,
     ): AppProfile
 
     /** Names the server [id] [name]; empty, it goes by the server's name. */
@@ -123,7 +136,7 @@ internal class ProfileSettings(
     val host: ProfileHost,
 ) {
     var adding by mutableStateOf(false)
-    var renaming by mutableStateOf<AppProfile?>(null)
+    var editing by mutableStateOf<AppProfile?>(null)
     var removing by mutableStateOf<AppProfile?>(null)
 }
 
@@ -152,29 +165,15 @@ internal fun ProfileDialogs(settings: ProfileSettings) {
             dismissButton = { TextButton(onClick = { settings.removing = null }) { Text(tr("buttons.cancel")) } },
         )
     }
-    settings.renaming?.let { profile ->
-        var name by remember(profile.id) { mutableStateOf(profile.name) }
-        MeronAlertDialog(
-            onDismissRequest = { settings.renaming = null },
-            title = { Text(tr("profiles.rename")) },
-            text = {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it.take(MAX_PROFILE_NAME) },
-                    label = { Text(tr("profiles.name")) },
-                    placeholder = { Text(profile.serverName.ifBlank { profile.server.substringAfter("://") }) },
-                    singleLine = true,
-                    keyboardOptions = nativeTextKeyboardOptions,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+    settings.editing?.let { profile ->
+        EditServerDialog(
+            settings.host,
+            profile,
+            onSignOut = {
+                settings.editing = null
+                settings.removing = profile
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    settings.renaming = null
-                    settings.host.renameServer(profile.id, name.trim())
-                }) { Text(tr("buttons.save")) }
-            },
-            dismissButton = { TextButton(onClick = { settings.renaming = null }) { Text(tr("buttons.cancel")) } },
+            onDismiss = { settings.editing = null },
         )
     }
 }
@@ -194,7 +193,9 @@ internal fun SettingsListScope.profilesSection(
             icon = if (profile.isServer) Icons.Filled.Cloud else Icons.Filled.PhoneAndroid,
             title = if (profile.isServer) profile.serverLabel else tr("profiles.local"),
             subtitle =
-                if (profile.isServer) {
+                if (profile.signedOut) {
+                    tr("profiles.signedOutRow")
+                } else if (profile.isServer) {
                     // The address too where a name stands in for it.
                     listOfNotNull(
                         profile.server.substringAfter("://").takeIf { it != profile.serverLabel },
@@ -203,25 +204,20 @@ internal fun SettingsListScope.profilesSection(
                 } else {
                     tr("profiles.localHint")
                 },
-            onClick = { if (!active) host.switchTo(profile.id) },
+            onClick = {
+                when {
+                    profile.signedOut -> settings.editing = profile
+                    !active -> host.switchTo(profile.id)
+                }
+            },
             trailing = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (profile.isServer) {
-                        IconButton(onClick = { settings.renaming = profile }) {
-                            Icon(Icons.Filled.Edit, contentDescription = tr("profiles.rename"))
+                        IconButton(onClick = { settings.editing = profile }) {
+                            Icon(Icons.Filled.Edit, contentDescription = tr("profiles.edit"))
                         }
                     }
-                    when {
-                        active -> {
-                            Icon(Icons.Filled.Check, contentDescription = tr("profiles.open"))
-                        }
-
-                        profile.isServer -> {
-                            IconButton(onClick = { settings.removing = profile }) {
-                                Icon(Icons.Filled.Delete, contentDescription = tr("profiles.signOut"))
-                            }
-                        }
-                    }
+                    if (active) Icon(Icons.Filled.Check, contentDescription = tr("profiles.open"))
                 }
             },
         )
@@ -233,6 +229,136 @@ internal fun SettingsListScope.profilesSection(
             onClick = { settings.adding = true },
         )
     }
+}
+
+/** A server profile's settings: its name, and signing in to it again, as
+ *  the same user or another, at the same address or a new one, keeping its
+ *  app state. A password left empty only renames; signing out is here too. */
+@Composable
+private fun EditServerDialog(
+    host: ProfileHost,
+    profile: AppProfile,
+    onSignOut: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var name by remember { mutableStateOf(profile.name) }
+    var url by remember { mutableStateOf(profile.server) }
+    var user by remember { mutableStateOf(profile.signedInAs) }
+    var password by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    // How the server signs in, for the user field's label: an address in
+    // the name where it can't be asked.
+    var info by remember { mutableStateOf<ServerInfo?>(null) }
+    LaunchedEffect(profile.id) { info = runCatching { host.serverInfo(profile.server) }.getOrNull() }
+    val withUserName = info?.signsInWithUserName ?: !profile.signedInAs.contains('@')
+    val active = profile.id == host.activeProfileId
+    val signInChanged =
+        runCatching { normalizeServerUrl(url) }.getOrDefault(url) != profile.server || user.trim() != profile.signedInAs
+    val needsPassword = profile.signedOut || signInChanged
+    val failed = tr("profiles.failed")
+
+    fun save() {
+        if (busy) return
+        if (password.isEmpty()) {
+            host.renameServer(profile.id, name.trim())
+            onDismiss()
+            return
+        }
+        busy = true
+        error = ""
+        scope.launch {
+            runCatching { host.addServer(url, user.trim(), password, name.trim(), into = profile.id) }
+                .onSuccess {
+                    onDismiss()
+                    // Open what was open on its new token, and what the user
+                    // came to sign in to again.
+                    if (active || profile.signedOut) host.switchTo(profile.id)
+                }.onFailure { error = it.message ?: failed }
+            busy = false
+        }
+    }
+    MeronAlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text(tr("profiles.edit")) },
+        text = {
+            // Scrolls when the keyboard, or a large font, leaves too little room.
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(MAX_PROFILE_NAME) },
+                    label = { Text(tr("profiles.name")) },
+                    placeholder = { Text(profile.serverName.ifBlank { profile.server.substringAfter("://") }) },
+                    singleLine = true,
+                    enabled = !busy,
+                    keyboardOptions = nativeTextKeyboardOptions,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = url,
+                    onValueChange = {
+                        url = it
+                        error = ""
+                    },
+                    label = { Text(tr("profiles.serverAddress")) },
+                    singleLine = true,
+                    enabled = !busy,
+                    keyboardOptions = nativeTextKeyboardOptions.copy(keyboardType = KeyboardType.Uri),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = user,
+                    onValueChange = {
+                        user = it
+                        error = ""
+                    },
+                    label = { Text(if (withUserName) tr("profiles.userName") else tr("profiles.email")) },
+                    singleLine = true,
+                    enabled = !busy,
+                    keyboardOptions =
+                        nativeTextKeyboardOptions.copy(keyboardType = if (withUserName) KeyboardType.Text else KeyboardType.Email),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = {
+                        password = it
+                        error = ""
+                    },
+                    label = { Text(tr("profiles.password")) },
+                    supportingText = { Text(if (needsPassword) tr("profiles.passwordAgain") else tr("profiles.passwordKeep")) },
+                    singleLine = true,
+                    enabled = !busy,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = nativeTextKeyboardOptions.copy(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (error.isNotEmpty()) {
+                    Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+                // Apart from the form, and from the dialog's own buttons.
+                HorizontalDivider(Modifier.padding(top = 8.dp))
+                TextButton(
+                    onClick = onSignOut,
+                    enabled = !busy,
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    contentPadding = PaddingValues(horizontal = 0.dp, vertical = 8.dp),
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(tr("profiles.signOut"))
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = ::save,
+                enabled = !busy && url.isNotBlank() && user.isNotBlank() && (password.isNotEmpty() || !needsPassword),
+            ) { Text(if (password.isEmpty()) tr("buttons.save") else tr("profiles.signIn")) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text(tr("buttons.cancel")) } },
+    )
 }
 
 /** Signs in to a server: its address first, then, as the server says, an
@@ -273,7 +399,8 @@ private fun AddServerDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(tr("profiles.addServer")) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Scrolls when the keyboard, or a large font, leaves too little room.
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = url,
                     onValueChange = {
@@ -431,7 +558,14 @@ internal fun DrawerProfileTitle(chat: ChatColors) {
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             profiles.forEach { profile ->
                 DropdownMenuItem(
-                    text = { Text(if (profile.isServer) profile.serverLabel else tr("profiles.local")) },
+                    text = {
+                        Column {
+                            Text(if (profile.isServer) profile.serverLabel else tr("profiles.local"))
+                            // Signed in to again from Settings › Advanced.
+                            if (profile.signedOut) Text(tr("profiles.signedOutLabel"), style = MaterialTheme.typography.bodySmall)
+                        }
+                    },
+                    enabled = !profile.signedOut,
                     leadingIcon = {
                         Icon(if (profile.isServer) Icons.Filled.Cloud else Icons.Filled.PhoneAndroid, contentDescription = null)
                     },

@@ -34,9 +34,15 @@ class AndroidProfileHost(
     override val activeProfileId: String by lazy { ServerProfiles.activeId(activity) }
 
     override fun switchTo(id: String) {
+        // Once: the activity opens again on the profile chosen, whoever else
+        // asks for it in the meantime.
+        if (switching) return
+        switching = true
         ServerProfiles.setActive(activity, id)
         activity.recreate()
     }
+
+    private var switching = false
 
     override suspend fun serverInfo(url: String): ServerInfo = ServerApi(url, transport).info()
 
@@ -45,12 +51,25 @@ class AndroidProfileHost(
         user: String,
         password: String,
         name: String,
+        into: String?,
     ): AppProfile {
         val api = ServerApi(url, transport)
         val info = api.info()
         val signIn = api.signIn(user, password, deviceName())
-        val profile = ServerProfiles.add(activity, api.baseUrl, signIn.name, signIn.token, name, info.name.trim().take(MAX_SERVER_NAME))
+        val added =
+            ServerProfiles.add(activity, api.baseUrl, signIn.name, signIn.token, name, info.name.trim().take(MAX_SERVER_NAME), into)
+        // The tokens this one replaces: the profile's own before, and a
+        // duplicate's, which goes with its app state.
+        added.previous?.let { (profile, token) -> signOutLater(profile.url, token) }
+        added.displaced.forEach { (profile, token) ->
+            forgetAppState(profile.id)
+            signOutLater(profile.url, token)
+        }
         profileList = ServerProfiles.appProfiles(activity)
+        val profile = added.profile
+        // The open profile displaced: what replaced it opens in its place,
+        // not the revoked token it ran on.
+        if (added.displaced.any { it.first.id == activeProfileId }) switchTo(profile.id)
         return AppProfile(profile.id, profile.url, profile.signedInAs, profile.name, profile.serverName)
     }
 
@@ -66,33 +85,47 @@ class AndroidProfileHost(
         val wasActive = activeProfileId == id
         val (profile, token) = ServerProfiles.remove(activity, id) ?: return
         profileList = ServerProfiles.appProfiles(activity)
-        activity
-            .getSharedPreferences(ServerProfiles.prefsName("meron_app", id), 0)
-            .edit()
-            .clear()
-            .apply()
-        activity
-            .getSharedPreferences(ServerProfiles.prefsName("meron_kanban", id), 0)
-            .edit()
-            .clear()
-            .apply()
-        if (token != null) {
-            // The token goes either way: telling the server is a courtesy, so
-            // a device left signed in there is listed no longer.
-            // Not the activity's scope: opening it again would cancel this.
-            signOutScope.launch {
-                runCatching { ServerApi(profile.url, transport).signOut(token) }
-            }
-        }
+        forgetAppState(id)
+        signOutLater(profile.url, token)
         if (wasActive) activity.recreate()
+    }
+
+    private fun forgetAppState(id: String) {
+        for (base in listOf("meron_app", "meron_kanban")) {
+            activity
+                .getSharedPreferences(ServerProfiles.prefsName(base, id), 0)
+                .edit()
+                .clear()
+                .apply()
+        }
+    }
+
+    /** Tells the server at [url] the device gave up [token]. The token goes
+     *  either way: telling the server is a courtesy, so a device left signed
+     *  in there is listed no longer. */
+    private fun signOutLater(
+        url: String,
+        token: String?,
+    ) {
+        if (token == null) return
+        // Not the activity's scope: opening it again would cancel this.
+        signOutScope.launch {
+            runCatching { ServerApi(url, transport).signOut(token) }
+        }
     }
 
     /** The open server profile's token stopped working: its user signed the
      *  device out, or it expired. The app opens on the local profile, and the
      *  server stays listed to sign in to again. */
-    fun signedOutOfServer(id: String) {
+    fun signedOutOfServer(
+        id: String,
+        token: String,
+    ) {
         if (!signedOut.compareAndSet(false, true)) return
         activity.runOnUiThread {
+            // Signed in again since, which gave up this token: nothing to do,
+            // the activity is opening again on the new one.
+            if (!ServerProfiles.signedOut(activity, id, token)) return@runOnUiThread
             ServerProfiles.setActive(activity, LOCAL_PROFILE_ID)
             val label = profileList.firstOrNull { it.id == id }?.serverLabel.orEmpty()
             val message = generatedIcuString(activity.resourceLanguageTag(), "profiles.signedOut", mapOf("server" to label))

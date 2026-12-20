@@ -2391,6 +2391,10 @@
   "profiles.intro": "Bu cihazdaki posta kutularının yanında, bir Meron sunucusunun sizin için sakladığı postaları okuyun.",
   "profiles.learnMore": "Meron sunucuları hakkında",
   "profiles.name": "Ad (isteğe bağlı)",
-  "profiles.rename": "Yeniden adlandır",
-  "profiles.switch": "Profil değiştir"
+  "profiles.switch": "Profil değiştir",
+  "profiles.edit": "Sunucuyu düzenle",
+  "profiles.passwordAgain": "Yeniden oturum açmak için parolanızı girin.",
+  "profiles.passwordKeep": "Oturumunuzun açık kalması için boş bırakın.",
+  "profiles.signedOutRow": "Oturum kapatıldı. Yeniden açmak için dokunun.",
+  "profiles.signedOutLabel": "Oturum kapatıldı"
 }

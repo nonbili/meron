@@ -2391,6 +2391,10 @@
   "profiles.intro": "Read mail that a Meron server keeps for you, beside the mailboxes on this device.",
   "profiles.learnMore": "About Meron servers",
   "profiles.name": "Name (optional)",
-  "profiles.rename": "Rename",
-  "profiles.switch": "Switch profile"
+  "profiles.switch": "Switch profile",
+  "profiles.edit": "Edit server",
+  "profiles.passwordAgain": "Enter your password to sign in again.",
+  "profiles.passwordKeep": "Leave empty to stay signed in.",
+  "profiles.signedOutRow": "Signed out. Tap to sign in again.",
+  "profiles.signedOutLabel": "Signed out"
 }

@@ -2391,6 +2391,10 @@
   "profiles.intro": "Lees mail die een Meron-server voor je bewaart, naast de mailboxen op dit apparaat.",
   "profiles.learnMore": "Over Meron-servers",
   "profiles.name": "Naam (optioneel)",
-  "profiles.rename": "Naam wijzigen",
-  "profiles.switch": "Profiel wisselen"
+  "profiles.switch": "Profiel wisselen",
+  "profiles.edit": "Server bewerken",
+  "profiles.passwordAgain": "Voer je wachtwoord in om opnieuw in te loggen.",
+  "profiles.passwordKeep": "Laat leeg om ingelogd te blijven.",
+  "profiles.signedOutRow": "Uitgelogd. Tik om opnieuw in te loggen.",
+  "profiles.signedOutLabel": "Uitgelogd"
 }

@@ -2391,6 +2391,10 @@
   "profiles.intro": "Читайте почту, которую хранит для вас сервер Meron, рядом с почтовыми ящиками этого устройства.",
   "profiles.learnMore": "О серверах Meron",
   "profiles.name": "Название (необязательно)",
-  "profiles.rename": "Переименовать",
-  "profiles.switch": "Сменить профиль"
+  "profiles.switch": "Сменить профиль",
+  "profiles.edit": "Изменить сервер",
+  "profiles.passwordAgain": "Введите пароль, чтобы войти снова.",
+  "profiles.passwordKeep": "Оставьте пустым, чтобы не выходить.",
+  "profiles.signedOutRow": "Выполнен выход. Нажмите, чтобы войти снова.",
+  "profiles.signedOutLabel": "Выполнен выход"
 }

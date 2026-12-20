@@ -2391,6 +2391,10 @@
   "profiles.intro": "Loe kirju, mida Meroni server sinu jaoks hoiab, selle seadme postkastide kõrval.",
   "profiles.learnMore": "Meroni serveritest",
   "profiles.name": "Nimi (valikuline)",
-  "profiles.rename": "Nimeta ümber",
-  "profiles.switch": "Vaheta profiili"
+  "profiles.switch": "Vaheta profiili",
+  "profiles.edit": "Muuda serverit",
+  "profiles.passwordAgain": "Sisesta parool, et uuesti sisse logida.",
+  "profiles.passwordKeep": "Jäta tühjaks, et sisse logituks jääda.",
+  "profiles.signedOutRow": "Välja logitud. Puuduta, et uuesti sisse logida.",
+  "profiles.signedOutLabel": "Välja logitud"
 }

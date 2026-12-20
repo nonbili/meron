@@ -2391,6 +2391,10 @@
   "profiles.intro": "Olvasd a leveleket, amelyeket egy Meron-kiszolgáló őriz neked, az eszköz postafiókjai mellett.",
   "profiles.learnMore": "A Meron-kiszolgálókról",
   "profiles.name": "Név (nem kötelező)",
-  "profiles.rename": "Átnevezés",
-  "profiles.switch": "Profilváltás"
+  "profiles.switch": "Profilváltás",
+  "profiles.edit": "Kiszolgáló szerkesztése",
+  "profiles.passwordAgain": "Add meg a jelszavad az újbóli bejelentkezéshez.",
+  "profiles.passwordKeep": "Hagyd üresen, hogy bejelentkezve maradj.",
+  "profiles.signedOutRow": "Kijelentkezve. Koppints az újbóli bejelentkezéshez.",
+  "profiles.signedOutLabel": "Kijelentkezve"
 }

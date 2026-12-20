@@ -2391,6 +2391,10 @@
   "profiles.intro": "อ่านอีเมลที่เซิร์ฟเวอร์ Meron เก็บไว้ให้คุณ ควบคู่กับกล่องจดหมายบนอุปกรณ์นี้",
   "profiles.learnMore": "เกี่ยวกับเซิร์ฟเวอร์ Meron",
   "profiles.name": "ชื่อ (ไม่บังคับ)",
-  "profiles.rename": "เปลี่ยนชื่อ",
-  "profiles.switch": "สลับโปรไฟล์"
+  "profiles.switch": "สลับโปรไฟล์",
+  "profiles.edit": "แก้ไขเซิร์ฟเวอร์",
+  "profiles.passwordAgain": "ป้อนรหัสผ่านเพื่อลงชื่อเข้าใช้อีกครั้ง",
+  "profiles.passwordKeep": "เว้นว่างไว้เพื่อลงชื่อเข้าใช้ต่อไป",
+  "profiles.signedOutRow": "ออกจากระบบแล้ว แตะเพื่อลงชื่อเข้าใช้อีกครั้ง",
+  "profiles.signedOutLabel": "ออกจากระบบแล้ว"
 }

@@ -2391,6 +2391,10 @@
   "profiles.intro": "Läs e-post som en Meron-server sparar åt dig, bredvid brevlådorna på den här enheten.",
   "profiles.learnMore": "Om Meron-servrar",
   "profiles.name": "Namn (valfritt)",
-  "profiles.rename": "Byt namn",
-  "profiles.switch": "Byt profil"
+  "profiles.switch": "Byt profil",
+  "profiles.edit": "Redigera server",
+  "profiles.passwordAgain": "Ange ditt lösenord för att logga in igen.",
+  "profiles.passwordKeep": "Lämna tomt för att förbli inloggad.",
+  "profiles.signedOutRow": "Utloggad. Tryck för att logga in igen.",
+  "profiles.signedOutLabel": "Utloggad"
 }

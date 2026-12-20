@@ -2391,6 +2391,10 @@
   "profiles.intro": "이 기기의 메일함과 함께 Meron 서버가 보관하는 메일을 읽습니다.",
   "profiles.learnMore": "Meron 서버 정보",
   "profiles.name": "이름(선택 사항)",
-  "profiles.rename": "이름 바꾸기",
-  "profiles.switch": "프로필 전환"
+  "profiles.switch": "프로필 전환",
+  "profiles.edit": "서버 편집",
+  "profiles.passwordAgain": "다시 로그인하려면 비밀번호를 입력하세요.",
+  "profiles.passwordKeep": "로그인 상태를 유지하려면 비워 두세요.",
+  "profiles.signedOutRow": "로그아웃되었습니다. 탭하여 다시 로그인하세요.",
+  "profiles.signedOutLabel": "로그아웃됨"
 }

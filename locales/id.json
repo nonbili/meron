@@ -2391,6 +2391,10 @@
   "profiles.intro": "Baca email yang disimpan server Meron untuk Anda, di samping kotak surat di perangkat ini.",
   "profiles.learnMore": "Tentang server Meron",
   "profiles.name": "Nama (opsional)",
-  "profiles.rename": "Ganti nama",
-  "profiles.switch": "Ganti profil"
+  "profiles.switch": "Ganti profil",
+  "profiles.edit": "Edit server",
+  "profiles.passwordAgain": "Masukkan kata sandi untuk masuk lagi.",
+  "profiles.passwordKeep": "Biarkan kosong agar tetap masuk.",
+  "profiles.signedOutRow": "Keluar. Ketuk untuk masuk lagi.",
+  "profiles.signedOutLabel": "Keluar"
 }
