@@ -111,6 +111,9 @@ pub struct Engine {
     pub watched: std::sync::Mutex<HashSet<String>>,
     /// In-flight background sync keys, to dedupe concurrent refreshes.
     pub syncing: std::sync::Mutex<HashSet<String>>,
+    /// Sync keys asked for again while their sync ran: it may have read the
+    /// folder before what the asker came for arrived, so it runs once more.
+    pub sync_again: std::sync::Mutex<HashSet<String>>,
     /// Per-thread set of referenced-but-missing message-ids we've already tried
     /// to fetch this session, keyed by `account|thread_key`. A negative cache:
     /// most gaps are permanent (ancestors that were never delivered to this
@@ -547,6 +550,7 @@ impl Engine {
             scheduled_draft_cleanup: Mutex::new(()),
             watched: std::sync::Mutex::new(HashSet::new()),
             syncing: std::sync::Mutex::new(HashSet::new()),
+            sync_again: std::sync::Mutex::new(HashSet::new()),
             gap_attempts: std::sync::Mutex::new(HashMap::new()),
             early_renewals: std::sync::Mutex::new(HashMap::new()),
             refresh_gates: Arc::new(std::sync::Mutex::new(HashMap::new())),

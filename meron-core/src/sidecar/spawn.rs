@@ -109,68 +109,86 @@ pub(crate) fn spawn_message_sync(
 ) {
     // sync_background_messages checks pause state in its blocking DB phase.
     let key = format!("msg:{account}/{folder}");
-    if !engine.syncing.lock().unwrap().insert(key.clone()) {
-        return;
+    {
+        let mut syncing = engine.syncing.lock().unwrap();
+        if !syncing.insert(key.clone()) {
+            // Already syncing, perhaps from before what this asker heard of
+            // arrived: that sync runs once more when it ends.
+            engine.sync_again.lock().unwrap().insert(key);
+            return;
+        }
     }
     let claim = MessageSyncClaim {
         engine: engine.clone(),
-        key,
+        key: key.clone(),
     };
     tokio::spawn(async move {
-        // sync_messages owns its network-only budget. Never time out its DB
-        // phases: their completion must reach notification processing below.
-        let result = sync_background_messages(&engine, &account, &folder, limit).await;
-        drop(claim);
-        match result {
-            Ok(synced) => {
-                // Warm full bodies for the unread/recent set now that envelopes
-                // are fresh. Deduped, and a no-op once everything is cached.
-                spawn_body_prefetch(engine.clone(), account.clone(), folder.clone());
-                // Piggyback Sent and Drafts syncs so replies sent or drafted
-                // from another client thread into conversations straight from
-                // the local store (no per-thread network check on read). Runs
-                // before the emit so the re-read it triggers already sees them.
-                for sync in sync_companion_folders(&engine, &account, &folder, limit).await {
-                    if let Err(err) = sync.result {
-                        meron_core::elog!("meron-core: sync {} {account}: {err:#}", sync.role);
-                    }
-                }
-                let arrivals = (!synced.arrivals.is_empty()).then_some(synced.arrivals);
-                if let Some(headers) = arrivals
-                    && let Some(detail) =
-                        new_messages_detail(&engine, &account, &folder, &headers).await
-                {
-                    emit(&out, "mail.newMessages", detail).await;
-                    return;
-                }
-                emit(
-                    &out,
-                    "mail.synced",
-                    json!({ "account": account, "folder": folder, "synced": synced.count }),
-                )
-                .await
-            }
-            Err(e) if e.is::<BackgroundSyncCancelled>() => {}
-            Err(e) => {
-                if let Some((name, detail)) =
-                    meron_core::engine::needs_reconnect_event(&account, &e)
-                {
-                    emit(&out, name, detail).await;
-                }
-                emit(
-                    &out,
-                    "mail.syncError",
-                    json!({
-                        "account": account,
-                        "folder": folder,
-                        "message": format!("sync {folder}: {e:#}"),
-                        "outer_timeout": e.is::<BackgroundSyncTimedOut>(),
-                    }),
-                )
-                .await
-            }
+        sync_messages_and_emit(&engine, &out, &account, &folder, limit, claim).await;
+        if engine.sync_again.lock().unwrap().remove(&key) {
+            spawn_message_sync(engine, out, account, folder, limit);
         }
     });
+}
+
+async fn sync_messages_and_emit(
+    engine: &Arc<Engine>,
+    out: &Writer,
+    account: &str,
+    folder: &str,
+    limit: u32,
+    claim: MessageSyncClaim,
+) {
+    let (account, folder) = (account.to_string(), folder.to_string());
+    // sync_messages owns its network-only budget. Never time out its DB
+    // phases: their completion must reach notification processing below.
+    let result = sync_background_messages(engine, &account, &folder, limit).await;
+    drop(claim);
+    match result {
+        Ok(synced) => {
+            // Warm full bodies for the unread/recent set now that envelopes
+            // are fresh. Deduped, and a no-op once everything is cached.
+            spawn_body_prefetch(engine.clone(), account.clone(), folder.clone());
+            // Piggyback Sent and Drafts syncs so replies sent or drafted
+            // from another client thread into conversations straight from
+            // the local store (no per-thread network check on read). Runs
+            // before the emit so the re-read it triggers already sees them.
+            for sync in sync_companion_folders(engine, &account, &folder, limit).await {
+                if let Err(err) = sync.result {
+                    meron_core::elog!("meron-core: sync {} {account}: {err:#}", sync.role);
+                }
+            }
+            let arrivals = (!synced.arrivals.is_empty()).then_some(synced.arrivals);
+            if let Some(headers) = arrivals
+                && let Some(detail) = new_messages_detail(engine, &account, &folder, &headers).await
+            {
+                emit(out, "mail.newMessages", detail).await;
+                return;
+            }
+            emit(
+                out,
+                "mail.synced",
+                json!({ "account": account, "folder": folder, "synced": synced.count }),
+            )
+            .await
+        }
+        Err(e) if e.is::<BackgroundSyncCancelled>() => {}
+        Err(e) => {
+            if let Some((name, detail)) = meron_core::engine::needs_reconnect_event(&account, &e) {
+                emit(out, name, detail).await;
+            }
+            emit(
+                out,
+                "mail.syncError",
+                json!({
+                    "account": account,
+                    "folder": folder,
+                    "message": format!("sync {folder}: {e:#}"),
+                    "outer_timeout": e.is::<BackgroundSyncTimedOut>(),
+                }),
+            )
+            .await
+        }
+    }
 }
 
 /// Re-fetch an RSS account's feeds in the background (deduped, blocking pool),
