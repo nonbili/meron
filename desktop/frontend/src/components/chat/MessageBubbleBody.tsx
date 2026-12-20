@@ -24,7 +24,6 @@ import { matchRanges } from './frameSearchHighlight'
 import { isQuoteUnfolded, setQuoteUnfolded, splitQuotedBody } from './quoteFold'
 import { foldStartWithOwnSignature, useOwnSignatureComposerText, useOwnSignatureText } from './ownSignatureFold'
 import { ConversationHoldContext, ConversationScrollIntentContext } from './useConversationScroll'
-import { COMPOSER_OVERLAP_VAR } from './conversationScroll'
 import {
   BodyFoldContext,
   type BodyFoldControl,
@@ -573,8 +572,9 @@ function FoldableBody({
       {long && unfolded && (
         <div
           // Stuck, the row lies over the body: only its button takes clicks.
-          className="pointer-events-none sticky mt-1.5 flex justify-end"
-          style={{ bottom: `calc(var(${COMPOSER_OVERLAP_VAR}, 0px) + 0.5rem)` }}
+          // It sticks inside the conversation's padding, which already keeps
+          // clear of the composer floating over its end.
+          className="pointer-events-none sticky bottom-0 mt-1.5 flex justify-end"
         >
           <button type="button" onClick={showLess} aria-expanded className={`pointer-events-auto ${buttonClass}`}>
             <ChevronUp size={12} />

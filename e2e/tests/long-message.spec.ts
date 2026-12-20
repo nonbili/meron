@@ -1,8 +1,13 @@
 // A long message in a chat bubble folds to its first lines, and unfolds in
 // place so the conversation scrolls through it like a long page.
-import { expect, test } from '@playwright/test'
+import { expect, test, type Locator } from '@playwright/test'
 import { offsetInView, openThread, wheel } from '../support/app'
 import { SUBJECTS } from '../seed'
+
+/** How far the composer reaches up over the bottom of the conversation. */
+function composerOverlap(scroller: Locator) {
+  return scroller.evaluate((s) => parseFloat(getComputedStyle(s).getPropertyValue('--me-composer-overlap')) || 0)
+}
 
 test('folds a long message, unfolds it in place and folds it again', async ({ page }) => {
   const { scroller, messages } = await openThread(page, SUBJECTS.longMessage, {
@@ -28,11 +33,13 @@ test('folds a long message, unfolds it in place and folds it again', async ({ pa
     .toBe(true)
   await page.screenshot({ path: 'test-results/long-message-2-unfolded.png' })
 
-  // Partway through, folding it again is still at hand.
+  // Partway through, folding it again is still at hand, just above the composer.
   await wheel(page, scroller, 900)
   await page.waitForTimeout(500)
   const { bottom: buttonBottom, viewHeight } = await offsetInView(scroller, showLess)
-  expect(buttonBottom).toBeLessThanOrEqual(viewHeight)
+  const composerTop = viewHeight - (await composerOverlap(scroller))
+  expect(buttonBottom).toBeLessThanOrEqual(composerTop)
+  expect(buttonBottom).toBeGreaterThan(composerTop - 24)
   await page.screenshot({ path: 'test-results/long-message-3-scrolled.png' })
 
   // Folding it brings it back into view rather than leaving the reader below it.
