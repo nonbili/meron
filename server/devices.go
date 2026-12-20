@@ -87,7 +87,7 @@ func (s *Server) deviceSignIn(w http.ResponseWriter, r *http.Request) {
 		apiError(w, status, message)
 		return
 	}
-	token := s.devices.create(user.ID, name, device, user.Accounts, request.Password)
+	token := s.devices.createFor(user, name, device, request.Password)
 	s.signedIn(s.devices, token)
 	writeJSON(w, http.StatusOK, map[string]string{"token": token, "name": name})
 }

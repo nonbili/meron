@@ -382,7 +382,7 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 		s.renderSignIn(w, status, email, message)
 		return
 	}
-	id := s.sessions.create(user.ID, name, "", user.Accounts, password)
+	id := s.sessions.createFor(user, name, "", password)
 	s.signedIn(s.sessions, id)
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookie,
@@ -418,6 +418,10 @@ func (s *Server) checkSignIn(r *http.Request, name, password string) (user *User
 	}
 	switch {
 	case errors.Is(err, errBadCredentials):
+		// For the administrator, and fail2ban: who tried, and a tag for the
+		// name tried, never the name, which may be a password typed in the
+		// wrong field.
+		log.Printf("sign-in failed from %s as %s", client, s.users.keys.logTag(address))
 		if s.cfg.SignIn == signInLocal {
 			return nil, "", http.StatusUnauthorized, "Wrong user name or password."
 		}

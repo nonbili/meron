@@ -97,7 +97,26 @@ echo 'their password' | MERON_SERVER_DATA=/tmp/meron-server go run . adduser ada
 ```
 
 Such a user starts with no mailbox: every one is one they add, and they may
-remove any.
+remove any. A password the administrator gives is at least 12 characters.
+
+The administrator's other commands, with the same settings:
+
+- `passwd <name>`, the new password on stdin: signs out every device and
+  browser of theirs, and drops what was sealed under the old password or kept
+  for those devices (the vault, the copy for background work, push
+  registrations), so mailboxes they added ask to be reconnected.
+- `deluser <name or id>`: removes a user, of the gateway's own or one who
+  signs in with a mailbox (by its address), and everything the gateway keeps
+  for them. A name that leads to two users (a user name and a mailbox's
+  address alike, or a user name that is another's id) is refused: give
+  `id:<id>`. Cut short, it is run again with the id. Their sessions' and
+  devices' files in `sessions/` and `devices/`, sealed under tokens only those
+  browsers and devices hold, can't be told from others': each is deleted as
+  it is next presented, or once it expires.
+- `users`: lists each user's sign-in name, id, mailbox count and start date.
+
+`passwd` and `deluser` change what a running gateway holds, so they refuse to
+run while one runs on the data folder (it holds `.lock` there): stop it first.
 
 A user holds the mailbox they sign in with, if they sign in with one, and any
 others they add from the app (`account.addPassword`, which with an account's

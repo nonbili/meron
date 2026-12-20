@@ -260,6 +260,15 @@ func (k *Keys) signInKey(signIn string) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
+// logTag is a short tag for name in the log: the same for one name, so
+// attempts at one account show as such, and no clue to the name without the
+// master key.
+func (k *Keys) logTag(name string) string {
+	mac := hmac.New(sha256.New, k.master)
+	mac.Write([]byte("meron-log-name:" + name))
+	return "#" + hex.EncodeToString(mac.Sum(nil)[:4])
+}
+
 // recordAEAD seals user records under a key of their own, derived from the
 // master key.
 func (k *Keys) recordAEAD() (cipher.AEAD, error) {
