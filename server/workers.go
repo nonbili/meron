@@ -46,6 +46,8 @@ type Pool struct {
 	// accounts is a user's mail accounts as their record has them now; nil
 	// takes the session's.
 	accounts func(user string) ([]MailAccount, error)
+	// onEvent sees each event a worker sends its user's pages; nil sees none.
+	onEvent func(user, event string, detail json.RawMessage)
 
 	// evictMu orders evictions; waiting counts workers waiting for a slot
 	// (takeSlot) and evicting the workers evicted for them that still hold
@@ -481,6 +483,10 @@ func (w *worker) run(s *Session) {
 			// change; refreshed tokens will matter once OAuth accounts do.
 		case line.Event != "":
 			w.pool.events.publish(w.user, lines.Bytes())
+			if w.pool.onEvent != nil {
+				// The scanner reuses its buffer: the detail is copied.
+				w.pool.onEvent(w.user, line.Event, append(json.RawMessage(nil), line.Detail...))
+			}
 		}
 	}
 	if err := lines.Err(); err != nil {

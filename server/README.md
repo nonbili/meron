@@ -44,6 +44,36 @@ whatever cookie it carries, so the checks against other sites' pages a cookie
 needs don't apply to it: no page can have a browser send that header to
 another site without the gateway's leave, which it never gives.
 
+An app on a device can have new mail pushed to it, so it runs no service of
+its own to hear of it. Where the gateway offers that, `/api/info` carries
+`"push":{"vapid_key":..,"encoding":"aes128gcm"}`, and the app registers a Web
+Push subscription, from a UnifiedPush distributor say, with `push.register`
+(`{"endpoint":..,"p256dh":..,"auth":..}`, the keys base64url; the endpoint
+HTTPS, and on a public address unless `MERON_SERVER_ALLOW_PRIVATE_HOSTS=1`)
+and drops it with `push.unregister`, or by signing out. While any of a user's
+devices is registered, the gateway idles on each of their mailboxes' INBOX
+(polling every 5 minutes those it can't: over 5 mailboxes, or on a server
+without IDLE),
+across restarts and whether or not any session of theirs is around; when mail
+arrives, and as each connection starts, so mail that came while none was is
+not missed, it has the user's worker sync, and pushes the worker's
+`mail.newMessages` to each device (one streaming events too tells the two
+apart by account and uid):
+`{"v":1,"event":"mail.newMessages","detail":{..}}`, sender, subject and
+previews (shortened to fit a push), encrypted to the device's key (RFC 8291),
+so the push service can't read it, and signed with the gateway's VAPID key
+(RFC 8292), derived from the master key. A push service that no longer knows
+a subscription has it dropped.
+
+To sign in to mailboxes with no session around, the gateway keeps a copy of
+the user's mailbox secrets for background work in `users/<id>/background.json`,
+sealed under a key of the user's own, which is sealed under the master key:
+unlike sessions and the vault, the data folder and the master key together
+open it. It is written as a device registers, and again as the user signs in
+or changes their mailboxes, and destroyed once their last device is gone.
+`MERON_SERVER_BACKGROUND=off` turns this off, and destroys every copy and
+registration as the gateway starts.
+
 Each user has a record of the gateway's own (`users/<id>/user.json`, sealed
 with a key derived from the master key): their id and the mail accounts their
 store holds. A sign-in finds it through `signins/<key>`, named by a keyed hash
@@ -115,7 +145,9 @@ go run .
 | `MERON_SERVER_NAME` | What the apps call this server, `Studio mail` say, where a user doesn't name it themselves. Default: none, so they show its address. |
 | `MERON_SERVER_STATIC` | The built frontend, served to signed-in users. |
 | `MERON_SERVER_MAX_WORKERS` | Workers running at once. Default 64. |
-| `MERON_SERVER_MAX_WATCHERS` | IMAP connections kept idling on INBOX so open pages hear of new mail at once, one per signed-in session with a page open. Default 1000; `0` leaves new mail to the page's polling. |
+| `MERON_SERVER_MAX_WATCHERS` | IMAP connections kept idling on INBOX so open pages hear of new mail at once, one per account of each user with a page open or a device registered for push. Default 1000; `0` leaves new mail to the page's polling. |
+| `MERON_SERVER_BACKGROUND` | `on` (default) lets the gateway work for users while none of their sessions is around, keeping a copy of their mailbox secrets the master key opens: pushing new mail to their devices (see above). `off` offers no push, and destroys every copy as the gateway starts. Needs `MERON_SERVER_MAX_WATCHERS` above 0. |
+| `MERON_SERVER_PUSH_CONTACT` | A `mailto:` or `https:` URL push services may reach the administrator at, sent with each push. Optional. |
 | `MERON_SERVER_WORKER_IDLE` | How long a worker waits for its user's next request. Default `30s`. |
 | `MERON_SERVER_TRUSTED_PROXIES` | Reverse proxies (addresses or CIDRs, comma-separated) whose `X-Forwarded-For` names the client, for sign-in rate limits. |
 | `MERON_SERVER_TLS_CERT`, `MERON_SERVER_TLS_KEY` | PEM files: set both and the gateway serves HTTPS itself, without a reverse proxy in front. |

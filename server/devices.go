@@ -88,6 +88,7 @@ func (s *Server) deviceSignIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	token := s.devices.create(user.ID, name, device, user.Accounts, request.Password)
+	s.signedIn(s.devices, token)
 	writeJSON(w, http.StatusOK, map[string]string{"token": token, "name": name})
 }
 
@@ -99,8 +100,12 @@ func (s *Server) deviceSignOut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.devices != nil {
+		device := s.devices.fileID(token)
 		if user := s.devices.remove(token); user != "" {
 			s.pool.Stop(user)
+			if s.pushes != nil {
+				_ = s.unregisterPush(user, device, "")
+			}
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})

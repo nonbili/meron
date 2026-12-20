@@ -60,6 +60,9 @@ func main() {
 	gateway := newServer(cfg, sessions, users, pool, events)
 	gateway.devices = devices
 	gateway.watchers.accounts = users.accountsOf
+	if err := gateway.enableBackground(keys); err != nil {
+		log.Fatal(err)
+	}
 	server := &http.Server{
 		Addr:              cfg.Listen,
 		Handler:           gateway.routes(),
@@ -81,6 +84,7 @@ func main() {
 			case <-ticker.C:
 				sessions.sweep()
 				devices.sweep()
+				gateway.prunePushes()
 				sweepCache(cfg.Cache, func(user string) bool {
 					return sessions.active(user) || devices.active(user) || pool.running(user)
 				})

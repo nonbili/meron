@@ -109,6 +109,15 @@ type Config struct {
 	// TrustedProxies are the reverse proxies whose X-Forwarded-For names the
 	// client, for sign-in rate limits.
 	TrustedProxies []netip.Prefix
+	// Background lets the gateway work for users while none of their
+	// sessions is around: watch their mail and push it to their devices.
+	// It keeps a copy of their mailboxes' secrets for that, which the master
+	// key opens (background.go). On unless MERON_SERVER_BACKGROUND=off,
+	// which destroys every copy as the gateway starts.
+	Background bool
+	// PushContact is how a push service may reach the administrator (a
+	// mailto: or https: URL), given in each push request. Optional.
+	PushContact string
 }
 
 func configFromEnv(getenv func(string) string) (Config, error) {
@@ -129,6 +138,17 @@ func configFromEnv(getenv func(string) string) (Config, error) {
 		SignIn:            or(getenv("MERON_SERVER_SIGNIN"), signInIMAP),
 		MailboxHosts:      or(getenv("MERON_SERVER_MAILBOX_HOSTS"), mailboxHostsConfigured),
 		AllowPrivateHosts: getenv("MERON_SERVER_ALLOW_PRIVATE_HOSTS") == "1",
+		PushContact:       strings.TrimSpace(getenv("MERON_SERVER_PUSH_CONTACT")),
+	}
+	switch getenv("MERON_SERVER_BACKGROUND") {
+	case "", "on":
+		cfg.Background = true
+	case "off":
+	default:
+		return cfg, fmt.Errorf("MERON_SERVER_BACKGROUND: %q, want on or off", getenv("MERON_SERVER_BACKGROUND"))
+	}
+	if cfg.PushContact != "" && !strings.HasPrefix(cfg.PushContact, "mailto:") && !strings.HasPrefix(cfg.PushContact, "https://") {
+		return cfg, fmt.Errorf("MERON_SERVER_PUSH_CONTACT: %q, want a mailto: or https: URL", cfg.PushContact)
 	}
 	if cfg.MailboxHosts != mailboxHostsConfigured && cfg.MailboxHosts != mailboxHostsAny {
 		return cfg, fmt.Errorf("MERON_SERVER_MAILBOX_HOSTS: %q, want configured or any", cfg.MailboxHosts)

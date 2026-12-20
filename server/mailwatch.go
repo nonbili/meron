@@ -16,7 +16,9 @@ import (
 // of the session idles on INBOX, and when messages arrive or go the page is
 // told (gateway.mailChanged) to sync that account. The page still polls each
 // minute, so a mail server without IDLE, or a watcher that can't connect,
-// only makes new mail slower.
+// only makes new mail slower. A user with devices to push new mail to is
+// watched all the time (keep), with the secrets the gateway keeps for
+// background work when no session of theirs is around.
 
 const (
 	// watchGrace keeps a watcher through a page reload, when the stream
@@ -53,6 +55,18 @@ type Watchers struct {
 	// rejected is told of a session whose password the mail server turned
 	// down, to end it: the mailbox's password changed, or it was closed.
 	rejected func(s *Session)
+	// changed is told of a change in the INBOX of user's account; nil
+	// publishes it to the user's pages.
+	changed func(user, account string)
+	// background gives the secrets kept for user's background work, which a
+	// kept watch signs in with when no session of theirs is around.
+	background func(user string) Credentials
+	// connected is told of each connection that starts idling on the INBOX
+	// of user's account: what arrived while none was is still to be synced.
+	connected func(user, account string)
+	// signInRefused is told of a user whose kept password for the mailbox
+	// they sign in with, refused, the mail server refused.
+	signInRefused func(user string, refused json.RawMessage)
 	// dial signs in to an account's IMAP server; replaced in tests.
 	dial func(ctx context.Context, server Endpoint, user, password string) (imapConn, error)
 	// accounts is a user's mail accounts as their record has them now; nil
@@ -82,6 +96,19 @@ type watch struct {
 	// end has taken them all back.
 	accounts int
 	ended    bool
+	// kept: the user has devices to push new mail to, so the watch goes on
+	// with no session or page.
+	kept bool
+	// ctx is generation gen's; live, its accounts with a connection, and
+	// gaveUp those whose connection gave up on its own (no IDLE, a password
+	// refused), which fill doesn't start again: reload does.
+	ctx     context.Context
+	live    map[string]bool
+	gaveUp  map[string]bool
+	limited bool
+	// refused are the accounts whose kept password the server refused: not
+	// tried again, by a watch or a poll, until a sign-in brings a new one.
+	refused map[string]bool
 }
 
 func newWatchers(max int, publish func(user string, line []byte)) *Watchers {
@@ -140,7 +167,7 @@ func (ws *Watchers) forgetWhenEnded(s *Session, w *watch) {
 	ws.mu.Lock()
 	defer ws.mu.Unlock()
 	delete(w.sessions, s)
-	if len(w.sessions) == 0 && ws.byUser[w.user] == w {
+	if len(w.sessions) == 0 && !w.kept && ws.byUser[w.user] == w {
 		ws.end(w)
 	}
 }
@@ -151,7 +178,13 @@ func (ws *Watchers) detach(s *Session, w *watch) {
 	if w.sessions[s] > 0 {
 		w.sessions[s]--
 	}
-	if pages(w) > 0 || ws.byUser[w.user] != w {
+	ws.lingerEnd(w)
+}
+
+// lingerEnd ends w once its user has had no page open for the grace
+// period, unless it is kept. Called with ws.mu held.
+func (ws *Watchers) lingerEnd(w *watch) {
+	if pages(w) > 0 || w.kept || ws.byUser[w.user] != w {
 		return
 	}
 	var linger *time.Timer
@@ -160,7 +193,7 @@ func (ws *Watchers) detach(s *Session, w *watch) {
 		defer ws.mu.Unlock()
 		// A page that came and went meanwhile left a newer timer: this
 		// one, stopped too late, is stale.
-		if w.linger == linger && pages(w) == 0 && ws.byUser[w.user] == w {
+		if w.linger == linger && pages(w) == 0 && !w.kept && ws.byUser[w.user] == w {
 			ws.end(w)
 		}
 	})
@@ -195,6 +228,43 @@ func (ws *Watchers) start(s *Session) *watch {
 	return w
 }
 
+// keep has user's mail watched with no page or session around, while they
+// have devices to push it to, or no longer: then the watch goes the way of
+// any, once the user has no page open.
+func (ws *Watchers) keep(user string, on bool) {
+	ws.mu.Lock()
+	defer ws.mu.Unlock()
+	select {
+	case <-ws.stopped:
+		return
+	default:
+	}
+	w := ws.byUser[user]
+	if !on {
+		if w == nil || !w.kept {
+			return
+		}
+		w.kept = false
+		if len(w.sessions) == 0 {
+			ws.end(w)
+			return
+		}
+		ws.lingerEnd(w)
+		return
+	}
+	if w == nil {
+		w = &watch{user: user, sessions: map[*Session]int{}, cancel: func() {}, over: make(chan struct{}), kept: true}
+		ws.byUser[user] = w
+		ws.connect(w, nil)
+		return
+	}
+	w.kept = true
+	if w.linger != nil {
+		w.linger.Stop()
+		w.linger = nil
+	}
+}
+
 // reload restarts the connections of user's watch, if they have one, on
 // their accounts as their record has them now: after they added or removed
 // one.
@@ -211,18 +281,31 @@ func (ws *Watchers) reload(user string) {
 	ws.connect(w, nil)
 }
 
-// connect starts a connection for each of w's user's accounts, as many as
-// there is room for: fallback's when the gateway doesn't look them up.
-// Called with ws.mu held.
+// connect starts a new generation of w's connections, one for each of its
+// user's accounts, as many as there is room for: fallback's when the gateway
+// doesn't look them up. Called with ws.mu held.
 func (ws *Watchers) connect(w *watch, fallback []MailAccount) {
 	ctx, cancel := context.WithCancel(context.Background())
 	w.gen++
-	gen := w.gen
 	w.cancel = cancel
+	w.ctx = ctx
+	w.live = map[string]bool{}
+	w.gaveUp = map[string]bool{}
+	w.refused = map[string]bool{}
+	w.limited = false
+	ws.fill(w, fallback)
+}
+
+// fill starts a connection for each of w's user's accounts that has none,
+// as many as there is room for. Called with ws.mu held.
+func (ws *Watchers) fill(w *watch, fallback []MailAccount) {
 	select {
 	case <-ws.stopped:
 		return
 	default:
+	}
+	if w.ended || w.ctx == nil {
+		return
 	}
 	accounts := fallback
 	if ws.accounts != nil {
@@ -233,8 +316,16 @@ func (ws *Watchers) connect(w *watch, fallback []MailAccount) {
 		}
 		accounts = current
 	}
+	ctx, gen := w.ctx, w.gen
 	for _, account := range accounts {
+		if w.live[account.ID] || w.gaveUp[account.ID] {
+			continue
+		}
 		if w.accounts == maxAccountWatches {
+			if !w.limited {
+				w.limited = true
+				log.Printf("mail watch %s: watching %d mailboxes, not the others", shortUser(w.user), maxAccountWatches)
+			}
 			break
 		}
 		if ws.running >= ws.max {
@@ -243,6 +334,7 @@ func (ws *Watchers) connect(w *watch, fallback []MailAccount) {
 		}
 		ws.running++
 		w.accounts++
+		w.live[account.ID] = true
 		ws.all.Add(1)
 		go func() {
 			defer ws.all.Done()
@@ -254,8 +346,82 @@ func (ws *Watchers) connect(w *watch, fallback []MailAccount) {
 			if !w.ended && w.gen == gen {
 				w.accounts--
 				ws.running--
+				delete(w.live, account.ID)
+				if ctx.Err() == nil {
+					w.gaveUp[account.ID] = true
+				}
 			}
 		}()
+	}
+}
+
+// refuse marks account of user's kept watch refused, its password turned
+// down by a worker's sync: not polled until a sign-in.
+func (ws *Watchers) refuse(user, account string) {
+	ws.mu.Lock()
+	defer ws.mu.Unlock()
+	if w := ws.byUser[user]; w != nil && w.kept && w.refused != nil {
+		w.refused[account] = true
+	}
+}
+
+// signedIn has the refused accounts of user's watch tried again: a sign-in
+// that just worked may follow a lockout since lifted.
+func (ws *Watchers) signedIn(user string) {
+	ws.mu.Lock()
+	defer ws.mu.Unlock()
+	w := ws.byUser[user]
+	if w == nil || len(w.refused) == 0 {
+		return
+	}
+	for account := range w.refused {
+		delete(w.refused, account)
+		delete(w.gaveUp, account)
+	}
+	ws.fill(w, nil)
+}
+
+// uncovered are the accounts of each kept watch with no connection idling:
+// over the per-user limit, with no room yet, or on a server without IDLE.
+// Their mail is polled for instead.
+func (ws *Watchers) uncovered() map[string][]string {
+	ws.mu.Lock()
+	var kept []*watch
+	for _, w := range ws.byUser {
+		if w.kept && !w.ended {
+			kept = append(kept, w)
+		}
+	}
+	ws.mu.Unlock()
+	out := map[string][]string{}
+	for _, w := range kept {
+		if ws.accounts == nil {
+			continue
+		}
+		accounts, err := ws.accounts(w.user)
+		if err != nil {
+			continue
+		}
+		ws.mu.Lock()
+		for _, account := range accounts {
+			if !w.live[account.ID] && !w.refused[account.ID] {
+				out[w.user] = append(out[w.user], account.ID)
+			}
+		}
+		ws.mu.Unlock()
+	}
+	return out
+}
+
+// retry starts the connections kept watches have no room for yet: a page
+// polls, but a device waiting for pushes has only these. Each minute.
+func (ws *Watchers) retry() {
+	ws.mu.Lock()
+	defer ws.mu.Unlock()
+	for _, w := range ws.byUser {
+		if w.kept {
+			ws.fill(w, nil)
+		}
 	}
 }
 
@@ -268,6 +434,26 @@ func (ws *Watchers) stop() {
 	}
 	ws.mu.Unlock()
 	ws.all.Wait()
+}
+
+// credentials are what w signs in with: a session's, which is s, or with
+// none of the user's around, for a kept watch, the secrets kept for
+// background work. Nil when there are neither.
+func (ws *Watchers) credentials(w *watch) (creds Credentials, s *Session) {
+	s = ws.session(w)
+	ws.mu.Lock()
+	kept := w.kept
+	ws.mu.Unlock()
+	if s != nil && s.Credentials != nil {
+		if kept && ws.background != nil {
+			return fallbackCredentials{first: s.Credentials, then: ws.background(w.user)}, s
+		}
+		return s.Credentials, s
+	}
+	if kept && ws.background != nil {
+		return ws.background(w.user), nil
+	}
+	return nil, s
 }
 
 // session picks one of w's sessions still signed in, preferring one with a
@@ -304,11 +490,14 @@ func (ws *Watchers) watchAccount(ctx context.Context, w *watch, account MailAcco
 		// it is the user's last, or one another page of the user's is about
 		// to bring. Wait and look again; the watch's end stops this.
 		var err error
-		s := ws.session(w)
-		if s == nil {
+		creds, s := ws.credentials(w)
+		switch {
+		case creds == nil && s != nil:
+			err = errNoPassword
+		case creds == nil:
 			err = errNoSession
-		} else {
-			err = ws.idleOnce(ctx, s, account)
+		default:
+			err = ws.idleOnce(ctx, w.user, creds, account)
 		}
 		if ctx.Err() != nil {
 			return
@@ -317,13 +506,31 @@ func (ws *Watchers) watchAccount(ctx context.Context, w *watch, account MailAcco
 			log.Printf("mail watch %s: %v; the page polls instead", shortUser(w.user), err)
 			return
 		}
+		if errors.Is(err, errBadCredentials) && s == nil && creds != nil {
+			// The secrets kept for the background are out of date: the user's
+			// next sign-in brings them up to date, and the watch with them.
+			log.Printf("mail watch %s: %s refused the kept password; waiting for a sign-in", shortUser(w.user), account.ID)
+			ws.mu.Lock()
+			if w.refused != nil {
+				w.refused[account.ID] = true
+			}
+			ws.mu.Unlock()
+			if account.ID == mailAccount && ws.signInRefused != nil {
+				// The password their devices signed in with no longer works:
+				// none of their mail goes to them any more.
+				if refused, err := creds.Secrets(ctx, mailAccount); err == nil {
+					go ws.signInRefused(w.user, refused)
+				}
+			}
+			return
+		}
 		if errors.Is(err, errBadCredentials) && account.ID != mailAccount {
 			// An added mailbox whose password changed: the user reconnects
 			// it, and signs in with another password all the same.
 			log.Printf("mail watch %s: %s refused its password; the page polls instead", shortUser(w.user), account.ID)
 			return
 		}
-		if errors.Is(err, errBadCredentials) && s != nil && ws.rejected != nil {
+		if errors.Is(err, errBadCredentials) && ws.rejected != nil {
 			ws.rejected(s)
 		}
 		if time.Since(started) >= watchHealthy {
@@ -351,13 +558,10 @@ type imapConn interface {
 	close()
 }
 
-func (ws *Watchers) idleOnce(ctx context.Context, s *Session, account MailAccount) error {
-	if s.Credentials == nil {
-		return errNoPassword
-	}
+func (ws *Watchers) idleOnce(ctx context.Context, user string, creds Credentials, account MailAccount) error {
 	signIn, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	raw, err := s.Credentials.Secrets(signIn, account.ID)
+	raw, err := creds.Secrets(signIn, account.ID)
 	if err != nil {
 		return err
 	}
@@ -388,6 +592,11 @@ func (ws *Watchers) idleOnce(ctx context.Context, s *Session, account MailAccoun
 		return err
 	}
 	cancel()
+	if ws.connected != nil {
+		// What arrived while no connection idled, a restart's worth say,
+		// sent no change: the INBOX is synced now.
+		ws.connected(user, account.ID)
+	}
 	line, _ := json.Marshal(map[string]any{
 		"event":  mailChangedEvent,
 		"detail": map[string]string{"account_id": account.ID},
@@ -403,8 +612,13 @@ func (ws *Watchers) idleOnce(ctx context.Context, s *Session, account MailAccoun
 			quiet.Stop()
 		}
 		quiet = time.AfterFunc(changeQuiet, func() {
-			if ctx.Err() == nil {
-				ws.publish(s.User, line)
+			if ctx.Err() != nil {
+				return
+			}
+			if ws.changed != nil {
+				ws.changed(user, account.ID)
+			} else {
+				ws.publish(user, line)
 			}
 		})
 	}

@@ -127,6 +127,23 @@ type Server struct {
 	guard *netGuard
 	// checkMailbox signs in to an account's mail server as it is added.
 	checkAccount func(ctx context.Context, account MailAccount, password string) error
+	// background keeps users' secrets for background work, pushes their
+	// devices to push new mail to, and pusher pushes it; all nil while
+	// background work is off.
+	background *Background
+	pushes     *Pushes
+	pusher     *pusher
+	// syncs are the background syncs under way; polled, when each mailbox
+	// no watch covers was last polled (pollUncovered).
+	syncs  coalesce
+	pollMu sync.Mutex
+	polled map[string]time.Time
+	// neverEnded is the end of the sessions background work runs as.
+	neverEnded chan struct{}
+	// syncEnds hands the end of an INBOX's sync to a background sync waiting
+	// for it; lifecycles order each user's background work's changes.
+	syncEnds   waits
+	lifecycles [64]sync.Mutex
 }
 
 func newServer(cfg Config, sessions *Sessions, users *Users, pool *Pool, events *Hub) *Server {
@@ -145,7 +162,8 @@ func newServer(cfg Config, sessions *Sessions, users *Users, pool *Pool, events 
 		login: func(ctx context.Context, email, password string) error {
 			return checkIMAPLogin(ctx, nil, cfg.IMAP, email, password)
 		},
-		guard: newNetGuard(cfg),
+		guard:      newNetGuard(cfg),
+		neverEnded: make(chan struct{}),
 	}
 	srv.checkAccount = func(ctx context.Context, account MailAccount, password string) error {
 		return checkIMAPLogin(ctx, srv.guard, account.IMAP, account.user(), password)
@@ -154,6 +172,7 @@ func newServer(cfg Config, sessions *Sessions, users *Users, pool *Pool, events 
 		return dialIMAP(ctx, srv.guard, server, user, password)
 	}
 	srv.watchers.rejected = srv.passwordRefused
+	srv.watchers.changed = srv.mailChanged
 	return srv
 }
 
@@ -211,6 +230,9 @@ func (s *Server) passwordRefused(session *Session) {
 	s.sessions.endSession(session)
 	if s.devices != nil {
 		s.devices.endSession(session)
+		if session.Device != "" && s.pushes != nil {
+			_ = s.unregisterPush(session.User, s.devices.fileID(session.id), "")
+		}
 	}
 	s.pool.Stop(session.User)
 }
@@ -356,6 +378,7 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := s.sessions.create(user.ID, name, "", user.Accounts, password)
+	s.signedIn(s.sessions, id)
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookie,
 		Value:    id,
@@ -568,6 +591,10 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 	}
 	if accountCommands[request.Method] {
 		s.accountCommand(w, r, session, request.Method, request.Params)
+		return
+	}
+	if pushCommands[request.Method] {
+		s.pushCommand(w, r, session, request.Method, request.Params)
 		return
 	}
 	// The user's cache: where their mail's files and uploads are.

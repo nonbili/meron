@@ -29,6 +29,18 @@ type serverInfo struct {
 	MailboxHosts string `json:"mailbox_hosts"`
 	// Commands are the methods /api/call takes from a signed-in user.
 	Commands []string `json:"commands"`
+	// Push is how the gateway pushes new mail to devices (push.register):
+	// absent where it doesn't.
+	Push *pushInfo `json:"push,omitempty"`
+}
+
+// pushInfo tells an app how to subscribe to the gateway's pushes.
+type pushInfo struct {
+	// VAPIDKey is the key the gateway signs pushes with, base64url, for an
+	// app to register its push subscription with.
+	VAPIDKey string `json:"vapid_key"`
+	// Encoding is the Web Push content encoding of each message (RFC 8291).
+	Encoding string `json:"encoding"`
 }
 
 func (s *Server) info(w http.ResponseWriter, _ *http.Request) {
@@ -49,6 +61,15 @@ func (s *Server) serverInfo() serverInfo {
 	for method := range gatewayAnswers {
 		commands[method] = true
 	}
+	var push *pushInfo
+	if s.pushes != nil && s.cfg.Background {
+		// Withdrawing is offered even while nothing is pushed.
+		commands["push.unregister"] = true
+	}
+	if s.pusher != nil {
+		maps.Copy(commands, pushCommands)
+		push = &pushInfo{VAPIDKey: s.pusher.vapid.publicKey(), Encoding: "aes128gcm"}
+	}
 	return serverInfo{
 		Server:       "meron",
 		API:          apiVersion,
@@ -56,5 +77,6 @@ func (s *Server) serverInfo() serverInfo {
 		SignIn:       s.cfg.SignIn,
 		MailboxHosts: s.cfg.MailboxHosts,
 		Commands:     slices.Sorted(maps.Keys(commands)),
+		Push:         push,
 	}
 }

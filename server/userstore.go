@@ -29,6 +29,29 @@ type User struct {
 	Created  time.Time     `json:"created"`
 	Accounts []MailAccount `json:"accounts"`
 	Login    *LocalLogin   `json:"login,omitempty"`
+	// Background says whether the gateway may work for the user while none
+	// of their sessions is around (background.go); unset, the server's
+	// setting (MERON_SERVER_BACKGROUND) decides.
+	Background *bool `json:"background,omitempty"`
+}
+
+// backgroundAllowed reports whether the gateway may work for user in the
+// background: as their record says, or by fallback, the server's setting.
+func (u *Users) backgroundAllowed(user string, fallback bool) (bool, error) {
+	if !fallback {
+		// Off for the server is off for everyone.
+		return false, nil
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	record, err := u.load(user)
+	if err != nil {
+		return false, err
+	}
+	if record.Background != nil {
+		return *record.Background, nil
+	}
+	return fallback, nil
 }
 
 // Users keeps the records on disk, beside the profiles:
@@ -142,16 +165,10 @@ func (u *Users) create(email string) (*User, error) {
 // record changed. The name is set once: after that it is the user's, kept in
 // their store.
 func signedIn(user *User, cfg Config, email string) bool {
-	changed := false
+	changed := onConfiguredServers(user, cfg)
 	found := false
 	for i := range user.Accounts {
 		account := &user.Accounts[i]
-		onConfigured := account.ID == mailAccount || cfg.MailboxHosts != mailboxHostsAny
-		if onConfigured && (account.IMAP != cfg.IMAP || account.SMTP != cfg.SMTP || account.Username != "") {
-			account.Username = ""
-			account.IMAP, account.SMTP = cfg.IMAP, cfg.SMTP
-			changed = true
-		}
 		if account.ID == mailAccount {
 			found = true
 			if account.Email != email {
@@ -166,6 +183,39 @@ func signedIn(user *User, cfg Config, email string) bool {
 		changed = true
 	}
 	return changed
+}
+
+// onConfiguredServers puts the user's accounts that must be on the
+// configured servers there: the sign-in mailbox, and every one where
+// mailboxes are on those servers only. It reports whether that changed any.
+func onConfiguredServers(user *User, cfg Config) bool {
+	changed := false
+	for i := range user.Accounts {
+		account := &user.Accounts[i]
+		onConfigured := account.ID == mailAccount || cfg.MailboxHosts != mailboxHostsAny
+		if onConfigured && (account.IMAP != cfg.IMAP || account.SMTP != cfg.SMTP || account.Username != "") {
+			account.Username = ""
+			account.IMAP, account.SMTP = cfg.IMAP, cfg.SMTP
+			changed = true
+		}
+	}
+	return changed
+}
+
+// reconcile puts user's accounts on the servers the configuration has now,
+// as a sign-in would: for work done for them before they sign in again, so
+// their passwords go to no server the administrator has left.
+func (u *Users) reconcile(cfg Config, user string) error {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	record, err := u.load(user)
+	if err != nil {
+		return err
+	}
+	if !onConfiguredServers(record, cfg) {
+		return nil
+	}
+	return u.save(record)
 }
 
 func (u *Users) recordPath(id string) string {

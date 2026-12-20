@@ -216,7 +216,7 @@ func (s *Server) addPassword(r *http.Request, session *Session, creds *userCrede
 	if err != nil {
 		return nil, refusal(err)
 	}
-	s.accountsChanged(session.User)
+	s.accountsChanged(session)
 	if sender := strings.TrimSpace(request.SenderName); have == nil && sender != "" && sender != name {
 		ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
 		defer cancel()
@@ -386,7 +386,7 @@ func (s *Server) removeAccount(ctx context.Context, session *Session, creds *use
 	if err := s.users.removeAccount(session.User, key, id); err != nil {
 		return nil, refusal(err)
 	}
-	s.accountsChanged(session.User)
+	s.accountsChanged(session)
 	// The next worker removes its mail from the store: start it now, so
 	// that doesn't wait for the user's next request.
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
@@ -399,9 +399,12 @@ func (s *Server) removeAccount(ctx context.Context, session *Session, creds *use
 
 // accountsChanged has the user's worker and watch take up their accounts as
 // they are now: the running worker was started with the old list.
-func (s *Server) accountsChanged(user string) {
-	s.pool.Stop(user)
+func (s *Server) accountsChanged(session *Session) {
+	s.pool.Stop(session.User)
+	// The secrets kept for background work too, before the watch takes them
+	// up: an added mailbox is watched, a removed one's password goes.
+	s.refreshBackground(session)
 	if s.watchers != nil {
-		s.watchers.reload(user)
+		s.watchers.reload(session.User)
 	}
 }

@@ -19,6 +19,7 @@ import (
 
 type gateway struct {
 	t      *testing.T
+	keys   *Keys
 	cfg    Config
 	users  *Users
 	pool   *Pool
@@ -78,7 +79,7 @@ func newGateway(t *testing.T, core string, options ...func(*Config)) *gateway {
 		defer cancel()
 		pool.Close(ctx)
 	})
-	return &gateway{t: t, cfg: cfg, users: users, pool: pool, srv: srv, server: server}
+	return &gateway{t: t, keys: keys, cfg: cfg, users: users, pool: pool, srv: srv, server: server}
 }
 
 // userID is the id of the user signing in as email leads to.
