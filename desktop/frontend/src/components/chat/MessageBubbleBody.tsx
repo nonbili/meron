@@ -24,6 +24,7 @@ import { matchRanges } from './frameSearchHighlight'
 import { isQuoteUnfolded, setQuoteUnfolded, splitQuotedBody } from './quoteFold'
 import { foldStartWithOwnSignature, useOwnSignatureComposerText, useOwnSignatureText } from './ownSignatureFold'
 import { ConversationHoldContext, ConversationScrollIntentContext } from './useConversationScroll'
+import { FOLDED_SCROLL_ATTR, paneScrolls } from './messagePaging'
 import {
   BodyFoldContext,
   type BodyFoldControl,
@@ -319,6 +320,11 @@ export function MessageBubbleBody({
   )
 }
 
+function assignRef(ref: Ref<HTMLDivElement> | undefined, node: HTMLDivElement | null) {
+  if (typeof ref === 'function') ref(node)
+  else if (ref) (ref as { current: HTMLDivElement | null }).current = node
+}
+
 // A long body in a capped box that scrolls inside the bubble, for readers who
 // chose that over folding: no fold, so a quote or a search opens nothing around it.
 function ScrollingBody({ boxRef, className = '', children }: Parameters<typeof FoldableBody>[0]) {
@@ -329,8 +335,7 @@ function ScrollingBody({ boxRef, className = '', children }: Parameters<typeof F
   const setRefs = useCallback(
     (node: HTMLDivElement | null) => {
       ownRef.current = node
-      if (typeof boxRef === 'function') boxRef(node)
-      else if (boxRef) (boxRef as { current: HTMLDivElement | null }).current = node
+      assignRef(boxRef, node)
     },
     [boxRef],
   )
@@ -442,6 +447,27 @@ function FoldableBody({
   const [dismissedFocus, setDismissedFocus] = useState<string | null>(null)
   if (searchFocus === null && dismissedFocus !== null) setDismissedFocus(null)
   const searchOpen = searchFocus !== null && searchFocus !== dismissedFocus
+  // In a conversation that fits the view, the wheel and the arrow keys have
+  // nothing else to move: the folded body scrolls inside itself then. Checked
+  // as the pointer or focus comes to it, before the wheel or a key does.
+  const [scrollsInside, setScrollsInside] = useState(false)
+  const [moreBelow, setMoreBelow] = useState(true)
+  const boxElRef = useRef<HTMLDivElement | null>(null)
+  const setBoxRefs = useCallback(
+    (node: HTMLDivElement | null) => {
+      boxElRef.current = node
+      assignRef(boxRef, node)
+    },
+    [boxRef],
+  )
+  const checkPane = () => {
+    const pane = wrapperRef.current?.closest<HTMLElement>('[data-message-scroller]')
+    setScrollsInside(!!pane && !paneScrolls(pane))
+  }
+  const measureMoreBelow = () => {
+    const box = boxElRef.current
+    if (box) setMoreBelow(box.scrollHeight - box.scrollTop - box.clientHeight > 1)
+  }
 
   useLayoutEffect(() => {
     const content = contentRef.current
@@ -456,6 +482,11 @@ function FoldableBody({
 
   const long = !fullHeight && hiddenLines !== 0
   const folded = long && !unfolded && !searchOpen
+  const foldScrolls = folded && scrollsInside
+  // Folded again, it starts at its top, faded out below.
+  useLayoutEffect(() => {
+    if (!folded) setMoreBelow(true)
+  }, [folded])
   const foldedRef = useRef(folded)
   foldedRef.current = folded
 
@@ -530,13 +561,16 @@ function FoldableBody({
   const buttonClass =
     'flex cursor-pointer items-center gap-1 rounded-full border border-border/60 bg-header/95 px-2.5 py-0.5 font-sans text-[0.6875rem] font-semibold whitespace-nowrap text-secondary shadow-sm transition-colors hover:text-primary'
   return (
-    <div ref={wrapperRef} className="relative">
+    <div ref={wrapperRef} className="relative" onPointerEnter={checkPane}>
       <div
-        ref={boxRef}
+        ref={setBoxRefs}
         // Clipped, not hidden: a box with hidden overflow still scrolls to
         // whatever takes focus or is selected in it, cutting off its start.
-        className={`relative -mr-3.5 pr-3.5 ${folded ? 'overflow-clip' : ''} ${className}`}
+        className={`relative -mr-3.5 pr-3.5 ${foldScrolls ? 'overflow-y-auto' : folded ? 'overflow-clip' : ''} ${className}`}
+        {...(foldScrolls ? { [FOLDED_SCROLL_ATTR]: '' } : {})}
+        onScroll={foldScrolls ? measureMoreBelow : undefined}
         onFocus={(event) => {
+          checkPane()
           const target = event.target
           // Focus moving into a mail's frame (a click in it) focuses the
           // whole frame here, whose bottom is the mail's end: the frame's own
@@ -548,8 +582,10 @@ function FoldableBody({
           folded
             ? {
                 maxHeight: MESSAGE_BODY_MAX_HEIGHT,
-                maskImage: FOLDED_BODY_MASK,
-                WebkitMaskImage: FOLDED_BODY_MASK,
+                // Scrolled to its end, nothing is cut off.
+                ...(foldScrolls && !moreBelow
+                  ? {}
+                  : { maskImage: FOLDED_BODY_MASK, WebkitMaskImage: FOLDED_BODY_MASK }),
               }
             : undefined
         }
