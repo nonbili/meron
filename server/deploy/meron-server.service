@@ -1,0 +1,89 @@
+# meron-server as a system service, under a user of its own with no other
+# rights. Install (see ../README.md, "Run it as a service"):
+#
+#   sudo useradd --system --no-create-home --shell /usr/sbin/nologin meron
+#   sudo install -m 0755 meron-server meron-core /usr/local/bin/
+#   sudo install -d -m 0700 /etc/meron-server
+#   sudo install -m 0600 env /etc/meron-server/env      # the settings below
+#   sudo cp meron-server.service /etc/systemd/system/
+#   sudo systemctl enable --now meron-server
+#
+# The master key is created on first start in /var/lib/meron-server/master.key.
+# Move it to /etc/meron-server/master.key (root's, 0600) and uncomment the
+# two lines under LoadCredential: then a backup of /var/lib/meron-server
+# holds no key to open it with, and the service reads the key without owning
+# the file.
+
+[Unit]
+Description=Meron server
+Documentation=https://github.com/nonbili/meron/tree/main/server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=meron
+Group=meron
+# MERON_SERVER_IMAP, MERON_SERVER_SMTP, MERON_SERVER_SIGNIN and the rest.
+EnvironmentFile=/etc/meron-server/env
+Environment=MERON_SERVER_CORE=/usr/local/bin/meron-core
+# /var/lib/meron-server: users' stores, records and sessions.
+StateDirectory=meron-server
+StateDirectoryMode=0700
+Environment=MERON_SERVER_DATA=%S/meron-server
+# /run/meron-server: mail images, attachments and uploads, in memory and
+# gone when the service stops.
+RuntimeDirectory=meron-server
+RuntimeDirectoryMode=0700
+Environment=MERON_SERVER_CACHE=%t/meron-server
+#LoadCredential=master.key:/etc/meron-server/master.key
+#Environment=MERON_SERVER_MASTER_KEY=%d/master.key
+ExecStart=/usr/local/bin/meron-server
+Restart=on-failure
+RestartSec=5
+# Its shutdown waits up to 70 s for requests and workers to finish: stop
+# signals the gateway alone, which stops its workers, and only what is left
+# after that is killed.
+KillMode=mixed
+TimeoutStopSec=90
+# A worker's memory holds its user's mailbox passwords: no core dumps.
+LimitCORE=0
+
+# Everything it writes is above; the rest of the system it only reads.
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+SystemCallArchitectures=native
+# A service's usual calls, and Landlock's, with which each worker sandboxes
+# itself (MERON_SERVER_WORKER_SANDBOX): filtered out, workers won't start.
+SystemCallFilter=@system-service landlock_create_ruleset landlock_add_rule landlock_restrict_self
+SystemCallFilter=~@privileged
+SystemCallErrorNumber=EPERM
+
+# A crafted message that makes one worker grow can't take the machine with
+# it. Raise these for many users (MERON_SERVER_MAX_WORKERS workers at once).
+MemoryMax=4G
+TasksMax=4096
+
+[Install]
+WantedBy=multi-user.target

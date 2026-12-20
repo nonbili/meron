@@ -35,6 +35,9 @@ func main() {
 		log.Fatal(err)
 	}
 	defer unlock()
+	if warning := plainHTTPWarning(cfg); warning != "" {
+		log.Print(warning)
+	}
 	keys, err := loadKeys(cfg.MasterKey)
 	if err != nil {
 		log.Fatalf("master key: %v", err)
@@ -45,6 +48,10 @@ func main() {
 	}
 	defer removeCache(cfg, cache)
 	cfg.Cache = cache
+	if _, err := privatePaths(cfg); err != nil {
+		removeCache(cfg, cache)
+		log.Fatal(err)
+	}
 	maxOutgoing = cfg.MediaCap
 	users := newUsers(cfg.Data, keys)
 	sessions := newSessions(sessionIdle, newSessionStore(cfg.Data, keys), func(email, user string) (*User, error) {

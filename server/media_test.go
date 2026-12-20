@@ -12,12 +12,12 @@ import (
 func TestMediaPathStaysInTheUsersFolder(t *testing.T) {
 	profile := "/data/users/u"
 	for key, want := range map[string][2]string{
-		"acc/3.png":             {"/data/users/u/media", "acc/3.png"},
-		"e2ee/acc/3.png":        {"/data/users/u/secure-media", "acc/3.png"},
-		"outgoing/x.pdf":        {"/data/users/u/outgoing", "x.pdf"},
-		"../../other/meron.db":  {"/data/users/u/media", "other/meron.db"},
-		"e2ee/../../meron.db":   {"/data/users/u/secure-media", "meron.db"},
-		"outgoing/../user.json": {"/data/users/u/outgoing", "user.json"},
+		"acc/3.png":             {profile, "media/acc/3.png"},
+		"e2ee/acc/3.png":        {profile, "secure-media/acc/3.png"},
+		"outgoing/x.pdf":        {profile, "outgoing/x.pdf"},
+		"../../other/meron.db":  {profile, "media/other/meron.db"},
+		"e2ee/../../meron.db":   {profile, "secure-media/meron.db"},
+		"outgoing/../user.json": {profile, "outgoing/user.json"},
 	} {
 		root, rel, ok := mediaPath(profile, key)
 		if !ok || root != want[0] || rel != want[1] {

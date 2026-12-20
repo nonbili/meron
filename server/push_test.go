@@ -391,14 +391,14 @@ done
 
 // syncs counts the fake core's syncs for user.
 func syncs(data, user string) int {
-	raw, _ := os.ReadFile(filepath.Join(profileDir(data, user), "syncs"))
+	raw, _ := os.ReadFile(filepath.Join(workerHome(profileDir(data, user)), "syncs"))
 	return strings.Count(string(raw), "sync")
 }
 
 // arrive has the fake core's next sync of user's find a message.
 func arrive(t *testing.T, data, user, subject string) {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(profileDir(data, user), "arrival"), []byte(subject), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(workerHome(profileDir(data, user)), "arrival"), []byte(subject), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -518,7 +518,7 @@ func TestNewMailIsPushedToDevices(t *testing.T) {
 			Secrets map[string]struct{ Password string } `json:"secrets"`
 		} `json:"bootstrap"`
 	}
-	raw, _ := os.ReadFile(filepath.Join(profileDir(data, user), "bootstrap.json"))
+	raw, _ := os.ReadFile(filepath.Join(workerHome(profileDir(data, user)), "bootstrap.json"))
 	if err := json.Unmarshal(raw, &bootstrap); err != nil || bootstrap.Bootstrap.Secrets["mail"].Password != "secret" {
 		t.Fatalf("the worker's bootstrap: %s", raw)
 	}

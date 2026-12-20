@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -26,16 +27,16 @@ func TestStageOutgoingKeepsTheFolderBounded(t *testing.T) {
 	if _, err := stageOutgoing(profile, "big.bin", "", maxOutgoing, io.LimitReader(zeros{}, maxOutgoing)); err != errOutgoingFull {
 		t.Fatalf("over the cap: %v", err)
 	}
-	entries, _ := os.ReadDir(outgoingDir(profile))
+	entries, _ := os.ReadDir(filepath.Join(profile, outgoingFolder))
 	if len(entries) != 1 {
 		t.Fatalf("a refused file was kept: %d files", len(entries))
 	}
 	// Old files go, making room.
 	old := time.Now().Add(-2 * outgoingTTL)
-	if err := os.Chtimes(filepath.Join(outgoingDir(profile), entries[0].Name()), old, old); err != nil {
+	if err := os.Chtimes(filepath.Join(filepath.Join(profile, outgoingFolder), entries[0].Name()), old, old); err != nil {
 		t.Fatal(err)
 	}
-	if pruneOutgoing(outgoingDir(profile), time.Now().Add(-outgoingTTL)); fileCount(t, outgoingDir(profile)) != 0 {
+	if pruneOutgoing(profile, time.Now().Add(-outgoingTTL)); fileCount(t, filepath.Join(profile, outgoingFolder)) != 0 {
 		t.Fatal("an old file stayed")
 	}
 }
@@ -137,7 +138,7 @@ func TestComposerFilesThroughTheGateway(t *testing.T) {
 	if response.StatusCode != http.StatusOK || staged.Size != 5 || staged.Mime != "text/plain" {
 		t.Fatalf("upload: %d %+v", response.StatusCode, staged)
 	}
-	if got, _ := os.ReadFile(filepath.Join(outgoingDir(profile), strings.TrimPrefix(staged.Key, outgoingMediaPrefix))); string(got) != "notes" {
+	if got, _ := os.ReadFile(filepath.Join(filepath.Join(profile, outgoingFolder), strings.TrimPrefix(staged.Key, outgoingMediaPrefix))); string(got) != "notes" {
 		t.Fatalf("staged file: %q", got)
 	}
 
@@ -164,7 +165,7 @@ func TestComposerFilesThroughTheGateway(t *testing.T) {
 
 	// Released files go; the mail cache's stay.
 	g.callWith(client, "composer.releaseFiles", map[string]any{"keys": []string{staged.Key, forwarded.Key, "mail/1.txt"}})
-	if n := fileCount(t, outgoingDir(profile)); n != 0 {
+	if n := fileCount(t, filepath.Join(profile, outgoingFolder)); n != 0 {
 		t.Fatalf("%d staged files left", n)
 	}
 	if _, err := os.Stat(filepath.Join(profile, "media", "mail", "1.txt")); err != nil {
@@ -185,8 +186,8 @@ func (g *gateway) callWith(client *http.Client, method string, params any) (int,
 // Uploads in flight reserve their room: concurrent ones can't each find the
 // space only one has, and empty files can't pile up past the count.
 func TestOutgoingQuotaCountsWhatIsInFlight(t *testing.T) {
-	dir := outgoingDir(t.TempDir())
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, outgoingFolder), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	var releases []func()
@@ -219,7 +220,7 @@ func TestOutgoingQuotaCountsWhatIsInFlight(t *testing.T) {
 		release()
 	}
 	for i := range maxOutgoingFiles {
-		if err := os.WriteFile(filepath.Join(dir, strings.Repeat("e", 1)+string(rune('a'+i%26))+strings.Repeat("0", i/26+1)), nil, 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, outgoingFolder, strings.Repeat("e", 1)+string(rune('a'+i%26))+strings.Repeat("0", i/26+1)), nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -240,7 +241,7 @@ func TestDecryptedFilesAreNotStaged(t *testing.T) {
 	if _, err := composerAnswers["composer.stageAttachment"](profile, params); err == nil {
 		t.Fatal("staged a decrypted file")
 	}
-	if n := fileCount(t, outgoingDir(profile)); n != 0 {
+	if n := fileCount(t, filepath.Join(profile, outgoingFolder)); n != 0 {
 		t.Fatalf("%d files staged", n)
 	}
 }
@@ -290,5 +291,116 @@ func TestAttachmentReadsTakeATurn(t *testing.T) {
 		return nil, errSendBusy
 	}); err != errSendBusy {
 		t.Fatalf("without a turn: %v", err)
+	}
+}
+
+// A worker writes its cache folder, and could put a link to elsewhere where
+// the outgoing folder or the mail cache is: the gateway then neither reads,
+// writes nor prunes there.
+func TestCacheLinksLeadNowhere(t *testing.T) {
+	profile, elsewhere := t.TempDir(), t.TempDir()
+	secret := filepath.Join(elsewhere, "secret.txt")
+	old := time.Now().Add(-2 * outgoingTTL)
+	if err := os.WriteFile(secret, []byte("not yours"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(secret, old, old); err != nil {
+		t.Fatal(err)
+	}
+	for _, folder := range []string{outgoingFolder, "media", "secure-media"} {
+		if err := os.Symlink(elsewhere, filepath.Join(profile, folder)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, key := range []string{"secret.txt", secureMediaPrefix + "secret.txt", outgoingMediaPrefix + "secret.txt"} {
+		if f, err := openMedia(profile, key); err == nil {
+			_ = f.Close()
+			t.Errorf("%s read through a link", key)
+		}
+	}
+	// Nor from one of the cache's folders into another: the mail cache's
+	// keys never reach the decrypted files.
+	inside := t.TempDir()
+	for _, folder := range []string{"media", "secure-media"} {
+		if err := os.MkdirAll(filepath.Join(inside, folder), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(inside, "secure-media", "plain.txt"), []byte("decrypted"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../secure-media/plain.txt", filepath.Join(inside, "media", "plain.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("secure-media", filepath.Join(inside, outgoingFolder)); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"plain.txt", outgoingMediaPrefix + "plain.txt"} {
+		if f, err := openMedia(inside, key); err == nil {
+			_ = f.Close()
+			t.Errorf("%s reached the decrypted files", key)
+		}
+	}
+	// Through outgoing linked to the decrypted files, nothing is staged,
+	// pruned or released there.
+	if _, err := stageOutgoing(inside, "a.txt", "text/plain", 5, strings.NewReader("hello")); err == nil {
+		t.Error("staged into the decrypted files")
+	}
+	pruneOutgoing(inside, time.Now().Add(time.Hour))
+	if _, err := composerAnswers["composer.releaseFiles"](inside, []byte(`{"keys":["`+outgoingMediaPrefix+`plain.txt"]}`)); err != nil {
+		t.Fatal(err)
+	}
+	if entries, _ := os.ReadDir(filepath.Join(inside, "secure-media")); len(entries) != 1 {
+		t.Errorf("the decrypted files are now %v", entries)
+	}
+	if f, err := openMedia(inside, secureMediaPrefix+"plain.txt"); err != nil {
+		t.Errorf("its own key: %v", err)
+	} else {
+		_ = f.Close()
+	}
+	if _, err := stageOutgoing(profile, "a.txt", "text/plain", 5, strings.NewReader("hello")); err == nil {
+		t.Error("staged through a link")
+	}
+	pruneOutgoing(profile, time.Now())
+	if _, err := composerAnswers["composer.releaseFiles"](profile, []byte(`{"keys":["`+outgoingMediaPrefix+`secret.txt"]}`)); err != nil {
+		t.Fatal(err)
+	}
+	entries, _ := os.ReadDir(elsewhere)
+	if len(entries) != 1 || entries[0].Name() != "secret.txt" {
+		t.Errorf("elsewhere now holds %v", entries)
+	}
+}
+
+// A FIFO the worker leaves where a folder or file is waits for no writer:
+// the gateway refuses it at once, quota lock and all.
+func TestCacheFIFOsDontStall(t *testing.T) {
+	profile := t.TempDir()
+	if err := syscall.Mkfifo(filepath.Join(profile, outgoingFolder), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(profile, "media"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(filepath.Join(profile, "media", "pipe"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if used, files := pruneOutgoing(profile, time.Now()); used != 0 || files != 0 {
+			t.Errorf("pruned a FIFO: %d %d", used, files)
+		}
+		if _, err := reserveOutgoing(profile, 1); err != nil {
+			t.Error(err)
+		}
+		if f, err := openMedia(profile, "pipe"); err == nil {
+			_ = f.Close()
+			t.Error("opened a FIFO as a file")
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("stalled on a FIFO")
 	}
 }

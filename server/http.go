@@ -266,6 +266,11 @@ func headers(next http.Handler) http.Handler {
 		// same-origin, not no-referrer: that makes a form post's Origin "null".
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("X-Frame-Options", "DENY")
+		if r.TLS != nil {
+			// Served over HTTPS by the gateway itself, never over plain HTTP
+			// from now on. Behind a proxy, the proxy says so.
+			h.Set("Strict-Transport-Security", "max-age=63072000")
+		}
 		next.ServeHTTP(w, r)
 	})
 }

@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -342,7 +343,7 @@ func TestWorkersPerUser(t *testing.T) {
 		if len(result.Accounts) != 1 || result.Accounts[0].ID != mailAccount || result.Accounts[0].Email != email {
 			t.Fatalf("%s accounts: %+v", email, result.Accounts)
 		}
-		if _, err := os.Stat(filepath.Join(profileDir(g.cfg.Data, g.userID(email)), "meron.db")); err != nil {
+		if _, err := os.Stat(filepath.Join(workerHome(profileDir(g.cfg.Data, g.userID(email))), "meron.db")); err != nil {
 			t.Fatalf("%s store: %v", email, err)
 		}
 	}
@@ -547,5 +548,158 @@ func TestPerUserLimits(t *testing.T) {
 	}
 	if _, ok := h.subscribe("u"); ok {
 		t.Fatal("a stream past the limit")
+	}
+}
+
+// Every path the sandbox must keep out of reach is told to the worker, or
+// the gateway doesn't start: none is left out unchecked.
+func TestPrivatePathsAreAllOrNothing(t *testing.T) {
+	cfg := Config{MasterKey: "/etc/meron/master.key", Data: "data", Cache: "/dev/shm/meron"}
+	got, err := privatePaths(cfg)
+	if err != nil || len(got) != 4 || !filepath.IsAbs(got[1]) || got[3] != filepath.Join(got[1], "users") {
+		t.Fatalf("%q %v", got, err)
+	}
+	// A link then "..": where opening it leads, not where cleaning says.
+	// Resolved, as privatePaths' answers are (TMPDIR may be a link).
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "real", "keys"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "real", "master.key"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "real", "keys"), filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	linked := cfg
+	linked.MasterKey = dir + "/link/../master.key" // not Join, which cleans
+	// The data folder as the gateway reaches it, cleaned (filepath.Join):
+	// dir/data here, not dir/real/data, where the link then ".." would lead.
+	for _, folder := range []string{"data", "real/data"} {
+		if err := os.MkdirAll(filepath.Join(dir, folder), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	linked.Data = dir + "/link/../data"
+	if got, err := privatePaths(linked); err != nil || !strings.HasSuffix(got[0], "/real/master.key") || got[1] != filepath.Join(dir, "data") {
+		t.Fatalf("%q %v", got, err)
+	}
+	cfg.TLSKey = "/etc/meron/tls\nkey.pem"
+	if _, err := privatePaths(cfg); err == nil {
+		t.Fatal("a path with a line break")
+	}
+	cfg.NoWorkerSandbox = true
+	if _, err := privatePaths(cfg); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A worker writes its own folder only, not the profile with the gateway's
+// records; what it kept in the profile before moves there, once.
+func TestWorkerFilesMoveOutOfTheGatewaysRecords(t *testing.T) {
+	profile := t.TempDir()
+	files := map[string]string{
+		"meron.db": "store", "meron.db-wal": "wal", "archive.db": "archive",
+		"meron.db.bak-20261220-1": "a backup", "archive.db.old": "the administrator's",
+		"user.json": "{}", "vault.json": "{}", "push.json": "{}", "background.json": "{}",
+	}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(profile, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(profile, "config", "meron"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := moveWorkerFiles(profile); err != nil {
+			t.Fatal(err)
+		}
+	}
+	home := workerHome(profile)
+	for name, body := range files {
+		in := profile
+		if workerFamily(name) != "" {
+			in = home
+		}
+		if got, err := os.ReadFile(filepath.Join(in, name)); err != nil || string(got) != body {
+			t.Errorf("%s in %s: %q %v", name, in, got, err)
+		}
+	}
+	if info, err := os.Stat(filepath.Join(home, "config", "meron")); err != nil || !info.IsDir() {
+		t.Errorf("config: %v", err)
+	}
+	env, err := workerEnv(home, t.TempDir(), Config{Data: filepath.Dir(profile)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"HOME=" + home, "MERON_CORE_DB=" + filepath.Join(home, "meron.db")} {
+		if !slices.Contains(env, want) {
+			t.Errorf("no %s in %q", want, env)
+		}
+	}
+}
+
+// A database already in the worker's folder keeps its own companions: the
+// profile's family stays whole beside it, never half moved. One whose move
+// was cut short is finished.
+func TestWorkerDatabasesMoveWhole(t *testing.T) {
+	profile := t.TempDir()
+	home := workerHome(profile)
+	write := func(path, body string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(home, "meron.db"), "new")
+	write(filepath.Join(profile, "meron.db"), "old")
+	write(filepath.Join(profile, "meron.db-wal"), "old wal")
+	// Cut short: the companion moved, not the archive itself.
+	write(filepath.Join(home, "archive.db-wal"), "archive wal")
+	write(filepath.Join(profile, "archive.db"), "archive")
+	if err := moveWorkerFiles(profile); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]string{
+		filepath.Join(home, "meron.db"):        "new",
+		filepath.Join(profile, "meron.db"):     "old",
+		filepath.Join(profile, "meron.db-wal"): "old wal",
+		filepath.Join(home, "archive.db"):      "archive",
+		filepath.Join(home, "archive.db-wal"):  "archive wal",
+	} {
+		if got, err := os.ReadFile(path); err != nil || string(got) != want {
+			t.Errorf("%s: %q %v, want %q", path, got, err, want)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(home, "meron.db-wal")); err == nil {
+		t.Error("another database's journal moved beside the worker's")
+	}
+}
+
+// A link where the worker's folder goes (left by a worker from before, which
+// could write the profile) moves nothing through it.
+func TestWorkerHomeIsNoLink(t *testing.T) {
+	profile, elsewhere := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(profile, "meron.db"), []byte("store"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(elsewhere, workerHome(profile)); err != nil {
+		t.Fatal(err)
+	}
+	if err := moveWorkerFiles(profile); err == nil {
+		t.Fatal("moved through a link")
+	}
+	if entries, _ := os.ReadDir(elsewhere); len(entries) != 0 {
+		t.Errorf("elsewhere now holds %v", entries)
+	}
+	if _, err := os.Stat(filepath.Join(profile, "meron.db")); err != nil {
+		t.Error(err)
 	}
 }

@@ -72,7 +72,36 @@ func loadKeys(path string) (*Keys, error) {
 	if len(key) != 32 {
 		return nil, fmt.Errorf("%s: want 32 bytes, found %d", path, len(key))
 	}
+	if err := checkKeyPrivate(path); err != nil {
+		return nil, err
+	}
 	return &Keys{master: key}, nil
+}
+
+// checkKeyPrivate refuses a key others may read: it opens every user's data
+// for them. One systemd hands over (LoadCredential) is the service's alone
+// whatever its mode shows: systemd lets the service's user read it through
+// an ACL, whose mask is the mode's group bits.
+func checkKeyPrivate(path string) error {
+	if dir := os.Getenv("CREDENTIALS_DIRECTORY"); dir != "" {
+		// Where both lead, not how they're spelled: a link then ".." may
+		// lead out of the credentials.
+		resolvedDir, dirErr := filepath.EvalSymlinks(dir)
+		resolved, pathErr := filepath.EvalSymlinks(path)
+		if dirErr == nil && pathErr == nil {
+			if rel, err := filepath.Rel(resolvedDir, resolved); err == nil && filepath.IsLocal(rel) {
+				return nil
+			}
+		}
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if perm := info.Mode().Perm(); perm&0o077 != 0 {
+		return fmt.Errorf("%s can be read by other users (mode %04o): chmod 600 it", path, perm)
+	}
+	return nil
 }
 
 // storeKey is the user's raw SQLCipher key, as the worker bootstrap takes it.

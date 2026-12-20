@@ -20,7 +20,7 @@ memory, and in `sessions/` so a restart of the gateway signs no one out,
 sealed under a key derived from the master key and the session's token, which
 only the browser's cookie holds. Their requests run in a short-lived
 `meron-core` worker of their own (`MERON_WORKER=1`), started on demand and closed once idle, on a headers-only
-store under `$MERON_SERVER_DATA/users/<id>`, encrypted with a key derived from
+store under `$MERON_SERVER_DATA/users/<id>/core`, encrypted with a key derived from
 the master key (`MERON_SERVER_MASTER_KEY`).
 
 Native clients (the Android, desktop and GNOME apps, in the works) start at
@@ -169,10 +169,21 @@ MERON_SERVER_INSECURE_COOKIES=1 \
 go run .
 ```
 
+To run it for others, run it as a service: `deploy/meron-server.service` is a
+systemd unit for a system user of its own (`meron`), its data in
+`/var/lib/meron-server` and its cache in memory under `/run/meron-server`,
+with the rest of the system read-only to it, no capabilities, and the calls a
+service makes (and Landlock's, for the workers' sandbox). Its comments say how
+to install it, and how to keep the master key out of the data folder with
+`LoadCredential`. Put it behind a reverse proxy that serves HTTPS (or set
+`MERON_SERVER_TLS_CERT` and `MERON_SERVER_TLS_KEY`), and back up the data
+folder and the master key apart: the data is of no use without the key, and
+whoever holds both reads the copies of mailbox passwords kept for push.
+
 | Variable | |
 | --- | --- |
 | `MERON_SERVER_DATA` | User profiles, records and sessions; the master key too unless set apart. Required. |
-| `MERON_SERVER_MASTER_KEY` | The master key's file, created on first start. Default `$MERON_SERVER_DATA/master.key`; keep it elsewhere so a backup of the data doesn't hold its key. |
+| `MERON_SERVER_MASTER_KEY` | The master key's file, created on first start. Default `$MERON_SERVER_DATA/master.key`; keep it elsewhere so a backup of the data doesn't hold its key. The gateway won't start with a key that other users of the machine may read. |
 | `MERON_SERVER_CACHE` | Users' mail images, attachments and uploads, kept only while the gateway runs: emptied on every start, so none of it lands in a backup of the data. Must be a folder of the gateway's own user, mode 0700. Default: a folder in `/dev/shm` (memory) on Linux, else in the temporary folder (a fresh one if someone else took its name). |
 | `MERON_SERVER_MEDIA_CAP` | Bytes per user of cached mail images and attachments, of decrypted mail's, and of composer uploads (kept a day), each; in memory, this is memory. Default 104857600 (100 MiB). |
 | `MERON_SERVER_CORE` | The `meron-core` binary. Required. |
@@ -180,16 +191,17 @@ go run .
 | `MERON_SERVER_MAILBOX_HOSTS` | Where users' mailboxes may be: `configured` (default), on `MERON_SERVER_IMAP` and `MERON_SERVER_SMTP` only; or `any`, on servers they name (see above). |
 | `MERON_SERVER_ALLOW_PRIVATE_HOSTS` | `1` lets a server a user names be on a private network: loopback, LAN, link-local addresses. Off by default. |
 | `MERON_SERVER_SIGNIN` | How users sign in: `imap` (default), with a mailbox on `MERON_SERVER_IMAP`, which becomes their first account; or `local`, with a user name and password of the gateway's own (see below). |
-| `MERON_SERVER_LISTEN` | Default `127.0.0.1:8090`. |
+| `MERON_SERVER_LISTEN` | Default `127.0.0.1:8090`. Listening beyond the machine in plain HTTP, with no TLS and no trusted proxy, starts with a warning: passwords would cross the network readable. |
 | `MERON_SERVER_NAME` | What the apps call this server, `Studio mail` say, where a user doesn't name it themselves. Default: none, so they show its address. |
 | `MERON_SERVER_STATIC` | The built frontend, served to signed-in users. |
 | `MERON_SERVER_MAX_WORKERS` | Workers running at once. Default 64. |
 | `MERON_SERVER_MAX_WATCHERS` | IMAP connections kept idling on INBOX so open pages hear of new mail at once, one per account of each user with a page open or a device registered for push. Default 1000; `0` leaves new mail to the page's polling. |
 | `MERON_SERVER_BACKGROUND` | `on` (default) lets the gateway work for users while none of their sessions is around, keeping a copy of their mailbox secrets the master key opens: pushing new mail to their devices (see above). `off` offers no push, and destroys every copy as the gateway starts. Needs `MERON_SERVER_MAX_WATCHERS` above 0. |
 | `MERON_SERVER_PUSH_CONTACT` | A `mailto:` or `https:` URL push services may reach the administrator at, sent with each push. Optional. |
+| `MERON_SERVER_WORKER_SANDBOX` | `on` (default) has each worker, on Linux, give up every file but its user's store (`users/<id>/core`, not the gateway's records beside it) and cache (its temporary files among them), and what any program reads (its libraries, and of `/etc` only what name lookups and time zones need; a `/etc/resolv.conf` replaced while a worker runs is read by the next one). Landlock leaves out changing a file's permissions and owner: a worker taken over could still change those of files the server's system user owns (not read them), which the unit in `deploy/` narrows by mounting all but the data and cache read-only, with Landlock: a worker taken over by a crafted message reaches no other user's data, nor the master key or TLS key, and refuses to start if a key or the data is kept where its rules would let it read. `off` runs workers without, where it gets in the way; on a kernel without Landlock they run without it and say so. |
 | `MERON_SERVER_WORKER_IDLE` | How long a worker waits for its user's next request. Default `30s`. |
 | `MERON_SERVER_TRUSTED_PROXIES` | Reverse proxies (addresses or CIDRs, comma-separated) whose `X-Forwarded-For` names the client, for sign-in rate limits. |
-| `MERON_SERVER_TLS_CERT`, `MERON_SERVER_TLS_KEY` | PEM files: set both and the gateway serves HTTPS itself, without a reverse proxy in front. |
+| `MERON_SERVER_TLS_CERT`, `MERON_SERVER_TLS_KEY` | PEM files: set both and the gateway serves HTTPS itself, without a reverse proxy in front, and tells browsers to come back only over HTTPS (HSTS, two years). |
 | `MERON_SERVER_INSECURE_COOKIES` | `1` drops the cookie's Secure flag, for plain-HTTP development. |
 
 `go test .` runs the worker tests against `../meron-core/target/release/meron-core`

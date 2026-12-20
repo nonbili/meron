@@ -137,7 +137,8 @@ func TestOAuthMailboxIsAddedWithItsTokensKept(t *testing.T) {
 	if secret := vaulted(); !strings.Contains(secret, `"refresh_token":"refresh-1"`) || !strings.Contains(secret, `"token_expires_at":`) {
 		t.Fatalf("vault: %s", secret)
 	}
-	profile := profileDir(g.cfg.Data, user)
+	// What the fake core wrote, in its own folder.
+	profile := workerHome(profileDir(g.cfg.Data, user))
 	requests, _ := os.ReadFile(filepath.Join(profile, "oauth"))
 	if !strings.Contains(string(requests), `"code_verifier":"`) || !strings.Contains(string(requests), `"redirect_uri":"`+begun.RedirectURI+`"`) {
 		t.Fatalf("sign-in requests: %s", requests)

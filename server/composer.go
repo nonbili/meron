@@ -67,9 +67,10 @@ type outgoingReservation struct {
 	files int
 }
 
-// reserveOutgoing makes room for one more file of size bytes in dir, or
-// fails if the folder is full; release gives the room back once the file is
-// written (and counted on disk) or given up.
+// reserveOutgoing makes room for one more file of size bytes in the outgoing
+// folder of the user's cache folder dir, or fails if the folder is full;
+// release gives the room back once the file is written (and counted on
+// disk) or given up.
 func reserveOutgoing(dir string, size int64) (release func(), err error) {
 	size = max(size, outgoingBlock)
 	outgoingQuota.Lock()
@@ -96,7 +97,22 @@ func reserveOutgoing(dir string, size int64) (release func(), err error) {
 
 var errOutgoingFull = &userError{"too many attached files: remove some, or send what is attached"}
 
-func outgoingDir(profile string) string { return filepath.Join(profile, "outgoing") }
+// outgoingFolder is the composer's folder, in the user's cache folder:
+// reached through an os.Root at the cache folder, never by its path, since
+// the worker could replace it with a link to elsewhere.
+const outgoingFolder = "outgoing"
+
+// inCache runs f on an os.Root at the user's cache folder profile, which
+// only the gateway may replace: the worker's sandbox lets it write inside,
+// not the folder itself.
+func inCache(profile string, f func(*os.Root) error) error {
+	root, err := os.OpenRoot(profile)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	return f(root)
+}
 
 // stagedFile is what the page knows a staged file by (StagedFile in
 // composerMedia.ts).
@@ -165,15 +181,19 @@ func (s *Server) composerUpload(w http.ResponseWriter, r *http.Request) {
 // stageOutgoing writes from, size bytes at most, into a new file of the
 // outgoing folder, keeping the folder within its bounds.
 // openOutgoing makes room for and creates a new file in the outgoing folder
-// dir, while no cache sweep can remove the folder (cacheMu): once the file is
-// there, the user is active and no sweep will.
-func openOutgoing(dir, name string, size int64) (release func(), file string, out *os.File, err error) {
+// of the user's cache folder profile, while no cache sweep can remove the
+// folder (cacheMu): once the file is there, the user is active and no sweep
+// will.
+func openOutgoing(profile, name string, size int64) (release func(), file string, out *os.File, err error) {
 	cacheMu.RLock()
 	defer cacheMu.RUnlock()
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := os.MkdirAll(profile, 0o700); err != nil {
 		return nil, "", nil, err
 	}
-	release, err = reserveOutgoing(dir, size)
+	if err := inCache(profile, func(root *os.Root) error { return root.MkdirAll(outgoingFolder, 0o700) }); err != nil {
+		return nil, "", nil, err
+	}
+	release, err = reserveOutgoing(profile, size)
 	if err != nil {
 		return nil, "", nil, err
 	}
@@ -183,7 +203,10 @@ func openOutgoing(dir, name string, size int64) (release func(), file string, ou
 		return nil, "", nil, err
 	}
 	file = hex.EncodeToString(random) + storedExtension(name)
-	out, err = os.OpenFile(filepath.Join(dir, file), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	err = inCacheFolder(profile, outgoingFolder, func(folder *os.Root) (err error) {
+		out, err = folder.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		return err
+	})
 	if err != nil {
 		release()
 		return nil, "", nil, err
@@ -192,13 +215,11 @@ func openOutgoing(dir, name string, size int64) (release func(), file string, ou
 }
 
 func stageOutgoing(profile, name, contentType string, size int64, from io.Reader) (stagedFile, error) {
-	dir := outgoingDir(profile)
-	release, file, out, err := openOutgoing(dir, name, size)
+	release, file, out, err := openOutgoing(profile, name, size)
 	if err != nil {
 		return stagedFile{}, err
 	}
 	defer release()
-	path := filepath.Join(dir, file)
 	hash := sha256.New()
 	written, err := io.Copy(io.MultiWriter(out, hash), io.LimitReader(from, size+1))
 	if closeErr := out.Close(); err == nil {
@@ -209,7 +230,7 @@ func stageOutgoing(profile, name, contentType string, size int64, from io.Reader
 		err = errOutgoingFull
 	}
 	if err != nil {
-		_ = os.Remove(path)
+		_ = inCacheFolder(profile, outgoingFolder, func(folder *os.Root) error { return folder.Remove(file) })
 		return stagedFile{}, err
 	}
 	return stagedFile{
@@ -221,25 +242,36 @@ func stageOutgoing(profile, name, contentType string, size int64, from io.Reader
 	}, nil
 }
 
-// pruneOutgoing removes files staged before cutoff and returns the room the
-// rest take, each at least outgoingBlock, and how many there are.
+// pruneOutgoing removes files staged before cutoff from the outgoing folder
+// of the user's cache folder dir, and returns the room the rest take, each
+// at least outgoingBlock, and how many there are.
 func pruneOutgoing(dir string, cutoff time.Time) (used int64, files int) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return 0, 0
-	}
-	for _, entry := range entries {
-		info, err := entry.Info()
+	// A folder only (os.Root opens no FIFO, which would wait, holding
+	// outgoingQuota for every user), and the outgoing folder itself.
+	_ = inCacheFolder(dir, outgoingFolder, func(folder *os.Root) error {
+		self, err := folder.Open(".")
 		if err != nil {
-			continue
+			return err
 		}
-		if info.Mode().IsRegular() && info.ModTime().Before(cutoff) {
-			_ = os.Remove(filepath.Join(dir, entry.Name()))
-			continue
+		names, err := self.Readdirnames(-1)
+		_ = self.Close()
+		if err != nil {
+			return err
 		}
-		used += max(info.Size(), outgoingBlock)
-		files++
-	}
+		for _, name := range names {
+			info, err := folder.Lstat(name)
+			if err != nil {
+				continue
+			}
+			if info.Mode().IsRegular() && info.ModTime().Before(cutoff) {
+				_ = folder.Remove(name)
+				continue
+			}
+			used += max(info.Size(), outgoingBlock)
+			files++
+		}
+		return nil
+	})
 	return used, files
 }
 
@@ -264,7 +296,7 @@ func openMedia(profile, key string) (*os.File, error) {
 	if !ok {
 		return nil, fmt.Errorf("invalid file key")
 	}
-	f, err := os.OpenInRoot(root, rel)
+	f, err := openInCache(root, rel)
 	if err != nil {
 		return nil, err
 	}
@@ -338,8 +370,9 @@ var composerAnswers = map[string]func(profile string, params json.RawMessage) (a
 			if !strings.HasPrefix(key, outgoingMediaPrefix) {
 				continue
 			}
-			if root, rel, ok := mediaPath(profile, key); ok && !strings.Contains(rel, "/") {
-				_ = os.Remove(filepath.Join(root, rel))
+			if _, rel, ok := mediaPath(profile, key); ok && strings.Count(rel, "/") == 1 {
+				folder, file, _ := strings.Cut(rel, "/")
+				_ = inCacheFolder(profile, folder, func(folder *os.Root) error { return folder.Remove(file) })
 			}
 		}
 		return map[string]any{"ok": true}, nil
