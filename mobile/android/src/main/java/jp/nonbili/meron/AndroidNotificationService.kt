@@ -14,6 +14,7 @@ import androidx.core.content.ContextCompat
 import jp.nonbili.meron.shared.accountIdIsRss
 import jp.nonbili.meron.shared.backgroundRefreshSummaryKey
 import jp.nonbili.meron.ui.LOCAL_PROFILE_ID
+import jp.nonbili.meron.ui.MailOnScreen
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -276,6 +277,17 @@ object AndroidNotificationService {
         notifyNewMail(context, parseNewMailBatch(detail).copy(profileId = profileId))
     }
 
+    /** The profile whose app is in front, resumed, if any. */
+    @Volatile
+    var resumedProfileId: String? = null
+
+    /** Whether [batch] arrives in the list the user is looking at, which
+     *  shows it: no notification then, as in Gmail. */
+    private fun shownOnScreen(batch: NewMailBatch): Boolean =
+        resumedProfileId == batch.profileId &&
+            batch.folder.equals("INBOX", ignoreCase = true) &&
+            MailOnScreen.showsArrivalsOf(batch.accountId)
+
     /** One notification per arrival plus a group summary, the way the platform
      *  expects a mail client to report a batch: the summary collapses the lot
      *  under the account, and each child opens its own thread. */
@@ -284,7 +296,7 @@ object AndroidNotificationService {
         batch: NewMailBatch,
     ) {
         val context = localizedAppContext(base)
-        if (batch.items.isEmpty() || !canNotify(context)) return
+        if (batch.items.isEmpty() || !canNotify(context) || shownOnScreen(batch)) return
         ensureChannels(context)
         val manager = NotificationManagerCompat.from(context)
         val groupKey = newMailGroupKey(batch.accountId, batch.profileId)

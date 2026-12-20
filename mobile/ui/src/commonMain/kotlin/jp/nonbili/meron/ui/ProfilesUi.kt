@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -39,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -55,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import jp.nonbili.meron.shared.ServerInfo
 import jp.nonbili.meron.shared.normalizeServerUrl
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 
 // The app keeps profiles: the local one, whose mailboxes this device syncs
@@ -121,6 +124,41 @@ interface ProfileHost {
     /** Signs the device out of the server [id] and forgets it; opens the
      *  local profile if [id] was open. */
     fun removeServer(id: String)
+
+    /** Changes as what [pushStatus] reads does outside the app's sight:
+     *  state Compose reads. */
+    val pushRevision: Int get() = 0
+
+    /** How new mail the signed-in servers push reaches this device; null
+     *  where nothing is pushed to it. */
+    fun pushStatus(): ServerPushStatus? = null
+
+    /** Does what [pushStatus] asks of the user, then calls [onChanged]:
+     *  where the user goes elsewhere for it, the app's return tells. */
+    fun fixPush(onChanged: () -> Unit) {}
+}
+
+/** Where pushes from the servers stand on this device. */
+sealed interface ServerPushStatus {
+    /** Pushed through the push app named [app]. */
+    data class On(
+        val app: String,
+    ) : ServerPushStatus
+
+    /** Through [app], but not every server has taken this device's
+     *  endpoint yet: still on its way, or refused. */
+    data class Connecting(
+        val app: String,
+    ) : ServerPushStatus
+
+    /** No push app (UnifiedPush distributor) installed. */
+    data object NoPushApp : ServerPushStatus
+
+    /** Several installed, none chosen. */
+    data object ChoosePushApp : ServerPushStatus
+
+    /** The app's notifications are off: nothing would be shown. */
+    data object NotificationsOff : ServerPushStatus
 }
 
 /** The host's profiles, where it has any: none in previews and on platforms
@@ -185,6 +223,8 @@ private const val MAX_PROFILE_NAME = 60
 internal fun SettingsListScope.profilesSection(
     settings: ProfileSettings,
     profiles: List<AppProfile>,
+    push: ServerPushStatus?,
+    onPushChanged: () -> Unit,
 ) {
     val host = settings.host
     items(profiles, key = { "profile:" + it.id }) { profile ->
@@ -221,6 +261,23 @@ internal fun SettingsListScope.profilesSection(
                 }
             },
         )
+    }
+    if (push != null) {
+        item(key = "profiles:push") {
+            SettingsRow(
+                icon = Icons.Filled.Notifications,
+                title = tr("profiles.push"),
+                subtitle =
+                    when (push) {
+                        is ServerPushStatus.On -> tr("profiles.pushOn", mapOf("app" to push.app))
+                        is ServerPushStatus.Connecting -> tr("profiles.pushConnecting", mapOf("app" to push.app))
+                        ServerPushStatus.NoPushApp -> tr("profiles.pushNoApp")
+                        ServerPushStatus.ChoosePushApp -> tr("profiles.pushChoose")
+                        ServerPushStatus.NotificationsOff -> tr("profiles.pushNotificationsOff")
+                    },
+                onClick = { host.fixPush(onPushChanged) },
+            )
+        }
     }
     item {
         SettingsRow(
@@ -478,6 +535,14 @@ internal fun SettingsAdvancedPage(modifier: Modifier) {
     val settings = rememberProfileSettings() ?: return
     // Read here, above the list, which a change rebuilds from here.
     val profiles = settings.host.profiles
+    // Read again as the app returns, from a push app's install, say, or
+    // the system's notification settings.
+    var pushChecks by remember { mutableIntStateOf(0) }
+    LaunchedEffect(settings) {
+        merge(AppForegroundSignal.events, NotificationPermissionSignal.events).collect { pushChecks++ }
+    }
+    val pushRevision = settings.host.pushRevision
+    val push = remember(profiles, pushChecks, pushRevision) { settings.host.pushStatus() }
     val uriHandler = LocalUriHandler.current
     val listState = rememberLazyListState()
     ProfileDialogs(settings)
@@ -491,7 +556,7 @@ internal fun SettingsAdvancedPage(modifier: Modifier) {
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
             )
         }
-        profilesSection(settings, profiles)
+        profilesSection(settings, profiles, push, onPushChanged = { pushChecks++ })
         plain { Spacer(Modifier.height(16.dp)) }
         item {
             SettingsRow(

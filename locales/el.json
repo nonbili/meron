@@ -2398,5 +2398,11 @@
   "profiles.passwordAgain": "Εισήγαγε τον κωδικό σου για να συνδεθείς ξανά.",
   "profiles.passwordKeep": "Άφησέ το κενό για να παραμείνεις συνδεδεμένος.",
   "profiles.signedOutRow": "Αποσυνδέθηκες. Πάτησε για να συνδεθείς ξανά.",
-  "profiles.signedOutLabel": "Αποσυνδεδεμένος"
+  "profiles.signedOutLabel": "Αποσυνδεδεμένος",
+  "profiles.push": "Ειδοποιήσεις διακομιστή",
+  "profiles.pushOn": "Παραδίδονται μέσω {app}",
+  "profiles.pushNoApp": "Εγκαταστήστε μια εφαρμογή push, όπως το ntfy, για ειδοποιήσεις νέων μηνυμάτων",
+  "profiles.pushChoose": "Υπάρχουν πολλές εφαρμογές push: πατήστε για να επιλέξετε μία",
+  "profiles.pushNotificationsOff": "Οι ειδοποιήσεις του Meron είναι απενεργοποιημένες: πατήστε για ενεργοποίηση",
+  "profiles.pushConnecting": "Δεν έχει συνδεθεί ακόμη μέσω {app}: πατήστε για νέα προσπάθεια"
 }

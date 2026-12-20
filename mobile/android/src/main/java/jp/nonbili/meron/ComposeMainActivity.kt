@@ -323,7 +323,6 @@ class ComposeMainActivity : ComponentActivity() {
         // Only a notification of the profile opened: another's account,
         // folder and thread mean nothing here.
         incomingNotificationThreadTarget = intent.notificationTargetIn(this, profileId)
-        ServerPush.sync(this)
         val appPrefs =
             jp.nonbili.meron.ui
                 .AndroidAppPreferences(this, ServerProfiles.prefsName("meron_app", profileId))
@@ -458,7 +457,10 @@ class ComposeMainActivity : ComponentActivity() {
         AndroidScheduledMail.refresh(this)
         // System settings may have changed permission or muted the channel.
         AndroidReminders.refresh(this)
-        ServerPush.syncIfPermissionChanged(this)
+        // Each return: a server down at the last, or whose pushes changed,
+        // is asked again. Retries in the background can't always reach it,
+        // as Android cuts a cached app off the network.
+        ServerPush.sync(this)
         activityStarted = true
         // The background worker syncs while the activity is stopped, and its
         // core events never reach this composition. Announce the return so the
@@ -483,6 +485,16 @@ class ComposeMainActivity : ComponentActivity() {
                     refreshForegroundManagedTokens()
                 }
             }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        AndroidNotificationService.resumedProfileId = openProfileId
+    }
+
+    override fun onPause() {
+        if (AndroidNotificationService.resumedProfileId == openProfileId) AndroidNotificationService.resumedProfileId = null
+        super.onPause()
     }
 
     override fun onStop() {

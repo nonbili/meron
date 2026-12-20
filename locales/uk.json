@@ -2398,5 +2398,11 @@
   "profiles.passwordAgain": "Введіть пароль, щоб увійти знову.",
   "profiles.passwordKeep": "Залиште порожнім, щоб не виходити.",
   "profiles.signedOutRow": "Виконано вихід. Торкніться, щоб увійти знову.",
-  "profiles.signedOutLabel": "Виконано вихід"
+  "profiles.signedOutLabel": "Виконано вихід",
+  "profiles.push": "Сповіщення сервера",
+  "profiles.pushOn": "Доставляються через {app}",
+  "profiles.pushNoApp": "Установіть push-застосунок, наприклад ntfy, щоб отримувати сповіщення про нові листи",
+  "profiles.pushChoose": "Установлено кілька push-застосунків: торкніться, щоб вибрати один",
+  "profiles.pushNotificationsOff": "Сповіщення Meron вимкнено: торкніться, щоб увімкнути",
+  "profiles.pushConnecting": "Ще не під'єднано через {app}: торкніться, щоб повторити"
 }

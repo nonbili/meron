@@ -2398,5 +2398,11 @@
   "profiles.passwordAgain": "Sisesta parool, et uuesti sisse logida.",
   "profiles.passwordKeep": "Jäta tühjaks, et sisse logituks jääda.",
   "profiles.signedOutRow": "Välja logitud. Puuduta, et uuesti sisse logida.",
-  "profiles.signedOutLabel": "Välja logitud"
+  "profiles.signedOutLabel": "Välja logitud",
+  "profiles.push": "Serveri teavitused",
+  "profiles.pushOn": "Edastab {app}",
+  "profiles.pushNoApp": "Uute kirjade teavituste jaoks paigalda push-rakendus, näiteks ntfy",
+  "profiles.pushChoose": "Paigaldatud on mitu push-rakendust: puuduta, et üks valida",
+  "profiles.pushNotificationsOff": "Meroni teavitused on välja lülitatud: puuduta, et need sisse lülitada",
+  "profiles.pushConnecting": "Rakenduse {app} kaudu pole veel ühendatud: puuduta, et uuesti proovida"
 }

@@ -2398,5 +2398,11 @@
   "profiles.passwordAgain": "أدخل كلمة المرور لتسجيل الدخول مجددًا.",
   "profiles.passwordKeep": "اتركها فارغة للبقاء مسجلًا الدخول.",
   "profiles.signedOutRow": "تم تسجيل الخروج. انقر لتسجيل الدخول مجددًا.",
-  "profiles.signedOutLabel": "تم تسجيل الخروج"
+  "profiles.signedOutLabel": "تم تسجيل الخروج",
+  "profiles.push": "إشعارات الخادم",
+  "profiles.pushOn": "تصل عبر {app}",
+  "profiles.pushNoApp": "ثبّت تطبيق دفع مثل ntfy لتصلك إشعارات البريد الجديد",
+  "profiles.pushChoose": "عدة تطبيقات دفع مثبتة: انقر لاختيار أحدها",
+  "profiles.pushNotificationsOff": "الإشعارات متوقفة في Meron: انقر لتشغيلها",
+  "profiles.pushConnecting": "لم يتم الاتصال عبر {app} بعد: انقر للمحاولة مجددًا"
 }

@@ -2398,5 +2398,11 @@
   "profiles.passwordAgain": "Masukkan kata sandi untuk masuk lagi.",
   "profiles.passwordKeep": "Biarkan kosong agar tetap masuk.",
   "profiles.signedOutRow": "Keluar. Ketuk untuk masuk lagi.",
-  "profiles.signedOutLabel": "Keluar"
+  "profiles.signedOutLabel": "Keluar",
+  "profiles.push": "Notifikasi server",
+  "profiles.pushOn": "Dikirim melalui {app}",
+  "profiles.pushNoApp": "Pasang aplikasi push, seperti ntfy, untuk mendapat notifikasi email baru",
+  "profiles.pushChoose": "Beberapa aplikasi push terpasang: ketuk untuk memilih salah satu",
+  "profiles.pushNotificationsOff": "Notifikasi Meron nonaktif: ketuk untuk mengaktifkannya",
+  "profiles.pushConnecting": "Belum terhubung melalui {app}: ketuk untuk mencoba lagi"
 }

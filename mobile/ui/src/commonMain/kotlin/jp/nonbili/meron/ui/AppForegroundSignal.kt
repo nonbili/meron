@@ -43,3 +43,22 @@ object NotificationPermissionSignal {
         _events.tryEmit(Unit)
     }
 }
+
+/** Which accounts' new inbox mail the app's mail list shows as it is now,
+ *  for notifiers outside the composition: arrivals the user is looking at
+ *  get no notification, as in Gmail. Whether the app is in front at all is
+ *  the platform's to check. */
+object MailOnScreen {
+    @kotlin.concurrent.Volatile
+    private var shows: ((String) -> Boolean)? = null
+
+    fun showsArrivalsOf(accountId: String): Boolean = shows?.invoke(accountId) == true
+
+    internal fun publish(predicate: (String) -> Boolean) {
+        shows = predicate
+    }
+
+    internal fun withdraw(predicate: (String) -> Boolean) {
+        if (shows === predicate) shows = null
+    }
+}

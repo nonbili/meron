@@ -2398,5 +2398,11 @@
   "profiles.passwordAgain": "Gib dein Passwort ein, um dich erneut anzumelden.",
   "profiles.passwordKeep": "Leer lassen, um angemeldet zu bleiben.",
   "profiles.signedOutRow": "Abgemeldet. Tippe, um dich erneut anzumelden.",
-  "profiles.signedOutLabel": "Abgemeldet"
+  "profiles.signedOutLabel": "Abgemeldet",
+  "profiles.push": "Server-Benachrichtigungen",
+  "profiles.pushOn": "Zugestellt über {app}",
+  "profiles.pushNoApp": "Installiere eine Push-App wie ntfy, um über neue Mails benachrichtigt zu werden",
+  "profiles.pushChoose": "Mehrere Push-Apps sind installiert: Tippe, um eine auszuwählen",
+  "profiles.pushNotificationsOff": "Benachrichtigungen für Meron sind aus: Tippe, um sie einzuschalten",
+  "profiles.pushConnecting": "Noch nicht über {app} verbunden: Tippe, um es erneut zu versuchen"
 }

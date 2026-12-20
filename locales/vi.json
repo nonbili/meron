@@ -2398,5 +2398,11 @@
   "profiles.passwordAgain": "Nhập mật khẩu để đăng nhập lại.",
   "profiles.passwordKeep": "Để trống để vẫn đăng nhập.",
   "profiles.signedOutRow": "Đã đăng xuất. Chạm để đăng nhập lại.",
-  "profiles.signedOutLabel": "Đã đăng xuất"
+  "profiles.signedOutLabel": "Đã đăng xuất",
+  "profiles.push": "Thông báo từ máy chủ",
+  "profiles.pushOn": "Được gửi qua {app}",
+  "profiles.pushNoApp": "Cài một ứng dụng push, như ntfy, để nhận thông báo thư mới",
+  "profiles.pushChoose": "Có nhiều ứng dụng push được cài: nhấn để chọn một",
+  "profiles.pushNotificationsOff": "Thông báo của Meron đang tắt: nhấn để bật",
+  "profiles.pushConnecting": "Chưa kết nối qua {app}: nhấn để thử lại"
 }

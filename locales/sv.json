@@ -2398,5 +2398,11 @@
   "profiles.passwordAgain": "Ange ditt lösenord för att logga in igen.",
   "profiles.passwordKeep": "Lämna tomt för att förbli inloggad.",
   "profiles.signedOutRow": "Utloggad. Tryck för att logga in igen.",
-  "profiles.signedOutLabel": "Utloggad"
+  "profiles.signedOutLabel": "Utloggad",
+  "profiles.push": "Serveraviseringar",
+  "profiles.pushOn": "Levereras via {app}",
+  "profiles.pushNoApp": "Installera en push-app, till exempel ntfy, för att få aviseringar om ny e-post",
+  "profiles.pushChoose": "Flera push-appar är installerade: tryck för att välja en",
+  "profiles.pushNotificationsOff": "Aviseringar för Meron är avstängda: tryck för att slå på dem",
+  "profiles.pushConnecting": "Inte ansluten via {app} än: tryck för att försöka igen"
 }

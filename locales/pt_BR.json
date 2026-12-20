@@ -2398,5 +2398,11 @@
   "profiles.passwordAgain": "Digite sua senha para entrar novamente.",
   "profiles.passwordKeep": "Deixe vazio para continuar conectado.",
   "profiles.signedOutRow": "Desconectado. Toque para entrar novamente.",
-  "profiles.signedOutLabel": "Desconectado"
+  "profiles.signedOutLabel": "Desconectado",
+  "profiles.push": "Notificações do servidor",
+  "profiles.pushOn": "Entregues pelo {app}",
+  "profiles.pushNoApp": "Instale um app de push, como o ntfy, para ser avisado de novos e-mails",
+  "profiles.pushChoose": "Há vários apps de push instalados: toque para escolher um",
+  "profiles.pushNotificationsOff": "As notificações do Meron estão desativadas: toque para ativá-las",
+  "profiles.pushConnecting": "Ainda não conectado pelo {app}: toque para tentar de novo"
 }

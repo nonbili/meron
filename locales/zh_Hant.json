@@ -2398,5 +2398,11 @@
   "profiles.passwordAgain": "輸入密碼以重新登入。",
   "profiles.passwordKeep": "留空以保持登入。",
   "profiles.signedOutRow": "已登出。輕觸以重新登入。",
-  "profiles.signedOutLabel": "已登出"
+  "profiles.signedOutLabel": "已登出",
+  "profiles.push": "伺服器通知",
+  "profiles.pushOn": "透過 {app} 推送",
+  "profiles.pushNoApp": "安裝推送應用程式（如 ntfy）以接收新郵件通知",
+  "profiles.pushChoose": "已安裝多個推送應用程式：輕觸以選擇一個",
+  "profiles.pushNotificationsOff": "Meron 的通知已關閉：輕觸以開啟",
+  "profiles.pushConnecting": "尚未透過 {app} 連線：輕觸以重試"
 }

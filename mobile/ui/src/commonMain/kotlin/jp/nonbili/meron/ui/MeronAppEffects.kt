@@ -36,6 +36,12 @@ internal fun CoreEventSubscription(
             }
         }
 
+        DisposableEffect(state) {
+            val predicate: (String) -> Boolean = { inboxListShowsArrivals(it) }
+            MailOnScreen.publish(predicate)
+            onDispose { MailOnScreen.withdraw(predicate) }
+        }
+
         DisposableEffect(core, coreLoaded) {
             val handle =
                 if (coreLoaded) {

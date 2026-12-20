@@ -2398,5 +2398,11 @@
   "profiles.passwordAgain": "Enter your password to sign in again.",
   "profiles.passwordKeep": "Leave empty to stay signed in.",
   "profiles.signedOutRow": "Signed out. Tap to sign in again.",
-  "profiles.signedOutLabel": "Signed out"
+  "profiles.signedOutLabel": "Signed out",
+  "profiles.push": "Server notifications",
+  "profiles.pushOn": "Pushed through {app}",
+  "profiles.pushNoApp": "Install a push app, such as ntfy, to be notified of new mail",
+  "profiles.pushChoose": "Several push apps are installed: tap to choose one",
+  "profiles.pushNotificationsOff": "Notifications are off for Meron: tap to turn them on",
+  "profiles.pushConnecting": "Not connected through {app} yet: tap to try again"
 }

@@ -12,6 +12,7 @@ import jp.nonbili.meron.shared.ServerTransport
 import jp.nonbili.meron.ui.AppProfile
 import jp.nonbili.meron.ui.LOCAL_PROFILE_ID
 import jp.nonbili.meron.ui.ProfileHost
+import jp.nonbili.meron.ui.ServerPushStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -77,7 +78,9 @@ class AndroidProfileHost(
             // one is never shown as the new identity's.
             ServerPush.forget(activity, profile.id)
         }
-        // Pushed to under its own id, signed in with the new token.
+        // Pushed to under its own id, signed in with the new token; the
+        // settings know at once whether it pushes at all.
+        ServerPush.setPushes(activity, profile.id, !info.push?.vapidKey.isNullOrBlank())
         ServerPush.sync(activity)
         // The open profile displaced: what replaced it opens in its place,
         // not the revoked token it ran on.
@@ -92,6 +95,12 @@ class AndroidProfileHost(
         ServerProfiles.rename(activity, id, name)
         profileList = ServerProfiles.appProfiles(activity)
     }
+
+    override val pushRevision: Int get() = ServerPush.revision
+
+    override fun pushStatus(): ServerPushStatus? = ServerPush.status(activity)
+
+    override fun fixPush(onChanged: () -> Unit) = ServerPush.fix(activity, onChanged)
 
     override fun removeServer(id: String) {
         val wasActive = activeProfileId == id

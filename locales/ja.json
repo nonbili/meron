@@ -2398,5 +2398,11 @@
   "profiles.passwordAgain": "もう一度サインインするにはパスワードを入力してください。",
   "profiles.passwordKeep": "サインインしたままにするには空欄のままにします。",
   "profiles.signedOutRow": "サインアウトしました。タップしてもう一度サインインします。",
-  "profiles.signedOutLabel": "サインアウト済み"
+  "profiles.signedOutLabel": "サインアウト済み",
+  "profiles.push": "サーバーからの通知",
+  "profiles.pushOn": "{app} 経由で配信",
+  "profiles.pushNoApp": "新着メールの通知を受け取るには、ntfy などのプッシュアプリをインストールしてください",
+  "profiles.pushChoose": "複数のプッシュアプリがインストールされています: タップして選択",
+  "profiles.pushNotificationsOff": "Meron の通知がオフです: タップしてオンにする",
+  "profiles.pushConnecting": "{app} 経由でまだ接続されていません: タップして再試行"
 }

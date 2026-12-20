@@ -2398,5 +2398,11 @@
   "profiles.passwordAgain": "Add meg a jelszavad az újbóli bejelentkezéshez.",
   "profiles.passwordKeep": "Hagyd üresen, hogy bejelentkezve maradj.",
   "profiles.signedOutRow": "Kijelentkezve. Koppints az újbóli bejelentkezéshez.",
-  "profiles.signedOutLabel": "Kijelentkezve"
+  "profiles.signedOutLabel": "Kijelentkezve",
+  "profiles.push": "Szerverértesítések",
+  "profiles.pushOn": "Kézbesítő: {app}",
+  "profiles.pushNoApp": "Telepíts egy push alkalmazást, például az ntfy-t, hogy értesítést kapj az új levelekről",
+  "profiles.pushChoose": "Több push alkalmazás van telepítve: koppints, és válassz egyet",
+  "profiles.pushNotificationsOff": "A Meron értesítései ki vannak kapcsolva: koppints a bekapcsolásukhoz",
+  "profiles.pushConnecting": "Még nincs kapcsolat ezen keresztül: {app}. Koppints az újrapróbáláshoz"
 }

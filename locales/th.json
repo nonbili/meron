@@ -2398,5 +2398,11 @@
   "profiles.passwordAgain": "ป้อนรหัสผ่านเพื่อลงชื่อเข้าใช้อีกครั้ง",
   "profiles.passwordKeep": "เว้นว่างไว้เพื่อลงชื่อเข้าใช้ต่อไป",
   "profiles.signedOutRow": "ออกจากระบบแล้ว แตะเพื่อลงชื่อเข้าใช้อีกครั้ง",
-  "profiles.signedOutLabel": "ออกจากระบบแล้ว"
+  "profiles.signedOutLabel": "ออกจากระบบแล้ว",
+  "profiles.push": "การแจ้งเตือนจากเซิร์ฟเวอร์",
+  "profiles.pushOn": "ส่งผ่าน {app}",
+  "profiles.pushNoApp": "ติดตั้งแอปพุช เช่น ntfy เพื่อรับการแจ้งเตือนอีเมลใหม่",
+  "profiles.pushChoose": "มีแอปพุชติดตั้งอยู่หลายแอป: แตะเพื่อเลือกหนึ่งแอป",
+  "profiles.pushNotificationsOff": "การแจ้งเตือนของ Meron ปิดอยู่: แตะเพื่อเปิด",
+  "profiles.pushConnecting": "ยังไม่ได้เชื่อมต่อผ่าน {app}: แตะเพื่อลองอีกครั้ง"
 }

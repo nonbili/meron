@@ -409,7 +409,7 @@ internal fun MeronMobileState.syncOtherAccountsInBackground(skipAccountId: Strin
 /** Whether the user is looking at a list that shows [accountId]'s new inbox
  *  mail: the Mail screen on that inbox (or a unified one including it), with
  *  no search or filter that could hide the arrivals. */
-private fun MeronMobileState.inboxListShowsArrivals(accountId: String): Boolean =
+internal fun MeronMobileState.inboxListShowsArrivals(accountId: String): Boolean =
     screen == Screen.Mail &&
         mailSearch.isBlank() &&
         // A saved search hides arrivals its query does not match.

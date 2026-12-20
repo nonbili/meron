@@ -2398,5 +2398,11 @@
   "profiles.passwordAgain": "Introduza a palavra-passe para iniciar sessão novamente.",
   "profiles.passwordKeep": "Deixe vazio para manter a sessão.",
   "profiles.signedOutRow": "Sessão terminada. Toque para iniciar sessão novamente.",
-  "profiles.signedOutLabel": "Sessão terminada"
+  "profiles.signedOutLabel": "Sessão terminada",
+  "profiles.push": "Notificações do servidor",
+  "profiles.pushOn": "Entregues através de {app}",
+  "profiles.pushNoApp": "Instale uma app de push, como o ntfy, para ser avisado de novo correio",
+  "profiles.pushChoose": "Há várias apps de push instaladas: toque para escolher uma",
+  "profiles.pushNotificationsOff": "As notificações do Meron estão desligadas: toque para as ligar",
+  "profiles.pushConnecting": "Ainda sem ligação através de {app}: toque para tentar novamente"
 }

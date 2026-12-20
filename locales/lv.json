@@ -2398,5 +2398,11 @@
   "profiles.passwordAgain": "Ievadi paroli, lai pierakstītos vēlreiz.",
   "profiles.passwordKeep": "Atstāj tukšu, lai paliktu pierakstījies.",
   "profiles.signedOutRow": "Izrakstījies. Pieskaries, lai pierakstītos vēlreiz.",
-  "profiles.signedOutLabel": "Izrakstījies"
+  "profiles.signedOutLabel": "Izrakstījies",
+  "profiles.push": "Servera paziņojumi",
+  "profiles.pushOn": "Piegādā {app}",
+  "profiles.pushNoApp": "Lai saņemtu paziņojumus par jaunām vēstulēm, instalējiet push lietotni, piemēram, ntfy",
+  "profiles.pushChoose": "Instalētas vairākas push lietotnes: pieskarieties, lai izvēlētos vienu",
+  "profiles.pushNotificationsOff": "Meron paziņojumi ir izslēgti: pieskarieties, lai tos ieslēgtu",
+  "profiles.pushConnecting": "Vēl nav savienots caur {app}: pieskarieties, lai mēģinātu vēlreiz"
 }

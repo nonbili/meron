@@ -2398,5 +2398,11 @@
   "profiles.passwordAgain": "Inserisci la password per accedere di nuovo.",
   "profiles.passwordKeep": "Lascia vuoto per restare connesso.",
   "profiles.signedOutRow": "Disconnesso. Tocca per accedere di nuovo.",
-  "profiles.signedOutLabel": "Disconnesso"
+  "profiles.signedOutLabel": "Disconnesso",
+  "profiles.push": "Notifiche del server",
+  "profiles.pushOn": "Recapitate tramite {app}",
+  "profiles.pushNoApp": "Installa un'app di push, come ntfy, per ricevere avvisi di nuova posta",
+  "profiles.pushChoose": "Sono installate più app di push: tocca per sceglierne una",
+  "profiles.pushNotificationsOff": "Le notifiche di Meron sono disattivate: tocca per attivarle",
+  "profiles.pushConnecting": "Non ancora collegato tramite {app}: tocca per riprovare"
 }

@@ -2398,5 +2398,11 @@
   "profiles.passwordAgain": "Voer je wachtwoord in om opnieuw in te loggen.",
   "profiles.passwordKeep": "Laat leeg om ingelogd te blijven.",
   "profiles.signedOutRow": "Uitgelogd. Tik om opnieuw in te loggen.",
-  "profiles.signedOutLabel": "Uitgelogd"
+  "profiles.signedOutLabel": "Uitgelogd",
+  "profiles.push": "Servermeldingen",
+  "profiles.pushOn": "Bezorgd via {app}",
+  "profiles.pushNoApp": "Installeer een push-app, zoals ntfy, om meldingen van nieuwe mail te krijgen",
+  "profiles.pushChoose": "Er zijn meerdere push-apps geïnstalleerd: tik om er een te kiezen",
+  "profiles.pushNotificationsOff": "Meldingen voor Meron staan uit: tik om ze aan te zetten",
+  "profiles.pushConnecting": "Nog niet verbonden via {app}: tik om het opnieuw te proberen"
 }

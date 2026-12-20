@@ -2398,5 +2398,11 @@
   "profiles.passwordAgain": "Yeniden oturum açmak için parolanızı girin.",
   "profiles.passwordKeep": "Oturumunuzun açık kalması için boş bırakın.",
   "profiles.signedOutRow": "Oturum kapatıldı. Yeniden açmak için dokunun.",
-  "profiles.signedOutLabel": "Oturum kapatıldı"
+  "profiles.signedOutLabel": "Oturum kapatıldı",
+  "profiles.push": "Sunucu bildirimleri",
+  "profiles.pushOn": "{app} üzerinden iletiliyor",
+  "profiles.pushNoApp": "Yeni postalardan haberdar olmak için ntfy gibi bir anlık bildirim uygulaması yükleyin",
+  "profiles.pushChoose": "Birden fazla anlık bildirim uygulaması yüklü: birini seçmek için dokunun",
+  "profiles.pushNotificationsOff": "Meron bildirimleri kapalı: açmak için dokunun",
+  "profiles.pushConnecting": "Henüz {app} üzerinden bağlanılmadı: yeniden denemek için dokunun"
 }

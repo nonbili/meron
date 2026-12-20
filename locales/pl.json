@@ -2398,5 +2398,11 @@
   "profiles.passwordAgain": "Wpisz hasło, aby zalogować się ponownie.",
   "profiles.passwordKeep": "Pozostaw puste, aby pozostać zalogowanym.",
   "profiles.signedOutRow": "Wylogowano. Dotknij, aby zalogować się ponownie.",
-  "profiles.signedOutLabel": "Wylogowano"
+  "profiles.signedOutLabel": "Wylogowano",
+  "profiles.push": "Powiadomienia z serwera",
+  "profiles.pushOn": "Dostarczane przez {app}",
+  "profiles.pushNoApp": "Zainstaluj aplikację push, np. ntfy, aby dostawać powiadomienia o nowej poczcie",
+  "profiles.pushChoose": "Zainstalowano kilka aplikacji push: dotknij, aby wybrać jedną",
+  "profiles.pushNotificationsOff": "Powiadomienia Meron są wyłączone: dotknij, aby je włączyć",
+  "profiles.pushConnecting": "Jeszcze nie połączono przez {app}: dotknij, aby spróbować ponownie"
 }
