@@ -1,5 +1,5 @@
 # meron-server as a system service, under a user of its own with no other
-# rights. Install (see ../README.md, "Run it as a service"):
+# rights. Install (see ../README.md, "As a service"):
 #
 #   sudo useradd --system --no-create-home --shell /usr/sbin/nologin meron
 #   sudo install -m 0755 meron-server meron-core /usr/local/bin/
