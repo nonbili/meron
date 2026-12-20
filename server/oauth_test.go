@@ -14,7 +14,8 @@ import (
 // provider's page address, its servers, and for the code "good" the tokens
 // and profile (any other code is refused). A mail.sync renews the added
 // mailbox's access token (worker.secrets). It keeps its bootstrap in the
-// profile, and the sign-in requests it was given (oauth).
+// profile, the sign-in requests it was given (oauth), and the pictures it
+// was given (avatars), which account.list answers with for the mailbox.
 const oauthCore = `#!/bin/sh
 IFS= read -r bootstrap
 printf '%s\n' "$bootstrap" > "$HOME/bootstrap.json"
@@ -31,10 +32,17 @@ while IFS= read -r line; do
       printf '%s\n' "$line" >> "$HOME/oauth"
       case "$line" in
         *'"code":"good"'*)
-          echo "{\"id\":$id,\"result\":{\"email\":\"ada.lovelace@gmail.com\",\"display_name\":\"Ada Lovelace\",\"access_token\":\"access-1\",\"refresh_token\":\"refresh-1\",\"expires_in\":3600}}" ;;
+          echo "{\"id\":$id,\"result\":{\"email\":\"ada.lovelace@gmail.com\",\"display_name\":\"Ada Lovelace\",\"avatar_url\":\"https://lh3.example.com/ada\",\"access_token\":\"access-1\",\"refresh_token\":\"refresh-1\",\"expires_in\":3600}}" ;;
         *)
           echo "{\"id\":$id,\"error\":{\"message\":\"Allow Meron to access Gmail when signing in to Google\"}}" ;;
       esac ;;
+    *'"account.setAvatar"'*)
+      printf '%s\n' "$line" | sed -n 's/.*"avatar_url":"\([^"]*\)".*/\1/p' >> "$HOME/avatars"
+      echo "{\"id\":$id,\"result\":{\"ok\":true}}" ;;
+    *'"account.list"'*)
+      account=$(sed -n 's/.*"id":"\(mail-[0-9a-f]*\)".*/\1/p' "$HOME/bootstrap.json")
+      avatar=$(tail -n 1 "$HOME/avatars" 2>/dev/null)
+      echo "{\"id\":$id,\"result\":{\"accounts\":[{\"id\":\"$account\",\"avatar_url\":\"$avatar\"}]}}" ;;
     *'"mail.sync"'*)
       account=$(sed -n 's/.*"id":"\(mail-[0-9a-f]*\)".*/\1/p' "$HOME/bootstrap.json")
       echo "{\"id\":$id,\"result\":{\"ok\":true}}"
@@ -156,6 +164,14 @@ func TestOAuthMailboxIsAddedWithItsTokensKept(t *testing.T) {
 	if secret := bootstrap.Bootstrap.Secrets[id]; secret["refresh_token"] != "refresh-1" || secret["token_expires_at"] == nil {
 		t.Fatalf("bootstrap secret: %v", secret)
 	}
+	// The mailbox has Google's picture, given once.
+	avatars := func() string {
+		raw, _ := os.ReadFile(filepath.Join(profile, "avatars"))
+		return string(raw)
+	}
+	if got := avatars(); got != "https://lh3.example.com/ada\n" {
+		t.Fatalf("avatars set: %q", got)
+	}
 	waitFor(t, "the renewed token kept", func() bool {
 		return strings.Contains(vaulted(), `"access_token":"access-2"`) && strings.Contains(vaulted(), `"token_expires_at":2000000000`)
 	})
@@ -164,6 +180,10 @@ func TestOAuthMailboxIsAddedWithItsTokensKept(t *testing.T) {
 	begun = g.beginOAuth(client, map[string]any{"id": id})
 	if status, out := g.completeOAuth(client, begun.RedirectURI+"/?state="+begun.State+"&code=good"); status != http.StatusOK || addedAccount(t, out) != id {
 		t.Fatalf("reconnect: %d %s", status, out["error"])
+	}
+	// A picture it has, it keeps.
+	if got := avatars(); got != "https://lh3.example.com/ada\n" {
+		t.Fatalf("avatars after reconnect: %q", got)
 	}
 	if status, _ := g.callWith(client, "oauth.gmailBegin", map[string]any{"id": mailAccount}); status != http.StatusUnprocessableEntity {
 		t.Fatalf("the sign-in mailbox: %d", status)

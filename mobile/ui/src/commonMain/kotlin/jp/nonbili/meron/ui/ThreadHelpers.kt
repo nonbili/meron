@@ -14,6 +14,10 @@ import jp.nonbili.meron.shared.threadIdIsRss
 // asynchronously measured bubbles (HTML bodies in WebViews) settle.
 internal const val THREAD_OPEN_ANCHOR_WINDOW_MS = 2_000L
 
+/** How long a sent reply's end follow waits at most for the reply to settle
+ *  (sent, and swapped for its stored copy) before it lets go. */
+internal const val SEND_FOLLOW_MAX_MS = 30_000L
+
 // A message to hold at the top of the conversation viewport while item sizes
 // settle, held by id because list indices shift when an older page loads.
 // `animated` distinguishes a move the reader asked for by tapping a message

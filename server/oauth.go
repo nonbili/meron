@@ -297,6 +297,7 @@ func (s *Server) completeOAuth(ctx context.Context, session *Session, creds *use
 	var profile struct {
 		Email        string `json:"email"`
 		DisplayName  string `json:"display_name"`
+		AvatarURL    string `json:"avatar_url"`
 		AccessToken  string `json:"access_token"`
 		RefreshToken string `json:"refresh_token"`
 		ExpiresIn    int64  `json:"expires_in"`
@@ -367,7 +368,48 @@ func (s *Server) completeOAuth(ctx context.Context, session *Session, creds *use
 			log.Printf("oauth of %s: sender name: %v", shortUser(session.User), err)
 		}
 	}
+	s.setOAuthAvatar(session, id, profile.AvatarURL)
 	return answer(id, email, name), nil
+}
+
+// setOAuthAvatar gives mailbox id the provider's picture (Google's, an https
+// address the apps load as they would on their own), unless it has one
+// already: one the user chose, or an earlier sign-in's.
+func (s *Server) setOAuthAvatar(session *Session, id, picture string) {
+	picture = strings.TrimSpace(picture)
+	if !strings.HasPrefix(picture, "https://") || len(picture) > 2048 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	raw, err := s.pool.Call(ctx, session, "account.list", nil)
+	if err != nil {
+		log.Printf("oauth of %s: avatar: %v", shortUser(session.User), err)
+		return
+	}
+	var list struct {
+		Accounts []struct {
+			ID        string `json:"id"`
+			AvatarURL string `json:"avatar_url"`
+		} `json:"accounts"`
+	}
+	if err := json.Unmarshal(raw, &list); err != nil {
+		log.Printf("oauth of %s: avatar: account.list: %v", shortUser(session.User), err)
+		return
+	}
+	for _, account := range list.Accounts {
+		if account.ID != id {
+			continue
+		}
+		if account.AvatarURL != "" {
+			return
+		}
+		params, _ := json.Marshal(map[string]string{"id": id, "avatar_url": picture})
+		if _, err := s.pool.Call(ctx, session, "account.setAvatar", params); err != nil {
+			log.Printf("oauth of %s: avatar: %v", shortUser(session.User), err)
+		}
+		return
+	}
 }
 
 // oauthServers is where provider's mailboxes are, as the core knows it.

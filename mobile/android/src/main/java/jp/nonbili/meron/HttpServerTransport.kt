@@ -6,10 +6,12 @@ import jp.nonbili.meron.shared.ServerReply
 import jp.nonbili.meron.shared.ServerSignedOutException
 import jp.nonbili.meron.shared.ServerTransport
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.UnknownHostException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
@@ -22,12 +24,12 @@ class HttpServerTransport : ServerTransport {
         token: String?,
     ): ServerReply =
         withContext(Dispatchers.IO) {
-            request(url, "POST", bodyJson, token, READ_TIMEOUT_MS)
+            retryingLookup { request(url, "POST", bodyJson, token, READ_TIMEOUT_MS) }
         }
 
     override suspend fun get(url: String): ServerReply =
         withContext(Dispatchers.IO) {
-            request(url, "GET", null, null, INFO_TIMEOUT_MS)
+            retryingLookup { request(url, "GET", null, null, INFO_TIMEOUT_MS) }
         }
 
     override suspend fun fetch(
@@ -35,13 +37,15 @@ class HttpServerTransport : ServerTransport {
         token: String,
     ): ServerFile =
         withContext(Dispatchers.IO) {
-            val connection = open(url, "GET", token, READ_TIMEOUT_MS)
-            try {
-                val status = connection.responseCode
-                val bytes = if (status == HttpURLConnection.HTTP_OK) connection.inputStream.use { it.readBytes() } else ByteArray(0)
-                ServerFile(status, bytes)
-            } finally {
-                connection.disconnect()
+            retryingLookup {
+                val connection = open(url, "GET", token, READ_TIMEOUT_MS)
+                try {
+                    val status = connection.responseCode
+                    val bytes = if (status == HttpURLConnection.HTTP_OK) connection.inputStream.use { it.readBytes() } else ByteArray(0)
+                    ServerFile(status, bytes)
+                } finally {
+                    connection.disconnect()
+                }
             }
         }
 
@@ -107,6 +111,24 @@ class HttpServerTransport : ServerTransport {
         }
     }
 
+    /** [block], again after a pause when the server's name doesn't resolve.
+     *  Android answers an app's lookups that way for a moment as it comes
+     *  back to the front (from a browser's sign-in, say) under Battery or
+     *  Data Saver, while a VPN's DNS (Tailscale's) settles too. Nothing was
+     *  sent then, so even a request that may run only once is safe to send
+     *  again. */
+    private suspend fun <T> retryingLookup(block: () -> T): T {
+        for (pauseMs in LOOKUP_RETRY_PAUSES_MS) {
+            try {
+                return block()
+            } catch (error: UnknownHostException) {
+                android.util.Log.w("MeronServer", "lookup failed, again in ${pauseMs}ms: ${error.message}")
+            }
+            delay(pauseMs)
+        }
+        return block()
+    }
+
     private fun request(
         url: String,
         method: String,
@@ -156,6 +178,7 @@ class HttpServerTransport : ServerTransport {
         // The server writes a keep-alive every 25 seconds.
         const val STREAM_READ_TIMEOUT_MS = 90_000
         const val MIN_BACKOFF_MS = 2_000L
+        val LOOKUP_RETRY_PAUSES_MS = longArrayOf(500, 1_000, 2_000)
         const val MAX_BACKOFF_MS = 60_000L
     }
 }
