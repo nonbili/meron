@@ -73,6 +73,17 @@ final class IosMeronCore: MeronCore {
     func protocolVersion(completionHandler: @escaping (KotlinInt?, Error?) -> Void) {
         completionHandler(KotlinInt(int: Int32(RustCoreBridge.protocolVersion())), nil)
     }
+
+    /// Kotlin's defaults don't reach Swift: the app's own core runs every
+    /// command.
+    func offers(command _: String, completionHandler: @escaping (KotlinBoolean?, Error?) -> Void) {
+        completionHandler(KotlinBoolean(bool: true), nil)
+    }
+
+    /// The app's own core, no server's.
+    var remote: RemoteMeronCore? {
+        nil
+    }
 }
 
 struct IosComposeWindow: View {

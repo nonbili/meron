@@ -76,11 +76,11 @@ internal fun AddAccountRouteContent(
             oauthAuthorizationCode = oauthAuthorizationCode,
             onLaunchOAuth = {
                 oauthProvider = "outlook"
-                launchOAuthFlow()
+                if (!signInThroughServer("outlook")) launchOAuthFlow()
             },
             onConnectGoogleDeviceAccount = {
                 oauthProvider = "gmail"
-                connectGoogleDeviceAccount()
+                if (!signInThroughServer("gmail")) connectGoogleDeviceAccount()
             },
             rssFeedUrl = rssFeedUrl,
             onRssFeedUrlChange = { rssFeedUrl = it },

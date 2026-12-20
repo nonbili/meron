@@ -219,6 +219,9 @@ internal class MeronMobileState(
 
     // In-flight debounce for event-driven mailbox reloads.
     var mailboxReloadJob: Job? = null
+
+    // A server sign-in asking for its provider's address: another tap waits.
+    var serverSignInJob: Job? = null
     var mailListScrollToTopRequest by mutableStateOf(0L)
     var loadingMoreThreads by mutableStateOf(false)
     var selectedCoreThread by mutableStateOf<ThreadSummary?>(null)

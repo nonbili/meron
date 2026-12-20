@@ -1243,6 +1243,21 @@ private fun TaskItem.toSummary(): TaskSummary =
         messageId = messageId,
     )
 
+/** The address of the provider's page a server's OAuth sign-in
+ *  (`oauth.gmailBegin`, `oauth.outlookBegin`) answers with, and the sign-in's
+ *  state, which its redirect brings back. */
+fun parseServerOAuthBegin(responseJson: String): Pair<String, String> {
+    val result = requireCoreOk(responseJson)
+    val url = result.findJsonStringProperty("url").orEmpty()
+    val state = result.findJsonStringProperty("state").orEmpty()
+    if (url.isBlank() || state.isBlank()) throw RuntimeException("The server gave no sign-in page")
+    return url to state
+}
+
+/** The address of the mailbox a server's `oauth.completeRedirect` added or
+ *  reconnected. */
+fun parseServerOAuthComplete(responseJson: String): String = requireCoreOk(responseJson).findJsonStringProperty("email").orEmpty()
+
 private fun String.findJsonStringProperty(
     name: String,
     topLevelOnly: Boolean = false,

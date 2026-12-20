@@ -23,6 +23,7 @@ import jp.nonbili.meron.ui.GoogleDeviceAccount
 import jp.nonbili.meron.ui.GoogleDeviceAccountResult
 import jp.nonbili.meron.ui.ManagedTokenRefresh
 import jp.nonbili.meron.ui.MobileHost
+import jp.nonbili.meron.ui.OAuthRedirectListening
 import jp.nonbili.meron.ui.PickedFile
 import jp.nonbili.meron.ui.PlatformServices
 import kotlinx.coroutines.CoroutineScope
@@ -153,6 +154,8 @@ class AndroidPlatformServices(
             onFailure(it.message.orEmpty())
         }
     }
+
+    override fun listenForOAuthRedirect(onRedirect: (String) -> Unit): OAuthRedirectListening? = OAuthRedirectListener.listen(onRedirect)
 
     override fun copyText(
         label: String,

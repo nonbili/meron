@@ -50,6 +50,13 @@ interface PlatformServices {
         if (!tryOpenUrl(url)) onFailure("")
     }
 
+    /** Listens on this device for the browser a server's OAuth sign-in sends
+     *  back (http://127.0.0.1:<port>/?state=..&code=..), and hands
+     *  [onRedirect] the address it came to, once, on any thread. Answers with the address to
+     *  name as the redirect, or null where the host can't listen. A new call
+     *  ends the listening before. */
+    fun listenForOAuthRedirect(onRedirect: (String) -> Unit): OAuthRedirectListening? = null
+
     fun copyText(
         label: String,
         value: String,
@@ -134,4 +141,14 @@ interface LocaleController {
     fun deviceLanguageTag(): String
 
     fun displayName(tag: String): String
+}
+
+/** A host listening for a server sign-in's redirect at [address]. Only a
+ *  redirect with the sign-in's own state, once [expect] names it, ends it. */
+interface OAuthRedirectListening {
+    val address: String
+
+    fun expect(state: String)
+
+    fun stop()
 }
