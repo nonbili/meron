@@ -54,6 +54,7 @@ func (s *Server) serverInfo() serverInfo {
 	}
 	if s.cfg.MailboxHosts == mailboxHostsAny {
 		maps.Copy(commands, anyHostCommands)
+		maps.Copy(commands, oauthCommands)
 	}
 	for method := range composerAnswers {
 		commands[method] = true

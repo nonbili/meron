@@ -100,6 +100,21 @@ type MailAccount struct {
 	SMTP  Endpoint `json:"smtp"`
 	// Username is who the mailbox signs in as, when not its address.
 	Username string `json:"username,omitempty"`
+	// Auth is how it signs in: a password (empty), or through its
+	// provider's OAuth (authGmail, authOutlook), with tokens for secrets.
+	Auth string `json:"auth,omitempty"`
+}
+
+// The ways other than a password a mailbox signs in, as the core names them.
+const (
+	authGmail   = "gmail_oauth"
+	authOutlook = "outlook_oauth"
+)
+
+// passwordSecret is a password account's secret, in the core's shape.
+func passwordSecret(password string) json.RawMessage {
+	secret, _ := json.Marshal(map[string]string{"password": password})
+	return secret
 }
 
 // user is who the mailbox signs in to its servers as.

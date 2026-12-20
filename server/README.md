@@ -126,6 +126,20 @@ mailbox loses the vault once that mailbox's password changes on the mail
 server, and the added mailboxes ask to be reconnected; that mailbox itself
 can't be removed. The web page doesn't offer adding mailboxes yet.
 
+With `MERON_SERVER_MAILBOX_HOSTS=any`, a mailbox at Gmail or Outlook.com is
+added by signing in at Google or Microsoft (OAuth), with Meron's own sign-in
+client: nothing to register. `oauth.gmailBegin` or `oauth.outlookBegin` (with
+an account's `id`, to reconnect it) answers with the provider's page to open;
+once the user allows Meron there, the provider sends the browser on to
+`http://127.0.0.1:<port>/?state=..&code=..`, an address on the browser's own
+machine. An app may name one it listens on (`redirect_uri`); a web page has
+the user paste the address the browser ended up on. `oauth.completeRedirect`
+with that `url` finishes the sign-in: the gateway, through the user's worker,
+swaps the code for tokens at the provider and adds the mailbox, its tokens
+kept in the vault as a password is, never answered with. Workers renew the
+access token as it expires, and the gateway keeps the renewed one for the next
+worker; the mail watch signs in with it (XOAUTH2).
+
 ```sh
 cd ../meron-core && cargo build --release && cd ../server
 MERON_SERVER_DATA=/tmp/meron-server \

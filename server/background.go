@@ -192,10 +192,18 @@ func (b *Background) refresh(ctx context.Context, user string, accounts []MailAc
 	}
 	next := map[string]json.RawMessage{}
 	for _, account := range accounts {
-		if secret, ok := given[account.ID]; ok {
-			next[account.ID] = secret
-		} else if secret, ok := old[account.ID]; ok {
-			next[account.ID] = secret
+		given, ok := given[account.ID]
+		kept, wasKept := old[account.ID]
+		switch {
+		case ok && wasKept && renewedLater(kept, given):
+			// An OAuth mailbox's tokens a background worker renewed since
+			// the session's were: newer (the refresh token may have been
+			// replaced, the one before given up).
+			next[account.ID] = kept
+		case ok:
+			next[account.ID] = given
+		case wasKept:
+			next[account.ID] = kept
 		}
 	}
 	if err == nil && sameSecrets(old, next) {
@@ -214,6 +222,26 @@ func sameSecrets(a, b map[string]json.RawMessage) bool {
 		}
 	}
 	return true
+}
+
+// renew replaces the secret kept for user's account by the one a worker
+// renewed for grant, the refresh token it had, if that grant is kept: none
+// kept at all stays none.
+func (b *Background) renew(user, account string, secret json.RawMessage, grant string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	secrets, err := b.load(user)
+	if errors.Is(err, errNoBackground) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !hasGrant(secrets[account], grant) {
+		return nil
+	}
+	secrets[account] = sameGrant(secrets[account], secret)
+	return b.write(user, secrets)
 }
 
 // remove destroys user's kept secrets.

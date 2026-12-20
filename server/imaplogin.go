@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/tls"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net"
@@ -20,7 +21,7 @@ var errBadCredentials = errors.New("wrong email or password")
 func checkIMAPLogin(ctx context.Context, guard *netGuard, server Endpoint, user, password string) error {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	session, err := dialIMAP(ctx, guard, server, user, password)
+	session, err := dialIMAP(ctx, guard, server, user, imapSecret{password: password})
 	if err != nil {
 		return err
 	}
@@ -29,11 +30,18 @@ func checkIMAPLogin(ctx context.Context, guard *netGuard, server Endpoint, user,
 	return nil
 }
 
+// imapSecret is what a mailbox signs in with: its password, or an OAuth
+// access token (bearer), sent with XOAUTH2.
+type imapSecret struct {
+	password string
+	bearer   string
+}
+
 // dialIMAP connects to server, as guard allows, and signs in as user. The
 // connection's deadline is ctx's, if it has one; the caller closes the
 // connection.
-func dialIMAP(ctx context.Context, guard *netGuard, server Endpoint, user, password string) (*imapSession, error) {
-	if strings.ContainsAny(user+password, "\r\n\x00") {
+func dialIMAP(ctx context.Context, guard *netGuard, server Endpoint, user string, secret imapSecret) (*imapSession, error) {
+	if strings.ContainsAny(user+secret.password+secret.bearer, "\r\n\x00\x01") {
 		return nil, errBadCredentials
 	}
 	conn, err := guard.dialer(server).DialContext(ctx, "tcp", server.Addr())
@@ -71,9 +79,14 @@ func dialIMAP(ctx context.Context, guard *netGuard, server Endpoint, user, passw
 		conn = tls.Client(conn, tlsConfig(server))
 		session = &imapSession{conn: conn, reader: bufio.NewReader(conn), tag: session.tag}
 	}
-	// Synchronizing literals: any byte a password can hold, without quoting.
-	if err := session.login(user, password); err != nil {
-		return nil, err
+	var login error
+	if secret.bearer != "" {
+		login = session.xoauth2(user, secret.bearer)
+	} else {
+		login = session.login(user, secret.password)
+	}
+	if login != nil {
+		return nil, login
 	}
 	ok = true
 	return session, nil
@@ -162,6 +175,38 @@ func (s *imapSession) login(user, password string) error {
 		line, err := s.line()
 		if err != nil {
 			return err
+		}
+		rest, found := strings.CutPrefix(line, tag+" ")
+		if !found {
+			continue
+		}
+		if strings.HasPrefix(strings.ToUpper(rest), "OK") {
+			return nil
+		}
+		return loginRefusal(rest)
+	}
+}
+
+// xoauth2 signs in as user with an OAuth access token (AUTHENTICATE
+// XOAUTH2, its initial response in the command, as the core sends it).
+func (s *imapSession) xoauth2(user, token string) error {
+	response := base64.StdEncoding.EncodeToString([]byte("user=" + user + "\x01auth=Bearer " + token + "\x01\x01"))
+	tag := s.nextTag()
+	if _, err := fmt.Fprintf(s.conn, "%s AUTHENTICATE XOAUTH2 %s\r\n", tag, response); err != nil {
+		return err
+	}
+	for {
+		line, err := s.line()
+		if err != nil {
+			return err
+		}
+		if strings.HasPrefix(line, "+") {
+			// A refusal's details (RFC 7628): answered with an empty line,
+			// the server then says NO.
+			if _, err := fmt.Fprint(s.conn, "\r\n"); err != nil {
+				return err
+			}
+			continue
 		}
 		rest, found := strings.CutPrefix(line, tag+" ")
 		if !found {

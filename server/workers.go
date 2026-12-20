@@ -48,6 +48,12 @@ type Pool struct {
 	accounts func(user string) ([]MailAccount, error)
 	// onEvent sees each event a worker sends its user's pages; nil sees none.
 	onEvent func(user, event string, detail json.RawMessage)
+	// latest is the copy of user's account's secret to start a worker with:
+	// secret, or one of the same sign-in renewed since; nil takes secret.
+	latest func(user, account string, secret json.RawMessage) json.RawMessage
+	// onSecrets sees the secrets a worker of session's renewed for a grant,
+	// the refresh token it had; nil sees none.
+	onSecrets func(s *Session, detail json.RawMessage, grant string)
 
 	// evictMu orders evictions; waiting counts workers waiting for a slot
 	// (takeSlot) and evicting the workers evicted for them that still hold
@@ -83,6 +89,11 @@ func (p *Pool) Call(ctx context.Context, s *Session, method string, params json.
 		w, err := p.worker(ctx, s)
 		if err != nil {
 			return nil, err
+		}
+		if vaultCredentials(s.Credentials) != nil {
+			w.mu.Lock()
+			w.vaulted = s
+			w.mu.Unlock()
 		}
 		result, err := w.call(ctx, method, &held)
 		// Closed for idleness between being found and being called: start
@@ -133,7 +144,7 @@ func (p *Pool) worker(ctx context.Context, s *Session) (*worker, error) {
 			return nil, errSignedOut
 		default:
 		}
-		w = &worker{pool: p, user: s.User, ready: make(chan struct{}), exited: make(chan struct{}), pending: map[uint64]chan reply{}}
+		w = &worker{pool: p, user: s.User, ready: make(chan struct{}), exited: make(chan struct{}), pending: map[uint64]chan reply{}, grants: map[string]string{}}
 		p.live[s.User] = w
 		p.all.Add(1)
 		go w.run(s)
@@ -300,6 +311,13 @@ type worker struct {
 	idleSince time.Time
 	// evicted marks a worker closed to free its slot.
 	evicted bool
+	// grants are the refresh tokens of the OAuth mailboxes the worker signs
+	// in to, as it was started with them or renewed them since: whose
+	// renewals the gateway keeps (onSecrets).
+	grants map[string]string
+	// vaulted is the session that last sent a request whose credentials open
+	// the user's vault, if any: where renewed tokens are kept.
+	vaulted *Session
 }
 
 // startGrace is how long a worker that just started can't be evicted.
@@ -337,7 +355,16 @@ func (w *worker) bootstrap(s *Session) ([]byte, error) {
 		if !json.Valid(secret) || secret[0] != '{' {
 			return nil, fmt.Errorf("credentials for %s: not an object", account.ID)
 		}
+		if w.pool.latest != nil {
+			secret = w.pool.latest(w.user, account.ID, secret)
+		}
 		secrets[account.ID] = secret
+		var grant struct {
+			RefreshToken string `json:"refresh_token"`
+		}
+		if json.Unmarshal(secret, &grant) == nil && grant.RefreshToken != "" {
+			w.grants[account.ID] = grant.RefreshToken
+		}
 	}
 	bootstrap := map[string]any{
 		"db_key":   w.pool.keys.storeKey(w.user),
@@ -479,8 +506,29 @@ func (w *worker) run(s *Session) {
 			w.pool.forget(w)
 			close(w.ready)
 		case line.Event == "worker.secrets":
-			// Credentials stay out of the browser. A password account's never
-			// change; refreshed tokens will matter once OAuth accounts do.
+			// Credentials stay out of the browser: kept for the next worker.
+			var report struct {
+				Account string `json:"account"`
+				Secrets struct {
+					RefreshToken string `json:"refresh_token"`
+				} `json:"secrets"`
+			}
+			if json.Unmarshal(line.Detail, &report) == nil && report.Account != "" {
+				// The session that last asked, if it opens the vault: a worker
+				// started for background work may outlive what was kept for it.
+				w.mu.Lock()
+				renewer := w.vaulted
+				w.mu.Unlock()
+				if renewer == nil {
+					renewer = s
+				}
+				if w.pool.onSecrets != nil {
+					w.pool.onSecrets(renewer, line.Detail, w.grants[report.Account])
+				}
+				if report.Secrets.RefreshToken != "" {
+					w.grants[report.Account] = report.Secrets.RefreshToken
+				}
+			}
 		case line.Event != "":
 			w.pool.events.publish(w.user, lines.Bytes())
 			if w.pool.onEvent != nil {

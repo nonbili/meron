@@ -507,6 +507,9 @@ func (s *Server) keepBackground(ctx context.Context, session *Session) (bool, er
 	}
 	before, beforeErr := s.background.secret(session.User, mailAccount)
 	changed, err := s.background.refresh(ctx, session.User, accounts, session.Credentials)
+	if err == nil {
+		s.vaultNewerTokens(ctx, session, accounts)
+	}
 	if err != nil || !changed || beforeErr != nil {
 		return changed, err
 	}

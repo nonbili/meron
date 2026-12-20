@@ -114,7 +114,7 @@ func TestVaultOpensOnlyWithTheSignInPassword(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	team, err := users.addAccount(user.ID, key, MailAccount{Email: "team@example.com", Name: "Team", IMAP: cfg.IMAP, SMTP: cfg.SMTP}, "team password")
+	team, err := users.addAccount(user.ID, key, MailAccount{Email: "team@example.com", Name: "Team", IMAP: cfg.IMAP, SMTP: cfg.SMTP}, passwordSecret("team password"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestVaultOpensOnlyWithTheSignInPassword(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := users.reconnectAccount(user.ID, newKey, team.ID, "team password 2", nil); err != nil {
+	if err := users.reconnectAccount(user.ID, newKey, team.ID, passwordSecret("team password 2"), nil); err != nil {
 		t.Fatal(err)
 	}
 	if secret, err := changed.Secrets(context.Background(), team.ID); err != nil || !strings.Contains(string(secret), "team password 2") {
@@ -162,7 +162,7 @@ func TestSignInMovesEveryAccountToTheConfiguredServers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := users.addAccount(user.ID, key, MailAccount{Email: "team@example.com", IMAP: cfg.IMAP, SMTP: cfg.SMTP}, "pw"); err != nil {
+	if _, err := users.addAccount(user.ID, key, MailAccount{Email: "team@example.com", IMAP: cfg.IMAP, SMTP: cfg.SMTP}, passwordSecret("pw")); err != nil {
 		t.Fatal(err)
 	}
 	cfg.IMAP.Host = "imap2.example.com"

@@ -131,8 +131,10 @@ type Server struct {
 	// devices to push new mail to, and pusher pushes it; all nil while
 	// background work is off.
 	background *Background
-	pushes     *Pushes
-	pusher     *pusher
+	// oauth are the OAuth sign-ins under way (oauth.go).
+	oauth  oauthAttempts
+	pushes *Pushes
+	pusher *pusher
 	// syncs are the background syncs under way; polled, when each mailbox
 	// no watch covers was last polled (pollUncovered).
 	syncs  coalesce
@@ -168,9 +170,12 @@ func newServer(cfg Config, sessions *Sessions, users *Users, pool *Pool, events 
 	srv.checkAccount = func(ctx context.Context, account MailAccount, password string) error {
 		return checkIMAPLogin(ctx, srv.guard, account.IMAP, account.user(), password)
 	}
-	srv.watchers.dial = func(ctx context.Context, server Endpoint, user, password string) (imapConn, error) {
-		return dialIMAP(ctx, srv.guard, server, user, password)
+	srv.watchers.dial = func(ctx context.Context, server Endpoint, user string, secret imapSecret) (imapConn, error) {
+		return dialIMAP(ctx, srv.guard, server, user, secret)
 	}
+	srv.watchers.accessToken = srv.accessToken
+	pool.onSecrets = srv.keepRenewed
+	pool.latest = srv.latestSecret
 	srv.watchers.rejected = srv.passwordRefused
 	srv.watchers.changed = srv.mailChanged
 	return srv
@@ -589,7 +594,7 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 	if len(request.Params) == 0 {
 		request.Params = json.RawMessage("{}")
 	}
-	if accountCommands[request.Method] {
+	if accountCommands[request.Method] || (s.cfg.MailboxHosts == mailboxHostsAny && oauthCommands[request.Method]) {
 		s.accountCommand(w, r, session, request.Method, request.Params)
 		return
 	}
