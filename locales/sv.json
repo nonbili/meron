@@ -1994,7 +1994,7 @@
   "settings.storage.working": "Arbetssätt...",
   "settings.syncDiagnosticLogHint": "Logg över synkförsök och appfel. Stannar på den här enheten om du inte delar den.",
   "settings.syncLogEmpty": "Inga loggposter ännu. Försök igen efter nästa synkronisering.",
-  "settings.syncNotifications": "Synkronisera och aviseringar",
+  "settings.syncNotifications": "Synkronisering och aviseringar",
   "settings.tasks.enable": "Aktivera uppgifter",
   "settings.tasks.enableHint": "Håll dina att göra-punkter bredvid posten. Uppgifter stannar på den här enheten och följer med i säkerhetskopior.",
   "settings.tasks.removeGoogleConfirm": "Ta bort {email}? Dina uppgifter finns kvar i Google Tasks. Meron tar bort cachade uppgifter och deras länkar till e-post från den här enheten.",

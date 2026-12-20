@@ -1170,7 +1170,7 @@
   "mobile.android.pushChannelDesc": "保持 IMAP IDLE 连接以接收新邮件警报",
   "mobile.android.pushChannelName": "实时邮件推送",
   "mobile.android.pushNotificationBody": "查看邮件帐户是否有新消息",
-  "mobile.android.pushNotificationTitle": "Meron 直播邮件推送",
+  "mobile.android.pushNotificationTitle": "Meron 实时邮件推送",
   "mobile.android.refreshComplete": "刷新完成",
   "mobile.android.syncChannelDesc": "后台邮件刷新状态",
   "mobile.android.syncChannelName": "邮件同步",
