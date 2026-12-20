@@ -40,6 +40,14 @@ def mlkitGradle = file("mlkit.gradle")
 def androidTranslation = providers.gradleProperty("meronAndroidTranslation").map { it.toBoolean() }.orNull
 def debugTranslation = mlkitGradle.isFile() && (androidTranslation == null ? true : androidTranslation)
 def releaseTranslation = mlkitGradle.isFile() && (androidTranslation == null ? playBundleRequested : androidTranslation)
+// Server pushes through FCM, as with ML Kit: debug APKs and Play bundles carry
+// it, release APKs only with -PmeronAndroidFcm=true (the GitHub ones; the one
+// F-Droid verifies against is built without). F-Droid's build recipe must remove
+// mobile/android/fcm.gradle with scandelete.
+def fcmGradle = file("fcm.gradle")
+def androidFcm = providers.gradleProperty("meronAndroidFcm").map { it.toBoolean() }.orNull
+def debugFcm = fcmGradle.isFile() && (androidFcm == null ? true : androidFcm)
+def releaseFcm = fcmGradle.isFile() && (androidFcm == null ? playBundleRequested : androidFcm)
 def googleClientIdRelease
 if (playBundleRequested) {
     def playClientId = releaseProp("googleClientId", "MERON_GOOGLE_CLIENT_ID", "")
@@ -208,6 +216,12 @@ dependencies {
     androidTestImplementation "androidx.test.ext:junit:1.3.0"
     androidTestImplementation "androidx.test:runner:1.7.0"
     testImplementation "junit:junit:4.13.2"
+}
+
+if (debugFcm || releaseFcm) {
+    ext.fcmDebugEnabled = debugFcm
+    ext.fcmReleaseEnabled = releaseFcm
+    apply from: fcmGradle
 }
 
 if (debugTranslation || releaseTranslation) {

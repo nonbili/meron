@@ -47,7 +47,11 @@ another site without the gateway's leave, which it never gives.
 An app on a device can have new mail pushed to it, so it runs no service of
 its own to hear of it. Where the gateway offers that, `/api/info` carries
 `"push":{"vapid_key":..,"encoding":"aes128gcm"}`, and the app registers a Web
-Push subscription, from a UnifiedPush distributor say, with `push.register`
+Push subscription, from a UnifiedPush distributor say (the Android app, all
+but F-Droid's build, on a phone with Play services and no distributor, has one
+of its own that subscribes through FCM's Web Push endpoint, `fcm.googleapis.com`,
+which takes the gateway's VAPID signature: nothing to set up here), with
+`push.register`
 (`{"endpoint":..,"p256dh":..,"auth":..}`, the keys base64url; the endpoint
 HTTPS, and on a public address unless `MERON_SERVER_ALLOW_PRIVATE_HOSTS=1`)
 and drops it with `push.unregister`, or by signing out. While any of a user's

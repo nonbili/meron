@@ -106,13 +106,13 @@ jobs:
           mkdir -p "$release_dir"
 
           # Reuse the stripped Rust core from the previous step for both builds.
-          ./mobile/gradlew -p mobile :android:assembleRelease -x :android:packageRustCoreAndroid -PmeronAndroidTranslation=true
+          ./mobile/gradlew -p mobile :android:assembleRelease -x :android:packageRustCoreAndroid -PmeronAndroidTranslation=true -PmeronAndroidFcm=true
           mv "$apk_dir/android-universal-release.apk" "$release_dir/meron-${MERON_VERSION_NAME}.apk"
           mv "$apk_dir/android-arm64-v8a-release.apk" "$release_dir/meron-${MERON_VERSION_NAME}-arm64-v8a.apk"
           mv "$apk_dir/android-armeabi-v7a-release.apk" "$release_dir/meron-${MERON_VERSION_NAME}-armeabi-v7a.apk"
 
           # F-Droid verifies its rebuild against this separate universal APK.
-          ./mobile/gradlew -p mobile :android:assembleRelease -x :android:packageRustCoreAndroid -PmeronAndroidTranslation=false
+          ./mobile/gradlew -p mobile :android:assembleRelease -x :android:packageRustCoreAndroid -PmeronAndroidTranslation=false -PmeronAndroidFcm=false
           mv "$apk_dir/android-universal-release.apk" "$release_dir/meron-${MERON_VERSION_NAME}-fdroid.apk"
 
       # Never claim the repo-wide "latest release" pointer: the desktop updater
