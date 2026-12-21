@@ -99,6 +99,14 @@ fun isOAuthLoginFailure(message: String?): Boolean {
         "smtp auth" in normalized
 }
 
+/** Whether [message] is the core refusing a Gmail sign-in to another Google
+ *  account than the mailbox being reconnected, or to one Google did not name
+ *  (`mobile_oauth_account_email` in meron-core). */
+fun isWrongGoogleAccountFailure(message: String?): Boolean {
+    val text = message ?: return false
+    return text.startsWith("Signed in to Google as ") || text.startsWith("Google did not say which account signed in")
+}
+
 data class ThreadActionLocation(
     val threadId: String = "",
     val folder: String = "",

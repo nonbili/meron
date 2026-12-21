@@ -9,6 +9,7 @@ import jp.nonbili.meron.shared.UpdateOAuthTokenParams
 import jp.nonbili.meron.shared.coreErrorMessage
 import jp.nonbili.meron.shared.defaultOAuthRedirectUri
 import jp.nonbili.meron.shared.isOAuthLoginFailure
+import jp.nonbili.meron.shared.isWrongGoogleAccountFailure
 import jp.nonbili.meron.shared.parseAccountListResponse
 import jp.nonbili.meron.shared.parseAccountResponseId
 import jp.nonbili.meron.shared.parseOAuthCallbackUrlForRedirect
@@ -308,6 +309,13 @@ internal fun MeronMobileState.exchangeOAuthCode() {
         }.onFailure {
             Log.w("Meron.OAuth", "exchange failed provider=${params.provider}: ${it.message}", it)
             oauthAuthorizationCode = ""
+            if (isWrongGoogleAccountFailure(it.message)) {
+                // The core's reason is English only: say it in the app's language.
+                val reason = trs("accounts.oauth.wrongGoogleAccount")
+                errorBanner = reason
+                status = withReason(trs("mobile.status.oauthExchangeFailed"), reason) { key, args -> trs(key, args) }
+                return@onFailure
+            }
             errorBanner = it.message ?: trs("mobile.status.oauthExchangeFailed")
             status = trsError("mobile.status.oauthExchangeFailed", it)
         }
