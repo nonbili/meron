@@ -1,6 +1,7 @@
 import { forgetPersistedTabs } from '../states/messageTabs'
 import { savedDraftTabs, saveOpenDrafts } from '../states/openDrafts'
 import { forgetRecentThreadTransfers } from '../states/recentThreadTransfers'
+import { servedByGateway } from './gateway'
 
 // Signing out of the web version (web_sign_in.go). The server ends the
 // session; before that, every Meron tab of the browser saves what is being
@@ -23,6 +24,8 @@ const ANSWER_MS = 500
 const SAVE_MS = 15_000
 // For the server to answer whether the session has ended.
 const ANSWER_WAIT_MS = 10_000
+// For the gateway page's notifications to be forgotten.
+const FORGET_MS = 3_000
 
 const thisTab = Math.random().toString(36).slice(2)
 let channel: BroadcastChannel | null = null
@@ -169,6 +172,12 @@ export async function signOutEverywhere(confirmLoss: () => Promise<boolean>): Pr
     if (!(await endSession())) {
       carryOn()
       return 'failed'
+    }
+    // Best done, and not waited on for long: a worker that never starts
+    // mustn't keep the mail on screen.
+    if (servedByGateway()) {
+      const forgetting = import('./gatewayNotifications').then((m) => m.forgetGatewayNotifications())
+      await Promise.race([forgetting.catch(() => {}), new Promise((resolve) => setTimeout(resolve, FORGET_MS))])
     }
     forgetMail()
     post({ type: 'leave' })

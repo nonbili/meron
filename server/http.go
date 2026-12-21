@@ -235,9 +235,9 @@ func (s *Server) passwordRefused(session *Session) {
 	s.sessions.endSession(session)
 	if s.devices != nil {
 		s.devices.endSession(session)
-		if session.Device != "" && s.pushes != nil {
-			_ = s.unregisterPush(session.User, s.devices.fileID(session.id), "")
-		}
+	}
+	if device, ok := s.pushDevice(session); ok && s.pushes != nil {
+		_ = s.unregisterPush(session.User, device, "")
 	}
 	s.pool.Stop(session.User)
 }
@@ -389,15 +389,22 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 	}
 	id := s.sessions.createFor(user, name, "", password)
 	s.signedIn(s.sessions, id)
+	s.setSessionCookie(w, id, time.Time{})
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+// setSessionCookie gives a browser its session's cookie: kept until expires,
+// or, when that is zero, until the browser closes.
+func (s *Server) setSessionCookie(w http.ResponseWriter, id string, expires time.Time) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookie,
 		Value:    id,
 		Path:     "/",
+		Expires:  expires,
 		HttpOnly: true,
 		Secure:   !s.cfg.InsecureCookies,
 		SameSite: http.SameSiteLaxMode,
 	})
-	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
 // checkSignIn tries a sign-in as name with password, under the sign-in rate
@@ -481,8 +488,12 @@ func (s *Server) signOut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if cookie, err := r.Cookie(sessionCookie); err == nil {
+		device := browserPush + s.sessions.fileID(cookie.Value)
 		if user := s.sessions.remove(cookie.Value); user != "" {
 			s.pool.Stop(user)
+			if s.pushes != nil {
+				_ = s.unregisterPush(user, device, "")
+			}
 		}
 	}
 	http.SetCookie(w, &http.Cookie{

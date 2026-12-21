@@ -86,6 +86,40 @@ type Sessions struct {
 	// credentials makes a session's credentials from the password its user
 	// signed in with; sessionPassword's when nil.
 	credentials func(user, password string) Credentials
+	// kept are the sessions, by file name (fileID), that going unused
+	// doesn't sign out, only their life's end: browsers registered for push
+	// (Server.pushedBrowser). Its own lock, taken under mu.
+	keptMu sync.Mutex
+	kept   map[string]bool
+}
+
+// keep exempts the session named id (fileID) from the idle timeout, or
+// gives it back.
+func (s *Sessions) keep(id string, on bool) {
+	s.keptMu.Lock()
+	defer s.keptMu.Unlock()
+	if !on {
+		delete(s.kept, id)
+		return
+	}
+	if s.kept == nil {
+		s.kept = map[string]bool{}
+	}
+	s.kept[id] = true
+}
+
+// isKept reports whether the session named id (fileID) is exempt from the
+// idle timeout.
+func (s *Sessions) isKept(id string) bool {
+	s.keptMu.Lock()
+	defer s.keptMu.Unlock()
+	return s.kept[id]
+}
+
+// idleOut reports whether the session token, last used at lastSeen, has
+// gone unused too long.
+func (s *Sessions) idleOut(token string, lastSeen, now time.Time) bool {
+	return now.Sub(lastSeen) > s.idle && !s.isKept(s.fileID(token))
 }
 
 func newSessions(idle time.Duration, store *sessionStore, lookup func(email, user string) (*User, error)) *Sessions {
@@ -182,7 +216,7 @@ func (s *Sessions) overLimit(user, keep string) []string {
 // expired reports whether session has gone unused too long, or lived too
 // long.
 func (s *Sessions) expired(session *Session, now time.Time) bool {
-	return now.Sub(session.lastSeen) > s.idle || now.Sub(session.created) > s.life()
+	return s.idleOut(session.id, session.lastSeen, now) || now.Sub(session.created) > s.life()
 }
 
 // endSession signs session out, if it is still live: its password was
@@ -325,7 +359,7 @@ func (s *Sessions) restore(id string) (*Session, bool) {
 			_ = s.store.touch(id, lastSeen)
 		}
 	}
-	if s.now().Sub(lastSeen) > s.idle || s.now().Sub(created) > s.life() {
+	if s.idleOut(id, lastSeen, s.now()) || s.now().Sub(created) > s.life() {
 		s.forget(id)
 		return nil, false
 	}
@@ -432,6 +466,11 @@ func (s *Sessions) sweep() {
 	for _, id := range ended {
 		s.forgetEnded(id)
 	}
+	s.keptMu.Lock()
+	for id := range s.kept {
+		live[id] = true
+	}
+	s.keptMu.Unlock()
 	if s.store != nil {
 		if err := s.store.sweep(now.Add(-s.idle), live); err != nil {
 			log.Printf("sessions: sweep: %v", err)

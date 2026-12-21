@@ -28,6 +28,10 @@ void isServedToWebBrowser().then(async (web) => {
     // The gateway's sign-in, transfers and notifications are its own; signing
     // out works as in the single-user web version.
     ;(await import('./lib/webSignOut')).installWebSignOut()
+    const { openThreadTabById } = await import('./states/messageTabs')
+    ;(await import('./lib/gatewayNotifications')).installGatewayNotifications(
+      (threadId) => void openThreadTabById(threadId),
+    )
     return
   }
   ;(await import('./lib/webTransfer')).installWebTransfer()

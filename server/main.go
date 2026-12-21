@@ -58,7 +58,6 @@ func main() {
 		return users.find(cfg, email, user)
 	})
 	sessions.credentials = func(user, password string) Credentials { return users.credentials(user, password) }
-	sessions.sweep()
 	devices := newSessions(deviceIdle, newDeviceStore(cfg.Data, keys), sessions.lookup)
 	devices.maxLife = maxDeviceLife
 	devices.credentials = sessions.credentials
@@ -72,6 +71,9 @@ func main() {
 	if err := gateway.enableBackground(keys); err != nil {
 		log.Fatal(err)
 	}
+	// Once the pushes are loaded: the browsers registered for them stay
+	// signed in however long unused.
+	sessions.sweep()
 	server := &http.Server{
 		Addr:              cfg.Listen,
 		Handler:           gateway.routes(),

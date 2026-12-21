@@ -1,6 +1,7 @@
 import { Events, clientId } from '@wailsio/runtime'
 import logo from '../assets/logo.png'
 import { invoke } from './bridge'
+import { servedByGateway } from './gateway'
 
 // The web version's notifications (notify_web.go): a tab allowed to show them
 // signs up, and the server sends each one to a single open tab, which shows it
@@ -46,6 +47,8 @@ const RENEW_MS = 60_000
  *  once it does not (blocked, or refused in another tab). With latest (the
  *  default), this tab becomes the one notified; without, it only renews. */
 export function subscribeWebNotifications(latest = true) {
+  // The gateway's page has notifications of its own (gatewayNotifications.ts).
+  if (servedByGateway()) return
   if (browserNotificationsSupported() && Notification.permission === 'granted') {
     void invoke('notification.webSubscribe', { latest, client: clientId }).catch(() => {})
   } else {
