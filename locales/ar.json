@@ -2284,6 +2284,7 @@
   "sync.confirmPgpOwn.message": "سيتم تشفير مفاتيح OpenPGP السرية الخاصة بك وحفظها في مجلد المزامنة لتتمكن الأجهزة الأخرى التي فعّلت هذا الخيار من فك تشفير البريد وتوقيعه بها.",
   "sync.confirmPgpOwn.title": "هل تريد مزامنة مفاتيح OpenPGP الخاصة بك؟",
   "sync.description": "زامن الحسابات والإعدادات بتشفير من طرف إلى طرف عبر مجلد متزامن أو خادم WebDAV.",
+  "sync.descriptionWebdav": "زامن الحسابات والإعدادات بتشفير من طرف إلى طرف عبر خادم WebDAV.",
   "sync.deviceLastSync": "آخر مزامنة {time}",
   "sync.deviceName": "اسم الجهاز",
   "sync.devicesTitle": "الأجهزة ({count})",

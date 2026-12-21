@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -531,8 +532,17 @@ private fun AddServerDialog(
 /** Settings' Advanced page: the profiles, under a word on what a Meron server
  *  is and a link to more. */
 @Composable
-internal fun SettingsAdvancedPage(modifier: Modifier) {
-    val settings = rememberProfileSettings() ?: return
+internal fun SettingsAdvancedPage(
+    modifier: Modifier,
+    onOpenSync: () -> Unit,
+) {
+    val settings = rememberProfileSettings()
+    val listState = rememberLazyListState()
+    if (settings == null) {
+        // No Meron servers in this build: syncing devices alone.
+        SettingsList(modifier.appScrollbar(listState), state = listState) { syncRow(onOpenSync) }
+        return
+    }
     // Read here, above the list, which a change rebuilds from here.
     val profiles = settings.host.profiles
     // Read again as the app returns, from a push app's install, say, or
@@ -544,9 +554,9 @@ internal fun SettingsAdvancedPage(modifier: Modifier) {
     val pushRevision = settings.host.pushRevision
     val push = remember(profiles, pushChecks, pushRevision) { settings.host.pushStatus() }
     val uriHandler = LocalUriHandler.current
-    val listState = rememberLazyListState()
     ProfileDialogs(settings)
     SettingsList(modifier.appScrollbar(listState), state = listState) {
+        syncRow(onOpenSync)
         section(tr("profiles.title"))
         plain {
             Text(
@@ -565,6 +575,30 @@ internal fun SettingsAdvancedPage(modifier: Modifier) {
                 onClick = { uriHandler.openUri(MERON_SERVER_DOCS_URL) },
             )
         }
+    }
+}
+
+/** Syncing devices: few use it, so it is here rather than on Settings' first
+ *  page, as on the desktop's. Laid out as the profiles below it: what it is,
+ *  in full (beside a page whose "syncs" is the mail's; WebDAV alone here,
+ *  no synced folder), then the way in. */
+@Composable
+private fun SettingsListScope.syncRow(onOpenSync: () -> Unit) {
+    section(tr("sync.title"))
+    plain {
+        Text(
+            tr("sync.descriptionWebdav"),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+        )
+    }
+    item {
+        SettingsRow(
+            icon = Icons.Filled.Refresh,
+            title = tr("sync.enable"),
+            onClick = onOpenSync,
+        )
     }
 }
 

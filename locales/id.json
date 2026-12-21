@@ -2284,6 +2284,7 @@
   "sync.confirmPgpOwn.message": "Kunci rahasia OpenPGP Anda akan dienkripsi dan disimpan di folder sinkronisasi Anda agar perangkat lain yang mengaktifkan opsi ini dapat mendekripsi dan menandatangani email dengannya.",
   "sync.confirmPgpOwn.title": "Sinkronkan kunci OpenPGP milik sendiri?",
   "sync.description": "Sinkronkan akun dan pengaturan dengan enkripsi ujung ke ujung melalui folder tersinkron atau server WebDAV.",
+  "sync.descriptionWebdav": "Sinkronkan akun dan pengaturan dengan enkripsi ujung ke ujung melalui server WebDAV.",
   "sync.deviceLastSync": "Terakhir disinkronkan {time}",
   "sync.deviceName": "Nama perangkat",
   "sync.devicesTitle": "Perangkat ({count})",

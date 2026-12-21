@@ -2284,6 +2284,7 @@
   "sync.confirmPgpOwn.message": "Các khóa bí mật OpenPGP của bạn sẽ được mã hóa và lưu trong thư mục đồng bộ để các thiết bị khác có bật tùy chọn này có thể giải mã và ký thư bằng chúng.",
   "sync.confirmPgpOwn.title": "Đồng bộ khóa OpenPGP của bạn?",
   "sync.description": "Đồng bộ tài khoản và cài đặt bằng mã hóa đầu cuối qua thư mục được đồng bộ hoặc máy chủ WebDAV.",
+  "sync.descriptionWebdav": "Đồng bộ tài khoản và cài đặt bằng mã hóa đầu cuối qua máy chủ WebDAV.",
   "sync.deviceLastSync": "Đồng bộ lần cuối {time}",
   "sync.deviceName": "Tên thiết bị",
   "sync.devicesTitle": "Thiết bị ({count})",

@@ -2284,6 +2284,7 @@
   "sync.confirmPgpOwn.message": "Dina hemliga OpenPGP-nycklar krypteras och lagras i din synkroniseringsmapp så att andra enheter med det här alternativet aktiverat kan dekryptera och signera e-post med dem.",
   "sync.confirmPgpOwn.title": "Synkronisera egna OpenPGP-nycklar?",
   "sync.description": "Synkronisera konton och inställningar med totalsträckskryptering via en synkroniserad mapp eller en WebDAV-server.",
+  "sync.descriptionWebdav": "Synkronisera konton och inställningar med totalsträckskryptering via en WebDAV-server.",
   "sync.deviceLastSync": "Senast synkroniserad {time}",
   "sync.deviceName": "Enhetsnamn",
   "sync.devicesTitle": "Enheter ({count})",

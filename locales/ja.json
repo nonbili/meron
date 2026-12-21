@@ -2284,6 +2284,7 @@
   "sync.confirmPgpOwn.message": "OpenPGP の秘密鍵は暗号化されて同期フォルダーに保存され、このオプションが有効な他のデバイスでもメールの復号や署名に使用できるようになります。",
   "sync.confirmPgpOwn.title": "自分の OpenPGP 鍵を同期しますか？",
   "sync.description": "同期フォルダーまたは WebDAV サーバーを使い、アカウントと設定をエンドツーエンド暗号化して同期します。",
+  "sync.descriptionWebdav": "WebDAV サーバーを使い、アカウントと設定をエンドツーエンド暗号化して同期します。",
   "sync.deviceLastSync": "最終同期: {time}",
   "sync.deviceName": "デバイス名",
   "sync.devicesTitle": "デバイス ({count})",

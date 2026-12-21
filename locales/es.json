@@ -2284,6 +2284,7 @@
   "sync.confirmPgpOwn.message": "Tus claves secretas de OpenPGP se cifrarán y guardarán en tu carpeta de sincronización para que otros dispositivos con esta opción activada puedan descifrar y firmar correo con ellas.",
   "sync.confirmPgpOwn.title": "¿Sincronizar claves propias de OpenPGP?",
   "sync.description": "Sincroniza cuentas y ajustes con cifrado de extremo a extremo mediante una carpeta sincronizada o un servidor WebDAV.",
+  "sync.descriptionWebdav": "Sincroniza cuentas y ajustes con cifrado de extremo a extremo mediante un servidor WebDAV.",
   "sync.deviceLastSync": "Última sincronización: {time}",
   "sync.deviceName": "Nombre del dispositivo",
   "sync.devicesTitle": "Dispositivos ({count})",

@@ -2284,6 +2284,7 @@
   "sync.confirmPgpOwn.message": "Je geheime OpenPGP-sleutels worden versleuteld opgeslagen in je synchronisatiemap zodat andere apparaten waarop deze optie is ingeschakeld er e-mail mee kunnen ontsleutelen en ondertekenen.",
   "sync.confirmPgpOwn.title": "Eigen OpenPGP-sleutels synchroniseren?",
   "sync.description": "Synchroniseer accounts en instellingen met end-to-endversleuteling via een gesynchroniseerde map of een WebDAV-server.",
+  "sync.descriptionWebdav": "Synchroniseer accounts en instellingen met end-to-endversleuteling via een WebDAV-server.",
   "sync.deviceLastSync": "Laatst gesynchroniseerd: {time}",
   "sync.deviceName": "Apparaatnaam",
   "sync.devicesTitle": "Apparaten ({count})",

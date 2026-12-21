@@ -2284,6 +2284,7 @@
   "sync.confirmPgpOwn.message": "A saját OpenPGP-titkos kulcsai titkosítva lesznek tárolva a szinkronizálási mappában, így az ezt a beállítást engedélyező többi eszköz is visszafejtheti és aláírhatja velük a leveleket.",
   "sync.confirmPgpOwn.title": "Szinkronizálja a saját OpenPGP-kulcsokat?",
   "sync.description": "Fiókok és beállítások szinkronizálása végpontok közötti titkosítással, szinkronizált mappán vagy WebDAV-kiszolgálón keresztül.",
+  "sync.descriptionWebdav": "Fiókok és beállítások szinkronizálása végpontok közötti titkosítással, WebDAV-kiszolgálón keresztül.",
   "sync.deviceLastSync": "Utoljára szinkronizálva: {time}",
   "sync.deviceName": "Eszköz neve",
   "sync.devicesTitle": "Eszközök ({count})",

@@ -2284,6 +2284,7 @@
   "sync.confirmPgpOwn.message": "你的 OpenPGP 私密金鑰將經過加密並儲存在同步資料夾中，讓啟用此選項的其他裝置可以用來解密與簽署郵件。",
   "sync.confirmPgpOwn.title": "要同步 OpenPGP 自有金鑰嗎？",
   "sync.description": "透過同步資料夾或 WebDAV 伺服器，以端對端加密同步帳號和設定。",
+  "sync.descriptionWebdav": "透過 WebDAV 伺服器，以端對端加密同步帳號和設定。",
   "sync.deviceLastSync": "上次同步：{time}",
   "sync.deviceName": "裝置名稱",
   "sync.devicesTitle": "裝置（{count}）",

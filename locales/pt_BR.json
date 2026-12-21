@@ -2284,6 +2284,7 @@
   "sync.confirmPgpOwn.message": "Suas chaves secretas OpenPGP serão criptografadas e armazenadas na sua pasta de sincronização para que outros dispositivos com esta opção ativada possam descriptografar e assinar e-mails com elas.",
   "sync.confirmPgpOwn.title": "Sincronizar chaves próprias OpenPGP?",
   "sync.description": "Sincronize contas e configurações com criptografia de ponta a ponta por meio de uma pasta sincronizada ou de um servidor WebDAV.",
+  "sync.descriptionWebdav": "Sincronize contas e configurações com criptografia de ponta a ponta por meio de um servidor WebDAV.",
   "sync.deviceLastSync": "Última sincronização: {time}",
   "sync.deviceName": "Nome do dispositivo",
   "sync.devicesTitle": "Dispositivos ({count})",

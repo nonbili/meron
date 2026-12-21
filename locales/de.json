@@ -2284,6 +2284,7 @@
   "sync.confirmPgpOwn.message": "Deine geheimen OpenPGP-Schlüssel werden verschlüsselt in deinem Synchronisierungsordner gespeichert, damit andere Geräte mit aktivierter Option E-Mails damit entschlüsseln und signieren können.",
   "sync.confirmPgpOwn.title": "Eigene OpenPGP-Schlüssel synchronisieren?",
   "sync.description": "Synchronisiere Konten und Einstellungen Ende-zu-Ende-verschlüsselt über einen synchronisierten Ordner oder einen WebDAV-Server.",
+  "sync.descriptionWebdav": "Synchronisiere Konten und Einstellungen Ende-zu-Ende-verschlüsselt über einen WebDAV-Server.",
   "sync.deviceLastSync": "Zuletzt synchronisiert: {time}",
   "sync.deviceName": "Gerätename",
   "sync.devicesTitle": "Geräte ({count})",

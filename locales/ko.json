@@ -2284,6 +2284,7 @@
   "sync.confirmPgpOwn.message": "OpenPGP 비밀 키가 암호화되어 동기화 폴더에 저장되므로 이 옵션이 활성화된 다른 기기에서도 메일을 복호화하고 서명할 수 있습니다.",
   "sync.confirmPgpOwn.title": "내 OpenPGP 키를 동기화할까요?",
   "sync.description": "동기화 폴더 또는 WebDAV 서버를 통해 계정과 설정을 종단 간 암호화하여 동기화합니다.",
+  "sync.descriptionWebdav": "WebDAV 서버를 통해 계정과 설정을 종단 간 암호화하여 동기화합니다.",
   "sync.deviceLastSync": "마지막 동기화 {time}",
   "sync.deviceName": "기기 이름",
   "sync.devicesTitle": "기기 ({count})",

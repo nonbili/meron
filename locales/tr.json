@@ -2284,6 +2284,7 @@
   "sync.confirmPgpOwn.message": "Gizli OpenPGP anahtarlarınız şifrelenerek eşitleme klasörünüzde saklanır; böylece bu seçenek etkin olan diğer cihazlar e-postaların şifresini çözebilir ve bunları imzalayabilir.",
   "sync.confirmPgpOwn.title": "Kendi OpenPGP anahtarlarınız eşitlensin mi?",
   "sync.description": "Hesapları ve ayarları, eşitlenen bir klasör veya WebDAV sunucusu üzerinden uçtan uca şifrelemeyle eşitleyin.",
+  "sync.descriptionWebdav": "Hesapları ve ayarları, bir WebDAV sunucusu üzerinden uçtan uca şifrelemeyle eşitleyin.",
   "sync.deviceLastSync": "Son eşitleme: {time}",
   "sync.deviceName": "Cihaz adı",
   "sync.devicesTitle": "Cihazlar ({count})",

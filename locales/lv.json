@@ -2284,6 +2284,7 @@
   "sync.confirmPgpOwn.message": "Jūsu slepenās OpenPGP atslēgas tiks šifrētas un saglabātas sinhronizācijas mapē, lai citas ierīces ar ieslēgtu šo opciju varētu ar tām atšifrēt un parakstīt pastu.",
   "sync.confirmPgpOwn.title": "Vai sinhronizēt jūsu OpenPGP atslēgas?",
   "sync.description": "Sinhronizējiet kontus un iestatījumus ar pilnīgu šifrēšanu, izmantojot sinhronizētu mapi vai WebDAV serveri.",
+  "sync.descriptionWebdav": "Sinhronizējiet kontus un iestatījumus ar pilnīgu šifrēšanu, izmantojot WebDAV serveri.",
   "sync.deviceLastSync": "Pēdējoreiz sinhronizēts {time}",
   "sync.deviceName": "Ierīces nosaukums",
   "sync.devicesTitle": "Ierīces ({count})",

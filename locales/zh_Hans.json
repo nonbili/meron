@@ -2284,6 +2284,7 @@
   "sync.confirmPgpOwn.message": "你的 OpenPGP 私钥将被加密并存储在同步文件夹中，供启用此选项的其他设备用于解密和签名邮件。",
   "sync.confirmPgpOwn.title": "要同步 OpenPGP 自有密钥吗？",
   "sync.description": "通过同步文件夹或 WebDAV 服务器，以端到端加密方式同步账户和设置。",
+  "sync.descriptionWebdav": "通过 WebDAV 服务器，以端到端加密方式同步账户和设置。",
   "sync.deviceLastSync": "上次同步：{time}",
   "sync.deviceName": "设备名称",
   "sync.devicesTitle": "设备（{count}）",

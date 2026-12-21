@@ -2284,6 +2284,7 @@
   "sync.confirmPgpOwn.message": "Vos clés secrètes OpenPGP seront chiffrées et enregistrées dans votre dossier de synchronisation afin que vos autres appareils ayant activé cette option puissent déchiffrer et signer des e-mails avec elles.",
   "sync.confirmPgpOwn.title": "Synchroniser vos clés OpenPGP ?",
   "sync.description": "Synchronisez vos comptes et réglages avec un chiffrement de bout en bout via un dossier synchronisé ou un serveur WebDAV.",
+  "sync.descriptionWebdav": "Synchronisez vos comptes et réglages avec un chiffrement de bout en bout via un serveur WebDAV.",
   "sync.deviceLastSync": "Dernière synchronisation : {time}",
   "sync.deviceName": "Nom de l’appareil",
   "sync.devicesTitle": "Appareils ({count})",
