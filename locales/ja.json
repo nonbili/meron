@@ -162,6 +162,7 @@
   "accounts.oauth.outlookAccount": "Outlookアカウント",
   "accounts.oauth.pasteTokensManually": "トークンを手動で貼り付け",
   "accounts.oauth.signInWith": "{provider} でサインイン",
+  "accounts.oauth.signInWithBrowser": "代わりにブラウザでサインイン",
   "accounts.oauth.signInWithProvider": "%1$sでサインイン",
   "accounts.oauth.waitingForSignIn": "{provider} のサインイン完了を待機中...",
   "accounts.oauth.wrongGoogleAccount": "Meron に表示されている Google アカウントでログインしてください",

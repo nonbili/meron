@@ -162,6 +162,7 @@
   "accounts.oauth.outlookAccount": "Аккаунт Outlook",
   "accounts.oauth.pasteTokensManually": "Вставить токены вручную",
   "accounts.oauth.signInWith": "Войти через {provider}",
+  "accounts.oauth.signInWithBrowser": "Войти через браузер",
   "accounts.oauth.signInWithProvider": "Войти через %1$s",
   "accounts.oauth.waitingForSignIn": "Ожидание завершения входа через {provider}…",
   "accounts.oauth.wrongGoogleAccount": "Войдите в аккаунт Google, указанный в Meron",

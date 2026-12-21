@@ -162,6 +162,7 @@
   "accounts.oauth.outlookAccount": "Outlook-account",
   "accounts.oauth.pasteTokensManually": "Tokens handmatig plakken",
   "accounts.oauth.signInWith": "Aanmelden met {provider}",
+  "accounts.oauth.signInWithBrowser": "In plaats daarvan inloggen via browser",
   "accounts.oauth.signInWithProvider": "Aanmelden met %1$s",
   "accounts.oauth.waitingForSignIn": "Wachten tot aanmelden bij {provider} is voltooid...",
   "accounts.oauth.wrongGoogleAccount": "Meld je aan met het Google-account dat in Meron wordt getoond",

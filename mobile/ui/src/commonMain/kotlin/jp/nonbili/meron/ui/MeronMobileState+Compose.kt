@@ -1379,7 +1379,10 @@ internal fun MeronMobileState.reconnectAccount(account: AccountSummary) {
             passwordServerSettingsOpen = false
             errorBanner = null
             if (signInThroughServer(oauthProvider, reconnect = account.id)) return
-            if (oauthProvider == "gmail") connectGoogleDeviceAccount() else launchOAuthFlow()
+            // A Gmail account reconnects the way it signed in: a browser
+            // sign-in stays out of the device's Google accounts.
+            val deviceGmail = oauthProvider == "gmail" && (!mobileHost.supportsGoogleDeviceAuth || mobileHost.isManagedGoogleAccount(account.id))
+            if (deviceGmail) connectGoogleDeviceAccount() else launchOAuthFlow()
             return
         }
 

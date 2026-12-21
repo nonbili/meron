@@ -162,6 +162,7 @@
   "accounts.oauth.outlookAccount": "Outlooki konto",
   "accounts.oauth.pasteTokensManually": "Kleepige märgid käsitsi",
   "accounts.oauth.signInWith": "Logi sisse teenusega {provider}",
+  "accounts.oauth.signInWithBrowser": "Logi selle asemel sisse brauseris",
   "accounts.oauth.signInWithProvider": "Logi sisse %1$s",
   "accounts.oauth.waitingForSignIn": "Oodatakse sisselogimise lõpuleviimist teenuses {provider}...",
   "accounts.oauth.wrongGoogleAccount": "Logi sisse Meronis näidatud Google’i kontoga",

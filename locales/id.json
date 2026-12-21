@@ -162,6 +162,7 @@
   "accounts.oauth.outlookAccount": "Akun Outlook",
   "accounts.oauth.pasteTokensManually": "Tempel token secara manual",
   "accounts.oauth.signInWith": "Masuk dengan {provider}",
+  "accounts.oauth.signInWithBrowser": "Masuk lewat browser saja",
   "accounts.oauth.signInWithProvider": "Masuk dengan %1$s",
   "accounts.oauth.waitingForSignIn": "Menunggu proses masuk {provider} selesai...",
   "accounts.oauth.wrongGoogleAccount": "Masuk dengan akun Google yang ditampilkan di Meron",

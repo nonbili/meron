@@ -154,6 +154,7 @@
   "accounts.oauth.outlookAccount": "Outlook-fiók",
   "accounts.oauth.pasteTokensManually": "Tokenek beillesztése kézzel",
   "accounts.oauth.signInWith": "Bejelentkezés ezzel: {provider}",
+  "accounts.oauth.signInWithBrowser": "Bejelentkezés inkább böngészőben",
   "accounts.oauth.signInWithProvider": "Bejelentkezés ezzel: %1$s",
   "accounts.oauth.waitingForSignIn": "Várakozás a(z) {provider} bejelentkezés befejezésére…",
   "accounts.oauth.wrongGoogleAccount": "Jelentkezzen be a Meronban megjelenített Google-fiókkal",

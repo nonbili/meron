@@ -131,6 +131,14 @@ fun parseFolderUnreadChanges(responseJson: String): List<FolderUnreadChange> =
         .filter { it.accountId.isNotBlank() && it.folderId.isNotBlank() }
         .map { FolderUnreadChange(it.accountId, it.folderId, it.unread.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()) }
 
+/** The id of the account a core reply about one account (`{"account":…}`)
+ *  names, such as an OAuth sign-in's, or null when it names none. */
+fun parseAccountResponseId(responseJson: String): String? =
+    (protocolResponse(responseJson)?.get("account") as? JsonObject)
+        ?.decodeProtocol<Account>()
+        ?.id
+        ?.takeIf { it.isNotBlank() }
+
 fun parseAccountListResponse(responseJson: String): List<AccountSummary> =
     decodeProtocolList<Account>(responseJson, "accounts")
         .filter { it.id.isNotBlank() }

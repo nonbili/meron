@@ -10,6 +10,7 @@ import jp.nonbili.meron.shared.coreErrorMessage
 import jp.nonbili.meron.shared.defaultOAuthRedirectUri
 import jp.nonbili.meron.shared.isOAuthLoginFailure
 import jp.nonbili.meron.shared.parseAccountListResponse
+import jp.nonbili.meron.shared.parseAccountResponseId
 import jp.nonbili.meron.shared.parseOAuthCallbackUrlForRedirect
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -100,6 +101,19 @@ internal fun MeronMobileState.connectGoogleDeviceAccount() {
             }
         }
     }
+}
+
+/**
+ * Gmail through Google's sign-in page in the browser, even where the platform
+ * offers its system Google accounts: the mailbox need not be added to the
+ * device.
+ */
+internal fun MeronMobileState.connectGoogleInBrowser() {
+    oauthProvider = "gmail"
+    // A new mailbox: an address left by a reconnect would have the core
+    // replace that account's sign-in with this one.
+    oauthEmail = ""
+    launchOAuthFlow()
 }
 
 private fun MeronMobileState.addGoogleDeviceAccount(account: GoogleDeviceAccount) {
@@ -258,18 +272,26 @@ internal fun MeronMobileState.exchangeOAuthCode() {
         runCatching {
             withContext(ioDispatcher) {
                 val client = MobileMailCommandClient(core)
-                client.exchangeOAuthCode(params)
-                client.listAccounts()
+                val signedIn = parseAccountResponseId(client.exchangeOAuthCode(params))
+                // Signed in through the browser now: core holds a refresh
+                // token, so the platform must stop replacing it with its own
+                // tokens, even should listing the accounts fail.
+                if (params.provider == "gmail" && signedIn != null) mobileHost.forgetManagedGoogleAccount(signedIn)
+                signedIn to client.listAccounts()
             }
-        }.onSuccess { accountsJson ->
+        }.onSuccess { (signedInId, accountsJson) ->
+            if (params.provider == "gmail" && signedInId != null && googleReauthAccountId == signedInId) {
+                googleReauthAccountId = null
+            }
             val parsedAccounts = parseAccountListResponse(accountsJson)
             val connectedAccount =
-                findOAuthResultAccount(
-                    accounts = parsedAccounts,
-                    previousAccountIds = previousAccountIds,
-                    provider = params.provider,
-                    preferredEmail = params.email,
-                )
+                parsedAccounts.firstOrNull { it.id == signedInId }
+                    ?: findOAuthResultAccount(
+                        accounts = parsedAccounts,
+                        previousAccountIds = previousAccountIds,
+                        provider = params.provider,
+                        preferredEmail = params.email,
+                    )
             applyAccounts(accountsJson, preferEmail = connectedAccount?.email ?: params.email.ifBlank { null })
             connectedAccount?.let { selectedCoreAccountId = it.id }
             screen = Screen.Mail

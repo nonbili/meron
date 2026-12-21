@@ -82,6 +82,14 @@ internal fun AddAccountRouteContent(
                 oauthProvider = "gmail"
                 if (!signInThroughServer("gmail")) connectGoogleDeviceAccount()
             },
+            // Only where the Google button opens the device's accounts: elsewhere,
+            // and on a server profile, it already signs in through the browser.
+            onConnectGoogleInBrowser =
+                if (mobileHost.supportsGoogleDeviceAuth && core.remote == null) {
+                    { connectGoogleInBrowser() }
+                } else {
+                    null
+                },
             rssFeedUrl = rssFeedUrl,
             onRssFeedUrlChange = { rssFeedUrl = it },
             rssDisplayName = rssDisplayName,

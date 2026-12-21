@@ -162,6 +162,7 @@
   "accounts.oauth.outlookAccount": "Outlook konts",
   "accounts.oauth.pasteTokensManually": "Ielīmējiet marķierus manuāli",
   "accounts.oauth.signInWith": "Pierakstīties ar {provider}",
+  "accounts.oauth.signInWithBrowser": "Tā vietā pierakstīties pārlūkā",
   "accounts.oauth.signInWithProvider": "Pierakstīties ar %1$s",
   "accounts.oauth.waitingForSignIn": "Gaida, kamēr pabeigs pierakstīšanos ar {provider}...",
   "accounts.oauth.wrongGoogleAccount": "Pierakstieties ar Meron parādīto Google kontu",

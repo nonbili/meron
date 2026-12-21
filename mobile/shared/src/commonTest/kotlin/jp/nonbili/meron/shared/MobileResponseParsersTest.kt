@@ -9,6 +9,16 @@ import kotlin.test.assertTrue
 
 class MobileResponseParsersTest {
     @Test
+    fun readsTheSignedInAccountIdFromAnOAuthReply() {
+        assertEquals(
+            "bob@example.com",
+            parseAccountResponseId("""{"id":1,"result":{"account":{"id":"bob@example.com","email":"bob@example.com"}}}"""),
+        )
+        assertNull(parseAccountResponseId("""{"id":1,"result":{}}"""))
+        assertNull(parseAccountResponseId("not json"))
+    }
+
+    @Test
     fun parsesAScheduledMessageForTheReader() {
         val content =
             parseScheduledContent(

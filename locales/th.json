@@ -154,6 +154,7 @@
   "accounts.oauth.outlookAccount": "บัญชี Outlook",
   "accounts.oauth.pasteTokensManually": "วางโทเค็นด้วยตนเอง",
   "accounts.oauth.signInWith": "เข้าสู่ระบบด้วย {provider}",
+  "accounts.oauth.signInWithBrowser": "ลงชื่อเข้าใช้ผ่านเบราว์เซอร์แทน",
   "accounts.oauth.signInWithProvider": "เข้าสู่ระบบด้วย %1$s",
   "accounts.oauth.waitingForSignIn": "กำลังรอให้การเข้าสู่ระบบ {provider} เสร็จสิ้น...",
   "accounts.oauth.wrongGoogleAccount": "เข้าสู่ระบบด้วยบัญชี Google ที่แสดงใน Meron",

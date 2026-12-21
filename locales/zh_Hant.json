@@ -162,6 +162,7 @@
   "accounts.oauth.outlookAccount": "展望帳戶",
   "accounts.oauth.pasteTokensManually": "手動貼上令牌",
   "accounts.oauth.signInWith": "使用 {provider} 登入",
+  "accounts.oauth.signInWithBrowser": "改用瀏覽器登入",
   "accounts.oauth.signInWithProvider": "使用 %1$s 登入",
   "accounts.oauth.waitingForSignIn": "正在等待 {provider} 登入完成...",
   "accounts.oauth.wrongGoogleAccount": "請使用 Meron 中顯示的 Google 帳號登入",
