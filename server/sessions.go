@@ -111,7 +111,23 @@ func (s *Sessions) life() time.Duration {
 
 // create signs a user in with the password they gave, on device if an app
 // signs in, and returns the token for their cookie or device.
+// createFor signs user in, as email (their sign-in name) on device (empty
+// for a browser) with password, and returns the session's token.
+func (s *Sessions) createFor(user *User, email, device, password string) string {
+	generation := 0
+	if user.Login != nil {
+		generation = user.Login.Generation
+	}
+	return s.start(user.ID, email, device, user.Accounts, password, generation)
+}
+
+// create is createFor for a user known by id, signed in with the password
+// of their first generation.
 func (s *Sessions) create(user, email, device string, accounts []MailAccount, password string) string {
+	return s.start(user, email, device, accounts, password, 0)
+}
+
+func (s *Sessions) start(user, email, device string, accounts []MailAccount, password string, generation int) string {
 	token := make([]byte, 32)
 	if _, err := rand.Read(token); err != nil {
 		panic(err)
@@ -121,7 +137,7 @@ func (s *Sessions) create(user, email, device string, accounts []MailAccount, pa
 	session := &Session{id: id, User: user, Email: email, Device: device, Accounts: accounts, Credentials: s.credentialsFor(user, password), lastSeen: now, created: now, touched: now, checked: now, ended: make(chan struct{})}
 	if s.store != nil {
 		// Signed in all the same: only a restart would sign them out.
-		if err := s.store.save(id, storedSession{User: user, Email: email, Device: device, Password: password, Created: now.Unix()}); err != nil {
+		if err := s.store.save(id, storedSession{User: user, Email: email, Device: device, Password: password, Created: now.Unix(), Generation: generation}); err != nil {
 			log.Printf("sessions: save: %v", err)
 		} else if err := s.store.touch(id, now); err != nil {
 			log.Printf("sessions: touch: %v", err)
@@ -322,6 +338,11 @@ func (s *Sessions) restore(id string) (*Session, bool) {
 	}
 	if err != nil {
 		log.Printf("sessions: restore: %v", err)
+		return nil, false
+	}
+	if user.Login != nil && stored.Generation != user.Login.Generation {
+		// Signed in with a password since changed (meron-server passwd).
+		s.forget(id)
 		return nil, false
 	}
 	return &Session{

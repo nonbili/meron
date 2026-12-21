@@ -33,7 +33,9 @@ pub use service::{
     SyncAccount, SyncChoices, SyncCommand, SyncDevice, SyncInvite, SyncReply, SyncService,
     SyncStatus, SyncTarget, TransportKind, WebDavCredentials,
 };
-pub use settings::{Platform, SettingLabel, setting_label};
+pub use settings::{
+    Platform, SettingLabel, fill_paired_settings, paired_key, paired_setting, setting_label,
+};
 pub use webdav::ErrorKind as SyncErrorKind;
 
 fn silently<T>(

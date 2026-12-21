@@ -215,6 +215,126 @@ describe('account setup, reconnect and edit', () => {
     }
   }
 
+  describe('on a server profile', () => {
+    beforeEach(() => {
+      document.head.innerHTML = '<meta name="meron-profile" content="server-1">'
+    })
+    afterEach(() => {
+      document.head.innerHTML = ''
+    })
+
+    it('reconnects a Gmail mailbox the server signs in to, keeping no tokens here', async () => {
+      jest.useFakeTimers()
+      ui$.setupMode.set('gmail')
+      const invoke = (window as any).go.main.App.Invoke
+      const begun: any[] = []
+      ;(window as any).go.main.App.Invoke = (command: string, payload: any) => {
+        if (command === 'oauth.gmailBegin') begun.push(payload)
+        if (command === 'oauth.gmailPollProfile')
+          return Promise.resolve({
+            exchanged: true,
+            added: { ok: true, account: { id: account.id, email: account.email } },
+          })
+        return invoke(command, payload)
+      }
+      const hook = renderHook(() => useAccountDialog())
+      await act(async () => {
+        await hook.result.current.beginOAuth('gmail')
+      })
+      await act(async () => {
+        jest.advanceTimersByTime(1000)
+      })
+      expect(begun).toEqual([{ reconnect_id: account.id }])
+      expect(saved).toBeNull()
+      expect(ui$.setupOpen.peek()).toBe(false)
+      expect(ui$.reconnectAccountId.peek()).toBe('')
+      expect(connectivity$.error.peek()).toBeNull()
+      expect(ui$.googleCalendarSetupEmail.peek()).toBe('')
+    })
+
+    it('leaves the mail servers to a server that has its own only', async () => {
+      ui$.system.set({ accounts_locked: true, mailboxes_addable: true, mailbox_hosts: 'configured' } as SystemCheck)
+      await reconnect()
+      expect(saved.id).toBe(account.id)
+      expect(saved.password).toBe('new-password')
+      for (const key of ['imap_host', 'imap_port', 'smtp_host', 'smtp_port', 'username'])
+        expect(saved).not.toHaveProperty(key)
+    })
+
+    it("ends the server's sign-in when the dialog closes", async () => {
+      jest.useFakeTimers()
+      ui$.setupMode.set('gmail')
+      const invoke = (window as any).go.main.App.Invoke
+      const cancelled: any[] = []
+      ;(window as any).go.main.App.Invoke = (command: string, payload: any) => {
+        if (command === 'oauth.gmailBegin')
+          return Promise.resolve({ url: 'https://example.com/oauth', needs_external_browser: true, state: 's1' })
+        if (command === 'oauth.cancelRedirect') cancelled.push(payload)
+        return invoke(command, payload)
+      }
+      const hook = renderHook(() => useAccountDialog())
+      await act(async () => {
+        await hook.result.current.beginOAuth('gmail')
+      })
+      hook.unmount()
+      expect(cancelled).toEqual([{ state: 's1' }])
+    })
+
+    it('cancels a sign-in the server began after the dialog closed', async () => {
+      ui$.setupMode.set('gmail')
+      const invoke = (window as any).go.main.App.Invoke
+      const cancelled: any[] = []
+      let answer: (value: unknown) => void = () => {}
+      ;(window as any).go.main.App.Invoke = (command: string, payload: any) => {
+        if (command === 'oauth.gmailBegin') return new Promise((resolve) => (answer = resolve))
+        if (command === 'oauth.cancelRedirect') cancelled.push(payload)
+        return invoke(command, payload)
+      }
+      const hook = renderHook(() => useAccountDialog())
+      let begun: Promise<void> = Promise.resolve()
+      act(() => {
+        begun = hook.result.current.beginOAuth('gmail')
+      })
+      hook.unmount()
+      answer({ url: 'https://example.com/oauth', needs_external_browser: true, state: 's2' })
+      await begun
+      expect(cancelled).toEqual([{ state: 's2' }])
+      expect((window as any)._oauthPollInterval).toBeFalsy()
+    })
+
+    it('asks no mail servers of a server that has its own only, and guesses none', async () => {
+      const invoke = (window as any).go.main.App.Invoke
+      const discovered: string[] = []
+      ;(window as any).go.main.App.Invoke = (command: string, payload: any) => {
+        if (command === 'account.autodiscover') discovered.push(payload.email)
+        return invoke(command, payload)
+      }
+      ui$.reconnectAccountId.set('')
+      ui$.setupMode.set('custom')
+      for (const mailboxHosts of ['any', 'configured'] as const) {
+        ui$.system.set({ accounts_locked: true, mailboxes_addable: true, mailbox_hosts: mailboxHosts } as SystemCheck)
+        const hook = renderHook(() => useAccountDialog())
+        expect(hook.result.current.fixedHosts).toBe(mailboxHosts === 'configured')
+        await act(async () => {
+          await hook.result.current.runDiscovery('ada@example.com')
+        })
+        cleanup()
+        render(<AccountDialog />)
+        fireEvent.click(screen.getByText('Advanced server settings'))
+        expect(screen.queryByText('IMAP Host') === null).toBe(mailboxHosts === 'configured')
+        cleanup()
+      }
+      expect(discovered).toEqual(['ada@example.com'])
+    })
+
+    it('offers no feeds: the server keeps them', () => {
+      ui$.reconnectAccountId.set('')
+      ui$.setupMode.set('rss')
+      const hook = renderHook(() => useAccountDialog())
+      expect(hook.result.current.mode).toBe('gmail')
+    })
+  })
+
   it('stops waiting and shows why a Google sign-in failed', async () => {
     jest.useFakeTimers()
     ui$.setupMode.set('gmail')

@@ -1,6 +1,7 @@
 package jp.nonbili.meron
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -50,8 +51,15 @@ private const val KEY_ENDPOINTS = "endpoints"
 /** The servers that took this device's endpoint. */
 private const val KEY_ACCEPTED = "accepted"
 
+/** Whether the user chose the app's own FCM distributor in the picker. */
+private const val KEY_OWN_CHOSEN = "ownChosen"
+
 /** Before an instance's id: the endpoint it was given last. */
 private const val KEY_ENDPOINT_PREFIX = "endpoint:"
+
+/** Google Play services, through which the app's own FCM distributor
+ *  pushes. */
+private const val PLAY_SERVICES = "com.google.android.gms"
 
 /** Where to find a push app, a UnifiedPush distributor. */
 private const val DISTRIBUTORS_URL = "https://unifiedpush.org/users/distributors/"
@@ -85,12 +93,57 @@ object ServerPush {
             registerAll(context)
             return
         }
-        UnifiedPush.tryUseCurrentOrDefaultDistributor(activity) { ok ->
-            if (!ok) Log.i(TAG, "no UnifiedPush distributor")
+        val installed = distributors(context)
+        if (installed.isEmpty()) {
+            // No push app that could register (Play services disabled
+            // counts): asked still, for the settings to say one would help.
+            registerAll(context)
+            return
+        }
+        val chosen = chosenDistributor(context, installed)
+        if (chosen != null) {
+            if (chosen != UnifiedPush.getSavedDistributor(context)) {
+                UnifiedPush.saveDistributor(context, chosen)
+                // The servers have yet to take the new endpoints. (The
+                // connector drops the old registrations before unregistering
+                // them from the one given up: no onUnregistered comes.)
+                clear(context, KEY_ACCEPTED)
+            }
+            registerAll(context)
+            return
+        }
+        // Several push apps: the one the user made the system's default, if
+        // any; else the settings ask which (the app's own, picked by none,
+        // pushing meanwhile).
+        val before = UnifiedPush.getSavedDistributor(context)
+        UnifiedPush.tryUseDefaultDistributor(activity) { ok ->
+            if (!ok) Log.i(TAG, "no UnifiedPush distributor chosen")
+            if (ok && UnifiedPush.getSavedDistributor(context) != before) {
+                // The servers have yet to take the new endpoints.
+                clear(context, KEY_ACCEPTED)
+            }
             // Asked even with none, for the settings to tell whether one
             // would help.
             registerAll(context)
         }
+    }
+
+    /** The push app to use among those [installed]: the app's own FCM
+     *  distributor (Play builds, with Play services) if the user picked it;
+     *  else the push app of their own in use; else their only one; else,
+     *  with none, the app's own. Null with none at all, or several of their
+     *  own and none in use: the system's default, if any, is used then. */
+    private fun chosenDistributor(
+        context: Context,
+        installed: List<String>,
+    ): String? {
+        val own = context.packageName
+        val ownChosen = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_OWN_CHOSEN, false)
+        if (ownChosen && own in installed) return own
+        val others = installed - own
+        val current = UnifiedPush.getAckDistributor(context) ?: UnifiedPush.getSavedDistributor(context)
+        if (current != null && current in others) return current
+        return others.singleOrNull() ?: own.takeIf { others.isEmpty() && it in installed }
     }
 
     /** Asks each signed-in server whether it pushes, and registers with
@@ -234,17 +287,10 @@ object ServerPush {
         val pushing = ServerProfiles.allSignedIn(context).map { it.first.id }.filter { it !in silent }
         if (pushing.isEmpty()) return null
         if (!AndroidNotificationService.canNotifyNewMail(context)) return ServerPushStatus.NotificationsOff
-        val installed = UnifiedPush.getDistributors(context)
+        val installed = distributors(context)
         if (installed.isEmpty()) return ServerPushStatus.NoPushApp
-        val app =
-            (UnifiedPush.getAckDistributor(context) ?: UnifiedPush.getSavedDistributor(context))
-                ?.takeIf { it in installed }
-                ?: installed.singleOrNull()
-                ?: return ServerPushStatus.ChoosePushApp
-        val label =
-            runCatching {
-                context.packageManager.run { getApplicationLabel(getApplicationInfo(app, 0)).toString() }
-            }.getOrDefault(app)
+        val app = chosenDistributor(context, installed) ?: return ServerPushStatus.ChoosePushApp
+        val label = distributorLabel(context, app)
         // Pushed only once every server took this device's endpoint.
         val accepted = marked(context, KEY_ACCEPTED)
         return if (pushing.all { it in accepted }) ServerPushStatus.On(label) else ServerPushStatus.Connecting(label)
@@ -278,29 +324,72 @@ object ServerPush {
             }
 
             ServerPushStatus.ChoosePushApp, is ServerPushStatus.On, is ServerPushStatus.Connecting -> {
-                if (UnifiedPush.getDistributors(activity).size < 2) {
+                val installed = distributors(activity)
+                if (installed.size < 2) {
                     // Only one to use: asked again, which shows how it went.
                     sync(activity)
                     onChanged()
                     return
                 }
-                val before = UnifiedPush.getAckDistributor(activity)
-                UnifiedPush.tryPickDistributor(activity) { picked ->
-                    if (picked) {
-                        val now = UnifiedPush.getSavedDistributor(activity)
-                        if (before != now) {
-                            // The one given up unregisters what it had, and
-                            // the servers have yet to take the new endpoints.
-                            if (before != null) selfUnregisteredAll(activity)
-                            clear(activity, KEY_ACCEPTED)
-                        }
-                        // Registered again, through the one picked.
-                        registerAll(activity.applicationContext)
-                    }
-                    onChanged()
-                }
+                // Listed here, not by UnifiedPush's picker, which leaves out
+                // the app's own (it has no link activity).
+                val labels = installed.map { distributorLabel(activity, it) }.toTypedArray()
+                val current = chosenDistributor(activity, installed)
+                AlertDialog
+                    .Builder(activity)
+                    .setTitle(localizedAppContext(activity).getString(R.string.profiles_push))
+                    .setSingleChoiceItems(labels, installed.indexOf(current)) { dialog, which ->
+                        dialog.dismiss()
+                        use(activity, installed[which])
+                        onChanged()
+                    }.setOnCancelListener { onChanged() }
+                    .show()
             }
         }
+    }
+
+    /** Pushes through [distributor], the user's pick, from now on. */
+    private fun use(
+        activity: Activity,
+        distributor: String,
+    ) {
+        val before = UnifiedPush.getSavedDistributor(activity)
+        // Chosen over a push app of the user's own: kept.
+        activity
+            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_OWN_CHOSEN, distributor == activity.packageName)
+            .apply()
+        if (distributor != UnifiedPush.getSavedDistributor(activity)) UnifiedPush.saveDistributor(activity, distributor)
+        if (before != distributor) {
+            // The servers have yet to take the new endpoints.
+            clear(activity, KEY_ACCEPTED)
+        }
+        // Registered again, through the one picked.
+        registerAll(activity.applicationContext)
+    }
+
+    /** The push apps installed, the app's own FCM distributor among them
+     *  only while Play services is enabled: installed but disabled, it can't
+     *  register. */
+    internal fun distributors(context: Context): List<String> {
+        val all = UnifiedPush.getDistributors(context)
+        if (context.packageName !in all) return all
+        val enabled =
+            runCatching { context.packageManager.getApplicationInfo(PLAY_SERVICES, 0).enabled }.getOrDefault(false)
+        return if (enabled) all else all - context.packageName
+    }
+
+    /** What the user knows [distributor] as: the app's own goes through
+     *  Play services. */
+    private fun distributorLabel(
+        context: Context,
+        distributor: String,
+    ): String {
+        val named = if (distributor == context.packageName) PLAY_SERVICES else distributor
+        return runCatching {
+            context.packageManager.run { getApplicationLabel(getApplicationInfo(named, 0)).toString() }
+        }.getOrDefault(named)
     }
 
     private fun openSettings(
@@ -342,16 +431,6 @@ object ServerPush {
             .newKeySet()
 
     internal fun unregisteredByApp(id: String): Boolean = selfUnregistered.remove(id)
-
-    /** Marks every server's instance as unregistered by the app: the push
-     *  app given up for another, which the connector unregisters from,
-     *  withdraws nothing from the servers. */
-    private fun selfUnregisteredAll(context: Context) {
-        val registered = marked(context, KEY_ENDPOINTS)
-        for ((profile, _) in ServerProfiles.allSignedIn(context)) {
-            if (profile.id in registered) selfUnregistered.add(profile.id)
-        }
-    }
 
     /** Stops pushes to [id], still signed in, and has its server drop the
      *  device's registration. */
@@ -480,8 +559,9 @@ class PushDiscoverWorker(
         }
         // Nothing could be shown: sync registers once notifications are on.
         if (!AndroidNotificationService.canNotifyNewMail(applicationContext)) return Result.success()
-        // No push app chosen: sync registers once there is one.
-        if (UnifiedPush.getSavedDistributor(applicationContext) == null) return Result.success()
+        // No usable push app chosen: sync registers once there is one.
+        val saved = UnifiedPush.getSavedDistributor(applicationContext)
+        if (saved == null || saved !in ServerPush.distributors(applicationContext)) return Result.success()
         // Pending, it is unregistered too when forgotten.
         ServerPush.registering(applicationContext, profileId)
         val label = profile.name.ifBlank { profile.serverName }.ifBlank { profile.url }

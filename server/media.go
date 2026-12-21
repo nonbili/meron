@@ -1,12 +1,14 @@
 package main
 
 import (
+	"io/fs"
 	"mime"
 	"net/http"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"unicode"
 )
 
@@ -25,24 +27,71 @@ const (
 
 // mediaPath is where the signed-in user's file key lives: decrypted mail's
 // in the worker's secure folder, the composer's in the gateway's outgoing
-// folder, the rest in the worker's mail cache. It returns the folder and the
-// key's path inside it, to be opened in that folder only (os.OpenInRoot),
-// so neither ".." nor a symlink leads out of it.
+// folder, the rest in the worker's mail cache. It returns the user's cache
+// folder and the key's path inside it, its folder first, to be opened in the
+// cache folder only (os.OpenInRoot), so neither ".." nor a link leads out of
+// it. The root is the cache folder, the gateway's, not the folder the key is
+// in: the worker writes those, and could make one a link elsewhere.
 func mediaPath(profile, key string) (root, rel string, ok bool) {
 	if key == "" || strings.HasSuffix(key, "/") || strings.ContainsRune(key, 0) {
 		return "", "", false
 	}
-	root = filepath.Join(profile, "media")
+	folder := "media"
 	if rest, found := strings.CutPrefix(key, secureMediaPrefix); found {
-		root, key = filepath.Join(profile, "secure-media"), rest
+		folder, key = "secure-media", rest
 	} else if rest, found := strings.CutPrefix(key, outgoingMediaPrefix); found {
-		root, key = filepath.Join(profile, "outgoing"), rest
+		folder, key = "outgoing", rest
 	}
 	rel = strings.TrimPrefix(filepath.Clean("/"+key), "/")
 	if rel == "" {
 		return "", "", false
 	}
-	return root, rel, true
+	return profile, folder + "/" + rel, true
+}
+
+// inCacheFolder runs f on an os.Root at folder, one of the user's cache
+// folder profile's own. Inside that folder only: the worker may make links,
+// but none leads from one folder into another (the mail cache into the
+// decrypted files, say), nor may the folder itself be a link.
+func inCacheFolder(profile, folder string, f func(*os.Root) error) error {
+	return inCache(profile, func(root *os.Root) error {
+		// "/." makes the folder a step on the way, which os.Root opens as a
+		// folder only (O_DIRECTORY): not a FIFO, which would wait.
+		sub, err := root.OpenRoot(folder + "/.")
+		if err != nil {
+			return err
+		}
+		defer func() { _ = sub.Close() }()
+		// What was opened is the folder itself, not where a link led.
+		opened, err := sub.Stat(".")
+		if err != nil {
+			return err
+		}
+		entry, err := root.Lstat(folder)
+		if err != nil {
+			return err
+		}
+		if !entry.IsDir() || !os.SameFile(opened, entry) {
+			return fs.ErrNotExist
+		}
+		return f(sub)
+	})
+}
+
+// openInCache opens rel, a folder of the user's cache folder profile and a
+// path in it (mediaPath), for reading, in that folder only (inCacheFolder).
+// Without waiting: a FIFO the worker left there opens at once, and is then
+// refused as not a file.
+func openInCache(profile, rel string) (f *os.File, err error) {
+	folder, path, ok := strings.Cut(rel, "/")
+	if !ok {
+		return nil, fs.ErrNotExist
+	}
+	err = inCacheFolder(profile, folder, func(sub *os.Root) (err error) {
+		f, err = sub.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+		return err
+	})
+	return f, err
 }
 
 // media serves the signed-in user's files at /media/<key>: inline images and
@@ -67,7 +116,7 @@ func (s *Server) media(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	f, err := os.OpenInRoot(root, rel)
+	f, err := openInCache(root, rel)
 	if err != nil {
 		http.NotFound(w, r)
 		return

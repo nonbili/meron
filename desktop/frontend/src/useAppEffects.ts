@@ -7,12 +7,13 @@ import { useEffect, useRef } from 'react'
 import { useValue } from '@legendapp/state/react'
 import { boot } from './boot'
 import { invoke } from './lib/bridge'
-import { servedByGateway } from './lib/gateway'
-import { startGatewayPolling, watchGatewayMail } from './lib/gatewayPoll'
+import { onMeronServer } from './lib/gateway'
+import { tellProfileNotice } from './lib/profileNotice'
+import { startGatewayPolling, watchGatewayAccounts, watchGatewayMail, watchGatewayPrefs } from './lib/gatewayPoll'
 import { watchCoreMigration } from './states/connectivity'
 import { watchNewerSchema } from './states/newerSchema'
 import { watchStoreInUse } from './states/storeInUse'
-import { watchSyncEvents } from './states/sync'
+import { reloadAccounts, watchSyncEvents } from './states/sync'
 import { installWindowChrome, syncWindowFrame } from './lib/windowChrome'
 import { clearBulkSelection, ui$, showToast } from './states/ui'
 import { mail$, loadThreads, loadThread, findLocalThread, reloadThreadCards } from './states/mail'
@@ -31,6 +32,8 @@ import {
   watchSystemAppearance,
   applyThreadWindowSetting,
   setRemoteImageSender,
+  SETTINGS_DB_KEYS,
+  WRITE_SESSION,
 } from './states/settings'
 import { configurationRefresh } from './lib/configurationRefresh'
 import { applyUpdateStatus, loadUpdateStatus, runUpdateCheck } from './states/update'
@@ -64,6 +67,10 @@ function badgeAccounts(accounts: Account[], showAccountBadges: boolean, boardBad
 // mailbox/thread loading, and the tray unread badge. Kept out of the component so
 // App stays a layout shell.
 export function useAppEffects() {
+  useEffect(() => {
+    tellProfileNotice()
+  }, [])
+
   useEffect(() => {
     let active = true
     let changed = false
@@ -257,8 +264,10 @@ export function useAppEffects() {
   useEffect(() => watchStoreInUse(), [])
   useEffect(() => watchSyncEvents(), [])
 
+  // Settled once startup has applied the accounts it read (or failed).
+  const startup = useRef<Promise<void>>(Promise.resolve())
   useEffect(() => {
-    void boot().catch((error) => {
+    startup.current = boot().catch((error) => {
       const message = error instanceof Error ? error.message : String(error)
       console.error('App startup failed:', error)
       showToast(message, 'error')
@@ -428,7 +437,7 @@ export function useAppEffects() {
 
   const hasAccounts = accounts.length > 0
   useEffect(() => {
-    if (!servedByGateway() || !hasAccounts) return
+    if (!onMeronServer() || !hasAccounts) return
     // The accounts as they are at each sync: editing one restarts nothing.
     const stopPolling = startGatewayPolling(() => {
       for (const account of accounts$.peek()) {
@@ -449,6 +458,36 @@ export function useAppEffects() {
       stopWatching()
     }
   }, [hasAccounts])
+
+  // Mailboxes added, reconnected or removed on the server, from any device:
+  // watched with none yet too, as the first may come from another. Read
+  // once startup has applied its own read, which would otherwise land over a
+  // newer one (the stream opening as the page starts asks for one).
+  useEffect(() => {
+    if (!onMeronServer()) return
+    const eventsOn = (window as any).runtime?.EventsOn
+    if (!eventsOn) return
+    const stopAccounts = watchGatewayAccounts(eventsOn, (accountIds) => {
+      void startup.current.then(() => reloadAccounts(accountIds))
+    })
+    // Settings written on another device, read as this app's other windows
+    // read theirs: only the app's settings, not where each page is.
+    const refresh = configurationRefresh()
+    const stopPrefs = watchGatewayPrefs(
+      eventsOn,
+      (keys) => {
+        const settings = keys ? keys.filter((key) => SETTINGS_DB_KEYS.includes(key)) : SETTINGS_DB_KEYS
+        if (!settings.length) return
+        void startup.current.then(() => refresh.refresh({ keys: settings })).catch(() => {})
+      },
+      WRITE_SESSION,
+    )
+    return () => {
+      stopAccounts()
+      stopPrefs()
+      refresh.dispose()
+    }
+  }, [])
 
   useEffect(() => {
     const timers: number[] = []

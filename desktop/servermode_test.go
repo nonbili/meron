@@ -128,3 +128,12 @@ func envValue(env []string, key string) string {
 	}
 	return value
 }
+
+// desktopProfilesOnly skips a test of server profiles, which only the
+// desktop app keeps: the web version is itself a server's.
+func desktopProfilesOnly(t *testing.T) {
+	t.Helper()
+	if serverMode {
+		t.Skip("profiles are the desktop app's")
+	}
+}

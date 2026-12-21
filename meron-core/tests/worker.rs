@@ -305,7 +305,7 @@ fn a_worker_takes_settings_but_not_a_proxy() {
     let answer = |lines: &[Value], id: u64| lines.iter().find(|line| line["id"] == id).cloned();
     assert_eq!(
         answer(&lines, 1).unwrap()["result"],
-        json!({ "ok": true }),
+        json!({ "ok": true, "paired": "mobile.app.appearance_mode_v1" }),
         "{lines:?}"
     );
     assert_eq!(
@@ -350,7 +350,11 @@ fn a_worker_keeps_every_tabs_settings_writes() {
     );
     for id in [3, 4] {
         let answer = lines.iter().find(|line| line["id"] == id).unwrap();
-        assert_eq!(answer["result"], json!({ "ok": true }), "{lines:?}");
+        assert_eq!(
+            answer["result"],
+            json!({ "ok": true, "paired": "mobile.app.appearance_mode_v1" }),
+            "{lines:?}"
+        );
     }
     let _ = std::fs::remove_dir_all(dir);
 }

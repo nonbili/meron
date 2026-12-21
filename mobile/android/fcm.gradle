@@ -1,0 +1,14 @@
+// New mail from Meron servers through Google's FCM, for devices with Play
+// services and no UnifiedPush distributor of their own: UnifiedPush's embedded
+// FCM distributor, which talks to Play services itself (no Firebase SDK, no
+// google-services.json) and gets a Web Push endpoint the server signs for with
+// its own VAPID key. Every build but F-Droid's, whose recipe must remove this
+// file with scandelete, as it does mlkit.gradle: see build.gradle.
+dependencies {
+    if (project.ext.fcmDebugEnabled) {
+        debugImplementation "org.unifiedpush.android:embedded-fcm-distributor:3.1.0"
+    }
+    if (project.ext.fcmReleaseEnabled) {
+        releaseImplementation "org.unifiedpush.android:embedded-fcm-distributor:3.1.0"
+    }
+}

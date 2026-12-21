@@ -131,8 +131,10 @@ type Server struct {
 	// devices to push new mail to, and pusher pushes it; all nil while
 	// background work is off.
 	background *Background
-	pushes     *Pushes
-	pusher     *pusher
+	// oauth are the OAuth sign-ins under way (oauth.go).
+	oauth  oauthAttempts
+	pushes *Pushes
+	pusher *pusher
 	// syncs are the background syncs under way; polled, when each mailbox
 	// no watch covers was last polled (pollUncovered).
 	syncs  coalesce
@@ -168,9 +170,12 @@ func newServer(cfg Config, sessions *Sessions, users *Users, pool *Pool, events 
 	srv.checkAccount = func(ctx context.Context, account MailAccount, password string) error {
 		return checkIMAPLogin(ctx, srv.guard, account.IMAP, account.user(), password)
 	}
-	srv.watchers.dial = func(ctx context.Context, server Endpoint, user, password string) (imapConn, error) {
-		return dialIMAP(ctx, srv.guard, server, user, password)
+	srv.watchers.dial = func(ctx context.Context, server Endpoint, user string, secret imapSecret) (imapConn, error) {
+		return dialIMAP(ctx, srv.guard, server, user, secret)
 	}
+	srv.watchers.accessToken = srv.accessToken
+	pool.onSecrets = srv.keepRenewed
+	pool.latest = srv.latestSecret
 	srv.watchers.rejected = srv.passwordRefused
 	srv.watchers.changed = srv.mailChanged
 	return srv
@@ -261,6 +266,11 @@ func headers(next http.Handler) http.Handler {
 		// same-origin, not no-referrer: that makes a form post's Origin "null".
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("X-Frame-Options", "DENY")
+		if r.TLS != nil {
+			// Served over HTTPS by the gateway itself, never over plain HTTP
+			// from now on. Behind a proxy, the proxy says so.
+			h.Set("Strict-Transport-Security", "max-age=63072000")
+		}
 		next.ServeHTTP(w, r)
 	})
 }
@@ -377,7 +387,7 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 		s.renderSignIn(w, status, email, message)
 		return
 	}
-	id := s.sessions.create(user.ID, name, "", user.Accounts, password)
+	id := s.sessions.createFor(user, name, "", password)
 	s.signedIn(s.sessions, id)
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookie,
@@ -413,6 +423,10 @@ func (s *Server) checkSignIn(r *http.Request, name, password string) (user *User
 	}
 	switch {
 	case errors.Is(err, errBadCredentials):
+		// For the administrator, and fail2ban: who tried, and a tag for the
+		// name tried, never the name, which may be a password typed in the
+		// wrong field.
+		log.Printf("sign-in failed from %s as %s", client, s.users.keys.logTag(address))
 		if s.cfg.SignIn == signInLocal {
 			return nil, "", http.StatusUnauthorized, "Wrong user name or password."
 		}
@@ -589,7 +603,7 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 	if len(request.Params) == 0 {
 		request.Params = json.RawMessage("{}")
 	}
-	if accountCommands[request.Method] {
+	if accountCommands[request.Method] || (s.cfg.MailboxHosts == mailboxHostsAny && oauthCommands[request.Method]) {
 		s.accountCommand(w, r, session, request.Method, request.Params)
 		return
 	}
@@ -648,10 +662,21 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 	// Handed over, not kept: the worker call drops it once sent.
 	params := request.Params
 	request.Params = nil
+	var pref prefWrite
+	if request.Method == "app.prefsSet" {
+		_ = json.Unmarshal(params, &pref)
+	}
 	result, err := s.pool.Call(ctx, session, request.Method, params)
 	var coreErr *CoreError
 	switch {
 	case err == nil:
+		// Where a page is (session_account, session_folder, ...) is its own,
+		// written as it moves: not a setting for the others to read.
+		if pref.Key != "" && !strings.HasPrefix(pref.Key, "session_") {
+			if written, ok := writtenPrefs(pref.Key, result); ok {
+				s.announcePref(session.User, written, pref.Session)
+			}
+		}
 		writeJSON(w, http.StatusOK, map[string]json.RawMessage{"result": result})
 	case errors.As(err, &coreErr):
 		apiError(w, http.StatusUnprocessableEntity, coreErr.Message)
@@ -666,6 +691,50 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadGateway, "worker failed")
 	}
 }
+
+// prefChangedEvent tells the user's pages and devices that a setting of
+// theirs was written, from any of them: each reads it again, but the one that
+// wrote it (its session), which has it already.
+const prefChangedEvent = "gateway.prefsChanged"
+
+// prefWrite is what app.prefsSet's params say of the setting written.
+type prefWrite struct {
+	Key     string `json:"key"`
+	Session string `json:"session"`
+}
+
+// writtenPrefs is the settings app.prefsSet's answer says it wrote: key,
+// and the other app's spelling of it where the two apps share it ("paired");
+// none where the core dropped the write, an older one of its session's than
+// one it has.
+func writtenPrefs(key string, result json.RawMessage) ([]string, bool) {
+	var answer struct {
+		Stale  bool   `json:"stale"`
+		Paired string `json:"paired"`
+	}
+	if json.Unmarshal(result, &answer) != nil || answer.Stale {
+		return nil, false
+	}
+	if answer.Paired != "" {
+		return []string{key, answer.Paired}, true
+	}
+	return []string{key}, true
+}
+
+// announcePref sends prefChangedEvent for written settings to the user's
+// devices, with the session that wrote them, for it to skip.
+func (s *Server) announcePref(user string, keys []string, writer string) {
+	line, _ := json.Marshal(map[string]any{
+		"event":  prefChangedEvent,
+		"detail": map[string]any{"keys": keys, "session": writer},
+	})
+	s.events.publish(user, line)
+}
+
+// streamOpenedEvent starts each event stream.
+const streamOpenedEvent = "gateway.streamOpened"
+
+var streamOpenedLine = `{"event":"` + streamOpenedEvent + `","detail":{}}`
 
 // eventStream relays the user's worker events (sync progress, new mail) as
 // server-sent events while the page is open.
@@ -692,6 +761,11 @@ func (s *Server) eventStream(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
+	// Opened, or opened again after a drop: what was sent meanwhile is
+	// lost, so the page reads again what it must not miss (its accounts).
+	if _, err := io.WriteString(w, "data: "+streamOpenedLine+"\n\n"); err != nil {
+		return
+	}
 	flusher.Flush()
 	heartbeat := time.NewTicker(25 * time.Second)
 	defer heartbeat.Stop()

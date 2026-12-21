@@ -68,7 +68,11 @@ type Watchers struct {
 	// they sign in with, refused, the mail server refused.
 	signInRefused func(user string, refused json.RawMessage)
 	// dial signs in to an account's IMAP server; replaced in tests.
-	dial func(ctx context.Context, server Endpoint, user, password string) (imapConn, error)
+	dial func(ctx context.Context, server Endpoint, user string, secret imapSecret) (imapConn, error)
+	// accessToken is a fresh access token for user's OAuth mailbox, and who
+	// it signs in as, from the user's worker, started if need be with creds,
+	// ending with s (nil: never); nil watches no OAuth mailbox.
+	accessToken func(ctx context.Context, user string, s *Session, creds Credentials, account string) (login, token string, err error)
 	// accounts is a user's mail accounts as their record has them now; nil
 	// takes the session's.
 	accounts func(user string) ([]MailAccount, error)
@@ -118,8 +122,8 @@ func newWatchers(max int, publish func(user string, line []byte)) *Watchers {
 		renew:   idleRenew,
 		byUser:  map[string]*watch{},
 		publish: publish,
-		dial: func(ctx context.Context, server Endpoint, user, password string) (imapConn, error) {
-			return dialIMAP(ctx, nil, server, user, password)
+		dial: func(ctx context.Context, server Endpoint, user string, secret imapSecret) (imapConn, error) {
+			return dialIMAP(ctx, nil, server, user, secret)
 		},
 		stopped: make(chan struct{}),
 	}
@@ -497,7 +501,7 @@ func (ws *Watchers) watchAccount(ctx context.Context, w *watch, account MailAcco
 		case creds == nil:
 			err = errNoSession
 		default:
-			err = ws.idleOnce(ctx, w.user, creds, account)
+			err = ws.idleOnce(ctx, w.user, s, creds, account)
 		}
 		if ctx.Err() != nil {
 			return
@@ -558,21 +562,42 @@ type imapConn interface {
 	close()
 }
 
-func (ws *Watchers) idleOnce(ctx context.Context, user string, creds Credentials, account MailAccount) error {
-	signIn, cancel := context.WithTimeout(ctx, 30*time.Second)
+// renewBefore is how long before it expires an OAuth access token is
+// renewed rather than signed in with.
+const renewBefore = 5 * time.Minute
+
+func (ws *Watchers) idleOnce(ctx context.Context, user string, s *Session, creds Credentials, account MailAccount) error {
+	signIn, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	raw, err := creds.Secrets(signIn, account.ID)
 	if err != nil {
 		return err
 	}
 	var secret struct {
-		Password string `json:"password"`
+		Password       string `json:"password"`
+		AccessToken    string `json:"access_token"`
+		RefreshToken   string `json:"refresh_token"`
+		TokenExpiresAt int64  `json:"token_expires_at"`
 	}
-	if err := json.Unmarshal(raw, &secret); err != nil || secret.Password == "" {
-		// Not a password account: nothing to sign in with here.
+	if err := json.Unmarshal(raw, &secret); err != nil {
 		return errNoPassword
 	}
-	conn, err := ws.dial(signIn, account.IMAP, account.user(), secret.Password)
+	login, with := account.user(), imapSecret{password: secret.Password}
+	switch {
+	case account.Auth != "" && ws.accessToken != nil && secret.RefreshToken != "":
+		// An OAuth mailbox: its token, renewed by a worker (which keeps the
+		// renewed one) once about to expire.
+		with = imapSecret{bearer: secret.AccessToken}
+		if secret.AccessToken == "" || time.Until(time.Unix(secret.TokenExpiresAt, 0)) < renewBefore {
+			if login, with.bearer, err = ws.accessToken(signIn, user, s, creds, account.ID); err != nil {
+				return err
+			}
+		}
+	case account.Auth != "" || secret.Password == "":
+		// Nothing to sign in with here.
+		return errNoPassword
+	}
+	conn, err := ws.dial(signIn, account.IMAP, login, with)
 	if err != nil {
 		return err
 	}

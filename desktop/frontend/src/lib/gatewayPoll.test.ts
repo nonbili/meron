@@ -1,5 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, jest, test } from 'bun:test'
-import { GATEWAY_POLL_MS, MAIL_CHANGED_EVENT, startGatewayPolling, watchGatewayMail } from './gatewayPoll'
+import {
+  ACCOUNT_CHANGED_EVENT,
+  GATEWAY_POLL_MS,
+  MAIL_CHANGED_EVENT,
+  PREFS_CHANGED_EVENT,
+  STREAM_OPENED_EVENT,
+  startGatewayPolling,
+  watchGatewayAccounts,
+  watchGatewayMail,
+  watchGatewayPrefs,
+} from './gatewayPoll'
 
 function fakeDocument(state: 'visible' | 'hidden') {
   const listeners = new Set<() => void>()
@@ -153,5 +163,107 @@ describe('watchGatewayMail', () => {
     expect(synced).toEqual([])
     doc.show()
     expect(synced).toEqual(['mail'])
+  })
+})
+
+describe('watchGatewayAccounts', () => {
+  const listeners = new Map<string, (detail: unknown) => void>()
+  const eventsOn = (name: string, listener: (detail: unknown) => void) => {
+    listeners.set(name, listener)
+    return () => listeners.delete(name)
+  }
+
+  test('reads the accounts again for each change the gateway names', () => {
+    const reloads: string[][] = []
+    const stop = watchGatewayAccounts(eventsOn, (ids) => reloads.push(ids), fakeDocument('visible') as any)
+    const fire = listeners.get(ACCOUNT_CHANGED_EVENT)!
+    fire({ account_id: 'mail-1' })
+    fire({ account_id: '' })
+    fire(null)
+    expect(reloads).toEqual([['mail-1']])
+    stop()
+    expect(listeners.has(ACCOUNT_CHANGED_EVENT)).toBe(false)
+  })
+
+  test('a hidden tab reads them once shown again, all changes at once', () => {
+    const reloads: string[][] = []
+    const doc = fakeDocument('hidden')
+    watchGatewayAccounts(eventsOn, (ids) => reloads.push(ids), doc as any)
+    const fire = listeners.get(ACCOUNT_CHANGED_EVENT)!
+    fire({ account_id: 'mail-1' })
+    fire({ account_id: 'mail-2' })
+    fire({ account_id: 'mail-1' })
+    expect(reloads).toEqual([])
+    doc.show()
+    expect(reloads).toEqual([['mail-1', 'mail-2']])
+    doc.show()
+    expect(reloads).toEqual([['mail-1', 'mail-2']])
+  })
+
+  test('reads them each time the event stream opens, as changes sent while it was down are lost', () => {
+    const reloads: string[][] = []
+    const doc = fakeDocument('visible')
+    watchGatewayAccounts(eventsOn, (ids) => reloads.push(ids), doc as any)
+    listeners.get(STREAM_OPENED_EVENT)!({})
+    expect(reloads).toEqual([[]])
+  })
+
+  test('a hidden tab reads them once shown again after the stream opened', () => {
+    const reloads: string[][] = []
+    const doc = fakeDocument('hidden')
+    watchGatewayAccounts(eventsOn, (ids) => reloads.push(ids), doc as any)
+    listeners.get(STREAM_OPENED_EVENT)!({})
+    expect(reloads).toEqual([])
+    doc.show()
+    expect(reloads).toEqual([[]])
+  })
+})
+
+describe('watchGatewayPrefs', () => {
+  const listeners = new Map<string, (detail: unknown) => void>()
+  const eventsOn = (name: string, listener: (detail: unknown) => void) => {
+    listeners.set(name, listener)
+    return () => listeners.delete(name)
+  }
+
+  test("reads the settings another session wrote, not this one's", () => {
+    const reloads: (string[] | null)[] = []
+    const stop = watchGatewayPrefs(eventsOn, (keys) => reloads.push(keys), 'mine', fakeDocument('visible') as any)
+    const fire = listeners.get(PREFS_CHANGED_EVENT)!
+    fire({ keys: ['show_real_avatars'], session: 'theirs' })
+    fire({ keys: ['theme'], session: 'mine' })
+    fire({ keys: [] })
+    fire(null)
+    expect(reloads).toEqual([['show_real_avatars']])
+    stop()
+    expect(listeners.has(PREFS_CHANGED_EVENT)).toBe(false)
+    expect(listeners.has(STREAM_OPENED_EVENT)).toBe(false)
+  })
+
+  test('reads them all each time the event stream opens', () => {
+    const reloads: (string[] | null)[] = []
+    watchGatewayPrefs(eventsOn, (keys) => reloads.push(keys), 'mine', fakeDocument('visible') as any)
+    listeners.get(STREAM_OPENED_EVENT)!({})
+    expect(reloads).toEqual([null])
+  })
+
+  test('a hidden tab reads them once shown again: the keys written, or all after the stream opened', () => {
+    const reloads: (string[] | null)[] = []
+    const doc = fakeDocument('hidden')
+    watchGatewayPrefs(eventsOn, (keys) => reloads.push(keys), 'mine', doc as any)
+    listeners.get(PREFS_CHANGED_EVENT)!({ keys: ['theme'], session: 'theirs' })
+    listeners.get(PREFS_CHANGED_EVENT)!({ keys: ['theme', 'density'], session: 'theirs' })
+    expect(reloads).toEqual([])
+    doc.show()
+    expect(reloads).toEqual([['theme', 'density']])
+    doc.show()
+    expect(reloads).toEqual([['theme', 'density']])
+
+    const again = fakeDocument('hidden')
+    watchGatewayPrefs(eventsOn, (keys) => reloads.push(keys), 'mine', again as any)
+    listeners.get(PREFS_CHANGED_EVENT)!({ keys: ['theme'], session: 'theirs' })
+    listeners.get(STREAM_OPENED_EVENT)!({})
+    again.show()
+    expect(reloads).toEqual([['theme', 'density'], null])
   })
 })

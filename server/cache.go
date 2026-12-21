@@ -134,7 +134,7 @@ func sweepCache(cache string, active func(user string) bool) {
 			continue
 		}
 		outgoingQuota.Lock()
-		pruneOutgoing(outgoingDir(dir), time.Now().Add(-outgoingTTL))
+		pruneOutgoing(dir, time.Now().Add(-outgoingTTL))
 		outgoingQuota.Unlock()
 	}
 }

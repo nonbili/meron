@@ -108,3 +108,52 @@ test('does not read back its own setting writes over newer local edits', async (
   expect(settings$.signature.peek()).toBe('older text')
   refresh.dispose()
 })
+
+test('a setting edited here while the read is out keeps the edit', async () => {
+  let answer: ((value: unknown) => void) | null = null
+  ;(window as any).go = {
+    main: {
+      App: {
+        Invoke: (command: string) =>
+          command === 'app.prefsGet' ? new Promise((resolve) => (answer = resolve)) : Promise.resolve({ ok: true }),
+      },
+    },
+  }
+  settings$.signature.set('before')
+  const refresh = configurationRefresh()
+  const read = refresh.refresh({ keys: ['signature'] })
+  while (!answer) await new Promise((resolve) => setTimeout(resolve, 1))
+  // Edited here while the read is out: written as the user typed it.
+  settings$.signature.set('typed here')
+  ;(answer as (value: unknown) => void)({ prefs: { signature: 'from another device' } })
+  await read
+  expect(settings$.signature.get()).toBe('typed here')
+  refresh.dispose()
+})
+
+test('a read waits for a write of the setting already sent', async () => {
+  const order: string[] = []
+  let landed: (value: unknown) => void = () => {}
+  ;(window as any).go = {
+    main: {
+      App: {
+        Invoke: (command: string, payload: any) => {
+          order.push(command)
+          if (command === 'app.prefsSet') return new Promise((resolve) => (landed = resolve))
+          if (command === 'app.prefsGet') return Promise.resolve({ prefs: { signature: payload.keys && 'typed here' } })
+          return Promise.resolve({ ok: true })
+        },
+      },
+    },
+  }
+  settings$.signature.set('typed here')
+  const refresh = configurationRefresh()
+  const read = refresh.refresh({ keys: ['signature'] })
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  expect(order).not.toContain('app.prefsGet')
+  landed({ ok: true })
+  await read
+  expect(order.indexOf('app.prefsGet')).toBeGreaterThan(order.indexOf('app.prefsSet'))
+  expect(settings$.signature.get()).toBe('typed here')
+  refresh.dispose()
+})

@@ -10,11 +10,13 @@ import {
   formatSyncError,
   formatSyncRelativeTime,
   isAccountSynced,
+  reloadAccounts,
   sync$,
   syncChoiceWarnings,
   syncNaturalAccountId,
   type SyncDevice,
 } from './sync'
+import { mail$ } from './mailState'
 import { settleConfirm, ui$ } from './ui'
 
 const mailAccount = (id: string, email = `${id}@example.test`): Account =>
@@ -242,4 +244,71 @@ test('removing a synced account offers everywhere vs only on this device and swi
   await everywhere
   expect(calls.some((c) => c.command === 'sync.set_choices')).toBe(false)
   expect(calls.find((c) => c.command === 'account.remove')?.payload).toEqual({ id: home.id })
+})
+
+test('reloadAccounts drops what a removed account showed', async () => {
+  const work = mailAccount('work')
+  const home = mailAccount('home')
+  const row = (id: string, account: string) => ({ id, thread_id: id, account_id: account }) as any
+  accounts$.set([work, home])
+  ui$.selectedAccount.set('unified')
+  ui$.selectedThread.set('t-home')
+  mail$.threads.set([row('t-work', 'work'), row('t-home', 'home')])
+  mail$.foldersByAccount.set({ work: [], home: [] })
+  // Removed on another device: the server's list has it no more.
+  accounts$.set([work])
+  await reloadAccounts(['home'])
+  expect(accounts$.peek().map((acc) => acc.id)).toEqual(['work'])
+  expect(ui$.selectedAccount.peek()).toBe('unified')
+  expect(ui$.selectedThread.peek()).toBe('')
+  expect(mail$.threads.peek().map((t) => t.id)).toEqual(['t-work'])
+  expect(Object.keys(mail$.foldersByAccount.peek())).toEqual(['work'])
+})
+
+test('reloadAccounts tells the accounts added and removed when it names none', async () => {
+  const row = (id: string, account: string) => ({ id, thread_id: id, account_id: account }) as any
+  accounts$.set([mailAccount('work'), mailAccount('home')])
+  ui$.selectedAccount.set('unified')
+  mail$.threads.set([row('t-work', 'work'), row('t-home', 'home')])
+  mail$.foldersByAccount.set({ work: [], home: [] })
+  calls = []
+  // What the server has now: home removed and team added while the stream
+  // was down.
+  ;(window as any).go.main.App.Invoke = async (command: string, payload: any) => {
+    calls.push({ command, payload })
+    if (command === 'account.list') return { accounts: [mailAccount('work'), mailAccount('team')] }
+    return { folders: [] }
+  }
+  await reloadAccounts([])
+  expect(accounts$.peek().map((acc) => acc.id)).toEqual(['work', 'team'])
+  expect(mail$.threads.peek().map((t) => t.id)).toEqual(['t-work'])
+  expect(Object.keys(mail$.foldersByAccount.peek())).not.toContain('home')
+  expect(calls.some((c) => c.command === 'mail.folderList' && c.payload.account_id === 'team')).toBe(true)
+})
+
+test('reloadAccounts selects nothing with no account left, and the unified view for a first one', async () => {
+  ui$.selectedAccount.set('unified')
+  accounts$.set([])
+  await reloadAccounts(['work'])
+  expect(ui$.selectedAccount.peek()).toBe('')
+  accounts$.set([mailAccount('team')])
+  await reloadAccounts(['team'])
+  expect(ui$.selectedAccount.peek()).toBe('unified')
+})
+
+test('reloadAccounts keeps the list of the last read started, for the accounts of all', async () => {
+  const row = (id: string, account: string) => ({ id, thread_id: id, account_id: account }) as any
+  mail$.threads.set([row('t-work', 'work'), row('t-home', 'home')])
+  const answers: ((value: unknown) => void)[] = []
+  ;(window as any).go.main.App.Invoke = (command: string) =>
+    command === 'account.list' ? new Promise((resolve) => answers.push(resolve)) : Promise.resolve({ ok: true })
+  const first = reloadAccounts(['home'])
+  const second = reloadAccounts(['team'])
+  answers[1]({ accounts: [mailAccount('work')] })
+  await second
+  answers[0]({ accounts: [mailAccount('work'), mailAccount('home')] })
+  await first
+  expect(accounts$.peek().map((acc) => acc.id)).toEqual(['work'])
+  // The second read took up the first's removed account too.
+  expect(mail$.threads.peek().map((t) => t.id)).toEqual(['t-work'])
 })

@@ -27,6 +27,10 @@ type LocalLogin struct {
 	Salt       []byte `json:"salt"`
 	Iterations int    `json:"iterations"`
 	Hash       []byte `json:"hash"`
+	// Generation counts the password's changes (meron-server passwd): a
+	// session or device signed in under another, which holds an old
+	// password, isn't brought back.
+	Generation int `json:"generation,omitempty"`
 }
 
 // loginIterations is how hard a stored password hash is to guess from.

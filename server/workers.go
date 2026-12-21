@@ -3,16 +3,20 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -48,6 +52,12 @@ type Pool struct {
 	accounts func(user string) ([]MailAccount, error)
 	// onEvent sees each event a worker sends its user's pages; nil sees none.
 	onEvent func(user, event string, detail json.RawMessage)
+	// latest is the copy of user's account's secret to start a worker with:
+	// secret, or one of the same sign-in renewed since; nil takes secret.
+	latest func(user, account string, secret json.RawMessage) json.RawMessage
+	// onSecrets sees the secrets a worker of session's renewed for a grant,
+	// the refresh token it had; nil sees none.
+	onSecrets func(s *Session, detail json.RawMessage, grant string)
 
 	// evictMu orders evictions; waiting counts workers waiting for a slot
 	// (takeSlot) and evicting the workers evicted for them that still hold
@@ -83,6 +93,11 @@ func (p *Pool) Call(ctx context.Context, s *Session, method string, params json.
 		w, err := p.worker(ctx, s)
 		if err != nil {
 			return nil, err
+		}
+		if vaultCredentials(s.Credentials) != nil {
+			w.mu.Lock()
+			w.vaulted = s
+			w.mu.Unlock()
 		}
 		result, err := w.call(ctx, method, &held)
 		// Closed for idleness between being found and being called: start
@@ -133,7 +148,7 @@ func (p *Pool) worker(ctx context.Context, s *Session) (*worker, error) {
 			return nil, errSignedOut
 		default:
 		}
-		w = &worker{pool: p, user: s.User, ready: make(chan struct{}), exited: make(chan struct{}), pending: map[uint64]chan reply{}}
+		w = &worker{pool: p, user: s.User, ready: make(chan struct{}), exited: make(chan struct{}), pending: map[uint64]chan reply{}, grants: map[string]string{}}
 		p.live[s.User] = w
 		p.all.Add(1)
 		go w.run(s)
@@ -300,6 +315,13 @@ type worker struct {
 	idleSince time.Time
 	// evicted marks a worker closed to free its slot.
 	evicted bool
+	// grants are the refresh tokens of the OAuth mailboxes the worker signs
+	// in to, as it was started with them or renewed them since: whose
+	// renewals the gateway keeps (onSecrets).
+	grants map[string]string
+	// vaulted is the session that last sent a request whose credentials open
+	// the user's vault, if any: where renewed tokens are kept.
+	vaulted *Session
 }
 
 // startGrace is how long a worker that just started can't be evicted.
@@ -337,7 +359,16 @@ func (w *worker) bootstrap(s *Session) ([]byte, error) {
 		if !json.Valid(secret) || secret[0] != '{' {
 			return nil, fmt.Errorf("credentials for %s: not an object", account.ID)
 		}
+		if w.pool.latest != nil {
+			secret = w.pool.latest(w.user, account.ID, secret)
+		}
 		secrets[account.ID] = secret
+		var grant struct {
+			RefreshToken string `json:"refresh_token"`
+		}
+		if json.Unmarshal(secret, &grant) == nil && grant.RefreshToken != "" {
+			w.grants[account.ID] = grant.RefreshToken
+		}
 	}
 	bootstrap := map[string]any{
 		"db_key":   w.pool.keys.storeKey(w.user),
@@ -395,7 +426,9 @@ func (w *worker) run(s *Session) {
 	profile := profileDir(w.pool.cfg.Data, w.user)
 	cache := cacheDir(w.pool.cfg.Cache, w.user)
 	cacheMu.RLock()
-	for _, dir := range []string{profile, cache} {
+	// Its temporary files go in its cache (TMPDIR, workerEnv), made here:
+	// the worker's sandbox grants the cache, not a folder of its own.
+	for _, dir := range []string{profile, cache, filepath.Join(cache, "tmp")} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			cacheMu.RUnlock()
 			fail(err)
@@ -403,13 +436,22 @@ func (w *worker) run(s *Session) {
 		}
 	}
 	cacheMu.RUnlock()
+	// No worker of the user runs (this one starts it): theirs to move.
+	if err := moveWorkerFiles(profile); err != nil {
+		fail(err)
+		return
+	}
 	bootstrap, err := w.bootstrap(s)
 	if err != nil {
 		fail(err)
 		return
 	}
 	cmd := exec.Command(w.pool.cfg.Core)
-	cmd.Env = workerEnv(profile, cache, w.pool.cfg.MediaCap)
+	cmd.Env, err = workerEnv(workerHome(profile), cache, w.pool.cfg)
+	if err != nil {
+		fail(err)
+		return
+	}
 	cmd.Stderr = &prefixWriter{prefix: "worker " + w.user[:8] + ": "}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -479,8 +521,29 @@ func (w *worker) run(s *Session) {
 			w.pool.forget(w)
 			close(w.ready)
 		case line.Event == "worker.secrets":
-			// Credentials stay out of the browser. A password account's never
-			// change; refreshed tokens will matter once OAuth accounts do.
+			// Credentials stay out of the browser: kept for the next worker.
+			var report struct {
+				Account string `json:"account"`
+				Secrets struct {
+					RefreshToken string `json:"refresh_token"`
+				} `json:"secrets"`
+			}
+			if json.Unmarshal(line.Detail, &report) == nil && report.Account != "" {
+				// The session that last asked, if it opens the vault: a worker
+				// started for background work may outlive what was kept for it.
+				w.mu.Lock()
+				renewer := w.vaulted
+				w.mu.Unlock()
+				if renewer == nil {
+					renewer = s
+				}
+				if w.pool.onSecrets != nil {
+					w.pool.onSecrets(renewer, line.Detail, w.grants[report.Account])
+				}
+				if report.Secrets.RefreshToken != "" {
+					w.grants[report.Account] = report.Secrets.RefreshToken
+				}
+			}
 		case line.Event != "":
 			w.pool.events.publish(w.user, lines.Bytes())
 			if w.pool.onEvent != nil {
@@ -653,10 +716,105 @@ func (w *worker) close(force bool) {
 	}
 }
 
-// workerEnv points a worker at the user's profile and cache, and at nothing
-// else of the gateway's environment.
-func workerEnv(profile, cache string, mediaCap int64) []string {
-	return []string{
+// workerHome is the worker's own folder in the user's profile, all of it the
+// worker may write: the profile's other files are the gateway's records of
+// the user (user.json, vault.json, background.json, push.json), which a
+// worker must neither change nor replace.
+func workerHome(profile string) string { return filepath.Join(profile, "core") }
+
+// workerFamily is the store a file of a worker's belongs to, kept in the
+// profile itself by gateways before workerHome: its database or its archive,
+// with SQLite's companions (-wal, -shm, -journal), or its keyring or
+// configuration folder. Empty for the rest: the gateway's own files, and
+// copies an administrator or the core made (meron.db.bak-…), which a worker
+// needs not and which stay where they are.
+func workerFamily(name string) string {
+	for _, family := range []string{"meron.db", "archive.db"} {
+		for _, suffix := range []string{"", "-wal", "-shm", "-journal"} {
+			if name == family+suffix {
+				return family
+			}
+		}
+	}
+	if name == "keyring" || name == "config" {
+		return name
+	}
+	return ""
+}
+
+// moveWorkerFiles moves into workerHome what workers kept in the profile
+// before it, with no worker of the user running. A database moves with its
+// companions, and last: one interrupted is finished next time, and a
+// database is never paired with another's journal. One already in
+// workerHome is the worker's: the profile's copy, all of its family, stays
+// for the administrator to look at.
+func moveWorkerFiles(profile string) error {
+	home := workerHome(profile)
+	if err := os.Mkdir(home, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	// A folder, not a link: a worker from before could write the profile,
+	// and with it put one there for files to be moved through.
+	if info, err := os.Lstat(home); err != nil {
+		return err
+	} else if !info.IsDir() {
+		return fmt.Errorf("%s is not a folder: move it away", home)
+	}
+	entries, err := os.ReadDir(profile)
+	if err != nil {
+		return err
+	}
+	families := map[string][]string{}
+	for _, entry := range entries {
+		if family := workerFamily(entry.Name()); family != "" {
+			families[family] = append(families[family], entry.Name())
+		}
+	}
+	moved := false
+	for family, names := range families {
+		if _, err := os.Lstat(filepath.Join(home, family)); err == nil {
+			log.Printf("profile %s: %s is in both it and core/; core/'s is used, the other left as it is", filepath.Base(profile), family)
+			continue
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		// The database (or folder) itself last.
+		slices.SortFunc(names, func(a, b string) int {
+			return cmp.Compare(boolInt(a == family), boolInt(b == family))
+		})
+		for _, name := range names {
+			if err := os.Rename(filepath.Join(profile, name), filepath.Join(home, name)); err != nil {
+				return err
+			}
+			moved = true
+		}
+	}
+	if moved {
+		for _, dir := range []string{home, profile} {
+			if err := syncDir(dir); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// workerEnv points a worker at its own folder and cache, and at nothing
+// else of the gateway's environment: its temporary files too go in its
+// cache, which its sandbox lets it write, not in the folder all share. Its
+// sandbox is told what no rule of it may let it read: the master key, the
+// TLS key (not its certificate, which is public), and the folders of every
+// user's data and cache.
+func workerEnv(profile, cache string, cfg Config) ([]string, error) {
+	mediaCap := cfg.MediaCap
+	env := []string{
 		"PATH=/usr/bin:/bin",
 		"HOME=" + profile,
 		"XDG_CONFIG_HOME=" + filepath.Join(profile, "config"),
@@ -668,7 +826,60 @@ func workerEnv(profile, cache string, mediaCap int64) []string {
 		"MERON_MEDIA_CAP=" + strconv.FormatInt(mediaCap, 10),
 		"MERON_KEYRING=off",
 		"MERON_WORKER=1",
+		"TMPDIR=" + filepath.Join(cache, "tmp"),
 	}
+	if cfg.NoWorkerSandbox {
+		return append(env, "MERON_WORKER_SANDBOX=off"), nil
+	}
+	// Checked at start (main) too, but a key's link may have changed since:
+	// a worker is never told less than all, or not started.
+	private, err := privatePaths(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return append(env, "MERON_WORKER_PRIVATE="+strings.Join(private, "\n")), nil
+}
+
+// privatePaths are the paths a worker's sandbox must not let it read, one a
+// line for MERON_WORKER_PRIVATE; an error for one that can't be a line, so
+// the gateway doesn't start with a sandbox that would not check it.
+func privatePaths(cfg Config) ([]string, error) {
+	if cfg.NoWorkerSandbox {
+		return nil, nil
+	}
+	var private []string
+	// The users' folder too, which may lead elsewhere than the data's.
+	users := ""
+	if cfg.Data != "" {
+		users = filepath.Join(cfg.Data, "users")
+	}
+	for i, path := range []string{cfg.MasterKey, cfg.TLSKey, cfg.Data, cfg.Cache, users} {
+		if path == "" {
+			continue
+		}
+		abs, err := filepath.Abs(path)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		// Where the path leads, as the gateway goes there: a key's opened
+		// as given (a link followed by ".." is not where cleaning says); the
+		// folders' paths are cleaned first (filepath.Join) by every user of
+		// them.
+		reached := path
+		if i >= 2 {
+			reached = abs
+		}
+		if resolved, err := filepath.EvalSymlinks(reached); err == nil {
+			if abs, err = filepath.Abs(resolved); err != nil {
+				return nil, fmt.Errorf("%s: %w", path, err)
+			}
+		}
+		if strings.ContainsRune(abs, '\n') {
+			return nil, fmt.Errorf("%q: workers' sandbox takes no path with a line break: rename it, or set MERON_SERVER_WORKER_SANDBOX=off", path)
+		}
+		private = append(private, abs)
+	}
+	return private, nil
 }
 
 type prefixWriter struct{ prefix string }

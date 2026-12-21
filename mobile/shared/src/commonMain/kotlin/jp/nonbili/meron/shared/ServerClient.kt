@@ -194,6 +194,12 @@ class RemoteMeronCore(
     private val eventStream = RemoteEventStream()
     private var commands: Set<String>? = null
 
+    override val remote: RemoteMeronCore get() = this
+
+    /** Whether [other] is a core of the same server session: the same
+     *  server, signed in to as the same user from this device. */
+    fun sameSession(other: RemoteMeronCore): Boolean = base == other.base && token == other.token
+
     /** From the server's /api/info, asked once. When that can't be read, the
      *  command is tried and fails on its own. */
     override suspend fun offers(command: String): Boolean {

@@ -35,6 +35,9 @@ type storedSession struct {
 	// Created is when the user signed in, in Unix seconds; 0 in sessions
 	// stored before it was kept.
 	Created int64 `json:"created,omitempty"`
+	// Generation is the generation of the password signed in with, for a
+	// user of the gateway's own (LocalLogin.Generation).
+	Generation int `json:"generation,omitempty"`
 }
 
 func newSessionStore(data string, keys *Keys) *sessionStore {

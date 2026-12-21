@@ -1378,6 +1378,7 @@ internal fun MeronMobileState.reconnectAccount(account: AccountSummary) {
             addSection = 0
             passwordServerSettingsOpen = false
             errorBanner = null
+            if (signInThroughServer(oauthProvider, reconnect = account.id)) return
             if (oauthProvider == "gmail") connectGoogleDeviceAccount() else launchOAuthFlow()
             return
         }

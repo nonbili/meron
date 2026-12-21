@@ -102,7 +102,7 @@ object CoreCommands {
     val mailDiscardDraft =
         CoreCommand("mail.discardDraft", remote = true, MailDiscardDraftParams.serializer(), JsonElement.serializer())
     val avatarResolve =
-        CoreCommand("avatar.resolve", remote = false, AvatarResolveParams.serializer(), SenderImage.serializer())
+        CoreCommand("avatar.resolve", remote = true, AvatarResolveParams.serializer(), SenderImage.serializer())
     val mailRules =
         CoreCommand("mail.rules", remote = true, NoParams.serializer(), RuleList.serializer())
     val mailParseRule =

@@ -140,6 +140,10 @@ fn main() {
     // must not stall the task that holds it.
     if sidecar::worker::enabled() {
         runtime.worker_threads(2);
+        // Before the runtime starts a thread: each inherits it.
+        if sidecar::sandbox::wanted() {
+            sidecar::sandbox::restrict_worker();
+        }
     }
     match runtime.enable_all().build() {
         Ok(runtime) => runtime.block_on(run()),

@@ -1,6 +1,6 @@
 import { invoke } from './bridge'
 import { accounts$ } from '../states/accounts'
-import { hydrateSettings, WRITE_SESSION } from '../states/settings'
+import { hydrateSettings, settingWrites, settingWritesLanded, WRITE_SESSION } from '../states/settings'
 import type { Account } from '../types'
 
 // Track each key separately: a later account-only event must not discard an
@@ -30,11 +30,18 @@ export function configurationRefresh() {
         return
       }
       keys.forEach((key) => versions.set(key, current))
+      // A setting edited here keeps the edit: the read waits for the writes
+      // already sent, and one sent meanwhile drops what it read of that key.
+      const writes = new Map(keys.map((key) => [key, settingWrites(key)]))
+      await settingWritesLanded(keys)
+      if (!active) return
       const settings = await invoke<{ prefs?: Record<string, unknown> }>('app.prefsGet', { keys })
       if (!active) return
       const prefs: Record<string, unknown> = settings.prefs || {}
       const changed = Object.fromEntries(
-        keys.filter((key) => versions.get(key) === current && key in prefs).map((key) => [key, prefs[key]]),
+        keys
+          .filter((key) => versions.get(key) === current && writes.get(key) === settingWrites(key) && key in prefs)
+          .map((key) => [key, prefs[key]]),
       )
       if (Object.keys(changed).length) hydrateSettings(changed)
     },

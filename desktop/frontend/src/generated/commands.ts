@@ -240,6 +240,7 @@ export const remoteCommands: ReadonlySet<CoreCommand> = new Set([
   'mail.send',
   'mail.saveDraft',
   'mail.discardDraft',
+  'avatar.resolve',
   'mail.rules',
   'mail.parseRule',
   'mail.ruleSource',

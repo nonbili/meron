@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -116,7 +117,8 @@ func TestBearerTokenNeverFallsBackToTheCookie(t *testing.T) {
 	}
 }
 
-// The event stream takes a device's token too.
+// The event stream takes a device's token too, and starts by saying it
+// opened, for the device to read again what it may have missed.
 func TestDeviceOpensTheEventStream(t *testing.T) {
 	g := newGateway(t, "/nonexistent", func(cfg *Config) { cfg.MaxWatchers = 0 })
 	_, out := g.deviceSignIn(`{"name":"user1@mail.localhost","password":"user1password"}`)
@@ -131,6 +133,10 @@ func TestDeviceOpensTheEventStream(t *testing.T) {
 	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode != http.StatusOK || response.Header.Get("Content-Type") != "text/event-stream" {
 		t.Fatalf("events: %d %s", response.StatusCode, response.Header.Get("Content-Type"))
+	}
+	first, err := bufio.NewReader(response.Body).ReadString('\n')
+	if err != nil || first != "data: "+streamOpenedLine+"\n" {
+		t.Fatalf("first line: %q %v", first, err)
 	}
 }
 

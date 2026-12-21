@@ -104,15 +104,25 @@ pub(super) fn dispatch(
     p: &Value,
 ) -> anyhow::Result<Value> {
     match command {
-        "app.prefsGet" => get(engine, parse(command, p)?),
+        "app.prefsGet" => get(engine, host, parse(command, p)?),
         "app.prefsSet" => set(engine, host, parse(command, p)?),
         other => Err(anyhow::anyhow!("unknown command: {other}")),
     }
 }
 
-/// The settings `keys` name.
-pub(super) fn get(engine: &Arc<Engine>, p: AppPrefsGetParams) -> anyhow::Result<Value> {
-    let prefs = store::settings_get(&engine.db.lock().unwrap(), &p.keys)?;
+/// The settings `keys` name. Where both apps share the store (a server's),
+/// each half asked for of a desktop and mobile pair whose other half alone
+/// is set (restored from a backup, say) gets it first.
+pub(super) fn get(
+    engine: &Arc<Engine>,
+    host: &dyn CommandHost,
+    p: AppPrefsGetParams,
+) -> anyhow::Result<Value> {
+    let db = engine.db.lock().unwrap();
+    if host.serves_many_frontends() {
+        crate::sync::fill_paired_settings(&db, Some(&p.keys))?;
+    }
+    let prefs = store::settings_get(&db, &p.keys)?;
     Ok(json!({ "prefs": prefs }))
 }
 
@@ -136,6 +146,7 @@ pub(super) fn set(
     // value the user just replaced.
     let seq = seq.and_then(|seq| u64::try_from(seq).ok());
     let (ordered, session) = write_order(&key, &session, host.serves_many_frontends());
+    let paired;
     {
         // Both locks span the write, so a straggler that passed the
         // stamp check cannot slip its value in after the newer one's,
@@ -145,7 +156,28 @@ pub(super) fn set(
         if !pref_write_is_current(&order, &ordered, seq, session) {
             return Ok(json!({ "ok": true, "stale": true }));
         }
-        store::setting_set(&db, &key, &value)?;
+        // Both apps read a server's store, each in its own spelling of a
+        // setting they share: written in both, or neither. A value the other
+        // app's spelling can't hold is refused, not left to tell them apart.
+        let other = match crate::sync::paired_key(&key) {
+            Some(other) if host.serves_many_frontends() => {
+                let existing = store::settings_get(&db, &[other.to_string()])?;
+                Some(
+                    crate::sync::paired_setting(&key, value.clone(), existing.get(other))
+                        .ok_or_else(|| {
+                            anyhow::anyhow!("{key}: not a value the other app can read")
+                        })?,
+                )
+            }
+            _ => None,
+        };
+        let tx = db.unchecked_transaction()?;
+        store::setting_set(&tx, &key, &value)?;
+        if let Some((other, converted)) = &other {
+            store::setting_set(&tx, other, converted)?;
+        }
+        tx.commit()?;
+        paired = other.map(|(other, _)| other);
         record_pref_write(&mut order, &ordered, seq, session);
         // The proxy lives in a process-global slot that socket code
         // reads without a DB handle, so republish it as soon as it
@@ -157,11 +189,15 @@ pub(super) fn set(
         }
     }
     // Tasks sync rests while Tasks is off: catch up when it is back.
-    if key == "tasks_enabled" && value == Value::Bool(true) {
+    if (key == "tasks_enabled" || paired == Some("tasks_enabled")) && value == Value::Bool(true) {
         host.sync_google_tasks();
         host.sync_calendars(None);
     }
-    Ok(json!({ "ok": true }))
+    // Named for the gateway, which tells the user's other devices of both.
+    Ok(match paired {
+        Some(other) => json!({ "ok": true, "paired": other }),
+        None => json!({ "ok": true }),
+    })
 }
 
 #[cfg(test)]

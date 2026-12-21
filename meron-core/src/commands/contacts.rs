@@ -66,6 +66,7 @@ pub(super) async fn note(
         let keys = p.keys;
         return prefs::get(
             engine,
+            host,
             AppPrefsGetParams {
                 keys,
                 ..Default::default()

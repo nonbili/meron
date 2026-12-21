@@ -6,6 +6,7 @@ import type { Account } from '../../types'
 import { ui$, openSettingsAt } from '../../states/ui'
 import { settings$ } from '../../states/settings'
 import { AccountPanel, SettingsDialog } from './SettingsDialog'
+import type { SystemCheck } from '../../types'
 
 const account = (avatar_url: string): Account =>
   testAccount({
@@ -61,6 +62,28 @@ describe('AccountPanel avatar', () => {
     accounts$.set([account('')])
     const view = render(<AccountPanel account={accounts$.peek()[0]} />)
     expect(view.queryByRole('button', { name: 'Remove avatar' })).toBeNull()
+  })
+})
+
+describe('AccountPanel on a server profile', () => {
+  beforeEach(() => {
+    document.head.innerHTML = '<meta name="meron-profile" content="server-1">'
+    ui$.system.set({ accounts_locked: true, mailboxes_addable: true } as SystemCheck)
+  })
+  afterEach(() => {
+    cleanup()
+    document.head.innerHTML = ''
+    ui$.system.set(null)
+  })
+
+  it('edits and removes the mailboxes added there, not the one its users sign in with', () => {
+    const added = render(<AccountPanel account={account('')} />)
+    expect(added.queryByText('Remove account')).not.toBeNull()
+    expect(added.queryByText('Edit')).not.toBeNull()
+    cleanup()
+    const signIn = render(<AccountPanel account={{ ...account(''), id: 'mail' }} />)
+    expect(signIn.queryByText('Remove account')).toBeNull()
+    expect(signIn.queryByText('Edit')).toBeNull()
   })
 })
 

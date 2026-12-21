@@ -346,6 +346,8 @@ internal fun MeronMobileState.launchOAuthFlow() {
 
 internal fun MeronMobileState.handleOAuthCallback(rawUrl: String) {
     Log.i("Meron.OAuth", "callback received length=${rawUrl.length}")
+    // Back from a server's sign-in, which the host's listener took up.
+    if (rawUrl.trim().startsWith(SERVER_OAUTH_RETURN, ignoreCase = true)) return
     val pending = loadPendingOAuthFlow(prefs)
     if (pending == null || pending.state.isBlank() || pending.redirectUri.isBlank()) {
         Log.w("Meron.OAuth", "callback ignored without a pending flow")

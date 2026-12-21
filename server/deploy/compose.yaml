@@ -1,0 +1,67 @@
+# meron-server with Docker or Podman Compose. From this folder:
+#
+#   cp env.example env        # then fill it in: MERON_SERVER_IMAP and the rest
+#   docker compose up -d --build
+#
+# env holds your settings: git ignores it here, keep it out of any commit.
+#
+# Admin commands take the password on stdin; read it at a prompt, so it is in
+# no file and no command line:
+#
+#   read -rs pw && printf '%s\n' "$pw" | docker compose exec -T meron-server meron-server adduser alice; unset pw
+#   docker compose exec meron-server meron-server users
+#
+# passwd and deluser refuse while the server runs: stop it, and run them in
+# a container of their own.
+#
+#   docker compose stop
+#   read -rs pw && printf '%s\n' "$pw" | docker compose run --rm -T meron-server passwd alice; unset pw
+#   docker compose start
+#
+# Back up the two volumes apart: meron-data is of no use without meron-key,
+# and whoever holds both reads the copies of mailbox passwords kept for push.
+#
+# Needs Docker 28 or later, or Podman. Older Docker lets other machines on
+# the LAN reach a port published on 127.0.0.1, and before 23 its seccomp
+# profile blocks Landlock, with which the workers sandbox themselves: they
+# won't start.
+
+services:
+  meron-server:
+    build:
+      context: ../..
+      dockerfile: server/deploy/Dockerfile
+    image: meron-server
+    restart: unless-stopped
+    env_file: env
+    # Reachable from this machine only: put a reverse proxy that serves
+    # HTTPS in front, and name it in MERON_SERVER_TRUSTED_PROXIES.
+    ports:
+      - "127.0.0.1:8090:8090"
+    volumes:
+      - meron-data:/data
+      - meron-key:/key
+    # Mail images, attachments and uploads, in memory and gone on restart, in a
+    # folder of mode 0700 the gateway makes in it.
+    # Raise the size with MERON_SERVER_MEDIA_CAP times users at once.
+    tmpfs:
+      - /run/meron:size=1g,mode=1777
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # Reaps what an ended worker leaves behind.
+    init: true
+    # Its shutdown waits up to 70 s for requests and workers to finish.
+    stop_grace_period: 90s
+    ulimits:
+      core: 0
+    # A crafted message that makes one worker grow can't take the machine
+    # with it. Raise these for many users.
+    mem_limit: 4g
+    pids_limit: 4096
+
+volumes:
+  meron-data:
+  meron-key:

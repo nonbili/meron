@@ -118,6 +118,9 @@ type Config struct {
 	// PushContact is how a push service may reach the administrator (a
 	// mailto: or https: URL), given in each push request. Optional.
 	PushContact string
+	// NoWorkerSandbox runs workers without their sandbox (meron-core's
+	// sidecar/sandbox.rs), where it gets in the way. Off by default.
+	NoWorkerSandbox bool
 }
 
 func configFromEnv(getenv func(string) string) (Config, error) {
@@ -139,6 +142,13 @@ func configFromEnv(getenv func(string) string) (Config, error) {
 		MailboxHosts:      or(getenv("MERON_SERVER_MAILBOX_HOSTS"), mailboxHostsConfigured),
 		AllowPrivateHosts: getenv("MERON_SERVER_ALLOW_PRIVATE_HOSTS") == "1",
 		PushContact:       strings.TrimSpace(getenv("MERON_SERVER_PUSH_CONTACT")),
+	}
+	switch getenv("MERON_SERVER_WORKER_SANDBOX") {
+	case "", "on":
+	case "off":
+		cfg.NoWorkerSandbox = true
+	default:
+		return cfg, fmt.Errorf("MERON_SERVER_WORKER_SANDBOX: %q, want on or off", getenv("MERON_SERVER_WORKER_SANDBOX"))
 	}
 	switch getenv("MERON_SERVER_BACKGROUND") {
 	case "", "on":
@@ -210,6 +220,23 @@ func configFromEnv(getenv func(string) string) (Config, error) {
 		cfg.TrustedProxies = append(cfg.TrustedProxies, prefix)
 	}
 	return cfg, nil
+}
+
+// plainHTTPWarning is what to tell an administrator whose gateway listens
+// beyond the machine in plain HTTP with no proxy named: passwords and tokens
+// would cross the network readable. Empty when it doesn't.
+func plainHTTPWarning(cfg Config) string {
+	if cfg.TLSCert != "" || len(cfg.TrustedProxies) > 0 {
+		return ""
+	}
+	host, _, err := net.SplitHostPort(cfg.Listen)
+	if err != nil {
+		return ""
+	}
+	if addr, err := netip.ParseAddr(host); err == nil && addr.IsLoopback() || host == "localhost" {
+		return ""
+	}
+	return fmt.Sprintf("warning: listening on %s in plain HTTP: serve it over HTTPS, behind a reverse proxy (MERON_SERVER_TRUSTED_PROXIES) or with MERON_SERVER_TLS_CERT and MERON_SERVER_TLS_KEY", cfg.Listen)
 }
 
 func or(value, fallback string) string {

@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -174,5 +176,31 @@ func TestAddUserCommand(t *testing.T) {
 	}
 	if err := command([]string{"adduser", "ada"}, getenv, strings.NewReader("\n"), &out); err == nil {
 		t.Error("no password: no error")
+	}
+}
+
+// A failed sign-in is logged with where it came from and a tag for the name
+// tried, the same for each try at one name, but never the name itself.
+func TestFailedSignInIsLogged(t *testing.T) {
+	g := localGateway(t, "/nonexistent")
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	client := g.client()
+	g.signIn(client, "ada", "a wrong password")
+	g.signIn(client, "Ada", "another wrong one")
+	g.signIn(client, "my secret password", "x")
+	lines := strings.Split(strings.TrimSpace(logged.String()), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("logged: %q", logged.String())
+	}
+	tag := g.users.keys.logTag("ada")
+	for _, line := range lines[:2] {
+		if !strings.Contains(line, "sign-in failed from 127.0.0.1 as "+tag) {
+			t.Errorf("logged: %q", line)
+		}
+	}
+	if strings.Contains(logged.String(), "my secret") || strings.Contains(lines[2], tag) {
+		t.Fatalf("logged the name: %q", lines[2])
 	}
 }

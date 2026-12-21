@@ -103,6 +103,8 @@ func (s *Server) accountCommand(w http.ResponseWriter, r *http.Request, session 
 			return
 		}
 		result, err = s.removeAccount(r.Context(), session, creds, request.ID)
+	default:
+		result, err = s.oauthCommand(r, session, creds, method, params)
 	}
 	var refused *userError
 	switch {
@@ -114,6 +116,10 @@ func (s *Server) accountCommand(w http.ResponseWriter, r *http.Request, session 
 		apiError(w, http.StatusTooManyRequests, err.Error())
 	case errors.Is(err, errMailServer):
 		apiError(w, http.StatusBadGateway, err.Error())
+	case errors.As(err, new(*CoreError)):
+		// Not the user's to fix, nor theirs to read.
+		log.Printf("%s of %s: %v", method, shortUser(session.User), err)
+		apiError(w, http.StatusBadGateway, "something went wrong")
 	default:
 		log.Printf("%s of %s: %v", method, shortUser(session.User), err)
 		apiError(w, http.StatusInternalServerError, "something went wrong")
@@ -196,6 +202,8 @@ func (s *Server) addPassword(r *http.Request, session *Session, creds *userCrede
 		}
 	}
 	servers.Email = email
+	// With a password, whatever way it signed in before.
+	servers.Auth = ""
 	if err := s.checkMailbox(r, servers, password); err != nil {
 		return nil, err
 	}
@@ -206,17 +214,18 @@ func (s *Server) addPassword(r *http.Request, session *Session, creds *userCrede
 	var id string
 	if have != nil {
 		id = have.ID
-		err = s.users.reconnectAccount(session.User, key, id, password, &servers)
+		err = s.users.reconnectAccount(session.User, key, id, passwordSecret(password), &servers)
 	} else {
 		servers.Name = name
 		var account MailAccount
-		account, err = s.users.addAccount(session.User, key, servers, password)
+		account, err = s.users.addAccount(session.User, key, servers, passwordSecret(password))
 		id = account.ID
 	}
 	if err != nil {
 		return nil, refusal(err)
 	}
 	s.accountsChanged(session)
+	defer s.announceAccount(session.User, id)
 	if sender := strings.TrimSpace(request.SenderName); have == nil && sender != "" && sender != name {
 		ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
 		defer cancel()
@@ -387,6 +396,7 @@ func (s *Server) removeAccount(ctx context.Context, session *Session, creds *use
 		return nil, refusal(err)
 	}
 	s.accountsChanged(session)
+	defer s.announceAccount(session.User, id)
 	// The next worker removes its mail from the store: start it now, so
 	// that doesn't wait for the user's next request.
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
@@ -407,4 +417,20 @@ func (s *Server) accountsChanged(session *Session) {
 	if s.watchers != nil {
 		s.watchers.reload(session.User)
 	}
+}
+
+// accountChangedEvent tells the user's pages and devices that one of their
+// mailboxes was added, reconnected or removed, from any of them: each reads
+// its list of accounts again.
+const accountChangedEvent = "gateway.accountChanged"
+
+// announceAccount sends accountChangedEvent for account id to the user's
+// event streams. Sent once the change is done (a new mailbox's sender name
+// and picture set), as what the pages read then is what they keep.
+func (s *Server) announceAccount(user, id string) {
+	line, _ := json.Marshal(map[string]any{
+		"event":  accountChangedEvent,
+		"detail": map[string]string{"account_id": id},
+	})
+	s.events.publish(user, line)
 }

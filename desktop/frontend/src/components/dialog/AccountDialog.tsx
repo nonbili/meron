@@ -13,7 +13,7 @@ import { AccountDialogOAuth } from './AccountDialogOAuth'
 import { AccountDialogCustom } from './AccountDialogCustom'
 import { AccountProviderGrid } from './AccountProviderGrid'
 import { AccountProviderRail } from './AccountProviderRail'
-import { PROVIDERS } from './providerIcons'
+import { setupProviders } from './providerIcons'
 import { CertificateTrustPanel } from './CertificateTrustPanel'
 import { SignOutButton } from './SignOutButton'
 
@@ -86,7 +86,7 @@ export function AccountDialog({ variant = 'dialog' }: AccountDialogProps) {
 
   // The in-app add-account modal: a provider rail on the left, the form for the
   // selected provider on the right — same shape as the Settings dialog.
-  const active = PROVIDERS.find((p) => p.isActive(mode))
+  const active = setupProviders().find((p) => p.isActive(mode))
   return (
     <Dialog
       onClose={onClose}

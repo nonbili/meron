@@ -2,6 +2,8 @@ package main
 
 import (
 	"bufio"
+	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -23,6 +25,9 @@ type idleServer struct {
 	dones  int
 	push   chan string
 	conns  int
+	// logins counts LOGIN commands; refusedTokens XOAUTH2 sign-ins refused.
+	logins        int
+	refusedTokens int
 }
 
 func newIdleServer(t *testing.T) *idleServer {
@@ -72,9 +77,24 @@ func (f *idleServer) serve(conn net.Conn) {
 		tag, command, _ := strings.Cut(line, " ")
 		switch {
 		case strings.HasPrefix(command, "LOGIN"):
+			f.mu.Lock()
+			f.logins++
+			f.mu.Unlock()
 			_, password, _ := loginArgs(strings.TrimPrefix(command, "LOGIN "))
 			if password != "secret" {
 				write("%s NO wrong", tag)
+				continue
+			}
+			write("%s OK signed in", tag)
+		case strings.HasPrefix(command, "AUTHENTICATE XOAUTH2 "):
+			response, _ := base64.StdEncoding.DecodeString(strings.TrimPrefix(command, "AUTHENTICATE XOAUTH2 "))
+			if string(response) != "user=ada.lovelace@gmail.com\x01auth=Bearer good-token\x01\x01" {
+				f.mu.Lock()
+				f.refusedTokens++
+				f.mu.Unlock()
+				write("+ eyJzdGF0dXMiOiI0MDAifQ==")
+				_, _ = r.ReadString('\n')
+				write("%s NO [AUTHENTICATIONFAILED] Invalid credentials", tag)
 				continue
 			}
 			write("%s OK signed in", tag)
@@ -349,4 +369,83 @@ func TestWatchIsPerUser(t *testing.T) {
 		defer ws.mu.Unlock()
 		return len(ws.byUser) == 0 && ws.running == 0
 	})
+}
+
+// An OAuth mailbox is watched with its access token, renewed through a
+// worker once about to expire; one its provider refuses is watched no more.
+func TestWatchSignsInToOAuthMailboxesWithTheirToken(t *testing.T) {
+	f := newIdleServer(t)
+	var got published
+	ws := newWatchers(10, got.add)
+	defer ws.stop()
+	ws.grace = time.Millisecond
+	ended := func() bool {
+		ws.mu.Lock()
+		defer ws.mu.Unlock()
+		return ws.byUser["u1"] == nil
+	}
+	var mu sync.Mutex
+	asked := 0
+	ws.accessToken = func(_ context.Context, user string, s *Session, creds Credentials, account string) (string, string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		asked++
+		if user != "u1" || s == nil || creds == nil || account != "mail-gmail" {
+			t.Errorf("asked for %s %v %s", user, s, account)
+		}
+		return "ada.lovelace@gmail.com", "good-token", nil
+	}
+	gmail := MailAccount{ID: "mail-gmail", Email: "ada.lovelace@gmail.com", IMAP: f.endpoint(), Auth: authGmail}
+	session := func(secret string) *Session {
+		s := watchSession(f, "secret")
+		s.Accounts = []MailAccount{gmail}
+		s.Credentials = rawSecrets{"mail-gmail": secret}
+		return s
+	}
+	fresh := fmt.Sprintf(`{"access_token":"good-token","refresh_token":"r","token_expires_at":%d}`, time.Now().Add(time.Hour).Unix())
+	detach := ws.attach(session(fresh))
+	waitFor(t, "IDLE with the kept token", func() bool { idles, _, _ := f.count(); return idles == 1 })
+	detach()
+	waitFor(t, "the watch to end", ended)
+	mu.Lock()
+	if asked != 0 {
+		t.Fatalf("a fresh token renewed: %d", asked)
+	}
+	mu.Unlock()
+
+	expired := `{"access_token":"old-token","refresh_token":"r","token_expires_at":1}`
+	detach = ws.attach(session(expired))
+	waitFor(t, "IDLE with a renewed token", func() bool { idles, _, _ := f.count(); return idles == 2 })
+	detach()
+	waitFor(t, "the watch to end", ended)
+
+	refused := fmt.Sprintf(`{"access_token":"revoked","refresh_token":"r","token_expires_at":%d}`, time.Now().Add(time.Hour).Unix())
+	defer ws.attach(session(refused))()
+	waitFor(t, "the refused mailbox given up", func() bool {
+		f.mu.Lock()
+		refused := f.refusedTokens
+		f.mu.Unlock()
+		ws.mu.Lock()
+		defer ws.mu.Unlock()
+		return refused == 1 && ws.running == 0
+	})
+	if idles, _, _ := f.count(); idles != 2 {
+		t.Fatalf("idles: %d", idles)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.logins != 0 {
+		t.Fatalf("LOGIN tried before XOAUTH2: %d", f.logins)
+	}
+}
+
+// rawSecrets gives each account its secret as is.
+type rawSecrets map[string]string
+
+func (r rawSecrets) Secrets(_ context.Context, account string) (json.RawMessage, error) {
+	secret, ok := r[account]
+	if !ok {
+		return nil, errNoSecret
+	}
+	return json.RawMessage(secret), nil
 }

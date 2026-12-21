@@ -10,6 +10,7 @@ import { CONTACTS_PREF_KEYS, restoreContacts } from './contacts'
 import { crypto$ } from './crypto'
 import { KANBAN_SESSION_KEYS, restoreKanbanSession } from './kanban'
 import { loadFolders, refreshAccountFoldersCache } from './mailFolders'
+import { mail$ } from './mailState'
 import { hydrateSettings, SETTINGS_DB_KEYS } from './settings'
 import { loadTaskLists, loadTasks } from './tasks'
 import { ui$ } from './ui'
@@ -488,6 +489,72 @@ export function dismissJoinSummary() {
   sync$.joinSummary.set(null)
 }
 
+/**
+ * Reads the accounts again after they changed elsewhere (another device,
+ * through device sync or the server). A first account gets the unified view
+ * selected, and one no longer there stops being: what it showed goes (its
+ * threads, folders and open thread). Each changed one still there has its
+ * folders read again. Of reads that overlap, the last one started wins, and
+ * takes up the accounts the others were for.
+ */
+export function reloadAccounts(changedAccounts: string[]): Promise<void> {
+  const generation = ++accountsReload
+  for (const id of changedAccounts) accountsToReload.add(id)
+  return invoke<{ accounts: Account[] }>('account.list')
+    .then((res) => {
+      if (generation !== accountsReload) return
+      const next = res.accounts ?? []
+      const ids = new Set(next.map((acc) => acc.id))
+      // Those added, removed or reconnected since the list was last read
+      // count as changed too, named or not: a reload after events were
+      // missed names none.
+      const before = new Map(accounts$.peek().map((acc) => [acc.id, !!acc.needs_reconnect]))
+      for (const id of before.keys()) if (!ids.has(id)) accountsToReload.add(id)
+      for (const acc of next) {
+        if (!before.has(acc.id) || before.get(acc.id) !== !!acc.needs_reconnect) accountsToReload.add(acc.id)
+      }
+      const changed = [...accountsToReload]
+      accountsToReload.clear()
+      const removed = new Set(changed.filter((id) => !ids.has(id)))
+      accounts$.set(next)
+      const selected = ui$.selectedAccount.peek()
+      if (next.length === 0) {
+        // As at startup with none: a first one then selects the unified view
+        // afresh, which loads it.
+        ui$.selectedAccount.set('')
+      } else if (!selected || (!isMergedAccount(selected) && !ids.has(selected))) {
+        ui$.selectedAccount.set('unified')
+      }
+      if (removed.size > 0) forgetAccounts(removed)
+      for (const id of changed) {
+        if (ids.has(id)) void refreshAccountFoldersCache(id, false)
+      }
+    })
+    .catch(() => {})
+}
+
+let accountsReload = 0
+// The accounts changed since a reload last landed: a failed one's stay for
+// the next.
+const accountsToReload = new Set<string>()
+
+/** Drops what removed accounts showed: their threads, folders and open thread. */
+function forgetAccounts(removed: Set<string>) {
+  const thread = ui$.selectedThread.peek()
+  const threads = mail$.threads.peek()
+  if (
+    thread &&
+    (threads.some((row) => row.thread_id === thread && removed.has(row.account_id)) ||
+      mail$.messages.peek().some((message) => removed.has(message.account_id)))
+  ) {
+    ui$.selectedThread.set('')
+  }
+  mail$.threads.set(threads.filter((row) => !removed.has(row.account_id)))
+  const folders = { ...mail$.foldersByAccount.peek() }
+  for (const id of removed) delete folders[id]
+  mail$.foldersByAccount.set(folders)
+}
+
 export async function applySyncChanges(detail: SyncApplied | undefined): Promise<void> {
   if (!detail) return
   const kinds = new Set(detail.kinds ?? [])
@@ -508,23 +575,7 @@ export async function applySyncChanges(detail: SyncApplied | undefined): Promise
   const tasks: Promise<unknown>[] = []
 
   if (kinds.has('account') || kinds.has('account_prefs') || kinds.has('account_secret') || changedAccounts.length > 0) {
-    tasks.push(
-      invoke<{ accounts: Account[] }>('account.list')
-        .then((res) => {
-          const next = res.accounts ?? []
-          accounts$.set(next)
-          const selected = ui$.selectedAccount.peek()
-          if (selected && !isMergedAccount(selected) && !next.some((acc) => acc.id === selected)) {
-            ui$.selectedAccount.set(next.length > 0 ? 'unified' : '')
-          }
-          for (const id of changedAccounts) {
-            if (next.some((acc) => acc.id === id)) {
-              void refreshAccountFoldersCache(id, false)
-            }
-          }
-        })
-        .catch(() => {}),
-    )
+    tasks.push(reloadAccounts(changedAccounts))
   }
 
   if (kinds.has('setting')) {

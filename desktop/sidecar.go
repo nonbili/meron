@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -382,7 +383,10 @@ func (s *Sidecar) readLoop(ctx context.Context, stdout io.Reader, gen uint64) {
 			case "core.fatal":
 				s.finishStarting(ctx, gen)
 			}
-			if ctx != nil {
+			// On a server profile the page is the server's: this computer's
+			// mail isn't shown (server_session.go), but its core's own
+			// state is, which keeps the profile's token.
+			if ctx != nil && (currentServerSession() == nil || isCoreLifecycleEvent(eventName)) {
 				wailsRuntime.EventsEmit(ctx, eventName, object["detail"])
 			}
 			if s.onEvent != nil {
@@ -639,4 +643,11 @@ func sidecarAwaitsAnswer(method string) bool {
 		return true
 	}
 	return false
+}
+
+// isCoreLifecycleEvent says whether a core event is of the core itself (it
+// started, waits on the keychain, upgrades its store, finds it in use or
+// newer, or failed) rather than of the mail.
+func isCoreLifecycleEvent(name string) bool {
+	return name == "ready" || strings.HasPrefix(name, "core.")
 }

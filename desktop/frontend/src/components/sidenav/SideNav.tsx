@@ -33,6 +33,7 @@ import { useNarrowWindow } from '../../lib/useNarrowWindow'
 import { toggleTasksPanel } from '../../states/tasks'
 import { openSettingsAt, ui$ } from '../../states/ui'
 import { QuickSettingsMenu } from './QuickSettingsMenu'
+import { ProfileSwitcher } from './ProfileSwitcher'
 import { SortableBoard, SortableAccount, railIndicator, railTileShape } from './SortableRailItems'
 import { UnreadCountBadge } from './UnreadCountBadge'
 import { RailContextMenu, RailMenuItem } from './RailContextMenu'
@@ -416,6 +417,14 @@ export function SideNav() {
           </button>
         </div>
       )}
+
+      {/* The open profile, at the foot of the rail whichever title bar holds
+        the utilities: a click from switching (Android's drawer title). */}
+      <ProfileSwitcher
+        // Set apart from the rail's tiles above it, as its groups are.
+        dividerClassName={`${utilities ? 'mt-3' : 'mt-[9px]'} mb-[9px] ${railDivider}`}
+        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sidenav-ink/10 text-sidenav-ink/60 transition-colors hover:bg-sidenav-ink/20 hover:text-sidenav-ink cursor-pointer`}
+      />
 
       {/* Bottom "more" menu: view switcher + theme settings */}
       {moreMenu && (

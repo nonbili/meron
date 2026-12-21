@@ -158,9 +158,10 @@ func (u *Users) accountsOf(user string) ([]MailAccount, error) {
 	return record.Accounts, nil
 }
 
-// addAccount gives user another mailbox, its password kept in their vault,
-// and returns the account. The password has been checked on its server.
-func (u *Users) addAccount(user string, key []byte, account MailAccount, password string) (MailAccount, error) {
+// addAccount gives user another mailbox, its secret kept in their vault,
+// and returns the account. The secret has been checked on its server, or
+// given by its provider.
+func (u *Users) addAccount(user string, key []byte, account MailAccount, secret json.RawMessage) (MailAccount, error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	record, err := u.load(user)
@@ -179,7 +180,7 @@ func (u *Users) addAccount(user string, key []byte, account MailAccount, passwor
 	account.ID = "mail-" + hex.EncodeToString(random)
 	// The secret first: an account in the record without one would only
 	// fail to sign in.
-	if err := u.setSecret(user, key, account.ID, password); err != nil {
+	if err := u.setSecret(user, key, account.ID, secret); err != nil {
 		return MailAccount{}, err
 	}
 	record.Accounts = append(record.Accounts, account)
@@ -190,9 +191,10 @@ func (u *Users) addAccount(user string, key []byte, account MailAccount, passwor
 	return account, nil
 }
 
-// reconnectAccount keeps a password for one of user's added mailboxes, and
-// the servers it is on, if they changed: checked together on them.
-func (u *Users) reconnectAccount(user string, key []byte, id, password string, servers *MailAccount) error {
+// reconnectAccount keeps a secret for one of user's added mailboxes, and
+// the servers it is on and how it signs in, if they changed: checked
+// together on them.
+func (u *Users) reconnectAccount(user string, key []byte, id string, secret json.RawMessage, servers *MailAccount) error {
 	if id == mailAccount {
 		return errSignInAccount
 	}
@@ -206,17 +208,17 @@ func (u *Users) reconnectAccount(user string, key []byte, id, password string, s
 	if i < 0 {
 		return errUnknownAccount
 	}
-	if err := u.setSecret(user, key, id, password); err != nil {
+	if err := u.setSecret(user, key, id, secret); err != nil {
 		return err
 	}
 	if servers == nil {
 		return nil
 	}
 	account := &record.Accounts[i]
-	if account.IMAP == servers.IMAP && account.SMTP == servers.SMTP && account.Username == servers.Username {
+	if account.IMAP == servers.IMAP && account.SMTP == servers.SMTP && account.Username == servers.Username && account.Auth == servers.Auth {
 		return nil
 	}
-	account.IMAP, account.SMTP, account.Username = servers.IMAP, servers.SMTP, servers.Username
+	account.IMAP, account.SMTP, account.Username, account.Auth = servers.IMAP, servers.SMTP, servers.Username, servers.Auth
 	return u.save(record)
 }
 
@@ -258,11 +260,11 @@ func (u *Users) account(user, id string) (MailAccount, error) {
 	return MailAccount{}, errUnknownAccount
 }
 
-// setSecret keeps account's password in user's vault. A vault sealed under
+// setSecret keeps account's secret in user's vault. A vault sealed under
 // the user's old sign-in password is started afresh: what it holds can't be
 // read any more, and its mailboxes ask to be reconnected anyway. Called with
 // u.mu held.
-func (u *Users) setSecret(user string, key []byte, account, password string) error {
+func (u *Users) setSecret(user string, key []byte, account string, secret json.RawMessage) error {
 	v, err := u.readVault(user, key)
 	if errors.Is(err, errVaultSealed) {
 		log.Printf("vault of %s: sealed under an old password; starting it afresh", shortUser(user))
@@ -271,12 +273,74 @@ func (u *Users) setSecret(user string, key []byte, account, password string) err
 	if err != nil {
 		return err
 	}
-	secret, err := json.Marshal(map[string]string{"password": password})
+	v.Secrets[account] = secret
+	return u.writeVault(user, key, v)
+}
+
+// renewSecret replaces the secret kept for account in user's vault by the
+// one a worker renewed (a refreshed OAuth token) for grant, the refresh token
+// it had, if the vault still holds that grant: one the vault gave up, a
+// mailbox removed or reconnected meanwhile, stays as it is.
+func (u *Users) renewSecret(user string, key []byte, account string, secret json.RawMessage, grant string) error {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	v, err := u.readVault(user, key)
+	if errors.Is(err, errVaultSealed) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
-	v.Secrets[account] = secret
+	if !hasGrant(v.Secrets[account], grant) {
+		return nil
+	}
+	v.Secrets[account] = sameGrant(v.Secrets[account], secret)
 	return u.writeVault(user, key, v)
+}
+
+// hasGrant reports whether secret is an OAuth mailbox's with the refresh
+// token grant.
+func hasGrant(secret json.RawMessage, grant string) bool {
+	var held struct {
+		RefreshToken string `json:"refresh_token"`
+	}
+	return grant != "" && json.Unmarshal(secret, &held) == nil && held.RefreshToken == grant
+}
+
+// An OAuth mailbox's secret names its sign-in (grant_id, given when it was
+// added or reconnected) and when its tokens were last renewed (renewed_at,
+// in nanoseconds): of two copies of the secret, the vault's and the one
+// kept for background work, the one renewed last is the one to sign in
+// with, if both are of the same sign-in.
+type grantStamp struct {
+	GrantID   string `json:"grant_id"`
+	RenewedAt int64  `json:"renewed_at"`
+}
+
+func stampOf(secret json.RawMessage) grantStamp {
+	var stamp grantStamp
+	_ = json.Unmarshal(secret, &stamp)
+	return stamp
+}
+
+// renewedLater reports whether secret a is b's sign-in, renewed since b was.
+func renewedLater(a, b json.RawMessage) bool {
+	sa, sb := stampOf(a), stampOf(b)
+	return sa.GrantID != "" && sa.GrantID == sb.GrantID && sa.RenewedAt > sb.RenewedAt
+}
+
+// sameGrant is renewed, the tokens a worker renewed, as held's sign-in.
+func sameGrant(held, renewed json.RawMessage) json.RawMessage {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(renewed, &fields) != nil {
+		return renewed
+	}
+	fields["grant_id"], _ = json.Marshal(stampOf(held).GrantID)
+	out, err := json.Marshal(fields)
+	if err != nil {
+		return renewed
+	}
+	return out
 }
 
 // dropSecret takes account's secret out of user's vault, if the vault opens.

@@ -97,6 +97,97 @@ export function watchGatewayMail(
 
 const LOCK_HOLD_MS = 1_000
 
+export const ACCOUNT_CHANGED_EVENT = 'gateway.accountChanged'
+export const STREAM_OPENED_EVENT = 'gateway.streamOpened'
+
+/**
+ * Reads the accounts again when the gateway says one was added, reconnected
+ * or removed, from this page or any other of the user's, and each time the
+ * event stream opens: a change sent while it was down is lost, so the read
+ * then names none, and the reload tells what changed from the list it has.
+ * Each tab keeps its own list, so each reads it; a hidden tab waits until it
+ * is shown, the changes meanwhile read at once.
+ */
+export function watchGatewayAccounts(
+  eventsOn: (name: string, listener: (detail: unknown) => void) => (() => void) | void,
+  reload: (accountIds: string[]) => void,
+  doc: PollDocument = document,
+) {
+  const pending = new Set<string>()
+  let missed = false
+  const reloadWhenShown = (accountIds: string[]) => {
+    if (doc.visibilityState !== 'visible') {
+      for (const id of accountIds) pending.add(id)
+      missed = true
+      return
+    }
+    reload(accountIds)
+  }
+  const offChanged = eventsOn(ACCOUNT_CHANGED_EVENT, (detail) => {
+    const accountId = (detail as { account_id?: unknown } | null)?.account_id
+    if (typeof accountId !== 'string' || !accountId) return
+    reloadWhenShown([accountId])
+  })
+  const offOpened = eventsOn(STREAM_OPENED_EVENT, () => reloadWhenShown([]))
+  const onVisibility = () => {
+    if (doc.visibilityState !== 'visible' || !missed) return
+    const accountIds = [...pending]
+    pending.clear()
+    missed = false
+    reload(accountIds)
+  }
+  doc.addEventListener('visibilitychange', onVisibility)
+  return () => {
+    if (typeof offChanged === 'function') offChanged()
+    if (typeof offOpened === 'function') offOpened()
+    doc.removeEventListener('visibilitychange', onVisibility)
+  }
+}
+
+export const PREFS_CHANGED_EVENT = 'gateway.prefsChanged'
+
+/**
+ * Reads settings again when the gateway says one was written, from another
+ * page or device of the user's (this page's own writes, by its session, it
+ * has already), and all of them each time the event stream opens: a write
+ * sent while it was down is lost. A hidden tab waits until it is shown, the
+ * keys meanwhile read at once; null is all of them.
+ */
+export function watchGatewayPrefs(
+  eventsOn: (name: string, listener: (detail: unknown) => void) => (() => void) | void,
+  reload: (keys: string[] | null) => void,
+  ownSession: string,
+  doc: PollDocument = document,
+) {
+  const pending = new Set<string>()
+  let all = false
+  const reloadWhenShown = (keys: string[] | null) => {
+    if (doc.visibilityState === 'visible') return reload(keys)
+    if (keys) for (const key of keys) pending.add(key)
+    else all = true
+  }
+  const offChanged = eventsOn(PREFS_CHANGED_EVENT, (detail) => {
+    const { keys, session } = (detail ?? {}) as { keys?: unknown; session?: unknown }
+    if (session === ownSession || !Array.isArray(keys)) return
+    const named = keys.filter((key): key is string => typeof key === 'string' && key !== '')
+    if (named.length) reloadWhenShown(named)
+  })
+  const offOpened = eventsOn(STREAM_OPENED_EVENT, () => reloadWhenShown(null))
+  const onVisibility = () => {
+    if (doc.visibilityState !== 'visible' || (!all && pending.size === 0)) return
+    const keys = all ? null : [...pending]
+    all = false
+    pending.clear()
+    reload(keys)
+  }
+  doc.addEventListener('visibilitychange', onVisibility)
+  return () => {
+    if (typeof offChanged === 'function') offChanged()
+    if (typeof offOpened === 'function') offOpened()
+    doc.removeEventListener('visibilitychange', onVisibility)
+  }
+}
+
 function safeLocks(): Locks | null {
   try {
     return typeof navigator !== 'undefined' && navigator.locks ? navigator.locks : null

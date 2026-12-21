@@ -1,0 +1,16 @@
+*
+!meron-core/Cargo.toml
+!meron-core/Cargo.lock
+!meron-core/src
+!meron-core/examples
+!meron-core/tests
+!server
+!locales
+!scripts/i18n
+!desktop/wails.json
+!desktop/frontend
+desktop/frontend/node_modules
+desktop/frontend/dist
+desktop/frontend/src/generated/locales.ts
+server/meron-server
+server/deploy

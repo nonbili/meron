@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -275,12 +276,12 @@ func TestCallAnswersSystemCheckAndAllowsListedCommands(t *testing.T) {
 		t.Fatalf("system.check = %s", out["result"])
 	}
 	// Passed on to the worker, which this gateway can't start.
-	for _, method := range []string{"account.list", "mail.folderList", "mail.threadList", "mail.search", "mail.threadRead", "mail.markRead", "mail.markStarred", "mail.sync", "mail.send", "mail.saveDraft", "mail.discardDraft", "mail.delete", "mail.move", "mail.copy", "mail.archive", "mail.setTags", "mail.tagList", "mail.replaceTag", "mail.rules", "mail.parseRule", "mail.ruleSource", "mail.setRules", "mail.ruleMatches", "mail.runRule", "mail.ruleStatus", "mail.stopRule", "mail.folderCreate", "mail.folderDelete", "mail.folderRename", "mail.emptyFolder", "mail.markAllRead", "mail.starredItems", "tasks.lists", "tasks.create", "app.prefsGet", "app.prefsSet", "mail.contactThreads", "contacts.noteSet", "calendar.events", "invite.respond", "search.parse", "search.build", "mail.allocateIdentity", "account.setName", "account.setSignature", "account.setAliases"} {
+	for _, method := range []string{"account.list", "mail.folderList", "mail.threadList", "mail.search", "mail.threadRead", "mail.markRead", "mail.markStarred", "mail.sync", "mail.send", "mail.saveDraft", "mail.discardDraft", "mail.delete", "mail.move", "mail.copy", "mail.archive", "mail.setTags", "mail.tagList", "mail.replaceTag", "mail.rules", "mail.parseRule", "mail.ruleSource", "mail.setRules", "mail.ruleMatches", "mail.runRule", "mail.ruleStatus", "mail.stopRule", "mail.folderCreate", "mail.folderDelete", "mail.folderRename", "mail.emptyFolder", "mail.markAllRead", "mail.starredItems", "tasks.lists", "tasks.create", "app.prefsGet", "app.prefsSet", "mail.contactThreads", "contacts.noteSet", "calendar.events", "invite.respond", "search.parse", "search.build", "mail.allocateIdentity", "account.setName", "account.setSignature", "account.setAliases", "avatar.resolve"} {
 		if status, _ := g.call(client, method, nil); status == http.StatusForbidden || status == http.StatusOK {
 			t.Errorf("%s: %d, want it passed to the worker", method, status)
 		}
 	}
-	for _, method := range []string{"mail.folderSetNotify", "system.serverMode", "scheduled.create", "avatar.resolve", "calendar.importIcs", "calendar.exportIcs", "rss.addFeed", "rss.feedSettings", "account.reorder", "account.setPaused", "account.setProxy", "account.setCertPin", "account.probeCert", "account.setAliasSmtp", "account.autodiscover"} {
+	for _, method := range []string{"mail.folderSetNotify", "system.serverMode", "scheduled.create", "calendar.importIcs", "calendar.exportIcs", "rss.addFeed", "rss.feedSettings", "account.reorder", "account.setPaused", "account.setProxy", "account.setCertPin", "account.probeCert", "account.setAliasSmtp", "account.autodiscover"} {
 		if status, _ := g.call(client, method, nil); status != http.StatusForbidden {
 			t.Errorf("%s: %d, want refused", method, status)
 		}
@@ -342,7 +343,7 @@ func TestWorkersPerUser(t *testing.T) {
 		if len(result.Accounts) != 1 || result.Accounts[0].ID != mailAccount || result.Accounts[0].Email != email {
 			t.Fatalf("%s accounts: %+v", email, result.Accounts)
 		}
-		if _, err := os.Stat(filepath.Join(profileDir(g.cfg.Data, g.userID(email)), "meron.db")); err != nil {
+		if _, err := os.Stat(filepath.Join(workerHome(profileDir(g.cfg.Data, g.userID(email))), "meron.db")); err != nil {
 			t.Fatalf("%s store: %v", email, err)
 		}
 	}
@@ -547,5 +548,230 @@ func TestPerUserLimits(t *testing.T) {
 	}
 	if _, ok := h.subscribe("u"); ok {
 		t.Fatal("a stream past the limit")
+	}
+}
+
+// Every path the sandbox must keep out of reach is told to the worker, or
+// the gateway doesn't start: none is left out unchecked.
+func TestPrivatePathsAreAllOrNothing(t *testing.T) {
+	cfg := Config{MasterKey: "/etc/meron/master.key", Data: "data", Cache: "/dev/shm/meron"}
+	got, err := privatePaths(cfg)
+	if err != nil || len(got) != 4 || !filepath.IsAbs(got[1]) || got[3] != filepath.Join(got[1], "users") {
+		t.Fatalf("%q %v", got, err)
+	}
+	// A link then "..": where opening it leads, not where cleaning says.
+	// Resolved, as privatePaths' answers are (TMPDIR may be a link).
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "real", "keys"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "real", "master.key"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "real", "keys"), filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	linked := cfg
+	linked.MasterKey = dir + "/link/../master.key" // not Join, which cleans
+	// The data folder as the gateway reaches it, cleaned (filepath.Join):
+	// dir/data here, not dir/real/data, where the link then ".." would lead.
+	for _, folder := range []string{"data", "real/data"} {
+		if err := os.MkdirAll(filepath.Join(dir, folder), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	linked.Data = dir + "/link/../data"
+	if got, err := privatePaths(linked); err != nil || !strings.HasSuffix(got[0], "/real/master.key") || got[1] != filepath.Join(dir, "data") {
+		t.Fatalf("%q %v", got, err)
+	}
+	cfg.TLSKey = "/etc/meron/tls\nkey.pem"
+	if _, err := privatePaths(cfg); err == nil {
+		t.Fatal("a path with a line break")
+	}
+	cfg.NoWorkerSandbox = true
+	if _, err := privatePaths(cfg); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A worker writes its own folder only, not the profile with the gateway's
+// records; what it kept in the profile before moves there, once.
+func TestWorkerFilesMoveOutOfTheGatewaysRecords(t *testing.T) {
+	profile := t.TempDir()
+	files := map[string]string{
+		"meron.db": "store", "meron.db-wal": "wal", "archive.db": "archive",
+		"meron.db.bak-20261220-1": "a backup", "archive.db.old": "the administrator's",
+		"user.json": "{}", "vault.json": "{}", "push.json": "{}", "background.json": "{}",
+	}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(profile, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(profile, "config", "meron"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := moveWorkerFiles(profile); err != nil {
+			t.Fatal(err)
+		}
+	}
+	home := workerHome(profile)
+	for name, body := range files {
+		in := profile
+		if workerFamily(name) != "" {
+			in = home
+		}
+		if got, err := os.ReadFile(filepath.Join(in, name)); err != nil || string(got) != body {
+			t.Errorf("%s in %s: %q %v", name, in, got, err)
+		}
+	}
+	if info, err := os.Stat(filepath.Join(home, "config", "meron")); err != nil || !info.IsDir() {
+		t.Errorf("config: %v", err)
+	}
+	env, err := workerEnv(home, t.TempDir(), Config{Data: filepath.Dir(profile)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"HOME=" + home, "MERON_CORE_DB=" + filepath.Join(home, "meron.db")} {
+		if !slices.Contains(env, want) {
+			t.Errorf("no %s in %q", want, env)
+		}
+	}
+}
+
+// A database already in the worker's folder keeps its own companions: the
+// profile's family stays whole beside it, never half moved. One whose move
+// was cut short is finished.
+func TestWorkerDatabasesMoveWhole(t *testing.T) {
+	profile := t.TempDir()
+	home := workerHome(profile)
+	write := func(path, body string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(home, "meron.db"), "new")
+	write(filepath.Join(profile, "meron.db"), "old")
+	write(filepath.Join(profile, "meron.db-wal"), "old wal")
+	// Cut short: the companion moved, not the archive itself.
+	write(filepath.Join(home, "archive.db-wal"), "archive wal")
+	write(filepath.Join(profile, "archive.db"), "archive")
+	if err := moveWorkerFiles(profile); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]string{
+		filepath.Join(home, "meron.db"):        "new",
+		filepath.Join(profile, "meron.db"):     "old",
+		filepath.Join(profile, "meron.db-wal"): "old wal",
+		filepath.Join(home, "archive.db"):      "archive",
+		filepath.Join(home, "archive.db-wal"):  "archive wal",
+	} {
+		if got, err := os.ReadFile(path); err != nil || string(got) != want {
+			t.Errorf("%s: %q %v, want %q", path, got, err, want)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(home, "meron.db-wal")); err == nil {
+		t.Error("another database's journal moved beside the worker's")
+	}
+}
+
+// A link where the worker's folder goes (left by a worker from before, which
+// could write the profile) moves nothing through it.
+func TestWorkerHomeIsNoLink(t *testing.T) {
+	profile, elsewhere := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(profile, "meron.db"), []byte("store"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(elsewhere, workerHome(profile)); err != nil {
+		t.Fatal(err)
+	}
+	if err := moveWorkerFiles(profile); err == nil {
+		t.Fatal("moved through a link")
+	}
+	if entries, _ := os.ReadDir(elsewhere); len(entries) != 0 {
+		t.Errorf("elsewhere now holds %v", entries)
+	}
+	if _, err := os.Stat(filepath.Join(profile, "meron.db")); err != nil {
+		t.Error(err)
+	}
+}
+
+// prefsCore answers every request, but refuses to write the setting
+// "refused", drops a write of "late" as older than one it has, and writes
+// show_real_avatars in mobile's spelling too.
+const prefsCore = `#!/bin/sh
+IFS= read -r bootstrap
+echo '{"event":"ready"}'
+while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/^{"id":\([0-9]*\).*/\1/p')
+  case "$line" in
+    *'"key":"refused"'*)
+      echo "{\"id\":$id,\"error\":{\"message\":\"no\"}}" ;;
+    *'"key":"late"'*)
+      echo "{\"id\":$id,\"result\":{\"ok\":true,\"stale\":true}}" ;;
+    *'"key":"show_real_avatars"'*)
+      echo "{\"id\":$id,\"result\":{\"ok\":true,\"paired\":\"mobile.app.show_sender_images_v1\"}}" ;;
+    *)
+      echo "{\"id\":$id,\"result\":{\"ok\":true}}" ;;
+  esac
+done
+`
+
+// A setting written from one page or device is announced to the user's
+// others, in both apps' spellings where they share it, with the session
+// that wrote it; one the core refuses or drops as
+// stale isn't, nor where a page is.
+func TestPrefWriteIsAnnounced(t *testing.T) {
+	core := filepath.Join(t.TempDir(), "core.sh")
+	if err := os.WriteFile(core, []byte(prefsCore), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	g := newGateway(t, core)
+	client := g.client()
+	g.signIn(client, "user1@mail.localhost", "user1password")
+	events, _ := g.srv.events.subscribe(g.userID("user1@mail.localhost"))
+	announced := func() []string {
+		var lines []string
+		for {
+			select {
+			case line := <-events:
+				if strings.Contains(string(line), prefChangedEvent) {
+					lines = append(lines, string(line))
+				}
+			default:
+				return lines
+			}
+		}
+	}
+
+	if status, out := g.callWith(client, "app.prefsSet", map[string]any{"key": "show_real_avatars", "value": true, "seq": 1, "session": "tab-1"}); status != http.StatusOK {
+		t.Fatalf("prefsSet: %d %s", status, out["error"])
+	}
+	want := `{"detail":{"keys":["show_real_avatars","mobile.app.show_sender_images_v1"],"session":"tab-1"},"event":"gateway.prefsChanged"}`
+	if lines := announced(); len(lines) != 1 || lines[0] != want {
+		t.Fatalf("announced: %v", lines)
+	}
+	if status, _ := g.callWith(client, "app.prefsSet", map[string]any{"key": "session_folder", "value": "inbox", "seq": 1, "session": "tab-1"}); status != http.StatusOK {
+		t.Fatalf("a page's own place: %d", status)
+	}
+	if status, _ := g.callWith(client, "app.prefsSet", map[string]any{"key": "late", "value": true, "seq": 1, "session": "tab-1"}); status != http.StatusOK {
+		t.Fatalf("a stale write: %d", status)
+	}
+	if status, _ := g.callWith(client, "app.prefsSet", map[string]any{"key": "refused", "value": true}); status != http.StatusUnprocessableEntity {
+		t.Fatalf("a refused write: %d", status)
+	}
+	if status, _ := g.callWith(client, "app.prefsGet", map[string]any{"keys": []string{"show_real_avatars"}}); status != http.StatusOK {
+		t.Fatalf("prefsGet: %d", status)
+	}
+	if lines := announced(); len(lines) != 0 {
+		t.Fatalf("announced for a page's place, a stale or refused write, or a read: %v", lines)
 	}
 }

@@ -170,17 +170,31 @@ func desktopAssetHandler() http.Handler {
 }
 
 func desktopAssetHandlerWithAssets(assets fs.FS) http.Handler {
-	frontend := application.AssetFileServerFS(assets)
+	frontend := withProfileMeta(application.AssetFileServerFS(assets))
+	profilePage := profilePageHandler()
+	profileStorage := profileStorageHandler()
 	media := mediaHandler()
 	transfers := webTransfers.handler()
 	upload := composerUploadHandler()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The open server profile's files are its server's.
+		if serveOnServer(w, r) {
+			return
+		}
 		if strings.HasPrefix(r.URL.Path, "/media/") {
 			media.ServeHTTP(w, r)
 			return
 		}
 		if r.URL.Path == composerUploadPath {
 			upload.ServeHTTP(w, r)
+			return
+		}
+		switch r.URL.Path {
+		case profilePagePath:
+			profilePage.ServeHTTP(w, r)
+			return
+		case profileStoragePath:
+			profileStorage.ServeHTTP(w, r)
 			return
 		}
 		if serverMode && strings.HasPrefix(r.URL.Path, webTransferPath) {

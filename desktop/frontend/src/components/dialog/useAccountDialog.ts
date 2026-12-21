@@ -16,6 +16,7 @@ import { clearSyncErrorFor } from '../../states/connectivity'
 import { openMailAccount } from '../../states/kanban'
 import { nextRssAccountDisplayName } from '../../states/feeds'
 import { errorMessage } from '../../lib/errors'
+import { onServerProfile } from '../../lib/profileStorage'
 import { isGoogleMailbox } from '../../lib/googleMailbox'
 import { defaultFeedSettings } from './FeedSettingsFields'
 import { securityForPort, serverSelectionAfterDiscovery, type MailSecurity } from './accountSecurity'
@@ -49,7 +50,9 @@ async function offerDiscoveredCalendar(account: { id: string; email: string }) {
 // (begin + poll), IMAP/SMTP autodiscovery, and the final save. Returned to the
 // dialog and its mode-specific form sections, which stay presentational.
 export function useAccountDialog() {
-  const mode = useValue(ui$.setupMode)
+  const chosenMode = useValue(ui$.setupMode)
+  // A server profile adds no feeds here: its server keeps them.
+  const mode: SetupMode = chosenMode === 'rss' && onServerProfile() ? 'gmail' : chosenMode
   const system = useValue(ui$.system)
   const reconnectAccountId = useValue(ui$.reconnectAccountId)
   const accounts = useValue(accounts$)
@@ -140,6 +143,8 @@ export function useAccountDialog() {
       before.has(created.id) ||
       reconnectAccount ||
       provider === 'rss' ||
+      // The server's: it has its own calendars.
+      onServerProfile() ||
       !settings$.calendarEnabled.peek()
     )
       return
@@ -148,11 +153,22 @@ export function useAccountDialog() {
     } else void offerDiscoveredCalendar(created)
   }
 
+  // A server whose mailboxes are on its own mail servers adds them there:
+  // the dialog neither guesses nor asks which.
+  const fixedHosts = onServerProfile() && system?.mailbox_hosts === 'configured'
+
+  // Closed: a sign-in begun now is cancelled as it answers.
+  const mountedRef = useRef(true)
   useEffect(() => {
+    mountedRef.current = true
     return () => {
+      mountedRef.current = false
       if ((window as any)._oauthPollInterval) {
         clearInterval((window as any)._oauthPollInterval)
         ;(window as any)._oauthPollInterval = null
+        // A server would still add the mailbox the browser signs in to.
+        const state = (window as any)._oauthPollState
+        if (state && onServerProfile()) void invoke('oauth.cancelRedirect', { state }).catch(() => {})
       }
     }
   }, [])
@@ -233,6 +249,8 @@ export function useAccountDialog() {
       const res = await invoke<{
         exchanged: boolean
         error?: string
+        // On a server profile: the mailbox the server added, its tokens kept there.
+        added?: AddAccountResult
         profile?: {
           email: string
           display_name: string
@@ -257,6 +275,19 @@ export function useAccountDialog() {
         // Google and Microsoft share the one OAuth form.
         const oauthForm = ui$.setupMode.peek()
         if (oauthForm === 'gmail' || oauthForm === 'outlook') setError(res.error)
+        return
+      }
+      if (res.exchanged && res.added) {
+        const before = new Set(accounts$.peek().map((acc) => acc.id))
+        clearInterval(intervalId)
+        ;(window as any)._oauthPollInterval = null
+        setWaitingForGoogle(false)
+        const id = res.added.account?.id
+        if (reconnectAccount) clearSyncErrorFor(id ?? reconnectAccount.id)
+        ui$.reconnectAccountId.set('')
+        ui$.setupOpen.set(false)
+        await boot()
+        selectCreatedAccount(before, id)
         return
       }
       if (res.exchanged && res.profile) {
@@ -316,7 +347,14 @@ export function useAccountDialog() {
       }
       const res = await invoke<{ url: string; needs_external_browser?: boolean; state?: string }>(
         `oauth.${provider}Begin`,
+        // A server signs in to the mailbox it keeps, by its id.
+        reconnectAccount ? { reconnect_id: reconnectAccount.id } : {},
       )
+      if (!mountedRef.current) {
+        // A server would still add the mailbox the browser signs in to.
+        if (res.state && onServerProfile()) void invoke('oauth.cancelRedirect', { state: res.state }).catch(() => {})
+        return
+      }
       if (res.url && !res.needs_external_browser) {
         window.location.href = res.url
       }
@@ -325,6 +363,7 @@ export function useAccountDialog() {
           void pollProfile(id, provider, res.state)
         }, 1000)
         ;(window as any)._oauthPollInterval = id
+        ;(window as any)._oauthPollState = res.state
       } else {
         setWaitingForGoogle(false)
       }
@@ -343,7 +382,7 @@ export function useAccountDialog() {
   }, [reconnectAccount, mode, oauthConfigured, waitingForGoogle])
 
   async function runDiscovery(email: string) {
-    if (!email.includes('@') || email.endsWith('@')) return
+    if (fixedHosts || !email.includes('@') || email.endsWith('@')) return
     const requestGeneration = ++discoveryGenerationRef.current
     setDiscoverNote('')
     setAppPasswordHint(null)
@@ -497,11 +536,15 @@ export function useAccountDialog() {
           email: form.email,
           display_name: form.display_name,
           sender_name: form.sender_name,
-          imap_host: form.imap_host,
-          imap_port: Number(form.imap_port),
-          smtp_host: form.smtp_host,
-          smtp_port: Number(form.smtp_port),
-          username: form.username || form.email,
+          ...(fixedHosts
+            ? {}
+            : {
+                imap_host: form.imap_host,
+                imap_port: Number(form.imap_port),
+                smtp_host: form.smtp_host,
+                smtp_port: Number(form.smtp_port),
+                username: form.username || form.email,
+              }),
           // Omitting the key entirely tells the core to keep the stored
           // password; sending "" would blank it. Only an explicitly typed
           // password replaces what the keychain already holds.
@@ -591,6 +634,7 @@ export function useAccountDialog() {
     saveDisabled,
     reconnectAccount,
     editing,
+    fixedHosts,
   }
 }
 

@@ -36,6 +36,21 @@ internal fun CoreEventSubscription(
             }
         }
 
+        // A server sign-in's redirect, finished once its server session is
+        // open: the activity that began it may since have been recreated.
+        LaunchedEffect(core, coreLoaded) {
+            val session = core.remote
+            if (!coreLoaded || session == null) return@LaunchedEffect
+            ServerOAuthRedirects.pending.collect { redirect ->
+                if (redirect != null &&
+                    redirect.session.sameSession(session) &&
+                    ServerOAuthRedirects.pending.compareAndSet(redirect, null)
+                ) {
+                    finishServerSignIn(redirect)
+                }
+            }
+        }
+
         DisposableEffect(state) {
             val predicate: (String) -> Boolean = { inboxListShowsArrivals(it) }
             MailOnScreen.publish(predicate)
@@ -166,6 +181,13 @@ internal fun CoreEventSubscription(
 
                             "account.needsReconnect" -> {
                                 refreshAccountReconnectState(event.detailJson.jsonStringValue("account"))
+                            }
+
+                            // On a server profile: a mailbox or a setting
+                            // changed, on this device or another, or the event
+                            // stream opened again.
+                            "gateway.accountChanged", "gateway.prefsChanged", "gateway.streamOpened" -> {
+                                onGatewayEvent(event.name, event.detailJson)
                             }
 
                             "error" -> {
