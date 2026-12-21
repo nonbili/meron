@@ -134,7 +134,7 @@ func lockData(data string, wait bool) (func(), error) {
 		how |= syscall.LOCK_NB
 	}
 	if err := syscall.Flock(int(file.Fd()), how); err != nil {
-		file.Close()
+		_ = file.Close()
 		if errors.Is(err, syscall.EWOULDBLOCK) {
 			return nil, errors.New("meron-server is running on this data folder: stop it first")
 		}
@@ -142,7 +142,7 @@ func lockData(data string, wait bool) (func(), error) {
 	}
 	return func() {
 		_ = syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
-		file.Close()
+		_ = file.Close()
 	}, nil
 }
 
