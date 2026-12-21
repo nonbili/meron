@@ -2388,6 +2388,7 @@
   "profiles.signOut": "Keluar",
   "profiles.signOutConfirm": "Keluarkan perangkat ini dari {server}? Emailnya tetap di server.",
   "profiles.failed": "Tidak dapat menghubungi server.",
+  "profiles.openFailed": "Tidak dapat membuka email profil ini.",
   "profiles.signedOut": "Keluar dari {server}.",
   "settings.sections.advanced": "Lanjutan",
   "profiles.intro": "Baca email yang disimpan server Meron untuk Anda, di samping kotak surat di perangkat ini.",

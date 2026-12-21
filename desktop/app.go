@@ -45,11 +45,8 @@ type App struct {
 	trayStop      func()
 	appIcon       appIconState
 	// servers are the meron-servers the app signed in to (server_profiles.go).
-	servers *serverProfiles
-	// profileNotice is told to the page as it opens (server_session.go).
-	profileNoticeMu sync.Mutex
-	profileNotice   profileNotice
-	trayStopOnce    sync.Once
+	servers      *serverProfiles
+	trayStopOnce sync.Once
 	// closeToTray is pushed by the frontend. Tray style is restored from
 	// native storage before publication.
 	closeToTray atomic.Bool

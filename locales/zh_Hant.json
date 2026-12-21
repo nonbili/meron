@@ -2388,6 +2388,7 @@
   "profiles.signOut": "登出",
   "profiles.signOutConfirm": "要讓此裝置登出 {server} 嗎？郵件會保留在伺服器上。",
   "profiles.failed": "無法連線到伺服器。",
+  "profiles.openFailed": "無法開啟此設定檔的郵件。",
   "profiles.signedOut": "已登出 {server}。",
   "settings.sections.advanced": "進階",
   "profiles.intro": "在此裝置的信箱之外，閱讀 Meron 伺服器為你保存的郵件。",

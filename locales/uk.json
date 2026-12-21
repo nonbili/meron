@@ -2388,6 +2388,7 @@
   "profiles.signOut": "Вийти",
   "profiles.signOutConfirm": "Вийти з цього пристрою з {server}? Пошта залишиться на сервері.",
   "profiles.failed": "Не вдалося зв’язатися із сервером.",
+  "profiles.openFailed": "Не вдалося відкрити пошту цього профілю.",
   "profiles.signedOut": "Виконано вихід з {server}.",
   "settings.sections.advanced": "Додатково",
   "profiles.intro": "Читайте пошту, яку зберігає для вас сервер Meron, поруч із поштовими скриньками цього пристрою.",

@@ -2388,6 +2388,7 @@
   "profiles.signOut": "تسجيل الخروج",
   "profiles.signOutConfirm": "هل تريد تسجيل خروج هذا الجهاز من {server}؟ يبقى بريده على الخادم.",
   "profiles.failed": "تعذّر الوصول إلى الخادم.",
+  "profiles.openFailed": "تعذّر فتح بريد هذا الملف الشخصي.",
   "profiles.signedOut": "تم تسجيل الخروج من {server}.",
   "settings.sections.advanced": "متقدم",
   "profiles.intro": "اقرأ البريد الذي يحفظه لك خادم Meron، إلى جانب صناديق البريد على هذا الجهاز.",

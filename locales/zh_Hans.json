@@ -2388,6 +2388,7 @@
   "profiles.signOut": "退出登录",
   "profiles.signOutConfirm": "要让此设备退出 {server} 吗？邮件会保留在服务器上。",
   "profiles.failed": "无法连接到服务器。",
+  "profiles.openFailed": "无法打开此配置文件的邮件。",
   "profiles.signedOut": "已退出 {server}。",
   "settings.sections.advanced": "高级",
   "profiles.intro": "在此设备的邮箱之外，阅读 Meron 服务器为你保存的邮件。",

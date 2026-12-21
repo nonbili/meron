@@ -2388,6 +2388,7 @@
   "profiles.signOut": "Logi välja",
   "profiles.signOutConfirm": "Kas logida see seade serverist {server} välja? Kirjad jäävad serverisse.",
   "profiles.failed": "Serveriga ei saanud ühendust.",
+  "profiles.openFailed": "Selle profiili kirju ei õnnestunud avada.",
   "profiles.signedOut": "Serverist {server} välja logitud.",
   "settings.sections.advanced": "Täpsemad",
   "profiles.intro": "Loe kirju, mida Meroni server sinu jaoks hoiab, selle seadme postkastide kõrval.",

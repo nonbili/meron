@@ -2388,6 +2388,7 @@
   "profiles.signOut": "Logga ut",
   "profiles.signOutConfirm": "Logga ut den här enheten från {server}? E-posten finns kvar på servern.",
   "profiles.failed": "Det gick inte att nå servern.",
+  "profiles.openFailed": "Det gick inte att öppna e-posten för den här profilen.",
   "profiles.signedOut": "Utloggad från {server}.",
   "settings.sections.advanced": "Avancerat",
   "profiles.intro": "Läs e-post som en Meron-server sparar åt dig, bredvid brevlådorna på den här enheten.",

@@ -2388,6 +2388,7 @@
   "profiles.signOut": "Izrakstīties",
   "profiles.signOutConfirm": "Izrakstīt šo ierīci no {server}? Pasts paliek serverī.",
   "profiles.failed": "Neizdevās sazināties ar serveri.",
+  "profiles.openFailed": "Neizdevās atvērt šī profila pastu.",
   "profiles.signedOut": "Izrakstījies no {server}.",
   "settings.sections.advanced": "Papildu",
   "profiles.intro": "Lasi pastu, ko tev glabā Meron serveris, līdzās šīs ierīces pastkastēm.",

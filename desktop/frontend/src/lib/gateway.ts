@@ -1,8 +1,16 @@
+import { onServerProfile } from './profileStorage'
 import { setServedToWebBrowser } from './servedToWebBrowser'
 
 // The multi-user web server (server/ in the repository) marks the page it
 // serves; the desktop app and its single-user web version don't.
 export const servedByGateway = () => document.querySelector('meta[name="meron-gateway"]') !== null
+
+/**
+ * Whether the mail is a Meron server's: in a browser on the gateway, or in
+ * the desktop app with a server profile open. Mail then syncs on the
+ * server's word and a minute's poll, and there is no send later.
+ */
+export const onMeronServer = () => servedByGateway() || onServerProfile()
 
 type Listener = (detail: unknown) => void
 

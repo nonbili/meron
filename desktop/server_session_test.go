@@ -186,6 +186,8 @@ func openTestServerSession(t *testing.T, f *fakeMeronServer) (*App, *serverSessi
 func openHeldServerSession(t *testing.T, f *fakeMeronServer, held chan struct{}) (*App, *serverSession) {
 	t.Helper()
 	isolatedMedia(t)
+	takePageNotice()
+	t.Cleanup(func() { takePageNotice() })
 	tokens := newMemServerTokens()
 	app := &App{servers: newServerProfiles(filepath.Join(t.TempDir(), "servers.json"), tokens)}
 	added, err := app.servers.add(f.URL, "ada", f.token, "", "Studio mail", "")
@@ -288,21 +290,25 @@ func TestARefusedTokenEndsTheServerSession(t *testing.T) {
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("media after sign-out: %d", rec.Code)
 	}
-	// A thread window's page isn't the main one.
-	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/?threadWindow=x", nil))
-	if currentServerSession() != s {
-		t.Fatal("a thread window's page ended it")
-	}
+	// Loading a page isn't opening one: the page going may load it still.
 	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
-	if currentServerSession() != nil {
-		t.Fatal("still on the server")
+	if currentServerSession() != s {
+		t.Fatal("loading the page ended it")
+	}
+	// The page that opens says so.
+	opened := httptest.NewRequest(http.MethodGet, profilePagePath+"?main=1&profile=local", nil)
+	opened.Header.Set("X-Meron-Request", "1")
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, opened)
+	if currentServerSession() != nil || !strings.Contains(rec.Body.String(), `"kind":"signed_out"`) {
+		t.Fatalf("still on the server: %s", rec.Body.String())
 	}
 	list := app.servers.list()
 	if len(list) != 1 || !list[0].SignedOut {
 		t.Fatalf("profiles: %+v", list)
 	}
-	if notice := app.currentProfileNotice(); notice.SignedOutOf != s.profile.ID {
-		t.Fatalf("notice: %+v", notice)
+	if notice := takePageNotice(); notice != nil {
+		t.Fatalf("told again: %+v", notice)
 	}
 }
 
@@ -575,7 +581,7 @@ func TestAProfileWhoseTokenCantBeReadIsntSignedOut(t *testing.T) {
 	if _, err := app.Invoke("mail.threadList", nil); err != errProfileClosed {
 		t.Fatalf("answered: %v", err)
 	}
-	if notice := app.currentProfileNotice(); notice.CouldNotOpen != s.profile.ID {
+	if notice := takePageNotice(); notice == nil || notice.Kind != "could_not_open" {
 		t.Fatalf("notice: %+v", notice)
 	}
 	app.servers.tokens.(*memServerTokens).failGet = false

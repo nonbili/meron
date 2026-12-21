@@ -2388,6 +2388,7 @@
   "profiles.signOut": "Đăng xuất",
   "profiles.signOutConfirm": "Đăng xuất thiết bị này khỏi {server}? Thư vẫn còn trên máy chủ.",
   "profiles.failed": "Không thể kết nối tới máy chủ.",
+  "profiles.openFailed": "Không thể mở thư của hồ sơ này.",
   "profiles.signedOut": "Đã đăng xuất khỏi {server}.",
   "settings.sections.advanced": "Nâng cao",
   "profiles.intro": "Đọc thư mà máy chủ Meron lưu giữ cho bạn, bên cạnh các hộp thư trên thiết bị này.",

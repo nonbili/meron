@@ -2388,6 +2388,7 @@
   "profiles.signOut": "Se déconnecter",
   "profiles.signOutConfirm": "Déconnecter cet appareil de {server} ? Les messages restent sur le serveur.",
   "profiles.failed": "Impossible de joindre le serveur.",
+  "profiles.openFailed": "Impossible d’ouvrir les e-mails de ce profil.",
   "profiles.signedOut": "Déconnecté de {server}.",
   "settings.sections.advanced": "Avancé",
   "profiles.intro": "Lisez le courrier qu’un serveur Meron garde pour vous, à côté des boîtes aux lettres de cet appareil.",

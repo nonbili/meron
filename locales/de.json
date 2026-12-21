@@ -2388,6 +2388,7 @@
   "profiles.signOut": "Abmelden",
   "profiles.signOutConfirm": "Dieses Gerät von {server} abmelden? Die E-Mails bleiben auf dem Server.",
   "profiles.failed": "Der Server ist nicht erreichbar.",
+  "profiles.openFailed": "Die E-Mails dieses Profils konnten nicht geöffnet werden.",
   "profiles.signedOut": "Von {server} abgemeldet.",
   "settings.sections.advanced": "Erweitert",
   "profiles.intro": "Lies E-Mails, die ein Meron-Server für dich aufbewahrt, neben den Postfächern auf diesem Gerät.",

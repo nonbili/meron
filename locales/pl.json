@@ -2388,6 +2388,7 @@
   "profiles.signOut": "Wyloguj się",
   "profiles.signOutConfirm": "Wylogować to urządzenie z {server}? Poczta pozostanie na serwerze.",
   "profiles.failed": "Nie można połączyć się z serwerem.",
+  "profiles.openFailed": "Nie udało się otworzyć poczty tego profilu.",
   "profiles.signedOut": "Wylogowano z {server}.",
   "settings.sections.advanced": "Zaawansowane",
   "profiles.intro": "Czytaj pocztę, którą przechowuje dla Ciebie serwer Meron, obok skrzynek na tym urządzeniu.",

@@ -95,7 +95,7 @@ func (s *serverSession) loadToken() {
 	token := s.app.servers.token(s.profile)
 	if token == "" {
 		s.app.logf("profile: the token of server profile %s can't be read", s.profile.ID)
-		s.end(profileNotice{CouldNotOpen: s.profile.ID}, false)
+		s.end(profileNotice{Kind: "could_not_open", Profile: s.profile.ID, Server: profileDisplayName(s.profile)}, false)
 		return
 	}
 	s.client.token = token
@@ -185,12 +185,12 @@ func (s *serverSession) call(ctx context.Context, method string, params map[stri
 // listed still to sign in to again, and the window opens on this computer's
 // mail, as Android's signedOutOfServer has it.
 func (s *serverSession) signedOut() {
-	s.end(profileNotice{SignedOutOf: s.profile.ID}, true)
+	s.end(profileNotice{Kind: "signed_out", Profile: s.profile.ID, Server: profileDisplayName(s.profile)}, true)
 }
 
 // end ends the session for the page: its windows close, and the main one
 // opens on this computer's mail. Until it has, the session stays, refusing
-// what the server's page asks (pageLoaded): none of it reaches this
+// what the server's page asks (pageOpened): none of it reaches this
 // computer's mail.
 func (s *serverSession) end(notice profileNotice, signedOut bool) {
 	s.endOnce.Do(func() {
@@ -199,7 +199,7 @@ func (s *serverSession) end(notice profileNotice, signedOut bool) {
 			s.app.logf("profile: the server signed out server profile %s", s.profile.ID)
 			s.app.servers.signedOut(s.profile.ID, s.client.token)
 		}
-		s.app.setProfileNotice(notice)
+		setPageNotice(notice)
 		// A draft in them can't be saved to the server any more.
 		s.app.closeDocumentWindows()
 		s.cancel()
@@ -209,9 +209,10 @@ func (s *serverSession) end(notice profileNotice, signedOut bool) {
 	})
 }
 
-// pageLoaded is the main window loading its page again: an ended session
-// gives way to this computer's mail.
-func pageLoaded() {
+// pageOpened is a page opening, as it tells Go (profile_page.go): an ended
+// session gives way to this computer's mail. The page it ended under
+// doesn't: it opened before.
+func pageOpened() {
 	if s := currentServerSession(); s != nil && s.ended.Load() {
 		activeServerSession.CompareAndSwap(s, nil)
 	}
@@ -239,22 +240,47 @@ func (a *App) closeDocumentWindows() {
 }
 
 // profileNotice is what the page is told as it opens after the profile
-// changed under it: a server signed this app out.
+// changed under it: a server signed this app out (signed_out), or a
+// profile's token couldn't be read (could_not_open).
 type profileNotice struct {
-	SignedOutOf  string `json:"signed_out_of,omitempty"`
-	CouldNotOpen string `json:"could_not_open,omitempty"`
+	Kind    string `json:"kind"`
+	Profile string `json:"profile"`
+	Server  string `json:"server"`
 }
 
-func (a *App) setProfileNotice(notice profileNotice) {
-	a.profileNoticeMu.Lock()
-	a.profileNotice = notice
-	a.profileNoticeMu.Unlock()
+var (
+	pageNoticeMu sync.Mutex
+	pageNotice   *profileNotice
+)
+
+func setPageNotice(notice profileNotice) {
+	pageNoticeMu.Lock()
+	pageNotice = &notice
+	pageNoticeMu.Unlock()
 }
 
-func (a *App) currentProfileNotice() profileNotice {
-	a.profileNoticeMu.Lock()
-	defer a.profileNoticeMu.Unlock()
-	return a.profileNotice
+// takePageNotice is the notice, told once.
+func takePageNotice() *profileNotice {
+	pageNoticeMu.Lock()
+	defer pageNoticeMu.Unlock()
+	notice := pageNotice
+	pageNotice = nil
+	return notice
+}
+
+// profileDisplayName is the name a profile goes by: the user's, the
+// server's, or its host.
+func profileDisplayName(p serverProfile) string {
+	if p.Name != "" {
+		return p.Name
+	}
+	if p.ServerName != "" {
+		return p.ServerName
+	}
+	if u, err := url.Parse(p.URL); err == nil && u.Host != "" {
+		return u.Host
+	}
+	return p.URL
 }
 
 // runEvents relays the server's event stream to the page, and its new mail
@@ -729,10 +755,6 @@ func (s *serverSession) proxy() http.Handler {
 // serveOnServer answers a /media/ or /composer/upload request of the page's
 // from the open server profile, and says whether it did.
 func serveOnServer(w http.ResponseWriter, r *http.Request) bool {
-	if r.Method == http.MethodGet && r.URL.RawQuery == "" && (r.URL.Path == "/" || r.URL.Path == "/index.html") {
-		pageLoaded()
-		return false
-	}
 	s := currentServerSession()
 	if s == nil {
 		return false
