@@ -28,6 +28,7 @@ func servePage(t *testing.T, target string) string {
 // Every window's page names the profile it opens on, the server's while
 // one is open.
 func TestThePageNamesItsProfile(t *testing.T) {
+	desktopProfilesOnly(t)
 	isolatedMedia(t)
 	if page := servePage(t, "/"); !strings.Contains(page, `<head><meta name="meron-profile" content="local"><title>`) {
 		t.Fatalf("page: %s", page)
@@ -66,6 +67,7 @@ func storageRequest(t *testing.T, method, profile, body string, header bool) *ht
 
 // A profile's storage is kept while another's is open, for the page only.
 func TestAProfilesStorageIsKeptForIt(t *testing.T) {
+	desktopProfilesOnly(t)
 	isolatedMedia(t)
 	if rec := storageRequest(t, http.MethodGet, "local", "", true); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"items":{}}` {
 		t.Fatalf("nothing kept: %d %s", rec.Code, rec.Body.String())

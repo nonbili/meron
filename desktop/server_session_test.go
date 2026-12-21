@@ -219,6 +219,7 @@ func openTestServerSession(t *testing.T, f *fakeMeronServer) (*App, *serverSessi
 // held closes.
 func openHeldServerSession(t *testing.T, f *fakeMeronServer, held chan struct{}) (*App, *serverSession) {
 	t.Helper()
+	desktopProfilesOnly(t)
 	isolatedMedia(t)
 	takePageNotice()
 	t.Cleanup(func() { takePageNotice() })

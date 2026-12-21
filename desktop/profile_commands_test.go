@@ -23,6 +23,7 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 
 func newProfilesApp(t *testing.T) *App {
 	t.Helper()
+	desktopProfilesOnly(t)
 	isolatedMedia(t)
 	takePageNotice()
 	t.Cleanup(func() {
