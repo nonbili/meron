@@ -726,7 +726,10 @@ internal fun SettingsScreen(
             }
 
             composable(SettingsRoutes.Advanced) {
-                SettingsAdvancedPage(Modifier.fillMaxSize())
+                SettingsAdvancedPage(
+                    Modifier.fillMaxSize(),
+                    onOpenSync = { settingsNavController.navigate(SettingsRoutes.Sync) },
+                )
             }
 
             composable(SettingsRoutes.Root) {
@@ -736,7 +739,6 @@ internal fun SettingsScreen(
                 val mailAccounts = accounts.filter { !accountSummaryIsRss(it) }
                 val feedAccounts = accounts.filter { accountSummaryIsRss(it) }
                 val rootListState = rememberLazyListState()
-                val profileHost = LocalProfileHost.current
                 SettingsList(Modifier.fillMaxSize().appScrollbar(rootListState), state = rootListState) {
                     item {
                         SettingsRow(
@@ -786,11 +788,13 @@ internal fun SettingsScreen(
                             onClick = { settingsNavController.navigate(SettingsRoutes.Encryption) },
                         )
                     }
+                    // What few use, folded into a page: syncing devices, and
+                    // Meron servers, as on the desktop.
                     item {
                         SettingsRow(
-                            icon = Icons.Filled.Refresh,
-                            title = tr("sync.title"),
-                            onClick = { settingsNavController.navigate(SettingsRoutes.Sync) },
+                            icon = Icons.Filled.Tune,
+                            title = tr("settings.sections.advanced"),
+                            onClick = { settingsNavController.navigate(SettingsRoutes.Advanced) },
                         )
                     }
                     section(tr("settings.sections.kanbanBoards"))
@@ -865,17 +869,6 @@ internal fun SettingsScreen(
                             subtitle = null,
                             onClick = onAddFeedAccount,
                         )
-                    }
-                    // What few use, last: Meron servers, so far.
-                    if (profileHost != null) {
-                        plain { Spacer(Modifier.height(24.dp)) }
-                        item {
-                            SettingsRow(
-                                icon = Icons.Filled.Tune,
-                                title = tr("settings.sections.advanced"),
-                                onClick = { settingsNavController.navigate(SettingsRoutes.Advanced) },
-                            )
-                        }
                     }
                 }
             }

@@ -8,6 +8,7 @@ import {
   Lock,
   Globe,
   Bell,
+  BellRing,
   RefreshCw,
   Keyboard,
   PanelTop,
@@ -49,6 +50,13 @@ import { setIntegratedTitlebar, windowChrome$ } from '../../lib/windowChrome'
 import { SettingsBackupRow, SettingsStorageRows, SettingsLogsRow } from './SettingsMaintenanceRows'
 import { isServedToWebBrowser } from '../../lib/servedToWebBrowser'
 import { browserNotificationsSupported, subscribeWebNotifications } from '../../lib/webNotifications'
+import { servedByGateway } from '../../lib/gateway'
+import {
+  gatewayPushSupported,
+  gatewayPushWanted,
+  onGatewayPushChange,
+  setGatewayPush,
+} from '../../lib/gatewayNotifications'
 import { isQuietHoursTime, NEW_QUIET_RANGE, type QuietRange } from '../../lib/quietHours'
 import { TimeInput } from '../field/TimeInput'
 import { SignOutButton, useServedToWebBrowser } from './SignOutButton'
@@ -115,6 +123,7 @@ export function SettingsGeneralSection() {
       <SettingsGroup title={t('settings.sections.notifications')}>
         <MacNotificationsRow />
         <BrowserNotificationsRow />
+        <GatewayPushRow />
         <QuietHoursRows />
       </SettingsGroup>
 
@@ -495,6 +504,56 @@ function BrowserNotificationsRow() {
           )}
         </div>
       }
+    />
+  )
+}
+
+// The page meron-server serves: whether the server pushes new mail to this
+// browser while no page of it is open (lib/gatewayNotifications.ts). Turning
+// it on also keeps this browser signed in while it goes unused.
+function GatewayPushRow() {
+  const { t } = useTranslation()
+  const [supported, setSupported] = useState(false)
+  const [on, setOn] = useState(false)
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    if (!servedByGateway()) return
+    let live = true
+    void gatewayPushSupported().then((ok) => {
+      if (!live) return
+      setSupported(ok)
+      setOn(gatewayPushWanted())
+    })
+    const stop = onGatewayPushChange(setOn)
+    return () => {
+      live = false
+      stop()
+    }
+  }, [])
+
+  if (!supported) return null
+
+  const toggle = () => {
+    const next = !on
+    setBusy(true)
+    setGatewayPush(next)
+      .then(() => setOn(next))
+      .catch((error) => {
+        console.error('gateway push', error)
+        showToast(t('settings.gatewayPush.failed'), 'error')
+      })
+      .finally(() => setBusy(false))
+  }
+
+  return (
+    <ToggleRow
+      icon={<BellRing size={15} />}
+      title={t('settings.gatewayPush.title')}
+      hint={t('settings.gatewayPush.hint')}
+      checked={on}
+      disabled={busy}
+      onChange={toggle}
     />
   )
 }

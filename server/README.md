@@ -288,7 +288,8 @@ it never gives.
 ### Push
 
 With push, an app on a device hears of new mail without a service of its own
-running. Where the gateway offers it, `/api/info` carries
+running, and so does a browser with no page of the gateway's open. Where the
+gateway offers it, `/api/info` carries
 `"push":{"vapid_key":..,"encoding":"aes128gcm"}`.
 
 - The app registers a Web Push subscription, from a UnifiedPush distributor
@@ -299,14 +300,26 @@ running. Where the gateway offers it, `/api/info` carries
   but F-Droid's build, on a phone with Play services and no distributor, has
   one of its own that subscribes through FCM's Web Push endpoint
   (`fcm.googleapis.com`): nothing to set up here.
+- The web page registers the browser's own push subscription the same way,
+  once the user turns on "Notify when no tab is open" in its settings. While
+  it is registered, the browser's session is kept signed in however long it
+  goes unused (to the 30-day end of its life), so the pushes don't stop with
+  the tab closed for a night; signing out, or turning the setting off, ends
+  both. Its service worker (`meron-sw.js`) shows the pushes, and also the new
+  mail an open page hears while the setting is off.
+- A subscription is the browser's or the app's, not a user's: registered
+  again, by another user signing in on the same browser say, it is dropped
+  from whoever had it.
 - While any of a user's devices is registered, the gateway idles on each of
   their mailboxes' INBOX, across restarts and whether or not any session of
   theirs is around, polling every 5 minutes those it can't (over 5 mailboxes,
   or a server without IDLE). When mail arrives, and as each connection starts
   so mail that came meanwhile isn't missed, it has the user's worker sync.
 - It pushes the worker's `mail.newMessages` to each device:
-  `{"v":1,"event":"mail.newMessages","detail":{..}}`, with sender, subject
-  and previews shortened to fit. Each push is encrypted to the device's key
+  `{"v":1,"event":"mail.newMessages","user":..,"detail":{..}}` (`user`
+  the user's id, for a browser to show only its user's), with sender, subject
+  and previews shortened to fit; none for an account whose notifications
+  the user muted. Each push is encrypted to the device's key
   (RFC 8291), so the push service can't read it, and signed with the
   gateway's VAPID key (RFC 8292), derived from the master key. A device also
   streaming events tells the two apart by account and uid.

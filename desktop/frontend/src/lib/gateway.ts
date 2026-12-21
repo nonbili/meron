@@ -43,17 +43,24 @@ const browserAnswers: Record<string, (payload: any) => unknown> = {
   'window.resized': () => ({ rounded: false, maximised: false }),
   'window.setAppearance': () => ({ ok: true }),
   'window.chrome': () => ({ supported: false, integrated: false, wanted: false, platform: '' }),
-  'i18n.setNativeLabels': () => ({ ok: true }),
+  // The tray's labels have no use here; the notifications' are the service
+  // worker's (gatewayNotifications.ts).
+  'i18n.setNativeLabels': async (labels) => {
+    const { storeNotificationLabels } = await import('./gatewayNotifications')
+    await storeNotificationLabels(labels as Parameters<typeof storeNotificationLabels>[0])
+    return { ok: true }
+  },
   'tray.setUnread': () => ({ ok: true }),
   'tray.getStyle': () => ({ monochrome: false }),
   'appIcon.get': () => ({ custom: false, colour: '', supported: false, platform: 'web' }),
   // Unknown here: the page follows the browser's prefers-color-scheme, live.
   'system.appearance': () => ({ dark: null }),
-  // No local store to migrate, no links or notification clicks handed over
-  // by the system, no other windows of the app.
+  // No local store to migrate, no links handed over by the system, no other
+  // windows of the app. A notification clicked while no page was open
+  // opened this one, which carries its thread.
   'core.status': () => ({ migrating: false }),
   'mailto.consumePending': () => [],
-  'notification.consumePendingClicks': () => [],
+  'notification.consumePendingClicks': async () => (await import('./gatewayNotifications')).consumePendingClick(),
   'threadWindow.drafts': () => [],
   'threadWindow.sessions': () => [],
   'composer.getDraft': () => null,
@@ -94,12 +101,15 @@ export async function gatewayInvoke(command: string, payload: unknown): Promise<
     body: JSON.stringify({ method: command, params: payload ?? {} }),
   })
   if (response.status === 401) {
-    // Signed out elsewhere, or expired: nothing of the mail stays behind.
+    // Signed out elsewhere, or expired: nothing of the mail stays behind,
+    // in the notifications either (briefly waited for).
     try {
       localStorage.clear()
     } catch {
       // Storage turned off.
     }
+    const forgetting = import('./gatewayNotifications').then((m) => m.forgetGatewayNotifications())
+    await Promise.race([forgetting.catch(() => {}), new Promise((resolve) => setTimeout(resolve, 3_000))])
     window.location.assign('/sign-in')
   }
   let body: { result?: unknown; error?: string } = {}

@@ -23,9 +23,10 @@ import (
 )
 
 // A device an app signed in on can have new mail pushed to it, so the app
-// needs no service of its own running to learn of it. The app registers a
-// push subscription (push.register): a Web Push endpoint, from a UnifiedPush
-// distributor say, and its keys. From then on the gateway watches the user's
+// needs no service of its own running to learn of it, and so can a browser
+// with no page of the gateway's open. The app or page registers a push
+// subscription (push.register): a Web Push endpoint, from a UnifiedPush
+// distributor or the browser's push service say, and its keys. From then on the gateway watches the user's
 // mail for as long as any of their devices is registered, with the
 // credentials it keeps for background work (background.go), whether or not
 // any session of theirs is around, and across restarts. When mail arrives it
@@ -42,6 +43,11 @@ var pushCommands = map[string]bool{
 // maxUserPushes bounds one user's registered devices.
 const maxUserPushes = 20
 
+// browserPush prefixes the registrations of browsers, named by their
+// session's file name in the browsers' store; a device's is its file name in
+// the devices' store alone.
+const browserPush = "browser:"
+
 // pushRegistration is a device's push subscription.
 type pushRegistration struct {
 	Endpoint string `json:"endpoint"`
@@ -49,7 +55,7 @@ type pushRegistration struct {
 	// 16-byte secret.
 	P256DH []byte `json:"p256dh"`
 	Auth   []byte `json:"auth"`
-	// Device names the device, as it signed in.
+	// Device names the device, as it signed in; empty for a browser.
 	Device  string    `json:"device"`
 	Created time.Time `json:"created"`
 	// Expires is when the device's session ends however much it is used
@@ -63,11 +69,21 @@ type pushRegistration struct {
 // its session's file name (Sessions.fileID): a keyed hash of its token,
 // which gives the token away no more than the session's file does, and lets
 // a registration whose device signed out or expired be found and dropped.
+// A browser's is browserPush and its session's file name.
 type Pushes struct {
 	data   string
 	keys   *Keys
 	mu     sync.Mutex
 	byUser map[string]map[string]pushRegistration
+	// changed hears each device registered or no longer, loaded ones
+	// included. Called with mu held.
+	changed func(device string, registered bool)
+}
+
+func (p *Pushes) tell(device string, registered bool) {
+	if p.changed != nil {
+		p.changed(device, registered)
+	}
 }
 
 func newPushes(data string, keys *Keys) *Pushes {
@@ -114,7 +130,46 @@ func (p *Pushes) load() error {
 			p.byUser[user] = devices
 		}
 	}
+	p.dedupe()
+	for _, devices := range p.byUser {
+		for device := range devices {
+			p.tell(device, true)
+		}
+	}
 	return failed
+}
+
+// dedupe keeps each endpoint with its newest registration only: register
+// takes it from the others, but one of their files may not have been
+// written for it. Called with p.mu held.
+func (p *Pushes) dedupe() {
+	type owner struct{ user, device string }
+	newest := map[string]owner{}
+	for user, devices := range p.byUser {
+		for device, reg := range devices {
+			if had, ok := newest[reg.Endpoint]; !ok || p.byUser[had.user][had.device].Created.Before(reg.Created) {
+				newest[reg.Endpoint] = owner{user, device}
+			}
+		}
+	}
+	for user, devices := range p.byUser {
+		changed := false
+		for device, reg := range devices {
+			if newest[reg.Endpoint] != (owner{user, device}) {
+				delete(devices, device)
+				changed = true
+			}
+		}
+		if !changed {
+			continue
+		}
+		if len(devices) == 0 {
+			delete(p.byUser, user)
+		}
+		if err := p.save(user); err != nil {
+			log.Printf("push of %s: %v", shortUser(user), err)
+		}
+	}
 }
 
 // save writes user's registrations. Called with p.mu held.
@@ -140,8 +195,11 @@ func (p *Pushes) save(user string) error {
 
 var errTooManyPushes = errors.New("too many devices registered for push")
 
-// register keeps device's subscription, replacing one it had.
-func (p *Pushes) register(user, device string, reg pushRegistration) error {
+// register keeps device's subscription, replacing one it had, and takes it
+// from whoever else had it: a push subscription is a browser's or an app's,
+// not a user's, and one that signed in as someone else, or again, has it
+// now. It returns the other users that left with none.
+func (p *Pushes) register(user, device string, reg pushRegistration) (emptied []string, err error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	devices := p.byUser[user]
@@ -149,7 +207,14 @@ func (p *Pushes) register(user, device string, reg pushRegistration) error {
 		devices = map[string]pushRegistration{}
 	}
 	if _, ok := devices[device]; !ok && len(devices) >= maxUserPushes {
-		return errTooManyPushes
+		// Unless it takes over one of theirs, which leaves them as many.
+		takesOver := false
+		for _, theirs := range devices {
+			takesOver = takesOver || theirs.Endpoint == reg.Endpoint
+		}
+		if !takesOver {
+			return nil, errTooManyPushes
+		}
 	}
 	old, had := devices[device]
 	devices[device] = reg
@@ -163,9 +228,30 @@ func (p *Pushes) register(user, device string, reg pushRegistration) error {
 		if len(devices) == 0 {
 			delete(p.byUser, user)
 		}
-		return err
+		return nil, err
 	}
-	return nil
+	p.tell(device, true)
+	for other, theirs := range p.byUser {
+		changed := false
+		for name, them := range theirs {
+			if them.Endpoint == reg.Endpoint && (other != user || name != device) {
+				delete(theirs, name)
+				p.tell(name, false)
+				changed = true
+			}
+		}
+		if !changed {
+			continue
+		}
+		if len(theirs) == 0 {
+			delete(p.byUser, other)
+			emptied = append(emptied, other)
+		}
+		if err := p.save(other); err != nil {
+			log.Printf("push of %s: %v", shortUser(other), err)
+		}
+	}
+	return emptied, nil
 }
 
 // unregister drops device's subscription, if it is still endpoint's (any,
@@ -183,6 +269,8 @@ func (p *Pushes) unregister(user, device, endpoint string) (left bool, err error
 			// Not gone on disk: not gone, so a retry finds it.
 			devices[device] = reg
 			p.byUser[user] = devices
+		} else {
+			p.tell(device, false)
 		}
 	}
 	return len(p.byUser[user]) > 0, err
@@ -220,6 +308,7 @@ func (p *Pushes) prune(signedIn func(device string) bool, now time.Time) []strin
 		for device, reg := range devices {
 			if !signedIn(device) || (!reg.Expires.IsZero() && now.After(reg.Expires)) {
 				delete(devices, device)
+				p.tell(device, false)
 				changed = true
 			}
 		}
@@ -241,6 +330,11 @@ func (p *Pushes) prune(signedIn func(device string) bool, now time.Time) []strin
 func (p *Pushes) removeAll() error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	for _, devices := range p.byUser {
+		for device := range devices {
+			p.tell(device, false)
+		}
+	}
 	p.byUser = map[string]map[string]pushRegistration{}
 	paths, err := userFiles(p.data, "push.json")
 	if err != nil {
@@ -301,13 +395,11 @@ func (s *Server) pushCommand(w http.ResponseWriter, r *http.Request, session *Se
 		apiError(w, http.StatusForbidden, "not available")
 		return
 	}
-	// A device's only: a browser has no push subscription of this kind yet,
-	// and its session isn't one prune can tell is still signed in.
-	if session.Device == "" || s.devices == nil {
+	device, ok := s.pushDevice(session)
+	if !ok {
 		apiError(w, http.StatusForbidden, "not available")
 		return
 	}
-	device := s.devices.fileID(session.id)
 	switch method {
 	case "push.register":
 		var request pushRegisterRequest
@@ -350,9 +442,10 @@ func (s *Server) pushCommand(w http.ResponseWriter, r *http.Request, session *Se
 		defer done()
 		reg := pushRegistration{
 			Endpoint: request.Endpoint, P256DH: p256dh, Auth: auth, Device: session.Device,
-			Created: time.Now().UTC(), Expires: session.created.Add(s.devices.life()).UTC(),
+			Created: time.Now().UTC(), Expires: session.created.Add(s.sessionsOf(session).life()).UTC(),
 		}
-		if err := s.registerPush(r.Context(), session, device, reg); errors.Is(err, errTooManyPushes) {
+		emptied, err := s.registerPush(r.Context(), session, device, reg)
+		if errors.Is(err, errTooManyPushes) {
 			apiError(w, http.StatusUnprocessableEntity, err.Error())
 			return
 		} else if errors.Is(err, errSignedOut) {
@@ -363,13 +456,75 @@ func (s *Server) pushCommand(w http.ResponseWriter, r *http.Request, session *Se
 			apiError(w, http.StatusInternalServerError, "something went wrong")
 			return
 		}
+		// Whoever had this subscription before has it no longer: their
+		// mail would show to whoever uses the browser now.
+		for _, user := range emptied {
+			lock := s.lifecycle(user)
+			lock.Lock()
+			if !s.pushes.has(user) {
+				s.endBackground(user)
+			}
+			lock.Unlock()
+		}
+		if session.Device == "" {
+			// Kept signed in while unused (pushedBrowser), across the
+			// browser's restarts too: the cookie lasts as long as the session.
+			s.setSessionCookie(w, session.id, session.created.Add(s.sessions.life()))
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"result": map[string]bool{"ok": true}})
 	case "push.unregister":
 		if err := s.unregisterPush(session.User, device, ""); err != nil {
 			apiError(w, http.StatusInternalServerError, "something went wrong")
 			return
 		}
+		if session.Device == "" {
+			// Back to a browser's usual: signed out as it closes.
+			s.setSessionCookie(w, session.id, time.Time{})
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"result": map[string]bool{"ok": true}})
+	}
+}
+
+// sessionsOf is the store session is in: the devices' for an app's, the
+// browsers' for a page's.
+func (s *Server) sessionsOf(session *Session) *Sessions {
+	if session.Device != "" {
+		return s.devices
+	}
+	return s.sessions
+}
+
+// pushDevice names session's registrations (Pushes): its file name in its
+// store, prefixed with browserPush for a browser's.
+func (s *Server) pushDevice(session *Session) (string, bool) {
+	if session.Device != "" {
+		if s.devices == nil {
+			return "", false
+		}
+		return s.devices.fileID(session.id), true
+	}
+	return browserPush + s.sessions.fileID(session.id), true
+}
+
+// pushSignedIn reports whether the session that registered as device is
+// still signed in.
+func (s *Server) pushSignedIn(device string) bool {
+	if id, ok := strings.CutPrefix(device, browserPush); ok {
+		return s.sessions.stored(id)
+	}
+	return s.devices != nil && s.devices.stored(device)
+}
+
+// pushedBrowser keeps the session of a browser registered for push signed
+// in while it goes unused (to its life's end), so the pushes don't stop with
+// a tab closed for a night; once it is no longer registered, or while the
+// gateway pushes nothing, its idle timeout is back. The user turned this on
+// in the browser. Set before the pusher is, it sees it by the time the
+// registrations are loaded (enableBackground).
+func (s *Server) pushedBrowser(device string, registered bool) {
+	if id, ok := strings.CutPrefix(device, browserPush); ok {
+		// With nothing pushed (no watchers), nothing to stay signed in for.
+		s.sessions.keep(id, registered && s.pusher != nil)
 	}
 }
 
@@ -385,7 +540,9 @@ func (s *Server) lifecycle(user string) *sync.Mutex {
 // registerPush registers a device of session's user for push, keeping the
 // user's secrets for background work first: a device registered with
 // nothing to watch with would wait for mail in vain.
-func (s *Server) registerPush(ctx context.Context, session *Session, device string, reg pushRegistration) error {
+// It returns the other users the subscription was taken from who are left
+// with none (Pushes.register), whose background work is to end.
+func (s *Server) registerPush(ctx context.Context, session *Session, device string, reg pushRegistration) ([]string, error) {
 	lock := s.lifecycle(session.User)
 	lock.Lock()
 	defer lock.Unlock()
@@ -393,31 +550,32 @@ func (s *Server) registerPush(ctx context.Context, session *Session, device stri
 	// nothing must come back.
 	select {
 	case <-session.Ended():
-		return errSignedOut
+		return nil, errSignedOut
 	default:
 	}
 	if err := s.checkSignInPassword(ctx, session); err != nil {
-		return err
+		return nil, err
 	}
 	changed, err := s.keepBackground(ctx, session)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if err := s.pushes.register(session.User, device, reg); err != nil {
+	emptied, err := s.pushes.register(session.User, device, reg)
+	if err != nil {
 		if !s.pushes.has(session.User) {
 			// Kept for this device only, which isn't registered.
 			if err := s.background.remove(session.User); err != nil {
 				log.Printf("background of %s: %v", shortUser(session.User), err)
 			}
 		}
-		return err
+		return nil, err
 	}
 	s.watchers.keep(session.User, true)
 	if changed {
 		s.pool.Stop(session.User)
 		s.watchers.reload(session.User)
 	}
-	return nil
+	return emptied, nil
 }
 
 // checkSignInPassword checks on the mail server the password a session
@@ -515,10 +673,7 @@ func (s *Server) keepBackground(ctx context.Context, session *Session) (bool, er
 	}
 	after, err := s.background.secret(session.User, mailAccount)
 	if err == nil && !bytes.Equal(before, after) {
-		keep := ""
-		if session.Device != "" && s.devices != nil {
-			keep = s.devices.fileID(session.id)
-		}
+		keep, _ := s.pushDevice(session)
 		for device := range s.pushes.devices(session.User) {
 			if device == keep {
 				continue
@@ -600,6 +755,7 @@ func (s *Server) endBackground(user string) {
 func (s *Server) enableBackground(keys *Keys) error {
 	s.background = newBackground(s.cfg.Data, keys)
 	s.pushes = newPushes(s.cfg.Data, keys)
+	s.pushes.changed = s.pushedBrowser
 	if s.cfg.Background && s.cfg.MaxWatchers == 0 {
 		// Mail no one watches is never pushed: nothing to offer devices.
 		log.Printf("push: off, as MERON_SERVER_MAX_WATCHERS is 0")
@@ -682,10 +838,10 @@ func (s *Server) startBackground() {
 // prunePushes drops the registrations of devices signed out or expired,
 // and the background work of users left with none.
 func (s *Server) prunePushes() {
-	if s.pushes == nil || s.devices == nil {
+	if s.pushes == nil {
 		return
 	}
-	for _, user := range s.pushes.prune(s.devices.stored, time.Now()) {
+	for _, user := range s.pushes.prune(s.pushSignedIn, time.Now()) {
 		lock := s.lifecycle(user)
 		lock.Lock()
 		if !s.pushes.has(user) {
@@ -851,10 +1007,22 @@ func (s *Server) workerEvent(user, event string, detail json.RawMessage) {
 	if account, ok := inboxSyncEnded(event, detail); ok {
 		s.syncEnds.done(user+"\x00"+account, event != "mail.syncError")
 	}
-	if event != "mail.newMessages" || s.pusher == nil || !s.pushes.has(user) {
+	if event != "mail.newMessages" || s.pusher == nil || !s.pushes.has(user) || mutedArrival(detail) {
 		return
 	}
 	go s.pushNewMessages(user, detail)
+}
+
+// mutedArrival reports whether a mail.newMessages detail is of an account
+// whose notifications the user muted (the worker resolves it onto the
+// event): no device shows it, so it isn't pushed. A browser would have to
+// show something for every push it gets, Chrome its own notice if Meron
+// shows none.
+func mutedArrival(detail json.RawMessage) bool {
+	var arrival struct {
+		Muted bool `json:"muted"`
+	}
+	return json.Unmarshal(detail, &arrival) == nil && arrival.Muted
 }
 
 // waits hands the end of something, and whether it went well, to whoever
@@ -900,7 +1068,7 @@ func (w *waits) forget(key string, ch chan bool) {
 // devices. One streaming events heard it there too, or may have missed it:
 // it tells the two apart by account and uid.
 func (s *Server) pushNewMessages(user string, detail json.RawMessage) {
-	payload, err := pushPayload("mail.newMessages", detail)
+	payload, err := pushPayload(user, "mail.newMessages", detail)
 	if err != nil {
 		log.Printf("push of %s: %v", shortUser(user), err)
 		return
@@ -908,7 +1076,7 @@ func (s *Server) pushNewMessages(user string, detail json.RawMessage) {
 	var wg sync.WaitGroup
 	now := time.Now()
 	for device, reg := range s.pushes.devices(user) {
-		if s.devices == nil || !s.devices.stored(device) || (!reg.Expires.IsZero() && now.After(reg.Expires)) {
+		if !s.pushSignedIn(device) || (!reg.Expires.IsZero() && now.After(reg.Expires)) {
 			// Signed out, or past its life, since the last prune.
 			continue
 		}
@@ -939,7 +1107,7 @@ func (s *Server) pushNewMessages(user string, detail json.RawMessage) {
 // has now, which a retry encrypts to.
 func (s *Server) pushStillWanted(user, device string, reg *pushRegistration, now time.Time) bool {
 	current, ok := s.pushes.devices(user)[device]
-	if !ok || current.Endpoint != reg.Endpoint || s.devices == nil || !s.devices.stored(device) ||
+	if !ok || current.Endpoint != reg.Endpoint || !s.pushSignedIn(device) ||
 		(!current.Expires.IsZero() && now.After(current.Expires)) {
 		return false
 	}
@@ -973,20 +1141,24 @@ func sendWithRetries(send func() error, delays []time.Duration, wanted func() bo
 // pushMessage is what a device's push carries, decrypted: the event and its
 // detail, as the event stream has them, cut to fit.
 type pushMessage struct {
-	V      int            `json:"v"`
-	Event  string         `json:"event"`
+	V     int    `json:"v"`
+	Event string `json:"event"`
+	// User is whose mail it is, for a browser to show only the user signed
+	// in there now: a push the service held from before another signed in
+	// isn't.
+	User   string         `json:"user,omitempty"`
 	Detail map[string]any `json:"detail"`
 }
 
 // pushPayload is the push message of an event, its detail cut to fit a
 // push: previews shortened, then the newest messages kept, then the
 // newest's own fields only.
-func pushPayload(event string, detail json.RawMessage) ([]byte, error) {
+func pushPayload(user, event string, detail json.RawMessage) ([]byte, error) {
 	var fields map[string]any
 	if err := json.Unmarshal(detail, &fields); err != nil {
 		return nil, err
 	}
-	message := pushMessage{V: 1, Event: event, Detail: fields}
+	message := pushMessage{V: 1, Event: event, User: user, Detail: fields}
 	fits := func() ([]byte, bool) {
 		raw, err := json.Marshal(message)
 		return raw, err == nil && len(raw) <= maxPushPlaintext

@@ -20,6 +20,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -203,7 +204,7 @@ func TestPushPayloadFits(t *testing.T) {
 		"account": "mail", "count": 8, "from": "Ada Lovelace", "subject": "Notes 0",
 		"preview": strings.Repeat("Analytical engine ", 60), "messages": messages,
 	})
-	raw, err := pushPayload("mail.newMessages", detail)
+	raw, err := pushPayload("", "mail.newMessages", detail)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,13 +238,13 @@ func TestPushPayloadFits(t *testing.T) {
 		"account": "mail", "count": 1, "subject": strings.Repeat("s", 5000), "from": strings.Repeat("f", 5000),
 		"messages": []map[string]any{{"uid": 42, "subject": strings.Repeat("s", 5000), "from": strings.Repeat("f", 5000)}},
 	})
-	raw, err = pushPayload("mail.newMessages", huge)
+	raw, err = pushPayload("", "mail.newMessages", huge)
 	if err != nil || len(raw) > maxPushPlaintext || !strings.Contains(string(raw), `"uid":42`) {
 		t.Fatalf("a huge message: %d bytes, %v: %.200s", len(raw), err, raw)
 	}
 
 	small, _ := json.Marshal(map[string]any{"account": "mail", "count": 1, "subject": "Hi"})
-	raw, _ = pushPayload("mail.newMessages", small)
+	raw, _ = pushPayload("", "mail.newMessages", small)
 	if !strings.Contains(string(raw), `"subject":"Hi"`) {
 		t.Fatalf("a small detail is cut: %s", raw)
 	}
@@ -328,11 +329,11 @@ func TestPushesPersistAndPrune(t *testing.T) {
 	p := newPushes(data, keys)
 	user := strings.Repeat("c", 32)
 	reg := pushRegistration{Endpoint: "https://push.example.com/1", P256DH: []byte{4}, Auth: []byte{1}}
-	if err := p.register(user, "dev1", reg); err != nil {
+	if _, err := p.register(user, "dev1", reg); err != nil {
 		t.Fatal(err)
 	}
 	reg.Endpoint = "https://push.example.com/2"
-	_ = p.register(user, "dev2", reg)
+	_, _ = p.register(user, "dev2", reg)
 	if left, _ := p.unregister(user, "dev2", "https://push.example.com/other"); !left || len(p.devices(user)) != 2 {
 		t.Fatal("an unregister for an old endpoint dropped the new one")
 	}
@@ -349,14 +350,14 @@ func TestPushesPersistAndPrune(t *testing.T) {
 	}
 	expiring := again.devices(user)["dev1"]
 	expiring.Expires = time.Now().Add(time.Hour)
-	_ = again.register(user, "dev1", expiring)
+	_, _ = again.register(user, "dev1", expiring)
 	if emptied := again.prune(func(string) bool { return true }, time.Now()); len(emptied) != 0 {
 		t.Fatalf("emptied before the device's life ends: %v", emptied)
 	}
 	if emptied := again.prune(func(string) bool { return true }, time.Now().Add(2*time.Hour)); len(emptied) != 1 || emptied[0] != user {
 		t.Fatalf("a device past its life kept: %v", emptied)
 	}
-	_ = again.register(user, "dev1", reg)
+	_, _ = again.register(user, "dev1", reg)
 	if emptied := again.prune(func(string) bool { return false }, time.Now()); len(emptied) != 1 || emptied[0] != user {
 		t.Fatalf("emptied: %v", emptied)
 	}
@@ -665,7 +666,7 @@ func TestRegisterAfterSignOutIsRefused(t *testing.T) {
 	g.srv.devices.remove(out["token"])
 	device := newTestDevice(t)
 	reg := pushRegistration{Endpoint: "https://push.example.com/up/1", P256DH: device.key.PublicKey().Bytes(), Auth: device.auth}
-	if err := g.srv.registerPush(context.Background(), session, "dev", reg); !errors.Is(err, errSignedOut) {
+	if _, err := g.srv.registerPush(context.Background(), session, "dev", reg); !errors.Is(err, errSignedOut) {
 		t.Fatalf("register: %v", err)
 	}
 	if g.srv.pushes.has(session.User) || g.srv.background.has(session.User) {
@@ -750,9 +751,10 @@ func TestStartMovesMailboxesToTheConfiguredServer(t *testing.T) {
 func TestNewPasswordDropsOtherDevices(t *testing.T) {
 	f := newIdleServer(t)
 	g := pushGateway(t, f, "/nonexistent", t.TempDir())
-	for range 2 {
+	for i := range 2 {
 		_, out := g.deviceSignIn(`{"name":"user1@mail.localhost","password":"secret"}`)
-		if status, out := g.appRequest("POST", "/api/call", out["token"], newTestDevice(t).registration("https://push.example.com/up/1"), nil); status != http.StatusOK {
+		endpoint := fmt.Sprintf("https://push.example.com/up/%d", i)
+		if status, out := g.appRequest("POST", "/api/call", out["token"], newTestDevice(t).registration(endpoint), nil); status != http.StatusOK {
 			t.Fatalf("push.register: %d %s", status, out["error"])
 		}
 	}
@@ -780,7 +782,7 @@ func TestPushPayloadWithAHugeThreadKey(t *testing.T) {
 		"account": "mail", "folder": "inbox", "count": 2, "threadKey": long,
 		"messages": []map[string]any{{"uid": 7, "threadKey": long}, {"uid": 6, "threadKey": long}},
 	})
-	raw, err := pushPayload("mail.newMessages", detail)
+	raw, err := pushPayload("", "mail.newMessages", detail)
 	if err != nil || len(raw) > maxPushPlaintext || !strings.Contains(string(raw), `"uid":7`) || !strings.Contains(string(raw), `"count":2`) {
 		t.Fatalf("%v: %.300s", err, raw)
 	}
@@ -956,5 +958,247 @@ func TestPushesSentAgainFollowTheDevice(t *testing.T) {
 	register(rekeyed, "https://push.example.com/up/2")
 	if g.srv.pushStillWanted(user, device, &reg, time.Now()) {
 		t.Fatal("pushed to the endpoint left")
+	}
+}
+
+// A browser registers for push as a device does: new mail is pushed to it,
+// and while it is registered, its session outlives the idle timeout. Once
+// it is not, by push.unregister or signing out, the timeout is back.
+func TestNewMailIsPushedToBrowsers(t *testing.T) {
+	f := newIdleServer(t)
+	core := filepath.Join(t.TempDir(), "core.sh")
+	if err := os.WriteFile(core, []byte(fakeCore), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	data := t.TempDir()
+	g := pushGateway(t, f, core, data)
+	credentials := g.srv.sessions.credentials
+	g.srv.sessions = newSessions(time.Hour, newSessionStore(data, g.keys), func(email, user string) (*User, error) {
+		return g.users.find(g.cfg, email, user)
+	})
+	g.srv.sessions.credentials = credentials
+	device := newTestDevice(t)
+	service, got := pushService(t, device, func() string { return g.srv.pusher.vapid.publicKey() })
+	register := func(client *http.Client, endpoint string) {
+		t.Helper()
+		var request struct{ Params map[string]string }
+		_ = json.Unmarshal([]byte(device.registration(endpoint)), &request)
+		if status, out := g.callWith(client, "push.register", request.Params); status != http.StatusOK {
+			t.Fatalf("push.register: %d %s", status, out["error"])
+		}
+	}
+	signIn := func() (*http.Client, string) {
+		t.Helper()
+		client := g.client()
+		if response := g.signIn(client, "user1@mail.localhost", "secret"); response.StatusCode != http.StatusSeeOther {
+			t.Fatalf("sign-in: %d", response.StatusCode)
+		}
+		page, _ := url.Parse(g.server.URL)
+		for _, cookie := range client.Jar.Cookies(page) {
+			if cookie.Name == sessionCookie {
+				return client, cookie.Value
+			}
+		}
+		t.Fatal("no session cookie")
+		return nil, ""
+	}
+	now := time.Now()
+	g.srv.sessions.now = func() time.Time { return now }
+	idle := func() {
+		now = now.Add(2 * time.Hour)
+		g.srv.sessions.sweep()
+	}
+
+	client, token := signIn()
+	register(client, service.URL+"/up/1")
+	user := g.userID("user1@mail.localhost")
+	browser := browserPush + g.srv.sessions.fileID(token)
+	if _, ok := g.srv.pushes.devices(user)[browser]; !ok || !g.srv.background.has(user) {
+		t.Fatalf("registered: %v", g.srv.pushes.devices(user))
+	}
+	idle()
+	if _, ok := g.srv.sessions.get(token); !ok {
+		t.Fatal("a browser registered for push was signed out unused")
+	}
+	waitFor(t, "a watch", func() bool { idles, _, _ := f.count(); return idles >= 1 })
+	waitFor(t, "a sync as the watch connects", func() bool { return syncs(data, user) >= 1 })
+	arrive(t, data, user, "Lunch?")
+	f.push <- "* 5 EXISTS"
+	waitPush(t, got, `"subject":"Lunch?"`)
+
+	if status, out := g.callWith(client, "push.unregister", map[string]any{}); status != http.StatusOK {
+		t.Fatalf("push.unregister: %d %s", status, out["error"])
+	}
+	idle()
+	if _, ok := g.srv.sessions.get(token); ok {
+		t.Fatal("a browser no longer registered outlived its idle timeout")
+	}
+
+	client, token = signIn()
+	register(client, service.URL+"/up/2")
+	request, _ := http.NewRequest("POST", g.server.URL+"/sign-out", nil)
+	request.Header.Set("Origin", g.server.URL)
+	response, err := client.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = response.Body.Close()
+	if g.srv.pushes.has(user) || g.srv.background.has(user) || g.srv.sessions.isKept(g.srv.sessions.fileID(token)) {
+		t.Fatal("background work outlived the browser's sign-out")
+	}
+}
+
+// Mail of a muted account isn't pushed: no device would show it.
+func TestMutedMailIsNotPushed(t *testing.T) {
+	for _, c := range []struct {
+		detail string
+		muted  bool
+	}{
+		{`{"account":"mail","count":1,"muted":true}`, true},
+		{`{"account":"mail","count":1,"muted":false}`, false},
+		{`{"account":"mail","count":1}`, false},
+		{`not json`, false},
+	} {
+		if got := mutedArrival(json.RawMessage(c.detail)); got != c.muted {
+			t.Errorf("%s: muted %v, want %v", c.detail, got, c.muted)
+		}
+	}
+}
+
+// A push subscription registered again, by another user signing in on the
+// same browser say, is theirs alone: the one who had it gets none of it.
+func TestRegisteringTakesTheSubscriptionOver(t *testing.T) {
+	f := newIdleServer(t)
+	g := pushGateway(t, f, "/nonexistent", t.TempDir())
+	device := newTestDevice(t)
+	endpoint := "https://push.example.com/up/shared"
+	var request struct{ Params map[string]string }
+	_ = json.Unmarshal([]byte(device.registration(endpoint)), &request)
+	register := func(email string) (*http.Client, string) {
+		t.Helper()
+		client := g.client()
+		if response := g.signIn(client, email, "secret"); response.StatusCode != http.StatusSeeOther {
+			t.Fatalf("sign-in: %d", response.StatusCode)
+		}
+		if status, out := g.callWith(client, "push.register", request.Params); status != http.StatusOK {
+			t.Fatalf("push.register: %d %s", status, out["error"])
+		}
+		page, _ := url.Parse(g.server.URL)
+		for _, cookie := range client.Jar.Cookies(page) {
+			if cookie.Name == sessionCookie {
+				return client, cookie.Value
+			}
+		}
+		t.Fatal("no session cookie")
+		return nil, ""
+	}
+	_, first := register("user1@mail.localhost")
+	register("user2@mail.localhost")
+	user1, user2 := g.userID("user1@mail.localhost"), g.userID("user2@mail.localhost")
+	if g.srv.pushes.has(user1) || g.srv.background.has(user1) || g.srv.sessions.isKept(g.srv.sessions.fileID(first)) {
+		t.Fatal("the subscription's first user kept it")
+	}
+	if devices := g.srv.pushes.devices(user2); len(devices) != 1 {
+		t.Fatalf("the second user's: %v", devices)
+	}
+}
+
+// Restarted after a takeover whose old owner's file wasn't written, each
+// endpoint is its newest registration's alone.
+func TestLoadKeepsAnEndpointsNewestRegistration(t *testing.T) {
+	data := t.TempDir()
+	keys, _ := loadKeys(filepath.Join(data, "master.key"))
+	first, second := strings.Repeat("a", 32), strings.Repeat("b", 32)
+	reg := pushRegistration{Endpoint: "https://push.example.com/shared", P256DH: []byte{4}, Auth: []byte{1}, Created: time.Now().Add(-time.Hour)}
+	if _, err := newPushes(data, keys).register(first, "dev1", reg); err != nil {
+		t.Fatal(err)
+	}
+	// Taken over by a gateway that doesn't know the first's: its file stays.
+	reg.Created = time.Now()
+	if _, err := newPushes(data, keys).register(second, "dev2", reg); err != nil {
+		t.Fatal(err)
+	}
+	loaded := newPushes(data, keys)
+	if err := loaded.load(); err != nil {
+		t.Fatal(err)
+	}
+	if loaded.has(first) || len(loaded.devices(second)) != 1 {
+		t.Fatalf("loaded: %v", loaded.users())
+	}
+	if _, err := os.Stat(loaded.path(first)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the old owner's file stayed: %v", err)
+	}
+}
+
+// A user at the limit can still register a subscription they have again,
+// from a new session on the same browser say: it leaves them as many.
+func TestRegisteringAgainAtTheLimit(t *testing.T) {
+	data := t.TempDir()
+	keys, _ := loadKeys(filepath.Join(data, "master.key"))
+	p := newPushes(data, keys)
+	user := strings.Repeat("c", 32)
+	for i := range maxUserPushes {
+		reg := pushRegistration{Endpoint: fmt.Sprintf("https://push.example.com/%d", i), P256DH: []byte{4}, Auth: []byte{1}}
+		if _, err := p.register(user, fmt.Sprintf("dev%d", i), reg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reg := pushRegistration{Endpoint: "https://push.example.com/new", P256DH: []byte{4}, Auth: []byte{1}}
+	if _, err := p.register(user, "another", reg); !errors.Is(err, errTooManyPushes) {
+		t.Fatalf("one over the limit: %v", err)
+	}
+	reg.Endpoint = "https://push.example.com/5"
+	if _, err := p.register(user, "again", reg); err != nil || len(p.devices(user)) != maxUserPushes {
+		t.Fatalf("registered again: %v, %d devices", err, len(p.devices(user)))
+	}
+}
+
+// A browser registered for push keeps its cookie across restarts, as long
+// as its session lasts; unregistered, it is a session cookie again.
+func TestBrowserPushKeepsTheCookie(t *testing.T) {
+	f := newIdleServer(t)
+	g := pushGateway(t, f, "/nonexistent", t.TempDir())
+	client := g.client()
+	if response := g.signIn(client, "user1@mail.localhost", "secret"); response.StatusCode != http.StatusSeeOther {
+		t.Fatalf("sign-in: %d", response.StatusCode)
+	}
+	cookieOf := func(method, params string) *http.Cookie {
+		t.Helper()
+		request, _ := http.NewRequest("POST", g.server.URL+"/api/call", strings.NewReader(`{"method":"`+method+`","params":`+params+`}`))
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("X-Meron-Request", "1")
+		request.Header.Set("Origin", g.server.URL)
+		response, err := client.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = response.Body.Close()
+		if response.StatusCode != http.StatusOK {
+			t.Fatalf("%s: %d", method, response.StatusCode)
+		}
+		for _, cookie := range response.Cookies() {
+			if cookie.Name == sessionCookie {
+				return cookie
+			}
+		}
+		t.Fatalf("%s: no cookie", method)
+		return nil
+	}
+	var request struct{ Params json.RawMessage }
+	_ = json.Unmarshal([]byte(newTestDevice(t).registration("https://push.example.com/up/1")), &request)
+	kept := cookieOf("push.register", string(request.Params))
+	if kept.Expires.Before(time.Now().Add(maxSessionLife-time.Hour)) || kept.Expires.After(time.Now().Add(maxSessionLife+time.Minute)) {
+		t.Fatalf("registered: the cookie expires %v", kept.Expires)
+	}
+	if again := cookieOf("push.unregister", "{}"); !again.Expires.IsZero() || again.MaxAge != 0 || again.Value != kept.Value {
+		t.Fatalf("unregistered: %+v", again)
+	}
+}
+
+// A push names whose mail it is, for a browser to show only its user's.
+func TestPushNamesItsUser(t *testing.T) {
+	raw, err := pushPayload("u1", "mail.newMessages", json.RawMessage(`{"account":"mail","count":1}`))
+	if err != nil || !strings.Contains(string(raw), `"user":"u1"`) {
+		t.Fatalf("payload: %s %v", raw, err)
 	}
 }
