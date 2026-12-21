@@ -26,6 +26,25 @@ function visibleMessageScroller(): HTMLElement | null {
   return null
 }
 
+/** Marks a folded message body that scrolls inside itself, because the
+ *  conversation around it fits the view and has nothing to scroll. */
+export const FOLDED_SCROLL_ATTR = 'data-folded-scroll'
+
+/** Whether the conversation is taller than its view, so the wheel and the
+ *  keys move it rather than a folded message inside it. */
+export function paneScrolls(pane: HTMLElement): boolean {
+  return pane.scrollHeight - pane.clientHeight > 1
+}
+
+// A conversation that fits the view has nothing to scroll: the keys move a
+// folded message inside it instead, the one with focus if any.
+function scrollTarget(pane: HTMLElement): HTMLElement {
+  if (paneScrolls(pane)) return pane
+  const focused = document.activeElement?.closest<HTMLElement>(`[${FOLDED_SCROLL_ATTR}]`)
+  if (focused && pane.contains(focused)) return focused
+  return pane.querySelector<HTMLElement>(`[${FOLDED_SCROLL_ATTR}]`) ?? pane
+}
+
 /** Whether focus is in a message, where the arrow keys scroll it rather than
  *  step through the thread list. */
 export function inMessageScroller(target: EventTarget | null): boolean {
@@ -37,10 +56,11 @@ export function pageOpenMessage(direction: 1 | -1): boolean {
   const el = visibleMessageScroller()
   if (!el) return false
   el.dispatchEvent(new Event(MESSAGE_PAGE_EVENT))
+  const target = scrollTarget(el)
   // The quick-reply composer floats over the bottom of the conversation.
-  const overlap = parseFloat(getComputedStyle(el).getPropertyValue(COMPOSER_OVERLAP_VAR)) || 0
-  const page = Math.max(el.clientHeight - overlap, 0) * PAGE_FRACTION
-  el.scrollBy({ top: direction * page, behavior: 'smooth' })
+  const overlap = target === el ? parseFloat(getComputedStyle(el).getPropertyValue(COMPOSER_OVERLAP_VAR)) || 0 : 0
+  const page = Math.max(target.clientHeight - overlap, 0) * PAGE_FRACTION
+  target.scrollBy({ top: direction * page, behavior: 'smooth' })
   return true
 }
 
@@ -50,6 +70,6 @@ export function stepOpenMessage(direction: 1 | -1): boolean {
   const el = visibleMessageScroller()
   if (!el) return false
   el.dispatchEvent(new Event(MESSAGE_PAGE_EVENT))
-  el.scrollBy({ top: direction * LINE_PX })
+  scrollTarget(el).scrollBy({ top: direction * LINE_PX })
   return true
 }
