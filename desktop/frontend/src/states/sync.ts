@@ -503,10 +503,18 @@ export function reloadAccounts(changedAccounts: string[]): Promise<void> {
   return invoke<{ accounts: Account[] }>('account.list')
     .then((res) => {
       if (generation !== accountsReload) return
-      const changed = [...accountsToReload]
-      accountsToReload.clear()
       const next = res.accounts ?? []
       const ids = new Set(next.map((acc) => acc.id))
+      // Those added, removed or reconnected since the list was last read
+      // count as changed too, named or not: a reload after events were
+      // missed names none.
+      const before = new Map(accounts$.peek().map((acc) => [acc.id, !!acc.needs_reconnect]))
+      for (const id of before.keys()) if (!ids.has(id)) accountsToReload.add(id)
+      for (const acc of next) {
+        if (!before.has(acc.id) || before.get(acc.id) !== !!acc.needs_reconnect) accountsToReload.add(acc.id)
+      }
+      const changed = [...accountsToReload]
+      accountsToReload.clear()
       const removed = new Set(changed.filter((id) => !ids.has(id)))
       accounts$.set(next)
       const selected = ui$.selectedAccount.peek()

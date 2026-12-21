@@ -98,12 +98,15 @@ export function watchGatewayMail(
 const LOCK_HOLD_MS = 1_000
 
 export const ACCOUNT_CHANGED_EVENT = 'gateway.accountChanged'
+export const STREAM_OPENED_EVENT = 'gateway.streamOpened'
 
 /**
  * Reads the accounts again when the gateway says one was added, reconnected
- * or removed, from this page or any other of the user's. Each tab keeps its
- * own list, so each reads it; a hidden tab waits until it is shown, the
- * changes meanwhile read at once.
+ * or removed, from this page or any other of the user's, and each time the
+ * event stream opens: a change sent while it was down is lost, so the read
+ * then names none, and the reload tells what changed from the list it has.
+ * Each tab keeps its own list, so each reads it; a hidden tab waits until it
+ * is shown, the changes meanwhile read at once.
  */
 export function watchGatewayAccounts(
   eventsOn: (name: string, listener: (detail: unknown) => void) => (() => void) | void,
@@ -111,24 +114,32 @@ export function watchGatewayAccounts(
   doc: PollDocument = document,
 ) {
   const pending = new Set<string>()
-  const off = eventsOn(ACCOUNT_CHANGED_EVENT, (detail) => {
-    const accountId = (detail as { account_id?: unknown } | null)?.account_id
-    if (typeof accountId !== 'string' || !accountId) return
+  let missed = false
+  const reloadWhenShown = (accountIds: string[]) => {
     if (doc.visibilityState !== 'visible') {
-      pending.add(accountId)
+      for (const id of accountIds) pending.add(id)
+      missed = true
       return
     }
-    reload([accountId])
+    reload(accountIds)
+  }
+  const offChanged = eventsOn(ACCOUNT_CHANGED_EVENT, (detail) => {
+    const accountId = (detail as { account_id?: unknown } | null)?.account_id
+    if (typeof accountId !== 'string' || !accountId) return
+    reloadWhenShown([accountId])
   })
+  const offOpened = eventsOn(STREAM_OPENED_EVENT, () => reloadWhenShown([]))
   const onVisibility = () => {
-    if (doc.visibilityState !== 'visible' || pending.size === 0) return
+    if (doc.visibilityState !== 'visible' || !missed) return
     const accountIds = [...pending]
     pending.clear()
+    missed = false
     reload(accountIds)
   }
   doc.addEventListener('visibilitychange', onVisibility)
   return () => {
-    if (typeof off === 'function') off()
+    if (typeof offChanged === 'function') offChanged()
+    if (typeof offOpened === 'function') offOpened()
     doc.removeEventListener('visibilitychange', onVisibility)
   }
 }

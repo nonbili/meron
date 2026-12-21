@@ -3,6 +3,7 @@ import {
   ACCOUNT_CHANGED_EVENT,
   GATEWAY_POLL_MS,
   MAIL_CHANGED_EVENT,
+  STREAM_OPENED_EVENT,
   startGatewayPolling,
   watchGatewayAccounts,
   watchGatewayMail,
@@ -195,5 +196,23 @@ describe('watchGatewayAccounts', () => {
     expect(reloads).toEqual([['mail-1', 'mail-2']])
     doc.show()
     expect(reloads).toEqual([['mail-1', 'mail-2']])
+  })
+
+  test('reads them each time the event stream opens, as changes sent while it was down are lost', () => {
+    const reloads: string[][] = []
+    const doc = fakeDocument('visible')
+    watchGatewayAccounts(eventsOn, (ids) => reloads.push(ids), doc as any)
+    listeners.get(STREAM_OPENED_EVENT)!({})
+    expect(reloads).toEqual([[]])
+  })
+
+  test('a hidden tab reads them once shown again after the stream opened', () => {
+    const reloads: string[][] = []
+    const doc = fakeDocument('hidden')
+    watchGatewayAccounts(eventsOn, (ids) => reloads.push(ids), doc as any)
+    listeners.get(STREAM_OPENED_EVENT)!({})
+    expect(reloads).toEqual([])
+    doc.show()
+    expect(reloads).toEqual([[]])
   })
 })

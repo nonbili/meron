@@ -262,8 +262,10 @@ export function useAppEffects() {
   useEffect(() => watchStoreInUse(), [])
   useEffect(() => watchSyncEvents(), [])
 
+  // Settled once startup has applied the accounts it read (or failed).
+  const startup = useRef<Promise<void>>(Promise.resolve())
   useEffect(() => {
-    void boot().catch((error) => {
+    startup.current = boot().catch((error) => {
       const message = error instanceof Error ? error.message : String(error)
       console.error('App startup failed:', error)
       showToast(message, 'error')
@@ -456,12 +458,16 @@ export function useAppEffects() {
   }, [hasAccounts])
 
   // Mailboxes added, reconnected or removed on the server, from any device:
-  // watched with none yet too, as the first may come from another.
+  // watched with none yet too, as the first may come from another. Read
+  // once startup has applied its own read, which would otherwise land over a
+  // newer one (the stream opening as the page starts asks for one).
   useEffect(() => {
     if (!onMeronServer()) return
     const eventsOn = (window as any).runtime?.EventsOn
     if (!eventsOn) return
-    return watchGatewayAccounts(eventsOn, (accountIds) => void reloadAccounts(accountIds))
+    return watchGatewayAccounts(eventsOn, (accountIds) => {
+      void startup.current.then(() => reloadAccounts(accountIds))
+    })
   }, [])
 
   useEffect(() => {

@@ -681,6 +681,11 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// streamOpenedEvent starts each event stream.
+const streamOpenedEvent = "gateway.streamOpened"
+
+var streamOpenedLine = `{"event":"` + streamOpenedEvent + `","detail":{}}`
+
 // eventStream relays the user's worker events (sync progress, new mail) as
 // server-sent events while the page is open.
 func (s *Server) eventStream(w http.ResponseWriter, r *http.Request) {
@@ -706,6 +711,11 @@ func (s *Server) eventStream(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
+	// Opened, or opened again after a drop: what was sent meanwhile is
+	// lost, so the page reads again what it must not miss (its accounts).
+	if _, err := io.WriteString(w, "data: "+streamOpenedLine+"\n\n"); err != nil {
+		return
+	}
 	flusher.Flush()
 	heartbeat := time.NewTicker(25 * time.Second)
 	defer heartbeat.Stop()

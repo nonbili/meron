@@ -265,6 +265,27 @@ test('reloadAccounts drops what a removed account showed', async () => {
   expect(Object.keys(mail$.foldersByAccount.peek())).toEqual(['work'])
 })
 
+test('reloadAccounts tells the accounts added and removed when it names none', async () => {
+  const row = (id: string, account: string) => ({ id, thread_id: id, account_id: account }) as any
+  accounts$.set([mailAccount('work'), mailAccount('home')])
+  ui$.selectedAccount.set('unified')
+  mail$.threads.set([row('t-work', 'work'), row('t-home', 'home')])
+  mail$.foldersByAccount.set({ work: [], home: [] })
+  calls = []
+  // What the server has now: home removed and team added while the stream
+  // was down.
+  ;(window as any).go.main.App.Invoke = async (command: string, payload: any) => {
+    calls.push({ command, payload })
+    if (command === 'account.list') return { accounts: [mailAccount('work'), mailAccount('team')] }
+    return { folders: [] }
+  }
+  await reloadAccounts([])
+  expect(accounts$.peek().map((acc) => acc.id)).toEqual(['work', 'team'])
+  expect(mail$.threads.peek().map((t) => t.id)).toEqual(['t-work'])
+  expect(Object.keys(mail$.foldersByAccount.peek())).not.toContain('home')
+  expect(calls.some((c) => c.command === 'mail.folderList' && c.payload.account_id === 'team')).toBe(true)
+})
+
 test('reloadAccounts selects nothing with no account left, and the unified view for a first one', async () => {
   ui$.selectedAccount.set('unified')
   accounts$.set([])
