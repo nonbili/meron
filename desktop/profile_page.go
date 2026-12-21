@@ -31,8 +31,18 @@ var profileIDPattern = regexp.MustCompile(`^(local|server-[0-9a-f]{16})$`)
 
 // openProfileID is the profile the page opens on.
 func openProfileID() string {
-	if s := currentServerSession(); s != nil && !s.ended.Load() {
+	s := currentServerSession()
+	if s == nil {
+		return localProfileID
+	}
+	if !s.ended.Load() {
 		return s.profile.ID
+	}
+	// Ended: the main page that opens next opens the profile chosen now.
+	if s.app != nil && s.app.servers != nil && !s.toLocal.Load() {
+		if p := s.app.servers.activeProfile(); p != nil {
+			return p.ID
+		}
 	}
 	return localProfileID
 }
@@ -144,6 +154,12 @@ func profileStorageHandler() http.Handler {
 			if kept.Items == nil {
 				kept.Items = map[string]string{}
 			}
+			// A profile removed while its page was open: the page swapping
+			// it out leaves nothing of it behind.
+			if id := r.URL.Query().Get("profile"); id != localProfileID && !keptServerProfiles().kept(id) {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
 			data, _ := json.Marshal(kept)
 			if err := writeFileAtomic(path, data, 0o600, 0o700); err != nil {
 				http.Error(w, "the profile's storage can't be kept", http.StatusInternalServerError)
@@ -158,6 +174,11 @@ func profileStorageHandler() http.Handler {
 }
 
 // removeProfileStorage drops what a profile removed kept of the page.
+// keptServerProfiles reads the profiles kept, as the app keeps them.
+func keptServerProfiles() *serverProfiles {
+	return newServerProfiles(filepath.Join(appConfigDir(), serverProfilesFileName), nil)
+}
+
 func removeProfileStorage(profile string) {
 	if path, err := profileStorageFile(profile); err == nil {
 		_ = os.Remove(path)

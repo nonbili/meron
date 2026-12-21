@@ -57,6 +57,10 @@ type serverProfiles struct {
 	tokens serverTokenStore
 }
 
+// serverProfilesFileName is where the profiles are kept, in the app's
+// config folder.
+const serverProfilesFileName = "servers.json"
+
 func newServerProfiles(path string, tokens serverTokenStore) *serverProfiles {
 	return &serverProfiles{path: path, tokens: tokens}
 }
@@ -74,6 +78,10 @@ type serverProfileState struct {
 type addedServer struct {
 	Profile  serverProfile
 	Replaced []replacedToken
+	// Displaced are the profiles of the same server and user it took the
+	// place of, gone from the list, signed in or not: what the app kept
+	// of them is to go too.
+	Displaced []string
 }
 
 type replacedToken struct {
@@ -192,11 +200,18 @@ func (s *serverProfiles) setActive(id string) error {
 	return fmt.Errorf("no server profile %s", id)
 }
 
+// errProfileTaken is a profile edited to the server and user another
+// profile already is.
+var errProfileTaken = errors.New("another profile is signed in there as this user; sign out of it first")
+
 // add keeps a server the app signed in to, as the user's profile there: one
-// per server and user. Signing in again, to into (whose address and user may
-// have changed) or to a server and user already kept, updates that profile,
-// so its id, and what the app keeps under it, stay; another left with the
-// same server and user is displaced.
+// per server and user. Signing in again, to into (whose address may have
+// changed, but not its user) or to a server and user already kept, updates
+// that profile, so its id, and what the app keeps under it, stay; another
+// left with the same server and user is displaced. Into, signed in to as
+// another user (as the server names them: Ada@ and ada@ may be two), is
+// left as it was, its name too: what the app keeps under it is its user's,
+// not this one's.
 func (s *serverProfiles) add(rawURL, signedInAs, token, name, serverName, into string) (addedServer, error) {
 	if token == "" {
 		return addedServer{}, errors.New("no token")
@@ -215,8 +230,22 @@ func (s *serverProfiles) add(rawURL, signedInAs, token, name, serverName, into s
 	target := -1
 	for i, p := range file.Servers {
 		if into != "" && p.ID == into {
-			target = i
+			if p.SignedInAs == signedInAs {
+				target = i
+			} else {
+				// The name was into's, given in its dialog.
+				into, name = "", ""
+			}
 			break
+		}
+	}
+	if target >= 0 {
+		// Into, moved to the server and user another profile is: that one
+		// would go, its drafts with it, unasked. Signed out of first.
+		for i, p := range file.Servers {
+			if i != target && same(p) {
+				return addedServer{}, fmt.Errorf("%w: %s", errProfileTaken, profileDisplayName(p))
+			}
 		}
 	}
 	if target < 0 {
@@ -302,6 +331,9 @@ func (s *serverProfiles) add(rawURL, signedInAs, token, name, serverName, into s
 	}
 
 	added := addedServer{Profile: profile}
+	for _, p := range displaced {
+		added.Displaced = append(added.Displaced, p.ID)
+	}
 	for _, r := range replaced {
 		// Left in the keyring if it can't go: unused, and the caller still
 		// signs out with it.
@@ -393,6 +425,38 @@ func (s *serverProfiles) remove(id string) (serverProfile, string, error) {
 		return profile, token, nil
 	}
 	return serverProfile{}, "", fmt.Errorf("no server profile %s", id)
+}
+
+// kept says whether id is a server profile kept, signed in or not.
+func (s *serverProfiles) kept(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	file, err := s.load()
+	if err != nil {
+		// Unknown: kept, so nothing of it is dropped.
+		return true
+	}
+	for _, profile := range file.Servers {
+		if profile.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// ofServerUser are the profiles of the server at base and user, the case
+// of the user's name aside.
+func (s *serverProfiles) ofServerUser(base, user string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	file, _ := s.load()
+	var ids []string
+	for _, profile := range file.Servers {
+		if profile.URL == base && strings.EqualFold(profile.SignedInAs, user) {
+			ids = append(ids, profile.ID)
+		}
+	}
+	return ids
 }
 
 // newServerProfileID is a profile's id: what the core's keyring takes

@@ -33,6 +33,7 @@ type fakeMeronServer struct {
 	cookies  []string
 	authSeen []string
 	media    []string
+	signOuts []string
 	events   chan string
 }
 
@@ -53,6 +54,12 @@ func newFakeMeronServer(t *testing.T) *fakeMeronServer {
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]string{"token": f.token, "name": "ada"})
+	})
+	mux.HandleFunc("POST /api/sign-out", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		f.signOuts = append(f.signOuts, strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+		f.mu.Unlock()
+		_, _ = io.WriteString(w, `{"ok":true}`)
 	})
 	mux.HandleFunc("POST /api/call", func(w http.ResponseWriter, r *http.Request) {
 		if !f.authorized(w, r) {
@@ -189,7 +196,7 @@ func openHeldServerSession(t *testing.T, f *fakeMeronServer, held chan struct{})
 	takePageNotice()
 	t.Cleanup(func() { takePageNotice() })
 	tokens := newMemServerTokens()
-	app := &App{servers: newServerProfiles(filepath.Join(t.TempDir(), "servers.json"), tokens)}
+	app := &App{servers: newServerProfiles(filepath.Join(appConfigDir(), serverProfilesFileName), tokens)}
 	added, err := app.servers.add(f.URL, "ada", f.token, "", "Studio mail", "")
 	if err != nil {
 		t.Fatal(err)
@@ -261,11 +268,20 @@ func TestServerProfileSystemCheckIsThisAppsWithTheServersMail(t *testing.T) {
 func TestARefusedTokenEndsTheServerSession(t *testing.T) {
 	f := newFakeMeronServer(t)
 	app, s := openTestServerSession(t, f)
+	local, err := s.fetchMedia(s.ctx, "media-cache/a.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fetched, _ := mediaFilePath(local)
 	f.mu.Lock()
 	f.revoked = true
 	f.mu.Unlock()
 	if _, err := app.Invoke("mail.threadList", nil); err == nil {
 		t.Fatal("answered after the token was refused")
+	}
+	// Its files are of no use without it.
+	if _, err := os.Stat(fetched); !os.IsNotExist(err) {
+		t.Fatalf("kept: %v", err)
 	}
 	// Until the main page loads again, the server's page reaches nothing of
 	// this computer's: not its mail, not its files.
@@ -309,6 +325,53 @@ func TestARefusedTokenEndsTheServerSession(t *testing.T) {
 	}
 	if notice := takePageNotice(); notice != nil {
 		t.Fatalf("told again: %+v", notice)
+	}
+	// Signed in to again, it opens when chosen, not before.
+	if _, err := app.Invoke("profile.addServer", map[string]any{
+		"url": f.URL, "user": "ada", "password": "correct horse", "into": list[0].ID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if listed := app.listProfiles(); listed["active"] != localProfileID {
+		t.Fatalf("active: %v", listed["active"])
+	}
+	if currentServerSession() != nil || openProfileID() != localProfileID {
+		t.Fatal("opened before it was chosen")
+	}
+}
+
+// A sign-out servers.json can't keep still opens this computer's mail, not
+// the profile again and again on its refused token.
+func TestASignOutThatCantBeSavedDoesntReopen(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes anywhere")
+	}
+	f := newFakeMeronServer(t)
+	app, s := openTestServerSession(t, f)
+	dir := filepath.Dir(app.servers.path)
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	f.mu.Lock()
+	f.revoked = true
+	f.mu.Unlock()
+	if _, err := app.Invoke("mail.threadList", nil); err == nil {
+		t.Fatal("answered after the token was refused")
+	}
+	// The event stream may hear of it first, the page's request then refused
+	// while it ends: done, and written, before the folder is writable again.
+	select {
+	case <-s.ctx.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("still open")
+	}
+	if openProfileID() != localProfileID {
+		t.Fatalf("would open %s", openProfileID())
+	}
+	openPage(t, "main=1&profile=local")
+	if currentServerSession() != nil {
+		t.Fatal("opened it again")
 	}
 }
 
@@ -588,6 +651,14 @@ func TestAProfileWhoseTokenCantBeReadIsntSignedOut(t *testing.T) {
 	if list := app.servers.list(); list[0].SignedOut {
 		t.Fatal("signed out")
 	}
+	// This computer's mail opens, not the profile again, and again.
+	if openProfileID() != localProfileID {
+		t.Fatalf("would open %s", openProfileID())
+	}
+	openPage(t, "main=1&profile=local")
+	if currentServerSession() != nil {
+		t.Fatal("opened it again")
+	}
 }
 
 func TestOversizedServerFilesArentKept(t *testing.T) {
@@ -749,13 +820,13 @@ func TestAPartlyStagedBatchIsReleased(t *testing.T) {
 	}
 }
 
-// Signing in again starts another folder of fetched files: they may be
-// another user's.
+// Signing in again starts another folder of fetched files: what the server
+// gives may have changed with the sign-in.
 func TestASignInHasItsOwnFetchedFiles(t *testing.T) {
 	f := newFakeMeronServer(t)
 	app, s := openTestServerSession(t, f)
 	first, _ := s.localServerMediaKey("media-cache/a.pdf")
-	added, err := app.servers.add(f.URL, "grace", "other-token", "", "", s.profile.ID)
+	added, err := app.servers.add(f.URL, "ada", "other-token", "", "", s.profile.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

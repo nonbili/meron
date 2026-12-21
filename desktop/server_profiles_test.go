@@ -129,39 +129,41 @@ func TestSigningInAgainKeepsTheProfile(t *testing.T) {
 	}
 }
 
-// Signed in again into one profile as the user another already is: the other
-// is displaced, its token handed back to give up, and the app opens on the
-// one kept if it was on the other.
-func TestSigningInAsAnotherProfilesUserDisplacesIt(t *testing.T) {
+// Signed in again into one profile as another user: that one's profile is
+// signed in to again (or a new one kept), and into stays as it was, so
+// nothing kept under its id reaches another user.
+func TestSigningInAgainAsAnotherUserLeavesInto(t *testing.T) {
 	profiles, tokens, _ := newTestServerProfiles(t)
 	ada, _ := profiles.add("https://mail.example.com", "ada", "token-ada", "", "", "")
 	bo, _ := profiles.add("https://mail.example.com", "bo", "token-bo", "", "", "")
-	if err := profiles.setActive(ada.Profile.ID); err != nil {
-		t.Fatal(err)
-	}
 	moved, err := profiles.add("https://mail.example.com", "ada", "token-new", "", "", bo.Profile.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if moved.Profile.ID != bo.Profile.ID || moved.Profile.SignedInAs != "ada" {
+	if moved.Profile.ID != ada.Profile.ID || moved.Profile.SignedInAs != "ada" {
 		t.Fatalf("moved: %+v", moved.Profile)
 	}
-	var gaveUp []string
-	for _, r := range moved.Replaced {
-		gaveUp = append(gaveUp, r.Token)
+	if len(moved.Replaced) != 1 || moved.Replaced[0].Token != "token-ada" {
+		t.Fatalf("replaced: %+v", moved.Replaced)
 	}
-	if strings.Join(gaveUp, ",") != "token-bo,token-ada" {
-		t.Fatalf("replaced: %v", gaveUp)
-	}
-	if len(tokens.tokens) != 1 || tokens.tokens[moved.Profile.TokenKey] != "token-new" {
+	if len(tokens.tokens) != 2 || tokens.tokens[bo.Profile.TokenKey] != "token-bo" {
 		t.Fatalf("keyring: %v", tokens.tokens)
 	}
-	list := profiles.list()
-	if len(list) != 1 || list[0].ID != bo.Profile.ID {
-		t.Fatalf("list: %+v", list)
+	cy, err := profiles.add("https://mail.example.com", "cy", "token-cy", "", "", bo.Profile.ID)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if active, _ := profiles.active(); active == nil || active.ID != bo.Profile.ID {
-		t.Fatalf("active: %+v", active)
+	if cy.Profile.ID == bo.Profile.ID || len(cy.Replaced) != 0 || len(profiles.list()) != 3 {
+		t.Fatalf("cy: %+v, %d profiles", cy, len(profiles.list()))
+	}
+	// Another user as the server names them, and into's name stays its own.
+	other, err := profiles.add("https://mail.example.com", "Bo", "token-bo2", "Bo's", "", bo.Profile.ID)
+	if err != nil || other.Profile.ID == bo.Profile.ID || other.Profile.Name != "" {
+		t.Fatalf("other: %+v %v", other.Profile, err)
+	}
+	again, err := profiles.add("https://mail.example.com", "bo", "token-bo3", "Bo's", "", bo.Profile.ID)
+	if err != nil || again.Profile.ID != bo.Profile.ID || again.Profile.Name != "Bo's" {
+		t.Fatalf("again: %+v %v", again.Profile, err)
 	}
 }
 

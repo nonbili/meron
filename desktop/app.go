@@ -155,7 +155,7 @@ func NewApp() *App {
 	app.tray.desired.monochrome = loadTrayStyle(app.trayStylePath)
 	app.appIcon.path = filepath.Join(appConfigDir(), "appicon.json")
 	app.appIcon.choice = loadAppIconChoice(app.appIcon.path)
-	app.servers = newServerProfiles(filepath.Join(appConfigDir(), "servers.json"), sidecarServerTokens{app: app})
+	app.servers = newServerProfiles(filepath.Join(appConfigDir(), serverProfilesFileName), sidecarServerTokens{app: app})
 	return app
 }
 
@@ -624,6 +624,8 @@ func (a *App) invokeLocal(ctx context.Context, command string, payload map[strin
 		return a.consumePendingMailto(), nil
 	case "notification.consumePendingClicks":
 		return a.consumePendingNotificationClicks(), nil
+	case "profile.list", "profile.serverInfo", "profile.addServer", "profile.rename", "profile.switch", "profile.remove":
+		return a.profileCommand(ctx, command, payload)
 	case "core.status":
 		status := map[string]any{"migrating": a.sidecar != nil && a.sidecar.Migrating()}
 		if a.sidecar != nil {

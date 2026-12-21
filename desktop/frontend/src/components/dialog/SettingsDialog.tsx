@@ -13,6 +13,7 @@ import {
   BellOff,
   MessagesSquare,
   ListFilter,
+  Network,
   RefreshCw,
   Server,
   SquarePen,
@@ -35,6 +36,8 @@ import { SettingsCalendarsTasksSection } from './SettingsCalendarsTasksSection'
 import { SettingsMessagesSection } from './SettingsMessagesSection'
 import { SettingsComposerSection } from './SettingsComposerSection'
 import { SyncSettingsPanel } from './SyncSettingsPanel'
+import { ProfilesSettingsPanel } from './ProfilesSettingsPanel'
+import { openProfile } from '../../lib/profileStorage'
 
 export { AccountPanel } from './AccountPanel'
 
@@ -48,7 +51,16 @@ const SECTIONS: { id: SectionId; labelKey: string; icon: LucideIcon }[] = [
   { id: 'composer', labelKey: 'settings.sections.composer', icon: SquarePen },
   { id: 'rules', labelKey: 'rules.title', icon: ListFilter },
 ]
-const PAGE_IDS = new Set<string>(['messages', 'composer', 'rules', 'sync', 'mcp', 'encryption', 'calendars'])
+const PAGE_IDS = new Set<string>([
+  'messages',
+  'composer',
+  'rules',
+  'sync',
+  'mcp',
+  'encryption',
+  'calendars',
+  'profiles',
+])
 
 export function SettingsDialog() {
   const { t } = useTranslation()
@@ -138,6 +150,13 @@ export function SettingsDialog() {
               <span>{t('sync.title')}</span>
             </NavItem>
           )}
+          {/* The desktop app's: its page names the profile it is on. */}
+          {openProfile() !== null && (
+            <NavItem active={activeKey === 'profiles'} onClick={() => selectAccount('profiles')}>
+              <Network size={15} className="shrink-0" />
+              <span>{t('profiles.title')}</span>
+            </NavItem>
+          )}
           <NavItem active={activeKey === 'mcp'} onClick={() => selectAccount('mcp')}>
             <Server size={15} className="shrink-0" />
             <span>{t('mcp.title')}</span>
@@ -176,6 +195,8 @@ export function SettingsDialog() {
             <AccountPanel account={selectedAccount} />
           ) : selectedBoard ? (
             <BoardPanel board={selectedBoard} />
+          ) : activeKey === 'profiles' ? (
+            <ProfilesSettingsPanel />
           ) : selected === 'mcp' ? (
             <McpSettingsPanel />
           ) : activeKey === 'sync' ? (

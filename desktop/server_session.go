@@ -46,6 +46,10 @@ type serverSession struct {
 	endOnce sync.Once
 	// ended: the session refuses all, until the main page loads again.
 	ended atomic.Bool
+	// toLocal: it ended by itself (signed out, its token unreadable), and
+	// this computer's mail opens next, whatever servers.json could keep;
+	// a switch since opens the profile chosen.
+	toLocal atomic.Bool
 
 	infoMu sync.Mutex
 	info   *serverInfo
@@ -95,6 +99,8 @@ func (s *serverSession) loadToken() {
 	token := s.app.servers.token(s.profile)
 	if token == "" {
 		s.app.logf("profile: the token of server profile %s can't be read", s.profile.ID)
+		// This computer's mail opens, not this one again and again: the
+		// notice says so, and Settings opens it once the keyring answers.
 		s.end(profileNotice{Kind: "could_not_open", Profile: s.profile.ID, Server: profileDisplayName(s.profile)}, false)
 		return
 	}
@@ -193,29 +199,79 @@ func (s *serverSession) signedOut() {
 // what the server's page asks (pageOpened): none of it reaches this
 // computer's mail.
 func (s *serverSession) end(notice profileNotice, signedOut bool) {
+	first := false
 	s.endOnce.Do(func() {
+		first = true
 		s.ended.Store(true)
+		if notice.Kind != "" {
+			// Ended by itself: this computer's mail opens next, whatever
+			// servers.json can keep, and on the next start too; the
+			// profile, signed in to again, opens when chosen.
+			s.toLocal.Store(true)
+			if p := s.app.servers.activeProfile(); p != nil && p.ID == s.profile.ID && p.TokenKey == s.profile.TokenKey {
+				_ = s.app.servers.setActive(localProfileID)
+			}
+		}
 		if signedOut {
 			s.app.logf("profile: the server signed out server profile %s", s.profile.ID)
-			s.app.servers.signedOut(s.profile.ID, s.client.token)
+			if s.app.servers.signedOut(s.profile.ID, s.client.token) {
+				// Of no use without the sign-in.
+				removeFetchedFiles(s.profile.TokenKey)
+			}
 		}
-		setPageNotice(notice)
-		// A draft in them can't be saved to the server any more.
-		s.app.closeDocumentWindows()
+		if notice.Kind != "" {
+			setPageNotice(notice)
+		}
 		s.cancel()
-		if s.app.ctx != nil {
-			wailsRuntime.WindowReload(s.app.ctx)
-		}
 	})
+	// Ended already: only a switch (no notice) loads the page again, on
+	// the profile chosen now.
+	if !first && notice.Kind != "" {
+		return
+	}
+	// A draft in them can't be saved to the server any more.
+	s.app.closeDocumentWindows()
+	if s.app.ctx != nil {
+		wailsRuntime.WindowReload(s.app.ctx)
+	}
 }
 
-// pageOpened is a page opening, as it tells Go (profile_page.go): an ended
-// session gives way to this computer's mail. The page it ended under
-// doesn't: it opened before.
+// pageOpened is the main page opening, as it tells Go (profile_page.go):
+// an ended session gives way to the profile open now. The page it ended
+// under doesn't tell: it opened before.
 func pageOpened() {
 	if s := currentServerSession(); s != nil && s.ended.Load() {
-		activeServerSession.CompareAndSwap(s, nil)
+		if activeServerSession.CompareAndSwap(s, nil) && s.app != nil && !s.toLocal.Load() {
+			s.app.openServerSession()
+		}
 	}
+}
+
+// switchProfile opens the app on id: the window loads again on it, its
+// other windows closed. Until its main page has opened, nothing the page
+// before asks reaches either profile's mail: the session it was on ends, or
+// one stands in for this computer's.
+func (a *App) switchProfile(id string) error {
+	if serverMode {
+		return errors.New("profiles are the desktop app's")
+	}
+	if err := a.servers.setActive(id); err != nil {
+		return err
+	}
+	s := currentServerSession()
+	if s == nil {
+		s = newServerSession(a, serverProfile{ID: localProfileID}, newServerClient("", ""))
+		if !activeServerSession.CompareAndSwap(nil, s) {
+			s.cancel()
+			if s = currentServerSession(); s == nil {
+				return errors.New("the profile changed meanwhile")
+			}
+		}
+	}
+	a.logf("profile: switching to %s", id)
+	s.toLocal.Store(false)
+	s.end(profileNotice{}, false)
+	return nil
 }
 
 // closeDocumentWindows closes every window but the main one, without
@@ -329,6 +385,8 @@ func (s *serverSession) onEvent(name string, detail any) {
 // what it keeps of its own (the composer windows' drafts, translation).
 var localOnServerPrefixes = []string{
 	"window.", "tray.", "threadWindow.", "i18n.", "update.", "log.", "appIcon.", "translate.", "eml.", "storage.",
+	// The app's profiles: the Settings page's, on any of them.
+	"profile.",
 }
 
 var localOnServer = map[string]bool{
