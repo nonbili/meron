@@ -1,9 +1,11 @@
-import { useEffect, useRef, type ReactNode, type RefObject } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from '../../lib/i18n'
 import { Dialog } from './Dialog'
 import type { LucideIcon } from 'lucide-react'
 import {
   CalendarDays,
+  ChevronRight,
+  Wrench,
   X,
   SlidersHorizontal,
   Plus,
@@ -144,24 +146,26 @@ export function SettingsDialog() {
             <Lock size={15} className="shrink-0" />
             <span>{t('crypto.peers.nav')}</span>
           </NavItem>
-          {/* Syncing devices would bring a shared demo other accounts. */}
-          {!locked && (
-            <NavItem active={activeKey === 'sync'} onClick={() => selectAccount('sync')}>
-              <RefreshCw size={15} className="shrink-0" />
-              <span>{t('sync.title')}</span>
+          <AdvancedGroup activeKey={activeKey}>
+            {/* Syncing devices would bring a shared demo other accounts. */}
+            {!locked && (
+              <NavItem active={activeKey === 'sync'} onClick={() => selectAccount('sync')}>
+                <RefreshCw size={15} className="shrink-0" />
+                <span>{t('sync.title')}</span>
+              </NavItem>
+            )}
+            {/* The desktop app's: its page names the profile it is on. */}
+            {openProfile() !== null && (
+              <NavItem active={activeKey === 'profiles'} onClick={() => selectAccount('profiles')}>
+                <Network size={15} className="shrink-0" />
+                <span>{t('profiles.title')}</span>
+              </NavItem>
+            )}
+            <NavItem active={activeKey === 'mcp'} onClick={() => selectAccount('mcp')}>
+              <Server size={15} className="shrink-0" />
+              <span>{t('mcp.title')}</span>
             </NavItem>
-          )}
-          {/* The desktop app's: its page names the profile it is on. */}
-          {openProfile() !== null && (
-            <NavItem active={activeKey === 'profiles'} onClick={() => selectAccount('profiles')}>
-              <Network size={15} className="shrink-0" />
-              <span>{t('profiles.title')}</span>
-            </NavItem>
-          )}
-          <NavItem active={activeKey === 'mcp'} onClick={() => selectAccount('mcp')}>
-            <Server size={15} className="shrink-0" />
-            <span>{t('mcp.title')}</span>
-          </NavItem>
+          </AdvancedGroup>
           <BoardGroup boards={boards} activeKey={activeKey} onSelect={selectAccount} />
           <AccountGroup
             label={t('settings.sections.mailAccounts')}
@@ -279,6 +283,34 @@ function NavItem({
     >
       {children}
     </button>
+  )
+}
+
+// The pages most never open: syncing devices, profiles, MCP access. Folded
+// away until asked for, and open while one of them shows (the command
+// palette can open one directly).
+const ADVANCED_PAGES = new Set(['sync', 'profiles', 'mcp'])
+
+function AdvancedGroup({ activeKey, children }: { activeKey: string; children: ReactNode }) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const showing = ADVANCED_PAGES.has(activeKey)
+  const expanded = open || showing
+  return (
+    <>
+      <button
+        type="button"
+        aria-expanded={expanded}
+        // Not folded away while one of its pages shows.
+        onClick={() => !showing && setOpen(!open)}
+        className="flex min-h-9 items-center gap-2.5 rounded-xl border border-transparent px-3 py-2 text-xs font-semibold text-secondary transition-colors cursor-pointer text-left hover:text-primary hover:bg-hover/80"
+      >
+        <Wrench size={15} className="shrink-0" />
+        <span className="flex-1 truncate">{t('settings.sections.advanced')}</span>
+        <ChevronRight size={14} className={`shrink-0 transition-transform ${expanded ? 'rotate-90' : ''}`} />
+      </button>
+      {expanded && <div className="flex flex-col gap-1 pl-3">{children}</div>}
+    </>
   )
 }
 

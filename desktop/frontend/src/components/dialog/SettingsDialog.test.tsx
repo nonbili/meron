@@ -188,3 +188,34 @@ describe('SettingsDialog remote senders', () => {
     expect(add.hasAttribute('disabled')).toBe(false)
   })
 })
+
+describe('SettingsDialog advanced pages', () => {
+  beforeEach(() => {
+    ;(window as any).go = { main: { App: { Invoke: async () => ({}) } } }
+  })
+  afterEach(() => {
+    cleanup()
+    ui$.settingsOpen.set(false)
+    ui$.accountSettingsId.set('')
+  })
+
+  it('folds MCP access and the rest away under Advanced until asked for', () => {
+    const view = render(<SettingsDialog />)
+    const advanced = view.getByRole('button', { name: 'Advanced' })
+    expect(advanced.getAttribute('aria-expanded')).toBe('false')
+    expect(view.queryByRole('button', { name: 'MCP access' })).toBeNull()
+    fireEvent.click(advanced)
+    expect(advanced.getAttribute('aria-expanded')).toBe('true')
+    fireEvent.click(view.getByRole('button', { name: 'MCP access' }))
+    expect(ui$.accountSettingsId.peek()).toBe('mcp')
+  })
+
+  it('is open while one of its pages shows, opened from elsewhere say', () => {
+    ui$.accountSettingsId.set('mcp')
+    const view = render(<SettingsDialog />)
+    const advanced = view.getByRole('button', { name: 'Advanced' })
+    expect(advanced.getAttribute('aria-expanded')).toBe('true')
+    fireEvent.click(advanced)
+    expect(view.getByRole('button', { name: 'MCP access' })).toBeTruthy()
+  })
+})
