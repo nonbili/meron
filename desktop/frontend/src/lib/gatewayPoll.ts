@@ -97,6 +97,42 @@ export function watchGatewayMail(
 
 const LOCK_HOLD_MS = 1_000
 
+export const ACCOUNT_CHANGED_EVENT = 'gateway.accountChanged'
+
+/**
+ * Reads the accounts again when the gateway says one was added, reconnected
+ * or removed, from this page or any other of the user's. Each tab keeps its
+ * own list, so each reads it; a hidden tab waits until it is shown, the
+ * changes meanwhile read at once.
+ */
+export function watchGatewayAccounts(
+  eventsOn: (name: string, listener: (detail: unknown) => void) => (() => void) | void,
+  reload: (accountIds: string[]) => void,
+  doc: PollDocument = document,
+) {
+  const pending = new Set<string>()
+  const off = eventsOn(ACCOUNT_CHANGED_EVENT, (detail) => {
+    const accountId = (detail as { account_id?: unknown } | null)?.account_id
+    if (typeof accountId !== 'string' || !accountId) return
+    if (doc.visibilityState !== 'visible') {
+      pending.add(accountId)
+      return
+    }
+    reload([accountId])
+  })
+  const onVisibility = () => {
+    if (doc.visibilityState !== 'visible' || pending.size === 0) return
+    const accountIds = [...pending]
+    pending.clear()
+    reload(accountIds)
+  }
+  doc.addEventListener('visibilitychange', onVisibility)
+  return () => {
+    if (typeof off === 'function') off()
+    doc.removeEventListener('visibilitychange', onVisibility)
+  }
+}
+
 function safeLocks(): Locks | null {
   try {
     return typeof navigator !== 'undefined' && navigator.locks ? navigator.locks : null

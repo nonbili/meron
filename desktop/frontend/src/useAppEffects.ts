@@ -9,11 +9,11 @@ import { boot } from './boot'
 import { invoke } from './lib/bridge'
 import { onMeronServer } from './lib/gateway'
 import { tellProfileNotice } from './lib/profileNotice'
-import { startGatewayPolling, watchGatewayMail } from './lib/gatewayPoll'
+import { startGatewayPolling, watchGatewayAccounts, watchGatewayMail } from './lib/gatewayPoll'
 import { watchCoreMigration } from './states/connectivity'
 import { watchNewerSchema } from './states/newerSchema'
 import { watchStoreInUse } from './states/storeInUse'
-import { watchSyncEvents } from './states/sync'
+import { reloadAccounts, watchSyncEvents } from './states/sync'
 import { installWindowChrome, syncWindowFrame } from './lib/windowChrome'
 import { clearBulkSelection, ui$, showToast } from './states/ui'
 import { mail$, loadThreads, loadThread, findLocalThread, reloadThreadCards } from './states/mail'
@@ -454,6 +454,15 @@ export function useAppEffects() {
       stopWatching()
     }
   }, [hasAccounts])
+
+  // Mailboxes added, reconnected or removed on the server, from any device:
+  // watched with none yet too, as the first may come from another.
+  useEffect(() => {
+    if (!onMeronServer()) return
+    const eventsOn = (window as any).runtime?.EventsOn
+    if (!eventsOn) return
+    return watchGatewayAccounts(eventsOn, (accountIds) => void reloadAccounts(accountIds))
+  }, [])
 
   useEffect(() => {
     const timers: number[] = []

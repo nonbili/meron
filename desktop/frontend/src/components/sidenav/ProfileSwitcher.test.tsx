@@ -80,6 +80,21 @@ it('opens Settings › Profiles from its menu', async () => {
   expect(ui$.accountSettingsId.peek()).toBe('profiles')
 })
 
+it('leaves a profile with no account from the setup screen, named, without Settings', async () => {
+  document.head.innerHTML = '<meta name="meron-profile" content="server-1">'
+  const view = render(<ProfileSwitcher className="" setup />)
+  const button = await waitFor(() => view.getByRole('button', { name: 'Studio mail — Switch profile' }))
+  expect(button.textContent).toBe('Studio mail')
+  fireEvent.click(button)
+  expect(view.queryByText('Profiles')).toBeNull()
+  await act(async () => {
+    fireEvent.click(view.getByText('This device'))
+  })
+  expect(calls.filter((call) => call.command === 'profile.switch').map((call) => call.payload)).toEqual([
+    { id: 'local' },
+  ])
+})
+
 it('stays out of the way with no server to switch to, and outside the desktop app', async () => {
   document.head.innerHTML = '<meta name="meron-profile" content="local">'
   list.profiles.splice(0)

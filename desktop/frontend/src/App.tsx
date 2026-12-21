@@ -107,6 +107,10 @@ export default function App() {
         <NewerSchemaDialog />
         <StoreInUseDialog />
         <WebSignInDialog />
+        {/* Leaving the profile from here (ProfileSwitcher) may ask, as about
+          windows to close, or say it couldn't. */}
+        <AppToast />
+        <AppConfirm />
       </div>
     )
   }

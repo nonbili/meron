@@ -94,6 +94,7 @@ func TestOAuthMailboxIsAddedWithItsTokensKept(t *testing.T) {
 	client := g.client()
 	g.signIn(client, "user1@mail.localhost", "user1password")
 	user := g.userID("user1@mail.localhost")
+	events, _ := g.srv.events.subscribe(user)
 
 	begun := g.beginOAuth(client, map[string]any{})
 	if !loopbackRedirect(begun.RedirectURI) {
@@ -113,6 +114,9 @@ func TestOAuthMailboxIsAddedWithItsTokensKept(t *testing.T) {
 	if status, _ := g.completeOAuth(client, begun.RedirectURI+"/?state="+begun.State+"&code=good"); status != http.StatusUnprocessableEntity {
 		t.Fatalf("a sign-in used up: %d", status)
 	}
+	if changes := accountChanges(t, events); len(changes) != 0 {
+		t.Fatalf("announced on refused sign-ins: %v", changes)
+	}
 
 	begun = g.beginOAuth(client, map[string]any{})
 	status, out = g.completeOAuth(client, begun.RedirectURI+"/?state="+begun.State+"&code=good&scope=x")
@@ -123,6 +127,9 @@ func TestOAuthMailboxIsAddedWithItsTokensKept(t *testing.T) {
 		t.Fatalf("tokens answered: %s", out["result"])
 	}
 	id := addedAccount(t, out)
+	if changes := accountChanges(t, events); len(changes) != 1 || changes[0] != id {
+		t.Fatalf("announced on add: %v", changes)
+	}
 	account, err := g.users.account(user, id)
 	if err != nil || account.Auth != authGmail || account.Email != "ada.lovelace@gmail.com" || account.IMAP.Host != "imap.gmail.com" || account.SMTP.Security != "tls" {
 		t.Fatalf("account: %+v %v", account, err)
@@ -181,6 +188,9 @@ func TestOAuthMailboxIsAddedWithItsTokensKept(t *testing.T) {
 	begun = g.beginOAuth(client, map[string]any{"id": id})
 	if status, out := g.completeOAuth(client, begun.RedirectURI+"/?state="+begun.State+"&code=good"); status != http.StatusOK || addedAccount(t, out) != id {
 		t.Fatalf("reconnect: %d %s", status, out["error"])
+	}
+	if changes := accountChanges(t, events); len(changes) != 1 || changes[0] != id {
+		t.Fatalf("announced on reconnect: %v", changes)
 	}
 	// A picture it has, it keeps.
 	if got := avatars(); got != "https://lh3.example.com/ada\n" {

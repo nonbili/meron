@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, jest, test } from 'bun:test'
-import { GATEWAY_POLL_MS, MAIL_CHANGED_EVENT, startGatewayPolling, watchGatewayMail } from './gatewayPoll'
+import {
+  ACCOUNT_CHANGED_EVENT,
+  GATEWAY_POLL_MS,
+  MAIL_CHANGED_EVENT,
+  startGatewayPolling,
+  watchGatewayAccounts,
+  watchGatewayMail,
+} from './gatewayPoll'
 
 function fakeDocument(state: 'visible' | 'hidden') {
   const listeners = new Set<() => void>()
@@ -153,5 +160,40 @@ describe('watchGatewayMail', () => {
     expect(synced).toEqual([])
     doc.show()
     expect(synced).toEqual(['mail'])
+  })
+})
+
+describe('watchGatewayAccounts', () => {
+  const listeners = new Map<string, (detail: unknown) => void>()
+  const eventsOn = (name: string, listener: (detail: unknown) => void) => {
+    listeners.set(name, listener)
+    return () => listeners.delete(name)
+  }
+
+  test('reads the accounts again for each change the gateway names', () => {
+    const reloads: string[][] = []
+    const stop = watchGatewayAccounts(eventsOn, (ids) => reloads.push(ids), fakeDocument('visible') as any)
+    const fire = listeners.get(ACCOUNT_CHANGED_EVENT)!
+    fire({ account_id: 'mail-1' })
+    fire({ account_id: '' })
+    fire(null)
+    expect(reloads).toEqual([['mail-1']])
+    stop()
+    expect(listeners.has(ACCOUNT_CHANGED_EVENT)).toBe(false)
+  })
+
+  test('a hidden tab reads them once shown again, all changes at once', () => {
+    const reloads: string[][] = []
+    const doc = fakeDocument('hidden')
+    watchGatewayAccounts(eventsOn, (ids) => reloads.push(ids), doc as any)
+    const fire = listeners.get(ACCOUNT_CHANGED_EVENT)!
+    fire({ account_id: 'mail-1' })
+    fire({ account_id: 'mail-2' })
+    fire({ account_id: 'mail-1' })
+    expect(reloads).toEqual([])
+    doc.show()
+    expect(reloads).toEqual([['mail-1', 'mail-2']])
+    doc.show()
+    expect(reloads).toEqual([['mail-1', 'mail-2']])
   })
 })

@@ -356,6 +356,7 @@ func (s *Server) completeOAuth(ctx context.Context, session *Session, creds *use
 		id = account.ID
 	}
 	s.accountsChanged(session)
+	defer s.announceAccount(session.User, id)
 	sender := strings.TrimSpace(senderName)
 	if sender == "" {
 		sender = strings.TrimSpace(profile.DisplayName)

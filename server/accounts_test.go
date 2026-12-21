@@ -22,14 +22,42 @@ func addedAccount(t *testing.T, out map[string]json.RawMessage) string {
 	return result.Account.ID
 }
 
+// accountChanges is the accounts named by the account changes announced on
+// events so far.
+func accountChanges(t *testing.T, events chan []byte) []string {
+	t.Helper()
+	var ids []string
+	for {
+		select {
+		case line := <-events:
+			var event struct {
+				Event  string
+				Detail struct {
+					AccountID string `json:"account_id"`
+				}
+			}
+			if err := json.Unmarshal(line, &event); err != nil {
+				t.Fatalf("event %s: %v", line, err)
+			}
+			if event.Event == accountChangedEvent {
+				ids = append(ids, event.Detail.AccountID)
+			}
+		default:
+			return ids
+		}
+	}
+}
+
 // A user adds another mailbox on the gateway's server, its password checked
 // and kept in their vault, reconnects it with a new password, and removes it;
-// the mailbox they sign in with stays theirs.
+// the mailbox they sign in with stays theirs. Each change is announced to the
+// user's other pages and devices; a refused one isn't.
 func TestAddReconnectRemoveMailbox(t *testing.T) {
 	g := newGateway(t, "/nonexistent")
 	client := g.client()
 	g.signIn(client, "user1@mail.localhost", "user1password")
 	user := g.userID("user1@mail.localhost")
+	events, _ := g.srv.events.subscribe(user)
 	add := func(params map[string]any) (int, map[string]json.RawMessage) {
 		return g.callWith(client, "account.addPassword", params)
 	}
@@ -39,6 +67,9 @@ func TestAddReconnectRemoveMailbox(t *testing.T) {
 		t.Fatalf("add: %d %s", status, out["error"])
 	}
 	id := addedAccount(t, out)
+	if changes := accountChanges(t, events); len(changes) != 1 || changes[0] != id {
+		t.Fatalf("announced on add: %v", changes)
+	}
 	accounts, err := g.users.accountsOf(user)
 	if err != nil || len(accounts) != 2 || accounts[0].ID != mailAccount || accounts[1].ID != id ||
 		accounts[1].Email != "team@mail.localhost" || accounts[1].Name != "Team" || accounts[1].IMAP != g.cfg.IMAP {
@@ -74,13 +105,27 @@ func TestAddReconnectRemoveMailbox(t *testing.T) {
 	if accounts, _ := g.users.accountsOf(user); len(accounts) != 2 {
 		t.Fatalf("refused adds changed the accounts: %+v", accounts)
 	}
+	if changes := accountChanges(t, events); len(changes) != 0 {
+		t.Fatalf("announced on refused adds: %v", changes)
+	}
 
 	// Reconnected: the new password is checked, then kept.
 	if status, out := add(map[string]any{"id": id, "email": "team@mail.localhost", "password": "wrong"}); status != http.StatusUnprocessableEntity {
 		t.Fatalf("reconnect with a wrong password: %d %s", status, out["error"])
 	}
+	if status, out := add(map[string]any{"id": id, "email": "team@mail.localhost", "password": "user1password"}); status != http.StatusOK || addedAccount(t, out) != id {
+		t.Fatalf("reconnect: %d %s", status, out["error"])
+	}
+	if changes := accountChanges(t, events); len(changes) != 1 || changes[0] != id {
+		t.Fatalf("announced on reconnect: %v", changes)
+	}
+	// Reconnected as it was, without a new password: nothing changed, so
+	// nothing to announce.
 	if status, out := add(map[string]any{"id": id, "email": "team@mail.localhost"}); status != http.StatusOK || addedAccount(t, out) != id {
 		t.Fatalf("reconnect keeping the password: %d %s", status, out["error"])
+	}
+	if changes := accountChanges(t, events); len(changes) != 0 {
+		t.Fatalf("announced on an unchanged reconnect: %v", changes)
 	}
 
 	for _, remove := range []string{mailAccount, "", "mail-000000000000"} {
@@ -88,8 +133,14 @@ func TestAddReconnectRemoveMailbox(t *testing.T) {
 			t.Errorf("remove %q: %d %s", remove, status, out["error"])
 		}
 	}
+	if changes := accountChanges(t, events); len(changes) != 0 {
+		t.Fatalf("announced on refused removes: %v", changes)
+	}
 	if status, out := g.callWith(client, "account.remove", map[string]any{"id": id}); status != http.StatusOK {
 		t.Fatalf("remove: %d %s", status, out["error"])
+	}
+	if changes := accountChanges(t, events); len(changes) != 1 || changes[0] != id {
+		t.Fatalf("announced on remove: %v", changes)
 	}
 	if accounts, _ := g.users.accountsOf(user); len(accounts) != 1 || accounts[0].ID != mailAccount {
 		t.Fatalf("after remove: %+v", accounts)

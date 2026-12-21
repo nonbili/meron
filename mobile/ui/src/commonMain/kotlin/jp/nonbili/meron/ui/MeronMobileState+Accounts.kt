@@ -75,6 +75,17 @@ internal fun MeronMobileState.refreshAccountReconnectState(accountId: String) {
     }
 }
 
+/**
+ * The server says a mailbox of the user's was added, reconnected or removed,
+ * on this device or another: the accounts are read again. One reload at a
+ * time, as device sync's are: each tells what was removed from the list it
+ * read itself, which an overlapping reload would replace.
+ */
+internal fun MeronMobileState.reloadServerAccount(accountId: String) {
+    if (!coreLoaded || accountId.isEmpty()) return
+    scope.launch { deviceSync.applyLock.withLock { reloadChangedAccounts(setOf(accountId)) } }
+}
+
 internal fun MeronMobileState.applyAccounts(
     json: String,
     preferEmail: String? = null,

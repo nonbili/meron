@@ -14,9 +14,19 @@ const LOCAL = 'local'
 /**
  * The open profile, a click from switching to another, as Android's drawer
  * title has it: shown once there is a server to switch to. Signing in and
- * out stay in Settings › Profiles.
+ * out stay in Settings › Profiles. The setup screen, a profile with no
+ * account, shows it too (`setup`): named, as it stands alone there, and
+ * without the way to Settings, which that screen hasn't.
  */
-export function ProfileSwitcher({ className, dividerClassName }: { className: string; dividerClassName?: string }) {
+export function ProfileSwitcher({
+  className,
+  dividerClassName,
+  setup = false,
+}: {
+  className: string
+  dividerClassName?: string
+  setup?: boolean
+}) {
   const { t } = useTranslation()
   // The profile this page is on, not the one chosen to open next.
   const open = openProfile()
@@ -58,6 +68,7 @@ export function ProfileSwitcher({ className, dividerClassName }: { className: st
         }}
       >
         {server ? <Cloud size={18} /> : <Monitor size={18} />}
+        {setup && <span className="truncate">{label}</span>}
       </button>
       {menu && (
         <FloatingContextMenu
@@ -96,16 +107,20 @@ export function ProfileSwitcher({ className, dividerClassName }: { className: st
               onClick={() => switchTo(profile.id)}
             />
           ))}
-          <div className="my-1 h-px bg-border" />
-          <MenuItem
-            icon={<Settings2 size={13} className="text-secondary" />}
-            label={t('profiles.title')}
-            onClick={() => {
-              setMenu(null)
-              ui$.accountSettingsId.set('profiles')
-              ui$.settingsOpen.set(true)
-            }}
-          />
+          {!setup && (
+            <>
+              <div className="my-1 h-px bg-border" />
+              <MenuItem
+                icon={<Settings2 size={13} className="text-secondary" />}
+                label={t('profiles.title')}
+                onClick={() => {
+                  setMenu(null)
+                  ui$.accountSettingsId.set('profiles')
+                  ui$.settingsOpen.set(true)
+                }}
+              />
+            </>
+          )}
         </FloatingContextMenu>
       )}
     </>

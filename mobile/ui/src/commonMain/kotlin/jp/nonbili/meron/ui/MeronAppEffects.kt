@@ -183,6 +183,12 @@ internal fun CoreEventSubscription(
                                 refreshAccountReconnectState(event.detailJson.jsonStringValue("account"))
                             }
 
+                            // On a server profile: a mailbox was added,
+                            // reconnected or removed, on this device or another.
+                            "gateway.accountChanged" -> {
+                                reloadServerAccount(event.detailJson.jsonStringValue("account_id"))
+                            }
+
                             "error" -> {
                                 // Watcher/runtime failures are regular core events,
                                 // not `log` events. Keep them visible in Logcat and

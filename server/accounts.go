@@ -225,6 +225,7 @@ func (s *Server) addPassword(r *http.Request, session *Session, creds *userCrede
 		return nil, refusal(err)
 	}
 	s.accountsChanged(session)
+	defer s.announceAccount(session.User, id)
 	if sender := strings.TrimSpace(request.SenderName); have == nil && sender != "" && sender != name {
 		ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
 		defer cancel()
@@ -395,6 +396,7 @@ func (s *Server) removeAccount(ctx context.Context, session *Session, creds *use
 		return nil, refusal(err)
 	}
 	s.accountsChanged(session)
+	defer s.announceAccount(session.User, id)
 	// The next worker removes its mail from the store: start it now, so
 	// that doesn't wait for the user's next request.
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
@@ -415,4 +417,20 @@ func (s *Server) accountsChanged(session *Session) {
 	if s.watchers != nil {
 		s.watchers.reload(session.User)
 	}
+}
+
+// accountChangedEvent tells the user's pages and devices that one of their
+// mailboxes was added, reconnected or removed, from any of them: each reads
+// its list of accounts again.
+const accountChangedEvent = "gateway.accountChanged"
+
+// announceAccount sends accountChangedEvent for account id to the user's
+// event streams. Sent once the change is done (a new mailbox's sender name
+// and picture set), as what the pages read then is what they keep.
+func (s *Server) announceAccount(user, id string) {
+	line, _ := json.Marshal(map[string]any{
+		"event":  accountChangedEvent,
+		"detail": map[string]string{"account_id": id},
+	})
+	s.events.publish(user, line)
 }
