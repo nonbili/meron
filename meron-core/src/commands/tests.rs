@@ -12,9 +12,10 @@ use super::{CommandHost, dispatch};
 // The fixtures' store, shared with the sidecar's contract tests.
 include!("seed.rs");
 
-/// The refreshes a command asked for.
+/// The refreshes a command asked for, and whether the core is a server's,
+/// which several frontends share.
 #[derive(Default)]
-struct Refreshes(Mutex<Vec<String>>);
+struct Refreshes(Mutex<Vec<String>>, bool);
 
 impl CommandHost for Refreshes {
     fn refresh_folders(&self, account: &str) {
@@ -69,7 +70,7 @@ impl CommandHost for Refreshes {
             .push(format!("calendar changed {command}"));
     }
     fn serves_many_frontends(&self) -> bool {
-        false
+        self.1
     }
     fn folder_notify_changed(&self, account: &str, folder: &str, enabled: bool) {
         self.0
@@ -638,4 +639,326 @@ async fn a_saved_search_view_lists_its_folders_matches_only() {
     )
     .await;
     assert!(format!("{:#}", marked.unwrap_err()).contains("saved search"));
+}
+
+/// On a server's core, which both apps read, a setting the two share is
+/// written in both spellings, converted, and named in the answer for the
+/// gateway; one set before they were paired reads in the other spelling.
+#[tokio::test]
+async fn a_server_keeps_a_settings_desktop_and_mobile_rows_in_step() {
+    let engine = seeded_engine().await;
+    let host = Refreshes(Mutex::default(), true);
+    let set = |key: &str, value: Value| json!({ "key": key, "value": value });
+    let answer = dispatch(
+        &engine,
+        &host,
+        "app.prefsSet",
+        &set("show_real_avatars", json!(true)),
+    )
+    .await
+    .unwrap();
+    assert_eq!(answer["paired"], "mobile.app.show_sender_images_v1");
+    let get = |keys: &[&str]| json!({ "keys": keys });
+    let read = dispatch(
+        &engine,
+        &host,
+        "app.prefsGet",
+        &get(&["mobile.app.show_sender_images_v1"]),
+    )
+    .await
+    .unwrap();
+    assert_eq!(read["prefs"]["mobile.app.show_sender_images_v1"], true);
+
+    // Converted: mobile keeps the toolbar as one string, desktop a list.
+    dispatch(
+        &engine,
+        &host,
+        "app.prefsSet",
+        &set("mobile.app.conversation_toolbar_v1", json!("archive,star")),
+    )
+    .await
+    .unwrap();
+    let read = dispatch(
+        &engine,
+        &host,
+        "app.prefsGet",
+        &get(&["conversation_toolbar"]),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        read["prefs"]["conversation_toolbar"],
+        json!(["archive", "star"])
+    );
+
+    // Set before the two were paired: read in the other spelling.
+    crate::store::setting_set(
+        &engine.db.lock().unwrap(),
+        "thread_preview_line",
+        &json!(false),
+    )
+    .unwrap();
+    let read = dispatch(
+        &engine,
+        &host,
+        "app.prefsGet",
+        &get(&["mobile.app.thread_preview_line_v1"]),
+    )
+    .await
+    .unwrap();
+    assert_eq!(read["prefs"]["mobile.app.thread_preview_line_v1"], false);
+
+    // A value the other app's spelling can't hold is refused, and neither
+    // row changes.
+    let boards = &["kanban_boards", "mobile.kanban.kanban_boards_v1"];
+    let before = dispatch(&engine, &host, "app.prefsGet", &get(boards))
+        .await
+        .unwrap();
+    let refused = dispatch(
+        &engine,
+        &host,
+        "app.prefsSet",
+        &set("mobile.kanban.kanban_boards_v1", json!("{not json")),
+    )
+    .await;
+    assert!(refused.is_err());
+    let after = dispatch(&engine, &host, "app.prefsGet", &get(boards))
+        .await
+        .unwrap();
+    assert_eq!(after, before);
+
+    // Valid JSON, but no list of boards, or a list with no board in it:
+    // refused too.
+    let twice = json!([{ "id": "b2", "name": "A" }, { "id": "b2", "name": "B" }]).to_string();
+    let unnamed = json!([{ "id": "", "name": "A" }]).to_string();
+    for value in ["{}", "[null]", twice.as_str(), unnamed.as_str()] {
+        let refused = dispatch(
+            &engine,
+            &host,
+            "app.prefsSet",
+            &set("mobile.kanban.kanban_boards_v1", json!(value)),
+        )
+        .await;
+        assert!(refused.is_err(), "{value}");
+    }
+    // A theme the other app can't take would be dropped there: refused.
+    let refused = dispatch(
+        &engine,
+        &host,
+        "app.prefsSet",
+        &set(
+            "custom_themes",
+            json!([{ "id": "t1", "name": "Sea", "source": {} }]),
+        ),
+    )
+    .await;
+    assert!(refused.is_err());
+
+    // A toolbar pinned on mobile keeps desktop's own actions, which mobile
+    // doesn't offer and so can't have unpinned.
+    dispatch(
+        &engine,
+        &host,
+        "app.prefsSet",
+        &set("conversation_toolbar", json!(["archive", "saveEml"])),
+    )
+    .await
+    .unwrap();
+    dispatch(
+        &engine,
+        &host,
+        "app.prefsSet",
+        &set("mobile.app.conversation_toolbar_v1", json!("star,tags")),
+    )
+    .await
+    .unwrap();
+    let read = dispatch(
+        &engine,
+        &host,
+        "app.prefsGet",
+        &get(&["conversation_toolbar"]),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        read["prefs"]["conversation_toolbar"],
+        json!(["star", "tags", "saveEml"])
+    );
+
+    // A board rewritten on mobile keeps the fields only desktop has.
+    let board = json!({ "id": "b1", "name": "Work", "columns": [], "showUnreadBadge": true });
+    dispatch(
+        &engine,
+        &host,
+        "app.prefsSet",
+        &set("kanban_boards", json!([board])),
+    )
+    .await
+    .unwrap();
+    let renamed = json!([{ "id": "b1", "name": "Office", "columns": [] }]).to_string();
+    dispatch(
+        &engine,
+        &host,
+        "app.prefsSet",
+        &set("mobile.kanban.kanban_boards_v1", json!(renamed)),
+    )
+    .await
+    .unwrap();
+    let read = dispatch(&engine, &host, "app.prefsGet", &get(&["kanban_boards"]))
+        .await
+        .unwrap();
+    assert_eq!(read["prefs"]["kanban_boards"][0]["name"], "Office");
+    assert_eq!(read["prefs"]["kanban_boards"][0]["showUnreadBadge"], true);
+
+    // A picture cleared on one app is cleared on the other: a field both
+    // hold, left out, is gone.
+    let pictured =
+        json!([{ "id": "b1", "name": "Office", "columns": [], "avatarUrl": "/media/b1.png" }]);
+    dispatch(
+        &engine,
+        &host,
+        "app.prefsSet",
+        &set("kanban_boards", pictured),
+    )
+    .await
+    .unwrap();
+    let cleared = json!([{ "id": "b1", "name": "Office", "columns": [] }]).to_string();
+    dispatch(
+        &engine,
+        &host,
+        "app.prefsSet",
+        &set("mobile.kanban.kanban_boards_v1", json!(cleared)),
+    )
+    .await
+    .unwrap();
+    let read = dispatch(&engine, &host, "app.prefsGet", &get(&["kanban_boards"]))
+        .await
+        .unwrap();
+    assert_eq!(read["prefs"]["kanban_boards"][0].get("avatarUrl"), None);
+
+    // Tasks back on from mobile catches up, as from desktop.
+    host.0.lock().unwrap().clear();
+    dispatch(
+        &engine,
+        &host,
+        "app.prefsSet",
+        &set("mobile.app.tasks_enabled_v1", json!(true)),
+    )
+    .await
+    .unwrap();
+    assert!(
+        host.0
+            .lock()
+            .unwrap()
+            .contains(&"sync google tasks".to_string()),
+        "{:?}",
+        host.0.lock().unwrap()
+    );
+
+    // A setting of one app's alone is written once.
+    let answer = dispatch(
+        &engine,
+        &host,
+        "app.prefsSet",
+        &set("send_shortcut", json!("enter")),
+    )
+    .await
+    .unwrap();
+    assert_eq!(answer.get("paired"), None);
+}
+
+/// On a device's own core, each app's rows stay its own.
+#[tokio::test]
+async fn a_devices_core_writes_a_shared_setting_once() {
+    let engine = seeded_engine().await;
+    let host = Refreshes::default();
+    let answer = dispatch(
+        &engine,
+        &host,
+        "app.prefsSet",
+        &json!({ "key": "show_real_avatars", "value": true }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(answer.get("paired"), None);
+    let read = dispatch(
+        &engine,
+        &host,
+        "app.prefsGet",
+        &json!({ "keys": ["mobile.app.show_sender_images_v1"] }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(read["prefs"], json!({}));
+}
+
+/// Mobile, with no toolbar stored, shows its default: a toolbar pinned on
+/// desktop keeps mobile's own actions of that default, which desktop can't
+/// have unpinned.
+#[tokio::test]
+async fn a_toolbar_paired_onto_none_keeps_the_defaults_own_actions() {
+    let engine = seeded_engine().await;
+    let host = Refreshes(Mutex::default(), true);
+    dispatch(
+        &engine,
+        &host,
+        "app.prefsSet",
+        &json!({ "key": "conversation_toolbar", "value": ["archive"] }),
+    )
+    .await
+    .unwrap();
+    let read = dispatch(
+        &engine,
+        &host,
+        "app.prefsGet",
+        &json!({ "keys": ["mobile.app.conversation_toolbar_v1"] }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        read["prefs"]["mobile.app.conversation_toolbar_v1"],
+        "archive,tags"
+    );
+}
+
+/// A desktop theme in any CSS color desktop's editor reads reaches mobile
+/// in hex, the only colors it reads.
+#[tokio::test]
+async fn a_desktop_theme_pairs_to_mobile_in_hex() {
+    let engine = seeded_engine().await;
+    let host = Refreshes(Mutex::default(), true);
+    let source = json!({
+        "appearance": "dark",
+        "bgApp": "rgb(10, 20, 30)",
+        "surface": "#ABC",
+        "sideNav": "hsl(120, 100%, 25%)",
+        "accent": "#0e7a58",
+        "text": "rgba(255, 255, 255, 0.5)",
+    });
+    dispatch(
+        &engine,
+        &host,
+        "app.prefsSet",
+        &json!({ "key": "custom_themes", "value": [{ "id": "t1", "name": "Sea", "source": source }] }),
+    )
+    .await
+    .unwrap();
+    let read = dispatch(
+        &engine,
+        &host,
+        "app.prefsGet",
+        &json!({ "keys": ["mobile.app.custom_themes_v1"] }),
+    )
+    .await
+    .unwrap();
+    let themes: Value = serde_json::from_str(
+        read["prefs"]["mobile.app.custom_themes_v1"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        themes[0]["source"],
+        "dark,#0a141e,#aabbcc,#008000,#0e7a58,#ffffff80"
+    );
 }

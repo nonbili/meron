@@ -705,7 +705,8 @@ func TestWorkerHomeIsNoLink(t *testing.T) {
 }
 
 // prefsCore answers every request, but refuses to write the setting
-// "refused", and drops a write of "late" as older than one it has.
+// "refused", drops a write of "late" as older than one it has, and writes
+// show_real_avatars in mobile's spelling too.
 const prefsCore = `#!/bin/sh
 IFS= read -r bootstrap
 echo '{"event":"ready"}'
@@ -716,6 +717,8 @@ while IFS= read -r line; do
       echo "{\"id\":$id,\"error\":{\"message\":\"no\"}}" ;;
     *'"key":"late"'*)
       echo "{\"id\":$id,\"result\":{\"ok\":true,\"stale\":true}}" ;;
+    *'"key":"show_real_avatars"'*)
+      echo "{\"id\":$id,\"result\":{\"ok\":true,\"paired\":\"mobile.app.show_sender_images_v1\"}}" ;;
     *)
       echo "{\"id\":$id,\"result\":{\"ok\":true}}" ;;
   esac
@@ -723,7 +726,8 @@ done
 `
 
 // A setting written from one page or device is announced to the user's
-// others, with the session that wrote it; one the core refuses or drops as
+// others, in both apps' spellings where they share it, with the session
+// that wrote it; one the core refuses or drops as
 // stale isn't, nor where a page is.
 func TestPrefWriteIsAnnounced(t *testing.T) {
 	core := filepath.Join(t.TempDir(), "core.sh")
@@ -751,7 +755,7 @@ func TestPrefWriteIsAnnounced(t *testing.T) {
 	if status, out := g.callWith(client, "app.prefsSet", map[string]any{"key": "show_real_avatars", "value": true, "seq": 1, "session": "tab-1"}); status != http.StatusOK {
 		t.Fatalf("prefsSet: %d %s", status, out["error"])
 	}
-	want := `{"detail":{"keys":["show_real_avatars"],"session":"tab-1"},"event":"gateway.prefsChanged"}`
+	want := `{"detail":{"keys":["show_real_avatars","mobile.app.show_sender_images_v1"],"session":"tab-1"},"event":"gateway.prefsChanged"}`
 	if lines := announced(); len(lines) != 1 || lines[0] != want {
 		t.Fatalf("announced: %v", lines)
 	}

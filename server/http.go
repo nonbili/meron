@@ -672,8 +672,10 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 	case err == nil:
 		// Where a page is (session_account, session_folder, ...) is its own,
 		// written as it moves: not a setting for the others to read.
-		if pref.Key != "" && !strings.HasPrefix(pref.Key, "session_") && !staleWrite(result) {
-			s.announcePref(session.User, pref)
+		if pref.Key != "" && !strings.HasPrefix(pref.Key, "session_") {
+			if written, ok := writtenPrefs(pref.Key, result); ok {
+				s.announcePref(session.User, written, pref.Session)
+			}
 		}
 		writeJSON(w, http.StatusOK, map[string]json.RawMessage{"result": result})
 	case errors.As(err, &coreErr):
@@ -701,21 +703,30 @@ type prefWrite struct {
 	Session string `json:"session"`
 }
 
-// staleWrite is whether app.prefsSet's answer says the core dropped the
-// write, an older one of its session's than one it has: nothing changed.
-func staleWrite(result json.RawMessage) bool {
+// writtenPrefs is the settings app.prefsSet's answer says it wrote: key,
+// and the other app's spelling of it where the two apps share it ("paired");
+// none where the core dropped the write, an older one of its session's than
+// one it has.
+func writtenPrefs(key string, result json.RawMessage) ([]string, bool) {
 	var answer struct {
-		Stale bool `json:"stale"`
+		Stale  bool   `json:"stale"`
+		Paired string `json:"paired"`
 	}
-	return json.Unmarshal(result, &answer) == nil && answer.Stale
+	if json.Unmarshal(result, &answer) != nil || answer.Stale {
+		return nil, false
+	}
+	if answer.Paired != "" {
+		return []string{key, answer.Paired}, true
+	}
+	return []string{key}, true
 }
 
-// announcePref sends prefChangedEvent for a written setting to the user's
-// event streams: its key, and the session that wrote it.
-func (s *Server) announcePref(user string, pref prefWrite) {
+// announcePref sends prefChangedEvent for written settings to the user's
+// devices, with the session that wrote them, for it to skip.
+func (s *Server) announcePref(user string, keys []string, writer string) {
 	line, _ := json.Marshal(map[string]any{
 		"event":  prefChangedEvent,
-		"detail": map[string]any{"keys": []string{pref.Key}, "session": pref.Session},
+		"detail": map[string]any{"keys": keys, "session": writer},
 	})
 	s.events.publish(user, line)
 }

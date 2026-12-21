@@ -630,6 +630,11 @@ pub(crate) async fn run(out: Writer) {
         Ok(engine) => Arc::new(engine),
         Err(e) => return fatal(&out, &format!("store init: {e:#}")).await,
     };
+    // Both apps read this store: a setting one of them set before the two
+    // were paired gets the other's spelling, for the core's own checks too.
+    if let Err(e) = meron_core::sync::fill_paired_settings(&engine.db.lock().unwrap(), None) {
+        eprintln!("pair settings: {e:#}");
+    }
     // Headers only: a body is fetched when its message is opened.
     engine.prefetch_bodies.store(false, Ordering::Relaxed);
     {
