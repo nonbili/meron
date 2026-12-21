@@ -44,7 +44,9 @@ type App struct {
 	trayStyleMu   sync.Mutex
 	trayStop      func()
 	appIcon       appIconState
-	trayStopOnce  sync.Once
+	// servers are the meron-servers the app signed in to (server_profiles.go).
+	servers      *serverProfiles
+	trayStopOnce sync.Once
 	// closeToTray is pushed by the frontend. Tray style is restored from
 	// native storage before publication.
 	closeToTray atomic.Bool
@@ -153,6 +155,7 @@ func NewApp() *App {
 	app.tray.desired.monochrome = loadTrayStyle(app.trayStylePath)
 	app.appIcon.path = filepath.Join(appConfigDir(), "appicon.json")
 	app.appIcon.choice = loadAppIconChoice(app.appIcon.path)
+	app.servers = newServerProfiles(filepath.Join(appConfigDir(), "servers.json"), sidecarServerTokens{app: app})
 	return app
 }
 
@@ -554,7 +557,9 @@ func (a *App) invoke(ctx context.Context, command string, payload map[string]any
 		return a.mcpSettings(command, payload)
 	case "translate.status", "translate.languages", "translate.text", "translate.html", "translate.cancel", "translate.pair", "translate.pairCancel", "translate.forgetPairing", "translate.setPort", "translate.launch":
 		return a.translateCommand(command, payload)
-	case "translate.tokenGet", "translate.tokenSet", "translate.tokenDelete":
+	// The bridge's own calls into the core's keyring, never the page's.
+	case "translate.tokenGet", "translate.tokenSet", "translate.tokenDelete",
+		"server.tokenGet", "server.tokenSet", "server.tokenDelete":
 		return nil, fmt.Errorf("unknown command %q", command)
 	case "system.check":
 		return a.systemCheck()

@@ -102,6 +102,39 @@ pub(crate) async fn dispatch(
             Ok(serde_json::json!({ "ok": true }))
         }
 
+        // The desktop bridge's own, never the page's: a server profile's
+        // device token (desktop/server_profiles.go).
+        "server.tokenGet" | "server.tokenSet" | "server.tokenDelete" => {
+            let profile = p
+                .get("profile")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let token = p
+                .get("token")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let method = req.method.clone();
+            tokio::task::spawn_blocking(move || -> anyhow::Result<Value> {
+                use meron_core::secrets;
+                Ok(match method.as_str() {
+                    "server.tokenGet" => serde_json::json!({
+                        "token": secrets::load_server_token(&profile)?.unwrap_or_default()
+                    }),
+                    "server.tokenSet" => {
+                        secrets::store_server_token(&profile, &token)?;
+                        serde_json::json!({ "ok": true })
+                    }
+                    _ => {
+                        secrets::delete_server_token(&profile)?;
+                        serde_json::json!({ "ok": true })
+                    }
+                })
+            })
+            .await?
+        }
+
         "oauth.authorizeUrl" | "oauth.exchangeCode" | "oauth.fetchPhoto" | "oauth.mailbox" => {
             oauth::dispatch(req).await
         }
