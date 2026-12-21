@@ -23,6 +23,12 @@ export function accountsLocked() {
   return ui$.system.get()?.accounts_locked === true
 }
 
+/** Whether mailboxes can be added, reconnected and removed: on a server
+ * profile, the desktop app adds them on the server, where it lets its users. */
+export function mailboxesAddable() {
+  return !accountsLocked() || ui$.system.get()?.mailboxes_addable === true
+}
+
 export function getActiveAccount() {
   const accounts = accounts$.get()
   const selected = ui$.selectedAccount.get()

@@ -1,6 +1,6 @@
 import { useTranslation } from '../../lib/i18n'
 import type { SetupMode } from '../../states/ui'
-import { PROVIDERS } from './providerIcons'
+import { setupProviders } from './providerIcons'
 
 // The setup provider picker is a three-option tab group. Keep the labels and
 // icons prominent; long helper text lives in the selected panel, not in the tab.
@@ -15,14 +15,16 @@ export function AccountProviderGrid({
 }) {
   const { t } = useTranslation()
   const iconSize = isSetup ? 18 : 20
+  const providers = setupProviders()
+  const columns = providers.length === 2 ? 'grid-cols-2' : 'grid-cols-3'
   if (isSetup) {
     return (
       <div
-        className="grid grid-cols-3 gap-1 rounded-2xl border border-border/80 bg-raised p-1 shadow-inner max-[640px]:grid-cols-1"
+        className={`grid ${columns} gap-1 rounded-2xl border border-border/80 bg-raised p-1 shadow-inner max-[640px]:grid-cols-1`}
         role="tablist"
         aria-label={t('accounts.setup.chooseProvider')}
       >
-        {PROVIDERS.map((p) => {
+        {providers.map((p) => {
           const active = p.isActive(mode)
           return (
             <button
@@ -47,8 +49,8 @@ export function AccountProviderGrid({
   }
 
   return (
-    <div className="grid grid-cols-3 gap-2">
-      {PROVIDERS.map((p) => {
+    <div className={`grid ${columns} gap-2`}>
+      {providers.map((p) => {
         const active = p.isActive(mode)
         return (
           <button

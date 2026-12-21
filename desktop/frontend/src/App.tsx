@@ -4,7 +4,7 @@ import { useTranslation } from './lib/i18n'
 import { ui$ } from './states/ui'
 import { mail$ } from './states/mail'
 import { compose$ } from './states/composeState'
-import { accounts$ } from './states/accounts'
+import { accounts$, mailboxesAddable } from './states/accounts'
 import { kanban$ } from './states/kanban'
 import { settings$ } from './states/settings'
 import { startKanbanResize, startThreadListResize } from './lib/paneResize'
@@ -56,6 +56,7 @@ import { useNarrowWindow } from './lib/useNarrowWindow'
 export default function App() {
   const { t } = useTranslation()
   const system = useValue(ui$.system)
+  const addable = useValue(mailboxesAddable)
   const accounts = useValue(accounts$)
   const activeBoardId = useValue(kanban$.activeBoardId)
   const tasksPanelOpen = useValue(ui$.tasksPanelOpen)
@@ -202,7 +203,7 @@ export default function App() {
         {/* Settings first so the add-account dialog (setupOpen), opened from within
           Settings, layers on top and returns here when closed. */}
         {settingsOpen && <SettingsDialog />}
-        {setupOpen && !system?.accounts_locked && <AccountDialog />}
+        {setupOpen && addable && <AccountDialog />}
         <GoogleCalendarSetupDialog />
         <WebSignInDialog />
         <CaldavSetupDialog />

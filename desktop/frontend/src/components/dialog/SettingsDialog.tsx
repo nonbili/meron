@@ -20,7 +20,7 @@ import {
 } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
 import { ui$, type SetupMode } from '../../states/ui'
-import { accounts$, accountsLocked, addLocalAccount, isLocalAccountId } from '../../states/accounts'
+import { accounts$, accountsLocked, addLocalAccount, isLocalAccountId, mailboxesAddable } from '../../states/accounts'
 import { settings$, type KanbanBoard } from '../../states/settings'
 import { createKanbanBoard } from '../../states/kanban'
 import type { Account } from '../../types'
@@ -66,6 +66,7 @@ export function SettingsDialog() {
   const { t } = useTranslation()
   const accounts = useValue(accounts$)
   const locked = useValue(accountsLocked)
+  const addable = useValue(mailboxesAddable)
   const boards = useValue(settings$.kanbanBoards)
   // The selected account or board id ("" = General; account, board, and section
   // ids never collide). Kept in shared state so flows outside the dialog (e.g.
@@ -167,7 +168,7 @@ export function SettingsDialog() {
             accounts={mailAccounts}
             activeKey={activeKey}
             onSelect={selectAccount}
-            onAdd={locked ? undefined : () => onAddAccount('gmail')}
+            onAdd={addable ? () => onAddAccount('gmail') : undefined}
             emptyLabel={t('settings.sections.noMailAccounts')}
           />
           <AccountGroup

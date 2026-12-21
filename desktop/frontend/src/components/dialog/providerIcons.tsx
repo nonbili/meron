@@ -1,6 +1,7 @@
 import { KeyRound, Mail, Rss } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { SetupMode } from '../../states/ui'
+import { onServerProfile } from '../../lib/profileStorage'
 
 // Brand glyphs, sized by the caller. Shared by the OAuth sign-in rows.
 export function GoogleIcon({ size = 20 }: { size?: number }) {
@@ -76,3 +77,9 @@ export const PROVIDERS: ProviderDef[] = [
     icon: (s) => <Rss size={s} className="text-orange-500" />,
   },
 ]
+
+/** The setup tabs this window offers: a server profile's feeds are its
+ * server's, which this app adds only mailboxes to. */
+export function setupProviders(): ProviderDef[] {
+  return onServerProfile() ? PROVIDERS.filter((p) => p.id !== 'rss') : PROVIDERS
+}

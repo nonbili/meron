@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,16 +26,18 @@ type fakeMeronServer struct {
 	t     *testing.T
 	token string
 
-	mu       sync.Mutex
-	revoked  bool
-	calls    []string
-	params   []map[string]any
-	uploads  []string
-	cookies  []string
-	authSeen []string
-	media    []string
-	signOuts []string
-	events   chan string
+	mu      sync.Mutex
+	revoked bool
+	// signInPage, set, is where oauth.gmailBegin sends the browser.
+	signInPage string
+	calls      []string
+	params     []map[string]any
+	uploads    []string
+	cookies    []string
+	authSeen   []string
+	media      []string
+	signOuts   []string
+	events     chan string
 }
 
 func newFakeMeronServer(t *testing.T) *fakeMeronServer {
@@ -43,7 +46,8 @@ func newFakeMeronServer(t *testing.T) *fakeMeronServer {
 	mux.HandleFunc("GET /api/info", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"server": "meron", "api": 1, "name": "Studio mail", "sign_in": "local", "mailbox_hosts": "any",
-			"commands": []string{"mail.threadList", "system.check", "composer.attachmentDigest", "account.addPassword"},
+			"commands": []string{"mail.threadList", "system.check", "composer.attachmentDigest", "account.addPassword",
+				"oauth.gmailBegin", "oauth.completeRedirect", "oauth.cancelRedirect"},
 		})
 	})
 	mux.HandleFunc("POST /api/sign-in", func(w http.ResponseWriter, r *http.Request) {
@@ -76,7 +80,30 @@ func newFakeMeronServer(t *testing.T) *fakeMeronServer {
 		f.mu.Unlock()
 		switch body.Method {
 		case "system.check":
-			_ = json.NewEncoder(w).Encode(map[string]any{"result": map[string]any{"platform": "web", "accounts_locked": true, "database_path": ""}})
+			_ = json.NewEncoder(w).Encode(map[string]any{"result": map[string]any{
+				"platform": "web", "accounts_locked": true, "database_path": "", "gmail_oauth_configured": false,
+			}})
+		case "oauth.gmailBegin":
+			redirect, _ := body.Params["redirect_uri"].(string)
+			f.mu.Lock()
+			page := f.signInPage
+			f.mu.Unlock()
+			if page == "" {
+				page = "https://accounts.google.com/o/oauth2/v2/auth"
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"result": map[string]any{
+				"url": page + "?redirect_uri=" + redirect, "state": "st-1", "redirect_uri": redirect,
+			}})
+		case "oauth.completeRedirect":
+			address, _ := url.Parse(body.Params["url"].(string))
+			if address == nil || address.Query().Get("state") != "st-1" || address.Query().Get("code") != "good" {
+				w.WriteHeader(http.StatusUnprocessableEntity)
+				_, _ = io.WriteString(w, `{"error":"Sign-in was declined."}`)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"result": map[string]any{
+				"ok": true, "account": map[string]any{"id": "acc-9", "email": "ada@example.com"},
+			}})
 		default:
 			_ = json.NewEncoder(w).Encode(map[string]any{"result": map[string]any{"threads": []any{}, "echo": body.Method}})
 		}

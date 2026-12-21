@@ -61,6 +61,10 @@ type serverSession struct {
 
 	proxyOnce sync.Once
 	handler   http.Handler
+
+	// oauth is the mailbox sign-in under way (server_oauth.go).
+	oauthMu sync.Mutex
+	oauth   *serverOAuthAttempt
 }
 
 // openServerSession opens the active server profile, if one is chosen and
@@ -490,6 +494,18 @@ func (a *App) invokeOnServer(ctx context.Context, s *serverSession, command stri
 	if command == "system.check" {
 		return a.systemCheckOnServer(s.ctx, s)
 	}
+	if provider, ok := serverSignInCommands[command]; ok {
+		if takes, err := s.serverTakes("oauth." + provider + "Begin"); err != nil || !takes {
+			return nil, errors.New("this server adds no Gmail or Outlook.com mailboxes")
+		}
+		return s.signInCommand(command, payload)
+	}
+	if command == "oauth.cancelRedirect" {
+		// One this app began, waiting for the browser here; the server
+		// ends it below.
+		state, _ := payload["state"].(string)
+		s.cancelOAuth(state)
+	}
 	if isLocalOnServer(command) {
 		return a.invokeLocal(ctx, command, payload)
 	}
@@ -525,11 +541,26 @@ func (a *App) systemCheckOnServer(ctx context.Context, s *serverSession) (any, e
 		return nil, err
 	}
 	if m, ok := remote.(map[string]any); ok {
-		for _, key := range []string{"mail_engine", "meron_mail", "gmail_oauth_configured", "outlook_oauth_configured", "accounts_locked"} {
+		for _, key := range []string{"mail_engine", "meron_mail", "accounts_locked"} {
 			if v, ok := m[key]; ok {
 				merged[key] = v
 			}
 		}
+	}
+	// What its own page can't do, this app can: add mailboxes, where the
+	// server lets its users, and sign in to Gmail and Outlook.com, where
+	// they may be on any server (server_oauth.go).
+	takes := func(command string) bool {
+		ok, _ := s.serverTakes(command)
+		return ok
+	}
+	merged["mailboxes_addable"] = takes("account.addPassword")
+	merged["gmail_oauth_configured"] = takes("oauth.gmailBegin")
+	merged["outlook_oauth_configured"] = takes("oauth.outlookBegin")
+	// Where mailboxes are on the server's own mail servers only, it adds
+	// them there: the dialog's guesses would be refused.
+	if info, err := s.serverInfo(); err == nil {
+		merged["mailbox_hosts"] = info.MailboxHosts
 	}
 	// No database here: the mail is the server's.
 	merged["database_path"] = ""

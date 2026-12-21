@@ -36,7 +36,7 @@ import { appIconSupported$, selectTheme, settings$ } from '../../states/settings
 import { update$ } from '../../states/update'
 import { windowChrome$ } from '../../lib/windowChrome'
 import { useChosenThemeIds } from '../../lib/useThemeChoice'
-import { accounts$, accountsLocked } from '../../states/accounts'
+import { accounts$, accountsLocked, mailboxesAddable } from '../../states/accounts'
 import { leaveNarrowContacts } from '../../states/contacts'
 import { BUILTIN_THEMES } from '../../lib/themes'
 import {
@@ -85,6 +85,7 @@ export function useCommandList(): Command[] {
   const selectedThread = useValue(ui$.selectedThread)
   const accounts = useValue(accounts$)
   const locked = useValue(accountsLocked)
+  const addable = useValue(mailboxesAddable)
   const folders = useValue(mail$.folders)
   const activeTab = useValue(compose$.activeTab)
   const replyAll = useValue(canReplyAllToThread)
@@ -451,10 +452,11 @@ export function useCommandList(): Command[] {
       }
     }
 
-    return locked ? list.filter((command) => command.id !== 'account.add') : list
+    return addable ? list : list.filter((command) => command.id !== 'account.add')
   }, [
     t,
     locked,
+    addable,
     boards,
     activeBoardId,
     chosenThemeIds,

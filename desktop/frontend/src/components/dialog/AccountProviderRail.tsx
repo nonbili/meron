@@ -1,6 +1,6 @@
 import type { SetupMode } from '../../states/ui'
 import { useTranslation } from '../../lib/i18n'
-import { PROVIDERS } from './providerIcons'
+import { setupProviders } from './providerIcons'
 
 // The dialog-variant provider picker: a vertical rail (mirrors the Settings
 // dialog nav). Selecting one swaps the form shown in the panel to its right, so
@@ -9,7 +9,7 @@ export function AccountProviderRail({ mode, setMode }: { mode: SetupMode; setMod
   const { t } = useTranslation()
   return (
     <nav className="w-44 shrink-0 border-r border-border/70 p-3 flex flex-col gap-1 bg-raised overflow-y-auto">
-      {PROVIDERS.map((p) => {
+      {setupProviders().map((p) => {
         const active = p.isActive(mode)
         return (
           <button

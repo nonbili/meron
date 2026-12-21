@@ -13,7 +13,7 @@ import {
   openDraftConversationOrCompose,
   showPickedThread,
 } from '../../states/compose'
-import { accounts$, isLocalAccountId, isSendableAccount } from '../../states/accounts'
+import { accounts$, isLocalAccountId, isSendableAccount, mailboxesAddable } from '../../states/accounts'
 import {
   clearBulkSelection,
   isWailsDesktopRuntime,
@@ -102,6 +102,7 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
   const folders = useValue(mail$.folders)
   const foldersByAccount = useFoldersByAccount()
   const system = useValue(ui$.system)
+  const addable = useValue(mailboxesAddable)
   const filteredThreads = useValue(getFilteredThreads)
   const filterMode = useValue(ui$.filterMode)
   const attachmentsOnly = useValue(ui$.attachmentsOnly)
@@ -398,7 +399,7 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
             {!searchExpanded && (
               <>
                 {/* Add account: only reachable here when the side navigation is hidden (narrow). */}
-                {!system?.accounts_locked && (
+                {addable && (
                   <IconButton
                     icon={Plus}
                     iconSize={18}

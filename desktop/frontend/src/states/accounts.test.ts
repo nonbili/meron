@@ -1,6 +1,8 @@
 import { testAccount } from '../test/account'
 import { beforeEach, describe, expect, it } from 'bun:test'
-import { accounts$, setAccountSignature } from './accounts'
+import { accounts$, mailboxesAddable, setAccountSignature } from './accounts'
+import { ui$ } from './ui'
+import type { SystemCheck } from '../types'
 import type { Account } from '../types'
 
 const account = (id: string): Account =>
@@ -100,5 +102,19 @@ describe('setAccountSignature', () => {
     await setAccountSignature('a', { mode: 'custom', html: '<p>A</p>' })
 
     expect(accounts$.peek()[1].signature).toEqual({ mode: 'custom', html: '<p>B</p>' })
+  })
+})
+
+describe('mailboxesAddable', () => {
+  const system = (extra: Partial<SystemCheck>) => ({ platform: 'linux', ...extra }) as SystemCheck
+
+  it('follows the lock, unless a server profile adds mailboxes there', () => {
+    ui$.system.set(system({}))
+    expect(mailboxesAddable()).toBe(true)
+    ui$.system.set(system({ accounts_locked: true }))
+    expect(mailboxesAddable()).toBe(false)
+    ui$.system.set(system({ accounts_locked: true, mailboxes_addable: true }))
+    expect(mailboxesAddable()).toBe(true)
+    ui$.system.set(null)
   })
 })

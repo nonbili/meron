@@ -159,6 +159,7 @@ func TestEveryPageCommandHasAPlaceOnAServer(t *testing.T) {
 		for _, here := range []bool{
 			isLocalOnServer(command), stagingCommands[command], keyedLocalCommands[command],
 			command == "system.check", offOnServer[command] != nil, isRefusedOnServer(command),
+			serverSignInCommands[command] != "",
 		} {
 			if here {
 				places++

@@ -5,7 +5,14 @@ import { Upload, Download, Trash2, Camera, KeyRound, Server } from 'lucide-react
 import { importOpml, exportOpml } from '../../states/feeds'
 import { BackupPassphraseDialog } from './BackupPassphraseDialog'
 import { showToast, ui$, type SetupMode } from '../../states/ui'
-import { accountsLocked, deleteAccount, isLocalAccountId, LOCAL_ACCOUNT_ID } from '../../states/accounts'
+import { onServerProfile } from '../../lib/profileStorage'
+import {
+  accountsLocked,
+  deleteAccount,
+  isLocalAccountId,
+  LOCAL_ACCOUNT_ID,
+  mailboxesAddable,
+} from '../../states/accounts'
 import { loadFolders } from '../../states/mailFolders'
 import type { Account } from '../../types'
 import { AccountAvatar } from '../avatar/AccountAvatar'
@@ -86,10 +93,19 @@ function OpmlGroup({ account }: { account: string }) {
   )
 }
 
+/** A server's mailbox its users sign in with, which only it changes. */
+const SERVER_SIGN_IN_ACCOUNT_ID = 'mail'
+
 export function AccountPanel({ account }: { account: Account }) {
   const { t } = useTranslation()
   const { isRSS, isLocal, displayName, subtitle } = accountMeta(account, t)
   const locked = useValue(accountsLocked)
+  // A mailbox on a server profile is reconnected and removed there, where
+  // the server lets its users add them; its feeds and folders stay as kept,
+  // and so does the mailbox its users sign in with (server/workers.go).
+  const serverSignIn = onServerProfile() && account.id === SERVER_SIGN_IN_ACCOUNT_ID
+  const mailboxEditable = useValue(mailboxesAddable) && !isRSS && !isLocal && !serverSignIn
+  const removable = mailboxEditable || !locked
   const [avatarFile, setAvatarFile] = useState<File | null>(null)
   const { avatarBusy, persistAvatarFile, persistAvatarUrl } = useAccountAvatar(account.id)
 
@@ -164,7 +180,7 @@ export function AccountPanel({ account }: { account: Account }) {
         </div>
       </div>
 
-      {!isRSS && account.auth_type === 'password' && !account.needs_reconnect && !locked && (
+      {!isRSS && account.auth_type === 'password' && !account.needs_reconnect && mailboxEditable && (
         <SettingsGroup title={t('settings.account.serverTitle', { defaultValue: 'Server settings' })}>
           <SettingRow
             title={t('settings.account.serverAccount', { defaultValue: 'Incoming and outgoing servers' })}
@@ -186,8 +202,7 @@ export function AccountPanel({ account }: { account: Account }) {
       {isLocal && <LocalStorageGroup />}
 
       {account.needs_reconnect &&
-        !isRSS &&
-        !locked &&
+        mailboxEditable &&
         (() => {
           const syncedOAuth =
             account.from_sync && (account.auth_type === 'gmail_oauth' || account.auth_type === 'outlook_oauth')
@@ -240,7 +255,7 @@ export function AccountPanel({ account }: { account: Account }) {
       {!isRSS && !isLocal && <AccountSignatureCard account={account} />}
       {isRSS && <OpmlGroup account={account.id} />}
 
-      {!locked && (
+      {removable && (
         <button
           type="button"
           onClick={() => void deleteAccount(account.id)}
