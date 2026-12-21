@@ -175,6 +175,10 @@ func desktopAssetHandlerWithAssets(assets fs.FS) http.Handler {
 	transfers := webTransfers.handler()
 	upload := composerUploadHandler()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The open server profile's files are its server's.
+		if serveOnServer(w, r) {
+			return
+		}
 		if strings.HasPrefix(r.URL.Path, "/media/") {
 			media.ServeHTTP(w, r)
 			return

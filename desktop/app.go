@@ -45,8 +45,11 @@ type App struct {
 	trayStop      func()
 	appIcon       appIconState
 	// servers are the meron-servers the app signed in to (server_profiles.go).
-	servers      *serverProfiles
-	trayStopOnce sync.Once
+	servers *serverProfiles
+	// profileNotice is told to the page as it opens (server_session.go).
+	profileNoticeMu sync.Mutex
+	profileNotice   profileNotice
+	trayStopOnce    sync.Once
 	// closeToTray is pushed by the frontend. Tray style is restored from
 	// native storage before publication.
 	closeToTray atomic.Bool
@@ -198,6 +201,8 @@ func (a *App) Startup(ctx context.Context) {
 		a.logf("core started")
 	}
 	_ = os.RemoveAll(filepath.Join(mediaDir(), "_eml"))
+	// After the core: the profile's token is in its keyring.
+	a.openServerSession()
 	if serverMode {
 		go a.runReminders()
 	} else {
@@ -277,6 +282,9 @@ func (a *App) HandleSecondInstanceLaunch(args []string) {
 
 func (a *App) Shutdown(ctx context.Context) {
 	a.logf("shutdown")
+	if s := currentServerSession(); s != nil {
+		s.close()
+	}
 	// The core first: calls still waiting for it then fail at once instead
 	// of holding up whatever below waits on them (the core may never have
 	// started, waiting for another Meron app or for a choice).
@@ -542,7 +550,19 @@ func (a *App) InvokeContext(ctx context.Context, command string, payload map[str
 	return result, err
 }
 
+// invoke runs a command of the page's: on the open server profile's server
+// when there is one (server_session.go), else on this computer's mail.
 func (a *App) invoke(ctx context.Context, command string, payload map[string]any) (any, error) {
+	if payload == nil {
+		payload = map[string]any{}
+	}
+	if s := currentServerSession(); s != nil && !serverMode {
+		return a.invokeOnServer(ctx, s, command, payload)
+	}
+	return a.invokeLocal(ctx, command, payload)
+}
+
+func (a *App) invokeLocal(ctx context.Context, command string, payload map[string]any) (any, error) {
 	if payload == nil {
 		payload = map[string]any{}
 	}

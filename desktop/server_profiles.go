@@ -155,6 +155,21 @@ func (s *serverProfiles) active() (*serverProfile, string) {
 	return nil, ""
 }
 
+// activeProfile is the server profile the app opens, or nil for this
+// computer's, without its token: the token is the core's, which may not
+// answer yet as the app starts.
+func (s *serverProfiles) activeProfile() *serverProfile {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	file, _ := s.load()
+	for _, profile := range file.Servers {
+		if profile.ID == file.Active && profile.TokenKey != "" {
+			return &profile
+		}
+	}
+	return nil
+}
+
 // setActive chooses the profile the app opens next: localProfileID, or a
 // server profile kept.
 func (s *serverProfiles) setActive(id string) error {

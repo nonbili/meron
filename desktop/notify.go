@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -318,10 +319,13 @@ func (a *App) openThreadFromNotification(account, threadID string) {
 	if a == nil {
 		return
 	}
+	signIn, threadID := notificationProfile(threadID)
 	detail := map[string]string{
 		"account":   account,
 		"threadId":  threadID,
 		"threadKey": threadID,
+		// Taken out as it reaches the page (clickForOpenProfile).
+		clickSignIn: signIn,
 	}
 	// A click that launched Meron can come before startup, or before the
 	// frontend listens: its thread waits for consumePendingNotificationClicks
@@ -346,7 +350,35 @@ func (a *App) openThreadFromNotification(account, threadID string) {
 	if account == reminderNotificationAccount {
 		return
 	}
-	wailsRuntime.EventsEmit(a.ctx, "notification-clicked", detail)
+	if click, ok := clickForOpenProfile(detail); ok {
+		wailsRuntime.EventsEmit(a.ctx, "notification-clicked", click)
+	}
+}
+
+// clickSignIn keys, in a click's detail, the sign-in its notification came
+// from.
+const clickSignIn = "signIn"
+
+// clickForOpenProfile is a click's detail for the page, if it came from the
+// sign-in the page is on: else the window shows, but the thread isn't
+// looked for in the wrong mail. Asked as the page takes it, not as the
+// click comes: a click that started the app comes before its profile
+// opens.
+func clickForOpenProfile(detail map[string]string) (map[string]string, bool) {
+	signIn := detail[clickSignIn]
+	if signIn == "" {
+		signIn = localProfileID
+	}
+	if signIn != openSignIn() {
+		return nil, false
+	}
+	click := make(map[string]string, len(detail))
+	for k, v := range detail {
+		if k != clickSignIn {
+			click[k] = v
+		}
+	}
+	return click, true
 }
 
 // consumePendingNotificationClicks hands the frontend the clicks that came
@@ -360,7 +392,8 @@ func (a *App) consumePendingNotificationClicks() []map[string]string {
 	a.notificationClickMu.Unlock()
 	clicks := []map[string]string{}
 	for _, detail := range pending {
-		if detail["account"] != reminderNotificationAccount {
+		if click, ok := clickForOpenProfile(detail); ok && detail["account"] != reminderNotificationAccount {
+			detail = click
 			clicks = append(clicks, detail)
 		}
 	}
@@ -370,7 +403,14 @@ func (a *App) consumePendingNotificationClicks() []map[string]string {
 	return clicks
 }
 
-func (a *App) notifyNewMail(detail any) {
+func (a *App) notifyNewMail(detail any) { a.deliverNewMail(detail, localProfileID) }
+
+// deliverNewMail raises the notification of a `mail.newMessages` event of
+// profile: this computer's core's, whose notifications are withdrawn once
+// their mail is read, or a server profile's, which aren't
+// (reconcileNotifications asks this computer's store).
+func (a *App) deliverNewMail(detail any, profile string) {
+	local := profile == localProfileID
 	labels := a.currentNativeLabels()
 	count := 1
 	var account, accountName, folder, folderName, from, subject, preview, threadKey, code string
@@ -405,7 +445,9 @@ func (a *App) notifyNewMail(detail any) {
 		if count == 1 {
 			code, _ = m["code"].(string)
 		}
-		storeMessages = parseStoreMessages(m, count)
+		if local {
+			storeMessages = parseStoreMessages(m, count)
+		}
 	}
 
 	if accountName == "" {
@@ -454,7 +496,7 @@ func (a *App) notifyNewMail(detail any) {
 		title:         title,
 		body:          body,
 		account:       account,
-		threadID:      notificationThreadID(account, folder, threadKey),
+		threadID:      profileNotificationThread(profile, notificationThreadID(account, folder, threadKey)),
 		code:          code,
 		copyLabel:     labels.copyCode,
 		storeMessages: storeMessages,
@@ -665,4 +707,41 @@ func afterAccountAdded(res any, err error) (any, error) {
 		requestNotificationPermission()
 	}
 	return res, err
+}
+
+// notificationProfileSeparator joins a server sign-in's key (TokenKey, no
+// secret) to the thread id of its notification: a click, even one that
+// starts the app, opens the thread only in the sign-in it came from, not
+// in another user's signed in to the same profile since. Every platform
+// hands the thread id back as it was given. Printable: a Windows toast
+// carries it in XML.
+const notificationProfileSeparator = "|"
+
+// profileNotificationThread is threadID as a notification of signIn's
+// carries it. This computer's are as they always were.
+func profileNotificationThread(signIn, threadID string) string {
+	if threadID == "" || signIn == localProfileID {
+		return threadID
+	}
+	return signIn + notificationProfileSeparator + threadID
+}
+
+// notificationProfile is the sign-in a notification's thread id came from,
+// and the thread's own id.
+func notificationProfile(threadID string) (signIn, thread string) {
+	if signIn, thread, ok := strings.Cut(threadID, notificationProfileSeparator); ok && signInPattern.MatchString(signIn) {
+		return signIn, thread
+	}
+	return localProfileID, threadID
+}
+
+var signInPattern = regexp.MustCompile(`^server-[0-9a-f]{16}-[0-9a-f]{8}$`)
+
+// openSignIn is the sign-in the page is on: localProfileID for this
+// computer's mail.
+func openSignIn() string {
+	if s := currentServerSession(); s != nil && !s.ended.Load() {
+		return s.profile.TokenKey
+	}
+	return localProfileID
 }

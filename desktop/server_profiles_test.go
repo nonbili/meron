@@ -15,11 +15,16 @@ type memServerTokens struct {
 	failSet    bool
 	failGet    bool
 	failDelete bool
+	// held, when set, holds Get until it closes: a core still starting.
+	held chan struct{}
 }
 
 func newMemServerTokens() *memServerTokens { return &memServerTokens{tokens: map[string]string{}} }
 
 func (m *memServerTokens) Get(key string) (string, error) {
+	if m.held != nil {
+		<-m.held
+	}
 	if m.failGet {
 		return "", errors.New("keyring locked")
 	}
