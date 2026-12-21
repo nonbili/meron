@@ -677,6 +677,18 @@ export const WRITE_SESSION = `${Date.now().toString(36)}-${Math.random().toStrin
 
 const lastWrite = new Map<string, Promise<unknown>>()
 
+/** How many writes of a setting this page has sent: a read started before
+ *  the count moved may hold a value older than the one now shown. */
+export function settingWrites(key: string): number {
+  return writeSeq.get(key) ?? 0
+}
+
+/** Settles once this page's writes of the settings sent so far have, failed
+ *  or not: a read sent after them sees them. */
+export async function settingWritesLanded(keys: string[]): Promise<void> {
+  await Promise.all(keys.map((key) => lastWrite.get(key)?.catch(() => {})))
+}
+
 /** Settles with the newest write of a setting: for callers whose next request
  *  has the core read that setting. Rejects when the write failed. */
 export async function settingSaved(field: keyof typeof DB_KEY): Promise<void> {

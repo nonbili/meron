@@ -9,7 +9,7 @@ import { boot } from './boot'
 import { invoke } from './lib/bridge'
 import { onMeronServer } from './lib/gateway'
 import { tellProfileNotice } from './lib/profileNotice'
-import { startGatewayPolling, watchGatewayAccounts, watchGatewayMail } from './lib/gatewayPoll'
+import { startGatewayPolling, watchGatewayAccounts, watchGatewayMail, watchGatewayPrefs } from './lib/gatewayPoll'
 import { watchCoreMigration } from './states/connectivity'
 import { watchNewerSchema } from './states/newerSchema'
 import { watchStoreInUse } from './states/storeInUse'
@@ -32,6 +32,8 @@ import {
   watchSystemAppearance,
   applyThreadWindowSetting,
   setRemoteImageSender,
+  SETTINGS_DB_KEYS,
+  WRITE_SESSION,
 } from './states/settings'
 import { configurationRefresh } from './lib/configurationRefresh'
 import { applyUpdateStatus, loadUpdateStatus, runUpdateCheck } from './states/update'
@@ -465,9 +467,26 @@ export function useAppEffects() {
     if (!onMeronServer()) return
     const eventsOn = (window as any).runtime?.EventsOn
     if (!eventsOn) return
-    return watchGatewayAccounts(eventsOn, (accountIds) => {
+    const stopAccounts = watchGatewayAccounts(eventsOn, (accountIds) => {
       void startup.current.then(() => reloadAccounts(accountIds))
     })
+    // Settings written on another device, read as this app's other windows
+    // read theirs: only the app's settings, not where each page is.
+    const refresh = configurationRefresh()
+    const stopPrefs = watchGatewayPrefs(
+      eventsOn,
+      (keys) => {
+        const settings = keys ? keys.filter((key) => SETTINGS_DB_KEYS.includes(key)) : SETTINGS_DB_KEYS
+        if (!settings.length) return
+        void startup.current.then(() => refresh.refresh({ keys: settings })).catch(() => {})
+      },
+      WRITE_SESSION,
+    )
+    return () => {
+      stopAccounts()
+      stopPrefs()
+      refresh.dispose()
+    }
   }, [])
 
   useEffect(() => {

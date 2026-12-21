@@ -138,9 +138,9 @@ manifest! {
     "mail.send" => Allowed, MailSendParams -> SendResult;
     "mail.saveDraft" => Allowed, MailSaveDraftParams -> _;
     "mail.discardDraft" => Allowed, MailDiscardDraftParams -> _;
-    // It would have the server look up its users' correspondents at Gravatar
-    // and DuckDuckGo.
-    "avatar.resolve" => Refused, AvatarResolveParams -> SenderImage;
+    // At Gravatar and DuckDuckGo's icons only, through the worker's network
+    // guard; asked only by a user who turned sender images on.
+    "avatar.resolve" => Allowed, AvatarResolveParams -> SenderImage;
     "mail.rules" => Allowed, NoParams -> RuleList;
     "mail.parseRule" => Allowed, MailParseRuleParams -> RuleList;
     "mail.ruleSource" => Allowed, MailRuleSourceParams -> RuleSource;

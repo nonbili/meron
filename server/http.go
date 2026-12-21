@@ -662,10 +662,19 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 	// Handed over, not kept: the worker call drops it once sent.
 	params := request.Params
 	request.Params = nil
+	var pref prefWrite
+	if request.Method == "app.prefsSet" {
+		_ = json.Unmarshal(params, &pref)
+	}
 	result, err := s.pool.Call(ctx, session, request.Method, params)
 	var coreErr *CoreError
 	switch {
 	case err == nil:
+		// Where a page is (session_account, session_folder, ...) is its own,
+		// written as it moves: not a setting for the others to read.
+		if pref.Key != "" && !strings.HasPrefix(pref.Key, "session_") && !staleWrite(result) {
+			s.announcePref(session.User, pref)
+		}
 		writeJSON(w, http.StatusOK, map[string]json.RawMessage{"result": result})
 	case errors.As(err, &coreErr):
 		apiError(w, http.StatusUnprocessableEntity, coreErr.Message)
@@ -679,6 +688,36 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 		log.Printf("call %s: %v", request.Method, err)
 		apiError(w, http.StatusBadGateway, "worker failed")
 	}
+}
+
+// prefChangedEvent tells the user's pages and devices that a setting of
+// theirs was written, from any of them: each reads it again, but the one that
+// wrote it (its session), which has it already.
+const prefChangedEvent = "gateway.prefsChanged"
+
+// prefWrite is what app.prefsSet's params say of the setting written.
+type prefWrite struct {
+	Key     string `json:"key"`
+	Session string `json:"session"`
+}
+
+// staleWrite is whether app.prefsSet's answer says the core dropped the
+// write, an older one of its session's than one it has: nothing changed.
+func staleWrite(result json.RawMessage) bool {
+	var answer struct {
+		Stale bool `json:"stale"`
+	}
+	return json.Unmarshal(result, &answer) == nil && answer.Stale
+}
+
+// announcePref sends prefChangedEvent for a written setting to the user's
+// event streams: its key, and the session that wrote it.
+func (s *Server) announcePref(user string, pref prefWrite) {
+	line, _ := json.Marshal(map[string]any{
+		"event":  prefChangedEvent,
+		"detail": map[string]any{"keys": []string{pref.Key}, "session": pref.Session},
+	})
+	s.events.publish(user, line)
 }
 
 // streamOpenedEvent starts each event stream.

@@ -276,12 +276,12 @@ func TestCallAnswersSystemCheckAndAllowsListedCommands(t *testing.T) {
 		t.Fatalf("system.check = %s", out["result"])
 	}
 	// Passed on to the worker, which this gateway can't start.
-	for _, method := range []string{"account.list", "mail.folderList", "mail.threadList", "mail.search", "mail.threadRead", "mail.markRead", "mail.markStarred", "mail.sync", "mail.send", "mail.saveDraft", "mail.discardDraft", "mail.delete", "mail.move", "mail.copy", "mail.archive", "mail.setTags", "mail.tagList", "mail.replaceTag", "mail.rules", "mail.parseRule", "mail.ruleSource", "mail.setRules", "mail.ruleMatches", "mail.runRule", "mail.ruleStatus", "mail.stopRule", "mail.folderCreate", "mail.folderDelete", "mail.folderRename", "mail.emptyFolder", "mail.markAllRead", "mail.starredItems", "tasks.lists", "tasks.create", "app.prefsGet", "app.prefsSet", "mail.contactThreads", "contacts.noteSet", "calendar.events", "invite.respond", "search.parse", "search.build", "mail.allocateIdentity", "account.setName", "account.setSignature", "account.setAliases"} {
+	for _, method := range []string{"account.list", "mail.folderList", "mail.threadList", "mail.search", "mail.threadRead", "mail.markRead", "mail.markStarred", "mail.sync", "mail.send", "mail.saveDraft", "mail.discardDraft", "mail.delete", "mail.move", "mail.copy", "mail.archive", "mail.setTags", "mail.tagList", "mail.replaceTag", "mail.rules", "mail.parseRule", "mail.ruleSource", "mail.setRules", "mail.ruleMatches", "mail.runRule", "mail.ruleStatus", "mail.stopRule", "mail.folderCreate", "mail.folderDelete", "mail.folderRename", "mail.emptyFolder", "mail.markAllRead", "mail.starredItems", "tasks.lists", "tasks.create", "app.prefsGet", "app.prefsSet", "mail.contactThreads", "contacts.noteSet", "calendar.events", "invite.respond", "search.parse", "search.build", "mail.allocateIdentity", "account.setName", "account.setSignature", "account.setAliases", "avatar.resolve"} {
 		if status, _ := g.call(client, method, nil); status == http.StatusForbidden || status == http.StatusOK {
 			t.Errorf("%s: %d, want it passed to the worker", method, status)
 		}
 	}
-	for _, method := range []string{"mail.folderSetNotify", "system.serverMode", "scheduled.create", "avatar.resolve", "calendar.importIcs", "calendar.exportIcs", "rss.addFeed", "rss.feedSettings", "account.reorder", "account.setPaused", "account.setProxy", "account.setCertPin", "account.probeCert", "account.setAliasSmtp", "account.autodiscover"} {
+	for _, method := range []string{"mail.folderSetNotify", "system.serverMode", "scheduled.create", "calendar.importIcs", "calendar.exportIcs", "rss.addFeed", "rss.feedSettings", "account.reorder", "account.setPaused", "account.setProxy", "account.setCertPin", "account.probeCert", "account.setAliasSmtp", "account.autodiscover"} {
 		if status, _ := g.call(client, method, nil); status != http.StatusForbidden {
 			t.Errorf("%s: %d, want refused", method, status)
 		}
@@ -701,5 +701,73 @@ func TestWorkerHomeIsNoLink(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(profile, "meron.db")); err != nil {
 		t.Error(err)
+	}
+}
+
+// prefsCore answers every request, but refuses to write the setting
+// "refused", and drops a write of "late" as older than one it has.
+const prefsCore = `#!/bin/sh
+IFS= read -r bootstrap
+echo '{"event":"ready"}'
+while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/^{"id":\([0-9]*\).*/\1/p')
+  case "$line" in
+    *'"key":"refused"'*)
+      echo "{\"id\":$id,\"error\":{\"message\":\"no\"}}" ;;
+    *'"key":"late"'*)
+      echo "{\"id\":$id,\"result\":{\"ok\":true,\"stale\":true}}" ;;
+    *)
+      echo "{\"id\":$id,\"result\":{\"ok\":true}}" ;;
+  esac
+done
+`
+
+// A setting written from one page or device is announced to the user's
+// others, with the session that wrote it; one the core refuses or drops as
+// stale isn't, nor where a page is.
+func TestPrefWriteIsAnnounced(t *testing.T) {
+	core := filepath.Join(t.TempDir(), "core.sh")
+	if err := os.WriteFile(core, []byte(prefsCore), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	g := newGateway(t, core)
+	client := g.client()
+	g.signIn(client, "user1@mail.localhost", "user1password")
+	events, _ := g.srv.events.subscribe(g.userID("user1@mail.localhost"))
+	announced := func() []string {
+		var lines []string
+		for {
+			select {
+			case line := <-events:
+				if strings.Contains(string(line), prefChangedEvent) {
+					lines = append(lines, string(line))
+				}
+			default:
+				return lines
+			}
+		}
+	}
+
+	if status, out := g.callWith(client, "app.prefsSet", map[string]any{"key": "show_real_avatars", "value": true, "seq": 1, "session": "tab-1"}); status != http.StatusOK {
+		t.Fatalf("prefsSet: %d %s", status, out["error"])
+	}
+	want := `{"detail":{"keys":["show_real_avatars"],"session":"tab-1"},"event":"gateway.prefsChanged"}`
+	if lines := announced(); len(lines) != 1 || lines[0] != want {
+		t.Fatalf("announced: %v", lines)
+	}
+	if status, _ := g.callWith(client, "app.prefsSet", map[string]any{"key": "session_folder", "value": "inbox", "seq": 1, "session": "tab-1"}); status != http.StatusOK {
+		t.Fatalf("a page's own place: %d", status)
+	}
+	if status, _ := g.callWith(client, "app.prefsSet", map[string]any{"key": "late", "value": true, "seq": 1, "session": "tab-1"}); status != http.StatusOK {
+		t.Fatalf("a stale write: %d", status)
+	}
+	if status, _ := g.callWith(client, "app.prefsSet", map[string]any{"key": "refused", "value": true}); status != http.StatusUnprocessableEntity {
+		t.Fatalf("a refused write: %d", status)
+	}
+	if status, _ := g.callWith(client, "app.prefsGet", map[string]any{"keys": []string{"show_real_avatars"}}); status != http.StatusOK {
+		t.Fatalf("prefsGet: %d", status)
+	}
+	if lines := announced(); len(lines) != 0 {
+		t.Fatalf("announced for a page's place, a stale or refused write, or a read: %v", lines)
 	}
 }

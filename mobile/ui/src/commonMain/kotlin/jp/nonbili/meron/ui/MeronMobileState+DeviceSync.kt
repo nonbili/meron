@@ -11,15 +11,7 @@ internal suspend fun MeronMobileState.applyDeviceSync(applied: DeviceSyncApplied
     deviceSync.applyLock.withLock {
         deviceSync.takeApplied(applied)
         val kinds = applied.kinds
-        if ("setting" in kinds) {
-            syncedSettingsRevision++
-            loadAppSignature()
-            loadRemoteImageSenders()
-            loadAlertDefaults()
-            loadDetectOneTimeCodes()
-            reloadCustomViews()
-            if (deviceSync.status.enabled) readOrKeep(Unit) { deviceSync.refreshChoices() }
-        }
+        if ("setting" in kinds) reloadSettings()
         if ("rule" in kinds || "rule_order" in kinds) syncedRulesRevision++
         if (kinds.any { it.startsWith("pgp_") }) syncedEncryptionRevision++
         if ("carddav_account" in kinds || "carddav_book" in kinds) addressBooksVersion++
@@ -36,6 +28,26 @@ internal suspend fun MeronMobileState.applyDeviceSync(applied: DeviceSyncApplied
             reloadChangedAccounts(applied.accounts, refreshUnchanged = true)
         }
     }
+
+/**
+ * Reads the settings again after some changed elsewhere (another device,
+ * through device sync or the server). A setting still waiting to be written
+ * from here stays as it is (hydrateSettingsFromCore).
+ */
+internal suspend fun MeronMobileState.reloadSettings() {
+    syncedSettingsRevision++
+    val signature = loadAppSignature()
+    loadRemoteImageSenders()
+    loadAlertDefaults()
+    loadDetectOneTimeCodes()
+    loadQuietHours()
+    reloadCustomViews()
+    // An open reply still as seeded takes the signature now set, as after
+    // an edit here: one the user has written in keeps theirs.
+    signature?.join()
+    reseedUntouchedQuickReply()
+    if (deviceSync.status.enabled) readOrKeep(Unit) { deviceSync.refreshChoices() }
+}
 
 /**
  * Reads the accounts again after [named] ones changed elsewhere (another

@@ -74,6 +74,10 @@ internal class MeronMobileState(
     val snackbarHost = SnackbarHostState()
     val deviceSync = DeviceSyncState(core)
     var syncedSettingsRevision by mutableStateOf(0)
+
+    /** A server's settings reload waits for its turn: news of more writes
+     *  meanwhile is taken up by it. */
+    var serverSettingsReloadQueued = false
     var syncedRulesRevision by mutableStateOf(0)
     var syncedEncryptionRevision by mutableStateOf(0)
     var recentThreadTransfers by mutableStateOf(loadRecentThreadTransfers(prefs))

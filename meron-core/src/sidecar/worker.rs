@@ -123,8 +123,7 @@ pub(crate) fn refusal(req: &Request) -> Option<&'static str> {
                 | "calendar.previewImport"
                 | "calendar.importIcs"
                 | "calendar.exportIcs"
-                // Other hosts, of the sender's or the app's choosing.
-                | "avatar.resolve"
+                // Another host, of the app's choosing.
                 | "changelog.fetch"
                 // Rules go through mail.setRules, which checks them; a worker
                 // watches no folder.

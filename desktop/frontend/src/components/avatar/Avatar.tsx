@@ -41,6 +41,32 @@ function resolvedImage({ src, kind }: SenderImage): ResolvedImage {
   return { src, kind: src && (kind === 'gravatar' || kind === 'favicon') ? kind : 'none' }
 }
 
+// The core looks a picture up with blocking network calls, and on a Meron
+// server each lookup is one of the user's requests, which are limited:
+// scrolling an uncached list starts one per row, so only a few run at once
+// (as on Android). The rest wait, and are dropped if their row goes first.
+const MAX_LOOKUPS = 3
+let lookupsRunning = 0
+const lookupsWaiting: (() => void)[] = []
+
+/** A turn to look a picture up: call the release it settles with when done. */
+function lookupTurn(): Promise<() => void> {
+  return new Promise((resolve) => {
+    const start = () => {
+      lookupsRunning++
+      let released = false
+      resolve(() => {
+        if (released) return
+        released = true
+        lookupsRunning--
+        lookupsWaiting.shift()?.()
+      })
+    }
+    if (lookupsRunning < MAX_LOOKUPS) start()
+    else lookupsWaiting.push(start)
+  })
+}
+
 const avatarCache = new Map<string, { image: ResolvedImage; expires: number }>()
 const avatarKey = (email: string, size: number) => `${email.trim().toLowerCase()}@${size}`
 
@@ -148,17 +174,22 @@ export function Avatar({ name, email, src, size = 40, className = '', fallback }
     if (!nearView) return
     let cancelled = false
     const cancelIdle = onIdle(() => {
-      invoke<SenderImage>('avatar.resolve', { email, size: size * 2 })
-        .then(resolvedImage)
-        .then((image) => {
-          rememberAvatar(key, image)
-          if (cancelled) return
-          setResolvedSrc(image.src || undefined)
-          setSourceKind(image.kind)
-        })
-        .catch(() => {
-          // The initials remain visible if the core is unavailable.
-        })
+      void lookupTurn().then((release) => {
+        // Gone while waiting its turn: another row's lookup takes it.
+        if (cancelled) return release()
+        invoke<SenderImage>('avatar.resolve', { email, size: size * 2 })
+          .then(resolvedImage)
+          .then((image) => {
+            rememberAvatar(key, image)
+            if (cancelled) return
+            setResolvedSrc(image.src || undefined)
+            setSourceKind(image.kind)
+          })
+          .catch(() => {
+            // The initials remain visible if the core is unavailable.
+          })
+          .finally(release)
+      })
     })
     return () => {
       cancelled = true

@@ -428,12 +428,10 @@ func isLocalOnServer(command string) bool {
 // offOnServer answer what a server doesn't offer, as the web page on it has
 // them (lib/gateway.ts): no device sync, send later, OpenPGP or MCP, and no
 // local store to migrate. A board's folder needs no watch here: the server
-// keeps its mailboxes synced. No sender pictures looked up, as while this
-// app's core starts.
+// keeps its mailboxes synced.
 var offOnServer = map[string]any{
-	"watch.start":    map[string]any{"ok": true},
-	"watch.stop":     map[string]any{"ok": true},
-	"avatar.resolve": SenderImage{},
+	"watch.start": map[string]any{"ok": true},
+	"watch.stop":  map[string]any{"ok": true},
 	"sync.status": map[string]any{
 		"enabled": false, "folder_path": nil, "transport_kind": nil, "webdav_url": nil,
 		"webdav_username": nil, "error_kind": nil, "group_id": nil,

@@ -6,6 +6,7 @@ import jp.nonbili.meron.shared.MeronCore
 import jp.nonbili.meron.shared.MobileMailCommandClient
 import jp.nonbili.meron.shared.encodeAppPrefValue
 import jp.nonbili.meron.shared.parseAppPrefsResponse
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -138,14 +139,24 @@ internal class SettingsMirror(
      */
     private val writeLock = Mutex()
 
+    /** How many values of each key were staged, to tell a read started
+     *  before an edit from one started after it. */
+    private val staged = mutableMapOf<String, Int>()
+
     /** Record a value to mirror. Synchronous, so it cannot race a hydrate. */
     fun stage(
         settingKey: String,
         value: Any,
     ) {
         pending[settingKey] = value
+        staged[settingKey] = (staged[settingKey] ?: 0) + 1
         journalKeys(pending.keys)
     }
+
+    /** The keys staged since [since] was taken (with [stagedCounts]). */
+    fun stagedSince(since: Map<String, Int>): Set<String> = staged.filter { (key, count) -> since[key] != count }.keys
+
+    fun stagedCounts(): Map<String, Int> = staged.toMap()
 
     /**
      * Settings the table is known to be behind on, including any this process has
@@ -242,8 +253,12 @@ internal class SettingsMirror(
         return pendingKeys().isEmpty()
     }
 
-    /** Read every registry key from the authoritative table. */
-    suspend fun read(): Map<String, Any> {
+    /**
+     * Read every registry key from the authoritative table. Null when it
+     * couldn't be read (a server out of reach, say), which is not the same as
+     * no settings.
+     */
+    suspend fun read(): Map<String, Any>? {
         if (!coreLoaded()) return emptyMap()
         return runCatching {
             withContext(dispatcher) {
@@ -251,7 +266,10 @@ internal class SettingsMirror(
                     MobileMailCommandClient(core).getPrefs(AppPrefsGetParams(mobileSettingKeys)),
                 )
             }
-        }.getOrDefault(emptyMap())
+        }.getOrElse {
+            if (it is CancellationException) throw it
+            null
+        }
     }
 
     /**
@@ -303,19 +321,27 @@ internal suspend fun hydrateSettingsFromCore(
     // Writes a previous process staged but never delivered are journalled, not
     // remembered, so bring them back before deciding which side is authoritative.
     mirror.recoverPending(app, kanban)
-    val stored = mirror.read()
+    if (force) {
+        // The restore supersedes anything not yet mirrored; dropping the pending
+        // set also stops a later publish from undoing it. First, so a read that
+        // fails below leaves none of it either.
+        mirror.discardPending()
+    }
+    // Edits not yet written as the read starts, or made while it is out, are
+    // newer than what it reads, even once written meanwhile: kept, below.
+    val pendingBefore = if (force) emptySet() else mirror.pendingKeys()
+    val stagedBefore = mirror.stagedCounts()
+    // Unread, the settings stay as they are: taken for none, every cached one
+    // would be published over what the core holds, another device's newer
+    // values included.
+    val stored = mirror.read() ?: return emptyMap()
     val cached = collectCachedSettings(app, kanban)
     // Captured before publishing, because a successful publish clears the very
     // flags that tell us which rows the cache is ahead of. Reading them
     // afterwards would let the stale row we just replaced be pulled back down.
     val unmirrored = if (force) emptySet() else mirror.pendingKeys()
-    if (force) {
-        // The restore supersedes anything not yet mirrored; dropping the pending
-        // set also stops a later publish from undoing it.
-        mirror.discardPending()
-    } else {
-        mirror.publish(cached, stored)
-    }
+    if (!force) mirror.publish(cached, stored)
     val changed = stored.filterNot { (key, value) -> cached[key] == value }
-    return writeSettingsToCache(app, kanban, changed, skip = unmirrored)
+    val kept = if (force) emptySet() else unmirrored + pendingBefore + mirror.stagedSince(stagedBefore)
+    return writeSettingsToCache(app, kanban, changed, skip = kept)
 }

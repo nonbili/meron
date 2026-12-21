@@ -34,6 +34,7 @@ var workerCommands = map[string]bool{
 	"mail.send":                   true,
 	"mail.saveDraft":              true,
 	"mail.discardDraft":           true,
+	"avatar.resolve":              true,
 	"mail.rules":                  true,
 	"mail.parseRule":              true,
 	"mail.ruleSource":             true,

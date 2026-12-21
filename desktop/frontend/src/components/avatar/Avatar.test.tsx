@@ -7,6 +7,9 @@ let sequence = 0
 let email: string
 let calls: Array<{ command: string; payload: any }>
 let resolveImage: (image: { src: string; kind: string }) => void
+// Every lookup still unanswered: answered after each test, so none keeps one
+// of the few lookups that may run at once into the next.
+let unanswered: ((image: { src: string; kind: string }) => void)[] = []
 // The test DOM's IntersectionObserver never reports anything, so stand in one
 // that reports every avatar as on screen unless a test holds it back.
 const originalObserver = globalThis.IntersectionObserver
@@ -35,13 +38,17 @@ beforeEach(() => {
           calls.push({ command, payload })
           return new Promise((resolve) => {
             resolveImage = resolve
+            unanswered.push(resolve)
           })
         },
       },
     },
   }
 })
-afterEach(() => {
+afterEach(async () => {
+  await act(async () => {
+    for (const answer of unanswered.splice(0)) answer({ src: '', kind: '' })
+  })
   cleanup()
   globalThis.IntersectionObserver = originalObserver
   settings$.showRealAvatars.set(false)
@@ -119,4 +126,22 @@ it('keeps the initials once a manual image fails, even after it nears the viewpo
   await act(async () => reveal())
   expect(view.queryByRole('img')).toBeNull()
   expect(view.getByText('JD')).toBeTruthy()
+})
+
+it('looks up only a few pictures at once, the rest as those finish', async () => {
+  const senders = Array.from({ length: 5 }, (_, i) => `many${sequence}-${i}@example.com`)
+  render(
+    <>
+      {senders.map((sender) => (
+        <Avatar key={sender} name="Sender" email={sender} />
+      ))}
+    </>,
+  )
+  await waitFor(() => expect(calls).toHaveLength(3))
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 30))
+  })
+  expect(calls).toHaveLength(3)
+  await act(async () => unanswered.shift()!({ src: '', kind: '' }))
+  await waitFor(() => expect(calls).toHaveLength(4))
 })

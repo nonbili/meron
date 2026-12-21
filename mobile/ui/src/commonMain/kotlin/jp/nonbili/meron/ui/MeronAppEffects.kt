@@ -183,12 +183,11 @@ internal fun CoreEventSubscription(
                                 refreshAccountReconnectState(event.detailJson.jsonStringValue("account"))
                             }
 
-                            // On a server profile: a mailbox was added,
-                            // reconnected or removed, on this device or
-                            // another, or the event stream opened again, any
-                            // such news sent while it was down lost.
-                            "gateway.accountChanged", "gateway.streamOpened" -> {
-                                reloadServerAccounts(event.detailJson.jsonStringValue("account_id"))
+                            // On a server profile: a mailbox or a setting
+                            // changed, on this device or another, or the event
+                            // stream opened again.
+                            "gateway.accountChanged", "gateway.prefsChanged", "gateway.streamOpened" -> {
+                                onGatewayEvent(event.name, event.detailJson)
                             }
 
                             "error" -> {

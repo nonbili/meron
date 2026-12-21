@@ -76,16 +76,42 @@ internal fun MeronMobileState.refreshAccountReconnectState(accountId: String) {
 }
 
 /**
- * The server says a mailbox of the user's was added, reconnected or removed,
- * on this device or another ([accountId]), or its event stream opened again
- * (none named: what changed while it was down is told from the list): the
- * accounts are read again. One reload at a time, as device sync's are.
+ * What the server says changed on this device or another: a mailbox added,
+ * reconnected or removed (`gateway.accountChanged`), a setting written
+ * (`gateway.prefsChanged`), or its event stream opened again
+ * (`gateway.streamOpened`), any such news sent while it was down lost, so
+ * both are read again, what changed in the accounts told from the list. One
+ * reload at a time, as device sync's are.
  */
-internal fun MeronMobileState.reloadServerAccounts(accountId: String) {
+internal fun MeronMobileState.onGatewayEvent(
+    name: String,
+    detailJson: String,
+) {
     if (!coreLoaded) return
-    val changed = if (accountId.isEmpty()) emptySet() else setOf(accountId)
-    scope.launch { deviceSync.applyLock.withLock { reloadChangedAccounts(changed) } }
+    if (name == "gateway.prefsChanged") {
+        // A burst of writes (a signature typed on another device, settings
+        // published) is one reload, a moment after the first: one waiting
+        // reads them all.
+        if (serverSettingsReloadQueued) return
+        serverSettingsReloadQueued = true
+        scope.launch {
+            delay(SERVER_SETTINGS_RELOAD_DELAY_MS)
+            deviceSync.applyLock.withLock {
+                serverSettingsReloadQueued = false
+                reloadSettings()
+            }
+        }
+        return
+    }
+    scope.launch {
+        deviceSync.applyLock.withLock {
+            reloadChangedAccounts(setOfNotNull(detailJson.jsonStringValue("account_id").ifEmpty { null }))
+            if (name == "gateway.streamOpened") reloadSettings()
+        }
+    }
 }
+
+private const val SERVER_SETTINGS_RELOAD_DELAY_MS = 1_000L
 
 internal fun MeronMobileState.applyAccounts(
     json: String,

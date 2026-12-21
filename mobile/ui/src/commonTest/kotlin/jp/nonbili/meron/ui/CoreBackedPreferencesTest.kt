@@ -102,6 +102,92 @@ class CoreBackedPreferencesTest {
         assertEquals("""""""", core.rowFor(languageKey))
     }
 
+    /**
+     * A read that fails (a server out of reach) is not an empty table: the
+     * cache must not be published over what the core holds, another device's
+     * newer value here, and the next read that works brings that value down.
+     */
+    @Test
+    fun aFailedReadPublishesNothing() {
+        val app = FakePreferences()
+        app.putString(APPEARANCE_MODE_PREF, "Indigo")
+        val core = FakeCoreStore(appearanceKey to """"Light"""")
+        val mirror = testMirror(core)
+
+        core.failReads = true
+        val unread = runSuspend { hydrateSettingsFromCore(app, FakePreferences(), mirror) }
+        assertTrue(unread.isEmpty(), "$unread")
+        assertTrue(core.writes().isEmpty(), "${core.writes()}")
+        assertEquals(""""Light"""", core.rowFor(appearanceKey))
+
+        core.failReads = false
+        runSuspend { hydrateSettingsFromCore(app, FakePreferences(), mirror) }
+        assertEquals("Light", app.getString(APPEARANCE_MODE_PREF, ""))
+        assertTrue(core.writes().isEmpty(), "${core.writes()}")
+    }
+
+    /**
+     * An edit made while a hydrate's read is out, and written before the read
+     * returns, is newer than what was read: the hydrate keeps it.
+     */
+    @Test
+    fun anEditDuringAReadSurvivesIt() {
+        val app = FakePreferences()
+        app.putString(APPEARANCE_MODE_PREF, "Indigo")
+        val core = FakeCoreStore(appearanceKey to """"Light"""")
+        val mirror = testMirror(core)
+        val prefs = CoreBackedPreferences(app, PrefStore.App, CoroutineScope(Dispatchers.Unconfined), mirror)
+        core.onRead = {
+            core.onRead = null
+            prefs.putString(APPEARANCE_MODE_PREF, "Dark")
+        }
+
+        runSuspend { hydrateSettingsFromCore(app, FakePreferences(), mirror) }
+
+        assertEquals("Dark", app.getString(APPEARANCE_MODE_PREF, ""))
+        assertEquals(""""Dark"""", core.rowFor(appearanceKey))
+    }
+
+    /**
+     * An edit still being written as a hydrate's read starts, which lands
+     * before the read returns the value from before it, survives the read.
+     */
+    @Test
+    fun anEditBeingWrittenAsAReadStartsSurvivesIt() {
+        val app = FakePreferences()
+        val core = FakeCoreStore(appearanceKey to """"Light"""")
+        val mirror = testMirror(core)
+        // Staged and not yet written: the write lands during the read.
+        app.putString(APPEARANCE_MODE_PREF, "Dark")
+        mirror.stage(appearanceKey, "Dark")
+        core.onRead = {
+            core.onRead = null
+            runSuspend { mirror.flush() }
+        }
+
+        runSuspend { hydrateSettingsFromCore(app, FakePreferences(), mirror) }
+
+        assertEquals("Dark", app.getString(APPEARANCE_MODE_PREF, ""))
+        assertEquals(""""Dark"""", core.rowFor(appearanceKey))
+    }
+
+    /** A restore's queue of older writes goes even when its read fails. */
+    @Test
+    fun aRestoreDropsOlderWritesEvenWhenItsReadFails() {
+        val app = FakePreferences()
+        val core = FakeCoreStore()
+        val mirror = testMirror(core)
+        core.failWrites = true
+        mirror.stage(appearanceKey, "Before the restore")
+        runSuspend { mirror.flush() }
+        core.failWrites = false
+        core.failReads = true
+
+        runSuspend { hydrateSettingsFromCore(app, FakePreferences(), mirror, force = true) }
+
+        assertTrue(mirror.pendingKeys().isEmpty(), "${mirror.pendingKeys()}")
+    }
+
     private fun testMirror(
         core: MeronCore,
         loaded: Boolean = true,
@@ -133,9 +219,14 @@ class CoreBackedPreferencesTest {
         private val rows = initial.toMap().toMutableMap()
         private val written = mutableMapOf<String, String>()
         var failWrites: Boolean = false
+        var failReads: Boolean = false
 
         /** Runs inside a write, to interleave a concurrent edit deterministically. */
         var onWrite: ((String) -> Unit)? = null
+
+        /** Runs inside a read, after its answer is taken: an edit made then is
+         *  newer than what the read returns. */
+        var onRead: (() -> Unit)? = null
 
         /** Raw JSON of a row, or null. */
         fun rowFor(settingKey: String): String? = rows[settingKey]
@@ -166,9 +257,13 @@ class CoreBackedPreferencesTest {
                 }
 
                 "app.prefsGet" -> {
-                    rows.entries.joinToString(",", """{"prefs":{""", "}}") { (key, value) ->
-                        """"$key":$value"""
-                    }
+                    if (failReads) throw IllegalStateException("read failed")
+                    val answer =
+                        rows.entries.joinToString(",", """{"prefs":{""", "}}") { (key, value) ->
+                            """"$key":$value"""
+                        }
+                    onRead?.invoke()
+                    answer
                 }
 
                 else -> {
