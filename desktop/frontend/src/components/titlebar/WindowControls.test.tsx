@@ -21,6 +21,7 @@ beforeEach(() => {
     layout: { start: [], end: ['minimize', 'maximize', 'close'] },
     doubleClick: 'toggle-maximize',
     maximised: false,
+    web: false,
   })
   ui$.query.set('')
   kanban$.activeBoardId.set('')
@@ -155,5 +156,16 @@ describe('TitleBar', () => {
     expect(container.querySelector('[data-titlebar]')).not.toBeNull()
     act(() => windowChrome$.integrated.set(false))
     expect(container.querySelector('[data-titlebar]')).toBeNull()
+  })
+
+  it('is drawn in a web browser, with the search and app buttons but no window controls', () => {
+    windowChrome$.integrated.set(false)
+    windowChrome$.web.set(true)
+    settings$.tasksEnabled.set(false)
+    settings$.calendarEnabled.set(false)
+    const { container } = render(<TitleBar />)
+    expect(container.querySelector('[data-titlebar]')).not.toBeNull()
+    expect(screen.getByRole('textbox')).toBeTruthy()
+    expect(labels(screen.getAllByRole('button'))).toEqual(['Search options', 'Contacts', 'More'])
   })
 })

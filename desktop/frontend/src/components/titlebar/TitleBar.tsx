@@ -23,13 +23,21 @@ import { WindowControls } from './WindowControls'
 
 /**
  * Whether Meron draws its own title bar: always on macOS (the native one is
- * hidden, see main.go), and on Linux and Windows while the integrated title
- * bar is in effect. Elsewhere the system title bar stays and the side navigation keeps
- * the buttons the title bar would hold.
+ * hidden, see main.go), on Linux and Windows while the integrated title bar
+ * is in effect, and in a web browser, where the row holds the search and the
+ * app buttons. Elsewhere the system title bar stays and the side navigation
+ * keeps the buttons the title bar would hold.
  */
 export function useTitleBar(): boolean {
   const integrated = useValue(windowChrome$.integrated)
-  return isMac || integrated
+  const web = useValue(windowChrome$.web)
+  return isMac || integrated || web
+}
+
+/** Whether macOS's traffic lights float over the title bar: the app's own
+ *  window, not a browser tab on a Mac. */
+function useTrafficLights(): boolean {
+  return isMac && !useValue(windowChrome$.web)
 }
 
 type MenuPosition = { x: number; y: number } | null
@@ -52,11 +60,12 @@ export function TitleBar({ tools = true }: { tools?: boolean }) {
   const windows = useValue(windowChrome$.platform) === 'windows'
   const kanbanBoard = useValue(kanban$.activeBoardId)
   const startControls = useValue(windowChrome$.layout.start)
+  const trafficLights = useTrafficLights()
   if (!shown) return null
   // A 40px bar on every platform leaves 4px above and below the 32px search,
   // which is at most 28rem wide.
   // Windows caption buttons stay flush with the right edge.
-  const layout = isMac ? 'px-2' : windows ? 'pl-1.5' : 'px-1.5'
+  const layout = trafficLights ? 'px-2' : windows ? 'pl-1.5' : 'px-1.5'
   return (
     <div
       data-titlebar
@@ -74,13 +83,13 @@ export function TitleBar({ tools = true }: { tools?: boolean }) {
       <div className="flex h-full items-center">
         {/* Clear of the traffic lights, which float over the left end, inset
           as far from the window's left edge as from its top (window_titlebar_darwin.m). */}
-        {isMac && <div className="w-19 shrink-0" />}
+        {trafficLights && <div className="w-19 shrink-0" />}
         <WindowControls side="start" />
         {/* Weight for the left end, across from the buttons on the right, when no
           window controls sit there. macOS has its traffic lights. Centred over
           the 3.75rem side navigation's tiles: row padding + margin + half the logo,
           all in rem so the two stay aligned at any text size. */}
-        {!isMac && startControls.length === 0 && (
+        {!trafficLights && startControls.length === 0 && (
           <img
             src={logo}
             alt=""
@@ -135,9 +144,10 @@ function TitleBarTools({ menu, setMenu }: { menu: MenuPosition; setMenu: Dispatc
   const idle = 'text-sidenav-ink/60 hover:bg-sidenav-ink/10 hover:text-sidenav-ink'
   const pressed = 'bg-sidenav-ink/15 text-sidenav-ink'
   const iconSize = 17
+  const trafficLights = useTrafficLights()
 
   return (
-    <div className={`flex items-center gap-1 ${isMac ? '' : windows ? 'mr-2' : 'mr-1.5'}`}>
+    <div className={`flex items-center gap-1 ${trafficLights ? '' : windows ? 'mr-2' : 'mr-1.5'}`}>
       <button
         type="button"
         className={`${button} ${contactsOpen ? pressed : idle}`}

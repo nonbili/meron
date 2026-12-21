@@ -1,5 +1,6 @@
 import { observable } from '@legendapp/state'
 import { invoke } from './bridge'
+import { isServedToWebBrowser } from './servedToWebBrowser'
 
 // The integrated title bar (Linux): GTK draws the window frame but no title
 // bar, and Meron's own (TitleBar.tsx) takes its place, drawing the window
@@ -33,6 +34,10 @@ export const windowChrome$ = observable({
   layout: { start: [], end: ['close'] } as DecorationLayout,
   doubleClick: 'toggle-maximize',
   maximised: false,
+  /** Served to a web browser, whose tab has no title bar of Meron's to
+   *  replace: the title bar row still holds the search and the app buttons,
+   *  without window controls. */
+  web: false,
 })
 
 const BUTTONS: readonly string[] = ['minimize', 'maximize', 'close']
@@ -91,7 +96,8 @@ export async function syncWindowFrame() {
  * up the app.
  */
 export function windowChromeReady(timeoutMs = 300): Promise<void> {
-  const loaded = Promise.allSettled([loadWindowChrome(), syncWindowFrame()]).then(() => {})
+  const web = isServedToWebBrowser().then((value) => windowChrome$.web.set(value))
+  const loaded = Promise.allSettled([loadWindowChrome(), syncWindowFrame(), web]).then(() => {})
   return Promise.race([loaded, new Promise<void>((resolve) => setTimeout(resolve, timeoutMs))])
 }
 
