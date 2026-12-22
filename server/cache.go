@@ -41,7 +41,7 @@ func prepareCache(cfg Config) (string, error) {
 			return "", err
 		}
 	}
-	if err := os.RemoveAll(filepath.Join(cache, "media-cache")); err != nil {
+	if err := removeTree(filepath.Join(cache, "media-cache")); err != nil {
 		return "", fmt.Errorf("emptying the cache: %w", err)
 	}
 	if err := os.Mkdir(filepath.Join(cache, "media-cache"), 0o700); err != nil {
@@ -96,7 +96,7 @@ func removeFallbackCaches(cache string) {
 		if stat, ok := info.Sys().(*syscall.Stat_t); !ok || int(stat.Uid) != os.Geteuid() {
 			continue
 		}
-		_ = os.RemoveAll(dir)
+		_ = removeTree(dir)
 	}
 }
 
@@ -105,7 +105,7 @@ func removeFallbackCaches(cache string) {
 // the next start instead.
 func removeCache(cfg Config, cache string) {
 	if cfg.cacheDefault && cache != cfg.Cache {
-		_ = os.RemoveAll(cache)
+		_ = removeTree(cache)
 	}
 }
 
@@ -127,7 +127,9 @@ func sweepCache(cache string, active func(user string) bool) {
 		cacheMu.Lock()
 		gone := !entry.IsDir() || !active(entry.Name())
 		if gone {
-			_ = os.RemoveAll(dir)
+			if err := removeTree(dir); err != nil {
+				log.Printf("cache: %v", err)
+			}
 		}
 		cacheMu.Unlock()
 		if gone {

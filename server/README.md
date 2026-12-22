@@ -89,6 +89,9 @@ blocks the workers' sandbox.
   lost with it.
 - The gateway won't start with a master key other users of the machine can
   read, nor on users' data without the key it was made with.
+- Open to people you don't know, set `MERON_SERVER_WORKER_SANDBOX=required`:
+  the gateway then won't start where [the worker sandbox](#the-worker-sandbox)
+  isn't whole.
 
 ### Back up, restore and upgrade
 
@@ -189,6 +192,12 @@ and `health` asks the gateway running with the same `MERON_SERVER_LISTEN`
 whether it serves, for a container's health check. A monitor can ask
 `GET /healthz` itself, which answers `ok` without a sign-in.
 
+Sign-ins are limited per 15 minutes: 30 for a client (an IPv4 address or an
+IPv6 /64), 10 of them as one name, and 300 for an IPv6 /48. After 50 failures
+as one name from anywhere, each client has 3 more tries at it, and after 500
+only browsers that last signed in with it may try, so that others' guesses
+don't lock its user out of those.
+
 Failed sign-ins are logged with the client's address and a tag of the name,
 never the name itself.
 
@@ -249,9 +258,11 @@ renewed one for the next worker; the mail watch signs in with it (XOAUTH2).
 | `MERON_SERVER_MASTER_KEY` | The master key's file, created on first start. Default `$MERON_SERVER_DATA/master.key`; keep it elsewhere so a backup of the data doesn't hold its key. Must not be readable by other users. |
 | `MERON_SERVER_CACHE` | Users' mail images, attachments and uploads, emptied on every start, so none of it lands in a backup of the data. A folder of the gateway's own user, mode 0700. Default: a folder in `/dev/shm` (memory) on Linux, else in the temporary folder. |
 | `MERON_SERVER_MEDIA_CAP` | Bytes per user, each, of cached mail images and attachments, of decrypted mail's, and of composer uploads (kept a day); in memory, this is memory. Default 104857600 (100 MiB). |
+| `MERON_SERVER_CACHE_CAP` | Bytes of all users' caches together, checked every 10 s. Past it, the oldest cached images and attachments go, of whoever holds the most first; they are fetched again when needed. Files being attached may take half of it. At least twice `MERON_SERVER_MEDIA_CAP`. Default 805306368 (768 MiB), or three times `MERON_SERVER_MEDIA_CAP` if that is more. |
 | **Users and mailboxes** | |
 | `MERON_SERVER_SIGNIN` | `imap` (default) or `local`: see [Users](#users). |
 | `MERON_SERVER_MAILBOX_HOSTS` | `configured` (default) or `any`: see [Mailboxes](#mailboxes). |
+| `MERON_SERVER_MAX_MAILBOXES` | Mailboxes a user may have, the one they sign in with among them. Default 20. Lowered, it takes none away. |
 | `MERON_SERVER_ALLOW_PRIVATE_HOSTS` | `1` lets a server a user names be on a private network: loopback, LAN, link-local addresses. |
 | `MERON_SERVER_NAME` | What the apps call this server, `Studio mail` say, where a user doesn't name it themselves. Default: none, so they show its address. |
 | **Network** | |
@@ -261,9 +272,10 @@ renewed one for the next worker; the mail watch signs in with it (XOAUTH2).
 | `MERON_SERVER_INSECURE_COOKIES` | `1` drops the cookie's Secure flag, for plain-HTTP development. |
 | `MERON_SERVER_STATIC` | The built frontend, served to signed-in users. |
 | **Workers and new mail** | |
-| `MERON_SERVER_MAX_WORKERS` | Workers running at once. Default 64. |
+| `MERON_SERVER_MAX_WORKERS` | Workers running at once. Default 64. With all running, idle ones make room for users waiting, then those at work for over 30 s; workers sending a message or an invitation reply are left alone, and at most half may be; one forwarding a message for a mail rule gets longer to finish. |
 | `MERON_SERVER_WORKER_IDLE` | How long a worker waits for its user's next request. Default `30s`. |
-| `MERON_SERVER_WORKER_SANDBOX` | `on` (default) or `off`: see [The worker sandbox](#the-worker-sandbox). |
+| `MERON_SERVER_WORKER_MEMORY` | Bytes a worker may allocate (Linux): one that needs more ends, and its user's next request starts another. Default 1073741824 (1 GiB), at least 256 MiB; sending the most attachments a message takes (64 MiB) needs about 700 MiB. |
+| `MERON_SERVER_WORKER_SANDBOX` | `on` (default), `required` or `off`: see [The worker sandbox](#the-worker-sandbox). |
 | `MERON_SERVER_MAX_WATCHERS` | IMAP connections kept idling on INBOX, one per account of each user with a page open or a device registered for push. Default 1000; `0` leaves new mail to the page's polling. |
 | `MERON_SERVER_BACKGROUND` | `on` (default) lets the gateway work for users while none of their sessions is around, to push new mail to their devices; `off` offers no push, and as the gateway starts destroys every copy kept for it and every push registration: turned on again, devices register anew. Needs `MERON_SERVER_MAX_WATCHERS` above 0. |
 | `MERON_SERVER_PUSH_CONTACT` | A `mailto:` or `https:` URL push services may reach the administrator at, sent with each push. |
@@ -310,8 +322,8 @@ keep the id their folder is named by.
 
 ### The worker sandbox
 
-On Linux each worker sandboxes itself with Landlock before it reads any mail,
-and gives up every file but:
+On Linux each worker sandboxes itself with Landlock and a system call filter
+(seccomp) before it reads any mail, and gives up every file but:
 
 - its user's store (`users/<id>/core`, not the gateway's records beside it)
   and cache, its temporary files among them;
@@ -319,15 +331,25 @@ and gives up every file but:
   and time zones need (a `/etc/resolv.conf` replaced while a worker runs is
   read by the next one).
 
+It also gives up changing files' permissions and owners, opening connections,
+starting processes, and signalling or otherwise touching other processes. The gateway connects for it: a server on a
+private network only where you allow it, checked in the gateway, on the address
+each connection goes to.
+
 So a worker taken over by a crafted message reaches no other user's data, nor
-the master key or TLS key. A worker refuses to start if a key or the data is
-kept where its rules would let it read them. Landlock leaves out changing a
-file's permissions and owner: a worker taken over could still change those of
-files the server's system user owns (not read them), which the unit and the
-container narrow by mounting all but the data and cache read-only.
+the master key or TLS key, nor your network. A worker refuses to start if a key
+or the data is kept where its rules would let it read them.
 
 With `MERON_SERVER_WORKER_SANDBOX=off` workers run without it, where it gets
-in the way. On a kernel without Landlock they run without it and say so.
+in the way. On a kernel without Landlock or such filters they run without them
+and say so; with `required` the gateway doesn't start there, nor on a kernel
+before Linux 6.2, whose Landlock lets a worker truncate files elsewhere.
+
+Workers also give way to the gateway for the processor, and are ended before it
+when memory runs out. A worker that grows by accident, on a message it can't
+cope with, ends at `MERON_SERVER_WORKER_MEMORY`. One taken over can take more
+than that, up to the service's own limits (`MemoryMax`, `mem_limit`): files it
+has deleted but holds open aren't counted.
 
 ## The API for apps
 

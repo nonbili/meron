@@ -13,12 +13,13 @@
 //! folders); a worker whose read rules would cover one of those refuses to
 //! start.
 //!
-//! Network access is not restricted here: a worker reaches the mail servers
-//! its user named, on any port, and the gateway's own checks
-//! (`net_guard`) keep those to the addresses allowed.
+//! A second part (sidecar/seccomp.rs) refuses it the system calls to open
+//! sockets, start processes and touch other processes: the gateway connects
+//! for it (`net_broker`), to the addresses allowed only.
 //!
 //! `MERON_WORKER_SANDBOX=off` runs without, for a system where it gets in the
-//! way. On a kernel without Landlock the worker runs without it, and says so.
+//! way. On a kernel without Landlock or such filters the worker runs without
+//! them, and says so, unless `MERON_WORKER_SANDBOX=required`.
 
 #[cfg(target_os = "linux")]
 use std::path::{Path, PathBuf};
@@ -26,6 +27,19 @@ use std::path::{Path, PathBuf};
 /// Whether the sandbox is wanted: on unless `MERON_WORKER_SANDBOX=off`.
 pub(crate) fn wanted() -> bool {
     std::env::var_os("MERON_WORKER_SANDBOX").is_none_or(|value| value != "off")
+}
+
+/// Whether the worker is to run only fully in its sandbox.
+#[cfg(target_os = "linux")]
+fn required() -> bool {
+    std::env::var_os("MERON_WORKER_SANDBOX").is_some_and(|value| value == "required")
+}
+
+/// The gateway's end to ask for connections, if it gave one
+/// (`MERON_WORKER_NET`, a descriptor's number).
+#[cfg(target_os = "linux")]
+pub(crate) fn broker_fd() -> Option<std::os::fd::RawFd> {
+    std::env::var("MERON_WORKER_NET").ok()?.parse().ok()
 }
 
 /// What the worker may reach: folders and files it reads, and those it also
@@ -163,8 +177,13 @@ pub(crate) fn restrict_worker() {
     if unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) } != 0 {
         fail(format!("not dumpable: {}", std::io::Error::last_os_error()));
     }
-    if let Err(e) = landlock_available() {
-        fail(e);
+    match landlock_version() {
+        Ok(0) if required() => fail("this kernel has no Landlock".into()),
+        Ok(version) if required() && version < REQUIRED_LANDLOCK => fail(format!(
+            "this kernel's Landlock (version {version}) lets a worker truncate files outside its folders: Linux 6.2 or later doesn't"
+        )),
+        Ok(_) => {}
+        Err(e) => fail(e),
     }
     let folders = worker_folders(|key| std::env::var(key).ok());
     for folder in &folders {
@@ -222,22 +241,40 @@ pub(crate) fn restrict_worker() {
         Ok(Enforced::Partly) => meron_core::elog!(
             "meron-core: this kernel's Landlock is older than the sandbox's (Linux 6.10): the worker reads and writes only its folders, but may still truncate files elsewhere (before Linux 6.2) or use devices' ioctls"
         ),
+        Ok(Enforced::Not) if required() => fail("this kernel has no Landlock".into()),
         Ok(Enforced::Not) => meron_core::elog!(
             "meron-core: this kernel has no Landlock: the worker runs without its sandbox, able to read what the server's system user can"
         ),
         Err(e) => fail(e.to_string()),
+    }
+    let brokered = broker_fd().is_some();
+    if required() && !brokered {
+        fail("the server makes no connections for its workers".into());
+    }
+    match super::seccomp::restrict(brokered) {
+        Ok(()) => {}
+        Err(e) if required() => fail(format!("system call filter: {e}")),
+        Err(e) => meron_core::elog!(
+            "meron-core: no system call filter ({e}): the worker may open connections and reach other processes of the server's system user"
+        ),
     }
 }
 
 #[cfg(not(target_os = "linux"))]
 pub(crate) fn restrict_worker() {}
 
-/// Asks the kernel for Landlock's version. Its absence is Ok, so a worker
+/// The Landlock a worker needs where the sandbox is required: the first (Linux
+/// 6.2) that keeps it from truncating files, other users' stores among them.
+/// What later ones add, devices' ioctls, reaches none it could open.
+#[cfg(target_os = "linux")]
+const REQUIRED_LANDLOCK: i64 = 3;
+
+/// Asks the kernel for Landlock's version. Its absence is 0, so a worker
 /// runs on with a warning; a call refused another way (a seccomp filter's
 /// EPERM, which the landlock crate takes for absence) is an error, so it
 /// doesn't.
 #[cfg(target_os = "linux")]
-fn landlock_available() -> Result<(), String> {
+fn landlock_version() -> Result<i64, String> {
     const LANDLOCK_CREATE_RULESET_VERSION: libc::c_uint = 1;
     // SAFETY: the version query takes no ruleset (null, size 0).
     let version = unsafe {
@@ -249,11 +286,11 @@ fn landlock_available() -> Result<(), String> {
         )
     };
     if version >= 0 {
-        return Ok(());
+        return Ok(version as i64);
     }
     let error = std::io::Error::last_os_error();
     match error.raw_os_error() {
-        Some(libc::ENOSYS | libc::EOPNOTSUPP) => Ok(()),
+        Some(libc::ENOSYS | libc::EOPNOTSUPP) => Ok(0),
         _ => Err(format!(
             "Landlock refused: {error} (a seccomp filter? allow landlock_create_ruleset, landlock_add_rule and landlock_restrict_self)"
         )),
@@ -301,15 +338,15 @@ mod tests {
     fn worker_folders_come_from_the_gateways_environment() {
         let env = |key: &str| match key {
             "HOME" => Some("/data/users/u1".to_string()),
-            "MERON_MEDIA_DIR" => Some("/dev/shm/cache/media-cache/u1/media".to_string()),
-            "TMPDIR" => Some("/dev/shm/cache/media-cache/u1/tmp".to_string()),
+            "MERON_MEDIA_DIR" => Some("/dev/shm/cache/media-cache/u1/worker/media".to_string()),
+            "TMPDIR" => Some("/dev/shm/cache/media-cache/u1/worker/tmp".to_string()),
             _ => None,
         };
         assert_eq!(
             worker_folders(env),
             vec![
                 PathBuf::from("/data/users/u1"),
-                PathBuf::from("/dev/shm/cache/media-cache/u1"),
+                PathBuf::from("/dev/shm/cache/media-cache/u1/worker"),
             ]
         );
         // Relative to the working folder, as the gateway's settings may be.

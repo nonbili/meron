@@ -112,6 +112,16 @@ impl ureq::unversioned::resolver::Resolver for GuardedResolver {
     }
 }
 
+/// The port an HTTP request to `uri` goes to.
+pub(crate) fn uri_port(uri: &ureq::http::Uri) -> u16 {
+    uri.port_u16()
+        .unwrap_or(if uri.scheme_str() == Some("http") {
+            80
+        } else {
+            443
+        })
+}
+
 /// What `guard` lets an HTTP request to `uri` reach of the addresses found.
 fn filter_resolved(
     guard: &NetGuard,
@@ -119,13 +129,7 @@ fn filter_resolved(
     found: &Resolved,
 ) -> Result<Resolved, PrivateHost> {
     let host = uri.host().unwrap_or_default();
-    let port = uri
-        .port_u16()
-        .unwrap_or(if uri.scheme_str() == Some("http") {
-            80
-        } else {
-            443
-        });
+    let port = uri_port(uri);
     let mut out = Resolved::from_fn(|_| SocketAddr::from(([0, 0, 0, 0], 0)));
     for addr in filter(guard, host, port, found.to_vec())? {
         out.push(addr);

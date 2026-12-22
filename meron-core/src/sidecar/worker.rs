@@ -36,7 +36,9 @@
 //! worker. The server runs an OAuth sign-in through the worker (`oauth.mailbox`,
 //! `oauth.authorizeUrl`, `oauth.exchangeCode`, which reach the provider's own
 //! endpoints only), and asks it for an OAuth mailbox's current access token
-//! (`worker.accessToken`); it forwards none of these from a client. Nothing
+//! (`worker.accessToken`); it forwards none of these from a client. While a rule
+//! forwards a message, which must not be cut short, the worker says so
+//! (`worker.forwarding`, `{"active":true}` and then `false`). Nothing
 //! runs in the background: no IDLE, body prefetch, polls, device sync or
 //! scheduled sending. On closing stdin the worker finishes the requests it was
 //! given, and the work they started, then exits.
@@ -544,6 +546,21 @@ pub(crate) async fn run(out: Writer) {
         }
         return fatal(&out, &format!("worker mode needs {name}")).await;
     }
+    // Before the first connection: the sandbox lets the worker make none.
+    #[cfg(target_os = "linux")]
+    if let Some(fd) = super::sandbox::broker_fd() {
+        use std::os::fd::{FromRawFd, OwnedFd};
+        // SAFETY: F_GETFD on a descriptor number; one that isn't open fails.
+        if unsafe { libc::fcntl(fd, libc::F_GETFD) } < 0 {
+            return fatal(&out, "MERON_WORKER_NET: no such descriptor").await;
+        }
+        // SAFETY: open, and started with for this alone: nothing else in the
+        // process has it.
+        let socket = unsafe { OwnedFd::from_raw_fd(fd) };
+        if let Err(e) = meron_core::net_broker::install(socket) {
+            return fatal(&out, &format!("MERON_WORKER_NET: {e}")).await;
+        }
+    }
     let bootstrap = match lines.next_line().await {
         Ok(Some(line)) => match serde_json::from_str::<BootstrapLine>(&line) {
             Ok(line) => line.bootstrap,
@@ -643,6 +660,13 @@ pub(crate) async fn run(out: Writer) {
             let writer = writer.clone();
             let detail = json!({ "account": account, "folder": folder });
             tokio::spawn(async move { emit(&writer, "mail.synced", detail).await });
+        }));
+        let writer = out.clone();
+        let _ = engine.rule_forwarding.set(Arc::new(move |active| {
+            let writer = writer.clone();
+            Box::pin(async move {
+                emit(&writer, "worker.forwarding", json!({ "active": active })).await
+            })
         }));
     }
 

@@ -41,6 +41,13 @@ func (l *limiter) allow(key string) bool {
 // take is allow, also returning undo, which gives the attempt back (one
 // that turned out not to count) unless its window has ended since.
 func (l *limiter) take(key string) (undo func(), ok bool) {
+	undo, _, ok = l.takeCounted(key)
+	return undo, ok
+}
+
+// takeCounted is take, also returning how many attempts key had made in its
+// window before this one.
+func (l *limiter) takeCounted(key string) (undo func(), before int, ok bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
@@ -53,17 +60,19 @@ func (l *limiter) take(key string) (undo func(), ok bool) {
 		if len(l.counts) >= l.keys {
 			l.sweep(now)
 		}
-		// Still full of live windows: refuse a new key rather than forget
-		// the counts of keys already being tried.
+		// Still full of live windows: a spray of new keys must neither keep
+		// everyone else out nor reset a key being tried, so the least tried of
+		// a few makes room.
 		if len(l.counts) >= l.keys {
-			return func() {}, false
+			l.forgetLeastTried()
 		}
 		w = &window{start: now}
 		l.counts[key] = w
 	}
 	if w.count >= l.max {
-		return func() {}, false
+		return func() {}, w.count, false
 	}
+	before = w.count
 	w.count++
 	return func() {
 		l.mu.Lock()
@@ -71,7 +80,28 @@ func (l *limiter) take(key string) (undo func(), ok bool) {
 		if l.counts[key] == w && w.count > 0 {
 			w.count--
 		}
-	}, true
+	}, before, true
+}
+
+// forgetSample is how many keys forgetLeastTried picks from.
+const forgetSample = 32
+
+// forgetLeastTried drops, of a few keys picked at random (as ranging over a
+// map does), the one with the fewest attempts: one a spray made, tried once,
+// long before one tried up to its limit. That one goes only if all of the few
+// were tried as much, which takes about as many keys at their limit as the
+// table holds.
+func (l *limiter) forgetLeastTried() {
+	least, seen := "", 0
+	for key, w := range l.counts {
+		if seen == 0 || w.count < l.counts[least].count {
+			least = key
+		}
+		if seen++; seen == forgetSample {
+			break
+		}
+	}
+	delete(l.counts, least)
 }
 
 // sweep drops windows that have ended. A sweep walks every key, so while the

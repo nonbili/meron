@@ -906,22 +906,38 @@ async fn forward_rule_mail(
             store::finish_rule_forward(&engine.db.lock().unwrap(), &account, &folder, uid, run)?;
             return Ok(());
         }
-        let raw = smtp::send_rule_forward(&creds, &from, &sender_name, &to, &message.raw).await?;
-        store::finish_rule_forward(&engine.db.lock().unwrap(), &account, &folder, uid, run)?;
-        // Out already: filing it can't be what fails the forward, or a retry
-        // would send it again.
-        if let Err(err) = append_to_sent(&engine, &account, &raw).await {
-            crate::mlog!(
-                crate::log::Level::Warn,
-                "mail.rules",
-                "account={account}: couldn't file a rule's forward in Sent: {err:#}"
-            );
-        }
-        anyhow::Ok(())
+        report_forwarding(&engine, async {
+            let raw =
+                smtp::send_rule_forward(&creds, &from, &sender_name, &to, &message.raw).await?;
+            store::finish_rule_forward(&engine.db.lock().unwrap(), &account, &folder, uid, run)?;
+            // Out already: filing it can't be what fails the forward, or a retry
+            // would send it again.
+            if let Err(err) = append_to_sent(&engine, &account, &raw).await {
+                crate::mlog!(
+                    crate::log::Level::Warn,
+                    "mail.rules",
+                    "account={account}: couldn't file a rule's forward in Sent: {err:#}"
+                );
+            }
+            anyhow::Ok(())
+        })
+        .await
     })
     .await
     .context("rule forward")??;
     Ok(true)
+}
+
+/// Runs `forward`, a rule's forward from its first byte sent, telling the host
+/// before and after, however it ends ([`Engine::rule_forwarding`]).
+async fn report_forwarding<T>(engine: &Engine, forward: impl Future<Output = T>) -> T {
+    let Some(report) = engine.rule_forwarding.get() else {
+        return forward.await;
+    };
+    report(true).await;
+    let result = forward.await;
+    report(false).await;
+    result
 }
 
 /// Holds [`Engine::rule_forwards`]' lock for one forward, and forgets the
@@ -1318,6 +1334,26 @@ mod tests {
         drop(second);
         drop(other);
         assert!(engine.rule_forwards.lock().unwrap().is_empty());
+    }
+
+    // The host hears of a forward before it starts and once it is over, failed
+    // or not.
+    #[tokio::test]
+    async fn a_forward_is_reported_before_and_after() {
+        let engine = memory_engine();
+        let heard = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let log = heard.clone();
+        let _ = engine.rule_forwarding.set(Arc::new(move |active| {
+            let log = log.clone();
+            Box::pin(async move { log.lock().unwrap().push(active.to_string()) })
+        }));
+        let result: anyhow::Result<()> = report_forwarding(&engine, async {
+            heard.lock().unwrap().push("sent".into());
+            anyhow::bail!("refused")
+        })
+        .await;
+        assert!(result.is_err());
+        assert_eq!(*heard.lock().unwrap(), ["true", "sent", "false"]);
     }
 
     // A retry whose sync runs out while it waits for the slot leaves nothing

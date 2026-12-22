@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -130,5 +132,43 @@ func TestUsersKeepAddressesOffTheDisk(t *testing.T) {
 	}
 	if _, err := users.load(grace.ID); err == nil {
 		t.Fatal("a record opened in another user's folder")
+	}
+}
+
+// A user has so many mailboxes and no more; those over a lowered limit stay.
+func TestMailboxesAreBounded(t *testing.T) {
+	users, cfg := testUsers(t)
+	users.iterations = 1
+	users.maxMailboxes = 3
+	user, err := users.createLocal("ada", "ada password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := users.vaultKey(user.ID, "ada password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var first MailAccount
+	add := func(i int) (MailAccount, error) {
+		return users.addAccount(user.ID, key, MailAccount{Email: fmt.Sprintf("ada%d@example.com", i), IMAP: cfg.IMAP, SMTP: cfg.SMTP}, passwordSecret("pw"))
+	}
+	for i := range 3 {
+		account, err := add(i)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			first = account
+		}
+	}
+	if _, err := add(3); !errors.Is(err, errTooManyMailboxes) {
+		t.Fatalf("one too many: %v", err)
+	}
+	users.maxMailboxes = 1
+	if accounts, err := users.accountsOf(user.ID); err != nil || len(accounts) != 3 {
+		t.Fatalf("after lowering the limit: %d, %v", len(accounts), err)
+	}
+	if err := users.reconnectAccount(user.ID, key, first.ID, passwordSecret("new"), nil); err != nil {
+		t.Fatalf("reconnecting one over the limit: %v", err)
 	}
 }

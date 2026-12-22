@@ -99,6 +99,12 @@ pub fn default_oauth_client(provider: &str) -> crate::oauth::Client {
     }
 }
 
+/// Tells a host of a rule's forward, awaited so that it knows in time
+/// ([`Engine::rule_forwarding`]).
+pub type RuleForwarding = Arc<
+    dyn Fn(bool) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> + Send + Sync,
+>;
+
 /// Engine state: per-account credentials plus the on-disk store.
 /// Reads serve from SQLite; syncs reconnect to IMAP and refresh stored rows.
 pub struct Engine {
@@ -175,6 +181,10 @@ pub struct Engine {
     /// Hears the account and folder when rules changed mail with no sync around
     /// to say so. Set once by the host, which knows how to tell its clients.
     pub rule_progress: std::sync::OnceLock<Arc<dyn Fn(&str, &str) + Send + Sync>>,
+    /// Hears a rule's forward begin (true), before anything of it is sent, and
+    /// end (false), once it is struck off the queue and filed: stopped between
+    /// the two, it could go out again. Set once by a host that stops cores.
+    pub rule_forwarding: std::sync::OnceLock<RuleForwarding>,
     /// Whether syncs warm message bodies in the background. A multi-user
     /// server's worker keeps headers only and fetches a body when it is opened.
     pub prefetch_bodies: std::sync::atomic::AtomicBool,
@@ -565,6 +575,7 @@ impl Engine {
             rule_timers: std::sync::Mutex::new(HashMap::new()),
             rule_forwards: std::sync::Mutex::new(HashMap::new()),
             rule_progress: std::sync::OnceLock::new(),
+            rule_forwarding: std::sync::OnceLock::new(),
             prefetch_bodies: std::sync::atomic::AtomicBool::new(true),
             sync_applied: std::sync::OnceLock::new(),
             sync_service: std::sync::OnceLock::new(),

@@ -36,6 +36,7 @@ func newGateway(t *testing.T, core string, options ...func(*Config)) *gateway {
 		Data:            t.TempDir(),
 		Cache:           t.TempDir(),
 		MediaCap:        100 << 20,
+		WorkerMemory:    defaultWorkerMemory,
 		Core:            core,
 		IMAP:            Endpoint{Host: "127.0.0.1", Port: 9, Security: "none"},
 		SMTP:            Endpoint{Host: "127.0.0.1", Port: 9, Security: "none"},
@@ -186,24 +187,31 @@ func TestSignInIsRateLimited(t *testing.T) {
 }
 
 // Someone else failing to sign in as a user, from elsewhere, doesn't lock the
-// user out; failing from many places at last does.
+// user out, nor does failing from many places: each place then has fewer
+// tries. Failing a great many times keeps out only browsers that never signed
+// in as the user.
 func TestSignInLimitsResistLockout(t *testing.T) {
 	g := newGateway(t, "/nonexistent", func(cfg *Config) {
 		cfg.TrustedProxies = []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}
 	})
-	signInFrom := func(ip, password string) int {
+	signInWith := func(client *http.Client, ip, password string) int {
 		request, _ := http.NewRequest("POST", g.server.URL+"/sign-in", strings.NewReader(url.Values{
 			"email": {"user2@mail.localhost"}, "password": {password},
 		}.Encode()))
 		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		request.Header.Set("Origin", g.server.URL)
 		request.Header.Set("X-Forwarded-For", ip)
-		response, err := g.client().Do(request)
+		response, err := client.Do(request)
 		if err != nil {
 			t.Fatal(err)
 		}
 		_ = response.Body.Close()
 		return response.StatusCode
+	}
+	signInFrom := func(ip, password string) int { return signInWith(g.client(), ip, password) }
+	known := g.client()
+	if got := signInWith(known, "198.51.100.6", "user1password"); got != http.StatusSeeOther {
+		t.Fatalf("the user's browser: %d", got)
 	}
 	for range 12 {
 		signInFrom("203.0.113.9", "wrong")
@@ -217,8 +225,33 @@ func TestSignInLimitsResistLockout(t *testing.T) {
 	for i := range 50 {
 		signInFrom(fmt.Sprintf("192.0.2.%d", i), "wrong")
 	}
-	if got := signInFrom("198.51.100.8", "user1password"); got != http.StatusTooManyRequests {
+	if got := signInFrom("198.51.100.8", "user1password"); got != http.StatusSeeOther {
 		t.Fatalf("after failures from many places: %d", got)
+	}
+	for i := range 4 {
+		want := http.StatusUnauthorized
+		if i == maxWaryNameSignIns {
+			want = http.StatusTooManyRequests
+		}
+		if got := signInFrom("198.51.100.9", "wrong"); got != want {
+			t.Fatalf("a new place's guess %d: %d, want %d", i+1, got, want)
+		}
+	}
+	for g.srv.failedByEmail.allow("user2@mail.localhost") {
+	}
+	if got := signInFrom("198.51.100.10", "user1password"); got != http.StatusTooManyRequests {
+		t.Fatalf("a new browser after a great many failures: %d", got)
+	}
+	if got := signInWith(known, "198.51.100.11", "user1password"); got != http.StatusSeeOther {
+		t.Fatalf("the user's browser after a great many failures: %d", got)
+	}
+	// Known, a browser still has no more tries than any client.
+	last := 0
+	for range maxClientNameSignIns + 1 {
+		last = signInWith(known, "198.51.100.12", "wrong")
+	}
+	if last != http.StatusTooManyRequests {
+		t.Fatalf("the user's browser guessing: %d", last)
 	}
 }
 

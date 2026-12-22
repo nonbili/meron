@@ -143,10 +143,10 @@ func TestComposerFilesThroughTheGateway(t *testing.T) {
 	}
 
 	// A received attachment, staged and digested.
-	if err := os.MkdirAll(filepath.Join(profile, "media", "mail"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(profile, workerFolder, "media", "mail"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(profile, "media", "mail", "1.txt"), []byte("notes"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(profile, workerFolder, "media", "mail", "1.txt"), []byte("notes"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	status, out := g.callWith(client, "composer.stageAttachment", map[string]any{"key": "mail/1.txt", "filename": "fwd.txt"})
@@ -168,7 +168,7 @@ func TestComposerFilesThroughTheGateway(t *testing.T) {
 	if n := fileCount(t, filepath.Join(profile, outgoingFolder)); n != 0 {
 		t.Fatalf("%d staged files left", n)
 	}
-	if _, err := os.Stat(filepath.Join(profile, "media", "mail", "1.txt")); err != nil {
+	if _, err := os.Stat(filepath.Join(profile, workerFolder, "media", "mail", "1.txt")); err != nil {
 		t.Fatalf("released the mail cache's file: %v", err)
 	}
 }
@@ -231,10 +231,10 @@ func TestOutgoingQuotaCountsWhatIsInFlight(t *testing.T) {
 
 func TestDecryptedFilesAreNotStaged(t *testing.T) {
 	profile := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(profile, "secure-media", "mail"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(profile, workerFolder, "secure-media", "mail"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(profile, "secure-media", "mail", "1.txt"), []byte("secret"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(profile, workerFolder, "secure-media", "mail", "1.txt"), []byte("secret"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	params, _ := json.Marshal(map[string]any{"key": "e2ee/mail/1.txt"})
@@ -307,7 +307,10 @@ func TestCacheLinksLeadNowhere(t *testing.T) {
 	if err := os.Chtimes(secret, old, old); err != nil {
 		t.Fatal(err)
 	}
-	for _, folder := range []string{outgoingFolder, "media", "secure-media"} {
+	if err := os.MkdirAll(filepath.Join(profile, workerFolder), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, folder := range []string{outgoingFolder, "worker/media", "worker/secure-media"} {
 		if err := os.Symlink(elsewhere, filepath.Join(profile, folder)); err != nil {
 			t.Fatal(err)
 		}
@@ -321,18 +324,18 @@ func TestCacheLinksLeadNowhere(t *testing.T) {
 	// Nor from one of the cache's folders into another: the mail cache's
 	// keys never reach the decrypted files.
 	inside := t.TempDir()
-	for _, folder := range []string{"media", "secure-media"} {
+	for _, folder := range []string{"worker/media", "worker/secure-media"} {
 		if err := os.MkdirAll(filepath.Join(inside, folder), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(inside, "secure-media", "plain.txt"), []byte("decrypted"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(inside, workerFolder, "secure-media", "plain.txt"), []byte("decrypted"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink("../secure-media/plain.txt", filepath.Join(inside, "media", "plain.txt")); err != nil {
+	if err := os.Symlink("../secure-media/plain.txt", filepath.Join(inside, workerFolder, "media", "plain.txt")); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink("secure-media", filepath.Join(inside, outgoingFolder)); err != nil {
+	if err := os.Symlink("worker/secure-media", filepath.Join(inside, outgoingFolder)); err != nil {
 		t.Fatal(err)
 	}
 	for _, key := range []string{"plain.txt", outgoingMediaPrefix + "plain.txt"} {
@@ -350,7 +353,7 @@ func TestCacheLinksLeadNowhere(t *testing.T) {
 	if _, err := composerAnswers["composer.releaseFiles"](inside, []byte(`{"keys":["`+outgoingMediaPrefix+`plain.txt"]}`)); err != nil {
 		t.Fatal(err)
 	}
-	if entries, _ := os.ReadDir(filepath.Join(inside, "secure-media")); len(entries) != 1 {
+	if entries, _ := os.ReadDir(filepath.Join(inside, workerFolder, "secure-media")); len(entries) != 1 {
 		t.Errorf("the decrypted files are now %v", entries)
 	}
 	if f, err := openMedia(inside, secureMediaPrefix+"plain.txt"); err != nil {
@@ -378,10 +381,10 @@ func TestCacheFIFOsDontStall(t *testing.T) {
 	if err := syscall.Mkfifo(filepath.Join(profile, outgoingFolder), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(profile, "media"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(profile, workerFolder, "media"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := syscall.Mkfifo(filepath.Join(profile, "media", "pipe"), 0o600); err != nil {
+	if err := syscall.Mkfifo(filepath.Join(profile, workerFolder, "media", "pipe"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan struct{})

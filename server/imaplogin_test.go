@@ -5,7 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -123,4 +125,76 @@ func TestLoginRefusalTellsTemporaryFromWrong(t *testing.T) {
 			t.Errorf("%q: wrong password = %v", rest, got)
 		}
 	}
+}
+
+// repeatReader gives its text again and again, count bytes of it in all.
+type repeatReader struct {
+	text  string
+	count int
+	at    int
+}
+
+func (r *repeatReader) Read(p []byte) (int, error) {
+	n := 0
+	for n < len(p) && r.at < r.count {
+		p[n] = r.text[r.at%len(r.text)]
+		n++
+		r.at++
+	}
+	if n == 0 {
+		return 0, io.EOF
+	}
+	return n, nil
+}
+
+// A server that never ends its line, or its reply, is given up on early: what
+// it sends stays out of the gateway's memory.
+func TestIMAPAnswersAreBounded(t *testing.T) {
+	client, server := net.Pipe()
+	defer func() { _, _ = client.Close(), server.Close() }()
+	go func() { _, _ = io.Copy(io.Discard, server) }()
+	for name, text := range map[string]string{"an endless line": "A", "endless lines": "* X\r\n"} {
+		sent := &repeatReader{text: text, count: 64 << 20}
+		session := &imapSession{conn: client, reader: bufio.NewReader(sent)}
+		if _, err := session.commandLines("CAPABILITY"); !errors.Is(err, errIMAPTooLong) {
+			t.Errorf("%s: %v", name, err)
+		}
+		if sent.at > 2*maxIMAPReply {
+			t.Errorf("%s: read %d bytes of it", name, sent.at)
+		}
+	}
+	// Longer than the reader's buffer, a line within bounds comes whole.
+	long := "* CAPABILITY " + strings.Repeat("X", 20<<10)
+	session := &imapSession{reader: bufio.NewReader(strings.NewReader(long + "\r\n"))}
+	if line, err := session.line(); err != nil || line != long {
+		t.Fatalf("a long line: %d bytes, %v", len(line), err)
+	}
+	if err := loginRefusal("NO " + long); len(err.Error()) > 2*maxRefusal {
+		t.Fatalf("a refusal of %d bytes kept", len(err.Error()))
+	}
+}
+
+// What is trimmed off a line isn't kept in memory with it: lines of mostly
+// line breaks would else hold far more than they count for.
+func TestIMAPLinesKeepNoPadding(t *testing.T) {
+	client, server := net.Pipe()
+	defer func() { _, _ = client.Close(), server.Close() }()
+	go func() { _, _ = io.Copy(io.Discard, server) }()
+	const lines = 1000
+	text := strings.Repeat("* X"+strings.Repeat("\r", 32<<10)+"\n", lines) + "m1 OK\r\n"
+	session := &imapSession{conn: client, reader: bufio.NewReader(strings.NewReader(text))}
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	got, err := session.commandLines("CAPABILITY")
+	runtime.GC()
+	runtime.ReadMemStats(&after)
+	if err != nil || len(got) != lines || got[0] != "* X" {
+		t.Fatalf("%d lines, %v", len(got), err)
+	}
+	if held := int64(after.HeapAlloc) - int64(before.HeapAlloc); held > 4<<20 {
+		t.Fatalf("%d bytes held for %d short lines", held, lines)
+	}
+	runtime.KeepAlive(got)
+	runtime.KeepAlive(text)
 }

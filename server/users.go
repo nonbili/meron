@@ -147,9 +147,14 @@ func (k *Keys) storeKey(user string) string {
 func profileDir(data, user string) string { return filepath.Join(data, "users", user) }
 
 // cacheDir is the folder of the user's files kept only while the gateway
-// runs: mail images and attachments (media/, secure-media/), composer
-// uploads (outgoing/) and the worker's other caches (cache/).
+// runs: their worker's (workerFolder) and composer uploads (outgoingFolder).
 func cacheDir(cache, user string) string { return filepath.Join(cache, "media-cache", user) }
+
+// workerFolder is the worker's own folder in the user's cache folder, all of
+// it the worker may write: mail images and attachments (media/, secure-media/),
+// its other caches (cache/) and temporary files (tmp/). Uploads are beside it,
+// out of its reach.
+const workerFolder = "worker"
 
 // MailAccount is one mailbox in a user's store, as the worker bootstrap
 // takes it: the one a user signs in with, or one they added.

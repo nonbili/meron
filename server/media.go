@@ -36,9 +36,9 @@ func mediaPath(profile, key string) (root, rel string, ok bool) {
 	if key == "" || strings.HasSuffix(key, "/") || strings.ContainsRune(key, 0) {
 		return "", "", false
 	}
-	folder := "media"
+	folder := workerFolder + "/media"
 	if rest, found := strings.CutPrefix(key, secureMediaPrefix); found {
-		folder, key = "secure-media", rest
+		folder, key = workerFolder+"/secure-media", rest
 	} else if rest, found := strings.CutPrefix(key, outgoingMediaPrefix); found {
 		folder, key = "outgoing", rest
 	}
@@ -84,6 +84,11 @@ func inCacheFolder(profile, folder string, f func(*os.Root) error) error {
 // refused as not a file.
 func openInCache(profile, rel string) (f *os.File, err error) {
 	folder, path, ok := strings.Cut(rel, "/")
+	if folder == workerFolder {
+		var kind string
+		kind, path, ok = strings.Cut(path, "/")
+		folder += "/" + kind
+	}
 	if !ok {
 		return nil, fs.ErrNotExist
 	}

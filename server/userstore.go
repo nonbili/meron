@@ -67,13 +67,16 @@ type Users struct {
 	keys *Keys
 	now  func() time.Time
 	mu   sync.Mutex
+	// maxMailboxes bounds each user's mailboxes, the one they sign in with
+	// among them (Config.MaxMailboxes).
+	maxMailboxes int
 	// iterations is vaultIterations and loginIterations unless set; fewer
 	// in tests.
 	iterations int
 }
 
 func newUsers(data string, keys *Keys) *Users {
-	return &Users{data: data, keys: keys, now: time.Now}
+	return &Users{data: data, keys: keys, now: time.Now, maxMailboxes: defaultMaxMailboxes}
 }
 
 var validUserID = regexp.MustCompile(`^[0-9a-f]{32}$`)

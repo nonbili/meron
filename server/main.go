@@ -56,8 +56,13 @@ func main() {
 		removeCache(cfg, cache)
 		log.Fatal(err)
 	}
-	maxOutgoing = cfg.MediaCap
+	if err := checkSandbox(cfg); err != nil {
+		removeCache(cfg, cache)
+		log.Fatal(err)
+	}
+	maxOutgoing, maxAllOutgoing = cfg.MediaCap, cfg.CacheCap/2
 	users := newUsers(cfg.Data, keys)
+	users.maxMailboxes = cfg.MaxMailboxes
 	sessions := newSessions(sessionIdle, newSessionStore(cfg.Data, keys), func(email, user string) (*User, error) {
 		return users.find(cfg, email, user)
 	})
@@ -103,6 +108,18 @@ func main() {
 				sweepCache(cfg.Cache, func(user string) bool {
 					return sessions.active(user) || devices.active(user) || pool.running(user)
 				})
+			}
+		}
+	}()
+	go func() {
+		ticker := time.NewTicker(cacheCheck)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				limitCache(cfg.Cache, cfg.CacheCap, cfg.MediaCap, pool.overfull)
 			}
 		}
 	}()

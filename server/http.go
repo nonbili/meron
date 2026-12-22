@@ -116,13 +116,15 @@ type Server struct {
 	// watchers watches the mail of sessions with a page open; nil watches
 	// nothing.
 	watchers *Watchers
-	// byClient counts a client's sign-ins, byClientEmail its sign-ins as
-	// one address, and failedByEmail an address's failed sign-ins from
-	// anywhere: someone else trying a user's address mostly limits
-	// themselves, and can lock the user out only by failing many times.
+	// byClient counts a client's sign-ins, bySite those of an IPv6 site's
+	// clients together, byClientEmail a client's sign-ins as one address, and
+	// failedByEmail an address's failed sign-ins from anywhere, past many of
+	// which wary counts each client's (signinlimits.go).
 	byClient      *limiter
+	bySite        *limiter
 	byClientEmail *limiter
 	failedByEmail *limiter
+	wary          *limiter
 	// inflight bounds each user's API calls at once; uploads, their uploads.
 	inflight, uploads *perUser
 	// login checks a sign-in against the mail server.
@@ -160,9 +162,11 @@ func newServer(cfg Config, sessions *Sessions, users *Users, pool *Pool, events 
 		pool:          pool,
 		events:        events,
 		watchers:      newWatchers(cfg.MaxWatchers, events.publish),
-		byClient:      newLimiter(30, 15*time.Minute),
-		byClientEmail: newLimiter(10, 15*time.Minute),
-		failedByEmail: newLimiter(50, 15*time.Minute),
+		byClient:      newLimiter(maxClientSignIns, signInWindow),
+		bySite:        newLimiter(maxSiteSignIns, signInWindow),
+		byClientEmail: newLimiter(maxClientNameSignIns, signInWindow),
+		failedByEmail: newLimiter(maxNameFailures, signInWindow),
+		wary:          newLimiter(maxWaryNameSignIns, signInWindow),
 		inflight:      newPerUser(32),
 		uploads:       newPerUser(4),
 		login: func(ctx context.Context, email, password string) error {
@@ -395,6 +399,7 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 	id := s.sessions.createFor(user, name, "", password)
 	s.signedIn(s.sessions, id)
 	s.setSessionCookie(w, id, time.Time{})
+	s.markKnown(w, name)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
@@ -420,12 +425,7 @@ func (s *Server) checkSignIn(r *http.Request, name, password string) (user *User
 		return nil, "", http.StatusBadRequest, s.signInPrompt()
 	}
 	client, address := s.clientIP(r), normalizeEmail(name)
-	if !s.byClient.allow(client) || !s.byClientEmail.allow(client+"\x00"+address) {
-		return nil, "", http.StatusTooManyRequests, "Too many attempts. Try again later."
-	}
-	// Counted as a failure until it turns out not to be, so attempts in
-	// flight count too; a full table refuses, as the other limits do.
-	notFailed, ok := s.failedByEmail.take(address)
+	notFailed, ok := s.admitAttempt(r, address, s.knownBrowser(r, name))
 	if !ok {
 		return nil, "", http.StatusTooManyRequests, "Too many attempts. Try again later."
 	}
@@ -648,6 +648,15 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer done()
+	if delivers[request.Method] {
+		// Before its files are read: a wait here holds none in memory.
+		delivered, err := s.pool.takeDelivery(r.Context(), session.User)
+		if err != nil {
+			apiError(w, http.StatusServiceUnavailable, errBusy.Error())
+			return
+		}
+		defer delivered()
+	}
 	if carriesAttachments[request.Method] {
 		// Every such request is checked (no paths); one naming files reads
 		// them in a turn of its own. The core refuses paths from a browser

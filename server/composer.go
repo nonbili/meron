@@ -60,7 +60,10 @@ func userErrorf(format string, args ...any) error {
 var outgoingQuota = struct {
 	sync.Mutex
 	reserved map[string]outgoingReservation
-}{reserved: map[string]outgoingReservation{}}
+	// writing has the paths of the files being written: their reservation
+	// counts them, and they aren't removed to make room (makeOutgoingRoom).
+	writing map[string]bool
+}{reserved: map[string]outgoingReservation{}, writing: map[string]bool{}}
 
 type outgoingReservation struct {
 	bytes int64
@@ -80,31 +83,41 @@ func reserveOutgoing(dir string, size int64) (release func(), err error) {
 	if files+held.files >= maxOutgoingFiles || used+held.bytes+size > maxOutgoing {
 		return nil, errOutgoingFull
 	}
+	if !makeOutgoingRoom(dir, used+held.bytes, size) {
+		return nil, errAllOutgoingFull
+	}
 	outgoingQuota.reserved[dir] = outgoingReservation{held.bytes + size, held.files + 1}
 	return func() {
 		outgoingQuota.Lock()
 		defer outgoingQuota.Unlock()
-		held := outgoingQuota.reserved[dir]
-		held.bytes -= size
-		held.files--
-		if held.files <= 0 {
-			delete(outgoingQuota.reserved, dir)
-		} else {
-			outgoingQuota.reserved[dir] = held
-		}
+		unreserveOutgoing(dir, size)
 	}, nil
+}
+
+// unreserveOutgoing gives back the room reserveOutgoing made for a file of
+// size bytes. Called with outgoingQuota held.
+func unreserveOutgoing(dir string, size int64) {
+	held := outgoingQuota.reserved[dir]
+	held.bytes -= max(size, outgoingBlock)
+	held.files--
+	if held.files <= 0 {
+		delete(outgoingQuota.reserved, dir)
+	} else {
+		outgoingQuota.reserved[dir] = held
+	}
 }
 
 var errOutgoingFull = &userError{"too many attached files: remove some, or send what is attached"}
 
+var errAllOutgoingFull = &userError{"the server has no room for more attached files right now: try again later"}
+
 // outgoingFolder is the composer's folder, in the user's cache folder:
-// reached through an os.Root at the cache folder, never by its path, since
-// the worker could replace it with a link to elsewhere.
+// reached through an os.Root at the cache folder, as the worker's is.
 const outgoingFolder = "outgoing"
 
 // inCache runs f on an os.Root at the user's cache folder profile, which
-// only the gateway may replace: the worker's sandbox lets it write inside,
-// not the folder itself.
+// only the gateway may replace: the worker's sandbox lets it write in
+// workerFolder inside, not the folder itself.
 func inCache(profile string, f func(*os.Root) error) error {
 	root, err := os.OpenRoot(profile)
 	if err != nil {
@@ -203,6 +216,17 @@ func openOutgoing(profile, name string, size int64) (release func(), file string
 		return nil, "", nil, err
 	}
 	file = hex.EncodeToString(random) + storedExtension(name)
+	path := filepath.Join(profile, outgoingFolder, file)
+	outgoingQuota.Lock()
+	outgoingQuota.writing[path] = true
+	outgoingQuota.Unlock()
+	// At once, so that the file is counted either as reserved or as there.
+	release = func() {
+		outgoingQuota.Lock()
+		defer outgoingQuota.Unlock()
+		delete(outgoingQuota.writing, path)
+		unreserveOutgoing(profile, size)
+	}
 	err = inCacheFolder(profile, outgoingFolder, func(folder *os.Root) (err error) {
 		out, err = folder.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		return err
@@ -244,7 +268,8 @@ func stageOutgoing(profile, name, contentType string, size int64, from io.Reader
 
 // pruneOutgoing removes files staged before cutoff from the outgoing folder
 // of the user's cache folder dir, and returns the room the rest take, each
-// at least outgoingBlock, and how many there are.
+// at least outgoingBlock, and how many there are; not those being written,
+// which their reservation counts. Called with outgoingQuota held.
 func pruneOutgoing(dir string, cutoff time.Time) (used int64, files int) {
 	// A folder only (os.Root opens no FIFO, which would wait, holding
 	// outgoingQuota for every user), and the outgoing folder itself.
@@ -259,6 +284,9 @@ func pruneOutgoing(dir string, cutoff time.Time) (used int64, files int) {
 			return err
 		}
 		for _, name := range names {
+			if outgoingQuota.writing[filepath.Join(dir, outgoingFolder, name)] {
+				continue
+			}
 			info, err := folder.Lstat(name)
 			if err != nil {
 				continue

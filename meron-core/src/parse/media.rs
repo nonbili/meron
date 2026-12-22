@@ -65,13 +65,15 @@ fn empty_private_dir(root: &Path) -> std::io::Result<()> {
         Err(e) => Err(e),
     };
     removed?;
-    std::fs::create_dir_all(root)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(root, std::fs::Permissions::from_mode(0o700))?;
+    if let Some(parent) = root.parent() {
+        std::fs::create_dir_all(parent)?;
     }
-    Ok(())
+    // Private from the start: a server's worker may not change permissions
+    // (sidecar/seccomp.rs).
+    let mut folder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut folder, 0o700);
+    folder.create(root)
 }
 
 /// Where decrypted attachments go. The bridge sets `MERON_SECURE_MEDIA_DIR`

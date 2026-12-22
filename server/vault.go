@@ -142,6 +142,9 @@ var errUnknownAccount = errors.New("no such account")
 // errDuplicateMailbox is a mailbox the user has already.
 var errDuplicateMailbox = errors.New("this mailbox is added already")
 
+// errTooManyMailboxes is a user with as many mailboxes as they may have.
+var errTooManyMailboxes = errors.New("too many mailboxes")
+
 // errSignInAccount is the mailbox the user signs in with, which is theirs as
 // long as the user is: it can't be removed, and its password is the one they
 // sign in with.
@@ -172,6 +175,10 @@ func (u *Users) addAccount(user string, key []byte, account MailAccount, secret 
 		if mailboxIdentity(have.Email) == mailboxIdentity(account.Email) {
 			return MailAccount{}, errDuplicateMailbox
 		}
+	}
+	// Those over a limit lowered since stay; only another is refused.
+	if len(record.Accounts) >= u.maxMailboxes {
+		return MailAccount{}, errTooManyMailboxes
 	}
 	random := make([]byte, 6)
 	if _, err := rand.Read(random); err != nil {
