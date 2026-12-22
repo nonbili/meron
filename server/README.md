@@ -1,7 +1,5 @@
 # meron-server
 
-**Experimental: try it with a few users you trust before anyone else.**
-
 A gateway that serves Meron's web app, and the Android and desktop apps, to
 many users. Each user's mail runs in a `meron-core` worker of their own,
 started on demand and closed once idle, on an encrypted store the gateway

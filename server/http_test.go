@@ -311,7 +311,17 @@ func TestSignedOutPagesGoToSignIn(t *testing.T) {
 	}
 }
 
+// coreBinary is the meron-core the worker tests run: MERON_TEST_CORE, which
+// must be there (CI sets it, so that they never pass by being skipped), or
+// the release build, without which they are skipped.
 func coreBinary(t *testing.T) string {
+	t.Helper()
+	if core := os.Getenv("MERON_TEST_CORE"); core != "" {
+		if _, err := os.Stat(core); err != nil {
+			t.Fatalf("MERON_TEST_CORE: %v", err)
+		}
+		return core
+	}
 	core, _ := filepath.Abs("../meron-core/target/release/meron-core")
 	if _, err := os.Stat(core); err != nil {
 		t.Skip("meron-core isn't built: cargo build --release in meron-core")
