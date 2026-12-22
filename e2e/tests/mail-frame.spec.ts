@@ -163,11 +163,18 @@ test('sizes the frame to the mail, also while it is off screen', async ({ page }
     const { bottom } = await offsetInView(scroller, message)
     return bottom < 0
   }
-  await scroller.evaluate((element) => {
-    const message = element.querySelector('[data-message-id]')!
-    element.scrollTop += message.getBoundingClientRect().bottom - element.getBoundingClientRect().top + 100
-  })
-  await expect.poll(hidden).toBe(true)
+  // Again until it stays: the app may still be scrolling to where the
+  // conversation opens.
+  await expect
+    .poll(async () => {
+      await scroller.evaluate((element) => {
+        const message = element.querySelector('[data-message-id]')!
+        element.scrollTop += message.getBoundingClientRect().bottom - element.getBoundingClientRect().top + 100
+      })
+      await page.waitForTimeout(300)
+      return hidden()
+    })
+    .toBe(true)
   const before = (await iframe.boundingBox())!.width
   await page.setViewportSize({ width: 1000, height: 800 })
   await expect.poll(async () => (await iframe.boundingBox())!.width).not.toBe(before)

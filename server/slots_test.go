@@ -145,9 +145,9 @@ func TestForwardingWorkersAreNotKilledEarly(t *testing.T) {
 		p.mu.Unlock()
 		waitFor(t, "the eviction", w.isClosing)
 		select {
-		case <-first:
+		case err := <-first:
 			if !killed {
-				t.Error("killed while forwarding")
+				t.Errorf("killed while forwarding: %v", err)
 			}
 			if strings.Contains(says, "sleep") && time.Since(started) < time.Second {
 				t.Error("killed before its forward ended")
