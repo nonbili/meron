@@ -257,7 +257,7 @@ impl MovedCopies {
 /// elsewhere in `account`. Mail in it that has arrived since the folder's last
 /// sync is left out, with UIDNEXT short of it, for that folder's own sync:
 /// storing it here would have it observed before the sync that runs its rules
-/// and announces it.
+/// and announces it. So does mail the window stopped short of.
 ///
 /// `own` is the write's copies, `None` when they are unknown. Then only mail
 /// the account has never seen under a lasting identity (a Gmail ID or a
@@ -322,7 +322,16 @@ pub fn store_refreshed_window(
         .cloned()
         .collect();
     store::upsert_messages(conn, account, folder, &kept)?;
-    let uid_next = arrived.iter().copied().min().unwrap_or(after).max(before);
+    // A window starting past what the folder's own sync has read may have stopped
+    // short of mail in between: that sync still has to find it as new. Not
+    // judged by its size, as it can lack messages that couldn't be parsed; when
+    // nothing was missed, that sync just moves on.
+    let stopped_short = batch.messages.iter().all(|message| message.uid > before);
+    let uid_next = if stopped_short {
+        before
+    } else {
+        arrived.iter().copied().min().unwrap_or(after).max(before)
+    };
     store::set_folder_state(conn, account, folder, validity, uid_next)
 }
 
@@ -734,7 +743,17 @@ pub(super) async fn fetch_headers_isolating_unparseable(
     folder: &str,
     uids: Vec<u32>,
 ) -> anyhow::Result<(Vec<imap::MessageHeader>, Vec<u32>)> {
-    fetch_headers_isolating_until(engine, account, folder, uids, None).await
+    let read = fetch_headers_isolating_until(engine, account, folder, uids, None).await?;
+    Ok((read.headers, read.skipped))
+}
+
+/// What [`fetch_headers_isolating_until`] made of the UIDs it was given.
+struct IsolatedHeaders {
+    headers: Vec<imap::MessageHeader>,
+    /// Given up on: no FETCH of them can be parsed.
+    skipped: Vec<u32>,
+    /// Not reached before the deadline or the isolation limit.
+    unread: Vec<u32>,
 }
 
 /// A catch-up deadline returns completed headers and isolated poison UIDs;
@@ -745,10 +764,11 @@ async fn fetch_headers_isolating_until(
     folder: &str,
     uids: Vec<u32>,
     deadline: Option<tokio::time::Instant>,
-) -> anyhow::Result<(Vec<imap::MessageHeader>, Vec<u32>)> {
+) -> anyhow::Result<IsolatedHeaders> {
     let mut pending = vec![uids];
     let mut out: Vec<imap::MessageHeader> = Vec::new();
     let mut skipped: Vec<u32> = Vec::new();
+    let mut unread: Vec<u32> = Vec::new();
     let mut attempts = 0usize;
 
     while let Some(chunk) = pending.pop() {
@@ -763,6 +783,7 @@ async fn fetch_headers_isolating_until(
                 "account={account} folder={folder}: giving up isolating unparseable \
                  messages after {attempts} fetches, {abandoned} UIDs left unread"
             );
+            unread = chunk;
             break;
         }
         attempts += 1;
@@ -774,7 +795,10 @@ async fn fetch_headers_isolating_until(
         let result = if let Some(deadline) = deadline {
             match tokio::time::timeout_at(deadline, operation).await {
                 Ok(result) => result,
-                Err(_) => break,
+                Err(_) => {
+                    unread = chunk;
+                    break;
+                }
             }
         } else {
             operation.await
@@ -797,7 +821,10 @@ async fn fetch_headers_isolating_until(
                 let retried = if let Some(deadline) = deadline {
                     match tokio::time::timeout_at(deadline, operation).await {
                         Ok(result) => result,
-                        Err(_) => break,
+                        Err(_) => {
+                            unread = chunk;
+                            break;
+                        }
                     }
                 } else {
                     operation.await
@@ -834,7 +861,101 @@ async fn fetch_headers_isolating_until(
     }
 
     out.sort_unstable_by_key(|header| std::cmp::Reverse(header.uid));
-    Ok((out, skipped))
+    unread.extend(pending.into_iter().flatten());
+    Ok(IsolatedHeaders {
+        headers: out,
+        skipped,
+        unread,
+    })
+}
+
+/// Every UID in `folder` from `floor` on, asked for on its own when a sync's
+/// listing of the whole folder failed. `None` when this fails too.
+async fn list_arrivals(
+    engine: &Arc<Engine>,
+    account: &str,
+    folder: &str,
+    floor: u32,
+    budget: Duration,
+) -> Option<std::collections::HashSet<u32>> {
+    let listing = engine.with_read_session(account, |session| {
+        let folder = folder.to_string();
+        Box::pin(async move { imap::uids_from(session, &folder, floor).await })
+    });
+    let uids = tokio::time::timeout(budget, listing).await.ok()?.ok()?;
+    Some(uids.into_iter().collect())
+}
+
+/// How many messages the first read of [`fetch_missed_arrivals`] takes, and the
+/// most a later one does. Each doubles the last: a server too slow for a large
+/// one within the budget still gets somewhere every sync.
+const MISSED_ARRIVALS_FIRST_PAGE: usize = 10;
+const MISSED_ARRIVALS_PAGE: usize = 100;
+
+/// How long one sync spends on [`fetch_missed_arrivals`].
+const MISSED_ARRIVALS_BUDGET: Duration = Duration::from_secs(15);
+
+/// Read `uids`, mail that arrived since the last sync but that this one's
+/// window stopped short of, oldest first. Answers with what it read and the
+/// first UID it didn't get to, where the next sync has to continue. Never
+/// fails: the window is already read, and must be stored whatever happens here.
+async fn fetch_missed_arrivals(
+    engine: &Arc<Engine>,
+    account: &str,
+    folder: &str,
+    mut uids: Vec<u32>,
+    budget: Duration,
+) -> (Vec<imap::MessageHeader>, Option<u32>) {
+    uids.sort_unstable();
+    let deadline = tokio::time::Instant::now() + budget;
+    let mut headers = Vec::new();
+    let mut stopped_at = None;
+    let mut rest = uids.as_slice();
+    let mut size = MISSED_ARRIVALS_FIRST_PAGE;
+    while !rest.is_empty() {
+        let (page, after) = rest.split_at(size.min(rest.len()));
+        rest = after;
+        size = (size * 2).min(MISSED_ARRIVALS_PAGE);
+        match fetch_headers_isolating_until(engine, account, folder, page.to_vec(), Some(deadline))
+            .await
+        {
+            Ok(read) => {
+                headers.extend(read.headers);
+                stopped_at = read.unread.into_iter().min();
+            }
+            Err(err) => {
+                crate::mlog!(
+                    crate::log::Level::Warn,
+                    "mail.sync",
+                    "account={account} folder={folder}: reading missed arrivals: {err:#}"
+                );
+                stopped_at = page.first().copied();
+            }
+        }
+        if stopped_at.is_some() {
+            break;
+        }
+    }
+    if let Some(uid) = stopped_at {
+        // Read again by the next sync, from `uid` on.
+        headers.retain(|header| header.uid < uid);
+        crate::mlog!(
+            crate::log::Level::Warn,
+            "mail.sync",
+            "account={account} folder={folder}: read {} of {} new messages below the window, \
+             the next sync continues from uid={uid}",
+            headers.len(),
+            uids.len()
+        );
+    } else {
+        crate::mlog!(
+            crate::log::Level::Info,
+            "mail.sync",
+            "account={account} folder={folder}: read {} new messages below the window",
+            headers.len()
+        );
+    }
+    (headers, stopped_at)
 }
 
 pub async fn sync_messages(
@@ -850,6 +971,7 @@ pub async fn sync_messages(
         limit,
         false,
         ATTACHMENT_CATCHUP_BUDGET,
+        MISSED_ARRIVALS_BUDGET,
     )
     .await
 }
@@ -869,6 +991,7 @@ pub async fn sync_background_messages(
         limit,
         true,
         ATTACHMENT_CATCHUP_BUDGET,
+        MISSED_ARRIVALS_BUDGET,
     )
     .await
 }
@@ -951,6 +1074,7 @@ async fn sync_messages_with_policy(
     limit: u32,
     background: bool,
     catchup_budget: Duration,
+    missed_budget: Duration,
 ) -> anyhow::Result<SyncMessagesResult> {
     // Read the prior sync position before any network I/O so we can ask the
     // server for only the flag changes since then (CONDSTORE CHANGEDSINCE).
@@ -962,6 +1086,8 @@ async fn sync_messages_with_policy(
     let (
         prior_modseq,
         prior_validity,
+        prior_uid_next,
+        rules_on_arrivals,
         removed_epoch,
         removal_guard,
         missing_files,
@@ -975,9 +1101,8 @@ async fn sync_messages_with_policy(
             return Err(anyhow::Error::new(BackgroundSyncCancelled));
         }
         let modseq = store::get_folder_modseq(&db, account, folder)?;
-        let validity = store::get_folder_state(&db, account, folder)?
-            .map(|(v, _)| v)
-            .unwrap_or(0);
+        let (validity, uid_next) = store::get_folder_state(&db, account, folder)?.unwrap_or((0, 0));
+        let rules_on_arrivals = store::has_arrival_rules(&db, account, folder)?;
         // Removals after this point (an archive that lands while the fetch is
         // still on the wire) get a higher epoch. This snapshot must not write
         // those UIDs back.
@@ -991,6 +1116,8 @@ async fn sync_messages_with_policy(
         anyhow::Ok((
             modseq,
             validity,
+            uid_next,
+            rules_on_arrivals,
             removed_epoch,
             guard,
             missing_files,
@@ -1065,6 +1192,10 @@ async fn sync_messages_with_policy(
     } else {
         fetch().await?
     };
+    // Another sync can store newer mail while this one is still reading: its
+    // listing of the server says nothing about UIDs from its UIDNEXT on. A
+    // server that reports none gives no such bound.
+    let reports_uid_next = batch.uid_next != 0;
     // UIDNEXT comes from the SELECT, the window from the FETCH after it. Mail
     // a server shows in that FETCH, having arrived in between, has a UID past
     // UIDNEXT: this sync stores it, so this sync must count it as new, or no
@@ -1101,6 +1232,86 @@ async fn sync_messages_with_policy(
 
     let synced_messages = batch.messages.clone();
     let count = synced_messages.len();
+    // Mail in the window that is new since the last sync.
+    let new_uids = if prior_uid_next != 0 && prior_validity == synced_validity {
+        prior_uid_next..batch.uid_next
+    } else {
+        0..0
+    };
+    let new_in_window: std::collections::HashSet<u32> = synced_messages
+        .iter()
+        .map(|header| header.uid)
+        .filter(|uid| new_uids.contains(uid))
+        .collect();
+    // Having just read `count` messages out of this same mailbox, a listing with
+    // none of them, or none of the new ones, contradicts itself: the connection
+    // lied (see the CONDSTORE desync in imap::sync_flags) or is behind. Pruning
+    // against it would delete the very messages just read.
+    let lists_new = |uids: &std::collections::HashSet<u32>| {
+        new_in_window.is_empty() || !new_in_window.is_disjoint(uids)
+    };
+    let server_uids = server_uids.filter(|uids| {
+        let credible = lists_new(uids)
+            && (count == 0
+                || synced_messages
+                    .iter()
+                    .any(|header| uids.contains(&header.uid)));
+        if !credible {
+            crate::mlog!(
+                crate::log::Level::Warn,
+                "mail.sync",
+                "skipping prune for account={account} folder={folder}: \
+                 UID SEARCH returned {} UIDs, none of the {count} messages just fetched \
+                 or none of the new ones",
+                uids.len()
+            );
+        }
+        credible
+    });
+    // More can have arrived since the last sync than the window holds, as while
+    // the computer slept. Rules only ever run on mail past the stored UIDNEXT,
+    // so what the window missed is read before that moves on. Only for them:
+    // without rules, older mail is loaded when the user scrolls to it.
+    let mut rules_continue_at = None;
+    let mut caught_up = std::collections::HashSet::new();
+    if rules_on_arrivals && !new_uids.is_empty() {
+        let listed = match server_uids.as_ref() {
+            Some(uids) => Some(uids.clone()),
+            // A window with every UID there could be, or reaching back to mail
+            // already read, missed nothing.
+            None if new_in_window.len() == new_uids.len()
+                || synced_messages
+                    .iter()
+                    .any(|header| header.uid < prior_uid_next) =>
+            {
+                Some(Default::default())
+            }
+            None => list_arrivals(engine, account, folder, prior_uid_next, missed_budget)
+                .await
+                .filter(lists_new),
+        };
+        if let Some(uids) = listed {
+            let missed: Vec<u32> = uids
+                .into_iter()
+                .filter(|uid| new_uids.contains(uid) && !new_in_window.contains(uid))
+                .collect();
+            if !missed.is_empty() {
+                let (headers, stopped_at) =
+                    fetch_missed_arrivals(engine, account, folder, missed, missed_budget).await;
+                caught_up.extend(headers.iter().map(|header| header.uid));
+                batch.messages.extend(headers);
+                rules_continue_at = stopped_at;
+            }
+        } else {
+            crate::mlog!(
+                crate::log::Level::Warn,
+                "mail.sync",
+                "account={account} folder={folder}: can't tell what arrived below the window, \
+                 the next sync looks again from uid={prior_uid_next}"
+            );
+            rules_continue_at = Some(prior_uid_next);
+        }
+    }
     crate::mlog!(
         crate::log::Level::Debug,
         "mail.sync",
@@ -1120,7 +1331,7 @@ async fn sync_messages_with_policy(
     let db = crate::log::timed_db_lock(&engine.db, "sync_messages.persist");
     let current = store::get_folder_state(&db, account, folder)?;
     let arrivals = if current.is_some_and(|(validity, _)| validity == batch.uidvalidity) && store::folder_notifies(&db, account, folder)? {
-        store::classify_arrivals(&db, account, folder, current.unwrap().1, batch.uid_next, &batch.messages)?
+        store::classify_arrivals(&db, account, folder, current.unwrap().1, batch.uid_next, &synced_messages)?
     } else { Vec::new() };
     // Before the upsert records them as observed. Nothing on a first sync, when
     // everything is new to the store and none of it to the mailbox.
@@ -1154,7 +1365,10 @@ async fn sync_messages_with_policy(
     }
     // Mail sent from another client: this sync is the first to see its copy.
     let sent: Vec<u32> = if store::folder_role(&db, account, folder)? == "sent" {
-        store::new_sent_uids(&db, account, folder, batch.uidvalidity, batch.uid_next, &batch.messages)?
+        // Up to where the next sync continues: it takes everything from there
+        // on as newly sent, seen or not.
+        let until = rules_continue_at.unwrap_or(batch.uid_next);
+        store::new_sent_uids(&db, account, folder, batch.uidvalidity, until, &batch.messages)?
     } else {
         Vec::new()
     };
@@ -1184,21 +1398,9 @@ async fn sync_messages_with_policy(
     let mut pruned = 0;
     if let Some(uids) = server_uids.as_ref() {
         let validity_ok = prior_validity == 0 || prior_validity == batch.uidvalidity;
-        // An empty UID set means "the server holds nothing here" only if the
-        // fetch also came back empty. Having just read `count` messages out of
-        // this same mailbox, an empty SEARCH result contradicts itself — the
-        // connection lied (see the CONDSTORE desync in imap::sync_flags) — and
-        // pruning against it would delete the very messages just stored.
-        let uids_credible = !uids.is_empty() || count == 0;
-        if validity_ok && uids_credible {
-            pruned = store::prune_missing_messages(&db, account, folder, uids)?;
-        } else if !uids_credible {
-            crate::mlog!(
-                crate::log::Level::Warn,
-                "mail.sync",
-                "skipping prune for account={account} folder={folder}: \
-                 UID SEARCH returned no UIDs but {count} messages were fetched"
-            );
+        if validity_ok {
+            let until = if reports_uid_next { batch.uid_next } else { u32::MAX };
+            pruned = store::prune_missing_messages(&db, account, folder, uids, until)?;
         }
     }
     let prune_time = phase_started.elapsed();
@@ -1210,6 +1412,10 @@ async fn sync_messages_with_policy(
         // folder's MODSEQ stays put and the next sync asks again.
         let mut skipped = false;
         for (uid, seen, starred, tags) in &fs.changes {
+            // Read after these changes were, so its flags are the newer ones.
+            if caught_up.contains(uid) {
+                continue;
+            }
             if changed_here.contains(uid) {
                 skipped = true;
             } else {
@@ -1254,7 +1460,15 @@ async fn sync_messages_with_policy(
         );
     }
     let phase_started = std::time::Instant::now();
-    store::set_folder_state(&db, account, folder, batch.uidvalidity, batch.uid_next)?;
+    // Not back from where another sync got to meanwhile.
+    let uid_next = rules_continue_at.unwrap_or(batch.uid_next);
+    let uid_next = match current {
+        Some((validity, stored)) if validity == batch.uidvalidity && stored > prior_uid_next => {
+            uid_next.max(stored)
+        }
+        _ => uid_next,
+    };
+    store::set_folder_state(&db, account, folder, batch.uidvalidity, uid_next)?;
     let state_time = phase_started.elapsed();
     let total = persist_started.elapsed();
     drop(db);
@@ -1291,7 +1505,9 @@ async fn sync_messages_with_policy(
         )
         .await
         {
-            Ok((headers, skipped)) => {
+            Ok(IsolatedHeaders {
+                headers, skipped, ..
+            }) => {
                 let persist = tokio::task::spawn_blocking(move || {
                     let _removal_guard = removal_guard;
                     let db = catchup_engine.db.lock().unwrap();
@@ -1542,17 +1758,19 @@ mod removal_guard_tests {
         tokio::task::JoinHandle<()>,
         Arc<std::sync::atomic::AtomicUsize>,
     ) {
-        metadata_test_server_with(total, poison_uids, stalled_uid, false).await
+        metadata_test_server_with(total, poison_uids, stalled_uid, false, &[]).await
     }
 
     /// The test server; with `structure_only`, the poison UIDs' FETCH is
     /// unparseable only when it asks for BODYSTRUCTURE, as a server that
-    /// sends NIL for a part's encoding.
+    /// sends NIL for a part's encoding. Commands starting with one of
+    /// `stale_searches` find only UID 1.
     async fn metadata_test_server_with(
         total: u32,
         poison_uids: Vec<u32>,
         stalled_uid: Option<u32>,
         structure_only: bool,
+        stale_searches: &'static [&'static str],
     ) -> (
         Arc<Engine>,
         tokio::task::JoinHandle<()>,
@@ -1588,6 +1806,11 @@ mod removal_guard_tests {
                         } else if command.starts_with("UID SEARCH") {
                             if command.contains("UNSEEN") {
                                 "* SEARCH\r\n".to_string()
+                            } else if stale_searches
+                                .iter()
+                                .any(|stale| command.starts_with(stale))
+                            {
+                                "* SEARCH 1\r\n".to_string()
                             } else {
                                 format!(
                                     "* SEARCH {}\r\n",
@@ -1779,7 +2002,7 @@ mod removal_guard_tests {
     /// lists whole, read without structures, at the cost of one fetch.
     #[tokio::test]
     async fn a_window_with_an_unparseable_body_structure_still_lists() {
-        let (engine, server, _) = metadata_test_server_with(5, vec![5], None, true).await;
+        let (engine, server, _) = metadata_test_server_with(5, vec![5], None, true, &[]).await;
         let batch = tokio::time::timeout(
             Duration::from_secs(10),
             recover_recent_batch(&engine, "acct", "INBOX", 5),
@@ -1799,7 +2022,7 @@ mod removal_guard_tests {
     /// the same sync.
     #[tokio::test]
     async fn a_window_read_without_structures_leaves_files_to_the_catchup() {
-        let (engine, server, _) = metadata_test_server_with(5, vec![5], None, true).await;
+        let (engine, server, _) = metadata_test_server_with(5, vec![5], None, true, &[]).await;
         tokio::time::timeout(
             Duration::from_secs(10),
             sync_messages(&engine, "acct", "INBOX", 5),
@@ -1832,7 +2055,7 @@ mod removal_guard_tests {
     /// its structure and its neighbours with theirs.
     #[tokio::test]
     async fn an_isolated_unparseable_body_structure_is_read_without_it() {
-        let (engine, server, _) = metadata_test_server_with(5, vec![5], None, true).await;
+        let (engine, server, _) = metadata_test_server_with(5, vec![5], None, true, &[]).await;
         let (headers, skipped) = tokio::time::timeout(
             Duration::from_secs(10),
             fetch_headers_isolating_unparseable(&engine, "acct", "INBOX", vec![1, 2, 3, 4, 5]),
@@ -1923,6 +2146,175 @@ mod removal_guard_tests {
         server.abort();
     }
 
+    /// The server gained UIDs 51 to 250 since the last sync, and a rule stars
+    /// all mail.
+    fn burst_of_200(engine: &Engine) {
+        let db = engine.db.lock().unwrap();
+        db.execute("DELETE FROM messages WHERE uid > 50", [])
+            .unwrap();
+        db.execute("DELETE FROM observed_mail_identities", [])
+            .unwrap();
+        store::set_folder_state(&db, "acct", "INBOX", 42, 51).unwrap();
+        store::set_rules(
+            &db,
+            vec![store::Rule {
+                id: "all".into(),
+                star: true,
+                ..Default::default()
+            }],
+        )
+        .unwrap();
+    }
+
+    /// UIDs the rule took on, and the stored UIDNEXT.
+    fn ruled(engine: &Engine) -> (Vec<u32>, u32) {
+        let db = engine.db.lock().unwrap();
+        let mut stmt = db
+            .prepare(
+                "SELECT m.uid FROM messages m JOIN rule_events e ON e.message = m.id
+                 WHERE e.arrived_at IS NOT NULL ORDER BY m.uid",
+            )
+            .unwrap();
+        let uids = stmt
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        let state = store::get_folder_state(&db, "acct", "INBOX").unwrap();
+        (uids, state.unwrap().1)
+    }
+
+    /// More mail than the window holds arrived since the last sync: rules run
+    /// on all of it, once.
+    #[tokio::test]
+    async fn rules_run_on_arrivals_the_window_stopped_short_of() {
+        let (engine, server, _) = metadata_test_server(250, vec![]).await;
+        burst_of_200(&engine);
+        sync_messages(&engine, "acct", "INBOX", 1).await.unwrap();
+        assert_eq!(ruled(&engine), ((51..=250).collect(), 251));
+        let logged: i64 = engine
+            .db
+            .lock()
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM rule_log", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(logged, 200);
+        server.abort();
+    }
+
+    /// The listing of the whole folder has none of the new mail in the window:
+    /// the arrivals are asked for on their own, and not pruned against it.
+    #[tokio::test]
+    async fn a_stale_listing_does_not_hide_missed_arrivals() {
+        let (engine, server, _) =
+            metadata_test_server_with(250, vec![], None, false, &["UID SEARCH ALL"]).await;
+        burst_of_200(&engine);
+        sync_messages(&engine, "acct", "INBOX", 1).await.unwrap();
+        assert_eq!(ruled(&engine), ((51..=250).collect(), 251));
+        server.abort();
+    }
+
+    /// With no listing at all, UIDNEXT stays for the next sync to look again.
+    #[tokio::test]
+    async fn arrivals_that_cannot_be_listed_are_left_to_the_next_sync() {
+        let stale = &["UID SEARCH ALL", "UID SEARCH UID"];
+        let (engine, server, _) = metadata_test_server_with(250, vec![], None, false, stale).await;
+        burst_of_200(&engine);
+        sync_messages(&engine, "acct", "INBOX", 1).await.unwrap();
+        assert_eq!(ruled(&engine), (vec![250], 51));
+        server.abort();
+    }
+
+    /// Another sync stores newer mail while this one is still catching up: it
+    /// is neither pruned nor taken for unread.
+    #[tokio::test]
+    async fn mail_an_overlapping_sync_stored_survives_a_slow_catchup() {
+        let (engine, server, _) = metadata_test_server_with_stall(250, vec![], Some(200)).await;
+        burst_of_200(&engine);
+        let slow = sync_messages_with_policy(
+            &engine,
+            "acct",
+            "INBOX",
+            1,
+            false,
+            Duration::from_millis(150),
+            Duration::from_secs(2),
+        );
+        let other = async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            let db = engine.db.lock().unwrap();
+            store::upsert_messages(
+                &db,
+                "acct",
+                "INBOX",
+                &[imap::MessageHeader {
+                    uid: 251,
+                    ..Default::default()
+                }],
+            )
+            .unwrap();
+            store::set_folder_state(&db, "acct", "INBOX", 42, 252).unwrap();
+        };
+        let (synced, ()) = tokio::join!(slow, other);
+        synced.unwrap();
+        let db = engine.db.lock().unwrap();
+        let kept: bool = db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM messages WHERE uid = 251)",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(kept);
+        assert_eq!(
+            store::get_folder_state(&db, "acct", "INBOX").unwrap(),
+            Some((42, 252))
+        );
+        drop(db);
+        server.abort();
+    }
+
+    /// With no listing either, but a window that has all there is to have,
+    /// nothing was missed and the sync moves on.
+    #[tokio::test]
+    async fn a_window_covering_all_arrivals_needs_no_listing() {
+        let stale = &["UID SEARCH ALL", "UID SEARCH UID"];
+        let (engine, server, _) = metadata_test_server_with(51, vec![], None, false, stale).await;
+        burst_of_200(&engine);
+        sync_messages(&engine, "acct", "INBOX", 1).await.unwrap();
+        assert_eq!(ruled(&engine), (vec![51], 52));
+        server.abort();
+    }
+
+    /// A sync that can't read all of it stores what it did read, and the next
+    /// one continues from there.
+    #[tokio::test]
+    async fn arrivals_a_sync_ran_out_of_time_for_are_left_to_the_next() {
+        // UID 200 stalls the page it is in. Pages start small again each sync,
+        // so the second gets further than the first.
+        let (engine, server, _) = metadata_test_server_with_stall(250, vec![], Some(200)).await;
+        burst_of_200(&engine);
+        for next in [121, 191] {
+            sync_messages_with_policy(
+                &engine,
+                "acct",
+                "INBOX",
+                1,
+                false,
+                Duration::from_millis(150),
+                Duration::from_secs(1),
+            )
+            .await
+            .unwrap();
+            assert_eq!(
+                ruled(&engine),
+                ((51..next).chain([250]).collect(), next),
+                "the window is stored, UIDNEXT waits below the rest"
+            );
+        }
+        server.abort();
+    }
+
     #[tokio::test]
     async fn catchup_timeout_preserves_main_sync_and_completed_progress() {
         let (engine, server, commands_after_failure) =
@@ -1931,7 +2323,15 @@ mod removal_guard_tests {
         // [1,2] chunk stalls. Both completed rows must survive the deadline.
         let result = tokio::time::timeout(
             Duration::from_secs(5),
-            sync_messages_with_policy(&engine, "acct", "INBOX", 4, true, Duration::from_secs(2)),
+            sync_messages_with_policy(
+                &engine,
+                "acct",
+                "INBOX",
+                4,
+                true,
+                Duration::from_secs(2),
+                MISSED_ARRIVALS_BUDGET,
+            ),
         )
         .await
         .unwrap()
@@ -1965,6 +2365,7 @@ mod removal_guard_tests {
                     4,
                     true,
                     Duration::from_millis(150),
+                    MISSED_ARRIVALS_BUDGET,
                 ),
             )
             .await
@@ -2166,6 +2567,7 @@ mod moved_copies_tests {
             uidvalidity: 1,
             uid_next: 10,
             messages: vec![
+                header(4, "Q4 sync", "Sophia"),
                 header(9, "Lunch", "Noah"),
                 header(12, "Automatic reply", "Lucas"),
             ],
@@ -2173,11 +2575,33 @@ mod moved_copies_tests {
         store_refreshed_window(&conn, "acct", "INBOX", &batch, Some(&[9])).unwrap();
         assert_eq!(
             cached(&conn, "INBOX"),
-            vec![(9, "Lunch".to_string(), "Noah".to_string())]
+            vec![
+                (4, "Q4 sync".to_string(), "Sophia".to_string()),
+                (9, "Lunch".to_string(), "Noah".to_string())
+            ]
         );
         assert_eq!(
             store::get_folder_state(&conn, "acct", "INBOX").unwrap(),
             Some((1, 12))
+        );
+    }
+
+    // The window of a re-read is as short as a sync's: moving on past mail it
+    // stopped short of would keep the rules from ever running on that.
+    #[test]
+    fn a_refreshed_window_does_not_move_past_mail_it_stopped_short_of() {
+        let conn = store::open_at(":memory:").unwrap();
+        store::set_folder_state(&conn, "acct", "INBOX", 1, 5).unwrap();
+        let batch = imap::RecentBatch {
+            without_structures: false,
+            uidvalidity: 1,
+            uid_next: 150,
+            messages: (110..150).map(|uid| header(uid, "Lunch", "Noah")).collect(),
+        };
+        store_refreshed_window(&conn, "acct", "INBOX", &batch, Some(&[149])).unwrap();
+        assert_eq!(
+            store::get_folder_state(&conn, "acct", "INBOX").unwrap(),
+            Some((1, 5))
         );
     }
 
@@ -2194,12 +2618,19 @@ mod moved_copies_tests {
             without_structures: false,
             uidvalidity: 1,
             uid_next: 8,
-            messages: vec![arrival, header(7, "Lunch", "Noah")],
+            messages: vec![
+                header(4, "Q4 sync", "Sophia"),
+                arrival,
+                header(7, "Lunch", "Noah"),
+            ],
         };
         store_refreshed_window(&conn, "acct", "INBOX", &batch, None).unwrap();
         assert_eq!(
             cached(&conn, "INBOX"),
-            vec![(7, "Lunch".to_string(), "Noah".to_string())]
+            vec![
+                (4, "Q4 sync".to_string(), "Sophia".to_string()),
+                (7, "Lunch".to_string(), "Noah".to_string())
+            ]
         );
         assert_eq!(
             store::get_folder_state(&conn, "acct", "INBOX").unwrap(),

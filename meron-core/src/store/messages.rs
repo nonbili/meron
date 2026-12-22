@@ -966,17 +966,20 @@ pub fn resolve_message_uids(
 }
 
 /// Delete locally cached messages whose UIDs are no longer on the server.
-/// `server_uids` must be the complete UID set for the folder. Returns the
-/// number of rows removed.
+/// `server_uids` must be the complete UID set for the folder below `until`:
+/// messages from there on arrived after it was read, and are kept. Returns
+/// the number of rows removed.
 pub fn prune_missing_messages(
     conn: &Connection,
     account: &str,
     folder: &str,
     server_uids: &std::collections::HashSet<u32>,
+    until: u32,
 ) -> Result<usize> {
-    let mut stmt = conn.prepare("SELECT uid FROM messages WHERE account = ?1 AND folder = ?2")?;
+    let mut stmt =
+        conn.prepare("SELECT uid FROM messages WHERE account = ?1 AND folder = ?2 AND uid < ?3")?;
     let local_uids: Vec<u32> = stmt
-        .query_map(params![account, folder], |row| row.get::<_, u32>(0))?
+        .query_map(params![account, folder, until], |row| row.get::<_, u32>(0))?
         .filter_map(|r| r.ok())
         .collect();
     drop(stmt);

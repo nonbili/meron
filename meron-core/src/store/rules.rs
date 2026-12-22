@@ -1456,6 +1456,22 @@ pub fn has_sent_rules(conn: &Connection, account: &str) -> Result<bool> {
     }))
 }
 
+/// Whether any rule runs on mail as it shows up in `account`'s `folder`, right
+/// away or after a delay. Not one going by age, which finds its mail anyway.
+pub fn has_arrival_rules(conn: &Connection, account: &str, folder: &str) -> Result<bool> {
+    match super::folder_role(conn, account, folder)?.as_str() {
+        "sent" => return has_sent_rules(conn, account),
+        "drafts" | "trash" | "junk" => return Ok(false),
+        _ => {}
+    }
+    Ok(rules(conn)?.iter().any(|rule| {
+        !rule.sent
+            && !rule.disabled
+            && rule.trigger != RuleTrigger::Age
+            && (rule.accounts.is_empty() || rule.accounts.iter().any(|item| item == account))
+    }))
+}
+
 /// The mail in `messages` that `folder` gained since it was last read: what a
 /// Sent folder has to show for the user sending something, from here or from
 /// another client. Call it before the read is stored.
