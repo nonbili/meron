@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"syscall"
 )
@@ -77,19 +78,37 @@ func (g *netGuard) dialer(server Endpoint) *net.Dialer {
 	return dialer
 }
 
-// cgnat is the shared address space carriers put behind NAT, and some
-// networks use inside.
-var cgnat = netip.MustParsePrefix("100.64.0.0/10")
+// notPublic are the networks beyond net/netip's own kinds that are no place
+// on the public internet: this network, shared address space (carrier NAT,
+// and some networks inside), protocol assignments, benchmarks, reserved
+// addresses, and IPv6 ones that carry an IPv4 address, which may be private.
+var notPublic = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),
+	netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("198.18.0.0/15"),
+	netip.MustParsePrefix("240.0.0.0/4"),
+	netip.MustParsePrefix("::/96"),
+	netip.MustParsePrefix("64:ff9b:1::/48"),
+	netip.MustParsePrefix("2002::/16"),
+}
+
+// nat64 are the addresses an IPv6-only network reaches IPv4 at, each with the
+// IPv4 one in its last four bytes.
+var nat64 = netip.MustParsePrefix("64:ff9b::/96")
 
 // privateAddr reports whether addr is no public internet address: one of the
 // machine itself, its network, a link (where cloud metadata services answer)
 // or none at all.
 func privateAddr(addr netip.Addr) bool {
-	addr = addr.Unmap()
+	addr = addr.WithZone("").Unmap()
+	if nat64.Contains(addr) {
+		bytes := addr.As16()
+		addr = netip.AddrFrom4([4]byte(bytes[12:]))
+	}
 	return !addr.IsValid() || addr.IsLoopback() || addr.IsPrivate() || addr.IsLinkLocalUnicast() ||
 		addr.IsLinkLocalMulticast() || addr.IsInterfaceLocalMulticast() || addr.IsMulticast() ||
-		addr.IsUnspecified() || cgnat.Contains(addr) ||
-		(addr.Is4() && (addr.As4()[0] == 0 || addr == netip.AddrFrom4([4]byte{255, 255, 255, 255})))
+		addr.IsUnspecified() || slices.ContainsFunc(notPublic, func(network netip.Prefix) bool { return network.Contains(addr) })
 }
 
 // tlsConfig is how the gateway checks server's certificate: as usual, or

@@ -56,6 +56,17 @@ const (
 	signInLocal = "local"
 )
 
+// defaultListen is this machine only, for a reverse proxy on it.
+const defaultListen = "127.0.0.1:8090"
+
+// defaultMaxMailboxes is how many mailboxes a user may have unless
+// MERON_SERVER_MAX_MAILBOXES says.
+const defaultMaxMailboxes = 20
+
+// defaultWorkerMemory is how much a worker may allocate unless
+// MERON_SERVER_WORKER_MEMORY says.
+const defaultWorkerMemory = 1 << 30
+
 type Config struct {
 	Listen string
 	// Name is what apps call the gateway where users don't name it
@@ -79,6 +90,10 @@ type Config struct {
 	// MediaCap bounds each user's cache of mail images and attachments, in
 	// bytes: in memory, it is memory.
 	MediaCap int64
+	// CacheCap bounds all users' caches together, in bytes.
+	CacheCap int64
+	// WorkerMemory bounds what each worker may allocate, in bytes.
+	WorkerMemory int64
 	// Core is the meron-core binary each worker runs.
 	Core string
 	// SignIn is how users sign in: signInIMAP, with a mailbox on IMAP, or
@@ -89,6 +104,9 @@ type Config struct {
 	// MailboxHosts is where users may add mailboxes: mailboxHostsConfigured,
 	// on IMAP and SMTP only, or mailboxHostsAny.
 	MailboxHosts string
+	// MaxMailboxes bounds how many mailboxes a user may have, the one they
+	// sign in with among them.
+	MaxMailboxes int
 	// AllowPrivateHosts lets a mailbox a user adds be on a private network
 	// (the machine itself, its LAN): for testing, or a mail server of one's
 	// own beside the gateway. Off, the gateway connects to none for a user.
@@ -121,17 +139,21 @@ type Config struct {
 	// NoWorkerSandbox runs workers without their sandbox (meron-core's
 	// sidecar/sandbox.rs), where it gets in the way. Off by default.
 	NoWorkerSandbox bool
+	// RequireWorkerSandbox runs workers only fully in their sandbox: on a
+	// system that can't, the gateway doesn't start.
+	RequireWorkerSandbox bool
 }
 
 func configFromEnv(getenv func(string) string) (Config, error) {
 	cfg := Config{
-		Listen:      or(getenv("MERON_SERVER_LISTEN"), "127.0.0.1:8090"),
-		Name:        strings.TrimSpace(getenv("MERON_SERVER_NAME")),
-		Data:        getenv("MERON_SERVER_DATA"),
-		Core:        getenv("MERON_SERVER_CORE"),
-		Static:      getenv("MERON_SERVER_STATIC"),
-		MaxWorkers:  64,
-		MaxWatchers: 1000,
+		Listen:       or(getenv("MERON_SERVER_LISTEN"), defaultListen),
+		Name:         strings.TrimSpace(getenv("MERON_SERVER_NAME")),
+		Data:         getenv("MERON_SERVER_DATA"),
+		Core:         getenv("MERON_SERVER_CORE"),
+		Static:       getenv("MERON_SERVER_STATIC"),
+		MaxWorkers:   64,
+		MaxMailboxes: defaultMaxMailboxes,
+		MaxWatchers:  1000,
 		// Long enough to keep a user reading warm (each start is a fresh
 		// IMAP sign-in), short enough to free the slot soon after.
 		WorkerIdle:        30 * time.Second,
@@ -147,8 +169,10 @@ func configFromEnv(getenv func(string) string) (Config, error) {
 	case "", "on":
 	case "off":
 		cfg.NoWorkerSandbox = true
+	case "required":
+		cfg.RequireWorkerSandbox = true
 	default:
-		return cfg, fmt.Errorf("MERON_SERVER_WORKER_SANDBOX: %q, want on or off", getenv("MERON_SERVER_WORKER_SANDBOX"))
+		return cfg, fmt.Errorf("MERON_SERVER_WORKER_SANDBOX: %q, want on, required or off", getenv("MERON_SERVER_WORKER_SANDBOX"))
 	}
 	switch getenv("MERON_SERVER_BACKGROUND") {
 	case "", "on":
@@ -187,6 +211,19 @@ func configFromEnv(getenv func(string) string) (Config, error) {
 			return cfg, fmt.Errorf("MERON_SERVER_MEDIA_CAP: %q, in bytes, at least 1 MiB", value)
 		}
 	}
+	// Never less than what one user's own caps let them have.
+	cfg.CacheCap = max(defaultCacheCap, 3*cfg.MediaCap)
+	if value := getenv("MERON_SERVER_CACHE_CAP"); value != "" {
+		if cfg.CacheCap, err = strconv.ParseInt(value, 10, 64); err != nil || cfg.CacheCap < 2*cfg.MediaCap {
+			return cfg, fmt.Errorf("MERON_SERVER_CACHE_CAP: %q, in bytes, at least twice MERON_SERVER_MEDIA_CAP (%d)", value, cfg.MediaCap)
+		}
+	}
+	cfg.WorkerMemory = defaultWorkerMemory
+	if value := getenv("MERON_SERVER_WORKER_MEMORY"); value != "" {
+		if cfg.WorkerMemory, err = strconv.ParseInt(value, 10, 64); err != nil || cfg.WorkerMemory < 256<<20 {
+			return cfg, fmt.Errorf("MERON_SERVER_WORKER_MEMORY: %q, in bytes, at least 256 MiB", value)
+		}
+	}
 	if cfg.IMAP, err = parseEndpoint(getenv("MERON_SERVER_IMAP")); err != nil {
 		return cfg, fmt.Errorf("MERON_SERVER_IMAP: %w", err)
 	}
@@ -196,6 +233,11 @@ func configFromEnv(getenv func(string) string) (Config, error) {
 	if value := getenv("MERON_SERVER_MAX_WORKERS"); value != "" {
 		if cfg.MaxWorkers, err = strconv.Atoi(value); err != nil || cfg.MaxWorkers < 1 {
 			return cfg, fmt.Errorf("MERON_SERVER_MAX_WORKERS: %q", value)
+		}
+	}
+	if value := getenv("MERON_SERVER_MAX_MAILBOXES"); value != "" {
+		if cfg.MaxMailboxes, err = strconv.Atoi(value); err != nil || cfg.MaxMailboxes < 1 {
+			return cfg, fmt.Errorf("MERON_SERVER_MAX_MAILBOXES: %q", value)
 		}
 	}
 	if value := getenv("MERON_SERVER_MAX_WATCHERS"); value != "" {

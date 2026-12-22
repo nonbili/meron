@@ -4,9 +4,11 @@
 
 use std::time::{Duration, Instant};
 
-use hickory_resolver::{Resolver, proto::rr::RData};
+use hickory_resolver::proto::rr::{RData, RecordType};
 use rand::Rng;
 use url::{Host, Url};
+
+use crate::net_broker::Dns;
 
 const TIMEOUT: Duration = Duration::from_secs(3);
 
@@ -81,16 +83,15 @@ fn lookup_srv(domain: &str, dav: Dav) -> Service {
             .build()
             .ok()?;
         runtime.block_on(async {
-            let resolver = Resolver::builder_tokio().ok()?.build().ok()?;
+            let resolver = Dns::new()?;
             let name = format!("_{}s._tcp.{domain}.", dav.name());
-            let response = tokio::time::timeout(TIMEOUT, resolver.srv_lookup(&name))
+            let found = tokio::time::timeout(TIMEOUT, resolver.lookup(&name, RecordType::SRV))
                 .await
                 .ok()?
                 .ok()?;
-            let records = response
-                .answers()
+            let records = found
                 .iter()
-                .filter_map(|record| match &record.data {
+                .filter_map(|record| match record {
                     RData::SRV(srv) => Some(srv),
                     _ => None,
                 })
@@ -116,11 +117,14 @@ fn lookup_srv(domain: &str, dav: Dav) -> Service {
                 .collect::<Vec<_>>();
             let mut url = choose_server(&mut servers, &mut rand::thread_rng())?;
             // A missing or slow TXT record must not discard a valid SRV answer.
-            if let Ok(Ok(txt)) =
-                tokio::time::timeout(Duration::from_secs(1), resolver.txt_lookup(&name)).await
+            if let Ok(Ok(txt)) = tokio::time::timeout(
+                Duration::from_secs(1),
+                resolver.lookup(&name, RecordType::TXT),
+            )
+            .await
             {
-                for record in txt.answers() {
-                    if let RData::TXT(txt) = &record.data {
+                for record in &txt {
+                    if let RData::TXT(txt) = record {
                         if let Some(endpoint) = txt
                             .txt_data
                             .iter()

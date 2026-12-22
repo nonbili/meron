@@ -9,14 +9,14 @@ import { useValue } from '@legendapp/state/react'
 import { invoke } from '../../lib/bridge'
 import { boot } from '../../boot'
 import { ui$, type SetupMode } from '../../states/ui'
-import { accounts$ } from '../../states/accounts'
+import { accounts$, mailServersFixed } from '../../states/accounts'
 import { discoverCalendarServer } from '../../states/caldav'
 import { settings$ } from '../../states/settings'
 import { clearSyncErrorFor } from '../../states/connectivity'
 import { openMailAccount } from '../../states/kanban'
 import { nextRssAccountDisplayName } from '../../states/feeds'
 import { errorMessage } from '../../lib/errors'
-import { onServerProfile } from '../../lib/profileStorage'
+import { onMeronServer } from '../../lib/gateway'
 import { isGoogleMailbox } from '../../lib/googleMailbox'
 import { defaultFeedSettings } from './FeedSettingsFields'
 import { securityForPort, serverSelectionAfterDiscovery, type MailSecurity } from './accountSecurity'
@@ -51,8 +51,13 @@ async function offerDiscoveredCalendar(account: { id: string; email: string }) {
 // dialog and its mode-specific form sections, which stay presentational.
 export function useAccountDialog() {
   const chosenMode = useValue(ui$.setupMode)
-  // A server profile adds no feeds here: its server keeps them.
-  const mode: SetupMode = chosenMode === 'rss' && onServerProfile() ? 'gmail' : chosenMode
+  // A server whose mailboxes are on its own mail servers adds them there:
+  // the dialog neither guesses nor asks which.
+  const fixedHosts = useValue(mailServersFixed)
+  // A Meron server's mail has no feeds added here, and no provider to sign in
+  // to where its mailboxes are its own.
+  const offered: SetupMode = chosenMode === 'rss' && onMeronServer() ? 'gmail' : chosenMode
+  const mode: SetupMode = fixedHosts ? 'custom' : offered
   const system = useValue(ui$.system)
   const reconnectAccountId = useValue(ui$.reconnectAccountId)
   const accounts = useValue(accounts$)
@@ -144,7 +149,7 @@ export function useAccountDialog() {
       reconnectAccount ||
       provider === 'rss' ||
       // The server's: it has its own calendars.
-      onServerProfile() ||
+      onMeronServer() ||
       !settings$.calendarEnabled.peek()
     )
       return
@@ -152,10 +157,6 @@ export function useAccountDialog() {
       if (provider === 'gmail' || gmailConfigured) ui$.googleCalendarSetupEmail.set(created.email)
     } else void offerDiscoveredCalendar(created)
   }
-
-  // A server whose mailboxes are on its own mail servers adds them there:
-  // the dialog neither guesses nor asks which.
-  const fixedHosts = onServerProfile() && system?.mailbox_hosts === 'configured'
 
   // Closed: a sign-in begun now is cancelled as it answers.
   const mountedRef = useRef(true)
@@ -168,7 +169,7 @@ export function useAccountDialog() {
         ;(window as any)._oauthPollInterval = null
         // A server would still add the mailbox the browser signs in to.
         const state = (window as any)._oauthPollState
-        if (state && onServerProfile()) void invoke('oauth.cancelRedirect', { state }).catch(() => {})
+        if (state && onMeronServer()) void invoke('oauth.cancelRedirect', { state }).catch(() => {})
       }
     }
   }, [])
@@ -249,7 +250,7 @@ export function useAccountDialog() {
       const res = await invoke<{
         exchanged: boolean
         error?: string
-        // On a server profile: the mailbox the server added, its tokens kept there.
+        // On a Meron server: the mailbox it added, its tokens kept there.
         added?: AddAccountResult
         profile?: {
           email: string
@@ -352,7 +353,7 @@ export function useAccountDialog() {
       )
       if (!mountedRef.current) {
         // A server would still add the mailbox the browser signs in to.
-        if (res.state && onServerProfile()) void invoke('oauth.cancelRedirect', { state: res.state }).catch(() => {})
+        if (res.state && onMeronServer()) void invoke('oauth.cancelRedirect', { state: res.state }).catch(() => {})
         return
       }
       if (res.url && !res.needs_external_browser) {

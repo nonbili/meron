@@ -5,7 +5,7 @@ import { Upload, Download, Trash2, Camera, KeyRound, Server } from 'lucide-react
 import { importOpml, exportOpml } from '../../states/feeds'
 import { BackupPassphraseDialog } from './BackupPassphraseDialog'
 import { showToast, ui$, type SetupMode } from '../../states/ui'
-import { onServerProfile } from '../../lib/profileStorage'
+import { onMeronServer } from '../../lib/gateway'
 import {
   accountsLocked,
   deleteAccount,
@@ -100,10 +100,10 @@ export function AccountPanel({ account }: { account: Account }) {
   const { t } = useTranslation()
   const { isRSS, isLocal, displayName, subtitle } = accountMeta(account, t)
   const locked = useValue(accountsLocked)
-  // A mailbox on a server profile is reconnected and removed there, where
+  // A mailbox on a Meron server is reconnected and removed there, where
   // the server lets its users add them; its feeds and folders stay as kept,
   // and so does the mailbox its users sign in with (server/workers.go).
-  const serverSignIn = onServerProfile() && account.id === SERVER_SIGN_IN_ACCOUNT_ID
+  const serverSignIn = onMeronServer() && account.id === SERVER_SIGN_IN_ACCOUNT_ID
   const mailboxEditable = useValue(mailboxesAddable) && !isRSS && !isLocal && !serverSignIn
   const removable = mailboxEditable || !locked
   const [avatarFile, setAvatarFile] = useState<File | null>(null)

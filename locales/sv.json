@@ -162,6 +162,7 @@
   "accounts.oauth.outlookAccount": "Outlook-konto",
   "accounts.oauth.pasteTokensManually": "Klistra in tokens manuellt",
   "accounts.oauth.signInWith": "Logga in med {provider}",
+  "accounts.oauth.signInWithBrowser": "Logga in i webbläsaren i stället",
   "accounts.oauth.signInWithProvider": "Logga in med %1$s",
   "accounts.oauth.waitingForSignIn": "Väntar på att inloggning med {provider} ska slutföras...",
   "accounts.oauth.wrongGoogleAccount": "Logga in med det Google-konto som visas i Meron",

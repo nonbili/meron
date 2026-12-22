@@ -162,6 +162,7 @@
   "accounts.oauth.outlookAccount": "حساب الآوتلوك",
   "accounts.oauth.pasteTokensManually": "لصق الرموز يدويًا",
   "accounts.oauth.signInWith": "تسجيل الدخول باستخدام {provider}",
+  "accounts.oauth.signInWithBrowser": "تسجيل الدخول عبر المتصفح بدلاً من ذلك",
   "accounts.oauth.signInWithProvider": "تسجيل الدخول باستخدام %1$s",
   "accounts.oauth.waitingForSignIn": "في انتظار اكتمال تسجيل الدخول عبر {provider}...",
   "accounts.oauth.wrongGoogleAccount": "سجّل الدخول بحساب Google المعروض في Meron",

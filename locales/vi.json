@@ -162,6 +162,7 @@
   "accounts.oauth.outlookAccount": "tài khoản Outlook",
   "accounts.oauth.pasteTokensManually": "Dán mã thông báo theo cách thủ công",
   "accounts.oauth.signInWith": "Đăng nhập bằng {provider}",
+  "accounts.oauth.signInWithBrowser": "Đăng nhập bằng trình duyệt",
   "accounts.oauth.signInWithProvider": "Đăng nhập bằng %1$s",
   "accounts.oauth.waitingForSignIn": "Đang chờ hoàn tất đăng nhập bằng {provider}...",
   "accounts.oauth.wrongGoogleAccount": "Đăng nhập bằng tài khoản Google hiển thị trong Meron",

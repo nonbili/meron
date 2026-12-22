@@ -101,14 +101,15 @@ describe('installFrameQuoteFold', () => {
   }
 
   it('does nothing for a document without a marked quote', () => {
-    expect(installFrameQuoteFold(frameDoc('<p>hi</p>'), 'no-quote', { show: 'Show', hide: 'Hide' })).toBeNull()
+    expect(installFrameQuoteFold(frameDoc('<p>hi</p>'), false, { show: 'Show', hide: 'Hide' })).toBeNull()
   })
 
   it('places one toggle before the quote and flips the folded class', () => {
     const doc = frameDoc('<p>Yes</p><div data-meron-quote=""><blockquote>Lunch?</blockquote></div>')
     const labels = { show: 'Show', hide: 'Hide' }
-    installFrameQuoteFold(doc, 'frame-quote', labels)
-    const fold = installFrameQuoteFold(doc, 'frame-quote', labels)
+    const changes: unknown[] = []
+    installFrameQuoteFold(doc, false, labels)
+    const fold = installFrameQuoteFold(doc, false, labels, (...change) => changes.push(change))
     const toggles = doc.querySelectorAll('button')
     expect(toggles.length).toBe(1)
     expect(toggles[0].nextElementSibling?.hasAttribute('data-meron-quote')).toBe(true)
@@ -123,5 +124,9 @@ describe('installFrameQuoteFold', () => {
 
     fold?.(false)
     expect(isInFoldedQuote(quoted)).toBe(true)
+    expect(changes).toEqual([
+      [true, true],
+      [false, false],
+    ])
   })
 })

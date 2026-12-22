@@ -1,9 +1,9 @@
 use super::mail_check::{self, Checks, Protocol, Security, Server};
 use super::*;
+use crate::net_broker::Dns;
 use futures::FutureExt;
 use futures::future::BoxFuture;
-use hickory_resolver::proto::rr::RData;
-use hickory_resolver::{Resolver, TokioResolver};
+use hickory_resolver::proto::rr::{RData, RecordType};
 use quick_xml::events::Event;
 use quick_xml::{Reader, XmlVersion};
 use std::time::Duration;
@@ -254,9 +254,7 @@ fn discover(email: &str, domain: &str) -> Option<DiscoveredMailSettings> {
 async fn discover_checked(email: &str, domain: &str) -> Option<DiscoveredMailSettings> {
     let dns_name = ascii_domain(domain).unwrap_or_else(|| domain.to_string());
     let dns_name = dns_name.as_str();
-    let resolver = Resolver::builder_tokio()
-        .ok()
-        .and_then(|builder| builder.build().ok());
+    let resolver = Dns::new();
     let resolver = resolver.as_ref();
     let mx = async {
         match resolver {
@@ -775,11 +773,7 @@ fn parse_autoconfig(xml: &str, email: &str) -> Option<DiscoveredMailSettings> {
     })
 }
 
-async fn discover_srv(
-    resolver: &TokioResolver,
-    email: &str,
-    domain: &str,
-) -> Option<DiscoveredMailSettings> {
+async fn discover_srv(resolver: &Dns, email: &str, domain: &str) -> Option<DiscoveredMailSettings> {
     let (imaps, imap, submissions, submission) = futures::join!(
         lookup_srv(resolver, "imaps", domain),
         lookup_srv(resolver, "imap", domain),
@@ -823,19 +817,18 @@ fn srv_servers(
 }
 
 /// A domain's MX hosts with their preference.
-async fn lookup_mx(resolver: &TokioResolver, domain: &str) -> Vec<(u16, String)> {
+async fn lookup_mx(resolver: &Dns, domain: &str) -> Vec<(u16, String)> {
     let lookup = tokio::time::timeout(
         Duration::from_secs(5),
-        resolver.mx_lookup(format!("{domain}.")),
+        resolver.lookup(&format!("{domain}."), RecordType::MX),
     )
     .await;
-    let Ok(Ok(response)) = lookup else {
+    let Ok(Ok(records)) = lookup else {
         return Vec::new();
     };
-    response
-        .answers()
+    records
         .iter()
-        .filter_map(|record| match &record.data {
+        .filter_map(|record| match record {
             RData::MX(mx) => Some((mx.preference, mx.exchange.to_ascii())),
             _ => None,
         })
@@ -869,20 +862,18 @@ fn mx_provider(domain: &str, hosts: Vec<(u16, String)>) -> Option<(String, Strin
 }
 
 /// The best target of a service's SRV records, with its port and priority.
-async fn lookup_srv(
-    resolver: &TokioResolver,
-    service: &str,
-    domain: &str,
-) -> Option<(String, u16, u16)> {
+async fn lookup_srv(resolver: &Dns, service: &str, domain: &str) -> Option<(String, u16, u16)> {
     let name = format!("_{service}._tcp.{domain}.");
-    let response = tokio::time::timeout(Duration::from_secs(5), resolver.srv_lookup(name))
-        .await
-        .ok()?
-        .ok()?;
-    let mut records = response
-        .answers()
+    let found = tokio::time::timeout(
+        Duration::from_secs(5),
+        resolver.lookup(&name, RecordType::SRV),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    let mut records = found
         .iter()
-        .filter_map(|record| match &record.data {
+        .filter_map(|record| match record {
             RData::SRV(srv) => Some(srv),
             _ => None,
         })

@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "test": "playwright test",
-    "install-browsers": "playwright install --with-deps webkit",
+    "install-browsers": "playwright install --with-deps webkit chromium",
     "browser-server": "scripts/browser-server.sh",
     "typecheck": "tsc --noEmit"
   },

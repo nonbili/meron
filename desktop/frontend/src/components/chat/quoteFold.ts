@@ -37,10 +37,10 @@ export type QuoteToggleLabels = { show: string; hide: string }
  */
 export function installFrameQuoteFold(
   doc: Document,
-  key: string,
+  open: boolean,
   labels: QuoteToggleLabels,
-  /** Called when the reader opens the quote (not when search opens it). */
-  onOpen?: () => void,
+  /** Called at each change: by the reader's click, or by search or the app. */
+  onChange?: (open: boolean, byReader: boolean) => void,
 ): ((open: boolean) => void) | null {
   const first = doc.querySelector(HTML_QUOTE_SELECTOR)
   if (!first?.parentNode) return null
@@ -52,23 +52,26 @@ export function installFrameQuoteFold(
   toggle.className = QUOTE_TOGGLE_CLASS
   first.parentNode.insertBefore(toggle, first)
 
-  const apply = (open: boolean) => {
-    setQuoteUnfolded(key, open)
+  const apply = (next: boolean) => {
+    open = next
     doc.documentElement.classList.toggle(QUOTE_FOLDED_CLASS, !open)
     const label = open ? labels.hide : labels.show
     toggle.title = label
     toggle.setAttribute('aria-label', label)
     toggle.setAttribute('aria-expanded', String(open))
   }
+  const change = (next: boolean, byReader: boolean) => {
+    if (next === open) return
+    apply(next)
+    onChange?.(next, byReader)
+  }
   toggle.addEventListener('click', (event) => {
     event.preventDefault()
     event.stopPropagation()
-    const open = !isQuoteUnfolded(key)
-    if (open) onOpen?.()
-    apply(open)
+    change(!open, true)
   })
-  apply(isQuoteUnfolded(key))
-  return apply
+  apply(open)
+  return (next) => change(next, false)
 }
 
 /** Whether `element` is hidden inside its frame's folded quote. */

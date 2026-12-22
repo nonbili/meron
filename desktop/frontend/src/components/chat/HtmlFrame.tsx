@@ -1,482 +1,288 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef } from 'react'
 import type { CSSProperties, Ref } from 'react'
-import { clearMediaSession } from '../../lib/mediaSession'
-import { chordFromEvent, isArrowKey, shortcutForChord, spaceActivatesTarget } from '../../lib/shortcuts'
-import { openExternal } from '../../lib/native'
+import { noteDrag } from '../../lib/internalDrags'
+import { copyText, openExternal } from '../../lib/native'
+import { onShortcutsChanged, shortcutState } from '../../lib/shortcuts'
+import { noteFileDragOverFrame } from '../../lib/useFileDrop'
+import type { FrameImage, FrameMessage, FrameOptions, FrameView, HostMessage } from '../../mailFrame/protocol'
+import { fetchFrameMedia, isOwnMedia, mailFrameDocument } from './mailFrameDocument'
 import { imageSource } from './messageHelpers'
-import { trackInternalDrags } from '../../lib/useFileDrop'
+import type { Attachment } from '../../types'
 
 const EXTERNAL_PROTOCOLS = new Set(['http:', 'https:', 'mailto:', 'tel:'])
-// Image-map `<area>`s navigate like `<a>`s.
-const LINK_SELECTOR = 'a[href], area[href]'
+// No message is this tall; a frame that says so isn't telling the truth.
+const MAX_FRAME_HEIGHT = 1_000_000
+const MAX_GALLERY_IMAGES = 1000
 
-type FrameLink = HTMLAnchorElement | HTMLAreaElement
+/** What a view hears of its frame, once checked. */
+export type FrameReport = Extract<
+  FrameMessage,
+  { type: 'ready' | 'height' | 'naturalWidth' | 'quote' | 'focus' | 'reveal' }
+>
 
-type FrameClickHandler = (event: MouseEvent, doc: Document) => boolean | void
-type FrameReadyHandler = (doc: Document, iframe: HTMLIFrameElement) => void | (() => void)
+export interface HtmlFrameHandle {
+  element: () => HTMLIFrameElement | null
+  /** Dropped while the frame's document isn't there yet: `view` has it start
+   *  from what is current by then. */
+  post: (message: HostMessage) => void
+}
 
 interface HtmlFrameProps {
   html: string
+  /** The mail's files, which are all the frame is handed when it asks. */
+  attachments?: readonly Attachment[]
   title: string
   className?: string
   style?: CSSProperties
   scrolling?: 'auto' | 'yes' | 'no'
   prepareHtml?: (html: string) => string
-  onFrameClick?: FrameClickHandler
-  onReady?: FrameReadyHandler
+  /** How the frame is to show the message, asked when its document is there. */
+  view: () => FrameView
+  onReport?: (report: FrameReport, frame: HTMLIFrameElement) => void
+  /** A click on one of the message's pictures. */
+  onOpenImage?: (images: FrameImage[], index: number) => void
   onLinkHover?: (url: string | null) => void
   onUserScrollIntent?: () => void
-  onScroll?: () => void
-  // When set, right-clicks inside the frame are blocked from showing WebKit's
-  // native menu and re-dispatched as a `contextmenu` event on the iframe
-  // element, so a custom menu registered on a parent element fires instead.
-  // Pictures carry `meronImage` for save/copy, plus `meronImageKey` when cached.
-  // 'except-images' leaves unsupported sources (e.g. data URLs) native.
+  // When set, right-clicks inside the frame are blocked from showing the
+  // browser's native menu and re-dispatched as a `contextmenu` event on the
+  // iframe element, so a custom menu registered on a parent element fires
+  // instead. Pictures carry `meronImage` for save/copy, plus `meronImageKey`
+  // when cached. 'except-images' leaves unsupported sources (e.g. data URLs)
+  // native.
   forwardContextMenu?: boolean | 'except-images'
+  /** Whether the menu around the frame has something for selected text, which
+   *  otherwise keeps the native one. */
+  selectionMenu?: boolean
   allowRemoteImages?: boolean
-  // Call `onReady` as soon as the document is parsed instead of waiting for
-  // its `load` event, which waits for every picture: one slow image would
-  // otherwise hold back whatever `onReady` does. For handlers that cope with
-  // pictures arriving afterwards.
-  readyWhenParsed?: boolean
 }
 
-function anchorUrl(anchor: FrameLink): string | null {
-  const rawHref = anchor.getAttribute('href') ?? ''
-  if (!rawHref || rawHref.startsWith('#')) return null
+const text = (value: unknown): value is string => typeof value === 'string'
+const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
+const span = (message: { top: unknown; bottom: unknown }) => finite(message.top) && finite(message.bottom)
 
-  let url: URL
+/** Whether the reader has just clicked or pressed a key. The browser tells the
+ *  page also when that was inside a frame, and no script can make it say so:
+ *  what only a reader does in a mail isn't done for one that merely says so. */
+const readerActed = () => navigator.userActivation?.isActive ?? true
+
+function externalUrl(url: unknown): string | null {
+  if (!text(url)) return null
   try {
-    url = new URL(rawHref, anchor.ownerDocument.baseURI)
+    return EXTERNAL_PROTOCOLS.has(new URL(url).protocol) ? url : null
   } catch {
     return null
   }
-  if (!EXTERNAL_PROTOCOLS.has(url.protocol)) return null
-
-  return url.href
 }
 
-// Whether following the link would load something into the frame. Anything but
-// an in-page `#fragment` resolves against the app's own origin (or leaves it),
-// and a message must never navigate its frame: a page loaded there would run
-// with the app's privileges. External links open in the browser instead.
-function navigatesFrame(anchor: FrameLink): boolean {
-  return !(anchor.getAttribute('href') ?? '').trim().startsWith('#')
-}
-
-function openAnchor(anchor: FrameLink, event: MouseEvent) {
-  const href = anchorUrl(anchor)
-  if (!href) return
-
-  event.preventDefault()
-  event.stopPropagation()
-  openExternal(href)
-}
-
-// Pause and unload every media element in a frame document. WebKitGTK keeps a
-// GStreamer pipeline (and its MPRIS "now playing" notification) alive for any
-// <video>/<audio> that gets destroyed while still playing — e.g. when an RSS
-// thread with embedded video is closed. Detaching the source and calling load()
-// tears the pipeline down so the lingering notification clears.
-function stopFrameMedia(doc: Document | null | undefined) {
-  if (!doc) return
-  doc.querySelectorAll<HTMLMediaElement>('video, audio').forEach((media) => {
-    try {
-      media.pause()
-      media.querySelectorAll('source').forEach((source) => source.remove())
-      media.removeAttribute('src')
-      media.load()
-    } catch {
-      // Ignore documents that are mid-teardown.
-    }
-  })
-  doc.querySelectorAll('iframe').forEach((iframe) => {
-    try {
-      iframe.removeAttribute('src')
-      iframe.src = 'about:blank'
-      iframe.remove()
-    } catch {
-      // Ignore
-    }
-  })
-  clearMediaSession(doc.defaultView)
-}
-
-function isEditableFrameTarget(target: EventTarget | null): boolean {
-  const el = target as HTMLElement | null
-  if (!el) return false
-  return el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable
-}
-
-function hasFrameSelection(doc: Document): boolean {
-  return !!doc.getSelection()?.toString().trim()
-}
-
-export const HtmlFrame = forwardRef(function HtmlFrame(
-  {
+// Shows a mail in a frame of an origin of its own, where nothing it does could
+// reach the app. The script that works on the mail's document for the app runs
+// in there too (mailFrame/), and every message out of the frame is checked
+// here as if the mail's sender had written it.
+export const HtmlFrame = forwardRef(function HtmlFrame(props: HtmlFrameProps, forwardedRef: Ref<HtmlFrameHandle>) {
+  const {
     html,
     title,
     className,
     style,
     scrolling,
     prepareHtml,
-    onFrameClick,
-    onReady,
-    onLinkHover,
-    onUserScrollIntent,
-    onScroll,
     forwardContextMenu,
-    allowRemoteImages = false,
-    readyWhenParsed,
-  }: HtmlFrameProps,
-  forwardedRef: Ref<HTMLIFrameElement>,
-) {
+    selectionMenu,
+    allowRemoteImages,
+  } = props
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
-  const docRef = useRef<Document | null>(null)
-  const winRef = useRef<Window | null>(null)
-  const { srcDoc, documentMarker } = useMemo(() => {
-    const marker = `meron-frame-${Math.random().toString(36).slice(2)}`
-    const prepared = prepareHtml ? prepareHtml(html) : html
-    // A leading comment identifies even an already-parsed document without
-    // parsing the sender's markup again or executing code inside the frame.
-    return { srcDoc: `<!--${marker}-->${prepared}`, documentMarker: marker }
-  }, [html, prepareHtml])
+  const { srcDoc, frameId } = useMemo(
+    () => mailFrameDocument(prepareHtml ? prepareHtml(html) : html),
+    [html, prepareHtml],
+  )
+  const options = useMemo<FrameOptions>(
+    () => ({
+      contextMenu: forwardContextMenu ?? false,
+      selectionMenu: selectionMenu ?? false,
+      allowRemoteImages: allowRemoteImages ?? false,
+    }),
+    [forwardContextMenu, selectionMenu, allowRemoteImages],
+  )
+  const current = useRef({ props, options, frameId })
+  current.current = { props, options, frameId }
 
-  useImperativeHandle(forwardedRef, () => iframeRef.current as HTMLIFrameElement, [])
+  const post = useCallback((message: HostMessage) => {
+    // The frame's origin is opaque, so there is none to name; the page's own
+    // policy keeps the frame from going anywhere else.
+    iframeRef.current?.contentWindow?.postMessage({ frame: current.current.frameId, message }, '*')
+  }, [])
+  useImperativeHandle(forwardedRef, () => ({ element: () => iframeRef.current, post }), [post])
 
-  const cleanupReadyRef = useRef<(() => void) | undefined>(undefined)
-  // The parsed document `onReady` last ran for.
-  const readyDocRef = useRef<Document | null>(null)
-  // Whether that run already saw the document with its pictures loaded.
-  const readyLoadedRef = useRef(false)
-  const readyWhenParsedRef = useRef(readyWhenParsed)
-  readyWhenParsedRef.current = readyWhenParsed
-  const activeScrollListenerRef = useRef<{ win: Window; listener: () => void } | null>(null)
+  useLayoutEffect(() => {
+    const abort = new AbortController()
+    const dispatchOnFrame = (frame: HTMLIFrameElement, event: Event) => frame.dispatchEvent(event)
 
-  const onFrameClickRef = useRef(onFrameClick)
-  const onReadyRef = useRef(onReady)
-  const onLinkHoverRef = useRef(onLinkHover)
-  const onScrollRef = useRef(onScroll)
-  const onUserScrollIntentRef = useRef(onUserScrollIntent)
-  const forwardContextMenuRef = useRef(forwardContextMenu)
-  const allowRemoteImagesRef = useRef(allowRemoteImages)
-  allowRemoteImagesRef.current = allowRemoteImages
-
-  useEffect(() => {
-    onFrameClickRef.current = onFrameClick
-    onReadyRef.current = onReady
-    onLinkHoverRef.current = onLinkHover
-    onScrollRef.current = onScroll
-    onUserScrollIntentRef.current = onUserScrollIntent
-    forwardContextMenuRef.current = forwardContextMenu
-  }, [onFrameClick, onReady, onLinkHover, onScroll, onUserScrollIntent, forwardContextMenu])
-
-  const wire = useCallback((atLoad = false) => {
-    const iframe = iframeRef.current
-    if (!iframe) return
-
-    const doc = iframe.contentDocument
-    const win = iframe.contentWindow
-    if (!doc || !win) return
-    // A body can exist while srcdoc is still parsing: ready only after that.
-    if (doc.readyState === 'loading') return
-    // Ready once per document, so neither a repeated setup nor a new srcDoc
-    // whose document has not replaced this one yet runs the hook again. The
-    // exception is `load` for a reader that did not ask for parsed readiness
-    // and was readied before its pictures were in: scroll restoration needs
-    // the final layout.
-    if (readyDocRef.current === doc && (!atLoad || readyWhenParsedRef.current || readyLoadedRef.current)) return
-
-    docRef.current = doc
-    winRef.current = win
-    // A link or image dragged out of the message is not a file drop; a file
-    // dragged in over it is one for the pane around this frame.
-    trackInternalDrags(doc, iframe)
-    if (!doc.documentElement.dataset.meronFrameScrollIntentWired) {
-      doc.documentElement.dataset.meronFrameScrollIntentWired = '1'
-      doc.addEventListener('wheel', () => onUserScrollIntentRef.current?.(), { passive: true })
-      doc.addEventListener('touchmove', () => onUserScrollIntentRef.current?.(), { passive: true })
-      doc.addEventListener('keydown', (event) => {
-        if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) {
-          onUserScrollIntentRef.current?.()
+    const receive = (message: FrameMessage, frame: HTMLIFrameElement) => {
+      const { props, options, frameId } = current.current
+      const at = (x: number, y: number) => {
+        const rect = frame.getBoundingClientRect()
+        // Inside the frame, whatever it says.
+        return {
+          clientX: rect.left + Math.min(Math.max(0, x), rect.width || x),
+          clientY: rect.top + Math.min(Math.max(0, y), rect.height || y),
         }
-      })
-    }
-
-    // Clean up previous ready hook if any
-    cleanupReadyRef.current?.()
-    cleanupReadyRef.current = undefined
-
-    // Clean up previous scroll listener
-    if (activeScrollListenerRef.current) {
-      const { win: oldWin, listener: oldListener } = activeScrollListenerRef.current
-      try {
-        oldWin.removeEventListener('scroll', oldListener)
-      } catch {
-        // Ignore if window was already destroyed
       }
-      activeScrollListenerRef.current = null
-    }
-
-    if (!doc.documentElement.dataset.meronFrameLinkWired) {
-      doc.documentElement.dataset.meronFrameLinkWired = '1'
-      const handleClick = (event: MouseEvent) => {
-        if (event.button === 2) return
-        const target = event.target as Element | null
-        const anchor = target?.closest?.(LINK_SELECTOR) as FrameLink | null
-        // Cancelled up front so no path below (an image click handled by the
-        // host, a link that isn't external) lets the frame follow it.
-        if (anchor && navigatesFrame(anchor)) event.preventDefault()
-        if (onFrameClickRef.current?.(event, doc)) return
-
-        if (anchor) openAnchor(anchor, event)
-      }
-      doc.addEventListener('click', handleClick, true)
-      doc.addEventListener('auxclick', handleClick, true)
-    }
-
-    if (!doc.documentElement.dataset.meronFrameLinkHoverWired) {
-      doc.documentElement.dataset.meronFrameLinkHoverWired = '1'
-      const handleLinkEnter = (event: MouseEvent | FocusEvent) => {
-        const target = event.target as Element | null
-        const anchor = target?.closest?.(LINK_SELECTOR) as FrameLink | null
-        onLinkHoverRef.current?.(anchor ? anchorUrl(anchor) : null)
-      }
-      const handleLinkLeave = (event: MouseEvent | FocusEvent) => {
-        const target = event.target as Element | null
-        const anchor = target?.closest?.(LINK_SELECTOR) as FrameLink | null
-        if (!anchor) return
-        const related = 'relatedTarget' in event ? (event.relatedTarget as Node | null) : null
-        if (related && anchor.contains(related)) return
-        onLinkHoverRef.current?.(null)
-      }
-      doc.addEventListener('mouseover', handleLinkEnter, true)
-      doc.addEventListener('mouseout', handleLinkLeave, true)
-      doc.addEventListener('focusin', handleLinkEnter, true)
-      doc.addEventListener('focusout', handleLinkLeave, true)
-    }
-
-    if (!doc.documentElement.dataset.meronFrameContextWired) {
-      doc.documentElement.dataset.meronFrameContextWired = '1'
-      doc.addEventListener('contextmenu', (event) => {
-        if (!forwardContextMenuRef.current) return
-        const frame = iframeRef.current
-        const forward = (details: Record<string, unknown>) => {
-          if (!frame) return false
-          const rect = frame.getBoundingClientRect()
-          const customEvent = new MouseEvent('contextmenu', {
-            bubbles: true,
-            cancelable: true,
-            clientX: rect.left + event.clientX,
-            clientY: rect.top + event.clientY,
+      switch (message.type) {
+        case 'parsed':
+          post({ type: 'start', view: props.view(), options, shortcuts: shortcutState() })
+          return
+        case 'media': {
+          const { url } = message
+          if (!text(url)) return
+          void fetchFrameMedia(props.attachments, url, abort.signal).then((blob) => {
+            if (!abort.signal.aborted && current.current.frameId === frameId) post({ type: 'media', url, blob })
           })
-          Object.assign(customEvent, details)
-          // False once a parent's handler took it (preventDefault).
-          return !frame.dispatchEvent(customEvent)
-        }
-        const target = event.target as Element | null
-        const anchor = target?.closest?.(LINK_SELECTOR) as FrameLink | null
-        const linkUrl = (anchor && anchorUrl(anchor)) || undefined
-        const link = linkUrl ? { meronLinkUrl: linkUrl } : {}
-        // Over selected text the native menu stays, unless a parent menu takes
-        // the selection (the message menu's Copy / Quote in Reply). The link
-        // goes along: on macOS the right-click itself selects a link's text.
-        if (hasFrameSelection(doc)) {
-          if (forward({ ...link, meronSelection: doc.getSelection()?.toString() ?? '' })) event.preventDefault()
           return
         }
-
-        const img = target?.closest?.('img') as HTMLImageElement | null
-        const source = img ? imageSource(img.currentSrc || img.src) : null
-        const blocked = !!source?.url && !allowRemoteImagesRef.current
-        const image = blocked ? null : source
-        if (forwardContextMenuRef.current === 'except-images' && img && !image && !blocked) return
-
-        // Block WebKit's native frame menu and re-fire on the iframe element so
-        // a parent-registered onContextMenu (e.g. the message menu) handles it.
-        event.preventDefault()
-        forward({
-          ...link,
-          ...(image ? { meronImageKey: image.key, meronImage: image } : {}),
-        })
-      })
-    }
-
-    if (!doc.documentElement.dataset.meronFrameDownWired) {
-      doc.documentElement.dataset.meronFrameDownWired = '1'
-      // A press inside the message never reaches the parent window, so menus
-      // and popovers that close on an outside press (useDismissOnOutside, the
-      // conversation's ⋯ menu) stayed open over it. Re-fire it on the iframe
-      // element, where it reads as a press outside them.
-      doc.addEventListener(
-        'pointerdown',
-        (event) => {
-          const frame = iframeRef.current
-          if (!frame) return
-          const rect = frame.getBoundingClientRect()
+        case 'ready':
+        case 'quote':
+          props.onReport?.(message, frame)
+          return
+        case 'height':
+          if (finite(message.height))
+            props.onReport?.({ type: 'height', height: Math.min(Math.max(0, message.height), MAX_FRAME_HEIGHT) }, frame)
+          return
+        case 'naturalWidth':
+          if (message.width === null || (finite(message.width) && message.width > 0)) props.onReport?.(message, frame)
+          return
+        case 'focus':
+        case 'reveal':
+          if (span(message)) props.onReport?.(message, frame)
+          return
+        case 'images': {
+          if (!Array.isArray(message.images) || !readerActed()) return
+          const index = finite(message.index) ? Math.max(0, Math.floor(message.index)) : 0
+          const from = index - (index % MAX_GALLERY_IMAGES)
+          const images = message.images.slice(from, from + MAX_GALLERY_IMAGES).map((image) => ({
+            src: text(image?.src) ? image.src : '',
+            filename: text(image?.filename) ? image.filename : 'image',
+          }))
+          const clicked = images[index - from]
+          const shown = images.filter(
+            ({ src }) =>
+              /^data:image\//i.test(src) ||
+              isOwnMedia(props.attachments, src) ||
+              (options.allowRemoteImages && !!imageSource(src)?.url),
+          )
+          if (shown.length) props.onOpenImage?.(shown, Math.max(0, shown.indexOf(clicked)))
+          return
+        }
+        case 'copy':
+          if (text(message.text) && readerActed()) copyText(message.text).catch(() => undefined)
+          return
+        case 'open': {
+          const url = externalUrl(message.url)
+          if (url && readerActed()) openExternal(url)
+          return
+        }
+        case 'linkHover':
+          props.onLinkHover?.(externalUrl(message.url))
+          return
+        case 'scrollIntent':
+          props.onUserScrollIntent?.()
+          return
+        case 'press': {
+          if (!finite(message.x) || !finite(message.y)) return
           const init = {
             bubbles: true,
-            clientX: rect.left + event.clientX,
-            clientY: rect.top + event.clientY,
-            button: event.button,
-            buttons: event.buttons,
+            ...at(message.x, message.y),
+            button: Number(message.button) || 0,
+            buttons: Number(message.buttons) || 0,
           }
-          frame.dispatchEvent(
+          dispatchOnFrame(
+            frame,
             typeof PointerEvent === 'function'
-              ? new PointerEvent('pointerdown', { ...init, pointerType: event.pointerType })
+              ? new PointerEvent('pointerdown', { ...init, pointerType: String(message.pointerType) })
               : new MouseEvent('pointerdown', init),
           )
-          frame.dispatchEvent(new MouseEvent('mousedown', init))
-        },
-        true,
-      )
-    }
-
-    if (!doc.documentElement.dataset.meronFrameKeyWired) {
-      doc.documentElement.dataset.meronFrameKeyWired = '1'
-      doc.addEventListener('keydown', (event) => {
-        // Forward the chords the app can act on: ⌘/Ctrl (or Alt) shortcuts such
-        // as ⌘/Ctrl+F, which the parent's keydown listener never sees while
-        // focus is in the frame, plus bare Up/Down to scroll the message, Esc
-        // to go back to the thread list, and the single-key shortcuts (H, R, …),
-        // so they keep working after a click into the message.
-        const isBareEscape =
-          event.key === 'Escape' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey
-        // Esc can't be bound, so chordFromEvent has no chord for it.
-        const chord = isBareEscape ? { key: 'Escape' } : chordFromEvent(event)
-        if (!chord) return
-        const isBareArrow =
-          !chord.mod && !chord.alt && !chord.shift && (chord.key === 'ArrowDown' || chord.key === 'ArrowUp')
-        const isBare = !chord.mod && !chord.alt
-        if (isBare && !isBareArrow && !isBareEscape && !shortcutForChord(chord)) return
-        // Only the unmodified keys must stand down for a field inside the
-        // message (they type, or move the caret), and arrow chords, which move
-        // the caret by word or paragraph; ⌘/Ctrl chords still belong to the app.
-        if ((isBare || isArrowKey(chord.key)) && isEditableFrameTarget(event.target)) return
-        // A control in the message keeps Space for itself. Checked here: the
-        // parent only sees the forwarded chord, not what had focus.
-        if (spaceActivatesTarget(event.key, event.target)) return
-
-        const forwarded = new CustomEvent('meron.frameKeyDown', {
-          cancelable: true,
-          detail: { ...chord, repeat: event.repeat },
-        })
-        if (!window.dispatchEvent(forwarded) || forwarded.defaultPrevented) {
-          event.preventDefault()
+          dispatchOnFrame(frame, new MouseEvent('mousedown', init))
+          return
         }
-      })
-    }
-
-    if (onScrollRef.current) {
-      const listener = () => onScrollRef.current?.()
-      win.addEventListener('scroll', listener, { passive: true })
-      activeScrollListenerRef.current = { win, listener }
-    }
-
-    if (!doc.documentElement.dataset.meronFrameMediaUnloadWired) {
-      doc.documentElement.dataset.meronFrameMediaUnloadWired = '1'
-      win.addEventListener('unload', () => {
-        stopFrameMedia(doc)
-      })
-    }
-
-    cleanupReadyRef.current = onReadyRef.current?.(doc, iframe) ?? undefined
-    readyDocRef.current = doc
-    readyLoadedRef.current = atLoad || doc.readyState === 'complete'
-  }, [])
-
-  // Listen to native load events which are guaranteed to fire when srcDoc loads
-  useEffect(() => {
-    const iframe = iframeRef.current
-    if (!iframe) return
-
-    // Wire immediately on mount (in case it already loaded)
-    wire()
-
-    const onLoad = () => wire(true)
-    iframe.addEventListener('load', onLoad)
-
-    return () => {
-      iframe.removeEventListener('load', onLoad)
-    }
-  }, [wire])
-
-  // Wire when srcDoc changes to cover cases where the load event might not fire
-  useEffect(() => {
-    wire()
-  }, [wire, srcDoc])
-
-  // Discover the committed srcdoc document, then wait for its parsing event.
-  // Polling ends at navigation commit, so hanging images cannot keep it running.
-  useEffect(() => {
-    const iframe = iframeRef.current
-    if (!readyWhenParsed || !iframe) return
-    let watched: Document | null = null
-    let frame = 0
-    const parsed = () => wire()
-    const watch = () => {
-      const doc = iframe.contentDocument
-      // The old document can linger for several frames; the current marker
-      // also lets an already-parsed document settle immediately on remount.
-      if (!doc || doc.firstChild?.nodeValue !== documentMarker) {
-        frame = window.requestAnimationFrame(watch)
-        return
-      }
-      watched = doc
-      if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', parsed, { once: true })
-      else wire()
-    }
-    watch()
-    return () => {
-      window.cancelAnimationFrame(frame)
-      watched?.removeEventListener('DOMContentLoaded', parsed)
-    }
-  }, [wire, srcDoc, documentMarker, readyWhenParsed])
-
-  // Stop in-frame media before the document is swapped for new HTML, otherwise
-  // its orphaned pipeline keeps a "now playing" notification up.
-  useLayoutEffect(() => {
-    return () => {
-      stopFrameMedia(docRef.current)
-      clearMediaSession(winRef.current)
-    }
-  }, [srcDoc])
-
-  // Cleanup on unmount
-  useLayoutEffect(() => {
-    return () => {
-      stopFrameMedia(docRef.current)
-      clearMediaSession(winRef.current)
-      cleanupReadyRef.current?.()
-      cleanupReadyRef.current = undefined
-      // StrictMode replays setup on this same document after disposing its
-      // installed hook. Let setup reinstall it; a `load` with nothing to add
-      // still sees an active readyDocRef and is ignored.
-      readyDocRef.current = null
-
-      if (activeScrollListenerRef.current) {
-        const { win, listener } = activeScrollListenerRef.current
-        try {
-          win.removeEventListener('scroll', listener)
-        } catch {
-          // Ignore
+        case 'contextMenu': {
+          if (!options.contextMenu || !finite(message.x) || !finite(message.y)) return
+          const event = new MouseEvent('contextmenu', {
+            bubbles: true,
+            cancelable: true,
+            ...at(message.x, message.y),
+          })
+          const link = externalUrl(message.link)
+          const source = text(message.image) ? imageSource(message.image) : null
+          const shown = source?.key ? isOwnMedia(props.attachments, message.image!) : options.allowRemoteImages
+          const image = shown ? source : null
+          Object.assign(event, {
+            ...(link ? { meronLinkUrl: link } : {}),
+            ...(text(message.selection) ? { meronSelection: message.selection } : {}),
+            ...(image ? { meronImageKey: image.key, meronImage: image } : {}),
+          })
+          dispatchOnFrame(frame, event)
+          return
         }
-        activeScrollListenerRef.current = null
+        case 'key': {
+          const { chord } = message
+          // A key pressed in there finds the focus in there. Anything else
+          // would be the frame pressing the app's keys for the user.
+          if (!text(chord?.key) || document.activeElement !== frame) return
+          // Esc alone doesn't count as the reader acting, and does no harm.
+          if (chord.key !== 'Escape' && !readerActed()) return
+          // Answered in AppHotkeys and the windows of their own, as the page's
+          // own keys are. Whether the browser acts too was settled in the frame.
+          window.dispatchEvent(
+            new CustomEvent('meron.frameKeyDown', {
+              cancelable: true,
+              detail: {
+                key: chord.key,
+                ...(chord.mod ? { mod: true } : {}),
+                ...(chord.alt ? { alt: true } : {}),
+                ...(chord.shift ? { shift: true } : {}),
+                repeat: !!message.repeat,
+              },
+            }),
+          )
+          return
+        }
+        case 'drag':
+          if (['started', 'ended', 'none'].includes(message.state)) noteDrag(message.state)
+          return
+        case 'fileDrag':
+          if (Array.isArray(message.types) && Array.isArray(message.fileTypes))
+            noteFileDragOverFrame(frame, {
+              types: message.types.filter(text),
+              fileTypes: message.fileTypes.filter(text),
+            })
       }
     }
-  }, [])
+
+    const onMessage = (event: MessageEvent) => {
+      const frame = iframeRef.current
+      if (!frame?.contentWindow || event.source !== frame.contentWindow) return
+      // One of the document this one replaced.
+      if (event.data?.frame !== current.current.frameId || !event.data.message) return
+      receive(event.data.message as FrameMessage, frame)
+    }
+    window.addEventListener('message', onMessage)
+    const stopShortcuts = onShortcutsChanged(() => post({ type: 'shortcuts', shortcuts: shortcutState() }))
+    // A frame that outlived the listener before this one (StrictMode).
+    post({ type: 'hello' })
+    return () => {
+      abort.abort()
+      window.removeEventListener('message', onMessage)
+      stopShortcuts()
+    }
+  }, [post])
+
+  useEffect(() => post({ type: 'options', options }), [post, options])
 
   return (
     <iframe
       ref={iframeRef}
       srcDoc={srcDoc}
-      // `allow-scripts` is required so our parent-registered click listener
-      // actually fires: WebKitGTK disables *all* script execution in a
-      // scripting-sandboxed document, including listeners added from the parent
-      // realm, which left links unclickable. Email JS is still blocked by the
-      // `script`-less CSP that every rendered document carries (`prepare_html`
-      // for the reader, `prepareBubbleHtml` for the bubble).
-      sandbox="allow-same-origin allow-scripts"
+      // Never `allow-same-origin`: with it, whatever ran in here would be the app.
+      sandbox="allow-scripts"
       title={title}
       className={className}
       style={style}

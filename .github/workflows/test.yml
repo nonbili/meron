@@ -93,15 +93,34 @@ jobs:
           only-new-issues: true
         env:
           CGO_ENABLED: '0'
-      # The multi-user gateway (server/). Its worker tests need a built
-      # meron-core and skip without one.
-      - name: Test the multi-user gateway
-        if: ${{ !cancelled() }}
-        run: go vet ./... && go test -race ./...
+
+  # The multi-user gateway (server/), its workers run by a real meron-core.
+  server:
+    name: 'unit: go (multi-user server)'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: server/go.mod
+          # No dependencies, so no go.sum to key a cache by.
+          cache: false
+      - name: Install core build dependencies
+        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config perl
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: meron-core
+      - run: cargo build --locked --manifest-path meron-core/Cargo.toml --bin meron-core
+      - run: go vet ./...
         working-directory: server
-      - name: Lint the multi-user gateway
+      - run: go test -race ./...
+        working-directory: server
+        env:
+          # Set, the worker tests fail without a core instead of skipping.
+          MERON_TEST_CORE: ${{ github.workspace }}/meron-core/target/debug/meron-core
+      - uses: golangci/golangci-lint-action@v9
         if: ${{ !cancelled() }}
-        uses: golangci/golangci-lint-action@v9
         with:
           version: v2.16.0
           working-directory: server
@@ -188,10 +207,10 @@ jobs:
       - run: ./mobile/gradlew -p mobile detekt
       - run: ./mobile/gradlew -p mobile :shared:allTests :ui:allTests
 
-  # Browser tests: the web version in Playwright's WebKit against the same
-  # Postfix/Dovecot server, in Docker.
+  # Browser tests: the web version in Playwright's WebKit and the multi-user
+  # server in Chromium, against the same Postfix/Dovecot server, in Docker.
   e2e:
-    name: 'e2e: web app in WebKit'
+    name: 'e2e: web app and server'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -213,6 +232,7 @@ jobs:
       - run: docker pull ghcr.io/docker-mailserver/docker-mailserver:16.0.1
       - run: cargo build --manifest-path meron-core/Cargo.toml
       - run: bun run build:web
+      - run: bun run build:server
       - run: bun install --frozen-lockfile
         working-directory: e2e
       - run: bun run install-browsers

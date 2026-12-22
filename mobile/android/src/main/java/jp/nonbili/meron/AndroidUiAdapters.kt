@@ -536,4 +536,10 @@ class AndroidMobileHost(
     ) {
         GoogleAccountManagerAuth.recordExpiry(activity, accountId, expiresAtEpochSeconds)
     }
+
+    override fun isManagedGoogleAccount(accountId: String): Boolean = GoogleAccountManagerAuth.managedAccountName(activity, accountId) != null
+
+    override fun forgetManagedGoogleAccount(accountId: String) {
+        GoogleAccountManagerAuth.unregister(activity, accountId)
+    }
 }

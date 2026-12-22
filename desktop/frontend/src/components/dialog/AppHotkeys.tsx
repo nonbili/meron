@@ -49,6 +49,7 @@ import {
   replyInConversation,
   toggleConversationMode,
 } from '../../states/compose'
+import { observe } from '@legendapp/state'
 import { compose$ } from '../../states/composeState'
 import { closeComposeSessionKeepingDraft } from '../../states/composeSessions'
 import { calendar$ } from '../../states/calendar'
@@ -56,6 +57,7 @@ import { handleEditUndoKeyDown } from '../../lib/editUndo'
 import { closeTopEscapeLayer } from '../../lib/useEscapeKey'
 import { inMessageScroller, pageOpenMessage, stepOpenMessage } from '../chat/messagePaging'
 import {
+  setIdleShortcuts,
   isArrowKey,
   isBareKeystroke,
   isMac,
@@ -562,7 +564,7 @@ export function AppHotkeys() {
     // Keys forwarded out of an HTML message iframe, which the global keydown
     // listener never sees: ⌘/Ctrl (or Alt) chords such as ⌘/Ctrl+F, bare
     // single-key shortcuts, plus bare ArrowUp/ArrowDown. The detail is the
-    // chord HtmlFrame reconstructed.
+    // chord the frame reconstructed (mailFrame/events.ts).
     const onFrameKeyDown = (event: Event) => {
       const chord = (event as CustomEvent<(Chord & { repeat?: boolean }) | undefined>).detail
       if (!chord?.key) return
@@ -623,6 +625,10 @@ export function AppHotkeys() {
       }
     }
 
+    // With no tab to close, ⌘/Ctrl+W is the browser's or the system's, also
+    // when pressed in a mail's frame, which has to know beforehand.
+    const stopIdle = observe(() => setIdleShortcuts(compose$.activeTab.get() ? [] : ['tab.close']))
+
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('focusin', trackThreadListDeleteScope)
     window.addEventListener('pointerdown', trackThreadListDeleteScope)
@@ -630,6 +636,7 @@ export function AppHotkeys() {
     window.addEventListener('pointerdown', trackKeyboardRegion)
     window.addEventListener('meron.frameKeyDown', onFrameKeyDown)
     return () => {
+      stopIdle()
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('focusin', trackThreadListDeleteScope)
       window.removeEventListener('pointerdown', trackThreadListDeleteScope)

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/base64"
@@ -98,12 +99,36 @@ type imapSession struct {
 	tag    int
 }
 
+const (
+	// maxIMAPLine bounds one line of a mail server's, and maxIMAPReply the
+	// lines kept of one command's reply: the server may be one a user named,
+	// and this is the gateway's own memory, not a worker's. What the gateway
+	// asks for (a sign-in, CAPABILITY, EXAMINE, IDLE) is answered in far less.
+	maxIMAPLine  = 64 << 10
+	maxIMAPReply = 1 << 20
+	// maxRefusal bounds what is kept, for the log, of a server's refusal.
+	maxRefusal = 200
+)
+
+var errIMAPTooLong = errors.New("the mail server's answer is too long")
+
 func (s *imapSession) line() (string, error) {
-	line, err := s.reader.ReadString('\n')
-	if err != nil {
-		return "", fmt.Errorf("mail server: %w", err)
+	var line []byte
+	for {
+		part, err := s.reader.ReadSlice('\n')
+		if len(line)+len(part) > maxIMAPLine {
+			return "", errIMAPTooLong
+		}
+		line = append(line, part...)
+		if err == nil {
+			// Trimmed before it is made a string, which would else keep all
+			// of the line in memory, and count for less (commandLines).
+			return string(bytes.TrimRight(line, "\r\n")), nil
+		}
+		if !errors.Is(err, bufio.ErrBufferFull) {
+			return "", fmt.Errorf("mail server: %w", err)
+		}
 	}
-	return strings.TrimRight(line, "\r\n"), nil
 }
 
 func (s *imapSession) nextTag() string {
@@ -131,6 +156,7 @@ func (s *imapSession) commandLines(command string) ([]string, error) {
 		return nil, err
 	}
 	var untagged []string
+	size := 0
 	for {
 		line, err := s.line()
 		if err != nil {
@@ -143,6 +169,10 @@ func (s *imapSession) commandLines(command string) ([]string, error) {
 			return untagged, nil
 		}
 		if strings.HasPrefix(line, "* ") {
+			// A string's own size too, so short lines count for what they take.
+			if size += len(line) + 16; size > maxIMAPReply {
+				return nil, errIMAPTooLong
+			}
 			untagged = append(untagged, line)
 		}
 	}
@@ -223,6 +253,9 @@ func (s *imapSession) xoauth2(user, token string) error {
 // (what follows the tag). A server that is busy or limits sign-ins says so
 // (RFC 5530): that is no verdict on the password, and signs no session out.
 func loginRefusal(rest string) error {
+	if len(rest) > maxRefusal {
+		rest = strings.ToValidUTF8(rest[:maxRefusal], "") + "…"
+	}
 	upper := strings.ToUpper(rest)
 	// BAD is a command the server couldn't take, no word on the password.
 	if strings.HasPrefix(upper, "BAD") {

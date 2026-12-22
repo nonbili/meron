@@ -24,6 +24,7 @@ func main() {
 		}
 		return
 	}
+	log.Printf("meron-server %s", buildVersion())
 	cfg, err := configFromEnv(os.Getenv)
 	if err != nil {
 		log.Fatal(err)
@@ -35,10 +36,13 @@ func main() {
 		log.Fatal(err)
 	}
 	defer unlock()
+	if err := openFormat(cfg.Data); err != nil {
+		log.Fatal(err)
+	}
 	if warning := plainHTTPWarning(cfg); warning != "" {
 		log.Print(warning)
 	}
-	keys, err := loadKeys(cfg.MasterKey)
+	keys, err := openKeys(cfg.Data, cfg.MasterKey)
 	if err != nil {
 		log.Fatalf("master key: %v", err)
 	}
@@ -52,8 +56,13 @@ func main() {
 		removeCache(cfg, cache)
 		log.Fatal(err)
 	}
-	maxOutgoing = cfg.MediaCap
+	if err := checkSandbox(cfg); err != nil {
+		removeCache(cfg, cache)
+		log.Fatal(err)
+	}
+	maxOutgoing, maxAllOutgoing = cfg.MediaCap, cfg.CacheCap/2
 	users := newUsers(cfg.Data, keys)
+	users.maxMailboxes = cfg.MaxMailboxes
 	sessions := newSessions(sessionIdle, newSessionStore(cfg.Data, keys), func(email, user string) (*User, error) {
 		return users.find(cfg, email, user)
 	})
@@ -99,6 +108,18 @@ func main() {
 				sweepCache(cfg.Cache, func(user string) bool {
 					return sessions.active(user) || devices.active(user) || pool.running(user)
 				})
+			}
+		}
+	}()
+	go func() {
+		ticker := time.NewTicker(cacheCheck)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				limitCache(cfg.Cache, cfg.CacheCap, cfg.MediaCap, pool.overfull)
 			}
 		}
 	}()

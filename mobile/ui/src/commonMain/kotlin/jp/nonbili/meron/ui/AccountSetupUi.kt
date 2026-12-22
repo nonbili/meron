@@ -118,6 +118,7 @@ internal fun AddAccountScreen(
     oauthAuthorizationCode: String,
     onLaunchOAuth: () -> Unit,
     onConnectGoogleDeviceAccount: () -> Unit,
+    onConnectGoogleInBrowser: (() -> Unit)?,
     rssFeedUrl: String,
     onRssFeedUrlChange: (String) -> Unit,
     rssDisplayName: String,
@@ -210,11 +211,20 @@ internal fun AddAccountScreen(
                             item {
                                 SetupCard(title = "") {
                                     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                                        OAuthSignInButton(
-                                            label = trf("accounts.oauth.signInWithProvider", tr("accounts.providers.googleName")),
-                                            provider = "google",
-                                            onClick = onConnectGoogleDeviceAccount,
-                                        )
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            OAuthSignInButton(
+                                                label = trf("accounts.oauth.signInWithProvider", tr("accounts.providers.googleName")),
+                                                provider = "google",
+                                                onClick = onConnectGoogleDeviceAccount,
+                                            )
+                                            // The Google button picks one of the device's
+                                            // accounts; this keeps the mailbox off the device.
+                                            if (onConnectGoogleInBrowser != null) {
+                                                TextButton(onClick = onConnectGoogleInBrowser) {
+                                                    Text(tr("accounts.oauth.signInWithBrowser"))
+                                                }
+                                            }
+                                        }
                                         OAuthSignInButton(
                                             label = trf("accounts.oauth.signInWithProvider", tr("accounts.providers.outlookName")),
                                             provider = "outlook",

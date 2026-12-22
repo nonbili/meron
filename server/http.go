@@ -80,10 +80,12 @@ var delivers = map[string]bool{
 
 // gatewayAnswers are the frontend commands the gateway answers itself: what
 // the desktop app learns from its own machine.
-var gatewayAnswers = map[string]func() any{
-	// Accounts come from sign-in: the page can't add, remove or reconnect
-	// them, and there is no local database, log or core binary to show.
-	"system.check": func() any {
+var gatewayAnswers = map[string]func(cfg Config) any{
+	// Mailboxes are the only accounts a page adds, removes or reconnects
+	// (accounts.go), and there is no local database, log or core binary to
+	// show.
+	"system.check": func(cfg Config) any {
+		anyHost := cfg.MailboxHosts == mailboxHostsAny
 		return map[string]any{
 			"platform":    "web",
 			"mail_engine": "meron_mail",
@@ -92,10 +94,12 @@ var gatewayAnswers = map[string]func() any{
 				"available":   true,
 				"server_path": "",
 			},
-			"gmail_oauth_configured":   false,
-			"outlook_oauth_configured": false,
+			"gmail_oauth_configured":   anyHost,
+			"outlook_oauth_configured": anyHost,
 			"database_path":            "",
 			"accounts_locked":          true,
+			"mailboxes_addable":        true,
+			"mailbox_hosts":            cfg.MailboxHosts,
 		}
 	},
 }
@@ -112,13 +116,15 @@ type Server struct {
 	// watchers watches the mail of sessions with a page open; nil watches
 	// nothing.
 	watchers *Watchers
-	// byClient counts a client's sign-ins, byClientEmail its sign-ins as
-	// one address, and failedByEmail an address's failed sign-ins from
-	// anywhere: someone else trying a user's address mostly limits
-	// themselves, and can lock the user out only by failing many times.
+	// byClient counts a client's sign-ins, bySite those of an IPv6 site's
+	// clients together, byClientEmail a client's sign-ins as one address, and
+	// failedByEmail an address's failed sign-ins from anywhere, past many of
+	// which wary counts each client's (signinlimits.go).
 	byClient      *limiter
+	bySite        *limiter
 	byClientEmail *limiter
 	failedByEmail *limiter
+	wary          *limiter
 	// inflight bounds each user's API calls at once; uploads, their uploads.
 	inflight, uploads *perUser
 	// login checks a sign-in against the mail server.
@@ -156,9 +162,11 @@ func newServer(cfg Config, sessions *Sessions, users *Users, pool *Pool, events 
 		pool:          pool,
 		events:        events,
 		watchers:      newWatchers(cfg.MaxWatchers, events.publish),
-		byClient:      newLimiter(30, 15*time.Minute),
-		byClientEmail: newLimiter(10, 15*time.Minute),
-		failedByEmail: newLimiter(50, 15*time.Minute),
+		byClient:      newLimiter(maxClientSignIns, signInWindow),
+		bySite:        newLimiter(maxSiteSignIns, signInWindow),
+		byClientEmail: newLimiter(maxClientNameSignIns, signInWindow),
+		failedByEmail: newLimiter(maxNameFailures, signInWindow),
+		wary:          newLimiter(maxWaryNameSignIns, signInWindow),
 		inflight:      newPerUser(32),
 		uploads:       newPerUser(4),
 		login: func(ctx context.Context, email, password string) error {
@@ -244,6 +252,7 @@ func (s *Server) passwordRefused(session *Session) {
 
 func (s *Server) routes() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+healthPath, health)
 	mux.HandleFunc("GET /sign-in", s.signInPage)
 	mux.HandleFunc("POST /sign-in", s.signIn)
 	mux.HandleFunc("POST /sign-out", s.signOut)
@@ -390,6 +399,7 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 	id := s.sessions.createFor(user, name, "", password)
 	s.signedIn(s.sessions, id)
 	s.setSessionCookie(w, id, time.Time{})
+	s.markKnown(w, name)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
@@ -415,12 +425,7 @@ func (s *Server) checkSignIn(r *http.Request, name, password string) (user *User
 		return nil, "", http.StatusBadRequest, s.signInPrompt()
 	}
 	client, address := s.clientIP(r), normalizeEmail(name)
-	if !s.byClient.allow(client) || !s.byClientEmail.allow(client+"\x00"+address) {
-		return nil, "", http.StatusTooManyRequests, "Too many attempts. Try again later."
-	}
-	// Counted as a failure until it turns out not to be, so attempts in
-	// flight count too; a full table refuses, as the other limits do.
-	notFailed, ok := s.failedByEmail.take(address)
+	notFailed, ok := s.admitAttempt(r, address, s.knownBrowser(r, name))
 	if !ok {
 		return nil, "", http.StatusTooManyRequests, "Too many attempts. Try again later."
 	}
@@ -604,7 +609,7 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if answer, ok := gatewayAnswers[request.Method]; ok {
-		writeJSON(w, http.StatusOK, map[string]any{"result": answer()})
+		writeJSON(w, http.StatusOK, map[string]any{"result": answer(s.cfg)})
 		return
 	}
 	if len(request.Params) > 0 && request.Params[0] != '{' {
@@ -643,6 +648,15 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer done()
+	if delivers[request.Method] {
+		// Before its files are read: a wait here holds none in memory.
+		delivered, err := s.pool.takeDelivery(r.Context(), session.User)
+		if err != nil {
+			apiError(w, http.StatusServiceUnavailable, errBusy.Error())
+			return
+		}
+		defer delivered()
+	}
 	if carriesAttachments[request.Method] {
 		// Every such request is checked (no paths); one naming files reads
 		// them in a turn of its own. The core refuses paths from a browser
@@ -824,10 +838,27 @@ const appContentSecurityPolicy = "default-src 'self'; " +
 	"connect-src 'self'; " +
 	"object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 
+// isMailFrameScript tells the script inside each mail's frame, which the frame
+// asks for without the session: its origin isn't the app's, so that nothing in
+// a mail can act as the user (desktop/frontend/src/mailFrame). It is the same
+// for everyone.
+func isMailFrameScript(name string) bool {
+	return strings.HasPrefix(name, "/assets/mail-frame-") && path.Clean(name) == name && path.Dir(name) == "/assets" && path.Ext(name) == ".js"
+}
+
 // app serves the built frontend to signed-in users, and sends everyone else
 // to sign in.
 func (s *Server) app(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Security-Policy", appContentSecurityPolicy)
+	if s.cfg.Static != "" && isMailFrameScript(r.URL.Path) {
+		// Its name changes with what is in it.
+		file := filepath.Join(s.cfg.Static, filepath.FromSlash(r.URL.Path))
+		if info, err := os.Stat(file); err == nil && info.Mode().IsRegular() {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			http.ServeFile(w, r, file)
+			return
+		}
+	}
 	session, ok := s.session(r)
 	if !ok {
 		// A page load goes to sign in; the app asking whether it is still

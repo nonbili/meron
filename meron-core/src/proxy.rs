@@ -457,10 +457,11 @@ pub fn direct_agent() -> ureq::Agent {
 /// Build an HTTP agent for a resolved account route. `None` is deliberately
 /// direct; callers that want the app-wide route should use [`agent`].
 pub fn agent_for(cfg: Option<&ProxyConfig>) -> Result<ureq::Agent> {
-    Ok(guarded_agent(agent_config(
-        cfg,
-        crate::net_guard::installed(),
-    )?))
+    let guarded = crate::net_guard::installed();
+    // Connections the host makes go to their target, never to a proxy.
+    #[cfg(target_os = "linux")]
+    let guarded = guarded || crate::net_broker::installed().is_some();
+    Ok(guarded_agent(agent_config(cfg, guarded)?))
 }
 
 /// The agent's config for `cfg`. Under a network guard (`guarded`), no
@@ -499,10 +500,28 @@ fn agent_config(cfg: Option<&ProxyConfig>, guarded: bool) -> Result<ureq::config
 /// An agent whose connections follow the host's network guard
 /// ([`crate::net_guard`]), as mail connections do; without one, anywhere.
 fn guarded_agent(config: ureq::config::Config) -> ureq::Agent {
+    #[cfg(target_os = "linux")]
+    if let Some(broker) = crate::net_broker::installed() {
+        return broker_agent(broker.clone(), config);
+    }
     ureq::Agent::with_parts(
         config,
         ureq::unversioned::transport::DefaultConnector::default(),
         crate::net_guard::GuardedResolver::default(),
+    )
+}
+
+/// An agent whose connections the host makes ([`crate::net_broker`]).
+#[cfg(target_os = "linux")]
+pub(crate) fn broker_agent(
+    broker: std::sync::Arc<crate::net_broker::Broker>,
+    config: ureq::config::Config,
+) -> ureq::Agent {
+    use ureq::unversioned::transport::{Connector, RustlsConnector};
+    ureq::Agent::with_parts(
+        config,
+        crate::net_broker::BrokerConnector(broker).chain(RustlsConnector::default()),
+        crate::net_broker::BrokerResolver,
     )
 }
 

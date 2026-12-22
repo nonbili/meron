@@ -297,3 +297,27 @@ func TestUntrustedCertificateCarriesTheAppsMarker(t *testing.T) {
 		t.Fatalf("%d %s", status, out["error"])
 	}
 }
+
+// The page offers what the server takes: with mailboxes on any server, Gmail
+// and Outlook.com, and the servers' names asked for; else neither.
+func TestSystemCheckTellsWhereMailboxesMayBe(t *testing.T) {
+	for _, hosts := range []string{mailboxHostsConfigured, mailboxHostsAny} {
+		g := newGateway(t, "", func(cfg *Config) { cfg.MailboxHosts = hosts })
+		client := g.client()
+		g.signIn(client, "user1@mail.localhost", "user1password")
+		_, out := g.call(client, "system.check", nil)
+		var check struct {
+			Addable bool   `json:"mailboxes_addable"`
+			Hosts   string `json:"mailbox_hosts"`
+			Gmail   bool   `json:"gmail_oauth_configured"`
+			Outlook bool   `json:"outlook_oauth_configured"`
+		}
+		if err := json.Unmarshal(out["result"], &check); err != nil {
+			t.Fatal(err)
+		}
+		anyHost := hosts == mailboxHostsAny
+		if !check.Addable || check.Hosts != hosts || check.Gmail != anyHost || check.Outlook != anyHost {
+			t.Fatalf("%s: %s", hosts, out["result"])
+		}
+	}
+}

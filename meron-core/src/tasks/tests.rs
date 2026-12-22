@@ -237,7 +237,15 @@ fn deleting_a_task_hands_back_enough_to_undo_it() {
 
     // Identity and position both survive: undo is not "add it again at the top".
     let after = store::task(&conn, &id).unwrap().unwrap();
-    assert_eq!(after, before);
+    // Only written anew, which may be a second later.
+    assert!(after.updated_at >= before.updated_at);
+    assert!(after.reminder_after >= before.reminder_after);
+    let expected = Task {
+        updated_at: after.updated_at,
+        reminder_after: after.reminder_after,
+        ..before
+    };
+    assert_eq!(after, expected);
     assert_eq!(titles(&conn, &list, false), ["third", "second", "first"]);
 }
 

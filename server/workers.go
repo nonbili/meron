@@ -46,7 +46,8 @@ type Pool struct {
 	cfg    Config
 	keys   *Keys
 	events *Hub
-	slots  chan struct{}
+	// guard checks the connections made for workers (broker.go).
+	guard *netGuard
 	// accounts is a user's mail accounts as their record has them now; nil
 	// takes the session's.
 	accounts func(user string) ([]MailAccount, error)
@@ -59,12 +60,22 @@ type Pool struct {
 	// the refresh token it had; nil sees none.
 	onSecrets func(s *Session, detail json.RawMessage, grant string)
 
-	// evictMu orders evictions; waiting counts workers waiting for a slot
-	// (takeSlot) and evicting the workers evicted for them that still hold
-	// their slot.
-	evictMu  sync.Mutex
-	waiting  atomic.Int64
-	evicting atomic.Int64
+	// slotsTaken counts the worker slots in use, slotQueue has the workers
+	// waiting for one, each told by its channel closing (takeSlot), and
+	// evicting counts those evicted for them that still hold theirs. One lock
+	// for all, so that no more are evicted than are waited for.
+	slotMu     sync.Mutex
+	slotsTaken int
+	slotQueue  []chan struct{}
+	evicting   int
+	// turn and grace are workerTurn and evictGrace; shorter in tests.
+	turn, grace time.Duration
+
+	// delivering counts each user's deliveries under way, and deliveryQueue
+	// has those waiting for a turn, in order (takeDelivery).
+	deliverMu     sync.Mutex
+	delivering    map[string]int
+	deliveryQueue []*deliveryWait
 
 	mu   sync.Mutex
 	live map[string]*worker
@@ -78,8 +89,12 @@ func newPool(cfg Config, keys *Keys, events *Hub) *Pool {
 		cfg:    cfg,
 		keys:   keys,
 		events: events,
-		slots:  make(chan struct{}, cfg.MaxWorkers),
+		guard:  newNetGuard(cfg),
 		live:   map[string]*worker{},
+		turn:   workerTurn,
+		grace:  evictGrace,
+
+		delivering: map[string]int{},
 	}
 }
 
@@ -193,46 +208,108 @@ func (p *Pool) Stop(user string) {
 	w.close(true)
 }
 
-// slotWait bounds how long a worker waits to start while all slots are taken.
-const slotWait = 30 * time.Second
+const (
+	// slotWait bounds how long a worker waits to start while all slots are
+	// taken: longer than workerTurn and evictGrace together, and than
+	// filingGrace, so that one that had its turn has made room by then.
+	slotWait = 60 * time.Second
+	// workerTurn is how long a worker may be at work before it can be closed
+	// in the middle of a request for another user's: a mail server that never
+	// answers mustn't hold a slot for good.
+	workerTurn = 30 * time.Second
+	// turnGap is how long a worker must have no request for its next to start
+	// a new turn: requests in close succession are one.
+	turnGap = 5 * time.Second
+	// evictGrace is how long a worker closed to free its slot may take to
+	// finish before it is killed.
+	evictGrace = 15 * time.Second
+	// filingGrace is how long after a delivery its worker isn't killed when
+	// evicted: it may still be filing the sent copy.
+	filingGrace = 45 * time.Second
+	// drainLimit is when any other closed worker is killed: a little after it
+	// gives up by itself (DRAIN_TIMEOUT in meron-core/src/sidecar/worker.rs).
+	drainLimit = 75 * time.Second
+)
 
-// takeSlot takes a worker slot for w. With all taken, idle workers are
-// closed to make room, the longest idle first: they only save their users a
-// sign-in, and mustn't keep a user with a request waiting. It gives up after
-// slotWait, or once w itself is closed (its user signed out).
+// takeSlot takes a worker slot for w, in the order they asked. With all taken,
+// others are closed to make room (evictOthers). It gives up after slotWait, or
+// once w itself is closed (its user signed out).
 func (p *Pool) takeSlot(w *worker) bool {
-	select {
-	case p.slots <- struct{}{}:
-		return true
-	default:
-	}
-	p.waiting.Add(1)
-	defer p.waiting.Add(-1)
+	granted := make(chan struct{})
+	p.slotMu.Lock()
+	p.slotQueue = append(p.slotQueue, granted)
+	p.grantSlots()
+	p.slotMu.Unlock()
 	deadline := time.NewTimer(slotWait)
 	defer deadline.Stop()
-	for {
-		if w.isClosing() {
-			return false
-		}
-		p.evictIdle()
+	// Looked at again for workers gone idle, or past their turn, meanwhile,
+	// and for w closed.
+	again := time.NewTicker(250 * time.Millisecond)
+	defer again.Stop()
+	for waiting := true; waiting && !w.isClosing(); {
+		p.slotMu.Lock()
+		p.evictOthers()
+		p.slotMu.Unlock()
 		select {
-		case p.slots <- struct{}{}:
+		case <-granted:
 			return true
 		case <-deadline.C:
-			return false
-		case <-time.After(250 * time.Millisecond):
-			// An evicted worker frees its slot once it has exited; a
-			// worker gone idle meanwhile can be evicted next.
+			waiting = false
+		case <-again.C:
 		}
+	}
+	p.slotMu.Lock()
+	defer p.slotMu.Unlock()
+	if i := slices.Index(p.slotQueue, granted); i >= 0 {
+		p.slotQueue = slices.Delete(p.slotQueue, i, i+1)
+		return false
+	}
+	// Granted just as it gave up.
+	if w.isClosing() {
+		p.slotsTaken--
+		p.grantSlots()
+		return false
+	}
+	return true
+}
+
+// releaseSlot gives w's slot to the worker waiting longest.
+func (p *Pool) releaseSlot(w *worker) {
+	p.slotMu.Lock()
+	defer p.slotMu.Unlock()
+	p.slotsTaken--
+	p.settleEviction(w)
+	p.grantSlots()
+}
+
+// settleEviction no longer counts w, if it was evicted, as about to free its
+// slot: it has, or takes longer than one waiting may wait. Called with p.slotMu
+// held.
+func (p *Pool) settleEviction(w *worker) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.evicted {
+		w.evicted = false
+		p.evicting--
 	}
 }
 
-// evictIdle closes idle workers, the longest idle first, until one is on its
-// way out for each worker waiting for a slot.
-func (p *Pool) evictIdle() {
-	p.evictMu.Lock()
-	defer p.evictMu.Unlock()
-	for p.evicting.Load() < p.waiting.Load() {
+// grantSlots gives free slots to those waiting. Called with p.slotMu held.
+func (p *Pool) grantSlots() {
+	for len(p.slotQueue) > 0 && p.slotsTaken < p.cfg.MaxWorkers {
+		p.slotsTaken++
+		close(p.slotQueue[0])
+		p.slotQueue = p.slotQueue[1:]
+	}
+}
+
+// evictOthers closes workers until one is on its way out for each waiting for
+// a slot: idle ones first, the longest idle before the others, as they only
+// save their users a sign-in; then those at work past their turn, the longest
+// at it first. Never one delivering a message, which can't be taken back:
+// takeDelivery keeps those from holding every slot. Called with p.slotMu held.
+func (p *Pool) evictOthers() {
+	for p.evicting < len(p.slotQueue) {
 		p.mu.Lock()
 		workers := make([]*worker, 0, len(p.live))
 		for _, w := range p.live {
@@ -240,23 +317,110 @@ func (p *Pool) evictIdle() {
 		}
 		p.mu.Unlock()
 		now := time.Now()
-		var oldest *worker
-		var since time.Time
+		var pick *worker
+		var pickSince time.Time
+		pickIdle := false
 		for _, w := range workers {
 			w.mu.Lock()
-			idle := w.idleSince
+			since, idle, ok := w.evictable(now)
 			w.mu.Unlock()
-			if idle.IsZero() || idle.After(now) || w.isClosing() {
+			if !ok || (pickIdle && !idle) {
 				continue
 			}
-			if oldest == nil || idle.Before(since) {
-				oldest, since = w, idle
+			if pick == nil || (idle && !pickIdle) || since.Before(pickSince) {
+				pick, pickSince, pickIdle = w, since, idle
 			}
 		}
-		if oldest == nil || !oldest.evict() {
+		if pick == nil || !pick.evict() {
 			return
 		}
-		p.evicting.Add(1)
+		p.evicting++
+	}
+}
+
+// deliveryWait is a delivery of user's waiting for a turn, closed as it gets
+// one.
+type deliveryWait struct {
+	user    string
+	granted chan struct{}
+}
+
+// takeDelivery lets user's worker deliver a message, waiting for another
+// user's to end while as many deliver as may; done ends it. A delivery lasts
+// as long as its mail server takes, up to its callTimeout, and isn't cut short
+// for another user's request, so at most half the slots (one, of one) go to
+// workers delivering, and the rest stay for everyone's reading. Deliveries of
+// one user share a worker, and so a turn; users get theirs in the order they
+// asked.
+func (p *Pool) takeDelivery(ctx context.Context, user string) (done func(), err error) {
+	var once sync.Once
+	done = func() {
+		once.Do(func() {
+			p.deliverMu.Lock()
+			defer p.deliverMu.Unlock()
+			if p.delivering[user]--; p.delivering[user] == 0 {
+				delete(p.delivering, user)
+				p.grantDeliveries()
+			}
+		})
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	p.deliverMu.Lock()
+	if p.delivering[user] > 0 {
+		p.delivering[user]++
+		p.deliverMu.Unlock()
+		return done, nil
+	}
+	wait := &deliveryWait{user: user, granted: make(chan struct{})}
+	p.deliveryQueue = append(p.deliveryQueue, wait)
+	p.grantDeliveries()
+	p.deliverMu.Unlock()
+	deadline := time.NewTimer(slotWait)
+	defer deadline.Stop()
+	select {
+	case <-wait.granted:
+		// Given up on as it got its turn: nothing has been sent yet.
+		if err := ctx.Err(); err != nil {
+			done()
+			return nil, err
+		}
+		return done, nil
+	case <-deadline.C:
+		err = errBusy
+	case <-ctx.Done():
+		err = ctx.Err()
+	}
+	p.deliverMu.Lock()
+	i := slices.Index(p.deliveryQueue, wait)
+	if i >= 0 {
+		p.deliveryQueue = slices.Delete(p.deliveryQueue, i, i+1)
+	}
+	p.deliverMu.Unlock()
+	if i < 0 {
+		// Granted just as it gave up.
+		if ctx.Err() == nil {
+			return done, nil
+		}
+		done()
+	}
+	return nil, err
+}
+
+// grantDeliveries gives free turns to the users waiting longest, each for all
+// the deliveries of theirs that wait. Called with p.deliverMu held.
+func (p *Pool) grantDeliveries() {
+	for len(p.deliveryQueue) > 0 && len(p.delivering) < max(1, p.cfg.MaxWorkers/2) {
+		user := p.deliveryQueue[0].user
+		p.deliveryQueue = slices.DeleteFunc(p.deliveryQueue, func(wait *deliveryWait) bool {
+			if wait.user != user {
+				return false
+			}
+			p.delivering[user]++
+			close(wait.granted)
+			return true
+		})
 	}
 }
 
@@ -309,11 +473,26 @@ type worker struct {
 	closing atomic.Bool
 	idle    *time.Timer
 	// idleSince is when the worker may be evicted for another user's
-	// (Pool.evictIdle): when it last ran out of requests, or shortly after it
+	// (Pool.evictOthers): when it last ran out of requests, or shortly after it
 	// started, so the request it was started for reaches it first. Zero while
 	// it has a request, or before it is ready.
 	idleSince time.Time
-	// evicted marks a worker closed to free its slot.
+	// turnSince is when its turn began (workerTurn): with its first request
+	// after turnGap without any. delivering is how many of its requests
+	// deliver a message, and delivered when the last that may have ended.
+	turnSince  time.Time
+	delivering int
+	delivered  time.Time
+	// wipe has what the worker wrote into its cache removed once it has
+	// exited (overfull).
+	wipe bool
+	// forwarding is how many messages a rule of the user's is forwarding, as
+	// the worker says.
+	forwarding int
+	// process is the running worker, to kill one that doesn't exit.
+	process *os.Process
+	// evicted marks a worker closed to free its slot, while it is counted on
+	// to (Pool.evicting).
 	evicted bool
 	// grants are the refresh tokens of the OAuth mailboxes the worker signs
 	// in to, as it was started with them or renewed them since: whose
@@ -413,18 +592,10 @@ func (w *worker) run(s *Session) {
 		fail(errBusy)
 		return
 	}
-	defer func() {
-		w.mu.Lock()
-		evicted := w.evicted
-		w.mu.Unlock()
-		if evicted {
-			w.pool.evicting.Add(-1)
-		}
-		<-w.pool.slots
-	}()
+	defer w.pool.releaseSlot(w)
 
 	profile := profileDir(w.pool.cfg.Data, w.user)
-	cache := cacheDir(w.pool.cfg.Cache, w.user)
+	cache := filepath.Join(cacheDir(w.pool.cfg.Cache, w.user), workerFolder)
 	cacheMu.RLock()
 	// Its temporary files go in its cache (TMPDIR, workerEnv), made here:
 	// the worker's sandbox grants the cache, not a folder of its own.
@@ -453,6 +624,17 @@ func (w *worker) run(s *Session) {
 		return
 	}
 	cmd.Stderr = &prefixWriter{prefix: "worker " + w.user[:8] + ": "}
+	if brokered {
+		conn, theirs, err := brokerPair()
+		if err != nil {
+			fail(err)
+			return
+		}
+		cmd.ExtraFiles = []*os.File{theirs}
+		defer func() { _ = conn.Close() }()
+		defer func() { _ = theirs.Close() }()
+		go serveBroker(conn, w.pool.guard)
+	}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		fail(err)
@@ -463,12 +645,23 @@ func (w *worker) run(s *Session) {
 		fail(err)
 		return
 	}
-	if err := cmd.Start(); err != nil {
+	err = cmd.Start()
+	// The worker has its own copy: with this one closed, its exit ends
+	// serveBroker.
+	for _, file := range cmd.ExtraFiles {
+		_ = file.Close()
+	}
+	if err != nil {
 		fail(fmt.Errorf("start worker: %w", err))
 		return
 	}
 	w.mu.Lock()
 	w.stdin = stdin
+	w.process = cmd.Process
+	if w.wipe {
+		// Found overfull while it waited to start.
+		_ = cmd.Process.Kill()
+	}
 	w.mu.Unlock()
 	// A worker that neither starts nor fails would hold its slot, and its
 	// user's requests, for good.
@@ -511,6 +704,7 @@ func (w *worker) run(s *Session) {
 			// here: this loop drains stdout, which a write holding writeMu
 			// may be waiting on.
 			if w.isClosing() {
+				w.killAfter(drainLimit)
 				go w.closeStdin(stdin)
 			}
 		case line.Event == "core.fatal" && !started:
@@ -544,6 +738,17 @@ func (w *worker) run(s *Session) {
 					w.grants[report.Account] = report.Secrets.RefreshToken
 				}
 			}
+		case line.Event == "worker.forwarding":
+			var forward struct{ Active bool }
+			if json.Unmarshal(line.Detail, &forward) == nil {
+				w.mu.Lock()
+				if forward.Active {
+					w.forwarding++
+				} else {
+					w.forwarding--
+				}
+				w.mu.Unlock()
+			}
 		case line.Event != "":
 			w.pool.events.publish(w.user, lines.Bytes())
 			if w.pool.onEvent != nil {
@@ -559,8 +764,16 @@ func (w *worker) run(s *Session) {
 		_ = cmd.Process.Kill()
 	}
 	_ = cmd.Wait()
-	// The worker empties it on exit; a worker that crashed couldn't.
-	_ = os.RemoveAll(filepath.Join(cache, "secure-media"))
+	// The worker empties it on exit; a worker that crashed couldn't. Nor does
+	// one that was killed remove its temporary files.
+	w.mu.Lock()
+	wipe := w.wipe
+	w.mu.Unlock()
+	if wipe {
+		emptyWorkerCache(w.pool.cfg.Cache, w.user)
+	} else {
+		emptyWorkerCache(w.pool.cfg.Cache, w.user, "secure-media", "tmp")
+	}
 	w.pool.forget(w)
 	w.mu.Lock()
 	w.closing.Store(true)
@@ -613,14 +826,22 @@ func (w *worker) call(ctx context.Context, method string, params *json.RawMessag
 	id := w.nextID
 	ch := make(chan reply, 1)
 	w.pending[id] = ch
+	now := time.Now()
+	if w.inflight == 0 && (w.turnSince.IsZero() || now.Sub(w.idleSince) >= turnGap) {
+		w.turnSince = now
+	}
 	w.inflight++
+	if delivers[method] {
+		w.delivering++
+	}
 	w.idleSince = time.Time{}
 	if w.idle != nil {
 		w.idle.Stop()
 	}
 	stdin := w.stdin
 	w.mu.Unlock()
-	defer w.done()
+	answered := errWorkerGone
+	defer func() { w.done(method, answered) }()
 	// Written outside w.mu: a worker whose stdout is full stops reading its
 	// stdin until that is drained, and draining (answer) takes w.mu. Lines
 	// are written whole, one at a time.
@@ -652,6 +873,7 @@ func (w *worker) call(ctx context.Context, method string, params *json.RawMessag
 	}
 	select {
 	case r := <-ch:
+		answered = r.err
 		return r.result, r.err
 	case <-ctx.Done():
 		w.mu.Lock()
@@ -661,37 +883,101 @@ func (w *worker) call(ctx context.Context, method string, params *json.RawMessag
 	}
 }
 
-// done ends one call, and starts the idle countdown once none is left.
-func (w *worker) done() {
+// done ends one call, answered with err, and starts the idle countdown once
+// none is left.
+func (w *worker) done(method string, err error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.inflight--
+	if delivers[method] {
+		w.delivering--
+		// One the core refused left nothing to file.
+		if !errors.As(err, new(*CoreError)) {
+			w.delivered = time.Now()
+		}
+	}
 	if w.inflight == 0 && !w.closing.Load() {
 		w.idle = time.AfterFunc(w.pool.cfg.WorkerIdle, func() { w.close(false) })
 		w.idleSince = time.Now()
 	}
 }
 
-// evict closes the worker to free its slot, if it is still idle, and
-// reports whether it did.
+// evictable reports whether the worker may be closed for another user's now,
+// whether it is idle, and since when it is that, or at work. Called with w.mu
+// held.
+func (w *worker) evictable(now time.Time) (since time.Time, idle, ok bool) {
+	switch {
+	case w.closing.Load():
+		return time.Time{}, false, false
+	case w.inflight == 0:
+		return w.idleSince, true, !w.idleSince.IsZero() && !w.idleSince.After(now)
+	default:
+		return w.turnSince, false, w.delivering == 0 && now.Sub(w.turnSince) >= w.pool.turn
+	}
+}
+
+// evict closes the worker to free its slot, if it still may be, and reports
+// whether it did. It is killed if it takes long to finish.
 func (w *worker) evict() bool {
 	w.mu.Lock()
-	if w.closing.Load() || w.inflight > 0 || w.idleSince.IsZero() {
+	now := time.Now()
+	if _, _, ok := w.evictable(now); !ok {
 		w.mu.Unlock()
 		return false
 	}
 	w.closing.Store(true)
 	w.evicted = true
 	stdin := w.stdin
+	grace := max(w.pool.grace, w.delivered.Add(filingGrace).Sub(now))
 	w.mu.Unlock()
 	select {
 	case <-w.ready:
+		w.killAfter(grace)
 		if stdin != nil {
-			w.closeStdin(stdin)
+			// Not waited for: a busy worker may have stopped reading in the
+			// middle of a line, which ends only when it is killed.
+			go w.closeStdin(stdin)
 		}
 	default:
 	}
 	return true
+}
+
+// killAfter kills the worker unless it exits within wait, or, while a rule of
+// its user's is forwarding a message, until that ends, drainLimit at most: cut
+// short, the message could be out and go again.
+func (w *worker) killAfter(wait time.Duration) {
+	w.mu.Lock()
+	process := w.process
+	w.mu.Unlock()
+	if process == nil {
+		return
+	}
+	go func() {
+		closed := time.Now()
+		timer := time.NewTimer(wait)
+		defer timer.Stop()
+		for {
+			select {
+			case <-w.exited:
+				return
+			case <-timer.C:
+			}
+			w.mu.Lock()
+			forwarding := w.forwarding > 0
+			w.mu.Unlock()
+			if after := time.Since(closed); !forwarding || after >= drainLimit {
+				log.Printf("worker %s: still running %s after it was closed; killed", shortUser(w.user), after.Round(time.Millisecond))
+				_ = process.Kill()
+				return
+			}
+			// Another may make room sooner.
+			w.pool.slotMu.Lock()
+			w.pool.settleEviction(w)
+			w.pool.slotMu.Unlock()
+			timer.Reset(100 * time.Millisecond)
+		}
+	}()
 }
 
 // close closes the worker's stdin: it finishes what it was asked, then exits.
@@ -709,6 +995,7 @@ func (w *worker) close(force bool) {
 	// would cut off its bootstrap.
 	select {
 	case <-w.ready:
+		w.killAfter(drainLimit)
 		if stdin != nil {
 			w.closeStdin(stdin)
 		}
@@ -828,8 +1115,17 @@ func workerEnv(profile, cache string, cfg Config) ([]string, error) {
 		"MERON_WORKER=1",
 		"TMPDIR=" + filepath.Join(cache, "tmp"),
 	}
+	if cfg.WorkerMemory > 0 {
+		env = append(env, "MERON_WORKER_MEMORY="+strconv.FormatInt(cfg.WorkerMemory, 10))
+	}
+	if brokered {
+		env = append(env, "MERON_WORKER_NET="+strconv.Itoa(brokerFD))
+	}
 	if cfg.NoWorkerSandbox {
 		return append(env, "MERON_WORKER_SANDBOX=off"), nil
+	}
+	if cfg.RequireWorkerSandbox {
+		env = append(env, "MERON_WORKER_SANDBOX=required")
 	}
 	// Checked at start (main) too, but a key's link may have changed since:
 	// a worker is never told less than all, or not started.
@@ -880,6 +1176,37 @@ func privatePaths(cfg Config) ([]string, error) {
 		private = append(private, abs)
 	}
 	return private, nil
+}
+
+// checkSandbox reports why a worker can't have the whole of its sandbox, where
+// the administrator requires it: before the gateway serves anyone, rather than
+// as each worker fails to start.
+func checkSandbox(cfg Config) error {
+	if !cfg.RequireWorkerSandbox {
+		return nil
+	}
+	if !brokered {
+		return errors.New("MERON_SERVER_WORKER_SANDBOX=required: workers have a sandbox on Linux only")
+	}
+	folder := filepath.Join(cfg.Cache, "sandbox-check")
+	defer func() { _ = removeTree(folder) }()
+	env, err := workerEnv(filepath.Join(folder, "home"), filepath.Join(folder, "cache"), cfg)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, cfg.Core)
+	cmd.Env = append(env, "MERON_WORKER_CHECK=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("MERON_SERVER_WORKER_SANDBOX=required: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+	// An older core knows no such check, and ends as well.
+	if !strings.Contains(string(out), "sandboxed") {
+		return errors.New("MERON_SERVER_WORKER_SANDBOX=required: this meron-core is older than the gateway: update both")
+	}
+	return nil
 }
 
 type prefixWriter struct{ prefix string }

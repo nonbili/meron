@@ -14,11 +14,16 @@ COPY meron-core/ meron-core/
 RUN cargo build --release --locked --manifest-path meron-core/Cargo.toml --bin meron-core
 
 FROM docker.io/library/golang:1.26-trixie AS gateway
+# The Go of server/go.mod's toolchain line, where this image's is older: by
+# itself it would build with its own.
+ENV GOTOOLCHAIN=auto
 WORKDIR /src/server
 COPY server/go.mod server/go.sum* ./
 RUN go mod download
 COPY server/ ./
-RUN CGO_ENABLED=0 go build -trimpath -ldflags '-s -w' -o /meron-server .
+# The release, from server-release.yml: `meron-server version` says it.
+ARG VERSION=
+RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o /meron-server .
 
 FROM docker.io/oven/bun:1 AS web
 WORKDIR /src
@@ -56,4 +61,7 @@ ENV MERON_SERVER_CORE=/usr/local/bin/meron-core \
 VOLUME ["/data", "/key"]
 USER meron
 EXPOSE 8090
+# What Podman builds leaves this out, unless built with --format docker.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --start-interval=1s \
+  CMD ["/usr/local/bin/meron-server", "health"]
 ENTRYPOINT ["/usr/local/bin/meron-server"]

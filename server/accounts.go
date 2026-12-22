@@ -138,6 +138,8 @@ func refusal(err error) error {
 		return &userError{"Wrong email or password."}
 	case errors.Is(err, errDuplicateMailbox):
 		return &userError{"This mailbox is added already."}
+	case errors.Is(err, errTooManyMailboxes):
+		return &userError{"You have as many mailboxes as this server allows: remove one first."}
 	case errors.Is(err, errSignInAccount):
 		return &userError{"This is the mailbox you sign in with: sign in again to change its password."}
 	case errors.Is(err, errUnknownAccount):
@@ -352,13 +354,17 @@ func (s *Server) onOwnServers(request addPasswordRequest) error {
 
 // checkMailbox tries password on account's mail server, under the limits
 // sign-in has: adding mailboxes is no way around them to guess a password.
-// They count who it signs in as, whatever address it is added under.
+// They count who it signs in as, whatever address it is added under: together
+// with sign-ins where it is the same mailbox they sign in with, and else
+// apart, or failures on a server of someone's own would count against a
+// user's sign-in name. Those apart count by name alone, whatever the server:
+// one mailbox's server may go by many names.
 func (s *Server) checkMailbox(r *http.Request, account MailAccount, password string) error {
-	client, address := s.clientIP(r), normalizeEmail(account.user())
-	if !s.byClient.allow(client) || !s.byClientEmail.allow(client+"\x00"+address) {
-		return errTooManyAttempts
+	name := normalizeEmail(account.user())
+	if s.cfg.SignIn == signInLocal || endpointKey(account.IMAP) != endpointKey(s.cfg.IMAP) {
+		name = "mailbox\x00" + name
 	}
-	notFailed, ok := s.failedByEmail.take(address)
+	notFailed, ok := s.admitAttempt(r, name, false)
 	if !ok {
 		return errTooManyAttempts
 	}

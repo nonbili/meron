@@ -162,6 +162,7 @@
   "accounts.oauth.outlookAccount": "아웃룩 계정",
   "accounts.oauth.pasteTokensManually": "수동으로 토큰 붙여넣기",
   "accounts.oauth.signInWith": "{provider} 계정으로 로그인",
+  "accounts.oauth.signInWithBrowser": "대신 브라우저에서 로그인",
   "accounts.oauth.signInWithProvider": "%1$s(으)로 로그인",
   "accounts.oauth.waitingForSignIn": "{provider} 로그인 완료 대기 중...",
   "accounts.oauth.wrongGoogleAccount": "Meron에 표시된 Google 계정으로 로그인하세요",

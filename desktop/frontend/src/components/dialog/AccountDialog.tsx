@@ -30,6 +30,8 @@ export function AccountDialog({ variant = 'dialog' }: AccountDialogProps) {
   // differs — see `editing` in useAccountDialog.
   const reconnecting = !!ctl.reconnectAccount
   const classes = dialogClasses(isSetup)
+  // A Meron server with mail servers of its own offers one way only.
+  const choice = setupProviders().length > 1
 
   // OAuth providers sign in *and* save in one step (pollProfile saves the account
   // and closes the dialog on success), so the standalone "Save Account" button is
@@ -54,10 +56,12 @@ export function AccountDialog({ variant = 'dialog' }: AccountDialogProps) {
           <h2 className="text-[1.625rem] max-[640px]:text-2xl font-bold tracking-tight leading-tight">
             {t('accounts.setup.connectMailAccount')}
           </h2>
-          <p className="mt-2 text-[0.9375rem] leading-6 text-secondary">{t('accounts.setup.chooseProvider')}</p>
+          {choice && (
+            <p className="mt-2 text-[0.9375rem] leading-6 text-secondary">{t('accounts.setup.chooseProvider')}</p>
+          )}
         </div>
 
-        <AccountProviderGrid mode={mode} setMode={setMode} isSetup />
+        {choice && <AccountProviderGrid mode={mode} setMode={setMode} isSetup />}
 
         <div className={classes.scrollClass}>
           <AccountDialogForm ctl={ctl} classes={classes} isSetup />
@@ -109,7 +113,7 @@ export function AccountDialog({ variant = 'dialog' }: AccountDialogProps) {
       {/* Body: add-account shows provider selection; reconnect already knows
             the provider, so it uses the full width for the active form. */}
       <div className="flex h-[500px] min-h-0">
-        {!reconnecting && <AccountProviderRail mode={mode} setMode={setMode} />}
+        {!reconnecting && choice && <AccountProviderRail mode={mode} setMode={setMode} />}
         <div className="flex-1 min-w-0 overflow-y-auto p-5 flex flex-col gap-4">
           <div>
             <h3 className="text-[0.8125rem] font-bold tracking-tight leading-tight">{active?.label}</h3>

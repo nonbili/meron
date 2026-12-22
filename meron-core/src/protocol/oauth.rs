@@ -282,7 +282,10 @@ pub(crate) fn exchange_mobile_oauth_code(data_dir: &str, params: &Value) -> Resu
     let token_expires_at = now_epoch_seconds() + token.expires_in.unwrap_or(3600);
     let (claim_email, claim_name) =
         oauth::parse_id_token_claims(token.id_token.as_deref().unwrap_or(""));
+    // A Gmail reconnect must learn who signed in: from the id token, or
+    // else from the profile.
     let profile_missing = requested_email.is_empty()
+        || !claim_email.contains('@')
         || opt_str(params, "display_name").is_empty()
         || opt_str(params, "sender_name").is_empty()
         || opt_str(params, "avatar_url").is_empty();
@@ -291,16 +294,12 @@ pub(crate) fn exchange_mobile_oauth_code(data_dir: &str, params: &Value) -> Resu
     } else {
         oauth::Profile::default()
     };
-    let email = if requested_email.contains('@') {
-        requested_email.clone()
-    } else if profile.email.contains('@') {
+    let signed_in_email = if profile.email.contains('@') {
         profile.email.clone()
     } else {
         claim_email
     };
-    if !email.contains('@') {
-        return Err("invalid email".to_string());
-    }
+    let email = mobile_oauth_account_email(&provider, &requested_email, &signed_in_email)?;
     let name = if !profile.name.is_empty() {
         profile.name.clone()
     } else {
@@ -355,6 +354,45 @@ pub(crate) fn exchange_mobile_oauth_code(data_dir: &str, params: &Value) -> Resu
     obj.insert("refresh_token".to_string(), Value::String(refresh_token));
     obj.insert("token_expires_at".to_string(), json!(token_expires_at));
     add_mobile_oauth_account(data_dir, &add_params)
+}
+
+/// The address a mobile OAuth sign-in saves its tokens under. A reconnect
+/// names its mailbox in `requested`, but the browser can sign in to another
+/// Google account than the one Meron hinted at: saving that one's tokens
+/// under the requested mailbox would hand it someone else's mail, so a Gmail
+/// sign-in must be the requested account. Outlook's id token names the
+/// sign-in name, which can be an alias of the mailbox, so it is not checked.
+/// The mobile app knows both refusals by how they start, to show its own
+/// translated message (`isWrongGoogleAccountFailure`): keep them in step.
+fn mobile_oauth_account_email(
+    provider: &str,
+    requested: &str,
+    signed_in: &str,
+) -> Result<String, String> {
+    let requested = requested.trim();
+    let signed_in = signed_in.trim();
+    if provider == "gmail" && requested.contains('@') {
+        // Not knowing who signed in is no proof it was the requested account.
+        if !signed_in.contains('@') {
+            return Err(format!(
+                "Google did not say which account signed in: sign in with {requested} again."
+            ));
+        }
+        if !requested.eq_ignore_ascii_case(signed_in) {
+            return Err(format!(
+                "Signed in to Google as {signed_in}, not {requested}: sign in with {requested} to reconnect it."
+            ));
+        }
+    }
+    let email = if requested.contains('@') {
+        requested
+    } else {
+        signed_in
+    };
+    if !email.contains('@') {
+        return Err("invalid email".to_string());
+    }
+    Ok(email.to_string())
 }
 
 /// The avatar an account already has, or "" for none (or no account yet).

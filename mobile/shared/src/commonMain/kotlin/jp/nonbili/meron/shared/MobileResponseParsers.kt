@@ -99,6 +99,14 @@ fun isOAuthLoginFailure(message: String?): Boolean {
         "smtp auth" in normalized
 }
 
+/** Whether [message] is the core refusing a Gmail sign-in to another Google
+ *  account than the mailbox being reconnected, or to one Google did not name
+ *  (`mobile_oauth_account_email` in meron-core). */
+fun isWrongGoogleAccountFailure(message: String?): Boolean {
+    val text = message ?: return false
+    return text.startsWith("Signed in to Google as ") || text.startsWith("Google did not say which account signed in")
+}
+
 data class ThreadActionLocation(
     val threadId: String = "",
     val folder: String = "",
@@ -130,6 +138,14 @@ fun parseFolderUnreadChanges(responseJson: String): List<FolderUnreadChange> =
     decodeProtocolList<FolderCount>(responseJson, "folder_counts")
         .filter { it.accountId.isNotBlank() && it.folderId.isNotBlank() }
         .map { FolderUnreadChange(it.accountId, it.folderId, it.unread.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()) }
+
+/** The id of the account a core reply about one account (`{"account":…}`)
+ *  names, such as an OAuth sign-in's, or null when it names none. */
+fun parseAccountResponseId(responseJson: String): String? =
+    (protocolResponse(responseJson)?.get("account") as? JsonObject)
+        ?.decodeProtocol<Account>()
+        ?.id
+        ?.takeIf { it.isNotBlank() }
 
 fun parseAccountListResponse(responseJson: String): List<AccountSummary> =
     decodeProtocolList<Account>(responseJson, "accounts")

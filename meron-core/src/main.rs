@@ -141,8 +141,14 @@ fn main() {
     if sidecar::worker::enabled() {
         runtime.worker_threads(2);
         // Before the runtime starts a thread: each inherits it.
+        sidecar::limits::apply();
         if sidecar::sandbox::wanted() {
             sidecar::sandbox::restrict_worker();
+        }
+        // The gateway only asks, as it starts, whether a worker could.
+        if std::env::var_os("MERON_WORKER_CHECK").is_some() {
+            println!("sandboxed");
+            return;
         }
     }
     match runtime.enable_all().build() {

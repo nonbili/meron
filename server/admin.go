@@ -27,6 +27,8 @@ import (
 //	                              gateway keeps for them, sign-ins and mail
 //	                              store alike
 //	meron-server users            list the users, one per line
+//	meron-server version          say which release this is
+//	meron-server health           ask the running gateway whether it serves
 //
 // passwd and deluser change what a running gateway holds in memory, so they
 // refuse to run while one runs on the same data folder.
@@ -40,22 +42,41 @@ const commandUsage = `usage:
   meron-server adduser <name> < password
   meron-server passwd <name> < password
   meron-server deluser <name, id or id:<id>>
-  meron-server users`
+  meron-server users
+  meron-server version
+  meron-server health`
 
 func command(args []string, getenv func(string) string, stdin io.Reader, stdout io.Writer) error {
 	usage := errors.New(commandUsage)
 	if len(args) == 0 {
 		return usage
 	}
-	want := map[string]int{"adduser": 2, "passwd": 2, "deluser": 2, "users": 1}
+	want := map[string]int{"adduser": 2, "passwd": 2, "deluser": 2, "users": 1, "version": 1, "health": 1}
 	if n, ok := want[args[0]]; !ok || len(args) != n {
 		return usage
+	}
+	// These two need no data folder.
+	switch args[0] {
+	case "version":
+		_, err := fmt.Fprintln(stdout, buildVersion())
+		return err
+	case "health":
+		return checkHealth(getenv)
 	}
 	data := getenv("MERON_SERVER_DATA")
 	if data == "" {
 		return errors.New("MERON_SERVER_DATA is required")
 	}
-	keys, err := loadKeys(or(getenv("MERON_SERVER_MASTER_KEY"), filepath.Join(data, "master.key")))
+	// Before the master key, which a new folder is given on first use. Only
+	// adduser writes to a folder no gateway has run on yet.
+	checked := func(data string) error { _, err := checkFormat(data); return err }
+	if args[0] == "adduser" {
+		checked = openFormat
+	}
+	if err := checked(data); err != nil {
+		return err
+	}
+	keys, err := openKeys(data, or(getenv("MERON_SERVER_MASTER_KEY"), filepath.Join(data, "master.key")))
 	if err != nil {
 		return fmt.Errorf("master key: %w", err)
 	}

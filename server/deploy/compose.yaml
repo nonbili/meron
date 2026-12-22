@@ -1,9 +1,19 @@
-# meron-server with Docker or Podman Compose. From this folder:
+# meron-server with Docker or Podman Compose. In this folder, or one of your
+# own with this file and env.example:
 #
 #   cp env.example env        # then fill it in: MERON_SERVER_IMAP and the rest
-#   docker compose up -d --build
+#   docker compose up -d
 #
 # env holds your settings: git ignores it here, keep it out of any commit.
+#
+# To upgrade, back up first (../README.md, "Back up, restore and upgrade"):
+#
+#   docker compose pull && docker compose up -d
+#
+# To run what is in this repository rather than a release:
+#
+#   docker build -f Dockerfile -t meron-server ../..
+#   MERON_SERVER_IMAGE=meron-server docker compose up -d
 #
 # Admin commands take the password on stdin; read it at a prompt, so it is in
 # no file and no command line:
@@ -28,10 +38,8 @@
 
 services:
   meron-server:
-    build:
-      context: ../..
-      dockerfile: server/deploy/Dockerfile
-    image: meron-server
+    # 0.6 follows the fixes to 0.6; 0.6.<patch> stays at one release.
+    image: ${MERON_SERVER_IMAGE:-ghcr.io/nonbili/meron-server:0.6}
     restart: unless-stopped
     env_file: env
     # Reachable from this machine only: put a reverse proxy that serves
@@ -43,7 +51,8 @@ services:
       - meron-key:/key
     # Mail images, attachments and uploads, in memory and gone on restart, in a
     # folder of mode 0700 the gateway makes in it.
-    # Raise the size with MERON_SERVER_MEDIA_CAP times users at once.
+    # Keep the size above MERON_SERVER_CACHE_CAP (768 MiB by default), all users'
+    # together, by a quarter or so: it is measured every 10 s.
     tmpfs:
       - /run/meron:size=1g,mode=1777
     read_only: true
@@ -57,8 +66,8 @@ services:
     stop_grace_period: 90s
     ulimits:
       core: 0
-    # A crafted message that makes one worker grow can't take the machine
-    # with it. Raise these for many users.
+    # All workers together, and the cache, which is memory: each has a limit of
+    # its own (MERON_SERVER_WORKER_MEMORY). Raise these for many users.
     mem_limit: 4g
     pids_limit: 4096
 

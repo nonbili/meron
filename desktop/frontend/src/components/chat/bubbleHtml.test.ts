@@ -2,7 +2,6 @@ import { describe, expect, it } from 'bun:test'
 import {
   applyBubbleTheme,
   prepareBubbleHtml,
-  reloadFailedImages,
   reserveImageBox,
   releaseFailedImageBox,
   restoreImageBox,
@@ -126,7 +125,7 @@ describe('prepareBubbleHtml', () => {
 
     expect(policies.length).toBeGreaterThan(1)
     for (const policy of policies) {
-      expect(policy).toContain("img-src 'self' data:;")
+      expect(policy).toMatch(/img-src ('self' data:|data: blob:);/)
       expect(policy).not.toContain('http:')
     }
   })
@@ -253,54 +252,6 @@ describe('prepareBubbleHtml', () => {
       expect(styled?.style.aspectRatio).toBe('1 / 1')
     })
 
-    it('asks again only for pictures that failed', () => {
-      const doc = new DOMParser().parseFromString(
-        '<img id="failed" src="/media/a/1/0.png"><img id="loaded" src="/media/a/1/1.png"><img id="loading" src="/media/a/1/2.png">',
-        'text/html',
-      )
-      const state = { failed: [true, 0], loaded: [true, 40], loading: [false, 0] } as const
-      const requested: string[] = []
-      for (const image of doc.querySelectorAll('img')) {
-        const [complete, naturalWidth] = state[image.id as keyof typeof state]
-        Object.defineProperty(image, 'complete', { value: complete })
-        Object.defineProperty(image, 'naturalWidth', { value: naturalWidth })
-        const setAttribute = image.setAttribute.bind(image)
-        image.setAttribute = (name: string, value: string) => {
-          if (name === 'src') requested.push(image.id)
-          setAttribute(name, value)
-        }
-      }
-
-      reloadFailedImages(doc)
-
-      expect(requested).toEqual(['failed'])
-      expect(doc.getElementById('failed')?.getAttribute('src')).toBe('/media/a/1/0.png')
-    })
-
-    it('retries a pending picture once if its error arrives after recovery', () => {
-      const doc = new DOMParser().parseFromString('<img src="/media/a/1/0.png">', 'text/html')
-      const image = doc.querySelector('img')!
-      Object.defineProperty(image, 'complete', { value: false })
-      Object.defineProperty(image, 'naturalWidth', { value: 0 })
-      let requests = 0
-      const setAttribute = image.setAttribute.bind(image)
-      image.setAttribute = (name, value) => {
-        if (name === 'src') requests++
-        setAttribute(name, value)
-      }
-      reloadFailedImages(doc)
-      reloadFailedImages(doc)
-      expect(requests).toBe(0)
-      image.dispatchEvent(new Event('error'))
-      expect(requests).toBe(1)
-      image.dispatchEvent(new Event('error'))
-      expect(requests).toBe(1)
-      reloadFailedImages(doc)
-      image.dispatchEvent(new Event('load'))
-      image.dispatchEvent(new Event('error'))
-      expect(requests).toBe(1)
-    })
-
     // What the core hands over: its shell, its baked CSP, then the message.
     const coreDocument = (message: string) =>
       `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; media-src 'self' data: blob:;"></head><body>${message}</body></html>`
@@ -312,9 +263,9 @@ describe('prepareBubbleHtml', () => {
         '<style>/*<html><head>*/</style><img src="https://t.example/p.png">',
         '<img alt="</head><body><html><head>" src="https://t.example/p.png">',
       ]) {
-        const out = prepareBubbleHtml(coreDocument(message), undefined, false, 'gen-1')
+        const out = prepareBubbleHtml(coreDocument(message))
 
-        expect(out.startsWith('<html data-meron-generation="gen-1" style="')).toBe(true)
+        expect(out.startsWith('<html style="')).toBe(true)
         const head = out.slice(out.indexOf('<head>') + '<head>'.length)
         expect(head.startsWith('<meta http-equiv="Content-Security-Policy" content="default-src \'none\';')).toBe(true)
         expect(head.indexOf("img-src 'self' data:;")).toBeLessThan(head.indexOf('</head>'))
@@ -356,15 +307,6 @@ describe('prepareBubbleHtml', () => {
         expect(marked[0].getAttribute('data-meron-frame-style')).not.toBe('x')
         expect(doc.querySelector('p')?.textContent).toBe('data-meron-frame-style="x"')
       }
-    })
-
-    it('stamps the generation the host asked for', () => {
-      // The host wires a frame as soon as its srcDoc changes, while the document
-      // it replaces is still loaded; this is how it tells them apart.
-      const prepared = prepareBubbleHtml('<html><body><p>Hi</p></body></html>', undefined, false, 'gen-1')
-      const doc = new DOMParser().parseFromString(prepared, 'text/html')
-
-      expect(doc.documentElement.getAttribute('data-meron-generation')).toBe('gen-1')
     })
 
     it('keeps the light values as the stylesheet fallbacks', () => {

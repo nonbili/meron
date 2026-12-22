@@ -4,9 +4,12 @@
 
 pub(crate) mod dispatch;
 pub(crate) mod idle;
+pub(crate) mod limits;
 pub(crate) mod local;
 pub(crate) mod params;
 pub(crate) mod sandbox;
+#[cfg(target_os = "linux")]
+pub(crate) mod seccomp;
 pub(crate) mod spawn;
 pub(crate) mod worker;
 

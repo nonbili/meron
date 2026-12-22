@@ -308,6 +308,7 @@ function ConversationPane({
     host.style.setProperty(COMPOSER_OVERLAP_VAR, `${composer.offsetHeight}px`)
   }, [active, hasConversation, isRSS, composer])
   const conversationScroll = useConversationScroll(activeThreadId, displayMessages, conversationActiveTab, unreadKey)
+  const { releasePinForUserScroll } = conversationScroll
   const { scrollRef, setScrollTop } = conversationScroll
 
   const contextMenu = useValue(thread$.messageContextMenu)
@@ -351,42 +352,8 @@ function ConversationPane({
             // Ignore
           }
         })
-
-        container.querySelectorAll('iframe').forEach((iframe) => {
-          try {
-            const doc = iframe.contentDocument
-            const win = iframe.contentWindow
-            if (doc) {
-              doc.querySelectorAll<HTMLMediaElement>('video, audio').forEach((media) => {
-                try {
-                  media.pause()
-                  media.querySelectorAll('source').forEach((source) => source.remove())
-                  media.removeAttribute('src')
-                  media.load()
-                } catch {
-                  // Ignore
-                }
-              })
-              doc.querySelectorAll('iframe').forEach((nestedIframe) => {
-                try {
-                  nestedIframe.removeAttribute('src')
-                  nestedIframe.src = 'about:blank'
-                  nestedIframe.remove()
-                } catch {
-                  // Ignore
-                }
-              })
-            }
-            if (win) {
-              clearMediaSession(win)
-            }
-            iframe.removeAttribute('src')
-            iframe.src = 'about:blank'
-          } catch {
-            // Ignore
-          }
-        })
       }
+      // A mail's frame stops its own as it goes (mailFrame/agent.ts).
       clearMediaSession()
     }
   }, [activeThreadId])
@@ -413,8 +380,12 @@ function ConversationPane({
     if (!active || !activeSearchId) return
     const container = scrollRef.current
     const match = container?.querySelector<HTMLElement>(`[data-search-match-id="${CSS.escape(activeSearchId)}"]`)
-    match?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-  }, [activeSearchId])
+    if (!match) return
+    // The reader asked to be there: a conversation still holding the place it
+    // opened at would go back to it, as the search bar resizes it.
+    releasePinForUserScroll()
+    match.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }, [activeSearchId, releasePinForUserScroll])
 
   const conversationContent = activeThread ? (
     <>

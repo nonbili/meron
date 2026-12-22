@@ -162,6 +162,7 @@
   "accounts.oauth.outlookAccount": "Outlook hesabı",
   "accounts.oauth.pasteTokensManually": "Belirteçleri manuel olarak yapıştırın",
   "accounts.oauth.signInWith": "{provider} ile oturum aç",
+  "accounts.oauth.signInWithBrowser": "Bunun yerine tarayıcıda oturum aç",
   "accounts.oauth.signInWithProvider": "%1$s ile oturum açın",
   "accounts.oauth.waitingForSignIn": "{provider} oturum açma işleminin tamamlanması bekleniyor...",
   "accounts.oauth.wrongGoogleAccount": "Meron’da gösterilen Google hesabıyla oturum açın",

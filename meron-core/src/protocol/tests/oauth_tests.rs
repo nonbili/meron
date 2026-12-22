@@ -211,14 +211,15 @@ fn mobile_protocol_exchanges_oauth_code_and_persists_account() {
     let data_dir = unique_data_dir("oauth-code");
     let token_url = one_shot_oauth_token_server();
     let picture_url = one_shot_server("/avatar", "image/png", "png");
+    let unique = unique_test_suffix();
+    let email = format!("me+{unique}@gmail.com");
+    // Google names the account by the same address, in its own case.
     let userinfo_url = one_shot_json_server(
         "/userinfo",
         &format!(
-            r#"{{"email":"google.user@gmail.com","name":"Google User","picture":"{picture_url}"}}"#
+            r#"{{"email":"Me+{unique}@gmail.com","name":"Google User","picture":"{picture_url}"}}"#
         ),
     );
-    let unique = unique_test_suffix();
-    let email = format!("me+{unique}@gmail.com");
     let request = format!(
         r#"{{"id":66,"method":"account.exchangeOAuthCode","params":{{"email":"{email}","provider":"gmail","display_name":"","sender_name":"","code":"auth-code","client_id":"client","client_secret":"secret","redirect_uri":"jp.nonbili.meron.oauth://oauth","code_verifier":"verifier","token_url":"{token_url}","userinfo_url":"{userinfo_url}"}}}}"#
     );
@@ -289,6 +290,58 @@ fn mobile_protocol_exchanges_oauth_code_and_persists_account() {
     assert_eq!(config["oauth_client_id"], "client", "{config}");
     assert_eq!(config["oauth_client_secret"], "secret", "{config}");
     assert_eq!(config["oauth_token_url"], token_url.as_str(), "{config}");
+
+    let _ = std::fs::remove_dir_all(data_dir);
+}
+
+#[test]
+fn mobile_protocol_rejects_a_gmail_sign_in_to_another_account() {
+    let data_dir = unique_data_dir("oauth-code-other-account");
+    let token_url = one_shot_oauth_token_server();
+    let userinfo_url = one_shot_json_server(
+        "/userinfo",
+        r#"{"email":"other.user@gmail.com","name":"Other User"}"#,
+    );
+    let request = format!(
+        r#"{{"id":70,"method":"account.exchangeOAuthCode","params":{{"email":"me@gmail.com","provider":"gmail","display_name":"","sender_name":"","code":"auth-code","client_id":"client","redirect_uri":"jp.nonbili.meron.oauth://oauth","code_verifier":"verifier","token_url":"{token_url}","userinfo_url":"{userinfo_url}"}}}}"#
+    );
+
+    let exchanged = invoke_mobile_protocol_json(&request, Some(data_dir.to_str().unwrap()));
+    assert_eq!(
+        exchanged["error"]["message"],
+        "Signed in to Google as other.user@gmail.com, not me@gmail.com: sign in with me@gmail.com to reconnect it.",
+        "{exchanged}"
+    );
+    // Neither mailbox gets the other account's tokens.
+    let listed = invoke_mobile_protocol_json(
+        r#"{"id":71,"method":"account.list","params":{}}"#,
+        Some(data_dir.to_str().unwrap()),
+    );
+    assert_eq!(listed["result"]["accounts"], json!([]), "{listed}");
+
+    let _ = std::fs::remove_dir_all(data_dir);
+}
+
+#[test]
+fn mobile_protocol_rejects_a_gmail_sign_in_that_names_no_account() {
+    let data_dir = unique_data_dir("oauth-code-no-identity");
+    // No id token, and a profile endpoint that never answers.
+    let token_url = one_shot_oauth_token_server();
+    let request = format!(
+        r#"{{"id":72,"method":"account.exchangeOAuthCode","params":{{"email":"me@gmail.com","provider":"gmail","display_name":"Me","sender_name":"Me","avatar_url":"/media/avatars/me.png","code":"auth-code","client_id":"client","redirect_uri":"jp.nonbili.meron.oauth://oauth","code_verifier":"verifier","token_url":"{token_url}","userinfo_url":"http://127.0.0.1:9/userinfo"}}}}"#
+    );
+
+    let exchanged = invoke_mobile_protocol_json(&request, Some(data_dir.to_str().unwrap()));
+    assert_eq!(
+        exchanged["error"]["message"],
+        "Google did not say which account signed in: sign in with me@gmail.com again.",
+        "{exchanged}"
+    );
+    let listed = invoke_mobile_protocol_json(
+        r#"{"id":73,"method":"account.list","params":{}}"#,
+        Some(data_dir.to_str().unwrap()),
+    );
+    assert_eq!(listed["result"]["accounts"], json!([]), "{listed}");
 
     let _ = std::fs::remove_dir_all(data_dir);
 }

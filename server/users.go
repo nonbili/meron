@@ -78,6 +78,38 @@ func loadKeys(path string) (*Keys, error) {
 	return &Keys{master: key}, nil
 }
 
+// openKeys loads the master key at path for the data folder, which must be
+// the one its users' records are sealed with. With another, or a new one made
+// because the file is missing (a backup restored without its key, a volume
+// not mounted), everyone would be a new user, and what the gateway can't read
+// would be dropped.
+func openKeys(data, path string) (*Keys, error) {
+	records, err := userFiles(data, "user.json")
+	if err != nil {
+		return nil, err
+	}
+	if len(records) > 0 {
+		if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("%s is missing, and %s has users whose data only it opens: put it back from its backup", path, data)
+		}
+	}
+	keys, err := loadKeys(path)
+	if err != nil || len(records) == 0 {
+		return keys, err
+	}
+	// One that opens will do: another may be damaged on its own.
+	for _, record := range records {
+		sealed, err := os.ReadFile(record)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := keys.open(sealed, filepath.Base(filepath.Dir(record))); err == nil {
+			return keys, nil
+		}
+	}
+	return nil, fmt.Errorf("%s opens none of the users' records in %s: it isn't the key they were made with", path, data)
+}
+
 // checkKeyPrivate refuses a key others may read: it opens every user's data
 // for them. One systemd hands over (LoadCredential) is the service's alone
 // whatever its mode shows: systemd lets the service's user read it through
@@ -115,9 +147,14 @@ func (k *Keys) storeKey(user string) string {
 func profileDir(data, user string) string { return filepath.Join(data, "users", user) }
 
 // cacheDir is the folder of the user's files kept only while the gateway
-// runs: mail images and attachments (media/, secure-media/), composer
-// uploads (outgoing/) and the worker's other caches (cache/).
+// runs: their worker's (workerFolder) and composer uploads (outgoingFolder).
 func cacheDir(cache, user string) string { return filepath.Join(cache, "media-cache", user) }
+
+// workerFolder is the worker's own folder in the user's cache folder, all of
+// it the worker may write: mail images and attachments (media/, secure-media/),
+// its other caches (cache/) and temporary files (tmp/). Uploads are beside it,
+// out of its reach.
+const workerFolder = "worker"
 
 // MailAccount is one mailbox in a user's store, as the worker bootstrap
 // takes it: the one a user signs in with, or one they added.

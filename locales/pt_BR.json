@@ -162,6 +162,7 @@
   "accounts.oauth.outlookAccount": "Conta do Outlook",
   "accounts.oauth.pasteTokensManually": "Colar tokens manualmente",
   "accounts.oauth.signInWith": "Entrar com {provider}",
+  "accounts.oauth.signInWithBrowser": "Entrar pelo navegador",
   "accounts.oauth.signInWithProvider": "Faça login com %1$s",
   "accounts.oauth.waitingForSignIn": "Aguardando conclusão do login no {provider}...",
   "accounts.oauth.wrongGoogleAccount": "Entre com a conta do Google mostrada no Meron",

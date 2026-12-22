@@ -162,6 +162,7 @@
   "accounts.oauth.outlookAccount": "Outlook-Konto",
   "accounts.oauth.pasteTokensManually": "Fügen Sie Token manuell ein",
   "accounts.oauth.signInWith": "Mit {provider} anmelden",
+  "accounts.oauth.signInWithBrowser": "Stattdessen im Browser anmelden",
   "accounts.oauth.signInWithProvider": "Melden Sie sich mit %1$s an",
   "accounts.oauth.waitingForSignIn": "Warten auf den Abschluss der Anmeldung bei {provider}...",
   "accounts.oauth.wrongGoogleAccount": "Melde dich mit dem Google-Konto an, das in Meron angezeigt wird",

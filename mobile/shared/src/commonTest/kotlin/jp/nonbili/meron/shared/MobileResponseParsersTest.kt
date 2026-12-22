@@ -9,6 +9,28 @@ import kotlin.test.assertTrue
 
 class MobileResponseParsersTest {
     @Test
+    fun recognizesTheCoreRefusingAnotherGoogleAccount() {
+        assertTrue(
+            isWrongGoogleAccountFailure(
+                "Signed in to Google as other.user@example.com, not me@example.com: sign in with me@example.com to reconnect it.",
+            ),
+        )
+        assertTrue(isWrongGoogleAccountFailure("Google did not say which account signed in: sign in with me@example.com again."))
+        assertFalse(isWrongGoogleAccountFailure("oauth response missing refresh_token"))
+        assertFalse(isWrongGoogleAccountFailure(null))
+    }
+
+    @Test
+    fun readsTheSignedInAccountIdFromAnOAuthReply() {
+        assertEquals(
+            "bob@example.com",
+            parseAccountResponseId("""{"id":1,"result":{"account":{"id":"bob@example.com","email":"bob@example.com"}}}"""),
+        )
+        assertNull(parseAccountResponseId("""{"id":1,"result":{}}"""))
+        assertNull(parseAccountResponseId("not json"))
+    }
+
+    @Test
     fun parsesAScheduledMessageForTheReader() {
         val content =
             parseScheduledContent(

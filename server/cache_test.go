@@ -13,7 +13,7 @@ func TestPrepareCacheEmptiesIt(t *testing.T) {
 	if _, err := prepareCache(cfg); err != nil {
 		t.Fatal(err)
 	}
-	cached := filepath.Join(cacheDir(cfg.Cache, "u1"), "media", "a.png")
+	cached := filepath.Join(cacheDir(cfg.Cache, "u1"), workerFolder, "media", "a.png")
 	_ = os.MkdirAll(filepath.Dir(cached), 0o700)
 	_ = os.WriteFile(cached, []byte("image"), 0o600)
 	profile := profileDir(cfg.Data, "u1")
@@ -87,14 +87,14 @@ func TestDefaultCacheTakenGivesWay(t *testing.T) {
 func TestSweepCacheDropsInactiveUsers(t *testing.T) {
 	cache := t.TempDir()
 	for _, user := range []string{"active", "gone"} {
-		_ = os.MkdirAll(filepath.Join(cacheDir(cache, user), "media"), 0o700)
-		_ = os.WriteFile(filepath.Join(cacheDir(cache, user), "media", "a.png"), []byte("x"), 0o600)
+		_ = os.MkdirAll(filepath.Join(cacheDir(cache, user), workerFolder, "media"), 0o700)
+		_ = os.WriteFile(filepath.Join(cacheDir(cache, user), workerFolder, "media", "a.png"), []byte("x"), 0o600)
 	}
 	sweepCache(cache, func(user string) bool { return user == "active" })
 	if _, err := os.Stat(cacheDir(cache, "gone")); !os.IsNotExist(err) {
 		t.Error("a signed-out user's cache survived")
 	}
-	if _, err := os.Stat(filepath.Join(cacheDir(cache, "active"), "media", "a.png")); err != nil {
+	if _, err := os.Stat(filepath.Join(cacheDir(cache, "active"), workerFolder, "media", "a.png")); err != nil {
 		t.Error("an active user's cache went")
 	}
 }

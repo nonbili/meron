@@ -561,6 +561,10 @@ pub(crate) async fn connect_tcp(host: &str, port: u16) -> Result<TcpStream> {
 }
 
 pub(super) async fn connect_tcp_inner(host: &str, port: u16) -> Result<TcpStream> {
+    #[cfg(target_os = "linux")]
+    if let Some(broker) = crate::net_broker::installed() {
+        return broker.connect(host, port).await;
+    }
     let dns_started = std::time::Instant::now();
     let addrs: Vec<std::net::SocketAddr> = tokio::net::lookup_host((host, port))
         .await

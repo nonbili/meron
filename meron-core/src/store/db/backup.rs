@@ -79,6 +79,22 @@ fn same_file_path(a: &Path, b: &Path) -> bool {
     matches!((resolve(a), resolve(b)), (Some(a), Some(b)) if a == b)
 }
 
+/// Copies `source` to `target`, a new file with its permissions from the
+/// start: `std::fs::copy` sets them afterwards, which a server's worker may
+/// not (sidecar/seccomp.rs).
+fn copy_file(source: &Path, target: &Path) -> std::io::Result<()> {
+    let mut from = std::fs::File::open(source)?;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        options.mode(from.metadata()?.permissions().mode() & 0o777);
+    }
+    std::io::copy(&mut from, &mut options.open(target)?)?;
+    Ok(())
+}
+
 /// Copy the database at `path`, with its WAL and shared-memory files, beside
 /// it as `<name>.bak-<local time>`, returning the copy's path; `None` when
 /// there is no database there. Only for a database no connection has open,
@@ -110,7 +126,7 @@ pub fn backup_database_files(path: &Path) -> Result<Option<PathBuf>> {
             }
             let target = sibling_with_suffix(&dest, suffix);
             copied.push(target.clone());
-            std::fs::copy(&source, &target)
+            copy_file(&source, &target)
                 .with_context(|| format!("copy {} to {}", source.display(), target.display()))?;
             sync_file(&target).with_context(|| format!("flush {}", target.display()))?;
         }

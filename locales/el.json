@@ -162,6 +162,7 @@
   "accounts.oauth.outlookAccount": "Λογαριασμός Outlook",
   "accounts.oauth.pasteTokensManually": "Επικόλληση διακριτικών χειροκίνητα",
   "accounts.oauth.signInWith": "Σύνδεση με {provider}",
+  "accounts.oauth.signInWithBrowser": "Σύνδεση μέσω προγράμματος περιήγησης",
   "accounts.oauth.signInWithProvider": "Συνδεθείτε με %1$s",
   "accounts.oauth.waitingForSignIn": "Αναμονή για την ολοκλήρωση της σύνδεσης με {provider}...",
   "accounts.oauth.wrongGoogleAccount": "Συνδεθείτε με τον λογαριασμό Google που εμφανίζεται στο Meron",

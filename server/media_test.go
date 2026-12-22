@@ -12,11 +12,11 @@ import (
 func TestMediaPathStaysInTheUsersFolder(t *testing.T) {
 	profile := "/data/users/u"
 	for key, want := range map[string][2]string{
-		"acc/3.png":             {profile, "media/acc/3.png"},
-		"e2ee/acc/3.png":        {profile, "secure-media/acc/3.png"},
+		"acc/3.png":             {profile, "worker/media/acc/3.png"},
+		"e2ee/acc/3.png":        {profile, "worker/secure-media/acc/3.png"},
 		"outgoing/x.pdf":        {profile, "outgoing/x.pdf"},
-		"../../other/meron.db":  {profile, "media/other/meron.db"},
-		"e2ee/../../meron.db":   {profile, "secure-media/meron.db"},
+		"../../other/meron.db":  {profile, "worker/media/other/meron.db"},
+		"e2ee/../../meron.db":   {profile, "worker/secure-media/meron.db"},
 		"outgoing/../user.json": {profile, "outgoing/user.json"},
 	} {
 		root, rel, ok := mediaPath(profile, key)
@@ -65,13 +65,13 @@ func TestMediaServesTheUsersFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("media/acc/1.png", "png bytes")
-	write("media/acc/2.html", "<script>alert(1)</script>")
+	write("worker/media/acc/1.png", "png bytes")
+	write("worker/media/acc/2.html", "<script>alert(1)</script>")
 	other := cacheDir(g.cfg.Cache, g.userID("user2@mail.localhost"))
-	if err := os.MkdirAll(filepath.Join(other, "media"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(other, workerFolder, "media"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(other, "media", "secret.png"), []byte("theirs"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(other, workerFolder, "media", "secret.png"), []byte("theirs"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -107,7 +107,7 @@ func TestMediaServesTheUsersFiles(t *testing.T) {
 		t.Errorf("signed out: %d", response.StatusCode)
 	}
 	// A symlink in the user's folder leads nowhere outside it.
-	if err := os.Symlink(filepath.Join(other, "media", "secret.png"), filepath.Join(profile, "media", "acc", "link.png")); err != nil {
+	if err := os.Symlink(filepath.Join(other, workerFolder, "media", "secret.png"), filepath.Join(profile, workerFolder, "media", "acc", "link.png")); err != nil {
 		t.Fatal(err)
 	}
 	if response, body := get(client, "/media/acc/link.png"); response.StatusCode == http.StatusOK {

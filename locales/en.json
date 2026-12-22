@@ -154,6 +154,7 @@
   "accounts.oauth.outlookAccount": "Outlook account",
   "accounts.oauth.pasteTokensManually": "Paste tokens manually",
   "accounts.oauth.signInWith": "Sign in with {provider}",
+  "accounts.oauth.signInWithBrowser": "Sign in with browser instead",
   "accounts.oauth.signInWithProvider": "Sign in with %1$s",
   "accounts.oauth.waitingForSignIn": "Waiting for {provider} Sign-in to complete...",
   "accounts.oauth.wrongGoogleAccount": "Sign in with the Google account shown in Meron",

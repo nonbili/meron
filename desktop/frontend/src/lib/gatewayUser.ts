@@ -1,4 +1,4 @@
-// Imported before anything that reads the browser's storage: on the
+// Called before anything that reads the browser's storage is loaded: on the
 // multi-user gateway one browser can be used by several people in turn, and
 // what one of them left in it (open tabs, drafts) must not show for the next.
 const marker = 'meron.gatewayUser'
@@ -14,5 +14,3 @@ export function claimStorageForGatewayUser(doc: Document = document, storage: St
     // Storage turned off: nothing was kept either.
   }
 }
-
-claimStorageForGatewayUser()

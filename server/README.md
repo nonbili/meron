@@ -1,7 +1,5 @@
 # meron-server
 
-**Experimental: try it with a few users you trust before anyone else.**
-
 A gateway that serves Meron's web app, and the Android and desktop apps, to
 many users. Each user's mail runs in a `meron-core` worker of their own,
 started on demand and closed once idle, on an encrypted store the gateway
@@ -31,7 +29,8 @@ go run .
 
 `go test .` runs the worker tests against
 `../meron-core/target/release/meron-core` when it is built, and skips them
-otherwise.
+otherwise. `MERON_TEST_CORE` names another core, which must be there: CI sets
+it, so there they never pass by being skipped.
 
 ### As a service
 
@@ -58,6 +57,19 @@ app, from the repository's root:
 docker build -f server/deploy/Dockerfile -t meron-server .
 ```
 
+Releases publish it as `ghcr.io/nonbili/meron-server`, for amd64 and arm64:
+`0.6.1` is one release, `0.6` the newest of the 0.6 ones. The first two numbers
+are those of the Meron app whose core and web app it carries. There is no
+`latest`: move to a new minor when you are ready to. To check that an image was
+built by this repository:
+
+```sh
+gh attestation verify oci://ghcr.io/nonbili/meron-server:0.6 --repo nonbili/meron
+```
+
+`scripts/check-server-image.sh meron-server` runs an image as `compose.yaml`
+does, against a throwaway mail server, and has two users write to each other.
+
 `deploy/compose.yaml` runs it as a user of its own with no capabilities, a
 read-only root, the data and the master key in two volumes, the cache in
 memory, and the unit's limits. Its comments say how to set it up and run the
@@ -76,7 +88,67 @@ blocks the workers' sandbox.
   passwords kept for push. Lose the key, and every user's store and vault is
   lost with it.
 - The gateway won't start with a master key other users of the machine can
-  read.
+  read, nor on users' data without the key it was made with.
+- Open to people you don't know, set `MERON_SERVER_WORKER_SANDBOX=required`:
+  the gateway then won't start where [the worker sandbox](#the-worker-sandbox)
+  isn't whole.
+
+### Back up, restore and upgrade
+
+Mail stays on its mail server. What only the gateway has: mailboxes users
+added, their settings, notes, tasks and smart folders, and the passwords of
+`local` users. Back up with the gateway stopped, so that no file is copied
+half written, and keep the key's copy somewhere else than the data's.
+
+As a service, with the key in `/etc/meron-server`:
+
+```sh
+sudo systemctl stop meron-server
+sudo tar -C /var/lib/meron-server -czf meron-data.tgz .
+sudo cp -p /etc/meron-server/master.key /somewhere/else/
+sudo systemctl start meron-server
+```
+
+With the key still in the data folder, leave it out of the data's copy
+(`--exclude=./master.key`) and copy it apart.
+
+With Compose, in the folder of `compose.yaml`:
+
+```sh
+docker compose stop
+docker compose run --rm -T --entrypoint tar meron-server -C /data -cz . > meron-data.tgz
+docker compose run --rm -T --entrypoint tar meron-server -C /key -cz . > meron-key.tgz
+docker compose start
+```
+
+**To restore**, put both back before the gateway starts, into empty folders or
+volumes: over what is there, files made since the backup would stay. As a
+service, unpack the data into an empty `/var/lib/meron-server` owned by the
+service's user (`chown -R meron:meron`), and put the key back with mode 0600.
+With Compose, on a new machine, or once `docker compose down -v` has deleted
+both volumes:
+
+```sh
+docker compose run --rm -T --entrypoint tar meron-server -C /data -xz < meron-data.tgz
+docker compose run --rm -T --entrypoint tar meron-server -C /key -xz < meron-key.tgz
+docker compose up -d
+```
+
+Sessions come back with the data, so those signed in at the time of the backup
+still are.
+
+**To upgrade**, back up, then install the new `meron-server`, `meron-core` and
+web app together and restart, or `docker compose pull && docker compose up -d`.
+Users' stores are upgraded as each is next opened.
+
+**To go back to an earlier release**, restore the backup made before the
+upgrade: an earlier gateway refuses data of a newer format, and an earlier core
+a store a newer one has upgraded.
+
+**A lost master key** can't be replaced: nobody can open the data without it.
+Move the data folder away and start afresh. Users who sign in with their mailbox
+sign in as before and find their mail, but add their other mailboxes again;
+`local` users are created again.
 
 ## Users
 
@@ -115,18 +187,28 @@ echo 'their password' | MERON_SERVER_DATA=/tmp/meron-server go run . adduser ada
 `passwd` and `deluser` change what a running gateway holds, so they refuse to
 run while one runs on the data folder (it holds `.lock` there): stop it first.
 
+Two more need no settings of their own: `version` says which release this is,
+and `health` asks the gateway running with the same `MERON_SERVER_LISTEN`
+whether it serves, for a container's health check. A monitor can ask
+`GET /healthz` itself, which answers `ok` without a sign-in.
+
+Sign-ins are limited per 15 minutes: 30 for a client (an IPv4 address or an
+IPv6 /64), 10 of them as one name, and 300 for an IPv6 /48. After 50 failures
+as one name from anywhere, each client has 3 more tries at it, and after 500
+only browsers that last signed in with it may try, so that others' guesses
+don't lock its user out of those.
+
 Failed sign-ins are logged with the client's address and a tag of the name,
 never the name itself.
 
 ## Mailboxes
 
-Besides the one they may sign in with, users add mailboxes from the app
-(`account.addPassword`, which with an account's `id` reconnects it, and
-`account.remove`). The gateway runs these itself, as workers refuse to: it
+Besides the one they may sign in with, users add mailboxes, from the web page
+or an app (`account.addPassword`, which with an account's `id` reconnects it,
+and `account.remove`). The gateway runs these itself, as workers refuse to: it
 checks the password on the mail server, under the sign-in rate limits, and
 restarts the user's worker and mail watch on the new list (a removed
-mailbox's mail goes with it). The web page doesn't offer adding mailboxes
-yet.
+mailbox's mail goes with it).
 
 Where they may be is `MERON_SERVER_MAILBOX_HOSTS`:
 
@@ -176,9 +258,11 @@ renewed one for the next worker; the mail watch signs in with it (XOAUTH2).
 | `MERON_SERVER_MASTER_KEY` | The master key's file, created on first start. Default `$MERON_SERVER_DATA/master.key`; keep it elsewhere so a backup of the data doesn't hold its key. Must not be readable by other users. |
 | `MERON_SERVER_CACHE` | Users' mail images, attachments and uploads, emptied on every start, so none of it lands in a backup of the data. A folder of the gateway's own user, mode 0700. Default: a folder in `/dev/shm` (memory) on Linux, else in the temporary folder. |
 | `MERON_SERVER_MEDIA_CAP` | Bytes per user, each, of cached mail images and attachments, of decrypted mail's, and of composer uploads (kept a day); in memory, this is memory. Default 104857600 (100 MiB). |
+| `MERON_SERVER_CACHE_CAP` | Bytes of all users' caches together, checked every 10 s. Past it, the oldest cached images and attachments go, of whoever holds the most first; they are fetched again when needed. Files being attached may take half of it. At least twice `MERON_SERVER_MEDIA_CAP`. Default 805306368 (768 MiB), or three times `MERON_SERVER_MEDIA_CAP` if that is more. |
 | **Users and mailboxes** | |
 | `MERON_SERVER_SIGNIN` | `imap` (default) or `local`: see [Users](#users). |
 | `MERON_SERVER_MAILBOX_HOSTS` | `configured` (default) or `any`: see [Mailboxes](#mailboxes). |
+| `MERON_SERVER_MAX_MAILBOXES` | Mailboxes a user may have, the one they sign in with among them. Default 20. Lowered, it takes none away. |
 | `MERON_SERVER_ALLOW_PRIVATE_HOSTS` | `1` lets a server a user names be on a private network: loopback, LAN, link-local addresses. |
 | `MERON_SERVER_NAME` | What the apps call this server, `Studio mail` say, where a user doesn't name it themselves. Default: none, so they show its address. |
 | **Network** | |
@@ -188,9 +272,10 @@ renewed one for the next worker; the mail watch signs in with it (XOAUTH2).
 | `MERON_SERVER_INSECURE_COOKIES` | `1` drops the cookie's Secure flag, for plain-HTTP development. |
 | `MERON_SERVER_STATIC` | The built frontend, served to signed-in users. |
 | **Workers and new mail** | |
-| `MERON_SERVER_MAX_WORKERS` | Workers running at once. Default 64. |
+| `MERON_SERVER_MAX_WORKERS` | Workers running at once. Default 64. With all running, idle ones make room for users waiting, then those at work for over 30 s; workers sending a message or an invitation reply are left alone, and at most half may be; one forwarding a message for a mail rule gets longer to finish. |
 | `MERON_SERVER_WORKER_IDLE` | How long a worker waits for its user's next request. Default `30s`. |
-| `MERON_SERVER_WORKER_SANDBOX` | `on` (default) or `off`: see [The worker sandbox](#the-worker-sandbox). |
+| `MERON_SERVER_WORKER_MEMORY` | Bytes a worker may allocate (Linux): one that needs more ends, and its user's next request starts another. Default 1073741824 (1 GiB), at least 256 MiB; sending the most attachments a message takes (64 MiB) needs about 700 MiB. |
+| `MERON_SERVER_WORKER_SANDBOX` | `on` (default), `required` or `off`: see [The worker sandbox](#the-worker-sandbox). |
 | `MERON_SERVER_MAX_WATCHERS` | IMAP connections kept idling on INBOX, one per account of each user with a page open or a device registered for push. Default 1000; `0` leaves new mail to the page's polling. |
 | `MERON_SERVER_BACKGROUND` | `on` (default) lets the gateway work for users while none of their sessions is around, to push new mail to their devices; `off` offers no push, and as the gateway starts destroys every copy kept for it and every push registration: turned on again, devices register anew. Needs `MERON_SERVER_MAX_WATCHERS` above 0. |
 | `MERON_SERVER_PUSH_CONTACT` | A `mailto:` or `https:` URL push services may reach the administrator at, sent with each push. |
@@ -224,6 +309,11 @@ secret only the user holds:
 | `users/<id>/vault.json` | The passwords and OAuth tokens of the mailboxes the user added | The master key and the password the user signs in with |
 | `users/<id>/background.json` | A copy of the mailboxes' secrets, for push while no session is around: written as a device registers, and as the user signs in or changes mailboxes; destroyed once their last device is gone | The master key alone |
 
+Beside them, `format` holds the version of all this, in the clear. The gateway
+and the administrator's commands refuse a folder of a newer version than they
+know, before they open anything in it: an older gateway would drop what it
+can't read. `testdata` has a folder of each version, which the tests open.
+
 So the disk alone, master key and all, opens no session and no vault. A user
 who signs in with a mailbox loses the vault once that mailbox's password
 changes on the mail server, and the mailboxes they added ask to be
@@ -232,8 +322,8 @@ keep the id their folder is named by.
 
 ### The worker sandbox
 
-On Linux each worker sandboxes itself with Landlock before it reads any mail,
-and gives up every file but:
+On Linux each worker sandboxes itself with Landlock and a system call filter
+(seccomp) before it reads any mail, and gives up every file but:
 
 - its user's store (`users/<id>/core`, not the gateway's records beside it)
   and cache, its temporary files among them;
@@ -241,15 +331,26 @@ and gives up every file but:
   and time zones need (a `/etc/resolv.conf` replaced while a worker runs is
   read by the next one).
 
+It also gives up changing files' permissions and owners, opening connections,
+starting processes, and signalling or otherwise touching other processes. The
+gateway connects for it: a server on a private network only where you allow it,
+checked in the gateway, on the address
+each connection goes to.
+
 So a worker taken over by a crafted message reaches no other user's data, nor
-the master key or TLS key. A worker refuses to start if a key or the data is
-kept where its rules would let it read them. Landlock leaves out changing a
-file's permissions and owner: a worker taken over could still change those of
-files the server's system user owns (not read them), which the unit and the
-container narrow by mounting all but the data and cache read-only.
+the master key or TLS key, nor your network. A worker refuses to start if a key
+or the data is kept where its rules would let it read them.
 
 With `MERON_SERVER_WORKER_SANDBOX=off` workers run without it, where it gets
-in the way. On a kernel without Landlock they run without it and say so.
+in the way. On a kernel without Landlock or such filters they run without them
+and say so; with `required` the gateway doesn't start there, nor on a kernel
+before Linux 6.2, whose Landlock lets a worker truncate files elsewhere.
+
+Workers also give way to the gateway for the processor, and are ended before it
+when memory runs out. A worker that grows by accident, on a message it can't
+cope with, ends at `MERON_SERVER_WORKER_MEMORY`. One taken over can take more
+than that, up to the service's own limits (`MemoryMax`, `mem_limit`): files it
+has deleted but holds open aren't counted.
 
 ## The API for apps
 
@@ -331,5 +432,4 @@ gateway offers it, `/api/info` carries
 ## Not yet
 
 - Send later: the gateway runs no scheduler, so the composer leaves it out.
-- A separate origin for mail content.
 - Encrypting cached attachments: they are kept in the clear, in the cache.

@@ -4,7 +4,7 @@ The web version serves Meron to your browser from a server you run for
 yourself, behind one password.
 
 Hosting Meron as webmail for many people is the job of
-[`server/`](../server/README.md), which is experimental. Both are tracked in
+[`server/`](../server/README.md). Both are tracked in
 [#252](https://github.com/nonbili/meron/issues/252).
 
 ## Download it

@@ -6,6 +6,7 @@
     "build": "bun scripts/build-desktop.ts",
     "build:release": "./scripts/build.sh",
     "build:web": "cd desktop/frontend && bun install && bun run build && cd ../../web && CGO_ENABLED=0 go build -tags server,production -trimpath -ldflags '-s -w' -o build/bin/meron-web .",
+    "build:server": "cd server && CGO_ENABLED=0 go build -o meron-server .",
     "generate": "cd desktop && wails3 generate bindings -ts",
     "generate:ios-icons": "cd desktop && go run ./cmd/iosicons",
     "generate:glyph-icons": "python3 scripts/icons/glyph.py",
@@ -23,7 +24,7 @@
     "test:i18n": "bun test scripts/i18n/catalog.test.ts",
     "test:frontend": "cd desktop/frontend && bun run typecheck && bun run test",
     "test:integration": "cargo build --manifest-path meron-core/Cargo.toml && cd desktop && go test -tags integration -v -timeout 10m .",
-    "test:e2e": "bun run build:web && cd e2e && bun install && bun run test"
+    "test:e2e": "bun run build:web && bun run build:server && cd e2e && bun install && bun run test"
   },
   "dependencies": {}
 }

@@ -2,6 +2,10 @@ module meron
 
 go 1.26.0
 
+// What releases are built with, the web version's too: raise it for Go's
+// security fixes, together with server/go.mod.
+toolchain go1.26.12
+
 // Fork adds atomic Linux icon updates and native macOS unread badges.
 replace fyne.io/systray => github.com/nonbili/systray v0.0.0-20261116024739-f28f7c67a13b
 

@@ -1,5 +1,6 @@
 package jp.nonbili.meron.ui
 
+import jp.nonbili.meron.shared.AccountSummary
 import jp.nonbili.meron.shared.CloseableHandle
 import jp.nonbili.meron.shared.CoreEvent
 import jp.nonbili.meron.shared.CoreEventStream
@@ -77,6 +78,51 @@ class GoogleDeviceAccountFlowTest {
         )
     }
 
+    @Test
+    fun browserSignInSkipsTheDeviceAccountChooser() =
+        runBlocking {
+            val services = FakePlatformServices()
+            val host = FakeMobileHost(result = GoogleDeviceAccountResult.Cancelled)
+            val state = testState(services = services, mobileHost = host, scope = this)
+
+            state.connectGoogleInBrowser()
+
+            withTimeout(5_000) { while (!services.openedOAuth) delay(5) }
+            assertEquals(0, host.deviceChooserLaunches)
+            assertEquals("gmail", state.oauthProvider)
+        }
+
+    @Test
+    fun browserSignedGmailReconnectsInTheBrowser() =
+        runBlocking {
+            val services = FakePlatformServices()
+            val host = FakeMobileHost(result = GoogleDeviceAccountResult.Cancelled)
+            val state = testState(services = services, mobileHost = host, scope = this)
+
+            state.reconnectAccount(gmailAccount("browser@example.com"))
+
+            withTimeout(5_000) { while (!services.openedOAuth) delay(5) }
+            assertEquals(0, host.deviceChooserLaunches)
+        }
+
+    @Test
+    fun deviceSignedGmailReconnectsWithTheDeviceAccount() {
+        val services = FakePlatformServices()
+        val host =
+            FakeMobileHost(
+                result = GoogleDeviceAccountResult.Cancelled,
+                managed = setOf("device@example.com"),
+            )
+        val state = testState(services = services, mobileHost = host)
+
+        state.reconnectAccount(gmailAccount("device@example.com"))
+
+        assertEquals(1, host.deviceChooserLaunches)
+        assertFalse(services.openedOAuth)
+    }
+
+    private fun gmailAccount(email: String) = AccountSummary(id = email, email = email, provider = "gmail", authType = "oauth")
+
     private fun testState(
         services: PlatformServices,
         mobileHost: MobileHost,
@@ -97,15 +143,21 @@ class GoogleDeviceAccountFlowTest {
         private val result: GoogleDeviceAccountResult,
         override val googleClientId: String = "google-client-id",
         override val googleRedirectUri: String = "",
+        private val managed: Set<String> = emptySet(),
     ) : DefaultMobileHost(
             googleClientId = googleClientId,
             googleRedirectUri = googleRedirectUri,
         ) {
+        var deviceChooserLaunches = 0
+
         override val supportsGoogleDeviceAuth: Boolean = true
 
         override fun connectGoogleDeviceAccount(onResult: (GoogleDeviceAccountResult) -> Unit) {
+            deviceChooserLaunches += 1
             onResult(result)
         }
+
+        override fun isManagedGoogleAccount(accountId: String): Boolean = accountId in managed
     }
 
     private class FakePlatformServices : PlatformServices {

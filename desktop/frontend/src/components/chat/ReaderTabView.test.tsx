@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'bun:test'
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import '../../states/compose'
 import type { MessageTab } from '../../types'
+import { loadMailFrame } from '../../mailFrame/testing'
 import { ReaderTabView } from './ReaderTabView'
 
 afterEach(cleanup)
@@ -32,9 +33,7 @@ describe('reader tab scroll isolation', () => {
         Object.defineProperty(doc, 'defaultView', { value: window })
         doc.body.getBoundingClientRect = () => new DOMRect(0, 0, 600, 1200)
         doc.documentElement.getBoundingClientRect = doc.body.getBoundingClientRect
-        Object.defineProperty(frame, 'contentDocument', { value: doc })
-        Object.defineProperty(frame, 'contentWindow', { value: window })
-        fireEvent.load(frame)
+        loadMailFrame(frame, { doc })
       }
 
       loadFrame()

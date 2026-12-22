@@ -169,6 +169,14 @@ interface MobileHost {
         accountId: String,
         expiresAtEpochSeconds: Long,
     )
+
+    /** Whether [accountId] signed in with a system Google account, so its
+     *  tokens come from the platform rather than a browser refresh token. */
+    fun isManagedGoogleAccount(accountId: String): Boolean = false
+
+    /** Stop minting platform tokens for [accountId]: it signed in through the
+     *  browser, which stored its own refresh token in meron-core. */
+    fun forgetManagedGoogleAccount(accountId: String) {}
 }
 
 /** Fallback host: no system Google sign-in; reports notifications as enabled so
