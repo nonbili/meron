@@ -1,3 +1,4 @@
+import { claimStorageForGatewayUser } from './lib/gatewayUser'
 import { holdStorageForProfile } from './lib/profileStorage'
 
 const reloaded = 'meron.profileReload'
@@ -20,5 +21,8 @@ void holdStorageForProfile().then(async (opening) => {
   }
   if (opening !== 'ready') return (await import('./lib/profileFailed')).showProfileFailed()
   session((s) => s.removeItem(reloaded))
+  // Here rather than as startApp's first import: the build puts the modules
+  // that read the storage in chunks of their own, which run before startApp.
+  claimStorageForGatewayUser()
   await import('./startApp')
 })

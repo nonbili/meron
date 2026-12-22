@@ -1,4 +1,3 @@
-import './lib/gatewayUser'
 import { StrictMode, useEffect, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './lib/i18n'
