@@ -332,8 +332,9 @@ On Linux each worker sandboxes itself with Landlock and a system call filter
   read by the next one).
 
 It also gives up changing files' permissions and owners, opening connections,
-starting processes, and signalling or otherwise touching other processes. The gateway connects for it: a server on a
-private network only where you allow it, checked in the gateway, on the address
+starting processes, and signalling or otherwise touching other processes. The
+gateway connects for it: a server on a private network only where you allow it,
+checked in the gateway, on the address
 each connection goes to.
 
 So a worker taken over by a crafted message reaches no other user's data, nor
@@ -431,5 +432,4 @@ gateway offers it, `/api/info` carries
 ## Not yet
 
 - Send later: the gateway runs no scheduler, so the composer leaves it out.
-- A separate origin for mail content.
 - Encrypting cached attachments: they are kept in the clear, in the cache.

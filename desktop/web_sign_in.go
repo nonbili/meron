@@ -19,6 +19,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -283,6 +284,10 @@ func (g *signInGate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.serveSignOut(w, r)
 		return
 	}
+	if r.Method == http.MethodGet && isMailFrameScript(r.URL.Path) {
+		g.next.ServeHTTP(w, r)
+		return
+	}
 	if id, ok := g.signedIn(r); ok {
 		g.pass(w, r, id)
 	} else if r.Method == http.MethodGet && strings.Contains(r.Header.Get("Accept"), "text/html") {
@@ -290,6 +295,13 @@ func (g *signInGate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	} else {
 		http.Error(w, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
 	}
+}
+
+// isMailFrameScript tells the script inside each mail's frame, which the frame
+// asks for without the session: its origin isn't the app's (vite.config.js). It
+// is the same for everyone.
+func isMailFrameScript(name string) bool {
+	return strings.HasPrefix(name, "/assets/mail-frame-") && path.Clean(name) == name && path.Dir(name) == "/assets" && path.Ext(name) == ".js"
 }
 
 func (g *signInGate) signedIn(r *http.Request) (id string, ok bool) {

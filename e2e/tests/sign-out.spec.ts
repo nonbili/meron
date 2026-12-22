@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { modKey } from '../support/app'
 import { imapPort, withImap } from '../support/imap'
 import { ALICE } from '../support/messages'
 import { WEB_PASSWORD } from '../support/meronWeb'
@@ -21,8 +22,7 @@ const storedTabs = (page: Page) => page.evaluate(() => localStorage.getItem('mer
 test('saves the drafts of every tab, then signs them all out', async ({ context, page }) => {
   await signIn(page)
   await newMessage(page).waitFor()
-  // The test browser passes for Safari on a Mac.
-  await page.keyboard.press('Meta+,')
+  await page.keyboard.press(`${modKey()}+,`)
   const signOut = page.getByRole('button', { name: 'Sign out', exact: true })
   await signOut.waitFor()
 

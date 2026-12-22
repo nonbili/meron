@@ -1,5 +1,4 @@
 import { BUBBLE_HTML_BASE_PX, type MessageFrameFont } from '../../lib/fonts'
-import { copyText } from '../../lib/native'
 import { usesNativeScrollbars } from '../../lib/nativeScrollbars'
 import { fitMediaBox } from './mediaSize'
 import { TRANSPARENT_TRACKING_PIXEL, wrapPreformattedMessage } from './preformattedMessage'
@@ -364,6 +363,7 @@ export function applyReaderLayout(
   font: MessageFrameFont = DEFAULT_READER_FONT,
   theme: ReaderTheme = DEFAULT_READER_THEME,
   article = false,
+  copyCode: (text: string) => void = () => {},
 ) {
   applyReaderFont(doc, font, article)
   applyReaderTheme(doc, theme)
@@ -402,7 +402,7 @@ export function applyReaderLayout(
     button.addEventListener('click', (event) => {
       event.preventDefault()
       event.stopPropagation()
-      copyText(pre.innerText).catch(() => undefined)
+      copyCode(pre.innerText)
     })
     wrapper.appendChild(button)
   }

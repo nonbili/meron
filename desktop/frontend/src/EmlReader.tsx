@@ -17,6 +17,7 @@ import {
   isMac,
   isTyping,
   matchShortcut,
+  setWindowShortcuts,
   shortcutForChord,
   type Chord,
 } from './lib/shortcuts'
@@ -97,6 +98,7 @@ export function EmlReader({ session }: { session: string }) {
         void invoke('eml.close', { session }).catch(console.error)
       }
     }
+    setWindowShortcuts(['eml.open'], ['tab.close'])
     window.addEventListener('meron.frameKeyDown', frameKeydown)
     window.addEventListener('keydown', keydown)
     return () => {

@@ -1,17 +1,10 @@
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Attachment } from '../../types'
 import { Gallery, type GalleryItem } from './Gallery'
-import { HtmlFrame } from './HtmlFrame'
+import { HtmlFrame, type FrameReport, type HtmlFrameHandle } from './HtmlFrame'
 import { LinkHoverPreview } from './LinkHoverPreview'
 import { mediaKeyFromSrc, mediaSrc, readerAttachmentImages, readerAttachmentVideos } from './messageHelpers'
-import {
-  applyReaderFont,
-  applyReaderLayout,
-  applyReaderMediaHeight,
-  applyReaderTheme,
-  pinViewportHeights,
-  stripTrackingPixels,
-} from './readerHtml'
+import { stripTrackingPixels } from './readerHtml'
 import { applyRemoteContentPolicy } from './remoteContentCsp'
 import { useMessageFrameFont } from './useMessageFrameFont'
 import { useReaderTheme } from './useFrameTheme'
@@ -19,7 +12,8 @@ import { VideoAttachment } from './VideoAttachment'
 import { attachmentDragProps } from '../../lib/attachmentDrag'
 import { downloadAttachment } from '../../states/mail'
 import { useTranslation } from '../../lib/i18n'
-import { frameMetrics, MIN_FRAME_HEIGHT, measureFrameHeight } from './frameHeight'
+import type { FrameImage, ReaderView } from '../../mailFrame/protocol'
+import { MIN_FRAME_HEIGHT } from './frameHeight'
 
 const readerScrollPositions = new Map<string, number>()
 
@@ -39,21 +33,20 @@ interface HtmlMessageViewProps {
   allowRemote?: boolean
   /** A feed article rather than mail: keeps the larger reading size. */
   article?: boolean
+  /** Whether the menu around the view has something for selected text. */
+  selectionMenu?: boolean
   /** Scrolls with the body, above it: the message's subject and addresses. */
   header?: ReactNode
   /** Scrolls with the body, below it: room to clear floating controls. */
   footer?: ReactNode
 }
 
-// Renders a single message either as its original email HTML (in a sandboxed
-// iframe) or as the plain-text body. The HTML arrives pre-prepared from the
-// backend: `cid:` inline images rewritten to `/media/<key>`, oversized images
-// capped to the reader width, and a CSP <meta> that gates remote images. The
-// iframe runs with `allow-scripts` (needed for our click listener to fire under
-// WebKitGTK), but the backend's `default-src 'none'` CSP blocks all email JS, so
-// nothing from the message executes. `allow-same-origin` lets us read the
-// document to route link clicks to the system browser and open images in the
-// shared gallery lightbox.
+// Renders a single message either as its original email HTML (in an isolated
+// iframe, see HtmlFrame) or as the plain-text body. The HTML arrives
+// pre-prepared from the backend: `cid:` inline images rewritten to
+// `/media/<key>`, oversized images capped to the reader width, and a CSP <meta>
+// that gates remote images. The script in the frame (mailFrame/reader.ts)
+// styles and measures the document.
 export function HtmlMessageView({
   scrollKey,
   title,
@@ -63,11 +56,12 @@ export function HtmlMessageView({
   viewMode,
   allowRemote = false,
   article = false,
+  selectionMenu = false,
   header,
   footer,
 }: HtmlMessageViewProps) {
   const { t } = useTranslation()
-  const iframeRef = useRef<HTMLIFrameElement | null>(null)
+  const frameRef = useRef<HtmlFrameHandle | null>(null)
   const textRef = useRef<HTMLDivElement | null>(null)
   const contentRef = useRef<HTMLDivElement | null>(null)
   const messageFont = useMessageFrameFont()
@@ -184,108 +178,44 @@ export function HtmlMessageView({
   }, [html, viewMode])
 
   const openImage = useCallback(
-    (doc: Document, img: HTMLImageElement, event: Event) => {
-      event.preventDefault()
-      event.stopPropagation()
-      if (!img.currentSrc && !img.src) return
-      const imgs = Array.from(doc.querySelectorAll<HTMLImageElement>('img')).filter((el) => {
-        if (!el.currentSrc && !el.src) return false
-        if (!allowRemote && /^https?:\/\//i.test(el.currentSrc || el.src) && !mediaKeyFromSrc(el.currentSrc || el.src))
-          return false
-        const w = el.getAttribute('width') || ''
-        const h = el.getAttribute('height') || ''
-        if ((w === '1' || w === '0') && (h === '1' || h === '0')) return false
-        if (el.naturalWidth === 1 || el.naturalHeight === 1) return false
-        return true
-      })
+    (images: FrameImage[], index: number) => {
       setGalleryItems(
-        imgs.map((el) => ({
-          src: el.currentSrc || el.src,
-          filename: el.alt || el.title || 'image',
-          mime: attachments?.find((att) => att.key === mediaKeyFromSrc(el.currentSrc || el.src))?.mime,
+        images.map((image) => ({
+          ...image,
+          mime: attachments?.find((att) => att.key === mediaKeyFromSrc(image.src))?.mime,
         })),
       )
-      setGalleryIndex(Math.max(0, imgs.indexOf(img)))
+      setGalleryIndex(index)
     },
-    [attachments, allowRemote],
+    [attachments],
   )
 
-  const handleFrameClick = useCallback(
-    (event: MouseEvent, doc: Document) => {
-      const target = event.target as Element | null
-      if (!target || typeof target.closest !== 'function') return false
-      const img = target.closest('img') as HTMLImageElement | null
-      if (!img || !img.src) return false
-      // A blocked picture has nothing to show: its link, if any, is followed.
-      if (
-        !allowRemote &&
-        /^https?:\/\//i.test(img.currentSrc || img.src) &&
-        !mediaKeyFromSrc(img.currentSrc || img.src)
-      )
-        return false
-      openImage(doc, img, event)
-      return true
-    },
-    [openImage, allowRemote],
-  )
+  const frameView = (): ReaderView => ({
+    kind: 'reader',
+    article,
+    font: messageFont,
+    theme: readerTheme,
+    viewportHeight: window.innerHeight,
+  })
 
-  const handleFrameReady = useCallback(
-    (doc: Document) => {
-      applyReaderLayout(doc, messageFont, readerTheme, article)
-      pendingScrollTop.current = readerScrollPositions.get(positionKey) ?? null
-      // The header, the body and its attachments share one scroll container,
-      // so the frame is sized to its body instead of filling the viewport. It
-      // still scrolls sideways: a table too wide to shrink would otherwise be
-      // clipped where the outer scroller can't reach.
-      for (const element of [doc.documentElement, doc.body]) {
-        element.style.setProperty('height', 'auto', 'important')
-        element.style.setProperty('min-height', '0', 'important')
-      }
-      doc.documentElement.style.setProperty('overflow-x', 'auto', 'important')
-      doc.documentElement.style.setProperty('overflow-y', 'hidden', 'important')
-      pinViewportHeights(doc, window.innerHeight)
-      const fitMedia = () => applyReaderMediaHeight(doc, window.innerHeight)
-      fitMedia()
-      window.addEventListener('resize', fitMedia)
-      let overflowExtent = 0
-      const measure = () => {
-        const measurement = measureFrameHeight(frameMetrics(doc), overflowExtent)
-        overflowExtent = measurement.overflowExtent
-        setFrameHeight(measurement.height)
-      }
-      measure()
-      const observer = new ResizeObserver(measure)
-      observer.observe(doc.documentElement)
-      observer.observe(doc.body)
-      // A picture taken out of flow grows the scroll area without resizing
-      // either box, so each one that loads, and the whole document's load, is
-      // measured for too. `load` doesn't bubble; the capture phase sees it.
-      const frameWindow = doc.defaultView
-      doc.addEventListener('load', measure, true)
-      frameWindow?.addEventListener('load', measure)
-      const frame = requestAnimationFrame(restorePendingScroll)
-      return () => {
-        cancelAnimationFrame(frame)
-        observer.disconnect()
-        doc.removeEventListener('load', measure, true)
-        frameWindow?.removeEventListener('load', measure)
-        window.removeEventListener('resize', fitMedia)
-      }
-    },
-    [messageFont, readerTheme, article, restorePendingScroll, positionKey],
-  )
-
-  // The frame only re-runs `onReady` when its document is replaced, so repaint
-  // the live document when the typography or theme settings change under it.
-  useEffect(() => {
-    const doc = iframeRef.current?.contentDocument
-    if (doc?.body) applyReaderFont(doc, messageFont, article)
-  }, [messageFont, article, html, viewMode])
+  const handleReport = (report: FrameReport) => {
+    if (report.type === 'height') setFrameHeight(report.height)
+    if (report.type !== 'ready') return
+    pendingScrollTop.current = readerScrollPositions.get(positionKey) ?? null
+    requestAnimationFrame(restorePendingScroll)
+  }
 
   useEffect(() => {
-    const doc = iframeRef.current?.contentDocument
-    if (doc?.body) applyReaderTheme(doc, readerTheme)
-  }, [readerTheme, html, viewMode])
+    const resized = () => frameRef.current?.post({ type: 'viewport', height: window.innerHeight })
+    window.addEventListener('resize', resized)
+    return () => window.removeEventListener('resize', resized)
+  }, [])
+
+  // The document is only rebuilt for new HTML, so repaint the live one when the
+  // typography or theme settings change under it. One still loading starts with
+  // what is current then.
+  useEffect(() => frameRef.current?.post({ type: 'readerFont', font: messageFont }), [messageFont])
+  useEffect(() => frameRef.current?.post({ type: 'readerTheme', theme: readerTheme }), [readerTheme])
 
   useLayoutEffect(() => {
     if (viewMode !== 'plain' && html) return
@@ -343,20 +273,19 @@ export function HtmlMessageView({
         <div ref={contentRef} className="flex flex-col">
           {header}
           <HtmlFrame
-            ref={iframeRef}
+            ref={frameRef}
             html={sanitizedHtml ?? ''}
+            attachments={attachments}
             title={title}
             className="w-full shrink-0 border-0"
             style={{ backgroundColor: readerTheme.pageBg, height: frameHeight }}
-            onFrameClick={handleFrameClick}
-            onReady={handleFrameReady}
+            view={frameView}
+            onReport={handleReport}
+            onOpenImage={openImage}
             onLinkHover={setHoveredLink}
             forwardContextMenu="except-images"
             allowRemoteImages={allowRemote}
-            // The frame starts out a placeholder's height and sizes itself to
-            // the body, so it can't wait on a slow picture to be measured; the
-            // observers track what the pictures add.
-            readyWhenParsed
+            selectionMenu={selectionMenu}
           />
           {hasAttachments && (
             <div className="shrink-0 px-5 pb-6">

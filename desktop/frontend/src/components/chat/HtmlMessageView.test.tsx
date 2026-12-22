@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'bun:test'
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import '../../states/compose'
+import { loadMailFrame } from '../../mailFrame/testing'
 import { HtmlMessageView } from './HtmlMessageView'
 
 const attachments = [
@@ -77,9 +78,7 @@ describe('reader videos', () => {
     const doc = document.implementation.createHTMLDocument('Feed')
     Object.defineProperty(doc, 'defaultView', { value: window })
     doc.body.innerHTML = '<a href="https://example.com/article">Article</a>'
-    Object.defineProperty(frame, 'contentDocument', { value: doc })
-    Object.defineProperty(frame, 'contentWindow', { value: window })
-    fireEvent.load(frame)
+    loadMailFrame(frame, { doc })
     const scrollContainer = frame.parentElement!.parentElement!
     scrollContainer.scrollTop = 100
     fireEvent.scroll(scrollContainer)
@@ -140,9 +139,7 @@ describe('reader videos', () => {
         let contentHeight = 300
         doc.body.getBoundingClientRect = () => new DOMRect(0, 0, 600, contentHeight)
         doc.documentElement.getBoundingClientRect = doc.body.getBoundingClientRect
-        Object.defineProperty(frame, 'contentDocument', { value: doc })
-        Object.defineProperty(frame, 'contentWindow', { value: window })
-        fireEvent.load(frame)
+        loadMailFrame(frame, { doc })
         await waitFor(() => expect(scroller.scrollTop).toBe(100))
         // The clamped programmatic scroll must preserve the saved target.
         fireEvent.scroll(scroller)
@@ -166,9 +163,7 @@ describe('reader videos', () => {
           view.unmount()
           const reopened = render(<HtmlMessageView {...props} />)
           const reopenedFrame = reopened.container.querySelector('iframe')!
-          Object.defineProperty(reopenedFrame, 'contentDocument', { value: doc })
-          Object.defineProperty(reopenedFrame, 'contentWindow', { value: window })
-          fireEvent.load(reopenedFrame)
+          loadMailFrame(reopenedFrame, { doc })
           await waitFor(() => expect(reopenedFrame.parentElement!.parentElement!.scrollTop).toBe(40))
         }
       } finally {
@@ -198,8 +193,7 @@ it('follows the link of a picture whose remote content is blocked', () => {
     const doc = document.implementation.createHTMLDocument('Mail')
     Object.defineProperty(doc, 'defaultView', { value: window })
     doc.body.innerHTML = '<a href="https://example.com/offer"><img src="https://cdn.example/button.png"></a>'
-    Object.defineProperty(frame, 'contentDocument', { value: doc })
-    fireEvent.load(frame)
+    loadMailFrame(frame, { doc })
     fireEvent.click(doc.querySelector('img')!)
     expect(opened).toEqual(['https://example.com/offer'])
   } finally {

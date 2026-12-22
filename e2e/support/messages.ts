@@ -72,3 +72,43 @@ export function tallNewsletter(subject: string) {
 export function paragraphs(label: string, lines: number) {
   return Array.from({ length: lines }, (_, index) => `${label}, line ${index + 1}.`).join('\n\n')
 }
+
+/** A mail with what the app works on inside its frame: a picture of its own, a
+ *  link, a code block, a table wider than any bubble and a quote. */
+export function richMail(subject: string): string {
+  const [headers] = message({ subject, html: '' }).split('\nContent-Type:')
+  // 40x30, plain blue.
+  const picture =
+    'iVBORw0KGgoAAAANSUhEUgAAACgAAAAeCAIAAADRv8uKAAAAK0lEQVR42u3NMQ0AAAgDsMlBE4qRhQw4mvRvqudExGKxWCwWi8VisVj8N1682As7ByZKpAAAAABJRU5ErkJggg=='
+  const html = `<html><body>
+<p>The drawing, as promised:</p>
+<img id="drawing" src="cid:drawing@mail.test" alt="Drawing" width="40" height="30">
+<p>More at <a href="https://workshop.test/notes">the workshop</a>.</p>
+<pre>make the-shelf --width 80</pre>
+${paragraphs('A step in building the shelf', 60)
+  .split('\n\n')
+  .map((text) => `<p>${text}</p>`)
+  .join('\n')}
+<p>Mind the walnut offcut.</p>
+<table width="1600"><tr><td width="1500">Wide</td><td>Far column</td></tr></table>
+<blockquote type="cite"><p>Could you send the drawing?</p></blockquote>
+</body></html>`
+  return [
+    headers,
+    'Content-Type: multipart/related; boundary="rich"',
+    '',
+    '--rich',
+    'Content-Type: text/html; charset=utf-8',
+    '',
+    html,
+    '--rich',
+    'Content-Type: image/png; name="drawing.png"',
+    'Content-ID: <drawing@mail.test>',
+    'Content-Disposition: inline; filename="drawing.png"',
+    'Content-Transfer-Encoding: base64',
+    '',
+    picture,
+    '--rich--',
+    '',
+  ].join('\n')
+}

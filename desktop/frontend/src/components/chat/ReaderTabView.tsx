@@ -132,6 +132,7 @@ export function ReaderTabView({ tab }: { tab: MessageTab }) {
         viewMode={translatedBody && !translatedHtml ? 'plain' : tab.viewMode}
         allowRemote={allowRemote}
         article={isRSS}
+        selectionMenu={!!tab.message}
         // The subject and addresses scroll away with the body, so a long Cc
         // list only costs its height at the top. They start clear of the
         // floating bar, in the body's own column.

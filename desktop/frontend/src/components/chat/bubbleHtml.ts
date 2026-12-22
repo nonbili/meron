@@ -24,9 +24,6 @@ import {
   type BubbleTheme,
 } from './frameTheme'
 
-/** The attribute `prepareBubbleHtml` stamps its generation on. */
-export const FRAME_GENERATION_MARKER = 'data-meron-generation'
-
 /**
  * Hold the place of a picture that has not loaded, from its width and height
  * attributes. Returns whether it did, so the caller can give the place back.
@@ -100,37 +97,6 @@ function plainLength(value: string | null): number | null {
   return parsed > 0 ? parsed : null
 }
 
-const pendingImageRetries = new WeakMap<HTMLImageElement, () => void>()
-
-/** Retry failed pictures, including pending requests that fail after recovery. */
-export function reloadFailedImages(doc: Document) {
-  for (const image of doc.querySelectorAll<HTMLImageElement>('img[src]')) {
-    if (image.complete && image.naturalWidth > 0) continue
-    // A second recovery while this request is pending still needs only one retry.
-    pendingImageRetries.get(image)?.()
-    const retry = () => {
-      cleanup()
-      if (image.naturalWidth > 0) return
-      const src = image.getAttribute('src')
-      if (!src) return
-      // An unchanged src is not a reason for the browser to load again.
-      image.removeAttribute('src')
-      image.setAttribute('src', src)
-    }
-    const cleanup = () => {
-      image.removeEventListener('error', retry)
-      image.removeEventListener('load', cleanup)
-      pendingImageRetries.delete(image)
-    }
-    if (image.complete) retry()
-    else {
-      pendingImageRetries.set(image, cleanup)
-      image.addEventListener('error', retry, { once: true })
-      image.addEventListener('load', cleanup, { once: true })
-    }
-  }
-}
-
 const DEFAULT_MESSAGE_FRAME_FONT: MessageFrameFont = {
   family: null,
   zoom: 1,
@@ -152,10 +118,6 @@ function emptyDocument(): Document {
 // CSP spliced in there is one the browser never reads.
 const CORE_SHELL_OPEN = '<!doctype html><html><head>'
 const CORE_BODY_OPEN = '</head><body>'
-
-function escapeAttr(value: string): string {
-  return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
-}
 
 function endOfTag(html: string, start: number): number {
   let quote: string | null = null
@@ -203,13 +165,7 @@ function rewriteCspMeta(tag: string, rewrite: (csp: string) => string): string {
 //
 // No doctype is written back: the parsed path serialises the root element
 // alone, and a message must lay out the same whichever path prepared it.
-function assembleCoreDocument(
-  html: string,
-  csp: string,
-  style: string,
-  allowRemote: boolean,
-  generation: string,
-): string | null {
+function assembleCoreDocument(html: string, csp: string, style: string, allowRemote: boolean): string | null {
   if (!html.startsWith(CORE_SHELL_OPEN)) return null
   const rest = html.slice(CORE_SHELL_OPEN.length)
   const bodyAt = rest.indexOf(CORE_BODY_OPEN)
@@ -220,15 +176,12 @@ function assembleCoreDocument(
   const head = rewriteCspMetas(rest.slice(0, bodyAt), allowRemote ? allowRemoteInCsp : blockRemoteInCsp)
   const body = rest.slice(bodyAt + CORE_BODY_OPEN.length)
   if (body.toLowerCase().includes(FRAME_STYLE_MARKER)) return null
-  return (
-    `<html ${FRAME_GENERATION_MARKER}="${escapeAttr(generation)}" style="${SIZING_STYLE}">` +
-    `<head>${csp}${head}${style}</head><body style="${SIZING_STYLE}">${body}`
-  )
+  return `<html style="${SIZING_STYLE}">` + `<head>${csp}${head}${style}</head><body style="${SIZING_STYLE}">${body}`
 }
 
 // Sanitises and styles an email's HTML body before it's rendered inside the
-// bubble's sandboxed iframe. The iframe runs with `allow-scripts` (so our
-// link-click handler fires), so we inject a strict CSP here to block the email's
+// bubble's sandboxed iframe. The iframe runs with `allow-scripts` (for our own
+// script, see HtmlFrame), so we inject a strict CSP here to block the email's
 // own JS, plus a base stylesheet that scopes typography and code-block styling.
 //
 // `font` carries the user's message typography: the frame can't reach the app's
@@ -239,8 +192,6 @@ export function prepareBubbleHtml(
   html: string,
   font: MessageFrameFont = DEFAULT_MESSAGE_FRAME_FONT,
   allowRemote = false,
-  /** Stamped on the document so the frame can tell it from the one it replaced. */
-  generation = '',
 ) {
   try {
     // A document from the core gets the frame's tags built on an empty document
@@ -249,21 +200,20 @@ export function prepareBubbleHtml(
     const spliced = html.startsWith(CORE_SHELL_OPEN)
     const doc = spliced ? emptyDocument() : new DOMParser().parseFromString(html, 'text/html')
 
-    // The iframe runs with `allow-scripts` (so our link-click handler fires),
-    // so we must block the email's own JS here. `default-src 'none'` denies
+    // The iframe runs with `allow-scripts` (for our own script), so we must
+    // block the email's own JS here. `default-src 'none'` denies
     // scripts, `javascript:` URLs, and inline `on*` handlers; styles and fonts
     // stay permissive to match the bubble's prior no-CSP rendering.
     const csp = doc.createElement('meta')
     csp.setAttribute('http-equiv', 'Content-Security-Policy')
     // Media follows the caller: `*` while remote content is allowed, otherwise
-    // the same same-origin/inline sources the sidecar bakes into a blocked body
-    // (the frame runs with `allow-same-origin`, so `'self'` still resolves the
-    // `/media` attachments). This meta is enforced alongside the baked one, so
+    // the inline sources, and `blob:` for the mail's own files, which the app
+    // hands to the frame (mailFrame/media.ts). This meta is enforced alongside the baked one, so
     // it must block on its own — a body baked while its sender was allowed
     // carries a permissive policy until the thread is read again.
     const media = allowRemote
       ? 'img-src * data: blob:; media-src * data: blob:'
-      : "img-src 'self' data:; media-src 'self' data: blob:"
+      : 'img-src data: blob:; media-src data: blob:'
     // `script-src`/`object-src`/`frame-src 'none'` are explicit for robustness
     // (they inherit from `default-src`); `base-uri` and `form-action` do NOT fall
     // back to `default-src`, so they're set to block a `<base>` hijack or a form
@@ -461,7 +411,7 @@ export function prepareBubbleHtml(
     // rule of the same importance, so they win wherever the reset sits — and
     // unlike an appended `<style>` they leave `:last-child` and friends alone.
     if (spliced) {
-      const assembled = assembleCoreDocument(html, csp.outerHTML, style.outerHTML, allowRemote, generation)
+      const assembled = assembleCoreDocument(html, csp.outerHTML, style.outerHTML, allowRemote)
       if (assembled !== null) return assembled
     }
 
@@ -476,11 +426,6 @@ export function prepareBubbleHtml(
     // Anything that arrived claiming to be a frame stylesheet isn't one — the
     // marker is also where this document's variable prefix travels.
     disownStyleElements(parsed)
-    // Which document this is. A frame is wired as soon as its srcDoc changes,
-    // while the one it replaces is still loaded, so the host checks this before
-    // it treats what it finds as the document it just asked for. Sanitising
-    // drops every `data-*` attribute, so sender markup can't carry one.
-    parsed.documentElement.setAttribute(FRAME_GENERATION_MARKER, generation)
     parsed.head.appendChild(spliced ? parsed.importNode(style, true) : style)
     for (const el of [parsed.documentElement, parsed.body]) {
       el.style.setProperty('height', 'auto', 'important')

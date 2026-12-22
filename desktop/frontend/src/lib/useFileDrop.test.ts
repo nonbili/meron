@@ -7,9 +7,10 @@ import {
   isExternalFileDrop,
   routeComposerDrop,
   resetFileDropStateForTests,
-  trackInternalDrags,
+  noteFileDragOverFrame,
   useFileDrop,
 } from './useFileDrop'
+import { noteDrag } from './internalDrags'
 
 const file = (name: string, type: string) => new File(['x'], name, { type })
 
@@ -205,16 +206,12 @@ describe('useFileDrop', () => {
     const frame = document.createElement('iframe')
     pane.append(frame)
     document.body.append(pane)
-    const doc = frame.contentDocument!
-    trackInternalDrags(doc, frame)
     const inside = renderHook(() => useFileDrop(() => {}))
     const elsewhere = renderHook(() => useFileDrop(() => {}))
     inside.result.current.dropHandlers.ref(pane)
     elsewhere.result.current.dropHandlers.ref(document.createElement('div'))
     act(() => {
-      const enter = new Event('dragenter', { bubbles: true, cancelable: true })
-      Object.assign(enter, { dataTransfer: { types: ['Files'], files: [] } })
-      doc.dispatchEvent(enter)
+      noteFileDragOverFrame(frame, { types: ['Files'], fileTypes: [] })
     })
     expect(inside.result.current.dragging).toBe(true)
     expect(elsewhere.result.current.dragging).toBe(false)
@@ -496,18 +493,18 @@ describe('useFileDrop on Linux (WebKitGTK)', () => {
     expect(result.current.dragging).toBe(false)
   })
 
-  it('ignores a drag that started in a message body, whose frame the page does not hear', () => {
+  it('ignores a drag that started in a message body, or in the page and is over one now', () => {
+    const pane = document.createElement('div')
     const frame = document.createElement('iframe')
-    document.body.append(frame)
-    const doc = frame.contentDocument!
-    trackInternalDrags(doc)
+    pane.append(frame)
     const { result } = renderHook(() => useFileDrop(() => {}))
+    result.current.dropHandlers.ref(pane)
     act(() => {
-      doc.dispatchEvent(new Event('dragstart'))
+      noteDrag('started')
       result.current.dropHandlers.onDragEnter(dragEvent(['text/uri-list']))
+      noteFileDragOverFrame(frame, { types: ['Files'], fileTypes: ['image/png'] })
     })
     expect(result.current.dragging).toBe(false)
-    frame.remove()
   })
 
   it('takes file drags again once the mouse is free, though the drag never reported its end', () => {

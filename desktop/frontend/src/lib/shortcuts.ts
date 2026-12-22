@@ -160,7 +160,59 @@ let overrides: ShortcutOverrides = {}
 
 /** Replace the active rebindings. Called by states/settings. */
 export function setShortcutOverrides(next: ShortcutOverrides) {
+  const same = JSON.stringify(next) === JSON.stringify(overrides)
   overrides = next
+  if (same) return
+  shortcutListeners.forEach((listener) => listener())
+}
+
+// Shortcuts that would do nothing right now (⌘/Ctrl+W with no tab open), whose
+// keys the browser or the system then gets. The switch in AppHotkeys finds that
+// out as it runs; a mail's frame has to know before it.
+let idle: readonly IdleKey[] = []
+
+/** 'arrows': bare Up/Down, which step through the open message. */
+export type IdleKey = ShortcutId | 'arrows'
+
+export function setIdleShortcuts(ids: readonly IdleKey[]) {
+  if (ids.join() === idle.join()) return
+  idle = ids
+  shortcutListeners.forEach((listener) => listener())
+}
+
+// Shortcuts this window answers at their default chord, whatever they are rebound to.
+let fixed: readonly ShortcutId[] = []
+
+/** For a window that answers only `ids`, and `fixedIds` at their default chords:
+ *  every other key is the browser's. */
+export function setWindowShortcuts(ids: readonly ShortcutId[], fixedIds: readonly ShortcutId[]) {
+  fixed = fixedIds
+  setIdleShortcuts(['arrows', ...SHORTCUT_IDS.filter((id) => !ids.includes(id) && !fixedIds.includes(id))])
+}
+
+export function shortcutIsIdle(id: IdleKey): boolean {
+  return idle.includes(id)
+}
+
+/** What a mail's frame needs to tell shortcuts as the app does. */
+export function shortcutState(): { overrides: ShortcutOverrides; idle: IdleKey[] } {
+  const bound = { ...overrides }
+  for (const id of fixed) {
+    delete bound[id]
+    // Nor does whatever was bound to that chord since get it here.
+    for (const other of SHORTCUT_IDS) {
+      const chord = bound[other]
+      if (chord && chordEquals(chord, DEFAULT_SHORTCUTS[id])) delete bound[other]
+    }
+  }
+  return { overrides: bound, idle: [...idle] }
+}
+
+const shortcutListeners = new Set<() => void>()
+
+export function onShortcutsChanged(listener: () => void): () => void {
+  shortcutListeners.add(listener)
+  return () => void shortcutListeners.delete(listener)
 }
 
 /** The chord currently bound to a shortcut: the user's override, else the default. */

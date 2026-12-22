@@ -8,7 +8,8 @@ import type { Account, Message } from '../../types'
 import { accounts$ } from '../../states/accounts'
 import { settings$ } from '../../states/settings'
 import { MessageBubbleBody } from './MessageBubbleBody'
-import { foldStartWithOwnSignature, markOwnSignature, ownSignatureText, useOwnSignatureText } from './ownSignatureFold'
+import { markOwnSignature } from './ownSignatureMark'
+import { foldStartWithOwnSignature, ownSignatureText, useOwnSignatureText } from './ownSignatureFold'
 import { messageMatchCount } from './threadSearchMatches'
 
 const account: Account = testAccount({

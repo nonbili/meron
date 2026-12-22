@@ -1,4 +1,7 @@
-import type { Locator, Page } from '@playwright/test'
+import { test, type Locator, type Page } from '@playwright/test'
+
+/** The key the app's shortcuts take: Playwright's WebKit passes for Safari on a Mac. */
+export const modKey = () => (test.info().project.name === 'webkit' ? 'Meta' : 'Control')
 
 /** Calls a backend command through the page's own Wails bridge (lib/bridge.ts). */
 export async function invoke<T = unknown>(page: Page, command: string, payload: Record<string, unknown> = {}) {

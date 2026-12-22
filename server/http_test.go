@@ -452,6 +452,50 @@ func TestAppPageIsMarkedAsTheGateways(t *testing.T) {
 	}
 }
 
+// A mail's frame has an origin of its own and so no session: it gets its
+// script, and nothing else of the app.
+func TestMailFrameScriptNeedsNoSession(t *testing.T) {
+	g := newGateway(t, "/nonexistent")
+	static := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(static, "assets", "mail-frame-dir.js"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"index.html", "assets/index-1a2b.js", "assets/mail-frame-1a2b.js", "assets/mail-frame-1a2b.js.map"} {
+		if err := os.WriteFile(filepath.Join(static, name), []byte("of "+name), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g.cfg.Static = static
+	server := httptest.NewServer(newServer(g.cfg, newSessions(time.Hour, nil, nil), g.users, g.pool, newHub()).routes())
+	defer server.Close()
+	get := func(path string) (*http.Response, string) {
+		response, err := http.Get(server.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(response.Body)
+		_ = response.Body.Close()
+		return response, string(body)
+	}
+	response, body := get("/assets/mail-frame-1a2b.js")
+	if response.StatusCode != http.StatusOK || body != "of assets/mail-frame-1a2b.js" ||
+		!strings.HasPrefix(response.Header.Get("Content-Type"), "text/javascript") {
+		t.Errorf("the script: %d %s %q", response.StatusCode, response.Header.Get("Content-Type"), body)
+	}
+	for _, path := range []string{
+		"/assets/index-1a2b.js",
+		"/assets/mail-frame-1a2b.js.map",
+		"/assets/mail-frame-gone.js",
+		"/assets/mail-frame-dir.js",
+		"/assets/mail-frame-/../index-1a2b.js",
+		"/assets/mail-frame-%2f..%2findex-1a2b.js",
+	} {
+		if response, body := get(path); response.StatusCode != http.StatusUnauthorized || strings.Contains(body, "of ") {
+			t.Errorf("%s: %d %q", path, response.StatusCode, body)
+		}
+	}
+}
+
 func TestSendsWaitForTheCore(t *testing.T) {
 	if got := callTimeout("mail.send"); got < 10*time.Minute {
 		t.Fatalf("mail.send waits %s, want long enough for SMTP", got)

@@ -26,6 +26,9 @@ bun run browser-server      # in another terminal
 PW_TEST_CONNECT_WS_ENDPOINT=ws://127.0.0.1:3333/ bun run test
 ```
 
+The web version runs in other browsers too: `MERON_E2E_BROWSER=chromium` or
+`firefox` picks one (both are in Playwright's container).
+
 Each run cleans up its container, the app and its temporary profile. Set
 `MERON_E2E_KEEP=1` to keep the profile, with the app's log, for debugging.
 

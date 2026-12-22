@@ -131,6 +131,7 @@ export function appendSentMessage(args: {
       mime: a.mime,
       size: a.size,
       key: null,
+      staged_key: a.key,
       url: a.mime.startsWith('image/') || a.mime.startsWith('video/') ? attachmentSrc(a) : undefined,
     })),
   }

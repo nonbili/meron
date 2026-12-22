@@ -1,5 +1,12 @@
 import { defineConfig, devices } from '@playwright/test'
 
+const viewport = { width: 1280, height: 800 }
+const BROWSERS = {
+  webkit: { name: 'webkit', use: { ...devices['Desktop Safari'], viewport } },
+  chromium: { name: 'chromium', use: { ...devices['Desktop Chrome'], viewport } },
+  firefox: { name: 'firefox', use: { ...devices['Desktop Firefox'], viewport } },
+}
+
 export default defineConfig({
   testDir: './tests',
   globalSetup: './global-setup.ts',
@@ -19,10 +26,8 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   projects: [
-    {
-      // WebKit, the engine the desktop app runs on (WebKitGTK, WKWebView).
-      name: 'webkit',
-      use: { ...devices['Desktop Safari'], viewport: { width: 1280, height: 800 } },
-    },
+    // WebKit, the engine the desktop app runs on (WebKitGTK, WKWebView), unless
+    // MERON_E2E_BROWSER names another for the web version.
+    { ...BROWSERS[(process.env.MERON_E2E_BROWSER || 'webkit') as keyof typeof BROWSERS] },
   ],
 })

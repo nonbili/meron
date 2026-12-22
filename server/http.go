@@ -838,10 +838,27 @@ const appContentSecurityPolicy = "default-src 'self'; " +
 	"connect-src 'self'; " +
 	"object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 
+// isMailFrameScript tells the script inside each mail's frame, which the frame
+// asks for without the session: its origin isn't the app's, so that nothing in
+// a mail can act as the user (desktop/frontend/src/mailFrame). It is the same
+// for everyone.
+func isMailFrameScript(name string) bool {
+	return strings.HasPrefix(name, "/assets/mail-frame-") && path.Clean(name) == name && path.Dir(name) == "/assets" && path.Ext(name) == ".js"
+}
+
 // app serves the built frontend to signed-in users, and sends everyone else
 // to sign in.
 func (s *Server) app(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Security-Policy", appContentSecurityPolicy)
+	if s.cfg.Static != "" && isMailFrameScript(r.URL.Path) {
+		// Its name changes with what is in it.
+		file := filepath.Join(s.cfg.Static, filepath.FromSlash(r.URL.Path))
+		if info, err := os.Stat(file); err == nil && info.Mode().IsRegular() {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			http.ServeFile(w, r, file)
+			return
+		}
+	}
 	session, ok := s.session(r)
 	if !ok {
 		// A page load goes to sign in; the app asking whether it is still

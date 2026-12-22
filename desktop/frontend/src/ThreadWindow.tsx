@@ -16,7 +16,7 @@ import { CONVERSATION_PAGE_SIZE } from './lib/pagination'
 import { TagDialog } from './components/dialog/TagDialog'
 import { invoke, invokeRetryingTimeout } from './lib/bridge'
 import i18n, { resolveI18nLanguageFromWebLocale, useTranslation } from './lib/i18n'
-import { isMac, type Chord } from './lib/shortcuts'
+import { isMac, setWindowShortcuts, type Chord } from './lib/shortcuts'
 import { closeTopEscapeLayer } from './lib/useEscapeKey'
 import { accounts$ } from './states/accounts'
 import { closeComposeTabKeepingDraft, closeMessageTab, jumpToMessage } from './states/compose'
@@ -444,6 +444,7 @@ export function ThreadWindow({ session }: { session: string }) {
       const chord = (event as CustomEvent<Chord>).detail
       if (chord?.key) handleKey(event, chord)
     }
+    setWindowShortcuts([], ['tab.close', 'search.thread', 'search.global'])
     window.addEventListener('keydown', keydown)
     window.addEventListener('meron.frameKeyDown', frameKeydown)
     return () => {

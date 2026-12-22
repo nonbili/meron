@@ -110,6 +110,15 @@ func TestSignInGate(t *testing.T) {
 	if w := serve(httptest.NewRequest(http.MethodGet, "/health", nil)); w.Body.String() != "app" {
 		t.Fatal("/health should answer without signing in")
 	}
+	// Asked for by a mail's frame, whose origin has no session.
+	if w := serve(httptest.NewRequest(http.MethodGet, "/assets/mail-frame-1a2b.js", nil)); w.Body.String() != "app" {
+		t.Fatal("the mail frames' script should be served without signing in")
+	}
+	for _, path := range []string{"/assets/index-1a2b.js", "/assets/mail-frame-/../index.js", "/assets/mail-frame-1a2b.html"} {
+		if w := serve(httptest.NewRequest(http.MethodGet, path, nil)); w.Code != http.StatusUnauthorized {
+			t.Fatalf("%s: got %d, want 401", path, w.Code)
+		}
+	}
 
 	signIn := func(password, site string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodPost, signInPath, strings.NewReader(url.Values{"password": {password}}.Encode()))

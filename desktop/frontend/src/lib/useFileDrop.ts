@@ -2,6 +2,15 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { DragEvent } from 'react'
 import { invoke } from './bridge'
 import { reportUnattachedFiles } from './attachFiles'
+import {
+  carriesFiles,
+  dragIsInternal,
+  fileAddressDrops,
+  isEditable,
+  onNoDrag,
+  resetDragsForTests,
+  trackDrags,
+} from './internalDrags'
 import { attachableMime, releaseStagedFiles, type AttachableFile, type StagedFile } from './composerMedia'
 
 /** Which drop area the drop landed in (from `zoneOf`, decided at the drop), and
@@ -9,22 +18,18 @@ import { attachableMime, releaseStagedFiles, type AttachableFile, type StagedFil
 export type FileDropInfo = { handledByChild: boolean; zone: string | null }
 type FilesHandler = (files: AttachableFile[], drop: FileDropInfo) => void
 
-// A drag that starts inside the page (a link or an image in a message) is never
-// a file drop. Cards and columns use pointer events, not HTML drag and drop.
-let internalDrag = false
-// When the internal drag started, while WebKitGTK's buttonless move that comes
-// with the start is still to be passed over (see trackInternalDrags); null once
-// passed.
-let internalDragStartedAt: number | null = null
-const DRAG_START_MOVE_MS = 500
-const internalDragTargets = new WeakSet<Window | Document>()
-
-// What the drop areas (useFileDrop) need to hear from the documents watched
-// below: a file drag over a message frame, whose events never reach the pane
-// around it, and that no drag is under way any more.
+// What the drop areas (useFileDrop) need to hear: a file drag over a message
+// frame, whose events never reach the pane around it, and that no drag is under
+// way any more.
 const frameDragListeners = new Set<(frame: Element, data: DataTransfer) => void>()
 const dragOverListeners = new Set<() => void>()
 let fileDragSeen = false
+
+onNoDrag(() => {
+  if (!fileDragSeen) return
+  fileDragSeen = false
+  dragOverListeners.forEach((listener) => listener())
+})
 
 // The drag a drop area accepted in the event under way (useFileDrop's
 // onDragOver). The Wails runtime's own listener on <html>, which runs after the
@@ -45,84 +50,13 @@ function keepAcceptedDrag() {
   })
 }
 
-/** Watches a document's drags. The page's own window is watched by useFileDrop;
- *  message bodies live in iframes, whose drag events never reach it, so
- *  HtmlFrame adds each frame's document, with the `frame` element showing it.
- *
- *  Drags that start in it are marked internal. File drags over anything that is
- *  not a drop area (the handlers below accept those first) are refused, or the
- *  webview would open the dropped file in place of the app. */
-export function trackInternalDrags(target: Window | Document, frame?: Element | null) {
-  if (internalDragTargets.has(target)) return
-  internalDragTargets.add(target)
-  const ended = () => (internalDrag = false)
-  target.addEventListener(
-    'dragstart',
-    () => {
-      internalDrag = true
-      internalDragStartedAt = Date.now()
-    },
-    true,
-  )
-  target.addEventListener('dragend', ended, true)
-  // `dragend` is lost when the dragged element is removed mid-drag, and a drag
-  // that leaves the window may report nothing more. A mouse that moves or is
-  // pressed with no button held from before says no drag is under way: the
-  // mark is cleared, and drop areas put their overlays away.
-  target.addEventListener('mousedown', ended, true)
-  // But WebKitGTK moves the mouse once, with no button, just as a drag starts:
-  // that one move is part of the drag. Any later one still ends it.
-  target.addEventListener(
-    'mousemove',
-    (event) => {
-      if ((event as MouseEvent).buttons !== 0) return
-      const startedAt = internalDragStartedAt
-      internalDragStartedAt = null
-      if (internalDrag && startedAt !== null && Date.now() - startedAt < DRAG_START_MOVE_MS) return
-      internalDrag = false
-      if (!fileDragSeen) return
-      fileDragSeen = false
-      dragOverListeners.forEach((listener) => listener())
-    },
-    { capture: true, passive: true },
-  )
-  if (frame) {
-    const overFrame = (event: Event) => {
-      const data = (event as globalThis.DragEvent).dataTransfer
-      if (data && carriesFiles(data)) frameDragListeners.forEach((listener) => listener(frame, data))
-    }
-    target.addEventListener('dragenter', overFrame, true)
-    target.addEventListener('dragover', overFrame, true)
-  }
-  const refuse = (event: Event) => {
-    const drag = event as globalThis.DragEvent
-    if (drag.defaultPrevented || !carriesFiles(drag.dataTransfer)) return
-    // A Linux drag of addresses may be a link, which a text field takes.
-    const mayBeLink = !Array.from(drag.dataTransfer?.types ?? []).includes('Files')
-    if (mayBeLink && isEditable(drag.target)) return
-    drag.preventDefault()
-    if (drag.type === 'dragover' && drag.dataTransfer) drag.dataTransfer.dropEffect = 'none'
-  }
-  target.addEventListener('dragover', refuse)
-  // After `refuse`, which still needs to see the drop as internal. Not
-  // capturing either, for the drop handlers below.
-  target.addEventListener('drop', refuse)
-  target.addEventListener('drop', ended)
-}
-
-// WebKitGTK on Linux announces a file from the file manager only as its file://
-// address (`text/uri-list`). Elsewhere that type means a link dragged in from
-// another app, which is not a file drop.
-let fileAddressDrops = typeof navigator !== 'undefined' && /linux/i.test(navigator.userAgent)
-
-/** Whether a drag carries files from outside the page (the file manager). macOS
- *  and Windows announce them as `Files`; Linux as their addresses, and the files
- *  themselves then come from Go (filedrop.go, readNativeDrop). A link dragged in
- *  on Linux looks the same until the drop (see droppedFileAddresses). */
-function carriesFiles(data: DataTransfer | null | undefined): boolean {
-  if (internalDrag || !data) return false
-  const types = Array.from(data.types ?? [])
-  return types.includes('Files') || (fileAddressDrops && types.includes('text/uri-list'))
+/** A file drag over a mail's frame, which the page only hears of from the frame
+ *  (mailFrame/events.ts): it is one for the pane around it. */
+export function noteFileDragOverFrame(frame: Element, data: { types: string[]; fileTypes: string[] }) {
+  const items = data.fileTypes.map((type) => ({ kind: 'file', type }))
+  const drag = { types: data.types, items } as unknown as DataTransfer
+  // One that started in the page can look like files from inside the frame.
+  if (carriesFiles(drag)) frameDragListeners.forEach((listener) => listener(frame, drag))
 }
 
 /** The file:// addresses of a Linux file manager drop, readable only at the
@@ -179,13 +113,6 @@ async function readNativeDrop(addresses: string[]): Promise<StagedFile[]> {
   }
 }
 
-function isEditable(target: EventTarget | null): boolean {
-  // Not `instanceof Element`: a target in a message frame is of another realm.
-  const closest = (target as Element | null)?.closest
-  if (typeof closest !== 'function') return false
-  return !!closest.call(target, 'input, textarea, [contenteditable]:not([contenteditable="false"])')
-}
-
 /** Whether a drag left the element: the pointer of a `dragleave` is outside it.
  *  Leaves fired while crossing its children are inside. */
 function leftElement(event: DragEvent<HTMLElement>): boolean {
@@ -206,11 +133,9 @@ function outsideElement(element: HTMLElement | null, target: EventTarget | null)
 }
 
 export function resetFileDropStateForTests(options: { fileAddressDrops?: boolean } = {}) {
-  internalDrag = false
-  internalDragStartedAt = null
   fileDragSeen = false
   acceptedDrag = null
-  fileAddressDrops = options.fileAddressDrops ?? false
+  resetDragsForTests(options.fileAddressDrops ?? false)
 }
 
 /**
@@ -233,7 +158,7 @@ export function resetFileDropStateForTests(options: { fileAddressDrops?: boolean
  * mid-drag never reports its leave), so a leave outside the element, and a mouse
  * that moves with no drag under way, also put the overlay away. `dropHandlers`
  * carries a ref to the element: a file drag over a message frame inside it
- * reports to the frame's document only (trackInternalDrags).
+ * is reported by the frame (noteFileDragOverFrame).
  */
 export function useFileDrop(
   onFiles: FilesHandler,
@@ -271,7 +196,7 @@ export function useFileDrop(
   }, [])
 
   useEffect(() => {
-    trackInternalDrags(window)
+    trackDrags(window)
     keepAcceptedDrag()
     mountedRef.current = true
     const overFrame = (frame: Element, data: DataTransfer) => {
@@ -302,7 +227,7 @@ export function useFileDrop(
     // GTK4's motion controller reports every drag, also one that started in
     // the page (a recipient chip, a link): that one holds no files.
     const syncNativeHover = () => {
-      const active = element.classList.contains('file-drop-target-active') && !internalDrag
+      const active = element.classList.contains('file-drop-target-active') && !dragIsInternal()
       setDragging(active)
       if (active) {
         fileDragSeen = true
@@ -391,7 +316,7 @@ export function useFileDrop(
         onFilesRef.current(files, { handledByChild, zone })
         return
       }
-      if (!fileAddressDrops) {
+      if (!fileAddressDrops()) {
         // Files announced but none handed over (an item another app only
         // promises, on macOS). Asking Go is for Linux.
         event.preventDefault()

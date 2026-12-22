@@ -4,7 +4,7 @@
 import type { MessageCrypto, Trust } from './lib/crypto'
 import type { SignatureMark } from './lib/signature'
 import type {
-  Attachment,
+  Attachment as GeneratedAttachment,
   BodyLink as GeneratedBodyLink,
   MessageInvite,
   MessageReply,
@@ -21,12 +21,17 @@ export type {
   AccountSignature,
   Alias,
   AliasSmtp,
-  Attachment,
   MessageInvite as Invite,
   ChatWallpaper,
   NamedSignature,
   SignatureMode,
 } from './generated/protocol'
+
+export type Attachment = GeneratedAttachment & {
+  /** The composer's file (lib/composerMedia.ts) a message just sent shows until
+   *  its own copy arrives. Set by the app only: a feed writes its own `url`s. */
+  staged_key?: string
+}
 
 export type AuthType = 'password' | 'gmail_oauth' | 'outlook_oauth' | 'rss' | 'local'
 
