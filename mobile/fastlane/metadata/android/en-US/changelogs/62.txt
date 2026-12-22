@@ -1,0 +1,5 @@
+- Connect to a Meron server as a profile, with new mail pushed to Android without a permanent notification
+- React to messages with any emoji, with a moment to undo, and see the reactions others send
+- Forwarded messages are marked, folders list Inbox first, and parent folders can be collapsed
+- Gmail sign-in in the browser, and one Add row in the drawer for accounts, smart folders and boards
+- Fixes for rules skipping mail after a long disconnect, and messages missing from lists
