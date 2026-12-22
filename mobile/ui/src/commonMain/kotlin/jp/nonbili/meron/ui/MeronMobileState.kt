@@ -25,6 +25,7 @@ import jp.nonbili.meron.shared.TaskSummary
 import jp.nonbili.meron.shared.ThreadSummary
 import jp.nonbili.meron.shared.coercePollIntervalMinutes
 import jp.nonbili.meron.shared.defaultOAuthRedirectUri
+import jp.nonbili.meron.shared.protocol.DraftForwards
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -338,6 +339,9 @@ internal class MeronMobileState(
     var composeReplyEncrypted by mutableStateOf(false)
     var cryptoKeyChangeQuestion by mutableStateOf<Pair<String, CompletableDeferred<Boolean>>?>(null)
     var composeReferences by mutableStateOf("")
+
+    /** The message the composer forwards, marked as forwarded once this is sent. */
+    var composeForwards by mutableStateOf<DraftForwards?>(null)
 
     // The quoted original of a forward or a quoted reply, as HTML, plus the
     // inline images it references. The composer itself edits plain text; these

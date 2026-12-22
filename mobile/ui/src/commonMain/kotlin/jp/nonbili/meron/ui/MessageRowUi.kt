@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Forward
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
@@ -249,7 +250,18 @@ private fun CollapsedMessageRow(
     }
 }
 
-/** Draft/attachment/star markers and the timestamp, shared by both states of a row. */
+/** Beside the time of a message the user forwarded, here or in another client. */
+@Composable
+internal fun ForwardedMark(tint: Color) {
+    Icon(
+        Icons.AutoMirrored.Filled.Forward,
+        contentDescription = tr("chat.forwarded"),
+        modifier = Modifier.size(13.dp),
+        tint = tint,
+    )
+}
+
+/** Draft/attachment/star/forwarded markers and the timestamp, shared by both states of a row. */
 @Composable
 private fun MessageRowBadges(
     message: MessageBody,
@@ -289,6 +301,7 @@ private fun MessageRowBadges(
                 tint = Color(0xFFF59E0B),
             )
         }
+        if (message.forwarded) ForwardedMark(tint = mutedColor)
         Text(
             formatInboxTimestamp(message.dateEpochSeconds),
             fontSize = 10.5.sp,

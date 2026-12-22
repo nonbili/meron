@@ -1,5 +1,6 @@
 package jp.nonbili.meron.shared
 
+import jp.nonbili.meron.shared.protocol.DraftForwards
 import jp.nonbili.meron.shared.protocol.MessageReaction
 import jp.nonbili.meron.shared.protocol.MessageReply
 import jp.nonbili.meron.shared.protocol.UnreadMail
@@ -255,6 +256,8 @@ data class MessageBody(
     // provenance) — true even for aliases not configured in meron.
     val outgoing: Boolean = false,
     val starred: Boolean = false,
+    // The user forwarded it, here or in another mail client.
+    val forwarded: Boolean = false,
     val hasAttachments: Boolean = false,
     // The one-time code of a verification mail, found by the core; empty for
     // every other message.
@@ -290,6 +293,8 @@ data class MessageBody(
     val crypto: MessageCrypto? = null,
     /** On a draft: the composer's sign switch as it was saved. */
     val draftSign: Boolean? = null,
+    /** On a draft that forwards a message: that message. */
+    val draftForwards: DraftForwards? = null,
 )
 
 data class MessageCrypto(

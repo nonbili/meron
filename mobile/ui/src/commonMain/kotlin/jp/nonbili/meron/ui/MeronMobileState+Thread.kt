@@ -160,6 +160,7 @@ internal fun MeronMobileState.openDraftCompose(
             composeDraftAccountId = thread.accountId
             composeInReplyTo = message.inReplyTo
             composeReferences = message.references
+            composeForwards = message.draftForwards
             composeReturnScreen = returnScreen
             rememberComposeSeed()
             screen = Screen.Compose
@@ -415,6 +416,9 @@ internal fun MeronMobileState.hydrateQuickReplyFromTailDraft(
     // thread would quietly rewrite the draft without them, unseen. Edit on the
     // draft shows what the full composer keeps (a Bcc, though not a Reply-To).
     if (tail.bcc.isNotBlank() || tail.replyTo.isNotBlank()) return
+    // Nor a forward: saved from the bar it would become a reply, and lose the
+    // message it forwards.
+    if (tail.draftForwards != null) return
     // Only into a bar that is free. Hydration fills an empty reply from a saved
     // draft; it is not entitled to replace a reply the user began before this
     // read came back, nor to drop the id that reply is already saved under.

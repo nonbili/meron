@@ -1,5 +1,6 @@
 package jp.nonbili.meron.shared
 
+import jp.nonbili.meron.shared.protocol.DraftForwards
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -778,7 +779,7 @@ class MobileResponseParsersTest {
     fun parsesThreadReadEnvelope() {
         val messages =
             parseThreadReadResponse(
-                """{"id":3,"result":{"messages":[{"id":"acc#INBOX#t#9","from_name":"Ada","from_addr":"ada@example.com","to":"Me <me@example.com>","cc":"Copy <copy@example.com>","bcc":"Hidden <hidden@example.com>","subject":"Cached subject","body":"Hello from cache","body_html":"<p>Hello from cache</p>","media_missing":2,"reactions":[{"emoji":"👍","from_name":"Bob","from_addr":"bob@example.com","outgoing":false}],"can_react":true,"date":300,"unread":true,"starred":true,"reply_to":"Team <team@example.com>","message_id":"m1@example.com","in_reply_to":"parent@example.com","references":"<root@example.com>","outgoing":true,"has_attachments":true,"attachments":[{"filename":"note.txt","mime":"text/plain","size":2,"key":"acc/INBOX/9/1.txt"},{"filename":"remote.jpg","mime":"image/jpeg","size":0,"url":"https://example.com/remote.jpg"}]}]}}""",
+                """{"id":3,"result":{"messages":[{"id":"acc#INBOX#t#9","from_name":"Ada","from_addr":"ada@example.com","to":"Me <me@example.com>","cc":"Copy <copy@example.com>","bcc":"Hidden <hidden@example.com>","subject":"Cached subject","body":"Hello from cache","body_html":"<p>Hello from cache</p>","media_missing":2,"reactions":[{"emoji":"👍","from_name":"Bob","from_addr":"bob@example.com","outgoing":false}],"can_react":true,"forwarded":true,"draft_forwards":{"message_id":"original@example.com","account":"acc"},"date":300,"unread":true,"starred":true,"reply_to":"Team <team@example.com>","message_id":"m1@example.com","in_reply_to":"parent@example.com","references":"<root@example.com>","outgoing":true,"has_attachments":true,"attachments":[{"filename":"note.txt","mime":"text/plain","size":2,"key":"acc/INBOX/9/1.txt"},{"filename":"remote.jpg","mime":"image/jpeg","size":0,"url":"https://example.com/remote.jpg"}]}]}}""",
             )
 
         assertEquals(1, messages.size)
@@ -793,6 +794,8 @@ class MobileResponseParsersTest {
         assertEquals(2, messages[0].mediaMissing)
         assertEquals("👍", messages[0].reactions.single().emoji)
         assertTrue(messages[0].canReact)
+        assertTrue(messages[0].forwarded)
+        assertEquals(DraftForwards("original@example.com", "acc"), messages[0].draftForwards)
         assertEquals("Bob", messages[0].reactions.single().fromName)
         assertEquals(300, messages[0].dateEpochSeconds)
         assertEquals("ada@example.com", messages[0].fromAddr)

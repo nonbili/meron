@@ -12,6 +12,7 @@ import jp.nonbili.meron.shared.ProxySpec
 import jp.nonbili.meron.shared.SendStatus
 import jp.nonbili.meron.shared.SignatureSpec
 import jp.nonbili.meron.shared.ThreadSummary
+import jp.nonbili.meron.shared.protocol.DraftForwards
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -535,6 +536,72 @@ class ComposeSaveLifecycleTest {
             // A later server-returned row is evidence the discard did not remove
             // that copy; do not hide it indefinitely on a successful response.
             assertTrue(state.visibleThreadMessages().any { it.id == "draft-row" })
+        }
+
+    @Test
+    fun sendingAForwardNamesTheOriginalAndMarksOnlyItsCopyInThatAccount() =
+        runBlocking {
+            val core = SaveCore()
+            val state = state(core, this)
+            val original =
+                MessageBody(
+                    id = "a#INBOX#t#1",
+                    from = "Ada",
+                    fromAddr = "ada@example.com",
+                    to = "a@example.com",
+                    subject = "Plan",
+                    body = "Original",
+                    messageId = "<original@example.com>",
+                )
+            state.messages =
+                listOf(
+                    original,
+                    original.copy(id = "b#INBOX#t#1"),
+                    original.copy(id = "a#INBOX#t#2", messageId = "other@example.com"),
+                    original.copy(id = "a#Archive#t#3", messageId = "<ORIGINAL@example.com>"),
+                )
+            state.openMessageCompose(original, forward = true)
+            withTimeout(5_000) { while (state.screen != Screen.Compose) yield() }
+            state.to = "you@example.com"
+            state.sendMail()
+            core.sendFinished.await()
+            awaitState { !state.composeSendInFlight }
+
+            assertTrue(core.sendPayloads.single().contains(""""forwards":"original@example.com","forwards_account":"a""""))
+            assertEquals(listOf(true, false, false, true), state.messages.map { it.forwarded })
+            assertEquals(null, state.composeForwards)
+        }
+
+    @Test
+    fun aReopenedForwardDraftKeepsTheMessageItForwards() =
+        runBlocking {
+            val core = SaveCore().apply { releaseFirstSave.complete(Unit) }
+            val state = state(core, this)
+            val thread =
+                ThreadSummary(id = "thread", accountId = "a", folder = "Drafts", subject = "Fwd: Plan", sender = "a@example.com")
+            val draft =
+                MessageBody(
+                    id = "a#Drafts#t#1",
+                    folderId = "Drafts",
+                    from = "A",
+                    fromAddr = "a@example.com",
+                    to = "you@example.com",
+                    subject = "Fwd: Plan",
+                    body = "See below",
+                    messageId = "draft@example.com",
+                    draftForwards = DraftForwards("original@example.com", "b"),
+                )
+            state.openDraftCompose(draft, thread)
+            withTimeout(5_000) { while (state.screen != Screen.Compose) yield() }
+            state.body = "See below, edited"
+            state.autoSaveComposeDraft()
+            core.firstSaveFinished.await()
+
+            assertTrue(core.savedPayloads.single().contains(""""forwards":"original@example.com","forwards_account":"b""""))
+
+            // What is written next forwards nothing.
+            state.clearComposeDraftState()
+            assertEquals(null, state.composeForwards)
         }
 
     @Test
@@ -1268,6 +1335,7 @@ class ComposeSaveLifecycleTest {
         val sendFinished = CompletableDeferred<Unit>()
         val discardFinished = CompletableDeferred<Unit>()
         val savedPayloads = mutableListOf<String>()
+        val sendPayloads = mutableListOf<String>()
         val discardPayloads = mutableListOf<String>()
         var saveCalls = 0
         var sendCalls = 0
@@ -1324,6 +1392,7 @@ class ComposeSaveLifecycleTest {
                 }
 
                 MobileCommand.Send -> {
+                    sendPayloads += payloadJson
                     sendCalls++
                     sendFinished.complete(Unit)
                     holdSend?.await()

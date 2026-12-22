@@ -13,6 +13,7 @@ import jp.nonbili.meron.shared.SignatureMark
 import jp.nonbili.meron.shared.SignaturePlacement
 import jp.nonbili.meron.shared.ThreadSummary
 import jp.nonbili.meron.shared.bodyWithSignature
+import jp.nonbili.meron.shared.protocol.DraftForwards
 import kotlinx.coroutines.CoroutineScope
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.test.Test
@@ -710,6 +711,22 @@ class ComposeUiTest {
             assertEquals("", state.quickReplyDraftId)
             assertFalse(state.quickReplyDraftSaved)
         }
+    }
+
+    @Test
+    fun quickReplyLeavesAForwardDraftToTheComposer() {
+        val state = testState()
+        state.coreAccounts = listOf(aliasAccount())
+        state.selectedCoreThread = threadSummary(id = "t1")
+        state.quickReplyThreadId = "t1"
+        val parent = messageBody(id = "m1", folderId = "INBOX")
+        val draft =
+            messageBody(id = "d1", folderId = "Drafts", messageId = "draft-1", fromAddr = "me@example.com")
+                .copy(draftForwards = DraftForwards("original@example.com", "a"))
+
+        state.hydrateQuickReplyFromTailDraft("t1", listOf(parent, draft))
+
+        assertEquals("", state.quickReplyDraftId)
     }
 
     @Test

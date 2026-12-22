@@ -1,5 +1,6 @@
 package jp.nonbili.meron.shared
 
+import jp.nonbili.meron.shared.protocol.DraftForwards
 import kotlinx.serialization.json.Json
 
 typealias SearchFields = jp.nonbili.meron.shared.protocol.SearchFields
@@ -264,6 +265,8 @@ data class SendMailParams(
     val html: String = "",
     val inReplyTo: String = "",
     val references: String = "",
+    /** The message this forwards, marked as forwarded once it is sent. */
+    val forwards: DraftForwards? = null,
     val messageId: String = "",
     val attachments: List<MobileAttachmentInput> = emptyList(),
     val encrypt: Boolean? = null,
@@ -300,6 +303,8 @@ data class SendMailParams(
             "html" to html.jsonString(),
             "in_reply_to" to inReplyTo.jsonString(),
             "references" to references.jsonString(),
+            "forwards" to forwards?.messageId?.jsonString(),
+            "forwards_account" to forwards?.account?.jsonString(),
             "message_id" to messageId.jsonString(),
             "attachments" to attachments.joinToString(separator = ",", prefix = "[", postfix = "]") { it.toJson() },
         )
@@ -318,6 +323,8 @@ data class SaveDraftParams(
     val html: String = "",
     val inReplyTo: String = "",
     val references: String = "",
+    /** The message this forwards, marked as forwarded once it is sent. */
+    val forwards: DraftForwards? = null,
     val attachments: List<MobileAttachmentInput> = emptyList(),
     val encrypt: Boolean? = null,
     /** The composer's sign switch, recorded with the draft so reopening it keeps the choice. */
@@ -340,6 +347,8 @@ data class SaveDraftParams(
             "html" to html.jsonString(),
             "in_reply_to" to inReplyTo.jsonString(),
             "references" to references.jsonString(),
+            "forwards" to forwards?.messageId?.jsonString(),
+            "forwards_account" to forwards?.account?.jsonString(),
             "attachments" to attachments.joinToString(separator = ",", prefix = "[", postfix = "]") { it.toJson() },
         )
 }

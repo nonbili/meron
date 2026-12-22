@@ -388,6 +388,7 @@ internal fun MessageBubble(
                     preferHtml = preferHtml && !translated,
                     searchQuery = searchQuery,
                 )
+                if (message.forwarded) ForwardedMark(tint = textColor.copy(alpha = 0.55f))
                 Text(
                     formatInboxTimestamp(message.dateEpochSeconds),
                     fontSize = 10.5.sp,

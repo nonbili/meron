@@ -245,7 +245,11 @@ internal fun MessageReaderScreen(
                                 textColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 labelWidth = 40.dp,
                             )
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                if (message.forwarded) ForwardedMark(tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(
                                     formatMessageFullTimestamp(message.dateEpochSeconds),
                                     style = MaterialTheme.typography.bodySmall,

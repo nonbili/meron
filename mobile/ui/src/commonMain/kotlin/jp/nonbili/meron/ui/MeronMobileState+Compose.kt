@@ -44,6 +44,7 @@ import jp.nonbili.meron.shared.parseAllocatedMessageId
 import jp.nonbili.meron.shared.parseAttachmentDataResponse
 import jp.nonbili.meron.shared.parseContactSuggestResponse
 import jp.nonbili.meron.shared.plainTextToHtml
+import jp.nonbili.meron.shared.protocol.DraftForwards
 import jp.nonbili.meron.shared.recipientTail
 import jp.nonbili.meron.shared.replaceRecipientTail
 import jp.nonbili.meron.shared.replyAllAddsRecipients
@@ -174,6 +175,7 @@ internal fun MeronMobileState.clearComposeDraftState() {
     composeCryptoLocked = false
     composeReplyEncrypted = false
     composeReferences = ""
+    composeForwards = null
     composeForwardHtml = ""
     composeForwardInlineAttachments = emptyList()
     composeQuoteMarker = FORWARD_QUOTE_MARKER
@@ -358,6 +360,7 @@ internal fun MeronMobileState.sendMail(sendAt: Long? = null) {
     }
     val inReplyTo = composeInReplyTo
     val references = composeReferences
+    val forwards = composeForwards
     val encrypt = composeEncrypt
     // Encrypted mail is always signed; the switch speaks to the rest.
     val sign = composeSign.takeUnless { encrypt == true }
@@ -382,6 +385,7 @@ internal fun MeronMobileState.sendMail(sendAt: Long? = null) {
                         draft.toSendMailParams(accountId = accountId, from = identity?.email.orEmpty()).copy(
                             inReplyTo = inReplyTo,
                             references = references,
+                            forwards = forwards,
                             encrypt = encrypt,
                             sign = sign,
                             messageId = allocateCoreMessageId(client = client, accountId = accountId, draft = false),
@@ -473,6 +477,7 @@ private suspend fun MeronMobileState.finishComposeSend(
     if (pendingComposeSend == pending) pendingComposeSend = null
     if (pendingCertificateRetry == PendingCertificateRetry.Compose(pending)) pendingCertificateRetry = null
     composeSendInFlight = false
+    if (pending.sendAt == null) pending.params.forwards?.let { showForwarded(it) }
     if (composeSessionGeneration == pending.composeSessionGeneration) {
         clearComposeDraftState()
         // A retry can land after the user has left the composer to read the banner;
@@ -619,6 +624,7 @@ private suspend fun MeronMobileState.saveComposeDraft(
         val draftThreadId = composeDraftThreadId().ifBlank { null }
         val inReplyTo = composeInReplyTo
         val references = composeReferences
+        val forwards = composeForwards
         val encrypt = composeEncrypt
         val sign = composeSign
         if (showStatus) status = trs("composer.status.savingDraft")
@@ -643,6 +649,7 @@ private suspend fun MeronMobileState.saveComposeDraft(
                             ).copy(
                                 inReplyTo = inReplyTo,
                                 references = references,
+                                forwards = forwards,
                                 encrypt = encrypt,
                                 sign = sign,
                             )
@@ -1028,6 +1035,32 @@ private suspend fun MeronMobileState.readAttachmentData(
     return parseAttachmentDataResponse(response)
 }
 
+/** What a forward of this message says it forwards; null for one without a
+ *  Message-ID, which nothing could be marked by. */
+private fun MessageBody.asForwarded(): DraftForwards? {
+    val original = messageId.trim().trim('<', '>')
+    if (original.isBlank()) return null
+    // A message's id starts with its account's.
+    return DraftForwards(messageId = original, account = id.substringBefore('#'))
+}
+
+/** Mark the message a forward just sent carried, in the open conversation and
+ *  the ones read ahead beside it, as the core has: only the copies in the
+ *  account it was forwarded from. */
+private fun MeronMobileState.showForwarded(forwards: DraftForwards) {
+    val mark = { message: MessageBody ->
+        val original = message.asForwarded()
+        // The core matches Message-IDs whatever their case.
+        val isIt = original?.account == forwards.account && original.messageId.equals(forwards.messageId, ignoreCase = true)
+        if (isIt && !message.forwarded) message.copy(forwarded = true) else message
+    }
+    messages = messages.map(mark)
+    threadPreviews =
+        threadPreviews.mapValues { (_, preview) ->
+            preview.copy(page = preview.page.copy(messages = preview.page.messages.map(mark)))
+        }
+}
+
 internal fun MeronMobileState.openMessageCompose(
     message: MessageBody,
     forward: Boolean,
@@ -1098,6 +1131,7 @@ internal fun MeronMobileState.openMessageCompose(
                 }
             attachments = draft.attachments
             composeForwardHtml = draft.html
+            if (forward) composeForwards = message.asForwarded()
             composeForwardInlineAttachments = inlineAttachments
             composeFromAccountId = selectedCoreThread?.accountId ?: selectedCoreAccountId.takeUnless(::isMergedAccount).orEmpty()
             // A copy goes out as the identity that sent the original; a forward
@@ -1240,6 +1274,7 @@ private fun MeronMobileState.showLocalDraftInOpenThread() {
             messageId = draftId,
             inReplyTo = composeInReplyTo,
             references = composeReferences,
+            draftForwards = composeForwards,
             outgoing = true,
             hasAttachments = attachments.isNotEmpty(),
         )

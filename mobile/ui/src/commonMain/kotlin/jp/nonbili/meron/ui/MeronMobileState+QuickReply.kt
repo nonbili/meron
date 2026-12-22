@@ -588,6 +588,7 @@ internal fun MeronMobileState.openQuickReplyInFullEditor(replyAll: Boolean = fal
         composeReplyEncrypted = parent.crypto?.encrypted == true
         composeCryptoLocked = parent.crypto?.encrypted == true && alreadyQuoted
         composeReferences = params.references
+        composeForwards = null
         quickReplyAutosaveJob?.cancel()
         quickReplyAttachments = emptyList()
         quickReplyFailure = ""

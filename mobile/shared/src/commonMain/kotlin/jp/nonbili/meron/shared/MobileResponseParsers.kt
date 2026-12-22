@@ -566,6 +566,8 @@ private fun ThreadMessage.toBody(): MessageBody =
         body = body,
         bodyHtml = bodyHtml,
         draftSign = draftSign,
+        draftForwards = draftForwards,
+        forwarded = forwarded == true,
         crypto = crypto?.toMessageCrypto(),
         mediaMissing = (mediaMissing ?: 0L).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
         bodyQuoteStart = bodyQuoteStart?.takeIf { it in 0..Int.MAX_VALUE }?.toInt(),
