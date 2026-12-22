@@ -572,6 +572,12 @@ internal class MeronMobileState(
     /** The user's reactions made here, by message id: shown at once, and until
      *  a reload brings their Sent copy. See [reactToMessage]. */
     var ownReactions by mutableStateOf(emptyMap<String, List<String>>())
+
+    /** The message every emoji is offered for (see [EmojiPickerSheet]). */
+    var emojiPickerMessage by mutableStateOf<MessageBody?>(null)
+
+    /** The emoji last picked there, latest first. */
+    var recentReactions by mutableStateOf(loadRecentReactions(prefs))
     var messageCursor by mutableStateOf("")
     var loadingMoreMessages by mutableStateOf(false)
     var attachments by mutableStateOf(emptyList<DraftAttachment>())

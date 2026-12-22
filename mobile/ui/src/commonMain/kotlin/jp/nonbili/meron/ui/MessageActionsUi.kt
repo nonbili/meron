@@ -111,7 +111,14 @@ internal fun MessageActionsMenu(
         }
 
         Group(message.canReact && react != null) {
-            ReactionPicker(message) { emoji ->
+            val showAll = LocalShowEmojiPicker.current
+            ReactionPicker(
+                message,
+                onMore = {
+                    onDismiss()
+                    showAll?.invoke(message)
+                },
+            ) { emoji ->
                 onDismiss()
                 react?.invoke(message, emoji)
             }

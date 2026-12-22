@@ -1,4 +1,5 @@
 import { expect, it } from 'bun:test'
+import { outputs } from '../../../../scripts/emoji/generate'
 import { REACTION_EMOJI } from '../states/reactions'
 import { loadEmoji, searchEmoji } from './emoji'
 
@@ -7,6 +8,11 @@ it('has the usual reactions, spelled the same, and no emoji twice', async () => 
   expect(all.length).toBeGreaterThan(1500)
   expect(new Set(all).size).toBe(all.length)
   for (const emoji of REACTION_EMOJI) expect(all).toContain(emoji)
+})
+
+it('is the list mobile has', async () => {
+  const [frontend, mobile] = await Promise.all(outputs.map((path) => Bun.file(path).text()))
+  expect(mobile === frontend).toBe(true)
 })
 
 it('finds emoji by the start of any of their words, best names first', async () => {

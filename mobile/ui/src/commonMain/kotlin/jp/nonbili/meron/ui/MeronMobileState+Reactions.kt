@@ -77,3 +77,22 @@ private fun MeronMobileState.showOwnReaction(
     val others = ownReactions[messageId].orEmpty() - emoji
     ownReactions = ownReactions + (messageId to if (shown) others + emoji else others)
 }
+
+private const val RECENT_REACTIONS_PREF = "recent_reactions"
+
+/** About two rows of the picker. */
+private const val RECENT_REACTIONS_LIMIT = 18
+
+internal fun loadRecentReactions(prefs: AppPreferences): List<String> =
+    prefs
+        .cacheStore()
+        .getString(RECENT_REACTIONS_PREF, "")
+        .split(' ')
+        .filter { it.isNotEmpty() }
+        .distinct()
+        .take(RECENT_REACTIONS_LIMIT)
+
+internal fun MeronMobileState.rememberReaction(emoji: String) {
+    recentReactions = (listOf(emoji) + (recentReactions - emoji)).take(RECENT_REACTIONS_LIMIT)
+    prefs.cacheStore().putString(RECENT_REACTIONS_PREF, recentReactions.joinToString(" "))
+}

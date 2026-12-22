@@ -77,6 +77,16 @@ class ReactToMessageTest {
         }
 
     @Test
+    fun recentReactionsAreKeptLatestFirst() =
+        runBlocking {
+            val prefs = MemoryAppPreferences()
+            val state = state(ReactionCore(), this, prefs)
+            listOf("🚣", "🎃", "🚣").forEach { state.rememberReaction(it) }
+            assertEquals(listOf("🚣", "🎃"), state.recentReactions)
+            assertEquals(listOf("🚣", "🎃"), loadRecentReactions(prefs))
+        }
+
+    @Test
     fun aReactionTheCoreKnowsIsShownOnce() {
         val known = message.copy(reactions = listOf(MessageReaction(emoji = "👍", fromName = "Me", fromAddr = "me@example.com", outgoing = true)))
         assertEquals(listOf("👍", "🎉"), shownReactions(known, mapOf(message.id to listOf("👍", "🎉"))).map { it.emoji })
@@ -91,12 +101,13 @@ class ReactToMessageTest {
     private fun state(
         core: MeronCore,
         scope: CoroutineScope,
+        prefs: MemoryAppPreferences = MemoryAppPreferences(),
     ): MeronMobileState =
         MeronMobileState(
             scope = scope,
             core = core,
             coreLoaded = true,
-            prefs = MemoryAppPreferences(),
+            prefs = prefs,
             kanbanPrefs = MemoryAppPreferences(),
             services = NoopPlatformServices(),
             locale = NoopLocaleController(),

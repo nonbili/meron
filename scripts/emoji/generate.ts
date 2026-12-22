@@ -6,11 +6,16 @@
 //
 // Each entry is `<emoji> <name>;<search words>`. The app bundles the result, so
 // this only runs again to take in newer emoji.
-import { writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 
 const SOURCE = 'https://cdn.jsdelivr.net/npm/emojibase-data@18.0.0/en/data.json'
-export const out = join(import.meta.dir, '../../desktop/frontend/src/generated/emoji.json')
+const root = join(import.meta.dir, '../..')
+/** The same list for the desktop and web frontend, and for mobile. */
+export const outputs = [
+  join(root, 'desktop/frontend/src/generated/emoji.json'),
+  join(root, 'mobile/ui/src/commonMain/composeResources/files/emoji.json'),
+]
 
 /** Newer emoji are empty boxes on systems a few years old. */
 const NEWEST = 15.1
@@ -52,5 +57,9 @@ export function categorize(source: SourceEmoji[]): Record<string, string[]> {
 if (import.meta.main) {
   const response = await fetch(SOURCE)
   if (!response.ok) throw new Error(`${SOURCE}: ${response.status}`)
-  writeFileSync(out, `${JSON.stringify(categorize((await response.json()) as SourceEmoji[]), null, 2)}\n`)
+  const list = `${JSON.stringify(categorize((await response.json()) as SourceEmoji[]), null, 2)}\n`
+  for (const out of outputs) {
+    mkdirSync(dirname(out), { recursive: true })
+    writeFileSync(out, list)
+  }
 }
