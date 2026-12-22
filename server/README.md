@@ -57,6 +57,19 @@ app, from the repository's root:
 docker build -f server/deploy/Dockerfile -t meron-server .
 ```
 
+Releases publish it as `ghcr.io/nonbili/meron-server`, for amd64 and arm64:
+`0.6.1` is one release, `0.6` the newest of the 0.6 ones. The first two numbers
+are those of the Meron app whose core and web app it carries. There is no
+`latest`: move to a new minor when you are ready to. To check that an image was
+built by this repository:
+
+```sh
+gh attestation verify oci://ghcr.io/nonbili/meron-server:0.6 --repo nonbili/meron
+```
+
+`scripts/check-server-image.sh meron-server` runs an image as `compose.yaml`
+does, against a throwaway mail server, and has two users write to each other.
+
 `deploy/compose.yaml` runs it as a user of its own with no capabilities, a
 read-only root, the data and the master key in two volumes, the cache in
 memory, and the unit's limits. Its comments say how to set it up and run the
@@ -75,7 +88,64 @@ blocks the workers' sandbox.
   passwords kept for push. Lose the key, and every user's store and vault is
   lost with it.
 - The gateway won't start with a master key other users of the machine can
-  read.
+  read, nor on users' data without the key it was made with.
+
+### Back up, restore and upgrade
+
+Mail stays on its mail server. What only the gateway has: mailboxes users
+added, their settings, notes, tasks and smart folders, and the passwords of
+`local` users. Back up with the gateway stopped, so that no file is copied
+half written, and keep the key's copy somewhere else than the data's.
+
+As a service, with the key in `/etc/meron-server`:
+
+```sh
+sudo systemctl stop meron-server
+sudo tar -C /var/lib/meron-server -czf meron-data.tgz .
+sudo cp -p /etc/meron-server/master.key /somewhere/else/
+sudo systemctl start meron-server
+```
+
+With the key still in the data folder, leave it out of the data's copy
+(`--exclude=./master.key`) and copy it apart.
+
+With Compose, in the folder of `compose.yaml`:
+
+```sh
+docker compose stop
+docker compose run --rm -T --entrypoint tar meron-server -C /data -cz . > meron-data.tgz
+docker compose run --rm -T --entrypoint tar meron-server -C /key -cz . > meron-key.tgz
+docker compose start
+```
+
+**To restore**, put both back before the gateway starts, into empty folders or
+volumes: over what is there, files made since the backup would stay. As a
+service, unpack the data into an empty `/var/lib/meron-server` owned by the
+service's user (`chown -R meron:meron`), and put the key back with mode 0600.
+With Compose, on a new machine, or once `docker compose down -v` has deleted
+both volumes:
+
+```sh
+docker compose run --rm -T --entrypoint tar meron-server -C /data -xz < meron-data.tgz
+docker compose run --rm -T --entrypoint tar meron-server -C /key -xz < meron-key.tgz
+docker compose up -d
+```
+
+Sessions come back with the data, so those signed in at the time of the backup
+still are.
+
+**To upgrade**, back up, then install the new `meron-server`, `meron-core` and
+web app together and restart, or `docker compose pull && docker compose up -d`.
+Users' stores are upgraded as each is next opened.
+
+**To go back to an earlier release**, restore the backup made before the
+upgrade: an earlier gateway refuses data of a newer format, and an earlier core
+a store a newer one has upgraded.
+
+**A lost master key** can't be replaced: nobody can open the data without it.
+Move the data folder away and start afresh. Users who sign in with their mailbox
+sign in as before and find their mail, but add their other mailboxes again;
+`local` users are created again.
 
 ## Users
 
@@ -113,6 +183,11 @@ echo 'their password' | MERON_SERVER_DATA=/tmp/meron-server go run . adduser ada
 
 `passwd` and `deluser` change what a running gateway holds, so they refuse to
 run while one runs on the data folder (it holds `.lock` there): stop it first.
+
+Two more need no settings of their own: `version` says which release this is,
+and `health` asks the gateway running with the same `MERON_SERVER_LISTEN`
+whether it serves, for a container's health check. A monitor can ask
+`GET /healthz` itself, which answers `ok` without a sign-in.
 
 Failed sign-ins are logged with the client's address and a tag of the name,
 never the name itself.

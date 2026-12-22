@@ -56,6 +56,9 @@ const (
 	signInLocal = "local"
 )
 
+// defaultListen is this machine only, for a reverse proxy on it.
+const defaultListen = "127.0.0.1:8090"
+
 type Config struct {
 	Listen string
 	// Name is what apps call the gateway where users don't name it
@@ -125,7 +128,7 @@ type Config struct {
 
 func configFromEnv(getenv func(string) string) (Config, error) {
 	cfg := Config{
-		Listen:      or(getenv("MERON_SERVER_LISTEN"), "127.0.0.1:8090"),
+		Listen:      or(getenv("MERON_SERVER_LISTEN"), defaultListen),
 		Name:        strings.TrimSpace(getenv("MERON_SERVER_NAME")),
 		Data:        getenv("MERON_SERVER_DATA"),
 		Core:        getenv("MERON_SERVER_CORE"),

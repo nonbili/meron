@@ -24,6 +24,7 @@ func main() {
 		}
 		return
 	}
+	log.Printf("meron-server %s", buildVersion())
 	cfg, err := configFromEnv(os.Getenv)
 	if err != nil {
 		log.Fatal(err)

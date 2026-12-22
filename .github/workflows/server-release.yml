@@ -1,0 +1,189 @@
+name: Build server image
+
+# The multi-user gateway's image, ghcr.io/nonbili/meron-server, on a tag of its
+# own: server/v<major>.<minor>.<patch>, the first two the desktop app's
+# (desktop/wails.json), whose core and web app it carries, the patch its own.
+# Pull requests that change how it is built, and runs by hand, build and check
+# it without publishing.
+on:
+  push:
+    tags:
+      - 'server/v*'
+  pull_request:
+    paths:
+      - server/deploy/**
+      - scripts/check-server-image.sh
+      - .github/workflows/server-release.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/nonbili/meron-server
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: version
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" != push ]; then
+            echo "version=0.0.0-check" >>"$GITHUB_OUTPUT"
+            echo "publish=false" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ ! "$GITHUB_REF_NAME" =~ ^server/v([0-9]+\.[0-9]+)\.[0-9]+$ ]]; then
+            echo "::error::$GITHUB_REF_NAME isn't server/v<major>.<minor>.<patch>"
+            exit 1
+          fi
+          app="$(jq -r .info.productVersion desktop/wails.json)"
+          if [ "${BASH_REMATCH[1]}" != "${app%.*}" ]; then
+            echo "::error::$GITHUB_REF_NAME doesn't match desktop/wails.json's ${app%.*}"
+            exit 1
+          fi
+          echo "version=${GITHUB_REF_NAME#server/v}" >>"$GITHUB_OUTPUT"
+          echo "publish=true" >>"$GITHUB_OUTPUT"
+
+  # Each architecture on a machine of its own: compiling the core under
+  # emulation takes hours.
+  build:
+    name: Build and check (${{ matrix.arch }})
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            arch: amd64
+          - os: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - name: Build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: server/deploy/Dockerfile
+          build-args: VERSION=${{ needs.version.outputs.version }}
+          pull: true
+          load: true
+          tags: meron-server:check
+      - name: Check that it serves two users
+        run: scripts/check-server-image.sh meron-server:check "${{ needs.version.outputs.version }}"
+      - uses: docker/login-action@v4
+        if: needs.version.outputs.publish == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      # The same layers, from this builder's cache. No tag yet: users see
+      # nothing until both architectures have passed.
+      - name: Push by digest
+        id: push
+        if: needs.version.outputs.publish == 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: server/deploy/Dockerfile
+          build-args: VERSION=${{ needs.version.outputs.version }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ needs.version.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.title=meron-server
+            org.opencontainers.image.description=Meron's web app, and a server for its apps, for many users
+            org.opencontainers.image.licenses=AGPL-3.0
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+      - name: Keep the digest
+        if: needs.version.outputs.publish == 'true'
+        run: |
+          mkdir digests
+          echo "${{ steps.push.outputs.digest }}" >"digests/${{ matrix.arch }}"
+      - uses: actions/upload-artifact@v7
+        if: needs.version.outputs.publish == 'true'
+        with:
+          name: digest-${{ matrix.arch }}
+          path: digests/*
+          if-no-files-found: error
+
+  publish:
+    needs: [version, build]
+    if: needs.version.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The tags and commits since the last release, for the notes.
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          path: digests
+          pattern: digest-*
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      # <major>.<minor> follows the patches. No `latest`: a new minor may
+      # change what the administrator has to do, so they choose it.
+      - name: Tag the image
+        id: tag
+        run: |
+          set -euo pipefail
+          docker buildx imagetools create \
+            -t "$IMAGE:$VERSION" -t "$IMAGE:${VERSION%.*}" \
+            "$IMAGE@$(cat digests/amd64)" "$IMAGE@$(cat digests/arm64)"
+          digest="$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -er .digest)"
+          echo "digest=$digest" >>"$GITHUB_OUTPUT"
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.tag.outputs.digest }}
+          push-to-registry: true
+      - name: Write the release note
+        run: |
+          set -euo pipefail
+          previous="$(git describe --tags --abbrev=0 --match 'server/v*' "$GITHUB_REF_NAME^" 2>/dev/null || true)"
+          {
+            echo "See the [README](https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_REF_NAME/server) to run it, and to upgrade."
+            echo
+            echo '```sh'
+            echo "docker pull $IMAGE:$VERSION"
+            echo '```'
+            if [ -n "$previous" ]; then
+              echo
+              echo "Changes to the server since $previous:"
+              echo
+              git log --reverse --format='- %s' "$previous..$GITHUB_REF_NAME" -- server
+            fi
+          } >note.txt
+          cat note.txt
+      # Never the repository's "latest" release: the desktop updater reads
+      # its manifest from releases/latest/download/latest.json.
+      - uses: softprops/action-gh-release@v3
+        with:
+          make_latest: false
+          prerelease: true
+          name: ${{ github.ref_name }}
+          body_path: note.txt

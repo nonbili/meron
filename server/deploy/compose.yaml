@@ -1,9 +1,19 @@
-# meron-server with Docker or Podman Compose. From this folder:
+# meron-server with Docker or Podman Compose. In this folder, or one of your
+# own with this file and env.example:
 #
 #   cp env.example env        # then fill it in: MERON_SERVER_IMAP and the rest
-#   docker compose up -d --build
+#   docker compose up -d
 #
 # env holds your settings: git ignores it here, keep it out of any commit.
+#
+# To upgrade, back up first (../README.md, "Back up, restore and upgrade"):
+#
+#   docker compose pull && docker compose up -d
+#
+# To run what is in this repository rather than a release:
+#
+#   docker build -f Dockerfile -t meron-server ../..
+#   MERON_SERVER_IMAGE=meron-server docker compose up -d
 #
 # Admin commands take the password on stdin; read it at a prompt, so it is in
 # no file and no command line:
@@ -28,10 +38,8 @@
 
 services:
   meron-server:
-    build:
-      context: ../..
-      dockerfile: server/deploy/Dockerfile
-    image: meron-server
+    # 0.6 follows the fixes to 0.6; 0.6.<patch> stays at one release.
+    image: ${MERON_SERVER_IMAGE:-ghcr.io/nonbili/meron-server:0.6}
     restart: unless-stopped
     env_file: env
     # Reachable from this machine only: put a reverse proxy that serves

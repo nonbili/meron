@@ -1,7 +1,8 @@
 name: audit
 
-# RustSec advisories in meron-core's dependencies. Exceptions, each with its
-# reason, are in meron-core/.cargo/audit.toml. Runs where dependencies change,
+# Known vulnerabilities: RustSec advisories in meron-core's dependencies, and
+# Go's in the multi-user gateway. RustSec exceptions, each with its reason, are
+# in meron-core/.cargo/audit.toml. Runs where dependencies change,
 # and weekly for advisories published since, so a new advisory doesn't turn
 # unrelated pull requests red.
 on:
@@ -13,6 +14,7 @@ on:
       - meron-core/Cargo.lock
       - meron-core/.cargo/audit.toml
       - scripts/check-sqlcipher.py
+      - server/**
       - .github/workflows/audit.yml
   schedule:
     - cron: '17 6 * * 1'
@@ -36,3 +38,16 @@ jobs:
           tool: cargo-audit@0.22.2
       - run: cargo audit
         working-directory: meron-core
+
+  # The multi-user gateway has no dependencies but Go itself: what this finds
+  # is fixed by raising the toolchain in server/go.mod.
+  govulncheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: server/go.mod
+          cache: false
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+        working-directory: server
