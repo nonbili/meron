@@ -1,0 +1,12 @@
+First release of meron-server: host Meron for yourself or many users, and use it from the browser, Android and desktop.
+
+- **Add a mailbox once, use it everywhere.** Mailboxes are kept on the server, so signing in to it on a new device brings them all, Gmail and Outlook.com included.
+- **Android notifications that just work.** The server watches for new mail and pushes it to your phone, with no foreground service or permanent notification. F-Droid builds need a UnifiedPush app.
+- New mail notifications in the browser too, even with no Meron tab open.
+- Sign in with a mailbox on your mail server, or with accounts the administrator creates.
+- Each user's mail runs in a sandboxed worker of its own, on an encrypted store.
+- Images for amd64 and arm64, a Compose example and a hardened systemd unit.
+
+The Android and desktop apps can connect to a server from the release after 0.6.8. Until then, use it in the browser.
+
+Not yet: Send Later.

@@ -1,3 +1,6 @@
+# check=skip=SecretsUsedInArgOrEnv
+# (MERON_SERVER_MASTER_KEY is the path of the key, not the key.)
+#
 # meron-server, meron-core and the web app in one image. Build from the repository's root:
 #
 #   docker build -f server/deploy/Dockerfile -t meron-server .

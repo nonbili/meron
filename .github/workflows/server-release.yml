@@ -3,6 +3,8 @@ name: Build server image
 # The multi-user gateway's image, ghcr.io/nonbili/meron-server, on a tag of its
 # own: server/v<major>.<minor>.<patch>, the first two the desktop app's
 # (desktop/wails.json), whose core and web app it carries, the patch its own.
+# Its changelog, metadata/changelogs/server/v<version>.txt, must be in the
+# tagged commit.
 # Pull requests that change how it is built, and runs by hand, build and check
 # it without publishing.
 on:
@@ -47,7 +49,12 @@ jobs:
             echo "::error::$GITHUB_REF_NAME doesn't match desktop/wails.json's ${app%.*}"
             exit 1
           fi
-          echo "version=${GITHUB_REF_NAME#server/v}" >>"$GITHUB_OUTPUT"
+          version="${GITHUB_REF_NAME#server/v}"
+          if [ ! -s "metadata/changelogs/server/v$version.txt" ]; then
+            echo "::error::metadata/changelogs/server/v$version.txt is missing or empty"
+            exit 1
+          fi
+          echo "version=$version" >>"$GITHUB_OUTPUT"
           echo "publish=true" >>"$GITHUB_OUTPUT"
 
   # Each architecture on a machine of its own: compiling the core under
@@ -132,7 +139,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          # The tags and commits since the last release, for the notes.
+          # The tags and history, to find the last release for the notes.
           fetch-depth: 0
       - uses: actions/download-artifact@v8
         with:
@@ -171,11 +178,13 @@ jobs:
             echo '```sh'
             echo "docker pull $IMAGE:$VERSION"
             echo '```'
+            echo
+            echo "## Changelogs"
+            echo
+            cat "metadata/changelogs/server/v$VERSION.txt"
             if [ -n "$previous" ]; then
               echo
-              echo "Changes to the server since $previous:"
-              echo
-              git log --reverse --format='- %s' "$previous..$GITHUB_REF_NAME" -- server
+              echo "**Full Changelog**: https://github.com/$GITHUB_REPOSITORY/compare/$previous...$GITHUB_REF_NAME"
             fi
           } >note.txt
           cat note.txt
@@ -184,6 +193,5 @@ jobs:
       - uses: softprops/action-gh-release@v3
         with:
           make_latest: false
-          prerelease: true
           name: ${{ github.ref_name }}
           body_path: note.txt
