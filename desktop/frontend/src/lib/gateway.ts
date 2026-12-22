@@ -1,4 +1,5 @@
 import { onServerProfile } from './profileStorage'
+import { mailboxSignIn } from './gatewayMailboxSignIn'
 import { setServedToWebBrowser } from './servedToWebBrowser'
 
 // The multi-user web server (server/ in the repository) marks the page it
@@ -91,9 +92,15 @@ function downloadFromGateway(url: string, name: string) {
   link.remove()
 }
 
+const signInAnswers = mailboxSignIn(callGateway)
+
 export async function gatewayInvoke(command: string, payload: unknown): Promise<unknown> {
-  const answer = browserAnswers[command]
+  const answer = browserAnswers[command] ?? signInAnswers[command]
   if (answer) return answer(payload ?? {})
+  return callGateway(command, payload)
+}
+
+async function callGateway(command: string, payload: unknown): Promise<unknown> {
   const response = await fetch('/api/call', {
     method: 'POST',
     credentials: 'same-origin',

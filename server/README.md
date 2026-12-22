@@ -194,13 +194,12 @@ never the name itself.
 
 ## Mailboxes
 
-Besides the one they may sign in with, users add mailboxes from the app
-(`account.addPassword`, which with an account's `id` reconnects it, and
-`account.remove`). The gateway runs these itself, as workers refuse to: it
+Besides the one they may sign in with, users add mailboxes, from the web page
+or an app (`account.addPassword`, which with an account's `id` reconnects it,
+and `account.remove`). The gateway runs these itself, as workers refuse to: it
 checks the password on the mail server, under the sign-in rate limits, and
 restarts the user's worker and mail watch on the new list (a removed
-mailbox's mail goes with it). The web page doesn't offer adding mailboxes
-yet.
+mailbox's mail goes with it).
 
 Where they may be is `MERON_SERVER_MAILBOX_HOSTS`:
 

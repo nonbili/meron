@@ -80,10 +80,12 @@ var delivers = map[string]bool{
 
 // gatewayAnswers are the frontend commands the gateway answers itself: what
 // the desktop app learns from its own machine.
-var gatewayAnswers = map[string]func() any{
-	// Accounts come from sign-in: the page can't add, remove or reconnect
-	// them, and there is no local database, log or core binary to show.
-	"system.check": func() any {
+var gatewayAnswers = map[string]func(cfg Config) any{
+	// Mailboxes are the only accounts a page adds, removes or reconnects
+	// (accounts.go), and there is no local database, log or core binary to
+	// show.
+	"system.check": func(cfg Config) any {
+		anyHost := cfg.MailboxHosts == mailboxHostsAny
 		return map[string]any{
 			"platform":    "web",
 			"mail_engine": "meron_mail",
@@ -92,10 +94,12 @@ var gatewayAnswers = map[string]func() any{
 				"available":   true,
 				"server_path": "",
 			},
-			"gmail_oauth_configured":   false,
-			"outlook_oauth_configured": false,
+			"gmail_oauth_configured":   anyHost,
+			"outlook_oauth_configured": anyHost,
 			"database_path":            "",
 			"accounts_locked":          true,
+			"mailboxes_addable":        true,
+			"mailbox_hosts":            cfg.MailboxHosts,
 		}
 	},
 }
@@ -605,7 +609,7 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if answer, ok := gatewayAnswers[request.Method]; ok {
-		writeJSON(w, http.StatusOK, map[string]any{"result": answer()})
+		writeJSON(w, http.StatusOK, map[string]any{"result": answer(s.cfg)})
 		return
 	}
 	if len(request.Params) > 0 && request.Params[0] != '{' {

@@ -324,8 +324,8 @@ export type SystemCheck = {
   log_path?: string
   /** A shared demo: accounts can't be added, removed or reconnected. */
   accounts_locked?: boolean
-  /** On a server profile: mailboxes are added there, from this app. */
+  /** On a Meron server: mailboxes are added there, from here. */
   mailboxes_addable?: boolean
-  /** On a server profile: where its mailboxes may be (server/hosts.go). */
+  /** On a Meron server: where its mailboxes may be (server/hosts.go). */
   mailbox_hosts?: 'configured' | 'any'
 }

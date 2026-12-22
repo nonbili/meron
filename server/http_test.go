@@ -268,11 +268,13 @@ func TestCallAnswersSystemCheckAndAllowsListedCommands(t *testing.T) {
 		Platform       string `json:"platform"`
 		MailEngine     string `json:"mail_engine"`
 		AccountsLocked bool   `json:"accounts_locked"`
+		Addable        bool   `json:"mailboxes_addable"`
+		Gmail          bool   `json:"gmail_oauth_configured"`
 	}
 	if err := json.Unmarshal(out["result"], &check); err != nil {
 		t.Fatal(err)
 	}
-	if check.Platform != "web" || check.MailEngine != "meron_mail" || !check.AccountsLocked {
+	if check.Platform != "web" || check.MailEngine != "meron_mail" || !check.AccountsLocked || !check.Addable || check.Gmail {
 		t.Fatalf("system.check = %s", out["result"])
 	}
 	// Passed on to the worker, which this gateway can't start.

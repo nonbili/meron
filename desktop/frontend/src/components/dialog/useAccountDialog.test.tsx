@@ -327,6 +327,21 @@ describe('account setup, reconnect and edit', () => {
       expect(discovered).toEqual(['ada@example.com'])
     })
 
+    it('goes straight to the password of a server that has its own mail servers only', () => {
+      ui$.reconnectAccountId.set('')
+      ui$.setupMode.set('gmail')
+      ui$.system.set({ accounts_locked: true, mailboxes_addable: true, mailbox_hosts: 'configured' } as SystemCheck)
+      // On the desktop app's server profile and the server's own page alike.
+      for (const page of ['meron-profile', 'meron-gateway']) {
+        document.head.innerHTML = `<meta name="${page}" content="server-1">`
+        render(<AccountDialog variant="setup" />)
+        expect(screen.queryByText('Sign in with Google')).toBeNull()
+        expect(screen.queryByText('OAuth')).toBeNull()
+        expect(screen.getByText('Advanced server settings')).toBeTruthy()
+        cleanup()
+      }
+    })
+
     it('offers no feeds: the server keeps them', () => {
       ui$.reconnectAccountId.set('')
       ui$.setupMode.set('rss')
