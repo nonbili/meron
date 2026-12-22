@@ -212,7 +212,7 @@ export function MessageContent({
         )
       })}
 
-      {!!message.reactions?.length && <MessageReactions reactions={message.reactions} />}
+      <MessageReactions message={message} />
     </>
   )
 }

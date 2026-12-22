@@ -910,7 +910,7 @@ pub async fn respond(
 
 /// Split a per-message id (`account#folder#uid`). The folder may itself hold
 /// `#`, so the account ends at the first and the uid starts after the last.
-fn parse_message_ref(id: &str) -> Option<(String, String, u32)> {
+pub(crate) fn parse_message_ref(id: &str) -> Option<(String, String, u32)> {
     let (account, rest) = id.split_once('#')?;
     let (folder, uid) = rest.rsplit_once('#')?;
     if account.is_empty() || folder.is_empty() {

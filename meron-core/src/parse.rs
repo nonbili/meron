@@ -65,6 +65,10 @@ pub struct Message {
     /// which reads as "unknown" and leaves the address match in charge.
     #[serde(default)]
     pub delivered: bool,
+    /// Whether the message came through a mailing list or bulk sender (see
+    /// [`from_mailing_list`]); `None` for rows cached before this was read.
+    #[serde(default)]
+    pub mailing_list: Option<bool>,
     /// Send time as Unix epoch seconds (0 when the `Date` header is absent or
     /// unparseable). The frontend formats it for display in local time.
     pub date: i64,
@@ -114,6 +118,19 @@ impl FoundKeys {
     pub fn is_empty(&self) -> bool {
         self.announced.is_empty() && self.attached.is_empty()
     }
+}
+
+/// Whether these headers are a mailing list's or a bulk sender's: a reply to
+/// everyone on such a message may reach far more people than it names.
+pub(crate) fn from_mailing_list(headers: &[MailHeader]) -> bool {
+    ["List-Id", "List-Post", "List-Unsubscribe"]
+        .iter()
+        .any(|name| headers.get_first_value(name).is_some())
+        || headers.get_first_value("Precedence").is_some_and(|value| {
+            ["list", "bulk"]
+                .iter()
+                .any(|kind| value.trim().eq_ignore_ascii_case(kind))
+        })
 }
 
 impl Message {
@@ -233,6 +250,7 @@ pub(crate) fn parse_message_with(
     let delivered = ["Return-Path", "Delivered-To", "X-Original-To"]
         .iter()
         .any(|name| headers.get_first_value(name).is_some());
+    let mailing_list = Some(from_mailing_list(headers));
     let (sources, invite) = match content {
         Some(part) => (body_sources(part), calendar_invite(part)),
         None => (
@@ -328,6 +346,7 @@ pub(crate) fn parse_message_with(
         message_id,
         references,
         delivered,
+        mailing_list,
         date,
         body,
         body_html,

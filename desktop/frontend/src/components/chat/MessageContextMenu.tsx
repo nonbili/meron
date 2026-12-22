@@ -52,6 +52,7 @@ import { MenuItem } from '../menu/MenuItem'
 import { MenuSection, MenuSections } from '../menu/MenuSections'
 import type { MessageContextMenuState } from '../../states/thread'
 import type { Message } from '../../types'
+import { ReactionPicker } from './ReactionPicker'
 import { useConversationMode } from './useMessageView'
 
 // Right-click menu for a message (or a link inside it). Clamps itself inside the
@@ -191,8 +192,13 @@ export function MessageContextMenu({
             )}
           </MenuSection>
         </MenuSections>
+      ) : state.reactOnly ? (
+        <ReactionPicker message={state.message} onClose={onClose} />
       ) : (
         <MenuSections>
+          <MenuSection>
+            {state.message.can_react && <ReactionPicker message={state.message} onClose={onClose} />}
+          </MenuSection>
           <MenuSection>
             {(isDraft || !state.hideOpenInNewTab) && (
               <MenuItem

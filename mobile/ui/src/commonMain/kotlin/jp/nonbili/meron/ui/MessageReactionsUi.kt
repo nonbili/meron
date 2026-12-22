@@ -1,27 +1,109 @@
 package jp.nonbili.meron.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import jp.nonbili.meron.shared.MessageBody
 import jp.nonbili.meron.shared.protocol.MessageReaction
+
+/** The emoji offered, the desktop's (`REACTION_EMOJI`). */
+internal val ReactionEmoji = listOf("👍", "❤️", "😂", "🎉", "😮", "😢", "🙏", "👀")
+
+/** Reacts to a message; null where that can't be done. */
+internal val LocalReactToMessage = staticCompositionLocalOf<((MessageBody, String) -> Unit)?> { null }
+
+/** The user's reactions by message id (see [MeronMobileState.ownReactions]). */
+internal val LocalOwnReactions = compositionLocalOf<Map<String, List<String>>> { emptyMap() }
+
+/** Every reaction to show on a message: those the core knows, and the user's
+ *  [own] not among them yet. */
+internal fun shownReactions(
+    message: MessageBody,
+    own: Map<String, List<String>>,
+): List<MessageReaction> {
+    val known = message.reactions.filter { it.outgoing }.map { it.emoji }
+    return message.reactions +
+        own[message.id].orEmpty().filter { it !in known }.map { MessageReaction(emoji = it, fromName = "", fromAddr = "", outgoing = true) }
+}
+
+/** The emoji to react to a message with, at the top of its menu. */
+@Composable
+internal fun ReactionPicker(
+    message: MessageBody,
+    onPick: (String) -> Unit,
+) {
+    val mine = shownReactions(message, LocalOwnReactions.current).filter { it.outgoing }.map { it.emoji }
+    val label = tr("chat.actions.react")
+    Column(Modifier.width(REACTION_CELL * REACTIONS_PER_ROW + 16.dp).padding(horizontal = 8.dp)) {
+        ReactionEmoji.chunked(REACTIONS_PER_ROW).forEach { row ->
+            Row {
+                row.forEach { emoji ->
+                    val reacted = emoji in mine
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier =
+                            Modifier
+                                .size(REACTION_CELL)
+                                .clip(CircleShape)
+                                .background(if (reacted) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                                .clickable(enabled = !reacted, role = Role.Button) { onPick(emoji) }
+                                .semantics {
+                                    contentDescription = "$label $emoji"
+                                    selected = reacted
+                                },
+                    ) {
+                        Text(emoji, fontSize = 22.sp, modifier = Modifier.clearAndSetSemantics {})
+                    }
+                }
+            }
+        }
+        // People whose mail app doesn't know reactions get a message for each.
+        Text(
+            tr("chat.reactNote"),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+        )
+    }
+}
+
+private val REACTION_CELL = 48.dp
+private const val REACTIONS_PER_ROW = 4
 
 /** The emoji people reacted with, one chip per emoji, with a count when several did. */
 @Composable
 internal fun MessageReactions(
-    reactions: List<MessageReaction>,
+    message: MessageBody,
     textColor: Color,
     modifier: Modifier = Modifier,
 ) {
+    val reactions = shownReactions(message, LocalOwnReactions.current)
     if (reactions.isEmpty()) return
     val you = tr("chat.you")
     FlowRow(

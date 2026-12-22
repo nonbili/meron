@@ -28,3 +28,24 @@ it('offers the link as well as the text selected by right-clicking it', () => {
     ;(window as any).runtime = runtime
   }
 })
+
+it('offers reactions only on a message that takes them', () => {
+  const show = (extra: object, reactOnly = false) =>
+    render(
+      <MessageContextMenu
+        state={{ x: 0, y: 0, message: { ...message, ...extra }, reactOnly }}
+        isRSS={false}
+        onClose={() => {}}
+      />,
+    )
+  expect(show({}).queryByRole('group', { name: 'React' })).toBeNull()
+  cleanup()
+  const menu = show({ can_react: true })
+  expect(menu.getByRole('button', { name: 'React 👍' })).toBeTruthy()
+  expect(menu.getByText('Copy message text')).toBeTruthy()
+  cleanup()
+  // From the message's react button: the emoji alone.
+  const picker = show({ can_react: true }, true)
+  expect(picker.getByRole('button', { name: 'React 👍' })).toBeTruthy()
+  expect(picker.queryByText('Copy message text')).toBeNull()
+})

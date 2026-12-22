@@ -197,6 +197,8 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 		"mail.contactThreads", "contacts.noteGet", "contacts.noteSet",
 		// So are the calendar and invitations.
 		"calendar.events", "calendar.get", "calendar.create", "calendar.update", "calendar.delete", "calendar.restore", "invite.addToCalendar", "invite.removeFromCalendar", "invite.respond",
+		// Nor is a reaction mailed without it.
+		"mail.react",
 		// So are the folders.
 		"mail.folderCreate", "mail.folderDelete", "mail.folderRename", "mail.folderSetNotify",
 		// So are the boards.

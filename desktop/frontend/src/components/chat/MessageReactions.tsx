@@ -1,9 +1,13 @@
 import { useTranslation } from '../../lib/i18n'
-import type { MessageReaction } from '../../types'
+import { useValue } from '@legendapp/state/react'
+import { shownReactions } from '../../states/reactions'
+import type { Message } from '../../types'
 
 /** The emoji people reacted with, one chip per emoji; who did is in its title. */
-export function MessageReactions({ reactions }: { reactions: MessageReaction[] }) {
+export function MessageReactions({ message }: { message: Message }) {
   const { t } = useTranslation()
+  const reactions = useValue(() => shownReactions(message))
+  if (!reactions.length) return null
   const people = new Map<string, string[]>()
   for (const reaction of reactions) {
     const name = reaction.outgoing ? t('chat.you') : reaction.from_name || reaction.from_addr

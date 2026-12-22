@@ -32,6 +32,7 @@ var workerCommands = map[string]bool{
 	"mail.markStarred":            true,
 	"mail.sync":                   true,
 	"mail.send":                   true,
+	"mail.react":                  true,
 	"mail.saveDraft":              true,
 	"mail.discardDraft":           true,
 	"avatar.resolve":              true,

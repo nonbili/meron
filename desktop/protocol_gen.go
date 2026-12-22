@@ -992,6 +992,19 @@ type MailParseRuleParams struct {
 	Source string `json:"source"`
 }
 
+// `mail.react`: react to a message with an emoji. It is mailed to everyone
+// on the message at once, and can't be taken back. A client that lets it be
+// undone first sends it with `prepare`, then again once it stands.
+type MailReactParams struct {
+	// The message, one whose `can_react` is set.
+	Message string `json:"message"`
+	// Exactly one emoji.
+	Emoji string `json:"emoji"`
+	// Only check the reaction and note the message, so it can still be sent
+	// after the message was moved or deleted.
+	Prepare *bool `json:"prepare,omitempty"`
+}
+
 // `mail.replaceTag`: rename a tag everywhere, or delete it.
 type MailReplaceTagParams struct {
 	Tag *string `json:"tag,omitempty"`
@@ -1933,6 +1946,9 @@ type ThreadMessage struct {
 	// Emoji reactions to this message, oldest first. The mails that brought
 	// them are left out of the page (see `crate::reaction`).
 	Reactions []MessageReaction `json:"reactions,omitempty"`
+	// Whether the user may react to this message (`mail.react`); clients offer
+	// it only then.
+	CanReact *bool `json:"can_react,omitempty"`
 	// The unread mails behind an `unread` message that has unread reactions:
 	// those, and the message itself when it is one. Reading the message marks
 	// these; absent, it is the message alone.

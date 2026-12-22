@@ -587,6 +587,7 @@ private fun ThreadMessage.toBody(): MessageBody =
         reply = reply,
         invite = invite?.toMessageInvite(),
         reactions = reactions,
+        canReact = canReact == true,
         unreadMails = unreadMails,
         attachments =
             attachments.filter { it.filename.isNotBlank() }.map { attachment ->

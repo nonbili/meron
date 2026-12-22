@@ -775,7 +775,7 @@ internal fun ColumnScope.MessageBodyContent(
             }
         }
     }
-    MessageReactions(message.reactions, textColor, Modifier.padding(horizontal = chromeInset).padding(top = 6.dp))
+    MessageReactions(message, textColor, Modifier.padding(horizontal = chromeInset).padding(top = 6.dp))
     // Send lifecycle for an optimistically inserted reply: shown until the
     // canonical sent message replaces it on re-fetch (which clears the
     // status). On failure the bubble stays visible so the reply isn't lost.

@@ -225,7 +225,7 @@ pub fn accepts_replies(reply: &ReplyRecipients) -> bool {
 
 /// A mailbox nobody reads replies to: no-reply senders (`noreply`, `no-reply`,
 /// `do_not_reply`, `accounts-noreply`, ...) and the senders of delivery reports.
-fn unattended_address(addr: &str) -> bool {
+pub(crate) fn unattended_address(addr: &str) -> bool {
     let local = addr.rsplit_once('@').map_or(addr, |(local, _)| local);
     // Plus-addressing tags a mailbox without changing whose it is.
     let local = local.split('+').next().unwrap_or(local);
@@ -341,13 +341,37 @@ fn push_entry(entries: &mut Vec<String>, slice: &str) {
 /// The bare address of a `Name <addr>` or `addr` entry, lowercased, for
 /// comparing recipients regardless of how they were written.
 pub fn bare_addr(entry: &str) -> String {
-    let trimmed = entry.trim();
-    if let Some(start) = trimmed.find('<')
-        && let Some(end) = trimmed[start + 1..].find('>')
-    {
-        return trimmed[start + 1..start + 1 + end].trim().to_lowercase();
+    let (_, addr) = split_angle_addr(entry);
+    addr.to_lowercase()
+}
+
+/// A `Name <addr>` entry's raw display name and address; a bare address has
+/// no name. A `<` inside a quoted name opens no address: the sender chooses
+/// the name, and `"Ada <eve@x.com>" <ada@x.com>` must never reach Eve.
+pub(crate) fn split_angle_addr(entry: &str) -> (&str, &str) {
+    let entry = entry.trim();
+    let angle = |start: usize| {
+        let rest = &entry[start + 1..];
+        let end = rest.find('>')?;
+        Some((entry[..start].trim(), rest[..end].trim()))
+    };
+    let mut quoted = false;
+    let mut chars = entry.char_indices();
+    while let Some((at, ch)) = chars.next() {
+        match ch {
+            '\\' if quoted => {
+                chars.next();
+            }
+            '"' => quoted = !quoted,
+            '<' if !quoted => return angle(at).unwrap_or(("", entry)),
+            _ => {}
+        }
     }
-    trimmed.to_lowercase()
+    // A quote never closed is part of a malformed name, not a quoted one.
+    if quoted && let Some(found) = entry.rfind('<').and_then(angle) {
+        return found;
+    }
+    ("", entry)
 }
 
 #[cfg(test)]

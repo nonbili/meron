@@ -568,6 +568,10 @@ internal class MeronMobileState(
         set(value) {
             messagesState = readLedger.overlay(value, { it.id }, { it.unread }) { message, unread -> message.copy(unread = unread) }
         }
+
+    /** The user's reactions made here, by message id: shown at once, and until
+     *  a reload brings their Sent copy. See [reactToMessage]. */
+    var ownReactions by mutableStateOf(emptyMap<String, List<String>>())
     var messageCursor by mutableStateOf("")
     var loadingMoreMessages by mutableStateOf(false)
     var attachments by mutableStateOf(emptyList<DraftAttachment>())

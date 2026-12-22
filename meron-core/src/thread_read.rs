@@ -501,6 +501,10 @@ pub async fn read_thread_page(
             },
             in_sent,
         );
+        message.can_react = cached.as_ref().is_some_and(|cached| {
+            crate::reaction::refusal(account, &folder_role, cached, &mine, message.outgoing)
+                .is_none()
+        });
         message.folder_role = Some(folder_role);
         if detect_codes
             && !message.outgoing
@@ -991,6 +995,10 @@ pub struct ThreadMessage {
     /// them are left out of the page (see [`crate::reaction`]).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub reactions: Vec<crate::reaction::MessageReaction>,
+    /// Whether the user may react to this message (`mail.react`); clients offer
+    /// it only then.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub can_react: bool,
     /// The unread mails behind an `unread` message that has unread reactions:
     /// those, and the message itself when it is one. Reading the message marks
     /// these; absent, it is the message alone.

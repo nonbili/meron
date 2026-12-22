@@ -23,6 +23,7 @@ import {
 import { attachmentSrc, releaseComposerFiles } from '../lib/composerMedia'
 import { offerCertificateTrust } from './certificateTrust'
 import { deliveryOf, warnUndelivered } from './undelivered'
+import { settleReactions } from './reactions'
 import {
   bodyHasReplyQuote,
   draftIdOfFailedSave,
@@ -524,10 +525,11 @@ function setSendStatus(tempId: string, status: Message['send_status']) {
 
 const sendsInFlight = new Set<Promise<unknown>>()
 
-/** Waits for the replies being sent, and for those that never went out to be
+/** Waits for the replies and reactions being sent, and for those that never went out to be
  * saved to Drafts instead, for signing out. False when one failed: a draft of
  * it may be older than what was sent. */
 export async function settleQuickReplySends(): Promise<boolean> {
+  const reactionsSent = await settleReactions()
   await Promise.all(unsentRescues().map(([id]) => retrySend(id)))
   const busy = () =>
     // Being prepared for sending, saved instead, or sent.
@@ -535,7 +537,7 @@ export async function settleQuickReplySends(): Promise<boolean> {
     unsentRescues().some(([, rescue]) => rescue.inFlight) ||
     sendsInFlight.size > 0
   while (busy()) await new Promise((resolve) => setTimeout(resolve, 100))
-  return unsentRescues().length === 0 && pendingSendIds().length === 0
+  return reactionsSent && unsentRescues().length === 0 && pendingSendIds().length === 0
 }
 
 // Fire the `mail.send` bridge call for a pending message and reconcile its

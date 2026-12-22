@@ -60,7 +60,7 @@ func newServerClient(base, token string) *serverClient {
 // since giving up early would report as failed, and invite a resend of, a
 // message the server goes on to deliver. A minute more, for the way there.
 func callTimeout(method string) time.Duration {
-	if method == "mail.send" || method == "invite.respond" {
+	if method == "mail.send" || method == "mail.react" || method == "invite.respond" {
 		return 31 * time.Minute
 	}
 	return 2*time.Minute + 30*time.Second

@@ -75,6 +75,7 @@ func callTimeout(method string) time.Duration {
 // back once it starts.
 var delivers = map[string]bool{
 	"mail.send":      true,
+	"mail.react":     true,
 	"invite.respond": true,
 }
 

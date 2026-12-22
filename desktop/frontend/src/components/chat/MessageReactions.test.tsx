@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 
+import type { Message } from '../../types'
 import { MessageReactions } from './MessageReactions'
 
 const reaction = (emoji: string, from_name: string, outgoing = false) => ({
@@ -11,9 +12,11 @@ const reaction = (emoji: string, from_name: string, outgoing = false) => ({
 })
 
 test('groups reactions by emoji and names who reacted', () => {
-  const html = renderToStaticMarkup(
-    <MessageReactions reactions={[reaction('👍', 'Alice'), reaction('🎉', 'Bob'), reaction('👍', 'Me', true)]} />,
-  )
+  const message = {
+    id: 'm1',
+    reactions: [reaction('👍', 'Alice'), reaction('🎉', 'Bob'), reaction('👍', 'Me', true)],
+  } as Message
+  const html = renderToStaticMarkup(<MessageReactions message={message} />)
   expect(html.match(/role="img"/g)).toHaveLength(2)
   expect(html).toContain('title="Alice, You"')
   expect(html).toContain('title="Bob"')

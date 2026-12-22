@@ -299,6 +299,23 @@ pub async fn raw_message(
         .ok_or_else(|| anyhow::anyhow!("message {uid} not found in {folder}"))
 }
 
+/// One message's headers from the server, for those the cache doesn't keep.
+pub async fn message_header(
+    engine: &Arc<Engine>,
+    account: &str,
+    folder: &str,
+    uid: u32,
+) -> anyhow::Result<Vec<u8>> {
+    let fetch_folder = folder.to_string();
+    engine
+        .with_read_session(account, move |session| {
+            let folder = fetch_folder.clone();
+            Box::pin(async move { imap::fetch_message_header(session, &folder, uid).await })
+        })
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("message {uid} not found in {folder}"))
+}
+
 #[cfg(test)]
 mod body_read_tests {
     use super::*;

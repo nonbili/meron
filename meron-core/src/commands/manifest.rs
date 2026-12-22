@@ -136,6 +136,7 @@ manifest! {
     "mail.markStarred" => Allowed, MailMarkStarredParams -> _;
     "mail.sync" => Allowed, MailSyncParams -> SyncResult;
     "mail.send" => Allowed, MailSendParams -> SendResult;
+    "mail.react" => Allowed, MailReactParams -> _;
     "mail.saveDraft" => Allowed, MailSaveDraftParams -> _;
     "mail.discardDraft" => Allowed, MailDiscardDraftParams -> _;
     // At Gravatar and DuckDuckGo's icons only, through the worker's network

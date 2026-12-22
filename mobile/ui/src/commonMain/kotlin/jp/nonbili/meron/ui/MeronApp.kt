@@ -290,6 +290,8 @@ private fun MeronMobileScreenContent(
         androidx.compose.runtime.CompositionLocalProvider(
             LocalCryptoState provides state,
             LocalShowMessageSource provides ::showMessageSource,
+            LocalReactToMessage provides { message, emoji -> reactToMessage(message, emoji) },
+            LocalOwnReactions provides ownReactions,
             LocalAppConstants provides appConstants,
             LocalOpenContact provides { contact: ContactSuggestion ->
                 contactToOpen = contact

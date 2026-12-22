@@ -133,6 +133,9 @@ async fn commands_answer_as_the_contracts_record() {
             {
                 prepare_mutations(&engine);
             }
+            if command == "mail.react" {
+                seed_recipients(&engine);
+            }
             if placing || tagging {
                 seed_local_mail(&engine);
             }
@@ -261,6 +264,7 @@ const MUTATIONS: &[&str] = &["mail.markRead", "mail.markStarred"];
 const ONLINE: &[&str] = &[
     "mail.sync",
     "mail.send",
+    "mail.react",
     "mail.saveDraft",
     "mail.discardDraft",
 ];
@@ -407,6 +411,7 @@ const REFRESHES: &[&str] = &[
     "mail.folderRename",
     "mail.sync",
     "mail.send",
+    "mail.react",
     "scheduled.reschedule",
     "scheduled.sendNow",
     "scheduled.cancel",

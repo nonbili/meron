@@ -72,6 +72,7 @@ object MobileCommand {
     const val StorageClearCache = "storage.clearCache"
     const val Sync = "mail.sync"
     const val Send = "mail.send"
+    const val React = "mail.react"
     const val ScheduledCreate = "scheduled.create"
     const val ScheduledList = "scheduled.list"
     const val ScheduledRead = "scheduled.read"

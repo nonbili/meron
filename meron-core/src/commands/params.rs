@@ -135,6 +135,7 @@ lenient!(
     CalendarGetParams,
     InviteParams,
     InviteRespondParams,
+    MailReactParams,
     AccountToggleParams,
     AccountSetColorParams,
     AccountSetNameParams,
@@ -629,6 +630,22 @@ pub struct InviteRespondParams {
     pub thread_id: String,
     /// `accepted`, `tentative` or `declined`.
     pub response: String,
+}
+
+/// `mail.react`: react to a message with an emoji. It is mailed to everyone
+/// on the message at once, and can't be taken back. A client that lets it be
+/// undone first sends it with `prepare`, then again once it stands.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MailReactParams {
+    /// The message, one whose `can_react` is set.
+    pub message: String,
+    /// Exactly one emoji.
+    pub emoji: String,
+    /// Only check the reaction and note the message, so it can still be sent
+    /// after the message was moved or deleted.
+    #[serde(default)]
+    pub prepare: bool,
 }
 
 /// `account.setImages`, `account.setConversationHtml`, `account.setUnified`,

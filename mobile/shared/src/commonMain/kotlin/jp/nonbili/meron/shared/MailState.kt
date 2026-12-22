@@ -282,6 +282,8 @@ data class MessageBody(
     // Emoji reactions to this message; the mails that brought them are not in
     // the conversation themselves.
     val reactions: List<MessageReaction> = emptyList(),
+    // Whether the user may react to this message, decided by the core.
+    val canReact: Boolean = false,
     // The unread mails behind an unread message with unread reactions, itself
     // included when it is one; empty, it is the message alone.
     val unreadMails: List<UnreadMail> = emptyList(),

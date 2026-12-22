@@ -154,6 +154,13 @@ pub struct Engine {
     /// download itself failed, so readers stop waiting on it until then.
     /// Cleared for a message once its files are on disk.
     pub media_recovery_hold: std::sync::Mutex<HashMap<String, Option<std::time::Instant>>>,
+    /// The reactions sent this run, by account and the Message-ID they answer:
+    /// the store learns of one only when its Sent copy is read.
+    pub sent_reactions: std::sync::Mutex<HashMap<(String, String), HashSet<String>>>,
+    /// Messages reactions are about to be sent to, by id, and when each was
+    /// read (see [`crate::reaction::prepare`]).
+    pub reaction_targets:
+        std::sync::Mutex<HashMap<String, (std::time::Instant, Arc<crate::reaction::Target>)>>,
     /// Messages ([`message_key`]) the prefetcher leaves to the on-demand
     /// reader for the rest of this run: each failed to download, then failed
     /// again straight after other mail had come down on the same connection.
@@ -568,6 +575,8 @@ impl Engine {
             body_fetch_failures: std::sync::Mutex::new(HashMap::new()),
             body_fetch_done: Notify::new(),
             media_recovery_hold: std::sync::Mutex::new(HashMap::new()),
+            sent_reactions: std::sync::Mutex::new(HashMap::new()),
+            reaction_targets: std::sync::Mutex::new(HashMap::new()),
             prefetch_skipped: std::sync::Mutex::new(HashSet::new()),
             refused_tags: std::sync::Mutex::new(HashSet::new()),
             tag_pushes: std::sync::Mutex::new(HashMap::new()),

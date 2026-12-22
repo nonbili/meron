@@ -148,6 +148,8 @@ export type Message = {
   /** Emoji reactions to this message, oldest first; the mails that brought them
    * are not on the page themselves (see meron-core/src/reaction.rs). */
   reactions?: MessageReaction[]
+  /** Whether the user may react to this message, decided by the core. */
+  can_react?: boolean
   /** The unread mails behind an unread message with unread reactions, itself
    * included when it is one; absent, it is the message alone. */
   unread_mails?: UnreadMail[]

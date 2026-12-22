@@ -1424,6 +1424,24 @@ data class MailParseRuleParams(
     val source: String,
 )
 
+/**
+ * `mail.react`: react to a message with an emoji. It is mailed to everyone
+ * on the message at once, and can't be taken back. A client that lets it be
+ * undone first sends it with `prepare`, then again once it stands.
+ */
+@Serializable
+data class MailReactParams(
+    /** The message, one whose `can_react` is set. */
+    val message: String,
+    /** Exactly one emoji. */
+    val emoji: String,
+    /**
+     * Only check the reaction and note the message, so it can still be sent
+     * after the message was moved or deleted.
+     */
+    val prepare: Boolean = false,
+)
+
 /** `mail.replaceTag`: rename a tag everywhere, or delete it. */
 @Serializable
 data class MailReplaceTagParams(
@@ -2400,6 +2418,12 @@ data class StarredItem(
      */
     val reactions: List<MessageReaction> = emptyList(),
     /**
+     * Whether the user may react to this message (`mail.react`); clients offer
+     * it only then.
+     */
+    @SerialName("can_react")
+    val canReact: Boolean? = null,
+    /**
      * The unread mails behind an `unread` message that has unread reactions:
      * those, and the message itself when it is one. Reading the message marks
      * these; absent, it is the message alone.
@@ -2897,6 +2921,12 @@ data class ThreadMessage(
      * them are left out of the page (see `crate::reaction`).
      */
     val reactions: List<MessageReaction> = emptyList(),
+    /**
+     * Whether the user may react to this message (`mail.react`); clients offer
+     * it only then.
+     */
+    @SerialName("can_react")
+    val canReact: Boolean? = null,
     /**
      * The unread mails behind an `unread` message that has unread reactions:
      * those, and the message itself when it is one. Reading the message marks

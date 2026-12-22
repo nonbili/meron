@@ -1,0 +1,130 @@
+{
+  "cases": [
+    {
+      "error": "offline",
+      "name": "a reaction, offline",
+      "params": {
+        "emoji": "👍",
+        "message": "grace@example.org#INBOX#11"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap"
+      ]
+    },
+    {
+      "name": "a reaction noted, to send once its undo has passed",
+      "params": {
+        "emoji": "👍",
+        "message": "grace@example.org#INBOX#11",
+        "prepare": true
+      },
+      "result": {
+        "ok": true
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap"
+      ]
+    },
+    {
+      "error": "this message isn't addressed to you, so you can't react to it",
+      "name": "a message not addressed to the user",
+      "params": {
+        "emoji": "👍",
+        "message": "grace@example.org#INBOX#12"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap"
+      ]
+    },
+    {
+      "error": "not an emoji: ok",
+      "name": "not an emoji",
+      "params": {
+        "emoji": "ok",
+        "message": "grace@example.org#INBOX#11"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap"
+      ]
+    },
+    {
+      "error": "emoji required",
+      "name": "no emoji",
+      "params": {
+        "message": "grace@example.org#INBOX#11"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap"
+      ]
+    },
+    {
+      "error": "message is not downloaded",
+      "name": "a message not downloaded",
+      "params": {
+        "emoji": "👍",
+        "message": "grace@example.org#INBOX#13"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap"
+      ]
+    },
+    {
+      "error": "invalid message id: nonsense",
+      "name": "not a message id",
+      "params": {
+        "emoji": "👍",
+        "message": "nonsense"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap"
+      ]
+    },
+    {
+      "name": "a reaction, served",
+      "params": {
+        "emoji": "👍",
+        "message": "grace@example.org#INBOX#11"
+      },
+      "result": {
+        "ok": true
+      },
+      "server": true,
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Sent 1 Re: Seed swap"
+      ]
+    }
+  ],
+  "command": "mail.react"
+}
