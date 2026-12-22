@@ -50,6 +50,7 @@ import type {
   MailMarkStarredParams,
   MailMoveParams,
   MailParseRuleParams,
+  MailReactParams,
   MailReplaceTagParams,
   MailRuleIdParams,
   MailRuleRunParams,
@@ -143,6 +144,7 @@ export const coreCommands = [
   'mail.markStarred',
   'mail.sync',
   'mail.send',
+  'mail.react',
   'mail.saveDraft',
   'mail.discardDraft',
   'avatar.resolve',
@@ -238,6 +240,7 @@ export const remoteCommands: ReadonlySet<CoreCommand> = new Set([
   'mail.markStarred',
   'mail.sync',
   'mail.send',
+  'mail.react',
   'mail.saveDraft',
   'mail.discardDraft',
   'avatar.resolve',
@@ -329,6 +332,7 @@ export type CoreCommandParams = {
   'mail.markStarred': MailMarkStarredParams
   'mail.sync': MailSyncParams
   'mail.send': MailSendParams
+  'mail.react': MailReactParams
   'mail.saveDraft': MailSaveDraftParams
   'mail.discardDraft': MailDiscardDraftParams
   'avatar.resolve': AvatarResolveParams

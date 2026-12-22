@@ -295,7 +295,7 @@ pub fn card_message_counts(
     account: &str,
     folder: &str,
     card_keys: &[String],
-) -> Result<std::collections::HashMap<String, u32>> {
+) -> Result<std::collections::HashMap<String, CardCount>> {
     use std::collections::HashMap;
 
     let mut roots: Vec<String> = card_keys
@@ -307,10 +307,14 @@ pub fn card_message_counts(
     let (uid_roots, threaded_roots): (Vec<String>, Vec<String>) =
         roots.into_iter().partition(|root| root.starts_with("uid:"));
 
-    let mut counts: HashMap<String, u32> = HashMap::new();
-    count_card_rows(conn, account, Some(folder), &uid_roots, &mut counts)?;
-    count_card_rows(conn, account, None, &threaded_roots, &mut counts)?;
-    Ok(counts)
+    let mut rows: HashMap<String, Vec<CardRow>> = HashMap::new();
+    let mut collect = |key: String, row: CardRow| rows.entry(key).or_default().push(row);
+    for_each_card_row(conn, account, Some(folder), &uid_roots, &mut collect)?;
+    for_each_card_row(conn, account, None, &threaded_roots, &mut collect)?;
+    Ok(rows
+        .into_iter()
+        .map(|(key, rows)| (key, CardCount::of(&rows)))
+        .collect())
 }
 
 /// The title each of `card_keys` should show: the subject of the oldest cached
@@ -368,7 +372,7 @@ pub(super) fn collect_root_candidates(
     candidates: &mut std::collections::HashMap<String, Vec<RootCandidate>>,
 ) -> Result<()> {
     // SQLite caps bound parameters per statement; chunk so an unpaginated caller
-    // cannot overrun it (see `count_card_rows`).
+    // cannot overrun it (see `for_each_card_row`).
     for chunk in roots.chunks(100) {
         let first = if folder.is_some() { 3 } else { 2 };
         let placeholders = (first..first + chunk.len())
@@ -456,20 +460,6 @@ pub fn card_attachments(
             (key, rows.into_iter().flat_map(|(_, files)| files).collect())
         })
         .collect())
-}
-
-/// Tally the cached rows of `roots` into `counts`, one card key at a time.
-/// `folder` scopes the query to a single mailbox; `None` spans the account.
-pub(super) fn count_card_rows(
-    conn: &Connection,
-    account: &str,
-    folder: Option<&str>,
-    roots: &[String],
-    counts: &mut std::collections::HashMap<String, u32>,
-) -> Result<()> {
-    for_each_card_row(conn, account, folder, roots, |key, _| {
-        *counts.entry(key).or_insert(0) += 1;
-    })
 }
 
 /// The tags behind each of `card_keys`, sorted, keyed by card key. Scoped and
@@ -642,6 +632,37 @@ fn short_sender_name(name: &str, addr_lower: &str) -> String {
         .to_string()
 }
 
+/// How many cached messages a card stands for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CardCount {
+    /// Every message, reactions included.
+    pub total: u32,
+    /// Those of `total` the reader shows as an emoji on the message they
+    /// answer rather than as messages (see [`crate::reaction`]).
+    pub reactions: u32,
+}
+
+impl CardCount {
+    fn of(rows: &[CardRow]) -> Self {
+        let targets: HashSet<String> = rows
+            .iter()
+            .filter(|row| !row.reaction)
+            .map(|row| crate::reaction::id_key(&row.message_id))
+            .filter(|id| !id.is_empty())
+            .collect();
+        let reactions = rows
+            .iter()
+            .filter(|row| {
+                row.reaction && targets.contains(&crate::reaction::id_key(&row.in_reply_to))
+            })
+            .count();
+        Self {
+            total: rows.len() as u32,
+            reactions: reactions as u32,
+        }
+    }
+}
+
 /// The cached fields [`for_each_card_row`] hands its visitor.
 pub(super) struct CardRow {
     folder: String,
@@ -651,6 +672,10 @@ pub(super) struct CardRow {
     files: Vec<CardFile>,
     files_authoritative: bool,
     tag_key: String,
+    message_id: String,
+    in_reply_to: String,
+    /// Known once the body is cached.
+    reaction: bool,
 }
 
 /// Visit every cached message behind `roots` once, with the card key it belongs
@@ -692,7 +717,9 @@ fn for_each_card_row(
             "SELECT COALESCE(NULLIF(thread_key, ''), 'uid:' || uid), subject,
                     COALESCE(json_extract(json, '$.message_id'), ''),
                     folder, COALESCE(from_name, ''), COALESCE(from_addr, ''), date, files, body IS NOT NULL,
-                    {TAG_KEY_SQL}
+                    {TAG_KEY_SQL},
+                    COALESCE(json_extract(json, '$.in_reply_to'), ''),
+                    json_extract(json, '$.reaction') IS NOT NULL
              FROM messages
              WHERE account = ?1 AND {folder_clause}uid <> 0
                AND COALESCE(NULLIF(thread_key, ''), 'uid:' || uid) IN ({placeholders})"
@@ -704,8 +731,10 @@ fn for_each_card_row(
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
                 CardRow {
+                    message_id: row.get(2)?,
+                    in_reply_to: row.get(10)?,
+                    reaction: row.get(11)?,
                     folder: row.get(3)?,
                     from_name: row.get(4)?,
                     from_addr: row.get(5)?,
@@ -720,7 +749,7 @@ fn for_each_card_row(
             ))
         })?;
         for row in rows {
-            let (root, subject, message_id, card_row) = row?;
+            let (root, subject, card_row) = row?;
             let key = if should_branch_thread_by_subject(&root) {
                 branch_compound_key(&root, &thread_grouping_subject(&subject))
             } else {
@@ -728,10 +757,11 @@ fn for_each_card_row(
             };
             // A row with no Message-ID cannot be matched to a copy, so it counts
             // on its own — same call the thread reader makes.
-            if !message_id.is_empty() {
-                match seen_ids.entry((key.clone(), message_id)) {
+            if !card_row.message_id.is_empty() {
+                match seen_ids.entry((key.clone(), card_row.message_id.clone())) {
                     Entry::Occupied(kept) => {
                         let kept = &mut visits[*kept.get()].1;
+                        kept.reaction |= card_row.reaction;
                         if (card_row.files_authoritative && !kept.files_authoritative)
                             || (!kept.files_authoritative && kept.files.is_empty())
                         {

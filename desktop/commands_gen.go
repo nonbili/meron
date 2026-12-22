@@ -42,6 +42,7 @@ var manifestCommands = []string{
 	"mail.markStarred",
 	"mail.sync",
 	"mail.send",
+	"mail.react",
 	"mail.saveDraft",
 	"mail.discardDraft",
 	"avatar.resolve",

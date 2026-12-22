@@ -243,6 +243,22 @@ class MobileMailCommandClient(
 
     suspend fun dismissScheduled(id: String): String = core.invoke(MobileCommand.ScheduledDismiss, jsonObject("id" to id.jsonString()))
 
+    /** Mail an emoji reaction to a message ([MessageBody.id]), for good. */
+    suspend fun react(
+        messageId: String,
+        emoji: String,
+    ): String = core.invoke(MobileCommand.React, jsonObject("message" to messageId.jsonString(), "emoji" to emoji.jsonString()))
+
+    /** Have the core note the message, so [react] works even if it is moved or deleted before then. */
+    suspend fun prepareReaction(
+        messageId: String,
+        emoji: String,
+    ): String =
+        core.invoke(
+            MobileCommand.React,
+            jsonObject("message" to messageId.jsonString(), "emoji" to emoji.jsonString(), "prepare" to "true"),
+        )
+
     suspend fun respondToInvite(params: InviteRespondParams): String = core.invoke(MobileCommand.InviteRespond, params.toJson())
 
     suspend fun calendarEvents(params: CalendarRangeParams): String = core.invoke(MobileCommand.CalendarEvents, params.toJson())

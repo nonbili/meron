@@ -290,6 +290,9 @@ private fun MeronMobileScreenContent(
         androidx.compose.runtime.CompositionLocalProvider(
             LocalCryptoState provides state,
             LocalShowMessageSource provides ::showMessageSource,
+            LocalReactToMessage provides { message, emoji -> reactToMessage(message, emoji) },
+            LocalShowEmojiPicker provides { message -> emojiPickerMessage = message },
+            LocalOwnReactions provides ownReactions,
             LocalAppConstants provides appConstants,
             LocalOpenContact provides { contact: ContactSuggestion ->
                 contactToOpen = contact
@@ -299,6 +302,7 @@ private fun MeronMobileScreenContent(
             },
         ) {
             MailTaskListPicker(state)
+            EmojiPickerSheet(state)
             CryptoKeyChangeQuestion(state)
             val navController = rememberNavController()
             val currentBackStackEntry by navController.currentBackStackEntryAsState()

@@ -130,6 +130,7 @@ pub fn dispatch_protocol_request(req: &Request) -> Result<Value, String> {
         "mail.starredItems" => Ok(json!(crate::mail_model::StarredPage::default())),
         "mail.allocateIdentity" => Ok(json!({ "message_id": "" })),
         "mail.send" => Ok(json!({ "ok": true })),
+        "mail.react" => Ok(json!({ "ok": true })),
         "invite.respond" => Ok(json!({ "ok": true })),
         "mail.saveDraft" => Ok(json!({ "ok": true })),
         "mail.discardDraft" => Ok(json!({ "ok": true, "deleted": 0, "permanent": true })),
@@ -309,6 +310,7 @@ pub fn dispatch_mobile_protocol_request(req: &Request, data_dir: &str) -> Result
         | "scheduled.dismiss"
         | "scheduled.next"
         | "scheduled.run" => scheduled::dispatch(data_dir, &req.method, &req.params),
+        "mail.react" => send_mobile_reaction(data_dir, &req.params),
         "invite.respond" => respond_mobile_invite(data_dir, &req.params),
         "mail.saveDraft" => save_mobile_draft(data_dir, &req.params),
         "mail.discardDraft" => discard_mobile_draft(data_dir, &req.params),

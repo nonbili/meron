@@ -20,6 +20,7 @@ import {
   findLocalThread,
   getFilteredThreads,
   kanbanKeysWithThread,
+  loadThread,
   loadThreads,
   mail$,
   restoreAccountFolders,
@@ -43,7 +44,7 @@ import {
   refreshAccountFoldersCache,
   updateCachedFolderUnread,
 } from './mailFolders'
-import { beginFolderReadChange, beginReadChange, beginThreadReadChange } from './localReadChanges'
+import { beginFolderReadChange, beginReadChange, beginThreadReadChange, withFolderRead } from './localReadChanges'
 
 // Read and starred state changes for threads and messages, with optimistic updates.
 
@@ -202,6 +203,11 @@ async function writeThreadUnread(threadId: string) {
     throw error
   }
 
+  // The newest mail may be a reaction shown on another message: only the core
+  // knows which one it made unread, and which mail reading it has to read.
+  if (ui$.selectedThread.peek() === threadId && threadMessages.some((message) => message.reactions?.length)) {
+    void loadThread(threadId)
+  }
   refreshFoldersAfterFlagChange(findLocalThread(threadId)?.account_id)
 }
 
@@ -463,7 +469,22 @@ async function writeAllRead(selectedAcc: string, selectedFolder: string, initial
   // id, so a view or conversation opened while the write was pending keeps its
   // own state.
   const clearedThreads = new Map(showsRows ? unread.map((thread) => [thread.id, thread]) : [])
-  const clearedMessages = new Map(previousMessages.filter(covered).map((message) => [message.id, message]))
+  // Reactions shown on a message are read with the folder they are in; a list
+  // with no folder of its own is marked thread by thread, so all of them.
+  const inTargets = (mail: Message) =>
+    targets.length === 0 ||
+    targets.some(({ accountId, folderId }) => accountId === mail.account_id && sameFolderId(folderId, mail.folder_id))
+  const readMessage = (message: Message) => {
+    if (message.unread_mails?.length)
+      return !shown || shown.has(message.thread_id) ? withFolderRead(message, inTargets) : message
+    return covered(message) ? { ...message, unread: false } : message
+  }
+  const readMessages = previousMessages.map(readMessage)
+  const clearedMessages = new Map(
+    previousMessages
+      .filter((message, index) => readMessages[index] !== message)
+      .map((message) => [message.id, message]),
+  )
   const clearedFolders = new Map<string, { accountId: string; folderId: string; previous: number }>()
   const noteFolder = (accountId: string, folderId: string | undefined) => {
     if (!folderId) return
@@ -486,9 +507,9 @@ async function writeAllRead(selectedAcc: string, selectedFolder: string, initial
     mail$.threads.set(
       threads.map((thread) => (covered(thread) ? { ...thread, unread: false, unread_count: 0 } : thread)),
     )
-    mail$.messages.set(previousMessages.map((message) => (covered(message) ? { ...message, unread: false } : message)))
+    mail$.messages.set(readMessages)
     settleChange = beginReadChange(
-      previousMessages.filter(covered).map((message) => message.id),
+      readMessages.filter((message) => clearedMessages.has(message.id) && !message.unread).map((message) => message.id),
       false,
     )
   }
@@ -546,7 +567,10 @@ async function writeAllRead(selectedAcc: string, selectedFolder: string, initial
       }),
     )
     mail$.messages.set(
-      mail$.messages.get().map((message) => (clearedMessages.has(message.id) ? { ...message, unread: true } : message)),
+      mail$.messages.get().map((message) => {
+        const before = clearedMessages.get(message.id)
+        return before ? { ...message, unread: true, unread_mails: before.unread_mails } : message
+      }),
     )
     for (const target of clearedFolders.values()) {
       updateCachedFolderUnread(target.accountId, target.folderId, target.previous, 'local')
@@ -691,8 +715,11 @@ async function writeAccountInboxRead(accountId: string, folderId: string) {
   // Only restore rows this write changed and that are still loaded.
   const cleared = new WeakMap<Message, Message>()
   const markRead = (row: Message) => {
-    if (!row.unread || row.account_id !== accountId || !inScope(row)) return row
-    const read = { ...row, unread: false, unread_count: 0 }
+    if (!row.unread || row.account_id !== accountId) return row
+    const byMail = !!row.unread_mails?.length
+    if (!byMail && !inScope(row)) return row
+    const read = byMail ? withFolderRead(row, inScope) : { ...row, unread: false, unread_count: 0 }
+    if (read === row) return row
     cleared.set(read, row)
     return read
   }
@@ -741,7 +768,9 @@ async function writeAccountInboxRead(accountId: string, folderId: string) {
       const unread = inboxUnread(folders)
       const restore = (row: Message) => {
         const previous = cleared.get(row)
-        return previous && !row.unread ? { ...row, unread: true, unread_count: previous.unread_count } : row
+        return previous
+          ? { ...row, unread: true, unread_count: previous.unread_count, unread_mails: previous.unread_mails }
+          : row
       }
       updateInboxReadRows(accountId, folderId, refreshedInbox && unread === 0 ? markRead : restore)
     })
@@ -806,6 +835,12 @@ function updateInboxReadRows(accountId: string, folderId: string, update?: (row:
   }
 }
 
+/** The mails that reading an unread message reads: itself, or with unread
+ *  reactions shown on it, those too (see meron-core/src/reaction.rs). */
+function unreadMailsOf(message: Message): { id: string; folder_id: string }[] {
+  return message.unread_mails?.length ? message.unread_mails : [message]
+}
+
 export function markMessagesRead(threadId: string, messageIds: string[]) {
   return afterThreadInboxRead(threadId, () => writeMessagesRead(threadId, messageIds))
 }
@@ -843,9 +878,11 @@ async function writeMessagesRead(threadId: string, messageIds: string[]) {
     const readByFolder = new Map<string, number>()
     for (const message of previousMessages) {
       if (!readIds.has(message.id)) continue
-      const folderId = message.folder_id || fallbackFolder
-      if (!folderId) continue
-      readByFolder.set(folderId, (readByFolder.get(folderId) ?? 0) + 1)
+      for (const mail of unreadMailsOf(message)) {
+        const folderId = mail.folder_id || fallbackFolder
+        if (!folderId) continue
+        readByFolder.set(folderId, (readByFolder.get(folderId) ?? 0) + 1)
+      }
     }
     // A card with no folder of its own falls back to the whole batch.
     const readInFolder = (folderId: string | undefined) => (folderId ? (readByFolder.get(folderId) ?? 0) : readIds.size)
@@ -895,10 +932,11 @@ async function writeMessagesRead(threadId: string, messageIds: string[]) {
     // A thread can span folders, and IMAP UIDs are mailbox-local, so each folder
     // gets its own call.
     const messagesByFolder = new Map<string, string[]>()
-    for (const message of previousMessages.filter((item) => unreadIds.has(item.id))) {
-      const ids = messagesByFolder.get(message.folder_id) ?? []
-      ids.push(message.id)
-      messagesByFolder.set(message.folder_id, ids)
+    const unreadMessages = previousMessages.filter((item) => unreadIds.has(item.id))
+    for (const mail of unreadMessages.flatMap(unreadMailsOf)) {
+      const ids = messagesByFolder.get(mail.folder_id) ?? []
+      ids.push(mail.id)
+      messagesByFolder.set(mail.folder_id, ids)
     }
     const folders = Array.from(messagesByFolder)
     const results = await Promise.allSettled(
@@ -906,7 +944,12 @@ async function writeMessagesRead(threadId: string, messageIds: string[]) {
     )
     const failed = results.flatMap((result, index) => (result.status === 'rejected' ? [index] : []))
     if (failed.length > 0) {
-      failedIds = new Set(failed.flatMap((index) => folders[index][1]))
+      const failedMails = new Set(failed.flatMap((index) => folders[index][1]))
+      failedIds = new Set(
+        unreadMessages
+          .filter((message) => unreadMailsOf(message).some((mail) => failedMails.has(mail.id)))
+          .map((message) => message.id),
+      )
       restoreSnapshots()
       // Only the folders that failed go back to unread.
       const readIds = new Set(Array.from(unreadIds).filter((id) => !failedIds.has(id)))
@@ -935,31 +978,41 @@ async function writeMessageReadState(message: Message, seen: boolean) {
   const kanbanKeys = kanbanKeysWithThread(message.thread_id)
   const previousKanbanThreads = captureKeys(kanban$.threads.get(), kanbanKeys)
   const previousKanbanUnreadCounts = captureKeys(kanban$.unreadCounts.get(), kanbanKeys)
-  const delta = seen ? -1 : 1
+  const mails = seen ? unreadMailsOf(message) : [message]
+  // A message without reactions counts on its card whatever folder it is in.
+  const deltaFor = (thread: Message) => {
+    if (!seen) return 1
+    if (!message.unread_mails?.length) return -1
+    return -mails.filter((mail) => sameFolderId(mail.folder_id, thread.folder_id)).length
+  }
 
-  mail$.messages.set(previousMessages.map((item) => (item.id === message.id ? { ...item, unread: !seen } : item)))
+  // Marked unread by hand, it is unread itself, and its reactions stay read.
+  const marked = seen ? { unread: false } : { unread: true, unread_mails: undefined }
+  mail$.messages.set(previousMessages.map((item) => (item.id === message.id ? { ...item, ...marked } : item)))
   mail$.threads.set(
     previousThreads.map((thread) => {
       if (thread.thread_id !== message.thread_id) return thread
-      const unreadCount = Math.max(0, (thread.unread_count ?? (thread.unread ? 1 : 0)) + delta)
+      const unreadCount = Math.max(0, (thread.unread_count ?? (thread.unread ? 1 : 0)) + deltaFor(thread))
       return { ...thread, unread: unreadCount > 0, unread_count: unreadCount }
     }),
   )
   updateKanbanThread(message.thread_id, (thread) => {
-    const unreadCount = Math.max(0, (thread.unread_count ?? (thread.unread ? 1 : 0)) + delta)
+    const unreadCount = Math.max(0, (thread.unread_count ?? (thread.unread ? 1 : 0)) + deltaFor(thread))
     return { ...thread, unread: unreadCount > 0, unread_count: unreadCount }
   })
 
   const settleChange = beginReadChange([message.id], !seen)
   try {
-    applyMutationFolderUnreads(
-      await invoke<MutationResult>('mail.markRead', {
-        thread_id: message.thread_id,
-        folder: message.folder_id,
-        message_ids: [message.id],
-        seen,
-      }),
-    )
+    for (const folder of new Set(mails.map((mail) => mail.folder_id))) {
+      applyMutationFolderUnreads(
+        await invoke<MutationResult>('mail.markRead', {
+          thread_id: message.thread_id,
+          folder,
+          message_ids: mails.filter((mail) => mail.folder_id === folder).map((mail) => mail.id),
+          seen,
+        }),
+      )
+    }
     settleChange(true)
   } catch (error) {
     settleChange(false)

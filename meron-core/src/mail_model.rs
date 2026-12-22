@@ -399,7 +399,7 @@ fn thread_cards_keyed(
     // (folder, uid), so on a page that spans folders `INBOX/uid:7` and
     // `Sent/uid:7` are unrelated cards under one key, and a flat map would let
     // whichever folder ran last answer for both.
-    let mut counts: HashMap<(String, String), u32> = HashMap::new();
+    let mut counts: HashMap<(String, String), store::CardCount> = HashMap::new();
     let mut keys_by_folder: BTreeMap<&str, Vec<String>> = BTreeMap::new();
     let mut uids_by_folder: BTreeMap<&str, Vec<u32>> = BTreeMap::new();
     for card in &cards {
@@ -476,11 +476,15 @@ fn thread_cards_keyed(
         .into_iter()
         .map(|card| {
             let folder = card.header.folder.as_str();
-            let message_count = counts
+            let counted = counts
                 .get(&(folder.to_string(), card.thread_key.clone()))
                 .copied()
-                .unwrap_or(0)
-                .max(card.message_count);
+                .unwrap_or_default();
+            // Reactions come off last: the page's tally counts them as well.
+            let message_count = counted
+                .total
+                .max(card.message_count)
+                .saturating_sub(counted.reactions);
             // Cached rows win when the thread has any: every listed message is
             // cached, so the cache is the fuller view, and the page's own title
             // only stands in for a thread the cache has not stored yet.
@@ -1302,6 +1306,51 @@ mod tests {
 
         assert_eq!(cards.len(), 1);
         assert_eq!(cards[0]["message_count"], 1);
+    }
+
+    // The reader shows a reaction on the message it answers, so the card does
+    // not count it; one whose message is not here is a message like any other.
+    #[test]
+    fn a_reaction_shown_on_its_message_is_not_counted_on_the_card() {
+        let conn = Connection::open_in_memory().unwrap();
+        store::run_migrations(&conn).unwrap();
+        store::ensure_folder(&conn, "me@example.com", "INBOX").unwrap();
+        let mail = |uid: u32, id: &str, parent: &str| MessageHeader {
+            uid,
+            subject: "Lunch".to_string(),
+            date: i64::from(uid),
+            thread_key: "gmthrid:1".to_string(),
+            message_id: id.to_string(),
+            in_reply_to: parent.to_string(),
+            ..Default::default()
+        };
+        let headers = vec![
+            mail(1, "m1@example.com", ""),
+            mail(2, "r1@example.com", "m1@example.com"),
+            mail(3, "r2@example.com", "gone@example.com"),
+        ];
+        store::upsert_messages(&conn, "me@example.com", "INBOX", &headers).unwrap();
+        let count = || {
+            let cards = thread_cards_json(
+                &conn,
+                "me@example.com",
+                "INBOX",
+                headers.clone(),
+                &HashSet::new(),
+            )
+            .unwrap();
+            cards[0]["message_count"].clone()
+        };
+        assert_eq!(count(), 3, "not known to be reactions before their bodies");
+        for (uid, id) in [(2, "r1@example.com"), (3, "r2@example.com")] {
+            let body = crate::parse::Message {
+                message_id: id.to_string(),
+                reaction: Some("👍".to_string()),
+                ..Default::default()
+            };
+            store::save_cached_message(&conn, "me@example.com", "INBOX", uid, &body).unwrap();
+        }
+        assert_eq!(count(), 2);
     }
 
     // A search page is a slice of the merged mailbox+Sent results. When the

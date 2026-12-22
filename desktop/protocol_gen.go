@@ -992,6 +992,19 @@ type MailParseRuleParams struct {
 	Source string `json:"source"`
 }
 
+// `mail.react`: react to a message with an emoji. It is mailed to everyone
+// on the message at once, and can't be taken back. A client that lets it be
+// undone first sends it with `prepare`, then again once it stands.
+type MailReactParams struct {
+	// The message, one whose `can_react` is set.
+	Message string `json:"message"`
+	// Exactly one emoji.
+	Emoji string `json:"emoji"`
+	// Only check the reaction and note the message, so it can still be sent
+	// after the message was moved or deleted.
+	Prepare *bool `json:"prepare,omitempty"`
+}
+
 // `mail.replaceTag`: rename a tag everywhere, or delete it.
 type MailReplaceTagParams struct {
 	Tag *string `json:"tag,omitempty"`
@@ -1224,6 +1237,15 @@ type MessageInvite struct {
 	EventID string `json:"event_id"`
 	// Which occurrence this is about (Unix seconds); 0 for the event.
 	RecurrenceID int64 `json:"recurrence_id"`
+}
+
+// A reaction as the message it answers carries it.
+type MessageReaction struct {
+	Emoji    string `json:"emoji"`
+	FromName string `json:"from_name"`
+	FromAddr string `json:"from_addr"`
+	// Sent by this account.
+	Outgoing bool `json:"outgoing"`
 }
 
 // Both reply forms of one message, as the frontends receive them: `to`/`cc`
@@ -1921,6 +1943,16 @@ type ThreadMessage struct {
 	// The calendar event the message carries, when it is an invitation or an
 	// answer to one.
 	Invite *MessageInvite `json:"invite,omitempty"`
+	// Emoji reactions to this message, oldest first. The mails that brought
+	// them are left out of the page (see `crate::reaction`).
+	Reactions []MessageReaction `json:"reactions,omitempty"`
+	// Whether the user may react to this message (`mail.react`); clients offer
+	// it only then.
+	CanReact *bool `json:"can_react,omitempty"`
+	// The unread mails behind an `unread` message that has unread reactions:
+	// those, and the message itself when it is one. Reading the message marks
+	// these; absent, it is the message alone.
+	UnreadMails []UnreadMail `json:"unread_mails,omitempty"`
 	// On a draft: the composer's sign switch as it was saved.
 	DraftSign *bool `json:"draft_sign"`
 	// End-to-end encryption status; null on ordinary mail.
@@ -1954,4 +1986,11 @@ type UnreadCounts struct {
 	FolderUnreads map[string]map[string]uint32 `json:"folder_unreads"`
 	// The same counts as a list, in the order the folders were touched.
 	FolderCounts []FolderCount `json:"folder_counts"`
+}
+
+// One unread mail behind a message of a page.
+type UnreadMail struct {
+	// A message id, as `mail.markRead` takes it.
+	ID       string `json:"id"`
+	FolderID string `json:"folder_id"`
 }

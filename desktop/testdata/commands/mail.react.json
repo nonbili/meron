@@ -1,0 +1,76 @@
+{
+  "cases": [
+    {
+      "error": "offline",
+      "name": "a reaction, offline",
+      "params": {
+        "emoji": "👍",
+        "message": "grace@example.org#INBOX#11"
+      },
+      "refreshes": [],
+      "result": null
+    },
+    {
+      "name": "a reaction noted, to send once its undo has passed",
+      "params": {
+        "emoji": "👍",
+        "message": "grace@example.org#INBOX#11",
+        "prepare": true
+      },
+      "refreshes": [],
+      "result": {
+        "ok": true
+      }
+    },
+    {
+      "error": "this message isn't addressed to you, so you can't react to it",
+      "name": "a message not addressed to the user",
+      "params": {
+        "emoji": "👍",
+        "message": "grace@example.org#INBOX#12"
+      },
+      "refreshes": [],
+      "result": null
+    },
+    {
+      "error": "not an emoji: ok",
+      "name": "not an emoji",
+      "params": {
+        "emoji": "ok",
+        "message": "grace@example.org#INBOX#11"
+      },
+      "refreshes": [],
+      "result": null
+    },
+    {
+      "error": "bad mail.react params: missing field `emoji`",
+      "name": "no emoji",
+      "params": {
+        "message": "grace@example.org#INBOX#11"
+      },
+      "refreshes": [],
+      "result": null
+    },
+    {
+      "error": "message is not downloaded",
+      "name": "a message not downloaded",
+      "params": {
+        "emoji": "👍",
+        "message": "grace@example.org#INBOX#13"
+      },
+      "refreshes": [],
+      "result": null
+    },
+    {
+      "error": "invalid message id: nonsense",
+      "name": "not a message id",
+      "params": {
+        "emoji": "👍",
+        "message": "nonsense"
+      },
+      "refreshes": [],
+      "result": null
+    }
+  ],
+  "command": "mail.react"
+}

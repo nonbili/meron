@@ -1129,6 +1129,23 @@ export type MailParseRuleParams = {
   source: string
 }
 
+/**
+ * `mail.react`: react to a message with an emoji. It is mailed to everyone
+ * on the message at once, and can't be taken back. A client that lets it be
+ * undone first sends it with `prepare`, then again once it stands.
+ */
+export type MailReactParams = {
+  /** The message, one whose `can_react` is set. */
+  message: string
+  /** Exactly one emoji. */
+  emoji: string
+  /**
+   * Only check the reaction and note the message, so it can still be sent
+   * after the message was moved or deleted.
+   */
+  prepare?: boolean
+}
+
 /** `mail.replaceTag`: rename a tag everywhere, or delete it. */
 export type MailReplaceTagParams = {
   tag?: string
@@ -1395,6 +1412,15 @@ export type MessageInvite = {
   event_id: string
   /** Which occurrence this is about (Unix seconds); 0 for the event. */
   recurrence_id: number
+}
+
+/** A reaction as the message it answers carries it. */
+export type MessageReaction = {
+  emoji: string
+  from_name: string
+  from_addr: string
+  /** Sent by this account. */
+  outgoing: boolean
 }
 
 /**
@@ -2179,6 +2205,22 @@ export type ThreadMessage = {
    * answer to one.
    */
   invite?: MessageInvite
+  /**
+   * Emoji reactions to this message, oldest first. The mails that brought
+   * them are left out of the page (see `crate::reaction`).
+   */
+  reactions?: MessageReaction[]
+  /**
+   * Whether the user may react to this message (`mail.react`); clients offer
+   * it only then.
+   */
+  can_react?: boolean
+  /**
+   * The unread mails behind an `unread` message that has unread reactions:
+   * those, and the message itself when it is one. Reading the message marks
+   * these; absent, it is the message alone.
+   */
+  unread_mails?: UnreadMail[]
   /** On a draft: the composer's sign switch as it was saved. */
   draft_sign: boolean | null
   /** End-to-end encryption status; null on ordinary mail. */
@@ -2213,4 +2255,11 @@ export type UnreadCounts = {
   folder_unreads: Record<string, Record<string, number>>
   /** The same counts as a list, in the order the folders were touched. */
   folder_counts: FolderCount[]
+}
+
+/** One unread mail behind a message of a page. */
+export type UnreadMail = {
+  /** A message id, as `mail.markRead` takes it. */
+  id: string
+  folder_id: string
 }

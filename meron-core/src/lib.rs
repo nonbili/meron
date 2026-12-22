@@ -33,6 +33,7 @@ pub mod protocol;
 pub mod proxy;
 pub mod quiet_hours;
 pub mod quote;
+pub mod reaction;
 pub mod reminders;
 pub mod reply;
 pub mod rss;

@@ -12,7 +12,7 @@ mod threads;
 
 pub(crate) use compose::{
     discard_mobile_draft, finish_mobile_sent, respond_mobile_invite, save_mobile_draft,
-    send_mobile_message,
+    send_mobile_message, send_mobile_reaction,
 };
 pub(crate) use folders::{
     create_mobile_folder, delete_mobile_folder, empty_mobile_folder, list_mobile_folders,

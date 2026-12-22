@@ -228,8 +228,11 @@ export function showToast(
   }, duration)
 }
 
+/** How long an undo toast stays up. */
+export const UNDO_TOAST_MS = 5000
+
 // Like showToast but pairs the message with an Undo affordance. Given a longer
-// (5s) window since the whole point is to catch an accidental action.
+// window since the whole point is to catch an accidental action.
 export function showUndoToast(msg: string, undo: () => void, placement: ToastPlacement = 'app', actionLabel = '') {
   clearTimeout(toastTimer)
   ui$.toastActionLabel.set(actionLabel)
@@ -244,7 +247,7 @@ export function showUndoToast(msg: string, undo: () => void, placement: ToastPla
     if (ui$.toast.get() === msg) {
       dismissToast()
     }
-  }, 5000)
+  }, UNDO_TOAST_MS)
 }
 
 // Run the pending undo (if any) and dismiss the toast.

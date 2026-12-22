@@ -640,3 +640,39 @@ fn a_cached_recipient_name_with_a_comma_stays_one_recipient() {
     );
     assert_eq!(crate::reply::split_address_list(&list).len(), 3);
 }
+
+// A reaction is shown on the message it answers, with no star of its own: a
+// thread star left on it would keep the thread in Starred once every visible
+// message is unstarred.
+#[test]
+fn starring_a_thread_leaves_out_its_reactions() {
+    let conn = test_conn();
+    let mail = |uid: u32, id: &str| MessageHeader {
+        uid,
+        subject: "Lunch".to_string(),
+        thread_key: "gmthrid:1".to_string(),
+        message_id: id.to_string(),
+        ..Default::default()
+    };
+    let react = |folder: &str, uid: u32, id: &str| {
+        upsert_messages(&conn, "acct", folder, &[mail(uid, id)]).unwrap();
+        let body = Message {
+            message_id: id.to_string(),
+            reaction: Some("👍".to_string()),
+            ..Default::default()
+        };
+        save_cached_message(&conn, "acct", folder, uid, &body).unwrap();
+    };
+    upsert_messages(&conn, "acct", "INBOX", &[mail(1, "m1@example.com")]).unwrap();
+    react("INBOX", 2, "r1@example.com");
+    react("Archive", 3, "r2@example.com");
+    let star = |folder: &str| {
+        starred_mutation_targets(&conn, "acct", folder, Some("gmthrid:1"), &[], true).unwrap()
+    };
+    assert_eq!(star("INBOX"), BTreeMap::from([("INBOX".into(), vec![1])]));
+    // Alone in its mailbox, the reaction is what the card stands for.
+    assert_eq!(
+        star("Archive"),
+        BTreeMap::from([("Archive".into(), vec![3])])
+    );
+}

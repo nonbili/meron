@@ -552,6 +552,7 @@ func (u *updater) install() (any, error) {
 	u.mu.Unlock()
 	// applyUpdate has queued the relaunch; quitting releases the single-instance
 	// lock so the new copy can start.
+	u.app.mustQuit.Store(true)
 	u.app.quit()
 	return status, nil
 }

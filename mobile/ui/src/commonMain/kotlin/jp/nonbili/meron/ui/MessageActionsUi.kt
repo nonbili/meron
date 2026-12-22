@@ -61,6 +61,7 @@ internal fun MessageActionsMenu(
 ) {
     val printMessage = rememberPrintMessage(preferHtml, allowRemote)
     val showMessageSource = LocalShowMessageSource.current
+    val react = LocalReactToMessage.current
     val translation = translations?.state(message)
     val messageTextLabel = tr("chat.messageText")
     val linkLabel = tr("composer.toolbar.link")
@@ -109,6 +110,19 @@ internal fun MessageActionsMenu(
             content()
         }
 
+        Group(message.canReact && react != null) {
+            val showAll = LocalShowEmojiPicker.current
+            ReactionPicker(
+                message,
+                onMore = {
+                    onDismiss()
+                    showAll?.invoke(message)
+                },
+            ) { emoji ->
+                onDismiss()
+                react?.invoke(message, emoji)
+            }
+        }
         Group(onToggleRead != null || onToggleStarred != null) {
             if (onToggleRead != null) {
                 Item(

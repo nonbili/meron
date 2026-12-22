@@ -1,5 +1,6 @@
 import { forgetPersistedTabs } from '../states/messageTabs'
 import { savedDraftTabs, saveOpenDrafts } from '../states/openDrafts'
+import { forgetRecentReactions } from '../states/reactions'
 import { forgetRecentThreadTransfers } from '../states/recentThreadTransfers'
 import { servedByGateway } from './gateway'
 
@@ -86,6 +87,7 @@ function saveOtherTabs(): Promise<{ ok: boolean; drafts: Set<string> }> {
 function forgetMail() {
   left = true
   forgetPersistedTabs()
+  forgetRecentReactions()
   forgetRecentThreadTransfers()
 }
 

@@ -199,6 +199,9 @@ var appQuit = wailsRuntime.Quit
 // The close hook saved its state while it was still available; do not replace
 // that snapshot with the destroyed window's zero/default values.
 func (a *App) shouldQuit() bool {
+	if a.holdForReactions() {
+		return false
+	}
 	if !a.closing.Load() {
 		a.rememberWindowState(a.ctx)
 	}
@@ -234,6 +237,7 @@ func (a *App) quitOnSignal() {
 	signal.Notify(signals, syscall.SIGTERM, os.Interrupt)
 	go func() {
 		for range signals {
+			a.mustQuit.Store(true)
 			a.quit()
 		}
 	}()

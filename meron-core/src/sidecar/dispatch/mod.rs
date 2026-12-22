@@ -275,6 +275,19 @@ impl meron_core::commands::CommandHost for CommandHost {
     fn sent(&self, account: String, raw: Vec<u8>) {
         compose::finish_sent(&self.engine, &self.out, account, raw);
     }
+    fn sent_and_filed(
+        &self,
+        account: String,
+        raw: Vec<u8>,
+    ) -> futures::future::BoxFuture<'static, ()> {
+        let (done, filed) = tokio::sync::oneshot::channel();
+        compose::finish_sent_then(&self.engine, &self.out, account, raw, |_| async {
+            let _ = done.send(());
+        });
+        Box::pin(async {
+            let _ = filed.await;
+        })
+    }
     fn outbox_changed(&self) {
         let out = self.out.clone();
         tokio::spawn(

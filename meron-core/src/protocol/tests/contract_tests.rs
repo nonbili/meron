@@ -33,7 +33,12 @@ const RULES: &[&str] = &[
 ];
 const INVITES: &[&str] = &["invite.respond"];
 const SOURCES: &[&str] = &["mail.messageSource"];
-const COMPOSE: &[&str] = &["mail.send", "mail.saveDraft", "mail.discardDraft"];
+const COMPOSE: &[&str] = &[
+    "mail.send",
+    "mail.react",
+    "mail.saveDraft",
+    "mail.discardDraft",
+];
 const READS: &[&str] = &[
     "mail.threadRead",
     "mail.contactThreads",
@@ -98,6 +103,9 @@ fn check(command: &str) {
         // Rules alone for the rule commands: a run's tags must be its own.
         if tagging || ruling {
             seed_rules(&engine);
+        }
+        if command == "mail.react" {
+            seed_recipients(&engine);
         }
         let inviting = INVITES.contains(&command);
         if inviting {

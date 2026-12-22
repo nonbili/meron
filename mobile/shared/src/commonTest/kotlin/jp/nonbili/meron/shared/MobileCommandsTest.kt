@@ -793,6 +793,10 @@ class MobileCommandsTest {
         assertEquals(MobileCommand.ThreadList, core.lastCommand)
         assertEquals("""{"account_id":"acc1","folder_id":"inbox","query":"","filter":"all","attachments":false,"refresh":false}""", core.lastPayloadJson)
 
+        runSuspend { client.react("acc1#INBOX#7", "👍") }
+        assertEquals(MobileCommand.React, core.lastCommand)
+        assertEquals("""{"message":"acc1#INBOX#7","emoji":"👍"}""", core.lastPayloadJson)
+
         runSuspend { client.listStarredItems() }
         assertEquals(MobileCommand.StarredItems, core.lastCommand)
         assertEquals("""{"query":"","filter":"all","attachments":false,"limit":50}""", core.lastPayloadJson)

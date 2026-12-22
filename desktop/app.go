@@ -52,9 +52,12 @@ type App struct {
 	closeToTray atomic.Bool
 	// ctxSet is set once Startup has set ctx, for code that can run before it
 	// (an early notification click) to read ctx without a race.
-	ctxSet            atomic.Bool
-	quitting          atomic.Bool
-	closing           atomic.Bool
+	ctxSet   atomic.Bool
+	quitting atomic.Bool
+	closing  atomic.Bool
+	// mustQuit is set once the app has to go, whatever is left unsent.
+	mustQuit          atomic.Bool
+	quitHold          quitHold
 	windowHidden      atomic.Bool
 	windowReadyOnce   sync.Once
 	startInBackground bool
@@ -373,6 +376,8 @@ var coreCommands = map[string]func(a *App, payload map[string]any) (any, error){
 	"invite.addToCalendar":      waitsForCore,
 	"invite.removeFromCalendar": waitsForCore,
 	"invite.respond":            waitsForCore,
+	// Nothing is mailed without the core.
+	"mail.react": waitsForCore,
 	// So are an account's settings, and the accounts' order.
 	"account.setImages":           waitsForCore,
 	"account.setConversationHtml": waitsForCore,
@@ -684,6 +689,8 @@ func (a *App) invokeLocal(ctx context.Context, command string, payload map[strin
 		return map[string]any{"ok": true}, nil
 	// Quit for real, even with close-to-tray on: the newer-store prompt's
 	// Quit, which must not leave the app waiting in the tray.
+	case "app.holdQuit":
+		return a.setQuitHold(payload)
 	case "app.exit":
 		a.quit()
 		return map[string]any{"ok": true}, nil

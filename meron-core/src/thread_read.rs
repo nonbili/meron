@@ -501,6 +501,10 @@ pub async fn read_thread_page(
             },
             in_sent,
         );
+        message.can_react = cached.as_ref().is_some_and(|cached| {
+            crate::reaction::refusal(account, &folder_role, cached, &mine, message.outgoing)
+                .is_none()
+        });
         message.folder_role = Some(folder_role);
         if detect_codes
             && !message.outgoing
@@ -545,8 +549,16 @@ pub async fn read_thread_page(
         // could not be downloaded: only the second is worth a retry button.
         message.body_loading =
             cached.is_none() && filling.contains(&message_key(account, &slot.folder, header.uid));
-        messages.push(message);
+        let reaction = cached.and_then(|cached| cached.reaction);
+        messages.push((message, reaction));
     }
+    // A printout has no room for reactions on a message: there they stay the
+    // messages they also are.
+    let messages = if for_print {
+        messages.into_iter().map(|(message, _)| message).collect()
+    } else {
+        crate::reaction::fold(messages)
+    };
 
     Ok(ThreadPage {
         messages,
@@ -979,6 +991,19 @@ pub struct ThreadMessage {
     /// answer to one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub invite: Option<crate::calendar::MessageInvite>,
+    /// Emoji reactions to this message, oldest first. The mails that brought
+    /// them are left out of the page (see [`crate::reaction`]).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub reactions: Vec<crate::reaction::MessageReaction>,
+    /// Whether the user may react to this message (`mail.react`); clients offer
+    /// it only then.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub can_react: bool,
+    /// The unread mails behind an `unread` message that has unread reactions:
+    /// those, and the message itself when it is one. Reading the message marks
+    /// these; absent, it is the message alone.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unread_mails: Vec<crate::reaction::UnreadMail>,
     /// On a draft: the composer's sign switch as it was saved.
     pub draft_sign: Option<bool>,
     /// End-to-end encryption status; null on ordinary mail.
@@ -1224,6 +1249,62 @@ mod tests {
         assert!(engine.body_fetches.lock().unwrap().is_empty());
         assert!(engine.body_fetch_failures.lock().unwrap().is_empty());
         server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_page_shows_reactions_on_their_message_but_a_printout_as_messages() {
+        let engine = std::sync::Arc::new(crate::engine::Engine::new(Box::new(Host)).unwrap());
+        {
+            let db = engine.db.lock().unwrap();
+            for (uid, id, parent, reaction) in [
+                (1, "m1@test", "", None),
+                (2, "r1@test", "m1@test", Some("👍".to_string())),
+            ] {
+                let header = MessageHeader {
+                    thread_key: "m1@test".into(),
+                    message_id: id.into(),
+                    in_reply_to: parent.into(),
+                    date: i64::from(uid),
+                    ..header(uid, uid == 1)
+                };
+                crate::store::upsert_messages(&db, "acc", "INBOX", &[header]).unwrap();
+                let body = Message {
+                    message_id: id.into(),
+                    from_addr: "ann@x.com".into(),
+                    body: "text".into(),
+                    reaction,
+                    ..Default::default()
+                };
+                crate::store::save_cached_message(&db, "acc", "INBOX", uid, &body).unwrap();
+            }
+        }
+        let read = |for_print| {
+            super::read_thread_page(
+                &engine,
+                super::ThreadReadArgs {
+                    account: "acc",
+                    folder: "INBOX",
+                    thread_id: "acc#INBOX#m1@test",
+                    thread_key: "m1@test",
+                    subject_filter: None,
+                    limit: Some(20),
+                    for_print,
+                    before_cursor: None,
+                    media_root: crate::parse::test_media_root(),
+                },
+                None,
+            )
+        };
+        let page = read(false).await.unwrap();
+        assert_eq!(page["messages"].as_array().unwrap().len(), 1);
+        assert_eq!(page["messages"][0]["reactions"][0]["emoji"], "👍");
+        assert_eq!(
+            page["messages"][0]["reactions"][0]["from_addr"],
+            "ann@x.com"
+        );
+        assert_eq!(page["messages"][0]["unread"], true);
+        let printed = read(true).await.unwrap();
+        assert_eq!(printed["messages"].as_array().unwrap().len(), 2);
     }
 
     #[tokio::test]

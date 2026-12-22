@@ -1,6 +1,8 @@
 package jp.nonbili.meron.shared
 
+import jp.nonbili.meron.shared.protocol.MessageReaction
 import jp.nonbili.meron.shared.protocol.MessageReply
+import jp.nonbili.meron.shared.protocol.UnreadMail
 import kotlin.random.Random
 
 data class AccountSummary(
@@ -277,6 +279,14 @@ data class MessageBody(
     // The calendar event when the message is an invitation (or an update,
     // cancellation or reply to one).
     val invite: MessageInvite? = null,
+    // Emoji reactions to this message; the mails that brought them are not in
+    // the conversation themselves.
+    val reactions: List<MessageReaction> = emptyList(),
+    // Whether the user may react to this message, decided by the core.
+    val canReact: Boolean = false,
+    // The unread mails behind an unread message with unread reactions, itself
+    // included when it is one; empty, it is the message alone.
+    val unreadMails: List<UnreadMail> = emptyList(),
     val crypto: MessageCrypto? = null,
     /** On a draft: the composer's sign switch as it was saved. */
     val draftSign: Boolean? = null,

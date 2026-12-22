@@ -65,6 +65,10 @@ pub struct Message {
     /// which reads as "unknown" and leaves the address match in charge.
     #[serde(default)]
     pub delivered: bool,
+    /// Whether the message came through a mailing list or bulk sender (see
+    /// [`from_mailing_list`]); `None` for rows cached before this was read.
+    #[serde(default)]
+    pub mailing_list: Option<bool>,
     /// Send time as Unix epoch seconds (0 when the `Date` header is absent or
     /// unparseable). The frontend formats it for display in local time.
     pub date: i64,
@@ -85,6 +89,10 @@ pub struct Message {
     /// an invitation (or an update, cancellation or reply to one).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub invite: Option<crate::calendar::Invite>,
+    /// The emoji, when the message is a reaction to the one it answers (see
+    /// [`crate::reaction`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reaction: Option<String>,
     /// OpenPGP facts (encrypted, signed, problems), when there are any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crypto: Option<crate::openpgp::mime::CryptoStatus>,
@@ -110,6 +118,19 @@ impl FoundKeys {
     pub fn is_empty(&self) -> bool {
         self.announced.is_empty() && self.attached.is_empty()
     }
+}
+
+/// Whether these headers are a mailing list's or a bulk sender's: a reply to
+/// everyone on such a message may reach far more people than it names.
+pub(crate) fn from_mailing_list(headers: &[MailHeader]) -> bool {
+    ["List-Id", "List-Post", "List-Unsubscribe"]
+        .iter()
+        .any(|name| headers.get_first_value(name).is_some())
+        || headers.get_first_value("Precedence").is_some_and(|value| {
+            ["list", "bulk"]
+                .iter()
+                .any(|kind| value.trim().eq_ignore_ascii_case(kind))
+        })
 }
 
 impl Message {
@@ -229,6 +250,7 @@ pub(crate) fn parse_message_with(
     let delivered = ["Return-Path", "Delivered-To", "X-Original-To"]
         .iter()
         .any(|name| headers.get_first_value(name).is_some());
+    let mailing_list = Some(from_mailing_list(headers));
     let (sources, invite) = match content {
         Some(part) => (body_sources(part), calendar_invite(part)),
         None => (
@@ -238,6 +260,21 @@ pub(crate) fn parse_message_with(
             },
             None,
         ),
+    };
+
+    let reaction = content.and_then(crate::reaction::reaction_of);
+    // Without a text part beside it, the reaction's JSON would be the body.
+    let sources = match &reaction {
+        Some(emoji)
+            if sources.html.is_none()
+                && content.is_some_and(|part| find_text_part(part, "text/plain").is_none()) =>
+        {
+            BodySources {
+                plain: Some(emoji.clone()),
+                html: None,
+            }
+        }
+        _ => sources,
     };
 
     let mut attachments = Vec::new();
@@ -298,7 +335,7 @@ pub(crate) fn parse_message_with(
     };
     let preview = preview_of(&body);
 
-    Message {
+    let mut message = Message {
         subject,
         from_name,
         from_addr,
@@ -309,6 +346,7 @@ pub(crate) fn parse_message_with(
         message_id,
         references,
         delivered,
+        mailing_list,
         date,
         body,
         body_html,
@@ -316,6 +354,7 @@ pub(crate) fn parse_message_with(
         preview,
         attachments,
         invite,
+        reaction,
         crypto: opened.status,
         // An encrypted draft keeps it inside the encryption.
         draft_sign: inner_mail
@@ -326,7 +365,12 @@ pub(crate) fn parse_message_with(
             announced: opened.announced,
             attached: opened.attached,
         },
+    };
+    // Shown as an emoji on another message, its files would be out of reach.
+    if message.has_attachments() {
+        message.reaction = None;
     }
+    message
 }
 
 /// Decrypted attachments are readable by the user only.

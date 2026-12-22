@@ -23,6 +23,7 @@ import { closeComposeTabKeepingDraft, closeMessageTab, jumpToMessage } from './s
 import { COMPOSE_TABS_KEY, TAB_VIEW_KEY, compose$ } from './states/composeState'
 import { getComposeSession, closeComposeSessionKeepingDraft } from './states/composeSessions'
 import { loadThread, mail$, normalizeMessageId } from './states/mail'
+import { settleReactions } from './states/reactions'
 import { ensureThreadData } from './states/threadData'
 import { hydrateSettings, SETTINGS_DB_KEYS, settings$, watchSystemAppearance } from './states/settings'
 import { openThreadSearch } from './states/thread'
@@ -393,6 +394,8 @@ export function ThreadWindow({ session }: { session: string }) {
           if (compose$.tabs.peek().some((item) => item.id === tab.id)) return
         }
         if (compose$.tabs.peek().some((tab) => tab.compose)) return
+        // One that failed says why here: the window stays for it to be read.
+        if (!(await settleReactions())) return
         await invoke('threadWindow.close', { session })
         closed = true
         localStorage.removeItem(COMPOSE_TABS_KEY)

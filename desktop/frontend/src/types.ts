@@ -7,10 +7,12 @@ import type {
   Attachment as GeneratedAttachment,
   BodyLink as GeneratedBodyLink,
   MessageInvite,
+  MessageReaction,
   MessageReply,
   ThreadCard,
   ThreadList,
   ThreadMessage,
+  UnreadMail,
 } from './generated/protocol'
 
 // The account, attachments, invite and the shapes they carry are generated
@@ -73,6 +75,8 @@ export type BodyLink = {
 
 /** A [BodyLink] as the core sends it: no `href` when it is the linked text. */
 export type CoreBodyLink = GeneratedBodyLink
+
+export type { MessageReaction }
 
 export type Message = {
   id: string
@@ -141,6 +145,14 @@ export type Message = {
   /** The calendar event this message carries, when it is an invitation (or an
    * update, cancellation or reply to one). Read by meron-core/src/calendar.rs. */
   invite?: MessageInvite
+  /** Emoji reactions to this message, oldest first; the mails that brought them
+   * are not on the page themselves (see meron-core/src/reaction.rs). */
+  reactions?: MessageReaction[]
+  /** Whether the user may react to this message, decided by the core. */
+  can_react?: boolean
+  /** The unread mails behind an unread message with unread reactions, itself
+   * included when it is one; absent, it is the message alone. */
+  unread_mails?: UnreadMail[]
   /** The recipients a reply to this message gets, decided by the core (see
    * meron-core/src/reply.rs) so desktop, mobile and the MCP tools all address a
    * reply the same way. Absent on thread cards, which carry no recipient

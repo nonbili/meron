@@ -11,6 +11,8 @@ export type MessageContextMenuState = {
   // A right-clicked image attachment; the menu then offers save/copy for it.
   image?: { key: string | null; url?: string; filename: string; mime?: string }
   hideOpenInNewTab?: boolean
+  // Opened by the message's react button: the menu then offers the emoji alone.
+  reactOnly?: boolean
   // Text selected in the message, right-clicked: the menu then offers to copy
   // it or quote it in a reply, after what it offers for a link there.
   selection?: string

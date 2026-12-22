@@ -84,6 +84,16 @@ pub trait CommandHost: Send + Sync {
     /// File a sent message's copy (`raw`) in the account's Sent folder in
     /// the background, telling the frontend once it is there.
     fn sent(&self, account: String, raw: Vec<u8>);
+    /// [`sent`](Self::sent), and the wait for its copy to be filed, for a
+    /// client that may quit as soon as it is answered.
+    fn sent_and_filed(
+        &self,
+        account: String,
+        raw: Vec<u8>,
+    ) -> futures::future::BoxFuture<'static, ()> {
+        self.sent(account, raw);
+        Box::pin(std::future::ready(()))
+    }
     /// Whether a request may name files on this machine (an attachment's
     /// `path`): only when the host's own bridge put them there, never when
     /// the request comes from a browser.
@@ -164,6 +174,7 @@ pub async fn dispatch(
         }
         "mail.sync" => sync::sync(engine, host, parse(command, params)?).await,
         "mail.send" => send::send(engine, host, parse(command, params)?).await,
+        "mail.react" => react(engine, host, params).await,
         "mail.saveDraft" => drafts::save(engine, host, parse(command, params)?).await,
         "mail.discardDraft" => drafts::discard(engine, parse(command, params)?).await,
         "avatar.resolve" => avatar::resolve(engine, parse(command, params)?).await,
@@ -229,6 +240,28 @@ pub async fn dispatch(
         }
         other => Err(anyhow::anyhow!("unknown command: {other}")),
     }
+}
+
+/// How long `mail.react` waits for its Sent copy: the reaction is out, so a
+/// slow server must not make it look unsent. Filing goes on in the background.
+const REACTION_FILING_WAIT: std::time::Duration = std::time::Duration::from_secs(8);
+
+/// `mail.react`: mail an emoji reaction to a message, and file its copy in
+/// Sent. Shared with the mobile protocol.
+pub async fn react(
+    engine: &Arc<Engine>,
+    host: &dyn CommandHost,
+    params: &Value,
+) -> anyhow::Result<Value> {
+    let p: MailReactParams = parse("mail.react", params)?;
+    if p.prepare {
+        crate::reaction::prepare(engine, &p.message, &p.emoji).await?;
+        return Ok(serde_json::json!({ "ok": true }));
+    }
+    let sent = crate::reaction::send(engine, &p.message, &p.emoji).await?;
+    let filed = host.sent_and_filed(sent.account, sent.raw);
+    let _ = tokio::time::timeout(REACTION_FILING_WAIT, filed).await;
+    Ok(serde_json::json!({ "ok": true }))
 }
 
 /// A string parameter, empty when absent or not a string.
