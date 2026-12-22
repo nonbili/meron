@@ -78,7 +78,7 @@ updater works as well and always fetches the full image.
 - Encrypted local storage with credentials kept in the OS keyring
 - Optional local desktop MCP access for AI clients, with per-client account permissions
 - Themes and 20+ languages
-- A [web version](docs/web.md) to host for yourself, and a [server](server/README.md) for many people in the works
+- A [web version](docs/web.md) to host for yourself, and a [server](server/README.md) for many people that the Android and desktop apps can connect to
 
 ## Architecture
 

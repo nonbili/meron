@@ -1,0 +1,5 @@
+- Connect to a Meron server as a profile beside this device's own, with Gmail and Outlook mailboxes and synced settings.
+- React to messages with any emoji, with a moment to undo, and see the reactions others send.
+- Forwarded messages are marked, and folders list Inbox first.
+- Sync, Profiles and MCP grouped under Advanced in Settings, and mail bodies isolated in frames of their own.
+- Fixes for rules skipping mail after a long disconnect, messages missing from lists, folded long messages, and Send Later default times.
