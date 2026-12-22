@@ -35,10 +35,13 @@ func main() {
 		log.Fatal(err)
 	}
 	defer unlock()
+	if err := openFormat(cfg.Data); err != nil {
+		log.Fatal(err)
+	}
 	if warning := plainHTTPWarning(cfg); warning != "" {
 		log.Print(warning)
 	}
-	keys, err := loadKeys(cfg.MasterKey)
+	keys, err := openKeys(cfg.Data, cfg.MasterKey)
 	if err != nil {
 		log.Fatalf("master key: %v", err)
 	}

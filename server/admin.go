@@ -55,7 +55,16 @@ func command(args []string, getenv func(string) string, stdin io.Reader, stdout 
 	if data == "" {
 		return errors.New("MERON_SERVER_DATA is required")
 	}
-	keys, err := loadKeys(or(getenv("MERON_SERVER_MASTER_KEY"), filepath.Join(data, "master.key")))
+	// Before the master key, which a new folder is given on first use. Only
+	// adduser writes to a folder no gateway has run on yet.
+	checked := func(data string) error { _, err := checkFormat(data); return err }
+	if args[0] == "adduser" {
+		checked = openFormat
+	}
+	if err := checked(data); err != nil {
+		return err
+	}
+	keys, err := openKeys(data, or(getenv("MERON_SERVER_MASTER_KEY"), filepath.Join(data, "master.key")))
 	if err != nil {
 		return fmt.Errorf("master key: %w", err)
 	}

@@ -29,7 +29,8 @@ go run .
 
 `go test .` runs the worker tests against
 `../meron-core/target/release/meron-core` when it is built, and skips them
-otherwise.
+otherwise. `MERON_TEST_CORE` names another core, which must be there: CI sets
+it, so there they never pass by being skipped.
 
 ### As a service
 
@@ -221,6 +222,11 @@ secret only the user holds:
 | `sessions/`, `devices/` | Each browser's and device's session, with the password it signed in with, so a restart signs no one out | The master key and the session's token, which only the browser's cookie or the device holds |
 | `users/<id>/vault.json` | The passwords and OAuth tokens of the mailboxes the user added | The master key and the password the user signs in with |
 | `users/<id>/background.json` | A copy of the mailboxes' secrets, for push while no session is around: written as a device registers, and as the user signs in or changes mailboxes; destroyed once their last device is gone | The master key alone |
+
+Beside them, `format` holds the version of all this, in the clear. The gateway
+and the administrator's commands refuse a folder of a newer version than they
+know, before they open anything in it: an older gateway would drop what it
+can't read. `testdata` has a folder of each version, which the tests open.
 
 So the disk alone, master key and all, opens no session and no vault. A user
 who signs in with a mailbox loses the vault once that mailbox's password
