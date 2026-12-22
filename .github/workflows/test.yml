@@ -207,10 +207,10 @@ jobs:
       - run: ./mobile/gradlew -p mobile detekt
       - run: ./mobile/gradlew -p mobile :shared:allTests :ui:allTests
 
-  # Browser tests: the web version in Playwright's WebKit against the same
-  # Postfix/Dovecot server, in Docker.
+  # Browser tests: the web version in Playwright's WebKit and the multi-user
+  # server in Chromium, against the same Postfix/Dovecot server, in Docker.
   e2e:
-    name: 'e2e: web app in WebKit'
+    name: 'e2e: web app and server'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -232,6 +232,7 @@ jobs:
       - run: docker pull ghcr.io/docker-mailserver/docker-mailserver:16.0.1
       - run: cargo build --manifest-path meron-core/Cargo.toml
       - run: bun run build:web
+      - run: bun run build:server
       - run: bun install --frozen-lockfile
         working-directory: e2e
       - run: bun run install-browsers

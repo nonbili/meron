@@ -1,6 +1,7 @@
 // A throwaway Postfix/Dovecot server in a container, the same image and config
 // the Go integration tests use (desktop/mailserver_harness_test.go): plaintext
-// IMAP and SMTP submission on loopback, with alice@mail.test and bob@mail.test.
+// IMAP and SMTP submission on loopback, with alice@mail.test, bob@mail.test
+// and studio@mail.test.
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
@@ -52,7 +53,7 @@ export async function startMailServer(): Promise<MailServer> {
   const config = mkdtempSync(path.join(tmpdir(), 'meron-e2e-mail-'))
   onCleanup(() => rmSync(config, { recursive: true, force: true }))
   const files: Record<string, string> = {
-    'postfix-accounts.cf': ['alice', 'bob'].map((user) => `${user}@${MAIL_HOSTNAME}|{PLAIN}${TEST_PASSWORD}\n`).join(''),
+    'postfix-accounts.cf': ['alice', 'bob', 'studio'].map((user) => `${user}@${MAIL_HOSTNAME}|{PLAIN}${TEST_PASSWORD}\n`).join(''),
     'dovecot.cf': DOVECOT_CONF,
     'postfix-master.cf': 'submission/inet/smtpd_tls_security_level=none\nsubmission/inet/smtpd_tls_auth_only=no\n',
   }

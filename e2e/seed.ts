@@ -1,7 +1,7 @@
 // Everything in the mailbox when the app first syncs. A test finds its own
 // thread by subject, so each one owns a subject nobody else uses. Message-IDs
 // are fixed, so a test can add a reply to a seeded thread.
-import { ALICE, message, paragraphs, tallNewsletter, richMail } from './support/messages'
+import { ALICE, BOB, STUDIO, message, paragraphs, tallNewsletter, richMail } from './support/messages'
 
 export const SUBJECTS = {
   tallNewsletterFull: 'Tall newsletter read in full messages',
@@ -15,6 +15,10 @@ export const SUBJECTS = {
   longNewsletter: 'Tall newsletter folded in its bubble',
   linkBelowFold: 'Reading list with a link at the end',
   richMail: 'Workshop notes with a drawing',
+  /** In Bob's mailbox, not Alice's. */
+  bobs: 'Rowing club timetable',
+  /** In the studio's mailbox. */
+  studio: 'Kiln booking for the studio',
 }
 
 /** The garden thread, oldest first: a test replies to it while it is open. */
@@ -49,6 +53,17 @@ export function buildSeed({ imageBase }: { imageBase: string }): SeedMessage[] {
     ),
 
     inbox(richMail(SUBJECTS.richMail)),
+
+    {
+      user: BOB,
+      mailbox: 'INBOX',
+      raw: message({ subject: SUBJECTS.bobs, from: `Alice Example <${ALICE}>`, to: BOB, text: 'We row on Tuesdays.' }),
+    },
+    {
+      user: STUDIO,
+      mailbox: 'INBOX',
+      raw: message({ subject: SUBJECTS.studio, to: STUDIO, text: 'The kiln is yours on Thursday.' }),
+    },
 
     // Read, then a tall unread message, then a short unread one below it.
     inbox(

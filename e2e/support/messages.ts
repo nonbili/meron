@@ -2,6 +2,8 @@
 
 export const ALICE = 'alice@mail.test'
 export const BOB = 'bob@mail.test'
+/** A second mailbox of Bob's, for tests to add and remove. */
+export const STUDIO = 'studio@mail.test'
 const BOB_FROM = `Bob Example <${BOB}>`
 
 let sequence = 0
