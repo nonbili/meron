@@ -195,8 +195,8 @@ fn card_message_counts_span_the_folder_not_the_page() {
     // The cache knows better: the old branch holds three messages (one unread),
     // and the drifted subject is counted as its own branch, not folded in.
     let counts = card_message_counts(&conn, "acct", "INBOX", &keys).unwrap();
-    assert_eq!(counts.get(&old_key).copied(), Some(3));
-    assert_eq!(counts.get(&new_key).copied(), Some(1));
+    assert_eq!(counts.get(&old_key).map(|count| count.total), Some(3));
+    assert_eq!(counts.get(&new_key).map(|count| count.total), Some(1));
 }
 
 #[test]
@@ -282,13 +282,16 @@ fn card_message_counts_span_folders_and_dedupe_self_sent_copies() {
 
     // Two bubbles open in the reader, so the row says two: the All Mail copy of
     // the Sent reply is folded by Message-ID, not counted twice.
-    assert_eq!(counts.get(&threaded).copied(), Some(2));
+    assert_eq!(counts.get(&threaded).map(|count| count.total), Some(2));
     // Gmail's atomic thread key also spans folders even though it does not
     // branch by subject: only synthetic uid: keys are folder-local.
-    assert_eq!(counts.get(&gmail_threaded).copied(), Some(2));
+    assert_eq!(
+        counts.get(&gmail_threaded).map(|count| count.total),
+        Some(2)
+    );
     // A synthetic uid: key stays folder-local; the unrelated Archive row that
     // happens to share UID 4 is not part of this thread.
-    assert_eq!(counts.get("uid:4").copied(), Some(1));
+    assert_eq!(counts.get("uid:4").map(|count| count.total), Some(1));
 }
 
 #[test]

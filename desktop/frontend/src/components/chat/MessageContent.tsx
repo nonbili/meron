@@ -8,6 +8,7 @@ import { InviteCard } from './InviteCard'
 import { VerificationCodeCard } from './VerificationCodeCard'
 import { fileIconFor, formatFileSize, mediaSrc } from './messageHelpers'
 import { MessageBubbleBody } from './MessageBubbleBody'
+import { MessageReactions } from './MessageReactions'
 import { RetryWhenRestored } from './RetryWhenRestored'
 import { VideoAttachment } from './VideoAttachment'
 import type { MessageView } from './useMessageView'
@@ -210,6 +211,8 @@ export function MessageContent({
           </div>
         )
       })}
+
+      {!!message.reactions?.length && <MessageReactions reactions={message.reactions} />}
     </>
   )
 }

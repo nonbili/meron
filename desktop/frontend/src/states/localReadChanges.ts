@@ -23,6 +23,23 @@ interface Change {
 interface ScopedChange extends Change {
   /** The messages it covers, of those a read returned. */
   covers: (message: Message, newestInThread: boolean) => boolean
+  /** A folder's change: it reaches a message's reactions by their own folder. */
+  byFolder?: boolean
+}
+
+/**
+ * `message` once its unread mails that `inFolder` accepts are read. Reactions
+ * shown on it may be in other folders than it is (see `unread_mails`), so it
+ * stays unread while any other is left. Fully read, it keeps the list: a failed
+ * write turns it unread again.
+ */
+export function withFolderRead(message: Message, inFolder: (mail: Message) => boolean): Message {
+  if (!message.unread) return message
+  const mails = message.unread_mails
+  if (!mails?.length) return inFolder(message) ? { ...message, unread: false } : message
+  const left = mails.filter((mail) => !inFolder({ ...message, folder_id: mail.folder_id }))
+  if (left.length === mails.length) return message
+  return left.length ? { ...message, unread_mails: left } : { ...message, unread: false }
 }
 
 // Long past any read that could have been sent before a change was confirmed.
@@ -99,7 +116,7 @@ export function beginFolderReadChange(
   inFolder: (message: Message) => boolean,
 ): (took: boolean) => void {
   const covers = (message: Message) => message.account_id === accountId && inFolder(message)
-  return begin(scoped, [`folder\n${accountId}\n${folderId}`], (stamp) => ({ unread, stamp, covers }))
+  return begin(scoped, [`folder\n${accountId}\n${folderId}`], (stamp) => ({ unread, stamp, covers, byFolder: true }))
 }
 
 /** Taken just before a read of messages is sent. */
@@ -121,17 +138,26 @@ export function withLocalReadChanges(messages: Message[], stamp: number, { older
   return messages.map((message) => {
     // The change the reader made last decides, confirmed or not.
     let change = changes.get(message.id)
+    const byMail = !!message.unread_mails?.length
     for (const candidate of scoped.values()) {
       if (
+        !(byMail && candidate.byFolder) &&
         (!change || candidate.stamp > change.stamp) &&
         candidate.covers(message, newest.get(message.thread_id) === message)
       )
         change = candidate
     }
-    if (!change) return message
     // Sent after the core had the change: what it says is current.
-    if (change.confirmed !== undefined && change.confirmed < stamp) return message
-    return message.unread === change.unread ? message : { ...message, unread: change.unread }
+    const current = (made: Change) => made.confirmed !== undefined && made.confirmed < stamp
+    let shown = message
+    if (change && !current(change) && message.unread !== change.unread) shown = { ...message, unread: change.unread }
+    if (!byMail) return shown
+    for (const candidate of scoped.values()) {
+      if (!candidate.byFolder || candidate.unread || current(candidate)) continue
+      if (change && candidate.stamp < change.stamp) continue
+      shown = withFolderRead(shown, (mail) => candidate.covers(mail, false))
+    }
+    return shown
   })
 }
 

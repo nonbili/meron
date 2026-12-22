@@ -85,6 +85,10 @@ pub struct Message {
     /// an invitation (or an update, cancellation or reply to one).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub invite: Option<crate::calendar::Invite>,
+    /// The emoji, when the message is a reaction to the one it answers (see
+    /// [`crate::reaction`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reaction: Option<String>,
     /// OpenPGP facts (encrypted, signed, problems), when there are any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crypto: Option<crate::openpgp::mime::CryptoStatus>,
@@ -240,6 +244,21 @@ pub(crate) fn parse_message_with(
         ),
     };
 
+    let reaction = content.and_then(crate::reaction::reaction_of);
+    // Without a text part beside it, the reaction's JSON would be the body.
+    let sources = match &reaction {
+        Some(emoji)
+            if sources.html.is_none()
+                && content.is_some_and(|part| find_text_part(part, "text/plain").is_none()) =>
+        {
+            BodySources {
+                plain: Some(emoji.clone()),
+                html: None,
+            }
+        }
+        _ => sources,
+    };
+
     let mut attachments = Vec::new();
     let mut cid_keys: Vec<(String, String)> = Vec::new();
     if let Some(part) = content {
@@ -298,7 +317,7 @@ pub(crate) fn parse_message_with(
     };
     let preview = preview_of(&body);
 
-    Message {
+    let mut message = Message {
         subject,
         from_name,
         from_addr,
@@ -316,6 +335,7 @@ pub(crate) fn parse_message_with(
         preview,
         attachments,
         invite,
+        reaction,
         crypto: opened.status,
         // An encrypted draft keeps it inside the encryption.
         draft_sign: inner_mail
@@ -326,7 +346,12 @@ pub(crate) fn parse_message_with(
             announced: opened.announced,
             attached: opened.attached,
         },
+    };
+    // Shown as an emoji on another message, its files would be out of reach.
+    if message.has_attachments() {
+        message.reaction = None;
     }
+    message
 }
 
 /// Decrypted attachments are readable by the user only.

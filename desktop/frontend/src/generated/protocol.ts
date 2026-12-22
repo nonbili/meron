@@ -1397,6 +1397,15 @@ export type MessageInvite = {
   recurrence_id: number
 }
 
+/** A reaction as the message it answers carries it. */
+export type MessageReaction = {
+  emoji: string
+  from_name: string
+  from_addr: string
+  /** Sent by this account. */
+  outgoing: boolean
+}
+
 /**
  * Both reply forms of one message, as the frontends receive them: `to`/`cc`
  * for a plain reply, `all_to`/`all_cc` for reply-all, whether reply-all is
@@ -2179,6 +2188,17 @@ export type ThreadMessage = {
    * answer to one.
    */
   invite?: MessageInvite
+  /**
+   * Emoji reactions to this message, oldest first. The mails that brought
+   * them are left out of the page (see `crate::reaction`).
+   */
+  reactions?: MessageReaction[]
+  /**
+   * The unread mails behind an `unread` message that has unread reactions:
+   * those, and the message itself when it is one. Reading the message marks
+   * these; absent, it is the message alone.
+   */
+  unread_mails?: UnreadMail[]
   /** On a draft: the composer's sign switch as it was saved. */
   draft_sign: boolean | null
   /** End-to-end encryption status; null on ordinary mail. */
@@ -2213,4 +2233,11 @@ export type UnreadCounts = {
   folder_unreads: Record<string, Record<string, number>>
   /** The same counts as a list, in the order the folders were touched. */
   folder_counts: FolderCount[]
+}
+
+/** One unread mail behind a message of a page. */
+export type UnreadMail = {
+  /** A message id, as `mail.markRead` takes it. */
+  id: string
+  folder_id: string
 }

@@ -239,7 +239,7 @@ fn card_attachments_prefer_the_cached_copy_of_a_folded_message() {
     assert_eq!(files[&key].len(), 1, "one message, listed once");
     // Folding still counts the message once.
     assert_eq!(
-        card_message_counts(&conn, "acct", "INBOX", &[key.clone()]).unwrap()[&key],
+        card_message_counts(&conn, "acct", "INBOX", &[key.clone()]).unwrap()[&key].total,
         1
     );
 }
@@ -463,7 +463,7 @@ fn folded_attachment_metadata_prefers_cached_bodies_including_empty_lists() {
                 usize::from(!real_files.is_empty())
             );
             assert_eq!(
-                card_message_counts(&conn, "acct", "INBOX", &[key.clone()]).unwrap()[&key],
+                card_message_counts(&conn, "acct", "INBOX", &[key.clone()]).unwrap()[&key].total,
                 1
             );
         }

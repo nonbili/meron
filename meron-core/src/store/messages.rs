@@ -1236,6 +1236,7 @@ pub fn get_cached_message(
             .get("invite")
             .cloned()
             .and_then(|value| serde_json::from_value(value).ok()),
+        reaction: extra["reaction"].as_str().map(str::to_string),
         crypto: extra
             .get("crypto")
             .cloned()
@@ -1348,6 +1349,7 @@ pub fn save_cached_message(
         "body_is_rendered": message.body_is_rendered,
         "attachments": attachments_json,
         "invite": message.invite,
+        "reaction": message.reaction,
         "crypto": message.crypto,
         "draft_sign": message.draft_sign,
     })

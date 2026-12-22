@@ -1736,6 +1736,18 @@ data class MessageInvite(
     val recurrenceId: Long = 0L,
 )
 
+/** A reaction as the message it answers carries it. */
+@Serializable
+data class MessageReaction(
+    val emoji: String = "",
+    @SerialName("from_name")
+    val fromName: String = "",
+    @SerialName("from_addr")
+    val fromAddr: String = "",
+    /** Sent by this account. */
+    val outgoing: Boolean = false,
+)
+
 /**
  * Both reply forms of one message, as the frontends receive them: `to`/`cc`
  * for a plain reply, `all_to`/`all_cc` for reply-all, whether reply-all is
@@ -2382,6 +2394,18 @@ data class StarredItem(
      * answer to one.
      */
     val invite: MessageInvite? = null,
+    /**
+     * Emoji reactions to this message, oldest first. The mails that brought
+     * them are left out of the page (see `crate::reaction`).
+     */
+    val reactions: List<MessageReaction> = emptyList(),
+    /**
+     * The unread mails behind an `unread` message that has unread reactions:
+     * those, and the message itself when it is one. Reading the message marks
+     * these; absent, it is the message alone.
+     */
+    @SerialName("unread_mails")
+    val unreadMails: List<UnreadMail> = emptyList(),
     /** On a draft: the composer's sign switch as it was saved. */
     @SerialName("draft_sign")
     val draftSign: Boolean? = null,
@@ -2868,6 +2892,18 @@ data class ThreadMessage(
      * answer to one.
      */
     val invite: MessageInvite? = null,
+    /**
+     * Emoji reactions to this message, oldest first. The mails that brought
+     * them are left out of the page (see `crate::reaction`).
+     */
+    val reactions: List<MessageReaction> = emptyList(),
+    /**
+     * The unread mails behind an `unread` message that has unread reactions:
+     * those, and the message itself when it is one. Reading the message marks
+     * these; absent, it is the message alone.
+     */
+    @SerialName("unread_mails")
+    val unreadMails: List<UnreadMail> = emptyList(),
     /** On a draft: the composer's sign switch as it was saved. */
     @SerialName("draft_sign")
     val draftSign: Boolean? = null,
@@ -2915,4 +2951,13 @@ data class UnreadCounts(
     /** The same counts as a list, in the order the folders were touched. */
     @SerialName("folder_counts")
     val folderCounts: List<FolderCount> = emptyList(),
+)
+
+/** One unread mail behind a message of a page. */
+@Serializable
+data class UnreadMail(
+    /** A message id, as `mail.markRead` takes it. */
+    val id: String = "",
+    @SerialName("folder_id")
+    val folderId: String = "",
 )

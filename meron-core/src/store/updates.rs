@@ -66,10 +66,23 @@ pub fn starred_mutation_targets(
         if starred {
             // Star the source mailbox's messages and their physical duplicates,
             // not other replies (e.g. Sent) merely sharing the conversation root.
-            let ids = branch(get_thread_headers(conn, account, folder, &root)?)
+            let mut ids = branch(get_thread_headers(conn, account, folder, &root)?)
                 .into_iter()
                 .map(|header| header.uid)
                 .collect::<Vec<_>>();
+            // Nor reactions: shown on another message, one has no star of its
+            // own to clear. Alone in the mailbox, it is what the card stands for.
+            let reactions = conn
+                .prepare(
+                    "SELECT uid FROM messages WHERE account = ?1 AND folder = ?2
+                     AND COALESCE(NULLIF(thread_key, ''), 'uid:' || uid) = ?3
+                     AND json_extract(json, '$.reaction') IS NOT NULL",
+                )?
+                .query_map(params![account, folder, root], |row| row.get::<_, u32>(0))?
+                .collect::<rusqlite::Result<HashSet<_>>>()?;
+            if ids.iter().any(|uid| !reactions.contains(uid)) {
+                ids.retain(|uid| !reactions.contains(uid));
+            }
             return starred_mutation_targets(conn, account, folder, None, &ids, starred);
         }
         // Unstar must clear the whole conversation admitted by unified Starred.
