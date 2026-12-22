@@ -1440,3 +1440,124 @@ fn mail_cached_before_tags_gets_one_full_read() {
     mark_tag_baseline(&conn, "a", "INBOX").unwrap();
     assert!(!needs_tag_baseline(&conn, "a", "INBOX").unwrap());
 }
+
+fn with_accounts(conn: &Connection, ids: &[&str]) {
+    for id in ids {
+        conn.execute("INSERT INTO accounts(id) VALUES (?1)", [id])
+            .unwrap();
+    }
+}
+
+#[test]
+fn a_forwarded_mark_is_mirrored_but_is_not_one_of_the_users_tags() {
+    let conn = db();
+    with_accounts(&conn, &["a"]);
+    upsert(&conn, "INBOX", &[message(1, "<M@x>", Some(&[]))]);
+    assert!(
+        mark_forwarded(&conn, "<gone@x>", "a", "a", true)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        mark_forwarded(&conn, " <> ", "a", "a", true)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        mark_forwarded(&conn, "<M@x>", "a", "a", true).unwrap(),
+        ["a"]
+    );
+    assert_eq!(
+        message_tags(&conn, "a", "INBOX", 1).unwrap(),
+        (vec![], true)
+    );
+    let pushes = pending_tag_pushes(&conn, "a").unwrap();
+    assert_eq!(pushes.len(), 1);
+    assert_eq!(crate::tags::tag_to_keyword(&pushes[0].tag), "$Forwarded");
+
+    // Nowhere the user's tags are listed.
+    assert!(!has_tags(&conn, "a").unwrap());
+    assert!(tag_counts(&conn, None).unwrap().is_empty());
+    let targets = BTreeMap::from([("INBOX".to_string(), vec![1])]);
+    let tagged = retag(&conn, "a", &targets, &["todo".into()], &[], true).unwrap();
+    assert_eq!(tagged, ["todo"]);
+    assert!(has_tags(&conn, "a").unwrap());
+    let cards = HashMap::from([("card".to_string(), vec!["m@x".to_string()])]);
+    assert_eq!(tags_of_cards(&conn, "a", cards).unwrap()["card"], ["todo"]);
+    assert_eq!(
+        message_tags(&conn, "a", "INBOX", 1).unwrap(),
+        (vec!["todo".to_string()], true)
+    );
+}
+
+/// A mailbox that takes no keywords keeps the mark on this device.
+#[test]
+fn a_refused_forwarded_mark_stays_through_syncs() {
+    let conn = db();
+    with_accounts(&conn, &["a"]);
+    upsert(&conn, "INBOX", &[message(1, "m@x", Some(&[]))]);
+    mark_forwarded(&conn, "m@x", "a", "a", true).unwrap();
+    let refused = HashSet::from([("INBOX".to_string(), FORWARDED.to_string())]);
+    settle_pending_tags(&conn, "a", &refused).unwrap();
+    age_tags(&conn);
+    upsert(&conn, "INBOX", &[message(1, "m@x", Some(&[]))]);
+    assert!(message_tags(&conn, "a", "INBOX", 1).unwrap().1);
+}
+
+#[test]
+fn a_forward_marks_the_account_it_came_from() {
+    let conn = db();
+    with_accounts(&conn, &["a", "b", "c"]);
+    for account in ["a", "b"] {
+        crate::store::upsert_messages(&conn, account, "INBOX", &[message(1, "m@x", Some(&[]))])
+            .unwrap();
+    }
+    let mark = |account, from| mark_forwarded(&conn, "m@x", account, from, true).unwrap();
+    assert_eq!(mark("b", "a"), ["b"]);
+    assert!(!message_tags(&conn, "a", "INBOX", 1).unwrap().1);
+    // Gone from the account it was in: not some other copy.
+    assert!(mark("c", "a").is_empty());
+    assert!(!message_tags(&conn, "a", "INBOX", 1).unwrap().1);
+    // A draft that names no account here: the one it goes from, else any.
+    assert_eq!(mark("elsewhere", "a"), ["a"]);
+    assert_eq!(mark("", "a"), ["a"]);
+    assert_eq!(mark("", "c"), ["a", "b"]);
+}
+
+#[test]
+fn a_forward_of_archived_mail_marks_it_in_local_folders() {
+    let conn = db();
+    let local = crate::store::LOCAL_ACCOUNT_ID;
+    crate::store::upsert_messages(&conn, local, "Garden", &[message(1, "m@x", None)]).unwrap();
+    assert_eq!(
+        mark_forwarded(&conn, "m@x", local, "a", false).unwrap(),
+        [local]
+    );
+    // Moved there from an account, which this store doesn't list.
+    assert_eq!(
+        mark_forwarded(&conn, "m@x", "a", "a", false).unwrap(),
+        [local]
+    );
+    assert!(message_tags(&conn, local, "Garden", 1).unwrap().1);
+    assert!(!has_pending_tags(&conn, local).unwrap());
+}
+
+/// Mail synced before the mark was known gets its keywords read once more.
+#[test]
+fn mailboxes_from_before_the_mark_are_read_again_once() {
+    let conn = db();
+    upsert(&conn, "INBOX", &[message(1, "m@x", Some(&["todo"]))]);
+    crate::store::set_folder_state(&conn, "a", "INBOX", 7, 2).unwrap();
+    assert!(!needs_tag_baseline(&conn, "a", "INBOX").unwrap());
+    conn.execute("UPDATE folder_state SET reread_keywords = 1", [])
+        .unwrap();
+    assert!(needs_tag_baseline(&conn, "a", "INBOX").unwrap());
+    let shown = ["$forwarded".to_string(), "todo".to_string()];
+    observe_server_tags(&conn, "a", "INBOX", 1, &shown).unwrap();
+    mark_tag_baseline(&conn, "a", "INBOX").unwrap();
+    assert!(!needs_tag_baseline(&conn, "a", "INBOX").unwrap());
+    assert_eq!(
+        message_tags(&conn, "a", "INBOX", 1).unwrap(),
+        (vec!["todo".to_string()], true)
+    );
+}

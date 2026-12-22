@@ -1289,6 +1289,10 @@ pub fn get_cached_message(
             .cloned()
             .and_then(|value| serde_json::from_value(value).ok()),
         draft_sign: extra["draft_sign"].as_bool(),
+        draft_forwards: extra
+            .get("draft_forwards")
+            .cloned()
+            .and_then(|value| serde_json::from_value(value).ok()),
         found_keys: Default::default(),
         preview: String::new(),
         attachments,
@@ -1400,6 +1404,7 @@ pub fn save_cached_message(
         "reaction": message.reaction,
         "crypto": message.crypto,
         "draft_sign": message.draft_sign,
+        "draft_forwards": message.draft_forwards,
     })
     .to_string();
 

@@ -412,6 +412,7 @@
   "chat.fileItems": "{count, plural, one {{count} файл} few {{count} файли} many {{count} файлів} other {{count} файлу}}",
   "chat.files": "Файли",
   "chat.filesNotAttached": "Деякі файли не вдалося прикріпити",
+  "chat.forwarded": "Переслано",
   "chat.hideDetails": "Сховати відомості",
   "chat.hideQuotedText": "Сховати цитований текст",
   "chat.hideSignature": "Сховати підпис",

@@ -412,6 +412,7 @@
   "chat.fileItems": "{count, plural, one {{count} ملف} other {{count} ملفات}}",
   "chat.files": "الملفات",
   "chat.filesNotAttached": "تعذّر إرفاق بعض الملفات",
+  "chat.forwarded": "تمت إعادة التوجيه",
   "chat.hideDetails": "إخفاء التفاصيل",
   "chat.hideQuotedText": "إخفاء النص المقتبس",
   "chat.hideSignature": "إخفاء التوقيع",

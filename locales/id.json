@@ -412,6 +412,7 @@
   "chat.fileItems": "{count, plural, one {{count} file} other {{count} file}}",
   "chat.files": "File",
   "chat.filesNotAttached": "Beberapa file tidak dapat dilampirkan",
+  "chat.forwarded": "Diteruskan",
   "chat.hideDetails": "Sembunyikan detail",
   "chat.hideQuotedText": "Sembunyikan teks kutipan",
   "chat.hideSignature": "Sembunyikan tanda tangan",

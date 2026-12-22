@@ -14,6 +14,8 @@ use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use crate::tags::{FORWARDED, is_user_tag};
+
 use super::{now_unix, split_thread_key, thread_uids_by_folder};
 
 const SYNCED: i64 = 0;
@@ -198,6 +200,7 @@ pub fn retag(
     let tags: BTreeSet<String> = tags_by_key(conn, account, &keys)?
         .into_values()
         .flatten()
+        .filter(|tag| is_user_tag(tag))
         .collect();
     Ok(tags.into_iter().collect())
 }
@@ -397,11 +400,14 @@ fn other_copies(
 }
 
 /// Whether a mailbox holds mail whose keywords were never read, as all of it
-/// was when tags arrived.
+/// was when tags arrived, or were read before the forwarded mark was looked
+/// for (`folder_state.reread_keywords`, set by migration 0045).
 pub fn needs_tag_baseline(conn: &Connection, account: &str, folder: &str) -> Result<bool> {
     Ok(conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM messages
-                       WHERE account = ?1 AND folder = ?2 AND uid <> 0 AND server_tags IS NULL)",
+                       WHERE account = ?1 AND folder = ?2 AND uid <> 0 AND server_tags IS NULL)
+             OR EXISTS(SELECT 1 FROM folder_state
+                       WHERE account = ?1 AND folder = ?2 AND reread_keywords <> 0)",
         params![account, folder],
         |row| row.get(0),
     )?)
@@ -413,6 +419,10 @@ pub fn mark_tag_baseline(conn: &Connection, account: &str, folder: &str) -> Resu
     conn.execute(
         "UPDATE messages SET server_tags = ''
          WHERE account = ?1 AND folder = ?2 AND uid <> 0 AND server_tags IS NULL",
+        params![account, folder],
+    )?;
+    conn.execute(
+        "UPDATE folder_state SET reread_keywords = 0 WHERE account = ?1 AND folder = ?2",
         params![account, folder],
     )?;
     Ok(())
@@ -431,10 +441,11 @@ pub fn clear_location_tags(conn: &Connection, account: &str, folder: &str) -> Re
 }
 
 /// Whether the account has any tag at all, which most never will: the card
-/// pages can then skip reading them.
+/// pages can then skip reading them. Marks don't count; every character of a
+/// tag sorts after their `$`.
 pub(super) fn has_tags(conn: &Connection, account: &str) -> Result<bool> {
     Ok(conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM message_tags WHERE account = ?1)",
+        "SELECT EXISTS(SELECT 1 FROM message_tags WHERE account = ?1 AND tag >= '%')",
         params![account],
         |row| row.get(0),
     )?)
@@ -613,7 +624,7 @@ pub fn settle_pending_tags(
 pub fn tag_counts(conn: &Connection, account: Option<&str>) -> Result<BTreeMap<String, u32>> {
     let mut stmt = conn.prepare(&format!(
         "SELECT tag, COUNT(*) FROM message_tags
-         WHERE state IN {LIVE_STATES} AND (?1 IS NULL OR account = ?1)
+         WHERE state IN {LIVE_STATES} AND (?1 IS NULL OR account = ?1) AND tag NOT LIKE '$%'
          GROUP BY tag"
     ))?;
     let rows = stmt.query_map(params![account], |row| {
@@ -739,22 +750,82 @@ fn replace_message_tag(
     Ok(keys.into_keys().collect())
 }
 
-/// The tags of one mailbox copy's message.
+/// Mark the message `message_id` as forwarded in `account`, or, when this
+/// store has no such account, in the one it was forwarded from if that holds
+/// it, else in every one that does. Answers with the accounts marked; none
+/// when the message isn't there.
+pub fn mark_forwarded(
+    conn: &Connection,
+    message_id: &str,
+    account: &str,
+    sent_from: &str,
+    mirrored: bool,
+) -> Result<Vec<String>> {
+    // As TAG_KEY_SQL spells it.
+    let key = message_id
+        .trim_matches([' ', '<', '>'])
+        .to_ascii_lowercase();
+    if key.is_empty() {
+        return Ok(Vec::new());
+    }
+    // The local folders' own store lists no accounts.
+    let mut stmt = conn.prepare(&format!(
+        "SELECT owner.id FROM (SELECT id FROM accounts UNION SELECT ?2) owner
+         WHERE EXISTS(SELECT 1 FROM messages
+                       WHERE account = owner.id AND uid <> 0
+                         AND {TAG_KEY_SQL} = ?1)"
+    ))?;
+    let mut holders = stmt
+        .query_map(params![key, super::LOCAL_ACCOUNT_ID], |row| {
+            row.get::<_, String>(0)
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    // An account this store doesn't know (a draft from another device may name
+    // one) says nothing; one it knows, but which no longer has the message,
+    // must not leave the mark on someone else's copy.
+    let named: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM accounts WHERE id = ?1)",
+        params![account],
+        |row| row.get(0),
+    )?;
+    if named {
+        holders.retain(|holder| holder == account);
+    } else if holders.iter().any(|holder| holder == sent_from) {
+        holders.retain(|holder| holder == sent_from);
+    }
+    for holder in &holders {
+        change_tags(
+            conn,
+            holder,
+            std::slice::from_ref(&key),
+            &[FORWARDED.to_string()],
+            &[],
+            mirrored,
+        )?;
+    }
+    Ok(holders)
+}
+
+/// The user's tags on one mailbox copy's message, and whether it is marked as
+/// forwarded.
 pub fn message_tags(
     conn: &Connection,
     account: &str,
     folder: &str,
     uid: u32,
-) -> Result<Vec<String>> {
+) -> Result<(Vec<String>, bool)> {
     let targets = BTreeMap::from([(folder.to_string(), vec![uid])]);
     let keys = message_tag_keys(conn, account, &targets)?;
-    Ok(tags_by_key(conn, account, &keys)?
+    let mut tags = tags_by_key(conn, account, &keys)?
         .into_values()
         .next()
-        .unwrap_or_default())
+        .unwrap_or_default();
+    let forwarded = tags.iter().any(|tag| tag == FORWARDED);
+    tags.retain(|tag| is_user_tag(tag));
+    Ok((tags, forwarded))
 }
 
-/// The tags of each tag key among `keys`.
+/// The tags of each tag key among `keys`, marks included.
 pub fn tags_by_key(
     conn: &Connection,
     account: &str,
@@ -793,6 +864,7 @@ pub(super) fn tags_of_cards(
                 .iter()
                 .filter_map(|key| tags.get(key))
                 .flatten()
+                .filter(|tag| is_user_tag(tag))
                 .collect();
             (!merged.is_empty()).then(|| (card, merged.into_iter().cloned().collect()))
         })

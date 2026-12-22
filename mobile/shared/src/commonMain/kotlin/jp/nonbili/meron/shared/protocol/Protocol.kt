@@ -958,6 +958,16 @@ enum class DiscoverySignIn {
     OUTLOOK,
 }
 
+/** The message a saved draft forwards. */
+@Serializable
+data class DraftForwards(
+    /** Its Message-ID, bare. */
+    @SerialName("message_id")
+    val messageId: String = "",
+    /** The account it is in, empty when the draft doesn't say. */
+    val account: String = "",
+)
+
 /**
  * What the editor sends to create or change an event made here. Each field
  * reads leniently: a value of the wrong type is its empty one (or, for
@@ -1495,6 +1505,17 @@ data class MailSaveDraftParams(
     @SerialName("in_reply_to")
     val inReplyTo: String = "",
     val references: String = "",
+    /**
+     * The `Message-ID` of the message it forwards, which is marked
+     * as forwarded once this is sent. Recipients don't see it.
+     */
+    val forwards: String = "",
+    /**
+     * The account that message is in; any that holds it when left
+     * out.
+     */
+    @SerialName("forwards_account")
+    val forwardsAccount: String = "",
     @SerialName("reply_to")
     val replyTo: String = "",
     /** The address it goes from, an alias's or the account's. */
@@ -1535,6 +1556,17 @@ data class MailSendParams(
     @SerialName("in_reply_to")
     val inReplyTo: String = "",
     val references: String = "",
+    /**
+     * The `Message-ID` of the message it forwards, which is marked
+     * as forwarded once this is sent. Recipients don't see it.
+     */
+    val forwards: String = "",
+    /**
+     * The account that message is in; any that holds it when left
+     * out.
+     */
+    @SerialName("forwards_account")
+    val forwardsAccount: String = "",
     @SerialName("reply_to")
     val replyTo: String = "",
     /** The address it goes from, an alias's or the account's. */
@@ -2079,6 +2111,17 @@ data class ScheduledCreateParams(
     @SerialName("in_reply_to")
     val inReplyTo: String = "",
     val references: String = "",
+    /**
+     * The `Message-ID` of the message it forwards, which is marked
+     * as forwarded once this is sent. Recipients don't see it.
+     */
+    val forwards: String = "",
+    /**
+     * The account that message is in; any that holds it when left
+     * out.
+     */
+    @SerialName("forwards_account")
+    val forwardsAccount: String = "",
     @SerialName("reply_to")
     val replyTo: String = "",
     /** The address it goes from, an alias's or the account's. */
@@ -2401,6 +2444,8 @@ data class StarredItem(
      */
     @SerialName("verification_code")
     val verificationCode: String? = null,
+    /** The user forwarded it, here or in another mail client. */
+    val forwarded: Boolean? = null,
     val attachments: List<Attachment> = emptyList(),
     /**
      * Who a reply addresses and who it copies (see `crate::reply`). Mail
@@ -2433,6 +2478,9 @@ data class StarredItem(
     /** On a draft: the composer's sign switch as it was saved. */
     @SerialName("draft_sign")
     val draftSign: Boolean? = null,
+    /** On a draft that forwards a message: that message. */
+    @SerialName("draft_forwards")
+    val draftForwards: DraftForwards? = null,
     /** End-to-end encryption status; null on ordinary mail. */
     val crypto: MessageCrypto? = null,
 )
@@ -2903,6 +2951,8 @@ data class ThreadMessage(
     val unread: Boolean = false,
     val starred: Boolean = false,
     val tags: List<String> = emptyList(),
+    /** The user forwarded it, here or in another mail client. */
+    val forwarded: Boolean? = null,
     @SerialName("has_attachments")
     val hasAttachments: Boolean = false,
     val attachments: List<Attachment> = emptyList(),
@@ -2937,6 +2987,9 @@ data class ThreadMessage(
     /** On a draft: the composer's sign switch as it was saved. */
     @SerialName("draft_sign")
     val draftSign: Boolean? = null,
+    /** On a draft that forwards a message: that message. */
+    @SerialName("draft_forwards")
+    val draftForwards: DraftForwards? = null,
     /** End-to-end encryption status; null on ordinary mail. */
     val crypto: MessageCrypto? = null,
 )

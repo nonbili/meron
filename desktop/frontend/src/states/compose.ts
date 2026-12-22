@@ -214,6 +214,7 @@ export function openComposeTab(seed?: ComposeSeed): string | undefined {
       }),
     inReplyTo: seed?.inReplyTo ?? '',
     references: seed?.references ?? '',
+    forwards: seed?.forwards,
     draftMessageId: seed?.draftMessageId ?? newDraftMessageId(),
     signature: tracking,
     quote: quote ? { html: quote.html, text: quote.text } : undefined,
@@ -531,6 +532,7 @@ export async function forwardMessage(message: Message) {
     html,
     text: rich ? '' : forwardedPlainBody(message),
     title: forwardedSubject(message.subject),
+    forwards: message.message_id ? { messageId: message.message_id, accountId: message.account_id } : undefined,
     signaturePlacement: 'aboveQuote',
     // A forward of encrypted mail carries its decrypted text in the body:
     // it can only go out encrypted.

@@ -412,6 +412,7 @@
   "chat.fileItems": "{count, plural, one {{count} tệp} other {{count} tệp}}",
   "chat.files": "Tệp",
   "chat.filesNotAttached": "Không thể đính kèm một số tệp",
+  "chat.forwarded": "Đã chuyển tiếp",
   "chat.hideDetails": "Ẩn chi tiết",
   "chat.hideQuotedText": "Ẩn văn bản trích dẫn",
   "chat.hideSignature": "Ẩn chữ ký",

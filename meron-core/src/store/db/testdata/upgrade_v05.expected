@@ -45,8 +45,8 @@
 
 [events] id, title, notes, location, start_at, end_at, all_day, recurring, rrule, tzid, account, thread_id, message_id, invite_uid, recurrence_id, response, ics, json, created_at, updated_at, alerts, calendar
 
-[folder_state] account, folder, uidvalidity, uid_next, highest_modseq
-"acc" | "INBOX" | 7 | 5 | NULL
+[folder_state] account, folder, uidvalidity, uid_next, highest_modseq, reread_keywords
+"acc" | "INBOX" | 7 | 5 | NULL | 1
 
 [folders] account, name, delimiter, special_use, notify
 "acc" | "INBOX" | "/" | NULL | 0

@@ -47,8 +47,8 @@
 "e1" | "Standup" | "" | "" | 1000 | 2000 | 0 | 1 | "weekly" | "" | "acc" | "" | "" | "evt-1@example.org" | 0 | "accepted" | "" | "{}" | 0 | 0 | NULL | ""
 "e2" | "Lunch" | "" | "" | 3000 | 4000 | 0 | 0 | "" | "" | "" | "" | "" | "" | 0 | "" | "" | "{}" | 0 | 0 | NULL | ""
 
-[folder_state] account, folder, uidvalidity, uid_next, highest_modseq
-"acc" | "INBOX" | 7 | 5 | NULL
+[folder_state] account, folder, uidvalidity, uid_next, highest_modseq, reread_keywords
+"acc" | "INBOX" | 7 | 5 | NULL | 1
 
 [folders] account, name, delimiter, special_use, notify
 "acc" | "INBOX" | "/" | NULL | 0

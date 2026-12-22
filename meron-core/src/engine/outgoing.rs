@@ -417,11 +417,92 @@ pub async fn send_message_checked(
         .await
         .map_err(|err| transport.own_error(err))?
     };
+    mark_forwarded(engine, p, &account);
     Ok(SentMessage {
         account,
         raw,
         undelivered,
         unconfirmed,
+    })
+}
+
+/// Mark the message `p` forwarded, if any, now that it went out from
+/// `sent_from`. The mail is sent: a failure here must not say otherwise.
+fn mark_forwarded(engine: &Arc<Engine>, p: &Value, sent_from: &str) {
+    let forwards = req_str(p, "forwards").unwrap_or_default();
+    if forwards.trim().is_empty() {
+        return;
+    }
+    let account = req_str(p, "forwards_account").unwrap_or_default();
+    let mark = |engine: &Engine, mirrored| {
+        store::mark_forwarded(
+            &engine.db.lock().unwrap(),
+            &forwards,
+            &account,
+            sent_from,
+            mirrored,
+        )
+    };
+    let marked = || -> Result<()> {
+        if account != store::LOCAL_ACCOUNT_ID {
+            let holders = mark(engine, true)?;
+            for holder in &holders {
+                super::spawn_tag_push(engine, holder);
+            }
+            if !holders.is_empty() {
+                return Ok(());
+            }
+        }
+        // In local folders, or moved there while the forward was written.
+        if engine.host.has_local_folders(engine)? {
+            mark(&*engine.host.local_archive(engine)?, false)?;
+        }
+        Ok(())
+    };
+    if let Err(err) = marked() {
+        crate::elog!("couldn't mark the message as forwarded: {err:#}");
+    }
+}
+
+/// Header a saved draft carries to name the message it forwards, and the
+/// account that is in (`<id> account`). Only ever written to and read from
+/// drafts: sent mail doesn't carry it.
+pub const DRAFT_FORWARDS_HEADER: &str = "X-Meron-Forwards";
+
+/// The message a saved draft forwards.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct DraftForwards {
+    /// Its Message-ID, bare.
+    pub message_id: String,
+    /// The account it is in, empty when the draft doesn't say.
+    pub account: String,
+}
+
+/// `built` (a draft) with the message it forwards recorded in its headers.
+fn with_draft_forwards(built: Vec<u8>, forwards: &str, account: &str) -> Vec<u8> {
+    // Anything else can't be a Message-ID, nor safely a header.
+    let safe = |text: &str| {
+        !text.is_empty() && text.len() <= 400 && text.bytes().all(|byte| byte.is_ascii_graphic())
+    };
+    let id = forwards.trim_matches([' ', '<', '>']);
+    if !safe(id) {
+        return built;
+    }
+    let account = if safe(account) { account } else { "" };
+    let value = format!("<{id}> {account}");
+    openpgp::outgoing::add_header(&built, DRAFT_FORWARDS_HEADER, value.trim_end())
+}
+
+/// The message a draft recorded it forwards ([`DRAFT_FORWARDS_HEADER`]).
+pub fn draft_forwards(headers: &[mailparse::MailHeader<'_>]) -> Option<DraftForwards> {
+    use mailparse::MailHeaderMap as _;
+    let value = headers.get_first_value(DRAFT_FORWARDS_HEADER)?;
+    let mut words = value.split_whitespace();
+    let message_id = words.next()?.trim_matches(['<', '>']).to_string();
+    (!message_id.is_empty()).then(|| DraftForwards {
+        message_id,
+        account: words.next().unwrap_or_default().to_string(),
     })
 }
 
@@ -480,6 +561,11 @@ pub fn draft_message(
     // The composer's sign switch travels with the draft, so a draft
     // reopened later is sent the way it was set.
     let raw = openpgp::outgoing::with_draft_sign(&raw, p.get("sign").and_then(Value::as_bool));
+    let raw = with_draft_forwards(
+        raw,
+        &req_str(p, "forwards").unwrap_or_default(),
+        &req_str(p, "forwards_account").unwrap_or_default(),
+    );
     // A draft of an encrypted message is itself encrypted (to us
     // only), or its text would sit on the server in the clear. So is a
     // draft replying to encrypted mail that didn't say "plain"; that
@@ -694,5 +780,43 @@ mod alias_smtp_tests {
         assert_eq!((out.user.as_str(), out.password.as_str()), ("news", "pw"));
         assert_eq!(out.auth_type, "password");
         assert!(out.access_token.is_none() && out.smtp_cert_pin.is_none());
+    }
+}
+
+#[cfg(test)]
+mod draft_forwards_tests {
+    use super::*;
+
+    const DRAFT: &[u8] = b"Subject: Fwd: Greenhouse\r\n\r\nSee below.\r\n";
+
+    fn reopened(raw: &[u8]) -> Option<(String, String)> {
+        crate::parse::parse_message(raw, None)
+            .draft_forwards
+            .map(|forwards| (forwards.message_id, forwards.account))
+    }
+
+    #[test]
+    fn a_draft_remembers_what_it_forwards() {
+        for (account, kept) in [
+            ("grace@example.org", "grace@example.org"),
+            ("", ""),
+            ("a b\r\nBcc: kai@example.net", ""),
+        ] {
+            let raw = with_draft_forwards(DRAFT.to_vec(), "<m10@example.com>", account);
+            let expected = ("m10@example.com".to_string(), kept.to_string());
+            assert_eq!(reopened(&raw), Some(expected));
+        }
+        assert_eq!(reopened(DRAFT), None);
+    }
+
+    #[test]
+    fn only_a_message_id_becomes_a_header() {
+        for id in ["", " <> ", "m@x\r\nBcc: kai@example.net", "a b@x"] {
+            assert_eq!(
+                with_draft_forwards(DRAFT.to_vec(), id, "a"),
+                DRAFT,
+                "{id:?}"
+            );
+        }
     }
 }

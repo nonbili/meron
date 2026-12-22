@@ -12,6 +12,7 @@ import type { Message } from '../../types'
 import { targetWithin, useDismissOnOutside } from '../menu/useDismissOnOutside'
 import { formatFullTimestamp, formatMessageStamp } from './messageHelpers'
 import { AddressRow } from './AddressList'
+import { ForwardedMark } from './ForwardedMark'
 import { RemoteContentButton } from './RemoteContentButton'
 import { CryptoBadge } from '../crypto/CryptoBadge'
 import { MessageContent } from './MessageContent'
@@ -187,6 +188,7 @@ export function MessageBubble({ message, galleryOffset }: MessageBubbleProps) {
               </span>
             )}
             {message.starred && <Star size={11} className="fill-amber-500 text-amber-500" />}
+            {message.forwarded && <ForwardedMark size={11} />}
             <CryptoBadge
               crypto={message.crypto}
               accountId={message.account_id}

@@ -412,6 +412,7 @@
   "chat.fileItems": "{count, plural, one {{count} fails} other {{count} faili}}",
   "chat.files": "Faili",
   "chat.filesNotAttached": "Dažus failus neizdevās pievienot",
+  "chat.forwarded": "Pārsūtīts",
   "chat.hideDetails": "Slēpt informāciju",
   "chat.hideQuotedText": "Slēpt citēto tekstu",
   "chat.hideSignature": "Slēpt parakstu",

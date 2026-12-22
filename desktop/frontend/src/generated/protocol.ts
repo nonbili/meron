@@ -752,6 +752,14 @@ export type DiscoverySecurity = 'tls' | 'starttls'
 
 export type DiscoverySignIn = 'gmail' | 'outlook'
 
+/** The message a saved draft forwards. */
+export type DraftForwards = {
+  /** Its Message-ID, bare. */
+  message_id: string
+  /** The account it is in, empty when the draft doesn't say. */
+  account: string
+}
+
 /**
  * What the editor sends to create or change an event made here. Each field
  * reads leniently: a value of the wrong type is its empty one (or, for
@@ -1191,6 +1199,16 @@ export type MailSaveDraftParams = {
   html?: string
   in_reply_to?: string
   references?: string
+  /**
+   * The `Message-ID` of the message it forwards, which is marked
+   * as forwarded once this is sent. Recipients don't see it.
+   */
+  forwards?: string
+  /**
+   * The account that message is in; any that holds it when left
+   * out.
+   */
+  forwards_account?: string
   reply_to?: string
   /** The address it goes from, an alias's or the account's. */
   from?: string
@@ -1226,6 +1244,16 @@ export type MailSendParams = {
   html?: string
   in_reply_to?: string
   references?: string
+  /**
+   * The `Message-ID` of the message it forwards, which is marked
+   * as forwarded once this is sent. Recipients don't see it.
+   */
+  forwards?: string
+  /**
+   * The account that message is in; any that holds it when left
+   * out.
+   */
+  forwards_account?: string
   reply_to?: string
   /** The address it goes from, an alias's or the account's. */
   from?: string
@@ -1678,6 +1706,16 @@ export type ScheduledCreateParams = {
   html?: string
   in_reply_to?: string
   references?: string
+  /**
+   * The `Message-ID` of the message it forwards, which is marked
+   * as forwarded once this is sent. Recipients don't see it.
+   */
+  forwards?: string
+  /**
+   * The account that message is in; any that holds it when left
+   * out.
+   */
+  forwards_account?: string
   reply_to?: string
   /** The address it goes from, an alias's or the account's. */
   from?: string
@@ -2193,6 +2231,8 @@ export type ThreadMessage = {
   unread: boolean
   starred: boolean
   tags: string[]
+  /** The user forwarded it, here or in another mail client. */
+  forwarded?: boolean
   has_attachments: boolean
   attachments: Attachment[]
   /**
@@ -2223,6 +2263,8 @@ export type ThreadMessage = {
   unread_mails?: UnreadMail[]
   /** On a draft: the composer's sign switch as it was saved. */
   draft_sign: boolean | null
+  /** On a draft that forwards a message: that message. */
+  draft_forwards?: DraftForwards
   /** End-to-end encryption status; null on ordinary mail. */
   crypto: MessageCrypto | null
 }

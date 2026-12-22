@@ -412,6 +412,7 @@
   "chat.fileItems": "{count, plural, one {{count} 個檔案} other {{count} 個檔案}}",
   "chat.files": "檔案",
   "chat.filesNotAttached": "部分檔案無法加入為附件",
+  "chat.forwarded": "已轉寄",
   "chat.hideDetails": "隱藏詳細資訊",
   "chat.hideQuotedText": "隱藏引用內容",
   "chat.hideSignature": "隱藏簽名",

@@ -12,6 +12,7 @@ export const SUBJECTS = {
   remoteContent: 'Photos from the workshop',
   quickReply: 'Lunch on Friday?',
   reaction: 'The rowing club has a new boat',
+  forward: 'Seed list for the allotment',
   longMessage: 'Minutes of the annual meeting',
   longNewsletter: 'Tall newsletter folded in its bubble',
   linkBelowFold: 'Reading list with a link at the end',
@@ -120,6 +121,7 @@ export function buildSeed({ imageBase }: { imageBase: string }): SeedMessage[] {
       }),
     ),
 
+    inbox(message({ subject: SUBJECTS.forward, date: hoursAgo(22), text: 'Beans, peas and marrows.' })),
     inbox(message({ subject: SUBJECTS.reaction, date: hoursAgo(23), text: 'She is called the Heron.' })),
 
     inbox(

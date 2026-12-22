@@ -513,7 +513,7 @@ pub async fn read_thread_page(
             message.verification_code =
                 crate::verification_code::detect(&cached.subject, &cached.body);
         }
-        message.tags = store::message_tags(
+        (message.tags, message.forwarded) = store::message_tags(
             &engine.db.lock().unwrap(),
             account,
             &slot.folder,
@@ -981,6 +981,9 @@ pub struct ThreadMessage {
     pub unread: bool,
     pub starred: bool,
     pub tags: Vec<String>,
+    /// The user forwarded it, here or in another mail client.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub forwarded: bool,
     pub has_attachments: bool,
     pub attachments: Vec<parse::Attachment>,
     /// Who a reply addresses and who it copies (see [`crate::reply`]). Mail
@@ -1006,6 +1009,9 @@ pub struct ThreadMessage {
     pub unread_mails: Vec<crate::reaction::UnreadMail>,
     /// On a draft: the composer's sign switch as it was saved.
     pub draft_sign: Option<bool>,
+    /// On a draft that forwards a message: that message.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub draft_forwards: Option<crate::engine::DraftForwards>,
     /// End-to-end encryption status; null on ordinary mail.
     pub crypto: Option<crate::openpgp::mime::MessageCrypto>,
 }
@@ -1140,6 +1146,7 @@ pub fn thread_message(
             .unwrap_or_default(),
         reply: Some(reply),
         draft_sign: cached.and_then(|message| message.draft_sign),
+        draft_forwards: cached.and_then(|message| message.draft_forwards.clone()),
         crypto: cached
             .and_then(|message| message.crypto.as_ref())
             .map(|status| {

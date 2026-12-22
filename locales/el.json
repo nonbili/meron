@@ -412,6 +412,7 @@
   "chat.fileItems": "{count, plural, one {{count} αρχείο} other {{count} αρχεία}}",
   "chat.files": "Αρχεία",
   "chat.filesNotAttached": "Ορισμένα αρχεία δεν ήταν δυνατό να επισυναφθούν",
+  "chat.forwarded": "Προωθήθηκε",
   "chat.hideDetails": "Απόκρυψη λεπτομερειών",
   "chat.hideQuotedText": "Απόκρυψη κειμένου σε παράθεση",
   "chat.hideSignature": "Απόκρυψη υπογραφής",

@@ -667,6 +667,14 @@ const (
 	DiscoverySignInOutlook DiscoverySignIn = "outlook"
 )
 
+// The message a saved draft forwards.
+type DraftForwards struct {
+	// Its Message-ID, bare.
+	MessageID string `json:"message_id"`
+	// The account it is in, empty when the draft doesn't say.
+	Account string `json:"account"`
+}
+
 // What the editor sends to create or change an event made here. Each field
 // reads leniently: a value of the wrong type is its empty one (or, for
 // `recurrence_id`, one no series has), never an error.
@@ -1046,7 +1054,13 @@ type MailSaveDraftParams struct {
 	HTML       *string `json:"html,omitempty"`
 	InReplyTo  *string `json:"in_reply_to,omitempty"`
 	References *string `json:"references,omitempty"`
-	ReplyTo    *string `json:"reply_to,omitempty"`
+	// The `Message-ID` of the message it forwards, which is marked
+	// as forwarded once this is sent. Recipients don't see it.
+	Forwards *string `json:"forwards,omitempty"`
+	// The account that message is in; any that holds it when left
+	// out.
+	ForwardsAccount *string `json:"forwards_account,omitempty"`
+	ReplyTo         *string `json:"reply_to,omitempty"`
 	// The address it goes from, an alias's or the account's.
 	From *string `json:"from,omitempty"`
 	// The draft, so a later save replaces it.
@@ -1075,7 +1089,13 @@ type MailSendParams struct {
 	HTML       *string `json:"html,omitempty"`
 	InReplyTo  *string `json:"in_reply_to,omitempty"`
 	References *string `json:"references,omitempty"`
-	ReplyTo    *string `json:"reply_to,omitempty"`
+	// The `Message-ID` of the message it forwards, which is marked
+	// as forwarded once this is sent. Recipients don't see it.
+	Forwards *string `json:"forwards,omitempty"`
+	// The account that message is in; any that holds it when left
+	// out.
+	ForwardsAccount *string `json:"forwards_account,omitempty"`
+	ReplyTo         *string `json:"reply_to,omitempty"`
 	// The address it goes from, an alias's or the account's.
 	From *string `json:"from,omitempty"`
 	// The `Message-ID` it goes out with, the composer's own.
@@ -1478,7 +1498,13 @@ type ScheduledCreateParams struct {
 	HTML       *string `json:"html,omitempty"`
 	InReplyTo  *string `json:"in_reply_to,omitempty"`
 	References *string `json:"references,omitempty"`
-	ReplyTo    *string `json:"reply_to,omitempty"`
+	// The `Message-ID` of the message it forwards, which is marked
+	// as forwarded once this is sent. Recipients don't see it.
+	Forwards *string `json:"forwards,omitempty"`
+	// The account that message is in; any that holds it when left
+	// out.
+	ForwardsAccount *string `json:"forwards_account,omitempty"`
+	ReplyTo         *string `json:"reply_to,omitempty"`
 	// The address it goes from, an alias's or the account's.
 	From *string `json:"from,omitempty"`
 	// The `Message-ID` it goes out with, the composer's own.
@@ -1931,10 +1957,12 @@ type ThreadMessage struct {
 	// offer for copying. Looked for only when the user switched it on.
 	VerificationCode *string `json:"verification_code,omitempty"`
 	// Unix seconds.
-	Date           int64        `json:"date"`
-	Unread         bool         `json:"unread"`
-	Starred        bool         `json:"starred"`
-	Tags           []string     `json:"tags"`
+	Date    int64    `json:"date"`
+	Unread  bool     `json:"unread"`
+	Starred bool     `json:"starred"`
+	Tags    []string `json:"tags"`
+	// The user forwarded it, here or in another mail client.
+	Forwarded      *bool        `json:"forwarded,omitempty"`
 	HasAttachments bool         `json:"has_attachments"`
 	Attachments    []Attachment `json:"attachments"`
 	// Who a reply addresses and who it copies (see `crate::reply`). Mail
@@ -1955,6 +1983,8 @@ type ThreadMessage struct {
 	UnreadMails []UnreadMail `json:"unread_mails,omitempty"`
 	// On a draft: the composer's sign switch as it was saved.
 	DraftSign *bool `json:"draft_sign"`
+	// On a draft that forwards a message: that message.
+	DraftForwards *DraftForwards `json:"draft_forwards,omitempty"`
 	// End-to-end encryption status; null on ordinary mail.
 	Crypto *MessageCrypto `json:"crypto"`
 }

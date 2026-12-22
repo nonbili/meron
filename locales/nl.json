@@ -412,6 +412,7 @@
   "chat.fileItems": "{count, plural, one {{count} bestand} other {{count} bestanden}}",
   "chat.files": "Bestanden",
   "chat.filesNotAttached": "Sommige bestanden konden niet worden bijgevoegd",
+  "chat.forwarded": "Doorgestuurd",
   "chat.hideDetails": "Details verbergen",
   "chat.hideQuotedText": "Geciteerde tekst verbergen",
   "chat.hideSignature": "Handtekening verbergen",

@@ -412,6 +412,7 @@
   "chat.fileItems": "{count, plural, one {{count} файл} few {{count} файла} many {{count} файлов} other {{count} файла}}",
   "chat.files": "Файлы",
   "chat.filesNotAttached": "Не удалось прикрепить некоторые файлы",
+  "chat.forwarded": "Переслано",
   "chat.hideDetails": "Скрыть сведения",
   "chat.hideQuotedText": "Скрыть цитируемый текст",
   "chat.hideSignature": "Скрыть подпись",

@@ -412,6 +412,7 @@
   "chat.fileItems": "{count, plural, one {{count} Datei} other {{count} Dateien}}",
   "chat.files": "Dateien",
   "chat.filesNotAttached": "Einige Dateien konnten nicht angehängt werden",
+  "chat.forwarded": "Weitergeleitet",
   "chat.hideDetails": "Details ausblenden",
   "chat.hideQuotedText": "Zitierten Text ausblenden",
   "chat.hideSignature": "Signatur ausblenden",

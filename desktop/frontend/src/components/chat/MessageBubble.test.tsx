@@ -7,6 +7,7 @@ import { settings$ } from '../../states/settings'
 import { ui$ } from '../../states/ui'
 import type { Message } from '../../types'
 import { MessageBubble } from './MessageBubble'
+import { MessageRow } from './MessageRow'
 
 const sent: Message = {
   id: 'sent',
@@ -68,6 +69,29 @@ describe('MessageBubble details', () => {
     ui$.selectedThread.set('thread-1')
 
     expect(openDetails({ ...sent, body_html: '<p>Body</p>' })?.classList.contains('max-w-full')).toBe(true)
+  })
+})
+
+describe('forwarded mark', () => {
+  afterEach(cleanup)
+
+  it.each([
+    ['bubble', (message: Message) => <MessageBubble message={message} galleryOffset={0} />],
+    [
+      'expanded row',
+      (message: Message) => <MessageRow message={message} galleryOffset={0} expanded onToggleExpanded={() => {}} />,
+    ],
+    [
+      'collapsed row',
+      (message: Message) => (
+        <MessageRow message={message} galleryOffset={0} expanded={false} onToggleExpanded={() => {}} />
+      ),
+    ],
+  ])('shows on a forwarded message only, in a %s', (_layout, show) => {
+    const view = render(show(sent))
+    expect(view.queryByRole('img', { name: 'Forwarded' })).toBeNull()
+    view.rerender(show({ ...sent, forwarded: true }))
+    expect(view.getByRole('img', { name: 'Forwarded' })).toBeTruthy()
   })
 })
 

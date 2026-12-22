@@ -404,6 +404,7 @@
   "chat.fileItems": "{count, plural, one {{count} fájl} other {{count} fájl}}",
   "chat.files": "Fájlok",
   "chat.filesNotAttached": "Néhány fájlt nem sikerült mellékelni",
+  "chat.forwarded": "Továbbítva",
   "chat.hideDetails": "Részletek elrejtése",
   "chat.hideQuotedText": "Idézett szöveg elrejtése",
   "chat.hideSignature": "Aláírás elrejtése",

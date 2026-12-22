@@ -1,10 +1,10 @@
 import { threadWindowSession } from '../lib/windowSession'
 import { t } from '../lib/i18n'
-import type { Attachment, ComposerAttachment, Message } from '../types'
+import type { Attachment, ComposeDraft, ComposerAttachment, Message } from '../types'
 import { invoke } from '../lib/bridge'
 import { ui$ } from './ui'
 import { accounts$ } from './accounts'
-import { getActiveThread } from './mail'
+import { getActiveThread, normalizeMessageId } from './mail'
 import { mail$ } from './mailState'
 import { outgoingAttachment } from './pendingSends'
 import { attachmentSrc } from '../lib/composerMedia'
@@ -12,7 +12,32 @@ import { ownSentCrypto } from '../lib/crypto'
 import { htmlToText, resolveInlineCids } from '../lib/html'
 import { deliveryOf } from './undelivered'
 import { thread$ } from './thread'
-import { allocateMessageIdentity } from './composeState'
+import { threadData$ } from './threadData'
+import { allocateMessageIdentity, compose$ } from './composeState'
+import { patchTabMessage } from './messageTabs'
+
+function forwardsParams(forwards: ComposeDraft['forwards']) {
+  if (!forwards) return {}
+  return { forwards: forwards.messageId, forwards_account: forwards.accountId ?? '' }
+}
+
+/** Shows the forwarded mark on the message at once, wherever it is open; the
+ * core has saved it, and later reads carry it. With no account named, only the
+ * core knows which copy it marked, so that is left to the next read. */
+function showForwarded(forwards: NonNullable<ComposeDraft['forwards']>) {
+  const id = normalizeMessageId(forwards.messageId)
+  const isIt = (message: Message) =>
+    normalizeMessageId(message.message_id) === id && message.account_id === forwards.accountId && !message.forwarded
+  // The conversation in front, then those in other tabs, with pages of their own.
+  const pages = [mail$.messages, ...Object.keys(threadData$.peek()).map((id) => threadData$[id].messages)]
+  for (const page of pages) {
+    const messages = page.peek()
+    if (messages?.some(isIt))
+      page.set(messages.map((message) => (isIt(message) ? { ...message, forwarded: true } : message)))
+  }
+  for (const tab of compose$.tabs.peek())
+    if (tab.message && isIt(tab.message)) patchTabMessage(tab.id, { forwarded: true })
+}
 
 // Send a composed message via the same mail.send path used by replies. When
 // `rich`, the HTML is sent with a derived plaintext fallback. Throws on failure
@@ -30,6 +55,7 @@ export async function sendComposed(args: {
   content: string // HTML when rich, plaintext otherwise
   inReplyTo?: string
   references?: string
+  forwards?: ComposeDraft['forwards']
   attachments: ComposerAttachment[]
   /** End-to-end encrypt (PGP/MIME); the core refuses rather than downgrade. */
   encrypt?: boolean
@@ -68,8 +94,10 @@ export async function sendComposed(args: {
     html,
     in_reply_to: args.inReplyTo ?? '',
     references: args.references ?? '',
+    ...forwardsParams(args.forwards),
     attachments: args.attachments.map(outgoingAttachment),
   })
+  if (args.forwards && !args.schedule) showForwarded(args.forwards)
   return deliveryOf(result)
 }
 
@@ -153,6 +181,7 @@ export async function saveComposedDraft(args: {
   content: string // HTML when rich, plaintext otherwise
   inReplyTo?: string
   references?: string
+  forwards?: ComposeDraft['forwards']
   draftMessageId: string
   attachments: ComposerAttachment[]
   /** Encrypt the saved draft to the user's own key (an encrypted message's
@@ -195,6 +224,7 @@ export async function saveComposedDraft(args: {
     html,
     in_reply_to: args.inReplyTo ?? '',
     references: args.references ?? '',
+    ...forwardsParams(args.forwards),
     draft_id: draftMessageId,
     // The provisional id the composer's files were held under until now.
     ...(draftMessageId === args.draftMessageId ? {} : { previous_draft_id: args.draftMessageId }),

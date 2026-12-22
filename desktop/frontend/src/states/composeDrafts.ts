@@ -61,6 +61,12 @@ function composeFromDraftMessage(message: Message): ComposeSeed {
     quote: body.quote && { rich: body.rich, ...body.quote },
     inReplyTo: '',
     references: message.references ?? '',
+    forwards: message.draft_forwards
+      ? {
+          messageId: message.draft_forwards.message_id,
+          accountId: message.draft_forwards.account || undefined,
+        }
+      : undefined,
     // Not an id already being expunged: that copy is going away, so this tab's
     // content belongs in a draft of its own.
     draftMessageId:

@@ -1062,6 +1062,14 @@ macro_rules! message_params {
             pub in_reply_to: String,
             #[serde(default)]
             pub references: String,
+            /// The `Message-ID` of the message it forwards, which is marked
+            /// as forwarded once this is sent. Recipients don't see it.
+            #[serde(default)]
+            pub forwards: String,
+            /// The account that message is in; any that holds it when left
+            /// out.
+            #[serde(default)]
+            pub forwards_account: String,
             #[serde(default)]
             pub reply_to: String,
             /// The address it goes from, an alias's or the account's.
@@ -1121,6 +1129,8 @@ macro_rules! message_params {
                         ("html", &self.html),
                         ("in_reply_to", &self.in_reply_to),
                         ("references", &self.references),
+                        ("forwards", &self.forwards),
+                        ("forwards_account", &self.forwards_account),
                         ("reply_to", &self.reply_to),
                         ("from", &self.from),
                         (stringify!($id), &self.$id),

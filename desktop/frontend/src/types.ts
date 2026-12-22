@@ -6,6 +6,7 @@ import type { SignatureMark } from './lib/signature'
 import type {
   Attachment as GeneratedAttachment,
   BodyLink as GeneratedBodyLink,
+  DraftForwards,
   MessageInvite,
   MessageReaction,
   MessageReply,
@@ -190,6 +191,10 @@ export type Message = {
   crypto?: MessageCrypto | null
   /** On a draft: the composer's sign switch as it was saved. */
   draft_sign?: boolean | null
+  /** The user forwarded it, here or in another mail client. */
+  forwarded?: boolean
+  /** On a draft that forwards a message: that message. */
+  draft_forwards?: DraftForwards
   /** On a thread card: its newest message is encrypted, with the trust of
    * its signature (null when not encrypted). */
   encrypted?: Trust | null
@@ -228,6 +233,9 @@ export type ComposeDraft = {
   inReplyTo: string
   /** Parent's References chain (space-separated bare ids) plus parent's Message-ID. */
   references: string
+  /** The message this draft forwards, marked as forwarded once it is sent: its
+   * Message-ID, and its account unless a reopened draft doesn't say. */
+  forwards?: { messageId: string; accountId?: string }
   /** Stable Message-ID reused across draft autosaves so the server-side Drafts
    * copy is replaced in place instead of duplicated. Generated on tab creation. */
   draftMessageId: string

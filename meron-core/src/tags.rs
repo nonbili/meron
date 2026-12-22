@@ -23,6 +23,16 @@ const SYSTEM_KEYWORDS: &[&str] = &[
     "phishing",
 ];
 
+/// The mark of a message the user forwarded. It is kept, moved and mirrored as
+/// a tag is (see `store::tags`), but is not one of the user's: the `$`, which
+/// no tag can have, keeps it out of what they see and type.
+pub const FORWARDED: &str = "$forwarded";
+
+/// Whether a stored tag is the user's own, rather than such a mark.
+pub fn is_user_tag(tag: &str) -> bool {
+    !tag.starts_with('$')
+}
+
 /// The canonical form of user input: no leading `#`, lowercase, whitespace as
 /// `-`. `None` when nothing valid is left.
 pub fn normalize_tag(input: &str) -> Option<String> {
@@ -46,6 +56,9 @@ fn is_atom_safe(tag: &str) -> bool {
 
 /// The IMAP keyword for a normalized tag.
 pub fn tag_to_keyword(tag: &str) -> String {
+    if tag == FORWARDED {
+        return "$Forwarded".to_string();
+    }
     if is_atom_safe(tag) {
         return tag.to_string();
     }
@@ -57,6 +70,10 @@ pub fn tag_to_keyword(tag: &str) -> String {
 /// (system bookkeeping, or a spelling no tag has).
 pub fn keyword_to_tag(keyword: &str) -> Option<String> {
     let keyword = keyword.to_ascii_lowercase();
+    // Some clients set the older spelling, without the `$`.
+    if keyword == FORWARDED || keyword == "forwarded" {
+        return Some(FORWARDED.to_string());
+    }
     if keyword.starts_with('$') || SYSTEM_KEYWORDS.contains(&keyword.as_str()) {
         return None;
     }
@@ -173,6 +190,21 @@ mod tests {
         }
         assert_eq!(tag_to_keyword("work"), "work");
         assert_eq!(tag_to_keyword("重要"), "meron-x-e9878de8a681");
+    }
+
+    #[test]
+    fn the_forwarded_mark_is_no_tag_a_user_can_spell() {
+        assert_eq!(tag_to_keyword(FORWARDED), "$Forwarded");
+        for keyword in ["$Forwarded", "$forwarded", "Forwarded"] {
+            assert_eq!(keyword_to_tag(keyword).as_deref(), Some(FORWARDED));
+        }
+        assert_eq!(normalize_tag(FORWARDED), None);
+        // The user's own "forwarded" stays theirs.
+        assert_ne!(tag_to_keyword("forwarded"), "forwarded");
+        assert_eq!(
+            keyword_to_tag(&tag_to_keyword("forwarded")).as_deref(),
+            Some("forwarded")
+        );
     }
 
     #[test]

@@ -404,6 +404,7 @@
   "chat.fileItems": "{count, plural, other {{count} ไฟล์}}",
   "chat.files": "ไฟล์",
   "chat.filesNotAttached": "แนบไฟล์บางไฟล์ไม่ได้",
+  "chat.forwarded": "ส่งต่อแล้ว",
   "chat.hideDetails": "ซ่อนรายละเอียด",
   "chat.hideQuotedText": "ซ่อนข้อความที่อ้างอิง",
   "chat.hideSignature": "ซ่อนลายเซ็น",

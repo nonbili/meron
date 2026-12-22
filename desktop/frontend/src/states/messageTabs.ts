@@ -802,6 +802,7 @@ export async function writeComposeDraft(draft: ComposeDraft): Promise<string> {
     content,
     inReplyTo: draft.inReplyTo,
     references: draft.references,
+    forwards: draft.forwards,
     draftMessageId: draft.draftMessageId,
     attachments,
     encrypt: draft.encrypt,

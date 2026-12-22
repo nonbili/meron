@@ -412,6 +412,7 @@
   "chat.fileItems": "{count, plural, one {{count} fil} other {{count} filer}}",
   "chat.files": "Filer",
   "chat.filesNotAttached": "Vissa filer kunde inte bifogas",
+  "chat.forwarded": "Vidarebefordrat",
   "chat.hideDetails": "Dölj detaljer",
   "chat.hideQuotedText": "Dölj citerad text",
   "chat.hideSignature": "Dölj signatur",

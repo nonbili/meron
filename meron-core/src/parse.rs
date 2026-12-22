@@ -101,6 +101,10 @@ pub struct Message {
     /// reopened.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub draft_sign: Option<bool>,
+    /// The message a saved draft forwards (`engine::DRAFT_FORWARDS_HEADER`);
+    /// only read when a draft is reopened.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft_forwards: Option<crate::engine::DraftForwards>,
     /// Keys this message announced or carried, for the store to record.
     /// Never persisted: the store keeps them in its own tables.
     #[serde(skip)]
@@ -361,6 +365,10 @@ pub(crate) fn parse_message_with(
             .as_ref()
             .and_then(|inner| crate::openpgp::outgoing::draft_sign(&inner.headers))
             .or_else(|| crate::openpgp::outgoing::draft_sign(headers)),
+        draft_forwards: inner_mail
+            .as_ref()
+            .and_then(|inner| crate::engine::draft_forwards(&inner.headers))
+            .or_else(|| crate::engine::draft_forwards(headers)),
         found_keys: FoundKeys {
             announced: opened.announced,
             attached: opened.attached,
