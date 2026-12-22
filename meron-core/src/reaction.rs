@@ -523,6 +523,20 @@ mod tests {
     }
 
     #[test]
+    fn accepts_every_emoji_the_picker_offers() {
+        let file = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../desktop/frontend/src/generated/emoji.json"
+        );
+        let categories: HashMap<String, Vec<String>> =
+            serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+        for entry in categories.values().flatten() {
+            let emoji = entry.split(' ').next().unwrap();
+            assert!(is_one_emoji(emoji), "{entry}");
+        }
+    }
+
+    #[test]
     fn accepts_every_kind_of_emoji_sequence() {
         for emoji in ["❤️", "❤", "👍🏽", "🇯🇵", "1️⃣", "👨‍👩‍👧‍👦", "👩🏻‍❤️‍💋‍👨🏿", "🏴󠁧󠁢󠁳󠁣󠁴󠁿", "🏳️‍🌈", "🤷🏽‍♀️"]
         {

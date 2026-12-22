@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, jest, it } from 'bun:test'
 
 import type { Message } from '../types'
-import { reactToMessage, settleReactions, shownReactions } from './reactions'
+import { reactToMessage, recentReactions$, rememberReaction, settleReactions, shownReactions } from './reactions'
 import { runToastUndo, ui$, UNDO_TOAST_MS } from './ui'
 
 let sent: unknown[] = []
@@ -118,4 +118,12 @@ it('leaves out an emoji the user reacted with before', async () => {
   reactToMessage(target, '👍')
   await settleReactions()
   expect(sent).toEqual([])
+})
+
+it('keeps the recent emoji another window picked', () => {
+  rememberReaction('🚣')
+  localStorage.setItem('meron.recentReactions', JSON.stringify(['🎃', '🚣']))
+  rememberReaction('🦖')
+  expect(recentReactions$.peek().slice(0, 3)).toEqual(['🦖', '🎃', '🚣'])
+  expect(JSON.parse(localStorage.getItem('meron.recentReactions')!)).toEqual(recentReactions$.peek())
 })

@@ -1,6 +1,7 @@
 import { afterEach, expect, it } from 'bun:test'
 import { cleanup, fireEvent, render } from '@testing-library/react'
 import '../../states/compose'
+import { runToastUndo } from '../../states/ui'
 import type { Message } from '../../types'
 import { MessageContextMenu } from './MessageContextMenu'
 
@@ -48,4 +49,69 @@ it('offers reactions only on a message that takes them', () => {
   const picker = show({ can_react: true }, true)
   expect(picker.getByRole('button', { name: 'React 👍' })).toBeTruthy()
   expect(picker.queryByText('Copy message text')).toBeNull()
+})
+
+it('finds any emoji behind the usual ones, and offers it first the next time', async () => {
+  const sent: unknown[] = []
+  const go = (window as any).go
+  ;(window as any).go = {
+    main: {
+      App: {
+        Invoke: async (command: string, payload: unknown) => {
+          if (command === 'mail.react') sent.push(payload)
+          return {}
+        },
+      },
+    },
+  }
+  try {
+    const show = (id: string) => {
+      const view = render(
+        <MessageContextMenu
+          state={{ x: 0, y: 0, message: { ...message, id, can_react: true }, reactOnly: true }}
+          isRSS={false}
+          onClose={() => {}}
+        />,
+      )
+      fireEvent.click(view.getByRole('button', { name: 'More emoji' }))
+      return view
+    }
+    const picker = show('m2')
+    await picker.findByRole('region', { name: 'Flags' })
+    expect(picker.queryByRole('region', { name: 'Recently used' })).toBeNull()
+    const search = picker.getByRole('textbox', { name: 'Search emoji' })
+    fireEvent.change(search, { target: { value: 'zzzz' } })
+    expect(picker.getByText('No emoji found')).toBeTruthy()
+    const list = picker.getByText('No emoji found').parentElement!
+    list.scrollTop = 200
+    fireEvent.change(search, { target: { value: 'rowing' } })
+    expect(list.scrollTop).toBe(0)
+    // This Enter only ends an input method's composition.
+    fireEvent.keyDown(search, { key: 'Enter', keyCode: 229 })
+    expect(sent).toEqual([])
+    fireEvent.keyDown(search, { key: 'Enter' })
+    expect(sent).toEqual([{ message: 'm2', emoji: '🚣', prepare: true }])
+    runToastUndo()
+    cleanup()
+
+    const again = show('m3')
+    const recent = await again.findByRole('region', { name: 'Recently used' })
+    expect(recent.textContent).toContain('🚣')
+    // Its tab is lit first, and can be gone back to from another.
+    const lit = () => again.container.ownerDocument.querySelector('[aria-current="true"]')?.getAttribute('aria-label')
+    await again.findByRole('button', { name: 'Flags' })
+    expect(lit()).toBe('Recently used')
+    fireEvent.click(again.getByRole('button', { name: 'Flags' }))
+    expect(lit()).toBe('Flags')
+    fireEvent.click(again.getByRole('button', { name: 'Recently used' }))
+    expect(lit()).toBe('Recently used')
+    // Clearing a search starts over from the first.
+    fireEvent.click(again.getByRole('button', { name: 'Flags' }))
+    const searchAgain = again.getByPlaceholderText('Search emoji')
+    fireEvent.change(searchAgain, { target: { value: 'rowing' } })
+    fireEvent.change(searchAgain, { target: { value: '' } })
+    expect(lit()).toBe('Recently used')
+  } finally {
+    ;(window as any).go = go
+  }
 })

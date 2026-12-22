@@ -20,6 +20,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
+import { useState } from 'react'
 import { mailHtmlToText } from '../../lib/html'
 import {
   canShowTranslateAction,
@@ -52,6 +53,7 @@ import { MenuItem } from '../menu/MenuItem'
 import { MenuSection, MenuSections } from '../menu/MenuSections'
 import type { MessageContextMenuState } from '../../states/thread'
 import type { Message } from '../../types'
+import { EmojiPicker } from './EmojiPicker'
 import { ReactionPicker } from './ReactionPicker'
 import { useConversationMode } from './useMessageView'
 
@@ -91,6 +93,9 @@ export function MessageContextMenu({
   htmlView?: boolean
 }) {
   const { t } = useTranslation()
+  // Here rather than in the picker: the menu is placed again as it renders, so
+  // the larger picker stays on screen.
+  const [allEmoji, setAllEmoji] = useState(false)
   const conversationMode = useConversationMode(state.message.account_id)
   const showsHtml = htmlView ?? conversationMode === 'html'
   const isDraft = isDraftFolder(state.message.folder_id, state.message.account_id)
@@ -134,7 +139,9 @@ export function MessageContextMenu({
       // Scrolls rather than running off a short window.
       className="fixed z-[61] max-h-[calc(100vh-1rem)] min-w-[180px] overflow-y-auto bg-header shadow-xl"
     >
-      {state.selection ? (
+      {allEmoji ? (
+        <EmojiPicker message={state.message} onClose={onClose} />
+      ) : state.selection ? (
         <MenuSections>
           {/* On macOS right-clicking a link also selects its text: offer both. */}
           <MenuSection>{linkItems}</MenuSection>
@@ -193,11 +200,13 @@ export function MessageContextMenu({
           </MenuSection>
         </MenuSections>
       ) : state.reactOnly ? (
-        <ReactionPicker message={state.message} onClose={onClose} />
+        <ReactionPicker message={state.message} onClose={onClose} onMore={() => setAllEmoji(true)} />
       ) : (
         <MenuSections>
           <MenuSection>
-            {state.message.can_react && <ReactionPicker message={state.message} onClose={onClose} />}
+            {state.message.can_react && (
+              <ReactionPicker message={state.message} onClose={onClose} onMore={() => setAllEmoji(true)} />
+            )}
           </MenuSection>
           <MenuSection>
             {(isDraft || !state.hideOpenInNewTab) && (

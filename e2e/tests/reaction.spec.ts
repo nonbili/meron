@@ -37,6 +37,15 @@ test('reacts to a message, unless undone, and shows it on that message', async (
   await expect(chip('👍')).toBeVisible()
   await expect(messages).toHaveCount(1)
 
+  // Any other emoji is a search away.
+  await messages.first().hover()
+  await messages.first().getByRole('button', { name: 'React' }).click()
+  await page.getByRole('button', { name: 'More emoji' }).click()
+  await page.getByRole('textbox', { name: 'Search emoji' }).fill('rowing')
+  await page.getByRole('button', { name: 'React 🚣', exact: true }).click()
+  await expect(chip('🚣')).toBeVisible()
+  await page.getByRole('button', { name: 'Undo' }).click()
+
   // Archived before the undo has passed, it is sent all the same.
   await react('🎉')
   await page.locator('.message-scroll').hover()

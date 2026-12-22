@@ -11,6 +11,42 @@ import { showToast, showUndoToast, UNDO_TOAST_MS } from './ui'
 /** The emoji offered, as every client should show them (Android has the same). */
 export const REACTION_EMOJI = ['👍', '❤️', '😂', '🎉', '😮', '😢', '🙏', '👀']
 
+const RECENT_KEY = 'meron.recentReactions'
+/** Two rows of the picker. */
+const RECENT_LIMIT = 18
+
+function loadRecentReactions(): string[] {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]')
+    return Array.isArray(saved) ? saved.filter((emoji) => typeof emoji === 'string').slice(0, RECENT_LIMIT) : []
+  } catch {
+    return []
+  }
+}
+
+/** The emoji last picked from the full set, latest first. */
+export const recentReactions$ = observable<string[]>(loadRecentReactions())
+
+export function rememberReaction(emoji: string) {
+  // Read again, for what another window has picked since.
+  const recent = [...new Set([emoji, ...loadRecentReactions(), ...recentReactions$.peek()])].slice(0, RECENT_LIMIT)
+  recentReactions$.set(recent)
+  try {
+    localStorage.setItem(RECENT_KEY, JSON.stringify(recent))
+  } catch {
+    // Kept for this session when storage is unavailable or full.
+  }
+}
+
+/** Removes the list kept in this browser, for signing out. */
+export function forgetRecentReactions() {
+  try {
+    localStorage.removeItem(RECENT_KEY)
+  } catch {
+    // No storage, so nothing kept.
+  }
+}
+
 /** The user's reactions made here, by message id: shown at once, and until a
  * reload brings their Sent copy. */
 const ownReactions$ = observable<Record<string, string[]>>({})
